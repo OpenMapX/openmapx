@@ -77,7 +77,7 @@ export const isochroneRoute: FastifyPluginAsync = async (fastify) => {
         const result = await withCache(key, TTL.isochrone, () =>
           engine.isochrone([lng, lat], mode, sorted),
         );
-        reply.header("Cache-Control", "public, max-age=3600");
+        reply.header("Cache-Control", "private, no-store");
         return result;
       } catch (err) {
         if (sendRoutingAdmissionDenied(reply, err)) return reply;

@@ -89,10 +89,8 @@ const ALLOWED_OWM_LAYERS = [
 export function setup(ctx: HostIntegrationContext): void {
   const owmApiKey = ctx.config.owmApiKey as string | undefined;
 
-  // RainViewer is non-commercial-only (commercialUse: "no"). Honour the operator's
-  // data-use policy by gating its proxied radar metadata + tiles at the source
-  // level; OpenWeatherMap (commercialUse: "yes") under this same integration is
-  // unaffected.
+  const owmEnabled = async () =>
+    !!owmApiKey && !(await ctx.getDisallowedSourceIds?.())?.has("openweathermap");
   const radarGated = async (): Promise<boolean> =>
     ((await ctx.getDisallowedSourceIds?.()) ?? new Set<string>()).has("rainviewer");
 
@@ -241,7 +239,7 @@ export function setup(ctx: HostIntegrationContext): void {
     "GET",
     "/tiles/:layer/:z/:x/:y.png",
     async (req, reply) => {
-      if (!owmApiKey) {
+      if (!(await owmEnabled())) {
         reply.status(503).send({ error: "OWM not configured" });
         return;
       }
@@ -255,13 +253,14 @@ export function setup(ctx: HostIntegrationContext): void {
   );
 
   ctx.registerRoute("GET", "/config", async (_req, reply) => {
+    const available = await owmEnabled();
     reply.send({
       radar: !(await radarGated()),
-      temperature: !!owmApiKey,
-      clouds: !!owmApiKey,
-      wind: !!owmApiKey,
-      pressure: !!owmApiKey,
-      precipitation: !!owmApiKey,
+      temperature: available,
+      clouds: available,
+      wind: available,
+      pressure: available,
+      precipitation: available,
     });
   });
 }

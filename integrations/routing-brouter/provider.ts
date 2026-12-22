@@ -1,5 +1,6 @@
 import { bicycleOptions, type LngLat, parseEngineJson, type RoutingOptions } from "@openmapx/core";
 import type { IntegrationContext, RoutingProvider } from "@openmapx/integration-framework";
+import { ProviderDeclinedError } from "@openmapx/integration-framework/provider-execution";
 import { mapBrouterRoute } from "./mapper.js";
 
 /**
@@ -35,11 +36,17 @@ function brouterParameters(
   // These pinned profiles expose power, not an equivalent cruising-speed model,
   // and have no common soft surface control. Let the next engine honor the choice.
   if (bike.bikePreferSmoothSurfaces || bike.bikeSpeedKmh !== undefined)
-    throw new Error("BRouter cannot honor this explicit cycling preference");
+    throw new ProviderDeclinedError(
+      "unsupported",
+      "BRouter cannot honor this explicit cycling preference",
+    );
   if (kind === "gravel" && options.avoidFerries)
-    throw new Error("BRouter gravel profile cannot avoid ferries");
+    throw new ProviderDeclinedError("unsupported", "BRouter gravel profile cannot avoid ferries");
   if (kind === "gravel" && bike.bikeHillPreference === "strongly-avoid")
-    throw new Error("BRouter gravel profile cannot strongly avoid hills");
+    throw new ProviderDeclinedError(
+      "unsupported",
+      "BRouter gravel profile cannot strongly avoid hills",
+    );
   const profile =
     kind === "road"
       ? bike.bikePreferQuietRoads
@@ -94,25 +101,31 @@ export function createBrouterProvider(ctx: IntegrationContext, endpoint: string)
     supportsExclusions: true,
     async getRoute(waypoints, mode, options = {}) {
       if (mode !== "cycling" || options.departAt || options.arriveBy)
-        throw new Error("BRouter supports untimed cycling routes only");
+        throw new ProviderDeclinedError(
+          "unsupported",
+          "BRouter supports untimed cycling routes only",
+        );
       const params = brouterParameters(waypoints, options);
       const acquire = async (alternativeidx: number) => {
         const response = await ctx.http.getText(url, {
           params: { ...params, alternativeidx },
           timeoutMs: 35000,
+          redirect: "error",
           maxBytes: MAX_RESPONSE_BYTES,
           contentTypes: GEOJSON_TYPES,
         });
         if (isNoRouteAnswer(response.status, response.body)) throw new BrouterNoRouteError();
         if (response.status < 200 || response.status >= 300)
-          throw new Error(`BRouter error ${response.status}`);
+          throw Object.assign(new Error(`BRouter error ${response.status}`), {
+            status: response.status,
+          });
         return mapBrouterRoute(parseEngineJson(response.body), waypoints, options);
       };
       let route: Awaited<ReturnType<typeof acquire>>;
       try {
         route = await acquire(0);
       } catch (error) {
-        // No route is an answer: the routing chain may still ask another engine.
+        // No route is a successful, authoritative answer.
         if (error instanceof BrouterNoRouteError)
           return { waypoints, routes: [], activeRouteIndex: 0 };
         throw error;

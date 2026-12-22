@@ -55,7 +55,7 @@ describe("GET /traffic/flow/:z/:x/:y.png", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.rawPayload).toEqual(Buffer.from([1, 2, 3]));
-    expect(response.headers["cache-control"]).toBe("public, max-age=45");
+    expect(response.headers["cache-control"]).toBe("no-store");
     expect(getFlowTile).toHaveBeenCalledWith(22, 4_194_303, 4_194_303, expect.any(AbortSignal));
   });
 

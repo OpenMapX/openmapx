@@ -33,7 +33,7 @@
       "providerCountry": "DE",
       "providerPrivacyUrl": "https://osmfoundation.org/wiki/Privacy_Policy",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {
@@ -66,7 +66,7 @@
       "providerCountry": "AT",
       "providerPrivacyUrl": "https://kumi.systems/en/legal/",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {

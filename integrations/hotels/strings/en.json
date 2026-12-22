@@ -26,6 +26,11 @@
       "purpose": "Live lowest nightly rate for the hotel (only when an operator LiteAPI key is configured)",
       "dataSent": "Place coordinates, search radius, check-in/check-out dates, occupancy, currency, guest nationality, and the operator's API key — sent server-side from OpenMapX, never from your browser",
       "dataReceived": "Nearby hotel candidates with names and coordinates, and the lowest available nightly rate, total price, currency, and refundability for the matched hotel"
+    },
+    "wikidata": {
+      "purpose": "Resolve exact booking links",
+      "dataSent": "Wikidata entity ID",
+      "dataReceived": "Hotel IDs"
     }
   }
 }

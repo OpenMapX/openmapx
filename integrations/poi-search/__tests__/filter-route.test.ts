@@ -1,4 +1,5 @@
 import { OverpassTimeoutError, OverpassUnavailableError } from "@openmapx/core";
+import { setOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
 import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { nth } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -98,6 +99,11 @@ describe("POST /filter route", () => {
       expect(init?.signal?.aborted).toBe(true);
       return Response.json({ elements: [], remark: "runtime error: Query timed out" });
     });
+    setOsmQueryEngineState({
+      engines: [{ serviceId: "overpass", url: "http://local" }],
+      selectionVerified: true,
+      allowPublicOverpass: false,
+    });
     vi.stubGlobal("fetch", transport);
     try {
       const request = {
@@ -115,6 +121,7 @@ describe("POST /filter route", () => {
       );
       expect(transport).toHaveBeenCalledTimes(1);
     } finally {
+      setOsmQueryEngineState(null);
       vi.unstubAllGlobals();
     }
   });

@@ -1,3 +1,4 @@
+import { projectPhotos } from "@integrations/photos/media";
 import {
   type KnowledgeProvider,
   type KnowledgeResult,
@@ -14,12 +15,12 @@ import { getGatedIntegrationIds } from "../data-use-policy.js";
  * one untagged object, so a gated source (e.g. marine weather, sunrise/sunset) has
  * to be dropped here — the per-item response filter can't reach it.
  */
-function getKnowledgeSources(disallowedIntegrations: Set<string>): KnowledgeProvider[] {
-  const sources: KnowledgeProvider[] = [];
+function getKnowledgeSources(disallowedIntegrations: Set<string>) {
+  const sources: { source: KnowledgeProvider; owner: string }[] = [];
   for (const integration of getIntegrationsByDomain("knowledge")) {
     if (disallowedIntegrations.has(integration.id)) continue;
     for (const e of (integration.providers.get("knowledge") ?? []) as KnowledgeProvider[]) {
-      sources.push(e);
+      sources.push({ source: e, owner: integration.isBuiltIn ? integration.id : "" });
     }
   }
   return sources;
@@ -46,11 +47,12 @@ export async function getPlaceKnowledge(
   if (!place.osmTags && !place.coordinates) return {};
 
   const sources = getKnowledgeSources(await getGatedIntegrationIds()).filter(
-    (source) => !options?.cardPhoto || source.name === "wikidata" || source.name === "wikipedia",
+    ({ source }) =>
+      !options?.cardPhoto || source.name === "wikidata" || source.name === "wikipedia",
   );
 
   const settled = await Promise.allSettled(
-    sources.map((source) =>
+    sources.map(({ source, owner }) =>
       source
         .lookup((place.osmTags ?? {}) as Record<string, string>, lang, {
           coordinates: place.coordinates,
@@ -62,8 +64,10 @@ export async function getPlaceKnowledge(
         })
         .then(
           (result) => {
-            if (options?.cardPhoto && result?.photos?.length) options.onPhotos?.(result.photos);
-            return result;
+            if (!result?.photos?.length) return result;
+            const photos = projectPhotos(result.photos, owner);
+            if (options?.cardPhoto) options.onPhotos?.(photos);
+            return { ...result, photos };
           },
           (error) => {
             options?.onError?.(error);

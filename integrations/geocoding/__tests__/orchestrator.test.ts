@@ -9,7 +9,7 @@ import { createMockIntegrationContext } from "@openmapx/integration-framework/te
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import type { GeocodingProvider, SearchResult } from "@openmapx/provider-kit/geocoding";
 import { describe, expect, it, vi } from "vitest";
-import { geocodingCacheIdentity } from "../cache-identity.js";
+import { geocodingCacheIdentity, remoteSearch } from "../cache-identity.js";
 import { getGeocodingProvider } from "../orchestrator.js";
 
 function result(id: string): SearchResult {
@@ -31,6 +31,13 @@ function ctxWith(
 ): HostIntegrationContext {
   const list = integrations.map(([id, p]) => ({
     id,
+    isBuiltIn: true,
+    manifest: { id },
+    config: {},
+    resolvedServices: {
+      photon: { url: "http://photon.test", enabled: true },
+      pelias: { url: "http://pelias.test", enabled: true },
+    },
     providers: new Map<string, GeocodingProvider[]>([["geocoding", [p]]]),
   }));
   return {
@@ -74,10 +81,10 @@ describe("geocoding orchestrator served-provider tagging", () => {
   it("credits the provider that actually produced results, not the first in the chain", async () => {
     const ctx = ctxWith(
       [
-        ["geocoding-maptiler", provider([])], // empty → falls through
+        ["geocoding-pelias", provider([])], // empty → falls through
         ["geocoding-photon", provider([result("b")])],
       ],
-      ["geocoding-maptiler", "geocoding-photon"],
+      ["geocoding-pelias", "geocoding-photon"],
     );
     const results = await getGeocodingProvider(ctx).geocode("q");
     expect(results).toHaveLength(1);
@@ -87,20 +94,20 @@ describe("geocoding orchestrator served-provider tagging", () => {
   it("answers nothing found only when every geocoder said so", async () => {
     const down: GeocodingProvider = {
       geocode: async () => {
-        throw new Error("down");
+        throw Object.assign(new Error("down"), { status: 503 });
       },
       autocomplete: async () => {
-        throw new Error("down");
+        throw Object.assign(new Error("down"), { status: 503 });
       },
       reverseGeocode: async () => {
-        throw new Error("down");
+        throw Object.assign(new Error("down"), { status: 503 });
       },
     };
-    const order = ["geocoding-maptiler", "geocoding-photon"];
+    const order = ["geocoding-pelias", "geocoding-photon"];
     const failedThenEmpty = getGeocodingProvider(
       ctxWith(
         [
-          ["geocoding-maptiler", down],
+          ["geocoding-pelias", down],
           ["geocoding-photon", provider([])],
         ],
         order,
@@ -112,7 +119,7 @@ describe("geocoding orchestrator served-provider tagging", () => {
     const failedThenFound = getGeocodingProvider(
       ctxWith(
         [
-          ["geocoding-maptiler", down],
+          ["geocoding-pelias", down],
           ["geocoding-photon", provider([result("b")])],
         ],
         order,
@@ -122,7 +129,7 @@ describe("geocoding orchestrator served-provider tagging", () => {
     const allEmpty = getGeocodingProvider(
       ctxWith(
         [
-          ["geocoding-maptiler", provider([])],
+          ["geocoding-pelias", provider([])],
           ["geocoding-photon", provider([])],
         ],
         order,
@@ -133,9 +140,9 @@ describe("geocoding orchestrator served-provider tagging", () => {
   });
 
   it("tags autocomplete suggestions with the serving integration id", async () => {
-    const ctx = ctxWith([["geocoding-maptiler", provider([result("a")])]]);
+    const ctx = ctxWith([["geocoding-pelias", provider([result("a")])]], ["geocoding-pelias"]);
     const suggestions = await getGeocodingProvider(ctx).autocomplete("q");
-    expect(suggestions.map((s) => s.provider)).toEqual(["geocoding-maptiler"]);
+    expect(suggestions.map((s) => s.provider)).toEqual(["geocoding-pelias"]);
   });
 
   it("forwards bias and cancellation through the fallback chain", async () => {
@@ -145,10 +152,10 @@ describe("geocoding orchestrator served-provider tagging", () => {
     const servedSpy = vi.spyOn(served, "autocomplete");
     const ctx = ctxWith(
       [
-        ["geocoding-maptiler", empty],
+        ["geocoding-pelias", empty],
         ["geocoding-photon", served],
       ],
-      ["geocoding-maptiler", "geocoding-photon"],
+      ["geocoding-pelias", "geocoding-photon"],
     );
     const bias = { proximity: [13.4, 52.52] as [number, number], zoom: 12 };
     const controller = new AbortController();
@@ -173,7 +180,7 @@ describe("geocoding orchestrator served-provider tagging", () => {
     expect(res?.provider).toBe("geocoding-maptiler");
   });
 
-  it("asks only the selected geocoders, in order", async () => {
+  it("never sends a local miss to a second external recipient", async () => {
     const calls: string[] = [];
     const recording = (id: string, rows: SearchResult[]): GeocodingProvider => ({
       ...provider(rows),
@@ -191,8 +198,8 @@ describe("geocoding orchestrator served-provider tagging", () => {
       ["geocoding-photon", "geocoding-acme"],
     );
     const results = await getGeocodingProvider(ctx).geocode("q");
-    expect(calls).toEqual(["geocoding-photon", "geocoding-acme"]);
-    expect(results.map((r) => r.provider)).toEqual(["geocoding-acme"]);
+    expect(calls).toEqual(["geocoding-photon"]);
+    expect(results).toEqual([]);
   });
 
   it("accepts an installed geocoder by its integration id", async () => {
@@ -201,14 +208,17 @@ describe("geocoding orchestrator served-provider tagging", () => {
     expect(results.map((r) => r.provider)).toEqual(["community-geocoder"]);
   });
 
-  it("skips a selected geocoder that is not loaded, warning once per reload", async () => {
+  it("refuses to promote a backup when the primary is not loaded, warning once per reload", async () => {
     const ctx = ctxWith(
       [["geocoding-photon", provider([result("p")])]],
       ["geocoding-maptiler", "geocoding-photon"],
     );
-    const results = await getGeocodingProvider(ctx).geocode("q");
-    await getGeocodingProvider(ctx).autocomplete("q");
-    expect(results.map((r) => r.provider)).toEqual(["geocoding-photon"]);
+    await expect(getGeocodingProvider(ctx).geocode("q")).rejects.toThrow(
+      "Primary geocoder unavailable",
+    );
+    await expect(getGeocodingProvider(ctx).autocomplete("q")).rejects.toThrow(
+      "Primary geocoder unavailable",
+    );
     expect(ctx.log.warn).toHaveBeenCalledTimes(1);
     expect(vi.mocked(ctx.log.warn).mock.calls[0]?.[0]).toContain('"geocoding-maptiler"');
 
@@ -216,7 +226,9 @@ describe("geocoding orchestrator served-provider tagging", () => {
       [["geocoding-photon", provider([result("p")])]],
       ["geocoding-maptiler", "geocoding-photon"],
     );
-    await getGeocodingProvider(reloaded).geocode("q");
+    await expect(getGeocodingProvider(reloaded).geocode("q")).rejects.toThrow(
+      "Primary geocoder unavailable",
+    );
     expect(reloaded.log.warn).toHaveBeenCalledTimes(1);
   });
 
@@ -268,7 +280,7 @@ describe("served geocoding chain, fingerprint, admin list and cache identity", (
     return { ctx, integrations };
   }
 
-  it("changes cache identity when a hosted Photon alternate changes", () => {
+  it("ignores undeclared Photon alternates and scopes cache identity to applied services", () => {
     const { ctx } = hostLike(["geocoding-photon"]);
     vi.stubEnv("PHOTON_URL", "https://geo.test");
     setPhotonServices({ photon: null, tachyon: "http://tachyon:8789" });
@@ -276,7 +288,7 @@ describe("served geocoding chain, fingerprint, admin list and cache identity", (
       const first = geocodingCacheIdentity(ctx);
       vi.stubEnv("PHOTON_URL", "");
       const local = geocodingCacheIdentity(ctx);
-      expect(local).not.toBe(first);
+      expect(local).toBe(first);
       setPhotonServices({ photon: "http://photon:2322", tachyon: "http://tachyon:8789" });
       expect(geocodingCacheIdentity(ctx)).not.toBe(local);
     } finally {
@@ -285,7 +297,7 @@ describe("served geocoding chain, fingerprint, admin list and cache identity", (
     }
   });
 
-  it("agree on the selected geocoders, in order", async () => {
+  it("keeps the complete order fingerprint while limiting an external primary to one recipient", async () => {
     const { ctx, integrations } = hostLike(["geocoding-photon", "ghost", "geocoding-acme"]);
     const asked: string[] = [];
     for (const integration of integrations) {
@@ -296,15 +308,16 @@ describe("served geocoding chain, fingerprint, admin list and cache identity", (
       });
     }
     await getGeocodingProvider(ctx).geocode("q");
-    expect(asked).toEqual(["geocoding-photon", "geocoding-acme"]);
+    expect(asked).toEqual(["geocoding-photon"]);
+    const listed = ["geocoding-photon", "geocoding-acme"];
     expect(
       effectiveProviderOrder(ctx.getProviderOrder("geocoding"), integrations, "geocoding")
         .filter((entry) => entry.listed)
         .map((entry) => entry.integrationId),
-    ).toEqual(asked);
+    ).toEqual(listed);
     expect(ctx.getProviderOrderFingerprint("geocoding")).toBe(
       createHash("sha256")
-        .update(JSON.stringify(asked.map((id) => [id, 0])))
+        .update(JSON.stringify(listed.map((id) => [id, 0])))
         .digest("hex")
         .slice(0, 16),
     );
@@ -391,3 +404,39 @@ it("captures geocoder metadata before the selected backend request resolves", as
   finish([{ ...result("row"), sourceIds: ["selected"] }]);
   expect((await pending)[0]?.contributors?.[0]?.name).toBe("Original acquired notice");
 });
+
+it.each([true, false])(
+  "keeps explicitly hosted MOTIS out of local chains and caches (first=%s)",
+  async (first) => {
+    const motis = provider([]);
+    const photon = provider([]);
+    const order = ["geocoding-photon", "geocoding-motis"];
+    const ctx = ctxWith(
+      [
+        ["geocoding-photon", photon],
+        ["geocoding-motis", motis],
+      ],
+      first ? order.reverse() : order,
+    );
+    const integration = ctx.getIntegrationsByDomain("geocoding")[1];
+    if (!integration) throw new Error("Missing MOTIS");
+    Object.assign(integration, {
+      resolvedServices: { motis: { url: "http://motis.test", enabled: true } },
+      hostedTransitousAllowed: false,
+    });
+    expect(remoteSearch(ctx)).toBe(false);
+    Object.assign(integration, { hostedTransitousAllowed: true });
+    expect(remoteSearch(ctx)).toBe(first);
+    const skipped = first ? photon : motis;
+    const forward = vi.spyOn(skipped, "geocode");
+    const reverse = vi.spyOn(skipped, "reverseGeocode");
+    const autocomplete = vi.spyOn(skipped, "autocomplete");
+    const chain = getGeocodingProvider(ctx);
+    await chain.geocode("Paris");
+    await chain.reverseGeocode(48, 2);
+    await chain.autocomplete("Paris");
+    expect(forward).not.toHaveBeenCalled();
+    expect(reverse).not.toHaveBeenCalled();
+    expect(autocomplete).not.toHaveBeenCalled();
+  },
+);

@@ -3,12 +3,19 @@ import {
   isPlatformEndpointId,
   isPlatformOrderedCapability,
   platformEndpointServiceId,
+  providerHostname,
   resolvePlatformEndpoint,
   setOsmQueryEngineState,
 } from "./platform-endpoints";
 
+it("strips only terminal DNS root dots, including long runs", () => {
+  const dots = ".".repeat(2048);
+  expect(providerHostname(new URL(`https://PHOTON.KOMOOT.IO${dots}/`))).toBe("photon.komoot.io");
+  expect(providerHostname(new URL(`https://example${dots}org/`))).toBe(`example${dots}org`);
+});
+
 describe("resolvePlatformEndpoint", () => {
-  it("ranks the self-hosted service, the integration setting, the operator URL, then the default", () => {
+  it("ranks the self-hosted service, the integration setting, then the operator URL", () => {
     const env = { NOMINATIM_URL: "https://nominatim.operator.example" };
     const setting = "http://nominatim.lan:8080/";
 
@@ -27,10 +34,7 @@ describe("resolvePlatformEndpoint", () => {
       url: "https://nominatim.operator.example",
       source: "operator",
     });
-    expect(resolvePlatformEndpoint("nominatim", {}, {})).toEqual({
-      url: "https://nominatim.openstreetmap.org",
-      source: "default",
-    });
+    expect(resolvePlatformEndpoint("nominatim", {}, {})).toBeNull();
   });
 
   it("takes the operator's Overpass URL without its API route or trailing slashes", () => {
@@ -38,7 +42,10 @@ describe("resolvePlatformEndpoint", () => {
       resolvePlatformEndpoint(
         "overpass",
         { selfHostedUrl: null },
-        { OVERPASS_URL: " https://overpass.example.org/api/interpreter// " },
+        {
+          OVERPASS_CONTROLLED_ENDPOINT: "https://overpass.example.org",
+          OVERPASS_URL: " https://overpass.example.org/api/interpreter// ",
+        },
       ),
     ).toEqual({ url: "https://overpass.example.org", source: "operator" });
   });
@@ -56,10 +63,7 @@ describe("resolvePlatformEndpoint", () => {
       });
       // The only engine was disabled in-process.
       setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: true });
-      expect(resolvePlatformEndpoint("overpass", {}, baked)).toEqual({
-        url: "https://overpass-api.de",
-        source: "default",
-      });
+      expect(resolvePlatformEndpoint("overpass", {}, baked)).toBeNull();
       expect(
         resolvePlatformEndpoint(
           "overpass",
@@ -69,17 +73,28 @@ describe("resolvePlatformEndpoint", () => {
             OPENMAPX_OSM_QUERY_ENGINES: "regol-server:8080",
           },
         )?.source,
-      ).toBe("default");
+      ).toBeUndefined();
       // An operator's own instance, even on the stack network under an
       // internal-looking alias, and other endpoints' internal URLs still count.
       expect(
-        resolvePlatformEndpoint("overpass", {}, { OVERPASS_URL: "http://overpass.lan:80" }),
+        resolvePlatformEndpoint(
+          "overpass",
+          {},
+          {
+            OVERPASS_CONTROLLED_ENDPOINT: "http://overpass.lan:80",
+            OVERPASS_URL: "http://overpass.lan:80",
+          },
+        ),
       ).toEqual({ url: "http://overpass.lan:80", source: "operator" });
       expect(
         resolvePlatformEndpoint(
           "overpass",
           {},
-          { OVERPASS_URL: "http://openmapx-overpass-ext:12345", OPENMAPX_OSM_QUERY_ENGINES: "" },
+          {
+            OVERPASS_CONTROLLED_ENDPOINT: "http://openmapx-overpass-ext:12345",
+            OVERPASS_URL: "http://openmapx-overpass-ext:12345",
+            OPENMAPX_OSM_QUERY_ENGINES: "",
+          },
         ),
       ).toEqual({ url: "http://openmapx-overpass-ext:12345", source: "operator" });
       expect(
@@ -124,4 +139,23 @@ describe("resolvePlatformEndpoint", () => {
     expect(platformEndpointServiceId("motis")).toBe("motis");
     expect(platformEndpointServiceId("transitous")).toBeNull();
   });
+});
+
+it.each([
+  "",
+  "  ",
+  "not a URL",
+  "ftp://unknown",
+  "https://a:b@example.org",
+  "https://geo.test?key=ignored",
+  "https://Nominatim.openstreetmap.org.:443/s",
+  "https://photon.komoot.io.",
+  "https://router.project-osrm.org",
+  "https://lz4.overpass-api.de",
+  "https://overpass.private.coffee",
+  "https://overpass.kumi.systems",
+])("rejects invalid and public demo URLs across platform endpoints: %s", (url) => {
+  for (const id of ["photon", "nominatim", "osrm", "overpass"] as const) {
+    expect(resolvePlatformEndpoint(id, { configuredUrl: url }, {})).toBeNull();
+  }
 });

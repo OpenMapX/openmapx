@@ -245,7 +245,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "basemap.provider",
     label: "Hosted Vector Basemap",
     description:
-      "Auto uses MapTiler with a configured key, otherwise OpenFreeMap. Local tiles take priority. Reload the map after saving.",
+      "Local tiles take priority. Select OpenFreeMap and approve online access for hosted vectors. Legacy Auto and MapTiler selections do not authorize a hosted map.",
     type: "select",
     options: ["auto", "openfreemap", "maptiler"],
     env: true,
@@ -256,7 +256,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "basemap.hostedFallback",
     label: "Use hosted tiles outside local coverage",
     description:
-      "The selected provider supplies tiles outside or crossing the local boundary. With a tiny extract, almost all tiles are hosted. Only close-up views well inside use local tiles. Coordinates reveal the area viewed. OpenFreeMap receives your IP address. MapTiler requests go through the server. Reload after saving.",
+      "The selected provider supplies tiles outside or crossing the local boundary. With a tiny extract, almost all tiles are hosted. Only close-up views well inside use local tiles. OpenFreeMap receives your IP address and the area viewed when online access is approved. Reload after saving.",
     type: "boolean",
     default: false,
   },
@@ -264,7 +264,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     group: "map",
     key: "maptiler.apiKey",
     label: "MapTiler API Key",
-    description: "MapTiler Cloud API key for the built-in MapTiler tile and style proxy.",
+    description: "Server key for authorized MapTiler use. A key alone does not permit proxying.",
     type: "string",
     secret: true,
     env: true,
@@ -286,33 +286,87 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     group: "map",
     subgroup: "osmQuery",
     key: "osmQuery.allowPublicOverpass",
-    label: "Allow public Overpass API",
+    label: "Legacy public Overpass preference",
     description:
-      "When no self-hosted OSM query engine is enabled, covers the whole queried area or can answer, OpenMapX may send map areas and search terms to overpass-api.de and then overpass.kumi.systems. Turn this off to block both public services. OSM queries will then require a self-hosted engine or your own Overpass URL.",
+      "Retained for migration. Public demonstration servers remain disabled. Configure your own endpoint instead.",
     type: "boolean",
     env: true,
-    default: true,
+    default: false,
   },
-  // Data-use policy
+  {
+    group: "map",
+    key: "basemap.onlineApproved",
+    label: "Allow OpenFreeMap online maps",
+    description:
+      "Visitors send their IP address and viewed area to OpenFreeMap for tiles and fonts. Select OpenFreeMap above. Reload the map after saving.",
+    type: "boolean",
+    env: true,
+    default: false,
+  },
+  {
+    group: "map",
+    key: "basemap.imagery",
+    label: "Satellite imagery",
+    description:
+      "Operator imagery requires a configured local archive. MapTiler requires written proxy permission. No automatic substitution.",
+    type: "select",
+    options: ["off", "operator", "maptiler"],
+    env: true,
+    default: "off",
+  },
+  {
+    group: "map",
+    key: "maptiler.satelliteProxyApproved",
+    label: "Written approval for the MapTiler satellite proxy",
+    description:
+      "Confirm that your agreement permits server forwarding to your users. Does not grant storage rights.",
+    type: "boolean",
+    env: true,
+    default: false,
+  },
+  {
+    group: "policy",
+    key: "dataUse.localQueriesOnly",
+    label: "Local queries only",
+    description:
+      "Block third-party maps, searches, enrichment and fallback. Operator-controlled services may be remote. Data imports, system updates and links are separate. Turning this off resumes approved providers.",
+    type: "boolean",
+    env: true,
+    default: false,
+  },
   {
     group: "policy",
     key: "dataUse.allowNonCommercial",
     label: "Allow non-commercial-only sources",
     description:
-      "When on (default), data sources whose licence forbids commercial use (e.g. Open-Meteo, RainViewer) are included. Turn off for a commercial deployment unless you hold commercial terms for them.",
+      "Confirm your use qualifies. Only explicitly approved restricted sources can run. Commercial deployments must leave this off.",
     type: "boolean",
     env: true,
-    default: true,
+    default: false,
   },
   {
     group: "policy",
     key: "dataUse.allowGreyArea",
-    label: "Allow grey-area / undocumented-terms sources",
+    label: "Allow sources with unclear terms",
     description:
-      "When on (default), data sources with unclear or undocumented usage terms (e.g. unofficial or scraped APIs) are included — most are public APIs whose terms are merely undocumented. Turn off to exclude them (e.g. DB/HAFAS and the regional-transit registry).",
+      "Accept residual uncertainty for selected sources only. This cannot override prohibited uses or missing permissions.",
     type: "boolean",
     env: true,
-    default: true,
+    default: false,
+  },
+  {
+    group: "policy",
+    key: "dataUse.approvedSources",
+    label: "Approved source IDs",
+    description:
+      "Review terms, recipients, quota and attribution before approving each service. Changes to accounts and configurations require a new review. Environment overrides use the review codes below.",
+    type: "string",
+    env: true,
+    default: "",
+    validate: (value) =>
+      typeof value === "string" &&
+      value.length <= 16384 &&
+      (value === "" || value.split(",").every((id) => /^[a-z0-9][a-z0-9._-]*$/i.test(id.trim()))),
   },
   // Extensions: per-instance administrator choices, so the environment
   // does not set them.

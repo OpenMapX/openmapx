@@ -265,6 +265,12 @@ export class CacheInvalidation {
     }
   }
 
+  async settingsChanged(): Promise<void> {
+    // A missing notification must not undo the committed settings. Readers
+    // also reload before external requests and on reconnect.
+    await this.broadcast(["provider-policy:", "int:*"]).catch(() => this.unavailable());
+  }
+
   private async clearLease(script: string, token: string): Promise<unknown> {
     if (!this.client) return 1;
     try {

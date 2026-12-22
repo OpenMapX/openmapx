@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { fetchOsmBoundary, lookupByOsmRef, setPlaceLookupNominatimUrl } from "../place-lookup";
 
 setPlaceLookupNominatimUrl(
-  undefined,
+  "https://detail.test",
   fetchFixtureHttpClient((url, init) => fetch(url, init)),
 );
 afterEach(() => vi.unstubAllGlobals());

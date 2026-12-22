@@ -1,4 +1,12 @@
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { isDisplayablePhoto, type PlacePhoto } from "@openmapx/core";
 import { matchesMediaHost } from "@openmapx/integration-framework";
+import {
+  hostedSourceAllowed,
+  providerActive,
+  providerNamespace,
+  providerPolicyInstalled,
+} from "../services/provider-access";
 
 /**
  * Static upstream hostname patterns for the image proxy and place photos.
@@ -26,14 +34,6 @@ const ALLOWED_HOSTS = [
   // Panoramax
   "api.panoramax.xyz",
   "panoramax.openstreetmap.fr",
-  // Google (resolved Google Photos)
-  "lh3.googleusercontent.com",
-  "lh4.googleusercontent.com",
-  "lh5.googleusercontent.com",
-  "lh6.googleusercontent.com",
-  // Google Photos (share links resolved on the fly)
-  "photos.app.goo.gl",
-  "photos.google.com",
   // OpenStreetMap / other
   "openstreetmap.org", // OAuth/profile avatars and other OSM-hosted user images
   "tile.openstreetmap.org",
@@ -128,7 +128,10 @@ export function cameraMediaSourcesOf(
 function matchesAdmittedCameraSource(url: URL): boolean {
   const gated = gatedSourceIds();
   return cameraMediaSources.some(
-    (source) => !gated.has(source.sourceId) && matchesMediaHost(url, source.mediaHosts),
+    (source) =>
+      !gated.has(source.sourceId) &&
+      hostedSourceAllowed(source.sourceId, true) &&
+      matchesMediaHost(url, source.mediaHosts),
   );
 }
 
@@ -140,11 +143,154 @@ export function isCameraHost(url: URL): boolean {
   return !isStaticImageHost(url.hostname) && matchesAdmittedCameraSource(url);
 }
 
+// Only trusted integrations can issue a photo reference. The host checks both
+// its real owner and the specific product, including on shared CDNs.
+function photoSource(owner: string, url: URL): string | null {
+  if (
+    !providerActive(owner) ||
+    url.protocol !== "https:" ||
+    url.port ||
+    url.username ||
+    url.password
+  )
+    return null;
+  const host = url.hostname;
+  switch (owner) {
+    case "photos":
+    case "photos-wikimedia":
+    case "knowledge-wikipedia":
+    case "knowledge-wikidata":
+      return (host === "upload.wikimedia.org" || host === "thumb.wikimedia.org") &&
+        url.pathname.startsWith("/wikipedia/commons/") &&
+        hostedSourceAllowed(
+          owner === "photos-wikimedia" ? "wikimedia" : "wikimedia-commons",
+          true,
+        ) &&
+        hostedSourceAllowed("wikimedia-commons")
+        ? "wikimedia-commons"
+        : null;
+    case "reviews-mangrove":
+      return host === "files.mangrove.reviews" &&
+        !url.search &&
+        /^\/[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,255}$/.test(url.pathname) &&
+        hostedSourceAllowed("mangrove", true)
+        ? "mangrove"
+        : null;
+    case "photos-flickr":
+      return host === "live.staticflickr.com" && hostedSourceAllowed("flickr", true)
+        ? "flickr"
+        : null;
+    case "photos-mapillary":
+      return (host === "images.mapillary.com" ||
+        host === "scontent.mapillary.com" ||
+        host === "xx.fbcdn.net" ||
+        host.endsWith(".xx.fbcdn.net")) &&
+        hostedSourceAllowed("mapillary", true)
+        ? "mapillary"
+        : null;
+    case "photos-panoramax":
+      return isPanoramaxPictureRequest(url) && hostedSourceAllowed("panoramax", true)
+        ? "panoramax"
+        : null;
+    default:
+      return null;
+  }
+}
+
+// The browser's proxy builder encodes the complete href. A fragment keeps
+// the reference out of the publisher's URL, including direct navigation.
+const mediaSecret = process.env.BETTER_AUTH_SECRET || randomBytes(32);
+const referenceLifetime = 15 * 60_000;
+function signature(url: URL, owner: string, expiry: string) {
+  return createHmac("sha256", mediaSecret)
+    .update(
+      JSON.stringify([
+        "place-photo-v1",
+        providerNamespace(),
+        owner,
+        expiry,
+        url.href.split("#")[0],
+      ]),
+    )
+    .digest("base64url");
+}
+
+function signImage(url: URL, owner: string, expiry: string): string {
+  url.hash = `omx=${owner}.${expiry}.${signature(url, owner, expiry)}`;
+  return url.href;
+}
+
+/** Only verified review results and successful uploads receive a display reference. */
+export function mangrovePreview(src: string): string | undefined {
+  if (!providerPolicyInstalled() || !hostedSourceAllowed("media")) return;
+  const url = URL.parse(src);
+  if (!url || url.hash || photoSource("reviews-mangrove", url) !== "mangrove") return;
+  return signImage(url, "reviews-mangrove", String(Date.now() + referenceLifetime));
+}
+
+function verifiedOwner(url: URL, cached = false): string | null {
+  const match = /^#omx=([a-z-]+)\.(\d{13})\.([a-zA-Z0-9_-]{43})$/.exec(url.hash);
+  if (!match) return null;
+  const [, owner, expiry, proof] = match;
+  if (!owner || !expiry || !proof || (!cached && Number(expiry) <= Date.now())) return null;
+  if (!timingSafeEqual(Buffer.from(proof), Buffer.from(signature(url, owner, expiry)))) return null;
+  return photoSource(owner, url) ? owner : null;
+}
+
 /**
- * The image proxy's allowlist: the static hosts and the hosts declared by
- * camera sources the data-use policy allows.
+ * Capture exact items before provider results merge. Only a signed item in
+ * the current policy's server cache can be renewed without its original owner.
  */
+export function projectPhoto(photo: PlacePhoto, owner?: string): PlacePhoto | null {
+  if (!providerPolicyInstalled()) return photo;
+  if (
+    !hostedSourceAllowed("media") ||
+    !isDisplayablePhoto(photo) ||
+    !photo.contributors?.some((c) => c.sourceId === photo.source) ||
+    photo.contributors.some((c) => !hostedSourceAllowed(c.sourceId))
+  )
+    return null;
+  const expiry = String(Date.now() + referenceLifetime);
+  function bind(raw: string) {
+    const url = URL.parse(raw);
+    if (!url) return null;
+    const producer = owner ?? verifiedOwner(url, true);
+    if (!producer || photoSource(producer, url) !== photo.source) return null;
+    return signImage(url, producer, expiry);
+  }
+  const url = bind(photo.url);
+  if (!url) return null;
+  const thumbnailUrl = photo.thumbnailUrl ? (bind(photo.thumbnailUrl) ?? undefined) : undefined;
+  return { ...photo, url, thumbnailUrl };
+}
+
+/** A camera redirect must stay within one currently admitted source. */
+export function cameraRedirectAllowed(from: URL, to: URL) {
+  if (!isCameraHost(from) || !isCameraHost(to) || !isAllowedHost(from) || !isAllowedHost(to))
+    return false;
+  const gated = gatedSourceIds();
+  return cameraMediaSources.some(
+    (source) =>
+      !gated.has(source.sourceId) &&
+      hostedSourceAllowed(source.sourceId, true) &&
+      matchesMediaHost(from, source.mediaHosts) &&
+      matchesMediaHost(to, source.mediaHosts),
+  );
+}
+
 export function isAllowedHost(url: URL): boolean {
+  if (providerPolicyInstalled()) {
+    if (
+      !hostedSourceAllowed("media") ||
+      url.protocol !== "https:" ||
+      url.port ||
+      url.username ||
+      url.password
+    )
+      return false;
+    if (isStaticImageHost(url.hostname)) return verifiedOwner(url) !== null;
+    return matchesAdmittedCameraSource(url);
+  }
   return isStaticImageHost(url.hostname) || matchesAdmittedCameraSource(url);
 }
 
@@ -176,8 +322,8 @@ export function isPanoramaxPictureRequest(url: URL): boolean {
 const MAX_PANORAMAX_REDIRECTS = 2;
 
 /**
- * The redirects a request to a catalogue's per-picture endpoint may follow to
- * hosts no allowlist names, or null for any other request.
+ * Redirects for a catalogue picture, or null for other requests. The running
+ * host also requires a signed reference and a known delivery destination.
  *
  * Panoramax sends a picture at most two redirects: the catalogue's endpoint to
  * the instance holding it (a file, or that instance's own per-picture
@@ -192,14 +338,29 @@ export function panoramaxRedirectPolicy(
   request: URL,
 ): ((next: URL, previous: URL | undefined) => boolean) | null {
   if (!isPanoramaxPictureRequest(request)) return null;
+  const signed = providerPolicyInstalled();
+  if (signed && verifiedOwner(request) !== "photos-panoramax") return null;
+  const original = new URL(request);
+  original.hash = "";
   let redirects = 0;
   return (next, previous) => {
     redirects += 1;
     if (redirects > MAX_PANORAMAX_REDIRECTS || previous === undefined) return false;
     const fromPictureEndpoint =
       previous.protocol === "https:" && PANORAMAX_PICTURE_PATH.test(previous.pathname);
-    const fromRequest = previous.href === request.href;
+    const fromRequest = previous.href === original.href;
     if (redirects === 1 ? !fromRequest : !fromPictureEndpoint) return false;
-    return next.protocol === "https:" && next.port === "";
+    if (next.protocol !== "https:" || next.port || next.username || next.password || next.hash)
+      return false;
+    if (!signed) return true;
+    // A catalogue signature covers only this picture and known delivery hosts.
+    // Unknown federation members require their own review.
+    if (verifiedOwner(request) !== "photos-panoramax") return false;
+    return (
+      (next.hostname === "panoramax.ign.fr" && next.pathname === original.pathname) ||
+      (next.hostname === "panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net" &&
+        next.pathname.startsWith("/derivates/")) ||
+      (next.hostname === "panoramax.mapcomplete.org" && next.pathname.startsWith("/derivatives/"))
+    );
   };
 }

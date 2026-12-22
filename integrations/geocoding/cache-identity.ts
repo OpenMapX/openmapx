@@ -3,6 +3,8 @@ import { getOsmQueryEngineState } from "@openmapx/core";
 import {
   type HostIntegrationContext,
   isGeorsActive,
+  type LoadedIntegration,
+  resolveIntegrationPlatformEndpoint,
   resolvePhotonEndpoints,
 } from "@openmapx/integration-framework";
 
@@ -16,6 +18,61 @@ function canonical(value: unknown): unknown {
     );
   }
   return value;
+}
+
+function searchEndpoint(integration: LoadedIntegration) {
+  const id = integration.id.slice("geocoding-".length);
+  if (
+    !integration.id.startsWith("geocoding-") ||
+    (id !== "nominatim" && id !== "pelias" && id !== "photon" && id !== "motis")
+  )
+    return null;
+  if (!id || !integration.isBuiltIn) return null;
+  // The host can select Transitous explicitly even with MOTIS applied. Use
+  // the generation's actual selection for both cache identity and membership
+  // in the local chain. A service entry alone cannot establish locality.
+  if (
+    id === "motis" &&
+    "hostedTransitousAllowed" in integration &&
+    integration.hostedTransitousAllowed === true
+  ) {
+    return resolveIntegrationPlatformEndpoint(integration, () => null, "transitous");
+  }
+  return resolveIntegrationPlatformEndpoint(
+    integration,
+    (key) => integration.resolvedServices?.[key],
+    id,
+  );
+}
+
+/** Only an active built-in service can join another local engine in the same request. */
+export function managedGeocoder(ctx: HostIntegrationContext, id: string) {
+  const entry = ctx.getIntegrationsByDomain("geocoding").find((i) => i.id === id);
+  return !!entry && searchEndpoint(entry)?.source === "service";
+}
+
+export function outageSearch(ctx: HostIntegrationContext) {
+  const order = ctx.getProviderOrder("geocoding");
+  // Only Photon and Tachyon share readiness evidence and a single deadline.
+  // Never send a query externally before another local geocoder gets a turn.
+  return (
+    order.length === 1 &&
+    order[0] === "geocoding-photon" &&
+    ctx
+      .getIntegrationsByDomain("geocoding")
+      .some(
+        (i) =>
+          i.id === "geocoding-photon" &&
+          i.isBuiltIn &&
+          i.config.overpassChMode === "outage" &&
+          searchEndpoint(i)?.source === "service",
+      )
+  );
+}
+
+export function remoteSearch(ctx: HostIntegrationContext) {
+  const primary = ctx.getProviderOrder("geocoding")[0];
+  return !primary || !managedGeocoder(ctx, primary) || outageSearch(ctx);
 }
 
 /**
@@ -32,6 +89,7 @@ export function geocodingCacheIdentity(ctx: HostIntegrationContext): string {
       id: integration.id,
       config: integration.config,
       services: integration.resolvedServices,
+      endpoint: searchEndpoint(integration),
       photon:
         integration.id === "geocoding-photon"
           ? resolvePhotonEndpoints(integration.config, (id) => integration.resolvedServices?.[id])
@@ -50,6 +108,7 @@ export function geocodingCacheIdentity(ctx: HostIntegrationContext): string {
     .update(
       JSON.stringify(
         canonical({
+          version: 3,
           chain: ctx.getProviderOrderFingerprint("geocoding"),
           config: owner?.config ?? ctx.config,
           providers,

@@ -23,7 +23,7 @@ const QUERY = "[out:json];node(1);out;";
 
 beforeEach(() => {
   vi.stubEnv("OVERPASS_URL", "");
-  setEngines(true, []);
+  setEngines(true, ["overpass"]);
 });
 
 afterEach(() => {
@@ -36,19 +36,19 @@ afterEach(() => {
 });
 
 describe("overpassQuery", () => {
-  it("sends OVERPASS_URL credentials as Basic auth, which fetch refuses in the URL", async () => {
-    vi.stubEnv("OVERPASS_URL", "https://mapper:s3cret@overpass.example.org");
-    const fetchMock = vi.fn(
-      async (_url: string, _init?: RequestInit) =>
-        new Response(JSON.stringify({ elements: [] }), { status: 200 }),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-
-    await expect(overpassQuery(QUERY)).resolves.toMatchObject({ elements: [] });
-    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://overpass.example.org/api/interpreter");
-    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe(
-      `Basic ${Buffer.from("mapper:s3cret").toString("base64")}`,
-    );
+  it.each([
+    "",
+    "https://mapper:s3cret@overpass.example.org",
+    "https://unapproved.example.org",
+    "https://overpass.private.coffee",
+    "https://lz4.overpass-api.de.",
+    "https://overpass.kumi.systems",
+  ])("does not grant a recipient for legacy true and %s", async (url) => {
+    setEngines(true, []);
+    vi.stubEnv("OVERPASS_URL", url);
+    const urls = dispatch(answered);
+    await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
+    expect(urls).toEqual([]);
   });
 
   it("refuses an answer above the byte ceiling", async () => {
@@ -80,9 +80,9 @@ describe("overpassQuery", () => {
 
   it("keeps other failures as they are", async () => {
     vi.stubEnv("OVERPASS_URL", "http://overpass.test");
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("oops", { status: 500 })));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("oops", { status: 401 })));
 
-    await expect(overpassQuery(QUERY)).rejects.toThrow("Overpass API error: 500");
+    await expect(overpassQuery(QUERY)).rejects.toThrow("Overpass API error: 401");
   });
 });
 
@@ -127,7 +127,7 @@ describe("an answer that is Overpass's error page, not JSON", () => {
   it("does not pass a duplicate query on to the public mirror", async () => {
     const urls = dispatch(() => new Response(errorPage(DUPLICATE_QUERY)));
     await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
-    expect(urls).toEqual([PUBLIC]);
+    expect(urls).toEqual([OVERPASS]);
   });
 
   it("is a timeout or a rate limit when it says so, as the status or remark would", async () => {
@@ -209,8 +209,7 @@ const regolUrl = "http://openmapx-regol-server:8080";
 const overpassUrl = "http://openmapx-overpass:80";
 const REGOL = `${regolUrl}/api/interpreter`;
 const OVERPASS = `${overpassUrl}/api/interpreter`;
-const PUBLIC = "https://overpass-api.de/api/interpreter";
-const KUMI = "https://overpass.kumi.systems/api/interpreter";
+
 const localIds = ["regol-server", "overpass"];
 
 function setEngines(allowPublicOverpass: boolean, ids: readonly string[] = localIds) {
@@ -297,7 +296,7 @@ describe("the engine chain", () => {
     ["503", () => failed(), true],
     ["504", () => failed(504), true],
     ["dispatcher failure", () => new Response(errorPage("runtime error: Dispatcher")), true],
-    ["rate limit", () => failed(429), false],
+
     ["regol refusal", refused, false],
   ] as const)("retries locally on %s and cools down only outages", async (_, failure, cools) => {
     setEngines(true);
@@ -308,15 +307,25 @@ describe("the engine chain", () => {
   });
 
   it.each([
+    ["unclassified failure", () => Promise.reject(new Error("response too large"))],
     ["redirect", () => failed(302)],
     ["duplicate", () => new Response(errorPage(DUPLICATE_QUERY))],
-    ["regol refusal", refused],
-  ] as const)("keeps a %s local even if Overpass then fails", async (kind, failure) => {
-    setEngines(true, kind === "regol refusal" ? [...localIds, "community"] : localIds);
-    const urls = dispatch((url) => (url === REGOL ? failure() : failed()));
-    await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
-    expect(urls).toEqual([REGOL, OVERPASS]);
+    ["throttle", () => failed(429)],
+    ["auth failure", () => failed(401)],
+    ["denial", () => failed(403)],
+  ] as const)("stops immediately on %s", async (_, failure) => {
+    setEngines(true);
+    const urls = dispatch(failure);
+    await expect(overpassQuery(QUERY)).rejects.toThrow();
+    expect(urls).toEqual([REGOL]);
     expect(isOsmQueryEngineCoolingDown("regol-server", regolUrl)).toBe(false);
+  });
+
+  it("preserves a refusal when a local compatibility retry fails", async () => {
+    setEngines(true);
+    const urls = dispatch((url) => (url === REGOL ? refused() : failed(503)));
+    await expect(overpassQuery(QUERY)).rejects.toThrow(/400/);
+    expect(urls).toEqual([REGOL, OVERPASS]);
   });
 
   it.each([
@@ -374,9 +383,15 @@ describe("the engine chain", () => {
     expect(urls).toEqual([]);
   });
 
-  it("permits a private operator URL with public access off and unverified selection", async () => {
+  it("uses a separately declared operator URL as primary", async () => {
     vi.stubEnv("OVERPASS_URL", "https://maps.example.test");
-    setOsmQueryEngineState({ selectionVerified: false, engines: [], allowPublicOverpass: false });
+    vi.stubEnv("OVERPASS_CONTROLLED_ENDPOINT", "https://maps.example.test");
+    setOsmQueryEngineState({
+      selectionVerified: true,
+      engines: [],
+      allowPublicOverpass: false,
+      dispatch: (url, init) => fetch(url, init),
+    });
     const urls = dispatch(answered);
     await overpassQuery(QUERY);
     expect(urls).toEqual(["https://maps.example.test/api/interpreter"]);
@@ -395,23 +410,7 @@ describe("the engine chain", () => {
   );
 
   it.each([
-    [REGOL, false, [REGOL]],
-    [PUBLIC, false, [REGOL, PUBLIC]],
-    ["reporter", false, [REGOL]],
-    [REGOL, true, [REGOL, PUBLIC, KUMI]],
-  ] as const)("rechecks public permission during %s (allowed %s)", async (at, allow, expected) => {
-    setEngines(true, ["regol-server"]);
-    if (at === "reporter") setOverpassFallbackReporter(() => setEngines(false));
-    const urls = dispatch((url) => {
-      if (url === at) setEngines(allow);
-      return failed();
-    });
-    await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
-    expect(urls).toEqual(expected);
-  });
-
-  it.each([
-    [true, false, [REGOL, OVERPASS, PUBLIC, KUMI]],
+    [true, false, [REGOL, OVERPASS]],
     [false, false, [REGOL, OVERPASS]],
     [true, true, [REGOL, OVERPASS]],
   ] as const)(
@@ -431,15 +430,14 @@ describe("the engine chain", () => {
     },
   );
 
-  it("skips a cooling local engine until it recovers", async () => {
-    vi.useFakeTimers();
-    setEngines(true, ["overpass"]);
-    const urls = dispatch((url) => (url === OVERPASS ? failed() : answered()));
-    await overpassQuery(QUERY);
-    await overpassQuery(QUERY);
-    vi.advanceTimersByTime(60_000);
-    await overpassQuery(QUERY);
-    expect(urls).toEqual([OVERPASS, PUBLIC, PUBLIC, OVERPASS, PUBLIC]);
+  it("rejects a late response from a replaced service", async () => {
+    setEngines(true);
+    const urls = dispatch(() => {
+      setEngines(false, []);
+      return answered();
+    });
+    await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
+    expect(urls).toEqual([REGOL]);
   });
 
   it("does not cool the replacement URL of a failed engine", async () => {
@@ -450,15 +448,14 @@ describe("the engine chain", () => {
       setOverpass(replacement, true);
       return failed();
     });
+    await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
     await overpassQuery(QUERY);
-    await overpassQuery(QUERY);
-    expect(urls).toEqual([OVERPASS, PUBLIC, `${replacement}/api/interpreter`]);
+    expect(urls).toEqual([OVERPASS, `${replacement}/api/interpreter`]);
   });
 
   it.each([
     [localIds, REGOL, OVERPASS, 10_001],
-    [[], PUBLIC, KUMI, 10_001],
-    [[], PUBLIC, KUMI, 9_999],
+    [localIds, REGOL, OVERPASS, 9_999],
   ] as const)("limits %j to 45 s (%s then %s after %i ms)", async (ids, first, second, delay) => {
     vi.useFakeTimers();
     setEngines(true, ids);
@@ -492,6 +489,7 @@ describe("the engine chain", () => {
   });
 
   it("does not dispatch local-only queries without engines or cancelled safe queries", async () => {
+    setEngines(true, []);
     const urls = dispatch(answered);
     await expect(overpassQuery(QUERY, { localOnly: true })).rejects.toBeInstanceOf(
       OverpassUnavailableError,
@@ -503,20 +501,9 @@ describe("the engine chain", () => {
     expect(urls).toEqual([]);
   });
 
-  it.each(["https://overpass-api.de", "http://overpass.test"])(
-    "does not add a mirror to %s",
-    async (url) => {
-      vi.stubEnv("OVERPASS_URL", url);
-      const urls = dispatch(() => failed());
-      await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
-      expect(urls).toEqual([`${url}/api/interpreter`]);
-    },
-  );
-
   it.each([
     [REGOL, "openstreetmap"],
-    [PUBLIC, "overpass"],
-    [KUMI, "overpass-kumi"],
+    [OVERPASS, "openstreetmap"],
   ])("credits only the answering host %s on POI results", async (host, sourceId) => {
     setEngines(true);
     dispatch((url) =>
@@ -536,7 +523,6 @@ describe("an engine's coverage", () => {
   const GERMANY = GERMANY_OUTLINE;
   const BERLIN = { west: 13.3, south: 52.5, east: 13.5, north: 52.6 };
   const TOKYO = { west: 139.6, south: 35.6, east: 139.8, north: 35.75 };
-  const tokyoCafe = { type: "node", id: 7, lat: 35.68, lon: 139.76, tags: { name: "Kissa" } };
 
   function setCoveredEngines(
     allowPublicOverpass: boolean,
@@ -555,27 +541,16 @@ describe("an engine's coverage", () => {
     });
   }
 
-  it("skips a Germany-only engine for Tokyo and credits the public instance that answered", async () => {
-    setCoveredEngines(true, [GERMANY]);
-    const hops: string[] = [];
-    setOverpassFallbackReporter((from, to, reason) => hops.push(`${from}>${to}:${reason}`));
-    const urls = dispatch((url) =>
-      url === PUBLIC ? Response.json({ elements: [tokyoCafe] }) : answered(),
-    );
-
-    const { results } = await overpassPoiSearch(QUERY, undefined, TOKYO);
-
-    expect(urls).toEqual([PUBLIC]);
-    expect(results.map((result) => result.name)).toEqual(["Kissa"]);
-    expect(results[0]?.contributors?.map((row) => row.sourceId)).toEqual(["overpass"]);
-    expect(hops).toEqual(["regol-server>overpass-api.de:outside-coverage"]);
-  });
-
-  it("follows the extract's boundary: Prague, inside Germany's bounding box, goes to the public instance", async () => {
+  it("never promotes a legacy permission outside the extract", async () => {
     setCoveredEngines(true, [GERMANY]);
     const urls = dispatch(answered);
-    await overpassQuery(QUERY, { area: [14.42, 50.08] });
-    expect(urls).toEqual([PUBLIC]);
+    await expect(overpassPoiSearch(QUERY, undefined, TOKYO)).rejects.toMatchObject({
+      reason: "outside-coverage",
+    });
+    await expect(overpassQuery(QUERY, { area: [14.42, 50.08] })).rejects.toMatchObject({
+      reason: "outside-coverage",
+    });
+    expect(urls).toEqual([]);
   });
 
   it("goes on to the next enabled engine that may cover the area", async () => {
@@ -625,65 +600,23 @@ describe("an engine's coverage", () => {
   describe("an area only partly inside the coverage", () => {
     const BORDER = { ...BERLIN, east: 16 };
 
-    it("goes to the next enabled provider first", async () => {
-      setCoveredEngines(true, [GERMANY]);
-      const hops: string[] = [];
-      setOverpassFallbackReporter((from, to, reason) => hops.push(`${from}>${to}:${reason}`));
-      const urls = dispatch(answered);
-      const answer = await overpassQuery(QUERY, { area: BORDER });
-      expect(urls).toEqual([PUBLIC]);
-      expect(answer.partial).toBeUndefined();
-      expect(hops).toEqual(["regol-server>overpass-api.de:partial-coverage"]);
-    });
-
-    it.each([
-      ["no other provider is enabled", false, () => answered(), [REGOL]],
-      [
-        "the public instances are unavailable",
-        true,
-        (url: string) => (url === REGOL ? answered() : failed(503)),
-        [PUBLIC, KUMI, REGOL],
-      ],
-      [
-        "the public instance fails otherwise",
-        true,
-        (url: string) => (url === REGOL ? answered() : failed(500)),
-        [PUBLIC, REGOL],
-      ],
-    ] as const)(
-      "uses the engine's answer, marked incomplete, when %s",
-      async (_, allow, reply, expected) => {
-        setCoveredEngines(allow, [GERMANY]);
-        const urls = dispatch(reply);
-        await expect(overpassQuery(QUERY, { area: BORDER })).resolves.toMatchObject({
-          elements: [],
-          partial: "area",
-        });
-        expect(urls).toEqual(expected);
-      },
-    );
-
-    it.each([
-      ["a duplicate query", () => new Response(errorPage(DUPLICATE_QUERY))],
-      ["a redirect", () => failed(302)],
-    ])("asks it after the public instance answers with %s", async (_, publicReply) => {
-      setCoveredEngines(true, [GERMANY]);
-      const urls = dispatch((url) => (url === REGOL ? answered() : publicReply()));
+    it("tries an eligible local alternative before a partial answer", async () => {
+      setCoveredEngines(true, [GERMANY], localIds);
+      const urls = dispatch((url) => (url === REGOL ? answered() : failed()));
       await expect(overpassQuery(QUERY, { area: BORDER })).resolves.toMatchObject({
         partial: "area",
       });
-      expect(urls).toEqual([PUBLIC, REGOL]);
+      expect(urls).toEqual([OVERPASS, REGOL]);
     });
-
-    it("keeps time for it when the public instance does not answer", async () => {
+    it("keeps time for a partial answer without transferring to a mirror", async () => {
       vi.useFakeTimers();
-      setCoveredEngines(true, [GERMANY]);
+      setCoveredEngines(true, [GERMANY], localIds);
       const urls = dispatch((url, init) => (url === REGOL ? answered() : hang(url, init)));
       const result = expect(overpassQuery(QUERY, { area: BORDER })).resolves.toMatchObject({
         partial: "area",
       });
       await Promise.all([result, vi.runAllTimersAsync()]);
-      expect(urls).toEqual([PUBLIC, REGOL]);
+      expect(urls).toEqual([OVERPASS, REGOL]);
     });
   });
 });

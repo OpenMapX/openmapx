@@ -17,7 +17,7 @@ import Rating from "@mui/material/Rating";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import { CALLER_SHOWS_ERRORS, proxyImageUrl, type Review, useSession } from "@openmapx/core";
+import { CALLER_SHOWS_ERRORS, type Review, useSession } from "@openmapx/core";
 import {
   EXPERIENCE_CONTEXT_GEO,
   fingerprintPem,
@@ -35,6 +35,7 @@ import {
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
 import { saveReviewDraft } from "./reviewDraft";
+import { proxiedThumbnailUrl, type ReviewThumbnail } from "./reviewThumbnail";
 import { useWriteReviewDialogEffects } from "./useWriteReviewDialogEffects";
 
 type Experience = GeoExperienceContext;
@@ -66,16 +67,6 @@ const MANGROVE_TERMS_URL = "https://mangrove.reviews/terms";
 const MANGROVE_PRIVACY_URL = "https://mangrove.reviews/terms#2-privacy-policy";
 const MAX_OPINION = 1000;
 const MAX_PHOTOS = 5;
-
-/**
- * A review image is safe for CSS only after the backend proxy has rewritten it.
- * The proxy percent-encodes the original URL, so anything it declines to
- * rewrite is left without a thumbnail while keeping the remove control usable.
- */
-function proxiedThumbnailUrl(src: string): string | null {
-  const proxied = proxyImageUrl(src);
-  return proxied === src ? null : proxied;
-}
 
 const linkSx = {
   color: "primary.main",
@@ -117,7 +108,7 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
 
   const [stars, setStars] = useState<number | null>(initial?.stars ?? null);
   const [opinion, setOpinion] = useState(initial?.opinion ?? "");
-  const [images, setImages] = useState<{ src: string; label?: string }[]>(initial?.images ?? []);
+  const [images, setImages] = useState<ReviewThumbnail[]>(initial?.images ?? []);
   const [experience, setExperience] = useState<Experience | null>(
     (initial?.metadata?.experienceContext as Experience | undefined) ?? null,
   );
@@ -195,8 +186,8 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
     const picked = Array.from(files).slice(0, remaining);
     for (const file of picked) {
       try {
-        const { src } = await upload.mutateAsync(file);
-        setImages((prev) => [...prev, { src, label: file.name.slice(0, 50) }]);
+        const { src, previewSrc } = await upload.mutateAsync(file);
+        setImages((prev) => [...prev, { src, previewSrc, label: file.name.slice(0, 50) }]);
       } catch (err) {
         setUploadError(err instanceof Error ? err.message : "Upload failed");
         break;
@@ -378,7 +369,7 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
           </Typography>
           <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1 }}>
             {images.map((img) => {
-              const previewSrc = proxiedThumbnailUrl(img.src);
+              const previewSrc = proxiedThumbnailUrl(img);
               return (
                 <Box
                   key={img.src}

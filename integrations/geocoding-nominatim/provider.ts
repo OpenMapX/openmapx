@@ -1,7 +1,13 @@
-import { getGeorsJson, type HttpClient, isGeorsActive } from "@openmapx/integration-framework";
+import { isDemoEngineUrl } from "@openmapx/core/utils/platform-endpoints";
+import {
+  getGeocoderJson,
+  getGeorsJson,
+  type HttpClient,
+  isGeorsActive,
+} from "@openmapx/integration-framework";
 /**
  * Nominatim geocoding client.
- * Uses the public OSM instance by default; override with NOMINATIM_URL.
+ * Requires a resolved local or operator-controlled instance.
  * Rate limit: 1 req/s on the public instance.
  * https://nominatim.org/release-docs/latest/api/Search/
  */
@@ -26,8 +32,6 @@ import {
   lngLatOrNull,
   usableGeocoderRecords,
 } from "@openmapx/provider-kit/geocoding";
-
-const DEFAULT_NOMINATIM_URL = "https://nominatim.openstreetmap.org";
 
 interface NominatimResult {
   interpolated?: boolean;
@@ -144,12 +148,11 @@ function rawCategoryOf(r: NominatimResult): string {
   return `${r.category}/${r.type}`;
 }
 
-export function createNominatimService(
-  http: HttpClient,
-  endpoint: string | (() => string) = DEFAULT_NOMINATIM_URL,
-) {
+export function createNominatimService(http: HttpClient, endpoint?: string | (() => string)) {
   function baseUrl() {
-    return typeof endpoint === "function" ? endpoint() : endpoint;
+    const url = typeof endpoint === "function" ? endpoint() : endpoint;
+    if (!url || isDemoEngineUrl(url)) throw new Error("Nominatim unavailable");
+    return url;
   }
   function request<T>(url: URL, lang?: string, signal?: AbortSignal) {
     const options = {
@@ -159,7 +162,7 @@ export function createNominatimService(
     };
     return isGeorsActive()
       ? getGeorsJson<T>(http, url.toString(), options)
-      : http.get<T>(url.toString(), options);
+      : getGeocoderJson<T>(http, url.toString(), options);
   }
   async function fetchNominatim(
     params: Record<string, string>,

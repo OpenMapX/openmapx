@@ -13,6 +13,7 @@ import {
  */
 export interface IntegrationScope {
   readonly integrationId: string;
+  allowRequest?: (url: URL) => boolean;
   readonly isBuiltIn: boolean;
   /** Set once the integration was left out or its generation retired. */
   revoked: boolean;

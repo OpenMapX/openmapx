@@ -25,14 +25,46 @@
       "endpointAuthorization": {
         "type": "string",
         "title": "Endpoint authorization",
-        "description": "Optional Authorization header value, including the scheme (for example Bearer followed by the token). Only for the configured engine, never the public default or a managed service.",
+        "description": "Optional Authorization header value, including the scheme. Used only for the confirmed operator-controlled endpoint.",
         "x-openmapx-secret": true
       },
       "endpoint": {
         "type": "string",
         "title": "Photon endpoint URL",
-        "description": "Local Photon takes priority over this URL. With Tachyon alone, an explicit non-Komoot Photon URL can receive searches as a fallback. With neither service, OpenMapX uses this URL, then PHOTON_URL, or Komoot by default.",
+        "description": "Photon base URL for an operator-controlled server. Confirm this URL or PHOTON_URL separately. Managed Photon and Tachyon take precedence.",
         "format": "url"
+      },
+      "controlledEndpoint": {
+        "type": "string",
+        "title": "Operator-controlled endpoint",
+        "format": "url",
+        "description": "Confirm that you control the search server by entering its exact base URL, including any path. A changed destination requires a new declaration."
+      },
+      "overpassChMode": {
+        "type": "string",
+        "enum": ["off", "primary", "manual", "outage"],
+        "default": "off",
+        "title": "Hosted Photon search",
+        "description": "Choose primary for hosted search and autocomplete, manual to offer a one-time online search alongside local search, or outage to also use overpass.ch if every verified local engine fails. Select Photon Geocoding alone for outage fallback."
+      },
+      "overpassChPlan": {
+        "type": "string",
+        "enum": ["off", "paid-approved"],
+        "default": "off",
+        "title": "overpass.ch geocoding plan",
+        "description": "Confirm a paid geocoding agreement covering this deployment, API clients and query processing. Other products require separate approval."
+      },
+      "overpassChKey": {
+        "type": "string",
+        "title": "overpass.ch geocoding key",
+        "x-openmapx-secret": true,
+        "description": "Use a dedicated server credential for geocoding."
+      },
+      "overpassChReverse": {
+        "type": "boolean",
+        "default": false,
+        "title": "Hosted reverse geocoding",
+        "description": "Allow precise coordinates to be sent to overpass.ch for reverse geocoding."
       }
     }
   },
@@ -55,7 +87,7 @@
       "providerCountry": "XX",
       "providerPrivacyUrl": "https://github.com/komoot/photon",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {
@@ -149,14 +181,14 @@
       "name": "Photon (Komoot)",
       "url": "https://photon.komoot.io/",
       "attribution": "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>",
-      "commercialUse": "yes",
+      "commercialUse": "unknown",
       "providerCountry": "DE",
       "providerPrivacyUrl": "https://www.komoot.com/privacy",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
-      "notes": "Komoot's public Photon instance, used only when no self-hosted or other endpoint is configured.",
+      "notes": "Legacy attribution for earlier queries. The public demo is disabled.",
       "licensing": {
         "version": 1,
         "bindings": [
@@ -181,6 +213,51 @@
           {
             "text": "Apache-2.0 (software); ODbL-1.0 (OSM data)",
             "url": "https://github.com/komoot/photon/blob/master/LICENSE"
+          }
+        ]
+      }
+    },
+    {
+      "sourceId": "overpass-ch-geocoding",
+      "name": "overpass.ch Photon",
+      "url": "https://overpass.ch/geocoding",
+      "attribution": "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>",
+      "notes": "Paid geocoding product only. The operator must authorize forwarded searches and separately authorize reverse geocoding.",
+      "commercialUse": "conditional",
+      "providerCountry": "CH",
+      "providerPrivacyUrl": "https://overpass.ch/legal/privacy",
+      "endUserExposure": "server-only",
+      "personalData": true,
+      "cookies": false,
+      "dpaAvailable": false,
+      "licensing": {
+        "version": 1,
+        "bindings": [
+          {
+            "scope": "data",
+            "subject": "OSM geocoding material",
+            "license": {
+              "kind": "spdx",
+              "expression": "ODbL-1.0"
+            }
+          },
+          {
+            "scope": "service",
+            "subject": "Paid Photon geocoding",
+            "license": {
+              "kind": "unknown",
+              "url": "https://overpass.ch/legal/terms"
+            }
+          }
+        ],
+        "declarations": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          },
+          {
+            "text": "overpass.ch service terms",
+            "url": "https://overpass.ch/legal/terms"
           }
         ]
       }

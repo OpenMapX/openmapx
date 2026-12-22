@@ -16,6 +16,12 @@ import { services as coreServices } from "@openmapx/core/server";
 import type { Command } from "commander";
 import { log } from "../lib/output";
 import { invocationPath, reachableUnderLauncher } from "../lib/paths";
+import {
+  assertFreshSetup,
+  planSetup,
+  prepareSearch,
+  type SetupOptions,
+} from "../lib/provider-setup";
 
 /** The directories below `infra/docker` an instance keeps, with the modes of the private ones. */
 const LAYOUT: ReadonlyArray<readonly [name: string, mode: number | null]> = [
@@ -25,6 +31,7 @@ const LAYOUT: ReadonlyArray<readonly [name: string, mode: number | null]> = [
   ["state/api/erasure", 0o700],
   ["state/api/runtime", 0o700],
   ["data", null],
+  ["data/imagery", null],
   ["secrets", 0o700],
   ["backups", null],
   ["overrides", null],
@@ -104,8 +111,10 @@ export function initDirectory(dir: string, env: NodeJS.ProcessEnv = process.env)
 }
 
 export interface InitOptions {
+  dryRun?: boolean;
   /** Whether to write `.env`; false for a host being rebuilt from a backup. */
   env: boolean;
+  settings?: Record<string, string>;
   /** The owner of the instance directory, the deployment's user. */
   owner?: (infraDir: string) => { uid: number; gid: number };
 }
@@ -144,7 +153,12 @@ export function initInstance(instance: string, options: InitOptions): { envFile:
   let example: string | null = null;
   if (options.env) {
     example = instanceEnvironment(embeddedEnvironmentExample(), instance, owner);
+    if (options.settings) {
+      const lines = Object.entries(options.settings).map(([key, value]) => `${key}=${value}`);
+      example += `\n${lines.join("\n")}\n`;
+    }
   }
+  if (options.dryRun) return { envFile: null };
 
   for (const [name, mode] of LAYOUT) {
     const directory = join(infraDir, name);
@@ -182,16 +196,56 @@ export function registerInitCommand(program: Command): void {
   program
     .command("init <dir>")
     .description("Create an instance directory: the layout below infra/docker and its .env")
+    .option("--guided", "Choose providers at a terminal and review the settings before saving")
+    .option(
+      "--dry-run",
+      "Preview setup without writing files or downloading indexes. A search country reads catalogue metadata from ghcr.io.",
+    )
+    .option(
+      "--download-tachyon",
+      "Approve download of the chosen country and worldwide towns from GitHub and select Tachyon for first startup",
+    )
+    .option(
+      "--region <extract>",
+      "Authorize one regional extract for local routing, such as europe/netherlands. No data download.",
+    )
     .option("--no-env", "Create the layout without .env, for a host being rebuilt from a backup")
-    .action((dir: string, options: { env: boolean }) => {
+    .option(
+      "--map <choice>",
+      "openfreemap sends visitor IP and viewed area to OpenFreeMap for vectors and fonts, local blocks third-party queries. Omit to choose later in Admin.",
+    )
+    .option(
+      "--search <choice>",
+      "Plan Tachyon country and world towns (two-letter code, reads registry metadata from ghcr.io), hosted account or later",
+    )
+    .option("--routing <choice>", "Plan regional routing (local), a hosted account or later")
+    .action(async (dir: string, options: SetupOptions & { env: boolean }) => {
       try {
         const instance = initDirectory(dir);
-        const { envFile } = initInstance(instance, { env: options.env });
-        log.ok(`Created the instance layout in ${join(instance, "infra", "docker")}`);
+        const setup =
+          options.guided ||
+          options.map !== undefined ||
+          options.search !== undefined ||
+          options.routing !== undefined ||
+          options.region !== undefined ||
+          options.downloadTachyon;
+        if (setup && !options.env) throw Error("Provider setup requires a new .env");
+        if (setup || options.dryRun) initInstance(instance, { env: options.env, dryRun: true });
+        const plan = setup ? await planSetup(instance, options) : undefined;
+        if (options.dryRun || (setup && !plan)) {
+          if (!setup)
+            log.info(`Preview only. Create the instance layout${options.env ? " and .env." : "."}`);
+          return;
+        }
+        if (plan) assertFreshSetup(instance);
+        const { envFile } = initInstance(instance, { env: options.env, settings: plan?.settings });
+        const infraDir = join(instance, "infra", "docker");
+        log.ok(`Created the instance layout in ${infraDir}`);
         if (envFile !== null)
           log.dim(
             `Fill in POSTGRES_PASSWORD and BETTER_AUTH_SECRET in ${envFile} before the first render.`,
           );
+        if (plan?.download) await prepareSearch(infraDir, plan.download);
       } catch (error) {
         log.err((error as Error).message);
         process.exitCode = 1;

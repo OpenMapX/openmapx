@@ -22,9 +22,11 @@ vi.mock("../../integration-host.js", () => ({
 }));
 
 const {
+  providerSettingsPreview,
   getRoadConditionsPolicySnapshot,
   filterGatedSources,
   getGatedSourceIds,
+  getGatedRequestIds,
   getGatedSourceIdsSync,
   getGatedIntegrationIds,
   getDataUsePolicy,
@@ -39,24 +41,58 @@ beforeEach(() => {
   // from "unset" (empty string reads as undefined); tests opt in via stubEnv.
   vi.stubEnv("DATA_USE_ALLOW_NON_COMMERCIAL", "");
   vi.stubEnv("DATA_USE_ALLOW_GREY_AREA", "");
+  vi.stubEnv("DATA_USE_APPROVED_SOURCES", "");
   invalidateDataUsePolicy();
   getAllIntegrationsMock.mockReturnValue([]);
   dbRowsMock.mockReturnValue([]);
 });
 
 describe("getDataUsePolicy", () => {
-  it("defaults to allowing both when nothing is configured", async () => {
-    expect(await getDataUsePolicy()).toEqual({ allowNonCommercial: true, allowGreyArea: true });
+  it("changes cache identity on account or origin rotation and closes immediately on invalidation", async () => {
+    const { bindProviderAccess } = await import("../data-use-policy.js");
+    const { providerNamespace, hostedSourceAllowed } = await import("../provider-access.js");
+    const entry = {
+      id: "provider",
+      enabled: true,
+      config: { apiKey: "first-account" },
+      resolvedServices: { engine: { url: "http://engine-a" } },
+      manifest: { dataSources: [] },
+    };
+    getAllIntegrationsMock.mockReturnValue([entry]);
+    const dispose = bindProviderAccess();
+    try {
+      await refreshDataUsePolicy();
+      const original = providerNamespace();
+      expect(original).not.toContain("first-account");
+      entry.config.apiKey = "next-account";
+      await refreshDataUsePolicy();
+      const rotated = providerNamespace();
+      expect(rotated).not.toBe(original);
+      entry.resolvedServices.engine.url = "http://engine-b";
+      await refreshDataUsePolicy();
+      expect(providerNamespace()).not.toBe(rotated);
+      expect(hostedSourceAllowed("sample")).toBe(true);
+      invalidateDataUsePolicy();
+      expect(hostedSourceAllowed("sample")).toBe(false);
+    } finally {
+      dispose();
+    }
+  });
+  it("defaults to excluding both when nothing is configured", async () => {
+    expect(await getDataUsePolicy()).toMatchObject({
+      allowNonCommercial: false,
+      allowGreyArea: false,
+    });
   });
 
   it("an env var overrides the default", async () => {
     vi.stubEnv("DATA_USE_ALLOW_NON_COMMERCIAL", "false");
-    expect(await getDataUsePolicy()).toEqual({ allowNonCommercial: false, allowGreyArea: true });
+    expect(await getDataUsePolicy()).toEqual({ allowNonCommercial: false, allowGreyArea: false });
   });
 
   it("falls back to the system_setting row when no env var pins the key", async () => {
     dbRowsMock.mockReturnValue([{ key: "dataUse.allowGreyArea", value: false }]);
-    expect(await getDataUsePolicy()).toEqual({ allowNonCommercial: true, allowGreyArea: false });
+    expect(await getDataUsePolicy()).toEqual({ allowNonCommercial: false, allowGreyArea: false });
   });
 
   it("an env var wins over the DB row for the same key", async () => {
@@ -90,6 +126,43 @@ describe("getDataUsePolicy", () => {
   });
 });
 
+it("binds TomTom approval to both the configured endpoint and traffic account", () => {
+  getAllIntegrationsMock.mockReturnValue([
+    {
+      id: "overlay-traffic-tomtom",
+      manifest: { dataSources: [{ sourceId: "tomtom", commercialUse: "yes" }] },
+    },
+  ]);
+  const code = () => providerSettingsPreview({}).choices[0]?.code;
+  vi.stubEnv("TOMTOM_TRAFFIC_KEY", "old-account");
+  const original = code();
+  vi.stubEnv("TOMTOM_TRAFFIC_KEY", "new-account");
+  const changed = code();
+  expect(changed).not.toBe(original);
+  vi.stubEnv("TOMTOM_TRAFFIC_URL", "https://traffic.example");
+  expect(code()).not.toBe(changed);
+});
+
+it("keeps local data visible while gating hosted capabilities and road acquisitions", async () => {
+  const dataSources = [{ sourceId: "wikidata", commercialUse: "yes" }];
+  getAllIntegrationsMock.mockReturnValue([
+    { id: "search-notable-places", manifest: { dataSources } },
+    { id: "knowledge-wikidata", manifest: { dataSources } },
+  ]);
+  expect(await getGatedSourceIds()).toEqual(new Set());
+  expect(await getGatedRequestIds()).toEqual(new Set(["wikidata"]));
+  expect(await getGatedIntegrationIds()).toEqual(new Set(["knowledge-wikidata"]));
+  const before = await getRoadConditionsPolicySnapshot();
+  expect(before.disallowedSourceIds).toEqual(["wikidata"]);
+  vi.stubEnv("DATA_USE_APPROVED_SOURCES", providerSettingsPreview({}).choices[0]?.code);
+  await refreshDataUsePolicy();
+  expect(await getGatedIntegrationIds()).toEqual(new Set());
+  expect((await getRoadConditionsPolicySnapshot()).revision).not.toBe(before.revision);
+  vi.stubEnv("DATA_USE_LOCAL_QUERIES_ONLY", "true");
+  await refreshDataUsePolicy();
+  expect((await getRoadConditionsPolicySnapshot()).disallowedSourceIds).toEqual(["wikidata"]);
+});
+
 describe("getGatedSourceIds", () => {
   beforeEach(() => {
     getAllIntegrationsMock.mockReturnValue([
@@ -100,19 +173,29 @@ describe("getGatedSourceIds", () => {
       },
       { id: "i-ok", manifest: { dataSources: [{ sourceId: "ok-src", commercialUse: "yes" }] } },
     ]);
+    vi.stubEnv(
+      "DATA_USE_APPROVED_SOURCES",
+      providerSettingsPreview({})
+        .choices.map((c) => c.code)
+        .join(","),
+    );
   });
 
   it("gates nothing when the policy permits both", async () => {
+    vi.stubEnv("DATA_USE_ALLOW_NON_COMMERCIAL", "true");
+    vi.stubEnv("DATA_USE_ALLOW_GREY_AREA", "true");
     expect((await getGatedSourceIds()).size).toBe(0);
   });
 
   it("gates only commercialUse:'no' sources when non-commercial is disallowed", async () => {
     vi.stubEnv("DATA_USE_ALLOW_NON_COMMERCIAL", "false");
+    vi.stubEnv("DATA_USE_ALLOW_GREY_AREA", "true");
     expect([...(await getGatedSourceIds())]).toEqual(["nc-src"]);
   });
 
   it("gates only commercialUse:'unknown' sources when grey-area is disallowed", async () => {
     vi.stubEnv("DATA_USE_ALLOW_GREY_AREA", "false");
+    vi.stubEnv("DATA_USE_ALLOW_NON_COMMERCIAL", "true");
     expect([...(await getGatedSourceIds())]).toEqual(["grey-src"]);
   });
 
@@ -148,13 +231,26 @@ describe("getGatedIntegrationIds", () => {
       { id: "none", manifest: { dataSources: [{ sourceId: "e", commercialUse: "yes" }] } },
       { id: "empty", manifest: { dataSources: [] } },
     ]);
+    vi.stubEnv(
+      "DATA_USE_APPROVED_SOURCES",
+      providerSettingsPreview({})
+        .choices.map((c) => c.code)
+        .join(","),
+    );
     expect([...(await getGatedIntegrationIds())]).toEqual(["fully"]);
   });
 
   it("is empty when the policy permits everything", async () => {
+    vi.stubEnv("DATA_USE_ALLOW_NON_COMMERCIAL", "true");
     getAllIntegrationsMock.mockReturnValue([
       { id: "x", manifest: { dataSources: [{ sourceId: "a", commercialUse: "no" }] } },
     ]);
+    vi.stubEnv(
+      "DATA_USE_APPROVED_SOURCES",
+      providerSettingsPreview({})
+        .choices.map((c) => c.code)
+        .join(","),
+    );
     expect((await getGatedIntegrationIds()).size).toBe(0);
   });
 });
@@ -164,12 +260,19 @@ describe("synchronous gated getters (preSerialization hook path)", () => {
     getAllIntegrationsMock.mockReturnValue([
       { id: "i-nc", manifest: { dataSources: [{ sourceId: "nc-src", commercialUse: "no" }] } },
     ]);
+    vi.stubEnv(
+      "DATA_USE_APPROVED_SOURCES",
+      providerSettingsPreview({})
+        .choices.map((c) => c.code)
+        .join(","),
+    );
   });
 
   it("mirrors the async set after a refresh", async () => {
     vi.stubEnv("DATA_USE_ALLOW_NON_COMMERCIAL", "false");
     await refreshDataUsePolicy();
     expect([...getGatedSourceIdsSync()]).toEqual(["nc-src"]);
+    vi.stubEnv("DATA_USE_ALLOW_GREY_AREA", "true");
     expect([...(await getGatedSourceIds())]).toEqual(["nc-src"]);
   });
 
@@ -203,12 +306,12 @@ describe("filterGatedSources", () => {
     expect(filterGatedSources(items, gated)).toEqual([{ id: 1, source: "ocm" }]);
   });
 
-  it("drops array items whose `sources` array is entirely gated, keeps partially-allowed ones", () => {
+  it("drops inseparable mixed aggregates with a gated contributor", () => {
     const items = [
       { id: 1, sources: ["gdacs", "open-meteo"] },
       { id: 2, sources: ["gdacs", "ocm"] },
     ];
-    expect(filterGatedSources(items, gated)).toEqual([{ id: 2, sources: ["gdacs", "ocm"] }]);
+    expect(filterGatedSources(items, gated)).toEqual([]);
   });
 
   // Regression: GeoJSON features carry provenance in `properties.source`. A gated
@@ -298,6 +401,8 @@ describe("road-condition writer policy authority", () => {
     expect((await getRoadConditionsPolicySnapshot()).revision).toBe(first.revision);
   });
   it("states the operator's policy for unclear and non-commercial rights", async () => {
+    vi.stubEnv("DATA_USE_ALLOW_NON_COMMERCIAL", "true");
+    vi.stubEnv("DATA_USE_ALLOW_GREY_AREA", "true");
     expect(await getRoadConditionsPolicySnapshot()).toMatchObject({
       allowGreyArea: true,
       allowNonCommercial: true,
@@ -326,6 +431,12 @@ describe("a failed policy refresh", () => {
         manifest: { dataSources: [{ sourceId: "grey-src", commercialUse: "unknown" }] },
       },
     ]);
+    vi.stubEnv(
+      "DATA_USE_APPROVED_SOURCES",
+      providerSettingsPreview({})
+        .choices.map((c) => c.code)
+        .join(","),
+    );
   });
 
   afterEach(() => {
@@ -365,12 +476,12 @@ describe("a failed policy refresh", () => {
     await refreshDataUsePolicy();
     outage();
     await refreshDataUsePolicy();
-    expect([...getGatedSourceIdsSync()]).toEqual(["nc-src"]);
+    expect([...getGatedSourceIdsSync()].sort()).toEqual(["grey-src", "nc-src"]);
 
     dbRowsMock.mockReset();
     dbRowsMock.mockReturnValue([{ key: "dataUse.allowNonCommercial", value: true }]);
     await refreshDataUsePolicy();
-    expect([...getGatedSourceIdsSync()]).toEqual([]);
+    expect([...getGatedSourceIdsSync()]).toEqual(["grey-src"]);
     expect((await getRoadConditionsPolicySnapshot()).authoritative).toBe(true);
   });
 
@@ -381,7 +492,7 @@ describe("a failed policy refresh", () => {
     outage();
     await refreshDataUsePolicy();
     expect((await getDataUsePolicy()).allowNonCommercial).toBe(true);
-    expect([...getGatedSourceIdsSync()]).toEqual([]);
+    expect([...getGatedSourceIdsSync()].sort()).toEqual(["grey-src", "nc-src"]);
   });
 
   it("excludes both restricted classes, and logs it, when the very first load fails", async () => {
@@ -412,7 +523,7 @@ describe("a failed policy refresh", () => {
     dbRowsMock.mockReset();
     dbRowsMock.mockReturnValue([{ key: "dataUse.allowNonCommercial", value: false }]);
     await fresh.refreshDataUsePolicy();
-    expect([...fresh.getGatedSourceIdsSync()]).toEqual(["nc-src"]);
+    expect([...fresh.getGatedSourceIdsSync()].sort()).toEqual(["grey-src", "nc-src"]);
     expect((await fresh.getRoadConditionsPolicySnapshot()).authoritative).toBe(true);
   });
 
@@ -428,6 +539,6 @@ describe("a failed policy refresh", () => {
       allowNonCommercial: true,
       allowGreyArea: false,
     });
-    expect([...fresh.getGatedSourceIdsSync()]).toEqual(["grey-src"]);
+    expect([...fresh.getGatedSourceIdsSync()].sort()).toEqual(["grey-src", "nc-src"]);
   });
 });

@@ -33,7 +33,7 @@ function harness(label: string, shared = new Map<string, unknown>()) {
   const keys: string[] = [];
   const ctx = createMockIntegrationContext({
     http: fetchFixtureHttpClient((url, init) => globalThis.fetch(url, init)),
-    providerOrder: { geocoding: ["geocoding-maptiler"] },
+    providerOrder: { geocoding: ["geocoding-pelias"] },
     cache: {
       get: async <T>(key: string) => (shared.get(key) as T | undefined) ?? null,
       set: async (key, value) => {
@@ -64,10 +64,12 @@ function harness(label: string, shared = new Map<string, unknown>()) {
     shutdown.push(callback);
   };
   const integration = {
-    id: "geocoding-maptiler",
+    id: "geocoding-pelias",
+    isBuiltIn: true,
+    manifest: { id: "geocoding-pelias" },
     config: { endpoint: `https://${label}.example` },
     resolvedServices: {
-      geocoder: { serviceId: "photon", url: "https://first-service.example", enabled: true },
+      pelias: { serviceId: "pelias", url: "https://first-service.example", enabled: true },
     },
     providers: new Map([["geocoding", [provider]]]),
   };
@@ -157,7 +159,7 @@ describe("geocoding cache ownership", () => {
   it("separates results after a provider's bound service changes", async () => {
     const h = harness("first");
     await h.call();
-    h.integration.resolvedServices.geocoder.url = "https://second-service.example";
+    h.integration.resolvedServices.pelias.url = "https://second-service.example";
     h.autocomplete.mockResolvedValue([{ id: "second", label: "second", type: "poi" }]);
     expect((await h.call())[0]?.id).toBe("second");
     expect(h.keys[0]).not.toBe(h.keys[1]);
@@ -301,7 +303,7 @@ describe("country cache lifecycle", () => {
     clearPlaceLookupCaches();
     expect(await reverseGeocodeCountry(10, 20)).toBe("fr");
     old.resolve(new Response(JSON.stringify({ address: { country_code: "de" } })));
-    expect(await pending).toBe("de");
+    expect(await pending).toBeUndefined();
     expect(await reverseGeocodeCountry(10, 20)).toBe("fr");
     expect(fetch).toHaveBeenCalledTimes(2);
   });
@@ -350,8 +352,9 @@ describe("country cache lifecycle", () => {
       reverseGeocode: async () => null,
     };
     const ctx = createMockIntegrationContext({
+      requiredServices: { nominatim: "https://nominatim.test" },
       http: fetchFixtureHttpClient((url, init) => globalThis.fetch(url, init)),
-      providerOrder: { geocoding: ["geocoding-maptiler"] },
+      providerOrder: { geocoding: ["geocoding-pelias"] },
       cache: {
         get: async () => null,
         set: async () => undefined,
@@ -360,7 +363,7 @@ describe("country cache lifecycle", () => {
       },
     });
     const integrations = [
-      { id: "geocoding-maptiler", providers: new Map([["geocoding", [provider]]]) },
+      { id: "geocoding-pelias", providers: new Map([["geocoding", [provider]]]) },
     ] as unknown as ReturnType<HostIntegrationContext["getIntegrationsByDomain"]>;
     ctx.getIntegrationsByDomain = () => integrations;
     setup(ctx);
@@ -389,8 +392,11 @@ describe("country cache lifecycle", () => {
       }),
     );
     const failed = await call();
-    expect(failed.header).toHaveBeenCalledWith("Cache-Control", "no-cache");
-    expect(failed.send).toHaveBeenCalledWith({ countryCode: null });
+    expect(failed.header).toHaveBeenCalledWith("Cache-Control", "no-store");
+    expect(failed.status).toHaveBeenCalledWith(503);
+    expect(failed.send).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "GEOCODING_UNAVAILABLE" }),
+    );
 
     clearPlaceLookupCaches();
     vi.stubGlobal(
@@ -398,7 +404,7 @@ describe("country cache lifecycle", () => {
       vi.fn(async () => new Response(JSON.stringify({ address: {} }))),
     );
     const openSea = await call();
-    expect(openSea.header).toHaveBeenCalledWith("Cache-Control", "public, max-age=86400");
+    expect(openSea.header).toHaveBeenCalledWith("Cache-Control", "no-store");
     expect(openSea.send).toHaveBeenCalledWith({ countryCode: null });
   });
 });

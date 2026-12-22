@@ -1,0 +1,190 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { isDemoEngineUrl, providerHostname } from "@openmapx/core/utils/platform-endpoints";
+
+import { localOrLink, paidOperation } from "./provider-policy";
+
+interface Access {
+  revision: string;
+  ready: boolean;
+  localOnly: boolean;
+  denied: ReadonlySet<string>;
+  approved: ReadonlySet<string>;
+  blocked: ReadonlySet<string>;
+  enabled: ReadonlySet<string>;
+}
+
+// Installed by the application before discovery. Keep the transport independent
+// of the registry which constructs it. Standalone clients own their own policy.
+let current: (() => Access) | undefined;
+const requestScope = new AsyncLocalStorage<string>();
+// Managed service selection can change without restarting the API.
+let serviceIdentity = "";
+export function setProviderServices(ids: Iterable<string>) {
+  serviceIdentity = [...ids].sort().join(",");
+}
+export function providerServices() {
+  return serviceIdentity;
+}
+let refresh: (() => Promise<void>) | undefined;
+export async function revalidateProviderAccess() {
+  await refresh?.();
+}
+export function installProviderAccess(read: () => Access, validate?: () => Promise<void>) {
+  refresh = validate;
+  current = read;
+  return () => {
+    if (current === read) {
+      current = undefined;
+      refresh = undefined;
+    }
+  };
+}
+export function providerNamespace() {
+  return requestScope.getStore() ?? current?.().revision ?? "";
+}
+export function enterProviderRequest(next: () => void) {
+  requestScope.run(providerNamespace(), next);
+}
+export function inProviderRequest() {
+  return requestScope.getStore() !== undefined;
+}
+export function policyChanged() {
+  return !!current && current().revision !== providerNamespace();
+}
+export function integrationBlocked(id: string) {
+  return current?.().blocked.has(id) ?? false;
+}
+export function providerActive(id: string) {
+  if (!current) return true;
+  const s = current();
+  return s.ready && !s.localOnly && !policyChanged() && !s.blocked.has(id) && s.enabled.has(id);
+}
+export function hostedSourceAllowed(source: string, explicit = false) {
+  if (!current) return true;
+  const s = current();
+  return (
+    s.ready &&
+    !s.localOnly &&
+    !policyChanged() &&
+    !s.denied.has(source) &&
+    (!explicit || s.approved.has(source))
+  );
+}
+export function providerPolicyInstalled() {
+  return !!current;
+}
+
+type Source = { sourceId: string; url?: string; endUserExposure?: string };
+const transitPaths: Record<string, readonly string[]> = {
+  "geocoding-motis": ["/api/v1/geocode", "/api/v1/reverse-geocode"],
+  "transit-motis": [
+    "/api/v6/plan",
+    "/api/v6/refresh-itinerary",
+    "/api/v6/stoptimes",
+    "/api/v6/trip",
+    "/api/v6/stop",
+    "/api/v6/map/stops",
+    "/api/v1/map/stops",
+    "/api/v1/geocode",
+    "/api/v1/reverse-geocode",
+  ],
+  "live-transit-motis": [
+    "/api/v6/map/trips",
+    "/api/v6/map/stops",
+    "/api/v6/stoptimes",
+    "/api/v6/trip",
+  ],
+  "bike-sharing": ["/api/v1/rentals"],
+  "car-sharing": ["/api/v1/rentals"],
+  "scooter-sharing": ["/api/v1/rentals"],
+};
+const productOrigins: Record<string, readonly string[]> = {
+  openweathermap: ["api.openweathermap.org", "tile.openweathermap.org"],
+  "bright-sky": ["api.brightsky.dev"],
+  mangrove: ["api.mangrove.reviews"],
+  liteapi: ["api.liteapi.travel"],
+  rainviewer: ["api.rainviewer.com", "tilecache.rainviewer.com"],
+  "nasa-gibs": ["gibs.earthdata.nasa.gov"],
+  flickr: ["www.flickr.com", "api.flickr.com"],
+  panoramax: ["api.panoramax.xyz", "panoramax.openstreetmap.fr"],
+  wikimedia: ["commons.wikimedia.org"],
+  "wikimedia-commons": ["commons.wikimedia.org"],
+  wikidata: ["www.wikidata.org", "query.wikidata.org"],
+  mapillary: ["graph.mapillary.com", "tiles.mapillary.com"],
+  tomtom: ["api.tomtom.com"],
+};
+export function allowProviderRequest(
+  id: string,
+  url: URL,
+  sources: readonly Source[],
+  managed: boolean,
+) {
+  if (!current) return true;
+  const s = current();
+  if (policyChanged()) return false;
+  const host = providerHostname(url);
+  const matches = (domain: string) => host === domain || host.endsWith(`.${domain}`);
+  if (isDemoEngineUrl(url.href) || matches("tile.openstreetmap.org") || matches("stadiamaps.com"))
+    return false;
+  if (url.username || url.password || url.hash) return false;
+  if (matches("transitous.org"))
+    return (
+      sources.some((ds) => ds.sourceId === "transitous") &&
+      hostedSourceAllowed("transitous", true) &&
+      url.origin === "https://api.transitous.org" &&
+      transitPaths[id]?.includes(url.pathname) === true
+    );
+  if (matches("overpass.ch")) {
+    const operation = paidOperation(id);
+    return (
+      !!operation &&
+      operation.paths.some((path) => path === url.pathname) &&
+      sources.some((ds) => ds.sourceId === operation.source) &&
+      url.origin === "https://api.overpass.ch" &&
+      hostedSourceAllowed(operation.source, true)
+    );
+  }
+  if (matches("maptiler.com"))
+    return (
+      id === "geocoding-maptiler" &&
+      url.origin === "https://api.maptiler.com" &&
+      /^\/geocoding\/[^/]+\.json$/.test(url.pathname) &&
+      sources.some((ds) => ds.sourceId === "maptiler") &&
+      hostedSourceAllowed("maptiler", true)
+    );
+  // The signed-in review attachment flow uses a separate multipart endpoint.
+  // Neither approval for the signer nor a managed binding grants upload access.
+  if (host === "upload.mangrove.reviews")
+    return (
+      id === "reviews-mangrove" &&
+      url.href === "https://upload.mangrove.reviews/" &&
+      providerActive(id) &&
+      sources.some((ds) => ds.sourceId === "mangrove") &&
+      hostedSourceAllowed("mangrove", true)
+    );
+  if (managed) return true;
+  if (!s.ready || s.localOnly || s.blocked.has(id)) return false;
+  if (url.protocol !== "https:" || url.port || url.hostname !== host) return false;
+  // Link destinations, local data credits and unknown origins do not authorize
+  // a server lookup. Shared API hosts need an explicit product mapping.
+  if (
+    id === "hotels" &&
+    !(host === "api.liteapi.travel" && url.pathname.startsWith("/v3.0/")) &&
+    !(host === "www.wikidata.org" && /^\/wiki\/Special:EntityData\/Q\d+\.json$/.test(url.pathname))
+  )
+    return false;
+  if (
+    host === "tiles.mapillary.com" &&
+    (id !== "street-level-imagery-mapillary" ||
+      !/^\/maps\/vtp\/mly1_public\/2\/\d+\/\d+\/\d+$/.test(url.pathname))
+  )
+    return false;
+  const known = sources.filter((ds) => {
+    if (localOrLink({ id }, ds)) return false;
+    const reviewed = productOrigins[ds.sourceId];
+    if (reviewed) return reviewed.includes(host);
+    const origin = ds.url && URL.parse(ds.url)?.origin;
+    return !!origin && origin === url.origin;
+  });
+  return known.length > 0 && known.every((ds) => hostedSourceAllowed(ds.sourceId, true));
+}

@@ -50,12 +50,6 @@
         "title": "LiteAPI default rate currency",
         "description": "ISO-4217 currency used to preset the rate controls and request LiteAPI rates (e.g. EUR, USD). Users can change the currency per request in the panel. Only used when a LiteAPI key is set.",
         "default": "EUR"
-      },
-      "enableTypeaheadResolvers": {
-        "type": "boolean",
-        "title": "Enable typeahead hotel-id resolvers",
-        "description": "When on (default), id-only OTAs may resolve an exact-hotel link via the OTA's own typeahead endpoint (currently Trip.com only) in addition to the always-on Wikidata source. Turn off to use only the clean Wikidata ids.",
-        "default": true
       }
     }
   },
@@ -253,6 +247,38 @@
           {
             "text": "Proprietary (commercial API)",
             "url": "https://www.liteapi.travel/terms/"
+          }
+        ]
+      }
+    },
+    {
+      "sourceId": "wikidata",
+      "name": "Wikidata",
+      "url": "https://www.wikidata.org/",
+      "commercialUse": "yes",
+      "providerCountry": "US",
+      "providerPrivacyUrl": "https://foundation.wikimedia.org/wiki/Policy:Privacy_policy",
+      "endUserExposure": "server-only",
+      "personalData": false,
+      "cookies": false,
+      "dpaAvailable": false,
+      "licensing": {
+        "version": 1,
+        "bindings": [
+          {
+            "scope": "data",
+            "subject": "Wikidata material",
+            "license": {
+              "kind": "spdx",
+              "expression": "CC0-1.0",
+              "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+            }
+          }
+        ],
+        "declarations": [
+          {
+            "text": "CC0-1.0",
+            "url": "https://www.wikidata.org/wiki/Wikidata:Licensing"
           }
         ]
       }

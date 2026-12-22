@@ -8,8 +8,9 @@ import { createOsrmService } from "./provider.js";
 
 export function setup(ctx: IntegrationContext): void {
   const endpoint = ctx.resolvePlatformEndpoint("osrm");
-  const managed = endpoint?.source === "service";
-  const osrmService = createOsrmService(ctx.http, endpoint?.url);
+  if (!endpoint) return;
+  const managed = endpoint.source === "service";
+  const osrmService = createOsrmService(ctx.http, endpoint.url);
 
   ctx.registerRoutingProvider(
     withRoutingContributors(

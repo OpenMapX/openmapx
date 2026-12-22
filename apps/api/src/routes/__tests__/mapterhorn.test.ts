@@ -1,6 +1,8 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+// Exercise the transport boundaries separately from real eligibility denials.
+vi.mock("../../utils/map-settings.js", () => ({ terrainPolicy: { available: true } }));
 let app: FastifyInstance;
 
 beforeAll(async () => {

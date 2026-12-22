@@ -28,6 +28,12 @@ import {
 } from "./recentMapDataCache";
 import { MANGROVE_SIGNER_STORAGE_KEYS } from "./signOutStorage";
 
+// Exercise the scheduling machinery with synthetic eligible records. No current
+// provider result has the offline rights required by the production predicate.
+vi.mock("./recentMapDataCache", async (original) => ({
+  ...(await original<typeof import("./recentMapDataCache")>()),
+  isRecentMapDataQueryKey: (key: readonly unknown[]) => key[0] === "place" || key[0] === "weather",
+}));
 vi.mock("./idbStore", () => ({ idbDelete: vi.fn(async () => {}), idbGet: vi.fn() }));
 
 const cleanups: Array<() => void> = [];

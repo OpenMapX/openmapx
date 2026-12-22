@@ -29,6 +29,7 @@ import { ensureComposeImages } from "../lib/image-acquisition";
 import { loadInfraEnv } from "../lib/infra-env";
 import { log } from "../lib/output";
 import { repoPaths } from "../lib/paths";
+import { requireProviderBaseline } from "../lib/provider-baseline";
 import { releaseResolutionDocker } from "../lib/release";
 import {
   liveRestoreRecord,
@@ -300,6 +301,7 @@ export function assertCompatibleSchema(
   when: number | undefined,
   head: coreServices.ReleaseDatabaseMigrationHead,
 ): void {
+  requireProviderBaseline(when, head.when);
   if (when !== undefined && when > head.when)
     throw new Error(
       `The backup database migration ${when} is newer than the selected release's ${head.tag} (${head.when}). On the source host apply a compatible release and take a new backup, or restore the database manually with a compatible release.`,

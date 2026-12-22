@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { TTL as TTL_POLICY } from "@openmapx/mobility-core/policy";
 import { redis } from "../redis.js";
+import { policyChanged, providerNamespace } from "../services/provider-access";
 
 // Types
 
@@ -46,6 +47,8 @@ export async function withCacheStatus<T>(
     ttlFor?: (value: T) => number;
   },
 ): Promise<CacheResult<T>> {
+  const revision = providerNamespace();
+  key += revision;
   const cached = await cacheGet<T>(key);
   if (cached !== null) {
     return { data: cached, status: "HIT" };
@@ -57,7 +60,7 @@ export async function withCacheStatus<T>(
     try {
       return { data: await existing, status: "MISS" };
     } catch (err) {
-      if (opts?.staleOnError) {
+      if (opts?.staleOnError && revision === providerNamespace() && !policyChanged()) {
         const stale = await cacheGet<T>(`stale:${key}`);
         if (stale !== null) return { data: stale, status: "STALE" };
       }
@@ -67,9 +70,11 @@ export async function withCacheStatus<T>(
 
   const promise = (async () => {
     const result = await fn();
+    if (policyChanged() || revision !== providerNamespace())
+      throw new Error("Provider policy changed");
     const ttl = opts?.ttlFor ? opts.ttlFor(result) : ttlSeconds;
     await cacheSet(key, result, ttl);
-    if (opts?.staleOnError) {
+    if (opts?.staleOnError && revision === providerNamespace() && !policyChanged()) {
       await cacheSet(`stale:${key}`, result, ttl * 3);
     }
     return result;
@@ -81,7 +86,7 @@ export async function withCacheStatus<T>(
     const data = await promise;
     return { data, status: "MISS" };
   } catch (err) {
-    if (opts?.staleOnError) {
+    if (opts?.staleOnError && revision === providerNamespace() && !policyChanged()) {
       const stale = await cacheGet<T>(`stale:${key}`);
       if (stale !== null) {
         return { data: stale, status: "STALE" };

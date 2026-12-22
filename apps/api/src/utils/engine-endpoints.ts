@@ -1,8 +1,10 @@
 import { isIP } from "node:net";
 import { engineAddressClass } from "@openmapx/core/http/safe-download";
 import {
+  isControlledEngineUrl,
+  isDemoEngineUrl,
   isPlatformEndpointId,
-  PLATFORM_ENDPOINTS,
+  providerHostname,
   resolvePlatformEndpoint,
 } from "@openmapx/core/utils/platform-endpoints";
 import {
@@ -13,8 +15,9 @@ import {
 
 // Only literal LAN addresses can opt out of TLS. Never infer trust from a DNS suffix.
 export function engineUrlError(value: string): string | null {
+  if (isDemoEngineUrl(value)) return "Public demo engines are unavailable.";
   const url = URL.parse(value);
-  if (!url || url.username || url.password || url.hostname.includes("*"))
+  if (!url || url.username || url.password || url.hostname.includes("*") || /[?#\\]/.test(value))
     return "Invalid engine endpoint. Remove URL credentials and use Endpoint authorization.";
   const host = url.hostname.replace(/^\[|\]$/g, "");
   const address = isIP(host) ? engineAddressClass(host) : undefined;
@@ -55,7 +58,7 @@ type ActiveIntegration = EngineIntegration & {
 };
 /** The public service and this integration's configured hosted replacement. */
 export function isTransitousDestination(url: URL, hostedOrigin: string | undefined) {
-  const host = url.hostname.replace(/\.+$/, "");
+  const host = providerHostname(url);
   return (
     host === "transitous.org" || host.endsWith(".transitous.org") || url.origin === hostedOrigin
   );
@@ -87,6 +90,9 @@ export function resolveEngine(
       id,
       env,
     );
+    // A hosted primary is a separate, persistent choice. A missing local
+    // service, outage or empty answer never switches recipients.
+    if (id === "motis" && integration.hostedTransitousAllowed === true) return null;
     if (integration.hostedTransitousAllowed === false) {
       if (id === "transitous") return null;
       if (id === "motis" && endpoint) {
@@ -100,6 +106,11 @@ export function resolveEngine(
   const local = service(id);
   if (local?.enabled) return { url: local.url, source: "service" as const };
   const url = integration.config.endpoint;
+  if (
+    id === "brouter" &&
+    (typeof url !== "string" || !isControlledEngineUrl(url, integration.config.controlledEndpoint))
+  )
+    return null;
   if (typeof url === "string" && url.trim()) return { url: url.trim(), source: "setting" as const };
   return null;
 }
@@ -130,6 +141,11 @@ export function requiredCredentials<T extends { key: string }>(
   if (!integration.isBuiltIn) return credentials;
   return credentials.filter(({ key }) => {
     if (key === "endpointAuthorization") return false;
+    if (key === "overpassChKey")
+      return (
+        integration.config.overpassChMode === "primary" &&
+        integration.config.overpassChPlan === "paid-approved"
+      );
     if (key === "apiKey" && integration.id === "routing-valhalla") {
       // Inspect the selected URL before the runtime filters out keyless Stadia.
       const service = integration.resolvedServices?.valhalla;
@@ -173,8 +189,14 @@ export function engineConfigurationError(
 export function isPublicEngineOrigin(id: string, url: string) {
   // Explicit hosted URLs still get public DNS checks and no private engine token.
   if (id === "valhalla" && isStadiaValhalla(url)) return true;
-  const fallback = isPlatformEndpointId(id) && PLATFORM_ENDPOINTS[id].publicDefault;
-  return !!fallback && URL.parse(url)?.origin === new URL(fallback).origin;
+  const host = providerHostname(URL.parse(url));
+  return (
+    isDemoEngineUrl(url) ||
+    (!!host &&
+      ["overpass.ch", "transitous.org", "maptiler.com", "stadiamaps.com"].some(
+        (domain) => host === domain || host.endsWith(`.${domain}`),
+      ))
+  );
 }
 
 // One secret belongs to the engine, never to the independent Transitous fallback.

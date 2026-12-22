@@ -60,7 +60,7 @@ export const winterSportsRoute: FastifyPluginAsync = async (fastify) => {
           return fetchWinterSportsFeatures(rs, rw, rn, re);
         });
 
-        reply.header("Cache-Control", "public, max-age=3600");
+        reply.header("Cache-Control", "private, no-store");
         reply.header("X-Cache", status);
         return data;
       } catch (error) {

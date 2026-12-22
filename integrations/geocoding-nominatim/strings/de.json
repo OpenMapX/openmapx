@@ -8,7 +8,7 @@
       "dataReceived": "Ortsnamen, Adressen, Koordinaten und gegebenenfalls OpenStreetMap-Kennungen"
     },
     "nominatim": {
-      "purpose": "Suche, Autovervollständigung und Rückwärtsgeokodierung bei deaktiviertem geors. Anfragen gehen an den lokalen, konfigurierten oder öffentlichen Nominatim-Server.",
+      "purpose": "Suche, Autovervollständigung und Rückwärtsgeokodierung über einen lokalen oder vom Betreiber kontrollierten Nominatim-Server.",
       "dataSent": "Suchtext oder Koordinaten (Breitengrad, Längengrad), Ergebnislimit, Sprache",
       "dataReceived": "Ergebnisse mit OSM-Typ/ID, Anzeigename, Koordinaten, Klasse/Typ, Wichtigkeitsbewertung; strukturierte Adresse für Rückwärts"
     }

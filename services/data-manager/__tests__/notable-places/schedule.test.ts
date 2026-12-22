@@ -104,22 +104,25 @@ describe("notable-places schedule", () => {
     expect(build).toHaveBeenCalledTimes(1);
   });
 
-  it("fetches nothing when the operator turned the refresh off", async () => {
-    const build = vi.fn();
-    const schedule = scheduleNotablePlaces({
-      sql: fakeSql(false),
-      runtimeState: createNotablePlacesRuntimeState(),
-      operationLock: lock,
-      logger,
-      cronExpression: "off",
-      runOwned: async () => {
-        await build();
-      },
-    });
-    await schedule.buildIfMissingOrOutdated();
-    schedule.stop();
-    expect(build).not.toHaveBeenCalled();
-  });
+  it.each(["off", "", "  "])(
+    "does not bootstrap without an enabled schedule (%j)",
+    async (cronExpression) => {
+      const build = vi.fn();
+      const schedule = scheduleNotablePlaces({
+        sql: fakeSql(false),
+        runtimeState: createNotablePlacesRuntimeState(),
+        operationLock: lock,
+        logger,
+        cronExpression,
+        runOwned: async () => {
+          await build();
+        },
+      });
+      await schedule.buildIfMissingOrOutdated();
+      schedule.stop();
+      expect(build).not.toHaveBeenCalled();
+    },
+  );
 
   it("logs a failed build instead of throwing, keeping the old snapshot", async () => {
     const build = vi.fn(async () => {

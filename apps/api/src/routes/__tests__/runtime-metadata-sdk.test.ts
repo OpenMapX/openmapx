@@ -6,7 +6,7 @@ import type {
   IntegrationsResponse,
 } from "@openmapx/core/api-contracts";
 import { getApiCapabilities, getApiIntegrations } from "@openmapx/core/api-sdk";
-import type { LoadedIntegration } from "@openmapx/integration-framework";
+import { type LoadedIntegration, setPhotonServices } from "@openmapx/integration-framework";
 import { sharedStrings } from "@openmapx/integration-framework/strings";
 import type { LicenseDescriptor } from "@openmapx/mobility-core/licensing";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -16,7 +16,10 @@ const runtime = vi.hoisted(() => ({
   integrations: [] as LoadedIntegration[],
   healthy: new Set<string>(),
 }));
-vi.mock("../../integration-host.js", () => ({ getAllIntegrations: () => runtime.integrations }));
+vi.mock("../../integration-host.js", () => ({
+  getAllIntegrations: () => runtime.integrations,
+  getProviderOrder: () => ["geocoding-photon"],
+}));
 vi.mock("../../services/integration-health.js", () => ({
   isIntegrationHealthy: (id: string) => runtime.healthy.has(id),
 }));
@@ -259,7 +262,42 @@ async function boundary(
 }
 
 describe("producer → Fastify JSON → generated runtime metadata SDK", () => {
-  it("decodes complete capabilities including disabled services and the public cache policy", async () => {
+  it("discloses active Tachyon inventory and the named action without account data", async () => {
+    const { client, wire } = await boundary();
+    runtime.integrations.push({
+      ...richIntegration(),
+      id: "geocoding-photon",
+      config: {
+        overpassChMode: "manual",
+        overpassChPlan: "paid-approved",
+        overpassChKey: "private-sdk-key",
+      },
+    });
+    const snapshot = {
+      photon: null,
+      tachyon: "http://tachyon.test",
+      tachyonCoverage: { countries: ["DE"], towns: true },
+    };
+    try {
+      setPhotonServices({ ...snapshot, validUntilMs: Date.now() + 60_000 });
+      expect((await getApiCapabilities({ client })).data.features.search).toEqual({
+        tachyon: true,
+        countries: ["DE"],
+        towns: true,
+        online: "overpass.ch",
+      });
+      expect(wire[0]?.body).not.toContain("private-sdk-");
+      setPhotonServices({ ...snapshot, validUntilMs: 0 });
+      expect((await getApiCapabilities({ client })).data.features.search).toEqual({
+        tachyon: true,
+        online: "overpass.ch",
+      });
+    } finally {
+      setPhotonServices(null);
+    }
+  });
+
+  it("decodes complete capabilities including disabled services and disables shared caching", async () => {
     const { client, wire } = await boundary();
     const response = await getApiCapabilities({ client });
     expect(response.status).toBe(200);
@@ -276,7 +314,7 @@ describe("producer → Fastify JSON → generated runtime metadata SDK", () => {
       },
       features: { osmContributions: false, elevationSampling: expect.any(Boolean) },
     });
-    expect(response.headers.get("cache-control")).toBe("public, max-age=60");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(wire[0]?.body).not.toContain("private-sdk-");
     expect(wire[0]?.body).not.toContain("configured");
   });

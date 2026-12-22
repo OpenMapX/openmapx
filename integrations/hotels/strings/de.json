@@ -26,6 +26,11 @@
       "purpose": "Aktueller niedrigster Übernachtungspreis für das Hotel (nur wenn ein LiteAPI-Schlüssel des Betreibers konfiguriert ist)",
       "dataSent": "Standortkoordinaten, Suchradius, An- und Abreisedatum, Belegung, Währung, Nationalität des Gastes sowie der API-Schlüssel des Betreibers — serverseitig von OpenMapX übermittelt, niemals aus Ihrem Browser",
       "dataReceived": "Nahegelegene Hotelkandidaten mit Namen und Koordinaten sowie der niedrigste verfügbare Übernachtungspreis, Gesamtpreis, Währung und Stornierbarkeit für das zugeordnete Hotel"
+    },
+    "wikidata": {
+      "purpose": "Direkte Buchungslinks ermitteln",
+      "dataSent": "Wikidata-Objektkennung",
+      "dataReceived": "Hotel-IDs"
     }
   }
 }

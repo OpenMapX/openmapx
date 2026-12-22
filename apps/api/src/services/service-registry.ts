@@ -1,18 +1,15 @@
 import { join } from "node:path";
 import { findRepoRoot, services } from "@openmapx/core/server";
 import { parseOsmQueryEngineSeed } from "@openmapx/core/utils/platform-endpoints";
-import {
-  GEORS_URL,
-  setNominatimServices,
-  setPhotonServices,
-} from "@openmapx/integration-framework";
+import { GEORS_URL, setNominatimServices } from "@openmapx/integration-framework";
 import { readCommunityServices } from "./community-service-inventory";
-
 import {
   loadOsmQuerySettings,
   recomputeOsmQueryEngineState,
   setOsmQueryRegistryReader,
 } from "./osm-query-engine-state";
+import { setProviderServices } from "./provider-access";
+import { selectSearchEngines } from "./search-readiness";
 
 const {
   APPLIED_SERVICES_ENV,
@@ -204,6 +201,7 @@ class ApiServiceRegistry extends ServiceRegistry {
     const ids = new Set(enabledIds);
     appliedIds = ids;
     super.applyEnabledIds(ids);
+    setProviderServices(ids);
     const selected = ids.has("geors");
     const verified = selectionSource !== "seed" && !selectionWarning;
     const available = this.get("geors")?.isBuiltIn && serviceUrl("geors") === GEORS_URL;
@@ -211,7 +209,13 @@ class ApiServiceRegistry extends ServiceRegistry {
       geors: !verified || (selected && !available) ? "blocked" : selected ? "enabled" : "off",
       nominatim: serviceUrl("nominatim"),
     });
-    setPhotonServices({ photon: serviceUrl("photon"), tachyon: serviceUrl("tachyon") });
+    selectSearchEngines(
+      {
+        photon: this.get("photon")?.isBuiltIn ? serviceUrl("photon") : null,
+        tachyon: this.get("tachyon")?.isBuiltIn ? serviceUrl("tachyon") : null,
+      },
+      verified,
+    );
     recomputeOsmQueryEngineState();
   }
 }

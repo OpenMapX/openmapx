@@ -1,9 +1,5 @@
 import { USER_AGENT } from "@openmapx/core";
-import {
-  captureCacheWriter,
-  type HttpClient,
-  type IntegrationContext,
-} from "@openmapx/integration-framework";
+import type { HttpClient, IntegrationContext } from "@openmapx/integration-framework";
 import {
   createTileProxyHandler,
   createUpstreamImageHandler,
@@ -20,8 +16,6 @@ const GIBS_LAYER_BY_ID = new Map<GibsLayerId, (typeof GIBS_LAYERS)[number]>(
 );
 const GIBS_ID_TO_KEY = new Map(GIBS_LAYERS.map((l) => [l.identifier, l.id]));
 
-const CAPABILITIES_CACHE_KEY = "satellite:capabilities";
-const CAPABILITIES_CACHE_TTL = 21_600; // 6 hours
 const CAPABILITIES_URL =
   "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/wmts.cgi?SERVICE=WMTS&request=GetCapabilities";
 
@@ -100,30 +94,21 @@ async function fetchAndParseCapabilities(http: HttpClient): Promise<Capabilities
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function setup(ctx: IntegrationContext): void {
-  // Pre-warm capabilities cache on startup
-  captureCacheWriter(ctx.cache)
-    .then(async (writer) =>
-      writer.set(
-        CAPABILITIES_CACHE_KEY,
-        await fetchAndParseCapabilities(ctx.http),
-        CAPABILITIES_CACHE_TTL,
-      ),
-    )
-    .catch(() => {});
-
+  // Scope coalescing to this live integration generation. Acquiring metadata
+  // is a user-triggered display operation, never a setup or health probe.
+  let pending: Promise<Capabilities> | undefined;
   ctx.registerRoute("GET", "/capabilities", async (_req, reply) => {
-    const cached = await ctx.cache.get<Capabilities>(CAPABILITIES_CACHE_KEY);
-    if (cached) {
-      reply.header("Cache-Control", "public, max-age=3600");
-      reply.send(cached);
-      return;
-    }
-
+    reply.header("Cache-Control", "no-store");
+    const allowed = async () => (await ctx.getDisallowedSourceIds?.())?.has("nasa-gibs") === false;
+    const denied = () =>
+      reply.status(503).send({ error: "Satellite data unavailable", code: "SOURCE_UNAVAILABLE" });
     try {
-      const writer = await captureCacheWriter(ctx.cache);
-      const capabilities = await fetchAndParseCapabilities(ctx.http);
-      await writer.set(CAPABILITIES_CACHE_KEY, capabilities, CAPABILITIES_CACHE_TTL);
-      reply.header("Cache-Control", "public, max-age=3600");
+      if (!(await allowed())) return denied();
+      pending ??= fetchAndParseCapabilities(ctx.http).finally(() => {
+        pending = undefined;
+      });
+      const capabilities = await pending;
+      if (!(await allowed())) return denied();
       reply.send(capabilities);
     } catch {
       reply.status(502).send({ error: "GetCapabilities unavailable" });
@@ -143,7 +128,7 @@ export function setup(ctx: IntegrationContext): void {
       maxBytes: 2 * 1024 * 1024,
       timeoutMs: FETCH_TIMEOUT_MS,
       fallbackContentType: "image/png",
-      cacheControl: "public, max-age=604800, s-maxage=604800",
+      cacheControl: "no-store",
     }),
   );
 
@@ -166,11 +151,7 @@ export function setup(ctx: IntegrationContext): void {
         GIBS_LAYER_BY_ID.get(params.layerId as GibsLayerId)?.format === "jpg"
           ? "image/jpeg"
           : "image/png",
-      cacheControl: ({ params }) => {
-        const today = new Date().toISOString().slice(0, 10);
-        const maxAge = (params.date ?? "") < today ? 86400 : 3600;
-        return `public, max-age=${maxAge}, s-maxage=${maxAge}`;
-      },
+      cacheControl: "no-store",
     }),
     { rateLimitTier: "tile" },
   );

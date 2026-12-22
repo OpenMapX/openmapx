@@ -1,4 +1,6 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { lookupByCoords, lookupByNameAndCoords } from "@integrations/geocoding/place-lookup";
+import { projectPhotos } from "@integrations/photos/media";
 import { disallowedPhotoIntegrationIds } from "@integrations/photos/orchestrator";
 import {
   buildPlaceDetailsRequest,
@@ -29,6 +31,7 @@ import {
   photoProviderHost,
   placeEnrichQueue,
 } from "../services/place-details/enrichment.js";
+import { providerNamespace } from "../services/provider-access";
 import { isWorkAdmissionError, type WorkAdmissionError } from "../utils/bounded-work-queue.js";
 import { cacheGet, hashKey, TTL, withCache } from "../utils/cache.js";
 import { requestNetworkKey } from "../utils/rate-limit.js";
@@ -75,6 +78,7 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
         const results = await Promise.all(
           body.places.map((place) => enrichCard(place, body.lang, request)),
         );
+        reply.header("Cache-Control", "private, no-store");
         return { results } satisfies CategoryCardEnrichmentResponse;
       } finally {
         disconnect.dispose();
@@ -303,16 +307,18 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
           );
         // Cached details never enter the queue. A miss is admitted against the
         // global and per-network budget, and equal requests share one execution.
+        const workKey = cacheKey + providerNamespace();
         const result =
-          (local ? null : await cacheGet<Place>(cacheKey)) ??
+          (local ? null : await cacheGet<Place>(workKey)) ??
           (await placeEnrichQueue.run(
             {
-              key: cacheKey,
+              key: workKey,
               client: requestNetworkKey(req),
               deadlineAt: Date.now() + PLACE_DETAIL_DEADLINE_MS,
               signal: waiting,
             },
-            resolveAndEnrich,
+            // A previous request can release the queue slot from a different policy scope.
+            AsyncLocalStorage.bind(resolveAndEnrich),
           ));
         const openingHoursInfo = await currentOpeningHoursInfo(result.openingHours, {
           lat: result.coordinates[1],
@@ -325,7 +331,7 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
           : undefined;
         const current = { ...result, openingHoursInfo, openingHoursSource };
         return current.photos
-          ? { ...current, photos: current.photos.filter(isDisplayablePhoto) }
+          ? { ...current, photos: projectPhotos(current.photos).filter(isDisplayablePhoto) }
           : current;
       } catch (err) {
         if (isWorkAdmissionError(err)) {

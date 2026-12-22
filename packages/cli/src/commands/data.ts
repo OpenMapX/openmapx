@@ -41,7 +41,7 @@ import { activeWorld, manageWorld, worldFile, worldHealth, worldState } from "..
 import { availableBytes, resolvePlanetRelease } from "../lib/openfreemap-download";
 import { formatBytes, log, routeLogsToStderr, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
-import { changeTachyon, tachyonStatus } from "../lib/tachyon";
+import { changeTachyon, tachyonStatus, withTachyonWriter } from "../lib/tachyon";
 import { generateTransitousApiKeys } from "../lib/transitous-api-keys";
 import { registerValhallaActivation } from "../lib/valhalla-activation";
 import { renderComposeForRepo } from "./compose";
@@ -330,11 +330,7 @@ export function registerDataCommands(program: Command): void {
       try {
         const run = () => changeTachyon(repoPaths().infraDir, action, indexes, options.dryRun);
         if (options.dryRun) await run();
-        else
-          await withHostTargets(
-            { kind: "data.tachyon." + action, targets: ["tachyon"], budgetMs: 24 * 3600_000 },
-            run,
-          );
+        else await withTachyonWriter(repoPaths().infraDir, action, run);
       } catch (error) {
         log.err((error as Error).message);
         completeCliCommand(1);

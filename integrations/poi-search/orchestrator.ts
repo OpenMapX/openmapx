@@ -154,7 +154,7 @@ async function runWithShrink(
       signal?.throwIfAborted();
       return {
         results: outcome.results,
-        partial: attempt > 0,
+        partial: attempt > 0 || ("partial" in outcome && outcome.partial === true),
         truncated: outcome.truncated ?? false,
       };
     } catch (err) {
@@ -382,7 +382,18 @@ export function createPoiSearchOrchestrator(ctx: HostIntegrationContext) {
 
     const full = await runFilter(filter);
     // Enough exact matches, or no attribute predicates to drop — return as-is.
-    if (full.results.length >= RELAX_MIN_RESULTS || (filter.require?.length ?? 0) === 0) {
+    if (
+      ctx
+        .getIntegrationsByDomain("poi-search")
+        .some(
+          (entry) =>
+            entry.id === "poi-overpass" &&
+            entry.config?.overpassChMode &&
+            entry.config.overpassChMode !== "off",
+        ) ||
+      full.results.length >= RELAX_MIN_RESULTS ||
+      (filter.require?.length ?? 0) === 0
+    ) {
       return { ...finalize(full, bbox), relaxed: [] };
     }
 

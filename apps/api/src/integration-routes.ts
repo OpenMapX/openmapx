@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { Transform } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import {
   httpError,
   type LoadedIntegration,
@@ -10,6 +10,7 @@ import {
 } from "@openmapx/integration-framework";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { RateLimitTiers } from "./server-wiring";
+import { policyChanged, providerPolicyInstalled } from "./services/provider-access";
 import { requestNetworkKey } from "./utils/rate-limit";
 import { requireAuth } from "./utils/require-auth";
 
@@ -389,6 +390,29 @@ export function registerIntegrationRouteDispatcher(
     const routeParams = decodeParams(admission.params);
 
     let didSend = false;
+    function send(data: unknown, code?: number) {
+      didSend = true;
+      // Buffers and streams skip Fastify preSerialization.
+      if (providerPolicyInstalled()) reply.header("Cache-Control", "private, no-store");
+      if (policyChanged()) {
+        if (data instanceof Readable) data.destroy();
+        for (const header of [
+          "content-length",
+          "content-encoding",
+          "content-range",
+          "etag",
+          "last-modified",
+        ])
+          reply.removeHeader(header);
+        reply
+          .status(503)
+          .type("application/json")
+          .send({ error: "Provider settings changed. Retry the request." });
+        return;
+      }
+      if (code !== undefined) reply.status(code);
+      reply.send(data);
+    }
     const requestController = new AbortController();
     const abortRequest = () => requestController.abort();
     const abortDisconnectedReply = () => {
@@ -408,16 +432,8 @@ export function registerIntegrationRouteDispatcher(
           signal: requestController.signal,
         },
         {
-          send: (data) => {
-            didSend = true;
-            reply.send(data);
-          },
-          status: (code) => ({
-            send: (data) => {
-              didSend = true;
-              reply.status(code).send(data);
-            },
-          }),
+          send,
+          status: (code) => ({ send: (data) => send(data, code) }),
           header: (name, value) => {
             reply.header(name, value);
           },

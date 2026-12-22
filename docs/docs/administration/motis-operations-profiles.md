@@ -15,7 +15,7 @@ For a new server, follow [Set up regional MOTIS](../guides/transit-engines.md#se
 | `regional-sovereign`          | Use a pinned catalog, origin downloads and local OpenStreetMap data. Requires independent network isolation.                       |
 | `planet` (experimental)       | Requires explicit `MOTIS_PLANET_CONFIRM=true` and measured capacity. An empty country list never selects the world.                |
 
-For a sovereign installation set `TRANSIT_SOURCE=build` and disable `hostedRuntimeFallback` in `transit-motis`. Remove Transitous artifact URLs, route downloads through the local feed proxy and enforce an outbound allow-list at the network boundary. Check the source manifest for the origin, license, checksums and transformations. Review [other integrations and fallbacks](../guides/transit-engines.md) separately.
+For a sovereign installation set `TRANSIT_SOURCE=build` and disable `hostedPrimary` in `transit-motis`. Remove Transitous artifact URLs, route downloads through the local feed proxy and enforce an outbound allow-list at the network boundary. Check the source manifest for the origin, license, checksums and transformations. Review [other integrations and fallbacks](../guides/transit-engines.md) separately.
 
 ## Check capacity
 

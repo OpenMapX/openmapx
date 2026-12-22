@@ -40,9 +40,8 @@ export const ORCHESTRATOR_BY_DOMAIN: Record<ProviderDomain, string | null> = {
 };
 
 /**
- * What happens to an integration the operator has not listed. Geocoding's list
- * is a selection, so a newly installed geocoder is only offered; everywhere
- * else it joins after the listed ones.
+ * Which providers join the active order on installation. Geocoding, photos
+ * and reviews require selection before sending search terms or coordinates.
  */
 export const UNLISTED_BY_DOMAIN: Record<ProviderDomain, "append" | "exclude"> = {
   routing: "append",
@@ -58,8 +57,8 @@ export const UNLISTED_BY_DOMAIN: Record<ProviderDomain, "append" | "exclude"> = 
   "road-weather": "append",
   "service-vehicles": "append",
   "border-crossings": "append",
-  photos: "append",
-  reviews: "append",
+  photos: "exclude",
+  reviews: "exclude",
   transit: "append",
   "live-transit": "append",
   "search-suggestions": "append",

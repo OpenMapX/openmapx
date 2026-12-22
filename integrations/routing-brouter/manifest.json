@@ -11,7 +11,9 @@
   "backend": {
     "routes": false
   },
-  "healthCheck": { "type": "custom" },
+  "healthCheck": {
+    "type": "custom"
+  },
   "configSchema": {
     "type": "object",
     "properties": {
@@ -30,6 +32,12 @@
         "title": "BRouter endpoint URL",
         "description": "Optional operator-controlled BRouter base URL. Otherwise uses the selected brouter service. No public endpoint is used by default.",
         "format": "url"
+      },
+      "controlledEndpoint": {
+        "type": "string",
+        "title": "Operator-controlled endpoint",
+        "format": "url",
+        "description": "Confirm that you control the routing server by entering its exact base URL including any path. A changed destination requires a new declaration."
       }
     }
   },
@@ -44,7 +52,7 @@
       "providerCountry": "XX",
       "providerPrivacyUrl": "https://github.com/abrensch/brouter",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {

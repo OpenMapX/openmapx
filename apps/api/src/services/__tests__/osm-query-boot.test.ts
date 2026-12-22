@@ -49,7 +49,7 @@ it.each([
   expect(getServiceRegistry().get("overpass")?.enabled).toBe(true);
   const state = getOsmQueryEngineState();
   expect(state.engines.map((engine) => engine.serviceId)).toEqual(expected);
-  expect(state.allowPublicOverpass).toBe(readable);
+  expect(state.allowPublicOverpass).toBe(false);
   expect(state.selectionVerified).toBe(false);
   expect(getServiceRegistryWarnings().join(" ")).toContain(
     "Committed service selection unavailable",

@@ -19,11 +19,10 @@ const reviewBase: Review = {
   createdAt: "2026-08-04T12:00:00.000Z",
 };
 
-function renderReviewImage(src: string): string {
+function renderReviewImage(src: string, previewSrc?: string): string {
   const existingStyles = new Set(document.head.querySelectorAll("style"));
-  const { container } = render(
-    <ReviewCard review={{ ...reviewBase, images: [{ src, label: "Review image" }] }} />,
-  );
+  const image = { src, previewSrc, label: "Review image" };
+  const { container } = render(<ReviewCard review={{ ...reviewBase, images: [image] }} />);
   const emittedStyles = [...document.head.querySelectorAll("style")]
     .filter((style) => !existingStyles.has(style))
     .map((style) => style.textContent ?? "")
@@ -34,6 +33,14 @@ function renderReviewImage(src: string): string {
 afterEach(() => cleanup());
 
 describe("ReviewCard image safety", () => {
+  it("uses the display reference only for the proxied thumbnail", () => {
+    const src = "https://files.mangrove.reviews/photo";
+    const preview = `${src}#omx=reviews-mangrove.example`;
+    const markup = renderReviewImage(src, preview);
+    expect(markup).toContain(`/api/image-proxy?url=${encodeURIComponent(preview)}`);
+    expect(markup).toContain(`href="${src}"`);
+  });
+
   it("routes an https review image through the backend proxy", () => {
     const markup = renderReviewImage("https://images.example/review.png");
 

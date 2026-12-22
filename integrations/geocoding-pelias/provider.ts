@@ -1,4 +1,5 @@
 import type { HttpClient } from "@openmapx/integration-framework";
+import { getGeocoderJson } from "@openmapx/integration-framework";
 /**
  * Pelias geocoding client (self-hosted).
  * Set PELIAS_URL to your Pelias instance (e.g. http://localhost:4300).
@@ -12,8 +13,6 @@ import {
   lngLatOrNull,
   usableGeocoderRecords,
 } from "@openmapx/provider-kit/geocoding";
-
-const DEFAULT_PELIAS_URL = "http://localhost:4300";
 
 interface PeliasGeometry {
   coordinates: [number, number];
@@ -90,15 +89,16 @@ export function mapLayer(layer: string): SearchResult["type"] {
   return "poi";
 }
 
-export function createPeliasService(http: HttpClient, PELIAS_URL = DEFAULT_PELIAS_URL) {
+export function createPeliasService(http: HttpClient, PELIAS_URL?: string) {
   async function fetchPelias(
     path: string,
     params: Record<string, string>,
   ): Promise<PeliasResponse> {
+    if (!PELIAS_URL) throw new Error("Pelias unavailable");
     const url = new URL(`${PELIAS_URL}${path}`);
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
 
-    return http.get<PeliasResponse>(url.toString(), {
+    return getGeocoderJson<PeliasResponse>(http, url.toString(), {
       timeoutMs: 4_000,
     });
   }

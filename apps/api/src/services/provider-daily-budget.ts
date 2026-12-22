@@ -24,6 +24,20 @@ function configuredSharedAdmission(): SharedAdmission | null {
   return sharedAdmission;
 }
 
+/** Two adjacent quota windows must still stay below 720 requests.
+ * All Transitous consumers and operation types share this budget. */
+export async function admitTransitousRequest(signal: AbortSignal) {
+  const admission = configuredSharedAdmission();
+  const decision = await admission?.admitSharedRequest({
+    scope: "hosted-transit",
+    key: "transitous",
+    signal,
+    policy: { id: "day", limit: 350, durationMs: 86_400_000, minIntervalMs: 0 },
+  });
+  if (!decision?.allowed)
+    throw Object.assign(new Error("Hosted transit unavailable"), { status: 429 });
+}
+
 /**
  * TomTom's free tier allows 50,000 tile requests a day. Traffic is an optional
  * overlay, so an unreachable store refuses tiles rather than risk the key.

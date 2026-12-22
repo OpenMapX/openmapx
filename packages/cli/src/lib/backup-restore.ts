@@ -44,6 +44,7 @@ import { cliProcessOptions } from "./execution-deadline";
 import { ensureHostImages } from "./image-acquisition";
 import { formatBytes, log } from "./output";
 import { repoPaths } from "./paths";
+import { providerBaselineRefusal } from "./provider-baseline";
 import {
   erasureJournalPaths,
   insertReplayMarkerScript,
@@ -524,10 +525,11 @@ export function preflightRestore(
   // complaint. Rollback refuses the same case.
   let versionError: string | undefined;
   const backedUp = manifest.databaseMigration;
-  if (backedUp && manifest.services.some((service) => service.id === CORE_SERVICE_ID.postgis)) {
+  if (manifest.services.some((service) => service.id === CORE_SERVICE_ID.postgis)) {
     const release = readAppliedRelease(rootDir);
     const head = runningMigrationHead(release, rootDir);
-    if (hasMigrationsNewerThan(backedUp.when, head))
+    versionError = providerBaselineRefusal(backedUp?.when, head.when)?.message;
+    if (backedUp && hasMigrationsNewerThan(backedUp.when, head))
       versionError =
         `The backup's database has migrations newer than the running ${release ? `release ${release.manifest.release}` : "checkout (no release is pinned, so this compares with the checkout's migrations, or where there is no checkout, in the CLI image, with the ones this tool was built with)"} ` +
         `(backup ${backedUp.tag ?? `created_at ${backedUp.when}`}, running ${head.tag}). Apply the backup's release${manifest.release ? ` (${manifest.release.release})` : ""} first, then restore.`;

@@ -19,6 +19,8 @@ import {
 } from "@/components/map/layers/globe/globeLighting";
 import { useOverlayZoomGate } from "@/integration-api/overlay/overlayZoomGate";
 import { useOverlayLayerVisible } from "@/integration-api/overlay/useOverlayStoreState";
+import { useOptionalEnv } from "@/integration-api/runtime/EnvProvider";
+import { layerAvailable } from "@/lib/layerAvailable";
 import { LayerPreviewTile } from "./LayerPreviewTile";
 import { globeLightingPreview, globePreview } from "./layerPreviewSvgs";
 import { BASE_LAYER_OPTIONS } from "./layerSelectorConfig";
@@ -100,6 +102,7 @@ function GlobeLightingTile() {
 export function DesktopQuickSelector({ onMoreClick }: DesktopQuickSelectorProps) {
   const t = useTranslations("layers");
   const activeLayer = useLayerStore((s) => s.activeLayer);
+  const env = useOptionalEnv();
   const setActiveLayer = useLayerStore((s) => s.setActiveLayer);
   const { isAvailable } = useCapabilities();
   const { quickDetails } = useLayerSelectorConfig();
@@ -120,7 +123,7 @@ export function DesktopQuickSelector({ onMoreClick }: DesktopQuickSelectorProps)
         overflowX: "auto",
       }}
     >
-      {BASE_LAYER_OPTIONS.map((option) => {
+      {BASE_LAYER_OPTIONS.filter((option) => layerAvailable(env, option.id)).map((option) => {
         const selected = option.id === activeLayer;
         const label = t(option.labelKey);
         return (

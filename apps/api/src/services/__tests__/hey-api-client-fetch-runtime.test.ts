@@ -14,10 +14,6 @@ function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
   });
 }
 
-function emptyResponse(status = 200): Response {
-  return new Response(null, { status });
-}
-
 function getRequest(input: unknown, init?: RequestInit): Request {
   if (input instanceof Request) return input;
   if (typeof input === "string" || input instanceof URL) {
@@ -280,41 +276,15 @@ describe("@hey-api/client-fetch runtime integrations", () => {
     expect(localRequest.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("works with geocoding-motis and falls back from local to Transitous on local API errors", async () => {
+  it("keeps geocoding-motis local after an API error", async () => {
     const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
       const request = getRequest(input, init);
       const url = new URL(request.url);
-
-      if (url.pathname === "/api/v1/health") {
-        expect(url.origin).toBe("http://local.example");
-        return emptyResponse(200);
-      }
 
       if (url.origin === "http://local.example" && url.pathname === "/api/v1/geocode") {
         expect(url.searchParams.get("text")).toBe("Berlin");
         expect(url.searchParams.get("language")).toBe("de");
         return jsonResponse({ message: "local unavailable" }, { status: 503 });
-      }
-
-      if (url.origin === "https://cloud.example" && url.pathname === "/api/v1/geocode") {
-        expect(request.headers.get("User-Agent")).toMatch(/^Open-MapX\/[^ ]+ \(transit@.+\)$/);
-        expect(url.searchParams.get("text")).toBe("Berlin");
-        expect(url.searchParams.get("language")).toBe("de");
-        return jsonResponse([
-          {
-            areas: [{ default: true, name: "Berlin" }],
-            category: "station",
-            houseNumber: "1",
-            id: "stop:1",
-            lat: 52.52,
-            lon: 13.405,
-            modes: ["RAIL"],
-            name: "Berlin Hbf",
-            score: 87,
-            street: "Europaplatz",
-            type: "STOP",
-          },
-        ]);
       }
 
       if (url.origin === "http://local.example" && url.pathname === "/api/v1/reverse-geocode") {
@@ -350,20 +320,9 @@ describe("@hey-api/client-fetch runtime integrations", () => {
       "https://cloud.example",
     );
 
-    const geocoded = await motisGeocodingService.geocode("Berlin", "de");
+    await expect(motisGeocodingService.geocode("Berlin", "de")).rejects.toBeDefined();
+    expect(fetchMock).toHaveBeenCalledOnce();
     const reversed = await motisGeocodingService.reverseGeocode(52.52, 13.405);
-
-    expect(geocoded).toEqual([
-      {
-        confidence: 0.87,
-        coordinates: [13.405, 52.52],
-        id: "stop:1",
-        label: "Berlin Hbf",
-        rawCategory: "station",
-        sourceIds: ["transitous"],
-        type: "poi",
-      },
-    ]);
     expect(reversed).toEqual({
       address: "Europaplatz 1",
       city: "Berlin",

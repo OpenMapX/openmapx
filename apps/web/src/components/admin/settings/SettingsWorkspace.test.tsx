@@ -11,14 +11,17 @@ import {
   notificationsOverview,
 } from "../../../../e2e/admin-notifications-fixtures.mts";
 import { SettingsWorkspace } from "./SettingsWorkspace";
-import type { ResolvedSetting } from "./SystemSettings";
 
 vi.mock(
   "next/navigation",
   async () => (await import("@/test/adminNavigation")).adminNavigationMock,
 );
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
-  useEnv: () => ({ apiUrl: "http://api.test" }),
+  useEnv: () => ({
+    apiUrl: "http://api.test",
+    basemapProvider: "selfhosted",
+    basemapUnavailable: true,
+  }),
 }));
 vi.mock("./AuthPolicySettings", () => ({
   AuthPolicySettings: () => <div>Effective authentication policy</div>,
@@ -256,99 +259,158 @@ it("reveals and focuses an addressable setting", async () => {
   await waitFor(() => expect(screen.getByLabelText("email field")).toHaveFocus());
 });
 
-const permissionKey = "osmQuery.allowPublicOverpass";
-function renderOverpassSetting(locale: string, overrides: Partial<ResolvedSetting> = {}) {
+it("distinguishes an unavailable map from a legacy hosted preference", async () => {
+  const settings = [
+    {
+      ...groups[0]?.settings[0],
+      group: "map",
+      key: "basemap.provider",
+      type: "select",
+      options: ["auto", "openfreemap", "maptiler"],
+      value: "maptiler",
+    },
+    {
+      ...groups[0]?.settings[0],
+      group: "map",
+      key: "osmQuery.allowPublicOverpass",
+      type: "boolean",
+      value: true,
+    },
+  ];
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ groups: [{ id: "map", label: "Map", settings }] }),
+  );
+  renderWorkspace("map");
+  expect(await screen.findByRole("combobox", { name: "Hosted vector basemap" })).toHaveTextContent(
+    "MapTiler (legacy, local only)",
+  );
+  expect(screen.getByText("At page load · No vector basemap available")).toBeVisible();
+  expect(screen.queryByRole("switch")).toBeNull();
+});
+
+it("submits only the reviewed account and leaves unqualified services unavailable", async () => {
   const writes: unknown[] = [];
-  const map = groups.find((group) => group.id === "map");
-  if (!map) throw new Error("Missing map fixture");
-  const setting = {
-    ...map.settings[0],
-    key: permissionKey,
-    subgroup: "osmQuery",
-    type: "boolean",
-    value: true,
-    ...overrides,
-  };
+  const settings = [
+    {
+      ...groups[0]?.settings[0],
+      group: "policy",
+      key: "dataUse.approvedSources",
+      value: "",
+      type: "string",
+      options: ["bright-sky", "met-norway"],
+      providerChoices: [
+        {
+          id: "bright-sky",
+          name: "Bright Sky",
+          code: "bright-sky.v1-example",
+          reason: "approval",
+          mode: "",
+        },
+        {
+          id: "met-norway",
+          name: "MET Norway",
+          code: "met-norway.v1-example",
+          reason: "unqualified",
+          mode: "",
+        },
+      ],
+    },
+  ];
   vi.stubGlobal("fetch", async (_input: unknown, init?: RequestInit) => {
-    if (init?.method === "PATCH") {
-      writes.push(JSON.parse(String(init.body)));
-      delete setting.dispatchSuspended;
-    }
+    if (init?.method === "PATCH") writes.push(JSON.parse(String(init.body)));
     return Response.json({
       ...(init?.method === "PATCH" ? { ok: true } : {}),
-      groups: [{ ...map, settings: [setting, ...map.settings] }],
+      groups: [{ id: "policy", label: "policy", settings }],
     });
   });
-  renderWorkspace("map", locale);
-  return writes;
-}
-
-it.each([
-  ["en", "Allow public Overpass API", /search terms/],
-  ["de", "Öffentliche Overpass-API erlauben", /Suchbegriffe/],
-] as const)("discloses both public hosts beside the %s switch", async (locale, label, data) => {
-  renderOverpassSetting(locale);
-  const field = await screen.findByRole("switch", { name: label });
-  expect(field).toBeChecked();
-  expect(field).toHaveAccessibleDescription(data);
-  const hosts = /overpass-api\.de.*overpass\.kumi\.systems/;
-  expect(field).toHaveAccessibleDescription(hosts);
-  expect(screen.getByText(hosts)).toBeVisible();
+  renderWorkspace("data-use");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("combobox"));
+  expect(await screen.findByRole("option", { name: /MET Norway/ })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await user.click(screen.getByRole("option", { name: /Bright Sky/ }));
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() =>
+    expect(writes).toEqual([{ "dataUse.approvedSources": "bright-sky.v1-example" }]),
+  );
 });
 
-it.each([
-  ["en", "Save again", /requests are suspended/],
-  ["de", "Erneut speichern", /Dienste sind ausgesetzt/],
-] as const)("re-saves only the suspended permission in %s", async (locale, action, warning) => {
-  const writes = renderOverpassSetting(locale, { source: "database", dispatchSuspended: true });
-  const button = await screen.findByRole("button", { name: action });
-  expect(screen.getByText(warning)).toBeVisible();
-  await userEvent.setup().click(button);
-  await waitFor(() => expect(screen.queryByText(warning)).toBeNull());
-  expect(writes).toEqual([{ [permissionKey]: true }]);
-  expect(button).not.toBeInTheDocument();
-});
-
-it.each([
-  ["en", true, /environment variable/i],
-  ["de", true, /Umgebungsvariable/],
-  ["en", false, /could not read/i],
-  ["de", false, /Einstellungen nicht lesen/i],
-] as const)(
-  "explains suspension without a retry in %s (locked %s)",
-  async (locale, locked, message) => {
-    renderOverpassSetting(locale, {
-      source: locked ? "env" : "database",
-      envOverride: locked,
-      dispatchSuspended: true,
-      ...(locked ? { envVar: "OSM_QUERY_ALLOW_PUBLIC_OVERPASS" } : { dispatchReadFailed: true }),
+it("requires a review before allowing hosted queries again", async () => {
+  const writes: unknown[] = [];
+  const settings = [
+    {
+      ...groups[0]?.settings[0],
+      group: "policy",
+      key: "dataUse.localQueriesOnly",
+      value: true,
+      type: "boolean",
+      options: ["bright-sky"],
+    },
+  ];
+  vi.stubGlobal("fetch", async (_input: unknown, init?: RequestInit) => {
+    if (init?.method === "PATCH") writes.push(JSON.parse(String(init.body)));
+    return Response.json({
+      ...(init?.method === "PATCH" ? { ok: true } : {}),
+      groups: [{ id: "policy", label: "policy", settings }],
     });
-    expect(await screen.findByRole("switch")).toBeChecked();
-    expect(within(screen.getByRole("alert")).getByText(message)).toBeVisible();
-    expect(screen.queryByRole("button", { name: /save again|erneut speichern/i })).toBeNull();
+  });
+  renderWorkspace("data-use");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("switch"));
+  expect(await screen.findByText(/bright-sky/)).toBeVisible();
+  const save = screen.getByRole("button", { name: "Save changes" });
+  expect(save).toBeDisabled();
+  await user.click(screen.getByRole("checkbox"));
+  expect(save).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Discard" }));
+  await user.click(screen.getByRole("switch"));
+  expect(screen.getByRole("checkbox")).not.toBeChecked();
+  expect(save).toBeDisabled();
+  await user.click(screen.getByRole("checkbox"));
+  await user.click(save);
+  await waitFor(() =>
+    expect(writes).toEqual([
+      { "dataUse.localQueriesOnly": false, confirmHostedRecipients: ["bright-sky"] },
+    ]),
+  );
+});
+
+it.each([
+  ["en", "Unclear or undocumented terms", "Non-commercial sources", "Allow", "Exclude (default)"],
+  [
+    "de",
+    "Unklare oder undokumentierte Bedingungen",
+    "Quellen für nichtkommerzielle Nutzung",
+    "Erlauben",
+    "Ausschließen (Standard)",
+  ],
+] as const)(
+  "keeps the two source restrictions independent in %s",
+  async (locale, greyLabel, nonCommercialLabel, allow, exclude) => {
+    const settings = ["dataUse.allowGreyArea", "dataUse.allowNonCommercial"].map((key) => ({
+      group: "policy",
+      key,
+      label: key,
+      value: false,
+      type: "boolean",
+      secret: false,
+      source: "default",
+      envOverride: false,
+    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ groups: [{ id: "policy", label: "Policy", settings }] })),
+    );
+    renderWorkspace("data-use", locale);
+    const grey = await screen.findByRole("radiogroup", { name: greyLabel });
+    expect(within(grey).getByRole("radio", { name: exclude })).toBeChecked();
+    await userEvent.click(within(grey).getByRole("radio", { name: allow }));
+    expect(within(grey).getByRole("radio", { name: allow })).toBeChecked();
+    const commercial = screen.getByRole("radiogroup", { name: nonCommercialLabel });
+    expect(within(commercial).getByRole("radio", { name: exclude })).toBeChecked();
+    if (locale === "en") expect(screen.getByText("1 setting to save")).toBeVisible();
   },
 );
-
-it("keeps the two source restrictions independent", async () => {
-  const settings = ["dataUse.allowGreyArea", "dataUse.allowNonCommercial"].map((key) => ({
-    group: "policy",
-    key,
-    label: key,
-    value: true,
-    type: "boolean",
-    secret: false,
-    source: "default",
-    envOverride: false,
-  }));
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => Response.json({ groups: [{ id: "policy", label: "Policy", settings }] })),
-  );
-  renderWorkspace("data-use");
-  const grey = await screen.findByRole("radiogroup", { name: "Unclear or undocumented terms" });
-  await userEvent.click(within(grey).getByRole("radio", { name: "Exclude" }));
-  expect(within(grey).getByRole("radio", { name: "Exclude" })).toBeChecked();
-  const commercial = screen.getByRole("radiogroup", { name: "Non-commercial sources" });
-  expect(within(commercial).getByRole("radio", { name: "Allow (default)" })).toBeChecked();
-  expect(screen.getByText("1 setting to save")).toBeVisible();
-});

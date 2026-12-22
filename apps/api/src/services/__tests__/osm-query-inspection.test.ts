@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+vi.mock("../../utils/engine-request", () => ({
+  dispatchEngineRequest: (url: string, init: RequestInit) => fetch(url, init),
+}));
 const inspect = vi.hoisted(() => vi.fn());
 vi.mock("@openmapx/core/server", async (original) => {
   const core = await original<typeof import("@openmapx/core/server")>();

@@ -183,6 +183,12 @@ async function consumeParseQuota(
   return "allowed";
 }
 
+async function mayUseCloud(ctx: HostIntegrationContext) {
+  return (
+    !!ctx.getDisallowedSourceIds && !(await ctx.getDisallowedSourceIds()).has("search-nlp-cloud")
+  );
+}
+
 /** A cloud call the budget refused. It is not a provider failure. */
 export class CloudBudgetDeniedError extends Error {
   constructor() {
@@ -226,6 +232,7 @@ function budgetCloudProviders(
     const budgeted = Object.create(provider) as NlpProvider;
     budgeted.parseQuery = async (query, parseContext) => {
       await admit();
+      if (!(await mayUseCloud(ctx))) throw new CloudBudgetDeniedError();
       return provider.parseQuery(query, parseContext);
     };
     return budgeted;
@@ -380,7 +387,8 @@ export function setup(ctx: HostIntegrationContext): void {
       // anonymous caller cannot unlock paid processing by sending a flag.
       const signedIn = typeof req.userId === "string" && req.userId.length > 0;
       const strictPrivacy = privacyMode === "strict";
-      const cloudOffered = !strictPrivacy && (privacyMode === "open" || signedIn);
+      const cloudOffered =
+        !strictPrivacy && (privacyMode === "open" || signedIn) && (await mayUseCloud(ctx));
       const cloudAllowed =
         cloudOffered &&
         quota === "allowed" &&

@@ -26,7 +26,10 @@ function mockNotOk(status = 500) {
 async function loadModule() {
   const { createOsrmService } = await import("@integrations/routing-osrm/provider.js");
   return {
-    osrmService: createOsrmService(fetchFixtureHttpClient((url, init) => fetch(url, init))),
+    osrmService: createOsrmService(
+      fetchFixtureHttpClient((url, init) => fetch(url, init)),
+      "http://osrm:5000",
+    ),
   };
 }
 

@@ -57,6 +57,7 @@ import {
   restoreBackup,
   validateRestoreDataProtection,
 } from "../src/lib/backup-restore";
+import { PROVIDER_POLICY_BASELINE } from "../src/lib/provider-baseline";
 import { copyFormatOneFixture, formatOneManifest } from "./helpers/backup-manifest";
 import { writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
@@ -2110,16 +2111,31 @@ describe("preflightRestore", () => {
     expect(pre.versionError).toMatch(/newer than the running checkout.*0001_next.*0000_baseline/);
   });
 
+  it.each([null, { tag: "0001_database_objects", when: 1797807026266 }])(
+    "refuses a backup without a compatible provider baseline %o",
+    (databaseMigration) => {
+      writeBackup("old-schema", {
+        scope: "services",
+        name: "old-schema",
+        createdAt: "2026-04-19T00:00:00Z",
+        databaseMigration,
+        services: [{ id: "postgis" }],
+      });
+      expect(
+        preflightRestore(join(tmp, "infra", "docker"), { backupId: "old-schema" }).versionError,
+      ).toContain("provider policy baseline");
+    },
+  );
   it("accepts a database at or behind the running schema", () => {
     writeCheckoutJournal([
-      { tag: "0000_baseline", when: 1000 },
-      { tag: "0001_next", when: 2000 },
+      { tag: "0001_database_objects", when: PROVIDER_POLICY_BASELINE },
+      { tag: "0002_next", when: PROVIDER_POLICY_BASELINE + 1 },
     ]);
     writeBackup("snap3", {
       scope: "services",
       name: "snap3",
       createdAt: "2026-04-19T00:00:00Z",
-      databaseMigration: { tag: "0000_baseline", when: 1000 },
+      databaseMigration: { tag: "0001_database_objects", when: PROVIDER_POLICY_BASELINE },
       services: [{ id: "postgis" }],
     });
     expect(

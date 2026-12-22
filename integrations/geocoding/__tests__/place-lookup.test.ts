@@ -224,7 +224,11 @@ describe("local name", () => {
 
 describe("Overpass own address tags", () => {
   beforeEach(() => {
-    setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: true });
+    setOsmQueryEngineState({
+      selectionVerified: true,
+      engines: [{ serviceId: "overpass", url: "http://overpass.test" }],
+      allowPublicOverpass: false,
+    });
   });
   afterEach(() => setOsmQueryEngineState(null));
 
@@ -317,7 +321,7 @@ describe("Overpass own address tags", () => {
 
 beforeEach(() =>
   setPlaceLookupNominatimUrl(
-    undefined,
+    "https://detail.test",
     fetchFixtureHttpClient((url, init) => fetch(url, init)),
   ),
 );

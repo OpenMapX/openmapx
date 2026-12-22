@@ -2,6 +2,7 @@ import type { HotelOffer, HotelOffersResponse } from "@openmapx/core/server";
 import {
   createFencedMemoryCache,
   createMockIntegrationContext,
+  createRecordingReply,
   fakeAttributionIndex,
   installHostCapabilities,
   routeRequest,
@@ -167,4 +168,19 @@ it("stores rates and no-availability answers with their own TTLs", async () => {
     ["available", 15 * 60, expect.objectContaining({ total: 150 })],
     ["full", 3 * 60, ""],
   ]);
+});
+
+it("requires approval in addition to the configured key", async () => {
+  const ctx = createMockIntegrationContext({ config: { liteApiKey: "key" } });
+  const denied = new Set(["liteapi"]);
+  ctx.getDisallowedSourceIds = async () => denied;
+  setup(ctx);
+  const route = ctx.registered.routes.find((r) => r.path === "/config");
+  if (!route) throw Error("missing config route");
+  for (const available of [false, true]) {
+    const { reply, result } = createRecordingReply();
+    await route.handler(routeRequest(), reply);
+    expect(result.body).toMatchObject({ liveEnabled: available });
+    denied.clear();
+  }
 });

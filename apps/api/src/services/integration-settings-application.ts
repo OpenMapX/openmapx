@@ -49,6 +49,7 @@ import {
   withAdministrativeConfigurationWriter,
   withConfigurationWriteTransaction,
 } from "./administrative-configuration-writer";
+import { cacheInvalidation } from "./cache-invalidation";
 import { freeze } from "./configuration-candidate";
 import { type Overlay, parseOverlay } from "./configuration-overlay";
 import {
@@ -542,6 +543,7 @@ export async function runIntegrationSettingsChange(
           closeAdministrativeConfigurationRead(staged.proposed);
         }
         if (!committed) throw new JobObservationPending("recovery_required");
+        await cacheInvalidation.settingsChanged();
         // A failure after the save may still have left the new generation serving.
         const application = await observeAndRecord(writer, ctx, committed);
         return conclude(
@@ -577,6 +579,7 @@ export async function resumeIntegrationSettingsChange(
     result = await conclude(ctx, kind, { outcome: "not_applied" });
   else {
     const committed = progress.data;
+    await cacheInvalidation.settingsChanged();
     // Only a serving host can say whether it applies the saved settings.
     if (!isIntegrationHostInitialized()) throw new JobObservationPending("transport");
     result = await withAdministrativeConfigurationJob(ctx, () =>

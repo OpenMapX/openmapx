@@ -143,3 +143,39 @@ export function createRoutingProviderAdmission(
   if (ctx.config) admissions.set(ctx.config, admission);
   return admission;
 }
+
+/** Only verified transport failures can authorize a new hosted recipient. */
+export function isRoutingOutage(error: unknown): boolean {
+  const cause = error as {
+    status?: number;
+    name?: string;
+    code?: string;
+    cause?: { code?: string };
+  };
+  const status = cause?.status;
+  if (status !== undefined) return status === 408 || (status >= 500 && status < 600);
+  return (
+    cause?.name === "TimeoutError" ||
+    cause?.name === "ProviderTimeoutError" ||
+    /^(ECONNREFUSED|ECONNRESET|ENETUNREACH|EHOSTUNREACH|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT)$/.test(
+      cause?.code ?? cause?.cause?.code ?? "",
+    )
+  );
+}
+
+export function endsRoutingChain(error: unknown): boolean {
+  const cause = error as { status?: number; statusCode?: number; name?: string; code?: string };
+  const status = cause?.status ?? cause?.statusCode;
+  return (
+    (status !== undefined && status >= 300 && status < 500 && status !== 408) ||
+    ["AbortError", "ProviderCancelledError", "ProviderRetiredError"].includes(cause?.name ?? "") ||
+    [
+      "source_disallowed",
+      "invalid_request",
+      "HTTP_DESTINATION_REFUSED",
+      "quota_exhausted",
+      "unauthorized",
+      "forbidden",
+    ].includes(cause?.code ?? "")
+  );
+}

@@ -35,7 +35,9 @@ import { useIgnoredOverlayOwners } from "@/extension-runtime/IntegrationSlot";
 import { localeNames, locales } from "@/i18n/config";
 import { useMapOptional } from "@/integration-api/map/MapContext";
 import { useOverlayLayerVisible } from "@/integration-api/overlay/useOverlayStoreState";
+import { useOptionalEnv } from "@/integration-api/runtime/EnvProvider";
 import { shareCurrentUrl } from "@/lib/deepLink";
+import { layerAvailable } from "@/lib/layerAvailable";
 import { setLocaleAndReload } from "@/lib/setLocale";
 import { useAlignToStreets } from "@/lib/useAlignToStreets";
 import { LAYER_SELECTOR_OPEN_EVENT } from "./constants";
@@ -72,6 +74,7 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
   const { data: parkedLocations } = useParkedLocations();
 
   const activeLayer = useLayerStore((s) => s.activeLayer);
+  const env = useOptionalEnv();
   const setActiveLayer = useLayerStore((s) => s.setActiveLayer);
   const globeView = useLayerStore((s) => s.globeView);
   const globeLighting = useGlobeLightingActive();
@@ -89,6 +92,7 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
     ] as const;
 
     for (const l of baseLayers) {
+      if (!layerAvailable(env, l.id)) continue;
       out.push({
         id: `layers.${l.id}`,
         group: "layers",
@@ -372,6 +376,7 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
     t,
     locale,
     activeLayer,
+    env,
     setActiveLayer,
     globeView,
     globeLighting,

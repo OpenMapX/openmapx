@@ -19,6 +19,7 @@ import { registerControlCommands } from "../src/commands/control";
 import { dockerCompose, dockerComposeStream, engineDocker } from "../src/lib/docker";
 import { applyGeneratedHardlinksBeforeStart } from "../src/lib/hardlinks";
 import { imagePresent, pullGenerationImage } from "../src/lib/host-release-attempt";
+import { PROVIDER_POLICY_BASELINE } from "../src/lib/provider-baseline";
 import { assertDatabaseAllowsRollback, planRollback, type RollbackPlan } from "../src/lib/rollback";
 import { readRollbackContainers, readRollbackDrift } from "../src/lib/rollback-host";
 import { generationImages } from "../src/release-helper/revert";
@@ -75,7 +76,14 @@ function manifest(release: string, digit: string, when?: number): services.Relea
       ]),
     ) as services.ReleaseManifest["images"],
     ...releaseProvenance(),
-    ...(when ? { databaseMigrationHead: { tag: `00${digit}0_release`, when } } : {}),
+    ...(when
+      ? {
+          databaseMigrationHead: {
+            tag: `00${digit}0_release`,
+            when: PROVIDER_POLICY_BASELINE + when,
+          },
+        }
+      : {}),
     sourceSequence: Number(digit),
   };
 }
@@ -109,7 +117,7 @@ function newestAppliedMigration(value: number | "fails") {
   vi.mocked(dockerCompose).mockResolvedValue(
     value === "fails"
       ? { exitCode: 1, stdout: "", stderr: "service postgis is not running" }
-      : { exitCode: 0, stdout: `${value}|0|\n`, stderr: "" },
+      : { exitCode: 0, stdout: `${PROVIDER_POLICY_BASELINE + value}|0|\n`, stderr: "" },
   );
 }
 
@@ -243,7 +251,8 @@ describe("the database check", () => {
   });
 
   const fingerprint = (newestMigrationAt: number | null): services.DatabaseFingerprint => ({
-    newestMigrationAt,
+    newestMigrationAt:
+      newestMigrationAt === null ? null : PROVIDER_POLICY_BASELINE + newestMigrationAt,
     extensionMigrations: { count: 0, newestAppliedAt: null },
   });
 
@@ -251,6 +260,26 @@ describe("the database check", () => {
     expect(() =>
       assertDatabaseAllowsRollback(plan(manifest("release-1", "1", 100)), fingerprint(200)),
     ).toThrow(/newer than release release-1 \(its newest is 0010_release\)/);
+  });
+
+  it("refuses a rollout to the previous unsupported baseline even with its own restored database", () => {
+    const target = manifest("pre-beta", "1");
+    target.databaseMigrationHead = { tag: "0001_database_objects", when: 1797807026266 };
+    expect(() =>
+      assertDatabaseAllowsRollback(plan(target), {
+        ...fingerprint(0),
+        newestMigrationAt: target.databaseMigrationHead.when,
+      }),
+    ).toThrow(/provider policy baseline/);
+    const journal = JSON.parse(
+      readFileSync(
+        join(import.meta.dirname, "../../../apps/api/src/db/migrations/meta/_journal.json"),
+        "utf8",
+      ),
+    );
+    expect(journal.entries).toContainEqual(
+      expect.objectContaining({ tag: "0001_database_objects", when: PROVIDER_POLICY_BASELINE }),
+    );
   });
 
   it("allows a database at or before the target release's newest migration", () => {
@@ -262,7 +291,7 @@ describe("the database check", () => {
     ).not.toThrow();
     expect(() =>
       assertDatabaseAllowsRollback(plan(manifest("release-1", "1", 100)), fingerprint(null)),
-    ).not.toThrow();
+    ).toThrow(/provider policy baseline/);
   });
 });
 

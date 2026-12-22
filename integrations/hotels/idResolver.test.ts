@@ -77,12 +77,10 @@ function makeFakeCache() {
 describe("resolveOtaHotelId", () => {
   const q = { name: "Windsor Palace Hotel", lat: 31.2, lng: 29.9, wikidata: "Q12231151" };
 
-  it("prefers wikidata, falls back to typeahead, respects the disable flag", async () => {
+  it("does not submit a hotel name on an empty Wikidata result", async () => {
     const deps = {
       wikidata: async () => ({ tripcom: "111" }),
-      typeahead: { tripcom: async () => "222" },
       cache: makeFakeCache(),
-      typeaheadEnabled: true,
     };
     const r1 = await resolveOtaHotelId("tripcom", q, deps);
     expect(r1?.id).toBe("111"); // wikidata wins
@@ -90,11 +88,8 @@ describe("resolveOtaHotelId", () => {
 
     const deps2 = { ...deps, wikidata: async () => ({}), cache: makeFakeCache() };
     const r2 = await resolveOtaHotelId("tripcom", q, deps2);
-    expect(r2?.id).toBe("222"); // typeahead fallback
-    expect(r2?.source).toBe("typeahead");
-
-    const deps3 = { ...deps2, typeaheadEnabled: false, cache: makeFakeCache() };
-    expect(await resolveOtaHotelId("tripcom", q, deps3)).toBeNull(); // typeahead disabled → null
+    expect(r2).toBeNull();
+    expect(await resolveOtaHotelId("tripcom", { ...q, wikidata: undefined }, deps)).toBeNull();
   });
 
   it("caches the result so a repeated lookup does not refetch", async () => {
@@ -104,9 +99,7 @@ describe("resolveOtaHotelId", () => {
         wdCalls++;
         return { tripcom: "111" };
       },
-      typeahead: {},
       cache: makeFakeCache(),
-      typeaheadEnabled: true,
     };
     await resolveOtaHotelId("tripcom", q, deps);
     await resolveOtaHotelId("tripcom", q, deps);
@@ -120,56 +113,16 @@ describe("resolveOtaHotelId", () => {
         wdCalls++;
         return { tripcom: "111", expedia: "h9" };
       },
-      typeahead: {},
       cache: makeFakeCache(),
-      typeaheadEnabled: true,
     };
     expect((await resolveOtaHotelId("tripcom", q, deps))?.id).toBe("111");
     expect((await resolveOtaHotelId("expedia", q, deps))?.id).toBe("h9");
     expect(wdCalls).toBe(1); // shared per-hotel wikidata cache
   });
 
-  it("skips typeahead for an OTA that has no resolver, even when enabled", async () => {
-    const deps = {
-      wikidata: async () => ({}),
-      typeahead: { tripcom: async () => "222" },
-      cache: makeFakeCache(),
-      typeaheadEnabled: true,
-    };
-    expect(await resolveOtaHotelId("expedia", q, deps)).toBeNull();
-  });
-
-  it("returns null and caches a negative when there is no wikidata qid and no typeahead", async () => {
-    const deps = {
-      wikidata: async () => ({}),
-      typeahead: {},
-      cache: makeFakeCache(),
-      typeaheadEnabled: true,
-    };
-    expect(
-      await resolveOtaHotelId("tripcom", { name: "No Such Hotel", lat: 1, lng: 1 }, deps),
-    ).toBeNull();
-  });
-
-  it("does not share a cache entry between same-named coord-less hotels in different cities", async () => {
-    const deps = {
-      wikidata: async (qid: string) => (qid ? { tripcom: "111" } : {}),
-      typeahead: { tripcom: async () => "berlin-id" },
-      cache: makeFakeCache(),
-      typeaheadEnabled: true,
-    };
-    // Same name, no coords/qid, different cities → distinct keys (city disambiguates).
-    const berlin = await resolveOtaHotelId(
-      "tripcom",
-      { name: "Grand Hotel", city: "Berlin" },
-      deps,
-    );
-    const paris = await resolveOtaHotelId(
-      "tripcom",
-      { name: "Grand Hotel", city: "Paris" },
-      { ...deps, typeahead: { tripcom: async () => "paris-id" }, cache: deps.cache },
-    );
-    expect(berlin?.id).toBe("berlin-id");
-    expect(paris?.id).toBe("paris-id"); // not the cached Berlin entry
+  it("does not cache a transient failure as an absent link", async () => {
+    const cache = makeFakeCache();
+    expect(await resolveOtaHotelId("tripcom", q, { cache, wikidata: async () => null })).toBeNull();
+    expect(cache.store.size).toBe(0);
   });
 });

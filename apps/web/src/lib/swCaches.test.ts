@@ -11,8 +11,8 @@ import {
   handleNetworkOnlyNavigation,
   INTEGRATION_FILES_CACHE,
   isBundledScriptFontPath,
-  isDirectionsApiPath,
   isIntegrationFilePath,
+  isManagedVectorAsset,
   isMapLibreRuntimeAssetPath,
   isNetworkOnlyApiPath,
   isNetworkOnlyAppPath,
@@ -20,6 +20,7 @@ import {
   isOnlineStyleReachabilityProbe,
   isPublicCacheableApiPath,
   isStalePrecacheName,
+  LEGACY_PROVIDER_CACHES,
   MAP_TILE_CACHE,
   MAPLIBRE_RUNTIME_CACHE,
   navigationCachePolicy,
@@ -302,9 +303,16 @@ describe("service-worker API authority", () => {
       "/api/maptiler/tiles.json",
       "/api/tiles/cyclosm/14/8/5.png",
       "/api/traffic/flow/14/8/5.png",
-      "/api/offline/packages/glyphs/glyphs-v1/font/0-255.pbf",
+      "/api/integrations/street-level-imagery-mapillary/tiles/0/0/0",
+      "/api/integrations/geocoding/autocomplete",
+      "/api/integrations/routing/directions",
+      "/api/integrations/weather/current",
+      "/api/integrations/photos/search",
     ])
-      expect(isPublicCacheableApiPath(path)).toBe(true);
+      expect(isNetworkOnlyApiPath(path)).toBe(true);
+    expect(isPublicCacheableApiPath("/api/offline/packages/glyphs/glyphs-v1/font/0-255.pbf")).toBe(
+      true,
+    );
 
     for (const path of [
       "/api/places/search",
@@ -415,18 +423,21 @@ describe("network-only offline map requests", () => {
   });
 });
 
-describe("directions caching", () => {
-  it("matches only the directions and optimize paths", () => {
-    expect(isDirectionsApiPath("/api/integrations/routing/directions")).toBe(true);
-    expect(isDirectionsApiPath("/api/integrations/routing/directions/optimize")).toBe(true);
-
-    for (const path of [
-      "/api/integrations/routing/directions/ev",
-      "/api/integrations/routing/directions/schedule",
-      "/api/integrations/routing/match",
-      "/api/integrations/geocoding/geocode",
+describe("managed tile caching", () => {
+  it("limits the PBF cache to current local datasets and fonts", () => {
+    const origin = "https://maps.test";
+    for (const url of ["/tiles/data/openmapx/2/0/0.pbf", "/tiles/fonts/Noto/0-255.pbf"]) {
+      expect(isManagedVectorAsset(new URL(url, origin), origin)).toBe(true);
+      expect(isManagedVectorAsset(new URL(url, "https://other.test"), origin)).toBe(false);
+    }
+    for (const url of [
+      "/api/maptiler/tiles/v3/0/0/0.pbf",
+      "/unrelated.pbf",
+      "/tiles/data/world/0/0/0.pbf?key=1",
     ])
-      expect(isDirectionsApiPath(path)).toBe(false);
+      expect(isManagedVectorAsset(new URL(url, origin), origin)).toBe(false);
+    expect(LEGACY_PROVIDER_CACHES).toContain(CACHE_STORAGE_NAMES.vectorTiles);
+    expect(LEGACY_PROVIDER_CACHES).not.toContain(VECTOR_TILE_CACHE);
   });
 
   it("stores only successful responses the server lets a cache keep", () => {
@@ -487,7 +498,7 @@ describe("installed integration files", () => {
 
   it("are cached by the worker in their own bounded cache, apart from the tile caches", () => {
     const worker = readFileSync(join(import.meta.dirname, "../sw.ts"), "utf8");
-    const route = worker.slice(worker.indexOf("isIntegrationFilePath(url.pathname)"));
+    const route = worker.slice(worker.lastIndexOf("isIntegrationFilePath(url.pathname)"));
     expect(route).toMatch(
       /^isIntegrationFilePath\(url\.pathname\),\s*handler: integrationFilesStrategy,/,
     );
@@ -506,8 +517,8 @@ describe("tile caches", () => {
     expect([...CLEARABLE_TILE_CACHES].sort()).toEqual(
       [MAP_TILE_CACHE, STREET_LEVEL_IMAGERY_TILE_CACHE, VECTOR_TILE_CACHE].sort(),
     );
-    expect(worker).toContain("cacheName: MAP_TILE_CACHE,");
-    expect(worker).toContain("cacheName: STREET_LEVEL_IMAGERY_TILE_CACHE,");
+    expect(worker).not.toContain("cacheName: MAP_TILE_CACHE,");
+    expect(worker).not.toContain("cacheName: STREET_LEVEL_IMAGERY_TILE_CACHE,");
     expect(worker).toContain("cacheName: VECTOR_TILE_CACHE,");
     // The worker names no tile cache by a literal that could drift from the constant.
     expect(worker).not.toMatch(/cacheName: "(?:map-tiles|vector-tiles|[a-z-]*-tiles)"/);

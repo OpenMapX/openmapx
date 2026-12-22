@@ -25,6 +25,7 @@ import { HostTargetsBusyError } from "../lib/host-effect";
 import { type reexecInImage, reexecInRelease } from "../lib/launcher-reexec";
 import { log } from "../lib/output";
 import { repoPaths } from "../lib/paths";
+import { requireProviderBaseline } from "../lib/provider-baseline";
 import { releaseResolutionDocker } from "../lib/release";
 import {
   checkKit,
@@ -92,6 +93,7 @@ async function switchToBackupRelease(
         "The recovery kit names a different release repository. Verify it independently and pass --release-repository <registry/namespace/release-manifest> to trust it.",
       );
   }
+  requireProviderBaseline(backup.manifest.databaseMigration?.when);
   const release = backup.manifest.release;
   if (release === null) {
     if (process.env.OPENMAPX_LAUNCHER_VERSION !== undefined)

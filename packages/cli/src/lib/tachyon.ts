@@ -17,7 +17,7 @@ import { services } from "@openmapx/core/server";
 import { z } from "zod";
 import { hostLeases } from "./backup-schedule";
 import { assertCliExecutionAvailable } from "./execution-deadline";
-import { currentHostLease } from "./host-effect";
+import { currentHostLease, withHostTargets } from "./host-effect";
 import { openUpdateRefusal } from "./open-update-guard";
 import { availableBytes } from "./openfreemap-download";
 import { log } from "./output";
@@ -188,7 +188,14 @@ function refreshAllowed(infraDir: string) {
   return true;
 }
 
-async function planDownload(dir: string, requested: string[], refresh: boolean) {
+type Catalog = Awaited<ReturnType<typeof tachyonCatalog>>;
+
+async function planDownload(
+  dir: string,
+  requested: string[],
+  refresh: boolean,
+  reviewed?: Catalog,
+) {
   const managed = new Map<string, string>();
   let known: Set<string> | undefined;
   // A new installation gets all published indexes. A regional installation
@@ -217,7 +224,15 @@ async function planDownload(dir: string, requested: string[], refresh: boolean) 
   }
   if (selection !== "planet" && selection.some((code) => !codePattern.test(code)))
     throw Error("Use planet alone, or two-letter country codes and optional world");
-  const indexes = await tachyonCatalog(selection);
+  // An interactive confirmation covers exactly the two blobs in the preview.
+  if (
+    reviewed &&
+    (selection === "planet" ||
+      reviewed.length !== requested.length ||
+      reviewed.some(({ code }, i) => code !== requested[i]))
+  )
+    throw Error("Tachyon selection changed after preview");
+  const indexes = reviewed ?? (await tachyonCatalog(selection));
   const changes = [];
   const markers = new Map<string, string>();
   let bytes = 0;
@@ -265,6 +280,7 @@ export async function changeTachyon(
   action: "download" | "rollback" | "refresh",
   requested: string[],
   dryRun = false,
+  reviewed?: Catalog,
 ) {
   const refresh = action === "refresh";
   if (refresh && requested.length) throw Error("Tachyon refresh accepts no selection");
@@ -295,7 +311,7 @@ export async function changeTachyon(
     const pending: string[] = [];
     const managedNames: string[] = [];
     if (action !== "rollback") {
-      const plan = await planDownload(dir, codes, refresh);
+      const plan = await planDownload(dir, codes, refresh, reviewed);
       if (!plan) return;
       const { changes, markers, bytes } = plan;
       // All changed files coexist in staging. Existing copies already occupy
@@ -380,4 +396,16 @@ export async function changeTachyon(
   } finally {
     if (!keepStage) rmSync(stage, { recursive: true, force: true });
   }
+}
+
+/** Setup and manual changes use the same host lease and staging checks. */
+export function withTachyonWriter(
+  infraDir: string,
+  action: "download" | "rollback",
+  run: () => Promise<void>,
+) {
+  return withHostTargets(
+    { kind: `data.tachyon.${action}`, targets: ["tachyon"], budgetMs: 24 * 3600_000, infraDir },
+    run,
+  );
 }

@@ -60,7 +60,7 @@ export default function PrivacyContent({
           mb: 4,
         }}
       >
-        Last updated: December 18, 2026
+        Last updated: December 21, 2026
       </Typography>
       <Section title={T.controller}>
         <Typography>
@@ -705,8 +705,7 @@ export default function PrivacyContent({
           rows={[
             {
               service: "OpenFreeMap",
-              purpose:
-                "Vector tiles and font glyphs when OpenFreeMap is selected; glyph fallback for local tiles without a configured font server",
+              purpose: "Online vector tiles and font glyphs when the operator approves OpenFreeMap",
               dataSent:
                 "Browser IP address, map tile coordinates and glyph requests; may reflect the visible map area",
               endUserExposure: "Direct (browser)",
@@ -715,8 +714,7 @@ export default function PrivacyContent({
             },
             {
               service: "MapTiler Cloud",
-              purpose:
-                "Base map style, vector tiles, satellite tiles, and font glyphs when MapTiler is configured as the map provider",
+              purpose: "Satellite tiles when the operator approves the MapTiler proxy",
               dataSent:
                 "Map asset requests and tile coordinates sent by our backend proxy; may reflect the visible map area",
               endUserExposure: "Proxied (server)",
@@ -856,10 +854,8 @@ export default function PrivacyContent({
           them. &quot;Mixed&quot; means catalog or metadata requests are server-side or proxied, but
           specific media/player assets may be loaded directly by your browser after you take an
           explicit action, such as confirming a viewer notice or clicking &quot;Load media&quot;.
-          The vast majority of services are server-only or proxied. MapTiler map assets are routed
-          through our API proxy by default. If an operator configures public map, style, or tile URL
-          templates to point at external providers, your browser will contact those configured
-          providers directly for those assets.
+          OpenFreeMap receives online vector and font requests directly. If authorized, MapTiler
+          receives satellite tile requests through the API. Operator imagery is served locally.
         </Typography>
 
         <Typography sx={{ mt: 2 }}>
@@ -880,8 +876,8 @@ export default function PrivacyContent({
           <li>
             <Typography>
               <strong>Proxied requests to non-EEA providers:</strong> MapTiler Cloud receives
-              proxied map asset requests when it is configured as the map provider. MapTiler AG is
-              based in Switzerland, which has an EU adequacy decision.
+              proxied satellite tile requests when approved. MapTiler AG is based in Switzerland,
+              which has an EU adequacy decision.
             </Typography>
           </li>
           <li>
@@ -960,15 +956,13 @@ export default function PrivacyContent({
           <li>
             <Typography>
               <strong>Service Worker cache</strong> — A Service Worker caches static assets (HTML,
-              CSS, JavaScript), online map tiles, and versioned offline-package glyph assets using
-              the browser&apos;s Cache Storage API. Offline map archives are stored in IndexedDB or
-              the Origin Private File System and are verified before use. This enables offline
-              functionality and faster loading. Cached entries expire automatically (static assets:
-              30 days; online map tiles: 3&ndash;7 days). Runtime API response caches for search,
-              route, place, autocomplete, weather, and photo lookups are only written when you
-              enable the recent map-data cache. The files of installed extensions (their browser
-              code, images and texts, which are public) are cached in{" "}
-              <code>openmapx:integration-files</code> and removed after 30 days without use.
+              CSS, JavaScript), local vector tiles and fonts, and versioned offline package glyphs
+              in Cache Storage. Local tile entries expire after 30 days. Offline map archives are
+              stored in IndexedDB or the Origin Private File System and verified before use. The
+              worker does not retain hosted tiles or provider search, route, place, weather or photo
+              results. The files of installed extensions (their browser code, images and texts,
+              which are public) are cached in <code>openmapx:integration-files</code> and removed
+              after 30 days without use.
             </Typography>
           </li>
           <li>
@@ -981,12 +975,9 @@ export default function PrivacyContent({
           <li>
             <Typography>
               <strong>Optional recent map-data cache</strong> — If you enable &quot;Remember recent
-              map data on this device&quot; in Settings, OpenMapX stores a curated set of recent
-              map-related API responses in IndexedDB and Cache Storage. This can include typed
-              search text, route waypoints, place details, weather lookups, photo lookup results,
-              nearby results, and exact map coordinates. Entries expire automatically according to
-              their cache type (usually within minutes to 24 hours; photo lookup caches can remain
-              for up to 7 days). You can disable the setting or clear this data at any time in the
+              map data on this device&quot; in Settings, OpenMapX stores 3D landmark cells in Cache
+              Storage for up to 7 days and models for up to 30 days. These entries can reveal which
+              areas you viewed. You can disable the setting or clear this data at any time in the
               Storage settings.
             </Typography>
           </li>

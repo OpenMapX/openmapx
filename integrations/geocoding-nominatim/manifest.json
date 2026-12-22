@@ -21,14 +21,20 @@
       "endpointAuthorization": {
         "type": "string",
         "title": "Endpoint authorization",
-        "description": "Optional Authorization header value, including the scheme (for example Bearer followed by the token). Only for the configured engine, never the public default or a managed service.",
+        "description": "Optional Authorization header value, including the scheme. Used only for the confirmed operator-controlled endpoint.",
         "x-openmapx-secret": true
       },
       "endpoint": {
         "type": "string",
         "title": "Nominatim endpoint URL",
-        "description": "Used when neither geors nor Nominatim runs locally. Leave blank for the operator URL or the public OSM instance.",
+        "description": "Nominatim base URL when neither geors nor Nominatim runs locally. Confirm this URL or NOMINATIM_URL separately.",
         "format": "url"
+      },
+      "controlledEndpoint": {
+        "type": "string",
+        "title": "Operator-controlled endpoint",
+        "format": "url",
+        "description": "Confirm that you control the search server by entering its exact base URL, including any path. A changed destination requires a new declaration."
       }
     }
   },
@@ -100,14 +106,14 @@
     },
     {
       "sourceId": "nominatim",
-      "name": "Nominatim (OpenStreetMap)",
-      "url": "https://nominatim.openstreetmap.org/",
+      "name": "Nominatim (operator-controlled)",
+      "url": "https://nominatim.org/",
       "attribution": "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>",
       "commercialUse": "yes",
-      "providerCountry": "UK",
-      "providerPrivacyUrl": "https://osmfoundation.org/wiki/Privacy_Policy",
+      "providerCountry": "XX",
+      "providerPrivacyUrl": "-",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {
@@ -129,7 +135,8 @@
             "url": "https://www.openstreetmap.org/copyright"
           }
         ]
-      }
+      },
+      "notes": "Local or operator-controlled Nominatim only. The public OSM service is disabled."
     }
   ],
   "requires": [

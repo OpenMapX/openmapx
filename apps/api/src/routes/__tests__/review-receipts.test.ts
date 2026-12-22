@@ -55,7 +55,10 @@ it("serializes captured receipts, skips old caches and invalidates both receipt-
     [oldList, [{ opinion: "Obsolete review" }]],
     [oldAggregate, { count: 999 }],
   ]);
-  const ctx = createMockIntegrationContext();
+  const ctx = createMockIntegrationContext({
+    id: "reviews",
+    providerOrder: { reviews: [integration.id] },
+  });
   ctx.getIntegrationsByDomain = () => [integration];
   ctx.cache.withCache = async <T>(
     key: string,

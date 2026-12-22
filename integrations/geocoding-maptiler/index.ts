@@ -8,6 +8,7 @@ import { createMaptilerGeocodingService, resolveMaptilerApiKey } from "./provide
 export function setup(ctx: IntegrationContext): void {
   let resolved: ReturnType<typeof resolveMaptilerApiKey>;
   ctx.onActivate(() => {
+    if (ctx.config.proxyAgreement !== true) return;
     resolved = resolveMaptilerApiKey(ctx.config.apiKey as string | undefined);
   });
   const sharedBudget = maptilerDailyBudget(sharedAdmissionOf(ctx.upstreamRuntime));

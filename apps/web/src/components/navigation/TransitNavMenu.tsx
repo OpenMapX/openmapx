@@ -35,12 +35,14 @@ export function TransitNavMenu({
     <List disablePadding>
       <Divider component="li" />
       <ActionRow icon={<MapIcon />} label={t("overview")} onClick={onOverview} />
-      <ToggleRow
-        icon={<SatelliteAltIcon />}
-        label={t("menu.showSatellite")}
-        checked={satellite.on}
-        onToggle={satellite.toggle}
-      />
+      {satellite.available && (
+        <ToggleRow
+          icon={<SatelliteAltIcon />}
+          label={t("menu.showSatellite")}
+          checked={satellite.on}
+          onToggle={satellite.toggle}
+        />
+      )}
       <ToggleRow
         icon={<ScreenLockPortraitIcon />}
         label={t("keepScreenOn")}

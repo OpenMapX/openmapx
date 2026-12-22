@@ -22,6 +22,9 @@ vi.mock("../../services/settings.js", () => ({
     key === "maptiler.apiKey" ? process.env.MAPTILER_API_KEY?.trim() || "" : "auto",
 }));
 
+vi.mock("../../utils/map-settings.js", () => ({
+  resolveSatelliteTileKey: async () => process.env.MAPTILER_API_KEY?.trim() || "",
+}));
 function sharedAdmission(decide: (count: number) => SharedRequestDecision) {
   let count = 0;
   const admitSharedRequest = vi.fn(async () => decide(++count));

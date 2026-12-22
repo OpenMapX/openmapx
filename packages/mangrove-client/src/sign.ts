@@ -88,7 +88,11 @@ export function normalizeMangrovePayload(p: MangroveReviewPayload): MangroveRevi
   };
   if (p.rating !== undefined) out.rating = Math.round(p.rating);
   if (p.opinion) out.opinion = p.opinion.slice(0, 1000);
-  if (p.images?.length) out.images = p.images.slice(0, 5);
+  // Keep host-only preview references out of both local and remote signing.
+  if (p.images?.length)
+    out.images = p.images
+      .slice(0, 5)
+      .map(({ src, label }) => (label === undefined ? { src } : { src, label }));
   if (p.action) out.action = p.action;
   const metadata: Record<string, unknown> = {};
   if (p.metadata) {

@@ -37,7 +37,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   supplier.enabled = true;
-  vi.stubEnv("VALHALLA_URL", "https://height.example");
+  vi.stubEnv("VALHALLA_HEIGHT_CONTROLLED_ENDPOINT", "https://height.example");
   vi.stubEnv("VALHALLA_API_KEY", "");
 });
 
@@ -76,7 +76,7 @@ describe("POST /elevation", () => {
         payload: { coordinates: VALID_COORDINATES },
       });
       expect(res.statusCode).toBe(200);
-      expect(hashKey).toHaveBeenLastCalledWith("cache:elevation:v3", {
+      expect(hashKey).toHaveBeenLastCalledWith("cache:elevation:v4", {
         endpoint: "https://height.example/height",
         coords: VALID_COORDINATES,
         dist: undefined,
@@ -87,7 +87,7 @@ describe("POST /elevation", () => {
   it.each(["https://name:pass@height.example", "https://height.example?api_key=embedded"])(
     "rejects credentials embedded in the base URL before cache lookup (%s)",
     async (url) => {
-      vi.stubEnv("VALHALLA_URL", url);
+      vi.stubEnv("VALHALLA_HEIGHT_CONTROLLED_ENDPOINT", url);
       const { hashKey } = await import("../../utils/cache.js");
       const res = await app.inject({
         method: "POST",
@@ -102,7 +102,7 @@ describe("POST /elevation", () => {
 
   it("skips remote sampling when the supplier disclosure is disabled", async () => {
     supplier.enabled = false;
-    vi.stubEnv("VALHALLA_URL", "https://api.stadiamaps.com");
+    vi.stubEnv("VALHALLA_HEIGHT_CONTROLLED_ENDPOINT", "https://api.stadiamaps.com");
     vi.stubEnv("VALHALLA_API_KEY", "synthetic");
     const { withCache } = await import("../../utils/cache.js");
     const res = await app.inject({
@@ -116,7 +116,7 @@ describe("POST /elevation", () => {
   });
 
   it("returns 503 without consulting the cache when height sampling is unconfigured", async () => {
-    vi.stubEnv("VALHALLA_URL", "");
+    vi.stubEnv("VALHALLA_HEIGHT_CONTROLLED_ENDPOINT", "");
     const { withCache } = await import("../../utils/cache.js");
     const res = await app.inject({
       method: "POST",
@@ -142,8 +142,9 @@ describe("POST /elevation", () => {
     expect(body).toEqual(MOCK_ELEVATION_RESULT);
     expect(mockGetElevation).toHaveBeenCalledWith(VALID_COORDINATES, undefined, {
       url: "https://height.example/height",
+      managed: false,
     });
-    expect(res.headers["cache-control"]).toBe("public, max-age=86400");
+    expect(res.headers["cache-control"]).toBe("private, no-store");
   });
 
   it("returns 400 when coordinates is missing", async () => {
@@ -177,6 +178,7 @@ describe("POST /elevation", () => {
 
     expect(mockGetElevation).toHaveBeenCalledWith(VALID_COORDINATES, 1500, {
       url: "https://height.example/height",
+      managed: false,
     });
   });
 
@@ -244,7 +246,7 @@ it("serializes captured height receipts and separates historical cache entries",
   expect(response.json().contributorCoverage).toBe("partial");
   const { hashKey } = await import("../../utils/cache.js");
   expect(hashKey).toHaveBeenCalledWith(
-    "cache:elevation:v3",
+    "cache:elevation:v4",
     expect.objectContaining({ endpoint: "https://height.example/height" }),
   );
 });

@@ -408,6 +408,15 @@
     "minutesShort": "{minutes} Min.",
     "updateOnMapMove": "Ergebnisse beim Bewegen der Karte aktualisieren",
     "aiPoweredSearch": "KI-gestützte Suche",
+    "unknownAddressCoverage": "Adressabdeckung von Tachyon unbekannt",
+    "townsOnly": "Tachyon kennt Orte weltweit, aber keine Straßenadressen",
+    "addressCountries": "Tachyon-Adressen in {countries}",
+    "addressCountryCount": "Tachyon-Adressen in {count} Ländern",
+    "worldTowns": "Orte weltweit",
+    "searchOnlineOnce": "Einmal online mit overpass.ch suchen",
+    "searchingOnline": "Suche bei overpass.ch …",
+    "onlineUnavailable": "Online-Suche nicht verfügbar",
+    "onlineNoResults": "Keine Treffer bei overpass.ch",
     "aiUnderstanding": "Suche wird verstanden …",
     "couldNotFilterBy": "Konnte nicht filtern nach:",
     "nlpConsentTitle": "KI-gestützte Suche aktivieren?",
@@ -456,6 +465,9 @@
     "attributions": "Quellen"
   },
   "layers": {
+    "baseUnavailable": "Diese Kartenebene ist nicht verfügbar. Die Standardkarte wird angezeigt.",
+    "setupMap": "Keine Grundkarte eingerichtet. Bitte die Administration, in den Einstellungen eine Karte auszuwählen.",
+    "imageryOverzoom": "Die Aufnahme ist über ihre ursprüngliche Auflösung hinaus vergrößert.",
     "layers": "Ebenen",
     "zoomInHint": "Ab Zoom {minZoom}",
     "openLayers": "Ebenen öffnen",
@@ -2650,7 +2662,7 @@
     "offlineAreas": "Offline-Bereiche",
     "offlinePackages": "Offline-Kartenpakete",
     "rememberRecentMapData": "Kürzliche Kartendaten auf diesem Gerät merken",
-    "rememberRecentMapDataDescription": "Speichert kürzliche Suchanfragen, Routen, Ortsdetails, Wetter, Fotos und Ergebnisse in der Nähe auf diesem Gerät. Die meisten Einträge laufen innerhalb von Minuten bis 24 Stunden ab; Foto-Lookup-Caches können bis zu 7 Tage gespeichert bleiben. Dies kann eingegebene Suchtexte und genaue Kartenkoordinaten umfassen.",
+    "rememberRecentMapDataDescription": "Speichert zuletzt angezeigte 3D-Modelle von Sehenswürdigkeiten bis zu 30 Tage und Kartenzellen bis zu 7 Tage. Daran lässt sich erkennen, welche Gebiete du angesehen hast.",
     "clearRecentMapData": "Kürzliche Kartendaten löschen",
     "clearRecentMapDataDescription": "Entfernt gespeicherte kürzliche Suchanfragen, Routen, Koordinaten und API-Antwort-Caches von diesem Gerät.",
     "clearTiles": "Zwischengespeicherte Kacheln löschen",
@@ -5663,7 +5675,7 @@
     "activeBinding": "Aktiv: {binding}",
     "applySavedBinding": "Gespeicherte Zuordnung anwenden",
     "noInstalledServicesProvideThis": "Kein installierter Dienst bietet diese Fähigkeit",
-    "platformOrderedCapability": "OpenMapX nutzt die aktivierten OSM-Abfrage-Engines in der Reihenfolge unter Einstellungen → Karte → OSM-Abfragen. „Öffentliche Overpass-API erlauben“ ist standardmäßig eingeschaltet. Damit darf OpenMapX öffentliche Dienste nutzen, wenn keine Engine aktiviert ist, das ganze abgefragte Gebiet abdeckt oder antworten kann. Eine eigene Overpass-URL funktioniert auch ohne Engine. Hafeneinrichtungen erfordern eine selbst gehostete Engine.",
+    "platformOrderedCapability": "OpenMapX nutzt die aktivierten OSM-Abfrage-Engines in der Reihenfolge unter Einstellungen → Karte → OSM-Abfragen. Öffentliche Overpass-Demoserver sind deaktiviert. Sie können auch einen eigenen Overpass-Endpunkt konfigurieren. Hafenanlagen erfordern eine selbst gehostete Engine.",
     "openOsmQuerySettings": "OSM-Abfrage-Einstellungen öffnen",
     "requiredServices": "Erforderliche Dienste",
     "bindingSavedAndActive": "Zuordnung gespeichert und aktiv.",
@@ -6560,6 +6572,39 @@
     "noHealthResult": "Kein Prüfergebnis"
   },
   "adminSettings": {
+    "providerCodes": "Prüfcodes für Umgebungsvariablen",
+    "codeHelp": "Trage die aktuellen Codes der freigegebenen Dienste durch Kommas getrennt in DATA_USE_APPROVED_SOURCES ein. Prüfe neue Konten und geänderte Konfigurationen erneut.",
+    "providerReview": {
+      "unqualified": "Bis zur Prüfung nicht verfügbar",
+      "nonCommercial": "Nur bei zulässiger nichtkommerzieller Nutzung",
+      "unclear": "Unklare Bedingungen müssen akzeptiert werden",
+      "contact": "Prüfe Hauptdienst, Profil und Kontakt",
+      "account": "Konfiguriere das kostenpflichtige Konto und den Modus",
+      "agreement": "Proxy-Vereinbarung und Produktauswahl erforderlich",
+      "localOnly": "Durch lokale Abfragen gesperrt",
+      "approval": "Prüfe diesen Empfänger vor der Freigabe",
+      "permitted": "Mit gespeicherten Einstellungen freigegeben",
+      "disabled": "Integration deaktiviert"
+    },
+    "providerMode": {
+      "primary": "Hauptanbieter.",
+      "manual": "Auf Anfrage.",
+      "coverage": "Außerhalb der bestätigten Abdeckung.",
+      "outage": "Bei Ausfall.",
+      "coverage-and-outage": "Bei Abdeckungslücken und Ausfällen.",
+      "off": "Aus."
+    },
+    "disclosure": {
+      "transitous": "Fahrten, Haltestellen und Leihangebote.",
+      "overpass-ch-geocoding": "Suchtext und Standort.",
+      "overpass-ch-routing": "Routenpunkte und Verkehrsart.",
+      "overpass-ch-poi": "Suchgebiet und Filter.",
+      "maptiler-satellite": "Sichtbare Satellitenkacheln.",
+      "maptiler": "Ortsanfragen und Standort.",
+      "search-nlp-cloud": "Suchtext zur Interpretation."
+    },
+    "resumeReview": "Speichere andere Änderungen separat. Prüfe, welche Quellen bei deaktivierter lokaler Abfrage Suchbegriffe, Koordinaten oder Kartenanfragen erhalten können. Konto-, Einwilligungs- und Nutzungsbedingungen gelten weiterhin.",
+    "confirmResume": "Zugriff auf diese Quellen wieder zulassen",
     "title": "Einstellungen",
     "subtitle": "Betreiberkonfiguration",
     "reload": "Neu laden",
@@ -6631,7 +6676,7 @@
       },
       "osmQuery": {
         "label": "OSM-Abfragen",
-        "description": "Lege die Reihenfolge der lokalen Engines fest und entscheide, ob Abfragen die öffentliche Overpass-API erreichen dürfen. Wende nach einer Änderung die Konfiguration der OpenConditions-Ingest-Dienste erneut an, damit die Änderung dort wirksam wird."
+        "description": "Wählen Sie die Reihenfolge der lokalen Engines. Öffentliche Overpass-Demoserver sind deaktiviert. Wenden Sie die Konfiguration der OpenConditions-Ingest-Dienste nach einer Änderung erneut an."
       }
     },
     "transfer": {
@@ -6798,23 +6843,40 @@
       },
       "basemap": {
         "provider": {
-          "label": "Gehostete Vektor-Grundkarte",
-          "description": "Lokale Kacheln haben Vorrang. Automatisch verwendet MapTiler mit einem konfigurierten Schlüssel, sonst OpenFreeMap.",
+          "label": "Gehostete Vektorkarte",
+          "description": "Lokale Kacheln haben Vorrang. Wählen Sie OpenFreeMap und erlauben Sie den Onlinezugriff. Ein Schlüssel allein wählt keinen Anbieter aus.",
           "options": {
-            "auto": "Automatisch",
+            "auto": "Nur lokal (Automatisch)",
             "openfreemap": "OpenFreeMap",
-            "maptiler": "MapTiler"
+            "maptiler": "MapTiler (veraltet, nur lokal)"
           }
         },
         "hostedFallback": {
           "label": "Externe Kacheln außerhalb der lokalen Abdeckung verwenden",
-          "description": "Kacheln außerhalb oder am Rand des lokalen Gebiets kommen vom externen Anbieter. Bei kleinen Ausschnitten bleiben nur stark vergrößerte Ansichten weit im Inneren lokal."
+          "description": "Kacheln am Rand und außerhalb der Region kommen vom freigegebenen Anbieter. Bei kleinen Regionen kann das die meisten Kacheln betreffen."
+        },
+        "onlineApproved": {
+          "label": "Onlinekarten von OpenFreeMap erlauben",
+          "description": "OpenFreeMap erhält für Kacheln und Schriften die IP-Adresse und den Kartenausschnitt. Laden Sie die Karte nach dem Speichern neu."
+        },
+        "imagery": {
+          "label": "Satellitenbilder",
+          "description": "Lokale Bilder erfordern ein konfiguriertes Archiv. Für MapTiler ist eine schriftliche Proxy-Erlaubnis erforderlich.",
+          "options": {
+            "off": "Aus",
+            "operator": "Lokale Bilder",
+            "maptiler": "MapTiler"
+          }
         }
       },
       "maptiler": {
         "apiKey": {
           "label": "MapTiler-API-Schlüssel",
-          "description": "MapTiler-Cloud-API-Schlüssel für den eingebauten Kachel- und Stil-Proxy von MapTiler."
+          "description": "Serverschlüssel für freigegebene Nutzung. Der Schlüssel gewährt keine Proxy-Rechte."
+        },
+        "satelliteProxyApproved": {
+          "label": "Schriftliche Erlaubnis für den MapTiler-Satellitenproxy",
+          "description": "Bestätigen Sie, dass Ihr Vertrag die Weiterleitung von Satellitenanfragen erlaubt. Kein gemeinsamer Cache."
         }
       },
       "osmQuery": {
@@ -6823,18 +6885,26 @@
           "description": "Ordnet nur aktivierte Engines. Auto bevorzugt regol-server, dann Overpass. Eine deaktivierte Engine zu wählen wirkt wie Auto."
         },
         "allowPublicOverpass": {
-          "label": "Öffentliche Overpass-API erlauben",
-          "description": "Wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist, das ganze abgefragte Gebiet abdeckt oder antworten kann, darf OpenMapX Kartenausschnitte und Suchbegriffe an overpass-api.de und danach an overpass.kumi.systems senden. Schalte diese Option aus, um beide öffentlichen Dienste zu sperren. OSM-Abfragen benötigen dann eine selbst gehostete Engine oder deine eigene Overpass-URL."
+          "label": "Bisherige Einstellung für öffentliches Overpass",
+          "description": "Für die Migration beibehalten. Öffentliche Demoserver bleiben deaktiviert."
         }
       },
       "dataUse": {
         "allowNonCommercial": {
           "label": "Quellen für nichtkommerzielle Nutzung",
-          "description": "Schließen Sie bei kommerziellem Einsatz Quellen wie Open-Meteo und RainViewer aus, sofern Ihnen keine kommerziellen Nutzungsrechte vorliegen."
+          "description": "Nur bei zulässiger nichtkommerzieller Nutzung aktivieren. Geben Sie die einzelnen Quellen unten frei."
         },
         "allowGreyArea": {
           "label": "Unklare oder undokumentierte Bedingungen",
-          "description": "Schließen Sie diese Quellen aus, um etwa DB/HAFAS und das regionale Verkehrsregister zu sperren. Dazu gehören öffentliche APIs ohne dokumentierte Bedingungen und inoffizielle oder ausgelesene APIs."
+          "description": "Verbleibende Unsicherheit für einzeln freigegebene Quellen akzeptieren. Verbote und fehlende Rechte gelten weiterhin."
+        },
+        "localQueriesOnly": {
+          "label": "Nur lokale Anfragen",
+          "description": "Karten, Suche und Ausweichdienste Dritter sperren. Eigene Dienste können auf anderen Rechnern laufen. Importe und Systemupdates sind unabhängig. Beim Ausschalten werden freigegebene Anbieter wieder aktiv."
+        },
+        "approvedSources": {
+          "label": "Freigegebene Quellen-IDs",
+          "description": "Prüfe Rechte, Limits, Namensnennung und Speicherung. Entferne eine Quelle, um die Freigabe zurückzunehmen. Geänderte Konten oder Konfigurationen erfordern eine neue Prüfung."
         }
       },
       "legal": {
@@ -6980,14 +7050,14 @@
     },
     "providerOrder": "OpenMapX nutzt den ersten konfigurierten Anbieter in dieser Reihenfolge – EmailLabs, Lettermint, SMTP.",
     "checkProvider": "Einstellungen prüfen",
-    "tilesPrivacy": "Die Kachelkoordinaten zeigen den betrachteten Bereich. OpenFreeMap erhält Ihre IP-Adresse. MapTiler-Anfragen laufen über diesen Server und zählen zum Kontingent.",
+    "tilesPrivacy": "Bei Freigabe erhält OpenFreeMap die IP-Adresse der Besucher und den Kartenausschnitt. Für Satellitenbilder gelten separate Einstellungen.",
     "tilesAttribution": "Bei sichtbaren externen Kacheln nennt die Karte neben OpenStreetMap und OpenMapTiles auch den jeweiligen Anbieter.",
     "tilesGuide": "Kachelabdeckung, Datenschutz und Quellenangaben",
-    "mapProvider": "Beim Laden der Seite · {provider, select, selfhosted {Lokale Kacheln} maptiler {MapTiler} openfreemap {OpenFreeMap} other {{provider}}}",
+    "mapProvider": "Beim Laden der Seite · {provider, select, unavailable {Keine Vektorkarte verfügbar} selfhosted {Lokale Kacheln} maptiler {MapTiler} openfreemap {OpenFreeMap} other {{provider}}}",
     "mapFallback": "Außerhalb der Abdeckung · {provider, select, maptiler {MapTiler} openfreemap {OpenFreeMap} other {{provider}}}",
     "mapReload": "Laden Sie die Karte nach dem Speichern neu.",
-    "allowSources": "Erlauben (Standard)",
-    "excludeSources": "Ausschließen",
+    "allowSources": "Erlauben",
+    "excludeSources": "Ausschließen (Standard)",
     "policyLimits": "Prüfen Sie die Bedingungen jedes Anbieters und behalten Sie erforderliche Quellenangaben bei. Auch ausgeschlossene Quellen bleiben aufgeführt. Die Einstellungen garantieren weder Nutzungsrechte noch die Sperrung aller externen Anfragen.",
     "policySources": "Quellen und Bedingungen",
     "policyGuide": "Leitfaden zur Datennutzung"
@@ -7015,7 +7085,7 @@
     "extensionSettingChip": "Erweiterungseinstellung",
     "managedByExtensionSetting": "Installierte Erweiterungen → Einstellungen",
     "controlledByTheHostConfig": "Wird durch die Host-Konfigurationsdatei gesteuert. Entfernen Sie die Überschreibung auf dem Host, aktualisieren Sie und speichern Sie dann.",
-    "controlledByOsmGrant": "Die Overpass-Freigabe legt diesen Wert fest. Ändere ihn unter Einstellungen → Karte → OSM-Abfragen.",
+    "controlledByOsmGrant": "Die Overpass-Freigabe legt diesen Wert fest. Die Reihenfolge der Engines finden Sie unter Einstellungen → Karte → OSM-Abfragen.",
     "controlledByTheHostEnvironment": "Wird durch die Host-Umgebung gesteuert. Entfernen Sie die Überschreibung, aktualisieren Sie und speichern Sie dann.",
     "controlledByHostVariable": "Wird durch die Host-Umgebung gesteuert ({envVar}). Entfernen Sie die Überschreibung, aktualisieren Sie und speichern Sie dann.",
     "json": "JSON",

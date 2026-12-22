@@ -1,7 +1,6 @@
 /**
  * OSRM routing service client (car routing).
- * Default: public OSRM demo server. Override via the self-hosted `osrm` service
- * capability or INTEGRATION_ROUTING_OSRM_ENDPOINT.
+ * Requires an applied service or an operator-controlled endpoint.
  */
 
 import type { DirectionsResult, Route, RouteLeg, RouteStep, TravelMode } from "@openmapx/core";
@@ -12,6 +11,7 @@ import {
   USER_AGENT,
 } from "@openmapx/core";
 import { parseRetryAfterMs } from "@openmapx/core/retry-after";
+import { isDemoEngineUrl } from "@openmapx/core/utils/platform-endpoints";
 import type { HttpClient } from "@openmapx/integration-framework";
 import type {
   ManeuverLane,
@@ -19,17 +19,6 @@ import type {
   RoutingOptions,
   RoutingProvider,
 } from "@openmapx/provider-kit/routing";
-
-const DEFAULT_OSRM_URL = "https://router.project-osrm.org";
-
-/**
- * The public demo's usage policy allows at most one request a second, and it
- * is a shared community service, so routing admission holds calls to it to
- * 60 a minute and 10,000 a day whatever the deployment-wide budget allows.
- * A self-hosted or other endpoint has no ceiling of its own.
- */
-const PUBLIC_DEMO_HOST = new URL(DEFAULT_OSRM_URL).hostname;
-const PUBLIC_DEMO_CEILING = Object.freeze({ perMinute: 60, perDay: 10_000 });
 
 /**
  * OSRM codes meaning the trip has no route: the ends are not connected, or one
@@ -50,6 +39,7 @@ async function fetchOsrmPath<T>(
     headers: { "User-Agent": USER_AGENT },
     maxBytes: configuredJsonMaxBytes(),
     responseHeaders: ["retry-after"],
+    redirect: "error",
     contentTypes: ["application/json"],
     fallbackContentType: "application/json",
   });
@@ -441,12 +431,12 @@ function visitOrderFromTripWaypoints(
   return order;
 }
 
-export function createOsrmService(http: HttpClient, OSRM_URL = DEFAULT_OSRM_URL): RoutingProvider {
+export function createOsrmService(http: HttpClient, OSRM_URL: string): RoutingProvider {
+  if (!URL.parse(OSRM_URL) || isDemoEngineUrl(OSRM_URL))
+    throw new Error("OSRM endpoint unavailable");
   return {
     id: "osrm",
     priority: 20,
-    admissionCeiling: () =>
-      new URL(OSRM_URL).hostname === PUBLIC_DEMO_HOST ? PUBLIC_DEMO_CEILING : undefined,
     supportedModes: ["driving"] as TravelMode[],
     // OSRM's durations do not vary with the departure instant, so the schedule
     // arithmetic is exact but the wall clocks it produces are estimates. Declaring

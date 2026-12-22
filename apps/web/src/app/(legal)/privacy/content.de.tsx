@@ -60,7 +60,7 @@ export default function PrivacyContentDe({
           mb: 4,
         }}
       >
-        Zuletzt aktualisiert: 18. Dezember 2026
+        Zuletzt aktualisiert: 21. Dezember 2026
       </Typography>
       <Section title={T.controller}>
         <Typography>
@@ -752,8 +752,7 @@ export default function PrivacyContentDe({
           rows={[
             {
               service: "OpenFreeMap",
-              purpose:
-                "Vektorkacheln und Schrift-Glyphen bei Auswahl von OpenFreeMap; Glyphen-Fallback bei lokalen Kacheln ohne Schriftserver",
+              purpose: "Online-Vektorkacheln und Schriftzeichen bei Freigabe von OpenFreeMap",
               dataSent:
                 "Browser-IP-Adresse, Kachelkoordinaten und Glyphen-Anfragen; kann den sichtbaren Kartenausschnitt widerspiegeln",
               endUserExposure: "Direkt (Browser)",
@@ -762,8 +761,7 @@ export default function PrivacyContentDe({
             },
             {
               service: "MapTiler Cloud",
-              purpose:
-                "Basiskartenstil, Vektorkacheln, Satellitenkacheln und Schrift-Glyphen, wenn MapTiler als Kartenanbieter konfiguriert ist",
+              purpose: "Satellitenkacheln bei Freigabe des MapTiler-Proxys",
               dataSent:
                 "Karten-Asset-Anfragen und Kachelkoordinaten, die unser Backend-Proxy sendet; kann den sichtbaren Kartenausschnitt widerspiegeln",
               endUserExposure: "\u00dcber Server (Proxy)",
@@ -908,11 +906,9 @@ export default function PrivacyContentDe({
           bedeutet, dass Katalog- oder Metadaten-Anfragen serverseitig oder über Proxy laufen,
           einzelne Medien- oder Player-Assets aber direkt durch Ihren Browser geladen werden können,
           nachdem Sie eine ausdrückliche Aktion ausführen, etwa einen Viewer-Hinweis bestätigen oder
-          &quot;Medien laden&quot; anklicken. Die überwiegende Mehrheit der Dienste ist serverseitig
-          oder über Proxy angebunden. MapTiler-Karten-Assets werden standardmäßig über unseren
-          API-Proxy geleitet. Wenn ein Betreiber öffentliche Karten-, Stil- oder Kachel-URL-Vorlagen
-          auf externe Anbieter konfiguriert, kontaktiert Ihr Browser diese konfigurierten Anbieter
-          direkt für diese Assets.
+          &quot;Medien laden&quot; anklicken. OpenFreeMap erhält Anfragen für Online-Vektorkacheln
+          und Schriftzeichen direkt. Bei Freigabe erhält MapTiler Anfragen für Satellitenkacheln
+          über die API. Eigene Luftbilder des Betreibers werden lokal bereitgestellt.
         </Typography>
 
         <Typography sx={{ mt: 2 }}>
@@ -935,9 +931,8 @@ export default function PrivacyContentDe({
           <li>
             <Typography>
               <strong>Proxy-Anfragen zu Anbietern außerhalb des EWR:</strong> MapTiler Cloud erhält
-              proxy-weitergeleitete Karten-Asset-Anfragen, wenn es als Kartenanbieter konfiguriert
-              ist. MapTiler AG sitzt in der Schweiz, für die ein EU-Angemessenheitsbeschluss
-              besteht.
+              bei Freigabe Anfragen für Satellitenkacheln über den Proxy. MapTiler AG sitzt in der
+              Schweiz, für die ein EU-Angemessenheitsbeschluss besteht.
             </Typography>
           </li>
           <li>
@@ -1026,15 +1021,12 @@ export default function PrivacyContentDe({
           <li>
             <Typography>
               <strong>Service-Worker-Cache</strong> &mdash; Ein Service Worker speichert statische
-              Ressourcen (HTML, CSS, JavaScript), Online-Kartenkacheln und versionierte
-              Glyphen-Ressourcen für Offline-Pakete über die Cache-Storage-API des Browsers
-              zwischen. Offline-Kartenarchive werden in IndexedDB oder im Origin Private File System
-              gespeichert und vor der Verwendung verifiziert. Dies ermöglicht Offline-Funktionalität
-              und schnelleres Laden. Zwischengespeicherte Einträge laufen automatisch ab (statische
-              Ressourcen: 30&nbsp;Tage; Online-Kartenkacheln: 3&ndash;7&nbsp;Tage). Laufzeit-Caches
-              für API-Antworten zu Suche, Routen, Orten, Autovervollständigung, Wetter und
-              Foto-Lookups werden nur geschrieben, wenn Sie den Cache für kürzliche Kartendaten
-              aktivieren. Die Dateien installierter Erweiterungen (ihr Browsercode, ihre Bilder und
+              Ressourcen (HTML, CSS, JavaScript), lokale Vektorkacheln und Schriften sowie
+              versionierte Schriftzeichen für Offline-Pakete im Cache Storage. Lokale Kacheln
+              verfallen nach 30 Tagen. Offline-Kartenarchive werden in IndexedDB oder im Origin
+              Private File System gespeichert und vor der Verwendung geprüft. Der Service Worker
+              speichert keine externen Kacheln oder Ergebnisse für Suche, Routen, Orte, Wetter und
+              Fotos. Die Dateien installierter Erweiterungen (ihr Browsercode, ihre Bilder und
               Texte; sie sind öffentlich) werden in <code>openmapx:integration-files</code>{" "}
               zwischengespeichert und nach 30&nbsp;Tagen ohne Nutzung entfernt.
             </Typography>
@@ -1050,13 +1042,10 @@ export default function PrivacyContentDe({
             <Typography>
               <strong>Optionaler Cache für kürzliche Kartendaten</strong> &mdash; Wenn Sie in den
               Einstellungen &quot;Kürzliche Kartendaten auf diesem Gerät merken&quot; aktivieren,
-              speichert OpenMapX eine kuratierte Auswahl kürzlicher kartenbezogener API-Antworten in
-              IndexedDB und Cache Storage. Dies kann eingegebene Suchtexte, Routen-Wegpunkte,
-              Ortsdetails, Wetter-Lookups, Foto-Lookup-Ergebnisse, Ergebnisse in der Nähe und genaue
-              Kartenkoordinaten umfassen. Einträge laufen je nach Cache-Typ automatisch ab (meist
-              innerhalb von Minuten bis 24&nbsp;Stunden; Foto-Lookup-Caches können bis zu
-              7&nbsp;Tage gespeichert bleiben). Sie können die Einstellung jederzeit deaktivieren
-              oder diese Daten in den Speichereinstellungen löschen.
+              speichert OpenMapX Kartenzellen mit Sehenswürdigkeiten bis zu 7 Tage und 3D-Modelle
+              bis zu 30 Tage im Cache Storage. Daran lässt sich erkennen, welche Gebiete Sie
+              angesehen haben. Sie können die Einstellung jederzeit deaktivieren oder diese Daten in
+              den Speichereinstellungen löschen.
             </Typography>
           </li>
         </ul>

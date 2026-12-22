@@ -597,7 +597,8 @@ describe("MapTiler geocoding provider", () => {
   it("sends the key as a query parameter through the host client", async () => {
     mockFetch.mockResolvedValueOnce(mockOk({ features: [] }));
     await maptilerGeocodingService.geocode("Köln Hbf", "de");
-    expect(http.calls[0]?.method).toBe("get");
+    expect(http.calls[0]?.method).toBe("getResponse");
+    expect(http.calls[0]?.options).toMatchObject({ redirect: "error" });
     expect(http.calls[0]?.url).toBe("https://api.maptiler.com/geocoding/K%C3%B6ln%20Hbf.json");
     expect(http.calls[0]?.options?.params).toMatchObject({ key: "test-key", language: "de" });
   });

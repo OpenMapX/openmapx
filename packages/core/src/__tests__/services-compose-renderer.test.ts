@@ -1830,13 +1830,13 @@ describe("extension networks and grants", () => {
 
   const regolUrl = "http://openmapx-regol-server:8080";
   const overpassUrl = "http://openmapx-overpass:80";
-  const publicUrls = ["https://overpass-api.de", "https://overpass.kumi.systems"];
+
   it.each([
     ["auto", false, ["overpass"], [overpassUrl]],
-    ["overpass", true, ["regol-server"], [regolUrl, ...publicUrls]],
-    ["auto", true, ["regol-server", "overpass"], [regolUrl, overpassUrl, ...publicUrls]],
+    ["overpass", true, ["regol-server"], [regolUrl]],
+    ["auto", true, ["regol-server", "overpass"], [regolUrl, overpassUrl]],
     ["overpass", false, ["overpass", "regol-server"], [overpassUrl, regolUrl]],
-    ["auto", true, [], publicUrls],
+    ["auto", true, [], ["http://127.0.0.1:1"]],
     ["auto", false, [], ["http://127.0.0.1:1"]],
   ] as const)(
     "grants ordered OSM URLs and matching bridges (primary %s, public %s, engines %j)",
@@ -1872,7 +1872,7 @@ describe("extension networks and grants", () => {
         expect(doc.networks[network]).toEqual({ driver: "bridge" });
       }
       expect(warnings.filter((w) => w.includes('platform service "overpass"'))).toHaveLength(
-        !allowPublic && !engines.length ? 1 : 0,
+        !engines.length ? 1 : 0,
       );
     },
   );

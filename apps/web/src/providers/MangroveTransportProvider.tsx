@@ -91,7 +91,7 @@ const openMapxTransport: MangroveTransport<Review, ReviewAggregate> = {
     return res.json();
   },
   uploadReviewImage(payload) {
-    return apiClient.post<{ src: string }>(API_ENDPOINTS.reviewImage, payload);
+    return apiClient.post<{ src: string; previewSrc?: string }>(API_ENDPOINTS.reviewImage, payload);
   },
   async fetchPlaceReviews(query, options) {
     const params: Record<string, string> = {

@@ -5,11 +5,50 @@ import { datasetMetadataSchema } from "../services/data-manager/contracts/datase
 export const hostedBasemapProviderSchema = z.enum(["auto", "openfreemap", "maptiler"]);
 export type HostedBasemapProvider = z.infer<typeof hostedBasemapProviderSchema>;
 
+const unavailable = z
+  .object({
+    available: z.literal(false),
+    reason: z.enum(["unconfigured", "unqualified", "local-only", "policy-unavailable"]),
+  })
+  .strict();
+
+const longitude = z.number().min(-180).max(180);
+const latitude = z.number().min(-90).max(90);
+export const imageryDatasetSchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
+    credit: z
+      .string()
+      .trim()
+      .min(1)
+      .max(160)
+      .regex(/^[^<>\p{Cc}]+$/u),
+    bounds: z
+      .tuple([longitude, latitude, longitude, latitude])
+      .refine(([west, south, east, north]) => west < east && south < north),
+    tileSize: z.union([z.literal(256), z.literal(512)]),
+    maxZoom: z.number().int().min(0).max(22),
+  })
+  .strict();
+
+const imagerySchema = z.discriminatedUnion("available", [
+  unavailable,
+  imageryDatasetSchema.extend({
+    available: z.literal(true),
+    endpoint: z.enum(["operator", "maptiler"]),
+    revision: z.string().regex(/^[0-9a-f]{24}$/),
+  }),
+]);
+
 /** Public bootstrap contract: credentials and internal service URLs never cross this boundary. */
 export const mapConfigSchema = z
   .object({
     hostedBasemapProvider: hostedBasemapProviderSchema,
-    maptilerConfigured: z.boolean(),
+    onlineVectors: z.boolean(),
+    localQueriesOnly: z.boolean(),
+    imagery: imagerySchema,
+    terrain: unavailable,
+    contours: unavailable,
     selfHostedTilesUrl: z.enum(["", "/tiles/data/openmapx.json", "/tiles/data/world.json"]),
     /** Present only for opted-in managed basemaps with a known extract. */
     fallbackCoverage: z

@@ -312,7 +312,7 @@ describe("domain tables", () => {
       (Object.keys(UNLISTED_BY_DOMAIN) as ProviderDomain[]).filter(
         (domain) => UNLISTED_BY_DOMAIN[domain] === "exclude",
       ),
-    ).toEqual(["geocoding"]);
+    ).toEqual(["geocoding", "photos", "reviews"]);
   });
 
   it("returns no order from the mock context unless one is given", () => {

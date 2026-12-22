@@ -16,6 +16,8 @@ import {
 } from "@/components/map/layers/globe/globeLighting";
 import { useOverlayZoomGate } from "@/integration-api/overlay/overlayZoomGate";
 import { useOverlayLayerVisible } from "@/integration-api/overlay/useOverlayStoreState";
+import { useOptionalEnv } from "@/integration-api/runtime/EnvProvider";
+import { layerAvailable } from "@/lib/layerAvailable";
 import { LayerDetailsTile } from "./LayerDetailsTile";
 import { globeLightingPreview, globePreview } from "./layerPreviewSvgs";
 import { BASE_LAYER_OPTIONS } from "./layerSelectorConfig";
@@ -100,6 +102,7 @@ function TileGrid({ columns, children }: { columns: number; children: ReactNode 
 export function LayerDetailsPanel({ onClose, variant = "popover" }: LayerDetailsPanelProps) {
   const t = useTranslations("layers");
   const activeLayer = useLayerStore((s) => s.activeLayer);
+  const env = useOptionalEnv();
   const setActiveLayer = useLayerStore((s) => s.setActiveLayer);
   const globeView = useLayerStore((s) => s.globeView);
   const setGlobeView = useLayerStore((s) => s.setGlobeView);
@@ -147,7 +150,7 @@ export function LayerDetailsPanel({ onClose, variant = "popover" }: LayerDetails
 
   const mapType = (
     <TileGrid columns={sheet ? 4 : 2}>
-      {BASE_LAYER_OPTIONS.map((option) => (
+      {BASE_LAYER_OPTIONS.filter((option) => layerAvailable(env, option.id)).map((option) => (
         <LayerDetailsTile
           key={option.id}
           item={{ preview: option.preview, selected: option.id === activeLayer }}

@@ -18,7 +18,15 @@ export type OsmQueryEngineState = {
   motisCoverage?: readonly CoveragePolygon[];
   /** A render-time seed alone cannot establish that no other engine is enabled. */
   selectionVerified: boolean;
+  /** A legacy permission can no longer authorize public mirrors. */
   allowPublicOverpass: boolean;
+  /** Pinned HTTP transport supplied by the API for resolved services. */
+  dispatch?: (
+    url: string,
+    init: RequestInit & { signal: AbortSignal },
+    managed: boolean,
+  ) => Promise<Response>;
+  coverageExpiresAt?: number;
 };
 export let osmQueryEngineState: OsmQueryEngineState | null = null;
 
@@ -74,12 +82,12 @@ export function getOsmQueryEngineState(
   env: Record<string, string | undefined> = process.env,
 ): OsmQueryEngineState {
   if (osmQueryEngineState) return osmQueryEngineState;
-  const permission = env.OSM_QUERY_ALLOW_PUBLIC_OVERPASS?.trim();
+
   return {
     // Standalone clients have no applied selection. A rendered API always
     // receives a seed, even when it was empty at render time.
     selectionVerified: env[OSM_QUERY_ENGINES_ENV] === undefined,
     engines: seededOsmQueryEngines(env),
-    allowPublicOverpass: !permission || permission === "true" || permission === "1",
+    allowPublicOverpass: false,
   };
 }

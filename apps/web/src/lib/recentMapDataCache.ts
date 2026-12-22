@@ -4,7 +4,6 @@ import { configureOfflineQueryRetention, STORAGE_KEYS } from "@openmapx/core";
 import { idbDelete, idbGet } from "./idbStore";
 import { clearRecentMapExpirations, RECENT_MAP_DATA_CACHE_NAMES } from "./recentMapExpirations";
 import { localStorageAdapter } from "./storage";
-import { canRememberDirections } from "./swCaches";
 
 export const RECENT_MAP_DATA_CACHE_ENABLED_KEY = STORAGE_KEYS.recentMapDataCacheEnabled.key;
 export const QUERY_CACHE_KEY = STORAGE_KEYS.queryCache.key;
@@ -12,16 +11,8 @@ export const QUERY_CACHE_KEY = STORAGE_KEYS.queryCache.key;
  * Version of the persisted query cache as a whole, passed as its buster.
  * Raise it when a change makes restored entries unsafe or unreadable.
  */
-export const QUERY_CACHE_SCHEMA_VERSION = 2;
+export const QUERY_CACHE_SCHEMA_VERSION = 3;
 export const QUERY_CACHE_BUSTER = String(QUERY_CACHE_SCHEMA_VERSION);
-
-const RECENT_MAP_DATA_QUERY_KEY_ROOTS = new Set([
-  "place",
-  "weather",
-  "isochrone",
-  "sun-times",
-  "geocode",
-]);
 
 const SERVICE_WORKER_MESSAGE_TYPE = "SET_RECENT_MAP_DATA_CACHE_ENABLED";
 const CACHE_CHANGE_EVENT = "openmapx:recent-map-data-cache-change";
@@ -60,13 +51,15 @@ export function subscribeRecentMapDataCacheChanges(
     }
     if (event.key === generationKey || event.key === null) {
       cacheGeneration += 1;
-      configureOfflineQueryRetention(isRecentMapDataCacheEnabled());
+      configureOfflineQueryRetention(
+        isRecentMapDataCacheEnabled() && persistentQueryRoots.size > 0,
+      );
       listener("clear");
       return;
     }
     if (event.key !== RECENT_MAP_DATA_CACHE_ENABLED_KEY) return;
     cacheGeneration += 1;
-    configureOfflineQueryRetention(isRecentMapDataCacheEnabled());
+    configureOfflineQueryRetention(isRecentMapDataCacheEnabled() && persistentQueryRoots.size > 0);
     listener("preference");
   };
   window.addEventListener(CACHE_CHANGE_EVENT, onChange);
@@ -139,11 +132,11 @@ export function syncRecentMapDataCachePreference(): void {
   void postRecentMapDataCachePreference(isRecentMapDataCacheEnabled()).catch(() => {});
 }
 
+// Provider results currently carry neither an offline entitlement nor a
+// revision. Explicit offline packages and saved journeys use separate stores.
+const persistentQueryRoots = new Set<string>();
 export function isRecentMapDataQueryKey(queryKey: readonly unknown[]): boolean {
-  const root = queryKey[0];
-  // directionsQueryKey includes the travel mode and closure flag at these positions.
-  if (root === "directions") return canRememberDirections(queryKey[2], queryKey[6]);
-  return typeof root === "string" && RECENT_MAP_DATA_QUERY_KEY_ROOTS.has(root);
+  return typeof queryKey[0] === "string" && persistentQueryRoots.has(queryKey[0]);
 }
 
 export async function clearRecentMapDataCache(): Promise<void> {
@@ -177,7 +170,7 @@ export async function setRecentMapDataCacheEnabled(enabled: boolean): Promise<vo
 
   // Keep in-memory retention in step with persistence: queries GC'd by the
   // short default policies can neither be persisted nor survive a restore.
-  configureOfflineQueryRetention(enabled);
+  configureOfflineQueryRetention(enabled && persistentQueryRoots.size > 0);
   notifyCacheChange("preference");
   if (enabled) await postRecentMapDataCachePreference(true);
   else {
@@ -187,7 +180,7 @@ export async function setRecentMapDataCacheEnabled(enabled: boolean): Promise<vo
 
 export async function enforceRecentMapDataCachePreference(): Promise<void> {
   const enabled = isRecentMapDataCacheEnabled();
-  configureOfflineQueryRetention(enabled);
+  configureOfflineQueryRetention(enabled && persistentQueryRoots.size > 0);
   // Startup enforcement is best effort when browser storage is restricted.
   if (enabled) syncRecentMapDataCachePreference();
   else await clearStoredMapData().catch(() => {});

@@ -22,6 +22,7 @@ import {
   withAdministrativeConfigurationWriter,
   withConfigurationWriteTransaction,
 } from "../administrative-configuration-writer-owner";
+import { cacheInvalidation } from "../cache-invalidation";
 import { upsertBinding } from "../capability-bindings";
 import { saveIntegrationConfigRow, saveIntegrationSecretRow } from "../configuration-row-store";
 import { invalidateDataUsePolicy, refreshDataUsePolicy } from "../data-use-policy";
@@ -203,6 +204,7 @@ export async function runConfigurationMigration(ctx: JobContext, input: Migratio
       ),
   );
   if (updates.length) await refreshDataUsePolicy();
+  if (updates.length || integrationIds.length) await cacheInvalidation.settingsChanged();
   if (integrationIds.length) {
     try {
       await reloadIntegrations();

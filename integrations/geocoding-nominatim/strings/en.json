@@ -8,7 +8,7 @@
       "dataReceived": "Place names, addresses, coordinates and OpenStreetMap identifiers where available"
     },
     "nominatim": {
-      "purpose": "Search, autocomplete and reverse geocoding when geors is off. Requests go to the local, configured or public Nominatim server.",
+      "purpose": "Search, autocomplete and reverse geocoding on a local or operator-controlled Nominatim server.",
       "dataSent": "Search query text or coordinates (latitude, longitude), result limit, language",
       "dataReceived": "Results with OSM type/id, display name, coordinates, class/type, importance score; structured address for reverse"
     }

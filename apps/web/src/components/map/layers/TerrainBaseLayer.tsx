@@ -33,13 +33,14 @@ export function TerrainBaseLayer({ mountainous = false }: { mountainous?: boolea
   const offlinePackageActive = useOfflinePackageActive();
   const { mode, systemMode } = useColorScheme();
   const dark = (mode === "system" ? systemMode : mode) === "dark";
-  const relief: TerrainRelief = offlinePackageActive
-    ? "off"
-    : activeLayer === "terrain"
-      ? "full"
-      : activeLayer === "default"
-        ? "subtle"
-        : "off";
+  const relief: TerrainRelief =
+    !env.terrainDemTilejsonUrl || offlinePackageActive
+      ? "off"
+      : activeLayer === "terrain"
+        ? "full"
+        : activeLayer === "default"
+          ? "subtle"
+          : "off";
   const enabled = relief !== "off";
 
   const attributions = useMemo<Attribution[]>(

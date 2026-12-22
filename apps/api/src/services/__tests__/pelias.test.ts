@@ -29,7 +29,10 @@ async function loadModule() {
   vi.resetModules();
   const { createPeliasService } = await import("@integrations/geocoding-pelias/provider.js");
   return {
-    peliasService: createPeliasService(fetchFixtureHttpClient((url, init) => fetch(url, init))),
+    peliasService: createPeliasService(
+      fetchFixtureHttpClient((url, init) => fetch(url, init)),
+      "http://localhost:4300",
+    ),
   };
 }
 

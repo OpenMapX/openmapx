@@ -38,7 +38,7 @@ const maptilerGeocodingService = createMaptilerGeocodingService({
 function harness(cache = new Map<string, unknown>()) {
   const loads: string[] = [];
   const ctx = createMockIntegrationContext({
-    providerOrder: { geocoding: ["geocoding-maptiler"] },
+    providerOrder: { geocoding: ["geocoding-pelias"] },
     cache: {
       ...createPassthroughCache(),
       withCache: async <T>(
@@ -57,7 +57,11 @@ function harness(cache = new Map<string, unknown>()) {
   ctx.getIntegrationsByDomain = () =>
     [
       {
-        id: "geocoding-maptiler",
+        id: "geocoding-pelias",
+        isBuiltIn: true,
+        manifest: { id: "geocoding-pelias" },
+        config: {},
+        resolvedServices: { pelias: { enabled: true, url: "http://pelias.test" } },
         providers: new Map([["geocoding", [maptilerGeocodingService]]]),
       },
     ] as unknown as ReturnType<HostIntegrationContext["getIntegrationsByDomain"]>;
@@ -83,7 +87,7 @@ describe("forward geocoding station ranking", () => {
     async (query) => {
       const result = await harness().call(query);
       expect(nth(result, 0).id).toBe(STATION);
-      expect(result.every((r) => r.provider === "geocoding-maptiler")).toBe(true);
+      expect(result.every((r) => r.provider === "geocoding-pelias")).toBe(true);
       expect(new Set(result.map((r) => r.id)).size).toBe(result.length);
     },
   );
@@ -156,7 +160,7 @@ describe("forward geocoding station ranking", () => {
     expect(result[0]).toMatchObject({
       id: STATION,
       confidence: 0.6,
-      provider: "geocoding-maptiler",
+      provider: "geocoding-pelias",
       aliases: ["Neuss Hbf"],
     });
     expect(result).toHaveLength(2);
@@ -170,7 +174,7 @@ describe("forward geocoding station ranking", () => {
       type: "poi",
       confidence: 0.89,
       rawCategory: "taxi",
-      provider: "geocoding-maptiler",
+      provider: "geocoding-pelias",
     };
     const cache = new Map<string, unknown>([["cache:geocode:669e28ebd7636077", [cachedResult]]]);
     const result = await harness(cache).call("Hauptbahnhof Neuss");

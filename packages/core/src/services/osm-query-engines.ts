@@ -1,4 +1,3 @@
-import { PUBLIC_OVERPASS_URLS } from "../places/overpass/public";
 import {
   type OsmQueryEngineState,
   osmQueryEnginesFromPorts,
@@ -26,7 +25,7 @@ export function resolveOsmQuerySettings(
     osmQueryPrimaryEngine: primary,
     osmQueryAllowPublicOverpass: permission
       ? permission === "true" || permission === "1"
-      : (saved.osmQueryAllowPublicOverpass ?? true),
+      : (saved.osmQueryAllowPublicOverpass ?? false),
   };
 }
 
@@ -60,7 +59,7 @@ export function extensionOsmQueryGrant(
     return undefined;
   const engines = extensionOsmQueryEngines(services, settings.osmQueryPrimaryEngine);
   const urls = engines.map(({ url }) => url);
-  if (settings.osmQueryAllowPublicOverpass ?? true) urls.push(...PUBLIC_OVERPASS_URLS);
+
   // An empty value would activate public defaults in existing images.
   const first = urls[0] ?? "http://127.0.0.1:1";
   return {
@@ -109,6 +108,6 @@ export function osmQueryEngineStateFor(
   return {
     engines: osmQueryEnginesFromPorts(ports, options.primaryEngine),
     selectionVerified: options.selectionVerified,
-    allowPublicOverpass: options.allowPublicOverpass,
+    allowPublicOverpass: false,
   };
 }

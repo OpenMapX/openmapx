@@ -46,7 +46,8 @@ const transitVersion =
  * (Transitous, iRail, GTFS catalogs). The contact domain follows the
  * deployment's `DOMAIN` (see {@link contactDomain}).
  */
-export const USER_AGENT_TRANSIT = `${APP_NAME}/${transitVersion} (transit@${CONTACT_DOMAIN})`;
+const transitContact = process.env.TRANSITOUS_CONTACT?.trim();
+export const USER_AGENT_TRANSIT = `${APP_NAME}/${transitVersion} (${transitContact && /^[^\s()@]+@[^\s()@]+\.[^\s()@]+$/.test(transitContact) ? transitContact : `transit@${CONTACT_DOMAIN}`})`;
 
 /**
  * User-agent with a contact URL — the form Nominatim / Wikidata-style endpoints

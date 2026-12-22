@@ -36,7 +36,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("MapTiler geocoding setup", () => {
   it("spends the deployment's MapTiler budget when it searches with MAPTILER_API_KEY", async () => {
-    await geocoder({}).geocode("Aachen");
+    await geocoder({ proxyAgreement: true }).geocode("Aachen");
 
     expect(requestedKeys).toEqual(["shared-key"]);
     expect(admitSharedRequest).toHaveBeenCalledOnce();
@@ -46,15 +46,21 @@ describe("MapTiler geocoding setup", () => {
   });
 
   it("spends no shared budget with the integration's own key", async () => {
-    await geocoder({ apiKey: "own-key" }).geocode("Aachen");
+    await geocoder({ proxyAgreement: true, apiKey: "own-key" }).geocode("Aachen");
 
     expect(requestedKeys).toEqual(["own-key"]);
     expect(admitSharedRequest).not.toHaveBeenCalled();
   });
 
   it("treats an own key equal to MAPTILER_API_KEY as the shared key", async () => {
-    await geocoder({ apiKey: "shared-key" }).geocode("Aachen");
+    await geocoder({ proxyAgreement: true, apiKey: "shared-key" }).geocode("Aachen");
 
     expect(admitSharedRequest).toHaveBeenCalledOnce();
   });
+});
+
+it("refuses a key alone before shared admission or network use", async () => {
+  await expect(geocoder({ apiKey: "own-key" }).geocode("Aachen")).rejects.toThrow();
+  expect(requestedKeys).toEqual([]);
+  expect(admitSharedRequest).not.toHaveBeenCalled();
 });

@@ -17,6 +17,7 @@ import type {
   ReviewSubject,
 } from "@openmapx/provider-kit/reviews";
 import { mangroveGetReviews, mangroveSubmit, mangroveUploadImage } from "./client.js";
+import { reviewImage } from "./media.js";
 import type { MangroveWirePayload, MangroveWireReview } from "./types.js";
 
 const MARESI_PREFIX = "urn:maresi:";
@@ -423,9 +424,12 @@ export const createMangroveProvider = (
 
   async getReviews(subject: ReviewSubject, options?: ReadOptions): Promise<Review[]> {
     const source = readSource();
-    return (await readEffectiveReviews(subject, options)).map((review) =>
-      creditStatedLicense(review, source),
-    );
+    return (await readEffectiveReviews(subject, options)).map((review) => {
+      // Only issue references for surviving attachments in the verified result.
+      if (review.images)
+        review.images = review.images.map(({ src, label }) => reviewImage(src, label));
+      return creditStatedLicense(review, source);
+    });
   },
 
   async getAggregate(subject: ReviewSubject, options?: ReadOptions): Promise<ReviewAggregate> {
@@ -458,9 +462,9 @@ export const createMangroveProvider = (
     return { id: signature };
   },
 
-  async uploadImage(file: Blob, filename: string): Promise<{ src: string }> {
+  async uploadImage(file: Blob, filename: string) {
     const src = await mangroveUploadImage(file, filename);
-    return { src };
+    return reviewImage(src);
   },
 });
 

@@ -19,9 +19,10 @@ const CAPABILITIES_XML = `<?xml version="1.0"?>
   <Layer><Identifier>Unrelated_Layer</Identifier></Layer>
 </Contents></Capabilities>`;
 
-function satellite(responder: (req: FakeHttpRequest) => unknown) {
+function satellite(responder: (req: FakeHttpRequest) => unknown, denied = false) {
   const http = fakeHttpClient(responder);
   const ctx = createMockIntegrationContext({ http, cache: createFencedMemoryCache() });
+  ctx.getDisallowedSourceIds = async () => new Set(denied ? ["nasa-gibs"] : []);
   setup(ctx);
   const call = async (path: string, params: Record<string, string>) => {
     const route = ctx.registered.routes.find((r) => r.path === path);
@@ -46,7 +47,10 @@ describe("overlay-satellite capabilities", () => {
       req.method === "getText" ? { status: 200, headers: {}, body: CAPABILITIES_XML } : null,
     );
 
-    const { result } = await call("/capabilities", {});
+    expect(http.calls).toHaveLength(0);
+    const [{ result }] = await Promise.all([call("/capabilities", {}), call("/capabilities", {})]);
+    expect(http.calls).toHaveLength(1);
+    expect(result.headers["cache-control"]).toBe("no-store");
 
     expect(result.body).toEqual({
       trueColor: {
@@ -62,6 +66,11 @@ describe("overlay-satellite capabilities", () => {
     });
   });
 
+  it("blocks unapproved capabilities before access", async () => {
+    const { http, call } = satellite(() => httpStatus(200), true);
+    expect((await call("/capabilities", {})).result.status).toBe(503);
+    expect(http.calls).toHaveLength(0);
+  });
   it("answers 502 when GIBS fails", async () => {
     const { call } = satellite(() => httpStatus(503));
     expect((await call("/capabilities", {})).result.status).toBe(502);
@@ -83,7 +92,7 @@ describe("overlay-satellite tile route", () => {
     expect(route.options?.rateLimitTier).toBe("tile");
     expect(result.status).toBe(200);
     expect(result.contentType).toBe("image/jpeg");
-    expect(result.headers["cache-control"]).toBe("public, max-age=86400, s-maxage=86400");
+    expect(result.headers["cache-control"]).toBe("no-store");
     expect(upstream()[0]?.url).toBe(
       "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/2020-01-02/GoogleMapsCompatible_Level9/3/2/5.jpg",
     );
@@ -108,7 +117,7 @@ describe("overlay-satellite tile route", () => {
     expect(result.contentType).toBe(expected);
   });
 
-  it("caches today's tiles for an hour", async () => {
+  it("does not cache today's tiles for an hour", async () => {
     const { call } = satellite(image("image/jpeg"));
     const today = new Date().toISOString().slice(0, 10);
     const { result } = await call("/tiles/:layerId/:date/:z/:y/:x", {
@@ -118,7 +127,7 @@ describe("overlay-satellite tile route", () => {
       y: "0",
       x: "0",
     });
-    expect(result.headers["cache-control"]).toBe("public, max-age=3600, s-maxage=3600");
+    expect(result.headers["cache-control"]).toBe("no-store");
   });
 
   it.each([

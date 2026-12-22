@@ -258,6 +258,6 @@ describe("status dependency probe", () => {
     expect(mocks.getCachedIntegrationHealthSnapshot).toHaveBeenCalledWith([
       expect.objectContaining({ id: "enabled" }),
     ]);
-    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 });

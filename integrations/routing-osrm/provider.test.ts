@@ -1,5 +1,5 @@
 import { roundaboutTurnAt } from "@openmapx/core";
-import { withRoutingContributors } from "@openmapx/integration-framework";
+
 import { fetchFixtureHttpClient, nth } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import roundabouts from "./__fixtures__/roundabouts.json";
@@ -12,10 +12,7 @@ import {
 } from "./provider.js";
 
 const http = fetchFixtureHttpClient((url, init) => fetch(url, init));
-let osrmService = createOsrmService(http);
-function setOsrmUrl(url?: string) {
-  osrmService = createOsrmService(http, url);
-}
+const osrmService = createOsrmService(http, "http://osrm:5000");
 const osrmStep = {
   distance: 120,
   duration: 30,
@@ -463,24 +460,12 @@ describe("osrmService requests", () => {
   );
 });
 
-describe("osrmService admission ceiling", () => {
-  afterEach(() => setOsrmUrl(undefined));
-
-  it("holds the public demo to its usage policy and leaves other endpoints to the deployment budget", () => {
-    setOsrmUrl(undefined);
-    expect(osrmService.admissionCeiling?.()).toEqual({ perMinute: 60, perDay: 10_000 });
-    setOsrmUrl("https://router.project-osrm.org/");
-    expect(osrmService.admissionCeiling?.()).toEqual({ perMinute: 60, perDay: 10_000 });
-    setOsrmUrl("http://osrm:5000");
-    expect(osrmService.admissionCeiling?.()).toBeUndefined();
-  });
-
-  it("keeps the ceiling through the contributor wrapper the integration registers", () => {
-    const wrapped = withRoutingContributors(osrmService, () => []);
-    setOsrmUrl(undefined);
-    expect(wrapped.admissionCeiling?.()).toEqual({ perMinute: 60, perDay: 10_000 });
-  });
-});
+it.each(["", "https://router.project-osrm.org/", "http://ROUTER.project-osrm.org.:8000/other"])(
+  "rejects absent and demo URLs (%s)",
+  (url) => {
+    expect(() => createOsrmService(http, url)).toThrow();
+  },
+);
 
 describe("osrmService trips without a route", () => {
   afterEach(() => vi.unstubAllGlobals());

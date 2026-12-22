@@ -34,6 +34,8 @@ export async function isConfiguredOnlineStyleReachable(
   const sourceUrl = (configuredStyle as OpenMapXStyle).sources?.openmaptiles?.url;
   if (typeof sourceUrl !== "string" || sourceUrl.length === 0) return false;
 
+  // Never send synthetic reachability requests to online tile providers.
+  if (sourceUrl === "https://tiles.openfreemap.org/planet") return true;
   const controller = new AbortController();
   const timeout = setTimeout(
     () => controller.abort(new Error("online map source reachability probe timed out")),

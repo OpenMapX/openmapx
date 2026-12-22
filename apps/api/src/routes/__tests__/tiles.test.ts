@@ -5,6 +5,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { uniformErrorHandler } from "../../server-wiring.js";
 import { callArg } from "../../test/mock-calls";
 
+// Exercise the transport boundaries separately from real eligibility denials.
+vi.mock("../../utils/map-settings.js", () => ({ cyclingPolicy: { available: true } }));
 let app: FastifyInstance;
 
 beforeAll(async () => {
@@ -152,7 +154,7 @@ describe("cycling tile content receipts", () => {
         } as const,
       }),
     ]);
-    expect(primary.headers["cache-control"]).toContain("max-age=604800");
+    expect(primary.headers["cache-control"]).toBe("no-store");
     expect(primary.headers["access-control-expose-headers"]).toContain("X-OpenMapX-Contributors");
     expect(primary.headers["access-control-expose-headers"]).toContain("ETag, Content-Range");
     expect(fetchMock).toHaveBeenCalledTimes(3);

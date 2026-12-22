@@ -84,8 +84,8 @@ describe.each([
   ["hourly", "getHourlyForecast", hourly],
   ["daily", "getDailyForecast", daily],
 ] as const)("%s forecast contributor capture", (_name, method, point) => {
-  it("captures only the selected fallback's exact source before its await", async () => {
-    const selectedSource = source("selected-feed", "Before first attempt");
+  it("captures only the selected provider's exact source before its await", async () => {
+    const selectedSource = source("selected-feed", "Before selected acquisition");
     const failing = provider("failed", async () => {
       selectedSource.name = "Before selected acquisition";
       throw new Error("try next");
@@ -98,6 +98,7 @@ describe.each([
       integration(failing),
       integration(selected, [selectedSource, source("unused-feed")]),
     ]);
+    ctx.getDisallowedSourceIds = async () => new Set(["failed"]);
     const result = await createWeatherOrchestrator(ctx)[method]([13, 52], 2);
     expect(result.source).toBe("selected-feed");
     expect(result.contributors).toMatchObject([
@@ -142,6 +143,7 @@ describe.each([
         })),
       ),
     ]);
+    ctx.getDisallowedSourceIds = async () => new Set(["failed"]);
     const result = await createWeatherOrchestrator(ctx)[method]([13, 52], 2);
     receipt.name = "Changed producer notice";
     expect(result.points.map((p) => p.contributors)).toEqual([
@@ -213,8 +215,8 @@ describe.each([
     ]);
     ctx.getDisallowedSourceIds = async () => new Set(["gated-feed"]);
     const result = await createWeatherOrchestrator(ctx)[method]([13, 52], 1);
-    expect(result.source).toBe("fallback");
-    expect(result.contributors).toMatchObject([{ sourceId: "fallback" }]);
+    expect(result.source).toBeNull();
+    expect(result.contributors).toEqual([]);
   });
 
   it("keeps a successful empty forecast empty without borrowing fallback credits", async () => {
@@ -232,9 +234,7 @@ describe.each([
 
 it("serializes independent hourly/daily suppliers and keeps receipts on forecast cache hits", async () => {
   const first = provider("hourly", async () => ({ source: "hourly", points: [hourly] }));
-  first.getDailyForecast = async () => {
-    throw new Error("daily unavailable here");
-  };
+  delete first.getDailyForecast;
   const second = provider("daily", async () => ({ source: "daily", points: [daily] }));
   const hourlySource = source("hourly", "Acquired hourly terms");
   const dailySource = source("daily", "Acquired daily terms");

@@ -253,9 +253,10 @@ export async function prepareGenerationConfig(
     // when the planner itself is disabled. Only the assisted profile allows
     // hosted runtime queries. Timetable acquisition has its own controls.
     if (isBuiltIn && manifest.id === "transit-motis") {
-      const setting = (await withSourcesOf(manifest, directory)).hostedRuntimeFallback;
+      const setting = (await withSourcesOf(manifest, directory)).hostedPrimary;
       hostedTransitousAllowed =
         setting?.value === true &&
+        /^[^\s()@]+@[^\s()@]+\.[^\s()@]+$/.test(env.TRANSITOUS_CONTACT?.trim() ?? "") &&
         (env.MOTIS_OPERATIONS_PROFILE ?? "regional-assisted") === "regional-assisted";
     }
     // A held-back integration keeps its id in the registry but sets no order.

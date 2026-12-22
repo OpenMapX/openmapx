@@ -1,3 +1,4 @@
+import { getGeocoderJson } from "@openmapx/integration-framework";
 /**
  * MapTiler Geocoding API client.
  * Requires an API key: the integration's `apiKey`, else MAPTILER_API_KEY.
@@ -329,7 +330,7 @@ export function createMaptilerGeocodingService(
       }
       throw new MaptilerBudgetSpentError(admission.retryAfterSeconds);
     }
-    return options.http.get<MaptilerResponse>(`${BASE_URL}/${path}.json`, {
+    return getGeocoderJson<MaptilerResponse>(options.http, `${BASE_URL}/${path}.json`, {
       params: { ...params, key, language: lang ?? "en" },
       timeoutMs: 4_000,
     });

@@ -75,6 +75,7 @@ const HAMBURG_HBF: TransitStop = {
 type Answers = Partial<Record<string, unknown>>;
 
 const EMPTY_ANSWERS: Record<string, unknown> = {
+  "/api/capabilities": { services: {}, features: { osmContributions: false } },
   "/api/integrations/geocoding/geocode": [],
   "/api/integrations/search-suggestions/search": {
     suggestions: [],

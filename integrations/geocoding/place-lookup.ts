@@ -1,5 +1,7 @@
+import { isDemoEngineUrl } from "@openmapx/core/utils/platform-endpoints";
 import {
   GEORS_URL,
+  getGeocoderJson,
   getGeorsJson,
   type HttpClient,
   isGeorsActive,
@@ -156,7 +158,7 @@ let lookupHttp: HttpClient;
 function lookupUrl(): string | undefined {
   const url = resolveLookupUrl();
   if (isGeorsActive()) return url === GEORS_URL ? url : undefined;
-  return url || "https://nominatim.openstreetmap.org";
+  return url && !isDemoEngineUrl(url) ? url : undefined;
 }
 export function setPlaceLookupNominatimUrl(
   value: string | undefined | (() => string | undefined),
@@ -317,9 +319,14 @@ async function fetchNominatim<T>(url: URL, lang?: string, signal?: AbortSignal):
     headers: { "User-Agent": USER_AGENT, ...headersForLang(lang) },
     signal,
   };
-  return isGeorsActive()
+  const generation = lookupGeneration;
+  const selected = lookupUrl();
+  const response = await (isGeorsActive()
     ? getGeorsJson<T>(lookupHttp, url.toString(), options)
-    : lookupHttp.get<T>(url.toString(), options);
+    : getGeocoderJson<T>(lookupHttp, url.toString(), options));
+  if (generation !== lookupGeneration || selected !== lookupUrl())
+    throw new Error("Place lookup service changed");
+  return response;
 }
 
 const OSM_TYPE_PREFIX: Record<string, string> = {

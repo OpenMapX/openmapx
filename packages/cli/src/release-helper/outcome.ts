@@ -7,6 +7,7 @@ import { dirname } from "node:path";
 import type { ReleaseUpdateRecord } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { readInfraEnv } from "../lib/infra-env";
+import { requireRecoveryGeneration } from "../lib/provider-baseline";
 import type { AttemptLease, HelperClock } from "./attempt";
 import { helperDocker } from "./render";
 
@@ -89,6 +90,7 @@ export async function restoreOriginal(input: {
   lease: AttemptLease;
 }): Promise<RestoreResult> {
   const { infraDir, update, committedRevisionId } = input;
+  requireRecoveryGeneration(infraDir, update);
   const result: RestoreResult = { conflict: false, routesRestored: null };
   if (committedRevisionId !== null) {
     input.lease.restoring();

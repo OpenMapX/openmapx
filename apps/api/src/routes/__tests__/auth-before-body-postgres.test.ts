@@ -130,14 +130,18 @@ describeDatabase("authentication before the request body, through createApp()", 
     // A checkout directory without the operations agent's records, trusted explicitly.
     vi.stubEnv("OPENMAPX_TRUST_CHECKOUT_INTEGRATIONS", "1");
 
+    vi.stubEnv("INTEGRATION_REVIEWS_PROVIDER_ORDER", "reviews-mangrove");
+    vi.stubEnv("DATA_USE_APPROVED_SOURCES", "");
+    vi.stubEnv("DATA_USE_LOCAL_QUERIES_ONLY", "false");
     const { createApp } = await import("../../app");
     // Integration setup may request its upstreams; keep this suite off the
     // network. The only reachable host is the review image upload endpoint.
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: unknown, init?: { body?: unknown }) => {
+      vi.fn(async (input: unknown, init?: RequestInit) => {
         const url = String(input instanceof Request ? input.url : input);
-        if (url.includes("upload.mangrove.reviews")) {
+        if (new URL(url).href === "https://upload.mangrove.reviews/") {
+          expect(init).toMatchObject({ method: "PUT", redirect: "error" });
           const form = init?.body;
           if (form instanceof FormData) {
             const file = form.get("files");
@@ -304,7 +308,7 @@ describeDatabase("authentication before the request body, through createApp()", 
     expect((await request(MIB + 1024)).statusCode).toBe(413);
   });
 
-  it("still accepts the largest review image from a signed-in user", async () => {
+  it("accepts the largest signed-in review image only after provider approval", async () => {
     const account = await signIn("user");
     const image = Buffer.alloc(5 * MIB, 0xff);
     const payload = JSON.stringify({
@@ -314,18 +318,29 @@ describeDatabase("authentication before the request body, through createApp()", 
     expect(payload.length).toBeGreaterThan(6.6 * MIB);
     expect(payload.length).toBeLessThan(7 * MIB);
 
-    const response = await send(
-      { method: "POST", url: "/api/integrations/reviews/image" },
-      payload,
-      {
+    const upload = () =>
+      send({ method: "POST", url: "/api/integrations/reviews/image" }, payload, {
         cookie: account.cookie,
         origin: TRUSTED_ORIGIN,
-      },
-    );
-
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ src: "https://files.mangrove.reviews/uploaded-image" });
-    expect(uploads).toEqual([5 * MIB]);
+      });
+    const { providerSettingsPreview } = await import("../../services/data-use-policy");
+    const approval = providerSettingsPreview({}).choices.find((c) => c.id === "mangrove")?.code;
+    if (!approval) throw new Error("Missing Mangrove source");
+    expect((await upload()).statusCode).toBeGreaterThanOrEqual(400);
+    expect(uploads).toEqual([]);
+    vi.stubEnv("DATA_USE_APPROVED_SOURCES", approval);
+    try {
+      const response = await upload();
+      expect(response.statusCode, response.body).toBe(200);
+      const { src, previewSrc } = response.json();
+      expect(src).toBe("https://files.mangrove.reviews/uploaded-image");
+      expect(previewSrc).toMatch(
+        /^https:\/\/files\.mangrove\.reviews\/uploaded-image#omx=reviews-mangrove\./,
+      );
+      expect(uploads).toEqual([5 * MIB]);
+    } finally {
+      vi.stubEnv("DATA_USE_APPROVED_SOURCES", "");
+    }
   });
 
   it("keeps the route-flow route able to take the largest input its validation admits", async () => {

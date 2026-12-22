@@ -11,6 +11,7 @@ const DEFAULT_MAX_REDIRECTS = 8;
 /** Host-created policy; integration request options cannot expand this list. */
 export interface IntegrationHttpPolicy {
   configurationError?: string;
+  admit?: (url: URL, headers: Headers, signal: AbortSignal) => Promise<void>;
   allowDestination?: (url: URL) => boolean;
   engineOrigins?: readonly string[];
   allowPrivateHosts?: readonly string[];
@@ -103,7 +104,8 @@ export async function fetchIntegrationResponse(
         allowedRedirectHosts: explicitRedirect ? [...explicitRedirect.allowedHosts] : undefined,
         follow203Redirect: explicitRedirect?.follow203,
         validateRedirectUrl(next, previous) {
-          if (redirect === "error") throw new Error("integration HTTP redirect refused");
+          if (redirect === "error" || policy.admit)
+            throw new Error("integration HTTP redirect refused");
           if (++redirects > maxRedirects) {
             throw new Error("integration HTTP redirect limit exceeded");
           }
@@ -126,7 +128,7 @@ export async function fetchIntegrationResponse(
         },
         resolveConnectionAddresses: (next) =>
           assertIntegrationHttpDestination(next.toString(), policy, signal),
-        pinnedFetchImplementation(input, addresses, nextInit) {
+        async pinnedFetchImplementation(input, addresses, nextInit) {
           const destination = new URL(input);
           if (policy.allowDestination?.(destination) === false) throw new HttpDestinationError();
           const origin = destination.origin;
@@ -141,7 +143,11 @@ export async function fetchIntegrationResponse(
             headers.delete("authorization");
             headers.delete("cookie");
             headers.delete("proxy-authorization");
+            headers.delete("x-api-key");
           }
+          await policy.admit?.(destination, headers, signal);
+          signal.throwIfAborted();
+          if (policy.allowDestination?.(destination) === false) throw new HttpDestinationError();
           return transport.fetch(input, addresses, { ...nextInit, headers });
         },
         releaseResponse: (intermediate, options) =>

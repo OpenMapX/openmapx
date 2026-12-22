@@ -121,7 +121,7 @@ export async function resolveConfigWithSources(
   // An unreadable layer might hold an opt-out. Keep the usual cascade for
   // other settings, but require an explicit higher layer to re-enable hosting.
   const unavailable = () => {
-    if (manifest.id === "transit-motis") delete result.hostedRuntimeFallback;
+    if (manifest.id === "transit-motis") delete result.hostedPrimary;
   };
 
   try {

@@ -12,12 +12,14 @@ import {
   RASTER_CONTRIBUTORS_HEADER,
 } from "@openmapx/mobility-core/raster-contributors";
 import type { FastifyPluginAsync } from "fastify";
+import { cyclingPolicy } from "../utils/map-settings.js";
 import { bindRequestAbort, withDeadline } from "../utils/request-abort.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
 import {
   discardUpstreamResponse,
   normalizeUpstreamResponseStream,
 } from "../utils/upstream-response.js";
+import { operatorImageryRoute } from "./operator-imagery";
 
 const CYCLOSM_MAX_ZOOM = 20;
 const WAYMARKED_MAX_ZOOM = 18;
@@ -85,6 +87,7 @@ const TILE_PARAMS_SCHEMA = {
 
 export const tilesRoute: FastifyPluginAsync = async (fastify) => {
   declareRouteAuth(fastify, "public");
+  await fastify.register(operatorImageryRoute);
 
   // Cycling base layer tile proxy (Thunderforest primary, CyclOSM fallback)
   fastify.get<{
@@ -100,6 +103,12 @@ export const tilesRoute: FastifyPluginAsync = async (fastify) => {
       );
       if (!coords) {
         return reply.status(400).send({ error: "Invalid tile coordinates" });
+      }
+      if (!cyclingPolicy.available) {
+        return reply
+          .header("Cache-Control", "no-store")
+          .status(503)
+          .send({ error: "Map asset unavailable", code: "MAP_ASSET_UNAVAILABLE" });
       }
       const { z, x, y } = coords;
       reply.header("Cache-Control", "no-store");
@@ -132,7 +141,7 @@ export const tilesRoute: FastifyPluginAsync = async (fastify) => {
               allowedContentTypes: PNG_MEDIA_TYPES,
               label: "Thunderforest tile",
             });
-            reply.header("Cache-Control", "public, max-age=604800, s-maxage=604800");
+            reply.header("Cache-Control", "no-store");
             reply.header("Cross-Origin-Resource-Policy", "cross-origin");
             reply.header("X-Tile-Source", "thunderforest");
             reply.header(RASTER_CONTRIBUTORS_HEADER, primaryReceipt);
@@ -177,7 +186,7 @@ export const tilesRoute: FastifyPluginAsync = async (fastify) => {
             allowedContentTypes: PNG_MEDIA_TYPES,
             label: "CyclOSM tile",
           });
-          reply.header("Cache-Control", "public, max-age=604800, s-maxage=604800");
+          reply.header("Cache-Control", "no-store");
           reply.header("Cross-Origin-Resource-Policy", "cross-origin");
           reply.header("X-Tile-Source", "cyclosm");
           reply.header(RASTER_CONTRIBUTORS_HEADER, fallbackReceipt);
@@ -214,6 +223,12 @@ export const tilesRoute: FastifyPluginAsync = async (fastify) => {
       if (!coords) {
         return reply.status(400).send({ error: "Invalid tile coordinates" });
       }
+      if (!cyclingPolicy.available) {
+        return reply
+          .header("Cache-Control", "no-store")
+          .status(503)
+          .send({ error: "Map asset unavailable", code: "MAP_ASSET_UNAVAILABLE" });
+      }
       const { z, x, y } = coords;
       reply.header("Cache-Control", "no-store");
       const requestAbort = bindRequestAbort(req, reply);
@@ -246,7 +261,7 @@ export const tilesRoute: FastifyPluginAsync = async (fastify) => {
           allowedContentTypes: PNG_MEDIA_TYPES,
           label: "Waymarked Trails tile",
         });
-        reply.header("Cache-Control", "public, max-age=604800, s-maxage=604800");
+        reply.header("Cache-Control", "no-store");
         reply.header("Cross-Origin-Resource-Policy", "cross-origin");
         reply.type(proxy.contentType);
         return reply.send(

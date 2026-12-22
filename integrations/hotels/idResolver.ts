@@ -74,7 +74,7 @@ export function buildExactDeepLink(
 }
 
 /** Where a resolved id came from (for attribution/debugging). */
-export type IdSource = "wikidata" | "typeahead";
+export type IdSource = "wikidata";
 
 /** A resolved OTA hotel id + its provenance. */
 export interface ResolvedHotelId {
@@ -90,16 +90,12 @@ export interface IdResolverDeps {
   /** Fetch a hotel's OTA ids from its Wikidata entity. Resolves to `null` on a
    *  transient failure so the resolver does not cache a false negative. */
   wikidata: (qid: string) => Promise<WikidataOtaIds | null>;
-  /** Per-OTA typeahead resolvers (only the wired OTAs are present). */
-  typeahead: Record<string, (q: HotelQuery) => Promise<string | null>>;
   cache: IdResolverCache;
-  /** Whether the (grey/brittle) typeahead layer is allowed. Wikidata is always on. */
-  typeaheadEnabled: boolean;
 }
 
 /** Ids are stable → cache positives for a week. */
 const ID_POSITIVE_TTL = 7 * 24 * 60 * 60;
-/** Retry unresolved hotels sooner (an id may appear, or typeahead get re-enabled). */
+/** Retry unresolved hotels sooner. */
 const ID_NEGATIVE_TTL = 6 * 60 * 60;
 
 /** The WikidataOtaIds field that holds `ota`'s id (slug preferred for Agoda). */
@@ -118,21 +114,6 @@ function wikidataIdFor(ota: string, ids: WikidataOtaIds): string | undefined {
     default:
       return undefined;
   }
-}
-
-/** Stable per-hotel cache discriminator: the Wikidata qid when known, else
- *  name + coords rounded to ~1m. Falls back to name + city/country when coords
- *  are absent. The fine coordinate precision keeps two genuinely-different
- *  same-named hotels a few metres apart from sharing a cache entry; the real
- *  caller always passes a place's stable coordinates, so this never splits the
- *  cache for one hotel. */
-function hotelKey(q: HotelQuery): string {
-  if (q.wikidata) return `wd:${q.wikidata}`;
-  const lat = typeof q.lat === "number" ? q.lat.toFixed(5) : "";
-  const lng = typeof q.lng === "number" ? q.lng.toFixed(5) : "";
-  const geo =
-    lat || lng ? `${lat}:${lng}` : `${(q.city ?? "").toLowerCase()}:${q.countryCode ?? ""}`;
-  return `q:${q.name.toLowerCase()}:${geo}`;
 }
 
 /** Fetch + cache the full WikidataOtaIds for the hotel once, so resolving N
@@ -157,44 +138,13 @@ async function wikidataIdsCached(
   return ids;
 }
 
-/**
- * Resolve an OTA's internal hotel id for THIS hotel: Wikidata (clean, preferred)
- * → the OTA's typeahead (only if enabled AND wired) → null. Cached per (ota,
- * hotel): positives for a week, negatives briefly (empty-string sentinel,
- * distinct from a cache miss). Returns `{ id, source }` or null so callers omit
- * the row when no exact id exists.
- */
+/** Resolve only the declared entity. Never submit the hotel name on a miss. */
 export async function resolveOtaHotelId(
   ota: string,
   q: HotelQuery,
   deps: IdResolverDeps,
 ): Promise<ResolvedHotelId | null> {
-  const key = `hotels:id:${ota}:${hotelKey(q)}`;
-  const cached = await deps.cache.get<ResolvedHotelId | "">(key);
-  if (cached != null) return cached || null; // "" negative sentinel → null
-
-  const writer = await captureCacheWriter(deps.cache);
-  const wdIds = await wikidataIdsCached(q, deps);
-  let result: ResolvedHotelId | null = null;
-  const wdId = wdIds ? wikidataIdFor(ota, wdIds) : undefined;
-  if (wdId) {
-    result = { id: wdId, source: "wikidata" };
-  } else if (deps.typeaheadEnabled) {
-    const resolver = deps.typeahead[ota];
-    if (resolver) {
-      const id = await resolver(q);
-      if (id) result = { id, source: "typeahead" };
-    }
-  }
-
-  if (result) {
-    await writer.set(key, result, ID_POSITIVE_TTL);
-  } else if (wdIds != null) {
-    // Cache a negative only when the lookup definitively found nothing. When
-    // Wikidata transiently failed (wdIds === null) and typeahead also came up
-    // empty, leave the key unset so the next request retries instead of
-    // suppressing exact links for ID_NEGATIVE_TTL.
-    await writer.set(key, "", ID_NEGATIVE_TTL);
-  }
-  return result;
+  const ids = await wikidataIdsCached(q, deps);
+  const id = ids && wikidataIdFor(ota, ids);
+  return id ? { id, source: "wikidata" } : null;
 }

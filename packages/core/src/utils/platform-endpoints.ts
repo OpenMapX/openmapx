@@ -1,6 +1,5 @@
 import type { PlatformEndpointId } from "@openmapx/extension-contracts";
 import { isOsmQueryEngineCoolingDown, publicOverpassHost } from "../places/overpass/fallback";
-import { PUBLIC_OVERPASS_URLS } from "../places/overpass/public";
 import {
   getOsmQueryEngineState,
   osmQueryEngineState,
@@ -39,28 +38,28 @@ export const PLATFORM_ENDPOINTS: Readonly<Record<PlatformEndpointId, PlatformEnd
       serviceId: "overpass",
       capability: "osm-query",
       envVar: "OVERPASS_URL",
-      publicDefault: PUBLIC_OVERPASS_URLS[0],
+      publicDefault: null,
       routeSuffix: "/api/interpreter",
     },
     nominatim: {
       serviceId: "nominatim",
       envVar: "NOMINATIM_URL",
-      publicDefault: "https://nominatim.openstreetmap.org",
+      publicDefault: null,
     },
     photon: {
       serviceId: "photon",
       envVar: "PHOTON_URL",
-      publicDefault: "https://photon.komoot.io",
+      publicDefault: null,
     },
     // No public Pelias exists; without one the geocoder has no instance.
     pelias: { serviceId: "pelias", envVar: "PELIAS_URL", publicDefault: null },
     osrm: {
       serviceId: "osrm",
       envVar: "OSRM_URL",
-      publicDefault: "https://router.project-osrm.org",
+      publicDefault: null,
     },
     valhalla: { serviceId: "valhalla", envVar: "VALHALLA_URL", publicDefault: null },
-    // A self-hosted MOTIS. Without one, MOTIS integrations use Transitous.
+    // A self-hosted MOTIS. Hosted transit requires its own permission.
     motis: { serviceId: "motis", envVar: "MOTIS_URL", publicDefault: null },
     transitous: {
       serviceId: null,
@@ -103,6 +102,65 @@ export function isPlatformOrderedCapability(capability: string): boolean {
   );
 }
 
+/** URL.hostname is already lower-case. Strip DNS root dots in a single pass. */
+export function providerHostname(url: URL | undefined | null) {
+  const host = url?.hostname ?? "";
+  let end = host.length;
+  while (end && host.charCodeAt(end - 1) === 46) end--;
+  return host.slice(0, end);
+}
+
+function matchesDomain(url: string, domains: readonly string[]): boolean {
+  const host = providerHostname(URL.parse(url));
+  return !!host && domains.some((domain) => host === domain || host.endsWith(`.${domain}`));
+}
+
+/** Classify the destination independently of the setting or service that named it. */
+export function isDemoEngineUrl(url: string): boolean {
+  return (
+    !!publicOverpassHost(url) ||
+    matchesDomain(url, [
+      "nominatim.openstreetmap.org",
+      "nominatim.osm.org",
+      "komoot.io",
+      "photon.komoot.de",
+      "router.project-osrm.org",
+      "routing.openstreetmap.de",
+      "valhalla1.openstreetmap.de",
+      "valhalla.openstreetmap.de",
+      "valhalla.mapzen.com",
+      "brouter.de",
+    ])
+  );
+}
+
+function validBaseUrl(url: string): boolean {
+  const parsed = URL.parse(url);
+  return (
+    !!parsed &&
+    ["https:", "http:"].includes(parsed.protocol) &&
+    !parsed.hostname.includes("*") &&
+    !parsed.username &&
+    !parsed.password &&
+    !/[?#\\]/.test(url) &&
+    !isDemoEngineUrl(url)
+  );
+}
+
+/** Changing even the API path invalidates an operator's declaration of control. */
+export function isControlledEngineUrl(url: string, declaration: unknown): boolean {
+  if (typeof declaration !== "string" || !validBaseUrl(url) || !validBaseUrl(declaration))
+    return false;
+  if (matchesDomain(url, ["overpass.ch", "stadiamaps.com", "maptiler.com", "transitous.org"]))
+    return false;
+  const normalized = (value: string) => {
+    let href = new URL(value).href;
+    while (href.endsWith("/")) href = href.slice(0, -1);
+    return href;
+  };
+  return normalized(url) === normalized(declaration);
+}
+
 /**
  * The instance requests for `id` go to: the self-hosted service when it is
  * enabled, then the integration's own URL setting, then the operator's URL,
@@ -129,7 +187,7 @@ export function resolvePlatformEndpoint(
     const engine =
       engines.find((e) => !isOsmQueryEngineCoolingDown(e.serviceId, e.url)) ?? engines[0];
     if (engine) {
-      if (!state.allowPublicOverpass && publicOverpassHost(engine.url)) return null;
+      if (!validBaseUrl(engine.url)) return null;
       return { url: base(engine.url), source: "service" };
     }
   }
@@ -152,7 +210,15 @@ export function resolvePlatformEndpoint(
   for (const [value, source] of candidates) {
     if (typeof value !== "string" || !value.trim()) continue;
     const url = base(value);
-    if (state && !state.allowPublicOverpass && publicOverpassHost(url)) return null;
+    if (!validBaseUrl(url)) return null;
+    if (
+      id === "overpass" &&
+      !isControlledEngineUrl(
+        url,
+        env.OVERPASS_CONTROLLED_ENDPOINT && base(env.OVERPASS_CONTROLLED_ENDPOINT),
+      )
+    )
+      return null;
     return { url, source };
   }
   return null;

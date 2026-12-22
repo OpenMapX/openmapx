@@ -108,6 +108,13 @@ describe("touchesReleasePinnedServices", () => {
 });
 
 describe("local release visibility", () => {
+  it("reports older pins but never starts them", async () => {
+    const manifest = services.parseReleaseManifest(manifestJson);
+    manifest.databaseMigrationHead = { tag: "0001_database_objects", when: 1797807026266 };
+    const infraDir = await pinnedInfra(manifest);
+    expect(releaseStatusLines(infraDir).join("\n")).toContain("Pinned release: deadbeef");
+    await expect(releaseForStart({ infraDir })).rejects.toThrow("provider policy baseline");
+  });
   it("reports the applied configuration's pins without the registry", async () => {
     const manifest = services.parseReleaseManifest(manifestJson);
     const infraDir = await pinnedInfra(manifest);

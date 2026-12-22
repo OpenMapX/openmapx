@@ -392,6 +392,20 @@ describe("createHttpClient", () => {
         ),
       ).rejects.toThrow();
       expect(seen).toEqual(["origin secret"]);
+      const guarded = createHttpClient(createNoopLogger(), {
+        allowPrivateHosts: ["127.0.0.1"],
+        admit: async () => {},
+      });
+      try {
+        await expect(
+          guarded.get(`http://127.0.0.1:${origin.port}/weather?lat=1`, {
+            headers: { "User-Agent": "OpenMapX/test" },
+          }),
+        ).rejects.toThrow();
+        expect(seen).toEqual(["origin secret", "origin -"]);
+      } finally {
+        await guarded.dispose();
+      }
     } finally {
       for (const { server } of [origin, other]) {
         await new Promise((resolve) => server.close(resolve));

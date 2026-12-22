@@ -39,6 +39,10 @@ export const run: StageFn = async (ctx): Promise<StageResult> => {
     const download =
       ctx.artifactDownloader ??
       (async (url: string, dest: string) => {
+        if (process.env.TRANSITOUS_MIRROR_APPROVED !== "true")
+          throw new Error(
+            "Mirror acquisition needs separate operator approval. Review feed and mirror terms before setting TRANSITOUS_MIRROR_APPROVED=true.",
+          );
         await curlAtomicWithResult(url, dest);
       });
     const selectedFeedFiles = ctx.state.selectedFeedFiles ?? [];

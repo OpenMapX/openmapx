@@ -141,6 +141,33 @@
               },
               "elevationSampling": {
                 "type": "boolean"
+              },
+              "search": {
+                "type": "object",
+                "properties": {
+                  "tachyon": {
+                    "type": "boolean"
+                  },
+                  "countries": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "towns": {
+                    "type": "boolean"
+                  },
+                  "online": {
+                    "type": "string",
+                    "enum": [
+                      "overpass.ch"
+                    ]
+                  }
+                },
+                "required": [
+                  "tachyon"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -112042,6 +112069,37 @@
                                     "type": "string"
                                   }
                                 },
+                                "providerChoices": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "code": {
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "string"
+                                      },
+                                      "mode": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "name",
+                                      "code",
+                                      "reason",
+                                      "mode"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
                                 "secret": {
                                   "type": "boolean"
                                 },
@@ -112911,6 +112969,37 @@
                                   "type": "array",
                                   "items": {
                                     "type": "string"
+                                  }
+                                },
+                                "providerChoices": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "code": {
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "string"
+                                      },
+                                      "mode": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "name",
+                                      "code",
+                                      "reason",
+                                      "mode"
+                                    ],
+                                    "additionalProperties": false
                                   }
                                 },
                                 "secret": {
@@ -179538,6 +179627,54 @@
             "schema": {
               "type": "string",
               "pattern": "^[0-9]+$"
+            },
+            "in": "path",
+            "name": "y",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "tiles"
+        ],
+        "x-openmapx-auth": "public"
+      }
+    },
+    "/api/tiles/imagery/{revision}/{z}/{x}/{y}.webp": {
+      "get": {
+        "operationId": "getApiTilesImageryRevisionZXYWebp",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "revision",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "z",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "x",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
             },
             "in": "path",
             "name": "y",

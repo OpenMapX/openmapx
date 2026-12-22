@@ -44,7 +44,9 @@ export interface MangroveTransport<TReview = unknown, TAggregate = unknown> {
   ): Promise<{ id: string }>;
 
   /** Upload a (already EXIF-stripped) image. Returns the absolute URL. */
-  uploadReviewImage(payload: UploadReviewImagePayload): Promise<{ src: string }>;
+  uploadReviewImage(
+    payload: UploadReviewImagePayload,
+  ): Promise<{ src: string; previewSrc?: string }>;
 
   /** Fetch the full list of reviews for a place. */
   fetchPlaceReviews(

@@ -96,6 +96,7 @@ import {
   reexecInRelease,
 } from "./launcher-reexec";
 import { exitCommands, openUpdateExits, openUpdateRefusal } from "./open-update-guard";
+import { updateRefusal } from "./provider-baseline";
 import {
   recordedAttemptOutcome,
   releaseDataAdmission,
@@ -333,7 +334,7 @@ async function admit(
     throw new UpdateApplyRefused(
       `Release ${checked.releaseId} is already running. ${NOTHING_CHANGED}`,
     );
-  const ordering = services.releaseRefusal({
+  const ordering = updateRefusal({
     current: applied,
     candidate: checked,
     fingerprint: null,
@@ -349,7 +350,7 @@ async function admit(
       message: `The database could not be read, so ${services.releaseLabel(checked.manifest)} cannot be checked against its schema. Make sure PostgreSQL is running, then try again.`,
     });
   }
-  const schema = services.releaseRefusal({ current: applied, candidate: checked, fingerprint });
+  const schema = updateRefusal({ current: applied, candidate: checked, fingerprint });
   if (schema) throw new services.ReleaseRefusedError(schema);
   return { selection, check, checked, applied, fromRevisionId };
 }

@@ -13,23 +13,31 @@
     "properties": {
       "providerOrder": {
         "type": "array",
-        "items": { "type": "string" },
+        "items": {
+          "type": "string"
+        },
         "maxItems": 64,
         "title": "Provider order",
-        "description": "Defaults to Photon Geocoding alone when local Tachyon or Photon is selected, otherwise MapTiler alone. A saved order overrides the default. Only listed providers are asked.",
-        "default": ["geocoding-maptiler"]
+        "description": "Defaults to local Photon Geocoding when Tachyon or Photon is selected. Otherwise empty. List the primary first. Only managed engines may follow it.",
+        "default": []
       },
       "endpointAuthorization": {
         "type": "string",
         "title": "Endpoint authorization",
-        "description": "Optional Authorization header value, including the scheme (for example Bearer followed by the token). Only for the configured engine, never the public default or a managed service.",
+        "description": "Optional Authorization header value, including the scheme. Used only for the confirmed operator-controlled endpoint.",
         "x-openmapx-secret": true
       },
       "nominatimUrl": {
         "type": "string",
         "title": "Nominatim lookup URL",
-        "description": "Used for place details when neither geors nor Nominatim runs locally. Leave blank for the operator URL or the public OSM instance.",
+        "description": "Nominatim base URL when neither geors nor Nominatim runs locally. Confirm this URL or NOMINATIM_URL separately.",
         "format": "url"
+      },
+      "controlledEndpoint": {
+        "type": "string",
+        "title": "Operator-controlled endpoint",
+        "format": "url",
+        "description": "Confirm that you control the search server by entering its exact base URL, including any path. A changed destination requires a new declaration."
       }
     }
   },
@@ -121,7 +129,7 @@
       "providerCountry": "DE",
       "providerPrivacyUrl": "https://osmfoundation.org/wiki/Privacy_Policy",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {
@@ -154,7 +162,7 @@
       "providerCountry": "AT",
       "providerPrivacyUrl": "https://kumi.systems/en/legal/",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {
@@ -177,6 +185,40 @@
           }
         ]
       }
+    },
+    {
+      "sourceId": "nominatim",
+      "name": "Nominatim (operator-controlled)",
+      "url": "https://nominatim.org/",
+      "attribution": "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>",
+      "commercialUse": "yes",
+      "providerCountry": "XX",
+      "providerPrivacyUrl": "-",
+      "endUserExposure": "server-only",
+      "personalData": true,
+      "cookies": false,
+      "dpaAvailable": false,
+      "licensing": {
+        "version": 1,
+        "bindings": [
+          {
+            "scope": "data",
+            "subject": "Nominatim (OpenStreetMap) material",
+            "license": {
+              "kind": "spdx",
+              "expression": "ODbL-1.0",
+              "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+            }
+          }
+        ],
+        "declarations": [
+          {
+            "text": "ODbL-1.0",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ]
+      },
+      "notes": "Local or operator-controlled Nominatim only. The public OSM service is disabled."
     }
   ]
 }

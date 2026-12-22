@@ -1,6 +1,6 @@
 {
   "name": "OSRM Routing",
-  "description": "Driving only. Unless you configure another endpoint or run OSRM locally, OpenMapX uses the public OSRM demo, limited to 60 requests per minute.",
+  "description": "Driving directions with a managed or operator-controlled OSRM server.",
   "dataSources": {
     "osrm": {
       "purpose": "Car routing with turn-by-turn directions; waypoint optimization (Traveling Salesman)",

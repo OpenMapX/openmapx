@@ -1,13 +1,10 @@
 import {
-  FetchJsonHttpError,
   fetchCommonsMetadata,
-  fetchWithRedirects,
   isDisplayablePhoto,
   type PlacePhoto,
   parseId,
   type RequestJsonScope,
 } from "@openmapx/core";
-import { parseRetryAfterMs } from "@openmapx/core/retry-after";
 import {
   collectOrderedProviders,
   type HostIntegrationContext,
@@ -17,6 +14,7 @@ import {
   lookupByOsmRef,
 } from "@openmapx/integration-geocoding/place-lookup";
 import type { PhotoProvider, PhotoQuery } from "@openmapx/provider-kit/photos";
+import { projectPhotos } from "./media.js";
 
 // The photos integration's own provider: OSM image tags, put first in every gallery.
 const OSM_IMAGES_PROVIDER_ID = "osm-images";
@@ -77,15 +75,39 @@ export type PhotoProviderSource = Pick<
   Pick<Required<HostIntegrationContext>, "getDisallowedIntegrationIds">;
 
 /**
- * Photo providers in the operator's order. Unlisted ones follow in
- * registration order, street-level imagery (mapillary, panoramax) last. The
- * providers of an integration the data-use policy disallows are left out.
+ * Only explicitly selected integrations may receive the query.
  */
 export async function getPhotoProviders(source: PhotoProviderSource): Promise<PhotoProvider[]> {
   const disallowed = await source.getDisallowedIntegrationIds();
-  return collectOrderedProviders<PhotoProvider>(source, "photos")
+  const builtIns = new Set(
+    source
+      .getIntegrationsByDomain("photos")
+      .filter((i) => i.isBuiltIn)
+      .map((i) => i.id),
+  );
+  return collectOrderedProviders<PhotoProvider>(source, "photos", { unlisted: "exclude" })
     .filter(({ integrationId }) => !disallowed.has(integrationId))
-    .map(({ provider }) => provider);
+    .map(({ integrationId, provider }): PhotoProvider => {
+      // Only a built-in owner from the host registry can issue a media
+      // reference. Neither an extension's provider id nor its result is proof.
+      const owner = builtIns.has(integrationId) ? integrationId : "";
+      const capture = (photos: PlacePhoto[]) => projectPhotos(photos, owner);
+      const byTags = provider.searchByTags?.bind(provider);
+      return {
+        id: provider.id,
+        name: provider.name,
+        search: async (query) => capture(await provider.search(query)),
+        searchByTags:
+          byTags &&
+          (async (tags, limit, options?: ImageTagOptions) => {
+            const onPhotos = options?.onPhotos;
+            const scoped = onPhotos
+              ? { ...options, onPhotos: (photos: PlacePhoto[]) => onPhotos(capture(photos)) }
+              : options;
+            return capture(await byTags(tags, limit, scoped));
+          }),
+      };
+    });
 }
 
 /**
@@ -144,8 +166,6 @@ export async function searchPhotos(
   const imageResult =
     results[providers.findIndex((provider) => provider.id === OSM_IMAGES_PROVIDER_ID)];
   if (imageResult?.status === "fulfilled") all.push(...imageResult.value);
-  else if (!providers.some((provider) => provider.id === OSM_IMAGES_PROVIDER_ID) && query.osmTags)
-    all.push(...(await extractImageTagPhotos(query.osmTags, { signal: query.signal })));
   for (const [index, result] of results.entries()) {
     if (providers[index]?.id !== OSM_IMAGES_PROVIDER_ID && result.status === "fulfilled")
       all.push(...result.value);
@@ -169,7 +189,7 @@ export async function searchHeroPhotos(
   const contextual = providers.find((provider) => provider.id === OSM_IMAGES_PROVIDER_ID);
   const imageTask = contextual?.searchByTags
     ? contextual.searchByTags(osmTags, undefined, options)
-    : extractImageTagPhotos(osmTags, options);
+    : Promise.resolve([]);
   const tagPromises: Promise<PlacePhoto[]>[] = [];
   for (const p of providers) {
     if (p.id !== OSM_IMAGES_PROVIDER_ID && p.searchByTags)
@@ -200,7 +220,7 @@ export async function searchHeroPhotos(
 /**
  * Extract photos from OSM `image` tags.
  * Handles: `image`, `image:0`, `image:1`, ...
- * Values can be direct URLs, Wikimedia Commons filenames, or Google Photos share links.
+ * Values can be direct URLs or Wikimedia Commons filenames.
  */
 async function extractImageTagPhotos(
   tags: Record<string, string>,
@@ -217,7 +237,7 @@ async function extractImageTagPhotos(
     if (v) imageValues.push(v);
   }
 
-  // Resolve all values (some may be async, e.g. Google Photos links)
+  // Resolve Commons metadata in parallel.
   const resolved = await Promise.allSettled(
     imageValues.map((raw) =>
       resolveImageValue(raw, options).then(
@@ -252,7 +272,6 @@ async function extractImageTagPhotos(
 
 /**
  * Resolve an OSM image tag value to one or more displayable URLs.
- * Handles direct URLs, Wikimedia Commons filenames, and Google Photos share links.
  */
 async function resolveImageValue(
   value: string,
@@ -274,16 +293,13 @@ async function resolveImageValue(
   // Not a URL
   if (!value.startsWith("http://") && !value.startsWith("https://")) return null;
 
-  // Google Photos share link -> resolve og:image preview only.
-  // Full album extraction is implemented (extractGoogleUserContentUrls) but
-  // disabled for legal reasons (Google ToS, photographer copyright).
-  // We only use the og:image which is intended for link-preview embedding.
-  if (isGooglePhotosShareUrl(value)) {
-    const preview = await resolveGooglePhotosPreview(value, options);
-    return preview ? [{ url: preview, source: "google-photos", pageUrl: value }] : null;
-  }
-
+  // Share pages and Google-hosted previews have no approved acquisition path.
   const url = new URL(value);
+  if (
+    ["photos.app.goo.gl", "photos.google.com"].includes(url.hostname) ||
+    url.hostname.endsWith(".googleusercontent.com")
+  )
+    return null;
   const filePath =
     url.hostname === "commons.wikimedia.org"
       ? url.pathname.match(/^\/wiki\/Special:FilePath\/(.+)$/)
@@ -304,182 +320,6 @@ async function resolveImageValue(
     return photo ? [photo] : null;
   }
   return [{ url: value, source: "osm" }];
-}
-
-// Browser-like headers to avoid Google blocking server-side fetches
-const BROWSER_HEADERS = {
-  "User-Agent":
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-  "Accept-Language": "en-US,en;q=0.9",
-};
-
-const GOOGLE_PHOTOS_SHARE_HOSTS = new Set(["photos.app.goo.gl", "photos.google.com"]);
-const GOOGLE_PHOTOS_IMAGE_HOST = /^lh[3-6]\.googleusercontent\.com$/;
-
-function parseHttpsUrl(value: string | URL): URL | null {
-  try {
-    const parsed = value instanceof URL ? value : new URL(value);
-    if (
-      parsed.protocol !== "https:" ||
-      parsed.username !== "" ||
-      parsed.password !== "" ||
-      (parsed.port !== "" && parsed.port !== "443")
-    ) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function isGooglePhotosShareUrl(value: string | URL): boolean {
-  const parsed = parseHttpsUrl(value);
-  if (!parsed || !GOOGLE_PHOTOS_SHARE_HOSTS.has(parsed.hostname)) return false;
-  if (parsed.hostname === "photos.google.com") return parsed.pathname.startsWith("/share/");
-  return parsed.pathname.length > 1;
-}
-
-/** The only hosts Google Photos resolution is permitted to return to the proxy. */
-export function isGooglePhotosImageUrl(value: string | URL): boolean {
-  const parsed = parseHttpsUrl(value);
-  return parsed !== null && GOOGLE_PHOTOS_IMAGE_HOST.test(parsed.hostname);
-}
-
-async function fetchGooglePhotosSharePage(
-  shareUrl: string,
-  signal?: AbortSignal,
-  strict?: boolean,
-): Promise<Response | null> {
-  const initial = parseHttpsUrl(shareUrl);
-  if (!initial || !isGooglePhotosShareUrl(initial)) return null;
-  const response = await fetchWithRedirects(initial, {
-    timeoutMs: 8_000,
-    signal,
-    headers: BROWSER_HEADERS,
-    maxRedirects: 3,
-    validateRedirectUrl: (next) => isGooglePhotosShareUrl(next),
-  });
-  if (!response.ok) {
-    const error = new FetchJsonHttpError(
-      `Google Photos preview HTTP ${response.status}`,
-      response.status,
-      parseRetryAfterMs(response.headers.get("retry-after")) ?? undefined,
-    );
-    if (response.body) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await Promise.race([
-          response.body.cancel(),
-          new Promise<void>((resolve) => {
-            timer = setTimeout(resolve, 250);
-          }),
-        ]);
-      } catch {
-        // Keep the upstream HTTP error as the reason for the card outcome.
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
-    }
-    if (strict) throw error;
-    return null;
-  }
-  return response;
-}
-
-/**
- * Resolve a Google Photos share link to actual image URLs.
- * Exported so the image proxy can use it as a fallback.
- */
-export async function resolveGooglePhotosLink(shareUrl: string): Promise<string[]> {
-  try {
-    const res = await fetchGooglePhotosSharePage(shareUrl);
-    if (!res) return [];
-
-    const html = await res.text();
-
-    // Strategy 1: Extract all googleusercontent.com URLs from the page.
-    // These appear in script data, meta tags, and preload links.
-    const allGoogleUrls = extractGoogleUserContentUrls(html);
-    if (allGoogleUrls.length > 0) return allGoogleUrls;
-
-    // Strategy 2: og:image meta tag (single image fallback)
-    const [, ogImage] =
-      html.match(/<meta\s+(?:property|name)="og:image"\s+content="([^"]+)"/i) ?? [];
-    if (ogImage !== undefined) {
-      let imgUrl = ogImage.replace(/&amp;/g, "&");
-      if (!isGooglePhotosImageUrl(imgUrl)) return [];
-      if (!imgUrl.includes("=w")) {
-        imgUrl += "=w1200";
-      }
-      return isGooglePhotosImageUrl(imgUrl) ? [imgUrl] : [];
-    }
-
-    return [];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Resolve a Google Photos share link to a single og:image preview URL.
- * The og:image is the preview thumbnail Google explicitly provides for link embedding
- * (used by social media cards, chat previews, etc.) — safer legally than scraping all images.
- */
-async function resolveGooglePhotosPreview(
-  shareUrl: string,
-  options?: { strict?: boolean; signal?: AbortSignal },
-): Promise<string | null> {
-  try {
-    const res = await fetchGooglePhotosSharePage(shareUrl, options?.signal, options?.strict);
-    if (!res) return null;
-
-    const html = await res.text();
-
-    const [, ogImage] =
-      html.match(/<meta\s+(?:property|name)="og:image"\s+content="([^"]+)"/i) ?? [];
-    if (ogImage !== undefined) {
-      let imgUrl = ogImage.replace(/&amp;/g, "&");
-      if (!isGooglePhotosImageUrl(imgUrl)) return null;
-      // Replace any existing size suffix with high-quality one
-      imgUrl = imgUrl.replace(/=[swh]\d[\da-z-]*$/i, "").replace(/=s\d[\da-z-]*$/i, "");
-      const sized = `${imgUrl}=w2048`;
-      return isGooglePhotosImageUrl(sized) ? sized : null;
-    }
-
-    return null;
-  } catch (error) {
-    if (options?.strict) throw error;
-    return null;
-  }
-}
-
-/**
- * Extract all unique googleusercontent.com image URLs from Google Photos HTML.
- * Google embeds these in various places: AF_initDataCallback script blocks,
- * meta tags, preload links, and inline data.
- */
-function extractGoogleUserContentUrls(html: string): string[] {
-  const seen = new Set<string>();
-  const urls: string[] = [];
-
-  // Match googleusercontent.com URLs — only allow URL-safe characters
-  const urlPattern = /https:\/\/lh[3-6]\.googleusercontent\.com\/[a-zA-Z0-9_\-/.=]+/g;
-  for (const m of html.matchAll(urlPattern)) {
-    // Strip any size/crop suffix: =w600-h315-p-k-no, =s32-p, =w1200, etc.
-    const base = m[0].replace(/=[swh]\d[\da-z-]*$/i, "").replace(/=s\d[\da-z-]*$/i, "");
-    // Skip avatar/profile-pic paths (/a/ segment)
-    if (/\/a\//.test(base)) continue;
-    // Skip very short base paths (likely not real photos)
-    if (base.length < 80) continue;
-    if (seen.has(base)) continue;
-    seen.add(base);
-    // Request high quality (w2048 is the max Google serves without auth)
-    urls.push(`${base}=w2048`);
-  }
-
-  return urls;
 }
 
 /**
@@ -507,7 +347,8 @@ export function deduplicatePhotos(photos: PlacePhoto[], limit = 20): PlacePhoto[
  *   - upload.wikimedia.org/.../thumb/.../800px-Filename.jpg
  * We extract the base filename to catch both.
  */
-function dedupKey(url: string): string {
+function dedupKey(raw: string): string {
+  const url = raw.split("#omx=")[0] ?? raw;
   // Special:FilePath/Filename.jpg?width=800 -> filename.jpg
   const [, filePathName] = url.match(/Special:FilePath\/([^?]+)/) ?? [];
   if (filePathName !== undefined) return decodeURIComponent(filePathName).toLowerCase();

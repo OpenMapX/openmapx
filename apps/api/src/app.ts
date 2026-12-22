@@ -1,8 +1,13 @@
+import { installScopedRequestGuard } from "@openmapx/core/http/fetchJson";
+import { providerHostname } from "@openmapx/core/utils/platform-endpoints";
+import { currentIntegrationScope } from "./integration-scope";
 import "@openmapx/core/undici-fetch";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
+import { installPhotoProjection } from "@integrations/photos/media";
+import { installMangrovePreview } from "@integrations/reviews-mangrove/media";
 import { assertNoPendingRestoreReplay, RestoreReplayPendingError } from "@openmapx/core/jobs";
 import { envInt, envString } from "@openmapx/core/server-env";
 import { integrationIncompatibility } from "@openmapx/extension-contracts/platform";
@@ -49,6 +54,8 @@ import { createPrivacyOperationsMonitor } from "./privacy/operations-monitor.js"
 import { processLogger } from "./process-logger";
 import {
   cameraMediaSourcesOf,
+  mangrovePreview,
+  projectPhoto,
   setCameraMediaSources,
   setGatedImageSourceResolver,
 } from "./routes/image-hosts";
@@ -100,9 +107,10 @@ import {
   stopMigrationStagePruning,
 } from "./services/configuration-migration/staging";
 import {
+  bindProviderAccess,
   filterGatedSources,
   getGatedIntegrationIds,
-  getGatedSourceIds,
+  getGatedRequestIds,
   getGatedSourceIdsSync,
   getRoadConditionsPolicySnapshot,
   invalidateDataUsePolicy,
@@ -137,11 +145,14 @@ import { MobileAuthHandoffService } from "./services/mobileAuthHandoff";
 import { registerOperationsSweep } from "./services/operations-sweep";
 import {
   COVERAGE_REFRESH_MS,
+  loadOsmQuerySettings,
   refreshOsmQueryEngineCoverage,
 } from "./services/osm-query-engine-state";
 import { installOsmQueryFallbackReporter } from "./services/osm-query-fallback";
+import { enterProviderRequest, inProviderRequest, policyChanged } from "./services/provider-access";
 import { retentionDays } from "./services/retention-settings";
 import { startPeriodicTasks, stopPeriodicTasks } from "./services/scheduler";
+import { refreshSearchReadiness } from "./services/search-readiness";
 import { initServiceRegistryAtBoot } from "./services/service-registry";
 import { assertSettingsEnvironment, invalidStoredSettings } from "./services/settings";
 import { handleSystemDiagnosticsJob } from "./services/system-maintenance";
@@ -149,6 +160,7 @@ import { registerUpdateCheck } from "./services/update-check";
 import { readJournalKey } from "./services/user-erasure.js";
 import { applyRequiredMigrations } from "./startup-migrations";
 import { configuredTrustedWebOrigins, makeCsrfGuardHook } from "./utils/csrf";
+import { invalidateMapSettings } from "./utils/map-settings";
 import {
   authLimit,
   contributionApiLimit,
@@ -340,6 +352,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       return done(null, payload);
     }
     if (!payload || typeof payload !== "object") return done(null, payload);
+    if (policyChanged() && _reply.statusCode < 400) {
+      _reply.code(503).header("Cache-Control", "no-store");
+      return done(null, { error: "Provider settings changed. Retry the request." });
+    }
     const gated = getGatedSourceIdsSync();
     if (gated.size === 0) return done(null, payload);
     done(null, filterGatedSources(payload, gated));
@@ -349,7 +365,114 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // they can skip a gated provider and fall back to the next instead of returning
   // data the response filter would only have to strip. The integration-keyed
   // variant serves transit / knowledge, whose items aren't tagged with a `source`.
-  setDisallowedSourceResolver(getGatedSourceIds);
+  installPhotoProjection(projectPhoto);
+  installMangrovePreview(mangrovePreview);
+  // A serve-only replica can miss a notification, or run without Redis.
+  // Compare committed row identities, without reading any credential values.
+  // A save during reload is observed again on the next policy read.
+  const registryVersion = async () => {
+    const rows = await sql`
+      select integration_id, 'config' as kind, '' as key, xmin::text as version from integration_config
+      union all select integration_id, 'secret', key, xmin::text from integration_secret
+      union all select integration_id, 'binding', '', version::text from integration_binding_revision
+      order by 1, 2, 3`;
+    return JSON.stringify(rows);
+  };
+  let loadedVersion: string | undefined;
+  let replicaReload: Promise<void> | undefined;
+  const unbindProviderAccess = bindProviderAccess(
+    background
+      ? undefined
+      : async () => {
+          if (loadedVersion === undefined || replicaReload) return false;
+          const version = await registryVersion();
+          if (version === loadedVersion) return true;
+          // Do not await setup inside its own policy check. Admission stays closed
+          // until a complete generation has replaced the old one.
+          replicaReload = reloadIntegrations()
+            .then(() => {
+              loadedVersion = version;
+            })
+            .catch(() => {
+              server.log.warn("Could not reload changed integration settings on this replica");
+            })
+            .finally(() => {
+              replicaReload = undefined;
+            });
+          return false;
+        },
+  );
+  const unbindGuard = installScopedRequestGuard((url) => {
+    const scope = currentIntegrationScope();
+    if (!scope) return undefined;
+    const hostname = providerHostname(url);
+    // Metered products may only travel via the host HTTP client.
+    return (
+      !scope.revoked &&
+      !["transitous.org", "overpass.ch", "maptiler.com"].some(
+        (domain) => hostname === domain || hostname.endsWith(`.${domain}`),
+      ) &&
+      scope.allowRequest?.(url) === true
+    );
+  }, refreshDataUsePolicy);
+  server.addHook("onClose", async () => unbindGuard());
+  let firstSubscription = true;
+  const unsubscribePolicy = cacheInvalidation.subscribe("provider-policy:", () => {
+    if (firstSubscription) {
+      firstSubscription = false;
+      return;
+    }
+    invalidateDataUsePolicy();
+    invalidateMapSettings();
+    void Promise.all([refreshDataUsePolicy(), loadOsmQuerySettings()]).catch(() =>
+      server.log.warn("Provider settings refresh failed"),
+    );
+  });
+  server.addHook("onClose", async () => unsubscribePolicy());
+  server.addHook("onClose", async () => unbindProviderAccess());
+  server.addHook("onRequest", (request, _reply, done) => {
+    if (
+      !/^\/api\/(integrations\/|places|traffic|image-proxy|street-level-imagery|elevation|isochrone|winter-sports|neighborhoods|capabilities)/.test(
+        request.routeOptions.url ?? request.url,
+      )
+    )
+      return done();
+    const search =
+      /^\/api\/(?:capabilities|integrations\/(?:geocoding|search-suggestions)(?:\/|\?|$))/.test(
+        request.url,
+      );
+    void Promise.all([refreshDataUsePolicy(), search && refreshSearchReadiness()]).then(
+      () => enterProviderRequest(done),
+      done,
+    );
+  });
+  // A missed notification during an upstream wait must not release an old
+  // answer. Check before the first byte, including streams and cache hits.
+  server.addHook("onSend", (_request, reply, payload, done) => {
+    if (!inProviderRequest() || reply.statusCode >= 400) return done(null, payload);
+    void refreshDataUsePolicy().then(() => {
+      if (!policyChanged()) return done(null, payload);
+      if (
+        payload &&
+        typeof payload === "object" &&
+        "destroy" in payload &&
+        typeof payload.destroy === "function"
+      )
+        payload.destroy();
+      for (const header of [
+        "content-length",
+        "content-encoding",
+        "content-range",
+        "etag",
+        "last-modified",
+        "location",
+      ])
+        reply.removeHeader(header);
+      reply.code(503).type("application/json").header("Cache-Control", "no-store");
+      done(null, JSON.stringify({ error: "Provider settings changed. Retry the request." }));
+    }, done);
+  });
+  setDisallowedSourceResolver(getGatedRequestIds);
   setRoadConditionsPolicyResolver(getRoadConditionsPolicySnapshot);
   setDisallowedIntegrationResolver(getGatedIntegrationIds);
   // The image proxy refuses a camera host whose only declaring sources the
@@ -501,10 +624,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
         log: server.log,
       });
   });
+  const startingVersion = background ? undefined : await registryVersion();
   await initIntegrations(server, [
     { directory: integrationsDir, isBuiltIn: true },
     { directory: customIntegrationsDir, isBuiltIn: false },
   ]);
+  loadedVersion = startingVersion;
   // After the load, so the item can name the integration automatic safe mode blames.
   await syncSafeModeAttention();
   // Runtime integrations supplied their first sources during setup, before

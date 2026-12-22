@@ -1,6 +1,6 @@
 {
   "name": "OSRM-Routenberechnung",
-  "description": "Nur für Autofahrten. Ohne eigenen Endpunkt oder lokalen OSRM-Dienst nutzt OpenMapX den öffentlichen OSRM-Demoserver mit höchstens 60 Anfragen pro Minute.",
+  "description": "Autorouten über einen lokalen oder vom Betreiber kontrollierten OSRM-Server.",
   "dataSources": {
     "osrm": {
       "purpose": "Auto-Routing mit Abbiegeanweisungen; Wegpunktoptimierung (Handlungsreisender)",

@@ -21,7 +21,7 @@
       "endpointAuthorization": {
         "type": "string",
         "title": "Endpoint authorization",
-        "description": "Optional Authorization header value, including the scheme (for example Bearer followed by the token). Only for the configured MOTIS server, never the Transitous fallback.",
+        "description": "Optional Authorization header value, including the scheme (for example Bearer followed by the token). Only for the configured MOTIS server, never Transitous.",
         "x-openmapx-secret": true
       },
       "endpoint": {
@@ -33,7 +33,7 @@
       "transitousUrl": {
         "type": "string",
         "title": "Transitous endpoint URL",
-        "description": "Base URL of the cloud Transitous instance (fallback when local MOTIS is unreachable).",
+        "description": "Transitous instance for authorized hosted search when no local MOTIS is configured.",
         "format": "url"
       }
     }
@@ -61,7 +61,7 @@
       "providerCountry": "DE",
       "providerPrivacyUrl": "https://transitous.org/privacy/",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {
@@ -109,7 +109,7 @@
       "providerCountry": "DE",
       "providerPrivacyUrl": "-",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {

@@ -6,6 +6,7 @@ import {
   currentQueryCacheBuster,
   getRecentMapDataCacheGeneration,
   isRecentMapDataCacheEnabled,
+  isRecentMapDataQueryKey,
   QUERY_CACHE_BUSTER,
   subscribeRecentMapDataCacheChanges,
 } from "./recentMapDataCache";
@@ -46,6 +47,8 @@ export function createIdbPersister(key: string): Persister {
           generation !== getRecentMapDataCacheGeneration() ||
           removal !== removalGeneration
         )
+          return undefined;
+        if (client.clientState.queries.some((q) => !isRecentMapDataQueryKey(q.queryKey)))
           return undefined;
         return { ...client, buster: QUERY_CACHE_BUSTER };
       } finally {

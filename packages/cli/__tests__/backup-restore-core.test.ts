@@ -28,6 +28,7 @@ import {
   readBackupManifest,
 } from "../src/lib/backup-common";
 import { dropLeftoverPreviousDatabases, restoreBackup } from "../src/lib/backup-restore";
+import { PROVIDER_POLICY_BASELINE } from "../src/lib/provider-baseline";
 import { replayAndClose } from "../src/lib/restore-replay";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
@@ -211,7 +212,7 @@ function writeBackup(
     scope: "services",
     labels: { "openmapx.purpose": "pre-update", ...options.labels },
     release: null,
-    databaseMigration: null,
+    databaseMigration: { tag: "0001_database_objects", when: PROVIDER_POLICY_BASELINE },
     keys: liveKeys(),
     services: [...new Set(components.map((component) => component.service))].map((id) => ({
       id,

@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
+import { USER_AGENT_TRANSIT } from "@openmapx/core";
 import {
   type ActivationTransactionScope,
   type CustomHealthCheckFn,
+  GEORS_URL,
   type HostIntegrationContext,
   type IntegrationContext,
   type IntegrationDataSource,
@@ -55,6 +57,12 @@ import {
 import { getMetricsRecorder } from "./services/metrics/recorder";
 import { cursorCodecFromEnvironment } from "./services/opaque-cursor";
 import {
+  allowProviderRequest,
+  hostedSourceAllowed,
+  revalidateProviderAccess,
+} from "./services/provider-access";
+import { admitTransitousRequest } from "./services/provider-daily-budget";
+import {
   getProviderHealth,
   ProviderHealth,
   setProviderHealth,
@@ -67,7 +75,7 @@ import {
   isTransitousDestination,
   resolveEngine,
 } from "./utils/engine-endpoints";
-import { integrationHttpPolicy } from "./utils/integration-http-policy";
+import { integrationHttpPolicy, isBackupDestination } from "./utils/integration-http-policy";
 
 /** The scope each loaded integration's code runs in, for this generation. */
 const integrationScopes = new WeakMap<LoadedIntegration, IntegrationScope>();
@@ -480,6 +488,31 @@ export function buildIntegrationContext(args: {
     policy.allowDestination = (url) =>
       !scope.revoked && (!!hosted || !isTransitousDestination(url, hostedOrigin));
   }
+  const endpointAllowed = policy.allowDestination;
+  policy.allowDestination = (url) => {
+    if (scope.revoked || endpointAllowed?.(url) === false) return false;
+    const managed =
+      isBackupDestination(integration, url) ||
+      [...requiresMap.values()].some(
+        (service) => service.enabled && URL.parse(service.url)?.origin === url.origin,
+      ) ||
+      (integration.isBuiltIn &&
+        policy.engineOrigins?.includes(url.origin) &&
+        ((integration.config.controlledEndpoint &&
+          URL.parse(String(integration.config.controlledEndpoint))?.origin === url.origin) ||
+          url.origin === GEORS_URL));
+    return allowProviderRequest(id, url, manifest.dataSources ?? [], !!managed);
+  };
+  policy.admit = async (url, headers, signal) => {
+    if (url.origin === "https://api.transitous.org") {
+      if (!integration.isBuiltIn || !endpointKeys(integration).has("motis"))
+        throw new Error("Hosted transit is not available");
+      headers.set("user-agent", USER_AGENT_TRANSIT);
+      await admitTransitousRequest(signal);
+    }
+    await revalidateProviderAccess();
+  };
+  scope.allowRequest = (url) => policy.allowDestination?.(url) === true;
   const http = createHttpClient(log, policy);
   shutdownHandlers.push(() => http.dispose());
   integration.resolvedServices = Object.freeze(
@@ -651,10 +684,14 @@ export function buildIntegrationContext(args: {
         .digest("hex")
         .slice(0, 16);
     },
-    getDisallowedSourceIds() {
-      return disallowedSourceResolver
-        ? disallowedSourceResolver()
-        : Promise.resolve(new Set<string>());
+    async getDisallowedSourceIds() {
+      if (id === "search-nlp") await revalidateProviderAccess();
+      const denied = (await disallowedSourceResolver?.()) ?? new Set<string>();
+      // SDK-based cloud inference bypasses ctx.http. Keep local models and
+      // deterministic parsing usable when this particular operation is refused.
+      if (id === "search-nlp" && (scope.revoked || !hostedSourceAllowed("search-nlp-cloud", true)))
+        return new Set([...denied, "search-nlp-cloud"]);
+      return denied;
     },
     async getRoadConditionsPolicySnapshot() {
       return roadConditionsPolicyResolver

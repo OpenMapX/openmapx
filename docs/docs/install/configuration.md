@@ -190,7 +190,7 @@ OSM_DISCOVERY_URL=https://master.apis.dev.openstreetmap.org/.well-known/openid-c
 
 ### Map style and tiles {/* #map-style--tiles */}
 
-The default `BASEMAP_PROVIDER` value, `auto`, selects MapTiler when `MAPTILER_API_KEY` is available and OpenFreeMap otherwise, unless you configured local tiles. To use that provider beyond a managed extract, turn on [Use hosted tiles outside local coverage](../guides/map-tiles.md#show-a-map-beyond-your-local-extract) in Admin. `MAPTILER_DAILY_REQUEST_LIMIT` caps proxy requests. Check provider terms and usage separately. For your own tiles set `NEXT_PUBLIC_TILES_URL` to the TileJSON address and `NEXT_PUBLIC_MAP_STYLE_URL` to the glyph server base URL. Values prefixed `NEXT_PUBLIC_` are public. See [map tiles and attribution](../guides/map-tiles.md).
+For hosted vectors set `BASEMAP_PROVIDER` to `openfreemap` and `BASEMAP_ONLINE_APPROVED` to `true`, or make both choices in Admin. OpenFreeMap receives the visitor’s IP address and viewed area. Local tiles take priority. Select imagery separately with `BASEMAP_IMAGERY` (`off`, `operator` or `maptiler`). Configure `OPERATOR_IMAGERY` for local files. MapTiler requires both `MAPTILER_API_KEY` and `MAPTILER_SATELLITE_PROXY_APPROVED` after written approval. See [map tiles and attribution](../guides/map-tiles.md).
 
 ### Use an engine on another machine {/* #backend-endpoint-overrides */}
 
@@ -211,7 +211,7 @@ Related features can contact different servers. For example, `INTEGRATION_ROUTIN
 
 ### OSM query engines
 
-`OSM_QUERY_PRIMARY_ENGINE` accepts `auto` (default), `regol-server` or `overpass`. Automatic selection prefers local regol, then local Overpass, then community providers. `OSM_QUERY_ALLOW_PUBLIC_OVERPASS` defaults to `true`. Eligible requests can send search terms and map areas to public Overpass servers even with a local engine. Disable **Settings → Map → OSM queries → Allow public Overpass API** to exclude the two built-in public hosts. A custom `OVERPASS_URL` on another host can still receive requests. [Check worker configuration separately](../guides/osm-data-queries.md#openconditions).
+`OSM_QUERY_PRIMARY_ENGINE` accepts `auto`, `regol-server` or `overpass`. Public demo servers remain disabled regardless of the previous `OSM_QUERY_ALLOW_PUBLIC_OVERPASS` value. Confirm the controlled endpoint with `OVERPASS_CONTROLLED_ENDPOINT` when you set `OVERPASS_URL`. Height queries require `VALHALLA_HEIGHT_CONTROLLED_ENDPOINT` for a remote Valhalla endpoint.
 
 ### Overture Maps POIs
 
@@ -221,7 +221,7 @@ Related features can contact different servers. For example, `INTEGRATION_ROUTIN
 
 ### Notable places for search
 
-Data Manager builds a multilingual index from Wikidata if none exists. Check **Data → Search & places → Notable places** to see or rebuild it. A failed refresh keeps the prior snapshot. `NOTABLE_PLACES_REFRESH_CRON` defaults to the first of each month at 02:00 UTC. Set `off` to prevent the initial build and scheduled requests. `NOTABLE_PLACES_SPARQL_URL` defaults to `https://qlever.dev/api/wikidata` and requires QLever-compatible label predicates. `NOTABLE_PLACES_MIN_SITELINKS` defaults to 8.
+Automatic downloads are off by default. Open **Data → Search & places → Notable places** to build the multilingual Wikidata index manually. To build a missing or outdated index at startup and refresh it monthly at 02:00 UTC on the first day, set `NOTABLE_PLACES_REFRESH_CRON=0 2 1 * *`. Set `off` to stop both automatic actions. A failed refresh keeps the prior snapshot. `NOTABLE_PLACES_SPARQL_URL` defaults to `https://qlever.dev/api/wikidata` and requires QLever-compatible label predicates. `NOTABLE_PLACES_MIN_SITELINKS` defaults to 8.
 
 ### Natural-language search
 
@@ -231,7 +231,7 @@ Configure `search-nlp` under **Integrations**. The default order is local Ollama
 
 ## Data-use policy
 
-`DATA_USE_ALLOW_NON_COMMERCIAL` and `DATA_USE_ALLOW_GREY_AREA` both default to `true`. Set the first to `false` to exclude sources that prohibit commercial use, the second to exclude sources with unclear terms. A setting cannot grant permission. [Review source terms](../administration/integrations-administration.md#data-use-policy) before enabling providers.
+`DATA_USE_ALLOW_NON_COMMERCIAL` and `DATA_USE_ALLOW_GREY_AREA` default to `false`. Review the [data-use policy](../administration/integrations-administration.md#data-use-policy) before enabling either. To override saved approvals, copy the current review codes from **Approved source IDs** into `DATA_USE_APPROVED_SOURCES`, separated by commas. Recheck the codes after changing provider or account settings. `DATA_USE_LOCAL_QUERIES_ONLY` blocks third-party provider access through the host even when preferences remain stored. Downloads and updates have separate controls.
 
 ### Privacy and retention
 

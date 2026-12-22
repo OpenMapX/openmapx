@@ -3,12 +3,12 @@
   "description": "Forward and reverse geocoding with Photon or Tachyon",
   "dataSources": {
     "photon": {
-      "purpose": "Forward geocoding, autocomplete, and reverse geocoding using Komoot's Photon (OSM-based)",
+      "purpose": "Search, autocomplete and reverse geocoding on a local or operator-controlled Photon server.",
       "dataSent": "Search query text or coordinates (latitude, longitude), result limit, language",
       "dataReceived": "GeoJSON features with OSM id/type, name, street, city, state, country, OSM key/value"
     },
     "komoot": {
-      "purpose": "Forward geocoding, autocomplete, and reverse geocoding using Komoot's Photon (OSM-based)",
+      "purpose": "Historical credits only. The public Photon demo is disabled.",
       "dataSent": "Search query text or coordinates (latitude, longitude), result limit, language",
       "dataReceived": "GeoJSON features with OSM id/type, name, street, city, state, country, OSM key/value"
     },
@@ -16,6 +16,11 @@
       "purpose": "Local search, autocomplete and reverse geocoding with Tachyon",
       "dataSent": "Search text or coordinates, optional map center and zoom, location bias, result limit and language",
       "dataReceived": "Names, addresses, coordinates and available OSM tags and identifiers. Prebuilt indexes can include national address registers."
+    },
+    "overpass-ch-geocoding": {
+      "purpose": "Search and autocomplete through a paid overpass.ch account, with separately selected reverse geocoding.",
+      "dataSent": "Search text, language and map centre or precise coordinates for reverse geocoding. The provider records usage metadata including query hashes.",
+      "dataReceived": "GeoJSON features with OSM id/type, name, street, city, state, country, OSM key/value"
     }
   }
 }

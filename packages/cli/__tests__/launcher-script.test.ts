@@ -558,6 +558,32 @@ describe("launcher interface version 1", () => {
       expect(argv.slice(-4)).toEqual([ENTRY, "init", "--no-env", "new"]);
     });
 
+    it("distinguishes setup option values from the new instance path", () => {
+      const args = [
+        "init",
+        "--map",
+        "openfreemap",
+        "--search",
+        "nl",
+        "--routing",
+        "local",
+        "--region",
+        "europe/netherlands",
+        "--dry-run",
+        created,
+      ];
+      const result = runLauncher(args, {
+        cwd: home,
+        callerUid: ownerOf(created),
+        env: { OPENMAPX_ALLOWED_COUNTRIES: "AT" },
+      });
+      expect(result.status).toBe(0);
+      const argv = dockerArgv();
+      expect(environmentOf(argv).OPENMAPX_ROOT_DIR).toBe(created);
+      expect(environmentOf(argv).OPENMAPX_ALLOWED_COUNTRIES).toBeUndefined();
+      expect(argv.slice(-args.length)).toEqual(args);
+    });
+
     // Frozen once released: a change here is a launcher interface change.
     it("resolves a relative directory physically, as the CLI does, from a symlinked working directory", () => {
       const physicalHome = join(base, "data/home/op");

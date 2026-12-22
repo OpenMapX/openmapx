@@ -5,6 +5,7 @@ import {
   parseOsmQueryEngineSeed,
   setOsmQueryEngineState,
 } from "@openmapx/core/utils/platform-endpoints";
+import { dispatchEngineRequest } from "../utils/engine-request";
 import { fetchDataManagerDatasets } from "./osm-extract";
 import { resolveSettingValues } from "./settings";
 
@@ -44,7 +45,7 @@ export async function withOsmQuerySettingsWrite<T>(
   }
 }
 
-/** Close the public leg immediately. Only the newest successful snapshot can reopen it. */
+/** Invalidate selection immediately. Only the newest successful snapshot can restore it. */
 export async function loadOsmQuerySettings(): Promise<void> {
   const version = ++refreshVersion;
   settings.allowPublicOverpass = false;
@@ -60,7 +61,7 @@ export async function loadOsmQuerySettings(): Promise<void> {
   readFailed = false;
   settings = {
     primaryEngine: values["osmQuery.primaryEngine"] as string,
-    allowPublicOverpass: values["osmQuery.allowPublicOverpass"] === true,
+    allowPublicOverpass: false,
   };
   recomputeOsmQueryEngineState();
 }
@@ -79,6 +80,8 @@ export function recomputeOsmQueryEngineState(): void {
   );
   setOsmQueryEngineState({
     ...state,
+    dispatch: dispatchEngineRequest,
+    coverageExpiresAt: coverageReadFailed ? 0 : basemapExpiresAt,
     extractCoverage,
     motisCoverage,
     engines: state.engines.map((engine) =>
@@ -150,6 +153,7 @@ export async function refreshOsmQueryEngineCoverage(
         "OSM extract coverage could not be read from data-manager. Keeping the last.",
       );
     coverageReadFailed = true;
+    recomputeOsmQueryEngineState();
     return;
   }
   if (version !== coverageVersion) return;

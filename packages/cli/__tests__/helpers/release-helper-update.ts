@@ -243,7 +243,7 @@ export function writeBackup(
         manifestDigest: manifest.manifestDigest ?? coreServices.releaseManifestDigest(current),
         ociDigest: null,
       },
-      databaseMigration: null,
+      databaseMigration: current.databaseMigrationHead,
       keys: { secretsKey: "c".repeat(64), erasureJournalKey: "d".repeat(64) },
       services: [{ id: "postgis", version: "1" }],
       components: [

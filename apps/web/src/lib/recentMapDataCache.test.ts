@@ -6,8 +6,8 @@ import { localStorageAdapter } from "./storage";
 
 describe("isRecentMapDataQueryKey", () => {
   for (const root of ["place", "weather", "isochrone", "sun-times", "geocode"]) {
-    it(`keeps the existing ${root} map-data root persistable`, () => {
-      expect(isRecentMapDataQueryKey([root, "fixture"])).toBe(true);
+    it(`excludes unqualified ${root} from persistence`, () => {
+      expect(isRecentMapDataQueryKey([root, "fixture"])).toBe(false);
     });
   }
 
@@ -16,7 +16,7 @@ describe("isRecentMapDataQueryKey", () => {
   });
 });
 
-it("only remembers non-live directions without closure avoidance", () => {
+it("never persists unqualified route responses", () => {
   for (const mode of ["driving", "motorcycle", "cycling", "walking"] as const) {
     for (const avoidClosures of [true, false]) {
       const key = directionsQueryKey({
@@ -28,9 +28,7 @@ it("only remembers non-live directions without closure avoidance", () => {
         lang: "en",
         avoidClosures,
       });
-      expect(isRecentMapDataQueryKey(key)).toBe(
-        !avoidClosures && (mode === "walking" || mode === "cycling"),
-      );
+      expect(isRecentMapDataQueryKey(key)).toBe(false);
     }
   }
   expect(isRecentMapDataQueryKey(["route", "legacy"])).toBe(false);

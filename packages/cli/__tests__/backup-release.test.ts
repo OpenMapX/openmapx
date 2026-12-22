@@ -113,10 +113,16 @@ describe("restoring onto a pinned release", () => {
     );
   });
 
-  it("allows a backup at or behind the release's head", () => {
-    applied.release = pinned({ tag: "0002_head", when: 2000 });
-    writeBackup("same", { tag: "0002_head", when: 2000 });
-    writeBackup("older", { tag: "0001_next", when: 1500 });
+  it("allows backups at or behind the release head only within the supported baseline", () => {
+    const baseline = releaseProvenance().databaseMigrationHead;
+    const head = { tag: "0002_head", when: baseline.when + 1000 };
+    applied.release = pinned(head);
+    writeBackup("same", head);
+    writeBackup("older", baseline);
+    writeBackup("pre-policy", { tag: "0001_next", when: baseline.when - 1 });
+    expect(
+      preflightRestore(join(root, "infra/docker"), { backupId: "pre-policy" }).versionError,
+    ).toMatch(/provider policy baseline/);
     expect(
       preflightRestore(join(root, "infra/docker"), { backupId: "same" }).versionError,
     ).toBeUndefined();

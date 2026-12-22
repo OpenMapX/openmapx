@@ -156,6 +156,8 @@ export function currentHostLease():
 export async function withHostTargets<T>(
   input: {
     kind: string;
+    /** Fresh init may target a different directory from the invoking checkout. */
+    infraDir?: string;
     targets: readonly string[] | "all";
     budgetMs?: number;
     /** Bind data-link admission to this update across attempts with different leases. */
@@ -178,7 +180,7 @@ export async function withHostTargets<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   const targets = input.targets === "all" ? await registeredServiceIds() : input.targets;
-  const leases = agentStoreLeases(repoPaths().infraDir, "host-cli");
+  const leases = agentStoreLeases(input.infraDir ?? repoPaths().infraDir, "host-cli");
   const root = hostRoot(input.kind, targets, input.budgetMs ?? 2 * 3600_000, input.releaseUpdateId);
   const { owner } = root;
   let lease: Awaited<ReturnType<typeof leases.acquire>>;

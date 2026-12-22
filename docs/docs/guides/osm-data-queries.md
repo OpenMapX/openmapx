@@ -1,6 +1,6 @@
 ---
 title: Configure OpenStreetMap queries
-description: Choose regol or Overpass, limit public requests, refresh an extract and verify which engine answers.
+description: Choose regol or Overpass, configure hosted place searches, refresh an extract and verify which engine answers.
 ---
 
 # Configure OpenStreetMap queries
@@ -9,12 +9,7 @@ OpenMapX uses OpenStreetMap (OSM) queries for nearby places, transit stops, land
 
 ## Engine order and public requests
 
-**Admin → Settings → Map → OSM queries → Allow public Overpass API** is **on by default**. Queries can include map bounds, coordinates along a route or search terms. For regular application traffic, [run your own engine](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html). Keep OpenStreetMap credits visible.
-
-- With local engines enabled, OpenMapX can fall back to `overpass-api.de` and then `overpass.kumi.systems` if local requests fail or the [local extract does not cover the area](#coverage-of-the-local-extract).
-- Without local engines, the API uses `OVERPASS_URL` alone. The managed deployment sets this to `https://overpass-api.de` by default. An API running without that variable can try both public servers.
-
-Turn off the switch **before** imports or maintenance if you want to exclude these hosts. `OSM_QUERY_ALLOW_PUBLIC_OVERPASS` overrides the panel. Check `OVERPASS_URL` too. When there is no local engine, a different configured host can still receive requests. Without any permitted endpoint the queries become unavailable. Harbour queries require a local engine.
+OpenMapX disables public Overpass servers, including overpass-api.de and the Kumi and Private.coffee mirrors. A legacy `OSM_QUERY_ALLOW_PUBLIC_OVERPASS` value cannot re-enable them. Without a local engine, set `OVERPASS_URL` and `OVERPASS_CONTROLLED_ENDPOINT` to the same base URL for an Overpass-compatible server you control. Omit credentials from the URL. This server can receive map bounds, coordinates along a route and search terms. It is not a backup for a selected local engine. Harbour queries require a local engine. Keep OpenStreetMap credits visible.
 
 **Primary OSM query engine** (`OSM_QUERY_PRIMARY_ENGINE`) defaults to `auto`. It tries enabled engines in this order.
 
@@ -22,14 +17,20 @@ Turn off the switch **before** imports or maintenance if you want to exclude the
 2. [Overpass](#enabling-overpass) for general queries or regular replication.
 3. Eligible community engines in service ID order.
 
-Selecting a specific built-in engine moves it first while enabled. All integrations share this order. An unavailable or rate-limited engine can trigger fallback. A successful empty answer from an engine that covers the area ends the search. Check [OpenConditions](#openconditions) separately after changes.
+Selecting a specific built-in engine moves it first while enabled. A temporary outage can send the query to another local engine. An empty result, rate limit or redirect stops the query. A query unsupported by regol-server can go to the local Overpass service. Check [OpenConditions](#openconditions) separately after changes.
+
+### Optional hosted place searches
+
+In **Admin → Integrations → Overpass POI Search**, confirm a [paid overpass.ch Overpass plan](https://overpass.ch/docs) authorizing your deployment, API clients and personal data processing. Set **overpass.ch service agreement** to `paid-approved`, save a dedicated **overpass.ch server key** and choose **Hosted point of interest searches**. After saving, approve `overpass-ch-poi` under **System settings → Approved source IDs**. The service receives map bounds, search text and filters. It can log usage metadata including query hashes. The selection applies to place searches only. Address searches, landmarks, worker imports and other OSM features do not share this approval.
+
+Use `primary` for direct requests, `coverage` for a verified geographic gap, `outage` for temporary failures of applied services or `coverage-and-outage` for both. The default is `off`. Keep it off during maintenance if even a temporary outage must not send requests. **Local queries** suspends hosted requests. Shared admission storage is required. The deployment allows one request at a time, at least two seconds apart and up to 5,000 attempts per 31-day window. Check the provider dashboard after a test search and account for usage by other clients.
 
 ### Coverage of the local extract
 
 regol-server answers only from the one extract in `infra/docker/data/osm/`. When Data Manager downloads an extract, it also fetches the region's boundary from Geofabrik, the `.poly` file beside the extract, and records it. Data Manager reports which of its recorded extracts is the file in that directory, and every 10 minutes the API takes that extract's boundary. regol-server then answers only queries whose area lies wholly inside the boundary.
 
-- **Outside the boundary:** the query skips regol-server. It goes to the next enabled engine, or to the public servers if **Allow public Overpass API** is on. With no other permitted engine the query is reported as unavailable, not as an empty result. For example, a Germany extract never answers a query in Tokyo or Prague with an empty list.
-- **Partly outside:** the query goes to the next enabled engine or the public servers first, within the first 30 of its 45 seconds. If none of them may be asked or none answers, including a refused or redirected public request, regol-server answers. Its result is then marked as incomplete internally and not kept in the navigation caches. Features do not show that mark yet.
+- For a query wholly outside the boundary, OpenMapX skips regol-server. With no permitted alternative, the query is unavailable.
+- For a query partly outside, OpenMapX tries other available local engines first and leaves time for a partial answer within the 45-second deadline. Navigation caches exclude incomplete answers.
 
 The engines are asked as before when:
 
@@ -128,8 +129,8 @@ Check for a `candidates` array in the first result and an unset or false `unavai
 
 ## OpenConditions
 
-The `platform-service:overpass` grant gives ingest workers the enabled built-in engines in order, followed by the two public servers when permitted. This overrides worker settings and excludes the API's custom URL and community engines. With no permitted engine, `OVERPASS_URLS` contains `http://127.0.0.1:1` to prevent an implicit public default. Public requests can include grid cells, import bounds or sensor coordinates.
+The `platform-service:overpass` grant gives ingest workers only the enabled built-in engines in order. This overrides worker settings and excludes the API's custom URL and community engines. With no permitted engine, `OVERPASS_URLS` contains `http://127.0.0.1:1` to prevent an implicit public default.
 
-After changing selection, order or public access, run `openmapx services start openconditions-ingest` on the host, adding any enabled `openconditions-ingest-heavy` worker. A restart keeps the previous addresses and networks. Check a feed such as `osm-parking` inside the extract.
+After changing selection or order, run `openmapx services start openconditions-ingest` on the host, adding any enabled `openconditions-ingest-heavy` worker. A restart keeps the previous addresses and networks. Check a feed such as `osm-parking` inside the extract.
 
 On upgrades from a single-URL worker, use OpenConditions 0.10.0 or later for ordered fallback. Run `openmapx services start regol-server` on the host so existing containers join the engine network. Remove any `openmapx-regol-server` or `openmapx-overpass` entries added to `OPENCONDITIONS_EGRESS_ALLOWED_HOSTS` solely for interpreter access. A broad hostname exception trusts the host for every feed.

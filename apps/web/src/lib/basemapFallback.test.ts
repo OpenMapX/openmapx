@@ -84,7 +84,11 @@ function setup(provider: "maptiler" | "openfreemap" = "openfreemap") {
   const env = buildClientEnv(
     {
       hostedBasemapProvider: provider,
-      maptilerConfigured: true,
+      onlineVectors: true,
+      localQueriesOnly: false,
+      imagery: { available: false, reason: "unconfigured" },
+      terrain: { available: false, reason: "unqualified" },
+      contours: { available: false, reason: "unqualified" },
       selfHostedTilesUrl: local,
       selfHostedGlyphsUrl: "/tiles",
       streetDetailTilesUrl: "",
@@ -92,6 +96,8 @@ function setup(provider: "maptiler" | "openfreemap" = "openfreemap") {
     },
     {},
   );
+  // Exercise the alternate transport as a fixture only, outside its eligibility policy.
+  if (provider === "maptiler") env.basemapFallback = { provider, coverage };
   const fallback = createBasemapFallback(env);
   if (!fallback) throw new Error("Missing fallback");
   const addProtocol = vi.fn<MapLibreRuntime["addProtocol"]>();

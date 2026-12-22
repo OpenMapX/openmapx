@@ -129,6 +129,6 @@ describe("transit-motis setup", () => {
   });
 
   it("registers nothing when there is no local MOTIS and hosted Transitous is disabled", () => {
-    expect(registeredProviders({ config: { hostedRuntimeFallback: false } })).toEqual([]);
+    expect(registeredProviders({ config: { hostedPrimary: false } })).toEqual([]);
   });
 });
