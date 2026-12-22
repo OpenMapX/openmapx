@@ -608,7 +608,7 @@ describe(`search query set (${LIVE_API ? `live: ${LIVE_API}` : "recorded fixture
         );
         expect(measurement.rank).toBe(rank);
         expect(measurement.topId).toBe(rank === 1 ? target : local);
-        expect(operations).toEqual([`select:${rank === 1 ? target : local}`]);
+        expect(operations).toEqual([rank === 1 ? `select:${target}` : `choose:${local}`]);
         expect(measurement.requests).toBe(1);
       }
     },

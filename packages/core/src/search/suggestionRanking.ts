@@ -11,6 +11,7 @@ import {
   isPlaceRow,
   isSameDestination,
   MIN_SUGGESTION_TEXT_SCORE,
+  matchKey,
   normalizeSearchTerm,
   prominence,
   queryNamesLocation,
@@ -144,7 +145,7 @@ const IN_AREA_REACH = 0.5;
  */
 const RIVAL_FAME_GAP = 0.25;
 
-/** Areas, addresses and everything else are not alternatives to each other. */
+/** Group comparable destinations when weighing similarly scored suggestions. */
 function placeKind(row: AutocompleteResult): "area" | "address" | "place" {
   if (row.type === "region") return "area";
   if (row.type === "address" || row.type === "street") return "address";
@@ -205,12 +206,31 @@ export function enterAction(
 
   if (!isPlausibleDestination(top, context)) return undecided();
 
-  // A rival is another destination of the same kind, named as well and nearly
-  // as likely: a city is not rivalled by its own airport, a station near the
-  // map not by an unknown park of the same name 200 km away, and the Louvre
-  // not by a bar called Louvre.
   const topScore = suggestionScore(top, context);
   const topFame = prominence(top);
+
+  // Nearness can put a local business ahead of a city with the exact same
+  // name. Far from the map, it can also put a replica just inside trip reach
+  // and the original just outside. Let the user pick from the existing rows.
+  const name = top.type === "poi" && !exactChain ? matchKey(top.label) : undefined;
+  if (name && name === matchKey(context.query)) {
+    const distant = tripReach(top, context) < IN_AREA_REACH;
+    const namesake = places.some((row) => {
+      if (
+        row === top ||
+        matchKey(row.label) !== name ||
+        isSameDestination(row, top) ||
+        topScore - suggestionScore(row, context) >= RIVAL_SCORE_MARGIN
+      )
+        return false;
+      if (row.type === "region") return prominence(row) - topFame >= RIVAL_FAME_GAP;
+      return distant && row.type === "poi" && topFame - prominence(row) < RIVAL_FAME_GAP;
+    });
+    if (namesake) return { kind: "choose" };
+  }
+
+  // Otherwise compare destinations of the same kind. A city is not rivalled
+  // by its own airport, nor the Louvre by a much less famous bar.
   const rivalled = places.some(
     (row) =>
       row !== top &&
