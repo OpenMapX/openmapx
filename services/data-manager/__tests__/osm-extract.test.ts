@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -100,7 +100,8 @@ it("reports structural metadata only for validated archives, independently of st
     archive = "b".repeat(64);
   const boundaries = JSON.stringify([[source], [polygon]]);
   const graph = join(root, "valhalla/osm-pbf");
-  mkdirSync(graph, { recursive: true });
+  // Match the hardlink plan and atomic metadata writers even under umask 002.
+  mkdirSync(graph, { recursive: true, mode: 0o755 });
   writeFileSync(
     join(graph, ".openmapx-street-coverage.json"),
     JSON.stringify({
@@ -109,6 +110,7 @@ it("reports structural metadata only for validated archives, independently of st
       boundaries,
       boundaryDigest: createHash("sha256").update(boundaries).digest("hex"),
     }),
+    { mode: 0o600 },
   );
   const files = ["tiles", "street_detail"].map((id) => ({
     path: `tile-mbtiles/${id}.mbtiles`,
@@ -129,17 +131,21 @@ it("reports structural metadata only for validated archives, independently of st
     sourceFingerprints: [{ id: "pbf", sha256: source, sizeBytes: 4 }],
   };
   const dir = join(root, ".openmapx-builds");
-  mkdirSync(dir);
+  mkdirSync(dir, { mode: 0o700 });
   const built = { ...record, coverage: bindBuildBoundaries(record, [polygon]) };
-  writeFileSync(join(dir, "tileserver.json"), JSON.stringify(built));
-  writeFileSync(
-    join(dir, "tileserver.evidence.json"),
-    JSON.stringify({ schemaVersion: 1, record: built, files }),
-  );
+  const evidence = join(dir, "tileserver.evidence.json");
+  writeFileSync(join(dir, "tileserver.json"), JSON.stringify(built), { mode: 0o600 });
+  writeFileSync(evidence, JSON.stringify({ schemaVersion: 1, record: built, files }), {
+    mode: 0o600,
+  });
   const builds = coverageBuilds(root);
   expect(builds.map((d) => d.serviceId).sort()).toEqual(["tileserver", "valhalla"]);
   expect(JSON.stringify(builds)).not.toContain("pbf");
   expect(JSON.stringify(builds)).not.toContain("generation");
+  chmodSync(evidence, 0o660);
+  expect(coverageBuilds(root).map((d) => d.serviceId)).toEqual(["valhalla"]);
+  chmodSync(evidence, 0o600);
+  expect(coverageBuilds(root)).toEqual(builds);
   writeFileSync(join(dir, "tileserver.json"), JSON.stringify(record));
   expect(coverageBuilds(root).map((d) => d.serviceId)).toEqual(["valhalla"]);
 });
