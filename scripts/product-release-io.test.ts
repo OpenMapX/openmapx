@@ -353,3 +353,19 @@ it("promotes a published prerelease to stable with prerelease=false, make_latest
     ),
   ).toBe(true);
 });
+
+it("reads the producer's SQL from its exact SHA before staging", () => {
+  const t = setup();
+  t.update((state) => {
+    state.input.migrations.sql["0001_database_objects"] += " ";
+  });
+  expect(() => t.prepare()).toThrow();
+  expect(t.read().release).toBeNull();
+  expect(
+    t
+      .read()
+      .calls.some((call) =>
+        call.args.some((arg) => arg.includes("0001_database_objects.sql?ref=" + "a".repeat(40))),
+      ),
+  ).toBe(true);
+});

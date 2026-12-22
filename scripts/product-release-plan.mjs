@@ -6,6 +6,7 @@ import {
   readProductReleaseConfig,
   stableVersionPattern,
 } from "./product-release-config.mjs";
+import { verifyCandidateMigrations } from "./released-migrations.mjs";
 export const productImageNames = ["api", "web", "data-manager", "cli", "transitous-runner"];
 export const digestPattern = /^sha256:[a-f0-9]{64}$/;
 export function validInstant(value) {
@@ -121,6 +122,8 @@ export function validateProducerManifest(manifest, repository, run) {
   }
 }
 export function planProductRelease({
+  migrations,
+  releasedPrefix,
   configuration,
   notes,
   run,
@@ -168,7 +171,16 @@ export function planProductRelease({
     typeof notes === "string" && notes.trim().length >= 24 && notes.length < 1024 * 1024,
     "Missing release notes",
   );
+  const { lockSha256 } = verifyCandidateMigrations(
+    migrations?.lock,
+    migrations?.journal,
+    (tag) => migrations.sql[tag],
+    producerManifest.databaseMigrationHead,
+    releasedPrefix,
+  );
   const product = {
+    migrationCount: migrations.lock.migrations.length,
+    migrationLockSha256: lockSha256,
     version: config.version,
     sourceRelease: producerManifest.release,
     sourceRevision: run.head_sha,

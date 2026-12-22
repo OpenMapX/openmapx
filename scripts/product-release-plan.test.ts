@@ -205,3 +205,63 @@ it("requires the literal registry hostname rather than a regex wildcard match", 
   input.producerManifest.images.api = `ghcrXio/openmapx/api@sha256:${"b".repeat(64)}`;
   expect(() => release.planProductRelease(input)).toThrow(/Unapproved api/);
 });
+
+describe("producer SQL evidence", () => {
+  it.each([
+    "empty",
+    "missing",
+    "extra",
+    "duplicate",
+    "reordered",
+    "unsafe",
+    "timestamp",
+    "byte",
+    "head",
+  ])("rejects %s migration evidence", (problem) => {
+    const input = fixture();
+    const { lock, journal, sql } = input.migrations;
+    const first = nth(lock.migrations, 0);
+    switch (problem) {
+      case "empty":
+        lock.migrations = [];
+        break;
+      case "missing":
+        delete sql[first.tag];
+        break;
+      case "extra":
+        journal.entries.pop();
+        break;
+      case "duplicate":
+        lock.migrations.push(first);
+        journal.entries.push(first);
+        break;
+      case "reordered":
+        journal.entries.reverse();
+        break;
+      case "unsafe":
+        first.tag = nth(journal.entries, 0).tag = "../escape";
+        break;
+      case "timestamp":
+        first.when = nth(journal.entries, 0).when =
+          input.producerManifest.databaseMigrationHead.when;
+        break;
+      case "byte":
+        sql[first.tag] += " ";
+        break;
+      case "head":
+        input.producerManifest.databaseMigrationHead.when++;
+        break;
+    }
+    expect(() => release.planProductRelease(input)).toThrow(/migration/i);
+  });
+});
+
+it("refuses rewriting SQL together with its previously published lock", () => {
+  const input = fixture();
+  const releasedPrefix = release.planProductRelease(input).manifest.product;
+  input.migrations.sql["0000_baseline"] = "select 42";
+  nth(input.migrations.lock.migrations, 0).sha256 = release.sha256("select 42");
+  expect(() => release.planProductRelease({ ...input, releasedPrefix })).toThrow(
+    /published prefix/,
+  );
+});

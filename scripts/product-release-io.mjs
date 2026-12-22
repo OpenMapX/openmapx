@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { assert } from "./product-release-config.mjs";
 import { canonicalCandidate, digestPattern } from "./product-release-plan.mjs";
 
+import { MIGRATIONS, parseReleasedMigrations } from "./released-migrations.mjs";
+
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
     encoding: "utf8",
@@ -95,6 +97,43 @@ export function createReleasePorts() {
     );
     return Buffer.from(value.content, "base64").toString("utf8");
   };
+  function migrationSources(revision) {
+    assert(/^[a-f0-9]{40}$/.test(revision), "Invalid migration revision");
+    let remaining = 32 * 1024 * 1024;
+    function bytes(path) {
+      // Only fixed metadata paths and tags checked by parseReleasedMigrations reach this port.
+      const file = api(`repos/${repository}/contents/${MIGRATIONS}/${path}?ref=${revision}`);
+      assert(
+        file.type === "file" &&
+          !file.submodule_git_url &&
+          Number.isSafeInteger(file.size) &&
+          file.size > 0 &&
+          file.size <= Math.min(remaining, 8 * 1024 * 1024),
+        "Invalid migration file",
+      );
+      remaining -= file.size;
+      let blob = file;
+      if (file.encoding === "none") {
+        assert(/^[0-9a-f]{40}$/.test(file.sha), "Invalid migration blob");
+        blob = api(`repos/${repository}/git/blobs/${file.sha}`);
+        assert(blob.sha === file.sha && blob.size === file.size, "Wrong migration blob");
+      }
+      assert(
+        blob.encoding === "base64" && typeof blob.content === "string",
+        "Invalid migration encoding",
+      );
+      const data = Buffer.from(blob.content, "base64");
+      assert(
+        data.length === file.size && data.toString("base64") === blob.content.replace(/\s/g, ""),
+        "Incomplete migration read",
+      );
+      return data;
+    }
+    const lock = parseReleasedMigrations(bytes("released-migrations.json").toString("utf8"));
+    const journal = JSON.parse(bytes("meta/_journal.json").toString("utf8"));
+    const sql = Object.fromEntries(lock.migrations.map(({ tag }) => [tag, bytes(`${tag}.sql`)]));
+    return { lock, journal, sql };
+  }
   const releases = () =>
     JSON.parse(
       run("gh", ["api", `repos/${repository}/releases?per_page=100`, "--paginate", "--slurp"]),
@@ -237,6 +276,7 @@ export function createReleasePorts() {
         notes,
         run: runData,
         jobs: pages.flatMap((page) => page.jobs),
+        migrations: migrationSources(runData.head_sha),
         producerManifestDigest: digest,
         producerManifest: extractManifest(digest),
       };
