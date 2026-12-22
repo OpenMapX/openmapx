@@ -46,12 +46,12 @@ class OpenMapXOfflineArchiveModule : Module() {
       execute { it.getPackage(instanceKey, packageId) }
     }
 
-    AsyncFunction("putPackageAsync") { instanceKey: String, packageId: String, recordJson: String ->
-      execute { it.putPackage(instanceKey, packageId, recordJson) }
+    AsyncFunction("putPackageAsync") { instanceKey: String, packageId: String, recordJson: String, revision: String? ->
+      execute { it.putPackage(instanceKey, packageId, recordJson, revision) }
     }
 
-    AsyncFunction("deletePackageAsync") { instanceKey: String, packageId: String ->
-      execute { it.deletePackage(instanceKey, packageId) }
+    AsyncFunction("deletePackageAsync") { instanceKey: String, packageId: String, revision: String? ->
+      execute { it.deletePackage(instanceKey, packageId, revision) }
     }
 
     AsyncFunction("statArchiveAsync") { instanceKey: String, packageId: String, stage: String ->
@@ -63,36 +63,36 @@ class OpenMapXOfflineArchiveModule : Module() {
         packageId: String,
         stage: String,
         offset: Double,
-        length: Int ->
-      execute { it.readArchive(instanceKey, packageId, stage, exactLong(offset), length) }
+        length: Int, revision: String? ->
+      execute { it.readArchive(instanceKey, packageId, stage, exactLong(offset), length, revision) }
     }
 
     AsyncFunction("appendArchiveAsync") {
         instanceKey: String,
         packageId: String,
         base64Data: String,
-        expectedByteLength: Int ->
-      execute { it.appendArchive(instanceKey, packageId, base64Data, expectedByteLength) }
+        expectedByteLength: Int, revision: String? ->
+      execute { it.appendArchive(instanceKey, packageId, base64Data, expectedByteLength, revision) }
     }
 
-    AsyncFunction("truncateArchiveAsync") { instanceKey: String, packageId: String, size: Double ->
-      execute { it.truncateArchive(instanceKey, packageId, exactLong(size)) }
+    AsyncFunction("truncateArchiveAsync") { instanceKey: String, packageId: String, size: Double, revision: String? ->
+      execute { it.truncateArchive(instanceKey, packageId, exactLong(size), revision) }
     }
 
     AsyncFunction("finalizeArchiveAsync") {
         instanceKey: String,
         packageId: String,
         expectedSha256: String,
-        expectedByteLength: Double ->
-      execute { it.finalizeArchive(instanceKey, packageId, expectedSha256, exactLong(expectedByteLength)) }
+        expectedByteLength: Double, revision: String? ->
+      execute { it.finalizeArchive(instanceKey, packageId, expectedSha256, exactLong(expectedByteLength), revision) }
     }
 
     AsyncFunction("verifyArchiveAsync") {
         instanceKey: String,
         packageId: String,
         expectedSha256: String,
-        expectedByteLength: Double ->
-      execute { it.verifyArchive(instanceKey, packageId, expectedSha256, exactLong(expectedByteLength)) }
+        expectedByteLength: Double, revision: String? ->
+      execute { it.verifyArchive(instanceKey, packageId, expectedSha256, exactLong(expectedByteLength), revision) }
     }
 
     AsyncFunction("estimateStorageAsync") { instanceKey: String ->

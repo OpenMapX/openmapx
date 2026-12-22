@@ -175,9 +175,11 @@ async function start() {
   resolveShellArchiveBridge(client);
   status.textContent = settings.offlineVerifying;
   let corrupt = false;
+  let unsupported = false;
   const storage = new NativeOfflinePackageStorage({
     readOnly: true,
-    onCorrupt: (id) => {
+    onCorrupt: (id, reason) => {
+      if (reason) unsupported = true;
       corrupt = true;
       unavailable();
       // During the initial listing the resolver already skips damaged records.
@@ -205,7 +207,8 @@ async function start() {
     return [record];
   });
   if (!candidates.length) {
-    if (!corrupt) status.textContent = settings.noAreas;
+    if (unsupported) status.textContent = settings.offlineNativeRecovery;
+    else if (!corrupt) status.textContent = settings.noAreas;
     return;
   }
   await document.fonts.ready;
@@ -244,7 +247,8 @@ async function start() {
     }
     if (packages.some((p) => p.id === selected)) areas.value = selected;
     areas.hidden = !packages.length;
-    if (corrupt) unavailable();
+    if (unsupported) status.textContent = settings.offlineNativeRecovery;
+    else if (corrupt) unavailable();
     else if (packages.length < candidates.length)
       status.textContent = mobileShell.areaCreditUnavailable;
     else status.textContent = "";

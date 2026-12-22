@@ -1,5 +1,6 @@
 import { MOBILE_PROTOCOL_MAX, type WebToNativeMessage } from "@openmapx/core/navigation";
 import { ArchiveController } from "./ArchiveController";
+import { SAMPLE_RECORD } from "./archiveFixture";
 import { NativeArchiveError, type NativeArchivePort } from "./nativeArchiveModule";
 
 const INSTANCE_A = "a".repeat(64);
@@ -7,46 +8,6 @@ const INSTANCE_B = "b".repeat(64);
 const PACKAGE_ID = `omp2-${"1".repeat(64)}`;
 const SHA256 = "2".repeat(64);
 const ASSET_KEY = "3".repeat(64);
-
-const SAMPLE_RECORD = {
-  id: PACKAGE_ID,
-  name: "Berlin",
-  manifest: {
-    schemaVersion: 2 as const,
-    packageId: PACKAGE_ID,
-    requestKey: "req-1",
-    dataset: {
-      id: "openmapx" as const,
-      version: "2026-01",
-      generatedAt: "2026-01-01T00:00:00.000Z",
-      sourceMaxZoom: 14,
-      tileSchema: "openmaptiles" as const,
-    },
-    coverage: {
-      bbox: { west: 13.2, south: 52.4, east: 13.6, north: 52.6 },
-      minZoom: 10,
-      maxZoom: 14,
-    },
-    archive: {
-      url: `/api/offline/packages/${PACKAGE_ID}/archive`,
-      contentType: "application/vnd.pmtiles" as const,
-      byteLength: 1024,
-      sha256: SHA256,
-      etag: `sha256-${SHA256}`,
-    },
-    glyphs: {
-      version: "glyphs-v1",
-      urlTemplate: "/api/offline/packages/glyphs/glyphs-v1/{fontstack}/{range}.pbf",
-    },
-    attribution: ["© OpenStreetMap contributors"],
-  },
-  status: "downloading" as const,
-  bytesReceived: 1024,
-  bytesTotal: 1024,
-  verifiedPrefixBytes: 1024,
-  createdAt: 1_700_000_000_000,
-  updatedAt: 1_700_000_000_000,
-};
 
 function command(
   type: WebToNativeMessage["type"],
@@ -68,9 +29,12 @@ function createFakePort(): jest.Mocked<NativeArchivePort> {
   return {
     available: jest.fn().mockResolvedValue(true),
     listPackages: jest.fn().mockResolvedValue([]),
-    getPackage: jest
-      .fn()
-      .mockResolvedValue({ record: SAMPLE_RECORD, readyBytes: null, partialBytes: 1024 }),
+    getPackage: jest.fn().mockResolvedValue({
+      record: SAMPLE_RECORD,
+      readyBytes: null,
+      partialBytes: 1024,
+      revision: SHA256,
+    }),
     putPackage: jest.fn().mockResolvedValue(undefined),
     deletePackage: jest.fn().mockResolvedValue(undefined),
     statArchive: jest.fn().mockResolvedValue({ exists: true, byteLength: 1024 }),
@@ -120,7 +84,7 @@ describe("ArchiveController", () => {
     await controller.dispatch(
       command("archive.finalize", { packageId: PACKAGE_ID }, { messageId: "m-2" }),
     );
-    expect(port.finalizeArchive).toHaveBeenCalledWith(INSTANCE_A, PACKAGE_ID, SHA256, 1024);
+    expect(port.finalizeArchive).toHaveBeenCalledWith(INSTANCE_A, PACKAGE_ID, SHA256, 1024, SHA256);
     expect(sent[1]?.type).toBe("archive.finalized");
 
     await controller.dispatch(
@@ -142,6 +106,73 @@ describe("ArchiveController", () => {
       3,
       true,
     );
+  });
+
+  it("refuses replacement, reads and unconfirmed deletion of unavailable data", async () => {
+    const port = createFakePort();
+    const entry = {
+      packageId: PACKAGE_ID,
+      state: "unsupported" as const,
+      readyBytes: 123456,
+      partialBytes: null,
+    };
+    port.getPackage.mockResolvedValue(entry);
+    const sent: unknown[] = [];
+    const controller = new ArchiveController({
+      port,
+      instanceOrigin: "https://server.example",
+      resolveInstanceKey: async () => INSTANCE_A,
+      isCurrent: () => true,
+      send: (type, payload) => sent.push({ type, payload }),
+    });
+    for (const type of [
+      "archive.put",
+      "archive.read",
+      "archive.append",
+      "archive.truncate",
+      "archive.verify",
+      "archive.finalize",
+      "archive.delete",
+    ] as const) {
+      await controller.dispatch(command(type, { packageId: PACKAGE_ID, record: SAMPLE_RECORD }));
+      expect(sent.at(-1)).toMatchObject({
+        type: "native.error",
+        payload: { code: "invalid-data" },
+      });
+    }
+    await controller.dispatch(
+      command("archive.delete", { packageId: PACKAGE_ID, unavailable: entry }),
+    );
+    expect(sent.at(-1)).toMatchObject({ type: "archive.ok" });
+    expect(port.deletePackage).toHaveBeenCalledTimes(1);
+    port.getPackage.mockResolvedValueOnce({
+      record: SAMPLE_RECORD,
+      readyBytes: null,
+      partialBytes: 1024,
+    });
+    await controller.dispatch(
+      command("archive.delete", { packageId: PACKAGE_ID, unavailable: entry }),
+    );
+    expect(sent.at(-1)).toMatchObject({ type: "native.error" });
+    expect(port.deletePackage).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not restore a record removed while the page was reconciling its list", async () => {
+    const port = createFakePort();
+    port.getPackage.mockResolvedValue({ record: null, readyBytes: null, partialBytes: null });
+    const sent: unknown[] = [];
+    const controller = new ArchiveController({
+      port,
+      instanceOrigin: "https://server.example",
+      resolveInstanceKey: async () => INSTANCE_A,
+      isCurrent: () => true,
+      send: (type, payload) => sent.push({ type, payload }),
+    });
+    await controller.dispatch(
+      command("archive.put", { record: SAMPLE_RECORD, reconcileFrom: SAMPLE_RECORD.updatedAt }),
+    );
+    expect(sent).toEqual([{ type: "native.error", payload: { code: "invalid-data" } }]);
+    expect(port.putPackage).not.toHaveBeenCalled();
   });
 
   it("drops stale-document mutations without touching storage", async () => {

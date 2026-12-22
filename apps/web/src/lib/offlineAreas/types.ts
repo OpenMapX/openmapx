@@ -4,6 +4,7 @@ import type {
   OfflinePackageLocalStatus,
   OfflinePackageRequest,
 } from "@openmapx/core";
+import type { ArchiveUnavailable } from "@openmapx/core/navigation";
 
 export type { OfflinePackageBbox, OfflinePackageLocalStatus, OfflinePackageRequest };
 
@@ -31,6 +32,7 @@ export type OfflinePackageEntry =
   | OfflinePackageRecord
   | {
       status: "unsupported";
+      unavailable?: ArchiveUnavailable;
       id: string;
       name: string;
       updatedAt: number;
@@ -56,7 +58,7 @@ export interface OfflinePackageStorage {
   list(): Promise<OfflinePackageEntry[]>;
   get(packageId: string): Promise<OfflinePackageRecord | undefined>;
   put(record: OfflinePackageRecord): Promise<void>;
-  delete(packageId: string): Promise<void>;
+  delete(packageId: string, unavailable?: ArchiveUnavailable): Promise<void>;
   openPartial(packageId: string): Promise<OfflineArchiveFile>;
   finalize(packageId: string): Promise<void>;
   openReady(packageId: string): Promise<OfflineArchiveFile>;

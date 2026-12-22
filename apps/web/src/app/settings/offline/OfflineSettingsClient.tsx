@@ -94,12 +94,6 @@ async function validateConfiguredOfflineStyleAssets(
   await validateOfflineStyleAssets(manifest, { light, dark }, { apiBaseUrl: env.apiUrl });
 }
 
-async function refreshPackageRecords(
-  setRecords: (records: OfflinePackageEntry[]) => void,
-): Promise<void> {
-  setRecords(await getStorage().list());
-}
-
 async function waitForManifest(
   api: OfflinePackageApi,
   jobId: string,
@@ -144,8 +138,29 @@ export function OfflineSettingsClient() {
   const [downloadRecord, setDownloadRecord] = useState<OfflinePackageRecord | null>(null);
   const [overview, setOverview] = useState(false);
 
+  const [listError, setListError] = useState<"offlineArchiveLimit" | "offlineListFailed" | null>(
+    null,
+  );
+  const refreshGeneration = useRef(0);
   const refresh = useCallback(() => {
-    void refreshPackageRecords(setRecords);
+    const generation = ++refreshGeneration.current;
+    void getStorage()
+      .list()
+      .then(
+        (items) => {
+          if (generation !== refreshGeneration.current) return;
+          setListError(null);
+          setRecords(items);
+        },
+        (error: unknown) => {
+          if (generation !== refreshGeneration.current) return;
+          setListError(
+            error instanceof Error && "code" in error && error.code === "archive-limit"
+              ? "offlineArchiveLimit"
+              : "offlineListFailed",
+          );
+        },
+      );
   }, []);
 
   useEffect(() => {
@@ -180,7 +195,9 @@ export function OfflineSettingsClient() {
   const deletePackage = async (record: OfflinePackageEntry) => {
     const storage = getStorage();
     await withOfflinePackageLock(record.id, "remove", async () => {
-      await storage.delete(record.id);
+      if (record.status === "unsupported" && record.unavailable)
+        await storage.delete(record.id, record.unavailable);
+      else await storage.delete(record.id);
       if (record.status !== "unsupported") {
         const remaining = await storage.list();
         if (remaining.every((r) => r.status !== "unsupported"))
@@ -240,15 +257,27 @@ export function OfflineSettingsClient() {
         ) : null}
       </Stack>
       <RecentDataOfflineToggle />
-      <PackageList
-        records={records}
-        onOpenIncomplete={(record) => {
-          if (!signedIn) return;
-          setDownloadRecord(record);
-          setAdding(true);
-        }}
-        onDelete={deletePackage}
-      />
+      {listError || records.some((r) => r.status === "unsupported" && r.unavailable) ? (
+        <Alert severity={listError ? "warning" : "info"}>
+          <Stack spacing={0.75} sx={{ alignItems: "flex-start" }}>
+            <span>{t(listError ?? "offlineNativeRecovery")}</span>
+            <Button size="small" color="inherit" variant="outlined" onClick={refresh}>
+              {t("offlineCheckAgain")}
+            </Button>
+          </Stack>
+        </Alert>
+      ) : null}
+      {!listError && (
+        <PackageList
+          records={records}
+          onOpenIncomplete={(record) => {
+            if (!signedIn) return;
+            setDownloadRecord(record);
+            setAdding(true);
+          }}
+          onDelete={deletePackage}
+        />
+      )}
       {adding && signedIn ? (
         <DownloadAreaDialog
           key={downloadRecord?.id ?? "new"}
@@ -367,8 +396,25 @@ function PackageList({
               {record.status === "unsupported" ? (
                 <ListItemText
                   sx={{ pl: 2, pr: 6, py: 1, overflowWrap: "anywhere" }}
-                  primary={record.name}
-                  secondary={t("offlineUnsupported")}
+                  primary={
+                    record.unavailable
+                      ? t("offlineNativeArea", { id: record.id.slice(-12) })
+                      : record.name
+                  }
+                  secondary={
+                    <>
+                      {t("offlineUnsupported")}
+                      {record.unavailable && record.bytesReceived > 0 && (
+                        <Typography
+                          component="span"
+                          variant="caption"
+                          sx={{ display: "block", mt: 0.25 }}
+                        >
+                          {formatBytes(record.bytesReceived, locale)}
+                        </Typography>
+                      )}
+                    </>
+                  }
                 />
               ) : (
                 <ListItemButton
@@ -427,7 +473,12 @@ function PackageList({
           {deleteFailed && <Alert severity="error">{t("offlineDeleteFailed")}</Alert>}
           <Typography variant="body2">
             {removing?.status === "unsupported"
-              ? removing.name
+              ? removing.unavailable
+                ? t("removeAreaDescription", {
+                    name: t("offlineNativeArea", { id: removing.id.slice(-12) }),
+                    size: formatBytes(removing.bytesReceived, locale),
+                  })
+                : removing.name
               : t("removeAreaDescription", {
                   name: removing?.name ?? "",
                   size: formatBytes(removing?.manifest.archive.byteLength ?? 0, locale),
