@@ -5,7 +5,7 @@ description: Search by name, address, category, code or coordinates and check wh
 
 # Find places and addresses {/* #search--autocomplete */}
 
-Type in the search bar and choose a suggestion to open the [place panel](./places.md). Check the town and street if several results share a name. Pressing Enter can open a clear match or search the area for branches of a chain.
+Type in the search bar and choose a suggestion to open the [place panel](./places.md). Check the town and street if several results share a name. Pressing Enter can open a clear match or search the area for branches of a chain. If a business and a city share a name and both are close matches, Enter can leave the suggestions open. Check the location and select the result you want.
 
 Matching [saved places](./saved-places.md) already on this device, labels, recent destinations and past searches can appear while the map is still waiting for suggestions. Choose a recent destination to return to its pin. Choose a past search to run it again. These suggestions work with AI search turned off.
 

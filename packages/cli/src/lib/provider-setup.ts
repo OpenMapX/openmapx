@@ -9,7 +9,7 @@ import { assertCliExecutionAvailable } from "./execution-deadline";
 import { openUpdateRefusal } from "./open-update-guard";
 import { availableBytes } from "./openfreemap-download";
 import { log } from "./output";
-import { changeTachyon, withTachyonWriter } from "./tachyon";
+import { changeTachyon, UnrecognizedTachyonSources, withTachyonWriter } from "./tachyon";
 import { tachyonCatalog } from "./tachyon-registry";
 
 export interface SetupOptions {
@@ -233,9 +233,11 @@ export async function prepareSearch(
     log.ok(
       "Both indexes installed. Tachyon selected for first startup. Verify loaded coverage with openmapx check after starting services.",
     );
-  } catch {
+  } catch (error) {
+    const created = "The instance was created. You can continue setting up the map.";
+    if (error instanceof UnrecognizedTachyonSources) throw Error(`${created} ${error.message}`);
     throw Error(
-      `The instance was created. You can continue setting up the map. Check openmapx control status and openmapx data tachyon status before retrying with openmapx data tachyon download ${country} world and openmapx services enable tachyon.`,
+      `${created} Check openmapx control status and openmapx data tachyon status before retrying with openmapx data tachyon download ${country} world and openmapx services enable tachyon.`,
     );
   }
 }

@@ -471,6 +471,49 @@ describe("enterAction", () => {
     expect(decide(hamlets, at("vegan", AACHEN))).toEqual({ kind: "choose" });
   });
 
+  // Representative results from Tachyon with German addresses and worldwide towns.
+  it("asks before opening an exact local namesake of a prominent region", () => {
+    const dueren: [number, number] = [6.4832, 50.8054];
+    const restaurant = place("restaurant", "Tokyo", [6.48319, 50.80545], {
+      rawCategory: "amenity/restaurant",
+      sublabel: "Tokyo, Düren, Germany",
+    });
+    const city = area("city", "Tokyo", [139.76389, 35.67686], "place/province");
+    const rows = [restaurant, city];
+    expect(decide(rows, at("tokyo", dueren, 13))).toEqual({ kind: "choose" });
+    expect(decide(rows, at("tokyo", AACHEN, 13))).toMatchObject({
+      kind: "open",
+      row: { id: "city" },
+    });
+    expect(decide(rows, at("Tokyo Düren", dueren, 13))).toMatchObject({
+      kind: "open",
+      row: { id: "restaurant" },
+    });
+    const neighbourhood = area("nearby", "Tokyo", dueren, "place/suburb");
+    expect(enterAction([restaurant, neighbourhood], at("Tokyo", dueren, 13))).toMatchObject({
+      kind: "open",
+      row: { id: "restaurant" },
+    });
+    expect(decide([restaurant], at("Tokyo", dueren, 13))).toMatchObject({
+      kind: "open",
+      row: { id: "restaurant" },
+    });
+  });
+
+  it("keeps distant namesakes selectable even when only one is within trip reach", () => {
+    const model = place("artwork", "Eiffelturm", [7.96858, 52.34511], {
+      rawCategory: "tourism/artwork",
+    });
+    const tower = place("tower", "Eiffelturm", [2.2945, 48.85826], {
+      rawCategory: "man_made/tower",
+    });
+    expect(decide([model, tower], at("eiffelturm", AACHEN, 13))).toEqual({ kind: "choose" });
+    expect(decide([model, tower], at("eiffelturm", [2.29, 48.86], 13))).toMatchObject({
+      kind: "open",
+      row: { id: "tower" },
+    });
+  });
+
   it("asks which of several equally famous places far away is meant", () => {
     expect(
       decide(

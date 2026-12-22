@@ -220,6 +220,41 @@ describe("openmapx init", () => {
     expect(generations(dir).filter((name) => name.startsWith("cfg1_"))).toEqual([]);
   });
 
+  it.each(["de", "world"])(
+    "explains an unrecognized source in %s without suggesting the same download",
+    async (code) => {
+      const files = {
+        de: shard("de"),
+        world: shard("world"),
+        [code]: shard(code, 4, ["unreviewed publisher"]),
+      };
+      registryFixture(files);
+      vi.spyOn(disk, "availableBytes").mockReturnValue(10 * 1024 ** 3);
+      const result = await runCli([
+        "init",
+        dir,
+        "--map",
+        "openfreemap",
+        "--search",
+        "de",
+        "--download-tachyon",
+      ]);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain(`Unrecognized Tachyon sources for ${code}.idx`);
+      expect(result.stderr).toContain(
+        "https://docs.openmapx.org/guides/geocoders/#prepare-a-country-index",
+      );
+      expect(result.stderr).not.toContain("unreviewed publisher");
+      expect(result.stderr).not.toContain("download de world");
+      const infra = join(dir, "infra/docker");
+      expect(parseEnv(readFileSync(join(infra, ".env"), "utf8")).BASEMAP_PROVIDER).toBe(
+        "openfreemap",
+      );
+      expect(services.readServiceSelectionFile(infra)).toBeNull();
+      expect(readdirSync(join(infra, "data/tachyon"))).toEqual([]);
+    },
+  );
+
   it("retains the map on failed download, leaving no selected or partial search service", async () => {
     registryFixture({ nl: shard("nl"), world: shard("world") }, "world");
     vi.spyOn(disk, "availableBytes").mockReturnValue(10 * 1024 ** 3);
