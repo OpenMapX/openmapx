@@ -58,6 +58,13 @@ export async function deleteSavedPlaceRequest<T>(
 ): Promise<T> {
   return deleteSavedPlaceBound<T>(url, options);
 }
+const deleteUnavailableSavedJourneyBound = bindSavedOperation("deleteUnavailableSavedJourney");
+export async function deleteUnavailableSavedJourneyRequest<T>(
+  url: string,
+  options?: OperationRequestOptions,
+): Promise<T> {
+  return deleteUnavailableSavedJourneyBound<T>(url, options);
+}
 const exportSavedListBound = bindSavedOperation("exportSavedList");
 export async function exportSavedListRequest<T>(
   url: string,

@@ -113,6 +113,9 @@
       "HttpClientOptions": {
         "kind": "interface",
         "members": {
+          "beforeDispatch?": {
+            "signature": "((signal: AbortSignal) => Promise<void>) | undefined"
+          },
           "cache?": {
             "signature": "undefined | { ttl: number; }"
           },
@@ -404,6 +407,9 @@
       "ResponseOptions": {
         "kind": "interface",
         "members": {
+          "beforeDispatch?": {
+            "signature": "((signal: AbortSignal) => Promise<void>) | undefined"
+          },
           "cache?": {
             "signature": "undefined | { ttl: number; }"
           },

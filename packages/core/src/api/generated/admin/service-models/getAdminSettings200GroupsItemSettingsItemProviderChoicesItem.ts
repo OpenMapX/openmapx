@@ -6,5 +6,7 @@ export type GetAdminSettings200GroupsItemSettingsItemProviderChoicesItem = {
   name: string;
   code: string;
   reason: string;
+  effective?: boolean;
+  effectiveReason?: string;
   mode: string;
 };
