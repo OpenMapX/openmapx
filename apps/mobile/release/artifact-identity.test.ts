@@ -226,3 +226,35 @@ describe("signed targets", () => {
     }
   });
 });
+
+it("accepts case-distinct compiled Android resource names but refuses duplicate resources and ambiguous identities", () => {
+  const dir = directory();
+  const apk = join(dir, "test.apk");
+  const check = (extra: string) => {
+    execFileSync("python3", [
+      "-I",
+      "-c",
+      `
+import sys, zipfile, warnings
+warnings.filterwarnings("ignore", category=UserWarning)
+with zipfile.ZipFile(sys.argv[1],"w") as a:
+ a.writestr("AndroidManifest.xml",b"manifest")
+ a.writestr("classes.dex",b"dex"+bytes([10]))
+ a.writestr("assets/openmapx-build.json",b"{}")
+ a.writestr("assets/openmapx-notices.json",b"[]")
+ a.writestr("res/2F.xml",b"a")
+ a.writestr(sys.argv[2],b"b")
+`,
+      apk,
+      extra,
+    ]);
+    return execFileSync(
+      "python3",
+      ["-I", join(import.meta.dirname, "inspect-archive.py"), apk, "apk", dir],
+      { stdio: "pipe", encoding: "utf8" },
+    );
+  };
+  expect(JSON.parse(check("res/2f.xml"))).toMatchObject({ prefix: "assets/", signed: false });
+  expect(() => check("res/2F.xml")).toThrow();
+  expect(() => check("assets/OPENMAPX-BUILD.json")).toThrow();
+});

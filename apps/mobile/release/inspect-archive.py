@@ -29,7 +29,13 @@ def inspect(path, kind, temp):
         total = 0
         for item in entries:
             name = item.orig_filename
-            key = unicodedata.normalize("NFC", name.rstrip("/")).casefold()
+            key = unicodedata.normalize("NFC", name.rstrip("/"))
+            # AAPT2 can shorten res/ names to both 2F.xml and 2f.xml. Android
+            # reads those entries case-sensitively without filesystem extraction.
+            # Keep rejecting ambiguous identities, assets and extracted IPA paths.
+            compiled = kind == "apk" and re.fullmatch(r"res/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]+)*", key)
+            if not compiled:
+                key = key.casefold()
             check(name == item.filename and key not in seen and len(name) <= 1024)
             check(not re.search(r'[\x00-\x1f\\:]', name))
             check(not any(p in ("", ".", "..") for p in name.rstrip("/").split("/")))
