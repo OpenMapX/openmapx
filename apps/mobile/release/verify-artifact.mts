@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { readBoundedRegularFile } from "@openmapx/core/release-files";
 import { type BuildReceipt, readArtifactIdentity, verifyArtifact } from "./artifact-identity.ts";
 import { assertLinks } from "./build-receipt.ts";
 import { sha256 } from "./release-manifest.ts";
@@ -25,10 +26,8 @@ if (!file || args.length !== 2 + (distributed ? 2 : 0) + (digest ? 2 : 0) + (can
     "Use --receipt FILE [--sha256 RECEIPT_SHA256] [--candidate] [--distributed FILE]",
   );
 const path = resolve(file);
-const info = lstatSync(path);
-if (!info.isFile() || basename(path) !== "receipt.json" || info.size > 128 * 1024)
-  throw new Error("Invalid build receipt");
-const bytes = readFileSync(path);
+if (basename(path) !== "receipt.json") throw new Error("Invalid build receipt");
+const { bytes } = readBoundedRegularFile(path, { label: "Build receipt", maxBytes: 128 * 1024 });
 if (digest && sha256(bytes) !== digest) throw new Error("Receipt digest mismatch");
 const receipt = JSON.parse(bytes.toString("utf8")) as BuildReceipt;
 if (receipt.target === "candidate" && !digest)

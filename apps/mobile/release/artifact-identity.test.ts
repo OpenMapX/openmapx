@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { linkSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -73,6 +73,20 @@ const receipt: BuildReceipt = {
 };
 
 describe("artifact identity", () => {
+  it("rejects a hard-linked receipt before using its contents", () => {
+    const root = directory();
+    const path = join(root, "receipt.json");
+    writeFileSync(path, JSON.stringify(receipt));
+    linkSync(path, join(directory(), "alias"));
+    const result = spawnSync(
+      process.execPath,
+      ["--import", "tsx", "release/verify-artifact.mts", "--receipt", path],
+      { cwd: join(import.meta.dirname, ".."), encoding: "utf8" },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Build receipt must have exactly one link");
+  });
+
   it("isolates each attempt and counter even at the same marketing version", () => {
     const root = directory();
     const input = {

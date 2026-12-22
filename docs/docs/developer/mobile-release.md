@@ -119,7 +119,7 @@ Edit `apps/mobile/release/version.json`. Both platforms use `marketingVersion`, 
 
 Each attempt creates `dist/mobile/<commit>/<platform>/<counter>/<kind>/<attempt>/` exclusively. It contains one artifact and a read-only `receipt.json`. The build records the clean commit, dependency lock hashes, tool versions, normalized generated native hash, permission and privacy source hashes, packaged permissions, notices, public signing identities, target and artifact digest. Native lock snapshots are included when present. Keep the receipt digest from the build log separately in trusted release records. A receipt beside an artifact does not authenticate itself.
 
-Use the absolute receipt path and trusted digest printed by the build. Verify each attempt separately. For a rehearsal or direct test, omit `--candidate`.
+Use the absolute receipt path and trusted digest printed by the build. Verify each attempt separately. If you move an attempt, copy the receipt as a regular file. The verifier rejects symbolic links and receipts with multiple hard links. For a rehearsal or direct test, omit `--candidate`.
 
 ```bash
 pnpm mobile:release:verify --receipt "$RECEIPT" --sha256 "$RECEIPT_SHA256" --candidate
