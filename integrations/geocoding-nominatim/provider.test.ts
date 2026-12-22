@@ -1,3 +1,4 @@
+import { mergeAutocompleteSuggestions } from "@openmapx/core/search/searchSuggestion";
 import { fetchFixtureHttpClient } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNominatimService } from "./provider.js";
@@ -432,3 +433,75 @@ const nominatimService = createNominatimService(
   fetchFixtureHttpClient((url, init) => fetch(url, init)),
   "https://nominatim.test",
 );
+
+it("requires a primary address record and keeps both shops at Ερμού 10 distinct", async () => {
+  // Synthetic Nominatim responses. The archived autocomplete fixture contains
+  // only names and display text, so it remains a miss in the fixed replay.
+  const base = {
+    osm_type: "node",
+    lat: "37.97595",
+    lon: "23.7327",
+    address: { road: "Ερμού", house_number: "10", country_code: "gr" },
+    category: "shop",
+  };
+  const shops = [
+    {
+      ...base,
+      osm_id: 1,
+      name: "The Body Shop",
+      type: "cosmetics",
+      display_name: "The Body Shop, 10, Ερμού",
+    },
+    {
+      ...base,
+      osm_id: 2,
+      name: "Xaris Kazakos",
+      type: "shoes",
+      display_name: "Xaris Kazakos, 10, Ερμού",
+    },
+  ];
+  const building = {
+    ...base,
+    osm_type: "way",
+    osm_id: 3,
+    category: "building",
+    type: "yes",
+    addresstype: "house",
+    display_name: "10, Ερμού",
+  };
+  const context = {
+    query: "ερμού 10",
+    proximity: [23.7275, 37.9838] as [number, number],
+    zoom: 14,
+  };
+  const replay = async (rows: unknown[]) => {
+    mockFetch.mockResolvedValueOnce(mockOk(rows));
+    return mergeAutocompleteSuggestions(
+      await nominatimService.autocomplete(context.query, "el"),
+      context,
+    );
+  };
+  const without = await replay(shops);
+  expect(without.map((r) => r.type)).toEqual(["poi", "poi"]);
+  const withAddress = await replay([...shops, building]);
+  expect(withAddress).toHaveLength(3);
+  expect(withAddress[0]).toMatchObject({
+    id: "osm:way/3",
+    type: "address",
+    label: expect.stringMatching(/Ερμού/),
+    addressEvidence: {
+      source: "geocoding-nominatim",
+      recordId: "osm:way/3",
+      method: "provider-address",
+      components: { road: "Ερμού", house_number: "10" },
+    },
+  });
+  expect(withAddress[0]).not.toHaveProperty("routingEntrance");
+  expect(withAddress.slice(1).map((row) => [row.id, row.label])).toEqual(
+    expect.arrayContaining([
+      ["osm:node/1", "The Body Shop"],
+      ["osm:node/2", "Xaris Kazakos"],
+    ]),
+  );
+  expect((await replay([{ ...building, address: undefined }]))[0]?.type).not.toBe("address");
+});

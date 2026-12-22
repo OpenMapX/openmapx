@@ -3,14 +3,17 @@
 import {
   type AlongRoutePoi,
   type CategoryPlace,
+  filterRoutePois,
   type LngLat,
   MAX_DIRECTIONS_WAYPOINTS,
+  prepareRouteMatcher,
+  projectRoutePois,
   type Route,
   type RouteStopDetour,
   useDirectionsStore,
 } from "@openmapx/core";
 import en from "@openmapx/i18n/locales/en.json";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,6 +26,7 @@ const KM = 1 / 111.32;
 const fixture = vi.hoisted(() => ({
   search: undefined as unknown as PlannedRouteSearch,
   queries: [] as unknown[],
+  brand: vi.fn(),
   detour: undefined as RouteStopDetour | undefined,
   detourInputs: [] as { candidate: unknown; provider?: string; request: unknown }[],
   retry: vi.fn(),
@@ -51,7 +55,7 @@ vi.mock("@/components/panels/place/useDataSourceI18nResolver", () => ({
 }));
 vi.mock("@openmapx/core", async (original) => ({
   ...(await original<typeof import("@openmapx/core")>()),
-  useBrandSuggest: () => ({ data: { matches: [] } }),
+  useBrandSuggest: fixture.brand,
 }));
 vi.mock("@/components/navigation/RouteSearchResultsLayer", () => ({
   RouteSearchResultsLayer: ({
@@ -148,6 +152,7 @@ function view({
 beforeEach(() => {
   fixture.search = baseSearch();
   fixture.queries = [];
+  fixture.brand.mockReset().mockReturnValue({ data: { matches: [] } });
   fixture.detour = undefined;
   fixture.detourInputs = [];
   fixture.retry.mockReset();
@@ -162,9 +167,82 @@ beforeEach(() => {
 const chip = (name: string) => screen.getByRole("button", { name });
 
 describe("RouteStopSearch", () => {
+  it.each([
+    ["coffee on my route", "cafes", "Cafés", "Café Park"],
+    ["coffee shop on my route", "cafes", "Cafés", "Café Park"],
+    ["tankstelle an der route", "preset:amenity/fuel", "Fuel", "Aral"],
+    ["supermarché sur l’itinéraire", "supermarkets", "Supermarkets", "Marché"],
+    ["supermarché sur l'itinéraire", "supermarkets", "Supermarkets", "Marché"],
+  ])("offers %s and waits for both explicit search and Add stop", (text, category, label, name) => {
+    // Synthetic places either side of the one-kilometre corridor.
+    const nearby: CategoryPlace = { id: "a", name, coordinates: [12 * KM, 0.001] };
+    const distant: CategoryPlace = { id: "b", name: "Too far away", coordinates: [13 * KM, 0.02] };
+    fixture.search.results = filterRoutePois(
+      projectRoutePois([distant, nearby], prepareRouteMatcher(geometry)),
+      0,
+      { lookaheadMeters: route.distance },
+    );
+    fixture.detour = {
+      id: "a",
+      kind: "network",
+      seconds: 300,
+      meters: 2400,
+      provider: "valhalla",
+      access: { kind: "coordinate", coordinates: nearby.coordinates },
+      waypoints: [],
+    };
+    const addStop = vi.spyOn(useDirectionsStore.getState(), "insertWaypoint");
+    try {
+      render(view());
+      fireEvent.click(chip("Chain or category"));
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: text } });
+      expect(fixture.queries.at(-1)).toBeNull();
+      expect(fixture.brand).toHaveBeenLastCalledWith("", undefined, { enabled: false });
+      fireEvent.click(chip(`Search along the route for ${label}`));
+      expect(fixture.queries.at(-1)).toEqual({ category });
+      expect(nth(fixture.search.results, 0).deviationMeters).toBeLessThan(1000);
+      expect(screen.queryByText("Too far away")).toBeNull();
+      fireEvent.click(screen.getByText(name));
+      expect(screen.getByText("+5 min by road")).toBeVisible();
+      expect(addStop).not.toHaveBeenCalled();
+      fireEvent.click(chip("Add stop"));
+      expect(addStop).toHaveBeenCalledOnce();
+      expect(nth(useDirectionsStore.getState().waypoints, 1).coords).toEqual(nearby.coordinates);
+    } finally {
+      addStop.mockRestore();
+    }
+  });
+
+  it.each([
+    "coffee on my route under 5 minutes",
+    "coffee open now on my route",
+    "pharmacy open now along my route",
+    "coffee",
+  ])("never drops constraints or guesses a route search for %s", (text) => {
+    render(view());
+    fireEvent.click(chip("Chain or category"));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: text } });
+    expect(screen.queryByRole("button", { name: /Search along the route for/ })).toBeNull();
+    expect(screen.getByRole("textbox")).toHaveValue(text);
+    if (text !== "coffee") {
+      expect(screen.getByText(/without opening hours or a detour limit/)).toBeVisible();
+      expect(fixture.brand).toHaveBeenLastCalledWith("", undefined, { enabled: false });
+    }
+    expect(fixture.queries.at(-1)).toBeNull();
+  });
+
+  it("keeps ordinary chain search available", async () => {
+    render(view());
+    fireEvent.click(chip("Chain or category"));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Aldi" } });
+    await waitFor(() =>
+      expect(fixture.brand).toHaveBeenLastCalledWith("Aldi", undefined, { enabled: true }),
+    );
+  });
+
   it("renders each chip icon in the chip's icon slot, so it gets the chip's icon spacing", () => {
     render(view());
-    for (const name of ["Fuel", "Charging", "Hotels", "Chain"]) {
+    for (const name of ["Fuel", "Charging", "Hotels", "Chain or category"]) {
       const icon = chip(name).querySelector(".MuiChip-icon");
       expect(icon).not.toBeNull();
       expect(icon?.querySelector("svg")).not.toBeNull();

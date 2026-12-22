@@ -14,6 +14,7 @@ import { nth, renderHookWithQuery } from "@/test";
 
 interface Pending {
   key: string;
+  signal: AbortSignal;
   bbox: BoundingBox;
   resolve: (value: { results: CategoryPlace[]; partial: boolean; truncated?: boolean }) => void;
   reject: (error: Error) => void;
@@ -34,11 +35,11 @@ vi.mock("@openmapx/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@openmapx/core")>();
   const options = (kind: string, value: string, bbox: BoundingBox, lang?: string) => ({
     queryKey: [kind, value, bbox, lang] as const,
-    queryFn: () =>
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
       new Promise((resolve, reject) => {
         const key = `${kind}:${value}:${bbox.west.toFixed(3)}`;
         (kind === "filter-search" ? search.filterCalls : search.calls).push(key);
-        search.pending.push({ key, bbox, resolve, reject });
+        search.pending.push({ key, bbox, signal, resolve, reject });
       }),
     gcTime: 300_000,
     retry: false,
@@ -92,6 +93,31 @@ beforeEach(() => {
 });
 
 describe("usePlannedRouteSearch", () => {
+  it("retires previous areas on a route change and excludes a distant stop", async () => {
+    // A short polyline on the Aachen–Cologne route and two synthetic cafés.
+    const aachen: LngLat[] = [
+      [6.084, 50.775],
+      [6.13, 50.82],
+      [6.2, 50.86],
+    ];
+    const nearby: CategoryPlace = { id: "near", name: "Café", coordinates: [6.13, 50.821] };
+    const far: CategoryPlace = { id: "far", name: "Other café", coordinates: [6.13, 50.8] };
+    let line = eastLine(10);
+    const { result, rerender } = renderHookWithQuery(() =>
+      usePlannedRouteSearch(line, { category: "cafes" }, "en"),
+    );
+    await waitFor(() => expect(search.pending).toHaveLength(1));
+    line = aachen;
+    rerender();
+    await waitFor(() => expect(search.pending).toHaveLength(2));
+    expect(nth(search.pending, 0).signal.aborted).toBe(true);
+    await settle(0, [place("retired", 1)]);
+    await settle(1, [far, nearby]);
+    await waitFor(() => expect(result.current.results).toHaveLength(1));
+    expect(nth(result.current.results, 0).place.id).toBe("near");
+    expect(nth(result.current.results, 0).deviationMeters).toBeLessThan(1000);
+  });
+
   it("issues no request without a search", () => {
     const geometry = eastLine(60);
     const { result } = renderHookWithQuery(() => usePlannedRouteSearch(geometry, null, "en"));
@@ -334,6 +360,26 @@ describe("usePlannedStopDetour", () => {
       lang: "de",
       provider: "valhalla",
     });
+  });
+
+  it("cancels the old detour even if a reroute retains its endpoints, midpoint, distance and duration", async () => {
+    directions.mockImplementation(() => new Promise(() => {}));
+    let line = geometry;
+    const { rerender } = renderHookWithQuery(() =>
+      usePlannedStopDetour({
+        route: { ...nth(routeOf(1000).routes, 0), geometry: line, mode: "driving" },
+        waypoints,
+        candidate: { id: "stop", coordinates: [15 * KM, 0.0005] },
+        provider: "valhalla",
+        request: { mode: "driving", lang: "en" },
+      }),
+    );
+    await waitFor(() => expect(directions).toHaveBeenCalledOnce());
+    const previous = directions.mock.calls[0]?.[2].signal;
+    line = geometry.map((point, index) => (index === 4 ? [4 * KM, 0.001] : point));
+    rerender();
+    expect(previous.aborted).toBe(true);
+    await waitFor(() => expect(directions).toHaveBeenCalledTimes(2));
   });
 
   it("requests a baseline when the displayed route's provider is unknown", async () => {

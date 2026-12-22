@@ -3,6 +3,7 @@ import type { CategoryDefinition } from "../types/category";
 import type { AutocompleteResult } from "../types/geocoding";
 import type { ChipTranslation, PresetMatch } from "../types/presetMatch";
 import type { SearchSuggestionMatch } from "../types/searchSuggestion";
+import { exactCategoryAlias } from "./categoryAliases";
 import {
   CONFIDENT_TEXT_SCORE,
   compareSearchSuggestions,
@@ -70,7 +71,16 @@ export function rankAutocompleteRows(
   context: SuggestionScoreContext,
   limits: AutocompleteRowLimits = DEFAULT_AUTOCOMPLETE_ROW_LIMITS,
 ): AutocompleteResult[] {
-  const categories = candidates.categories ?? [];
+  // The broader chip also covers convenience shops. Preserve the exact
+  // local supermarket preset and its narrower filter when available.
+  const exactSupermarket = candidates.places?.some(
+    (row) =>
+      row.id === "category-preset:shop/supermarket" &&
+      normalizeSearchTerm(row.label) === normalizeSearchTerm(context.query),
+  );
+  const categories = (candidates.categories ?? []).filter(
+    (row) => !exactSupermarket || row.id !== "category-supermarkets",
+  );
   const categoryLabels = new Set(categories.map((row) => normalizeSearchTerm(row.label)));
   // A preset repeating a built-in category's name, or its singular ("Museum"
   // beside "Museums"), offers the same search twice.
@@ -282,7 +292,13 @@ export function matchCategorySuggestions({
     match: { value: string; score: number } | undefined,
   ) => {
     const rowId = `category-${id}`;
-    if (!match || seen.has(rowId)) return;
+    if (seen.has(rowId)) return;
+    const alias = exactCategoryAlias(id, normalizedQuery);
+    const value =
+      match && normalizeSearchTerm(match.value) === normalizedQuery
+        ? match.value
+        : (alias ?? match?.value);
+    if (!value) return;
     seen.add(rowId);
     rows.push({
       id: rowId,
@@ -294,8 +310,8 @@ export function matchCategorySuggestions({
       // category, so typing one out in full is as explicit as a place alias.
       searchMatch: {
         kind: "explicit_alias",
-        value: match.value,
-        normalized: normalizeSearchTerm(match.value),
+        value,
+        normalized: normalizeSearchTerm(value),
       },
     });
   };

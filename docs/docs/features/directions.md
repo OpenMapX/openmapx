@@ -41,7 +41,9 @@ Each stop uses its own local time. Check the timeline for waiting, visits and mi
 
 ### Find stops before you start
 
-For driving and motorcycle trips, open **Stops along the route** under the route cards. Choose a category or chain, then select a result to compare the extra time and distance by road. **Add stop** inserts it in route order and replans the trip. You can have up to ten points including the start and destination.
+For driving and motorcycle trips, open **Stops along the route** under the route cards. Choose a category or open **Chain or category** to look up a chain by name. You can also type a short request such as “coffee on my route”, “Tankstelle an der Route” or “supermarché sur l’itinéraire”. Choose the suggested category to search the route. These phrases do not support opening hours or detour limits.
+
+Select a result to compare the extra time and distance by road. **Add stop** inserts it in route order and replans the trip. You can have up to ten points including the start and destination.
 
 Search covers the first 1,000 km. A partial result can omit places. Check the detour and opening hours before adding a stop. A nearby station may be across a divided road. Fuel prices show the reported grade and age where available. This search is unavailable on EV plans and trips with scheduled stops or visit durations.
 

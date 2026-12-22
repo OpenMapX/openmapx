@@ -38,3 +38,58 @@ export function captureMetadata(
     upstreamPayloadCaptured: false,
   };
 }
+
+// Keep ranking evidence and shortcut identities. Omit provider receipts, photos
+// and other details the offline ranking evaluation never reads.
+const RANKING_FIELDS = new Set([
+  "id",
+  "ids",
+  "label",
+  "sublabel",
+  "coordinates",
+  "type",
+  "rawCategory",
+  "searchMatch",
+  "importance",
+  "fame",
+  "provider",
+  "providerRank",
+  "brandPresence",
+]);
+
+/** Preserve only the structured components and identity needed to check an
+ * address. No receipt, contact details, inferred entrance or raw response. */
+export function captureSuggestion(row: object) {
+  const selected = Object.fromEntries(
+    Object.entries(row).filter(([field]) => RANKING_FIELDS.has(field)),
+  );
+  if (!("addressEvidence" in row)) return selected;
+  const evidence = row.addressEvidence;
+  if (!evidence || typeof evidence !== "object") return selected;
+  if (!("components" in evidence && "source" in evidence && "method" in evidence)) return selected;
+  const { components, source, method } = evidence;
+  if (
+    !components ||
+    typeof components !== "object" ||
+    typeof source !== "string" ||
+    typeof method !== "string"
+  )
+    return selected;
+  const parts = Object.fromEntries(
+    Object.entries(components).filter(
+      ([key, value]) =>
+        (key === "road" || key === "house_number") && typeof value === "string" && value.trim(),
+    ),
+  );
+  if (Object.keys(parts).length) {
+    selected.addressEvidence = {
+      source,
+      method,
+      components: parts,
+      ...("recordId" in evidence && typeof evidence.recordId === "string"
+        ? { recordId: evidence.recordId }
+        : {}),
+    };
+  }
+  return selected;
+}

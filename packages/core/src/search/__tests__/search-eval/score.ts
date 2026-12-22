@@ -1,6 +1,7 @@
 import type { AutocompleteResult } from "../../../types/geocoding";
 import type { LngLat } from "../../../types/geometry";
 import { haversineDistance } from "../../../utils/coordinates";
+import { normalizeSearchTerm } from "../../searchSuggestion";
 import type { EvalCase, Expectation } from "./cases";
 
 /** Shortest distance in metres from a point to a polyline, on a local flat projection. */
@@ -43,6 +44,17 @@ export function matchesExpectation(
     !new RegExp(expectation.rawCategory, "iu").test(row.rawCategory ?? "")
   )
     return false;
+  if (expectation.streetAddress) {
+    const evidence = row.addressEvidence;
+    if (
+      row.type !== "address" ||
+      !evidence?.source ||
+      normalizeSearchTerm(evidence.components.road ?? "") !==
+        normalizeSearchTerm(expectation.streetAddress.road) ||
+      evidence.components.house_number !== expectation.streetAddress.houseNumber
+    )
+      return false;
+  }
   if (expectation.nearKm !== undefined) {
     if (!row.coordinates) return false;
     const metres = haversineDistance(row.coordinates, expectation.near ?? evalCase.center);

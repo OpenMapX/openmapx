@@ -20,11 +20,12 @@ describe("buildChipTranslations", () => {
     expect(t.fuel?.terms).toContain("tanke");
   });
 
-  it("returns a non-empty English display name for the pharmacies chip", () => {
+  it("names the whole pharmacy category in English", () => {
     const slice = index.get("en");
     if (!slice) throw new Error("missing en slice");
     const t = buildChipTranslations(slice);
-    expect(t.pharmacies?.name).toBeTruthy();
+    expect(t.pharmacies?.name).toBe("Pharmacy");
+    expect(t.pharmacies?.terms).toContain("chemist");
   });
 
   it("returns the German display name 'Apotheke' for pharmacies", () => {
@@ -40,6 +41,13 @@ describe("buildChipTranslations", () => {
     const t = buildChipTranslations(slice);
     expect(t.atms?.name).toBe("Geldautomat");
     expect(t.atms?.terms).toContain("bankomat");
+  });
+
+  it.each([
+    ["en", "Supermarket"],
+    ["de", "Supermarkt"],
+  ])("names the broader supermarket chip in %s without importing narrower terms", (lang, name) => {
+    expect(buildChipTranslations(index.get(lang) ?? []).supermarkets).toEqual({ name, terms: [] });
   });
 
   it("omits multi-value chips (e.g. restaurants covers 5 amenity values)", () => {

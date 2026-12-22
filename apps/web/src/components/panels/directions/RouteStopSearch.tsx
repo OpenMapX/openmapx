@@ -21,6 +21,7 @@ import {
   formatOverviewDistance,
   MAX_DIRECTIONS_WAYPOINTS,
   type Route,
+  routeFingerprint,
   routeStopInsertIndex,
   useBrandSuggest,
   useDebounce,
@@ -51,6 +52,7 @@ import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { useMapOptional } from "@/integration-api/map/MapContext";
 import { BRAND } from "@/integration-api/runtime/theme";
 import { FUEL_SOURCE_ID } from "@/lib/fuel/fuelGrades";
+import { hasRouteModifier, plannedStopIntent } from "@/lib/navigation/plannedStopIntent";
 import { routeStopCopy } from "@/lib/navigation/routeStopCopy";
 import {
   usePlannedRouteSearch,
@@ -119,11 +121,17 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
   const [scrollRequest, setScrollRequest] = useState(0);
   const selectedRowRef = useRef<HTMLDivElement | null>(null);
 
-  const debouncedBrandQuery = useDebounce(brandQuery, 200);
-  const { data: brandSuggestData } = useBrandSuggest(debouncedBrandQuery, undefined, {
-    enabled: chainOpen,
+  const intent = chainOpen && route.geometry.length >= 2 ? plannedStopIntent(brandQuery) : null;
+  const suggestion = intent && ROUTE_SEARCH_CATEGORIES.find((c) => c.key === intent.category);
+  // A stop suggestion is local. Show no stale chain matches while the text changes.
+  const unsupported = !suggestion && hasRouteModifier(brandQuery);
+  const chainText = chainOpen && !suggestion && !unsupported ? brandQuery : "";
+  const debouncedBrandQuery = useDebounce(chainText, 200);
+  const showChains = chainText !== "" && chainText === debouncedBrandQuery;
+  const { data: brandSuggestData } = useBrandSuggest(showChains ? chainText : "", undefined, {
+    enabled: showChains,
   });
-  const brandMatches = chainOpen ? (brandSuggestData?.matches ?? []) : [];
+  const brandMatches = showChains ? (brandSuggestData?.matches ?? []) : [];
 
   const category = ROUTE_SEARCH_CATEGORIES.find((c) => c.key === categoryKey) ?? null;
   const activeKey = category?.key ?? (brand ? `brand:${brand.qid}` : null);
@@ -145,12 +153,8 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
   );
   // A selection belongs to one drawn route; another alternative or a replan
   // retires it, while the chosen kind of stop stays active.
-  const routeKey = JSON.stringify([
-    waypointCoords,
-    activeRouteIndex,
-    route.distance,
-    route.geometry.length,
-  ]);
+  const fingerprint = useMemo(() => routeFingerprint(route.geometry), [route.geometry]);
+  const routeKey = JSON.stringify([waypointCoords, activeRouteIndex, route.distance, fingerprint]);
   const [prevRouteKey, setPrevRouteKey] = useState(routeKey);
   if (prevRouteKey !== routeKey) {
     setPrevRouteKey(routeKey);
@@ -379,11 +383,22 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
             size="small"
             fullWidth
             autoFocus
-            label={t("rsBrandLabel")}
+            label={t("rsPlanQuery")}
             placeholder={t("rsBrandPlaceholder")}
+            helperText={unsupported ? t("rsPlanUnsupported") : !brandQuery && t("rsPlanExample")}
             value={brandQuery}
             onChange={(e) => setBrandQuery(e.target.value)}
           />
+          {suggestion && (
+            <Button
+              type="button"
+              startIcon={<RouteSearchGlyph path={suggestion.iconPath} size={20} />}
+              onClick={() => chooseCategory(suggestion.key)}
+              sx={{ mt: 1, textTransform: "none", textAlign: "left" }}
+            >
+              {t("rsPlanSuggestion", { category: t(suggestion.labelKey) })}
+            </Button>
+          )}
           {brandMatches.length > 0 && (
             <List dense sx={{ mt: 0.5, maxHeight: 240, overflowY: "auto" }}>
               {brandMatches.map((b) => (
