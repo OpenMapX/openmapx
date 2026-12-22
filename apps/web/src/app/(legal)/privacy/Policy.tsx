@@ -216,6 +216,14 @@ export function Recipients({
             : "Our server sends tile coordinates for satellite imagery."}
         </p>
       )}
+      {runtime?.separateLocalAi && (
+        <p>
+          <strong>{de ? "Lokale KI-Suche" : "Local AI search"}.</strong>{" "}
+          {de
+            ? "Auch ohne Cloud-Suche kann ein separat eingerichteter KI-Server im privaten Netz den vollständigen Suchtext und die Kartenmitte mit bis zu fünf Nachkommastellen erhalten. Sie können die KI-Suche in den Einstellungen ausschalten."
+            : "Even with cloud search off, a separately configured AI server on the private network can receive your full search text and map coordinates with up to five decimal places. You can turn off AI search in Settings."}
+        </p>
+      )}
       {cloud.length > 0 && (
         <>
           <p>
@@ -309,8 +317,8 @@ export function Recipients({
       <p role={details ? undefined : "alert"} style={{ whiteSpace: "pre-line" }}>
         {details ||
           (de
-            ? "Der Betreiber hat keine ergänzenden Angaben zu den Serverbetreibern, Infrastrukturprotokollen, Drittländern und Garantien veröffentlicht. Bitte wenden Sie sich an den Datenschutzkontakt."
-            : "The operator has not published details of who runs these servers, infrastructure logs, international transfers and safeguards. Please contact the privacy address above.")}
+            ? "Der Betreiber hat keine ergänzenden Angaben zum Betrieb separater Server, zu Infrastrukturprotokollen, Drittländern und Garantien veröffentlicht. Bitte wenden Sie sich an den Datenschutzkontakt."
+            : "The operator has not published details of any separate servers, infrastructure logs, international transfers and safeguards. Please contact the privacy address above.")}
       </p>
       <p>
         {de

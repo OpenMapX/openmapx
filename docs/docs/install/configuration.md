@@ -201,9 +201,11 @@ For example, you can run Photon on the OpenMapX host and send driving directions
 3. In **Admin → Integrations**, open **OSRM Routing → Configuration** and enter the base URL, for example `https://router.example.org`. Where **Operator-controlled endpoint** appears, confirm control by entering the same base URL there, including its path. Repeat this confirmation if the destination changes. Leave credentials out of the URL. If the server requires authentication, open **Credentials → Endpoint authorization** and enter the full header value, for example `Bearer YOUR_TOKEN`. Use a separate token for each integration. Remove the old credential before changing servers.
 4. Open **Health** and check the endpoint source. A local service wins over the integration setting, then the operator environment and finally the default where one exists. Choose **Run Check** if available. The tab can still show an earlier scheduled result. Check the timestamp, include the integration in the provider order and try a real query in its region. If it fails, verify the certificate, proxy path and token from the API network.
 
-The same steps apply to Valhalla, BRouter, OpenTripPlanner, Nominatim, Photon, Pelias and MOTIS. Configure each integration separately, including the Geocoding integration’s Nominatim place lookup and each MOTIS integration you use. Geocoding has no health probe for its Nominatim credential. Verify it by opening a place that needs a Nominatim lookup.
+The same steps apply to Valhalla, BRouter, OpenTripPlanner, Nominatim, Photon and Pelias. Configure each integration separately, including the Geocoding integration’s Nominatim place lookup. Geocoding has no health probe for its Nominatim credential. Verify it by opening a place that needs a Nominatim lookup.
 
-The header goes only to the configured engine origin (scheme, host and port). It is stripped on a cross-origin redirect. It is never added to public defaults, managed services or a separate Transitous fallback. For authenticated MOTIS, use different origins for MOTIS and Transitous. Different paths on the same origin are insufficient. Point the setting directly at the final URL. Health checks with credentials refuse cross-origin redirects.
+The header goes only to the configured engine origin (scheme, host and port). It is stripped on a cross-origin redirect. It is never added to public defaults, managed services or a separate Transitous fallback. Point the setting directly at the final URL. Health checks with credentials refuse cross-origin redirects.
+
+For MOTIS, use the managed service. A separate MOTIS server is unsupported. Check whether you also allow requests to [Transitous](../guides/transit-engines.md#hosted-transit).
 
 Remote engines have unknown coverage. OpenMapX only applies the local extract boundary to managed services. Review provider order and fallback before sending queries that must stay private. Data Manager maintains traffic files and swaps transit datasets on its own host only. Remote Regol and tile server management are unsupported.
 
@@ -227,7 +229,7 @@ Automatic downloads are off by default. Open **Data → Search & places → Nota
 
 Configure `search-nlp` under **Integrations**. The default order is local Ollama, then keyword parsing. For Ollama enable `local-ai` and allow memory for the model. `LOCAL_AI_MEMORY` defaults to `8g`, `OLLAMA_KEEP_ALIVE` to `30m` and `OLLAMA_MAX_LOADED_MODELS` to `1`. A cloud model needs an entry in the ordered JSON array `INTEGRATION_SEARCH_NLP_PROVIDERS`, its credential and permission under the [search privacy policy](../features/search.md#natural-language-search).
 
-`INTEGRATION_SEARCH_NLP_PRIVACY_MODE` accepts `strict` for local processing, `consent` (default) for explicit user consent and `open` to allow cloud use by server policy. `INTEGRATION_SEARCH_NLP_ROUND_COORDS_DECIMALS` controls map center precision (0–5, default 2). Review the [provider fields](../developer/natural-language-search.md) before sending queries off-host.
+`INTEGRATION_SEARCH_NLP_PRIVACY_MODE` accepts `strict` for local processing only, `consent` (default) to let signed-in users opt in and `open` to let signed-out visitors opt in too. `INTEGRATION_SEARCH_NLP_ROUND_COORDS_DECIMALS` sets map center precision for local models (0–5 decimal places, default 2). Cloud prompts use the same setting up to a maximum of two decimal places. Review the [provider fields](../developer/natural-language-search.md) before sending queries off-host.
 
 ## Data-use policy
 

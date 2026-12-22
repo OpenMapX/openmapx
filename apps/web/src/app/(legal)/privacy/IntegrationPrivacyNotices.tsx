@@ -96,10 +96,9 @@ export function IntegrationRetentionItems({
   integrations,
   locale,
 }: {
-  integrations: IntegrationMetadata[] | null;
+  integrations: IntegrationMetadata[];
   locale: Locale;
 }) {
-  if (integrations === null) return null;
   return resolvePrivacyNotices(integrations, locale).flatMap(({ integrationId, notice, lang }) =>
     notice.retention
       ? [

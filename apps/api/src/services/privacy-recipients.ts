@@ -11,6 +11,7 @@ import {
   engineUrlError,
   resolveEngine,
 } from "../utils/engine-endpoints";
+import { hasOwnedService } from "../utils/integration-http-policy";
 import { hostedSourceAllowed, providerActive } from "./provider-access";
 import { localOrLink } from "./provider-policy";
 
@@ -21,6 +22,31 @@ interface Owner extends EngineIntegration {
     dataSources?: readonly { sourceId: string; endUserExposure?: string }[];
   };
   resolvedServices?: Record<string, { enabled: boolean; url: string }>;
+  disclosures?: readonly { type: string; localActive?: boolean }[];
+}
+
+/** Local search can still leave this machine. Only publish the presence of
+ * the separate model, never its address, credential or configuration. */
+function hasSeparateLocalAi(owner: Owner): boolean {
+  if (
+    !owner.isBuiltIn ||
+    owner.id !== "search-nlp" ||
+    !owner.disclosures?.some((d) => d.type === "ai-search" && d.localActive)
+  )
+    return false;
+  const { providers, compatibleApiKey } = owner.config;
+  return (
+    Array.isArray(providers) &&
+    providers.some((p) => {
+      if (typeof p?.baseURL !== "string" || !p.baseURL.trim()) return false;
+      return (
+        p.type === "ollama" ||
+        (p.type === "openai-compatible" &&
+          p.local === true &&
+          (p.credential === "none" || !!compatibleApiKey))
+      );
+    })
+  );
 }
 
 // Name software only. An operator-controlled base URL, path or hostname is private
@@ -129,10 +155,11 @@ type Snapshot = NonNullable<PublicLegalConfig["runtime"]>;
 export function privacyRecipients(
   owners: readonly Owner[],
   { externalElevation = false } = {},
-): Pick<Snapshot, "recipients" | "disabledNotices" | "controlledEngines"> {
+): Pick<Snapshot, "recipients" | "disabledNotices" | "controlledEngines" | "separateLocalAi"> {
   const recipients: Snapshot["recipients"] = [];
   const disabledNotices: Snapshot["disabledNotices"] = [];
   const controlledEngines = new Set<string>();
+  let separateLocalAi = false;
   // Elevation and OSM queries have their own endpoint selections, independent
   // of routing and place search integrations. Managed services take priority.
   if (externalElevation) controlledEngines.add("Valhalla");
@@ -155,6 +182,7 @@ export function privacyRecipients(
       if (Object.keys(strings).length) disabledNotices.push({ id: owner.id, strings });
       continue;
     }
+    if (hasSeparateLocalAi(owner)) separateLocalAi = true;
     if (owner.isBuiltIn && owner.config.controlledEndpoint) {
       for (const key of endpointKeys(owner).keys()) {
         const name = engineNames.get(key);
@@ -179,6 +207,9 @@ export function privacyRecipients(
         // An installed extension runs in the browser too. Server transport
         // restrictions, including local-only mode, cannot rule out these requests.
         if (!owner.isBuiltIn && (exposure === "direct" || exposure === "mixed")) return true;
+        // An extension can forward queries through its own service. Only
+        // the first hop is subject to this host's transport policy.
+        if (!owner.isBuiltIn && exposure === "proxied" && hasOwnedService(owner)) return true;
         if (!active || !hostedSourceAllowed(id, true)) return false;
         if (!owner.isBuiltIn) return true;
         return !localOrLink(owner, source) && !independentOfUser.has(id) && configured(owner, id);
@@ -190,5 +221,6 @@ export function privacyRecipients(
     recipients,
     disabledNotices,
     ...(controlledEngines.size ? { controlledEngines: [...controlledEngines].sort() } : {}),
+    ...(separateLocalAi ? { separateLocalAi } : {}),
   };
 }

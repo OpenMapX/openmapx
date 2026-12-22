@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { integrationHttpPolicy } from "../utils/integration-http-policy";
 import { privacyRecipients } from "./privacy-recipients";
 import { installProviderAccess } from "./provider-access";
 
@@ -116,6 +117,96 @@ describe("privacy recipient projection", () => {
       }
     },
   );
+  it.each([true, false])(
+    "includes proxied sources reachable via the extension's own service (localOnly %s)",
+    (localOnly) => {
+      const reset = installProviderAccess(() => ({
+        ...access,
+        localOnly,
+        approved: new Set<string>(),
+        enabled: new Set(["ext"]),
+      }));
+      try {
+        const ext = {
+          ...owner("ext"),
+          isBuiltIn: false,
+          manifest: {
+            requires: [{ service: "ext-proxy", optional: true }],
+            dataSources: [
+              { sourceId: "forwarded", endUserExposure: "proxied" },
+              { sourceId: "background", endUserExposure: "server-only" },
+            ],
+          },
+        };
+        const service = { serviceId: "ext-proxy", enabled: true, url: "http://secret:1234" };
+        for (const [enabled, operator, disclosed] of [
+          [true, "pkg", true],
+          [false, "pkg", false],
+          [true, "other", false],
+        ] as const) {
+          integrationHttpPolicy(
+            ext,
+            new Map([["proxy", { ...service, enabled }]]),
+            {},
+            {
+              extensionId: "pkg",
+              serviceExtensionId: () => operator,
+            },
+          );
+          expect(privacyRecipients([ext]).recipients).toEqual(
+            disclosed ? [{ id: "ext", sources: ["forwarded"] }] : [],
+          );
+        }
+      } finally {
+        reset();
+      }
+    },
+  );
+  it("flags private AI endpoints only when the local provider is configured, without disclosing addresses", () => {
+    const baseURL = "http://secret.internal:11434";
+    const read = (providers: unknown[], localActive = true) =>
+      privacyRecipients([
+        {
+          ...owner("search-nlp"),
+          config: { providers },
+          disclosures: [{ type: "ai-search", localActive }],
+        },
+      ]);
+    const separate = { recipients: [], disabledNotices: [], separateLocalAi: true };
+    expect(read([{ type: "ollama", baseURL }])).toEqual(separate);
+    expect(read([{ type: "openai-compatible", local: true, baseURL, credential: "none" }])).toEqual(
+      separate,
+    );
+    expect(read([{ type: "ollama" }]).separateLocalAi).toBeUndefined();
+    expect(read([{ type: "ollama", baseURL }], false).separateLocalAi).toBeUndefined();
+    expect(
+      read([{ type: "openai-compatible", local: false, baseURL }]).separateLocalAi,
+    ).toBeUndefined();
+  });
+  it("recognises the confirmed Photon environment URL only when it is selected", () => {
+    const url = "https://geocoder.example.test";
+    vi.stubEnv("PHOTON_URL", url);
+    try {
+      const photon = {
+        ...owner("geocoding-photon"),
+        config: { controlledEndpoint: url },
+        manifest: { endpointConfigKeys: { photon: "endpoint" } },
+      };
+      expect(privacyRecipients([photon]).controlledEngines).toEqual(["Photon"]);
+      expect(
+        privacyRecipients([
+          {
+            ...photon,
+            resolvedServices: {
+              tachyon: { enabled: true, url: "http://tachyon:1234" },
+            },
+          },
+        ]).controlledEngines,
+      ).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it("lists only effective separately configured engines, even with local queries only", () => {
     const reset = installProviderAccess(() => ({ ...access, localOnly: true }));
     try {

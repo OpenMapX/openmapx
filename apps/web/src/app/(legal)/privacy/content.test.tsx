@@ -398,9 +398,14 @@ describe("privacy page", () => {
   it.each([PrivacyContentEn, PrivacyContentDe])(
     "identifies operator engines and preserves line breaks in deployment details",
     (Content) => {
-      const runtime = { ...emptyRuntime, controlledEngines: ["OSRM", "OpenTripPlanner"] };
+      const runtime = {
+        ...emptyRuntime,
+        controlledEngines: ["OSRM", "OpenTripPlanner"],
+        separateLocalAi: true,
+      };
       const { container, rerender } = render(<Content legal={{ ...legal, runtime }} />);
       expect(container.textContent).toContain("OSRM, OpenTripPlanner");
+      expect(container.textContent).toMatch(/five decimal places|fünf Nachkommastellen/);
       expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/operator|Betreiber/i);
       const details = "Log policy\nRetention: 30 days";
       rerender(

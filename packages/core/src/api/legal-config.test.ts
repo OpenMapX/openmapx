@@ -7,6 +7,7 @@ describe("fetchLegalConfig", () => {
   it("validates the public recipient snapshot without caching it across settings changes", async () => {
     const runtime = {
       controlledEngines: ["OSRM", "OpenTripPlanner"],
+      separateLocalAi: true,
       policyReady: true,
       openFreeMap: false,
       mapTiler: true,
