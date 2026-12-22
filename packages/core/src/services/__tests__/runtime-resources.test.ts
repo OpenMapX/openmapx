@@ -211,10 +211,8 @@ describe("operator runtime resources", () => {
 it("shares only immutable regol inputs with geors and keeps writable storage separate", () => {
   const service = render("geors", {});
   expect(service.depends_on).toHaveProperty("regol-server");
+  expect(service.image).toMatch(/^ghcr\.io\/openmapx\/geors:[^@]+@sha256:[a-f0-9]{64}$/);
   expect(service.volumes).toEqual([
-    ...["start.sh", "Cargo.toml", "Cargo.lock", "src"].map((name) =>
-      expect.stringContaining(`engine/${name}:/engine/${name}:ro`),
-    ),
     "./data/.inputs/regol-server/osm-pbf:/osm:ro",
     "./data/regol-server:/regol:ro",
     "./data/geors/state:/data",

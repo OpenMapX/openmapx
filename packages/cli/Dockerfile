@@ -60,7 +60,6 @@ COPY --parents \
     services/brouter/scripts/ \
     services/dawarich-app/scripts/ \
     services/dawarich-sidekiq/scripts/ \
-    services/geors/engine/ \
     services/martin/config/martin.yaml \
     services/motis-feed-proxy/scripts/openmapx-entrypoint.sh \
     services/motis/scripts/openmapx-serve.sh \
