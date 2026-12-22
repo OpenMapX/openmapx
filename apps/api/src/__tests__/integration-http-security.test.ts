@@ -5,7 +5,7 @@ import { createOsrmService } from "@integrations/routing-osrm/provider";
 import { createNoopLogger } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHttpClient } from "../integration-clients";
-import { integrationHttpPolicy } from "../utils/integration-http-policy";
+import { integrationHttpPolicy, isBackupDestination } from "../utils/integration-http-policy";
 import { assertIntegrationHttpDestination } from "../utils/integration-http-transport";
 import { createIntegrationLogger } from "../utils/integration-logger";
 
@@ -36,6 +36,40 @@ describe("integration HTTP destinations", () => {
       await client.dispose();
       await expect(client.get(url)).rejects.toThrow(/disposed/);
     } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("opens a real connection for the configured backup bucket and refuses other paths", async () => {
+    const paths: string[] = [];
+    const server = createServer((req, res) => {
+      paths.push(req.url ?? "");
+      res.writeHead(200, { "content-type": "application/json" }).end("{}");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const endpoint = `http://storage.invalid:${(server.address() as AddressInfo).port}`;
+    const integration = {
+      id: "backup-target-s3",
+      isBuiltIn: true,
+      config: { endpoint, bucket: "backups", pathStyle: true },
+    };
+    lookup.mockResolvedValue([{ address: "127.0.0.1", family: 4 }]);
+    const client = createHttpClient(createNoopLogger(), {
+      allowPrivateHosts: ["storage.invalid"],
+      allowDestination: (url) => isBackupDestination(integration, url),
+    });
+    try {
+      await client.get(`${endpoint}/backups?list-type=2`);
+      await client.get(`${endpoint}/backups/archive`);
+      for (const path of ["/", "/backups-other/archive"]) {
+        await expect(client.get(endpoint + path)).rejects.toMatchObject({
+          code: "HTTP_DESTINATION_REFUSED",
+        });
+      }
+      expect(paths).toEqual(["/backups?list-type=2", "/backups/archive"]);
+    } finally {
+      await client.dispose();
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

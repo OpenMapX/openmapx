@@ -47,6 +47,136 @@ beforeEach(() => {
   dbRowsMock.mockReturnValue([]);
 });
 
+it("reports effective feed permission separately from a saved approval", async () => {
+  const integration = {
+    id: "bike-sharing",
+    enabled: true,
+    manifest: { dataSources: [{ sourceId: "nextbike", commercialUse: "unknown" }] },
+  };
+  getAllIntegrationsMock.mockReturnValue([integration]);
+  const approved = providerSettingsPreview({}).choices[0]?.code;
+  const settings = { "dataUse.approvedSources": approved, "dataUse.allowGreyArea": true };
+  const { bindProviderAccess } = await import("../data-use-policy");
+  const { allowProviderRequest } = await import("../provider-access");
+  const unbind = bindProviderAccess();
+  try {
+    for (const localOnly of [false, true]) {
+      const values = { ...settings, "dataUse.localQueriesOnly": localOnly };
+      dbRowsMock.mockReturnValue(Object.entries(values).map(([key, value]) => ({ key, value })));
+      const preview = providerSettingsPreview(values);
+      await refreshDataUsePolicy();
+      const dispatch = allowProviderRequest(
+        integration.id,
+        new URL("https://maps.nextbike.net/maps/nextbike-live.json"),
+        integration.manifest.dataSources,
+        false,
+        { method: "GET" },
+      );
+      expect(dispatch).toBe(!localOnly);
+      expect(preview.choices[0]?.effective).toBe(dispatch);
+      expect(preview.recipients).toContain("nextbike");
+    }
+  } finally {
+    unbind();
+  }
+});
+
+it("does not offer an unreviewed host as an effective recipient", async () => {
+  const owner = {
+    id: "unknown-client",
+    isBuiltIn: true,
+    enabled: true,
+    manifest: {
+      dataSources: [{ sourceId: "unknown", commercialUse: "yes", url: "https://example.org" }],
+    },
+  };
+  getAllIntegrationsMock.mockReturnValue([owner]);
+  const approval = providerSettingsPreview({}).choices[0]?.code;
+  const preview = providerSettingsPreview({
+    "dataUse.approvedSources": approval,
+    "dataUse.localQueriesOnly": false,
+  });
+  expect(preview.choices[0]).toMatchObject({ effective: false, effectiveReason: "unsupported" });
+  expect(preview.recipients).toEqual([]);
+  dbRowsMock.mockReturnValue([
+    { key: "dataUse.localQueriesOnly", value: false },
+    { key: "dataUse.approvedSources", value: approval },
+  ]);
+  await refreshDataUsePolicy();
+  expect(await getGatedIntegrationIds()).toContain(owner.id);
+  expect(await getGatedRequestIds()).toContain("unknown");
+  expect(await getGatedSourceIds()).not.toContain("unknown");
+});
+
+it("isolates credentials between the two consumers of a shared weather source", async () => {
+  const sources = [{ sourceId: "openweathermap", commercialUse: "yes" }];
+  const owners = [
+    {
+      id: "weather-openweathermap",
+      enabled: true,
+      isBuiltIn: true,
+      config: { apiKey: "weather-key" },
+      manifest: { dataSources: sources },
+    },
+    {
+      id: "overlay-weather",
+      enabled: true,
+      isBuiltIn: true,
+      config: { owmApiKey: "" },
+      manifest: { dataSources: sources },
+    },
+  ];
+  getAllIntegrationsMock.mockReturnValue(owners);
+  const approved = providerSettingsPreview({}).choices[0]?.code;
+  dbRowsMock.mockReturnValue([
+    { key: "dataUse.approvedSources", value: approved },
+    { key: "dataUse.localQueriesOnly", value: false },
+  ]);
+  await refreshDataUsePolicy();
+  expect(await getGatedIntegrationIds()).toEqual(new Set(["overlay-weather"]));
+  expect(await getGatedRequestIds()).not.toContain("openweathermap");
+});
+
+it("keeps an unconfigured account inactive in both Admin and the transport", async () => {
+  const owner = {
+    id: "photos-flickr",
+    enabled: true,
+    config: { apiKey: "" },
+    manifest: { dataSources: [{ sourceId: "flickr", commercialUse: "yes" }] },
+  };
+  getAllIntegrationsMock.mockReturnValue([owner]);
+  const { bindProviderAccess } = await import("../data-use-policy");
+  const { allowProviderRequest } = await import("../provider-access");
+  const unbind = bindProviderAccess();
+  try {
+    for (const key of ["", "fixture-key"]) {
+      owner.config.apiKey = key;
+      const values = {
+        "dataUse.approvedSources": providerSettingsPreview({}).choices[0]?.code,
+        "dataUse.localQueriesOnly": false,
+      };
+      dbRowsMock.mockReturnValue(Object.entries(values).map(([key, value]) => ({ key, value })));
+      await refreshDataUsePolicy();
+      const preview = providerSettingsPreview(values);
+      const request = (path: string) =>
+        allowProviderRequest(
+          owner.id,
+          new URL(`https://api.flickr.com${path}`),
+          owner.manifest.dataSources,
+          false,
+        );
+      expect(preview.choices[0]?.effectiveReason).toBe(key ? "permitted" : "account");
+      expect(preview.recipients.includes("flickr")).toBe(!!key);
+      expect((await getGatedIntegrationIds()).has(owner.id)).toBe(!key);
+      expect((await getGatedRequestIds()).has("flickr")).toBe(!key);
+      expect(request("/services/rest/")).toBe(!!key);
+      expect(request("/services/upload/")).toBe(false);
+    }
+  } finally {
+    unbind();
+  }
+});
+
 describe("getDataUsePolicy", () => {
   it("changes cache identity on account or origin rotation and closes immediately on invalidation", async () => {
     const { bindProviderAccess } = await import("../data-use-policy.js");
@@ -154,6 +284,12 @@ it("keeps local data visible while gating hosted capabilities and road acquisiti
   expect(await getGatedIntegrationIds()).toEqual(new Set(["knowledge-wikidata"]));
   const before = await getRoadConditionsPolicySnapshot();
   expect(before.disallowedSourceIds).toEqual(["wikidata"]);
+  expect(before).not.toHaveProperty("disallowedDataSourceIds");
+  expect(await getRoadConditionsPolicySnapshot(true)).toMatchObject({
+    revision: before.revision,
+    disallowedSourceIds: ["wikidata"],
+    disallowedDataSourceIds: [],
+  });
   vi.stubEnv("DATA_USE_APPROVED_SOURCES", providerSettingsPreview({}).choices[0]?.code);
   await refreshDataUsePolicy();
   expect(await getGatedIntegrationIds()).toEqual(new Set());

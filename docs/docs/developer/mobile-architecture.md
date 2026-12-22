@@ -58,9 +58,9 @@ Every native send reports `sent`, `queued`, `dropped` or `invalid`. Its payload 
 
 ### Rollout order
 
-Protocol 4 carries captured contributors on geocoding results, refreshed legs and journey stops. Resolve indexed stop fields before slicing a journey. An older stored stop without credits stays unlabelled. A refresh can replace a platform or live prediction without changing the source of the scheduled time or stop name.
+Protocol 5 reports downloads the app cannot open. It preserves captured contributors on geocoding results, refreshed legs and journey stops. Resolve indexed stop fields before slicing a journey. An older stored stop without credits stays unlabelled. A refresh can replace a platform or live prediction without changing the source of the scheduled time or stop name.
 
-A protocol 3 phone cannot operate with a protocol 4 page or native API. Make the matching phone build available before switching the web page and API together. Ask riders to finish active trips before changing versions. A rollback also needs compatible phone and server versions.
+A protocol 4 phone cannot operate with a protocol 5 page or native API. Make the matching phone build available before switching the web page and API together. Ask riders to finish active trips before changing versions. A rollback also needs compatible phone and server versions.
 
 Each build supports one protocol version. Coordinate a protocol change across the server, web page and phone. If the phone is older, update the app. If the phone is newer, ask the operator to update the server or choose a compatible server. When the versions differ, **Start** explains which side needs an update. If the app cannot tell, it asks for an app or server update. Searching and planning remain available on a loaded page, but the browser cannot take over navigation.
 

@@ -10,4 +10,5 @@ export const GetAdminSystemStatus200ReleaseRefusalCode = {
   below_floor: "below_floor",
   state_epoch: "state_epoch",
   helper_interface: "helper_interface",
+  unsupported_origin: "unsupported_origin",
 } as const;

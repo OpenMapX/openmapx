@@ -434,8 +434,8 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
       useNavigationStore.getState().addStop(next, nextWaypoints, res.provider, {
         index,
         waypoint: {
-          lng: target[0],
-          lat: target[1],
+          lng: candidate.place.coordinates[0],
+          lat: candidate.place.coordinates[1],
           label: candidate.place.name.slice(0, 200),
           place: waypointPlace(categoryPlaceToPlace(candidate.place)),
         },

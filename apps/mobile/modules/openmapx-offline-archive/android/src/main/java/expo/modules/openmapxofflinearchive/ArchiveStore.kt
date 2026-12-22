@@ -1,5 +1,14 @@
 package expo.modules.openmapxofflinearchive
 
+import android.os.Build
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
+import java.nio.file.attribute.BasicFileAttributes
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -134,7 +143,20 @@ class ArchiveStore(directory: File) {
     return stage
   }
 
+  private fun isLink(file: File): Boolean {
+    if (Build.VERSION.SDK_INT < 26) {
+      return try {
+        OsConstants.S_ISLNK(Os.lstat(file.path).st_mode)
+      } catch (e: ErrnoException) {
+        if (e.errno != OsConstants.ENOENT) throw ArchiveStoreFailure("io-error")
+        false
+      }
+    }
+    return Files.isSymbolicLink(file.toPath())
+  }
+
   private fun ensureSafePath(file: File) {
+    if (isLink(file)) throw ArchiveStoreFailure("invalid-data")
     val canonical = file.canonicalFile
     val rootPath = root.path
     if (file.exists() && canonical != file.absoluteFile) {
@@ -244,60 +266,104 @@ class ArchiveStore(directory: File) {
     return decoded
   }
 
+  private fun packageIds(dir: File): List<String> {
+    if (!dir.exists()) return emptyList()
+    val ids = sortedSetOf<String>()
+    for (file in dir.listFiles() ?: throw ArchiveStoreFailure("io-error")) {
+      val suffix = listOf(".json", ".pmtiles", ".pmtiles.part").firstOrNull { file.name.endsWith(it) } ?: continue
+      val id = file.name.removeSuffix(suffix)
+      if (!PACKAGE_ID.matches(id) || isLink(file) || !file.isFile) continue
+      ids.add(id)
+      if (ids.size > MAX_RECORDS) throw ArchiveStoreFailure("archive-limit")
+    }
+    return ids.toList()
+  }
+
+  // Bind the shell's validation to these three files without reading the PMTiles payload.
+  private fun inspect(dir: File, id: String): Map<String, Any?> {
+    validatePackageId(id)
+    var damaged = false
+    val identity = StringBuilder()
+    fun measure(suffix: String): Long? {
+      val file = File(dir, id + suffix)
+      identity.append('|')
+      return try {
+        if (Build.VERSION.SDK_INT < 26) {
+          val stat = Os.lstat(file.path)
+          identity.append("${stat.st_ino}:${stat.st_size}:${stat.st_mtime}")
+          if (!OsConstants.S_ISREG(stat.st_mode)) { damaged = true; return null }
+          stat.st_size
+        } else {
+          val stat = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+          identity.append("${stat.fileKey()}:${stat.size()}:${stat.lastModifiedTime()}")
+          if (!stat.isRegularFile) { damaged = true; return null }
+          stat.size()
+        }
+      } catch (e: ErrnoException) {
+        if (e.errno != OsConstants.ENOENT) damaged = true
+        null
+      } catch (_: NoSuchFileException) {
+        null
+      } catch (_: IOException) {
+        damaged = true
+        null
+      }
+    }
+    val size = measure(".json")
+    val ready = measure(".pmtiles")
+    val partial = measure(".pmtiles.part")
+    val text = if (size != null && size in 1L..MAX_RECORD_JSON_BYTES.toLong()) {
+      try {
+        val bytes = File(dir, "$id.json").readBytes()
+        if (bytes.size.toLong() == size) bytes.decodeToString(throwOnInvalidSequence = true) else null
+      } catch (_: IOException) { null }
+    } else null
+    if (size != null && text == null) damaged = true
+    if ((ready ?: 0L) > MAX_ARCHIVE_BYTES || (partial ?: 0L) > MAX_ARCHIVE_BYTES) damaged = true
+    val result = mutableMapOf<String, Any?>(
+      "recordJson" to text,
+      "readyBytes" to ready?.takeIf { it <= MAX_ARCHIVE_BYTES },
+      "partialBytes" to partial?.takeIf { it <= MAX_ARCHIVE_BYTES },
+    )
+    if (damaged) result["unreadable"] = true
+    if (damaged || size != null || ready != null || partial != null) {
+      val bytes = identity.append('|').append(text.orEmpty()).toString().toByteArray()
+      result["revision"] = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    }
+    return result
+  }
+
   fun listPackages(instanceKey: String): List<Map<String, Any?>> = synced {
     val dir = packagesDir(instanceKey, create = false)
-    if (!dir.isDirectory) return@synced emptyList()
-    val files = dir.listFiles().orEmpty().sortedBy { it.name }
-    val result = mutableListOf<Map<String, Any?>>()
-    for (file in files) {
-      if (result.size >= MAX_RECORDS) break
-      if (!file.name.endsWith(".json")) continue
-      val packageId = file.name.removeSuffix(".json")
-      if (!PACKAGE_ID.matches(packageId)) continue
-      val size = try {
-        regularFileSize(file)
-      } catch (_: Exception) {
-        null
-      } ?: continue
-      if (size !in 1L..MAX_RECORD_JSON_BYTES.toLong()) continue
-      val text = try {
-        file.readText(Charsets.UTF_8)
-      } catch (_: Exception) {
-        continue
-      }
-      val readyBytes = regularFileSize(File(dir, "$packageId.pmtiles"))
-      val partialBytes = regularFileSize(File(dir, "$packageId.pmtiles.part"))
-      result += mapOf(
-        "packageId" to packageId,
-        "recordJson" to text,
-        "readyBytes" to readyBytes,
-        "partialBytes" to partialBytes,
-      )
-    }
-    result
+    packageIds(dir).map { id -> inspect(dir, id) - "revision" + ("packageId" to id) }
   }
 
   fun getPackage(instanceKey: String, packageId: String): Map<String, Any?> = synced {
-    val file = recordFile(instanceKey, packageId, createDir = false)
-    val dir = file.parentFile
-    val readyBytes = regularFileSize(File(dir, "$packageId.pmtiles"))
-    val partialBytes = regularFileSize(File(dir, "$packageId.pmtiles.part"))
-    val size = regularFileSize(file)
-    if (size == null || size !in 1L..MAX_RECORD_JSON_BYTES.toLong()) {
-      return@synced mapOf(
-        "recordJson" to null,
-        "readyBytes" to readyBytes,
-        "partialBytes" to partialBytes,
-      )
-    }
-    mapOf(
-      "recordJson" to file.readText(Charsets.UTF_8),
-      "readyBytes" to readyBytes,
-      "partialBytes" to partialBytes,
-    )
+    inspect(packagesDir(instanceKey, create = false), packageId)
   }
 
-  fun putPackage(instanceKey: String, packageId: String, recordJson: String): Map<String, Any> = synced {
+  private fun requireRevision(key: String, id: String, revision: String?,
+                              creating: Boolean = false, deleting: Boolean = false) {
+    val dir = packagesDir(key, create = false)
+    val entry = inspect(dir, id)
+    if (entry["revision"] == null) {
+      if (!creating || revision != null) throw ArchiveStoreFailure("invalid-data")
+      if (packageIds(dir).size >= MAX_RECORDS) throw ArchiveStoreFailure("archive-limit")
+      return
+    }
+    if (entry["revision"] != revision) throw ArchiveStoreFailure("invalid-data")
+    if (deleting) return
+    val text = entry["recordJson"] as? String ?: throw ArchiveStoreFailure("invalid-data")
+    val record = try { JSONObject(text) } catch (_: Exception) { throw ArchiveStoreFailure("invalid-data") }
+    val manifest = record.optJSONObject("manifest")
+    if (entry["unreadable"] == true || record.opt("id") != id ||
+        manifest?.opt("packageId") != id || manifest.opt("schemaVersion") != 2) {
+      throw ArchiveStoreFailure("invalid-data")
+    }
+  }
+
+  fun putPackage(instanceKey: String, packageId: String, recordJson: String, revision: String? = null): Map<String, Any> = synced {
+    requireRevision(instanceKey, packageId, revision, creating = true)
     val bytes = recordJson.toByteArray(Charsets.UTF_8)
     if (bytes.isEmpty() || bytes.size > MAX_RECORD_JSON_BYTES) throw ArchiveStoreFailure("invalid-data")
     val file = recordFile(instanceKey, packageId, createDir = true)
@@ -305,14 +371,15 @@ class ArchiveStore(directory: File) {
     mapOf("ok" to true)
   }
 
-  fun deletePackage(instanceKey: String, packageId: String): Map<String, Any> = synced {
+  fun deletePackage(instanceKey: String, packageId: String, revision: String? = null): Map<String, Any> = synced {
+    requireRevision(instanceKey, packageId, revision, deleting = true)
     validatePackageId(packageId)
     val dir = packagesDir(instanceKey, create = false)
     if (!dir.exists()) return@synced mapOf("ok" to true)
-    for (name in listOf("$packageId.json", "$packageId.pmtiles", "$packageId.pmtiles.part")) {
-      val file = File(dir, name)
-      ensureSafePath(file)
-      if (file.exists() && !file.delete()) throw ArchiveStoreFailure("io-error")
+    val selected = listOf("$packageId.pmtiles.part", "$packageId.pmtiles", "$packageId.json")
+      .map { File(dir, it) }.filter { regularFileSize(it) != null }
+    for (file in selected) {
+      if (!file.delete()) throw ArchiveStoreFailure("io-error")
     }
     mapOf("ok" to true)
   }
@@ -329,7 +396,9 @@ class ArchiveStore(directory: File) {
     stage: String,
     offset: Long,
     length: Int,
+    revision: String? = null,
   ): Map<String, Any> = synced {
+    requireRevision(instanceKey, packageId, revision)
     if (offset !in 0L..MAX_ARCHIVE_BYTES || length !in 1..CHUNK_BYTES) {
       throw ArchiveStoreFailure("invalid-data")
     }
@@ -362,7 +431,9 @@ class ArchiveStore(directory: File) {
     packageId: String,
     base64Data: String,
     expectedByteLength: Int,
+    revision: String? = null,
   ): Map<String, Any> = synced {
+    requireRevision(instanceKey, packageId, revision)
     val bytes = decodeChunk(base64Data, expectedByteLength, allowEmpty = false)
     val file = archiveFile(instanceKey, packageId, "partial", createDir = true)
     val currentSize = regularFileSize(file) ?: 0L
@@ -375,7 +446,8 @@ class ArchiveStore(directory: File) {
     mapOf("byteLength" to nextSize)
   }
 
-  fun truncateArchive(instanceKey: String, packageId: String, size: Long): Map<String, Any> = synced {
+  fun truncateArchive(instanceKey: String, packageId: String, size: Long, revision: String? = null): Map<String, Any> = synced {
+    requireRevision(instanceKey, packageId, revision)
     if (size !in 0L..MAX_ARCHIVE_BYTES) throw ArchiveStoreFailure("invalid-data")
     val file = archiveFile(instanceKey, packageId, "partial", createDir = true)
     val currentSize = regularFileSize(file) ?: 0L
@@ -392,7 +464,9 @@ class ArchiveStore(directory: File) {
     packageId: String,
     expectedSha256: String,
     expectedByteLength: Long,
+    revision: String? = null,
   ): Map<String, Any> = synced {
+    requireRevision(instanceKey, packageId, revision)
     validateSha256(expectedSha256)
     if (expectedByteLength !in 1L..MAX_ARCHIVE_BYTES) throw ArchiveStoreFailure("invalid-data")
     val part = archiveFile(instanceKey, packageId, "partial", createDir = false)
@@ -416,7 +490,9 @@ class ArchiveStore(directory: File) {
     packageId: String,
     expectedSha256: String,
     expectedByteLength: Long,
+    revision: String? = null,
   ): Map<String, Any> = synced {
+    requireRevision(instanceKey, packageId, revision)
     validateSha256(expectedSha256)
     if (expectedByteLength !in 1L..MAX_ARCHIVE_BYTES) throw ArchiveStoreFailure("invalid-data")
     val ready = archiveFile(instanceKey, packageId, "ready", createDir = false)
@@ -447,7 +523,7 @@ class ArchiveStore(directory: File) {
       while (stack.isNotEmpty()) {
         val current = stack.removeLast()
         for (child in current.listFiles().orEmpty()) {
-          if (child.canonicalFile != child.absoluteFile) continue
+          if (isLink(child) || child.canonicalFile != child.absoluteFile) continue
           if (child.isDirectory) stack.add(child)
           else if (child.isFile) usage += child.length()
         }

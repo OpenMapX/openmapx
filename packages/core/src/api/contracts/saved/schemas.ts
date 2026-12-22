@@ -49,11 +49,25 @@ export const savedCreateJourneySchema = savedJourneyNameSchema.extend({
     (value) => new TextEncoder().encode(JSON.stringify(value)).length <= 12 * 1024,
   ),
 });
-export const savedJourneysResponseSchema = z.strictObject({
-  journeys: z.array(
-    savedCreateJourneySchema.extend({ id, createdAt: timestamp, updatedAt: timestamp }),
-  ),
+export const unavailableJourneySchema = z.strictObject({
+  id,
+  state: z.enum(["unsupported", "unreadable"]),
 });
+export type UnavailableJourney = z.infer<typeof unavailableJourneySchema>;
+export const savedJourneysResponseSchema = z
+  .strictObject({
+    journeys: z.array(
+      savedCreateJourneySchema.extend({ id, createdAt: timestamp, updatedAt: timestamp }),
+    ),
+    // An older server supplies neither. Its visible count is only a lower bound.
+    unavailable: z.array(unavailableJourneySchema).optional(),
+    totalCount: z.number().int().nonnegative().safe().optional(),
+  })
+  .refine(({ journeys, unavailable, totalCount }) =>
+    unavailable === undefined
+      ? totalCount === undefined
+      : totalCount === journeys.length + unavailable.length,
+  );
 export const savedListSchema = z.strictObject({
   id,
   name: z.string(),

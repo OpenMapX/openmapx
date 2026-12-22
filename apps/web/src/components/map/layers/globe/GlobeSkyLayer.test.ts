@@ -306,11 +306,17 @@ describe("GlobeSkyLayer textures and credits", () => {
     layer.onAdd(map as unknown as MapLibreMap, gl);
     layer.render(gl, input());
     await flush();
+    // An idle map may render only once after the download. The upload
+    // and blend calculation can share a timestamp on a coarse clock.
+    map.triggerRepaint.mockClear();
     layer.render(gl, input());
     expect(onContent).not.toHaveBeenCalled();
+    expect(map.triggerRepaint).toHaveBeenCalled();
 
     now.mockReturnValue(2000);
+    map.triggerRepaint.mockClear();
     layer.render(gl, input());
+    expect(map.triggerRepaint).not.toHaveBeenCalled();
     expect(onContent).toHaveBeenLastCalledWith({ milkyWay: true, nightLights: true });
 
     layer.setOptions({ ...OPTIONS, lighting: false });

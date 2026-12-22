@@ -1,6 +1,11 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("../../integration-host", () => ({
+  getAllIntegrations: () => [
+    { enabled: true, manifest: { dataSources: [{ sourceId: "original", commercialUse: "yes" }] } },
+  ],
+}));
 vi.mock("../../utils/require-auth.js", () => ({
   requireAuthHook: vi.fn(async () => {}),
   getUserId: vi.fn(() => "user-1"),

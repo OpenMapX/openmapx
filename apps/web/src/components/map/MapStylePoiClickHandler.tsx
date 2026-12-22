@@ -342,7 +342,7 @@ export function MapStylePoiClickHandler() {
           const directions = useDirectionsStore.getState();
           directions.setWaypoint(
             directions.waypoints.length - 1,
-            fullPlace.routingEntrance ?? hoveredPlace.coordinates,
+            hoveredPlace.coordinates,
             hoveredPlace.name,
             waypointPlace(fullPlace),
           );

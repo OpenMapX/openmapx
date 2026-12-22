@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { readMobileConfig } from "../config/mobileConfig.ts";
 import { type ArtifactRecord, sha256 } from "./release-manifest.ts";
 import type { ReleaseVersion, ToolchainPins } from "./schema.ts";
@@ -43,9 +43,30 @@ export function readToolchains(): ToolchainPins {
   );
 }
 
-/** The directory this release's artifacts go in. Ignored, never committed. */
-export function distDir(version: ReleaseVersion): string {
-  return resolve(repoRoot, "dist/mobile", version.marketingVersion);
+export function buildDirectory(
+  input: {
+    commit: string;
+    platform: "android" | "ios";
+    buildNumber: string;
+    kind: "apk" | "aab" | "ipa";
+    attempt: string;
+  },
+  root = resolve(repoRoot, "dist/mobile"),
+) {
+  const { commit, platform, buildNumber, kind, attempt } = input;
+  if (
+    !/^[a-f0-9]{40}$/.test(commit) ||
+    !/^[1-9]\d*$/.test(buildNumber) ||
+    !/^[a-zA-Z0-9_-]{1,80}$/.test(attempt) ||
+    !(platform === "ios"
+      ? kind === "ipa"
+      : platform === "android" && (kind === "apk" || kind === "aab"))
+  )
+    throw new Error("Invalid mobile build coordinates");
+  const path = resolve(root, commit, platform, buildNumber, kind, attempt);
+  mkdirSync(dirname(path), { recursive: true });
+  mkdirSync(path, { mode: 0o700 });
+  return path;
 }
 
 function git(args: string[]): string {
@@ -59,9 +80,8 @@ export function gitState(): {
   dirtyFiles: string[];
 } {
   const commit = git(["rev-parse", "HEAD"]);
-  // `--porcelain` lists tracked modifications; untracked files are not a
-  // reproducibility problem because they are not in the build.
-  const dirtyFiles = git(["status", "--porcelain", "--untracked-files=no"])
+  // Metro and CNG can also include untracked sources.
+  const dirtyFiles = git(["status", "--porcelain", "--untracked-files=normal"])
     .split("\n")
     .filter(Boolean)
     .map((line) => line.slice(3));
@@ -113,6 +133,7 @@ export function recordFile(path: string): ArtifactRecord | null {
 /** The committed native dependency locks, if any have been captured yet. */
 export function nativeLocks(): ArtifactRecord[] {
   const candidates = [
+    resolve(repoRoot, "pnpm-lock.yaml"),
     resolve(mobileRoot, "native-locks/ios/Podfile.lock"),
     resolve(mobileRoot, "native-locks/android/gradle.lockfile"),
   ];

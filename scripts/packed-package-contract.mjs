@@ -26,6 +26,7 @@ export function checkPackedPackage({
   name,
   ledgerNames,
   apiReport,
+  expectedVersion = "",
   bundledAllowlist = PACKAGE_BUNDLED_LIBRARIES[name],
 }) {
   const contents = new Map();
@@ -36,6 +37,7 @@ export function checkPackedPackage({
   assert(bundledAllowlist, `${name}: missing bundled-library policy`);
   assert(paths.includes("package/README.md"), `${name}: missing consumer README`);
   assert(paths.includes("package/LICENSE"), `${name}: missing licence`);
+  assert(!paths.some((path) => path.endsWith(".map")), `${name}: private source map leaked`);
   assert(!paths.some(isPrivatePackagePath), `${name}: source/private files leaked`);
   const sdk = ["@openmapx/integration-sdk", "@openmapx/web-sdk"].includes(name);
   if (sdk) {
@@ -62,7 +64,10 @@ export function checkPackedPackage({
   checkBundledNotices({ paths, read, name, allowlist: bundledAllowlist });
   const manifest = JSON.parse(read("package/package.json"));
   assert.equal(manifest.name, name, "Packed package identity mismatch");
-  for (const field of ["dependencies", "optionalDependencies", "peerDependencies"]) {
+  if (expectedVersion)
+    assert.equal(manifest.version, expectedVersion, `${name}: packed version mismatch`);
+  const fields = ["dependencies", "optionalDependencies", "peerDependencies", "devDependencies"];
+  for (const field of fields) {
     for (const [dependency, version] of Object.entries(manifest[field] ?? {})) {
       assert(
         !String(version).startsWith("workspace:"),

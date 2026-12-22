@@ -59,6 +59,13 @@ export function readProductReleaseConfig(bytes) {
       `Invalid ${field}`,
     );
   assert(
+    new Set(config.upgradeOrigins).size === config.upgradeOrigins.length &&
+      config.upgradeOrigins.every(
+        (id) => productVersionPattern.test(id) || stableVersionPattern.test(id),
+      ),
+    "Invalid upgradeOrigins",
+  );
+  assert(
     Array.isArray(config.impacts) &&
       new Set(config.impacts).size === config.impacts.length &&
       config.impacts.every((item) => productImpacts.includes(item)),

@@ -13,8 +13,8 @@ export interface ChipTranslation {
  * For each chip category in `CATEGORY_FILTERS`, find the iD preset whose tag-set
  * exactly matches the chip's filter union and emit its localised display name +
  * search terms. Multi-value chips (e.g. `restaurants` covers 5 amenity values)
- * have no exact preset and are omitted — the SearchBar matches those by their
- * English chip label only, which is the existing behaviour.
+ * have no exact preset. Only the supermarket chip has a reviewed display
+ * label exception, without adopting any of the single preset’s terms.
  *
  * Result is keyed by chip id (e.g. `pharmacies`, `fuel`). The shape is small
  * (≤53 entries × 2 short fields) so it's safe to ship to the browser per-locale.
@@ -38,10 +38,20 @@ export function buildChipTranslations(
       }
       tagObj[f.key] = f.value;
     }
-    if (multiValue) continue;
+    if (multiValue) {
+      if (chipId === "supermarkets") {
+        const preset = langSlice.find((item) => item.presetId === "shop/supermarket");
+        if (preset) out[chipId] = { name: preset.displayName, terms: [] };
+      }
+      continue;
+    }
     const entry = byTagSet.get(canonicalTagSet(tagObj));
     if (entry) {
-      out[chipId] = { name: entry.displayName, terms: entry.normalizedTerms };
+      const name =
+        chipId === "pharmacies" && entry.displayName === "Pharmacy Counter"
+          ? "Pharmacy"
+          : entry.displayName;
+      out[chipId] = { name, terms: entry.normalizedTerms };
     }
   }
   return out;

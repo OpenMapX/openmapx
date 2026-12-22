@@ -21,6 +21,8 @@ As you type, the map asks providers for suggestions and cancels outdated request
 | A station, stop code or airport code | Matches from available transit and airport sources. Check the full name as codes can overlap.  |
 | **Home**, **Work** or a custom label | Your [labeled places](./saved-places.md) when signed in.                                       |
 
+You can type a complete category name such as `farmacia`, `apteka`, `φαρμακείο`, `supermercato` or `カフェ`. Choose the category in your interface language to search the visible area. To find a stop on a planned drive, use [Stops along the route](./directions.md#find-stops-before-you-start).
+
 <span id="keeping-distinct-places-in-the-list" />In category results, **Open now** hides places known to be closed. If the hours are unconfirmed, check with the place before you go. Missing addresses or category tags can leave places out. For more results, try a simpler term, move the map closer or remove a filter. A chain may have several nearby branches, and a station and its entrance can appear separately.
 
 ## Search in a sentence {/* #natural-language-search */}
@@ -56,5 +58,7 @@ Search history is off by default. Turn on **Settings → Search → Search histo
 Focus the empty search box and choose **Recent searches → Clear history** to remove both lists. Turning off **Search history** clears them and stops recording new entries. If you also enabled [recent map data](./offline-maps.md#recent-map-data), clear that cache separately.
 
 ## When names fail but coordinates work
+
+After typing at least three characters, check any address coverage shown above the suggestions. A local index can return a nearby business with the same name as a distant city. If **Search online once with overpass.ch** appears, choosing it sends your current text and language to that service for a separate search. Editing the text clears those results.
 
 Finding new places by name needs a configured provider. A map that displays streets can still lack address search. If every name fails, tell the operator which area and query you tried. Operators can [check credentials and provider order](../guides/geocoders.md).

@@ -54,10 +54,14 @@ import {
   registerBackupTargetProvider,
   unregisterBackupTargetProvider,
 } from "./services/backup-targets/registry";
+import { captureRemoteOwner } from "./services/installed-remote";
 import { getMetricsRecorder } from "./services/metrics/recorder";
 import { cursorCodecFromEnvironment } from "./services/opaque-cursor";
 import {
+  acceptRemoteCatalogue,
+  admitRemote,
   allowProviderRequest,
+  completeDiscovery,
   hostedSourceAllowed,
   revalidateProviderAccess,
 } from "./services/provider-access";
@@ -488,9 +492,13 @@ export function buildIntegrationContext(args: {
     policy.allowDestination = (url) =>
       !scope.revoked && (!!hosted || !isTransitousDestination(url, hostedOrigin));
   }
+  captureRemoteOwner(integration, args.extensionId);
+  policy.rejectAmbiguousUrls = !integration.isBuiltIn;
+  if (!integration.isBuiltIn && manifest.runtimeDataSources)
+    policy.completed = (url) => completeDiscovery(integration, url);
   const endpointAllowed = policy.allowDestination;
-  policy.allowDestination = (url) => {
-    if (scope.revoked || endpointAllowed?.(url) === false) return false;
+  policy.allowDestination = (url, request) => {
+    if (scope.revoked || endpointAllowed?.(url, request) === false) return false;
     const managed =
       isBackupDestination(integration, url) ||
       [...requiresMap.values()].some(
@@ -501,7 +509,14 @@ export function buildIntegrationContext(args: {
         ((integration.config.controlledEndpoint &&
           URL.parse(String(integration.config.controlledEndpoint))?.origin === url.origin) ||
           url.origin === GEORS_URL));
-    return allowProviderRequest(id, url, manifest.dataSources ?? [], !!managed);
+    if (!integration.isBuiltIn && (manifest.runtimeDataSources || !managed)) {
+      const remote = admitRemote(integration, url, request);
+      if (remote !== undefined)
+        return remote && !managed && !policy.allowPrivateHosts?.includes(url.hostname);
+      // Neither a static credit nor a runtime catalogue can borrow a built-in grant.
+      if (!managed) return false;
+    }
+    return allowProviderRequest(id, url, declaredDataSources ?? [], !!managed, request);
   };
   policy.admit = async (url, headers, signal) => {
     if (url.origin === "https://api.transitous.org") {
@@ -512,7 +527,9 @@ export function buildIntegrationContext(args: {
     }
     await revalidateProviderAccess();
   };
-  scope.allowRequest = (url) => policy.allowDestination?.(url) === true;
+  policy.revalidate = revalidateProviderAccess;
+  scope.allowRequest = (url, method) =>
+    policy.allowDestination?.(url, { method, scoped: true }) === true;
   const http = createHttpClient(log, policy);
   shutdownHandlers.push(() => http.dispose());
   integration.resolvedServices = Object.freeze(
@@ -615,8 +632,22 @@ export function buildIntegrationContext(args: {
     ),
     setDataSources: live(
       "setDataSources",
-      (list) =>
-        setRuntimeDataSources(integration, log, list, liveIntegrations, fastifyLog, args.incoming),
+      (list) => {
+        if (
+          !integration.isBuiltIn &&
+          manifest.runtimeDataSources &&
+          !acceptRemoteCatalogue(integration)
+        )
+          return [];
+        return setRuntimeDataSources(
+          integration,
+          log,
+          list,
+          liveIntegrations,
+          fastifyLog,
+          args.incoming,
+        );
+      },
       () => [],
     ),
     onActivate: live(

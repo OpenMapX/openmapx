@@ -572,3 +572,68 @@ describe("enterAction", () => {
     expect(enterAction([], at("anything"))).toEqual({ kind: "search", weak: true });
   });
 });
+
+describe("exact category aliases", () => {
+  const match = (query: string, categories = CATEGORY_DEFINITIONS) =>
+    matchCategorySuggestions({ query, categories, sublabel: "Category" });
+
+  it.each([
+    ["Farmácia", "pharmacies"],
+    ["PHARMACIE", "pharmacies"],
+    ["supermarche", "supermarkets"],
+    ["スーパーマーケット", "supermarkets"],
+    ["Kawiarnia", "cafes"],
+    ["喫茶店", "cafes"],
+    ["CAFFÈ", "cafes"],
+  ])("matches the complete name %s locally", (query, id) => {
+    expect(match(query)).toContainEqual(
+      expect.objectContaining({
+        id: `category-${id}`,
+        searchMatch: expect.objectContaining({ kind: "explicit_alias" }),
+      }),
+    );
+  });
+
+  it.each([
+    "farm",
+    "farmac",
+    "Farmacia García",
+    "カフェ Berlin",
+    "Apteka 12",
+    "Via Farmacia 3",
+    "cafetería",
+  ])("does not add an extra category for %s", (query) => {
+    expect(match(query).map((row) => row.id)).not.toContain("category-pharmacies");
+    expect(match(query).map((row) => row.id)).not.toContain("category-cafes");
+  });
+
+  it("respects availability, private rows, shared category IDs and recent search boundaries", () => {
+    const query = "apteka";
+    expect(match(query, [])).toEqual([]);
+    const categories = matchCategorySuggestions({
+      query,
+      categories: CATEGORY_DEFINITIONS,
+      integrationCategories: [{ id: "pharmacies", label: "Pharmacy" }],
+      sublabel: "",
+    });
+    expect(categories).toHaveLength(1);
+    const saved = place("saved", "Apteka", BERLIN);
+    const recents = matchRecentSearches(["Apteka", "Farmacia"], query);
+    expect(recents).toEqual([]);
+    expect(rankAutocompleteRows({ saved: [saved], categories, recents }, { query })[0]).toBe(saved);
+  });
+
+  it("keeps the narrower exact German supermarket preset when it is offered", () => {
+    const query = "supermarkt";
+    const categories = matchCategorySuggestions({
+      query,
+      categories: CATEGORY_DEFINITIONS,
+      chipTranslations: { supermarkets: { name: "Supermarkt", terms: [] } },
+      sublabel: "",
+    });
+    const narrow = preset("shop/supermarket", "Supermarkt");
+    const rows = rankAutocompleteRows({ categories, places: [narrow] }, { query });
+    expect(rows).toEqual([narrow]);
+    expect(enterAction(rows, { query })).toEqual({ kind: "open", row: narrow });
+  });
+});

@@ -34,6 +34,8 @@ Set `image` to the lowercase repository name and `tag` to the image tag. Pin `di
 - Define `healthcheck` with `type: "http"` and a local port and path, `tcp` and a port, or `exec` and a command. Include any required probe executable in the image. Choose `startPeriod`, `interval`, `timeout` and `retries` to tolerate normal initialization. This check also determines installation readiness.
 - Built-in `buildCommand` hooks can prepare data before startup. Pin each helper image in `buildImages` with its image, tag and digest. Community manifests cannot declare these fields.
 
+For the built-in geors service, changes under `services/geors/engine` reach installations only through a new image. Run **Regional geocoder** manually on the candidate revision to build and test it. Build the Linux amd64 image from `services/geors` at that revision, publish it under a new tag in `ghcr.io/openmapx/geors` and update both the tag and digest in `services/geors/service.json`. The pull request check verifies anonymous access and starts the pinned image without network access.
+
 ## Quality tiers
 
 Community containers require a literal `memory` limit of at least 6 MiB, such as `"512m"`. They start with a 512-process limit, `no-new-privileges`, all Linux capabilities dropped and a dedicated network. Do not rely on these defaults to isolate code that receives elevated grants. Request the least access that allows the service to function.

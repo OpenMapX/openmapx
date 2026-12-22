@@ -2,6 +2,7 @@ import { isComponentId } from "@openmapx/core/component-id";
 import { type PrivacySource, privacySourceSchema } from "@openmapx/core/privacy";
 import { validBackupScheduleTime } from "@openmapx/core/services/backup-schedule";
 import { camelToUpperSnake } from "@openmapx/core/services/config-env-names";
+import { remoteBindingsSchema } from "./remote-service-binding";
 
 /**
  * The registry of system settings. A setting key is dotted lowerCamel
@@ -353,6 +354,16 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     type: "boolean",
     env: true,
     default: false,
+  },
+  {
+    group: "policy",
+    key: "dataUse.remoteBindings",
+    label: "Remote extension operations",
+    description:
+      "Declare the operations for an installed extension. Save, review the destination, then approve each purpose separately. Updating the extension or its configuration can revoke approval.",
+    type: "object",
+    default: [],
+    validate: (value) => remoteBindingsSchema.safeParse(value).success,
   },
   {
     group: "policy",

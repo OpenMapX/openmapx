@@ -5,7 +5,8 @@ export type SavedListSavedJourneys200Schema17 =
   (typeof SavedListSavedJourneys200Schema17)[keyof typeof SavedListSavedJourneys200Schema17];
 
 export const SavedListSavedJourneys200Schema17 = {
-  default: "default",
-  avoid: "avoid",
-  "strongly-avoid": "strongly-avoid",
+  trekking: "trekking",
+  road: "road",
+  gravel: "gravel",
+  mountain: "mountain",
 } as const;

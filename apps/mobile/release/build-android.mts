@@ -1,101 +1,63 @@
 #!/usr/bin/env node
-/**
- * Builds and signs the Android App Bundle locally.
- *
- * `--apk` builds a signed APK instead, to install directly on a test phone;
- * `--unsigned` builds an unsigned APK as a tooling rehearsal.
- *
- * Keystore path, alias and passwords come from a mode-0600 properties file
- * outside the repository, never from command-line arguments — arguments land in
- * shell history and in every process listing on the machine.
- *
- * The keystore itself is never copied into the project. Gradle reads it from
- * wherever the properties file points.
- */
-
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  constants,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { basename, resolve } from "node:path";
-import { distDir, mobileRoot, readToolchains, readVersion } from "./context.ts";
-
-const version = readVersion();
-const toolchains = readToolchains();
-const output = distDir(version);
-mkdirSync(output, { recursive: true });
-
-const androidDir = resolve(mobileRoot, "android");
-if (!existsSync(androidDir)) {
-  console.error("[release:android] no generated project; run `pnpm mobile:prebuild:check` first");
-  process.exit(1);
-}
-
-/** Where the signing properties live. Outside the tree, always. */
-const propertiesPath =
-  process.env.OPENMAPX_ANDROID_SIGNING_PROPERTIES ??
-  resolve(homedir(), ".openmapx/android-release.properties");
+import { join, resolve, sep } from "node:path";
+import { beginBuild } from "./build-receipt.ts";
+import { mobileRoot, repoRoot } from "./context.ts";
 
 const unsigned = process.argv.includes("--unsigned");
 const apk = unsigned || process.argv.includes("--apk");
-
-if (!unsigned) {
-  if (!existsSync(propertiesPath)) {
-    console.error(`[release:android] no signing properties at ${propertiesPath}`);
-    console.error("  Create it with mode 0600 containing:");
-    console.error("    storeFile=/absolute/path/to/openmapx-upload.jks");
-    console.error("    storePassword=…");
-    console.error("    keyAlias=openmapx-upload");
-    console.error("    keyPassword=…");
-    console.error("  Or pass --unsigned to rehearse the build without signing.");
-    process.exit(1);
-  }
-  // A world-readable secrets file is the same as no secrets file.
-  const mode = statSync(propertiesPath).mode & 0o777;
-  if (mode & 0o077) {
-    console.error(
-      `[release:android] ${propertiesPath} is mode ${mode.toString(8)}; it must be 0600`,
-    );
-    process.exit(1);
-  }
-  copyFileSync(propertiesPath, resolve(androidDir, "release-signing.properties"));
-} else {
-  // A copy left by an earlier signed build would sign this one after all.
-  rmSync(resolve(androidDir, "release-signing.properties"), { force: true });
-}
-
-const javaHome = process.env.JAVA_HOME;
-if (!javaHome) {
-  console.error(
-    `[release:android] set JAVA_HOME to a JDK ${toolchains.android.javaMajor.join(" or ")} installation`,
+const android = join(mobileRoot, "android");
+const build = await beginBuild(
+  apk ? "apk" : "aab",
+  unsigned ? "rehearsal" : apk ? "direct" : "candidate",
+);
+if (
+  !readFileSync(join(android, "app/build.gradle"), "utf8").includes(
+    'signingConfig signingConfigs.findByName("release")',
+  )
+)
+  throw new Error(
+    "Regenerate the project with OPENMAPX_UNSIGNED_REHEARSAL=1 or the enrolled release environment. Debug signing is not allowed.",
   );
-  console.error("  AGP's JdkImageTransform fails on newer JDKs with an unrelated-looking error.");
-  process.exit(1);
+
+const copy = join(android, "release-signing.properties");
+if (existsSync(copy)) throw new Error("Remove stale generated signing properties before building");
+if (!unsigned) {
+  const source = resolve(
+    process.env.OPENMAPX_ANDROID_SIGNING_PROPERTIES ??
+      join(homedir(), ".openmapx/android-release.properties"),
+  );
+  const stat = existsSync(source) ? lstatSync(source) : null;
+  if (
+    !stat?.isFile() ||
+    (stat.mode & 0o777) !== 0o600 ||
+    realpathSync(source).startsWith(repoRoot + sep)
+  )
+    throw new Error("Provide an external mode-0600 Android signing properties file");
+  copyFileSync(source, copy, constants.COPYFILE_EXCL);
 }
-
-const task = apk ? "assembleRelease" : "bundleRelease";
-console.log(`[release:android] gradle :app:${task}`);
-execFileSync("./gradlew", [`:app:${task}`, "--no-daemon"], {
-  cwd: androidDir,
-  stdio: "inherit",
-  env: { ...process.env, JAVA_HOME: javaHome },
-});
-
-// Gradle names an APK without a signing configuration `-unsigned`.
-const built = apk
-  ? resolve(
-      androidDir,
-      `app/build/outputs/apk/release/app-release${unsigned ? "-unsigned" : ""}.apk`,
-    )
-  : resolve(androidDir, "app/build/outputs/bundle/release/app-release.aab");
-
-if (!existsSync(built)) {
-  console.error(`[release:android] expected ${built} and it is not there`);
-  process.exit(1);
+try {
+  execFileSync(
+    "./gradlew",
+    [":app:clean", apk ? ":app:assembleRelease" : ":app:bundleRelease", "--no-daemon"],
+    { cwd: android, stdio: "inherit" },
+  );
+} finally {
+  if (!unsigned) rmSync(copy, { force: true });
 }
-
-const destination = resolve(output, basename(built));
-copyFileSync(built, destination);
-
-console.log(`\n[release:android] ${destination}`);
-console.log(`[release:android] ${readFileSync(built).byteLength} bytes`);
-console.log("[release:android] nothing has been uploaded; that step is deliberately manual.");
+const artifact = apk
+  ? unsigned
+    ? "apk/release/app-release-unsigned.apk"
+    : "apk/release/app-release.apk"
+  : "bundle/release/app-release.aab";
+await build.finish(join(android, "app/build/outputs", artifact));

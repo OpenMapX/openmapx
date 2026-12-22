@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CoveragePolygon } from "../coverage/regions";
+import { supportedBoundary } from "../services/active-coverage";
 import { datasetMetadataSchema } from "../services/data-manager/contracts/datasets";
 
 export const hostedBasemapProviderSchema = z.enum(["auto", "openfreemap", "maptiler"]);
@@ -50,9 +51,14 @@ export const mapConfigSchema = z
     terrain: unavailable,
     contours: unavailable,
     selfHostedTilesUrl: z.enum(["", "/tiles/data/openmapx.json", "/tiles/data/world.json"]),
-    /** Present only for opted-in managed basemaps with a known extract. */
+    /** Bound to the running regional archive and current hosted selection. */
+    fallbackRevision: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    fallbackExpiresAt: z.number().int().positive().safe().optional(),
     fallbackCoverage: z
-      .array(datasetMetadataSchema.shape.osmBoundary.unwrap())
+      .array(datasetMetadataSchema.shape.osmBoundary.unwrap().refine(supportedBoundary))
       .min(1)
       .transform((polygons): readonly CoveragePolygon[] => polygons)
       .optional(),
@@ -60,5 +66,15 @@ export const mapConfigSchema = z
     /** The 3D view's street detail TileJSON; empty when the tileserver does not serve it. */
     streetDetailTilesUrl: z.enum(["", "/tiles/data/street_detail.json"]),
   })
-  .strict();
+  .strict()
+  .refine((config) =>
+    config.fallbackCoverage
+      ? !!config.fallbackRevision &&
+        !!config.fallbackExpiresAt &&
+        config.selfHostedTilesUrl === "/tiles/data/openmapx.json" &&
+        config.onlineVectors &&
+        !config.localQueriesOnly &&
+        config.hostedBasemapProvider === "openfreemap"
+      : !config.fallbackRevision && !config.fallbackExpiresAt,
+  );
 export type MapConfig = z.infer<typeof mapConfigSchema>;

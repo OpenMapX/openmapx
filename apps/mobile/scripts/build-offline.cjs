@@ -71,7 +71,12 @@ function messages(locale) {
       "offlineRerouteUnavailable",
       "offlineMapNotDownloaded",
     ]),
-    settings: select("settings", ["offlineVerifying", "noAreas", "overviewTitle"]),
+    settings: select("settings", [
+      "offlineVerifying",
+      "offlineNativeRecovery",
+      "noAreas",
+      "overviewTitle",
+    ]),
     mobileShell: select("mobileShell", [
       "areaUnavailable",
       "areaCreditUnavailable",

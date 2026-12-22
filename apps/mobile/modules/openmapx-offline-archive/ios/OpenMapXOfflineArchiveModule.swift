@@ -44,12 +44,12 @@ public final class OpenMapXOfflineArchiveModule: Module {
       self.run { try $0.getPackage(instanceKey: instanceKey, packageId: packageId) }
     }
 
-    AsyncFunction("putPackageAsync") { (instanceKey: String, packageId: String, recordJson: String) in
-      self.run { try $0.putPackage(instanceKey: instanceKey, packageId: packageId, recordJson: recordJson) }
+    AsyncFunction("putPackageAsync") { (instanceKey: String, packageId: String, recordJson: String, revision: String?) in
+      self.run { try $0.putPackage(instanceKey: instanceKey, packageId: packageId, recordJson: recordJson, revision: revision) }
     }
 
-    AsyncFunction("deletePackageAsync") { (instanceKey: String, packageId: String) in
-      self.run { try $0.deletePackage(instanceKey: instanceKey, packageId: packageId) }
+    AsyncFunction("deletePackageAsync") { (instanceKey: String, packageId: String, revision: String?) in
+      self.run { try $0.deletePackage(instanceKey: instanceKey, packageId: packageId, revision: revision) }
     }
 
     AsyncFunction("statArchiveAsync") { (instanceKey: String, packageId: String, stage: String) in
@@ -57,61 +57,61 @@ public final class OpenMapXOfflineArchiveModule: Module {
     }
 
     AsyncFunction("readArchiveAsync") {
-      (instanceKey: String, packageId: String, stage: String, offset: Double, length: Int) in
+      (instanceKey: String, packageId: String, stage: String, offset: Double, length: Int, revision: String?) in
       self.run {
         try $0.readArchive(
           instanceKey: instanceKey,
           packageId: packageId,
           stage: stage,
           offset: Self.exactInt64(offset),
-          length: length
+          length: length, revision: revision
         )
       }
     }
 
     AsyncFunction("appendArchiveAsync") {
-      (instanceKey: String, packageId: String, base64Data: String, expectedByteLength: Int) in
+      (instanceKey: String, packageId: String, base64Data: String, expectedByteLength: Int, revision: String?) in
       self.run {
         try $0.appendArchive(
           instanceKey: instanceKey,
           packageId: packageId,
           base64Data: base64Data,
-          expectedByteLength: expectedByteLength
+          expectedByteLength: expectedByteLength, revision: revision
         )
       }
     }
 
     AsyncFunction("truncateArchiveAsync") {
-      (instanceKey: String, packageId: String, size: Double) in
+      (instanceKey: String, packageId: String, size: Double, revision: String?) in
       self.run {
         try $0.truncateArchive(
           instanceKey: instanceKey,
           packageId: packageId,
-          size: Self.exactInt64(size)
+          size: Self.exactInt64(size), revision: revision
         )
       }
     }
 
     AsyncFunction("finalizeArchiveAsync") {
-      (instanceKey: String, packageId: String, expectedSha256: String, expectedByteLength: Double) in
+      (instanceKey: String, packageId: String, expectedSha256: String, expectedByteLength: Double, revision: String?) in
       self.run {
         try $0.finalizeArchive(
           instanceKey: instanceKey,
           packageId: packageId,
           expectedSha256: expectedSha256,
-          expectedByteLength: Self.exactInt64(expectedByteLength)
+          expectedByteLength: Self.exactInt64(expectedByteLength), revision: revision
         )
       }
     }
 
     AsyncFunction("verifyArchiveAsync") {
-      (instanceKey: String, packageId: String, expectedSha256: String, expectedByteLength: Double) in
+      (instanceKey: String, packageId: String, expectedSha256: String, expectedByteLength: Double, revision: String?) in
       self.run {
         try $0.verifyArchive(
           instanceKey: instanceKey,
           packageId: packageId,
           expectedSha256: expectedSha256,
-          expectedByteLength: Self.exactInt64(expectedByteLength)
+          expectedByteLength: Self.exactInt64(expectedByteLength), revision: revision
         )
       }
     }

@@ -65,16 +65,31 @@ export function setup(ctx: IntegrationContext): void {
   const dispatch: typeof overpassQuery = async (query, options = {}) => {
     const timeout = AbortSignal.timeout(45_000);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+    const before = getOsmQueryEngineState();
+    const revision = before.policyRevision?.() ?? "";
+    const primary = product.mode === "primary";
+    const check = async (signal: AbortSignal) => {
+      signal.throwIfAborted();
+      if (before.confirmPolicy && !(await before.confirmPolicy(revision)))
+        throw new OverpassUnavailableError();
+      if (
+        !primary &&
+        (before !== getOsmQueryEngineState() || !before.selectionVerified || !before.engines.length)
+      )
+        throw new OverpassUnavailableError();
+      signal.throwIfAborted();
+    };
     const remote = async () => {
       signal.throwIfAborted();
       const contributors = resolveIntegrationContributors(ctx, [product.sourceId]);
       const response = await product
-        .post(`data=${encodeURIComponent(query)}`, signal)
+        .post(`data=${encodeURIComponent(query)}`, signal, check)
         .catch((error: unknown) => {
           signal.throwIfAborted();
           if ((error as { status?: number })?.status === 429) throw new OverpassRateLimitError();
           throw new OverpassUnavailableError();
         });
+      await check(signal);
       if (response.status === 429) throw new OverpassRateLimitError();
       if (response.status !== 200) throw new OverpassUnavailableError();
       const data = JSON.parse(response.body) as OverpassResponse;
@@ -82,35 +97,23 @@ export function setup(ctx: IntegrationContext): void {
         throw new OverpassUnavailableError();
       return { elements: data.elements, contributors };
     };
-    if (product.mode === "primary") return remote();
-    const before = getOsmQueryEngineState();
-    const eligible = () =>
-      before === getOsmQueryEngineState() && before.selectionVerified && before.engines.length > 0;
-    const coverage = () =>
-      eligible() && product.mode !== "outage" && (before.coverageExpiresAt ?? 0) > Date.now();
-    let local: OverpassResponse;
+    if (primary) return remote();
+    // None of the current OSM query engines attests its loaded index.
+    // Even a reported partial answer is insufficient for geographic egress.
     try {
-      local = await overpassQuery(query, { ...options, signal });
+      return await overpassQuery(query, { ...options, signal });
     } catch (error) {
       signal.throwIfAborted();
       if (
         error instanceof OverpassUnavailableError &&
-        ((error.reason === "outside-coverage" && coverage()) ||
-          (eligible() &&
-            product.mode !== "coverage" &&
-            (error.reason === "outage" || error.reason === "timeout")))
-      )
+        product.mode !== "coverage" &&
+        (error.reason === "outage" || error.reason === "timeout")
+      ) {
+        await check(signal);
         return remote();
+      }
       throw error;
     }
-    if (local.partial && coverage()) {
-      try {
-        return await remote();
-      } catch {
-        signal.throwIfAborted();
-      }
-    }
-    return local;
   };
   ctx.registerPoiSearchProvider(provider(dispatch));
 }

@@ -219,10 +219,12 @@ async function reconcileRouteTraffic(
     !(Date.parse(policy.validUntil ?? "") > Date.now())
   )
     return fallback;
-  const disallowed = new Set([
-    ...policy.disallowedSourceIds,
-    ...((await ctx.getDisallowedSourceIds?.()) ?? []),
-  ]);
+  const disallowed = new Set(
+    policy.disallowedDataSourceIds ?? [
+      ...policy.disallowedSourceIds,
+      ...((await ctx.getDisallowedSourceIds?.()) ?? []),
+    ],
+  );
   const rightsPolicy = rightsPolicyOf(policy);
   if (
     snapshot.receipts.some(

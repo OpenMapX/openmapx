@@ -4,8 +4,7 @@
     {
       "name": "@openmapx/extension-contracts",
       "directory": "packages/extension-contracts",
-      "bundleWorkspaceDependencies": false,
-      "versionedSchemas": "schemas"
+      "bundleWorkspaceDependencies": false
     },
     {
       "name": "@openmapx/integration-sdk",

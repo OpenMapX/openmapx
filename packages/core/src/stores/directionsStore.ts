@@ -21,6 +21,7 @@ import {
 import { type JourneyDraft, MAX_DIRECTIONS_WAYPOINTS } from "../routing/journeyIntent";
 import type { ResolvedTravelPlan } from "../travel-plans/resolve";
 import type { LngLat } from "../types/geometry";
+import { coordinateId } from "../types/placeIds";
 import type { TravelMode, Waypoint, WaypointSchedule } from "../types/routing";
 import { timeZoneAt } from "../utils/timezone";
 import { transitItineraryKey } from "../utils/transitItineraryKey";
@@ -487,6 +488,8 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
           Array.from({ length: slots }, (_, i) => ({
             ...makeEmptyWaypoint(),
             ...waypoints[i],
+            ...(waypoints[i]?.coords &&
+              !waypoints[i].label && { label: coordinateId(waypoints[i].coords) }),
           })),
         ),
         linkedRouteDefaults: readRoutePrefs(),

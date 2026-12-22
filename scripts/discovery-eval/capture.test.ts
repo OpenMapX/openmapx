@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { captureMetadata } from "./capture.js";
+import { captureMetadata, captureSuggestion } from "./capture.js";
 
 const revision = "a".repeat(40);
 const now = new Date("2026-10-07T00:00:00Z");
@@ -45,4 +45,31 @@ describe("search capture provenance", () => {
     expect(result.deploymentRevision).toBeNull();
     expect(result.apiOrigin).toBe("http://localhost:3001");
   });
+});
+
+it("records only structured street, house number and their source for the Athens replay", () => {
+  const addressEvidence = {
+    source: "geocoding-nominatim",
+    recordId: "osm:way/1",
+    method: "provider-address",
+    components: { road: "Ερμού", house_number: "10" },
+  };
+  const row = { id: "osm:way/1", type: "address", label: "Ερμού 10" };
+  expect(
+    captureSuggestion({
+      ...row,
+      photos: ["private"],
+      addressEvidence: {
+        ...addressEvidence,
+        privateReceipt: "omit",
+        components: { ...addressEvidence.components, phone: "omit", city: "Αθήνα" },
+      },
+    }),
+  ).toEqual({ ...row, addressEvidence });
+  expect(
+    captureSuggestion({
+      ...row,
+      addressEvidence: { ...addressEvidence, components: { road: 1, house_number: {} } },
+    }),
+  ).toEqual(row);
 });

@@ -1,4 +1,3 @@
-import { getOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
 import {
   type IntegrationContext,
   isStadiaValhalla,
@@ -45,8 +44,7 @@ export function setup(ctx: IntegrationContext): void {
     withRoutingContributors(
       {
         ...createValhallaService(ctx.http, () => settings),
-        getCoverage: () =>
-          endpoint.source === "service" ? getOsmQueryEngineState().extractCoverage : undefined,
+        ...(endpoint.source === "service" && { managedValhallaEndpoint: endpoint.url }),
       },
       () => resolveIntegrationContributors(ctx, valhallaSourceIds(settings.url)),
     ),

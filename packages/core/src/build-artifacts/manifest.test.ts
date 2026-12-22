@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   artifactFingerprint,
+  bindBuildBoundaries,
   buildRecordSchema,
   osmBuildSource,
   osrmTransferMetadata,
@@ -82,4 +83,31 @@ describe("manifest shape and immutable content identity", () => {
       ).schemaVersion,
     ).toBe(2);
   });
+});
+
+it("accepts bare v2 records and binds optional geometry to exact sources and archive", () => {
+  const polygon = {
+    outer: [
+      [
+        [1, 0],
+        [4, 0],
+        [4, 2],
+        [1, 0],
+      ],
+    ] as [number, number][][],
+    exclusions: [],
+  };
+  const coverage = bindBuildBoundaries(manifest, [polygon]);
+  const bundle = { ...manifest, coverage };
+  expect(parseBundleManifest(JSON.stringify(bundle)).coverage).toEqual(coverage);
+  expect(parseBundleManifest(JSON.stringify(manifest)).coverage).toBeUndefined();
+  const files = [{ path: "osrm-graph/x", sizeBytes: 3, sha256: "f".repeat(64) }];
+  for (const change of [
+    { sourceFingerprints: [{ id: "pbf", sha256: "e".repeat(64), sizeBytes: 4 }] },
+    { coverage: { ...coverage, version: 2 } },
+    { coverage: { ...coverage, generation: "foreign" } },
+    { coverage: { ...coverage, polygons: [] } },
+    { files, artifactFingerprint: artifactFingerprint(files) },
+  ])
+    expect(() => parseBundleManifest(JSON.stringify({ ...bundle, ...change }))).toThrow();
 });

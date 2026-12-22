@@ -7,20 +7,16 @@
  * an argument: signing comes from the Keychain and from Xcode-managed profiles,
  * so nothing sensitive lands in shell history or a process listing.
  *
- * The archive is written into the ignored dist directory for this version, not
- * into a "latest" folder — `verify-artifact` reads the exact path from
- * `version.json`, and "latest" is how the wrong build gets uploaded.
  */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { distDir, mobileRoot, readVersion } from "./context.ts";
+import { beginBuild } from "./build-receipt.ts";
+import { mobileRoot } from "./context.ts";
 
-const version = readVersion();
-const output = distDir(version);
-mkdirSync(output, { recursive: true });
-
+const build = await beginBuild("ipa", "candidate");
+const output = `${build.output}.export`;
 const workspace = resolve(mobileRoot, "ios");
 if (!existsSync(workspace)) {
   console.error("[release:ios] no generated iOS project; run `pnpm mobile:prebuild:check` first");
@@ -29,11 +25,11 @@ if (!existsSync(workspace)) {
 
 const schemeIndex = process.argv.indexOf("--scheme");
 const scheme = schemeIndex >= 0 ? process.argv[schemeIndex + 1] : "OpenMapX";
-if (!scheme) {
+if (!scheme || !/^[a-zA-Z0-9 _-]+$/.test(scheme)) {
   console.error("[release:ios] --scheme needs a scheme name");
   process.exit(1);
 }
-const archivePath = resolve(output, `${scheme}.xcarchive`);
+const archivePath = `${build.output}.xcarchive`;
 
 function run(command: string, args: string[]): void {
   console.log(`[release:ios] ${command} ${args.slice(0, 4).join(" ")}…`);
@@ -68,6 +64,7 @@ run("xcodebuild", [
   resolve(mobileRoot, "release/ExportOptions.app-store-connect.plist"),
 ]);
 
-console.log(`\n[release:ios] archive and IPA in ${output}`);
-console.log("[release:ios] validate and upload through Xcode Organizer or Transporter.");
-console.log("[release:ios] nothing has been uploaded; that step is deliberately manual.");
+const files = readdirSync(output).filter((file) => file.endsWith(".ipa"));
+if (files.length !== 1 || !files[0]) throw new Error("Expected one exported IPA");
+await build.finish(resolve(output, files[0]));
+console.log("[release:ios] archive", archivePath);

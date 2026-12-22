@@ -2,6 +2,19 @@ import { itemAt } from "@openmapx/core/item-at";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+vi.mock("../../integration-host", () => ({
+  getAllIntegrations: () => [
+    {
+      enabled: true,
+      manifest: {
+        dataSources: [
+          { sourceId: "file", commercialUse: "yes" },
+          { sourceId: "openstreetmap", commercialUse: "yes" },
+        ],
+      },
+    },
+  ],
+}));
 vi.mock("../../utils/require-auth.js", () => ({
   requireAuthHook: vi.fn(async () => {}),
   getUserId: vi.fn(() => "user-1"),
@@ -18,9 +31,14 @@ const placeRows: Array<Record<string, unknown>> = [
     address: "Pariser Platz",
     lat: 52.5163,
     lng: 13.3777,
-    placeId: "p-1",
+    placeId: "osm:node/1",
     note: "Meet here",
-    fieldContributors: { lat: [{ sourceId: "file", name: "Original source" }], lng: [] },
+    fieldContributors: {
+      name: [{ sourceId: "file", name: "Original source" }],
+      address: [{ sourceId: "file", name: "Original source" }],
+      lat: [{ sourceId: "file", name: "Original source" }],
+      lng: [],
+    },
     sortOrder: 0,
     createdAt: new Date(),
   },

@@ -17,7 +17,9 @@ In **Admin → Integrations**, open `routing-valhalla`, `routing-osrm` or `routi
 
 **Routing → Configuration → Provider order** defaults to BRouter, Valhalla, then OSRM. Keep only the engines you want to receive coordinates and route preferences. An empty selection disables routing. OpenMapX skips incompatible engines. A valid no-route answer ends the search even when the engine's coverage is unknown. The public OSRM demo is disabled.
 
-For managed Valhalla and OSRM, OpenMapX checks the [current extract boundary](./osm-data-queries.md#coverage-of-the-local-extract). Keep the road graph and the extract in the OSM data directory in sync. The API checks the recorded boundary every ten minutes. It cannot verify which graph a running engine loaded. Custom endpoints and engines without a known boundary keep their usual order.
+Managed Valhalla can confirm which graph it has loaded. OpenMapX matches that graph to the [boundaries of its exact build inputs](./osm-data-queries.md#coverage-of-the-local-extract). Downloading or linking a different region leaves the running graph's coverage unchanged. During verification or when a boundary is missing, OpenMapX asks the local engine as usual.
+
+OSRM cannot confirm its loaded graph. If OSRM can handle the requested mode and options, OpenMapX tries it locally and **blocks automatic geographic backup**, even when Valhalla reports a gap. The same applies to BRouter, custom endpoints and other engines without verified serving data. An explicitly enabled outage backup still needs a qualifying failure.
 
 OpenMapX checks the waypoints and straight lines between consecutive stops. If any part leaves the extract, another compatible engine gets priority. A route from an engine with partial coverage carries `partial: "area"`. Results from an engine wholly outside the requested area are skipped. [Navigation alerts, junctions and landmarks](./osm-data-queries.md#engine-order-and-public-requests) use an independent OSM query service.
 
@@ -27,7 +29,7 @@ For basic driving, cycling or walking directions, open **Valhalla Routing → Co
 
 - `off` keeps hosted directions disabled.
 - `primary` sends compatible requests directly to overpass.ch.
-- `coverage` allows a transfer when a fresh extract boundary establishes a coverage gap.
+- `coverage` allows a transfer only when every compatible local engine confirms a gap. OpenMapX checks the serving graph again before sending coordinates. If the graph changes, repeat the request to use the new data.
 - `outage` allows a transfer after temporary local failures such as timeouts or server errors.
 - `coverage-and-outage` permits both reasons. A refusal, cancellation or exhausted budget does not authorize a transfer.
 
@@ -74,7 +76,7 @@ curl -fsS http://127.0.0.1:8002/route \
   -d '{"locations":[{"lat":52.52,"lon":13.405},{"lat":48.137,"lon":11.575}],"costing":"auto"}'
 ```
 
-Look for `current` under `openmapx_osm.state` and the expected streets and route summary under `trip`. A status response alone cannot confirm routing. For other modes try `bicycle` or `pedestrian` with closer points. The bundled configuration limits driving to 5,000 km and 20 locations, cycling to 500 km and walking to 250 km.
+Look for `current` under `openmapx_osm.state` and the expected streets and route summary under `trip`. For geographic backup, also look for `openmapx_osm.coverage` after the archive check finishes. If it stays absent, verify that each linked input has a matching download record with a boundary and rebuild the graph. External archives and older builds without this evidence stay usable locally. A status response alone cannot confirm routing. For other modes try `bicycle` or `pedestrian` with closer points. The bundled configuration limits driving to 5,000 km and 20 locations, cycling to 500 km and walking to 250 km.
 
 If a build stops or its reply is lost, check `openmapx control status`, the builder container and the last attempt shown by `openmapx data activate-valhalla`. Follow [operation recovery](../developer/build-artifacts-control.md#operator-exit) for an unresolved claim. A recorded `building` phase can outlive the builder. After a failure before publication, a previous complete graph can still start. An interruption during `publishing` can leave incomplete files. Keep the service stopped until you have reconciled the outcome and rebuilt or restored a complete graph. A `completed` attempt still needs the checks above. A restored file can have a different identity, so recheck the inputs and rebuild if the receipt no longer matches.
 

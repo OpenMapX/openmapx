@@ -38,7 +38,28 @@ final class ArchiveStoreTests: XCTestCase {
     XCTAssertEqual(instanceValues.isExcludedFromBackup, true)
   }
 
+  private var validRecord: String {
+    "{\"id\":\"\(packageId)\",\"manifest\":{\"schemaVersion\":2,\"packageId\":\"\(packageId)\"}}"
+  }
+
+  private func revision() throws -> String {
+    try XCTUnwrap(store.getPackage(instanceKey: instanceA, packageId: packageId)["revision"] as? String)
+  }
+
+  func testStaleDeletionPreservesActiveDownloadAndOtherEntries() throws {
+    _ = try store.putPackage(instanceKey: instanceA, packageId: packageId, recordJson: validRecord)
+    _ = try store.putPackage(instanceKey: instanceB, packageId: packageId, recordJson: validRecord)
+    let stale = try revision()
+    _ = try store.appendArchive(instanceKey: instanceA, packageId: packageId, base64Data: "YQ==", expectedByteLength: 1, revision: stale)
+    XCTAssertThrowsError(try store.deletePackage(instanceKey: instanceA, packageId: packageId, revision: stale))
+    XCTAssertEqual(try store.listPackages(instanceKey: instanceA).first?["partialBytes"] as? Int64, 1)
+    _ = try store.deletePackage(instanceKey: instanceA, packageId: packageId, revision: revision())
+    XCTAssertTrue(try store.listPackages(instanceKey: instanceA).isEmpty)
+    XCTAssertEqual(try store.listPackages(instanceKey: instanceB).count, 1)
+  }
+
   func testAppendReadTruncateFinalizeAndVerify() throws {
+    _ = try store.putPackage(instanceKey: instanceA, packageId: packageId, recordJson: validRecord)
     let payload = Data((0..<40_000).map { UInt8($0 & 0xff) })
     let chunk1 = payload.subdata(in: 0..<24_576)
     let chunk2 = payload.subdata(in: 24_576..<40_000)
@@ -47,7 +68,7 @@ final class ArchiveStoreTests: XCTestCase {
       instanceKey: instanceA,
       packageId: packageId,
       base64Data: chunk1.base64EncodedString(),
-      expectedByteLength: chunk1.count
+      expectedByteLength: chunk1.count, revision: revision()
     )
     XCTAssertEqual(w1["byteLength"] as? Int64, 24_576)
 
@@ -55,7 +76,7 @@ final class ArchiveStoreTests: XCTestCase {
       instanceKey: instanceA,
       packageId: packageId,
       base64Data: chunk2.base64EncodedString(),
-      expectedByteLength: chunk2.count
+      expectedByteLength: chunk2.count, revision: revision()
     )
     XCTAssertEqual(w2["byteLength"] as? Int64, 40_000)
 
@@ -65,7 +86,7 @@ final class ArchiveStoreTests: XCTestCase {
       packageId: packageId,
       stage: "partial",
       offset: 24_500,
-      length: 200
+      length: 200, revision: revision()
     )
     XCTAssertEqual(r1["byteLength"] as? Int, 200)
     XCTAssertEqual(Data(base64Encoded: r1["data"] as! String), payload.subdata(in: 24_500..<24_700))
@@ -76,7 +97,7 @@ final class ArchiveStoreTests: XCTestCase {
       instanceKey: instanceA,
       packageId: packageId,
       expectedSha256: expectedHash,
-      expectedByteLength: Int64(payload.count)
+      expectedByteLength: Int64(payload.count), revision: revision()
     )
     XCTAssertEqual(finalized["sha256"] as? String, expectedHash)
     XCTAssertEqual(finalized["byteLength"] as? Int64, Int64(payload.count))
@@ -92,12 +113,13 @@ final class ArchiveStoreTests: XCTestCase {
       instanceKey: instanceA,
       packageId: packageId,
       expectedSha256: expectedHash,
-      expectedByteLength: Int64(payload.count)
+      expectedByteLength: Int64(payload.count), revision: revision()
     )
     XCTAssertEqual(verified["ok"] as? Bool, true)
   }
 
   func testCorruptFinalizeAndVerifyRejectTruncatedAndBitFlipped() throws {
+    _ = try store.putPackage(instanceKey: instanceA, packageId: packageId, recordJson: validRecord)
     let payload = Data("hello offline archive".utf8)
     let expectedHash = sha256Hex(payload)
 
@@ -106,14 +128,14 @@ final class ArchiveStoreTests: XCTestCase {
       instanceKey: instanceA,
       packageId: packageId,
       base64Data: payload.base64EncodedString(),
-      expectedByteLength: payload.count
+      expectedByteLength: payload.count, revision: revision()
     )
     XCTAssertThrowsError(
       try store.finalizeArchive(
         instanceKey: instanceA,
         packageId: packageId,
         expectedSha256: String(repeating: "0", count: 64),
-        expectedByteLength: Int64(payload.count)
+        expectedByteLength: Int64(payload.count), revision: revision()
       )
     ) { error in
       XCTAssertEqual(error as? ArchiveStoreError, .checksumMismatch)
@@ -129,13 +151,13 @@ final class ArchiveStoreTests: XCTestCase {
       instanceKey: instanceA,
       packageId: packageId,
       base64Data: payload.base64EncodedString(),
-      expectedByteLength: payload.count
+      expectedByteLength: payload.count, revision: revision()
     )
     _ = try store.finalizeArchive(
       instanceKey: instanceA,
       packageId: packageId,
       expectedSha256: expectedHash,
-      expectedByteLength: Int64(payload.count)
+      expectedByteLength: Int64(payload.count), revision: revision()
     )
     let readyFile = tempDir.appendingPathComponent("\(instanceA)/packages/\(packageId).pmtiles")
     var mutated = try Data(contentsOf: readyFile)
@@ -146,7 +168,7 @@ final class ArchiveStoreTests: XCTestCase {
       instanceKey: instanceA,
       packageId: packageId,
       expectedSha256: expectedHash,
-      expectedByteLength: Int64(payload.count)
+      expectedByteLength: Int64(payload.count), revision: revision()
     )
     XCTAssertEqual(bitFlipCheck["ok"] as? Bool, false)
     XCTAssertEqual(bitFlipCheck["reason"] as? String, "checksum-mismatch")
@@ -157,13 +179,13 @@ final class ArchiveStoreTests: XCTestCase {
       instanceKey: instanceA,
       packageId: packageId,
       base64Data: payload.base64EncodedString(),
-      expectedByteLength: payload.count
+      expectedByteLength: payload.count, revision: revision()
     )
     _ = try store.finalizeArchive(
       instanceKey: instanceA,
       packageId: packageId,
       expectedSha256: expectedHash,
-      expectedByteLength: Int64(payload.count)
+      expectedByteLength: Int64(payload.count), revision: revision()
     )
     try payload.prefix(5).write(to: readyFile)
 
@@ -171,7 +193,7 @@ final class ArchiveStoreTests: XCTestCase {
       instanceKey: instanceA,
       packageId: packageId,
       expectedSha256: expectedHash,
-      expectedByteLength: Int64(payload.count)
+      expectedByteLength: Int64(payload.count), revision: revision()
     )
     XCTAssertEqual(truncatedCheck["ok"] as? Bool, false)
     XCTAssertEqual(truncatedCheck["reason"] as? String, "size-mismatch")
@@ -246,6 +268,50 @@ final class ArchiveStoreTests: XCTestCase {
       try store.readGlyph(instanceKey: instanceA, version: "glyphs-v1", assetKey: assetKey, offset: 0)["exists"] as? Bool,
       false
     )
+  }
+
+  func testDiscoverUnparseableEntriesAndGuardBytes() throws {
+    let dir = tempDir.appendingPathComponent("\(instanceA)/packages")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let ready = dir.appendingPathComponent("\(packageId).pmtiles")
+    let partial = dir.appendingPathComponent("\(packageId).pmtiles.part")
+    let record = dir.appendingPathComponent("\(packageId).json")
+    let payload = Data([1, 2, 3])
+    try payload.write(to: partial)
+    let other = "omp2-" + String(repeating: "2", count: 64)
+    try Data("readable".utf8).write(to: dir.appendingPathComponent("\(other).json"))
+    try Data().write(to: dir.appendingPathComponent("bad.json"))
+    let link = dir.appendingPathComponent("omp2-\(instanceB).pmtiles")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: partial)
+    let list = try store.listPackages(instanceKey: instanceA)
+    XCTAssertEqual(list.count, 2)
+    XCTAssertEqual(list.first?["partialBytes"] as? Int64, 3)
+    try payload.write(to: ready)
+    let future = Data("{\"id\":\"\(packageId)\",\"manifest\":{\"schemaVersion\":3,\"packageId\":\"\(packageId)\"}}".utf8)
+    for data in [Data(), Data([0xff]), Data(count: 65537), future] {
+      try data.write(to: record)
+      let entries = try store.listPackages(instanceKey: instanceA)
+      XCTAssertEqual(entries.count, 2)
+      XCTAssertEqual(entries.first?["readyBytes"] as? Int64, 3)
+      if data != future { XCTAssertEqual(entries.first?["unreadable"] as? Bool, true) }
+      XCTAssertThrowsError(try store.putPackage(instanceKey: instanceA, packageId: packageId, recordJson: "{}"))
+      XCTAssertThrowsError(try store.truncateArchive(instanceKey: instanceA, packageId: packageId, size: 0))
+      XCTAssertThrowsError(try store.appendArchive(instanceKey: instanceA, packageId: packageId, base64Data: "YQ==", expectedByteLength: 1))
+      XCTAssertThrowsError(try store.finalizeArchive(instanceKey: instanceA, packageId: packageId, expectedSha256: sha256Hex(payload), expectedByteLength: 3))
+      XCTAssertThrowsError(try store.verifyArchive(instanceKey: instanceA, packageId: packageId, expectedSha256: instanceB, expectedByteLength: 3))
+      XCTAssertEqual(try Data(contentsOf: partial), payload)
+      XCTAssertEqual(try Data(contentsOf: ready), payload)
+      XCTAssertEqual(try Data(contentsOf: record), data)
+    }
+  }
+
+  func testOverflowIsReported() throws {
+    let dir = tempDir.appendingPathComponent("\(instanceA)/packages")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    for index in 0...256 {
+      try Data().write(to: dir.appendingPathComponent(String(format: "omp2-%064x.json", index)))
+    }
+    XCTAssertThrowsError(try store.listPackages(instanceKey: instanceA))
   }
 
   func testRejectsTraversalIdentifiers() {

@@ -1,12 +1,17 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { validateOfflineMapPackageManifest } from "@openmapx/core";
-import { ARCHIVE_CHUNK_BYTES, type ArchiveStage } from "@openmapx/core/navigation";
+import {
+  ARCHIVE_CHUNK_BYTES,
+  type ArchiveStage,
+  type ArchiveUnavailable,
+} from "@openmapx/core/navigation";
 import { type BridgeClient, BridgeError, NativeCommandError } from "../mobile/bridgeClient";
 import { waitForShellArchiveBridge } from "../mobile/nativeArchiveBridge";
 import { validateLocalPmtilesArchive } from "./pmtilesReader";
 import type {
   OfflineArchiveFile,
+  OfflinePackageEntry,
   OfflinePackageRecord,
   OfflinePackageStorage,
   OfflinePackageStorageEstimate,
@@ -213,13 +218,13 @@ class NativeOfflineArchiveFile implements OfflineArchiveFile {
 export class NativeOfflinePackageStorage implements OfflinePackageStorage {
   private readonly getClient: ClientProvider;
   private readonly readOnly: boolean;
-  private readonly onCorrupt: (packageId: string) => void;
+  private readonly onCorrupt: (packageId: string, reason?: ArchiveUnavailable["state"]) => void;
 
   constructor(
     options: {
       readOnly?: boolean;
       getClient?: ClientProvider;
-      onCorrupt?: (packageId: string) => void;
+      onCorrupt?: (packageId: string, reason?: ArchiveUnavailable["state"]) => void;
     } = {},
   ) {
     this.readOnly = options.readOnly ?? false;
@@ -227,15 +232,27 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
     this.onCorrupt = options.onCorrupt ?? dispatchOfflinePackageChanged;
   }
 
-  async list(): Promise<OfflinePackageRecord[]> {
+  async list(): Promise<OfflinePackageEntry[]> {
     const entries = await archiveRequest(this.getClient, async (client) => {
       const reply = await client.request("archive.list", {});
       if (reply.type !== "archive.listed") throw new Error("unexpected native archive reply");
       return reply.payload.records;
     });
 
-    const reconciled: OfflinePackageRecord[] = [];
+    const reconciled: OfflinePackageEntry[] = [];
     for (const entry of entries) {
+      if ("state" in entry) {
+        reconciled.push({
+          id: entry.packageId,
+          name: entry.packageId,
+          updatedAt: 0,
+          status: "unsupported",
+          unavailable: entry,
+          bytesReceived: (entry.readyBytes ?? 0) + (entry.partialBytes ?? 0),
+        });
+        if (this.readOnly) this.onCorrupt(entry.packageId, entry.state);
+        continue;
+      }
       let record: OfflinePackageRecord;
       try {
         validateOfflineMapPackageManifest(entry.record.manifest);
@@ -257,7 +274,7 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
             lastError: { code: "ARCHIVE_MISSING", message: ARCHIVE_MISSING_MESSAGE },
           };
           if (this.readOnly) this.onCorrupt(record.id);
-          else await this.put(next);
+          else await this.put(next, record.updatedAt);
           reconciled.push(next);
           continue;
         }
@@ -271,7 +288,7 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
             lastError: { code: "ARCHIVE_CORRUPT", message: ARCHIVE_CORRUPT_MESSAGE },
           };
           if (this.readOnly) this.onCorrupt(record.id);
-          else await this.put(next);
+          else await this.put(next, record.updatedAt);
           reconciled.push(next);
           continue;
         }
@@ -288,6 +305,7 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
       if (reply.type !== "archive.record") throw new Error("unexpected native archive reply");
       return reply.payload;
     });
+    if ("state" in result) throw new Error("Unsupported offline package record");
     if (!result.record) return undefined;
     try {
       validateOfflineMapPackageManifest(result.record.manifest);
@@ -321,11 +339,12 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
       downloadedAt: now,
       updatedAt: now,
     };
-    if (!this.readOnly) await this.put(ready);
+    if (!this.readOnly) await this.put(ready, record.updatedAt);
     return ready;
   }
 
-  async put(record: OfflinePackageRecord): Promise<void> {
+  async put(record: OfflinePackageRecord, reconcileFrom?: number): Promise<void> {
+    if (this.readOnly) throw new Error("Offline archive is read-only");
     assertPackageId(record.id);
     validateOfflineMapPackageManifest(record.manifest);
     if (record.id !== record.manifest.packageId) {
@@ -334,19 +353,34 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
     await archiveRequest(this.getClient, async (client) => {
       const reply = await client.request(
         "archive.put",
-        { record },
+        { record, reconcileFrom },
         { timeoutMs: WRITE_TIMEOUT_MS },
       );
       if (reply.type !== "archive.ok") throw new Error("unexpected native archive reply");
     });
   }
 
-  async delete(packageId: string): Promise<void> {
+  async delete(packageId: string, unavailable?: ArchiveUnavailable): Promise<void> {
+    if (this.readOnly) throw new Error("Offline archive is read-only");
     assertPackageId(packageId);
     await archiveRequest(this.getClient, async (client) => {
+      const current = await client.request("archive.get", { packageId });
+      if (current.type !== "archive.record") throw new Error("unexpected native archive reply");
+      const entry = current.payload;
+      if ("state" in entry) {
+        if (
+          !unavailable ||
+          unavailable.packageId !== packageId ||
+          entry.packageId !== packageId ||
+          unavailable.state !== entry.state ||
+          unavailable.readyBytes !== entry.readyBytes ||
+          unavailable.partialBytes !== entry.partialBytes
+        )
+          throw new Error("Unsupported offline package record");
+      } else if (unavailable) throw new Error("Offline package changed");
       const reply = await client.request(
         "archive.delete",
-        { packageId },
+        unavailable ? { packageId, unavailable } : { packageId },
         { timeoutMs: WRITE_TIMEOUT_MS },
       );
       if (reply.type !== "archive.ok") throw new Error("unexpected native archive reply");
@@ -354,11 +388,13 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
   }
 
   async openPartial(packageId: string): Promise<OfflineArchiveFile> {
+    if (this.readOnly) throw new Error("Offline archive is read-only");
     assertPackageId(packageId);
     return new NativeOfflineArchiveFile(this.getClient, packageId, "partial");
   }
 
   async finalize(packageId: string): Promise<void> {
+    if (this.readOnly) throw new Error("Offline archive is read-only");
     assertPackageId(packageId);
     await archiveRequest(this.getClient, async (client) => {
       const reply = await client.request(
@@ -441,7 +477,7 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
         message: code === "ARCHIVE_MISSING" ? ARCHIVE_MISSING_MESSAGE : ARCHIVE_CORRUPT_MESSAGE,
       },
     };
-    if (!this.readOnly) await this.put(next).catch(() => {});
+    if (!this.readOnly) await this.put(next, record.updatedAt).catch(() => {});
     this.onCorrupt(record.id);
     return next;
   }

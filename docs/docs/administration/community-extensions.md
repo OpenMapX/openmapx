@@ -54,6 +54,8 @@ You can route without OpenConditions. If no other provider supplies road conditi
 
 For local data, leave `remoteEndpoint` empty. A fresh install starts ingest and contributions unless you skip them.
 
+**Choose feeds before installing.** An empty **Feeds this process polls** setting selects all feeds. The OpenMapX street region does not limit this selection. To restrict ingestion, set `SERVICE_OPENCONDITIONS_INGEST_OPENCONDITIONS_INGEST_FEEDS` in the private `infra/docker/.env` file before starting ingest. Use a comma-separated list of feed IDs from the selected OpenConditions version. Check access conditions, credentials and coverage for each. An unmatched name prevents startup.
+
 1. Run `openmapx ext preview openconditions` on the host. Review the server and browser code, database grants, networks and any credentials shared between components.
 2. Set `instanceId` to a stable identifier for this installation. **Keep it unchanged once recorded.** OpenMapX provisions shared secrets and database access. Leave those values under extension management.
 3. Follow the [CLI example](#use-the-cli), then check that the command succeeded. Expect `openconditions-ingest` and `openconditions-contributions-api` to start and the `openconditions` and `crowd-reports` integrations to load.
@@ -61,6 +63,10 @@ For local data, leave `remoteEndpoint` empty. A fresh install starts ingest and 
 5. Enable heavy ingestion or federation only if you intend to run those optional services. For traffic-flow tiles also configure [Martin](../guides/map-tiles.md#martin-overlays). Without a flow tile provider, Martin can be healthy while the layer stays empty.
 
 The host refreshes a running Data Manager when an extension changes a road conditions endpoint or credential. Wait for the command to finish before starting a data job. If it stops early, [recover the extension](#preview-admission-and-failures).
+
+### Approve a fixed data source
+
+For an installed integration that declares a fixed data source, ask the author for its [operation declaration](../developer/building-an-external-extension.md#approve-a-static-source). Check the installed version, source, public HTTPS address, paths and parameters before adding it to **Remote extension operations** in **Admin → Settings**. Save, then review and select the corresponding query under **Approved source IDs**. Each integration can use one such source. Changing the installation or configuration requires a new review.
 
 ### Read public data from another server
 
@@ -83,6 +89,90 @@ openmapx ext install openconditions \
   --skip-service openconditions-contributions-api \
   --set remoteEndpoint=https://conditions.example.org/api
 ```
+
+In **Admin → Settings**, save the following JSON in **Remote extension operations** for the installed OpenConditions extension version `0.12.0`. Use the extension version shown by the host. The remote URL must be a public HTTPS address without credentials, query parameters or a fragment. Keep any path prefix such as `/api`. Never enter a token here.
+
+```json
+[
+  {
+    "schemaVersion": 1,
+    "extensionId": "openconditions",
+    "integrationId": "openconditions",
+    "version": "0.12.0",
+    "setting": "remoteEndpoint",
+    "operations": [
+      { "purpose": "discover", "path": "/sources", "query": {} },
+      { "purpose": "health", "path": "/status", "query": {} },
+      { "purpose": "health", "path": "/feeds/status", "query": {} },
+      { "purpose": "health", "path": "/coverage", "query": {} },
+      {
+        "purpose": "query",
+        "path": "/features",
+        "query": {
+          "bbox": "bbox",
+          "kind": "list",
+          "canonical": "integer",
+          "expand": "list",
+          "limit": "integer",
+          "cursor": "cursor"
+        }
+      },
+      { "purpose": "query", "path": "/features/:id", "query": { "expand": "list" } },
+      {
+        "purpose": "query",
+        "path": "/situations",
+        "query": {
+          "bbox": "bbox",
+          "limit": "integer",
+          "kind": "list",
+          "excludeKind": "list",
+          "type": "list",
+          "subtype": "list",
+          "minSeverity": "list",
+          "horizonDays": "integer",
+          "cursor": "cursor",
+          "domain": "list",
+          "simplify": "number",
+          "from": "time",
+          "to": "time"
+        }
+      },
+      { "purpose": "query", "path": "/situations/:id", "query": {} },
+      {
+        "purpose": "query",
+        "path": "/observations/latest",
+        "query": {
+          "bbox": "bbox",
+          "property": "list",
+          "since": "time",
+          "source": "list",
+          "minConfidence": "list",
+          "cursor": "cursor",
+          "limit": "integer"
+        }
+      },
+      {
+        "purpose": "query",
+        "path": "/observations/grid",
+        "query": {
+          "bbox": "bbox",
+          "property": "list",
+          "cellDeg": "number",
+          "since": "time",
+          "source": "list",
+          "minConfidence": "list"
+        }
+      },
+      { "purpose": "query", "path": "/segments.geojson", "query": { "bbox": "bbox" } },
+      { "purpose": "query", "path": "/segments/conditions.json", "query": { "bbox": "bbox" } }
+    ]
+  }
+]
+```
+
+Saving the declaration grants no access. Review the server, path prefix and operations under **Approved source IDs**. Select `remote.openconditions.discover` for the source catalogue and save. If **Local queries only** is on, review all recipients before turning it off separately. Wait for the extension to retry discovery, then refresh Settings. Approve `remote.openconditions.query` only if you want to send map areas, filters and record identifiers to this server. Approve `remote.openconditions.health` separately to allow status checks. The published sources supply attribution and remain subject to the data use policy. They receive no automatic network permission.
+
+After an extension or configuration update, check the installed version and review the new operations and destination again. A change to the installation, endpoint or configuration invalidates the previous approvals. Remove the selections to stop requests, or save `[]` to remove all remote declarations. Restore a compatible declaration and repeat the review before resuming.
 
 Whenever you skip the contributions API, turn off `crowd-reports` in **Admin → Integrations**. Otherwise people can try to submit reports that cannot reach the local service. The remote API provides observations only. Report submission, federation, Data Manager traffic feeds and Martin flow tiles require local services.
 

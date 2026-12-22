@@ -1,5 +1,6 @@
 import type { DirectionsResult, TravelMode } from "@openmapx/core";
 import { type CoverageAnswer, relateRouteCoverage } from "@openmapx/core/coverage";
+import type { ActiveCoverage } from "@openmapx/core/utils/osm-query-state";
 import {
   captureResultContributors,
   collectOrderedProviders,
@@ -17,6 +18,7 @@ import { createRoutingProviderAdmission } from "./provider-admission.js";
 export interface ResolvedProvider {
   provider: RoutingProvider;
   coverage?: CoverageAnswer;
+  observation?: Extract<ActiveCoverage, { state: "verified" }>;
   partial?: boolean;
   integrationId: string;
   hostedMode?: unknown;
@@ -32,7 +34,8 @@ export function routingChainFor(
 ): ResolvedProvider[] {
   return orderByCoverage(
     chain,
-    (entry) => relateRouteCoverage(entry.provider.getCoverage?.(), waypoints),
+    (entry) =>
+      relateRouteCoverage(entry.observation?.polygons ?? entry.provider.getCoverage?.(), waypoints),
     ({ integrationId }, error) => {
       ctx.metricsRecorder?.recordProviderCall(
         { providerId: integrationId, method: "getCoverage", outcome: "error" },

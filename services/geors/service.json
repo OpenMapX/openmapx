@@ -13,12 +13,11 @@
     "operatorInstructions": null
   },
   "container": {
-    "image": "rust",
-    "tag": "1.100.1-slim-bookworm",
-    "digest": "sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "image": "ghcr.io/openmapx/geors",
+    "tag": "0.1.0",
+    "digest": "sha256:fcdc6c357071debab484a467115ba224a3470b334eb038393d08d254720480f4",
     "expose": [2322],
     "user": "${UID:?UID must be set, run openmapx compose render}:${GID:?GID must be set, run openmapx compose render}",
-    "entrypoint": ["/bin/bash", "/engine/start.sh"],
     "memory": "6g",
     "restart": "unless-stopped",
     "capDrop": ["ALL"],
@@ -39,26 +38,6 @@
   },
   "provides": ["geocoder"],
   "bindMounts": [
-    {
-      "source": "engine/start.sh",
-      "target": "/engine/start.sh",
-      "readOnly": true
-    },
-    {
-      "source": "engine/Cargo.toml",
-      "target": "/engine/Cargo.toml",
-      "readOnly": true
-    },
-    {
-      "source": "engine/Cargo.lock",
-      "target": "/engine/Cargo.lock",
-      "readOnly": true
-    },
-    {
-      "source": "engine/src",
-      "target": "/engine/src",
-      "readOnly": true
-    },
     {
       "source": "@infra:data/.inputs/regol-server/osm-pbf",
       "target": "/osm",

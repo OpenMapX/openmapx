@@ -25,6 +25,7 @@ export function SearchCoverage(props: Props) {
   if (!search || (!search.tachyon && !search.online)) return null;
   let coverage = t("unknownAddressCoverage");
   let countries: string | undefined;
+  let regional = false;
   if (search.countries) {
     const names = new Intl.DisplayNames(locale, { type: "region" });
     const regions = search.countries
@@ -37,6 +38,7 @@ export function SearchCoverage(props: Props) {
       : regions.length > 4
         ? t("addressCountryCount", { count: regions.length })
         : t("addressCountries", { countries: regions.join(", ") });
+    regional = regions.length > 0;
     if (regions.length > 4) countries = regions.join(", ");
     if (regions.length && search.towns) coverage += ` · ${t("worldTowns")}`;
   }
@@ -51,6 +53,11 @@ export function SearchCoverage(props: Props) {
             </details>
           ) : (
             coverage
+          )}
+          {regional && (
+            <Box component="span" sx={{ display: "block" }}>
+              {t("regionalResultsHint")}
+            </Box>
           )}
         </Typography>
       )}

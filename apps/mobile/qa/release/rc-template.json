@@ -1,12 +1,21 @@
 {
-  "$comment": "Copy this, fill it in from an actual run, and commit it under qa/results/. Leave a scenario out rather than guessing at it: an empty slot is legible, and an invented 'pass' is not.",
+  "$comment": "Remove this comment, replace every placeholder from the trusted receipt and the inspected artifact, and record only completed tests. For distribution add uploadSha256 and use the delivered package's own hash and signer.",
   "candidate": {
     "marketingVersion": "1.0.0",
     "buildNumber": "1",
     "artifactSha256": "0000000000000000000000000000000000000000000000000000000000000000",
-    "artifactPath": "dist/mobile/1.0.0/app-release.aab",
-    "sourceCommit": "0000000",
-    "webBuildId": null
+    "artifactPath": "dist/mobile/<commit>/android/1/aab/<attempt>/app-release.aab",
+    "sourceCommit": "0000000000000000000000000000000000000000",
+    "webBuildId": null,
+    "target": "candidate",
+    "kind": "aab",
+    "receiptSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "generatedNativeHash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "noticesSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "appId": "org.openmapx.app",
+    "origin": "https://openmapx.com",
+    "protocol": 5,
+    "signer": "0000000000000000000000000000000000000000000000000000000000000000"
   },
   "environment": {
     "platform": "android",
@@ -16,16 +25,54 @@
     "pageSizeKib": 16
   },
   "scenarios": [
-    { "id": "fresh-launch-no-prompt", "result": "pending-physical" },
-    { "id": "fixed-origin-load", "result": "pending-physical" },
-    { "id": "ground-start-to-snapshot", "result": "pending-physical" },
-    { "id": "transit-start-with-captures", "result": "pending-physical" },
-    { "id": "disclosure-grant", "result": "pending-physical" },
-    { "id": "disclosure-foreground-only", "result": "pending-physical" },
-    { "id": "offline-captured-continuation", "result": "pending-physical" },
-    { "id": "alight-alert-scheduled", "result": "pending-physical" },
-    { "id": "webview-recreation-reconcile", "result": "pending-physical" },
-    { "id": "end-navigation-cleanup", "result": "pending-physical" }
+    {
+      "id": "fresh-launch-no-prompt",
+      "result": "pending-physical"
+    },
+    {
+      "id": "fixed-origin-load",
+      "result": "pending-physical"
+    },
+    {
+      "id": "ground-start-to-snapshot",
+      "result": "pending-physical"
+    },
+    {
+      "id": "transit-start-with-captures",
+      "result": "pending-physical"
+    },
+    {
+      "id": "disclosure-grant",
+      "result": "pending-physical"
+    },
+    {
+      "id": "disclosure-foreground-only",
+      "result": "pending-physical"
+    },
+    {
+      "id": "offline-captured-continuation",
+      "result": "pending-physical"
+    },
+    {
+      "id": "alight-alert-scheduled",
+      "result": "pending-physical"
+    },
+    {
+      "id": "webview-recreation-reconcile",
+      "result": "pending-physical"
+    },
+    {
+      "id": "end-navigation-cleanup",
+      "result": "pending-physical"
+    },
+    {
+      "id": "offline-newer-archive-preserved",
+      "result": "pending-physical"
+    },
+    {
+      "id": "offline-delete-selected-archive",
+      "result": "pending-physical"
+    }
   ],
   "conclusion": {
     "verdict": "pass-with-pending-physical",

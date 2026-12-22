@@ -13,18 +13,18 @@ import {
   MAX_SHARES_PER_USER,
   MAX_SNAPSHOT_PLACES,
   ownerShareColumns,
-  parseStoredSnapshot,
+  projectPublicList,
+  projectPublicSnapshot,
   routeShareLabel,
   SHARE_SNAPSHOT_VERSION,
   toOwnerShare,
   toPublicListShare,
   toPublicRouteShare,
-  validateRouteShare,
 } from "../services/share-links";
 import { shareMintLimit, shareResolveLimit } from "../utils/rate-limit";
 import { getUserId, requireAuthHook } from "../utils/require-auth";
 import { declareRouteAuth } from "../utils/route-auth";
-import { capturePlace, PLACE_ORDER, restrictedSources } from "./saved";
+import { PLACE_ORDER } from "./saved";
 import { registerSharingRoute } from "./sharing-contract";
 
 /** Test hook: drop limiter buckets so injected requests never hit a stale 429. */
@@ -61,7 +61,11 @@ export const sharesRoute: FastifyPluginAsync = async (fastify) => {
       };
 
       if (share.mode === "snapshot") {
-        const stored = parseStoredSnapshot(share.targetType, share.snapshotVersion, share.snapshot);
+        const stored = await projectPublicSnapshot(
+          share.targetType,
+          share.snapshotVersion,
+          share.snapshot,
+        );
         if (!stored) throw gone();
         return sendPublic(
           stored.targetType === "route"
@@ -87,7 +91,9 @@ export const sharesRoute: FastifyPluginAsync = async (fastify) => {
         .limit(MAX_SNAPSHOT_PLACES + 1);
       // A live list can outgrow what a share shows; say so rather than cut silently.
       const truncated = places.length > MAX_SNAPSHOT_PLACES;
-      const snap = listSnapshotFrom(list, places.slice(0, MAX_SNAPSHOT_PLACES));
+      const snap = await projectPublicList(
+        listSnapshotFrom(list, places.slice(0, MAX_SNAPSHOT_PLACES)),
+      );
       if (!snap) throw gone();
       return sendPublic({
         ...toPublicListShare("live", snap),
@@ -159,7 +165,7 @@ export const sharesRoute: FastifyPluginAsync = async (fastify) => {
                   `Lists over ${MAX_SNAPSHOT_PLACES} places cannot be shared as a snapshot`,
                 );
               }
-              snapshot = listSnapshotFrom(list, places);
+              snapshot = await projectPublicList(listSnapshotFrom(list, places));
               if (!snapshot) throw httpError(400, "Invalid list snapshot");
             }
             row = {
@@ -176,20 +182,13 @@ export const sharesRoute: FastifyPluginAsync = async (fastify) => {
               expiresAt,
             };
           } else {
-            const route = validateRouteShare(body.route);
-            if (!route) throw httpError(400, "Invalid route payload");
-            if (route.waypoints.some((stop) => stop.place)) {
-              const restricted = await restrictedSources();
-              for (const stop of route.waypoints) {
-                if (!stop.place) continue;
-                const captured = { ...stop.place, name: stop.label ?? "" };
-                if (!capturePlace(captured, restricted))
-                  throw httpError(400, "Invalid route place");
-                stop.place.placeId = captured.placeId;
-                stop.place.ids = captured.ids;
-                stop.label = captured.name || undefined;
-              }
-            }
+            const snapshot = await projectPublicSnapshot(
+              "route",
+              SHARE_SNAPSHOT_VERSION,
+              body.route,
+            );
+            if (snapshot?.targetType !== "route") throw httpError(400, "Invalid route payload");
+            const { route } = snapshot;
             row = {
               userId,
               tokenHash: hashShareToken(token),

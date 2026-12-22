@@ -108,14 +108,15 @@ export function geocodingCacheIdentity(ctx: HostIntegrationContext): string {
     .update(
       JSON.stringify(
         canonical({
-          version: 3,
+          version: 4,
+          permission: getOsmQueryEngineState().policyRevision?.(),
           chain: ctx.getProviderOrderFingerprint("geocoding"),
           config: owner?.config ?? ctx.config,
           providers,
           services,
           osmQueryEngines:
             getOsmQueryEngineState()
-              .engines.map((engine) => engine.serviceId)
+              .engines.map((engine) => JSON.stringify([engine.serviceId, engine.url]))
               .join(",") || "none",
         }),
       ),

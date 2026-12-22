@@ -13,6 +13,8 @@ import {
   archiveRecordEntrySchema,
   archiveSha256Schema,
   archiveStageSchema,
+  archiveStoredSchema,
+  archiveUnavailableSchema,
   archiveVerifyReasonSchema,
   decodedBase64ByteLength,
   MAX_ARCHIVE_BYTES,
@@ -78,8 +80,8 @@ const MAX_TEXT_LENGTH = 512;
  * installed app calls without a WebView (`nativeClientOperations` in the API
  * contracts). Raise both bounds when a schema there changes, too.
  */
-export const MOBILE_PROTOCOL_MIN = 4;
-export const MOBILE_PROTOCOL_MAX = 4;
+export const MOBILE_PROTOCOL_MIN = 5;
+export const MOBILE_PROTOCOL_MAX = 5;
 
 /**
  * The SHA-256 of the native client contract each protocol version speaks.
@@ -96,6 +98,8 @@ export const NATIVE_CLIENT_CONTRACT_DIGESTS: Readonly<Record<number, string>> = 
   3: "e335c56bf02b66c2a4bc86669e05932d63dd2d4ebb78d7c093a42d2bd8a1de96",
   // Native geocoding, transit refresh and captured stops retain credit evidence.
   4: "abe4f4495b63f2404cb330b739f8cd6f5ee04020f98d85cfa8fae9fad696bce8",
+  // The recoverable archive wire messages changed, the six native API operations did not.
+  5: "abe4f4495b63f2404cb330b739f8cd6f5ee04020f98d85cfa8fae9fad696bce8",
 });
 
 /**
@@ -605,8 +609,21 @@ const webToNativeStrict = z.discriminatedUnion("type", [
   ),
   envelope("archive.list", z.object({}).strict()),
   envelope("archive.get", z.object({ packageId: archivePackageIdSchema }).strict()),
-  envelope("archive.put", z.object({ record: archivePackageRecordSchema }).strict()),
-  envelope("archive.delete", z.object({ packageId: archivePackageIdSchema }).strict()),
+  envelope(
+    "archive.put",
+    z
+      .object({ record: archivePackageRecordSchema, reconcileFrom: safeInteger.optional() })
+      .strict(),
+  ),
+  envelope(
+    "archive.delete",
+    z
+      .strictObject({
+        packageId: archivePackageIdSchema,
+        unavailable: archiveUnavailableSchema.optional(),
+      })
+      .refine(({ packageId, unavailable }) => !unavailable || unavailable.packageId === packageId),
+  ),
   envelope(
     "archive.stat",
     z.object({ packageId: archivePackageIdSchema, stage: archiveStageSchema }).strict(),
@@ -880,14 +897,16 @@ const nativeToWebStrict = z.discriminatedUnion("type", [
   ),
   envelope(
     "archive.record",
-    z
-      .object({
-        record: archivePackageRecordSchema.nullable(),
-        readyBytes: safeInteger.max(MAX_ARCHIVE_BYTES).nullable(),
-        partialBytes: safeInteger.max(MAX_ARCHIVE_BYTES).nullable(),
+    z.union([
+      archiveStoredSchema.extend({ forMessageId: boundedId }),
+      archiveUnavailableSchema.extend({ forMessageId: boundedId }),
+      z.strictObject({
+        record: z.null(),
+        readyBytes: z.null(),
+        partialBytes: z.null(),
         forMessageId: boundedId,
-      })
-      .strict(),
+      }),
+    ]),
   ),
   envelope(
     "archive.status",

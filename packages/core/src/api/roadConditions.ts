@@ -39,6 +39,8 @@ export interface FetchRoadConditionsResult {
   ok: boolean;
   /** The server's reply cap left less severe situations out of `events`. */
   truncated?: true;
+  /** Some provider observations could not be included. */
+  partial?: true;
 }
 
 export interface RoadConditionFeature {
@@ -49,6 +51,7 @@ export interface RoadConditionFeature {
 interface RoadConditionFeatureCollection {
   features?: RoadConditionFeature[];
   truncated?: unknown;
+  partial?: unknown;
 }
 
 function str(v: unknown): string | undefined {
@@ -230,6 +233,7 @@ export async function fetchRoadConditionsWithStatus(
       events: (raw.features ?? [])
         .map(roadConditionFeatureToEvent)
         .filter((e): e is RoadConditionEvent => e !== null),
+      ...(raw.partial === true ? { partial: true as const } : {}),
       ...(raw.truncated === true ? { truncated: true as const } : {}),
     };
   } catch {

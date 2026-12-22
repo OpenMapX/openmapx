@@ -42,7 +42,12 @@ export interface ReleaseManifest {
   /** The hash `mobile:prebuild:check` computes for the normalized native tree. */
   generatedNativeHash: string | null;
   surfaces: { permissionsSha256: string; dataPracticesSha256: string };
-  publicSigning: { appleTeamId: string | null; playAppSigningSha256: string | null };
+  publicSigning: {
+    appleTeamId: string | null;
+    playAppSigningSha256: string | null;
+    uploadKeySha256?: string | null;
+    directKeySha256?: string | null;
+  };
   artifacts: ArtifactRecord[];
 }
 
@@ -68,7 +73,7 @@ export function buildReleaseManifest(input: BuildManifestInput): ReleaseManifest
   return {
     schemaVersion: 1,
     generatedAtMs: input.nowMs,
-    git: input.git,
+    git: { commit: input.git.commit, tag: input.git.tag, dirty: input.git.dirty },
     version: input.version,
     identity: input.identity,
     toolchains: input.toolchains,
@@ -120,6 +125,9 @@ export function findSecretsInManifest(manifest: ReleaseManifest): string[] {
 export function inputsMatch(a: ReleaseManifest, b: ReleaseManifest): boolean {
   return (
     a.git.commit === b.git.commit &&
+    JSON.stringify(a.identity) === JSON.stringify(b.identity) &&
+    JSON.stringify(a.publicSigning) === JSON.stringify(b.publicSigning) &&
+    JSON.stringify(a.toolchains) === JSON.stringify(b.toolchains) &&
     a.generatedNativeHash === b.generatedNativeHash &&
     a.surfaces.permissionsSha256 === b.surfaces.permissionsSha256 &&
     a.surfaces.dataPracticesSha256 === b.surfaces.dataPracticesSha256 &&

@@ -10,14 +10,111 @@
     "candidate": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["marketingVersion", "buildNumber", "artifactSha256", "sourceCommit"],
+      "required": [
+        "marketingVersion",
+        "buildNumber",
+        "artifactSha256",
+        "sourceCommit",
+        "target",
+        "kind",
+        "receiptSha256",
+        "generatedNativeHash",
+        "noticesSha256",
+        "appId",
+        "origin",
+        "protocol",
+        "signer"
+      ],
       "properties": {
-        "marketingVersion": { "type": "string" },
-        "buildNumber": { "type": "string" },
-        "artifactSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-        "artifactPath": { "type": "string" },
-        "sourceCommit": { "type": "string", "minLength": 7 },
-        "webBuildId": { "type": ["string", "null"] }
+        "marketingVersion": {
+          "type": "string"
+        },
+        "buildNumber": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*$"
+        },
+        "artifactSha256": {
+          "type": "string",
+          "pattern": "^(?!0{64}$)[0-9a-f]{64}$"
+        },
+        "artifactPath": {
+          "type": "string"
+        },
+        "sourceCommit": {
+          "type": "string",
+          "pattern": "^(?!0{40}$)[a-f0-9]{40}$"
+        },
+        "webBuildId": {
+          "type": ["string", "null"]
+        },
+        "target": {
+          "enum": ["candidate", "distributed"]
+        },
+        "kind": {
+          "enum": ["aab", "apk", "ipa"]
+        },
+        "receiptSha256": {
+          "type": "string",
+          "pattern": "^(?!0{64}$)[0-9a-f]{64}$"
+        },
+        "generatedNativeHash": {
+          "type": "string",
+          "pattern": "^(?!0{64}$)[0-9a-f]{64}$"
+        },
+        "noticesSha256": {
+          "type": "string",
+          "pattern": "^(?!0{64}$)[0-9a-f]{64}$"
+        },
+        "appId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "origin": {
+          "type": "string",
+          "pattern": "^https://[^/@?#]+$"
+        },
+        "protocol": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "signer": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Z0-9]{10}$"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?!0{64}$)[0-9a-f]{64}$"
+            }
+          ]
+        },
+        "uploadSha256": {
+          "type": "string",
+          "pattern": "^(?!0{64}$)[0-9a-f]{64}$"
+        }
+      },
+      "if": {
+        "properties": {
+          "target": {
+            "const": "distributed"
+          }
+        }
+      },
+      "then": {
+        "required": ["uploadSha256"],
+        "properties": {
+          "kind": {
+            "enum": ["apk", "ipa"]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "kind": {
+            "enum": ["aab", "ipa"]
+          }
+        }
       }
     },
     "environment": {
@@ -25,14 +122,24 @@
       "additionalProperties": false,
       "required": ["platform", "runtime", "virtual"],
       "properties": {
-        "platform": { "enum": ["ios", "android"] },
-        "runtime": { "type": "string", "description": "OS version and device or emulator model" },
+        "platform": {
+          "enum": ["ios", "android"]
+        },
+        "runtime": {
+          "type": "string",
+          "description": "OS version and device or emulator model"
+        },
         "virtual": {
           "type": "boolean",
           "description": "True for a simulator or emulator. False only when a volunteer ran it on real hardware."
         },
-        "locationDriver": { "enum": ["expo", "native"] },
-        "pageSizeKib": { "type": "integer", "enum": [4, 16] }
+        "locationDriver": {
+          "enum": ["expo", "native"]
+        },
+        "pageSizeKib": {
+          "type": "integer",
+          "enum": [4, 16]
+        }
       }
     },
     "scenarios": {
@@ -43,15 +150,22 @@
         "additionalProperties": false,
         "required": ["id", "result"],
         "properties": {
-          "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+$"
+          },
           "result": {
             "description": "`pending-physical` is the only honest answer for anything a simulator cannot establish. It is never a synonym for 'not run'.",
             "enum": ["pass", "fail", "pending-physical", "not-applicable"]
           },
-          "notes": { "type": "string" },
+          "notes": {
+            "type": "string"
+          },
           "measurements": {
             "type": "object",
-            "additionalProperties": { "type": ["number", "string", "null"] }
+            "additionalProperties": {
+              "type": ["number", "string", "null"]
+            }
           }
         }
       }
@@ -60,13 +174,27 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "coldLaunchToUsableMs": { "type": ["number", "null"] },
-        "startAcknowledgementMs": { "type": ["number", "null"] },
-        "snapshotRenderMs": { "type": ["number", "null"] },
-        "stopToZeroMutationMs": { "type": ["number", "null"] },
-        "installSizeBytes": { "type": ["number", "null"] },
-        "crashes": { "type": ["integer", "null"] },
-        "anrs": { "type": ["integer", "null"] },
+        "coldLaunchToUsableMs": {
+          "type": ["number", "null"]
+        },
+        "startAcknowledgementMs": {
+          "type": ["number", "null"]
+        },
+        "snapshotRenderMs": {
+          "type": ["number", "null"]
+        },
+        "stopToZeroMutationMs": {
+          "type": ["number", "null"]
+        },
+        "installSizeBytes": {
+          "type": ["number", "null"]
+        },
+        "crashes": {
+          "type": ["integer", "null"]
+        },
+        "anrs": {
+          "type": ["integer", "null"]
+        },
         "$comment": {
           "type": "string",
           "description": "Battery per hour, thermal state and spoken-cue latency are deliberately absent: a simulator number for any of them would be a fabrication."
@@ -78,9 +206,59 @@
       "additionalProperties": false,
       "required": ["verdict", "recordedOn"],
       "properties": {
-        "verdict": { "enum": ["pass", "pass-with-pending-physical", "reject"] },
-        "recordedOn": { "type": "string" },
-        "rejectionReason": { "type": "string" }
+        "verdict": {
+          "enum": ["pass", "pass-with-pending-physical", "reject"]
+        },
+        "recordedOn": {
+          "type": "string"
+        },
+        "rejectionReason": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "environment": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "const": "ios"
+          }
+        }
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "candidate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "const": "ipa"
+          },
+          "signer": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{10}$"
+          }
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "candidate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["apk", "aab"]
+          },
+          "signer": {
+            "type": "string",
+            "pattern": "^(?!0{64}$)[0-9a-f]{64}$"
+          }
+        }
       }
     }
   }

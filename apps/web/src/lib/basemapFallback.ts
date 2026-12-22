@@ -76,14 +76,16 @@ export function hostedTileSelector(coverage: readonly CoveragePolygon[]) {
 
 /** Fetch each producer's TileJSON only when first needed, sharing concurrent
  * lookups. A cancelled tile must not abort discovery for its neighbours. */
-function tileTemplate(url: string) {
+function tileTemplate(url: string, lifetime?: AbortSignal) {
   let pending: Promise<string> | undefined;
   async function load() {
     const response = await fetch(url, {
       cache: "no-store",
       redirect: "error",
       referrerPolicy: "strict-origin",
-      signal: AbortSignal.timeout(10000),
+      signal: lifetime
+        ? AbortSignal.any([lifetime, AbortSignal.timeout(10000)])
+        : AbortSignal.timeout(10000),
     });
     if (!response.ok) throw new Error(`Basemap TileJSON failed: ${response.status}`);
     const { tiles } = await response.json();
@@ -104,6 +106,85 @@ function tileTemplate(url: string) {
     }));
 }
 
+/** A permission read belongs only to callers already waiting in one frame.
+ * New requests form a new group even while a previous check is in flight. */
+function hostedTemplate(
+  env: ClientEnv,
+  fallback: NonNullable<ClientEnv["basemapFallback"]>,
+  lifetime: AbortSignal,
+) {
+  type Waiting = {
+    signal: AbortSignal;
+    resolve: (value: string | undefined) => void;
+    reject: (reason: unknown) => void;
+  };
+  let queue: Waiting[] = [];
+  let frame: number | undefined;
+  let loaded: Promise<string> | undefined;
+  const load = tileTemplate(hostedVectorTileJson(env, fallback.provider), lifetime);
+  async function allowed(batch: Waiting[]) {
+    const active = () => !lifetime.aborted && batch.some((item) => !item.signal.aborted);
+    if (!active()) return false;
+    const signal = AbortSignal.any([lifetime, AbortSignal.timeout(5000)]);
+    const started = performance.now();
+    const response = await fetch(`${env.apiUrl}/api/map-config/revision`, {
+      cache: "no-store",
+      redirect: "error",
+      signal,
+    });
+    if (!response.ok) return false;
+    const proof = await response.json();
+    return (
+      active() &&
+      !signal.aborted &&
+      proof?.revision === fallback.revision &&
+      Number.isSafeInteger(proof.checkedAt) &&
+      proof.checkedAt > 0 &&
+      Number.isSafeInteger(proof.expiresAt) &&
+      // Both timestamps use the API's clock. Deduct the entire round trip.
+      proof.expiresAt - proof.checkedAt > performance.now() - started
+    );
+  }
+  async function dispatch() {
+    frame = undefined;
+    const batch = queue;
+    queue = [];
+    try {
+      if (!loaded) {
+        if (!(await allowed(batch).catch(() => false))) {
+          for (const item of batch) item.resolve(undefined);
+          return;
+        }
+        loaded ??= load().catch((error) => {
+          loaded = undefined;
+          throw error;
+        });
+      }
+      const template = await loaded;
+      // TileJSON and each later frame can outlive an activation or revocation.
+      const current = await allowed(batch).catch(() => false);
+      for (const item of batch) item.resolve(current ? template : undefined);
+    } catch (error) {
+      for (const item of batch) item.reject(error);
+    }
+  }
+  lifetime.addEventListener(
+    "abort",
+    () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      for (const item of queue) item.reject(lifetime.reason);
+      queue = [];
+    },
+    { once: true },
+  );
+  return (signal: AbortSignal) =>
+    new Promise<string | undefined>((resolve, reject) => {
+      lifetime.throwIfAborted();
+      queue.push({ signal, resolve, reject });
+      frame ??= requestAnimationFrame(() => void dispatch());
+    });
+}
+
 let sequence = 0;
 
 /** One scheme per live viewport. Preview maps and pending style swaps must
@@ -114,13 +195,21 @@ export function createBasemapFallback(env: ClientEnv) {
   const scheme = `openmapx-basemap-${++sequence}`;
   const template = `${scheme}://tiles/{z}/{x}/{y}`;
   const local = tileTemplate(env.tilesUrl);
-  const hosted = tileTemplate(hostedVectorTileJson(env, fallback.provider));
+  let style = new AbortController();
+  let hosted = hostedTemplate(env, fallback, style.signal);
+  const reset = () => {
+    style.abort();
+    style = new AbortController();
+    hosted = hostedTemplate(env, fallback, style.signal);
+  };
   const credit =
     fallback.provider === "openfreemap" ? OPENFREEMAP_ATTRIBUTION : MAPTILER_ATTRIBUTION;
   const isHosted = hostedTileSelector(fallback.coverage);
   return {
     register(maplibre: Pick<MapLibreRuntime, "addProtocol" | "removeProtocol">) {
-      maplibre.addProtocol(scheme, async ({ url }, { signal }) => {
+      if (style.signal.aborted) reset();
+      maplibre.addProtocol(scheme, async ({ url }, controller) => {
+        const signal = AbortSignal.any([controller.signal, style.signal]);
         const match = /:\/\/tiles\/(\d+)\/(\d+)\/(\d+)$/.exec(url);
         if (!match) throw new Error("Invalid basemap tile");
         const z = Number(match[1]);
@@ -133,10 +222,10 @@ export function createBasemapFallback(env: ClientEnv) {
         // MapLibre ascends the pyramid on an errored tile. A local miss must
         // finish as loaded and empty, since the parent may cross the boundary.
         try {
-          const tileUrl = (await (external ? hosted() : local())).replace(
-            "{z}/{x}/{y}",
-            `${z}/${x}/${y}`,
-          );
+          const source = await (external ? hosted(signal) : local());
+          signal.throwIfAborted();
+          if (!source) return { data: new ArrayBuffer(0) };
+          const tileUrl = source.replace("{z}/{x}/{y}", `${z}/${x}/${y}`);
           signal.throwIfAborted();
           const response = await fetch(tileUrl, {
             cache: "no-store",
@@ -159,9 +248,13 @@ export function createBasemapFallback(env: ClientEnv) {
           return { data: new ArrayBuffer(0) };
         }
       });
-      return () => maplibre.removeProtocol(scheme);
+      return () => {
+        style.abort();
+        maplibre.removeProtocol(scheme);
+      };
     },
     apply(candidate: NativeBasemapCandidate) {
+      reset();
       const source = candidate.style.sources.openmaptiles;
       if (candidate.offline || source?.type !== "vector" || source.url !== env.tilesUrl) return;
       // Do not inherit the regional TileJSON bounds. Managed OpenMapTiles

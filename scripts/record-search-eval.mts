@@ -17,7 +17,7 @@ import {
   EVAL_CASES,
   type EvalCase,
 } from "../packages/core/src/search/__tests__/search-eval/cases.js";
-import { captureMetadata } from "./discovery-eval/capture.js";
+import { captureMetadata, captureSuggestion } from "./discovery-eval/capture.js";
 
 const FIXTURE_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -45,24 +45,6 @@ function provenance() {
   return captureMetadata(api, revision, new Date(), dirty);
 }
 
-// Keep ranking evidence and shortcut identities. Omit provider receipts, photos
-// and other details the offline ranking evaluation never reads.
-const RANKING_FIELDS = new Set([
-  "id",
-  "ids",
-  "label",
-  "sublabel",
-  "coordinates",
-  "type",
-  "rawCategory",
-  "searchMatch",
-  "importance",
-  "fame",
-  "provider",
-  "providerRank",
-  "brandPresence",
-]);
-
 async function recordCase(evalCase: EvalCase, capture: ReturnType<typeof captureMetadata>) {
   const [lng, lat] = evalCase.center;
   const near = { lat: lat.toFixed(2), lng: lng.toFixed(2) };
@@ -80,9 +62,7 @@ async function recordCase(evalCase: EvalCase, capture: ReturnType<typeof capture
   if (partial) throw new Error(`Incomplete suggestions for ${evalCase.id}`);
   return {
     capture: { ...capture, recordedAt: new Date().toISOString() },
-    suggestions: suggestions.map((row) =>
-      Object.fromEntries(Object.entries(row).filter(([field]) => RANKING_FIELDS.has(field))),
-    ),
+    suggestions: suggestions.map(captureSuggestion),
   };
 }
 

@@ -3,6 +3,7 @@ import Darwin
 import Foundation
 
 public enum ArchiveStoreError: String, Error {
+  case archiveLimit = "archive-limit"
   case invalidData = "invalid-data"
   case notFound = "not-found"
   case checksumMismatch = "checksum-mismatch"
@@ -24,7 +25,8 @@ public final class ArchiveStore {
 
   private let root: URL
   private let fm = FileManager.default
-  private let lock = NSRecursiveLock()
+  // Expo opens a store for each call. Check revisions and mutate under one shared lock.
+  private static let lock = NSRecursiveLock()
 
   public init(root: URL) throws {
     let canonical = root.resolvingSymlinksInPath().standardizedFileURL
@@ -47,8 +49,8 @@ public final class ArchiveStore {
   }
 
   private func synced<T>(_ work: () throws -> T) throws -> T {
-    lock.lock()
-    defer { lock.unlock() }
+    Self.lock.lock()
+    defer { Self.lock.unlock() }
     do {
       return try work()
     } catch let error as ArchiveStoreError {
@@ -197,7 +199,10 @@ public final class ArchiveStore {
   private func regularFileSize(_ url: URL) throws -> Int64? {
     try ensureNotSymlink(url)
     var st = stat()
-    guard lstat(url.path, &st) == 0 else { return nil }
+    guard lstat(url.path, &st) == 0 else {
+      if errno == ENOENT { return nil }
+      throw ArchiveStoreError.ioError
+    }
     guard (st.st_mode & S_IFMT) == S_IFREG else { throw ArchiveStoreError.invalidData }
     return Int64(st.st_size)
   }
@@ -236,63 +241,105 @@ public final class ArchiveStore {
 
   // MARK: - Package records
 
+  private func packageIds(in dir: URL) throws -> [String] {
+    guard fm.fileExists(atPath: dir.path) else { return [] }
+    var ids = Set<String>()
+    for url in try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+      let name = url.lastPathComponent
+      guard let suffix = [".json", ".pmtiles", ".pmtiles.part"].first(where: name.hasSuffix) else { continue }
+      let id = String(name.dropLast(suffix.count))
+      guard (try? Self.validatePackageId(id)) != nil, (try? regularFileSize(url)) != nil else { continue }
+      ids.insert(id)
+      guard ids.count <= Self.maxRecords else { throw ArchiveStoreError.archiveLimit }
+    }
+    return ids.sorted()
+  }
+
+  /// A private revision binds the shell's validation to these three files.
+  /// Only metadata and bounded record bytes are read here, never a PMTiles payload.
+  private func inspect(_ dir: URL, _ id: String) throws -> [String: Any] {
+    try Self.validatePackageId(id)
+    var damaged = false
+    var identity = ""
+    func measure(_ suffix: String) -> Int64? {
+      let url = dir.appendingPathComponent(id + suffix)
+      var st = stat()
+      if lstat(url.path, &st) != 0 {
+        if errno != ENOENT { damaged = true }
+        identity += "|-"
+        return nil
+      }
+      identity += "|\(st.st_ino):\(st.st_size):\(st.st_mtimespec.tv_sec):\(st.st_mtimespec.tv_nsec)"
+      guard (st.st_mode & S_IFMT) == S_IFREG else { damaged = true; return nil }
+      return st.st_size
+    }
+    let size = measure(".json")
+    let ready = measure(".pmtiles")
+    let partial = measure(".pmtiles.part")
+    var text: String?
+    if let size {
+      if size > 0 && size <= Int64(Self.maxRecordJsonBytes),
+        let data = try? Data(contentsOf: dir.appendingPathComponent(id + ".json")),
+        data.count == size {
+        text = String(data: data, encoding: .utf8)
+      }
+      if text == nil { damaged = true }
+    }
+    func bounded(_ count: Int64?) -> Any {
+      guard let count else { return NSNull() }
+      guard count <= Self.maxArchiveBytes else { damaged = true; return NSNull() }
+      return count
+    }
+    var result: [String: Any] = [
+      "recordJson": text as Any? ?? NSNull(),
+      "readyBytes": bounded(ready),
+      "partialBytes": bounded(partial),
+    ]
+    if damaged { result["unreadable"] = true }
+    if damaged || size != nil || ready != nil || partial != nil {
+      let digest = SHA256.hash(data: Data((identity + "|" + (text ?? "")).utf8))
+      result["revision"] = digest.map { String(format: "%02x", $0) }.joined()
+    }
+    return result
+  }
+
   public func listPackages(instanceKey: String) throws -> [[String: Any]] {
     try synced {
       let dir = try packagesDir(instanceKey, create: false)
-      guard fm.fileExists(atPath: dir.path) else { return [] }
-      let items = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
-      var result: [[String: Any]] = []
-      for url in items.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
-        guard result.count < Self.maxRecords else { break }
-        let name = url.lastPathComponent
-        guard name.hasSuffix(".json") else { continue }
-        let packageId = String(name.dropLast(5))
-        guard (try? Self.validatePackageId(packageId)) != nil else { continue }
-        guard let size = try? regularFileSize(url), size > 0, size <= Int64(Self.maxRecordJsonBytes)
-        else { continue }
-        guard let data = try? Data(contentsOf: url),
-          let text = String(data: data, encoding: .utf8)
-        else { continue }
-        let ready = try regularFileSize(dir.appendingPathComponent("\(packageId).pmtiles"))
-        let partial = try regularFileSize(dir.appendingPathComponent("\(packageId).pmtiles.part"))
-        result.append([
-          "packageId": packageId,
-          "recordJson": text,
-          "readyBytes": ready ?? NSNull(),
-          "partialBytes": partial ?? NSNull(),
-        ])
+      return try packageIds(in: dir).map { id in
+        var item = try inspect(dir, id)
+        item.removeValue(forKey: "revision")
+        item["packageId"] = id
+        return item
       }
-      return result
     }
   }
 
   public func getPackage(instanceKey: String, packageId: String) throws -> [String: Any] {
-    try synced {
-      let url = try recordFileURL(instanceKey, packageId: packageId, createDir: false)
-      let dir = url.deletingLastPathComponent()
-      let ready = try regularFileSize(dir.appendingPathComponent("\(packageId).pmtiles"))
-      let partial = try regularFileSize(dir.appendingPathComponent("\(packageId).pmtiles.part"))
-      guard let size = try regularFileSize(url), size > 0, size <= Int64(Self.maxRecordJsonBytes) else {
-        return [
-          "recordJson": NSNull(),
-          "readyBytes": ready ?? NSNull(),
-          "partialBytes": partial ?? NSNull(),
-        ]
-      }
-      let data = try Data(contentsOf: url)
-      guard let text = String(data: data, encoding: .utf8) else {
-        throw ArchiveStoreError.invalidData
-      }
-      return [
-        "recordJson": text,
-        "readyBytes": ready ?? NSNull(),
-        "partialBytes": partial ?? NSNull(),
-      ]
-    }
+    try synced { try inspect(packagesDir(instanceKey, create: false), packageId) }
   }
 
-  public func putPackage(instanceKey: String, packageId: String, recordJson: String) throws -> [String: Any] {
+  private func requireRevision(_ key: String, _ id: String, _ revision: String?,
+                               creating: Bool = false, deleting: Bool = false) throws {
+    let dir = try packagesDir(key, create: false)
+    let entry = try inspect(dir, id)
+    guard let current = entry["revision"] as? String else {
+      guard creating && revision == nil else { throw ArchiveStoreError.invalidData }
+      guard try packageIds(in: dir).count < Self.maxRecords else { throw ArchiveStoreError.archiveLimit }
+      return
+    }
+    guard revision == current else { throw ArchiveStoreError.invalidData }
+    if deleting { return }
+    guard entry["unreadable"] == nil, let text = entry["recordJson"] as? String,
+      let record = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+      record["id"] as? String == id, let manifest = record["manifest"] as? [String: Any],
+      manifest["packageId"] as? String == id, manifest["schemaVersion"] as? Int == 2
+    else { throw ArchiveStoreError.invalidData }
+  }
+
+  public func putPackage(instanceKey: String, packageId: String, recordJson: String, revision: String? = nil) throws -> [String: Any] {
     try synced {
+      try requireRevision(instanceKey, packageId, revision, creating: true)
       let data = Data(recordJson.utf8)
       guard !data.isEmpty && data.count <= Self.maxRecordJsonBytes else {
         throw ArchiveStoreError.invalidData
@@ -303,18 +350,16 @@ public final class ArchiveStore {
     }
   }
 
-  public func deletePackage(instanceKey: String, packageId: String) throws -> [String: Any] {
+  public func deletePackage(instanceKey: String, packageId: String, revision: String? = nil) throws -> [String: Any] {
     try synced {
+      try requireRevision(instanceKey, packageId, revision, deleting: true)
       try Self.validatePackageId(packageId)
       let dir = try packagesDir(instanceKey, create: false)
       guard fm.fileExists(atPath: dir.path) else { return ["ok": true] }
-      for name in ["\(packageId).json", "\(packageId).pmtiles", "\(packageId).pmtiles.part"] {
-        let url = dir.appendingPathComponent(name)
-        try ensureNotSymlink(url)
-        if fm.fileExists(atPath: url.path) {
-          try fm.removeItem(at: url)
-        }
-      }
+      let files = ["\(packageId).pmtiles.part", "\(packageId).pmtiles", "\(packageId).json"]
+        .map { dir.appendingPathComponent($0) }
+      let selected = try files.filter { try regularFileSize($0) != nil }
+      for url in selected { try fm.removeItem(at: url) }
       return ["ok": true]
     }
   }
@@ -336,9 +381,9 @@ public final class ArchiveStore {
     packageId: String,
     stage: String,
     offset: Int64,
-    length: Int
-  ) throws -> [String: Any] {
+    length: Int, revision: String? = nil) throws -> [String: Any] {
     try synced {
+      try requireRevision(instanceKey, packageId, revision)
       guard offset >= 0 && offset <= Self.maxArchiveBytes,
         length >= 1 && length <= Self.chunkBytes
       else {
@@ -372,9 +417,9 @@ public final class ArchiveStore {
     instanceKey: String,
     packageId: String,
     base64Data: String,
-    expectedByteLength: Int
-  ) throws -> [String: Any] {
+    expectedByteLength: Int, revision: String? = nil) throws -> [String: Any] {
     try synced {
+      try requireRevision(instanceKey, packageId, revision)
       let bytes = try decodeBase64(base64Data, expectedByteLength: expectedByteLength, allowEmpty: false)
       let url = try archiveFileURL(instanceKey, packageId: packageId, stage: "partial", createDir: true)
       if !fm.fileExists(atPath: url.path) {
@@ -391,8 +436,9 @@ public final class ArchiveStore {
     }
   }
 
-  public func truncateArchive(instanceKey: String, packageId: String, size: Int64) throws -> [String: Any] {
+  public func truncateArchive(instanceKey: String, packageId: String, size: Int64, revision: String? = nil) throws -> [String: Any] {
     try synced {
+      try requireRevision(instanceKey, packageId, revision)
       guard size >= 0 && size <= Self.maxArchiveBytes else { throw ArchiveStoreError.invalidData }
       let url = try archiveFileURL(instanceKey, packageId: packageId, stage: "partial", createDir: true)
       if !fm.fileExists(atPath: url.path) {
@@ -412,9 +458,9 @@ public final class ArchiveStore {
     instanceKey: String,
     packageId: String,
     expectedSha256: String,
-    expectedByteLength: Int64
-  ) throws -> [String: Any] {
+    expectedByteLength: Int64, revision: String? = nil) throws -> [String: Any] {
     try synced {
+      try requireRevision(instanceKey, packageId, revision)
       try Self.validateSha256(expectedSha256)
       guard expectedByteLength >= 1 && expectedByteLength <= Self.maxArchiveBytes else {
         throw ArchiveStoreError.invalidData
@@ -444,9 +490,9 @@ public final class ArchiveStore {
     instanceKey: String,
     packageId: String,
     expectedSha256: String,
-    expectedByteLength: Int64
-  ) throws -> [String: Any] {
+    expectedByteLength: Int64, revision: String? = nil) throws -> [String: Any] {
     try synced {
+      try requireRevision(instanceKey, packageId, revision)
       try Self.validateSha256(expectedSha256)
       guard expectedByteLength >= 1 && expectedByteLength <= Self.maxArchiveBytes else {
         throw ArchiveStoreError.invalidData

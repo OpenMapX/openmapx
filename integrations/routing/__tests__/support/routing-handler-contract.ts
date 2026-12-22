@@ -8,6 +8,7 @@ import { stubClosureExclusions } from "./closure-exclusion-stub.js";
 export interface RoutingProviderFixture {
   integrationId: string;
   overpassChMode?: string;
+  managedValhallaEndpoint?: string;
   providerId: string;
   getCoverage?: RoutingProvider["getCoverage"];
   getRoute: RoutingProvider["getRoute"];
@@ -90,6 +91,9 @@ export function createRoutingHandlerEnvironment(options: RoutingHandlerEnvironme
               [
                 {
                   id: fixture.providerId,
+                  ...(fixture.managedValhallaEndpoint && {
+                    managedValhallaEndpoint: fixture.managedValhallaEndpoint,
+                  }),
                   getCoverage: fixture.getCoverage,
                   supportedModes: ["driving", "walking", "cycling"] as TravelMode[],
                   priority: fixture.priority,

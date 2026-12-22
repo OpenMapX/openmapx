@@ -154,3 +154,49 @@ export function recordReleasedMigrations(root) {
   writeFileSync(join(root, RELEASED_MIGRATIONS), `${JSON.stringify(next, null, 2)}\n`);
   return next;
 }
+
+// Hash only the fixed, ordered fields. JSON object order in the lock is immaterial.
+function lockDigest(entries) {
+  return createHash("sha256")
+    .update(JSON.stringify(entries.map(({ tag, when, sha256 }) => ({ tag, when, sha256 }))))
+    .digest("hex");
+}
+
+export function verifyCandidateMigrations(lock, journal, readSql, producerHead, releasedPrefix) {
+  const fail = (why) => {
+    throw new Error(`Invalid candidate migration evidence: ${why}`);
+  };
+  if (!lock) fail("missing lock");
+  const { migrations } = parseReleasedMigrations(JSON.stringify(lock));
+  if (
+    !Array.isArray(journal?.entries) ||
+    migrations.length !== journal.entries.length ||
+    BASELINE_TAGS.some((tag, i) => migrations[i]?.tag !== tag)
+  )
+    fail("incomplete lock");
+  for (const [i, { tag, when, sha256 }] of migrations.entries()) {
+    const entry = journal.entries[i];
+    if (
+      entry?.tag !== tag ||
+      entry.when !== when ||
+      (i && when <= migrations[i - 1].when) ||
+      (entry.idx !== undefined && entry.idx !== i)
+    )
+      fail(tag);
+    const bytes = readSql(tag);
+    if (bytes == null || createHash("sha256").update(bytes).digest("hex") !== sha256) fail(tag);
+  }
+  const { tag, when } = migrations.at(-1);
+  if (producerHead?.tag !== tag || producerHead.when !== when) fail("producer head mismatch");
+  if (releasedPrefix) {
+    const { migrationCount, migrationLockSha256 } = releasedPrefix;
+    if (
+      !Number.isSafeInteger(migrationCount) ||
+      migrationCount < BASELINE_TAGS.length ||
+      migrationCount > migrations.length ||
+      lockDigest(migrations.slice(0, migrationCount)) !== migrationLockSha256
+    )
+      fail("published prefix changed");
+  }
+  return { lockSha256: lockDigest(migrations), head: { tag, when } };
+}

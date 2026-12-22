@@ -32,13 +32,16 @@ A draft is not a published release. Its `target_commitish` is the exact producer
 
 ## Rehearse and record evidence
 
+The first beta starts with an empty database and no upgrade origins. For every later beta, put the previous published beta in `upgradeOrigins`, even across calendar boundaries. List additional supported versions only if you rehearse each direct upgrade. Use versions without the leading `v`. Preparation verifies the selected producer’s complete SQL lock, journal and bytes against the published prefix and loads immutable release history. A new predecessor invalidates an unpublished candidate.
+
 This requires separately authorized owned staging. Select the frozen metadata digest, not a moving pointer. Exercise a clean installation and, for each origin in `upgradeOrigins`, an upgrade from an actual deployment of it. An empty `upgradeOrigins` declares a release for clean installation only. Record service health, authentication, navigation, saved places, representative provider failure and credit paths, and privacy evidence. Record recovery only where actually tested; image rollback does not undo migrations. These scripts do not create backups.
 
-Upload a real `readiness.json` asset to the draft. Its strict schema contains:
+Upload a real `readiness.json` asset to the draft. Use schema 2 and supply all of the following.
 
-- `schemaVersion: 1`, the exact `candidateHash` and `candidateManifestDigest` from `candidate.json`.
-- Actual `environment`, `platform: "linux/amd64"`, ISO `testedAt`, the rehearsed `upgradeOrigin` (one of `upgradeOrigins`; omitted when that list is empty), and `limitations` array.
-- `checks` entries `cleanInstall`, `authentication`, `navigation`, `savedPlaces`, `providerFailure`, `credits`, `serviceHealth`, and `upgrade` when `upgradeOrigins` is not empty. Each has `passed: true` and an HTTPS `evidence` link to actual results.
+- `schemaVersion: 2`, the exact `candidateHash` and `candidateManifestDigest` from `candidate.json`.
+- Actual `environment`, `platform: "linux/amd64"`, ISO `testedAt`, and a `limitations` array.
+- An `upgrades` array with exactly one successful row per declared origin. Each row needs the unprefixed version in `origin`, its canonical `originManifestSha256` from `product.upgradeHistory`, the destination’s `candidateHash` and `candidateManifestDigest`, `passed: true`, ISO `testedAt` and an HTTPS `evidence` link. Use `[]` for a fresh installation only. The canonical digest is the installed reader’s identity. Hashing the downloaded JSON file produces a different value.
+- `checks` entries `cleanInstall`, `authentication`, `navigation`, `savedPlaces`, `providerFailure`, `credits` and `serviceHealth`. Each has `passed: true` and an HTTPS `evidence` link to actual results.
 - `immutableReleases`: `enabled: true`, `repository`, the same `candidateHash`, maintainer `checkedBy`, ISO `checkedAt` and an HTTPS `evidence` link to the settings readback.
 
 Before approving, the maintainer checks `gh api repos/OpenMapX/openmapx/immutable-releases` with their existing administration authority and records the actual enabled readback. Ordinary GITHUB_TOKEN cannot read this Administration endpoint; no new publishing token or invented YAML permission is used. Readiness JSON is a record, not independent proof: review the referenced evidence. No passing readiness file is generated automatically.
@@ -59,7 +62,7 @@ A stable release is always the promotion of a published prerelease, without rebu
 
 Dispatch operation `promote` on **main** with inputs `from` (a published prerelease, for example `2027.4.0-rc.2`) and `version` (the same version without the prerelease suffix, for example `2027.4.0`). The `promote` job uses the same `named-release` environment approval as `publish`.
 
-Promotion reads `release-manifest:<from>` and writes a new manifest that copies the prerelease manifest whole — keeping the five image digests, `buildMetadata`, `producer`, `databaseMigrationHead`, `stateEpoch`, `sourceSequence`, `upgradeFloor`, and every `product` field (`compatibility`, `upgradeOrigins`, `limitations`, `sourceRelease`, `sourceRevision`, `notesSha256`, `impacts`) — changing only `release` (`v<version>`), `createdAt` and `product.version`. It stages the exact stable manifest, notes, `INSTALL.md` for the stable version, launcher and checksums in a draft and rejects extra attachments. It then tags the five product images and `release-manifest` at `:<version>`, publishes the GitHub release with `prerelease: false` and `make_latest: "true"`, verifies asset bytes and attestations, and then moves `stable` and `preview`, each never backwards.
+Promotion reads `release-manifest:<from>` and writes a new manifest that copies the prerelease manifest whole — keeping the five image digests, `buildMetadata`, `producer`, `databaseMigrationHead`, `stateEpoch`, `sourceSequence`, `upgradeFloor`, and every `product` field (`compatibility`, `upgradeOrigins`, `limitations`, `sourceRelease`, `sourceRevision`, `notesSha256`, `impacts`) — updating `release` (`v<version>`), `createdAt`, `product.version` and the verified history. It records the exact source version and canonical digest in `product.promotedFrom`. It stages the exact stable manifest, notes, `INSTALL.md` for the stable version, launcher and checksums in a draft and rejects extra attachments. It then tags the five product images and `release-manifest` at `:<version>`, publishes the GitHub release with `prerelease: false` and `make_latest: "true"`, verifies asset bytes and attestations, and then moves `stable` and `preview`, each never backwards.
 
 Retry an interrupted promotion with the same `from` and `version`. The workflow reuses the timestamp from the staged manifest or an existing version alias only if the entire promoted manifest matches. A published retry verifies all six version aliases without changing them.
 

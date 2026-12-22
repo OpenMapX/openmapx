@@ -162,11 +162,6 @@ export function SharedViewClient({ share, token }: { share: PublicShare | null; 
                         ])}
                         variant="inline"
                       />
-                      {place.note && (
-                        <Typography variant="body2" sx={{ fontStyle: "italic" }}>
-                          {place.note}
-                        </Typography>
-                      )}
                     </Box>
                     <Button
                       size="small"

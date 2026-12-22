@@ -1,3 +1,4 @@
+import { savedCreateJourneySchema, savedPlaceSchema } from "@openmapx/core/api-contracts";
 import { REQUEST_STATUSES } from "@openmapx/core/privacy";
 import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import { db as defaultDb } from "../db/index.js";
@@ -45,8 +46,13 @@ import {
   user,
   verification,
 } from "../db/schema.js";
+import {
+  loadDestinationFacts,
+  projectDestination,
+  projectJourney,
+} from "../services/destination-projection.js";
 import { deriveOfflinePackagePrincipal } from "../services/offline-package-principal.js";
-import { parseStoredSnapshot } from "../services/share-links.js";
+import { projectPublicSnapshot, routeShareLabel } from "../services/share-links.js";
 import { ARCHIVE_SCHEMA_IDS, portableSchemaId } from "./archive-schema-ids.js";
 import { getSubjectDataRegistration, subjectDataCatalogue } from "./catalogue.js";
 import {
@@ -165,12 +171,40 @@ function pseudonymousIdentifier(value: unknown): string | null {
     ? stableRecordId("privacy-identifier", value)
     : null;
 }
-function safeShareSnapshot(targetType: unknown, version: unknown, value: unknown) {
-  if (typeof targetType !== "string" || typeof version !== "number") return null;
-  const parsed = parseStoredSnapshot(targetType, version, value);
-  if (!parsed) return null;
-  return parsed.targetType === "route" ? parsed.route : parsed.list;
+const storedLocation = savedPlaceSchema
+  .pick({
+    lat: true,
+    lng: true,
+    name: true,
+    address: true,
+    placeId: true,
+    ids: true,
+    fieldContributors: true,
+  })
+  .strip();
+
+function portablePlaceProjection() {
+  // Avoid loading the host and provider registry for an empty cursor. A
+  // nonempty export still uses one consistent view for the whole category.
+  let facts: Awaited<ReturnType<typeof loadDestinationFacts>> | undefined;
+  return async (row: ProjectedRow) => {
+    facts ??= await loadDestinationFacts();
+    const parsed = storedLocation.safeParse(row);
+    const place = parsed.success && projectDestination(parsed.data, facts, "private");
+    const coordinates = [row.lng, row.lat];
+    // This collector is owner-only. Keep opaque data out of the ordinary
+    // location fields so file renderers cannot present it as verified.
+    if (!place) return { id: row.id, coordinates, unavailable: row };
+    return {
+      ...row,
+      ...place,
+      ids: place.ids ?? null,
+      fieldContributors: place.fieldContributors ?? null,
+      coordinates,
+    };
+  };
 }
+
 function safeAuditDetails(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const source = value as Record<string, unknown>;
@@ -220,13 +254,13 @@ async function* projectedRows(
   options: {
     portable?: boolean;
     policyCodes?: string[];
-    map?: (row: ProjectedRow) => Record<string, unknown>;
+    map?: (row: ProjectedRow) => ProjectedRow | Promise<ProjectedRow>;
   } = {},
 ): AsyncGenerator<ReturnType<typeof projectSubjectRecord>> {
   for await (const row of streamDrizzleRows(query, database)) {
     yield projectSubjectRecord(
       category,
-      options.map?.(row) ?? row,
+      options.map ? await options.map(row) : row,
       options.portable ?? false,
       options.policyCodes,
     );
@@ -559,7 +593,16 @@ export async function* streamOpenMapxRegistrationRecords(
           .from(savedJourney)
           .where(and(eq(savedJourney.userId, context.userId), lte(savedJourney.createdAt, cutoff)))
           .orderBy(asc(savedJourney.id)),
-        { portable: true },
+        {
+          portable: true,
+          map: async (row) => {
+            const intent = savedCreateJourneySchema.shape.intent.safeParse(row.intent);
+            // Preserve unsupported data solely in the owner's portable archive.
+            if (!intent.success) return row;
+            const facts = await loadDestinationFacts([intent.data]);
+            return { ...row, intent: projectJourney(intent.data, facts, "private") };
+          },
+        },
       );
       return;
     case "saved-lists":
@@ -592,6 +635,7 @@ export async function* streamOpenMapxRegistrationRecords(
             lng: savedPlace.lng,
             placeId: savedPlace.placeId,
             ids: savedPlace.ids,
+            fieldContributors: savedPlace.fieldContributors,
             note: savedPlace.note,
             sortOrder: savedPlace.sortOrder,
             createdAt: savedPlace.createdAt,
@@ -600,7 +644,7 @@ export async function* streamOpenMapxRegistrationRecords(
           .innerJoin(savedList, eq(savedPlace.listId, savedList.id))
           .where(and(eq(savedList.userId, context.userId), lte(savedPlace.createdAt, cutoff)))
           .orderBy(asc(savedPlace.id)),
-        { portable: true, map: (row) => ({ ...row, coordinates: [row.lng, row.lat] }) },
+        { portable: true, map: portablePlaceProjection() },
       );
       return;
     case "labeled-places":
@@ -615,11 +659,12 @@ export async function* streamOpenMapxRegistrationRecords(
             lng: labeledPlace.lng,
             placeId: labeledPlace.placeId,
             ids: labeledPlace.ids,
+            fieldContributors: labeledPlace.fieldContributors,
           })
           .from(labeledPlace)
           .where(eq(labeledPlace.userId, context.userId))
           .orderBy(asc(labeledPlace.id)),
-        { portable: true, map: (row) => ({ ...row, coordinates: [row.lng, row.lat] }) },
+        { portable: true, map: portablePlaceProjection() },
       );
       return;
     case "personal-vehicles":
@@ -666,11 +711,21 @@ export async function* streamOpenMapxRegistrationRecords(
         {
           portable: true,
           policyCodes: ["share-token-redacted", "foreign-content-redacted"],
-          map: ({ snapshot, targetId, ...row }) => ({
-            ...row,
-            targetIdDigest: pseudonymousIdentifier(targetId),
-            snapshot: safeShareSnapshot(row.targetType, row.snapshotVersion, snapshot),
-          }),
+          map: async ({ snapshot, targetId, ...row }) => {
+            const projected =
+              typeof row.targetType === "string" && typeof row.snapshotVersion === "number"
+                ? await projectPublicSnapshot(row.targetType, row.snapshotVersion, snapshot)
+                : null;
+            return {
+              ...row,
+              ...(row.targetType === "route" && {
+                label: projected?.targetType === "route" ? routeShareLabel(projected.route) : null,
+              }),
+              targetIdDigest: pseudonymousIdentifier(targetId),
+              snapshot:
+                projected?.targetType === "route" ? projected.route : (projected?.list ?? null),
+            };
+          },
         },
       );
       return;

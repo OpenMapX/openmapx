@@ -1,12 +1,9 @@
-import { relateCoverage } from "@openmapx/core/coverage";
-import { getOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
 import {
   type CapturedContributorCatalogue,
   captureIntegrationContributorCatalogue,
   collectOrderedProviders,
   type HostIntegrationContext,
   type OrderedProvider,
-  orderByCoverage,
   resolveCapturedContributors,
   UNLISTED_BY_DOMAIN,
 } from "@openmapx/integration-framework";
@@ -193,7 +190,9 @@ export function getGeocodingProvider(
   };
 }
 
-/** Decide eligibility and cache policy against the same extract snapshot. */
+/** Managed imports can lag a PBF or belong to an entirely different
+ * region. Use the adapter's strict error handling without inferring an area,
+ * and never cache a miss under the identity of an unverified index. */
 export function prepareReverseLookup(
   ctx: HostIntegrationContext,
   lat: number,
@@ -202,43 +201,21 @@ export function prepareReverseLookup(
   excluded?: ReadonlySet<string>,
   request?: SearchRequest,
 ) {
-  const extract = getOsmQueryEngineState().extractCoverage;
   let failure: unknown;
   let failed = false;
-  const chain = orderByCoverage(
-    selectedChain(ctx, request),
-    ({ provider }) =>
-      provider.reverseGeocodeInExtract ? relateCoverage(extract, [lng, lat]) : "unknown",
-    (_, error) => {
-      failure = error;
-      failed = true;
-    },
-  );
+  const chain = selectedChain(ctx, request);
   return {
-    // Keep the existing key when no selected provider has a known boundary.
-    coverageKey: failed
-      ? null
-      : chain
-          .filter(({ coverage }) => coverage !== "unknown")
-          .map(({ candidate, coverage }) => `:${candidate.integrationId}=${coverage}`)
-          .join(""),
+    managedIndex: chain.some(({ provider }) => provider.reverseGeocodeInExtract),
     async run() {
-      for (const {
-        candidate: { provider, integrationId },
-        coverage,
-        partial,
-      } of chain) {
-        // A reverse result cannot carry an incomplete-area marker.
-        if (partial) continue;
+      for (const { provider, integrationId } of chain) {
         if (excluded?.has(integrationId)) throw new Error("Geocoder blocked");
         try {
           const catalogue = captureIntegrationContributorCatalogue(ctx, "geocoding");
-          const coveredLookup = coverage === "covered" && provider.reverseGeocodeInExtract;
+          const strictLookup = provider.reverseGeocodeInExtract;
           const result = await runWithProviderHealth(ctx.providerHealth, integrationId, () =>
-            coveredLookup ? coveredLookup(lat, lng, lang) : provider.reverseGeocode(lat, lng, lang),
+            strictLookup ? strictLookup(lat, lng, lang) : provider.reverseGeocode(lat, lng, lang),
           );
           if (result) return tagRecord(catalogue, result, integrationId);
-          if (coveredLookup) return null;
         } catch (err) {
           if (!canRetryLocally(err)) throw err;
           failure = err;
@@ -246,7 +223,6 @@ export function prepareReverseLookup(
         }
       }
       if (failed) throw failure;
-      if (chain.every((entry) => entry.partial)) throw new Error("Outside geocoder coverage");
       return null;
     },
   };

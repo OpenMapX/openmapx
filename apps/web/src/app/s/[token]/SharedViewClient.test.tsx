@@ -51,15 +51,13 @@ describe("SharedViewClient", () => {
     expect(screen.getByText("$trip")).toBeInTheDocument();
   });
 
-  it("renders a list share with resolved built-in name, places, and notes", () => {
+  it("renders a list share with resolved built-in name and places", () => {
     renderShare({
       type: "list",
       mode: "snapshot",
       name: "$favorites",
       icon: null,
-      places: [
-        { name: "Cafe", lat: 52.5, lng: 13.4, address: "Street 1", note: "good", placeId: null },
-      ],
+      places: [{ name: "Cafe", lat: 52.5, lng: 13.4, address: "Street 1", placeId: null }],
     });
     expect(screen.getByText("Favorites")).toBeInTheDocument();
     expect(screen.getByText("Cafe")).toBeInTheDocument();
@@ -69,7 +67,6 @@ describe("SharedViewClient", () => {
     expect(screen.getByRole("link", { name: "Open" }).getAttribute("href")).toContain(
       "#sharedPlace=abcdefghijklmnopqrst",
     );
-    expect(screen.getByText("good")).toBeInTheDocument();
     expect(screen.getByTestId("shared-map")).toBeInTheDocument();
   });
 

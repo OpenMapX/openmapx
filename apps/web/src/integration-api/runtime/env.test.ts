@@ -78,6 +78,8 @@ describe("independent map grants", () => {
       ...online,
       selfHostedTilesUrl: "/tiles/data/openmapx.json",
       fallbackCoverage: coverage,
+      fallbackRevision: "b".repeat(64),
+      fallbackExpiresAt: Date.now() + 60_000,
     } as const;
     expect(buildClientEnv(local, {})).toMatchObject({
       basemapProvider: "selfhosted",

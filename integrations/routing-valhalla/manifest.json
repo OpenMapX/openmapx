@@ -54,7 +54,7 @@
         "enum": ["off", "primary", "coverage", "outage", "coverage-and-outage"],
         "default": "off",
         "title": "Hosted basic directions",
-        "description": "Choose when overpass.ch receives basic directions. Primary sends requests directly. Coverage requires a proven geographic gap. Outage requires a temporary failure of a selected local engine."
+        "description": "Primary sends basic directions directly to overpass.ch. Coverage requires a verified gap on every eligible local engine. OSRM cannot confirm its graph, so it blocks geographic backup for its modes. Outage requires a temporary failure."
       },
       "overpassChPlan": {
         "type": "string",

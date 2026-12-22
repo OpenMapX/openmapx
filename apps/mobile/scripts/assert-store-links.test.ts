@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { vi } from "vitest";
 import { APP_LINKS_SCRIPT, renderAppLinks, settingsForIdentities } from "./renderAppLinks";
 import {
   ALLOWED_APPLINK_PATHS,
@@ -352,5 +353,89 @@ describe("the well-known service's rendered association files", () => {
     [{ ...settings, MOBILE_IOS_BUNDLE_IDS: 'org.openmapx.app","x' }, "bundle identifier"],
   ])("refuse a partial or malformed configuration %#", (input, message) => {
     expect(() => renderAppLinks(input)).toThrow(message);
+  });
+});
+
+describe("strict association checks", () => {
+  it("requires a certificate, an app claiming the callback and both association files", () => {
+    expect(
+      errors(
+        checkAssetLinks(
+          JSON.stringify([
+            {
+              relation: ["delegate_permission/common.handle_all_urls"],
+              target: {
+                namespace: "android_app",
+                package_name: REAL.google.packageName,
+                sha256_cert_fingerprints: [],
+              },
+            },
+          ]),
+          REAL,
+        ),
+      ),
+    ).not.toEqual([]);
+    expect(
+      errors(
+        checkAppleAssociation(
+          JSON.stringify({
+            applinks: { details: [{ components: [{ "/": "/mobile-auth/callback" }] }] },
+            webcredentials: { apps: [REAL.apple.applicationIdentifier] },
+          }),
+          REAL,
+        ),
+      ),
+    ).not.toEqual([]);
+    expect(errors(checkAll(REAL, {}, "candidate"))).not.toEqual([]);
+  });
+  it("blocks placeholders for release targets but reports development status separately", () => {
+    expect(errors(checkAll(PLACEHOLDER, {}))).toEqual([]);
+    for (const target of ["candidate", "distributed"] as const) {
+      expect(errors(checkAll(PLACEHOLDER, {}, target))).not.toEqual([]);
+    }
+  });
+});
+
+it.each([
+  {
+    args: [],
+    origin: "https://maps.example.org",
+    error: "Association origin must match OPENMAPX_MOBILE_WEB_ORIGIN",
+  },
+  { args: [], origin: "http://openmapx.com", error: "release origins require HTTPS" },
+  { args: ["--local"], origin: REAL.origin, error: "Supply a directory for --local" },
+])("stops before fetching on $error", async ({ args, origin, error }) => {
+  const request = vi.fn().mockRejectedValue(new Error("Unexpected request"));
+  const argv = process.argv;
+  vi.resetModules();
+  process.argv = ["node", "assert-store-links.mts", ...args];
+  vi.stubGlobal("fetch", request);
+  vi.stubEnv("OPENMAPX_MOBILE_WEB_ORIGIN", origin);
+  try {
+    await expect(import("./assert-store-links.mts")).rejects.toThrow(error);
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    process.argv = argv;
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+});
+
+describe("candidate signing records", () => {
+  it("requires both issued key fingerprints, a clean enrollment status, and a public HTTPS origin", () => {
+    const files = renderAppLinks(settingsForIdentities(REAL, { apple: true, google: true }));
+    const issued = {
+      ...REAL,
+      status: "enrolled",
+      google: { ...REAL.google, uploadKeySha256: "f".repeat(64) },
+    };
+    expect(errors(checkAll(issued, files, "candidate"))).toEqual([]);
+    for (const record of [
+      REAL,
+      { ...issued, status: "pending-enrollment" },
+      { ...issued, origin: "http://localhost" },
+    ]) {
+      expect(errors(checkAll(record, files, "candidate"))).not.toEqual([]);
+    }
   });
 });

@@ -18,6 +18,7 @@ import {
   type RouteSearchChunks,
   type RouteStopCandidate,
   type RouteStopDetour,
+  routeFingerprint,
   routeSearchChunks,
   routeStopAccess,
 } from "@openmapx/core";
@@ -195,13 +196,6 @@ export function usePlannedRouteSearch(
   };
 }
 
-/** Coarse identity of a drawn route, so two alternatives never share a detour. */
-function geometryKey(geometry: LngLat[]): string {
-  if (geometry.length === 0) return "";
-  const mid = geometry[Math.floor(geometry.length / 2)];
-  return [geometry.length, geometry[0], mid, geometry[geometry.length - 1]].join("|");
-}
-
 export interface PlannedStopDetourInput {
   /** The displayed route the candidate was found along; stops are compared with it. */
   route: Route;
@@ -230,13 +224,14 @@ export function usePlannedStopDetour({
 }: PlannedStopDetourInput): { detour?: RouteStopDetour; isPending: boolean } {
   const access = candidate ? routeStopAccess(candidate) : null;
   const geometry = route.geometry;
+  const fingerprint = useMemo(() => routeFingerprint(geometry), [geometry]);
   const query = useQuery({
     queryKey: [
       "planned-route-stop-detour",
       provider ?? null,
       request,
       waypoints,
-      geometryKey(geometry),
+      fingerprint,
       route.duration,
       route.distance,
       candidate?.id ?? null,

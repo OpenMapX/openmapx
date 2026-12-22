@@ -166,7 +166,7 @@ export function RouteConditionsLayer() {
           setEvents(result.events);
           hasRouteDataRef.current = true;
           viewNeedsRefreshRef.current = false;
-          setRouteFetchStatus("ready");
+          setRouteFetchStatus(result.partial || result.truncated ? "stale" : "ready");
         } else {
           viewNeedsRefreshRef.current = true;
           refreshOpenPopup(true);

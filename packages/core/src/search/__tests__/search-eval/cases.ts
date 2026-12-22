@@ -13,6 +13,8 @@ export interface Expectation {
   id?: string;
   /** Case-insensitive regular expression source, tested against the row's raw category. */
   rawCategory?: string;
+  /** Requires structured evidence for the address itself. */
+  streetAddress?: { road: string; houseNumber: string };
   /** The row lies within this many kilometres of `near` (default: the case's map centre). */
   nearKm?: number;
   near?: LngLat;
@@ -874,7 +876,9 @@ export const EVAL_CASES: EvalCase[] = [
     query: "ερμού 10",
     lang: "el",
     ...at(ATHENS, 14),
-    expect: [{ within: 1, label: "ερμού", nearKm: 5 }],
+    expect: [
+      { within: 1, label: "ερμού", nearKm: 5, streetAddress: { road: "Ερμού", houseNumber: "10" } },
+    ],
     knownGap:
       "the geocoder answers with the businesses at Ερμού 10, labelled with their names, and no row for the address itself",
   },
@@ -933,8 +937,7 @@ export const EVAL_CASES: EvalCase[] = [
     lang: "es",
     ...at(MADRID, 14),
     expect: [{ within: 1, id: "category-pharmacies" }],
-    knownGap:
-      "category words resolve only in English and German (presets ENABLED_LANGS), so this word gets no category row",
+    enter: { open: { id: "category-pharmacies", type: "category" } },
   },
   {
     id: "rome-supermercato",
@@ -943,8 +946,7 @@ export const EVAL_CASES: EvalCase[] = [
     lang: "it",
     ...at(ROME, 14),
     expect: [{ within: 1, id: "category-supermarkets" }],
-    knownGap:
-      "category words resolve only in English and German (presets ENABLED_LANGS), so this word gets no category row",
+    enter: { open: { id: "category-supermarkets", type: "category" } },
   },
   {
     id: "warsaw-apteka",
@@ -953,8 +955,7 @@ export const EVAL_CASES: EvalCase[] = [
     lang: "pl",
     ...at(WARSAW, 14),
     expect: [{ within: 1, id: "category-pharmacies" }],
-    knownGap:
-      "category words resolve only in English and German (presets ENABLED_LANGS), so this word gets no category row",
+    enter: { open: { id: "category-pharmacies", type: "category" } },
   },
   {
     id: "tokyo-cafe",
@@ -963,8 +964,7 @@ export const EVAL_CASES: EvalCase[] = [
     lang: "ja",
     ...at(TOKYO, 14),
     expect: [{ within: 1, id: "category-cafes" }],
-    knownGap:
-      "category words resolve only in English and German (presets ENABLED_LANGS), so this word gets no category row",
+    enter: { open: { id: "category-cafes", type: "category" } },
   },
   {
     id: "athens-pharmacy",
@@ -973,8 +973,7 @@ export const EVAL_CASES: EvalCase[] = [
     lang: "el",
     ...at(ATHENS, 14),
     expect: [{ within: 1, id: "category-pharmacies" }],
-    knownGap:
-      "category words resolve only in English and German (presets ENABLED_LANGS), so this word gets no category row",
+    enter: { open: { id: "category-pharmacies", type: "category" } },
   },
   {
     id: "aachen-label-home",
@@ -1047,7 +1046,7 @@ export const EVAL_CASES: EvalCase[] = [
     route: AACHEN_COLOGNE,
     expect: [{ within: 3, rawCategory: "fuel", nearRouteKm: 1 }],
     knownGap:
-      "the search box has no route context; stops along a route are chosen from the directions panel's categories, not typed",
+      "Directions is closed and the recorded global suggestions contain no matching stop within one kilometre of the route",
   },
   {
     id: "aachen-route-coffee-en",
@@ -1058,7 +1057,7 @@ export const EVAL_CASES: EvalCase[] = [
     route: AACHEN_COLOGNE,
     expect: [{ within: 3, rawCategory: "cafe|coffee", nearRouteKm: 1 }],
     knownGap:
-      "the search box has no route context; stops along a route are chosen from the directions panel's categories, not typed",
+      "Directions is closed and the recorded global suggestions contain no matching stop within one kilometre of the route",
   },
   {
     id: "aachen-route-supermarket-fr",
@@ -1069,7 +1068,7 @@ export const EVAL_CASES: EvalCase[] = [
     route: AACHEN_COLOGNE,
     expect: [{ within: 3, rawCategory: "supermarket", nearRouteKm: 1 }],
     knownGap:
-      "the search box has no route context; stops along a route are chosen from the directions panel's categories, not typed",
+      "Directions is closed and the recorded global suggestions contain no matching stop within one kilometre of the route",
   },
   // Foreign places typed far from home. A geocoder that indexes only one
   // region can answer them with a fuzzy local match; the `-regional` fixtures
@@ -1090,7 +1089,7 @@ export const EVAL_CASES: EvalCase[] = [
     ...at(AACHEN, 13),
     expect: [{ within: 1, label: "^tokyo|^東京", near: TOKYO, nearKm: 60 }],
     knownGap:
-      "a geocoder chain that covers only Germany answers with local fuzzy matches; nothing asks a wider geocoder or marks the foreign place as missing",
+      "this synthetic regional index contains only local namesakes and no record for the destination",
   },
   {
     id: "aachen-eiffelturm",
@@ -1108,7 +1107,7 @@ export const EVAL_CASES: EvalCase[] = [
     ...at(AACHEN, 13),
     expect: [{ within: 1, label: "eiffel", near: PARIS, nearKm: 10 }],
     knownGap:
-      "a geocoder chain that covers only Germany answers with local fuzzy matches; nothing asks a wider geocoder or marks the foreign place as missing",
+      "this synthetic regional index contains only local namesakes and no record for the destination",
   },
 ];
 

@@ -146,7 +146,8 @@ function setup() {
     prepare();
     update((state) => {
       releaseOf(state).assets["readiness.json"] = JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
+        upgrades: [],
         candidateHash: candidateHash(candidate),
         candidateManifestDigest: `sha256:${"e".repeat(64)}`,
         environment: "synthetic",
@@ -351,5 +352,21 @@ it("promotes a published prerelease to stable with prerelease=false, make_latest
         call.args[1] === "verify-asset" &&
         call.args[2] === "v2027.1.0",
     ),
+  ).toBe(true);
+});
+
+it("reads the producer's SQL from its exact SHA before staging", () => {
+  const t = setup();
+  t.update((state) => {
+    state.input.migrations.sql["0001_database_objects"] += " ";
+  });
+  expect(() => t.prepare()).toThrow();
+  expect(t.read().release).toBeNull();
+  expect(
+    t
+      .read()
+      .calls.some((call) =>
+        call.args.some((arg) => arg.includes("0001_database_objects.sql?ref=" + "a".repeat(40))),
+      ),
   ).toBe(true);
 });

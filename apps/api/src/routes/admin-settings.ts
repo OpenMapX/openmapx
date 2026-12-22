@@ -1,5 +1,6 @@
 import { getOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
 import type { FastifyInstance } from "fastify";
+import { getAllIntegrations } from "../integration-host";
 import { appLogger, listStoredAppLogs } from "../services/app-logger";
 import { cacheInvalidation } from "../services/cache-invalidation";
 import {
@@ -7,6 +8,7 @@ import {
   providerSettingsPreview,
   refreshDataUsePolicy,
 } from "../services/data-use-policy";
+import { configuredBindings } from "../services/installed-remote";
 import {
   didOsmQuerySettingsReadFail,
   withOsmQuerySettingsWrite,
@@ -124,6 +126,16 @@ export async function adminSettingsRoute(app: FastifyInstance) {
           .send({ error: "Review the current hosted sources and confirm the change separately." });
       }
     }
+    const bindings = toWrite.find((item) => item.key === "dataUse.remoteBindings")?.value;
+    if (
+      Array.isArray(bindings) &&
+      bindings.length &&
+      configuredBindings(bindings, getAllIntegrations()).size !== bindings.length
+    )
+      return reply.status(400).send({
+        error:
+          "Review the installed extension version and its public HTTPS URL before saving remote operations.",
+      });
     const grant = toWrite.find((item) => item.key === "dataUse.approvedSources");
     if (grant && grant.value !== "") {
       const current =

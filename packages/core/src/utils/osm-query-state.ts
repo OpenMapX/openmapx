@@ -1,4 +1,5 @@
 import type { CoveragePolygon } from "../coverage/regions";
+import type { ActiveCoverage, ServingGeneration } from "../services/active-coverage";
 import { serviceNetworkAlias } from "../services/core-service-ids";
 
 export const OSM_QUERY_ENGINES_ENV = "OPENMAPX_OSM_QUERY_ENGINES";
@@ -13,7 +14,7 @@ type OsmQueryEngine = {
 };
 export type OsmQueryEngineState = {
   engines: OsmQueryEngine[];
-  /** Independent of which OSM query engines are enabled. */
+  /** Staged inputs for inventory display only. Never authorize a request. */
   extractCoverage?: readonly CoveragePolygon[];
   motisCoverage?: readonly CoveragePolygon[];
   /** A render-time seed alone cannot establish that no other engine is enabled. */
@@ -27,6 +28,18 @@ export type OsmQueryEngineState = {
     managed: boolean,
   ) => Promise<Response>;
   coverageExpiresAt?: number;
+  observeCoverage?: (
+    serviceId: string,
+    endpoint: string,
+    signal: AbortSignal,
+  ) => Promise<ActiveCoverage>;
+  confirmServingGeneration?: (
+    serviceId: string,
+    expected: ServingGeneration,
+    signal: AbortSignal,
+  ) => Promise<boolean>;
+  policyRevision?: () => string;
+  confirmPolicy?: (revision: string) => Promise<boolean>;
 };
 export let osmQueryEngineState: OsmQueryEngineState | null = null;
 
@@ -91,3 +104,5 @@ export function getOsmQueryEngineState(
     allowPublicOverpass: false,
   };
 }
+
+export * from "../services/active-coverage";

@@ -53,6 +53,17 @@ describe("fetchRoadConditionsWithStatus", () => {
     });
   });
 
+  it("passes partial results through without implying complete coverage", async () => {
+    vi.spyOn(apiClient, "get").mockResolvedValue({
+      type: "FeatureCollection",
+      features: [{ geometry: point, properties: minimal() }],
+      partial: true,
+    } as never);
+    expect(await fetchRoadConditionsWithStatus([13, 52, 14, 53])).toMatchObject({
+      partial: true,
+      events: [{ id: "status:1" }],
+    });
+  });
   it("passes on that the server's reply cap left situations out", async () => {
     vi.spyOn(apiClient, "get").mockResolvedValue({
       type: "FeatureCollection",

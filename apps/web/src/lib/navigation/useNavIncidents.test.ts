@@ -119,6 +119,15 @@ describe("useNavIncidents — truthful status", () => {
     expect(result.current.routeIdentity).toBe(route);
   });
 
+  it.each(["partial", "truncated"])("does not arm a baseline from a %s response", async (flag) => {
+    fetchRoadConditionsWithStatus.mockResolvedValue({ ok: true, events: [], [flag]: true });
+    startNav();
+    const { result } = renderHook(() => useNavIncidents());
+    await flush();
+    expect(fetchRoadConditionsWithStatus).toHaveBeenCalled();
+    expect(result.current.status).not.toBe("fresh");
+    expect(result.current.successfulRevision).toBe(0);
+  });
   it("never reports fresh when the only response so far failed", async () => {
     fetchRoadConditionsWithStatus.mockResolvedValue({ ok: false, events: [] });
     startNav();

@@ -2,17 +2,27 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import { getAllIntegrations } from "../integration-host";
 import { safeErrorClass } from "../utils/safe-log-fields";
 import { appLogger } from "./app-logger";
-import { installProviderAccess, providerServices } from "./provider-access";
+import { configuredBindings } from "./installed-remote";
+import { installProviderAccess, providerServices, remoteCatalogueCurrent } from "./provider-access";
+import {
+  decideProvider,
+  missingAccounts,
+  operationReceipt,
+  publicReason,
+  supportsOperation,
+} from "./provider-operations";
 import { approvalCode, deniedByPolicy, localOrLink, sourceDecision } from "./provider-policy";
+import { bindingId, type RemoteBinding, sourceApprovalId } from "./remote-service-binding";
 import { resolveSettingValues, settingDefinition, settingFromEnvironment } from "./settings";
 
-type Selection = { localOnly: boolean; approved: Set<string> };
+type Bindings = ReturnType<typeof configuredBindings>;
+type Selection = { localOnly: boolean; approved: Set<string>; bindings?: Bindings };
 // Never expose a digest that would allow guessing credentials offline. As with
 // the rate limiter, use a per-process secret when running outside a deployment.
 const cacheSecret = process.env.BETTER_AUTH_SECRET || randomBytes(32);
 const closed: Selection = { localOnly: true, approved: new Set() };
 const empty = new Set<string>();
-let access = {
+let access: import("./provider-operations").ProviderSnapshot = {
   revision: "closed:",
   ready: false,
   localOnly: true,
@@ -98,7 +108,9 @@ async function loadPolicy(
       GREY_AREA_SETTING,
       "dataUse.localQueriesOnly",
       "dataUse.approvedSources",
+      "dataUse.remoteBindings",
     ]);
+    const bindings = configuredBindings(values["dataUse.remoteBindings"], getAllIntegrations());
     return {
       value: {
         allowNonCommercial: values[NON_COMMERCIAL_SETTING] as boolean,
@@ -106,7 +118,8 @@ async function loadPolicy(
       },
       selection: {
         localOnly: values["dataUse.localQueriesOnly"] !== false,
-        approved: effectiveApprovals(values["dataUse.approvedSources"]),
+        approved: effectiveApprovals(values["dataUse.approvedSources"], undefined, bindings),
+        bindings,
       },
       authoritative: true,
     };
@@ -135,14 +148,16 @@ async function loadPolicy(
 
 // A receipt covers all consumers sharing a grant. Changes to any consumer
 // invalidate that grant, without invalidating unrelated provider accounts.
-function reviewCatalog(needed?: Set<string>) {
+function reviewCatalog(needed?: Set<string>, bindings?: Bindings) {
   const facts = new Map<string, Map<string, unknown>>();
   for (const owner of getAllIntegrations()) {
     const add = (id: string, declaration: unknown) => {
       if (needed && !needed.has(id)) return;
       const entries = facts.get(id) ?? new Map<string, unknown>();
+      const operation = operationReceipt(owner.id, id);
       entries.set(owner.id, [
         declaration,
+        ...(operation ? [operation] : []),
         owner.config,
         owner.manifest.version,
         owner.enabled,
@@ -151,8 +166,17 @@ function reviewCatalog(needed?: Set<string>) {
       ]);
       facts.set(id, entries);
     };
+    const binding = bindings?.get(owner);
+    if (binding && !binding.sourceId) {
+      for (const { purpose } of binding.spec.operations)
+        add(bindingId(binding, purpose), [binding.identity, purpose]);
+    }
+    if (!owner.isBuiltIn && owner.manifest.runtimeDataSources) continue;
     for (const ds of owner.manifest.dataSources ?? []) {
-      if (!localOrLink(owner, ds)) add(ds.sourceId, ds);
+      if (!localOrLink(owner, ds)) {
+        const id = sourceApprovalId(binding, ds.sourceId);
+        add(id, id === ds.sourceId ? ds : [binding?.identity, ds]);
+      }
     }
     if (owner.id === "search-nlp") add("search-nlp-cloud", "queries");
   }
@@ -167,7 +191,7 @@ function reviewCatalog(needed?: Set<string>) {
   );
 }
 
-function effectiveApprovals(raw: unknown, catalog?: Map<string, string>) {
+function effectiveApprovals(raw: unknown, catalog?: Map<string, string>, bindings?: Bindings) {
   const codes = new Set(
     String(raw ?? "")
       .split(",")
@@ -180,36 +204,112 @@ function effectiveApprovals(raw: unknown, catalog?: Map<string, string>) {
         .map((code) => code.slice(0, -36)),
     );
     if (!ids.size) return new Set<string>();
-    catalog = reviewCatalog(ids);
+    catalog = reviewCatalog(ids, bindings);
   }
   return new Set([...catalog].filter(([, code]) => codes.has(code)).map(([id]) => id));
+}
+
+function staticSourceReview(binding: RemoteBinding) {
+  const { integrationId, extensionId, version, operations } = binding.spec;
+  const reads = operations.map(({ path, query }) => {
+    const fields = Object.entries(query)
+      .map(([key, type]) => `${key}=${type}`)
+      .join("&");
+    return fields ? `${path}?${fields}` : path;
+  });
+  return `${extensionId ?? integrationId} ${version} · ${binding.sourceId} · ${binding.base} · GET ${reads.join(", ")}`;
 }
 
 export function providerSettingsPreview(
   values: Record<string, unknown>,
   satelliteApproval?: `maptiler-satellite.v1-${string}`,
 ) {
-  const catalog = reviewCatalog();
+  const bindings = configuredBindings(values["dataUse.remoteBindings"], getAllIntegrations());
+  const catalog = reviewCatalog(undefined, bindings);
   if (satelliteApproval) catalog.set("maptiler-satellite", satelliteApproval);
   const approved = effectiveApprovals(values["dataUse.approvedSources"], catalog);
   const policy = {
     allowGreyArea: values[GREY_AREA_SETTING] === true,
     allowNonCommercial: values[NON_COMMERCIAL_SETTING] === true,
   };
-  const selection = { approved, localOnly: false };
+  const selection = { approved, localOnly: false, bindings };
   const denied = computeGatedSources(policy, selection);
   const recipients = new Set<string>();
+  const previewSnapshot = {
+    revision: "preview",
+    missingAccounts: missingAccounts(getAllIntegrations()),
+    ready: true,
+    denied,
+    approved,
+    blocked: new Set<string>(),
+    localOnly: values["dataUse.localQueriesOnly"] === true,
+    enabled: new Set(
+      getAllIntegrations()
+        .filter((owner) => owner.enabled)
+        .map((owner) => owner.id),
+    ),
+  };
   const choices = new Map<
     string,
-    { id: string; name: string; code: string; reason: string; mode: string }
+    {
+      id: string;
+      name: string;
+      code: string;
+      reason: string;
+      mode: string;
+      effective?: boolean;
+      effectiveReason?: string;
+    }
   >();
+  for (const [owner, binding] of bindings) {
+    if (binding.sourceId) continue;
+    for (const purpose of new Set(binding.spec.operations.map((op) => op.purpose))) {
+      const id = bindingId(binding, purpose);
+      const effective = decideProvider(previewSnapshot, {
+        integration: owner.id,
+        source: id,
+        purpose,
+      });
+      const awaiting =
+        purpose === "query" &&
+        (!owner.manifest.dataSources?.some((ds) => !denied.has(ds.sourceId)) ||
+          !approved.has(bindingId(binding, "discover")) ||
+          !remoteCatalogueCurrent(owner, binding.identity));
+      const paths = binding.spec.operations
+        .filter((op) => op.purpose === purpose)
+        .map((op) => op.path)
+        .join(", ");
+      choices.set(id, {
+        id,
+        code: catalog.get(id) ?? "",
+        name: `${owner.id} · ${binding.base} · GET ${paths}`,
+        reason: !owner.enabled ? "disabled" : approved.has(id) ? "permitted" : "approval",
+        effective: effective.allowed && !awaiting,
+        effectiveReason: effective.allowed && awaiting ? "catalogue" : publicReason(effective),
+        mode: "",
+      });
+      if (owner.enabled && approved.has(id)) recipients.add(id);
+    }
+  }
   for (const owner of getAllIntegrations()) {
+    if (!owner.isBuiltIn && owner.manifest.runtimeDataSources) continue;
     for (const ds of owner.manifest.dataSources ?? []) {
-      const id = ds.sourceId;
+      const binding = bindings.get(owner);
+      const id = sourceApprovalId(binding, ds.sourceId);
+      const bound = binding?.sourceId === ds.sourceId;
       const code = catalog.get(id);
       if (!code || localOrLink(owner, ds)) continue;
-      const result = sourceDecision(owner, ds, policy, selection);
-      if (owner.enabled && approved.has(id) && !denied.has(id)) recipients.add(id);
+      const result = sourceDecision(owner, ds, policy, selection, id);
+      const operation = {
+        integration: owner.id,
+        source: ds.sourceId,
+        approvalId: id,
+        purpose: "query" as const,
+        supported: owner.isBuiltIn === false ? bound : supportsOperation(owner.id, id),
+      };
+      const effective = decideProvider(previewSnapshot, operation);
+      if (decideProvider({ ...previewSnapshot, localOnly: false }, operation).allowed)
+        recipients.add(id);
       const reason = !owner.enabled
         ? "disabled"
         : result === "data"
@@ -217,10 +317,15 @@ export function providerSettingsPreview(
             ? "permitted"
             : "approval"
           : result;
-      if (!choices.has(id) || owner.enabled)
+      if (!choices.has(id) || (owner.enabled && !choices.get(id)?.effective))
         choices.set(id, {
           id,
-          name: ds.name ?? id,
+          name: bound ? staticSourceReview(binding) : (ds.name ?? id),
+          effective: effective.allowed,
+          effectiveReason:
+            effective.reason === "policy" || reason === "unqualified"
+              ? reason
+              : publicReason(effective),
           code,
           reason,
           mode: id.startsWith("overpass-ch-") ? String(owner.config?.overpassChMode ?? "off") : "",
@@ -232,6 +337,7 @@ export function providerSettingsPreview(
       choices.set(id, {
         id,
         name: "Cloud NLP",
+        effective: owner.enabled && approved.has(id) && !previewSnapshot.localOnly,
         code: catalog.get(id) ?? "",
         reason: !owner.enabled ? "disabled" : approved.has(id) ? "permitted" : "approval",
         mode: "",
@@ -250,6 +356,7 @@ export function providerSettingsPreview(
     choices.set(sat, {
       id: sat,
       name: "MapTiler Satellite",
+      effective: selected && approved.has(sat) && !previewSnapshot.localOnly,
       code,
       reason: !selected ? "agreement" : approved.has(sat) ? "permitted" : "approval",
       mode: "",
@@ -267,7 +374,16 @@ function computeGatedSources(policy: DataUsePolicy, selection: Selection) {
   const gated = new Set<string>();
   for (const owner of getAllIntegrations()) {
     for (const ds of owner.manifest.dataSources ?? []) {
-      if (deniedByPolicy(sourceDecision(owner, ds, policy, selection))) gated.add(ds.sourceId);
+      // Runtime publishers are data suppliers. Only the bound service receives the request.
+      const id = sourceApprovalId(selection.bindings?.get(owner), ds.sourceId);
+      const decision = sourceDecision(owner, ds, policy, selection, id);
+      if (
+        !owner.isBuiltIn &&
+        owner.manifest.runtimeDataSources &&
+        (decision === "localOnly" || decision === "approval")
+      )
+        continue;
+      if (deniedByPolicy(decision)) gated.add(ds.sourceId);
     }
   }
   return gated;
@@ -275,24 +391,55 @@ function computeGatedSources(policy: DataUsePolicy, selection: Selection) {
 
 // Attribution follows the data. A locally stored copy can remain displayable
 // while an outbound query or a new acquisition requires explicit approval.
-function requestRestrictions(gatedSources: Set<string>, selection: Selection) {
+function requestRestrictions(
+  gatedSources: Set<string>,
+  selection: Selection,
+  absent = missingAccounts(getAllIntegrations()),
+) {
+  // One owner without credentials cannot disable another's working account.
+  const available = new Set<string>();
+  const unavailable = new Set<string>();
   const gatedRequests = new Set(gatedSources);
   const gatedIntegrations = new Set<string>();
   for (const owner of getAllIntegrations()) {
     const sources = owner.manifest.dataSources ?? [];
     let usable = false;
+    const runtime = !owner.isBuiltIn && owner.manifest.runtimeDataSources;
+    const binding = selection.bindings?.get(owner);
     for (const ds of sources) {
       if (gatedSources.has(ds.sourceId)) continue;
-      if (localOrLink(owner, ds)) {
+      if (runtime) {
+        if (
+          !binding ||
+          (!selection.localOnly &&
+            selection.approved.has(bindingId(binding, "query")) &&
+            selection.approved.has(bindingId(binding, "discover")))
+        )
+          usable = true;
+        gatedRequests.add(ds.sourceId);
+      } else if (localOrLink(owner, ds)) {
         // An attribution for a basemap underneath the nautical overlay
         // does not supply an independently usable nautical operation.
         if (owner.id !== "overlay-nautical") usable = true;
-      } else if (selection.localOnly || !selection.approved.has(ds.sourceId)) {
+      } else if (
+        selection.localOnly ||
+        !selection.approved.has(sourceApprovalId(binding, ds.sourceId))
+      ) {
         gatedRequests.add(ds.sourceId);
-      } else usable = true;
+      } else if (
+        absent.get(owner.id)?.has(ds.sourceId) ||
+        (owner.isBuiltIn === false && binding?.sourceId !== ds.sourceId) ||
+        (owner.isBuiltIn && !supportsOperation(owner.id, ds.sourceId))
+      ) {
+        unavailable.add(ds.sourceId);
+      } else {
+        usable = true;
+        if (owner.enabled) available.add(ds.sourceId);
+      }
     }
-    if (sources.length && !usable) gatedIntegrations.add(owner.id);
+    if (sources.length && !usable && !(runtime && binding)) gatedIntegrations.add(owner.id);
   }
+  for (const id of unavailable) if (!available.has(id)) gatedRequests.add(id);
   return { gatedRequests, gatedIntegrations };
 }
 
@@ -308,7 +455,12 @@ export async function refreshDataUsePolicy(): Promise<void> {
     .then(({ value, authoritative, selection }) => {
       if (started !== generation) return;
       const gatedSources = computeGatedSources(value, selection);
-      const { gatedRequests, gatedIntegrations } = requestRestrictions(gatedSources, selection);
+      const absent = missingAccounts(getAllIntegrations());
+      const { gatedRequests, gatedIntegrations } = requestRestrictions(
+        gatedSources,
+        selection,
+        absent,
+      );
       const enabled = new Set(
         getAllIntegrations()
           .filter((i) => i.enabled)
@@ -320,13 +472,19 @@ export async function refreshDataUsePolicy(): Promise<void> {
             value,
             selection.localOnly,
             [...selection.approved].sort(),
+            [...(selection.bindings?.values() ?? [])].map((binding) => binding.identity).sort(),
             [...gatedSources].sort(),
             [...gatedRequests].sort(),
             [...enabled].sort(),
             providerServices(),
             getAllIntegrations()
               .filter((i) => i.enabled)
-              .map((i) => [i.id, i.config, i.resolvedServices]),
+              .map((i) => [
+                i.id,
+                i.config,
+                i.resolvedServices,
+                i.manifest.runtimeDataSources ? i.manifest.dataSources : undefined,
+              ]),
             authoritative,
           ]),
         )
@@ -334,6 +492,13 @@ export async function refreshDataUsePolicy(): Promise<void> {
         .slice(0, 20)}:`;
       access = {
         ready: authoritative,
+        missingAccounts: absent,
+        bindings: selection.bindings,
+        unusableCatalogues: new Set(
+          [...(selection.bindings?.keys() ?? [])].filter(
+            (owner) => !owner.manifest.dataSources?.some((ds) => !gatedSources.has(ds.sourceId)),
+          ),
+        ),
         revision,
         localOnly: selection.localOnly,
         approved: selection.approved,
@@ -540,7 +705,7 @@ export function filterGatedSources<T>(value: T, gated: Set<string>): T {
 }
 
 /** Existing policy authority, leased for a shared road-event writer. */
-export async function getRoadConditionsPolicySnapshot() {
+export async function getRoadConditionsPolicySnapshot(includeDisplay = false) {
   const current = await ensureFresh();
   const disallowedSourceIds = [...current.gatedRequests].sort();
   const revision = createHash("sha256")
@@ -553,6 +718,13 @@ export async function getRoadConditionsPolicySnapshot() {
     validUntil: current.authoritative ? new Date(current.at + 150_000).toISOString() : null,
     revision,
     disallowedSourceIds,
+    // Keep the writer wire contract and lease identity independent of host display caches.
+    ...(includeDisplay
+      ? {
+          disallowedDataSourceIds: [...current.gatedSources].sort(),
+          displayRevision: access.revision,
+        }
+      : {}),
     allowGreyArea: current.value.allowGreyArea,
     allowNonCommercial: current.value.allowNonCommercial,
   };

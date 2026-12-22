@@ -388,6 +388,54 @@ afterEach(() => {
 });
 
 describe("NativeOfflinePackageStorage", () => {
+  it("lists reserved bytes, prevents serving or replacing them, and requires explicit removal", async () => {
+    const entry = {
+      packageId: PACKAGE_ID,
+      state: "unsupported",
+      readyBytes: 123456,
+      partialBytes: 5,
+    };
+    const request = vi.fn(
+      async (type: WebToNativeType) =>
+        ({
+          type:
+            type === "archive.list"
+              ? "archive.listed"
+              : type === "archive.get"
+                ? "archive.record"
+                : "archive.ok",
+          payload: type === "archive.list" ? { records: [entry] } : entry,
+        }) as NativeToWebMessage,
+    );
+    const storage = new NativeOfflinePackageStorage({ getClient: async () => ({ request }) });
+    const areas = await storage.list();
+    expect(areas).toEqual([
+      expect.objectContaining({
+        id: PACKAGE_ID,
+        status: "unsupported",
+        bytesReceived: 123461,
+        unavailable: entry,
+      }),
+    ]);
+    const resolver = createOfflinePackageResolver(storage, { tileSchema: "openmaptiles" });
+    await resolver.refresh();
+    expect(resolver.compatiblePackageIds()).toEqual([]);
+    await expect(storage.openReady(PACKAGE_ID)).rejects.toThrow();
+    await expect(
+      downloadOfflinePackage({} as OfflinePackageApi, storage, makeManifest(buildValidPmtiles())),
+    ).rejects.toThrow(/unsupported/i);
+    await expect(storage.delete(PACKAGE_ID)).rejects.toThrow();
+    expect(
+      request.mock.calls.every(([type]) => type === "archive.list" || type === "archive.get"),
+    ).toBe(true);
+    await storage.delete(PACKAGE_ID, { ...entry, state: "unsupported" });
+    expect(request).toHaveBeenLastCalledWith(
+      "archive.delete",
+      { packageId: PACKAGE_ID, unavailable: entry },
+      expect.anything(),
+    );
+  });
+
   it("keeps a request made before the shell begins its handshake", async () => {
     const { client } = createFakeArchiveBridge();
     const waiting = waitForShellArchiveBridge(100);
@@ -549,8 +597,10 @@ describe("NativeOfflinePackageStorage", () => {
     fake.records.set(PACKAGE_ID, { ...record, status: "ready", lastError: undefined });
     fake.ready.set(PACKAGE_ID, archiveBytes.slice(0, 64));
     const listed = await storage.list();
-    expect(listed[0]?.status).toBe("error");
-    expect(listed[0]?.lastError?.code).toBe("ARCHIVE_CORRUPT");
+    expect(listed[0]).toMatchObject({
+      status: "error",
+      lastError: { code: "ARCHIVE_CORRUPT" },
+    });
   });
 
   it("stores glyphs and script font-faces natively in the shell without Cache Storage and serves them via pmtiles://", async () => {

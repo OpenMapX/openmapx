@@ -1,5 +1,12 @@
 import type { DatabaseFingerprint } from "./database-fingerprint";
-import { RELEASE_IMAGE_NAMES, type ReleaseManifest, releaseUpgradeFloor } from "./release-manifest";
+import { firstUpgradeHop, releaseHistorySchema } from "./release-history";
+import {
+  PRODUCT_VERSION_PATTERN,
+  RELEASE_IMAGE_NAMES,
+  type ReleaseManifest,
+  releaseManifestDigest,
+  releaseUpgradeFloor,
+} from "./release-manifest";
 import {
   RELEASE_REFUSAL_CODES,
   RELEASE_RELATIONS,
@@ -102,6 +109,59 @@ export function releaseRelation(
     : "older";
 }
 
+function originRefusal(current: OrderedRelease, candidate: OrderedRelease): ReleaseRefusal | null {
+  const from = current.manifest;
+  const to = candidate.manifest;
+  if (
+    !from.product &&
+    !to.product &&
+    !PRODUCT_VERSION_PATTERN.test(from.release) &&
+    !PRODUCT_VERSION_PATTERN.test(to.release)
+  )
+    return null;
+  const parsed = releaseHistorySchema.safeParse(to.product);
+  const installed = from.product?.version;
+  const history = parsed.success ? parsed.data : undefined;
+  const source = history?.upgradeHistory.find((row) => row.version === installed);
+  const recognized =
+    installed &&
+    from.release === `v${installed}` &&
+    history &&
+    to.release === `v${history.version}` &&
+    source?.manifestSha256 === current.manifestDigest &&
+    releaseManifestDigest(from) === current.manifestDigest;
+  if (recognized && history.upgradeOrigins.includes(installed)) return null;
+  if (
+    recognized &&
+    history.promotedFrom?.version === installed &&
+    history.promotedFrom.manifestSha256 === current.manifestDigest
+  ) {
+    // Normalize only fields the promotion workflow may change. Check all
+    // image references, provenance, migration bytes, floor and direct edges.
+    const expected = {
+      ...from,
+      release: to.release,
+      createdAt: to.createdAt,
+      product: {
+        ...from.product,
+        version: history.version,
+        upgradeHistory: history.upgradeHistory,
+        promotedFrom: history.promotedFrom,
+      },
+    };
+    if (releaseManifestDigest(expected) === releaseManifestDigest(to)) return null;
+  }
+  const next = recognized ? firstUpgradeHop(history, installed) : undefined;
+  return {
+    code: "unsupported_origin",
+    message:
+      `${releaseLabel(candidate.manifest)} has no verified direct upgrade from ${releaseLabel(from)}. ` +
+      (next
+        ? `Set OPENMAPX_RELEASE=v${next}, run openmapx update check, verify the release ID and digest, then apply that checked release first.`
+        : "Keep the current installation intact. Verify the installed release and backup, or install fresh in a separate directory."),
+  };
+}
+
 /**
  * Evaluates apply guards in precedence order: `older`, `below_floor`,
  * `schema_older` (when `fingerprint` is supplied), and `helper_interface`
@@ -166,5 +226,5 @@ export function releaseRefusal(input: {
     if (!compatible) return helperInterfaceRefusal(current.manifest, candidate.manifest);
   }
 
-  return null;
+  return originRefusal(current, candidate);
 }

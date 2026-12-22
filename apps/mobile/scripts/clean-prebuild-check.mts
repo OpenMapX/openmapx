@@ -15,6 +15,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkGeneratedIdentity } from "../release/generated-identity.ts";
 import { expectedNativeSurface } from "./expectedNativeSurface.ts";
 import { checkGeneratedNativeSurface } from "./generatedNativeChecks.ts";
 import {
@@ -75,12 +76,23 @@ function assertGeneratedProjectsAreUntracked(): void {
 async function generateAndNormalize(pass: number): Promise<NormalizedNativeSurface> {
   console.log(`\n[clean-prebuild-check] pass ${pass}: regenerating from a clean state`);
   removeGeneratedProjects();
-  run("npx", ["--no-install", "expo", "prebuild", "--clean"], mobileRoot);
+  run(
+    "npx",
+    [
+      "--no-install",
+      "expo",
+      "prebuild",
+      "--clean",
+      ...(process.argv.includes("--no-install") ? ["--no-install"] : []),
+    ],
+    mobileRoot,
+  );
 
   const generated = await readGeneratedNativeSurface(
     mobileRoot,
     expoLocationManifestPaths(mobileRoot),
   );
+  checkGeneratedIdentity(mobileRoot, generated);
   const failures = checkGeneratedNativeSurface(generated, expectedNativeSurface(process.env));
   if (failures.length > 0) {
     throw new Error(

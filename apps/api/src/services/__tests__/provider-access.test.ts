@@ -3,7 +3,16 @@ import {
   fetchJson,
   installScopedRequestGuard,
 } from "@openmapx/core/http/fetchJson";
+import { fakeHttpClient } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  TRANSPORT_APIS_GITHUB_TREE_URL,
+  TRANSPORT_APIS_JSDELIVR_CDN_BASE,
+  TRANSPORT_APIS_JSDELIVR_PKG_URL,
+  TRANSPORT_APIS_RAW_BASE,
+} from "../../../../../integrations/transit-dynamic-registry/pin";
+import { createMbtaClient } from "../../../../../integrations/transit-mbta/client";
+import { createMbtaProvider } from "../../../../../integrations/transit-mbta/provider";
 import { isAllowedHost } from "../../routes/image-hosts";
 import {
   allowProviderRequest,
@@ -13,6 +22,7 @@ import {
   policyChanged,
   providerNamespace,
 } from "../provider-access";
+import { createRedisUpstreamRuntime } from "../upstream-runtime";
 
 function fixture() {
   const snapshot = {
@@ -29,6 +39,58 @@ function fixture() {
 }
 afterEach(() => vi.unstubAllGlobals());
 describe("provider access at dispatch", () => {
+  it("admits the MBTA client's generated reads, including elevator and escalator lookups", async () => {
+    const { snapshot, dispose } = fixture();
+    const owner = "transit-mbta";
+    const check = (url: URL, method = "GET") =>
+      allowProviderRequest(owner, url, [{ sourceId: "mbta" }], false, { method });
+    const http = fakeHttpClient(({ url }) =>
+      new URL(url).pathname === "/stops/70067"
+        ? {
+            data: {
+              type: "stop",
+              id: "70067",
+              attributes: { name: "Harvard", latitude: 42.36, longitude: -71.06 },
+            },
+          }
+        : { data: [] },
+    );
+    const provider = createMbtaProvider(
+      createMbtaClient({
+        apiKey: "fixture",
+        http,
+        signal: new AbortController().signal,
+        isSourceAllowed: async () => true,
+        upstreamRuntime: createRedisUpstreamRuntime(
+          { get: async () => null, set: async () => null, eval: async () => [1, "999"] },
+          { namespace: "test", integrationId: owner },
+        ),
+      }),
+    );
+    try {
+      snapshot.enabled.add(owner);
+      snapshot.approved.add("mbta");
+      await provider.probe();
+      await provider.getStops(42.36, -71.06, 500);
+      await provider.getStop("mb:70067");
+      await provider.getDepartures("mb:70067", 10);
+      await provider.getVehiclePositions("mb:Red");
+      await provider.getAlerts({ stopId: "mb:70067" });
+      await provider.getAlerts({ routeId: "mb:Red" });
+      await provider.getFacilities("mb:70067");
+      const targets = http.calls.map((call) => new URL(call.url));
+      expect(targets.at(-1)?.searchParams.get("filter[type]")).toBe("ELEVATOR,ESCALATOR");
+      for (const target of targets) {
+        expect(check(target), target.pathname).toBe(true);
+        expect(check(target, "POST")).toBe(false);
+      }
+      expect(check(new URL("https://api-v3.mbta.com/facilities/other"))).toBe(false);
+      snapshot.approved.clear();
+      expect(check(new URL("https://api-v3.mbta.com/facilities"))).toBe(false);
+    } finally {
+      dispose();
+    }
+  });
   it("a shared host does not grant another photo source or a tile relay", () => {
     const { snapshot, dispose } = fixture();
     try {
@@ -44,7 +106,7 @@ describe("provider access at dispatch", () => {
         "photos.google.com",
         "lh3.googleusercontent.com",
       ])
-        expect(isAllowedHost(new URL("https://" + host))).toBe(false);
+        expect(isAllowedHost(new URL(`https://${host}`))).toBe(false);
       snapshot.localOnly = true;
       snapshot.denied.clear();
       expect(isAllowedHost(flickr)).toBe(false);
@@ -60,7 +122,9 @@ describe("provider access at dispatch", () => {
         { sourceId: "y", url: "https://y.example" },
       ];
       const allow = (host: string, local = false) =>
-        allowProviderRequest("sample", new URL("https://" + host), sources, local);
+        allowProviderRequest("sample", new URL(`https://${host}`), sources, local);
+      snapshot.enabled.add("transit-motis");
+      snapshot.enabled.add("sample");
       snapshot.approved.add("transitous");
       const transit = (origin: string) =>
         allowProviderRequest("transit-motis", new URL(origin), [{ sourceId: "transitous" }], false);
@@ -72,7 +136,8 @@ describe("provider access at dispatch", () => {
       snapshot.denied.add("x");
       expect(allow("x.example")).toBe(false);
       expect(allow("api.y.example")).toBe(false);
-      expect(allow("y.example")).toBe(true);
+      // A credit alone is never permission to contact its publisher.
+      expect(allow("y.example")).toBe(false);
       expect(allow("other.example")).toBe(false);
       expect(allow("PHOTON.KOMOOT.IO.", true)).toBe(false);
       expect(allow("api.overpass.ch", true)).toBe(false);
@@ -90,7 +155,7 @@ describe("provider access at dispatch", () => {
     const { snapshot, dispose } = fixture();
     const upload = "https://upload.mangrove.reviews/";
     const allow = (url = upload, id = "reviews-mangrove", sourceId = "mangrove") =>
-      allowProviderRequest(id, new URL(url), [{ sourceId }], false);
+      allowProviderRequest(id, new URL(url), [{ sourceId }], false, { method: "PUT" });
     try {
       snapshot.enabled.add("reviews-mangrove");
       snapshot.approved.add("mangrove-signer");
@@ -125,8 +190,10 @@ describe("provider access at dispatch", () => {
           new URL(url),
           [{ sourceId: "overpass-ch-routing" }],
           false,
+          { method: "POST" },
         );
       expect(allowed("https://api.overpass.ch/v1/routing/route")).toBe(false);
+      snapshot.enabled.add("routing-valhalla");
       snapshot.approved.add("overpass-ch-routing");
       expect(allowed("https://api.overpass.ch/v1/routing/route")).toBe(true);
       expect(allowed("https://api.overpass.ch/v1/geocode/api")).toBe(false);
@@ -168,4 +235,217 @@ describe("provider access at dispatch", () => {
       dispose();
     }
   });
+});
+
+it.each([
+  [
+    "bike-sharing",
+    "nextbike",
+    "https://maps.nextbike.net/maps/nextbike-live.json",
+    "https://www.nextbike.de/",
+  ],
+  [
+    "knowledge-noaa-tides",
+    "noaa-co-ops",
+    "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json?type=tidepredictions&units=english&application=OpenMapX",
+    "https://tidesandcurrents.noaa.gov/",
+  ],
+  [
+    "overlay-nautical",
+    "noaa-co-ops",
+    "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json",
+    "https://tidesandcurrents.noaa.gov/",
+  ],
+] as const)("limits %s acquisition to its actual operation", (id, sourceId, url, credit) => {
+  const { snapshot, dispose } = fixture();
+  const allow = (target = url as string, method = "GET", owner = id as string) =>
+    allowProviderRequest(owner, new URL(target), [{ sourceId, url: credit }], false, { method });
+  try {
+    snapshot.enabled.add(id);
+    snapshot.approved.add(sourceId);
+    expect(allow()).toBe(true);
+    expect(allow(url, "POST")).toBe(false);
+    expect(allow(credit)).toBe(false);
+    expect(allow(new URL("/other", url).href)).toBe(false);
+    expect(allow(url.replace("https://", "https://other."))).toBe(false);
+    snapshot.enabled.add("other");
+    expect(allow(url, "GET", "other")).toBe(false);
+    snapshot.enabled.delete(id);
+    expect(allow()).toBe(false);
+    snapshot.enabled.add(id);
+    snapshot.ready = false;
+    expect(allow()).toBe(false);
+  } finally {
+    dispose();
+  }
+});
+
+it.each([
+  [
+    "knowledge-sun-time",
+    "sunrise-sunset",
+    "https://api.sunrise-sunset.org/json?lat=0&lng=0&formatted=0",
+  ],
+  [
+    "knowledge-tides-canada",
+    "dfo-iwls",
+    "https://api-iwls.dfo-mpo.gc.ca/api/v1/stations?time-series-code=wlp",
+  ],
+  [
+    "knowledge-tides-norway",
+    "kartverket-sehavniva",
+    "https://vannstand.kartverket.no/tideapi.php?tide_request=stationlist&type=perm&lang=en",
+  ],
+  ["overlay-hiking", "refuges-info", "https://www.refuges.info/api/bbox?bbox=0,0,1,1"],
+  [
+    "overlay-environment",
+    "sensor-community",
+    "https://data.sensor.community/airrohr/v1/filter/box=0,0,1,1&type=SDS011",
+  ],
+  [
+    "overlay-schematic-transit",
+    "loom-tiles",
+    "https://loom.cs.uni-freiburg.de/tiles/tram/geo/0/0/0.mvt",
+  ],
+  ["weather-openweathermap", "openweathermap", "https://api.openweathermap.org/data/2.5/weather"],
+  ["overlay-weather", "openweathermap", "https://tile.openweathermap.org/map/temp_new/0/0/0.png"],
+  ["photos-flickr", "flickr", "https://api.flickr.com/services/rest/"],
+  ["photos-wikimedia", "wikimedia", "https://commons.wikimedia.org/w/api.php"],
+  [
+    "street-level-imagery-mapillary",
+    "mapillary",
+    "https://tiles.mapillary.com/maps/vtp/mly1_public/2/0/0/0",
+  ],
+  ["photos-panoramax", "panoramax", "https://api.panoramax.xyz/api/search"],
+  ["overlay-weather", "rainviewer", "https://api.rainviewer.com/public/weather-maps.json"],
+  ["overlay-satellite", "nasa-gibs", "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/wmts.cgi"],
+  ["knowledge-wikidata", "wikidata", "https://www.wikidata.org/w/api.php"],
+  ["transit-dynamic-registry", "github", TRANSPORT_APIS_GITHUB_TREE_URL],
+  ["transit-dynamic-registry", "github", `${TRANSPORT_APIS_RAW_BASE}/data/at/oebb.json`],
+  ["transit-dynamic-registry", "jsdelivr", TRANSPORT_APIS_JSDELIVR_PKG_URL],
+  ["transit-dynamic-registry", "jsdelivr", `${TRANSPORT_APIS_JSDELIVR_CDN_BASE}/data/at/oebb.json`],
+  [
+    "landmark-models-barrelman",
+    "barrelman-landmarks",
+    "https://landmarks.barrelman.dev/api/v1/latest.json",
+  ],
+  [
+    "landmark-models-open-landmarks",
+    "open-landmarks",
+    "https://open-landmarks.benmaps.fr/api/v1/preview.json",
+  ],
+  ["transit-irail", "irail", "https://api.irail.be/stations/?format=json&lang=en"],
+  ["transit-mbta", "mbta", "https://api-v3.mbta.com/predictions?filter[stop]=place-sstat"],
+  ["transit-transitland", "transitland", "https://transit.land/api/v2/rest/stops"],
+  [
+    "knowledge-wikidata",
+    "wikimedia-commons",
+    "https://commons.wikimedia.org/w/api.php?action=query",
+  ],
+  [
+    "knowledge-wikipedia",
+    "wikimedia-commons",
+    "https://commons.wikimedia.org/w/api.php?action=query",
+  ],
+  ["photos", "wikimedia-commons", "https://commons.wikimedia.org/w/api.php?action=query"],
+  ["poi-search", "wikimedia-commons-logos", "https://commons.wikimedia.org/w/api.php?action=query"],
+  ["overlay-nautical", "openseamap", "https://tiles.openseamap.org/seamark/0/0/0.png"],
+  [
+    "overlay-nautical",
+    "openseamap",
+    "https://depth.openseamap.org/geoserver/openseamap/wms?service=WMS&request=GetCapabilities",
+  ],
+  ["overlay-nautical", "openseamap", "https://harbour.openseamap.org/getHarbours.php"],
+  [
+    "overlay-nautical",
+    "gebco",
+    "https://wms.gebco.net/mapserv?service=wms&request=getcapabilities",
+  ],
+  [
+    "overlay-nautical",
+    "noaa-ncds",
+    "https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer?f=json",
+  ],
+  [
+    "overlay-nautical",
+    "kartverket-sjokart",
+    "https://wms.geonorge.no/skwms1/wms.sjokartraster2?service=WMS&request=GetCapabilities",
+  ],
+  [
+    "overlay-nautical",
+    "emodnet-physics",
+    "https://prod-geoserver.emodnet-physics.eu/geoserver/EMODnet/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=EMODnet:ERD_EP_SLEV_NRT_60m&outputFormat=application/json&count=5000",
+  ],
+  [
+    "overlay-nautical",
+    "dfo-iwls",
+    "https://api-iwls.dfo-mpo.gc.ca/api/v1/stations?time-series-code=wlp",
+  ],
+  [
+    "overlay-nautical",
+    "ioc-sealevel",
+    "https://www.ioc-sealevelmonitoring.org/service.php?query=stationlist&format=json",
+  ],
+  [
+    "overlay-nautical",
+    "kartverket-sehavniva",
+    "https://vannstand.kartverket.no/tideapi.php?tide_request=stationlist&type=perm&lang=en",
+  ],
+  [
+    "overlay-nautical",
+    "wsv-pegelonline",
+    "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json?waters=NORDSEE,OSTSEE",
+  ],
+  ["knowledge-wikidata", "wikipedia", "https://de.wikipedia.org/api/rest_v1/page/summary/Kiel"],
+  ["knowledge-wikipedia", "wikipedia", "https://en.wikipedia.org/api/rest_v1/page/summary/Kiel"],
+  ["overlay-air-quality", "openaq", "https://api.openaq.org/v3/licenses"],
+  [
+    "air-quality-uk-air",
+    "uk-air-current-site-levels",
+    "https://uk-air.defra.gov.uk/assets/rss/current_site_levels.xml",
+  ],
+  [
+    "air-quality-eccc",
+    "eccc-aqhi-geomet",
+    "https://api.weather.gc.ca/collections/aqhi-observations-realtime/items",
+  ],
+  [
+    "overlay-traffic-tomtom",
+    "tomtom",
+    "https://api.tomtom.com/traffic/map/4/tile/flow/relative-delay/1/1/1.png",
+  ],
+  [
+    "live-transit-delfi-siri",
+    "delfi-siri-et-rhein-ruhr",
+    "https://stc.traines.eu/mirror/german-delfi-siri/rhein-ruhr/latest-rhein-ruhr.siri.xml",
+  ],
+  [
+    "knowledge-tides-pegelonline",
+    "wsv-pegelonline",
+    "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json?waters=NORDSEE,OSTSEE",
+  ],
+  ["overlay-environment", "opensensemap", "https://api.opensensemap.org/boxes?bbox=0,0,1,1"],
+  [
+    "knowledge-tides-ioc",
+    "ioc-sealevel",
+    "https://www.ioc-sealevelmonitoring.org/service.php?query=stationlist&format=json",
+  ],
+] as const)("limits %s reads to the reviewed client path", (owner, sourceId, url) => {
+  const { snapshot, dispose } = fixture();
+  try {
+    snapshot.enabled.add(owner);
+    snapshot.enabled.add("other");
+    snapshot.approved.add(sourceId);
+    const check = (target: string, method = "GET", id: string = owner) =>
+      allowProviderRequest(id, new URL(target), [{ sourceId }], false, { method });
+    expect(check(url)).toBe(true);
+    expect(check(url, "POST")).toBe(false);
+    expect(check(url, "GET", "other")).toBe(false);
+    expect(check(new URL("/other", url).href)).toBe(false);
+    expect(check(url.replace("https://", "https://other."))).toBe(false);
+    snapshot.approved.clear();
+    expect(check(url)).toBe(false);
+  } finally {
+    dispose();
+  }
 });

@@ -21,5 +21,4 @@ export interface SharingResolvePublicShare200Schema0 {
   placeId?: SharingResolvePublicShare200Schema1 | null;
   fieldContributors?: SharingResolvePublicShare200Schema0FieldContributors;
   ids?: SharingResolvePublicShare200Schema12;
-  note?: string | null;
 }

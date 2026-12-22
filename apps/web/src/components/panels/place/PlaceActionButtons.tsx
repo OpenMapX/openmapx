@@ -118,12 +118,7 @@ export function PlaceActionButtons({ place, layout = "circles" }: Props) {
 
   const handleDirections = () => {
     const destinationIndex = useDirectionsStore.getState().waypoints.length - 1;
-    setWaypoint(
-      destinationIndex,
-      place.routingEntrance ?? place.coordinates,
-      place.name,
-      waypointPlace(place),
-    );
+    setWaypoint(destinationIndex, place.coordinates, place.name, waypointPlace(place));
     openDirections();
     setSelectedPlace(null);
     useSidebarStore.getState().openSidebar(PANEL.DIRECTIONS);

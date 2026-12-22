@@ -53,7 +53,14 @@ interface NominatimResult {
   address?: PlaceAddressComponents;
 }
 
-function mapType(cls: string, type: string): SearchResult["type"] {
+function mapType(record: NominatimResult): SearchResult["type"] {
+  const { category: cls, type } = record;
+  // Only an unnamed building returned as a house can be an address.
+  // Shops at the same street and number retain their own identities.
+  if (cls === "building" && record.addresstype === "house" && !record.name?.trim()) {
+    const { road, house_number } = sanitizeAddressComponents(record.address);
+    if (road && house_number) return "address";
+  }
   if (cls === "highway") return "street";
   if (cls === "place" && (type === "house" || type === "building")) return "address";
   if (cls === "amenity" || cls === "shop" || cls === "tourism" || cls === "leisure") return "poi";
@@ -198,7 +205,7 @@ export function createNominatimService(http: HttpClient, endpoint?: string | (()
         },
         label: r.display_name,
         coordinates,
-        type: mapType(r.category, r.type),
+        type: mapType(r),
         confidence: r.importance,
         rawCategory: rawCategoryOf(r),
       }));
@@ -276,7 +283,7 @@ export function createNominatimService(http: HttpClient, endpoint?: string | (()
           label: short,
           sublabel: r.display_name,
           coordinates,
-          type: mapType(r.category, r.type),
+          type: mapType(r),
           iconPath: resolvePoiIconPath(r.type),
           rawCategory: rawCategoryOf(r),
           ...(Number.isFinite(r.importance) ? { importance: r.importance } : {}),

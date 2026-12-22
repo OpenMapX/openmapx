@@ -35,7 +35,8 @@ type Draft = {
   assets: Record<string, string>;
 };
 const readiness = (candidate: ReturnType<typeof planProductRelease>, digest: string) => ({
-  schemaVersion: 1,
+  schemaVersion: 2,
+  upgrades: [],
   candidateHash: candidateHash(candidate),
   candidateManifestDigest: digest,
   environment: "synthetic fixture only",
@@ -59,6 +60,11 @@ const readiness = (candidate: ReturnType<typeof planProductRelease>, digest: str
 });
 function setup(upgradeOrigins: string[] = []) {
   const input = fixture();
+  if (upgradeOrigins.length) {
+    input.published.push(planProductRelease(input).manifest);
+    input.configuration.version = "2027.2.0-beta.4";
+    input.configuration.notesPath = "docs/docs/releases/2027.2.0-beta.4.md";
+  }
   input.configuration.upgradeOrigins = upgradeOrigins;
   const candidate = planProductRelease(input);
   const digest = `sha256:${"e".repeat(64)}`;
@@ -193,11 +199,11 @@ describe("publication state machine (synthetic registries only)", () => {
     expect(install).not.toMatch(/Check out|pnpm openmapx/);
   });
   it("selects the exact target before checking a declared upgrade", async () => {
-    const t = setup(["v2026.12.0"]);
+    const t = setup(["2027.1.0-beta.1"]);
     await prepareProductRelease({ sourceRunId: 123 }, t.ports);
     const text = t.state.draft.assets["INSTALL.md"];
     expect(text).toMatch(
-      /Upgrade from v2026.12.0[\s\S]*OPENMAPX_RELEASE=v2027.1.0-beta.1[\s\S]*openmapx update check[\s\S]*openmapx update apply --release-id CHECKED_ID --digest MANIFEST_SHA256/,
+      /Upgrade from 2027.1.0-beta.1[\s\S]*OPENMAPX_RELEASE=v2027.2.0-beta.4[\s\S]*openmapx update check[\s\S]*openmapx update apply --release-id CHECKED_ID --digest MANIFEST_SHA256/,
     );
   });
   it("refuses a staged launcher that differs from what the image prints now", async () => {
@@ -474,6 +480,9 @@ describe("prerelease promotion to stable", () => {
         this.launcherImages.push(image);
         return launcherFor(image);
       },
+      async publishedHistory() {
+        return [candidate.manifest];
+      },
       async resolveManifestDigest(tag: string) {
         return tags.get(`ghcr.io/openmapx/release-manifest:${tag}`) ?? null;
       },
@@ -703,6 +712,13 @@ describe("prerelease promotion to stable", () => {
       product: {
         ...(prerelease.product as Record<string, unknown>),
         version: "1.4.0",
+        promotedFrom: {
+          version: "1.4.0-rc.2",
+          manifestSha256: releaseManifestDigest(
+            parseReleaseManifest(JSON.stringify(prerelease), "ghcr.io/openmapx"),
+          ),
+        },
+        upgradeHistory: [expect.objectContaining({ version: "1.4.0-rc.2" })],
         impacts: ["security"],
       },
     });

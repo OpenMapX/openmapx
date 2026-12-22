@@ -20,5 +20,7 @@ android {
 }
 
 dependencies {
+  // Local JVM tests need a real implementation of Android's JSONObject.
+  testImplementation 'org.robolectric:robolectric:4.16.1'
   testImplementation 'junit:junit:4.13.2'
 }

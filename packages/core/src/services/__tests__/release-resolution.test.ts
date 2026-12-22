@@ -24,7 +24,13 @@ const manifestObject = (prefix = "ghcr.io/openmapx", extra: Record<string, unkno
     "transitous-runner": `${prefix}/transitous-runner@${digest("e")}`,
   },
   ...releaseProvenance(),
-  product: { version: "1.2.0" },
+  product: {
+    migrationLockSha256: "f".repeat(64),
+    migrationCount: 2,
+    upgradeOrigins: [],
+    upgradeHistory: [],
+    version: "1.2.0",
+  },
   ...extra,
 });
 

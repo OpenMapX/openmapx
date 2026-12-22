@@ -9,11 +9,11 @@ For a new server, follow [Set up regional MOTIS](../guides/transit-engines.md#se
 
 ## Profiles
 
-| `MOTIS_OPERATIONS_PROFILE`    | Acquisition and runtime                                                                                                            |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `regional-assisted` (default) | Specify countries or a feed allow-list. Pinned Transitous artifacts or origin downloads. Hosted queries can be used as a fallback. |
-| `regional-sovereign`          | Use a pinned catalog, origin downloads and local OpenStreetMap data. Requires independent network isolation.                       |
-| `planet` (experimental)       | Requires explicit `MOTIS_PLANET_CONFIRM=true` and measured capacity. An empty country list never selects the world.                |
+| `MOTIS_OPERATIONS_PROFILE`    | Acquisition and runtime                                                                                                                                                                                                                                           |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `regional-assisted` (default) | Select countries or feeds. Use origin downloads or approve the mirror separately. [Hosted Transitous](../guides/transit-engines.md#hosted-transit) replaces local MOTIS only when selected as primary and approved. A local failure never switches to Transitous. |
+| `regional-sovereign`          | Use a pinned catalog, origin downloads and local OpenStreetMap data. Requires independent network isolation.                                                                                                                                                      |
+| `planet` (experimental)       | Requires explicit `MOTIS_PLANET_CONFIRM=true` and measured capacity. An empty country list never selects the world.                                                                                                                                               |
 
 For a sovereign installation set `TRANSIT_SOURCE=build` and disable `hostedPrimary` in `transit-motis`. Remove Transitous artifact URLs, route downloads through the local feed proxy and enforce an outbound allow-list at the network boundary. Check the source manifest for the origin, license, checksums and transformations. Review [other integrations and fallbacks](../guides/transit-engines.md) separately.
 

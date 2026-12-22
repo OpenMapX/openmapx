@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import {
   agentStoreLeases,
   leaseNodeForward,
@@ -8,6 +9,7 @@ import { opsExecutionBudget } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import type { Command } from "commander";
 import { z } from "zod";
+import { stageStreetBoundaries } from "./active-coverage";
 import { streetLinksCurrent } from "./check-facts";
 import { cliControlContext } from "./control-context";
 import { assertCliDeploymentSecrets } from "./deployment-secret-policy";
@@ -110,6 +112,7 @@ async function activate(infra: string, approval: string) {
           guard(infra) !== plan.revision
         )
           throw Error("Valhalla activation authority changed.");
+        stageStreetBoundaries(join(infra, "data"), plan.files);
       } finally {
         release();
       }

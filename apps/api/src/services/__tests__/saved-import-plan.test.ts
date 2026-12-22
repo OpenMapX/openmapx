@@ -16,6 +16,12 @@ describe("planSavedImport", () => {
     expect(plan.skippedDuplicates).toBe(0);
   });
 
+  it("does not mistake nearby points with redacted names for the same branch", () => {
+    const first = place("", 52, 13);
+    const plan = planSavedImport([], [first, place("", 52.000001, 13), first]);
+    expect(plan.accepted).toHaveLength(2);
+  });
+
   it("starts at 0 in an empty list", () => {
     expect(planSavedImport([], [place("A", 1, 1)]).accepted[0]?.sortOrder).toBe(0);
   });

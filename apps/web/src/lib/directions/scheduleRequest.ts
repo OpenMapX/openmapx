@@ -10,6 +10,8 @@ import {
   type Waypoint,
 } from "@openmapx/core";
 
+import { routeTarget } from "@/lib/directions/routeTarget";
+
 export interface ScheduleRequestInput extends BikeRoutingOptions {
   waypoints: Waypoint[];
   mode: TravelMode;
@@ -31,7 +33,7 @@ export interface ScheduleRequestInput extends BikeRoutingOptions {
 export function buildScheduleRequest(
   input: ScheduleRequestInput,
 ): ScheduleDirectionsRequest | null {
-  const coords = input.waypoints.map((wp) => wp.coords);
+  const coords = input.waypoints.map(routeTarget);
   if (coords.length < 2 || coords.some((entry) => entry === null)) return null;
   if (input.waypoints.every((wp) => wp.schedule === undefined)) return null;
 

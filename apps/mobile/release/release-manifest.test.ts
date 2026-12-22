@@ -127,3 +127,14 @@ describe("inputsMatch", () => {
     expect(inputsMatch(buildReleaseManifest(INPUT), other)).toBe(false);
   });
 });
+
+it("does not treat a changed signer, origin or toolchain as the same build", () => {
+  const before = buildReleaseManifest(INPUT);
+  for (const delta of [
+    { publicSigning: { ...INPUT.publicSigning, appleTeamId: "OTHER12345" } },
+    { identity: { ...INPUT.identity, origin: "https://other.invalid" } },
+    { toolchains: { java: "17" } },
+  ]) {
+    expect(inputsMatch(before, buildReleaseManifest({ ...INPUT, ...delta }))).toBe(false);
+  }
+});

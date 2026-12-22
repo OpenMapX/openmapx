@@ -16,6 +16,39 @@ describe("sharing contracts", () => {
     expect(sharingOperations.createShare.responses).toHaveProperty("201");
     expect(sharingOperations.createShare.responses).not.toHaveProperty("200");
   });
+  it("keeps notes and private trip metadata out of public content", () => {
+    const place = { name: "Cafe", lat: 1, lng: 2, note: "personal" };
+    expect(
+      sharingPublicSchema.safeParse({
+        type: "list",
+        mode: "live",
+        name: "List",
+        icon: null,
+        places: [place],
+      }).success,
+    ).toBe(false);
+    const route = {
+      version: 2,
+      mode: "driving",
+      waypoints: [
+        { lat: 1, lng: 2 },
+        { lat: 3, lng: 4 },
+      ],
+    };
+    for (const extra of [{ name: "Trip" }, { note: "Mine" }, { userLabel: "Draft" }]) {
+      expect(
+        sharingCreateSchema.safeParse({ targetType: "route", route: { ...route, ...extra } })
+          .success,
+      ).toBe(false);
+      expect(
+        sharingPublicSchema.safeParse({
+          type: "route",
+          mode: "snapshot",
+          route: { ...route, waypoints: [{ lat: 1, lng: 2, ...extra }, route.waypoints[1]] },
+        }).success,
+      ).toBe(false);
+    }
+  });
   it("rejects unversioned journeys on both sides of the API", () => {
     const route = {
       mode: "walking",

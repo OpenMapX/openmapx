@@ -8,10 +8,10 @@ import { eventsToFeatureCollection } from "./eventsToGeojson.js";
 import { flowSpansForRoutes, parseRouteFlowBody } from "./flowAlongRoute.js";
 import { flowToFeatureCollection } from "./flowToGeojson.js";
 import {
-  aggregateRoadConditions,
-  aggregateRoadFlow,
   collectProviders,
+  roadConditionResult,
   roadConditionsPolicy,
+  roadFlowResult,
 } from "./orchestrator.js";
 import { isSeverityLabel, SEVERITY_RANK } from "./severity.js";
 import type { RoadConditionEvent } from "./types.js";
@@ -22,6 +22,16 @@ import type { RoadConditionEvent } from "./types.js";
  * so the cache only bounds how late a changed situation can arrive.
  */
 const ROAD_EVENT_CACHE_MAX_AGE_S = 60;
+
+function requireAnswer(outcome: string) {
+  if (!["ok", "empty", "partial"].includes(outcome))
+    throw new Error("Road observations unavailable");
+}
+
+async function assertCurrent(ctx: HostIntegrationContext, revision: string) {
+  if ((await roadConditionsPolicy(ctx)).revision !== revision)
+    throw new Error("Observation policy changed");
+}
 
 /**
  * Provider-prefixed situation ids accepted by `/bindings`: `<prefix>:situation:<id>`
@@ -121,9 +131,9 @@ export function setup(ctx: HostIntegrationContext): void {
 
     // No configured source is not "no incidents": an empty 200 would let the
     // map legend and navigation's closure baseline read the road as clear.
-    // Providers that exist but do not cover this bbox do mean an empty answer.
+    // A provider outside this viewport cannot establish a clear road either.
     if (collectProviders(ctx).length === 0) {
-      reply.header("Cache-Control", "no-cache");
+      reply.header("Cache-Control", "no-store");
       reply.status(503).send({ error: "no road-conditions source is configured" });
       return;
     }
@@ -132,7 +142,7 @@ export function setup(ctx: HostIntegrationContext): void {
       const policy = await roadConditionsPolicy(ctx);
       const key = `conditions:query:roads:situations-contributors-v4:${policy.revision}:${bboxKey(bbox)}:${kinds.join("+")}:${excludeKinds.join("+")}:${types.join("+")}:${minSeverity ?? ""}:${horizonDays ?? ""}`;
       const fc = await ctx.cache.withCache(key, ROAD_EVENT_CACHE_MAX_AGE_S, async () => {
-        const events = await aggregateRoadConditions(
+        const result = await roadConditionResult(
           ctx,
           bbox,
           {
@@ -144,26 +154,23 @@ export function setup(ctx: HostIntegrationContext): void {
           },
           policy.excluded,
         );
+        requireAnswer(result.outcome);
+        const events = result.items;
         const kept = mostSevere(events, MAX_EVENTS_PER_REPLY);
         const fc = eventsToFeatureCollection(kept);
-        return kept.length < events.length ? { ...fc, truncated: true as const } : fc;
+        return {
+          ...fc,
+          ...(result.outcome === "partial" ? { partial: true } : {}),
+          ...(kept.length < events.length ? { truncated: true } : {}),
+        };
       });
-      reply.header(
-        "Cache-Control",
-        `public, max-age=${ROAD_EVENT_CACHE_MAX_AGE_S}, s-maxage=${ROAD_EVENT_CACHE_MAX_AGE_S}`,
-      );
+      await assertCurrent(ctx, policy.revision);
+      reply.header("Cache-Control", "no-store");
       reply.send(fc);
     } catch (err) {
-      // A total aggregation failure (every provider threw, or a step outside
-      // `Promise.allSettled` — dedupe, the disallowed-source lookup — threw)
-      // must not read as "no closures on this road": navigation arms its
-      // closure baseline off this response, and an empty 200 here would let
-      // it treat pre-existing closures as newly appeared once the aggregator
-      // recovers. Partial provider failure never reaches this catch —
-      // `aggregateRoadConditions` tolerates that internally and still
-      // resolves with whatever providers did succeed.
+      // Never arm the closure baseline from an incomplete negative answer.
       ctx.log.error("road-conditions aggregation failed", err);
-      reply.header("Cache-Control", "no-cache");
+      reply.header("Cache-Control", "no-store");
       reply.status(503).send({ error: "road-conditions aggregation failed" });
     }
   });
@@ -184,15 +191,20 @@ export function setup(ctx: HostIntegrationContext): void {
       const policy = await roadConditionsPolicy(ctx);
       const key = `conditions:query:flow:${policy.revision}:${bboxKey(bbox)}`;
       const fc = await ctx.cache.withCache(key, 60, async () => {
-        const segments = await aggregateRoadFlow(ctx, bbox, undefined, policy.excluded);
-        return flowToFeatureCollection(segments);
+        const result = await roadFlowResult(ctx, bbox, undefined, policy.excluded);
+        requireAnswer(result.outcome);
+        return {
+          ...flowToFeatureCollection(result.items),
+          ...(result.outcome === "partial" ? { partial: true } : {}),
+        };
       });
-      reply.header("Cache-Control", "public, max-age=60");
+      await assertCurrent(ctx, policy.revision);
+      reply.header("Cache-Control", "no-store");
       reply.send(fc);
     } catch (err) {
       // Unknown traffic is not free-flowing traffic.
       ctx.log.error("road-conditions flow aggregation failed", err);
-      reply.header("Cache-Control", "no-cache");
+      reply.header("Cache-Control", "no-store");
       reply.status(503).send({ error: "road-conditions flow aggregation failed" });
     }
   });
@@ -221,27 +233,29 @@ export function setup(ctx: HostIntegrationContext): void {
       return;
     }
     try {
-      const disallowed = [...((await ctx.getDisallowedSourceIds?.()) ?? [])];
+      const policy = await roadConditionsPolicy(ctx);
+      const disallowed = [...policy.excluded];
       // A situation without bindings is cached as such, so asking for an
       // unknown id again costs no provider read until the entry expires. A
       // provider that cannot answer yet throws, and nothing is cached.
       const cached = await ctx.cache.withCache<RoadConditionBindingDetail | typeof NO_BINDINGS>(
-        `conditions:binding:${providerId}:${id}:${disallowed.sort().join("+")}`,
+        `conditions:binding:${providerId}:${id}:${policy.revision}`,
         ROAD_EVENT_CACHE_MAX_AGE_S,
         async () =>
           (await provider.getBindings?.(id, { excludedSourceIds: disallowed })) ?? NO_BINDINGS,
       );
+      await assertCurrent(ctx, policy.revision);
       const detail = !cached || "none" in cached ? null : cached;
       if (!detail) {
-        reply.header("Cache-Control", "no-cache");
+        reply.header("Cache-Control", "no-store");
         reply.status(404).send({ error: "no bindings for this situation" });
         return;
       }
-      reply.header("Cache-Control", `private, max-age=${ROAD_EVENT_CACHE_MAX_AGE_S}`);
+      reply.header("Cache-Control", "no-store");
       reply.send(detail);
     } catch (err) {
       ctx.log.warn("road-conditions binding read failed", err);
-      reply.header("Cache-Control", "no-cache");
+      reply.header("Cache-Control", "no-store");
       reply.status(503).send({ error: "road-condition bindings unavailable" });
     }
   });
@@ -266,7 +280,7 @@ export function setup(ctx: HostIntegrationContext): void {
         reply.send(result);
       } catch (err) {
         ctx.log.error("road-conditions route flow failed", err);
-        reply.header("Cache-Control", "no-cache");
+        reply.header("Cache-Control", "no-store");
         reply.send({ routes: routes.map((r) => ({ id: r.id, spans: [] })) });
       }
     },
