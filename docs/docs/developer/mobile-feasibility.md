@@ -37,7 +37,9 @@ pnpm mobile:bundle:check
 
 Runs Jest, the native audio-policy suites, mobile TypeScript checks and the project's Expo doctor wrapper, in order. Jest includes the selected-origin policy, bridge, coordinator, processors and SQLite-backed repository tests. SwiftPM and Gradle test framework-free audio policy. They do not exercise the real `AVAudioSession` or Android `TextToSpeech` behavior. Compiling a Release build also does not establish that those APIs behave correctly on hardware.
 
-The native test runner can generate the Android project if it is absent. Expo doctor uses `scripts/doctorPolicy.ts`; inspect tolerated findings and failures rather than treating every doctor message as equivalent.
+The native test runner can generate the Android project if it is absent. To check SDK compatibility separately, run `pnpm -C apps/mobile exec expo install --check` and `pnpm -C apps/mobile run doctor`. The project wrapper tolerates a version mismatch only while every requested update is younger than the workspace’s minimum release age.
+
+If pnpm reports a trust downgrade, the age exception does not apply. Keep the locked versions and the mobile release blocked until pnpm accepts compatible versions under the workspace policy. After updating, repeat `pnpm mobile:verify` and check the dependency inventory with `pnpm -C apps/mobile run inventory`.
 
 ### `pnpm mobile:prebuild:check`
 

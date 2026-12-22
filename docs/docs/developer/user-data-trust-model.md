@@ -44,14 +44,14 @@ Privacy exports use reviewed projections of controller-held data. A registry ent
 ## Source classes
 
 - **OpenMapX live database:** explicit account, authentication, content, vehicle, sharing, timeline, mobile and audit projections.
-- **Managed Dawarich:** a pinned, versioned source contract and an authenticated streaming tar response. The API validates each source manifest and never treats an unavailable processor as an empty result.
+- **Managed Dawarich:** the OpenMapX archive includes the timeline connection when present. An operator must [check the timeline separately](../administration/data-subject-requests.md#operator-held-sources), even after disconnection. Match the account ID to the OpenID Connect subject, use Dawarich’s own export for matching records and record the outcome of the task. An unavailable service cannot establish that there are no records.
 - **Retained backups:** not searched or extracted per person. The operator handles a request for backup data manually, as described in [Personal data in backups](../administration/data-subject-requests.md#backups).
 - **External/off-host sources:** operator tasks the administrator checks outside OpenMapX and resolves with a reason code.
 - **Browser-only data:** a local allowlist export, kept separate from controller-held data.
 
 ## Integrity and authorization
 
-The API keeps no reusable download. Every source is collected and every archive member built before the response starts; the ZIP then streams straight to the client. Large sources wait in a short-lived spool encrypted with a per-process key and are removed when the download ends. A self-service download requires a recent interactive sign-in; an administrator export for an assisted case requires a one-time, purpose-bound administrator reauthentication. Reusable URLs are not supported.
+The API keeps no reusable download. The API collects automated sources and builds every archive member before the response starts; the ZIP then streams straight to the client. Large sources wait in a short-lived spool encrypted with a per-process key and are removed when the download ends. A self-service download requires a recent interactive sign-in; an administrator export for an assisted case requires a one-time, purpose-bound administrator reauthentication. Reusable URLs are not supported.
 
 ## Completeness
 
