@@ -45,6 +45,9 @@ export const savedOperations = {
     responses: {
       ...ok,
       409: json(z.strictObject({ error: z.string(), code: z.literal("SAVED_JOURNEY_LIMIT") })),
+      503: json(
+        z.strictObject({ error: z.string(), code: z.literal("SAVED_DESTINATION_UNAVAILABLE") }),
+      ),
     },
   },
   renameSavedJourney: {

@@ -1,10 +1,16 @@
 import { OSM_SEARCH_SCHEMA_VERSION } from "@openmapx/core/published-data";
 import * as sdk from "@openmapx/core/saved-places-sdk";
+import {
+  registerPlaceResolver,
+  restorePlaceResolvers,
+  snapshotPlaceResolvers,
+} from "@openmapx/place-ids";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApiClient } from "../../../../../packages/core/src/api/client";
 import { savedJourney, savedPlace, shareLink, user } from "../../db/schema";
+import { ownedPlaceResolver } from "../../services/place-resolver-owners";
 import { buildTestApp } from "../../test/app";
 import { createMigratedPostgresFixture } from "../../test/postgres-fixture";
 import { administrationSdkFetch } from "./helpers/administration-sdk-fetch";
@@ -16,7 +22,24 @@ const sources = vi.hoisted(() => [
 vi.mock("../../integration-host", () => ({
   getAllIntegrations: () => [
     { id: "search-osm-aliases", enabled: true, manifest: { dataSources: sources } },
+    {
+      id: "transit-motis",
+      enabled: true,
+      providers: new Map([["transit", [{ prefix: "mo:" }]]]),
+      manifest: { dataSources: [{ sourceId: "transitous" }] },
+    },
+    {
+      id: "knowledge-ourairports",
+      enabled: true,
+      manifest: { dataSources: [{ sourceId: "ourairports" }] },
+    },
+    { id: "campus", enabled: true, manifest: { dataSources: [{ sourceId: "campus-feed" }] } },
   ],
+}));
+// The fixture represents an operator who has approved the listed providers.
+vi.mock("../../services/data-use-policy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../services/data-use-policy")>()),
+  getGatedSourceIdsSync: () => new Set<string>(),
 }));
 const connection = vi.hoisted(() => ({
   userId: "owner",
@@ -190,6 +213,69 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")("saved journeys"
     await fixture.db.delete(savedJourney).where(eq(savedJourney.userId, "owner"));
   });
 
+  it("retries an interrupted lookup instead of permanently losing the stop label", async () => {
+    const save = () => app.inject({ method: "POST", url, payload: { name: "Retry me", intent } });
+    await fixture.sql`UPDATE osm_search.index_state SET status='loading'`;
+    try {
+      expect((await save()).statusCode).toBe(503);
+    } finally {
+      await fixture.sql`UPDATE osm_search.index_state SET status='ready'`;
+    }
+    await fixture.sql`ALTER TABLE osm_search.places RENAME TO rebuilding`;
+    try {
+      const failed = await save();
+      expect(failed.statusCode).toBe(503);
+      expect(failed.json().code).toBe("SAVED_DESTINATION_UNAVAILABLE");
+      expect((await app.inject({ method: "GET", url })).json().totalCount).toBe(0);
+    } finally {
+      await fixture.sql`ALTER TABLE osm_search.rebuilding RENAME TO places`;
+    }
+    expect((await save()).statusCode).toBe(200);
+    expect(
+      (await app.inject({ method: "GET", url })).json().journeys[0].intent.waypoints[0].label,
+    ).toBe("Station");
+    await fixture.db.delete(savedJourney).where(eq(savedJourney.userId, "owner"));
+  });
+
+  it("accepts small centroid shifts for a verified way but never a nearby entrance alone", async () => {
+    await fixture.sql`INSERT INTO osm_search.places VALUES ('way',42,'Hotel Europa',ST_SetSRID(ST_MakePoint(6,50),4326),'{}')`;
+    const first = {
+      lat: 50,
+      lng: 6.000021,
+      label: "Hotel Europa",
+      place: { placeId: "osm:way/42", routingEntrance: [6, 50] },
+    };
+    const route = { ...intent, waypoints: [first, { ...first, lng: 6.01 }] };
+    const save = () =>
+      app.inject({ method: "POST", url, payload: { name: "Hotel", intent: route } });
+    expect((await save()).statusCode).toBe(200);
+    const rows = await fixture.db
+      .select()
+      .from(savedJourney)
+      .where(eq(savedJourney.userId, "owner"));
+    expect(rows[0]?.intent.waypoints).toEqual([
+      { lat: 50, lng: 6.000021, label: "Hotel Europa", place: { placeId: "osm:way/42" } },
+      { lat: 50, lng: 6.01, place: { placeId: "osm:way/42" } },
+    ]);
+    await fixture.db.delete(savedJourney).where(eq(savedJourney.userId, "owner"));
+    await fixture.sql`ALTER SCHEMA osm_search RENAME TO offline_search`;
+    try {
+      expect((await save()).statusCode).toBe(200);
+      const missing = await fixture.db
+        .select()
+        .from(savedJourney)
+        .where(eq(savedJourney.userId, "owner"));
+      expect(missing[0]?.intent.waypoints[0]).toEqual({
+        lat: 50,
+        lng: 6.000021,
+        place: { placeId: "osm:way/42" },
+      });
+    } finally {
+      await fixture.sql`ALTER SCHEMA offline_search RENAME TO osm_search`;
+      await fixture.db.delete(savedJourney).where(eq(savedJourney.userId, "owner"));
+    }
+  });
+
   it("checks index identity and geometry and rechecks on read and export without rewriting raw data", async () => {
     const branch = {
       ...intent,
@@ -236,6 +322,106 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")("saved journeys"
     } finally {
       sources.unshift(...removed);
       await fixture.db.delete(savedJourney).where(eq(savedJourney.userId, "owner"));
+    }
+  });
+
+  it("retains provider and extension identities through save, duplicate detection, reopen and removal", async () => {
+    const snapshot = snapshotPlaceResolvers();
+    registerPlaceResolver(
+      "classroom",
+      ownedPlaceResolver("campus", async () => null),
+    );
+    registerPlaceResolver(
+      "blocked-campus",
+      ownedPlaceResolver("search-osm-aliases", async () => null),
+    );
+    try {
+      const { id } = (
+        await app.inject({
+          method: "POST",
+          url: "/api/saved/lists",
+          payload: { name: "Providers" },
+        })
+      ).json();
+      const places = `/api/saved/lists/${id}/places`;
+      for (const placeId of ["mo:stop42", "oa:CGN", "classroom:abc"]) {
+        const payload = { name: "Selected stop", lat: 50, lng: 6, placeId };
+        const check = () =>
+          app.inject({ method: "GET", url: "/api/saved/check", query: { placeId } });
+        const save = () => app.inject({ method: "POST", url: places, payload });
+        const created = await save();
+        expect(created.statusCode).toBe(200);
+        expect(created.json()).toMatchObject(payload);
+        expect((await check()).json().listIds).toEqual([id]);
+        expect((await save()).statusCode).toBe(409);
+        const reopened = (await app.inject({ method: "GET", url: places })).json().places;
+        expect(reopened).toHaveLength(1);
+        expect(reopened[0]).toMatchObject(payload);
+        expect(
+          (await app.inject({ method: "DELETE", url: `/api/saved/places/${created.json().id}` }))
+            .statusCode,
+        ).toBe(200);
+        expect((await check()).json().listIds).toEqual([]);
+      }
+      const blocked = await app.inject({
+        method: "POST",
+        url: places,
+        payload: { lat: 50, lng: 6, name: "Restricted stop", placeId: "blocked-campus:abc" },
+      });
+      expect(blocked.json()).toMatchObject({ placeId: null, name: "" });
+    } finally {
+      restorePlaceResolvers(snapshot);
+    }
+  });
+
+  it("isolates future-format locations from readable places and labels and preserves the owner archive", async () => {
+    const { id } = (
+      await app.inject({ method: "POST", url: "/api/saved/lists", payload: { name: "Future" } })
+    ).json();
+    const base = `/api/saved/lists/${id}`;
+    const labels = "/api/saved/labels";
+    for (const name of ["Readable", "Unverified"]) {
+      const payload = { name, lat: name === "Readable" ? 50 : 51, lng: 6 };
+      expect(
+        (await app.inject({ method: "POST", url: `${base}/places`, payload })).statusCode,
+      ).toBe(200);
+      expect(
+        (await app.inject({ method: "PUT", url: `${labels}/${name.toLowerCase()}`, payload }))
+          .statusCode,
+      ).toBe(200);
+    }
+    await fixture.sql`UPDATE saved_place SET field_contributors='{"future":["opaque-credit"]}',field_contributors_version=1 WHERE name='Unverified'`;
+    await fixture.sql`UPDATE labeled_place SET field_contributors='{"future":["opaque-credit"]}',field_contributors_version=1 WHERE name='Unverified'`;
+    for (const url of [
+      `${base}/places`,
+      labels,
+      `${base}/export?format=geojson`,
+      `${base}/export?format=gpx`,
+      `${base}/export?format=kml`,
+    ]) {
+      const result = await app.inject({ method: "GET", url });
+      expect(result.statusCode).toBe(200);
+      expect(result.body).toContain("Readable");
+      expect(result.body).not.toMatch(/Unverified|opaque-credit/);
+    }
+    const { streamOpenMapxRegistrationRecords } = await import("../../privacy/openmapx-collectors");
+    for (const kind of ["saved-places", "labeled-places"]) {
+      const data = [];
+      for await (const row of streamOpenMapxRegistrationRecords(kind, {
+        userId: "owner",
+        database: fixture.db,
+        cutoffAt: new Date(Date.now() + 60000),
+      }))
+        data.push(row.data);
+      expect(data).toContainEqual(expect.objectContaining({ name: "Readable" }));
+      expect(data).toContainEqual(
+        expect.objectContaining({
+          unavailable: expect.objectContaining({
+            name: "Unverified",
+            fieldContributors: { future: ["opaque-credit"] },
+          }),
+        }),
+      );
     }
   });
 

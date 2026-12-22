@@ -48,8 +48,8 @@ import {
 } from "../db/schema.js";
 import {
   loadDestinationFacts,
+  projectDestination,
   projectJourney,
-  projectSavedRow,
 } from "../services/destination-projection.js";
 import { deriveOfflinePackagePrincipal } from "../services/offline-package-principal.js";
 import { projectPublicSnapshot, routeShareLabel } from "../services/share-links.js";
@@ -189,8 +189,19 @@ function portablePlaceProjection() {
   let facts: Awaited<ReturnType<typeof loadDestinationFacts>> | undefined;
   return async (row: ProjectedRow) => {
     facts ??= await loadDestinationFacts();
-    const place = projectSavedRow(storedLocation.parse(row), facts);
-    return { ...row, ...place, coordinates: [place.lng, place.lat] };
+    const parsed = storedLocation.safeParse(row);
+    const place = parsed.success && projectDestination(parsed.data, facts, "private");
+    const coordinates = [row.lng, row.lat];
+    // This collector is owner-only. Keep opaque data out of the ordinary
+    // location fields so file renderers cannot present it as verified.
+    if (!place) return { id: row.id, coordinates, unavailable: row };
+    return {
+      ...row,
+      ...place,
+      ids: place.ids ?? null,
+      fieldContributors: place.fieldContributors ?? null,
+      coordinates,
+    };
   };
 }
 

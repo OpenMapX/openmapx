@@ -15,6 +15,8 @@ The server sends your trip to a [routing provider](../guides/routing-engines.md)
 
 Sign in, fill in all the stops and choose **Save trip** (the bookmark with a plus). Review the stop coordinates, enter a name and confirm **Save trip**. OpenMapX saves the points you selected, travel mode, times and route preferences. It may route to a verified entrance while keeping the original destination. If OpenMapX cannot verify a stop name or use its source, you’ll see coordinates when you reopen the trip.
 
+If the local place index is temporarily unavailable while OpenMapX checks a stop, the trip stays unsaved. Leave the route open and try **Save trip** again later.
+
 On any device signed in to the same account, open **Saved → Trips** and select a trip. Directions plans it again, so the route and travel time can change. Check the date and time before leaving. Use the pencil to rename a trip or the bin to delete it from your account.
 
 Each account can hold 500 trips. A trip that OpenMapX cannot open still takes up a slot. An older server may only list readable trips and leave the total unknown. Update OpenMapX and try again. [Download your account data](./accounts-and-privacy.md#request-a-copy-of-your-data) to keep a copy before removing an unavailable trip. Check the trip number before confirming deletion. You cannot preview or restore that trip in the app.

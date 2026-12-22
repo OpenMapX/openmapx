@@ -2,6 +2,7 @@ import type { JourneyIntent } from "@openmapx/core/api-contracts";
 import {
   isPersistablePlaceId,
   isSavedReference,
+  MAX_SAVED_PLACE_IDS,
   parseId,
   savedPlaceIds,
   validSavedIdentity,
@@ -12,6 +13,9 @@ import {
   SAVED_PLACE_FIELDS,
   type SavedPlaceFieldContributors,
 } from "@openmapx/core/saved-place-contributors";
+import type { TransitProvider } from "@openmapx/integration-framework";
+import { haversineMeters } from "@openmapx/mobility-core/geo";
+import { activePlaceResolverOwners } from "./place-resolver-owners";
 
 type Audience = "private" | "public";
 type Destination = {
@@ -25,10 +29,12 @@ type Destination = {
 };
 type LocalPlace = { id: string; lat: number; lng: number; name: string; entrance: boolean };
 type SourceFacts = {
+  bindings: ReadonlyMap<string, readonly string[]>;
   allowed: ReadonlySet<string>;
   denied: ReadonlySet<string>;
   noShare: ReadonlySet<string>;
-  local: ReadonlyMap<string, LocalPlace>;
+  /** null means the installed index failed, not a successful lookup with no match. */
+  local: ReadonlyMap<string, LocalPlace> | null;
 };
 
 // An identifier and an attribution are different namespaces. Only established
@@ -41,6 +47,14 @@ const identitySources = new Map([
   ["eva", ["db-ris-stations"]],
   ["entur", ["entur-geocoder"]],
   ["nsr", ["entur-geocoder-nsr"]],
+  ["oa", ["ourairports"]],
+  ["coops", ["noaa-co-ops"]],
+  ["pegel", ["wsv-pegelonline"]],
+  ["ioc", ["ioc-sealevel"]],
+  ["ca-iwls", ["dfo-iwls"]],
+  ["kartverket", ["kartverket-sehavniva"]],
+  ["maptiler", ["maptiler"]],
+  ["didok", ["opentransportdata-ch-master-data"]],
 ]);
 
 const osmKey = (id: string) => id.replace(/^osm:(node|way|relation):/, "osm:$1/");
@@ -64,18 +78,23 @@ async function localPlaces(journeys: readonly JourneyIntent[]) {
     const [index] =
       await sql`SELECT to_regclass('osm_search.index_state') IS NOT NULL AS installed`;
     if (!index?.installed) return places;
+    // Keep an empty ready index distinguishable from one currently being replaced.
     const rows = await sql<LocalPlace[]>`
       SELECT 'osm:' || p.osm_type || '/' || p.osm_id::text AS id, p.name,
         ST_Y(p.geom) AS lat, ST_X(p.geom) AS lng,
         p.tags->>'entrance' IN ('main','yes','entrance') AS entrance
-      FROM jsonb_to_recordset(${JSON.stringify([...keys.values()])}::jsonb) AS k(kind text,num bigint)
-      JOIN osm_search.places p ON (p.osm_type,p.osm_id)=(k.kind,k.num)
-      JOIN osm_search.index_state s ON s.singleton=1 AND s.status='ready'
+      FROM osm_search.index_state s
+      LEFT JOIN (
+        jsonb_to_recordset(${JSON.stringify([...keys.values()])}::jsonb) AS k(kind text,num bigint)
+        JOIN osm_search.places p ON (p.osm_type,p.osm_id)=(k.kind,k.num)
+      ) ON true
+      WHERE s.singleton=1 AND s.status='ready'
         AND s.schema_version=${OSM_SEARCH_SCHEMA_VERSION}`;
-    for (const row of rows) places.set(row.id, row);
+    if (!rows.length) return null;
+    for (const row of rows) if (row.id) places.set(row.id, row);
   } catch {
     // The optional publication may be replaced or removed during this read.
-    // Keep the selected destination without attesting to names or entrances.
+    return null;
   }
   return places;
 }
@@ -99,7 +118,26 @@ export async function loadDestinationFacts(
   const allowed = new Set<string>();
   const denied = new Set(getGatedSourceIdsSync());
   const noShare = new Set<string>();
-  for (const owner of getAllIntegrations()) {
+  const bindings = new Map(identitySources);
+  const owners = getAllIntegrations();
+  const integrations = new Map(owners.map((owner) => [owner.id, owner]));
+  const bind = (scheme: string, ownerId: string, provider?: TransitProvider) => {
+    if (identitySources.has(scheme)) return;
+    const owner = integrations.get(ownerId);
+    if (!owner?.enabled) denied.add(scheme);
+    const declared = (owner?.manifest.dataSources ?? []).map((s) => s.sourceId);
+    // Local MOTIS and Transitous share one manifest but different prefixes
+    // and permissions. Only use receipts from the provider's own manifest.
+    const attributed = declared.filter((id) =>
+      provider?.attribution?.some((receipt) => receipt.sourceId === id),
+    );
+    const sources = attributed.length ? attributed : declared;
+    bindings.set(scheme, [...(bindings.get(scheme) ?? []), ...sources]);
+  };
+  for (const owner of owners) {
+    for (const provider of (owner.providers?.get("transit") ?? []) as TransitProvider[]) {
+      if (provider.prefix?.endsWith(":")) bind(provider.prefix.slice(0, -1), owner.id, provider);
+    }
     for (const source of owner.manifest.dataSources ?? []) {
       if (source.dataUseClass === "restricted" || source.redistribution?.sourceData === "no")
         denied.add(source.sourceId);
@@ -107,8 +145,9 @@ export async function loadDestinationFacts(
       if (owner.enabled) allowed.add(source.sourceId);
     }
   }
-  if (!hasIndex()) local.clear();
-  return { allowed, denied, noShare, local };
+  if (!hasIndex()) local?.clear();
+  for (const [scheme, owner] of activePlaceResolverOwners()) bind(scheme, owner);
+  return { allowed, denied, noShare, local, bindings };
 }
 
 function permitted(sourceId: string, facts: SourceFacts, audience: Audience) {
@@ -120,13 +159,14 @@ function permitted(sourceId: string, facts: SourceFacts, audience: Audience) {
 }
 
 function permittedIdentity(scheme: string, facts: SourceFacts, audience: Audience) {
-  const sources = identitySources.get(scheme);
+  const sources = facts.bindings.get(scheme);
   return (
     !!sources &&
     ![scheme, ...sources].some(
       (id) => facts.denied.has(id) || (audience === "public" && facts.noShare.has(id)),
     ) &&
-    sources.some((id) => facts.allowed.has(id))
+    ((sources.length === 0 && audience === "private") ||
+      sources.some((id) => facts.allowed.has(id)))
   );
 }
 
@@ -138,15 +178,27 @@ export function projectDestination(input: Destination, facts: SourceFacts, audie
     Math.abs(lat) > 90 ||
     !Number.isFinite(lng) ||
     Math.abs(lng) > 180 ||
+    (ids != null && (typeof ids !== "object" || Array.isArray(ids))) ||
+    Object.keys(ids ?? {}).length > MAX_SAVED_PLACE_IDS ||
+    (placeId != null && typeof placeId !== "string") ||
     !validSavedIdentity(input) ||
     (placeId != null && !isPersistablePlaceId(placeId)) ||
-    Object.entries(ids ?? {}).some(([scheme, value]) => !isSavedReference(scheme, value))
+    Object.entries(ids ?? {}).some(
+      ([scheme, value]) => typeof value !== "string" || !isSavedReference(scheme, value),
+    )
   )
     return null;
   const normalized = savedPlaceIds({ id: placeId ?? "", ids: ids ?? undefined });
   const aliases = normalized.ids ?? {};
   const primary = parseId(placeId ?? null);
-  const primaryAllowed = primary && permittedIdentity(primary.scheme, facts, audience);
+  // An opaque private bookmark is not proof of permission to distribute
+  // the reference, its aliases or any of the publisher's fields.
+  const primaryAllowed =
+    primary &&
+    (permittedIdentity(primary.scheme, facts, audience) ||
+      (audience === "private" &&
+        !facts.bindings.has(primary.scheme) &&
+        !facts.denied.has(primary.scheme)));
   const filtered = Object.entries(aliases).some(
     ([scheme]) => !permittedIdentity(scheme, facts, audience),
   );
@@ -165,7 +217,10 @@ export function projectDestination(input: Destination, facts: SourceFacts, audie
   // An unrelated blocked receipt cannot erase a complete independent credit.
   // Never keep a value with just a subset of its original contributors.
   const keep = (field: "name" | "address") =>
-    retained[field] !== undefined || (!refused && !primary && !ids);
+    retained[field] !== undefined ||
+    (!refused &&
+      ((!primary && !ids) ||
+        (audience === "private" && !evidence && !!primary && facts.bindings.has(primary.scheme))));
   return {
     lat,
     lng,
@@ -178,8 +233,17 @@ export function projectDestination(input: Destination, facts: SourceFacts, audie
 }
 
 export function projectSavedRow<T extends Destination>(row: T, facts: SourceFacts) {
-  const projected = projectDestination(row, facts, "private");
-  if (!projected) throw new Error("Invalid saved place");
+  // A newer contributor or identity format must not hide the rest of the
+  // list. Retain the owner's coordinates and annotations without rewriting it.
+  const projected = projectDestination(row, facts, "private") ?? {
+    lat: row.lat,
+    lng: row.lng,
+    name: "",
+    address: null,
+    placeId: null,
+    ids: undefined,
+    fieldContributors: undefined,
+  };
   return {
     ...row,
     ...projected,
@@ -207,19 +271,22 @@ export function projectJourney(
       if (!projected?.placeId) return point;
       const { placeId, ids } = projected;
       const primary = parseId(placeId);
+      if (!primary || !permittedIdentity(primary.scheme, facts, audience)) return point;
       // A trip has no place to carry a separate alias relationship. Keep only
       // the matching primary reference, without growing a near-limit intent.
       const aliases =
         ids && primary && ids[primary.scheme] === primary.value
           ? { [primary.scheme]: primary.value }
           : undefined;
-      const local = facts.local.get(osmKey(placeId));
+      const local = facts.local?.get(osmKey(placeId));
+      // Different renderers can choose different centroids for the same
+      // polygon. A nearby point alone never establishes identity or an entrance.
+      const tolerance = /^osm:(way|relation)[/:]/.test(placeId) ? 25 : 2;
       const match =
         local &&
         (!place.ids || ids) &&
         permitted("openstreetmap", facts, audience) &&
-        Math.abs(local.lat - lat) <= 1e-6 &&
-        Math.abs(local.lng - lng) <= 1e-6;
+        haversineMeters(local.lat, local.lng, lat, lng) <= tolerance;
       const entrance = place.routingEntrance;
       return {
         ...point,

@@ -287,12 +287,18 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       await lockSavedQuota(tx, userId);
       if ((await tx.$count(savedJourney, eq(savedJourney.userId, userId))) >= 500) return false;
       const facts = await loadDestinationFacts([req.body.intent]);
+      if (facts.local === null) return "unavailable";
       const intent = projectJourney(req.body.intent, facts, "private");
       const projected = savedCreateJourneySchema.safeParse({ name: req.body.name, intent });
       if (!projected.success) return "invalid";
       await tx.insert(savedJourney).values({ ...projected.data, userId });
       return true;
     });
+    if (created === "unavailable")
+      return reply.status(503).send({
+        error: "Could not verify the trip stops. Please try saving again.",
+        code: "SAVED_DESTINATION_UNAVAILABLE",
+      });
     if (created === "invalid") return reply.status(400).send({ error: "Invalid saved trip" });
     if (!created)
       return reply

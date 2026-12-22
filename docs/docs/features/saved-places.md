@@ -18,7 +18,9 @@ Choose **Add a label** on the place's **Overview** tab to set **Home**, **Work**
 
 OpenMapX recognizes a saved place by its original ID, an OpenStreetMap element or an Overture Maps feature ID (GERS). For example, an Overture restaurant with the same OpenStreetMap ID as your saved restaurant shows as saved. Two branches stay separate even if they share a brand or social account. Pins without a provider ID match by their coordinates.
 
-Lists and labels keep your selected coordinates and your own label or note so you can [reopen the place](./places.md). OpenMapX keeps names, addresses, identifiers and source credits where allowed. If a source disappears or restricts use, some details may be missing when you open, share or export a list.
+Lists and labels keep your selected coordinates and your own label or note so you can [reopen the place](./places.md). OpenMapX keeps names, addresses, identifiers and source credits where allowed. If a source disappears or restricts use, some details may be missing when you open, share or export a list. A provider ID you can reopen privately may be missing from a shared link.
+
+If OpenMapX cannot read a saved place or label, you can still use the other entries. The affected entry keeps its coordinates and your note or label. Download your account data to recover the original record before deleting it.
 
 Offline, the browser may display the last saved copy while checking your session. After the check, only the signed-in account can use its copy. A confirmed sign-out removes it. Reconnect before retrying failed edits.
 

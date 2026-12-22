@@ -21,6 +21,7 @@ import type {
   CreateSavedJourney415,
   CreateSavedJourney429,
   CreateSavedJourney500,
+  CreateSavedJourney503,
   CreateSavedJourneyBody,
   CreateSavedList200,
   CreateSavedList400,
@@ -449,6 +450,11 @@ export type createSavedJourneyResponse500 = {
   status: 500;
 };
 
+export type createSavedJourneyResponse503 = {
+  data: CreateSavedJourney503;
+  status: 503;
+};
+
 export type createSavedJourneyResponseSuccess = createSavedJourneyResponse200 & {
   headers: Headers;
 };
@@ -462,6 +468,7 @@ export type createSavedJourneyResponseError = (
   | createSavedJourneyResponse415
   | createSavedJourneyResponse429
   | createSavedJourneyResponse500
+  | createSavedJourneyResponse503
 ) & {
   headers: Headers;
 };
