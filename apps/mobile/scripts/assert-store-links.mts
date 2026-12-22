@@ -6,13 +6,14 @@
  * recorded identities, as a deployment configured with those values would serve
  * them. `--local <dir>` reads files from a directory, for example ones copied
  * out of a running container. Without either, they are fetched over HTTPS from
- * the compiled origin, which is the only way to catch the failures that only
+ * the configured build origin, which is the only way to catch the failures that only
  * exist in production: a redirect, a login wall, a CDN serving the wrong
  * content type.
  */
 
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { readMobileWebOrigin } from "../config/mobileConfig.ts";
 import { renderAppLinks, settingsForIdentities } from "./renderAppLinks.ts";
 import {
   checkAll,
@@ -48,6 +49,8 @@ if (
   throw new Error("Store identities pending enrollment or invalid");
 const localIndex = process.argv.indexOf("--local");
 const localDir = localIndex >= 0 ? process.argv[localIndex + 1] : null;
+if (localIndex >= 0 && (!localDir || localDir.startsWith("--")))
+  throw new Error("Supply a directory for --local");
 
 let files: { apple?: string; assetlinks?: string } = {};
 let sourceLabel: string;
@@ -75,7 +78,10 @@ if (process.argv.includes("--render")) {
   };
   sourceLabel = base;
 } else {
-  const origin = identities.origin.replace(/\/$/, "");
+  // The signing record must agree with the build, but cannot select the request host.
+  const origin = readMobileWebOrigin(process.env, true).origin;
+  if (identities.origin !== origin)
+    throw new Error("Association origin must match OPENMAPX_MOBILE_WEB_ORIGIN");
   const fetched: Record<string, string> = {};
   for (const [key, path] of [
     ["apple", "/.well-known/apple-app-site-association"],

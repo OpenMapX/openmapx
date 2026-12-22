@@ -61,6 +61,8 @@ pnpm -C apps/mobile exec tsx scripts/assert-store-links.mts --candidate --render
 pnpm -C apps/mobile exec tsx scripts/assert-store-links.mts --distributed
 ```
 
+For live checks, set `OPENMAPX_MOBILE_WEB_ORIGIN` to the HTTPS origin used for the build. It defaults to `https://openmapx.com`. If the origin in `public-signing-identities.json` differs, the check stops before sending a request. Confirm which host the build uses before correcting either value.
+
 For development or candidate checks, `--local <dir>` reads files from a directory, for example ones copied out of the running container from `/var/lib/openmapx/app-links/`.
 
 Distribution requires both live HTTPS documents. The network check rejects redirects, non-success responses, files over 128 KiB and content types other than `application/json`. It then checks content against the recorded identities. It does not prove that an OS has accepted the associations.

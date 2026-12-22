@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { vi } from "vitest";
 import { APP_LINKS_SCRIPT, renderAppLinks, settingsForIdentities } from "./renderAppLinks";
 import {
   ALLOWED_APPLINK_PATHS,
@@ -393,6 +394,31 @@ describe("strict association checks", () => {
       expect(errors(checkAll(PLACEHOLDER, {}, target))).not.toEqual([]);
     }
   });
+});
+
+it.each([
+  {
+    args: [],
+    origin: "https://maps.example.org",
+    error: "Association origin must match OPENMAPX_MOBILE_WEB_ORIGIN",
+  },
+  { args: [], origin: "http://openmapx.com", error: "release origins require HTTPS" },
+  { args: ["--local"], origin: REAL.origin, error: "Supply a directory for --local" },
+])("stops before fetching on $error", async ({ args, origin, error }) => {
+  const request = vi.fn().mockRejectedValue(new Error("Unexpected request"));
+  const argv = process.argv;
+  vi.resetModules();
+  process.argv = ["node", "assert-store-links.mts", ...args];
+  vi.stubGlobal("fetch", request);
+  vi.stubEnv("OPENMAPX_MOBILE_WEB_ORIGIN", origin);
+  try {
+    await expect(import("./assert-store-links.mts")).rejects.toThrow(error);
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    process.argv = argv;
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
 });
 
 describe("candidate signing records", () => {
