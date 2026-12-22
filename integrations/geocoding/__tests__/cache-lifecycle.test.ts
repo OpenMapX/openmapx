@@ -93,7 +93,11 @@ function harness(label: string, shared = new Map<string, unknown>()) {
           result = value;
         },
         header: () => undefined,
-        status: () => undefined,
+        status: () => ({
+          send: (value: unknown) => {
+            result = value;
+          },
+        }),
         type: () => undefined,
       } as never,
     );

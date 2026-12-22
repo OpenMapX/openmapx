@@ -111,7 +111,9 @@ export function resolveOperationsProfile(
     acquisition: source,
     artifactOrigins: origin ? [origin] : assisted ? ["https://api.transitous.org"] : [],
     originDownloadsRequired: !assisted,
-    hostedRuntimeFallbackAllowed: assisted,
+    // The profile controls acquisition. Hosted queries require a separately
+    // approved primary and never serve as automatic fallback for local MOTIS.
+    hostedRuntimeFallbackAllowed: false,
     osmInput: input.osmInput?.trim() || undefined,
     gbfsSelection: planet
       ? "allow-listed-batches"

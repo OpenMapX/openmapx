@@ -157,8 +157,7 @@ export function setup(ctx: HostIntegrationContext): void {
         reply.send(result);
       } catch {
         reply.header("Cache-Control", "no-store");
-        reply.status(503);
-        reply.send({ error: "Geocoding unavailable", code: "GEOCODING_UNAVAILABLE" });
+        reply.status(503).send({ error: "Geocoding unavailable", code: "GEOCODING_UNAVAILABLE" });
       }
     },
     { rateLimitTier: "typeahead" },
@@ -226,8 +225,7 @@ export function setup(ctx: HostIntegrationContext): void {
         reply.send(result);
       } catch {
         reply.header("Cache-Control", "no-store");
-        reply.status(503);
-        reply.send({ error: "Geocoding unavailable", code: "GEOCODING_UNAVAILABLE" });
+        reply.status(503).send({ error: "Geocoding unavailable", code: "GEOCODING_UNAVAILABLE" });
       }
     },
     { rateLimitTier: "expensive" },
@@ -255,8 +253,9 @@ export function setup(ctx: HostIntegrationContext): void {
       const countryCode = await reverseGeocodeCountry(lat, lng);
       reply.header("Cache-Control", "no-store");
       if (countryCode === undefined) {
-        reply.status(503);
-        reply.send({ error: "Country lookup unavailable", code: "GEOCODING_UNAVAILABLE" });
+        reply
+          .status(503)
+          .send({ error: "Country lookup unavailable", code: "GEOCODING_UNAVAILABLE" });
         return;
       }
       reply.send({ countryCode });
@@ -407,8 +406,7 @@ export function setup(ctx: HostIntegrationContext): void {
         reply.send(rows);
       } catch {
         reply.header("Cache-Control", "no-store");
-        reply.status(503);
-        reply.send({ error: "Geocoding unavailable", code: "GEOCODING_UNAVAILABLE" });
+        reply.status(503).send({ error: "Geocoding unavailable", code: "GEOCODING_UNAVAILABLE" });
       }
     },
     { rateLimitTier: "typeahead" },

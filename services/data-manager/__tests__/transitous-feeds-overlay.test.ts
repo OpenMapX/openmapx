@@ -133,6 +133,41 @@ describe("applyFeedOverlay", () => {
     expect(overlay.sources[0]?.url).toBe("https://operator.example/feed.zip");
   });
 
+  it("disables all realtime companions sharing the timetable identity", () => {
+    const feeds: FeedFile[] = [
+      {
+        region: "de",
+        sources: [
+          { name: "vbb", type: "http" },
+          { name: "vbb", type: "url", spec: "gtfs-rt" },
+          { name: "vbb", type: "url", spec: "siri" },
+          { name: "different", type: "http" },
+        ],
+      },
+    ];
+    const result = applyFeedOverlay(feeds, { ...validOverlay(), sources: [] });
+    expect(result).toMatchObject({ applied: 1, unmatched: [] });
+    expect(feeds[0]?.sources?.filter((s) => !s.skip).map((s) => s.name)).toEqual(["different"]);
+  });
+
+  it("does not enable upstream-disabled realtime when enabling the timetable", () => {
+    const feeds: FeedFile[] = [
+      {
+        region: "de",
+        sources: [
+          { name: "vbb", type: "http", skip: true },
+          { name: "vbb", type: "url", spec: "gtfs-rt", skip: true },
+        ],
+      },
+    ];
+    applyFeedOverlay(feeds, {
+      ...validOverlay(),
+      sources: [],
+      patches: [{ sourceId: "catalog:de:vbb", skip: false }],
+    });
+    expect(feeds[0]?.sources?.map((s) => s.skip)).toEqual([false, true]);
+  });
+
   it("adds an operator source and disables a catalog source by canonical identity", () => {
     const feeds: FeedFile[] = [
       {

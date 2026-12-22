@@ -10,7 +10,9 @@ import {
   safeDownload,
 } from "@openmapx/core/http/safe-download";
 
-export const OPERATOR_FEED_MAX_BYTES = 512 * 1024 * 1024;
+// National schedules such as DELFI exceed 600 MiB compressed. The relay
+// stages one bounded file per claim on disk and streams it to the runner.
+export const OPERATOR_FEED_MAX_BYTES = 768 * 1024 * 1024;
 export const OPERATOR_FEED_RELAY_TTL_MS = 10 * 60_000;
 export const OPERATOR_FEED_RELAY_TIMEOUT_MS = 5 * 60_000;
 export const OPERATOR_FEED_RELAY_SERVE_TOTAL_MS = 10 * 60_000;
@@ -285,7 +287,7 @@ export class OperatorFeedRelayStore {
     assertPositiveSafeInteger(this.#maxEntries, "Operator feed relay maxEntries");
     assertPositiveSafeInteger(this.#maxBytes, "Operator feed relay maxBytes");
     if (this.#maxBytes > OPERATOR_FEED_MAX_BYTES) {
-      throw new Error("Operator feed relay maxBytes cannot exceed the 512 MiB hard maximum");
+      throw new Error("Operator feed relay maxBytes cannot exceed the 768 MiB hard maximum");
     }
     assertPositiveSafeInteger(this.#ttlMs, "Operator feed relay ttlMs");
     assertPositiveSafeInteger(this.#timeoutMs, "Operator feed relay timeoutMs");

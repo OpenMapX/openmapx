@@ -31,7 +31,7 @@ describe("MOTIS operations profiles", () => {
       profile: "regional-assisted",
       countries: ["de"],
       acquisition: "mirror",
-      hostedRuntimeFallbackAllowed: true,
+      hostedRuntimeFallbackAllowed: false,
       gbfsSelection: "explicit-countries",
     });
   });

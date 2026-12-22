@@ -49,6 +49,7 @@ import type {
 import { pMapSettled } from "p-map";
 import { deduplicateStops, isTripNumber } from "./dedup.js";
 import { enrichJourneyPlatforms } from "./journey-platforms";
+import { transitProviderSources } from "./provider-sources.js";
 import { enrichDeparturesWithRealtime } from "./realtime.js";
 import { emptyResult, mergeFreshness } from "./result-merge.js";
 import {
@@ -410,7 +411,7 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
    * sources to the providers their integration registered and skip those in
    * dispatch, falling back to the next provider.
    *
-   * An integration's transit providers are gated when ANY of its declared sources
+   * A provider is gated when ANY source backing that provider
    * is disallowed. For single-source transit integrations that equals full
    * gating; it additionally covers the dynamic registry, whose grey-area
    * `regional-operators` source backs every provider it registers while its other
@@ -426,9 +427,13 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     const ids = new Set<string>();
     for (const integration of ctx.getIntegrationsByDomain("transit")) {
       const sources = integration.manifest.dataSources ?? [];
-      if (!sources.some((ds) => disallowedSources.has(ds.sourceId))) continue;
       for (const p of (integration.providers.get("transit") ?? []) as TransitProvider[]) {
-        ids.add(p.id);
+        if (
+          transitProviderSources(integration.id, p.id, sources).some((id) =>
+            disallowedSources.has(id),
+          )
+        )
+          ids.add(p.id);
       }
     }
     return ids;

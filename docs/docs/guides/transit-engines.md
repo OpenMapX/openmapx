@@ -17,11 +17,11 @@ Use **Admin → Integrations** to configure providers and **Admin → Data → T
 
 ## Hosted transit
 
-Hosted runtime requests are off by default. After approval, an installation without local MOTIS can use Transitous as its primary engine. With a local endpoint it can still use Transitous as a fallback. Requests can contain stops, origin, destination, times and preferences.
+Hosted runtime requests are off by default. After approval, selecting Transitous as primary replaces local MOTIS. A local outage, empty result or coverage gap never switches a request to Transitous. Requests can contain stops, origin, destination, times and preferences.
 
 For managed MOTIS, Data Manager matches the street extract named by the active slot’s `config.yml` to a recorded [extract boundary](./osm-data-queries.md#coverage-of-the-local-extract) by filename and size. This boundary can differ from the road router’s. It describes the street graph and cannot guarantee timetable coverage. A transit-only slot, an unmatched extract or a custom endpoint has no known polygon.
 
-For a trip, every stop and each straight line between consecutive stops must fit inside the region. For stops, lines or vehicles on the map, the whole requested box must fit. Otherwise OpenMapX first tries the next eligible provider, which can include Transitous for trips, stops and vehicles. Line patterns require a local dataset version. Even inside the extract, an empty MOTIS plan can reach another enabled planner. For example, a Germany-wide street graph with only Bavarian timetables cannot settle a journey in Berlin. A failed request also allows fallback. If only the regional provider answers outside its area, the API sets `freshness.isPartial` or, for a multi-stop plan, `partial: "area"`.
+For a trip, every stop and each straight line between consecutive stops must fit inside the region. For stops, lines or vehicles on the map, the whole requested box must fit. Otherwise OpenMapX first tries another eligible provider in the configured order. Line patterns require a local dataset version. Even inside the extract, an empty MOTIS plan can reach another enabled planner. For example, a Germany-wide street graph with only Bavarian timetables cannot settle a journey in Berlin. A failed request also allows fallback. If only the regional provider answers outside its area, the API sets `freshness.isPartial` or, for a multi-stop plan, `partial: "area"`.
 
 The [Transitous usage policy](https://transitous.org/api/) restricts the public API to light, open-source, non-commercial use. Coordinate with Transitous before sending automated requests, serving many users or exceeding its published planning limits. Preserve the visible link to [Transitous sources](https://transitous.org/sources/) and the underlying data credits.
 
@@ -29,7 +29,7 @@ Set `TRANSITOUS_CONTACT` to a monitored operator email address and apply the hos
 
 OpenMapX checks the health of a configured local MOTIS server. It does not poll Transitous. Check a real departure or journey to verify hosted service. Opening public transit directions can request available rental types from Transitous when it is the selected primary. OpenMapX caches those types for 15 minutes.
 
-Other transit providers use their declared rectangles to identify relevant requests. Nearby stops and vehicles can come from several providers. Selecting Transitous as primary replaces local MOTIS for all of its consumers. After saving the configuration, approve `transitous` under **System settings → Approved source IDs**. Recheck approval when changing the contact or configuration. A saved legacy fallback is ignored.
+Other transit providers use their declared rectangles to identify relevant requests. Nearby stops and vehicles can come from several providers. After saving the configuration, approve `transitous` under **System settings → Approved source IDs**. Recheck approval when changing the contact or configuration. A saved legacy fallback is ignored.
 
 For other coverage, enable a regional integration, configure any [required credentials and provider order](../administration/integrations-administration.md) and try the same trip. Check attribution to see who answered. Compare dates and modes before assuming a missing route means a provider failure.
 
@@ -83,6 +83,8 @@ If the Transitous catalog is already available, check restricted feeds before st
 
 ### Build the timetable
 
+A country selection can include overlapping schedules, realtime feeds and rentals. Check which agencies the catalog removes from a national feed before disabling regional feeds. Review the licenses and endpoints for each selected source. `MOTIS_FEED_ALLOW_LIST` rejects a selection containing other schedules. It does not choose the feeds or restrict realtime and rental endpoints.
+
 If the catalog is available, open **Data → Transit → Sources → Review transit sync**. Check country scope, missing keys and available storage, then confirm. A missing street extract can produce a warning for assisted operation and block sovereign operation. Resolve it before import.
 
 On a new host without a cached catalog, the preview and key generator may be unavailable. Review the country selection, capacity and network access above, then start the first sync from the host. This queues a real job that prepares the catalog.
@@ -109,6 +111,8 @@ Look for stops and an itinerary with transit legs. The health endpoint can answe
 
 ### Add a feed {/* #adding-gtfs-feeds */}
 
+Check that the compressed archive is at most 768 MiB. For a first import of a large schedule, [check capacity](../administration/motis-operations-profiles.md#check-capacity) against the publisher’s actual size.
+
 To add a General Transit Feed Specification (GTFS) schedule, substitute its public HTTPS URL, region, attribution and actual license below. Use `--license-url` if the license has no SPDX identifier. Never embed credentials in the URL or use a private address.
 
 ```bash
@@ -119,7 +123,7 @@ openmapx data source add https://example.org/agency-gtfs.zip \
   --license-spdx CC-BY-4.0
 ```
 
-Use `openmapx data source list` for actual IDs. Use `disable` and `enable` for reversible changes and `remove` for an operator source you no longer want. Each change queues a new sync. Check the active state before making another change.
+Use `openmapx data source list` for actual IDs. Use `disable` and `enable` for reversible changes and `remove` for an operator source you no longer want. Disabling a timetable also skips realtime entries with the same catalog ID. Enabling it again respects the catalog’s own realtime exclusions. Each change queues a new sync. Check the active state before making another change.
 
 ### Schedule refresh and review catalog pins {/* #catalog-pins */}
 

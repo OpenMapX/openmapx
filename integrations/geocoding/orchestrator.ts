@@ -7,7 +7,10 @@ import {
   resolveCapturedContributors,
   UNLISTED_BY_DOMAIN,
 } from "@openmapx/integration-framework";
-import { runWithProviderHealth } from "@openmapx/integration-framework/provider-execution";
+import {
+  ProviderDeclinedError,
+  runWithProviderHealth,
+} from "@openmapx/integration-framework/provider-execution";
 import { type ContributingRecord, withContributors } from "@openmapx/mobility-core/contributors";
 import type { GeocodingProvider } from "@openmapx/provider-kit/geocoding";
 import { managedGeocoder, outageSearch } from "./cache-identity.js";
@@ -124,6 +127,7 @@ function tagRecord<T extends ContributingRecord & { provider?: string; sourceIds
 
 function canRetryLocally(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
+  if (error instanceof ProviderDeclinedError) return error.reason === "unavailable";
   const { status, code } = error as Error & { status?: number; code?: string };
   return (
     (status !== undefined && status >= 500) ||

@@ -80,10 +80,16 @@ it("retains a bound handle after 503, then replays its exact successor", async (
     prefix: "ms:",
     capabilities: { planningFeatures: { refresh: true } },
   };
+  const denied = new Set(["transitous"]);
+  f.ctx.getDisallowedSourceIds = async () => denied;
   f.ctx.getIntegrationsByDomain = (domain) =>
     domain === "transit"
       ? ([
-          { id: "transit-motis", manifest: {}, providers: new Map([["transit", [planner]]]) },
+          {
+            id: "transit-motis",
+            manifest: { dataSources: [{ sourceId: "motis" }, { sourceId: "transitous" }] },
+            providers: new Map([["transit", [planner]]]),
+          },
         ] as never)
       : [];
   const id = "verified-state";
@@ -116,6 +122,8 @@ it("retains a bound handle after 503, then replays its exact successor", async (
   expect(success.body).toHaveProperty("data.itinerary.refreshToken");
   expect(f.values.has(`transit-refresh:${id}`)).toBe(false);
   expect(await f.call("/plan/refresh", { body: { token } })).toEqual(success);
+  denied.add("motis");
+  expect((await f.call("/plan/refresh", { body: { token } })).status).toBe(409);
   expect(orchestrator.refreshTrip).toHaveBeenCalledTimes(2);
 });
 
