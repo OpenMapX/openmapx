@@ -1,4 +1,4 @@
-import { normalizeSearchTerm } from "@openmapx/core/search/searchSuggestion";
+import { normalizeSearchTerm } from "@openmapx/core";
 import { ROUTE_FUEL_CATEGORY } from "@/lib/fuel/fuelGrades";
 
 /** Whole phrases only. Never strip opening hours, detour limits or other constraints. */
