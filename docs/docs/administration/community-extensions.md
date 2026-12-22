@@ -54,6 +54,8 @@ You can route without OpenConditions. If no other provider supplies road conditi
 
 For local data, leave `remoteEndpoint` empty. A fresh install starts ingest and contributions unless you skip them.
 
+**Choose feeds before installing.** An empty **Feeds this process polls** setting selects all feeds. The OpenMapX street region does not limit this selection. To restrict ingestion, set `SERVICE_OPENCONDITIONS_INGEST_OPENCONDITIONS_INGEST_FEEDS` in the private `infra/docker/.env` file before starting ingest. Use a comma-separated list of feed IDs from the selected OpenConditions version. Check access conditions, credentials and coverage for each. An unmatched name prevents startup.
+
 1. Run `openmapx ext preview openconditions` on the host. Review the server and browser code, database grants, networks and any credentials shared between components.
 2. Set `instanceId` to a stable identifier for this installation. **Keep it unchanged once recorded.** OpenMapX provisions shared secrets and database access. Leave those values under extension management.
 3. Follow the [CLI example](#use-the-cli), then check that the command succeeded. Expect `openconditions-ingest` and `openconditions-contributions-api` to start and the `openconditions` and `crowd-reports` integrations to load.

@@ -55,7 +55,9 @@ SERVICE_MOTIS_OPENMAPX_CPU_LIMIT=4
 TRANSITOUS_SYNC_CRON=disabled
 ```
 
-`TRANSIT_SOURCE=build` downloads feeds from their origins. Review access conditions and permitted destinations first. The capacity check and street router use the extract named by `MOTIS_REGION`, falling back to `OPENMAPX_REGION`. For example, `europe/germany` selects `europe-germany.osm.pbf`. A missing file referenced by the generated configuration stops the sync before import.
+Check both allowed lists. Authorizing an extract during setup can still leave the country list empty. For a Germany-only installation, set `OPENMAPX_ALLOWED_REGIONS=europe/germany` and `OPENMAPX_ALLOWED_COUNTRIES=DE`. Set `OPENMAPX_REGION=europe/germany` for the shared street extract. Keep `hostedPrimary` off to serve local journeys.
+
+`TRANSIT_SOURCE=build` downloads feeds from their origins. Omitting it in this profile selects the mirror, which requires separate approval. Review access conditions and permitted destinations first. The capacity check and street router use the extract named by `MOTIS_REGION`, falling back to `OPENMAPX_REGION`. For example, `europe/germany` selects `europe-germany.osm.pbf`. A missing file referenced by the generated configuration stops the sync before import.
 
 MOTIS keeps two slots, so a replacement can build while the current timetable serves requests. Budget for both. Set memory and CPU once on the primary service. Compose applies them to both slots and reports those limits to Data Manager. Leave scheduled sync disabled until the first manual run succeeds.
 
