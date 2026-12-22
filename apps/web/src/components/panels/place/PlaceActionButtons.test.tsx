@@ -83,6 +83,22 @@ describe("PlaceActionButtons keyboard actions", () => {
     expect(params.getAll("waypoint").at(-1)).toBe("50,6,50.000000,6.000000");
   });
 
+  it("keeps the original selected point through replanning with a separate entrance", async () => {
+    const store = useDirectionsStore.getState();
+    store.setWaypoint(0, [5, 50], "Start");
+    render(<PlaceActionButtons place={{ ...place, routingEntrance: [6.0801, 50.77] }} />, {
+      wrapper: createQueryWrapper(),
+    });
+    await userEvent.setup().click(screen.getByRole("button", { name: "place.directions" }));
+    store.setMode("cycling");
+    expect(
+      encodeJourneyIntent(journeyDraft(useDirectionsStore.getState()))?.waypoints.at(-1),
+    ).toMatchObject({
+      lat: 50.77,
+      lng: 6.08,
+      place: { placeId: "osm:node:1", routingEntrance: [6.0801, 50.77] },
+    });
+  });
   it("activates Directions and Share from the keyboard", async () => {
     const user = userEvent.setup();
     render(<PlaceActionButtons place={place} />, { wrapper: createQueryWrapper() });

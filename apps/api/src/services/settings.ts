@@ -22,7 +22,15 @@ interface ResolvedSetting {
   description?: string;
   type: string;
   options?: string[];
-  providerChoices?: { id: string; name: string; code: string; reason: string; mode: string }[];
+  providerChoices?: {
+    id: string;
+    name: string;
+    code: string;
+    reason: string;
+    effective?: boolean;
+    effectiveReason?: string;
+    mode: string;
+  }[];
   secret: boolean;
   value: unknown;
   source: SettingSource;

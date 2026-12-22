@@ -104,6 +104,14 @@ try {
   const { timeout, zodError } = first.probe();
   const hostZodError = z.string().safeParse(1).error;
 
+  // The host runs the SDK from source. Other entry points can need workspace
+  // links that the fixture's errors and places imports never exercise.
+  const manifest = hostRequire("@openmapx/integration-sdk/package.json");
+  for (const subpath of Object.keys(manifest.exports)) {
+    if (subpath === "./package.json") continue;
+    await import(manifest.name + subpath.slice(1));
+  }
+
   result = {
     timeoutIsHostClass: timeout instanceof ProviderTimeoutError,
     // zod 4 answers instanceof by a trait brand; the prototype shows the instance.

@@ -20,13 +20,7 @@ number, OS/device family and web build ID. Expected family paths are:
 - `1.0.0-pixel.json`: Android API 36 Pixel-class device.
 - `1.0.0-samsung.json`: recent Samsung with default battery management.
 
-The schema requires `candidate.artifactSha256`. Retain the uploaded artifact hash
-and store processing/install identity. If a processed-package hash is obtainable,
-record it and its acquisition method in scenario notes or referenced evidence.
-Store re-signing/thinning can change delivered bytes. Do not present an uploaded
-hash as a measurement of the installed package. If the required installed-artifact
-binding cannot be established, record the limitation and leave qualification open;
-do not invent a hash.
+Use `target: "distributed"`. Record the original upload hash in `candidate.uploadSha256` and the installed file's SHA-256 in `candidate.artifactSha256`. Record the verified signer, receipt hash, native and notice hashes, compiled origin, app identifier and bridge version. Include the acquisition method in the supporting evidence. Store processing and signing can change the bytes. If you cannot inspect the delivered package, leave qualification open.
 
 The release schema permits free-text notes and measurements. Review them for
 privacy manually. It does not enforce physical-only evidence or scenario

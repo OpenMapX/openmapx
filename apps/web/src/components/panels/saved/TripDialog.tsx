@@ -13,13 +13,17 @@ import {
   type JourneyIntent,
   useSaveJourney,
 } from "@openmapx/core";
+import type { UnavailableJourney } from "@openmapx/core/saved-places-sdk";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 
-type TripAction =
+import { TripPreview } from "./TripPreview";
+
+export type TripAction =
   | { kind: "save"; intent: JourneyIntent }
-  | { kind: "rename" | "delete"; id: string; name: string };
+  | { kind: "rename" | "delete"; id: string; name: string }
+  | ({ kind: "removeUnavailable"; number: number } & UnavailableJourney);
 
 export function TripDialog({
   action,
@@ -32,19 +36,19 @@ export function TripDialog({
 }) {
   const t = useTranslations("saved");
   const tc = useTranslations("common");
-  const [name, setName] = useState(
-    action.kind === "save" ? (action.intent.waypoints.at(-1)?.label ?? "") : action.name,
-  );
+  const [name, setName] = useState("name" in action ? action.name : "");
   const write = useSaveJourney(CALLER_SHOWS_ERRORS);
-  const deleting = action.kind === "delete";
+  const deleting = action.kind === "delete" || action.kind === "removeUnavailable";
   const title = t(action.kind === "save" ? "saveTrip" : deleting ? "deleteTrip" : "renameTrip");
   const submit = () => {
     const trip =
       action.kind === "save"
         ? { name: name.trim(), intent: action.intent }
-        : deleting
-          ? { id: action.id }
-          : { id: action.id, name: name.trim() };
+        : action.kind === "removeUnavailable"
+          ? { id: action.id, state: action.state }
+          : deleting
+            ? { id: action.id }
+            : { id: action.id, name: name.trim() };
     write.mutate(trip, {
       onSuccess: () => {
         onSuccess?.();
@@ -58,7 +62,9 @@ export function TripDialog({
       <DialogContent>
         {deleting ? (
           <DialogContentText sx={{ overflowWrap: "anywhere" }}>
-            {t("deleteTripConfirm", { name: action.name })}
+            {action.kind === "removeUnavailable"
+              ? t("removeUnavailableConfirm", { number: action.number })
+              : t("deleteTripConfirm", { name: action.name })}
           </DialogContentText>
         ) : (
           <TextField
@@ -71,10 +77,11 @@ export function TripDialog({
             slotProps={{ htmlInput: { maxLength: 200 } }}
           />
         )}
+        {action.kind === "save" && <TripPreview intent={action.intent} />}
         {write.isError && (
           <Alert severity="error">
             {isApiClientError(write.error) && write.error.status === 409
-              ? t("tripLimit")
+              ? t(action.kind === "save" ? "tripLimit" : "tripChanged")
               : tc("actionFailed")}
           </Alert>
         )}
@@ -84,7 +91,7 @@ export function TripDialog({
         <Button
           variant="contained"
           color={deleting ? "error" : "primary"}
-          disabled={write.isPending || !name.trim()}
+          disabled={write.isPending || (!deleting && !name.trim())}
           onClick={submit}
         >
           {title}

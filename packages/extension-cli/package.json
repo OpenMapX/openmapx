@@ -5,20 +5,22 @@
   "license": "Apache-2.0",
   "type": "module",
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "directory": ".publish"
   },
   "bin": {
     "openmapx-ext": "./dist/cli.js"
   },
   "files": [
     "dist",
-    "templates"
+    "templates",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsup",
     "check-types": "tsc --noEmit",
     "test": "cd ../.. && vitest run --project node packages/extension-cli/src/__tests__",
-    "prepack": "pnpm build"
+    "prepack": "pnpm build && node ../../scripts/pack-manifest.mjs stage"
   },
   "dependencies": {
     "commander": "^15.0.0",

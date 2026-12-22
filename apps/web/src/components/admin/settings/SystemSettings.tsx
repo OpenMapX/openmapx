@@ -226,7 +226,10 @@ function SettingField({
           multiple
           getOptionLabel={label}
           getOptionDisabled={(id) =>
-            !selected.includes(id) && choices.get(id)?.reason === "unqualified"
+            !selected.includes(id) &&
+            ["unqualified", "unsupported"].includes(
+              choices.get(id)?.effectiveReason ?? choices.get(id)?.reason ?? "",
+            )
           }
           renderOption={(props, id) => {
             const row = choices.get(id);
@@ -237,7 +240,7 @@ function SettingField({
                   {label(id)}
                   {row && (
                     <Typography variant="body2" color="textSecondary">
-                      {tSettings(`providerReview.${row.reason}`)}{" "}
+                      {tSettings(`providerReview.${row.effectiveReason ?? row.reason}`)}{" "}
                       {row.mode && tSettings(`providerMode.${row.mode}`)}
                     </Typography>
                   )}
@@ -521,6 +524,7 @@ function JsonSettingField({
       disabled={disabled}
       multiline
       minRows={5}
+      maxRows={setting.key === "dataUse.remoteBindings" ? 10 : undefined}
       error={invalid}
       helperText={invalid ? invalidJson : setting.description}
       onChange={(event) => {
@@ -955,17 +959,23 @@ function SettingsGroupPanel({
                 "maptiler",
                 "search-nlp-cloud",
               ].includes(row.id) ||
+              row.id.startsWith("remote.") ||
               String(renderedValues["dataUse.approvedSources"] ?? "")
                 .split(",")
                 .includes(row.id),
           )
           .map((row) => (
-            <Box key={row.id} sx={{ borderTop: 1, borderColor: "divider", py: 1 }}>
+            <Box
+              key={row.id}
+              sx={{ overflowWrap: "anywhere", borderTop: 1, borderColor: "divider", py: 1 }}
+            >
               <Typography variant="subtitle2">
                 {row.name} · {row.id}
               </Typography>
               <Typography variant="body2" color="textSecondary">
-                {t(`providerReview.${gate?.value === true ? "localOnly" : row.reason}`)}{" "}
+                {t(
+                  `providerReview.${gate?.value === true ? "localOnly" : (row.effectiveReason ?? row.reason)}`,
+                )}{" "}
                 {row.mode && t(`providerMode.${row.mode}`)}
                 {t.has(`disclosure.${row.id}`) && ` ${t(`disclosure.${row.id}`)}`}
               </Typography>

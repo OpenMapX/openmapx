@@ -39,6 +39,8 @@ function exactOrigin(value: string, release: boolean): URL {
   }
   if (!["https:", "http:"].includes(url.protocol)) throw new Error("unsupported origin scheme");
   if (release && url.protocol !== "https:") throw new Error("release origins require HTTPS");
+  if (release && isNonPublicHost(url.hostname))
+    throw new Error("release origins must be publicly reachable hosts");
   return url;
 }
 
@@ -72,9 +74,13 @@ function isNonPublicHost(hostname: string): boolean {
   return a === 192 && b === 168;
 }
 
+export function readMobileWebOrigin(env: MobileEnv, release: boolean): URL {
+  return exactOrigin(env.OPENMAPX_MOBILE_WEB_ORIGIN ?? OFFICIAL_ORIGIN, release);
+}
+
 export function readMobileConfig(env: MobileEnv): Readonly<MobileBuildConfig> {
   const release = env.OPENMAPX_MOBILE_RELEASE === "1";
-  const web = exactOrigin(env.OPENMAPX_MOBILE_WEB_ORIGIN ?? OFFICIAL_ORIGIN, release);
+  const web = readMobileWebOrigin(env, release);
   const api = exactOrigin(env.OPENMAPX_MOBILE_API_ORIGIN ?? web.origin, release);
 
   const baseId = env.OPENMAPX_MOBILE_APP_ID ?? OFFICIAL_APP_ID;
@@ -99,11 +105,6 @@ export function readMobileConfig(env: MobileEnv): Readonly<MobileBuildConfig> {
     }
     if (baseId.endsWith(".dev")) {
       throw new Error("a release build must not use a .dev application identifier");
-    }
-    for (const url of [web, api]) {
-      if (isNonPublicHost(url.hostname)) {
-        throw new Error("release origins must be publicly reachable hosts");
-      }
     }
   }
 

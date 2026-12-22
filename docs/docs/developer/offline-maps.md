@@ -44,6 +44,8 @@ Where supported, the service worker installs a credential-free offline entry pag
 
 PMTiles bytes never enter Cache Storage: the page-side protocol reads them directly. In browsers, glyphs use a separate cache keyed by their content version and are removed only after the last package using that version is deleted. Glyph cache keys use the manifest's stable API path; `NEXT_PUBLIC_API_URL` only selects where missing glyphs are downloaded from, so moving the API origin does not strand installed assets. Cache Storage is required for readiness in browsers; in the installed phone shell, glyphs and script fonts use the native archive store instead. A package is not advertised as ready if its glyphs cannot be retained durably.
 
+The installed app discovers packages by the stable ID in each regular record, archive or partial filename. A newer manifest, unreadable metadata or a missing record with remaining bytes reserves its ID and contributes to storage usage. The bridge exposes only the ID, state and measured archive sizes for such entries. They cannot supply map coverage or be overwritten by a retry. The native store checks that the files still match the app’s inspection before a write or confirmed removal. Each server can list up to 256 packages. An overflow fails the list explicitly and leaves the files intact.
+
 ### Optional recent-data caches
 
 `recentMapDataCache.ts` owns a separate opt-in for supported query persistence and service-worker response caches. It defaults to off. The offline settings screen offers it independently of PMTiles preparation. Enabling it can persist query text and precise coordinates; it does not add an offline search engine.

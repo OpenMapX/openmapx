@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 const revision = "a".repeat(40);
 const digest = `sha256:${"b".repeat(64)}`;
 export function fixture() {
@@ -85,7 +87,31 @@ export function fixture() {
     conclusion: "success",
     repository: { full_name: "OpenMapX/openmapx" },
   };
+  const sql: Record<string, string> = {
+    "0000_baseline": "select 1;",
+    "0001_database_objects": "select 2;",
+  };
+  const entries = [
+    { tag: "0000_baseline", when: 1794754360787 },
+    { ...producerManifest.databaseMigrationHead },
+  ];
+  const migrations = {
+    sql,
+    journal: { entries },
+    lock: {
+      version: 1,
+      migrations: entries.map(({ tag, when }) => ({
+        tag,
+        when,
+        sha256: createHash("sha256")
+          .update(sql[tag] ?? "")
+          .digest("hex"),
+      })),
+    },
+  };
   return {
+    published: [] as Array<Record<string, unknown>>,
+    migrations,
     configuration,
     notes: "# Intended beta\n\nExperimental candidate; no release published.\n",
     run,

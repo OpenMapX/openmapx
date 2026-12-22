@@ -1,6 +1,6 @@
 {
-  "id": "45224fa9-68a1-457a-9162-fd92fdec8ac8",
-  "prevId": "3850f1f8-1cdf-426b-8ae6-e6cd85942eb8",
+  "id": "deec61c9-b51c-4413-9b57-cd6a83c570a8",
+  "prevId": "d556e363-c839-468f-a5bd-7f68fc41bffe",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8421,7 +8421,7 @@
       "checkConstraints": {
         "system_setting_key_check": {
           "name": "system_setting_key_check",
-          "value": "\"system_setting\".\"key\" in ('auth.emailVerificationRequired','auth.sessionDurationHours','auth.twoFaEnabled','auth.passwordMinLength','email.fromAddress','emaillabs.smtpAccount','smtp.host','smtp.port','smtp.user','smtp.security','basemap.provider','basemap.hostedFallback','osmQuery.primaryEngine','osmQuery.allowPublicOverpass','basemap.onlineApproved','basemap.imagery','maptiler.satelliteProxyApproved','dataUse.localQueriesOnly','dataUse.allowNonCommercial','dataUse.allowGreyArea','dataUse.approvedSources','extensions.catalogSource','extensions.revocationCheck','extensions.prereleaseOptIn','updates.automaticCheck','legal.controller.name','legal.controller.street','legal.controller.postalCode','legal.controller.city','legal.controller.country','legal.controller.email','legal.controller.phone','legal.dataRequestEmail','legal.hosting.provider','legal.hosting.locations','legal.supervisoryAuthority.name','legal.supervisoryAuthority.url','legal.deploymentJurisdiction','legal.privacySources','retention.serverLogDays','retention.privacyCaseDays','retention.auditLogDays','retention.adminJobDays','operations.notifySeverity','operations.notifyEmail')"
+          "value": "\"system_setting\".\"key\" in ('auth.emailVerificationRequired','auth.sessionDurationHours','auth.twoFaEnabled','auth.passwordMinLength','email.fromAddress','emaillabs.smtpAccount','smtp.host','smtp.port','smtp.user','smtp.security','basemap.provider','basemap.hostedFallback','osmQuery.primaryEngine','osmQuery.allowPublicOverpass','basemap.onlineApproved','basemap.imagery','maptiler.satelliteProxyApproved','dataUse.localQueriesOnly','dataUse.allowNonCommercial','dataUse.allowGreyArea','dataUse.remoteBindings','dataUse.approvedSources','extensions.catalogSource','extensions.revocationCheck','extensions.prereleaseOptIn','updates.automaticCheck','legal.controller.name','legal.controller.street','legal.controller.postalCode','legal.controller.city','legal.controller.country','legal.controller.email','legal.controller.phone','legal.dataRequestEmail','legal.hosting.provider','legal.hosting.locations','legal.supervisoryAuthority.name','legal.supervisoryAuthority.url','legal.deploymentJurisdiction','legal.privacySources','retention.serverLogDays','retention.privacyCaseDays','retention.auditLogDays','retention.adminJobDays','operations.notifySeverity','operations.notifyEmail')"
         }
       },
       "isRLSEnabled": false

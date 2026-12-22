@@ -82,6 +82,17 @@ function manifest(id: string, digit: string, sourceSequence: number): services.R
 }
 const running = manifest("running", "a", 1000);
 const candidate = manifest("candidate", "b", 1001);
+const firstBeta = {
+  ...candidate,
+  release: "v2027.1.0-beta.1",
+  product: {
+    version: "2027.1.0-beta.1",
+    migrationLockSha256: "f".repeat(64),
+    migrationCount: 2,
+    upgradeOrigins: [],
+    upgradeHistory: [],
+  },
+};
 const digest = services.releaseManifestDigest(candidate);
 const target = `sha256:${digest}`;
 const imageId = (reference: string) =>
@@ -637,6 +648,12 @@ describe("update apply from the host", () => {
       () => ({}),
       { manifestDigest: "f".repeat(64) },
       /is not a release this host checked.*Run openmapx update check/,
+    ],
+    [
+      "a beta selected over a development installation",
+      () => check(firstBeta),
+      { releaseId: firstBeta.release, manifestDigest: services.releaseManifestDigest(firstBeta) },
+      /no verified direct upgrade/,
     ],
     [
       "an older release",

@@ -5,7 +5,9 @@ import {
   encodeJourneyIntent,
   journeyDraft,
   journeyIntentSchema,
+  readJourneyParams,
   waypointPlace,
+  writeJourneyParams,
 } from "./journeyIntent";
 
 const destination = waypointPlace({
@@ -139,4 +141,43 @@ it("requires v2 for every route and rejects mixed time formats", () => {
     { ...legacy, version: 2, mode: "transit", timeMode: "depart", tripTime: "2026-12-19T09:00" },
   ])
     expect(journeyIntentSchema.safeParse(route).success).toBe(false);
+});
+
+it("keeps link labels transient without accepting a redirect to an unverified entrance", () => {
+  const params = new URLSearchParams();
+  writeJourneyParams(params, {
+    waypoints: [
+      {
+        coords: [6, 50],
+        label: "Preview",
+        place: { placeId: "osm:node/9", routingEntrance: [6.0001, 50] },
+      },
+      { coords: [7, 51] },
+    ],
+  });
+  expect(readJourneyParams(params)?.waypoints[0]).toEqual({
+    coords: [6, 50],
+    label: "Preview",
+    place: { placeId: "osm:node/9" },
+  });
+});
+
+it("reopens a coordinate-only stop with a readable fallback and leaves the selected point intact", () => {
+  useDirectionsStore.getState().openJourney(
+    decodeJourneyIntent({
+      version: 2,
+      mode: "driving",
+      waypoints: [
+        { lat: 50, lng: 6 },
+        { lat: 51, lng: 7, place: { placeId: "osm:node/9", routingEntrance: [7.0001, 51] } },
+      ],
+    }),
+  );
+  const state = useDirectionsStore.getState();
+  expect(state.waypoints.at(-1)).toMatchObject({ coords: [7, 51], label: "51.000000,7.000000" });
+  expect(encodeJourneyIntent(journeyDraft(state))?.waypoints.at(-1)).toMatchObject({
+    lat: 51,
+    lng: 7,
+    place: { routingEntrance: [7.0001, 51] },
+  });
 });

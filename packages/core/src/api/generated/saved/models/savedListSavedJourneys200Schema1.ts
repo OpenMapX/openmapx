@@ -5,9 +5,5 @@ export type SavedListSavedJourneys200Schema1 =
   (typeof SavedListSavedJourneys200Schema1)[keyof typeof SavedListSavedJourneys200Schema1];
 
 export const SavedListSavedJourneys200Schema1 = {
-  driving: "driving",
-  walking: "walking",
-  cycling: "cycling",
-  motorcycle: "motorcycle",
-  transit: "transit",
+  NUMBER_2: 2,
 } as const;

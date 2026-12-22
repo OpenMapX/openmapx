@@ -1,17 +1,16 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDemoEngineUrl, providerHostname } from "@openmapx/core/utils/platform-endpoints";
-
+import type { RequestFacts } from "../utils/integration-http-transport";
+import {
+  type ProviderSnapshot as Access,
+  decideProvider,
+  feedDefinition,
+  matchFeed,
+  reviewedRead,
+  transitPaths,
+} from "./provider-operations";
 import { localOrLink, paidOperation } from "./provider-policy";
-
-interface Access {
-  revision: string;
-  ready: boolean;
-  localOnly: boolean;
-  denied: ReadonlySet<string>;
-  approved: ReadonlySet<string>;
-  blocked: ReadonlySet<string>;
-  enabled: ReadonlySet<string>;
-}
+import { bindingId, remoteOperation } from "./remote-service-binding";
 
 // Installed by the application before discovery. Keep the transport independent
 // of the registry which constructs it. Standalone clients own their own policy.
@@ -75,62 +74,87 @@ export function providerPolicyInstalled() {
 }
 
 type Source = { sourceId: string; url?: string; endUserExposure?: string };
-const transitPaths: Record<string, readonly string[]> = {
-  "geocoding-motis": ["/api/v1/geocode", "/api/v1/reverse-geocode"],
-  "transit-motis": [
-    "/api/v6/plan",
-    "/api/v6/refresh-itinerary",
-    "/api/v6/stoptimes",
-    "/api/v6/trip",
-    "/api/v6/stop",
-    "/api/v6/map/stops",
-    "/api/v1/map/stops",
-    "/api/v1/geocode",
-    "/api/v1/reverse-geocode",
-  ],
-  "live-transit-motis": [
-    "/api/v6/map/trips",
-    "/api/v6/map/stops",
-    "/api/v6/stoptimes",
-    "/api/v6/trip",
-  ],
-  "bike-sharing": ["/api/v1/rentals"],
-  "car-sharing": ["/api/v1/rentals"],
-  "scooter-sharing": ["/api/v1/rentals"],
-};
-const productOrigins: Record<string, readonly string[]> = {
-  openweathermap: ["api.openweathermap.org", "tile.openweathermap.org"],
-  "bright-sky": ["api.brightsky.dev"],
-  mangrove: ["api.mangrove.reviews"],
-  liteapi: ["api.liteapi.travel"],
-  rainviewer: ["api.rainviewer.com", "tilecache.rainviewer.com"],
-  "nasa-gibs": ["gibs.earthdata.nasa.gov"],
-  flickr: ["www.flickr.com", "api.flickr.com"],
-  panoramax: ["api.panoramax.xyz", "panoramax.openstreetmap.fr"],
-  wikimedia: ["commons.wikimedia.org"],
-  "wikimedia-commons": ["commons.wikimedia.org"],
-  wikidata: ["www.wikidata.org", "query.wikidata.org"],
-  mapillary: ["graph.mapillary.com", "tiles.mapillary.com"],
-  tomtom: ["api.tomtom.com"],
-};
+const synced = new WeakMap<object, string>();
+const completed = new WeakMap<object, string>();
+export function remoteCatalogueCurrent(owner: object, identity: string) {
+  return synced.get(owner) === identity;
+}
+export function admitRemote(owner: object, url: URL, request: RequestFacts) {
+  const snapshot = current?.();
+  const binding = snapshot?.bindings?.get(owner);
+  if (!binding || !snapshot) return undefined;
+  const purpose = remoteOperation(binding, url, request);
+  if (!purpose || policyChanged()) return false;
+  const integration = binding.spec.integrationId;
+  if (binding.sourceId)
+    return decideProvider(snapshot, {
+      integration,
+      source: binding.sourceId,
+      approvalId: bindingId(binding, purpose),
+      purpose,
+    }).allowed;
+  const allowed = (scope: typeof purpose) =>
+    decideProvider(snapshot, { source: bindingId(binding, scope), integration, purpose: scope })
+      .allowed;
+  if (!allowed(purpose)) return false;
+  if (purpose === "query" && snapshot.unusableCatalogues?.has(owner)) return false;
+  if (
+    purpose === "query" &&
+    (!allowed("discover") || !remoteCatalogueCurrent(owner, binding.identity))
+  )
+    return false;
+  return true;
+}
+export function completeDiscovery(owner: object, url: URL) {
+  const binding = current?.().bindings?.get(owner);
+  if (
+    binding &&
+    remoteOperation(binding, url, { method: "GET" }) === "discover" &&
+    admitRemote(owner, url, { method: "GET" })
+  ) {
+    completed.set(owner, binding.identity + providerNamespace());
+  }
+}
+export function acceptRemoteCatalogue(owner: object) {
+  const snapshot = current?.();
+  const binding = snapshot?.bindings?.get(owner);
+  if (!binding || !snapshot) return !completed.has(owner);
+  const accepted =
+    completed.get(owner) === binding.identity + snapshot.revision &&
+    !policyChanged() &&
+    decideProvider(snapshot, {
+      source: bindingId(binding, "discover"),
+      integration: binding.spec.integrationId,
+      purpose: "discover",
+    }).allowed;
+  completed.delete(owner);
+  if (accepted) synced.set(owner, binding.identity);
+  return accepted;
+}
+
 export function allowProviderRequest(
   id: string,
   url: URL,
   sources: readonly Source[],
   managed: boolean,
+  request: RequestFacts = { method: "GET" },
 ) {
   if (!current) return true;
   const s = current();
   if (policyChanged()) return false;
+  const decide = (source: string, purpose: "query" | "acquire" | "health" = "query") =>
+    decideProvider(s, { integration: id, source, purpose, revision: providerNamespace() }).allowed;
   const host = providerHostname(url);
   const matches = (domain: string) => host === domain || host.endsWith(`.${domain}`);
   if (isDemoEngineUrl(url.href) || matches("tile.openstreetmap.org") || matches("stadiamaps.com"))
     return false;
   if (url.username || url.password || url.hash) return false;
+  const read = request.method === "GET" && !request.hasBody;
   if (matches("transitous.org"))
     return (
       sources.some((ds) => ds.sourceId === "transitous") &&
-      hostedSourceAllowed("transitous", true) &&
+      read &&
+      decide("transitous") &&
       url.origin === "https://api.transitous.org" &&
       transitPaths[id]?.includes(url.pathname) === true
     );
@@ -141,7 +165,8 @@ export function allowProviderRequest(
       operation.paths.some((path) => path === url.pathname) &&
       sources.some((ds) => ds.sourceId === operation.source) &&
       url.origin === "https://api.overpass.ch" &&
-      hostedSourceAllowed(operation.source, true)
+      (id === "geocoding-photon" ? read : request.method === "POST") &&
+      decide(operation.source)
     );
   }
   if (matches("maptiler.com"))
@@ -150,7 +175,8 @@ export function allowProviderRequest(
       url.origin === "https://api.maptiler.com" &&
       /^\/geocoding\/[^/]+\.json$/.test(url.pathname) &&
       sources.some((ds) => ds.sourceId === "maptiler") &&
-      hostedSourceAllowed("maptiler", true)
+      read &&
+      decide("maptiler")
     );
   // The signed-in review attachment flow uses a separate multipart endpoint.
   // Neither approval for the signer nor a managed binding grants upload access.
@@ -160,31 +186,44 @@ export function allowProviderRequest(
       url.href === "https://upload.mangrove.reviews/" &&
       providerActive(id) &&
       sources.some((ds) => ds.sourceId === "mangrove") &&
-      hostedSourceAllowed("mangrove", true)
+      request.method === "PUT" &&
+      decide("mangrove")
     );
   if (managed) return true;
+  if (!s.enabled.has(id)) return false;
+  if (id === "reviews-mangrove" && url.origin === "https://signer.mangrove.reviews")
+    return (
+      request.method === "POST" &&
+      ["/account", "/reviews/sign", "/auth/revoke"].includes(url.pathname) &&
+      !url.search &&
+      sources.some((ds) => ds.sourceId === "mangrove-signer") &&
+      decide("mangrove-signer")
+    );
   if (!s.ready || s.localOnly || s.blocked.has(id)) return false;
   if (url.protocol !== "https:" || url.port || url.hostname !== host) return false;
   // Link destinations, local data credits and unknown origins do not authorize
   // a server lookup. Shared API hosts need an explicit product mapping.
-  if (
-    id === "hotels" &&
-    !(host === "api.liteapi.travel" && url.pathname.startsWith("/v3.0/")) &&
-    !(host === "www.wikidata.org" && /^\/wiki\/Special:EntityData\/Q\d+\.json$/.test(url.pathname))
-  )
-    return false;
-  if (
-    host === "tiles.mapillary.com" &&
-    (id !== "street-level-imagery-mapillary" ||
-      !/^\/maps\/vtp\/mly1_public\/2\/\d+\/\d+\/\d+$/.test(url.pathname))
-  )
-    return false;
   const known = sources.filter((ds) => {
     if (localOrLink({ id }, ds)) return false;
-    const reviewed = productOrigins[ds.sourceId];
-    if (reviewed) return reviewed.includes(host);
-    const origin = ds.url && URL.parse(ds.url)?.origin;
-    return !!origin && origin === url.origin;
+    if (feedDefinition(ds.sourceId)) return !!matchFeed(id, ds.sourceId, url, request);
+    if (ds.sourceId === "mangrove")
+      return (
+        id === "reviews-mangrove" &&
+        host === "api.mangrove.reviews" &&
+        ((read && url.pathname === "/reviews") ||
+          (request.method === "PUT" && /^\/submit\/[^/]+$/.test(url.pathname)))
+      );
+    if (ds.sourceId === "liteapi")
+      return (
+        id === "hotels" &&
+        host === "api.liteapi.travel" &&
+        ((read && url.pathname === "/v3.0/data/hotels") ||
+          (request.method === "POST" && url.pathname === "/v3.0/hotels/rates"))
+      );
+    return read && reviewedRead(id, ds.sourceId, url);
   });
-  return known.length > 0 && known.every((ds) => hostedSourceAllowed(ds.sourceId, true));
+  return (
+    known.length > 0 &&
+    known.every((ds) => decide(ds.sourceId, matchFeed(id, ds.sourceId, url, request) ?? "query"))
+  );
 }

@@ -26,7 +26,8 @@ openmapx update check
 
 The checked release ID and manifest digest identify the candidate. A single image can be shared by multiple releases. The [release selector](./configuration.md#changing-release-selection) controls which candidate the check finds. Changing it leaves the applied images pinned until you update.
 
-- **An intermediate release is required.** Install the release named by the check first. Review any settings or flags it warns about.
+- **An intermediate release is required.** Each beta supports the previous published beta. Skip a version only when the target lists your exact release as a tested origin. Set `OPENMAPX_RELEASE` in `infra/docker/.env` to the suggested version including its leading `v`, repeat `openmapx update check` and verify the release ID and digest. Apply that release, verify it and check again for your intended target. Review any settings or flags it warns about.
+- **No verified direct upgrade.** If the check cannot identify an intermediate release, leave the current installation intact. Verify the running release and backup. Selecting a registry digest or switching through a development build cannot bypass this check. Use a separate fresh installation to change between development and named releases.
 - **The state format is incompatible.** A new state epoch requires a clean installation with an empty database and empty `infra/docker/state`. Keep the existing installation intact. Never delete individual state files to force an upgrade.
 - **A PostgreSQL service is held.** Its volume belongs to a different PostgreSQL major version. OpenMapX can update the rest of the stack while keeping that service on its current image. [Read the migration precautions](#postgresql-major-versions).
 

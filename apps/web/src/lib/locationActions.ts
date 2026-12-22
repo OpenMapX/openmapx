@@ -24,12 +24,7 @@ export function routeFromOrTo(
 ): void {
   const directions = useDirectionsStore.getState();
   const index = endpoint === "origin" ? 0 : directions.waypoints.length - 1;
-  directions.setWaypoint(
-    index,
-    place?.routingEntrance ?? coordinates,
-    label,
-    place ? waypointPlace(place) : undefined,
-  );
+  directions.setWaypoint(index, coordinates, label, place ? waypointPlace(place) : undefined);
   directions.open();
   useSidebarStore.getState().closeDetail();
   useSidebarStore.getState().openSidebar(PANEL.DIRECTIONS);

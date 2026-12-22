@@ -19,17 +19,13 @@ import {
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { ClickableRow } from "@/components/ui/ClickableRow";
-import { TripDialog } from "./TripDialog";
+import { type TripAction, TripDialog } from "./TripDialog";
 
 export function SavedTripsTab() {
   const t = useTranslations("saved");
   const tc = useTranslations("common");
   const trips = useSavedJourneys();
-  const [action, setAction] = useState<{
-    kind: "rename" | "delete";
-    id: string;
-    name: string;
-  } | null>(null);
+  const [action, setAction] = useState<Exclude<TripAction, { kind: "save" }> | null>(null);
   if (trips.isLoading) return <CircularProgress size={28} sx={{ m: 2 }} />;
   if (trips.isError)
     return (
@@ -40,15 +36,43 @@ export function SavedTripsTab() {
         {tc("actionFailed")}
       </Alert>
     );
-  if (!trips.data?.length)
-    return (
-      <Typography variant="body2" color="textSecondary" sx={{ p: 3, textAlign: "center" }}>
-        {t("emptyTrips")}
-      </Typography>
-    );
+  const { journeys = [], unavailable = [], totalCount } = trips.data ?? {};
+  const current =
+    action?.kind === "removeUnavailable"
+      ? unavailable.some(({ id, state }) => id === action.id && state === action.state)
+      : journeys.some(({ id }) => id === action?.id);
   return (
     <Box sx={{ p: 1 }}>
-      {trips.data.map(({ id, name, intent }) => (
+      <Typography variant="body2" color="textSecondary" sx={{ px: 1.5, py: 1 }}>
+        {totalCount === undefined ? t("tripCountUnknown") : t("tripCount", { count: totalCount })}
+      </Typography>
+      {totalCount === 0 && (
+        <Typography variant="body2" color="textSecondary" sx={{ p: 2, textAlign: "center" }}>
+          {t("emptyTrips")}
+        </Typography>
+      )}
+      {unavailable.length > 0 && (
+        <Alert severity="warning" sx={{ mb: 1 }}>
+          {t("tripRecovery")}
+        </Alert>
+      )}
+      {unavailable.map(({ id, state }, index) => (
+        <Box key={id} sx={{ display: "flex", alignItems: "center", gap: 1, pl: 1.5, py: 1 }}>
+          <Typography variant="body2" sx={{ flex: 1, minWidth: 0 }}>
+            {t(state === "unsupported" ? "tripUnsupported" : "tripUnreadable", {
+              number: index + 1,
+            })}
+          </Typography>
+          <IconButton
+            aria-label={t("removeUnavailable", { number: index + 1 })}
+            sx={{ width: 44, height: 44 }}
+            onClick={() => setAction({ kind: "removeUnavailable", id, state, number: index + 1 })}
+          >
+            <DeleteOutlinedIcon fontSize="small" />
+          </IconButton>
+        </Box>
+      ))}
+      {journeys.map(({ id, name, intent }) => (
         <Box key={id} sx={{ display: "flex", alignItems: "center" }}>
           <ClickableRow
             sx={{ gap: 1.5, p: 1.5 }}
@@ -81,7 +105,7 @@ export function SavedTripsTab() {
           </IconButton>
         </Box>
       ))}
-      {action && <TripDialog action={action} onClose={() => setAction(null)} />}
+      {action && current && <TripDialog action={action} onClose={() => setAction(null)} />}
     </Box>
   );
 }

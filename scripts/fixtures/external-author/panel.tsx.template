@@ -1,0 +1,15 @@
+import { defineWebIntegration, type PanelProps, useTranslations } from "@openmapx/web-sdk";
+
+function Panel({ params }: PanelProps) {
+  const t = useTranslations();
+  const values = params as { title: string; credit: string; unit: string };
+  return (
+    <section>
+      <h2>{values.title}</h2>
+      <p>{t("unit")}: {values.unit}</p>
+      <small>{values.credit}</small>
+    </section>
+  );
+}
+
+export default defineWebIntegration({ panel: Panel });

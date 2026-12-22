@@ -24,6 +24,8 @@ export const adminSettingSchema = z.strictObject({
         name: z.string(),
         code: z.string(),
         reason: z.string(),
+        effective: z.boolean().optional(),
+        effectiveReason: z.string().optional(),
         mode: z.string(),
       }),
     )

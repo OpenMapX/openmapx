@@ -32,7 +32,14 @@ export interface ToolchainPins {
   expoSdk: string;
   reactNative: string;
   ios: { xcode: string; deploymentTarget: string };
-  android: { javaMajor: number[]; minSdk: number; compileSdk: number; targetSdk: number };
+  android: {
+    buildTools: string;
+    bundletool: string;
+    javaMajor: number[];
+    minSdk: number;
+    compileSdk: number;
+    targetSdk: number;
+  };
 }
 
 export interface ValidationIssue {
@@ -55,7 +62,12 @@ export function validateReleaseVersion(value: unknown): ValidationIssue[] {
   }
 
   const iosBuild = Number(version.iosBuildNumber);
-  if (typeof version.iosBuildNumber !== "string" || !Number.isInteger(iosBuild) || iosBuild <= 0) {
+  if (
+    typeof version.iosBuildNumber !== "string" ||
+    !/^[1-9]\d*$/.test(version.iosBuildNumber) ||
+    !Number.isSafeInteger(iosBuild) ||
+    iosBuild <= 0
+  ) {
     issues.push({
       field: "iosBuildNumber",
       message: "must be a positive whole number as a string",
@@ -80,6 +92,8 @@ export function validateReleaseVersion(value: unknown): ValidationIssue[] {
   const protocol = version.protocol;
   if (!protocol || !Number.isInteger(protocol.min) || !Number.isInteger(protocol.max)) {
     issues.push({ field: "protocol", message: "needs integer min and max" });
+  } else if (protocol.min < protocol.max) {
+    issues.push({ field: "protocol", message: "the app supports exactly one protocol" });
   } else if (protocol.min > protocol.max) {
     issues.push({ field: "protocol", message: "min is above max, so nothing can negotiate" });
   } else if (protocol.min < 1) {

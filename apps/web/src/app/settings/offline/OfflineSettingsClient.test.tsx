@@ -124,6 +124,25 @@ describe("OfflineSettingsClient download dialog", () => {
     );
   });
 
+  it("offers an update and retry without removing a native download", async () => {
+    const unavailable = {
+      packageId: "future",
+      state: "unsupported",
+      readyBytes: 123456,
+      partialBytes: null,
+    };
+    mocks.storage.list.mockResolvedValue([
+      { id: "future", name: "Berlin", status: "unsupported", bytesReceived: 123456, unavailable },
+    ]);
+    const user = userEvent.setup();
+    renderSettings();
+    expect(await screen.findByText(/update the app/i)).toBeInTheDocument();
+    mocks.storage.list.mockResolvedValue([]);
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(en.settings.noAreas)).toBeInTheDocument();
+    expect(mocks.storage.delete).not.toHaveBeenCalled();
+  });
+
   it("offers only deletion for an unsupported area and allows retry", async () => {
     mocks.storage.list.mockResolvedValue([{ id: "future", name: "Berlin", status: "unsupported" }]);
     mocks.storage.delete.mockRejectedValueOnce(new Error("denied"));

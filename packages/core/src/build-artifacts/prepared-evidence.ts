@@ -15,6 +15,7 @@ import {
   BUILD_RECORD_DIR,
   type BuildRecord,
   type BundleFile,
+  bindBuildBoundaries,
   buildArtifactSpec,
   buildRecordSchema,
   safeArtifactPath,
@@ -70,6 +71,7 @@ export async function capturePreparedBuildEvidence(options: {
   record: BuildRecord;
   signal?: AbortSignal;
   verifiedFiles?: readonly BundleFile[];
+  localBoundaries?: NonNullable<BuildRecord["coverage"]>["polygons"];
   inputs?: z.infer<typeof fileSchema>[];
   /** Local publication journals pin the exact new metadata inode before rename. */
   beforePublish?: (inode: FileIdentity, bytes: string) => void;
@@ -121,9 +123,11 @@ export async function capturePreparedBuildEvidence(options: {
     }
   }
   for (const dir of spec.dirs) await visit(dir);
+  const bound = { ...options.record, artifactFingerprint: artifactFingerprint(files) };
   const record = buildRecordSchema.parse({
-    ...options.record,
-    artifactFingerprint: artifactFingerprint(files),
+    ...bound,
+    ...(options.localBoundaries &&
+      !options.verifiedFiles && { coverage: bindBuildBoundaries(bound, options.localBoundaries) }),
     ...(options.record.service === "osrm"
       ? { requiredBytes: 2 * files.reduce((total, file) => total + file.sizeBytes, 0) }
       : {}),

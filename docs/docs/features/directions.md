@@ -13,9 +13,13 @@ The server sends your trip to a [routing provider](../guides/routing-engines.md)
 
 ## Save a trip
 
-Sign in, fill in all the stops and choose **Save trip** (the bookmark with a plus). Enter a name and confirm **Save trip**. Your account can hold up to 500 trips. Saving adds the stops, labels, travel mode, times and route preferences to your account.
+Sign in, fill in all the stops and choose **Save trip** (the bookmark with a plus). Review the stop coordinates, enter a name and confirm **Save trip**. OpenMapX saves the points you selected, travel mode, times and route preferences. It may route to a verified entrance while keeping the original destination. If OpenMapX cannot verify a stop name or use its source, you’ll see coordinates when you reopen the trip.
+
+If the local place index is temporarily unavailable while OpenMapX checks a stop, the trip stays unsaved. Leave the route open and try **Save trip** again later.
 
 On any device signed in to the same account, open **Saved → Trips** and select a trip. Directions plans it again, so the route and travel time can change. Check the date and time before leaving. Use the pencil to rename a trip or the bin to delete it from your account.
+
+Each account can hold 500 trips. A trip that OpenMapX cannot open still takes up a slot. An older server may only list readable trips and leave the total unknown. Update OpenMapX and try again. [Download your account data](./accounts-and-privacy.md#request-a-copy-of-your-data) to keep a copy before removing an unavailable trip. Check the trip number before confirming deletion. You cannot preview or restore that trip in the app.
 
 ## Route options
 
@@ -39,7 +43,9 @@ Each stop uses its own local time. Check the timeline for waiting, visits and mi
 
 ### Find stops before you start
 
-For driving and motorcycle trips, open **Stops along the route** under the route cards. Choose a category or chain, then select a result to compare the extra time and distance by road. **Add stop** inserts it in route order and replans the trip. You can have up to ten points including the start and destination.
+For driving and motorcycle trips, open **Stops along the route** under the route cards. Choose a category or open **Chain or category** to look up a chain by name. You can also type a short request such as “coffee on my route”, “Tankstelle an der Route” or “supermarché sur l’itinéraire”. Choose the suggested category to search the route. These phrases do not support opening hours or detour limits.
+
+Select a result to compare the extra time and distance by road. **Add stop** inserts it in route order and replans the trip. You can have up to ten points including the start and destination.
 
 Search covers the first 1,000 km. A partial result can omit places. Check the detour and opening hours before adding a stop. A nearby station may be across a divided road. Fuel prices show the reported grade and age where available. This search is unavailable on EV plans and trips with scheduled stops or visit durations.
 
@@ -65,7 +71,7 @@ Use **Search along route** to look up to 25 km ahead. **By road** shows a detour
 
 ## Sharing a route
 
-Sign in and choose **Share → Create share link** for a ground or transit route. Anyone with the link can read the stops, labels, place identifiers, known entrances, travel mode, times and route preferences. Check appointments, visit durations and accessibility settings before sharing.
+Sign in and choose **Share → Create share link** for a ground or transit route. Review the stop coordinates before creating the link. Anyone with the link can read those points, travel mode, times and route preferences. OpenMapX also shows place identifiers, verified names and entrances where the source allows it. Your saved trip name and personal notes stay private. Check appointments, visit durations and accessibility settings before sharing.
 
 Choose **Open route in OpenMapX** to plan the trip from those inputs. The path, transit connections and travel time can change.
 

@@ -44,6 +44,18 @@ describe("integration host text and streaming transport", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
+  it("discards a buffered body when access is revoked between headers and the last chunk", async () => {
+    let allowed = true;
+    const { response, controller } = controlledResponse();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
+    const client = createHttpClient(createNoopLogger(), { allowDestination: () => allowed });
+    const stream = await client.getStream("https://api.test/feed", options);
+    const reader = stream.stream.getReader();
+    const pending = reader.read();
+    allowed = false;
+    controller.enqueue(encode("private"));
+    await expect(pending).rejects.toMatchObject({ code: "HTTP_DESTINATION_REFUSED" });
+  });
   it("posts raw XML without JSON encoding and returns selected headers", async () => {
     const fetch = vi.fn((_url: string, _init?: RequestInit) =>
       Promise.resolve(
@@ -702,4 +714,30 @@ describe("explicit text/stream success statuses", () => {
     await expect(result.stream.getReader().read()).rejects.toThrow();
     expect(source.cancel).toHaveBeenCalledOnce();
   });
+});
+
+it("observes the actual method and checks serving state after an admission wait", async () => {
+  const order: string[] = [];
+  const fetch = vi.fn(
+    async () => new Response("ok", { headers: { "Content-Type": "application/xml" } }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const client = createHttpClient(createNoopLogger(), {
+    allowDestination: (_url, request) => request?.method === "POST",
+    admit: async () => {
+      order.push("admit");
+    },
+  });
+  await expect(
+    client.postText("https://api.test/path", "data", {
+      ...options,
+      beforeDispatch: async (signal) => {
+        signal.throwIfAborted();
+        order.push("observe");
+        throw Error("generation changed");
+      },
+    }),
+  ).rejects.toThrow("generation changed");
+  expect(order).toEqual(["admit", "observe"]);
+  expect(fetch).not.toHaveBeenCalled();
 });

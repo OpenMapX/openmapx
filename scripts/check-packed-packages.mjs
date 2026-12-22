@@ -16,11 +16,12 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { checkExternalConsumer } from "./check-external-consumer.mjs";
+import { qualifyExternalAuthor } from "./fixtures/external-author/qualify.mjs";
 import { checkPackedPackage, suppliedTarballs } from "./packed-package-contract.mjs";
 import { sdkConsumerPrograms } from "./sdk-consumer-programs.mjs";
 
 const { values } = parseArgs({
-  options: { tarball: { type: "string", multiple: true } },
+  options: { tarball: { type: "string", multiple: true }, "installed-host": { type: "boolean" } },
 });
 const root = resolve(import.meta.dirname, "..");
 const ledger = JSON.parse(
@@ -70,6 +71,8 @@ function checkTarball(file, name) {
     paths,
     name,
     ledgerNames,
+    expectedVersion: JSON.parse(readFileSync(join(root, directory, "package.json"), "utf8"))
+      .version,
     read: (path) => capture("tar", ["-xOf", file, path]),
     apiReport: existsSync(report) ? readFileSync(report, "utf8") : undefined,
   });
@@ -102,13 +105,7 @@ try {
     join(consumer, "package.json"),
     JSON.stringify({ name: "openmapx-package-smoke", private: true, type: "module" }),
   );
-  const install = [
-    "install",
-    "--ignore-scripts",
-    "--no-audit",
-    "--no-fund",
-    "--package-lock=false",
-  ];
+  const install = ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--package-lock=true"];
   writeFileSync(
     join(backendConsumer, "package.json"),
     JSON.stringify({ name: "openmapx-backend-sdk-smoke", private: true, type: "module" }),
@@ -139,6 +136,7 @@ try {
       "npm",
       [
         ...install,
+        "--save-dev",
         ...tarballs.values(),
         "@types/react@^19.3.0",
         "@types/react-dom@^19.3.0",
@@ -225,6 +223,29 @@ void artifact; void receipts; void serviceCheck;
       }),
     );
     run(process.execPath, [compiler, "-p", join(consumer, "tsconfig.json")], consumer);
+  }
+  const author = qualifyExternalAuthor({ consumer, tarballs, env });
+  if (values["installed-host"]) {
+    const vitest = resolve(
+      createRequire(import.meta.url).resolve("vitest/package.json"),
+      "..",
+      "vitest.mjs",
+    );
+    execFileSync(
+      process.execPath,
+      [
+        vitest,
+        "run",
+        "--no-cache",
+        "--maxWorkers=1",
+        "apps/api/src/integration-host.packed.test.ts",
+      ],
+      {
+        cwd: root,
+        env: { ...env, OPENMAPX_PACKED_AUTHOR: author },
+        stdio: "inherit",
+      },
+    );
   }
   const cli = join(consumer, "node_modules/@openmapx/extension-cli/dist/cli.js");
   const shapes = join(consumer, "shapes");
@@ -467,7 +488,7 @@ void artifact; void receipts; void serviceCheck;
   run(process.execPath, [cli, "package", integration, "--out", refused], consumer);
   rejects(["check-install", refused], /Backend bundle imports:.*@openmapx\/core/);
   console.log(
-    "All ledger tarballs, SDK entry points, strict consumers, five scaffold pipelines, deterministic artifacts and rejection paths passed.",
+    "All ledger tarballs, SDK entry points, strict consumers, offline author, five scaffold pipelines, deterministic artifacts and rejection paths passed.",
   );
 } finally {
   for (const { path, bytes } of sourceManifests) {

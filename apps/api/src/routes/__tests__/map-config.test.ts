@@ -1,7 +1,7 @@
 import { mapConfigSchema } from "@openmapx/core/map-config";
-import { getOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as serving from "../../services/osm-query-engine-state";
 import { satelliteIdentity } from "../../services/provider-policy";
 import { SETTING_DEFS } from "../../services/setting-defs.js";
 
@@ -52,14 +52,12 @@ vi.mock("../../services/tileserver-datasets.js", () => ({
   tileserverDatasets: async () => (state.local ? state.datasets : null),
 }));
 
-import {
-  COVERAGE_REFRESH_MS,
-  refreshOsmQueryEngineCoverage,
-} from "../../services/osm-query-engine-state.js";
+import { refreshOsmQueryEngineCoverage } from "../../services/osm-query-engine-state.js";
 import { invalidateMapSettings } from "../../utils/map-settings.js";
 import { mapConfigRoute } from "../map-config.js";
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   await refreshOsmQueryEngineCoverage(console, async () => []);
   state.rows = [];
@@ -71,10 +69,10 @@ afterEach(async () => {
   invalidateMapSettings();
   vi.unstubAllEnvs();
 });
-async function request() {
+async function request(path = "/map-config") {
   const app = Fastify();
   await app.register(mapConfigRoute);
-  const res = await app.inject("/map-config");
+  const res = await app.inject(path);
   await app.close();
   return res;
 }
@@ -123,32 +121,53 @@ describe("public map configuration", () => {
       expect(config).not.toHaveProperty("fallbackCoverage");
     }
   });
-  it("closes fallback on failed or expired discovery and recovers without discarding query coverage", async () => {
+  function loaded() {
+    return vi.spyOn(serving, "observeServingCoverage").mockResolvedValue({
+      state: "verified",
+      generation: "first",
+      artifactDigest: "d".repeat(64),
+      boundaryDigest: "a".repeat(64),
+      serviceId: "tileserver",
+      polygons: [boundary],
+      expiresAt: Date.now() + 60_000,
+    });
+  }
+  it("never promotes a downloaded extract, failed probe or regional outage into online access", async () => {
     state.rows = [...approved, { key: "basemap.hostedFallback", value: true }];
     await localExtract();
+    expect((await request()).json()).not.toHaveProperty("fallbackCoverage");
+    const probe = loaded();
     expect((await request()).json().fallbackCoverage).toEqual([boundary]);
-    await refreshOsmQueryEngineCoverage({ warn: vi.fn() }, async () => {
-      throw new Error("offline");
-    });
-    expect(getOsmQueryEngineState().extractCoverage).toEqual([boundary]);
-    expect((await request()).json()).not.toHaveProperty("fallbackCoverage");
-    const replacement = ring(-5, 8);
-    await localExtract([replacement]);
-    expect((await request()).json().fallbackCoverage[0].outer).toEqual([replacement]);
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.now() + COVERAGE_REFRESH_MS + 1);
-    expect((await request()).json()).not.toHaveProperty("fallbackCoverage");
-    expect(getOsmQueryEngineState().extractCoverage?.[0]?.outer).toEqual([replacement]);
+    probe.mockResolvedValue({ state: "unknown", reason: "unconfirmed" });
+    expect((await request()).json().onlineVectors).toBe(false);
+    state.datasets = { basemap: false, streetDetail: true };
+    expect((await request()).json().onlineVectors).toBe(false);
   });
-  it("accepts split dateline coverage but rejects an unsplit outer ring or hole", async () => {
+  it("serves an opaque no-store revision and server-relative expiry, withdrawn with permission or generation", async () => {
     state.rows = [...approved, { key: "basemap.hostedFallback", value: true }];
-    const split = [ring(178, 180), ring(-180, -178)];
-    await localExtract(split);
-    expect((await request()).json().fallbackCoverage[0].outer).toEqual(split);
-    await localExtract([ring(178, -178)]);
-    expect((await request()).json()).not.toHaveProperty("fallbackCoverage");
-    await localExtract(split, [ring(179, -179)]);
-    expect((await request()).json()).not.toHaveProperty("fallbackCoverage");
+    await localExtract();
+    const probe = loaded();
+    const config = (await request()).json();
+    const started = Date.now();
+    const revision = await request("/map-config/revision");
+    expect(revision.statusCode).toBe(200);
+    expect(revision.headers["cache-control"]).toBe("no-store");
+    expect(revision.json()).toEqual({
+      revision: config.fallbackRevision,
+      checkedAt: expect.any(Number),
+      expiresAt: expect.any(Number),
+    });
+    expect(revision.json().checkedAt).toBeGreaterThanOrEqual(started);
+    expect(revision.json().checkedAt).toBeLessThan(revision.json().expiresAt);
+    expect(config.fallbackRevision).toMatch(/^[a-f0-9]{64}$/);
+    expect(revision.body).not.toContain("first");
+    const current = await probe.mock.results[0]?.value;
+    probe.mockResolvedValue({ ...current, generation: "second" });
+    expect((await request("/map-config/revision")).json().revision).not.toBe(
+      config.fallbackRevision,
+    );
+    state.rows = approved;
+    expect((await request("/map-config/revision")).json().revision).toBeNull();
   });
   it("keeps local tiles private by default and when settings are unavailable", async () => {
     await localExtract();
@@ -166,6 +185,7 @@ describe("public map configuration", () => {
     state.local = true;
     expect((await request()).json()).not.toHaveProperty("fallbackCoverage");
     await localExtract();
+    loaded();
     const res = await request();
     expect(mapConfigSchema.parse(res.json())).toMatchObject({
       fallbackCoverage: [boundary],
@@ -258,6 +278,7 @@ describe("public map configuration", () => {
   });
   it("uses the hosted basemap with local street detail in hosted-basemap mode", async () => {
     vi.stubEnv("MAPTILER_API_KEY", "");
+    vi.stubEnv("TILESERVER_BASEMAP", "hosted");
     state.local = true;
     state.datasets = { basemap: false, streetDetail: true };
     state.rows = approved;
@@ -270,7 +291,8 @@ describe("public map configuration", () => {
       streetDetailTilesUrl: "/tiles/data/street_detail.json",
     });
   });
-  it("falls back to the hosted basemap when the tileserver serves neither file", async () => {
+  it("allows explicit hosted mode when the tileserver serves neither file", async () => {
+    vi.stubEnv("TILESERVER_BASEMAP", "hosted");
     state.local = true;
     state.datasets = { basemap: false, streetDetail: false };
     expect((await request()).json()).toMatchObject({

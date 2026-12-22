@@ -44,7 +44,7 @@ Keep the store metadata prohibition on Android Auto claims until the shipping ca
 
 `apps/mobile/package.json` declares `AGPL-3.0-or-later`. The repository's licensing decision keeps it under that licence while it links the AGPL `@openmapx/i18n` package for shell strings and cue formatting. Shared `@openmapx/core` and `@openmapx/mobility-core` code is Apache-2.0, but that does not remove the i18n constraint.
 
-`expo-speech-recognition` 57.1.1 is a community dependency by jamsch under MIT. The mobile dependency inventory reports licences but does not distribute notices, and the web notice generator excludes mobile dependencies. A mobile distribution notice remains a release gap.
+`expo-speech-recognition` 57.1.1 is a community dependency by jamsch under MIT. Prebuild creates `openmapx-notices.json` with the shell declaration, installed versions and licence texts for declared mobile runtime dependencies, bundled map and font packages and Material Icons. The archive must contain the same file. Before distribution, review additional transitive dependencies, native libraries and artwork in the shipping app and confirm that all applicable notices and source obligations are covered. The automated comparison covers only the listed inputs.
 
 ### Changing the shell licence
 
@@ -52,31 +52,47 @@ The intended Apache-2.0 shell requires a maintainer-approved licensing decision 
 
 ## The release pipeline
 
-Run from a dedicated, clean release checkout after resolving the blockers below. These commands do not upload or publish:
+Use a dedicated clean checkout with frozen dependencies. Keep the environment the same for native generation, building and inspection. The following commands do not upload or publish anything.
+
+### Rehearse locally without enrollment
+
+Use the default development identifier and omit release credentials. The first command shows pending enrollment. The rehearsal disables debug signing for the generated release variant.
+
+```bash
+pnpm mobile:release:prepare --development
+export OPENMAPX_UNSIGNED_REHEARSAL=1
+pnpm -C apps/mobile run build:offline
+pnpm mobile:prebuild:check --no-install
+pnpm mobile:release:android --unsigned
+```
+
+This runs both native generations without installing pods. The resulting unsigned APK tests packaging and inspection. Permission differences are reported for review. A signed build blocks on those differences. Unset `OPENMAPX_UNSIGNED_REHEARSAL` before regenerating for ordinary development or a release.
+
+### Build a store candidate
+
+Complete [enrollment and association setup](./mobile-store-operations.md#verified-links). Set `OPENMAPX_APPLE_TEAM_ID` to the issued ten-character Team ID and `OPENMAPX_BUNDLETOOL_JAR` to the pinned bundletool JAR. Use separate build attempts for each platform.
 
 ```bash
 export OPENMAPX_MOBILE_RELEASE=1
-export OPENMAPX_APPLE_TEAM_ID=YOURTEAMID
-pnpm mobile:release:prepare
+pnpm -C apps/mobile run build:offline
+pnpm mobile:release:prepare --candidate
 pnpm mobile:release:ios
 pnpm mobile:release:android
-pnpm mobile:release:verify
 ```
 
-Replace `YOURTEAMID` with the actual ten-character Apple Team ID. Keep the release environment consistent when generating native projects and building artifacts. `prepare` rejects the `.dev` identity produced without the release flag.
-
-`prepare` validates inputs, then runs mobile tests, native tests, types, doctor, clean prebuild, the background bundle check, permission/boundary/compliance/link checks and root tests, types, lint and builds. It does not produce the final IPA or AAB, but **it does run builds and regenerate native projects**. Its `--skip-gates` option is a tooling rehearsal, not release qualification.
+Preparation checks signed-build inputs, rendered associations, mobile and native tests, types, Expo Doctor, clean native generation, the background bundle, permissions, compliance, shell boundaries and repository gates. It regenerates native projects and runs builds. `--skip-gates` checks prerequisites only and cannot bypass enrollment. The default preparation target is `--candidate`. With `--distributed`, the association checks require the live HTTPS responses.
 
 ### Prerequisites
 
-| Input           | Required source or location                                                |
-| --------------- | -------------------------------------------------------------------------- |
-| Node and pnpm   | `.nvmrc`, root `packageManager`, `release/toolchains.json`                 |
-| iOS tooling     | Xcode 26.4 or newer; deployment target 16.4 in committed config            |
-| Android tooling | JDK 17 or 21; set `JAVA_HOME` and ensure `java` on `PATH` agrees; SDK 36   |
-| Apple signing   | Correct team, local Keychain identity and provisioning profiles            |
-| Android signing | External properties file, default `~/.openmapx/android-release.properties` |
-| Disk            | Space for two clean native generations, archives, bundles and symbols      |
+| Input              | Required source or location                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------------------------- |
+| Node and pnpm      | `.nvmrc`, root `packageManager`, `release/toolchains.json`                                              |
+| iOS tooling        | Xcode 26.4 or newer; deployment target 16.4 in committed config                                         |
+| Android tooling    | JDK 17 or 21 on `JAVA_HOME` and `PATH`, SDK 36 on `ANDROID_HOME`, Build Tools 36.0.0, bundletool 1.18.3 |
+| Archive inspection | Python 3.9 or newer, plus platform signing and manifest tools                                           |
+| Apple signing      | Correct team, local Keychain identity and provisioning profiles                                         |
+| Android signing    | External properties file, default `~/.openmapx/android-release.properties`                              |
+| Disk               | Space for two clean native generations, archives, bundles and symbols                                   |
 
 The Android properties file must deny group/other access. Use mode `0600`:
 
@@ -87,27 +103,39 @@ keyAlias=openmapx-upload
 keyPassword=REPLACE_LOCALLY
 ```
 
-Keep it outside the repository. `OPENMAPX_ANDROID_SIGNING_PROPERTIES` overrides its path. The script copies it into the ignored generated Android directory as `release-signing.properties`; protect and clean that copy as secret material. Never pass passwords as command arguments.
+Keep it outside the repository. `OPENMAPX_ANDROID_SIGNING_PROPERTIES` overrides its path. The script copies it into the ignored generated Android directory as `release-signing.properties` and removes that copy when Gradle exits. If interrupted, securely remove any stale copy before retrying. Never pass passwords as command arguments.
 
 A release prebuild signs the release build type from that copy. It never falls back to the template's `debug.keystore`, whose password is public, so a release built without the file is unsigned. A development build's release variant keeps the debug key.
 
 The script builds a signed AAB by default. `--apk` builds a signed APK instead, to install directly on a test phone. `--unsigned` builds an unsigned APK as a tooling rehearsal. Neither APK is a store candidate.
 
-To test a release build on your own phone, sign it with a separate local test key, not the upload key. Android refuses to update an app with an APK signed by another key, so uninstall the test build before installing a store build.
+For a direct install, point the signing properties at a separate local test key and set `OPENMAPX_ANDROID_TEST_SHA256` to its certificate SHA-256. Use `pnpm mobile:release:android --apk` after generating the project with release signing enabled. Android refuses to update an app with an APK signed by another key, so uninstall the test build before installing a store build.
 
 ### Version and signing checks before building
 
-`release/version.json` records marketing `1.0.0`, iOS build `1`, Android code `1` and protocol v1 only. The release scripts compare it with the nearest reachable `mobile-v*` tag to reject lower marketing versions, non-increasing build numbers and a raised protocol minimum, except when the minimum equals the new maximum: the bridge speaks one version, and a message shape change moves both bounds together. Fetch and inspect the relevant release tags; absence or an unreadable tag is treated by the script as no previous release.
-
-The descriptor is **not wired into all native build inputs**: `app.config.ts` hardcodes `version: "1.0.0"` and does not set iOS `buildNumber` or Android `versionCode` from it. Confirm and fix native version configuration before release; a manifest copied from the descriptor cannot establish the values inside the binary. Inspect the signing identity of the built artifact as well.
+Edit `apps/mobile/release/version.json`. Both platforms use `marketingVersion`, and `androidVersionName` must match it. Increment `androidVersionCode` for every candidate and `iosBuildNumber` for every build of the same version. Both protocol bounds must match the runtime bridge. Fetch and inspect the relevant `mobile-v*` tags. Preparation compares the nearest reachable tag and treats a missing or unreadable tag as no previous release.
 
 ### What the manifest promises
 
-`verify-artifact.mts` inspects IPA/AAB/APK archive names and decompressed content for forbidden markers, rejects embedded dSYM bundles, and writes `dist/mobile/<marketingVersion>/release-manifest.json` only if its checks pass. The manifest records the checkout, descriptor, declared toolchain versions, available native lock hashes, generated-native hash, permission/data-practice source hashes, public signing fields and artifact SHA-256 values.
+Each attempt creates `dist/mobile/<commit>/<platform>/<counter>/<kind>/<attempt>/` exclusively. It contains one artifact and a read-only `receipt.json`. The build records the clean commit, dependency lock hashes, tool versions, normalized generated native hash, permission and privacy source hashes, packaged permissions, notices, public signing identities, target and artifact digest. Native lock snapshots are included when present. Keep the receipt digest from the build log separately in trusted release records. A receipt beside an artifact does not authenticate itself.
 
-This is a provenance record with bounded checks. It does not establish correct binary version numbers, valid distribution signatures, all embedded permissions, 16 KiB native-library support or store acceptance. Some inputs can be absent or null, and declared toolchain fields are not a full inventory of the compiler run. Inspect the archive and signed package separately and retain that evidence. Signed archives are not expected to be byte-identical across runs.
+Use the absolute receipt path and trusted digest printed by the build. Verify each attempt separately. If you move an attempt, copy the receipt as a regular file. The verifier rejects symbolic links and receipts with multiple hard links. For a rehearsal or direct test, omit `--candidate`.
 
-Keep artifacts, symbols and manifests in encrypted offline release storage; `dist/` is ignored.
+```bash
+pnpm mobile:release:verify --receipt "$RECEIPT" --sha256 "$RECEIPT_SHA256" --candidate
+```
+
+The verifier reads the existing receipt and inspects the actual bytes. It rejects unexpected files, invalid archives, forbidden content, embedded dSYMs, missing tools and mismatched versions, identifiers, origins, protocol, commit, permissions, notices or signing evidence. APK checks use `aapt2` and `apksigner`. Bundle checks use bundletool, `jarsigner` and `keytool`. IPA checks use `plutil` and `codesign` for the application, team and entitlements. Missing evidence blocks the requested target. Do not copy old binaries into a new attempt.
+
+After store processing, keep the delivered IPA or Android base APK outside the attempt directory. Inspect it alongside the original upload and check both served association files against the enrolled identities.
+
+```bash
+pnpm mobile:release:verify --receipt "$RECEIPT" --sha256 "$RECEIPT_SHA256" --distributed "$DELIVERED_FILE"
+```
+
+Record both hashes in the [qualification report](https://github.com/OpenMapX/openmapx/blob/main/apps/mobile/qa/release/matrix.md). Google signs the delivered APK with the Play app-signing key. The upload key signs only the AAB. If a delivered package cannot be obtained or inspected, leave distribution qualification open. Test actual links and the installed app on devices. These checks cannot establish store acceptance, native library page-size compatibility, device performance or complete coverage of every compiler input.
+
+Keep artifacts, symbols and receipts in encrypted offline release storage. `dist/` is ignored.
 
 ### Failure recovery
 

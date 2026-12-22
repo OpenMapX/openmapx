@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -76,4 +76,76 @@ describe("markCurrentOsmExtract", () => {
     markCurrentOsmExtract(dir, [germany]);
     expect(germany).not.toHaveProperty("current");
   });
+});
+
+it("reports structural metadata only for validated archives, independently of staged downloads", async () => {
+  const { createHash } = await import("node:crypto");
+  const { artifactFingerprint, bindBuildBoundaries } = await import(
+    "@openmapx/core/build-artifacts"
+  );
+  const { coverageBuilds } = await import("../src/osm-extract.js");
+  const root = dataDir({ "europe-france.osm.pbf": 44 });
+  const polygon = {
+    outer: [
+      [
+        [1, 1],
+        [2, 1],
+        [2, 2],
+        [1, 1],
+      ],
+    ] as [number, number][][],
+    exclusions: [],
+  };
+  const source = "a".repeat(64),
+    archive = "b".repeat(64);
+  const boundaries = JSON.stringify([[source], [polygon]]);
+  const graph = join(root, "valhalla/osm-pbf");
+  // Match the hardlink plan and atomic metadata writers even under umask 002.
+  mkdirSync(graph, { recursive: true, mode: 0o755 });
+  writeFileSync(
+    join(graph, ".openmapx-street-coverage.json"),
+    JSON.stringify({
+      inputs: { "de.pbf": [1, 2, 3] },
+      artifactDigest: archive,
+      boundaries,
+      boundaryDigest: createHash("sha256").update(boundaries).digest("hex"),
+    }),
+    { mode: 0o600 },
+  );
+  const files = ["tiles", "street_detail"].map((id) => ({
+    path: `tile-mbtiles/${id}.mbtiles`,
+    sizeBytes: 4,
+    sha256: archive,
+    device: "1",
+    inode: "2",
+    modifiedAtMs: 1,
+    changedAtMs: 1,
+  }));
+  const record = {
+    service: "tileserver",
+    schemaVersion: 2,
+    builtAt: "2026-10-23T00:00:00.000Z",
+    runtimeImages: { tileserver: "image" },
+    toolImages: {},
+    artifactFingerprint: artifactFingerprint(files),
+    sourceFingerprints: [{ id: "pbf", sha256: source, sizeBytes: 4 }],
+  };
+  const dir = join(root, ".openmapx-builds");
+  mkdirSync(dir, { mode: 0o700 });
+  const built = { ...record, coverage: bindBuildBoundaries(record, [polygon]) };
+  const evidence = join(dir, "tileserver.evidence.json");
+  writeFileSync(join(dir, "tileserver.json"), JSON.stringify(built), { mode: 0o600 });
+  writeFileSync(evidence, JSON.stringify({ schemaVersion: 1, record: built, files }), {
+    mode: 0o600,
+  });
+  const builds = coverageBuilds(root);
+  expect(builds.map((d) => d.serviceId).sort()).toEqual(["tileserver", "valhalla"]);
+  expect(JSON.stringify(builds)).not.toContain("pbf");
+  expect(JSON.stringify(builds)).not.toContain("generation");
+  chmodSync(evidence, 0o660);
+  expect(coverageBuilds(root).map((d) => d.serviceId)).toEqual(["valhalla"]);
+  chmodSync(evidence, 0o600);
+  expect(coverageBuilds(root)).toEqual(builds);
+  writeFileSync(join(dir, "tileserver.json"), JSON.stringify(record));
+  expect(coverageBuilds(root).map((d) => d.serviceId)).toEqual(["valhalla"]);
 });

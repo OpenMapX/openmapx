@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import type { AutocompleteResult } from "@openmapx/core";
+import { createHash, randomUUID } from "node:crypto";
+import { type AutocompleteResult, getOsmQueryEngineState } from "@openmapx/core";
 import {
   type HostIntegrationContext,
   isGeorsActive,
@@ -36,6 +36,8 @@ function round(value: number, decimals: number): number {
 
 const TTL_FORWARD = 86400;
 const TTL_REVERSE = 86400;
+// Managed indices can be reimported in place without an endpoint change.
+const TTL_MANAGED_REVERSE = 60;
 const TTL_AUTOCOMPLETE = 3600;
 // Deepest map zoom accepted as an autocomplete bias hint.
 const MAX_BIAS_ZOOM = 24;
@@ -46,17 +48,17 @@ const MEM_SOFT_MS = 5 * 60_000;
 const MEM_HARD_MS = 2 * 3600_000;
 export function setup(ctx: HostIntegrationContext): void {
   const memCache = new MemCache<AutocompleteResult[]>(1000);
-  let generation = 0;
+  let generation = randomUUID();
   let cacheAvailable = !ctx.cache.onInvalidate;
   let active = false;
   const unsubscribe = ctx.cache.onInvalidate?.(({ available }) => {
-    generation++;
+    generation = randomUUID();
     cacheAvailable = available;
     memCache.clear();
     if (active) clearPlaceLookupCaches(available);
   });
   ctx.onShutdown(async () => {
-    generation++;
+    generation = randomUUID();
     active = false;
     cacheAvailable = false;
     memCache.clear();
@@ -182,26 +184,42 @@ export function setup(ctx: HostIntegrationContext): void {
       }
 
       const effectiveLang = lang ?? "en";
-      let uncacheable = false;
       try {
         const current = guard();
-        const lookup = prepareReverseLookup(
-          ctx,
-          lat,
-          lng,
-          effectiveLang,
-          await ctx.getDisallowedIntegrationIds?.(),
-          { signal: req.signal, current },
-        );
+        const excluded = await ctx.getDisallowedIntegrationIds?.();
+        const lookup = prepareReverseLookup(ctx, lat, lng, effectiveLang, excluded, {
+          signal: req.signal,
+          current,
+        });
         current();
-        // Nearby points in one rounded cache cell may straddle an extract edge.
-        uncacheable = lookup.coverageKey === null || usesGeorsSearch(ctx) || remoteSearch(ctx);
+        const verified = () => !lookup.managedIndex || getOsmQueryEngineState().selectionVerified;
+        const uncacheable =
+          !cacheAvailable ||
+          !verified() ||
+          usesGeorsSearch(ctx) ||
+          remoteSearch(ctx) ||
+          ctx.getProviderOrder("geocoding").some((id) => excluded?.has(id));
+        // A rounded cell can straddle the index boundary. Only reuse exact
+        // managed matches within this activation and permission revision.
         const result = uncacheable
           ? await lookup.run()
           : await ctx.cache.withCache(
-              `cache:geocode:rev:${geocodingCacheIdentity(ctx)}${lookup.coverageKey}:${round(lat, 4)}:${round(lng, 4)}:${effectiveLang}`,
-              TTL_REVERSE,
-              lookup.run,
+              hashKey("cache:geocode:rev", {
+                identity: geocodingCacheIdentity(ctx),
+                lang: effectiveLang,
+                ...(lookup.managedIndex
+                  ? { generation, lat, lng }
+                  : { lat: round(lat, 4), lng: round(lng, 4) }),
+              }),
+              lookup.managedIndex ? TTL_MANAGED_REVERSE : TTL_REVERSE,
+              async () => {
+                current();
+                const match = await lookup.run();
+                current();
+                return match;
+              },
+              req.signal,
+              (match) => match !== null && verified(),
             );
         current();
         reply.header("Cache-Control", "no-store");

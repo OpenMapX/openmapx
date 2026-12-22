@@ -1,4 +1,7 @@
-import { setOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
+import {
+  getOsmQueryEngineState,
+  setOsmQueryEngineState,
+} from "@openmapx/core/utils/osm-query-state";
 import { integrationManifestSchema } from "@openmapx/integration-framework";
 import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
 import { afterEach, expect, it, vi } from "vitest";
@@ -42,6 +45,7 @@ function environment(mode: string, status: number) {
   return {
     post,
     engine,
+    runtime,
     search: (signal?: AbortSignal) =>
       ctx.registered.poiSearch[0]?.searchText?.("Museum", bbox, { signal }),
   };
@@ -83,6 +87,41 @@ it("does not turn a cancellation into an outage", async () => {
 });
 it("never treats a local outage as a coverage gap", async () => {
   const { post, search } = environment("coverage", 503);
+  await expect(search()).rejects.toThrow();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("cannot use staged PBF metadata to authorize POI transfer", async () => {
+  const { post, engine, search } = environment("coverage", 200);
+  const state = getOsmQueryEngineState();
+  const staged = {
+    outer: [
+      [
+        [10, 1],
+        [11, 1],
+        [11, 2],
+        [10, 1],
+      ],
+    ],
+    exclusions: [],
+  } as const;
+  setOsmQueryEngineState({
+    ...state,
+    extractCoverage: [staged],
+    coverageExpiresAt: Date.now() + 60_000,
+    engines: state.engines.map((e) => ({ ...e, coverage: [staged] })),
+    observeCoverage: async () => ({ state: "unknown", reason: "unconfirmed" }),
+  });
+  await search();
+  expect(post).not.toHaveBeenCalled();
+  expect(engine).toHaveBeenCalledOnce();
+});
+it("withdraws outage mode when the engine changes during admission", async () => {
+  const { post, search, runtime } = environment("outage", 503);
+  runtime.admitSharedRequest = async () => {
+    setOsmQueryEngineState({ ...getOsmQueryEngineState(), engines: [] });
+    return { allowed: true };
+  };
   await expect(search()).rejects.toThrow();
   expect(post).not.toHaveBeenCalled();
 });

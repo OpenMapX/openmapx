@@ -463,9 +463,8 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
   // automatic reroute. Uses the same backoff + churn guard as off-route reroutes.
   // Gated on baselineReadyRef so we never fire before the first fetch resolves —
   // closures present when the route was planned are always part of the baseline.
-  // Also gated on `status === "fresh"`: a stale or failed revision replays the
-  // last-good incident set unchanged, so re-evaluating it is harmless, but it
-  // must never be the thing that FLAGS a closure as newly discovered.
+  // Incomplete refreshes can add warnings, but only a fresh window can
+  // establish that a closure warrants an automatic reroute.
   const avoidIncidents = useSettingsStore((s) => s.avoidIncidents);
   useEffect(() => {
     if (!avoidIncidents) return;

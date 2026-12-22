@@ -1,6 +1,9 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
 import { z } from "zod";
+import { supportedBoundary } from "../services/active-coverage";
+import { datasetMetadataSchema } from "../services/data-manager/contracts/datasets";
 import { ServiceRegistry } from "../services/registry";
 import { RELEASE_ID_PATTERN } from "../services/release-manifest";
 import { serviceContainerImageReference } from "../services/types";
@@ -111,15 +114,52 @@ const v2 = {
     .array(z.strictObject({ id: string, sha256: digest, sizeBytes: size }))
     .min(1),
   artifactFingerprint: digest,
+  coverage: z
+    .strictObject({
+      version: z.literal(1),
+      boundaryDigest: digest,
+      polygons: z
+        .array(datasetMetadataSchema.shape.osmBoundary.unwrap().refine(supportedBoundary))
+        .min(1)
+        .max(256),
+    })
+    .optional(),
 };
-export const buildRecordSchema = z.strictObject({ schemaVersion: z.literal(2), ...common, ...v2 });
+const recordShape = z.strictObject({ schemaVersion: z.literal(2), ...common, ...v2 });
+type RecordShape = z.infer<typeof recordShape>;
+
+export function bindBuildBoundaries(
+  record: Pick<RecordShape, "service" | "sourceFingerprints" | "artifactFingerprint">,
+  polygons: NonNullable<RecordShape["coverage"]>["polygons"],
+) {
+  const inputs = record.sourceFingerprints.map(({ id, sha256, sizeBytes }) => [
+    id,
+    sha256,
+    sizeBytes,
+  ]);
+  const geometry = polygons.map(({ outer, exclusions }) => [outer, exclusions]);
+  const boundaryDigest = createHash("sha256")
+    .update(JSON.stringify([1, record.service, inputs, record.artifactFingerprint, geometry]))
+    .digest("hex");
+  return { version: 1 as const, boundaryDigest, polygons };
+}
+function validBuildCoverage(record: RecordShape) {
+  const coverage = record.coverage;
+  return (
+    !coverage ||
+    ((record.service === "osrm" || record.service === "tileserver") &&
+      coverage.polygons.length === record.sourceFingerprints.length &&
+      bindBuildBoundaries(record, coverage.polygons).boundaryDigest === coverage.boundaryDigest)
+  );
+}
+export const buildRecordSchema = recordShape.refine(validBuildCoverage);
 const layout = {
   dirs: z.array(string),
   directories: z.array(string),
   files: z.array(z.strictObject({ path: string, sizeBytes: size, sha256: digest })),
 };
 
-const schema = buildRecordSchema.extend(layout);
+const schema = recordShape.extend(layout);
 
 export { artifactFingerprint, safeArtifactPath } from "./artifact-path";
 export function parseBundleManifest(text: string): BundleManifest {
@@ -159,6 +199,7 @@ export function parseBundleManifest(text: string): BundleManifest {
     throw Error("OSRM space requirement differs from the graph size and one retained generation");
   if (m.artifactFingerprint !== artifactFingerprint(m.files))
     throw Error("Bundle artifact fingerprint failed verification");
+  if (!validBuildCoverage(m)) throw Error("Build coverage does not match the archive or inputs");
   return m;
 }
 export async function runtimeImageMismatches(

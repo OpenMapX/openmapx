@@ -5,6 +5,8 @@ import type { ExpoConfig } from "expo/config";
 // apply type stripping.
 import { readMobileConfig } from "./config/mobileConfig.ts";
 import { IOS_USAGE_DESCRIPTIONS } from "./config/nativeCopy.ts";
+import { readVersion } from "./release/context.ts";
+import { validateReleaseVersion } from "./release/schema.ts";
 
 /**
  * Continuous Native Generation input.
@@ -14,6 +16,9 @@ import { IOS_USAGE_DESCRIPTIONS } from "./config/nativeCopy.ts";
  * `android/` are build output: regenerate them, never edit them.
  */
 const mobile = readMobileConfig(process.env);
+const version = readVersion();
+const versionIssues = validateReleaseVersion(version);
+if (versionIssues.length) throw new Error(versionIssues.map((issue) => issue.message).join(", "));
 
 /**
  * The web UI's primary colour, used for the Android notification tint and the
@@ -49,7 +54,7 @@ const authCallbackFilter = mobile.webOrigin.startsWith("https:")
 const config: ExpoConfig = {
   name: mobile.appName,
   slug: "openmapx",
-  version: "1.0.0",
+  version: version.marketingVersion,
   orientation: "portrait",
   icon: "./assets/icon.png",
   scheme: mobile.scheme,
@@ -66,6 +71,7 @@ const config: ExpoConfig = {
   },
   ios: {
     bundleIdentifier: mobile.appId,
+    buildNumber: version.iosBuildNumber,
     ...(mobile.appleTeamId && { appleTeamId: mobile.appleTeamId }),
     // Phone is the supported first-release form factor; no tablet layout is
     // claimed anywhere in the store metadata.
@@ -81,6 +87,7 @@ const config: ExpoConfig = {
   },
   android: {
     package: mobile.appId,
+    versionCode: version.androidVersionCode,
     // A map chooser uses an implicit VIEW intent, independently of App Links.
     intentFilters: [
       {

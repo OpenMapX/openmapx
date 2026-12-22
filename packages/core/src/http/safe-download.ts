@@ -401,7 +401,7 @@ export async function safeDownload(options: SafeDownloadOptions): Promise<SafeDo
       return abortable(resolvePublicAddresses(nextUrl.hostname), signal);
     },
     pinnedFetchImplementation: async (input, addresses, init) => {
-      await admitScopedRequest(new URL(input));
+      await admitScopedRequest(new URL(input), init.method);
       return pinnedTransport.fetch(input, addresses, init);
     },
     releaseResponse: (response, options) =>
@@ -841,7 +841,7 @@ async function consumeSafeFetchResponse<T>(
       allowedRedirectHosts: opts.allowedRedirectHosts,
       allowedRedirectOrigin: opts.allowedRedirectOrigin,
       pinnedFetchImplementation: async (input, addresses, init) => {
-        await admitScopedRequest(new URL(input));
+        await admitScopedRequest(new URL(input), init.method);
         return fetchImplementation
           ? fetchImplementation(input, init)
           : pinnedTransport.fetch(input, addresses, init);
@@ -852,7 +852,7 @@ async function consumeSafeFetchResponse<T>(
           cleanupDeadlineAt: operationDeadlineAt,
         }),
       validateRedirectUrl: (nextUrl) => {
-        if (checkScopedRequest(nextUrl)) return false;
+        if (checkScopedRequest(nextUrl, opts.method)) return false;
         const next = nextUrl.hostname;
         if (
           !engineOrigins?.includes(nextUrl.origin) &&
@@ -865,7 +865,7 @@ async function consumeSafeFetchResponse<T>(
         return true;
       },
       resolveConnectionAddresses: (nextUrl) => {
-        checkScopedRequest(nextUrl);
+        checkScopedRequest(nextUrl, opts.method);
         return resolveFetchConnectionAddresses(
           nextUrl.toString(),
           allowPrivateHosts,

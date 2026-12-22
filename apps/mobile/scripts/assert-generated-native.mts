@@ -8,6 +8,7 @@
  */
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkGeneratedIdentity } from "../release/generated-identity.ts";
 import { expectedNativeSurface } from "./expectedNativeSurface.ts";
 import {
   checkGeneratedNativeSurface,
@@ -38,6 +39,7 @@ async function main(): Promise<number> {
     console.log(`${key}: ${value}`);
   }
 
+  checkGeneratedIdentity(mobileRoot, generated);
   const failures = checkGeneratedNativeSurface(generated, expected);
   if (failures.length > 0) {
     console.error(`\nassert-generated-native: ${failures.length} policy failure(s)`);

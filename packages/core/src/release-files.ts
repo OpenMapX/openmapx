@@ -16,6 +16,8 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 
+export { readBoundedRegularFile } from "./bounded-regular-file";
+
 /** Sync a real directory, rejecting a symlink at the final path component. */
 export function fsyncDirectory(path: string): void {
   syncAndClose(

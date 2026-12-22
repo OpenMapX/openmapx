@@ -48,7 +48,11 @@ export function overpassChProduct(ctx: IntegrationContext, product: keyof typeof
       throw Object.assign(new Error("Hosted operation disabled"), { code: "source_disallowed" });
     signal.throwIfAborted();
   };
-  const post = async (body: string, caller?: AbortSignal) => {
+  const post = async (
+    body: string,
+    caller?: AbortSignal,
+    beforeDispatch?: (signal: AbortSignal) => Promise<void>,
+  ) => {
     const deadline = AbortSignal.timeout(timeoutMs);
     const signal = caller ? AbortSignal.any([deadline, caller]) : deadline;
     await assertAllowed(signal);
@@ -76,10 +80,12 @@ export function overpassChProduct(ctx: IntegrationContext, product: keyof typeof
           retryAfterMs: admission?.retryAfterMs ?? 60_000,
         });
       await assertAllowed(signal);
+      await beforeDispatch?.(signal);
       dispatched = true;
       const response = await ctx.http.postText(`https://api.overpass.ch/v1/${path}`, body, {
         headers: { "X-API-Key": key, "Content-Type": contentType },
         timeoutMs,
+        ...(beforeDispatch && { beforeDispatch }),
         signal,
         redirect: "error",
         maxBytes: 32 * 1024 * 1024,

@@ -103,8 +103,8 @@ describe("validateRouteShare", () => {
 });
 
 describe("routeShareLabel", () => {
-  it("uses first and last waypoint labels", () => {
-    expect(routeShareLabel(ROUTE)).toBe("Berlin → Hamburg");
+  it("uses coordinates to avoid persisting labels without their evidence", () => {
+    expect(routeShareLabel(ROUTE)).toBe("52.5200, 13.4050 → 53.5500, 9.9900");
   });
   it("falls back to rounded coordinates when labels are missing", () => {
     const label = routeShareLabel({
@@ -154,7 +154,6 @@ describe("list snapshot + public projections", () => {
       address: "Street 1",
       lat: 52.5,
       lng: 13.4,
-      note: "good",
       placeId: "osm:node/123",
     });
     expect(JSON.stringify(snap)).not.toMatch(
@@ -209,6 +208,11 @@ describe("toOwnerShare", () => {
       expiresAt: null,
     });
     expect(JSON.stringify(owner)).not.toMatch(/HASH|user-1|snapshot/);
+    const route = { ...row, targetType: "route", targetId: null, mode: "snapshot" };
+    expect(toOwnerShare({ ...route, label: "Provider text" }).label).toBe("");
+    expect(toOwnerShare({ ...route, label: routeShareLabel(ROUTE) }).label).toBe(
+      routeShareLabel(ROUTE),
+    );
   });
 });
 

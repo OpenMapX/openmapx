@@ -1,15 +1,16 @@
 import {
   type CreateSavedPlaceInput,
   type SavedConflictCode,
+  savedCreateJourneySchema,
   savedIdsSchema,
   savedJourneysResponseSchema,
+  type UnavailableJourney,
 } from "@openmapx/core/api-contracts";
 import {
   coordinateIdPosition,
   isPlaceAlias,
   parseId,
   savedMatchKeys,
-  savedPlaceIds,
   savedRowKey,
   validSavedIdentity,
 } from "@openmapx/core/place-ids";
@@ -29,7 +30,7 @@ import {
   placesToKml,
 } from "@openmapx/core/saved-place-export";
 import { and, between, desc, eq, isNull, ne, or, sql } from "drizzle-orm";
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { db } from "../db/index";
 import {
   fieldContributorsColumns,
@@ -38,51 +39,17 @@ import {
 } from "../db/saved-schema";
 import { labeledPlace, savedJourney, savedList, savedPlace, user } from "../db/schema";
 import { isUniqueViolation } from "../db/unique-violation";
+import {
+  loadDestinationFacts,
+  projectDestination,
+  projectJourney,
+  projectSavedRow,
+} from "../services/destination-projection";
 import { planSavedImport, suffixedListName } from "../services/saved-import-plan";
 import { savedImportLimit } from "../utils/rate-limit";
 import { getUserId, requireAuthHook } from "../utils/require-auth";
 import { declareRouteAuth } from "../utils/route-auth";
 import { registerSavedImportRoute, registerSavedRoute } from "./saved-contract";
-
-/** Consult the server's declarations, including runtime data sources. A client
- * cannot loosen a source's restrictions by changing the licence on a receipt. */
-export async function restrictedSources() {
-  const { getAllIntegrations } = await import("../integration-host");
-  return new Set(
-    getAllIntegrations().flatMap(({ manifest }) =>
-      (manifest.dataSources ?? [])
-        .filter(
-          (source) =>
-            source.dataUseClass === "restricted" || source.redistribution?.sourceData === "no",
-        )
-        .map((source) => source.sourceId),
-    ),
-  );
-}
-
-export function capturePlace(
-  place: Pick<CreateSavedPlaceInput, "name" | "address" | "placeId" | "ids" | "fieldContributors">,
-  restricted: ReadonlySet<string>,
-) {
-  if (!validSavedIdentity(place)) return false;
-  const captured = savedPlaceIds({ id: place.placeId ?? "", ids: place.ids });
-  place.placeId = captured.placeId;
-  const primary = parseId(place.placeId);
-  if (
-    (primary && restricted.has(primary.scheme)) ||
-    Object.keys(place.ids ?? {}).some((id) => restricted.has(id)) ||
-    Object.values(place.fieldContributors ?? {}).some((receipts) =>
-      receipts.some((receipt) => restricted.has(receipt.sourceId)),
-    )
-  ) {
-    // Both tables require a name. Display the user's label or the position instead.
-    place.name = "";
-    delete place.address;
-    delete place.fieldContributors;
-    delete place.ids;
-  } else if (place.ids) place.ids = captured.ids;
-  return true;
-}
 
 /** A saved place as its owner reads it; the storage format stays internal. */
 function savedPlaceColumns() {
@@ -234,6 +201,48 @@ async function countSavedPlaces(tx: SavedTransaction, userId: string): Promise<n
   return row?.count ?? 0;
 }
 
+type TripRow = Omit<typeof savedJourney.$inferSelect, "userId">;
+
+function readTrip(row: TripRow) {
+  const parsed = savedJourneysResponseSchema.shape.journeys.element.safeParse({
+    ...row,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  });
+  if (parsed.success) return { state: "readable" as const, journey: parsed.data };
+  const version = row.intent?.version;
+  const state: UnavailableJourney["state"] =
+    Number.isSafeInteger(version) && version > 0 && version !== 2 ? "unsupported" : "unreadable";
+  return { state };
+}
+
+function tripColumns() {
+  return {
+    id: savedJourney.id,
+    name: savedJourney.name,
+    intent: savedJourney.intent,
+    createdAt: savedJourney.createdAt,
+    updatedAt: savedJourney.updatedAt,
+  };
+}
+
+async function editTrip(
+  userId: string,
+  id: string,
+  expected: "readable" | UnavailableJourney["state"],
+  name?: string,
+) {
+  const owned = and(eq(savedJourney.id, id), eq(savedJourney.userId, userId));
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select(tripColumns()).from(savedJourney).where(owned).for("update");
+    if (!row) return "missing";
+    if (readTrip(row).state !== expected) return "changed";
+    if (name !== undefined) await tx.update(savedJourney).set({ name }).where(owned);
+    else await tx.delete(savedJourney).where(owned);
+    return "ok";
+  });
+}
+
 export const savedRoute: FastifyPluginAsync = async (fastify) => {
   declareRouteAuth(fastify, "session");
 
@@ -250,26 +259,25 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
 
   registerSavedRoute(fastify, "listSavedJourneys", async (req) => {
     const rows = await db
-      .select({
-        id: savedJourney.id,
-        name: savedJourney.name,
-        intent: savedJourney.intent,
-        createdAt: savedJourney.createdAt,
-        updatedAt: savedJourney.updatedAt,
-      })
+      .select(tripColumns())
       .from(savedJourney)
       .where(eq(savedJourney.userId, getUserId(req)))
       .orderBy(desc(savedJourney.updatedAt), desc(savedJourney.id));
+    const journeys = [];
+    const unavailable: UnavailableJourney[] = [];
+    for (const row of rows) {
+      const result = readTrip(row);
+      if (result.state === "readable") journeys.push(result.journey);
+      else unavailable.push({ id: row.id, state: result.state });
+    }
+    const facts = await loadDestinationFacts(journeys.map(({ intent }) => intent));
     return {
-      journeys: rows.flatMap((row) => {
-        // Leave unsupported versions intact for clients that can read them.
-        const journey = savedJourneysResponseSchema.shape.journeys.element.safeParse({
-          ...row,
-          createdAt: row.createdAt.toISOString(),
-          updatedAt: row.updatedAt.toISOString(),
-        });
-        return journey.success ? [journey.data] : [];
-      }),
+      journeys: journeys.map((trip) => ({
+        ...trip,
+        intent: projectJourney(trip.intent, facts, "private"),
+      })),
+      unavailable,
+      totalCount: rows.length,
     };
   });
 
@@ -278,9 +286,20 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
     const created = await db.transaction(async (tx) => {
       await lockSavedQuota(tx, userId);
       if ((await tx.$count(savedJourney, eq(savedJourney.userId, userId))) >= 500) return false;
-      await tx.insert(savedJourney).values({ ...req.body, userId });
+      const facts = await loadDestinationFacts([req.body.intent]);
+      if (facts.local === null) return "unavailable";
+      const intent = projectJourney(req.body.intent, facts, "private");
+      const projected = savedCreateJourneySchema.safeParse({ name: req.body.name, intent });
+      if (!projected.success) return "invalid";
+      await tx.insert(savedJourney).values({ ...projected.data, userId });
       return true;
     });
+    if (created === "unavailable")
+      return reply.status(503).send({
+        error: "Could not verify the trip stops. Please try saving again.",
+        code: "SAVED_DESTINATION_UNAVAILABLE",
+      });
+    if (created === "invalid") return reply.status(400).send({ error: "Invalid saved trip" });
     if (!created)
       return reply
         .status(409)
@@ -288,24 +307,24 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
     return { ok: true };
   });
 
-  registerSavedRoute(fastify, "renameSavedJourney", async (req, reply) => {
-    const [row] = await db
-      .update(savedJourney)
-      .set({ name: req.body.name })
-      .where(and(eq(savedJourney.id, req.params.id), eq(savedJourney.userId, getUserId(req))))
-      .returning({ id: savedJourney.id });
-    if (!row) return reply.status(404).send({ error: "Trip not found" });
+  const editResponse = (result: string, reply: FastifyReply) => {
+    if (result === "missing") return reply.status(404).send({ error: "Trip not found" });
+    if (result === "changed")
+      return reply.status(409).send({
+        error: "Trip availability changed. Refresh your trips and try again.",
+        code: "SAVED_JOURNEY_STATE_CHANGED",
+      });
     return { ok: true };
-  });
-
-  registerSavedRoute(fastify, "deleteSavedJourney", async (req, reply) => {
-    const [row] = await db
-      .delete(savedJourney)
-      .where(and(eq(savedJourney.id, req.params.id), eq(savedJourney.userId, getUserId(req))))
-      .returning({ id: savedJourney.id });
-    if (!row) return reply.status(404).send({ error: "Trip not found" });
-    return { ok: true };
-  });
+  };
+  registerSavedRoute(fastify, "renameSavedJourney", async (req, reply) =>
+    editResponse(await editTrip(getUserId(req), req.params.id, "readable", req.body.name), reply),
+  );
+  registerSavedRoute(fastify, "deleteSavedJourney", async (req, reply) =>
+    editResponse(await editTrip(getUserId(req), req.params.id, "readable"), reply),
+  );
+  registerSavedRoute(fastify, "deleteUnavailableSavedJourney", async (req, reply) =>
+    editResponse(await editTrip(getUserId(req), req.params.id, req.params.state), reply),
+  );
 
   registerSavedRoute(fastify, "listSavedLists", async (req, _reply) => {
     const userId = getUserId(req);
@@ -402,8 +421,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
           .status(400)
           .send({ error: "Specify exactly one listId or non-reserved list name" });
       }
-      const restricted = await restrictedSources();
-      if (!places.every((place) => capturePlace(place, restricted)))
+      if (!places.every(validSavedIdentity))
         return reply.status(400).send({ error: "Invalid saved place ids" });
       const result = await db
         .transaction(async (tx) => {
@@ -449,7 +467,18 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
             })
             .from(savedPlace)
             .where(eq(savedPlace.listId, listId));
-          const plan = planSavedImport(existing, places);
+          const count = await countSavedPlaces(tx, userId);
+          const facts = await loadDestinationFacts();
+          // Keep the duplicate check bounded, without loading every saved
+          // credit into memory. Existing names are comparison keys only.
+          const keys = existing.map((place) => ({
+            ...projectSavedRow(place, facts),
+            name: place.name,
+          }));
+          const plan = planSavedImport(
+            keys,
+            places.map((place) => projectSavedRow(place, facts)),
+          );
           const rows: (typeof savedPlace.$inferInsert)[] = plan.accepted.map(
             ({ place, sortOrder }) => ({
               ...place,
@@ -461,10 +490,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
           );
           // All or nothing: a batch that would pass the cap is refused whole, and
           // the throw also rolls back a list created for it above.
-          if (
-            rows.length &&
-            (await countSavedPlaces(tx, userId)) + rows.length > MAX_SAVED_PLACES_PER_USER
-          ) {
+          if (rows.length && count + rows.length > MAX_SAVED_PLACES_PER_USER) {
             throw new SavedLimitError("SAVED_PLACE_LIMIT");
           }
           if (rows.length) {
@@ -590,7 +616,8 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       .where(eq(savedPlace.listId, id))
       .orderBy(...PLACE_ORDER);
 
-    return { places };
+    const facts = await loadDestinationFacts();
+    return { places: places.map((place) => projectSavedRow(place, facts)) };
   });
 
   registerSavedRoute(fastify, "exportSavedList", async (req, reply) => {
@@ -614,15 +641,18 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       .where(eq(savedPlace.listId, id))
       .orderBy(...PLACE_ORDER);
 
-    const places: ExportPlace[] = rows.map((p) => ({
-      fieldContributors: p.fieldContributors ?? undefined,
-      name: p.name,
-      lat: p.lat,
-      lng: p.lng,
-      address: p.address,
-      note: p.note,
-      placeId: p.placeId,
-    }));
+    const facts = await loadDestinationFacts();
+    const places: ExportPlace[] = rows
+      .map((row) => projectSavedRow(row, facts))
+      .map((p) => ({
+        fieldContributors: p.fieldContributors ?? undefined,
+        name: p.name,
+        lat: p.lat,
+        lng: p.lng,
+        address: p.address,
+        note: p.note,
+        placeId: p.placeId,
+      }));
 
     const body =
       format === "geojson"
@@ -653,9 +683,8 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       return reply.status(400).send({ error: "name, lat, and lng are required" });
     }
 
-    if (!capturePlace(body, await restrictedSources()))
+    if (!validSavedIdentity(body))
       return reply.status(400).send({ error: "Invalid saved place ids" });
-    const captured = body.fieldContributors;
     const outcome = await db.transaction(async (tx) => {
       await lockSavedQuota(tx, userId);
       const list = await tx
@@ -667,43 +696,31 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       if ((await countSavedPlaces(tx, userId)) >= MAX_SAVED_PLACES_PER_USER) {
         return "limit" as const;
       }
-      const key = savedRowKey({ ...body, placeId: body.placeId ?? null });
-      const matches = await savedMembership(tx, userId, key, body.ids, listId);
+      const projected = projectDestination(body, await loadDestinationFacts(), "private");
+      if (!projected) return "invalid" as const;
+      const key = savedRowKey(projected);
+      const matches = await savedMembership(tx, userId, key, projected.ids, listId);
       if (matches.length) return "duplicate" as const;
+      const place = projectDestination(body, await loadDestinationFacts(), "private");
+      if (!place || savedRowKey(place) !== key) return "invalid" as const;
       const [created] = await tx
         .insert(savedPlace)
         .values({
+          ...place,
           listId,
-          name: body.name,
-          address: body.address ?? null,
-          lat: body.lat,
-          lng: body.lng,
-          placeId: body.placeId ?? null,
-          ids: body.ids ?? null,
-          ...fieldContributorsColumns(captured),
+          ...fieldContributorsColumns(place.fieldContributors),
           note: body.note ?? null,
         })
         .returning({ id: savedPlace.id });
       if (!created) throw new Error("Saved place was not created");
-      return created;
+      return { id: created.id, listId, ...place, note: body.note ?? null };
     });
+    if (outcome === "invalid") return reply.status(400).send({ error: "Invalid saved place ids" });
     if (outcome === "missing") return reply.status(404).send({ error: "List not found" });
     if (outcome === "duplicate")
       return reply.status(409).send(conflictBody("SAVED_PLACE_DUPLICATE"));
     if (outcome === "limit") return reply.status(409).send(conflictBody("SAVED_PLACE_LIMIT"));
-
-    return {
-      id: outcome.id,
-      listId,
-      name: body.name,
-      address: body.address ?? null,
-      lat: body.lat,
-      lng: body.lng,
-      placeId: body.placeId ?? null,
-      ...(body.ids ? { ids: body.ids } : {}),
-      note: body.note ?? null,
-      ...(captured === undefined ? {} : { fieldContributors: captured }),
-    };
+    return outcome;
   });
 
   registerSavedRoute(fastify, "updateSavedPlace", async (req, reply) => {
@@ -730,14 +747,13 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
 
     const body = req.body;
 
-    // Capture strips all provider fields together. Keep that projection even
-    // after the source disappears and its declaration is no longer available.
+    // A note remains editable even when provider details cannot be kept.
     if (
       (body.name !== undefined || body.address !== undefined) &&
       existing.name === "" &&
       existing.address === null &&
-      existing.ids === null &&
-      existing.fieldContributors === null
+      existing.fieldContributors?.name === undefined &&
+      existing.fieldContributors?.address === undefined
     ) {
       return reply.status(400).send({ error: "This place cannot store provider details" });
     }
@@ -821,7 +837,8 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
       .from(labeledPlace)
       .where(eq(labeledPlace.userId, userId));
 
-    return { labels };
+    const facts = await loadDestinationFacts();
+    return { labels: labels.map((place) => projectSavedRow(place, facts)) };
   });
 
   registerSavedRoute(fastify, "writeSavedLabel", async (req, reply) => {
@@ -831,19 +848,8 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
     if (!label) return reply.status(400).send({ error: "Label must not be blank" });
     const body = req.body;
 
-    if (!capturePlace(body, await restrictedSources()))
+    if (!validSavedIdentity(body))
       return reply.status(400).send({ error: "Invalid saved place ids" });
-    const captured = body.fieldContributors;
-    const fields = {
-      name: body.name,
-      address: body.address ?? null,
-      lat: body.lat,
-      lng: body.lng,
-      placeId: body.placeId ?? null,
-      ids: body.ids ?? null,
-      ...fieldContributorsColumns(captured),
-      icon: body.icon ?? null,
-    };
 
     // Renaming a place's label removes the old one in the same transaction,
     // so a failed write never leaves the place without either label. Spellings
@@ -868,6 +874,14 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
             );
         }
 
+        const projected = projectDestination(body, await loadDestinationFacts(), "private");
+        if (!projected) throw new Error("Invalid saved label");
+        const fields = {
+          ...projected,
+          ids: projected.ids ?? null,
+          ...fieldContributorsColumns(projected.fieldContributors),
+          icon: body.icon ?? null,
+        };
         if (existing) {
           // The new spelling replaces the old one: "gym" written as "Gym" reads "Gym".
           await tx

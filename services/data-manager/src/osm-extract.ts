@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -8,7 +9,18 @@ import {
   readFileSync,
 } from "node:fs";
 import { basename, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import {
+  artifactFingerprint,
+  BUILD_RECORD_DIR,
+  buildRecordSchema,
+  incompletePreparedLayout,
+  PREPARED_EVIDENCE_BYTES,
+  preparedBuildEvidenceSchema,
+  withDataDirectory,
+} from "@openmapx/core/build-artifacts";
 import type { DatasetMetadata, ListedDataset } from "@openmapx/core/data-manager-contracts";
+import { coverageBuildSchema } from "@openmapx/core/data-manager-contracts";
 import { readMotisSlotState } from "./jobs/transitous/slot-state.js";
 
 /**
@@ -82,4 +94,71 @@ function currentOsmRecord(
       dataset.sizeBytes === sizeBytes,
   );
   return matches.length === 1 ? matches[0] : undefined;
+}
+
+/** Independently readable structural records. A broken or partial publication
+ * leaves only that service unknown. Never project private inputs or paths. */
+export function coverageBuilds(dataRoot: string) {
+  const builds = [];
+  for (const serviceId of ["osrm", "tileserver"] as const) {
+    try {
+      const build = withDataDirectory(dataRoot, BUILD_RECORD_DIR, (dir) => {
+        const read = (name: string) =>
+          JSON.parse(dir.read(name, PREPARED_EVIDENCE_BYTES, false).toString("utf8"));
+        const record = buildRecordSchema.parse(read(`${serviceId}.json`));
+        if (record.service !== serviceId || !record.coverage) return;
+        const evidence = preparedBuildEvidenceSchema.parse(read(`${serviceId}.evidence.json`));
+        if (
+          !isDeepStrictEqual(record, evidence.record) ||
+          record.artifactFingerprint !== artifactFingerprint(evidence.files) ||
+          incompletePreparedLayout(serviceId, evidence.files) ||
+          new Set(evidence.files.map((f) => f.path)).size !== evidence.files.length
+        )
+          return;
+        const artifactDigest =
+          serviceId === "tileserver"
+            ? evidence.files.find((f) => f.path === "tile-mbtiles/tiles.mbtiles" && f.sizeBytes > 0)
+                ?.sha256
+            : record.artifactFingerprint;
+        if (!artifactDigest) return;
+        return {
+          serviceId,
+          artifactDigest,
+          boundaryDigest: record.coverage.boundaryDigest,
+          polygons: record.coverage.polygons,
+        };
+      });
+      if (build) builds.push(build);
+    } catch {
+      /* Missing or unverified build. */
+    }
+  }
+  try {
+    const graph = withDataDirectory(dataRoot, "valhalla/osm-pbf", (dir) =>
+      JSON.parse(
+        dir.read(".openmapx-street-coverage.json", PREPARED_EVIDENCE_BYTES, false).toString("utf8"),
+      ),
+    );
+    if (
+      typeof graph.boundaries === "string" &&
+      createHash("sha256").update(graph.boundaries).digest("hex") === graph.boundaryDigest
+    ) {
+      const [digests, polygons] = JSON.parse(graph.boundaries);
+      const build = coverageBuildSchema.parse({
+        serviceId: "valhalla",
+        artifactDigest: graph.artifactDigest,
+        boundaryDigest: graph.boundaryDigest,
+        polygons,
+      });
+      if (
+        Array.isArray(digests) &&
+        digests.length === build.polygons.length &&
+        digests.every((d) => typeof d === "string" && /^[a-f0-9]{64}$/.test(d))
+      )
+        builds.push(build);
+    }
+  } catch {
+    /* Legacy, incomplete or externally supplied graph. */
+  }
+  return builds;
 }

@@ -95,6 +95,7 @@ const check = (files: Map<string, string>, license = "MIT") =>
     paths: [...files.keys()],
     read: (path: string) => files.get(path),
     name: "@openmapx/integration-sdk",
+    expectedVersion: "1.0.0",
     ledgerNames: names,
     apiReport: "{}\n",
     bundledAllowlist: new Map([["example", license]]),
@@ -359,4 +360,19 @@ it("proves contracts contain no bundled libraries even without a notices file", 
     "// ../../node_modules/.pnpm/surprise@1.0.0/node_modules/surprise/index.js\nexport {};",
   );
   expect(checkContracts).toThrow(/unexpected bundled libraries.*surprise@1.0.0/);
+});
+
+it("rejects private SDK build links in the published manifest", () => {
+  const files = fixture();
+  const manifest = JSON.parse(files.get("package/package.json") ?? "{}");
+  manifest.devDependencies = { "@openmapx/provider-kit": "^1.0.0" };
+  files.set("package/package.json", JSON.stringify(manifest));
+  expect(() => check(files)).toThrow(/private dependency/);
+});
+
+it("rejects a local candidate from another version before author installation", () => {
+  const files = fixture();
+  const manifest = JSON.parse(files.get("package/package.json") ?? "{}");
+  files.set("package/package.json", JSON.stringify({ ...manifest, version: "1.0.1" }));
+  expect(() => check(files)).toThrow(/version mismatch/);
 });

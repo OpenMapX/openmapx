@@ -92,6 +92,9 @@ export function validSavedIdentity({
   ids?: PlaceIds | null;
 }) {
   const primary = placeId && parseId(placeId);
+  const gers = primary && primary.scheme === "gers" ? primary.value : ids?.gers;
+  const overture = primary && primary.scheme === "overture" ? primary.value : ids?.overture;
+  if (gers && overture && gers !== overture) return false;
   if (!primary) return !placeId;
   return Object.hasOwn(ids ?? {}, primary.scheme)
     ? ids?.[primary.scheme] === primary.value

@@ -33,6 +33,8 @@ export const cyclingPolicy = { available: false, reason: "unqualified" } as cons
 let generation = 0;
 let warnedUnreadableKey = false;
 
+export const mapSettingsGeneration = () => generation;
+
 export function invalidateMapSettings(): void {
   generation++;
 }

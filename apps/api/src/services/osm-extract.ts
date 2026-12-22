@@ -71,8 +71,9 @@ export function osmExtractFor(
 }
 
 /** The datasets data-manager has recorded; throws when it cannot be reached. */
-export async function fetchDataManagerDatasets(): Promise<ListedDataset[]> {
+export async function fetchDatasetInventory(signal?: AbortSignal) {
   const response = await dm.getDatasets({
+    signal,
     transport: dm.createDataManagerTransport({
       baseUrl: envString("DATA_MANAGER_URL", DATA_MANAGER_URL_DEFAULT),
       authToken: readDataManagerToken(),
@@ -80,7 +81,11 @@ export async function fetchDataManagerDatasets(): Promise<ListedDataset[]> {
       maxJsonBytes: DATA_MANAGER_MAX_BYTES,
     }),
   });
-  return dm.unwrapDataManagerResponse(response).datasets;
+  return dm.unwrapDataManagerResponse(response);
+}
+
+export async function fetchDataManagerDatasets(): Promise<ListedDataset[]> {
+  return (await fetchDatasetInventory()).datasets;
 }
 
 /** The datasets data-manager has recorded, or none when it cannot be reached. */

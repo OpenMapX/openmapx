@@ -321,6 +321,10 @@ export function printExtensionPreview(preview: HostPreview): void {
       `Service ${t(service.id)}${service.optional ? " (optional)" : ""}: grants ${list(service.grants.map((grant) => grant.id)) || "none"}; host ports ${list(service.hostPorts.map((port) => `${port.host}/${port.protocol}/${port.bindAddress}`)) || "none"}`,
     );
   }
+  if (preview.integrations.some((item) => item.backend))
+    log.info(
+      "Updating an extension or its configuration invalidates remote approvals. Review the new destination and operations in Admin before resuming remote reads.",
+    );
   for (const integration of preview.integrations) {
     if (integration.backend) {
       log.info(

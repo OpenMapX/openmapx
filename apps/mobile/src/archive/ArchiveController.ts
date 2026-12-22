@@ -48,13 +48,43 @@ export class ArchiveController {
     const current = () => this.deps.isCurrent(target.channelNonce, target.channelGeneration);
     if (!current()) return;
     const reply = <T extends NativeToWebType>(type: T, payload: NativeToWebPayload<T>) => {
-      this.deps.send(type, payload, target);
+      if (current()) this.deps.send(type, payload, target);
     };
 
     try {
       const key = await this.instanceKey();
       if (!current()) return;
 
+      // Validate the full record in the shell. The store compares the same
+      // revision under its lock before it reads, writes, verifies or removes.
+      const packageId =
+        message.type === "archive.put"
+          ? message.payload.record.id
+          : message.type.startsWith("archive.") && "packageId" in message.payload
+            ? message.payload.packageId
+            : undefined;
+      const snapshot = packageId ? await this.deps.port.getPackage(key, packageId) : undefined;
+      if (!current()) return;
+      const revision = snapshot?.revision;
+      if (snapshot && message.type !== "archive.get") {
+        const confirmed =
+          message.type === "archive.delete" ? message.payload.unavailable : undefined;
+        if ("state" in snapshot) {
+          if (
+            !confirmed ||
+            confirmed.packageId !== snapshot.packageId ||
+            confirmed.state !== snapshot.state ||
+            confirmed.readyBytes !== snapshot.readyBytes ||
+            confirmed.partialBytes !== snapshot.partialBytes
+          )
+            throw new NativeArchiveError("invalid-data");
+        } else if (confirmed) throw new NativeArchiveError("invalid-data");
+        else if (
+          !snapshot.record &&
+          !["archive.put", "archive.verify", "archive.stat"].includes(message.type)
+        )
+          throw new NativeArchiveError("not-found");
+      }
       switch (message.type) {
         case "archive.list": {
           const records = await this.deps.port.listPackages(key);
@@ -62,19 +92,26 @@ export class ArchiveController {
           break;
         }
         case "archive.get": {
-          const result = await this.deps.port.getPackage(key, message.payload.packageId);
+          if (!snapshot) throw new NativeArchiveError("invalid-data");
+          const { revision: _private, ...result } = snapshot;
           reply("archive.record", result);
           break;
         }
         case "archive.put": {
-          if (!current()) return;
-          await this.deps.port.putPackage(key, message.payload.record);
+          if (
+            message.payload.reconcileFrom !== undefined &&
+            (!snapshot ||
+              "state" in snapshot ||
+              snapshot.record?.updatedAt !== message.payload.reconcileFrom)
+          )
+            throw new NativeArchiveError("invalid-data");
+          await this.deps.port.putPackage(key, message.payload.record, revision);
           reply("archive.ok", {});
           break;
         }
         case "archive.delete": {
           if (!current()) return;
-          await this.deps.port.deletePackage(key, message.payload.packageId);
+          await this.deps.port.deletePackage(key, message.payload.packageId, revision);
           reply("archive.ok", {});
           break;
         }
@@ -94,6 +131,7 @@ export class ArchiveController {
             message.payload.stage,
             message.payload.offset,
             message.payload.length,
+            revision,
           );
           reply("archive.chunk", chunk);
           break;
@@ -105,6 +143,7 @@ export class ArchiveController {
             message.payload.packageId,
             message.payload.data,
             message.payload.byteLength,
+            revision,
           );
           reply("archive.written", written);
           break;
@@ -115,13 +154,14 @@ export class ArchiveController {
             key,
             message.payload.packageId,
             message.payload.size,
+            revision,
           );
           reply("archive.written", written);
           break;
         }
         case "archive.finalize": {
-          const stored = await this.deps.port.getPackage(key, message.payload.packageId);
-          if (!stored.record) {
+          const stored = snapshot;
+          if (!stored || "state" in stored || !stored.record) {
             reply("native.error", { code: "not-found" });
             break;
           }
@@ -131,13 +171,14 @@ export class ArchiveController {
             message.payload.packageId,
             stored.record.manifest.archive.sha256,
             stored.record.manifest.archive.byteLength,
+            revision,
           );
           reply("archive.finalized", finalized);
           break;
         }
         case "archive.verify": {
-          const stored = await this.deps.port.getPackage(key, message.payload.packageId);
-          if (!stored.record) {
+          const stored = snapshot;
+          if (!stored || "state" in stored || !stored.record) {
             reply("archive.verified", { ok: false, byteLength: 0, reason: "missing" });
             break;
           }
@@ -147,6 +188,7 @@ export class ArchiveController {
             message.payload.packageId,
             stored.record.manifest.archive.sha256,
             stored.record.manifest.archive.byteLength,
+            revision,
           );
           reply("archive.verified", verified);
           break;

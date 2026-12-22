@@ -10,6 +10,19 @@ import { administrationSdkFetch } from "./helpers/administration-sdk-fetch";
 
 let database = createDbMock();
 const session = vi.fn();
+vi.mock("../../integration-host", () => ({
+  getAllIntegrations: () => [
+    {
+      enabled: true,
+      manifest: {
+        dataSources: [
+          { sourceId: "fixture", commercialUse: "yes" },
+          { sourceId: "safe", commercialUse: "yes" },
+        ],
+      },
+    },
+  ],
+}));
 vi.mock("../../db/index", () => ({
   get db() {
     return database.db;
@@ -172,7 +185,6 @@ it.each(["live", "snapshot"] as const)(
       address: "Street",
       lat: 52,
       lng: 13,
-      note: null,
       placeId: null,
       fieldContributors: capture,
     };

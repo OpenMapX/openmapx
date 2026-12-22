@@ -112,9 +112,17 @@ if (command === "gh") {
       if (endpoint.includes("/jobs")) out([{ jobs: state.input.jobs }]);
       else out(run);
     } else if (endpoint.includes("/contents/")) {
-      const bytes = endpoint.includes("product-release.json")
-        ? JSON.stringify(state.input.configuration)
-        : state.input.notes;
+      const { lock, journal, sql } = state.input.migrations;
+      const tag = endpoint.match(/\/([a-z0-9_]+)\.sql\?/)?.[1];
+      const bytes = tag
+        ? sql[tag]
+        : endpoint.includes("released-migrations.json")
+          ? JSON.stringify(lock)
+          : endpoint.includes("_journal.json")
+            ? JSON.stringify(journal)
+            : endpoint.includes("product-release.json")
+              ? JSON.stringify(state.input.configuration)
+              : state.input.notes;
       out({
         type: "file",
         size: bytes.length,

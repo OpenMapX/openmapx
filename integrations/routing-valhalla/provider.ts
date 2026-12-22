@@ -48,7 +48,11 @@ export interface ValhallaSettings {
   /** Key appended to requests (e.g. Stadia Maps); undefined for key-less instances. */
   apiKey?: string;
   authenticated?: boolean;
-  hostedPost?: (body: string, signal?: AbortSignal) => Promise<{ body: string; status: number }>;
+  hostedPost?: (
+    body: string,
+    signal?: AbortSignal,
+    beforeDispatch?: (signal: AbortSignal) => Promise<void>,
+  ) => Promise<{ body: string; status: number }>;
   /**
    * Master switch for the traffic-aware request additions. The operator can
    * turn it off if bidirectional route choice regresses somewhere.
@@ -1108,10 +1112,15 @@ export function createValhallaService(
           options.localAccess)
       )
         throw new Error("Unsupported hosted request");
-      const signal = (options as RoutingOptions & { signal?: AbortSignal }).signal;
+      const { signal, beforeDispatch } = options as RoutingOptions & {
+        signal?: AbortSignal;
+        beforeDispatch?: (signal: AbortSignal) => Promise<void>;
+      };
       const client = valhallaClient(
         http,
-        hosted ? { ...current, hostedPost: (body) => hosted(body, signal) } : current,
+        hosted
+          ? { ...current, hostedPost: (body) => hosted(body, signal, beforeDispatch) }
+          : current,
       );
       const sourceIds = hosted ? ["overpass-ch-routing"] : valhallaSourceIds(current.url);
       const { costingOptions, usesCurrentClosures } = buildClosureSafeCostingOptions(

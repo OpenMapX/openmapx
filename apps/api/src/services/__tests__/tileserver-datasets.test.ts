@@ -107,3 +107,20 @@ describe("tileserverDatasets", () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 });
+
+it("requires the openmapx alias and a unique opened generation in the process listing", async () => {
+  const { regionalDataset } = await import("../tileserver-regional.js");
+  const artifactDigest = "b".repeat(64),
+    generation = "12345678-1000-4000-8000-012345678901";
+  const dataset = (id: string) => ({ tiles: [`https://test/tiles/data/${id}/{z}/{x}/{y}.pbf`] });
+  const alias = dataset("openmapx"),
+    archive = dataset(`omx_${artifactDigest}_${generation}`);
+  expect(regionalDataset([alias, archive])).toEqual({ artifactDigest, generation });
+  for (const entries of [
+    [alias],
+    [archive],
+    [alias, archive, archive],
+    [dataset("world"), archive],
+  ])
+    expect(regionalDataset(entries)).toBeUndefined();
+});

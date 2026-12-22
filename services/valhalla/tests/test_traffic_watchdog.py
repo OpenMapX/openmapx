@@ -1,4 +1,5 @@
 import importlib.util
+import hashlib
 import http.client
 import http.server
 import json
@@ -886,6 +887,41 @@ class TrafficWatchdogTest(unittest.TestCase):
                     watchdog.activate_streets(graph, graph / "state", {}, "a", preview["approval"], deadline)
             self.assertFalse((graph / ".traffic-result.json").exists())
             self.assertFalse((graph / watchdog.STREET_ATTEMPT).exists())
+
+    def test_only_the_loaded_street_archive_can_attest_a_boundary(self):
+        with tempfile.TemporaryDirectory() as root:
+            fixture = HttpFixture(root)
+            try:
+                graph = pathlib.Path(root)
+                (graph / "a.pbf").write_bytes(b"A")
+                archive = graph / "valhalla_tiles.tar"
+                archive.write_bytes(b"first")
+                (graph / "valhalla.json").write_text("{}")
+                inputs = watchdog.street_inputs(graph)
+                watchdog.atomic_json(graph / watchdog.STREET_RECEIPT, inputs)
+                boundary = json.dumps([[hashlib.sha256(b"A").hexdigest()], [{"outer":[[[1,0],[4,0],[4,2],[1,0]]],"exclusions":[]}]])
+                (graph / watchdog.STREET_CANDIDATE).write_text(boundary)
+                watchdog.publish_street_coverage(graph, graph, inputs)
+                def status():
+                    return json.loads(fixture.request("GET", "/status")[2])["openmapx_osm"]
+                self.assertNotIn("coverage", status())
+                boot = watchdog.street_identity(graph)
+                fixture.proxy.street_proof = watchdog.confirm_street_archive(graph, boot)
+                proof = status()["coverage"]
+                self.assertEqual(proof["artifactDigest"], hashlib.sha256(b"first").hexdigest())
+                self.assertEqual(proof["boundaryDigest"], hashlib.sha256(boundary.encode()).hexdigest())
+                (graph / "a.pbf").write_bytes(b"B")
+                self.assertEqual(status()["state"], "changed")
+                self.assertEqual(status()["coverage"], proof)
+                reboot = watchdog.confirm_street_archive(graph, boot)
+                self.assertNotEqual(proof["generation"], reboot[1]["generation"])
+                archive.write_bytes(b"other")
+                self.assertNotIn("coverage", status())
+                self.assertIsNone(watchdog.confirm_street_archive(graph, watchdog.street_identity(graph)))
+                watchdog.publish_street_coverage(graph, graph, watchdog.street_inputs(graph))
+                self.assertIsNone(watchdog.confirm_street_archive(graph, watchdog.street_identity(graph)))
+            finally:
+                fixture.close()
 
     def test_status_reports_verified_street_inputs_only(self):
         with tempfile.TemporaryDirectory() as root:

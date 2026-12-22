@@ -9,6 +9,7 @@ import {
   savedFieldContributorsSchema,
   savedIdsSchema,
   savedImportSchema,
+  savedJourneysResponseSchema,
   savedLabelWrittenSchema,
   savedListCreatedSchema,
   savedListSchema,
@@ -18,6 +19,22 @@ import {
 } from "./saved";
 
 describe("canonical saved wire shapes", () => {
+  it("accepts legacy lists without inventing totals and rejects partial or revealing counts", () => {
+    const legacy = { journeys: [] };
+    const unavailable = [{ id: "0193e4a0-0000-7000-8000-000000000001", state: "unsupported" }];
+    const current = { ...legacy, unavailable, totalCount: 1 };
+    expect(savedJourneysResponseSchema.parse(legacy)).toEqual(legacy);
+    expect(savedJourneysResponseSchema.parse(current)).toEqual(current);
+    for (const invalid of [
+      { ...legacy, unavailable },
+      { ...legacy, totalCount: 1 },
+      { ...current, totalCount: 0 },
+      { ...current, unavailable: [{ ...unavailable[0], name: "private" }] },
+    ]) {
+      expect(savedJourneysResponseSchema.safeParse(invalid).success).toBe(false);
+    }
+  });
+
   it("accepts at most sixteen durable identities with bounded scheme:value pairs", () => {
     const ids = Object.fromEntries(
       [
@@ -167,7 +184,7 @@ describe("canonical saved wire shapes", () => {
     expect(schema.additionalProperties).toBe(false);
     expect(JSON.stringify(schema)).toContain("compactText");
     expect(JSON.stringify(schema)).toContain('"maxItems":32');
-    expect(Object.values(savedOperations)).toHaveLength(18);
+    expect(Object.values(savedOperations)).toHaveLength(19);
   });
 });
 

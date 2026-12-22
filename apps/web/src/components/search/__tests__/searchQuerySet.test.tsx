@@ -161,8 +161,10 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 /** Answers from the case's recorded fixture after a fixed latency, on fake timers. */
-function fixtureTransport(evalCase: EvalCase): Transport {
-  const fixture = readFixture<CaseFixture>(evalCase.id);
+function fixtureTransport(
+  evalCase: EvalCase,
+  fixture = readFixture<CaseFixture>(evalCase.id),
+): Transport {
   const answers: Record<string, unknown> = {
     [API_ENDPOINTS.searchSuggestions]: {
       suggestions: recordedSuggestions(fixture, evalCase),
@@ -246,6 +248,8 @@ interface Measurement {
   aborted: number;
   endpoints: string[];
   topRows: string[];
+  topId?: string;
+  action?: string;
 }
 
 function usefulNow(rows: readonly AutocompleteResult[], evalCase: EvalCase): boolean {
@@ -373,6 +377,7 @@ async function measure(evalCase: EvalCase, transport: Transport, aiSearchEnabled
     requests: requests.length,
     aborted: requests.filter((r) => r.aborted).length,
     endpoints: requests.map((r) => r.endpoint.replace("/api/integrations/", "")),
+    topId: rows[0]?.id,
     topRows: rows.slice(0, 5).map((row) => `${row.label} (${row.type})`),
   };
   if (!LIVE_API) {
@@ -398,6 +403,7 @@ async function measure(evalCase: EvalCase, transport: Transport, aiSearchEnabled
     );
     await act(async () => vi.advanceTimersByTimeAsync(FIXTURE_LATENCY_MS + 5));
     expect(operations).toHaveLength(1);
+    measurement.action = operations[0];
     const parses = requests.filter((r) => r.endpoint === API_ENDPOINTS.nlpParse);
     expect(parses).toHaveLength(
       aiSearchEnabled && operations[0]?.startsWith("text:") && evalCase.query.trim().length >= 4
@@ -505,6 +511,109 @@ describe(`search query set (${LIVE_API ? `live: ${LIVE_API}` : "recorded fixture
       LIVE_API ? LIVE_TIMEOUT_MS + 5_000 : undefined,
     );
   }
+  it.skipIf(LIVE_API).each([
+    ["farmacia", "pharmacies", "Pharmacy", "Apotheke"],
+    ["apteka", "pharmacies", "Pharmacy", "Apotheke"],
+    ["φαρμακείο", "pharmacies", "Pharmacy", "Apotheke"],
+    ["supermercato", "supermarkets", "Supermarket", "Supermarkt"],
+    ["カフェ", "cafes", "Cafe", "Café"],
+  ] as const)("selects the localized category for %s on Enter", async (query, category, en, de) => {
+    const original = QUERY_SET.find((c) => c.query === query);
+    if (!original) throw new Error("Missing query fixture");
+    // Replay the exact provider answers with the current app's two chip catalogs.
+    const { getChipTranslations } = await import("../../../../../../packages/presets/src");
+    for (const [lang, label] of [
+      ["en", en],
+      ["de", de],
+    ] as const) {
+      const previous = session.chipTranslations[lang];
+      try {
+        session.chipTranslations[lang] = getChipTranslations(lang);
+        const c = { ...original, lang };
+        const { measurement, operations } = await measure(c, fixtureTransport(c));
+        expect(measurement.rank).toBe(1);
+        expect(measurement.topId).toBe(`category-${category}`);
+        expect(measurement.topRows[0]).toBe(`${label} (category)`);
+        expect(operations).toEqual([`select:category-${category}`]);
+        expect(measurement.requests).toBe(1);
+        expect(measurement.aborted).toBe(0);
+      } finally {
+        session.chipTranslations[lang] = previous;
+      }
+    }
+  });
+
+  it.skipIf(LIVE_API)(
+    "requires a primary address in addition to the two Athens businesses",
+    async () => {
+      const c = QUERY_SET.find((item) => item.id === "athens-ermou-10");
+      if (!c) throw Error("Missing address case");
+      const recorded = readFixture<CaseFixture>(c.id);
+      if (!("autocomplete" in recorded)) throw Error("Expected separate geocoder inputs");
+      // Only the two businesses are recorded. The structured address here
+      // represents a distinct synthetic building, never an inferred entrance.
+      const building: AutocompleteResult = {
+        id: "synthetic:building",
+        label: "Ερμού 10",
+        type: "address",
+        coordinates: [23.7327, 37.97595],
+        addressEvidence: {
+          source: "geocoding-nominatim",
+          method: "provider-address",
+          recordId: "synthetic:building",
+          components: { road: "Ερμού", house_number: "10" },
+        },
+      };
+      expect(expectationsHold(recorded.autocomplete, c)).toBe(false);
+      expect(expectationsHold([{ ...building, type: "poi" }], c)).toBe(false);
+      expect(expectationsHold([{ ...building, addressEvidence: undefined }], c)).toBe(false);
+      const { measurement, operations } = await measure(
+        c,
+        fixtureTransport(c, { ...recorded, autocomplete: [...recorded.autocomplete, building] }),
+      );
+      expect(measurement.rank).toBe(1);
+      expect(operations).toEqual(["select:synthetic:building"]);
+      expect(measurement.topRows).toEqual(
+        expect.arrayContaining(["The Body Shop (poi)", "Xaris Kazakos (poi)"]),
+      );
+    },
+  );
+
+  // These are diagnostic combinations of fixed rows, not combined-index recordings.
+  it.skipIf(LIVE_API).each([
+    ["aachen-eiffelturm", "osm:way/5013364", "synthetic:eiffelturm-modell", 1],
+    ["aachen-tokyo", "osm:relation/1543125", "synthetic:tokyo-restaurant-aachen", 2],
+  ] as const)(
+    "distinguishes a missing %s destination from a ranking conflict",
+    async (id, target, local, rank) => {
+      const c = QUERY_SET.find((item) => item.id === `${id}-regional`);
+      if (!c) throw Error("Missing regional case");
+      const regional = readFixture<CaseFixture>(c.id);
+      const world = readFixture<CaseFixture>(id);
+      if (!("autocomplete" in regional) || !("autocomplete" in world))
+        throw Error("Expected separate geocoder inputs");
+      const destination = world.autocomplete.find((row) => row.id === target);
+      if (!destination) throw Error("Missing target");
+      const absent = await measure(c, fixtureTransport(c, regional));
+      expect(absent.measurement.rank).toBeNull();
+      expect(absent.measurement.topId).toBe(local);
+      expect(absent.operations).toEqual([`select:${local}`]);
+      for (const autocomplete of [
+        [destination, ...regional.autocomplete],
+        [...regional.autocomplete, destination],
+      ]) {
+        const { measurement, operations } = await measure(
+          c,
+          fixtureTransport(c, { ...regional, autocomplete }),
+        );
+        expect(measurement.rank).toBe(rank);
+        expect(measurement.topId).toBe(rank === 1 ? target : local);
+        expect(operations).toEqual([`select:${rank === 1 ? target : local}`]);
+        expect(measurement.requests).toBe(1);
+      }
+    },
+  );
+
   it.skipIf(LIVE_API)("aborts all superseded requests before the next debounce", async () => {
     const signals: AbortSignal[] = [];
     configureApiClient({ baseUrl: FIXTURE_BASE, credentials: "omit" });

@@ -209,6 +209,10 @@ COPY --from=prod-deps /app/packages/otp-client/node_modules ./packages/otp-clien
 COPY --from=prod-deps /app/packages/air-quality/node_modules ./packages/air-quality/node_modules
 COPY --from=prod-deps /app/packages/integration-framework/node_modules ./packages/integration-framework/node_modules
 COPY --from=prod-deps /app/packages/integration-sdk/node_modules ./packages/integration-sdk/node_modules
+# The published SDK bundles its private workspace inputs as build dependencies.
+# Here tsx loads the source, so restore just the workspace links to the host's
+# packages. Keep zod and other runtime dependencies from the production install.
+COPY --from=deps /app/packages/integration-sdk/node_modules/@openmapx/ ./packages/integration-sdk/node_modules/@openmapx/
 COPY --from=prod-deps /app/packages/mangrove-client/node_modules ./packages/mangrove-client/node_modules
 COPY --from=prod-deps /app/packages/noaa-coops-data/node_modules ./packages/noaa-coops-data/node_modules
 COPY --from=prod-deps /app/packages/ourairports-data/node_modules ./packages/ourairports-data/node_modules

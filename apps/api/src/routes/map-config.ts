@@ -1,28 +1,99 @@
+import { createHash } from "node:crypto";
 import type { MapConfig } from "@openmapx/core";
 import type { FastifyPluginAsync } from "fastify";
-import { freshBasemapCoverage } from "../services/osm-query-engine-state";
+import { observeServingCoverage } from "../services/osm-query-engine-state";
+import { policyChanged, providerNamespace } from "../services/provider-access";
 import { serviceUrl } from "../services/service-registry";
 import { tileserverDatasets } from "../services/tileserver-datasets";
-import { loadMapSettings, terrainPolicy } from "../utils/map-settings";
+import { loadMapSettings, mapSettingsGeneration, terrainPolicy } from "../utils/map-settings";
 import { declareRouteAuth } from "../utils/route-auth";
+
+const basemapMode = () => process.env.TILESERVER_BASEMAP?.trim().toLowerCase() || "build";
+
+async function fallbackFor(
+  settings: Awaited<ReturnType<typeof loadMapSettings>>,
+  endpoint: string | null,
+  signal: AbortSignal,
+) {
+  if (!endpoint || !settings.hostedFallback || basemapMode() !== "build" || policyChanged()) return;
+  const policy = providerNamespace();
+  const generation = mapSettingsGeneration();
+  const served = await observeServingCoverage("tileserver", endpoint, signal);
+  if (
+    served.state !== "verified" ||
+    served.expiresAt <= Date.now() ||
+    endpoint !== serviceUrl("tileserver") ||
+    generation !== mapSettingsGeneration() ||
+    policyChanged() ||
+    providerNamespace() !== policy ||
+    basemapMode() !== "build"
+  )
+    return;
+  const revision = createHash("sha256")
+    .update(
+      JSON.stringify([
+        "regional-basemap-v1",
+        policy,
+        endpoint,
+        served.artifactDigest,
+        served.boundaryDigest,
+        served.generation,
+        settings.hostedBasemapProvider,
+      ]),
+    )
+    .digest("hex");
+  return {
+    fallbackRevision: revision,
+    fallbackExpiresAt: served.expiresAt,
+    fallbackCoverage: served.polygons,
+  };
+}
 
 export const mapConfigRoute: FastifyPluginAsync = async (app) => {
   declareRouteAuth(app, "public");
-  app.get("/map-config", async (_request, reply) => {
-    const tileserver = Boolean(serviceUrl("tileserver"));
-    // Advertise what the tileserver serves. While it cannot be asked, keep the
-    // self-hosted basemap and leave street detail out.
-    const datasets = tileserver ? await tileserverDatasets() : null;
-    // A missing worldwide archive is a local outage. Regional PBF coverage
-    // describes street detail only and must never authorize external tiles.
-    const world = process.env.TILESERVER_BASEMAP?.trim().toLowerCase() === "openfreemap";
-    const local = world || (tileserver && (datasets?.basemap ?? true));
-    const boundary = local && !world ? freshBasemapCoverage() : undefined;
-    // A missing boundary or unavailable settings store never opts a local map in.
+  app.get(
+    "/map-config/revision",
+    {
+      schema: {
+        response: {
+          200: {
+            type: "object",
+            additionalProperties: false,
+            required: ["revision", "checkedAt", "expiresAt"],
+            properties: {
+              revision: { type: "string", nullable: true },
+              checkedAt: { type: "integer" },
+              expiresAt: { type: "integer" },
+            },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const settings = await loadMapSettings();
+      const approved = await fallbackFor(settings, serviceUrl("tileserver"), request.signal);
+      return reply.header("Cache-Control", "no-store").send({
+        revision: approved?.fallbackRevision ?? null,
+        checkedAt: Date.now(),
+        expiresAt: approved?.fallbackExpiresAt ?? 0,
+      });
+    },
+  );
+  app.get("/map-config", async (request, reply) => {
+    const endpoint = serviceUrl("tileserver");
+    const datasets = endpoint ? await tileserverDatasets() : null;
+    // A missing managed archive is a local outage. Only an explicit hosted
+    // installation may treat a missing local file as hosted primary.
+    const mode = basemapMode();
+    const world = mode === "openfreemap";
+    const local = world || (!!endpoint && (mode !== "hosted" || (datasets?.basemap ?? true)));
     const settings = await loadMapSettings();
-    const fallback = settings.hostedFallback && boundary?.length;
+    const fallback =
+      local && datasets?.basemap
+        ? await fallbackFor(settings, endpoint, request.signal)
+        : undefined;
     const config: MapConfig = {
-      ...(fallback && boundary === freshBasemapCoverage() ? { fallbackCoverage: boundary } : {}),
+      ...fallback,
       hostedBasemapProvider: settings.hostedBasemapProvider,
       localQueriesOnly: settings.localQueriesOnly,
       onlineVectors: settings.onlineVectors && (!local || Boolean(fallback)),

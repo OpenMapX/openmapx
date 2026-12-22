@@ -94,6 +94,7 @@ import {
   stageIntegrationRuntimeEvidence,
 } from "./services/integration-runtime-evidence";
 import { createTaskRunStore } from "./services/integration-task-runs";
+import { ownedPlaceResolver } from "./services/place-resolver-owners";
 import { getProviderHealth, setProviderHealth } from "./services/provider-health/registry";
 import { getServiceRegistry } from "./services/service-registry";
 
@@ -220,7 +221,10 @@ export async function initIntegrations(
     const scope = currentIntegrationScope();
     if (!scope) return resolver;
     if (ignoredAfterUnload(scope, "registerPlaceResolver", hostLog)) return null;
-    return scope.isBuiltIn ? resolver : bindPlaceResolverToScope(resolver, scope, hostLog);
+    return ownedPlaceResolver(
+      scope.integrationId,
+      scope.isBuiltIn ? resolver : bindPlaceResolverToScope(resolver, scope, hostLog),
+    );
   });
 
   const discovered = await discoverManifests(_integrationDirs, fastify.log);

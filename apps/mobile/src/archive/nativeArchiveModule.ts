@@ -30,7 +30,8 @@ const instanceKeySchema = archiveSha256Schema;
 const rawPackageItemSchema = z
   .object({
     packageId: archivePackageIdSchema,
-    recordJson: z.string(),
+    recordJson: z.string().nullable(),
+    unreadable: z.boolean().optional(),
     readyBytes: safeInteger.max(MAX_ARCHIVE_BYTES).nullable(),
     partialBytes: safeInteger.max(MAX_ARCHIVE_BYTES).nullable(),
   })
@@ -42,13 +43,12 @@ const rawListSchema = z
   })
   .strict();
 
-const rawGetSchema = z
-  .object({
-    recordJson: z.string().nullable(),
-    readyBytes: safeInteger.max(MAX_ARCHIVE_BYTES).nullable(),
-    partialBytes: safeInteger.max(MAX_ARCHIVE_BYTES).nullable(),
-  })
-  .strict();
+const rawGetSchema = rawPackageItemSchema.omit({ packageId: true }).extend({
+  // Internal comparison key. Never send it to the WebView.
+  revision: archiveSha256Schema.optional(),
+});
+type RawEntry = z.infer<typeof rawGetSchema>;
+type Lookup = ArchiveRecordEntry | { record: null; readyBytes: null; partialBytes: null };
 
 const okSchema = z.object({ ok: z.literal(true) }).strict();
 const statSchema = z
@@ -73,8 +73,13 @@ interface NativeArchiveModule {
   isAvailableAsync(): Promise<boolean>;
   listPackagesAsync(instanceKey: string): Promise<unknown>;
   getPackageAsync(instanceKey: string, packageId: string): Promise<unknown>;
-  putPackageAsync(instanceKey: string, packageId: string, recordJson: string): Promise<unknown>;
-  deletePackageAsync(instanceKey: string, packageId: string): Promise<unknown>;
+  putPackageAsync(
+    instanceKey: string,
+    packageId: string,
+    recordJson: string,
+    revision?: string,
+  ): Promise<unknown>;
+  deletePackageAsync(instanceKey: string, packageId: string, revision?: string): Promise<unknown>;
   statArchiveAsync(instanceKey: string, packageId: string, stage: ArchiveStage): Promise<unknown>;
   readArchiveAsync(
     instanceKey: string,
@@ -82,25 +87,34 @@ interface NativeArchiveModule {
     stage: ArchiveStage,
     offset: number,
     length: number,
+    revision?: string,
   ): Promise<unknown>;
   appendArchiveAsync(
     instanceKey: string,
     packageId: string,
     base64Data: string,
     expectedByteLength: number,
+    revision?: string,
   ): Promise<unknown>;
-  truncateArchiveAsync(instanceKey: string, packageId: string, size: number): Promise<unknown>;
+  truncateArchiveAsync(
+    instanceKey: string,
+    packageId: string,
+    size: number,
+    revision?: string,
+  ): Promise<unknown>;
   finalizeArchiveAsync(
     instanceKey: string,
     packageId: string,
     expectedSha256: string,
     expectedByteLength: number,
+    revision?: string,
   ): Promise<unknown>;
   verifyArchiveAsync(
     instanceKey: string,
     packageId: string,
     expectedSha256: string,
     expectedByteLength: number,
+    revision?: string,
   ): Promise<unknown>;
   estimateStorageAsync(instanceKey: string): Promise<unknown>;
   readGlyphAsync(
@@ -132,16 +146,9 @@ export class NativeArchiveError extends Error {
 export interface NativeArchivePort {
   available(): Promise<boolean>;
   listPackages(instanceKey: string): Promise<ArchiveRecordEntry[]>;
-  getPackage(
-    instanceKey: string,
-    packageId: string,
-  ): Promise<{
-    record: ArchivePackageRecord | null;
-    readyBytes: number | null;
-    partialBytes: number | null;
-  }>;
-  putPackage(instanceKey: string, record: ArchivePackageRecord): Promise<void>;
-  deletePackage(instanceKey: string, packageId: string): Promise<void>;
+  getPackage(instanceKey: string, packageId: string): Promise<Lookup & { revision?: string }>;
+  putPackage(instanceKey: string, record: ArchivePackageRecord, revision?: string): Promise<void>;
+  deletePackage(instanceKey: string, packageId: string, revision?: string): Promise<void>;
   statArchive(
     instanceKey: string,
     packageId: string,
@@ -153,29 +160,34 @@ export interface NativeArchivePort {
     stage: ArchiveStage,
     offset: number,
     length: number,
+    revision?: string,
   ): Promise<ArchiveChunk>;
   appendArchive(
     instanceKey: string,
     packageId: string,
     data: string,
     byteLength: number,
+    revision?: string,
   ): Promise<{ byteLength: number }>;
   truncateArchive(
     instanceKey: string,
     packageId: string,
     size: number,
+    revision?: string,
   ): Promise<{ byteLength: number }>;
   finalizeArchive(
     instanceKey: string,
     packageId: string,
     expectedSha256: string,
     expectedByteLength: number,
+    revision?: string,
   ): Promise<{ byteLength: number; sha256: string }>;
   verifyArchive(
     instanceKey: string,
     packageId: string,
     expectedSha256: string,
     expectedByteLength: number,
+    revision?: string,
   ): Promise<{ ok: boolean; byteLength: number; reason?: ArchiveVerifyReason }>;
   estimateStorage(instanceKey: string): Promise<{ usage: number; available?: number }>;
   readGlyph(
@@ -210,16 +222,42 @@ export async function instanceArchiveKey(origin: string): Promise<string> {
   return lower;
 }
 
-function parseRecordJson(raw: string, expectedPackageId?: string): ArchivePackageRecord | null {
-  try {
-    const decoded = JSON.parse(raw) as unknown;
-    const parsed = archivePackageRecordSchema.safeParse(decoded);
-    if (!parsed.success) return null;
-    if (expectedPackageId && parsed.data.id !== expectedPackageId) return null;
-    return parsed.data;
-  } catch {
-    return null;
+function decodeEntry(
+  packageId: string,
+  { recordJson, unreadable, readyBytes, partialBytes }: RawEntry,
+): Lookup {
+  const measured = { readyBytes, partialBytes };
+  const damaged = { packageId, state: "unreadable" as const, ...measured };
+  if (unreadable) return damaged;
+  if (recordJson === null) {
+    return readyBytes === null && partialBytes === null
+      ? { record: null, readyBytes: null, partialBytes: null }
+      : { packageId, state: "orphaned", ...measured };
   }
+  try {
+    const decoded: unknown = JSON.parse(recordJson);
+    const parsed = archivePackageRecordSchema.safeParse(decoded);
+    if (parsed.success && parsed.data.id === packageId) return { record: parsed.data, ...measured };
+    const identity = z
+      .object({
+        id: archivePackageIdSchema,
+        manifest: z.object({
+          packageId: archivePackageIdSchema,
+          schemaVersion: z.number().int().positive(),
+        }),
+      })
+      .safeParse(decoded);
+    if (
+      identity.success &&
+      identity.data.id === packageId &&
+      identity.data.manifest.packageId === packageId &&
+      identity.data.manifest.schemaVersion !== 2
+    )
+      return { packageId, state: "unsupported", ...measured };
+  } catch {
+    // Invalid metadata still reserves its package ID and storage.
+  }
+  return damaged;
 }
 
 function requireValid<T>(schema: z.ZodType<T>, value: unknown): T {
@@ -273,13 +311,9 @@ export function createNativeArchivePort(injected?: NativeArchiveModule | null): 
       const raw = requireValid(rawListSchema, await invoke((m) => m.listPackagesAsync(key)));
       const entries: ArchiveRecordEntry[] = [];
       for (const item of raw.records) {
-        const record = parseRecordJson(item.recordJson, item.packageId);
-        if (!record) continue;
-        entries.push({
-          record,
-          readyBytes: item.readyBytes,
-          partialBytes: item.partialBytes,
-        });
+        const entry = decodeEntry(item.packageId, item);
+        if ("state" in entry || entry.record) entries.push(entry);
+        else throw new NativeArchiveError("invalid-data");
       }
       return entries;
     },
@@ -288,26 +322,22 @@ export function createNativeArchivePort(injected?: NativeArchiveModule | null): 
       const key = requireValid(instanceKeySchema, instanceKey);
       const id = requireValid(archivePackageIdSchema, packageId);
       const raw = requireValid(rawGetSchema, await invoke((m) => m.getPackageAsync(key, id)));
-      return {
-        record: raw.recordJson === null ? null : parseRecordJson(raw.recordJson, id),
-        readyBytes: raw.readyBytes,
-        partialBytes: raw.partialBytes,
-      };
+      return { ...decodeEntry(id, raw), revision: raw.revision };
     },
 
-    async putPackage(instanceKey, record) {
+    async putPackage(instanceKey, record, revision) {
       const key = requireValid(instanceKeySchema, instanceKey);
       const checked = requireValid(archivePackageRecordSchema, record);
       requireValid(
         okSchema,
-        await invoke((m) => m.putPackageAsync(key, checked.id, JSON.stringify(checked))),
+        await invoke((m) => m.putPackageAsync(key, checked.id, JSON.stringify(checked), revision)),
       );
     },
 
-    async deletePackage(instanceKey, packageId) {
+    async deletePackage(instanceKey, packageId, revision) {
       const key = requireValid(instanceKeySchema, instanceKey);
       const id = requireValid(archivePackageIdSchema, packageId);
-      requireValid(okSchema, await invoke((m) => m.deletePackageAsync(key, id)));
+      requireValid(okSchema, await invoke((m) => m.deletePackageAsync(key, id, revision)));
     },
 
     async statArchive(instanceKey, packageId, stage) {
@@ -320,7 +350,7 @@ export function createNativeArchivePort(injected?: NativeArchiveModule | null): 
       );
     },
 
-    async readArchive(instanceKey, packageId, stage, offset, length) {
+    async readArchive(instanceKey, packageId, stage, offset, length, revision) {
       const key = requireValid(instanceKeySchema, instanceKey);
       const id = requireValid(archivePackageIdSchema, packageId);
       const checkedStage = requireValid(archiveStageSchema, stage);
@@ -336,7 +366,7 @@ export function createNativeArchivePort(injected?: NativeArchiveModule | null): 
       }
       const chunk = requireValid(
         archiveChunkSchema,
-        await invoke((m) => m.readArchiveAsync(key, id, checkedStage, offset, length)),
+        await invoke((m) => m.readArchiveAsync(key, id, checkedStage, offset, length, revision)),
       );
       if (chunk.offset !== offset || chunk.byteLength > length) {
         throw new NativeArchiveError("invalid-data");
@@ -344,7 +374,7 @@ export function createNativeArchivePort(injected?: NativeArchiveModule | null): 
       return chunk;
     },
 
-    async appendArchive(instanceKey, packageId, data, byteLength) {
+    async appendArchive(instanceKey, packageId, data, byteLength, revision) {
       const key = requireValid(instanceKeySchema, instanceKey);
       const id = requireValid(archivePackageIdSchema, packageId);
       if (!Number.isSafeInteger(byteLength) || byteLength < 1 || byteLength > ARCHIVE_CHUNK_BYTES) {
@@ -352,11 +382,11 @@ export function createNativeArchivePort(injected?: NativeArchiveModule | null): 
       }
       return requireValid(
         writtenSchema,
-        await invoke((m) => m.appendArchiveAsync(key, id, data, byteLength)),
+        await invoke((m) => m.appendArchiveAsync(key, id, data, byteLength, revision)),
       );
     },
 
-    async truncateArchive(instanceKey, packageId, size) {
+    async truncateArchive(instanceKey, packageId, size, revision) {
       const key = requireValid(instanceKeySchema, instanceKey);
       const id = requireValid(archivePackageIdSchema, packageId);
       if (!Number.isSafeInteger(size) || size < 0 || size > MAX_ARCHIVE_BYTES) {
@@ -364,11 +394,11 @@ export function createNativeArchivePort(injected?: NativeArchiveModule | null): 
       }
       return requireValid(
         writtenSchema,
-        await invoke((m) => m.truncateArchiveAsync(key, id, size)),
+        await invoke((m) => m.truncateArchiveAsync(key, id, size, revision)),
       );
     },
 
-    async finalizeArchive(instanceKey, packageId, expectedSha256, expectedByteLength) {
+    async finalizeArchive(instanceKey, packageId, expectedSha256, expectedByteLength, revision) {
       const key = requireValid(instanceKeySchema, instanceKey);
       const id = requireValid(archivePackageIdSchema, packageId);
       const sha = requireValid(archiveSha256Schema, expectedSha256);
@@ -381,11 +411,11 @@ export function createNativeArchivePort(injected?: NativeArchiveModule | null): 
       }
       return requireValid(
         finalizedSchema,
-        await invoke((m) => m.finalizeArchiveAsync(key, id, sha, expectedByteLength)),
+        await invoke((m) => m.finalizeArchiveAsync(key, id, sha, expectedByteLength, revision)),
       );
     },
 
-    async verifyArchive(instanceKey, packageId, expectedSha256, expectedByteLength) {
+    async verifyArchive(instanceKey, packageId, expectedSha256, expectedByteLength, revision) {
       const key = requireValid(instanceKeySchema, instanceKey);
       const id = requireValid(archivePackageIdSchema, packageId);
       const sha = requireValid(archiveSha256Schema, expectedSha256);
@@ -398,7 +428,7 @@ export function createNativeArchivePort(injected?: NativeArchiveModule | null): 
       }
       return requireValid(
         verifiedSchema,
-        await invoke((m) => m.verifyArchiveAsync(key, id, sha, expectedByteLength)),
+        await invoke((m) => m.verifyArchiveAsync(key, id, sha, expectedByteLength, revision)),
       );
     },
 

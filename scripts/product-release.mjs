@@ -11,9 +11,12 @@ import {
   planProductRelease,
   productImageNames,
   sha256,
+  validatePublishedReadiness,
   validateReadiness,
   validInstant,
 } from "./product-release-plan.mjs";
+
+import { promotedManifest as makePromotion, upgradeHistory } from "./product-upgrades.mjs";
 
 const fixedAssets = [
   "candidate.json",
@@ -109,17 +112,6 @@ function promotedAssetsFor(manifest, notes, launcher) {
     .map((name) => `${sha256(assets[name])}  ${name}\n`)
     .join("");
   return assets;
-}
-function buildPromotedManifest(sourceManifest, targetTag, targetVersion, createdAt) {
-  return {
-    ...structuredClone(sourceManifest),
-    release: targetTag,
-    createdAt,
-    product: {
-      ...structuredClone(sourceManifest.product),
-      version: targetVersion,
-    },
-  };
 }
 async function advanceChannel(label, read, advance, targetTag, manifestDigest) {
   const current = await read();
@@ -470,12 +462,25 @@ export async function promoteProductRelease({ from, version }, ports) {
       candidate.notesSha256 === sourceManifest.product.notesSha256,
     "Source release notes mismatch",
   );
-  validateReadiness(
+  validatePublishedReadiness(
     JSON.parse(assets["readiness.json"] ?? "null"),
     candidate,
     sourceManifestDigest,
   );
 
+  const publishedSources = await ports.publishedHistory(targetTag);
+  assert(
+    publishedSources.some(
+      (entry) => canonicalCandidate(entry) === canonicalCandidate(sourceManifest),
+    ),
+    "Missing published promotion source",
+  );
+  const history = upgradeHistory(
+    publishedSources,
+    targetVersion,
+    sourceManifest.product.upgradeOrigins,
+    sourceManifest,
+  );
   const existingTarget = await ports.draft(targetTag);
   const published = existingTarget && !existingTarget.draft;
   const stagedManifest = existingTarget?.assets["release-manifest.json"];
@@ -502,12 +507,7 @@ export async function promoteProductRelease({ from, version }, ports) {
       validInstant(frozen?.createdAt) && frozen.createdAt !== sourceManifest.createdAt,
       "Invalid promotion timestamp",
     );
-    promotedManifest = buildPromotedManifest(
-      sourceManifest,
-      targetTag,
-      targetVersion,
-      frozen.createdAt,
-    );
+    promotedManifest = makePromotion(sourceManifest, targetVersion, frozen.createdAt, history);
     assert(
       canonicalCandidate(frozen) === canonicalCandidate(promotedManifest) &&
         (stagedManifest === undefined ||
@@ -519,7 +519,7 @@ export async function promoteProductRelease({ from, version }, ports) {
     if (createdAt === sourceManifest.createdAt) {
       createdAt = new Date(Date.parse(createdAt) + 1).toISOString();
     }
-    promotedManifest = buildPromotedManifest(sourceManifest, targetTag, targetVersion, createdAt);
+    promotedManifest = makePromotion(sourceManifest, targetVersion, createdAt, history);
   }
 
   const expectedAssets = promotedAssetsFor(

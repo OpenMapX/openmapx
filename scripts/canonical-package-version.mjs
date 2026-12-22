@@ -107,7 +107,7 @@ export function generatePackageVersions({ cwd, before, packages }) {
   });
   if (result.error || result.status !== 0)
     throw new Error(
-      `Canonical Changesets replay failed: ${result.error?.message ?? result.stderr ?? result.stdout}`,
+      `Canonical Changesets replay failed: ${result.error?.message || result.stderr || result.stdout}`,
     );
   for (const item of packages.filter((item) => item.versionedSchemas)) {
     const previous = before.json(`${item.directory}/package.json`).version;

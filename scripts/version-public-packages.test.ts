@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { checkVersionTie } from "./api-report.mjs";
+import { versionFileAllowed } from "./canonical-package-version.mjs";
 
 const roots: string[] = [];
 const script = resolve(import.meta.dirname, "version-public-packages.mjs");
@@ -169,4 +171,79 @@ describe("installed canonical public version preparation", () => {
     expect(result.stdout).toMatch(/pending=1/);
     expect(f.git("status", "--porcelain")).toBe("");
   });
+});
+
+describe("SDK release boundary", () => {
+  // Exercise the real four package manifests with the installed Changesets CLI.
+  // Never run version in the source checkout or consume its pending notes.
+  const source = (path: string) =>
+    JSON.parse(readFileSync(resolve(import.meta.dirname, "..", path), "utf8"));
+  const ledger = source("scripts/public-packages.json");
+  const sdk = "packages/integration-sdk/package.json";
+  const editorSchema = "packages/extension-contracts/schemas/artifact.json";
+  const config = ".changeset/config.json";
+  const privateInputs = [
+    "air-quality",
+    "core",
+    "integration-framework",
+    "mobility-core",
+    "place-ids",
+    "provider-kit",
+  ];
+  function replay(ignored: boolean, runtimeLink = false) {
+    const f = fixture();
+    f.write("scripts/public-packages.json", ledger);
+    f.write(editorSchema, source(editorSchema));
+    for (const { directory } of ledger.packages) {
+      const file = `${directory}/package.json`;
+      // Replaying the same transition must work after subsequent releases.
+      f.write(file, { ...source(file), version: directory.endsWith("-sdk") ? "1.0.0" : "0.1.0" });
+    }
+    for (const name of privateInputs) {
+      const file = `packages/${name}/package.json`;
+      const { name: id, version, private: internal } = source(file);
+      expect(internal).toBe(true);
+      f.write(file, { name: id, version, private: internal });
+    }
+    if (!ignored) f.write(config, { ...source(config), ignore: [] });
+    if (runtimeLink) {
+      const backend = f.json(sdk);
+      backend.dependencies["@openmapx/provider-kit"] = "workspace:^";
+      delete backend.devDependencies["@openmapx/provider-kit"];
+      f.write(sdk, backend);
+    }
+    f.note("@openmapx/extension-contracts", "minor");
+    f.note("@openmapx/extension-cli", "patch", "cli");
+    f.commit();
+    return f;
+  }
+  it("rejects a remaining private runtime dependency after the ignore list is removed", () => {
+    const f = replay(false, true);
+    const result = f.run();
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/provider-kit/);
+  });
+  it.each([true, false])(
+    "preserves independent numbering with initial SDK ignores %s",
+    (ignored) => {
+      const f = replay(ignored);
+      const result = f.run();
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+      expect(f.json("packages/extension-contracts/package.json").version).toBe("0.2.0");
+      // Editor schema identifiers follow the protocol. A package version PR
+      // must be unable to rewrite them.
+      expect(f.json(editorSchema)).toEqual(source(editorSchema));
+      expect(versionFileAllowed(ledger.packages, editorSchema)).toBeFalsy();
+      expect(f.json("packages/extension-cli/package.json").version).toBe("0.1.1");
+      for (const directory of ["integration-sdk", "web-sdk"]) {
+        const file = `packages/${directory}/package.json`;
+        expect(f.json(file).version).toBe(ignored ? "1.0.0" : "1.0.1");
+        expect(
+          checkVersionTie({ packageVersion: f.json(file).version, constant: "1.0" }),
+        ).toBeNull();
+        expect(f.json(file).dependencies["@openmapx/extension-contracts"]).toBe("workspace:^");
+      }
+      expect(f.git("diff", "--name-only", "--", "pnpm-lock.yaml", config)).toBe("");
+    },
+  );
 });

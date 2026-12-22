@@ -11,8 +11,10 @@ import {
   useImportPlaces,
   useIsSaved,
   useLabeledPlaces,
+  useSavedJourneys,
   useSavedListPlaces,
   useSavedLists,
+  useSaveJourney,
 } from "../useSavedPlaces";
 
 const list = (id = "0193e4a0-0000-7000-8000-000000000001") => ({
@@ -50,6 +52,48 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 describe("saved query acquisition", () => {
+  it.each([200, 409])(
+    "guards unavailable removal and refreshes the same owner's list on %s",
+    async (status) => {
+      const id = place.id;
+      const unsupported = { id, state: "unsupported" as const };
+      const initial = { journeys: [], unavailable: [unsupported], totalCount: 1 };
+      const refreshed = { journeys: [], unavailable: [], totalCount: 0 };
+      const writes: string[] = [];
+      vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+        expect(new Headers(init.headers).get("x-openmapx-expected-user")).toBe("u1");
+        if (init.method === "DELETE") {
+          writes.push(new URL(input).pathname);
+          return Response.json(
+            status === 200
+              ? { ok: true }
+              : { error: "Refresh", code: "SAVED_JOURNEY_STATE_CHANGED" },
+            { status },
+          );
+        }
+        return Response.json(writes.length ? refreshed : initial);
+      });
+      const client = createTestQueryClient();
+      const { result, unmount } = renderHook(
+        () => ({ trips: useSavedJourneys(), write: useSaveJourney() }),
+        { wrapper: createQueryWrapper(client) },
+      );
+      try {
+        await waitFor(() => expect(result.current.trips.data).toEqual(initial));
+        await act(async () => {
+          const write = result.current.write.mutateAsync(unsupported);
+          if (status === 409) await expect(write).rejects.toMatchObject({ status: 409 });
+          else await expect(write).resolves.toEqual({ ok: true });
+        });
+        expect(writes).toEqual([`/api/saved/journeys/${id}/unavailable/unsupported`]);
+        await waitFor(() => expect(result.current.trips.data).toEqual(refreshed));
+      } finally {
+        unmount();
+        client.clear();
+      }
+    },
+  );
+
   it("keeps another cookie owner's lists out of the signed-in cache", async () => {
     vi.stubGlobal("fetch", async (_input: string, init: RequestInit) => {
       const owner = new Headers(init.headers).get("x-openmapx-expected-user");

@@ -10,7 +10,6 @@ import {
   type TravelMode,
 } from "@openmapx/core";
 import { coverageAreaOfPoints } from "@openmapx/core/coverage";
-import { getOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
 import {
   type ContributingRecord,
   captureCacheWriter,
@@ -22,6 +21,7 @@ import {
   scalarQueries,
 } from "@openmapx/integration-framework";
 import type { DirectionsResult } from "@openmapx/provider-kit/routing";
+import { managedValhallaEndpoint, prepareRoutingCoverage } from "./active-coverage.js";
 import {
   applyClosureExclusions,
   hashKey,
@@ -452,28 +452,58 @@ export function setup(ctx: HostIntegrationContext): void {
       );
       const hosted = candidates.find((e) => e.hostedMode);
       const locals = candidates.filter((e) => !e.hostedMode);
+      const deadline = AbortSignal.timeout(45_000);
+      const signal = req.signal ? AbortSignal.any([req.signal, deadline]) : deadline;
+      const selection = () =>
+        JSON.stringify([
+          ctx.getProviderOrderFingerprint("routing"),
+          waypoints,
+          travelMode,
+          routingOptions,
+          getRoutingProviders(travelMode, { requireTimeAware, directions: true }).map((entry) => [
+            entry.integrationId,
+            entry.provider.id,
+            entry.hostedMode,
+            managedValhallaEndpoint(entry),
+          ]),
+        ]);
+      const coverage = await prepareRoutingCoverage(
+        hosted?.hostedMode === "primary" ? [] : locals,
+        signal,
+        selection,
+      );
       const { chain: resolvedChain, ttl } = directionsChain(
         ctx,
-        locals,
+        coverage.candidates,
         waypoints,
         conditionResponse || !!hosted,
         closureRefTime,
       );
-      const deadline = AbortSignal.timeout(45_000);
-      const signal = req.signal ? AbortSignal.any([req.signal, deadline]) : deadline;
+      // Local and hosted Valhalla share an integration ID. Track the reason
+      // for each answer separately, including replans that may be discarded.
+      const graphDependent = new WeakSet<DirectionsResult>();
+      const capture = (raw: DirectionsResult, served: ResolvedProvider, geographic = false) => {
+        const result = captureRoutingResult(raw, served);
+        if (served.observation || geographic) graphDependent.add(result);
+        return result;
+      };
       const planWith = async (chain: typeof resolvedChain, options: RoutingOptions) => {
         let lastErr: unknown;
-        let outage = chain.length > 0;
+        let outage = chain.length > 0 && chain.length === locals.length;
+        let gap = outage && chain.every((e) => e.partial && e.observation);
         const mode = hosted?.hostedMode;
-        const callHosted = async () => {
+        const callHosted = async (geographic = false) => {
           signal.throwIfAborted();
           if (!hosted) throw new Error("Hosted routing unavailable");
+          const beforeDispatch = (active: AbortSignal) => coverage.check(active, geographic);
+          await beforeDispatch(signal);
           const result = await hosted.provider.getRoute(waypoints, travelMode, {
+            beforeDispatch,
             ...options,
             signal,
           } as RoutingOptions);
-          signal.throwIfAborted();
-          return captureRoutingResult(result, hosted);
+          await beforeDispatch(signal);
+          return capture(result, hosted, geographic);
         };
         if (mode === "primary") return callHosted();
         let partial: DirectionsResult | undefined;
@@ -496,11 +526,11 @@ export function setup(ctx: HostIntegrationContext): void {
             );
             signal.throwIfAborted();
             if (resolved.partial) {
-              partial ??= captureRoutingResult(r, resolved);
+              partial ??= capture(r, resolved);
               outage = false;
               continue;
             }
-            return captureRoutingResult(r, resolved);
+            return capture(r, resolved);
           } catch (err) {
             ctx.metricsRecorder?.recordProviderCall(
               { providerId: resolved.integrationId, method: "getRoute", outcome: "error" },
@@ -511,20 +541,12 @@ export function setup(ctx: HostIntegrationContext): void {
               if (partial) return partial;
               throw routingChainError(lastErr, err);
             }
+            gap = false;
             outage &&= isRoutingOutage(err);
             lastErr = routingChainError(lastErr, err);
             ctx.log.warn(`Routing engine ${resolved.integrationId} failed`);
           }
         }
-        // Only a fresh applied boundary can authorize a geographic transfer.
-        // Removal, missing coverage, unsupported options and generic errors cannot.
-        const state = getOsmQueryEngineState();
-        const gap =
-          chain.length > 0 &&
-          chain.length === locals.length &&
-          chain.every((e) => e.partial) &&
-          state.selectionVerified &&
-          (state.coverageExpiresAt ?? 0) > Date.now();
         if (
           !request.provider &&
           chain === resolvedChain &&
@@ -532,7 +554,7 @@ export function setup(ctx: HostIntegrationContext): void {
             (gap && (mode === "coverage" || mode === "coverage-and-outage")))
         ) {
           try {
-            return await callHosted();
+            return await callHosted(gap);
           } catch (error) {
             signal.throwIfAborted();
             if (!partial) throw error;
@@ -579,6 +601,7 @@ export function setup(ctx: HostIntegrationContext): void {
             result.roadConditionImpact,
             planned.outcome,
           );
+        if (coverage.observed || hosted) await coverage.check(signal, graphDependent.has(result));
         reply.header("Cache-Control", "no-store");
         recordRoutingRequest(ctx, {
           providerId: result.provider ?? "unknown",

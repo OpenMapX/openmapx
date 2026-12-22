@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it, onTestFinished } from "vitest";
+import { bundledWorkspaceInputs } from "./check-release-information.mjs";
 import { transformPackedManifest } from "./pack-manifest.mjs";
 
 const LEDGER = new Set(["@openmapx/extension-contracts", "@openmapx/integration-sdk"]);
@@ -50,7 +51,6 @@ it("drops private workspace packages from the dependencies a consumer installs",
   expect(transformPackedManifest(manifest, LEDGER)).toEqual({
     name: "@openmapx/integration-sdk",
     dependencies: { "@openmapx/extension-contracts": "workspace:^", zod: "^4.6.7" },
-    devDependencies: { "@openmapx/core": "workspace:^" },
   });
   expect(manifest.dependencies["@openmapx/core"]).toBe("workspace:^");
 });
@@ -176,3 +176,30 @@ it.each(["SIGINT", "SIGTERM"] as const)(
     expect(existsSync(join(dir, "package.json.prepack"))).toBe(false);
   },
 );
+
+it("tracks private SDK inputs in the bundling ledger without shipping private links", () => {
+  const directory = "packages/integration-sdk";
+  const source = JSON.parse(
+    readFileSync(resolve(import.meta.dirname, "..", directory, "package.json"), "utf8"),
+  );
+  const { packages } = JSON.parse(
+    readFileSync(resolve(import.meta.dirname, "public-packages.json"), "utf8"),
+  );
+  const privateInputs = [
+    "air-quality",
+    "core",
+    "integration-framework",
+    "mobility-core",
+    "place-ids",
+    "provider-kit",
+  ].map((name) => `@openmapx/${name}`);
+  expect(
+    bundledWorkspaceInputs(packages, directory, {
+      devDependencies: Object.fromEntries(privateInputs.map((name) => [name, "workspace:^"])),
+    }),
+  ).toEqual(privateInputs);
+  expect(bundledWorkspaceInputs(packages, directory, source)).toEqual(privateInputs);
+  expect(Object.keys(source.dependencies)).toEqual(["@openmapx/extension-contracts", "zod"]);
+  const packed = transformPackedManifest(source, LEDGER);
+  for (const name of privateInputs) expect(JSON.stringify(packed)).not.toContain(name);
+});

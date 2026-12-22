@@ -20,6 +20,7 @@ export const ARCHIVE_ERROR_CODES = [
   "checksum-mismatch",
   "size-mismatch",
   "quota-exceeded",
+  "archive-limit",
   "io-error",
   "unavailable",
 ] as const;
@@ -77,13 +78,24 @@ export const archivePackageRecordSchema = z
 
 export type ArchivePackageRecord = z.infer<typeof archivePackageRecordSchema>;
 
-export const archiveRecordEntrySchema = z
-  .object({
-    record: archivePackageRecordSchema,
-    readyBytes: safeInteger.max(MAX_ARCHIVE_BYTES).nullable(),
-    partialBytes: safeInteger.max(MAX_ARCHIVE_BYTES).nullable(),
-  })
-  .strict();
+const measuredBytes = safeInteger.max(MAX_ARCHIVE_BYTES).nullable();
+
+export const archiveUnavailableSchema = z.strictObject({
+  packageId: archivePackageIdSchema,
+  state: z.enum(["unsupported", "unreadable", "orphaned"]),
+  readyBytes: measuredBytes,
+  partialBytes: measuredBytes,
+});
+
+export type ArchiveUnavailable = z.infer<typeof archiveUnavailableSchema>;
+
+export const archiveStoredSchema = z.strictObject({
+  record: archivePackageRecordSchema,
+  readyBytes: measuredBytes,
+  partialBytes: measuredBytes,
+});
+
+export const archiveRecordEntrySchema = z.union([archiveStoredSchema, archiveUnavailableSchema]);
 
 export type ArchiveRecordEntry = z.infer<typeof archiveRecordEntrySchema>;
 

@@ -1,3 +1,4 @@
+import { releaseHistorySchema } from "./release-history";
 import {
   DEFAULT_RELEASE_MANIFEST_REPOSITORY,
   imagePrefixOf,
@@ -124,6 +125,13 @@ export function validateResolvedSelection(
       manifest.release !== `v${manifest.product.version}`)
   )
     throw new Error("Stable channel requires a stable named product release");
+  if (manifest.product || PRODUCT_VERSION_PATTERN.test(manifest.release)) {
+    if (
+      manifest.release !== `v${manifest.product?.version}` ||
+      !releaseHistorySchema.safeParse(manifest.product).success
+    )
+      throw new Error("Missing or invalid named product upgrade history");
+  }
 }
 
 /**
@@ -152,8 +160,8 @@ export class ReleaseStateEpochError extends Error {
 export type ReleaseProducer = Readonly<Record<string, unknown>>;
 /** Display metadata: how each image was built. Nothing is authorised from it. */
 export type ReleaseBuildMetadata = Readonly<Record<string, unknown>>;
-/** A named product release. Only its version is read: a version selection must
- * match it. The rest is display metadata. */
+/** Stored pre-beta manifests remain readable for recovery. New selections
+ * additionally require the complete upgrade history, including digest pins. */
 export interface ProductReleaseMetadata {
   readonly version: string;
   readonly [field: string]: unknown;
@@ -301,6 +309,20 @@ export function parseReleaseManifest(
   )
     throw new Error("Release manifest upgradeFloor must be an object");
   const product = candidate.product as ProductReleaseMetadata | undefined;
+  if (!product && PRODUCT_VERSION_PATTERN.test(candidate.release as string))
+    throw new Error("Named release is missing product metadata");
+  if (
+    product &&
+    [
+      "upgradeOrigins",
+      "upgradeHistory",
+      "promotedFrom",
+      "migrationLockSha256",
+      "migrationCount",
+    ].some((key) => key in product) &&
+    !releaseHistorySchema.safeParse(product).success
+  )
+    throw new Error("Invalid product upgrade history");
   if (product && candidate.release !== `v${product.version}`)
     throw new Error("Release product version does not match the release id");
   return {

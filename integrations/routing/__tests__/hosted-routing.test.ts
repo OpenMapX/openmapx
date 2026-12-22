@@ -1,4 +1,7 @@
-import { setOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
+import {
+  getOsmQueryEngineState,
+  setOsmQueryEngineState,
+} from "@openmapx/core/utils/osm-query-state";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   createDirectionsResult,
@@ -86,7 +89,7 @@ it("stops a transfer after caller cancellation", async () => {
   await request(controller.signal);
   expect(hosted).not.toHaveBeenCalled();
 });
-it("requires a fresh geographic gap to authorize a coverage transfer", async () => {
+it("rejects even fresh OSM input inventory as proof of the OSRM graph", async () => {
   const { hosted, request } = environment("coverage", true);
   const state = { selectionVerified: true, allowPublicOverpass: false, engines: [] };
   setOsmQueryEngineState({ ...state, coverageExpiresAt: 0 });
@@ -94,5 +97,156 @@ it("requires a fresh geographic gap to authorize a coverage transfer", async () 
   expect(hosted).not.toHaveBeenCalled();
   setOsmQueryEngineState({ ...state, coverageExpiresAt: Date.now() + 60_000 });
   await request();
-  expect(hosted).toHaveBeenCalledOnce();
+  expect(hosted).not.toHaveBeenCalled();
+});
+
+function managed(mode: string, mixed = false) {
+  const calls: string[] = [];
+  let generation = "first";
+  const expected = {
+    state: "verified" as const,
+    serviceId: "valhalla" as const,
+    polygons: [area],
+    artifactDigest: "a".repeat(64),
+    boundaryDigest: "b".repeat(64),
+    generation,
+    expiresAt: Date.now() + 60_000,
+  };
+  const confirm = vi.fn(async () => generation === expected.generation);
+  const local = vi.fn(async () => {
+    calls.push("local");
+    return createDirectionsResult();
+  });
+  const hosted = vi.fn(async () => {
+    calls.push("hosted");
+    return createDirectionsResult();
+  });
+  setOsmQueryEngineState({
+    selectionVerified: true,
+    allowPublicOverpass: false,
+    engines: [],
+    coverageExpiresAt: Date.now() + 60_000,
+    observeCoverage: async () => expected,
+    confirmServingGeneration: confirm,
+  });
+  const ctx = createRoutingHandlerEnvironment({
+    routingProviders: [
+      {
+        integrationId: "routing-valhalla",
+        providerId: "valhalla",
+        managedValhallaEndpoint: "http://openmapx-valhalla:8002",
+        overpassChMode: mode,
+        getRoute: local,
+      },
+      ...(mixed ? [{ integrationId: "routing-osrm", providerId: "osrm", getRoute: local }] : []),
+      {
+        integrationId: "routing-valhalla",
+        providerId: "overpass-ch-routing",
+        getRoute: hosted,
+        overpassChMode: mode,
+      },
+    ],
+  });
+  return {
+    calls,
+    local,
+    hosted,
+    confirm,
+    change: () => {
+      generation = "second";
+    },
+    request: async (waypoints: string, provider?: string) => {
+      const reply = createRoutingTestReply();
+      await ctx.getHandler("/directions")(
+        { query: { waypoints, mode: "driving", ...(provider && { provider }) } },
+        reply,
+      );
+      return reply;
+    },
+  };
+}
+it.each([
+  ["0.2,0.2;0.4,0.4", ["local"]],
+  ["2,2;0.4,0.4", ["local", "hosted"]],
+  ["0.2,0.2;2,2;0.4,0.4", ["local", "hosted"]],
+  ["0.2,0.2;2,2", ["local", "hosted"]],
+  ["2,2;3,3", ["hosted"]],
+] as const)("checks every stop on %s against the serving graph", async (waypoints, expected) => {
+  const { request, calls } = managed("coverage");
+  await request(waypoints);
+  expect(calls).toEqual(expected);
+});
+it("an applicable unconfirmed OSRM still receives the request locally", async () => {
+  const { request, calls } = managed("coverage", true);
+  await request("2,2;3,3");
+  expect(calls).toEqual(["local"]);
+});
+it("delivers an OSRM answer when the previously observed Valhalla goes down", async () => {
+  const { request, hosted, local, confirm } = managed("coverage", true);
+  local.mockRejectedValueOnce(new DOMException("deadline", "TimeoutError"));
+  confirm.mockResolvedValue(false);
+  const reply = await request("0.2,0.2;0.4,0.4");
+  expect(reply.code).toBe(200);
+  expect(reply.body).toMatchObject({ provider: "routing-osrm" });
+  expect(hosted).not.toHaveBeenCalled();
+});
+it.each(["outage", "coverage-and-outage"])(
+  "delivers an approved %s answer when the failed graph cannot be probed",
+  async (mode) => {
+    const { request, hosted, local, confirm } = managed(mode);
+    local.mockRejectedValueOnce(Object.assign(Error("down"), { status: 503 }));
+    confirm.mockResolvedValue(false);
+    const reply = await request("0.2,0.2;0.4,0.4");
+    expect(reply.code).toBe(200);
+    expect(hosted).toHaveBeenCalledOnce();
+  },
+);
+it("keeps a confirmed graph across a refresh of the staged inventory", async () => {
+  const { request, local, confirm } = managed("coverage");
+  local.mockImplementationOnce(async () => {
+    setOsmQueryEngineState({ ...getOsmQueryEngineState(), extractCoverage: [area] });
+    return createDirectionsResult();
+  });
+  expect((await request("0.2,0.2;0.4,0.4")).code).toBe(200);
+  expect(confirm).toHaveBeenCalledOnce();
+});
+it.each([{ selectionVerified: false }, { policyRevision: () => "changed" }])(
+  "blocks a transfer if a refresh changes selection or permission (%o)",
+  async (change) => {
+    const { request, local, hosted } = managed("coverage");
+    local.mockImplementationOnce(async () => {
+      setOsmQueryEngineState({ ...getOsmQueryEngineState(), ...change });
+      return createDirectionsResult();
+    });
+    expect((await request("0.2,0.2;2,2")).code).not.toBe(200);
+    expect(hosted).not.toHaveBeenCalled();
+  },
+);
+it.each(["0.2,0.2;2,2", "0.2,0.2;0.4,0.4"])(
+  "does not deliver a stale local answer or dispatch after activation during %s",
+  async (points) => {
+    const { request, calls, local, change } = managed("coverage");
+    local.mockImplementationOnce(async () => {
+      calls.push("local");
+      change();
+      return createDirectionsResult();
+    });
+    expect((await request(points)).code).not.toBe(200);
+    expect(calls).toEqual(["local"]);
+  },
+);
+it("discards a hosted result returned after an activation", async () => {
+  const { request, hosted, change } = managed("coverage-and-outage");
+  hosted.mockImplementationOnce(async () => {
+    change();
+    return createDirectionsResult();
+  });
+  expect((await request("2,2;3,3")).code).not.toBe(200);
+});
+it("cannot promote a pinned or denied local call", async () => {
+  const { request, calls, local } = managed("coverage");
+  await request("0.2,0.2;2,2", "routing-valhalla");
+  local.mockRejectedValueOnce(Object.assign(Error("denied"), { status: 403 }));
+  await request("0.2,0.2;2,2");
+  expect(calls).toEqual(["local"]);
 });

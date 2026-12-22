@@ -698,6 +698,44 @@ describe("archive contract", () => {
     updatedAt: NOW,
   };
 
+  it("keeps unavailable archive metadata closed and distinguishable from absence", () => {
+    for (const state of ["unsupported", "unreadable", "orphaned"]) {
+      const entry = { state, packageId, readyBytes: 123456, partialBytes: null };
+      for (const [type, payload] of [
+        ["archive.record", { ...entry, forMessageId: "w1" }],
+        ["archive.listed", { records: [entry], forMessageId: "w1" }],
+        ["archive.delete", { packageId, unavailable: entry }],
+      ] as const) {
+        expect(parse(message({ type, payload })).ok, type).toBe(true);
+      }
+      for (const extra of [
+        { recordJson: "{}" },
+        { path: "/tmp" },
+        { packageId: "../x" },
+        { partialBytes: -1 },
+        { state: "deleted" },
+        { record: null },
+      ]) {
+        expect(
+          parse(
+            message({
+              type: "archive.record",
+              payload: { ...entry, ...extra, forMessageId: "w1" },
+            }),
+          ).ok,
+        ).toBe(false);
+      }
+    }
+    expect(
+      parse(
+        message({
+          type: "archive.record",
+          payload: { record: null, readyBytes: 3, partialBytes: null, forMessageId: "w1" },
+        }),
+      ).ok,
+    ).toBe(false);
+  });
+
   it("round-trips archive commands and replies", () => {
     const pairs: Array<[string, Record<string, unknown>]> = [
       ["archive.list", {}],

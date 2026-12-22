@@ -105,14 +105,44 @@ export async function aggregateRoadConditions(
   bbox: BBox,
   opts?: RoadConditionsQuery,
   excluded?: ReadonlySet<string>,
-): Promise<RoadConditionEvent[]> {
+) {
+  return (await roadConditionResult(ctx, bbox, opts, excluded)).items;
+}
+
+function result<T>(
+  items: T[],
+  asked: number,
+  failed: boolean,
+  filtered: boolean,
+  contributors: readonly unknown[],
+) {
+  const outcome = !asked
+    ? "outside-coverage"
+    : items.length
+      ? failed || filtered
+        ? "partial"
+        : "ok"
+      : failed
+        ? "unavailable"
+        : filtered
+          ? "policy"
+          : "empty";
+  return { items, outcome, contributors } as const;
+}
+
+export async function roadConditionResult(
+  ctx: HostIntegrationContext,
+  bbox: BBox,
+  opts?: RoadConditionsQuery,
+  excluded?: ReadonlySet<string>,
+) {
   const acquisitions = collectOrderedProviders<RoadConditionsProvider>(
     ctx,
     "road-conditions",
   ).filter(({ provider }) => coversBbox(provider.coverage, bbox));
   const providers = acquisitions.map(({ provider }) => provider);
   const disallowed = new Set([
-    ...(excluded ?? (await ctx.getDisallowedSourceIds?.()) ?? []),
+    ...(excluded ?? (await roadConditionsPolicy(ctx)).excluded),
     ...(opts?.excludedSourceIds ?? []),
   ]);
   const providerOptions = disallowed.size ? { ...opts, excludedSourceIds: [...disallowed] } : opts;
@@ -158,12 +188,19 @@ export async function aggregateRoadConditions(
   // applying them again here is what guarantees
   // the semantics for third-party providers that ignore `opts` entirely.
   const now = Date.now();
-  return dedupeRoadConditionEvents(allowed).filter(
+  const items = dedupeRoadConditionEvents(allowed).filter(
     (e) =>
       matchesClassification(e, opts) &&
       (opts?.minSeverity == null ||
         SEVERITY_RANK[e.severity.label] >= SEVERITY_RANK[opts.minSeverity]) &&
       (opts?.horizonDays == null || withinHorizon(e, opts.horizonDays, now)),
+  );
+  return result(
+    items,
+    providers.length,
+    settled.some((r) => r.status === "rejected"),
+    allowed.length < merged.length,
+    items.flatMap((e) => e.contributors ?? []),
   );
 }
 
@@ -186,7 +223,10 @@ function matchesClassification(e: RoadConditionEvent, opts?: RoadConditionsQuery
 export async function roadConditionsPolicy(ctx: HostIntegrationContext) {
   const snapshot = await ctx.getRoadConditionsPolicySnapshot?.();
   if (snapshot)
-    return { revision: snapshot.revision, excluded: new Set(snapshot.disallowedSourceIds) };
+    return {
+      revision: snapshot.revision + (snapshot.displayRevision ?? ""),
+      excluded: new Set(snapshot.disallowedDataSourceIds ?? snapshot.disallowedSourceIds),
+    };
   const excluded = (await ctx.getDisallowedSourceIds?.()) ?? new Set<string>();
   return { revision: JSON.stringify([...excluded].sort()), excluded };
 }
@@ -205,7 +245,15 @@ export async function aggregateRoadFlow(
   bbox: BBox,
   opts: RoadFlowQuery | undefined,
   disallowed: ReadonlySet<string>,
-): Promise<RoadFlowSegmentWithProvider[]> {
+) {
+  return (await roadFlowResult(ctx, bbox, opts, disallowed)).items;
+}
+export async function roadFlowResult(
+  ctx: HostIntegrationContext,
+  bbox: BBox,
+  opts: RoadFlowQuery | undefined,
+  disallowed: ReadonlySet<string>,
+) {
   const providers = collectProviders(ctx).filter(
     (p): p is FlowCapableProvider =>
       coversBbox(p.coverage, bbox) && typeof p.getFlow === "function",
@@ -223,13 +271,21 @@ export async function aggregateRoadFlow(
   }
   rejectWhenEveryProviderFailed(settled, "road flow");
 
-  return disallowed.size > 0
-    ? merged.filter(
-        (s) =>
-          (!s.source || !disallowed.has(s.source)) &&
-          !Object.values(s.fieldContributors ?? {}).some((credits) =>
-            credits.some(({ sourceId }) => disallowed.has(sourceId)),
-          ),
-      )
-    : merged;
+  const items =
+    disallowed.size > 0
+      ? merged.filter(
+          (s) =>
+            (!s.source || !disallowed.has(s.source)) &&
+            !Object.values(s.fieldContributors ?? {}).some((credits) =>
+              credits.some(({ sourceId }) => disallowed.has(sourceId)),
+            ),
+        )
+      : merged;
+  return result(
+    items,
+    providers.length,
+    settled.some((r) => r.status === "rejected"),
+    items.length < merged.length,
+    items.flatMap((item) => Object.values(item.fieldContributors ?? {}).flat()),
+  );
 }

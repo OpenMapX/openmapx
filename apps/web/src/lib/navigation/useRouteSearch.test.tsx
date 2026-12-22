@@ -158,7 +158,12 @@ describe("useRouteSearch route index ownership", () => {
       waypoints: [
         expect.anything(),
         passed,
-        { label: "A", lng: 0.0021, place: { placeId: "osm:node/2", routingEntrance: [0.0021, 0] } },
+        {
+          label: "A",
+          lng: 0.001,
+          lat: 0.0002,
+          place: { placeId: "osm:node/2", routingEntrance: [0.0021, 0] },
+        },
         final,
       ],
       schedules: [null, null, null, { dwellSeconds: 120 }],

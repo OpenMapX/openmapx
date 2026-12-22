@@ -9,7 +9,16 @@ import { callArg } from "../../test/mock-calls";
 
 vi.mock("../../integration-host", () => ({
   getAllIntegrations: () => [
-    { manifest: { dataSources: [{ sourceId: "limited", dataUseClass: "restricted" }] } },
+    {
+      enabled: true,
+      manifest: {
+        dataSources: [
+          { sourceId: "limited", dataUseClass: "restricted" },
+          { sourceId: "gtfs", dataUseClass: "restricted" },
+          { sourceId: "openstreetmap", dataUseClass: "attribution" },
+        ],
+      },
+    },
   ],
 }));
 
@@ -43,6 +52,10 @@ const PLACE_ROW = {
   lng: 13.4,
   placeId: "osm:node/123",
   note: "good",
+  fieldContributors: {
+    name: [{ sourceId: "openstreetmap", name: "OSM" }],
+    address: [{ sourceId: "openstreetmap", name: "OSM" }],
+  },
   sortOrder: 0,
   createdAt: new Date(),
 };
@@ -73,6 +86,21 @@ const transitRoute = {
     },
   ],
 };
+function projectedRoute(route: typeof timedDrive | typeof transitRoute | typeof ROUTE_PAYLOAD) {
+  return {
+    ...route,
+    waypoints: [
+      { lat: 52.52, lng: 13.405 },
+      {
+        lat: 53.55,
+        lng: 9.99,
+        ...(route.mode === "transit" && {
+          place: { placeId: "osm:node/9", ids: { osm: "node/9" } },
+        }),
+      },
+    ],
+  };
+}
 let app: FastifyInstance;
 
 beforeAll(async () => {
@@ -156,8 +184,8 @@ describe("POST /api/shares", () => {
           address: "Street 1",
           lat: 52.5,
           lng: 13.4,
-          note: "good",
           placeId: "osm:node/123",
+          fieldContributors: PLACE_ROW.fieldContributors,
         },
       ],
     });
@@ -182,7 +210,33 @@ describe("POST /api/shares", () => {
       payload: { targetType: "route", route },
     });
     expect(res.statusCode).toBe(201);
-    expect(insertedRow().snapshot).toEqual(route);
+    expect(insertedRow().snapshot).toEqual(projectedRoute(route));
+  });
+  it("drops a restricted secondary identity before deriving the owner label and freezing the snapshot", async () => {
+    dbMock.queueSelect([{ id: USER_ID }]);
+    dbMock.queueSelect([{ count: 0 }]);
+    const route = {
+      ...ROUTE_PAYLOAD,
+      waypoints: [
+        {
+          lat: 50,
+          lng: 6,
+          label: "Provider name",
+          place: { placeId: "osm:node/9", ids: { gtfs: "stop123" }, routingEntrance: [7, 55] },
+        },
+        { lat: 51, lng: 7, label: "Private draft" },
+      ],
+    };
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/shares",
+      payload: { targetType: "route", route },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(JSON.stringify(insertedRow())).not.toMatch(
+      /Provider name|stop123|Private draft|routingEntrance/,
+    );
+    expect(res.json().share.label).toBe("50.0000, 6.0000 → 51.0000, 7.0000");
   });
   it("applies the saved-place restrictions before freezing public route labels and aliases", async () => {
     dbMock.queueSelect([{ id: USER_ID }]);
@@ -207,8 +261,9 @@ describe("POST /api/shares", () => {
     expect(res.statusCode).toBe(201);
     expect(JSON.stringify(insertedRow())).not.toMatch(/Restricted name|Q42/);
     expect(insertedRow().snapshot).toMatchObject({
-      waypoints: [expect.anything(), { place: { placeId: "limited:9" } }],
+      waypoints: [expect.anything(), { lat: 53, lng: 10 }],
     });
+    expect(JSON.stringify(insertedRow())).not.toContain("limited:9");
   });
   it("mints a route share with a derived label", async () => {
     dbMock.queueSelect([{ id: USER_ID }]); // account lock
@@ -219,7 +274,7 @@ describe("POST /api/shares", () => {
       payload: { targetType: "route", route: ROUTE_PAYLOAD },
     });
     expect(res.statusCode).toBe(201);
-    expect(res.json().share.label).toBe("Berlin → Hamburg");
+    expect(res.json().share.label).toBe("52.5200, 13.4050 → 53.5500, 9.9900");
     expect(insertedRow().targetId).toBeNull();
   });
 
@@ -407,8 +462,8 @@ describe("GET /api/shares/resolve/:token (public)", () => {
           address: "Street 1",
           lat: 52.5,
           lng: 13.4,
-          note: "good",
           placeId: "osm:node/123",
+          fieldContributors: PLACE_ROW.fieldContributors,
         },
       ],
     });
@@ -460,7 +515,7 @@ describe("GET /api/shares/resolve/:token (public)", () => {
       const res = await app.inject({ method: "GET", url: `/api/shares/resolve/${VALID_TOKEN}` });
       expect(res.statusCode).toBe(200);
       expect(res.json().type).toBe("route");
-      expect(res.json().route).toEqual(route);
+      expect(res.json().route).toEqual(projectedRoute(route));
     },
   );
 

@@ -83,7 +83,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Display exact candidate and readiness before owner approval
+      - name: Verify published origins, producer SQL and schema 2 evidence before owner approval
         id: candidate
         run: node scripts/product-release.mjs inspect
         env:

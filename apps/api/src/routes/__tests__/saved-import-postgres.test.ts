@@ -11,12 +11,15 @@ import { administrationSdkFetch } from "./helpers/administration-sdk-fetch";
 vi.mock("../../integration-host", () => ({
   getAllIntegrations: () => [
     {
+      enabled: true,
       manifest: {
         dataSources: [
           { sourceId: "blocked", dataUseClass: "restricted" },
           { sourceId: "gtfs", dataUseClass: "restricted" },
           { sourceId: "private", redistribution: { sourceData: "no" } },
           { sourceId: "osm", dataUseClass: "attribution" },
+          { sourceId: "overture", commercialUse: "yes" },
+          { sourceId: "geo", commercialUse: "yes" },
         ],
       },
     },
@@ -78,6 +81,11 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           placeId: "overture:00000000-0000-4000-8000-000000000007",
           ids,
           address: "Market 1",
+          fieldContributors: {
+            ...fieldContributors,
+            name: [{ sourceId: "geo", name: "Geocoder" }],
+            address: [{ sourceId: "geo", name: "Geocoder" }],
+          },
         };
         const { listId } = (await send({ name: "Dinner" }, [restaurant])).json();
         const check = async (placeId: string, keys?: Record<string, string>) => {
@@ -156,7 +164,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         connection.userId = "import-user";
       }
     });
-    it("keeps coordinates, primary ID and personal annotations when a source forbids capture", async () => {
+    it("keeps coordinates, independent primary ID and personal annotations when a source forbids capture", async () => {
       const userId = "restricted-owner";
       await fixture.db
         .insert(user)
@@ -177,9 +185,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         const result = await app.inject({
           method: "POST",
           url,
-          payload: { ...restricted, placeId: "private:2", fieldContributors },
+          payload: { ...restricted, placeId: "private:2" },
         });
-        expect(result.json()).toMatchObject({ name: "", address: null, placeId: "private:2" });
+        expect(result.json()).toMatchObject({ name: "", address: null, placeId: null });
         const ids = Object.fromEntries(
           [
             "gtfs",
@@ -217,6 +225,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             placeId: "osm:node/9",
             address: "Provider address",
             ids: { gtfs: "stop123" },
+            fieldContributors: undefined,
           },
         });
         expect(secondary.json()).toMatchObject({ name: "", address: null, placeId: "osm:node/9" });

@@ -18,6 +18,14 @@ const BERLIN: [number, number] = [13.4, 52.52];
 const LISBON: [number, number] = [-9.14, 38.72];
 
 describe("placedCoordinates and tripComplete", () => {
+  it("routes to a known entrance while retaining the selected point", () => {
+    const destination: Waypoint = {
+      ...stop("b", BERLIN),
+      place: { placeId: "osm:node/9", routingEntrance: [13.4001, 52.52] },
+    };
+    expect(placedCoordinates([stop("a", LISBON), destination])).toEqual([LISBON, [13.4001, 52.52]]);
+    expect(destination.coords).toEqual(BERLIN);
+  });
   it("keeps placed stops in order and needs two placed stops", () => {
     const trip = [stop("a", BERLIN), stop("b", null), stop("c", LISBON)];
     expect(placedCoordinates(trip)).toEqual([BERLIN, LISBON]);

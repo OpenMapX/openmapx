@@ -35,6 +35,7 @@ function handlerFor(routes: Map<string, Handler>, path: string): Handler {
  */
 function eventsHarness(opts?: {
   disallowed?: Set<string>;
+  displayExclusions?: string[];
   providers?: RoadConditionsProvider[];
   withCache?: <T>(key: string, ttl: number, fn: () => Promise<T>) => Promise<T>;
 }) {
@@ -59,6 +60,7 @@ function eventsHarness(opts?: {
     getRoadConditionsPolicySnapshot: async () => ({
       revision: JSON.stringify([...(opts?.disallowed ?? [])]),
       disallowedSourceIds: [...(opts?.disallowed ?? [])],
+      disallowedDataSourceIds: opts?.displayExclusions,
     }),
     getProviderOrder: () => [],
     getIntegrationsByDomain: () => integrations,
@@ -265,7 +267,7 @@ describe("GET /events horizonDays", () => {
 describe("GET /events failure semantics", () => {
   const BBOX = "13.39,52.49,13.41,52.51";
 
-  it("responds 503 with no-cache when the whole aggregation throws, never a 200 empty collection", async () => {
+  it("responds 503 with no-store when the whole aggregation throws, never a 200 empty collection", async () => {
     // Nothing about this is a per-provider failure — `Promise.allSettled` never
     // runs because the failure is in the cache layer wrapping it, so this
     // exercises the "everything failed" path navigation must not mistake for
@@ -277,28 +279,55 @@ describe("GET /events failure semantics", () => {
     });
     const res = await h.get({ bbox: BBOX });
     expect(res.status).toBe(503);
-    expect(res.headers["Cache-Control"]).toBe("no-cache");
+    expect(res.headers["Cache-Control"]).toBe("no-store");
     expect(res.body).toEqual({ error: "road-conditions aggregation failed" });
   });
 
-  it("responds 200 with a cacheable empty collection for a genuine empty result", async () => {
+  it("allows retained observations while external reads are off and marks a filtered answer incomplete", async () => {
+    const h = eventsHarness({
+      disallowed: new Set(["local", "restricted"]),
+      displayExclusions: ["restricted"],
+      providers: [
+        eventsProvider("retained", async (_, opts) => {
+          expect(opts?.excludedSourceIds).toEqual(["restricted"]);
+          return [event({ id: "a", source: "local" }), event({ id: "b", source: "restricted" })];
+        }),
+      ],
+    });
+    expect(await h.get({ bbox: BBOX })).toMatchObject({
+      status: 200,
+      body: { partial: true, features: [{ id: "a" }] },
+    });
+  });
+  it("cannot return an authoritative negative after losing a provider", async () => {
+    const h = eventsHarness({
+      providers: [
+        eventsProvider("empty", async () => []),
+        eventsProvider("failed", async () => {
+          throw Error("offline");
+        }),
+      ],
+    });
+    expect((await h.get({ bbox: BBOX })).status).toBe(503);
+  });
+  it("responds 200 for a genuine empty result", async () => {
     const h = eventsHarness();
     const res = await h.get({ bbox: BBOX });
     expect(res.status).toBe(200);
-    expect(res.headers["Cache-Control"]).toBe("public, max-age=60, s-maxage=60");
+    expect(res.headers["Cache-Control"]).toBe("no-store");
     expect(res.body).toEqual({ type: "FeatureCollection", features: [] });
   });
 
-  it("responds 503 with no-cache when no provider is configured: no source is not no incidents", async () => {
+  it("responds 503 with no-store when no provider is configured: no source is not no incidents", async () => {
     const h = eventsHarness({ providers: [] });
     const res = await h.get({ bbox: BBOX });
     expect(res.status).toBe(503);
-    expect(res.headers["Cache-Control"]).toBe("no-cache");
+    expect(res.headers["Cache-Control"]).toBe("no-store");
     expect(res.body).toEqual({ error: "no road-conditions source is configured" });
     expect(h.cacheKeys).toEqual([]);
   });
 
-  it("responds 200 with an empty collection when the configured providers do not cover the bbox", async () => {
+  it("reports unavailable outside every configured provider’s coverage", async () => {
     let asked = false;
     const h = eventsHarness({
       providers: [
@@ -312,9 +341,8 @@ describe("GET /events failure semantics", () => {
       ],
     });
     const res = await h.get({ bbox: "-74.1,40.6,-73.9,40.8" });
-    expect(res.status).toBe(200);
-    expect(res.headers["Cache-Control"]).toBe("public, max-age=60, s-maxage=60");
-    expect(res.body).toEqual({ type: "FeatureCollection", features: [] });
+    expect(res.status).toBe(503);
+    expect(res.headers["Cache-Control"]).toBe("no-store");
     expect(asked).toBe(false);
   });
 
@@ -329,9 +357,9 @@ describe("GET /events failure semantics", () => {
     });
     const res = await h.get({ bbox: BBOX });
     expect(res.status).toBe(200);
-    expect(res.headers["Cache-Control"]).toBe("public, max-age=60, s-maxage=60");
+    expect(res.headers["Cache-Control"]).toBe("no-store");
     const body = res.body as { type: string; features: Array<{ properties: { id: string } }> };
-    expect(body.type).toBe("FeatureCollection");
+    expect(body).toMatchObject({ type: "FeatureCollection", partial: true });
     expect(body.features.map((f) => f.properties.id)).toEqual(["ok:1"]);
   });
 });
@@ -347,7 +375,7 @@ describe("GET /events when every provider fails", () => {
     });
     const res = await h.get({ bbox: "13.39,52.49,13.41,52.51" });
     expect(res.status).toBe(503);
-    expect(res.headers["Cache-Control"]).toBe("no-cache");
+    expect(res.headers["Cache-Control"]).toBe("no-store");
   });
 });
 
@@ -450,10 +478,11 @@ it.each(["/flow", "/flow-along-route"])(
         : { routes: [{ id: "r0", spans: [] }] };
     const first = await harness.post(request, path);
     expect(first.status).toBe(200);
-    if (path === "/flow") expect(first.headers["Cache-Control"]).toBe("public, max-age=60");
+    if (path === "/flow") expect(first.headers["Cache-Control"]).toBe("no-store");
     expect(first.body).not.toEqual(empty);
     disallowed.add("de-bw-autobahn-flow");
-    expect((await harness.post(request, path)).body).toEqual(empty);
+    if (path === "/flow") expect((await harness.post(request, path)).status).toBe(503);
+    else expect((await harness.post(request, path)).body).toEqual(empty);
   },
 );
 
@@ -892,6 +921,6 @@ it("removes cached events when a routing evidence child becomes excluded", async
   const query = { bbox: "13.39,52.49,13.41,52.51" };
   expect((await h.get(query)).body).toMatchObject({ features: [{ id: "incident" }] });
   disallowed.add("child");
-  expect((await h.get(query)).body).toMatchObject({ features: [] });
+  expect((await h.get(query)).status).toBe(503);
   expect(exclusions).toEqual([[], ["child"]]);
 });

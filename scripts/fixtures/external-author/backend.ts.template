@@ -1,0 +1,24 @@
+import type { IntegrationContext } from "@openmapx/integration-sdk";
+import { snapshotContributors } from "@openmapx/integration-sdk/attribution";
+
+export function setup(ctx: IntegrationContext) {
+  ctx.registerRoute("GET", "/record", async (_request, reply) => {
+    if (!ctx.db) return reply.status(503).send({ error: "Database unavailable" });
+    const [record] = await ctx.db.execute<{ title: string; credit: string }[]>(
+      "select title, credit from ext_replay_observatory.item where id = 'observatory'",
+    );
+    if (!record) return reply.status(404).send({ error: "No record" });
+    return reply.send({
+      version: ctx.manifest.version,
+      unit: ctx.config.unit,
+      record: {
+        title: record.title,
+        contributors: snapshotContributors([{
+          sourceId: "replay-observatory",
+          name: "Fixture archive",
+          attributionText: record.credit,
+        }]),
+      },
+    });
+  });
+}

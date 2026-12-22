@@ -63,3 +63,17 @@ it("cancels the outstanding request when typing resumes and removes unapproved a
   expect(screen.getByText(/coverage unknown/)).toBeVisible();
   expect(screen.queryByRole("button")).toBeNull();
 });
+
+it.each(["Tokyo", "Eiffelturm"])(
+  "makes the regional limit explicit for %s without sending the query",
+  (query) => {
+    fixture.info = { tachyon: true, countries: ["DE"], towns: false, online: "overpass.ch" };
+    render(component(query));
+    expect(screen.getByText(/Tachyon addresses in Germany/)).toBeVisible();
+    expect(screen.getByText(/Places outside the listed regions may be missing/)).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /Search online once with overpass.ch/ }),
+    ).toBeVisible();
+    expect(fixture.get).not.toHaveBeenCalled();
+  },
+);

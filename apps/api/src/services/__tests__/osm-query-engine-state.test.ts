@@ -121,7 +121,7 @@ const germany = extract("europe/germany", 4_900, GERMANY);
 const france = extract("europe/france", 4_400, FRANCE);
 const current = <T extends object>(dataset: T) => ({ ...dataset, current: true });
 
-it("gives regol-server the boundary of the extract data-manager marks current, and Overpass none", async () => {
+it("does not promote a staged extract into a serving observation for Regol or Overpass", async () => {
   vi.stubEnv("OPENMAPX_APPLIED_SERVICES", undefined);
   vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,regol-server");
   await initServiceRegistry();
@@ -133,14 +133,14 @@ it("gives regol-server the boundary of the extract data-manager marks current, a
     );
 
   await refreshOsmQueryEngineCoverage(log, async () => [current(germany)]);
-  expect(coverage()).toEqual({ "regol-server": [GERMANY], overpass: undefined });
+  expect(coverage()).toEqual({ "regol-server": undefined, overpass: undefined });
 
   // An unreachable data-manager keeps the last coverage, and says so once.
   const down = async () => Promise.reject(new Error("down"));
   await refreshOsmQueryEngineCoverage(log, down);
   await refreshOsmQueryEngineCoverage(log, down);
   expect(log.warn).toHaveBeenCalledTimes(1);
-  expect(coverage()).toEqual({ "regol-server": [GERMANY], overpass: undefined });
+  expect(coverage()).toEqual({ "regol-server": undefined, overpass: undefined });
 
   await refreshOsmQueryEngineCoverage(log, async () => [germany]);
   expect(coverage()).toEqual({ "regol-server": undefined, overpass: undefined });

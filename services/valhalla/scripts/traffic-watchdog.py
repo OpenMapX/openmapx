@@ -258,6 +258,77 @@ def read_json(path, maximum=MAX_EVIDENCE_BYTES):
 STREET_RECEIPT = ".openmapx-pbf.json"
 
 
+STREET_CANDIDATE = ".openmapx-street-boundaries.json"
+STREET_COVERAGE = ".openmapx-street-coverage.json"
+MAX_BOUNDARY = 5 * 1024 * 1024
+
+
+def file_digest(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def publish_street_coverage(graph, stage, inputs):
+    # A missing polygon must not prevent local routing. The JSON string is
+    # kept verbatim so the structural metadata and live proof hash the same
+    # bytes across language runtimes, including fractional coordinates.
+    try:
+        candidate = graph / STREET_CANDIDATE
+        if not stat.S_ISREG(candidate.lstat().st_mode):
+            return
+        with candidate.open("rb") as source:
+            raw = source.read(MAX_BOUNDARY + 1)
+        if len(raw) > MAX_BOUNDARY:
+            return
+        digests, polygons = json.loads(raw)
+        if len(polygons) != len(inputs) or digests != [
+                file_digest(stage / name) for name in sorted(inputs)]:
+            return
+        record = {
+            "inputs": inputs,
+            "artifactDigest": file_digest(graph / "valhalla_tiles.tar"),
+            "boundaryDigest": hashlib.sha256(raw).hexdigest(),
+            "boundaries": raw.decode("utf8"),
+        }
+    except (OSError, ValueError, TypeError):
+        return
+    atomic_json(graph / STREET_COVERAGE, record)
+
+
+def street_identity(graph):
+    try:
+        return tuple((s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+                     for s in ((graph / name).lstat() for name in (
+                         STREET_RECEIPT, STREET_COVERAGE, "valhalla_tiles.tar", "valhalla.json"))
+                     if stat.S_ISREG(s.st_mode))
+    except OSError:
+        return None
+
+
+def confirm_street_archive(graph, boot):
+    # Rehash once per engine boot. File replacement during startup or
+    # maintenance withdraws the proof without waiting for another probe.
+    try:
+        if not boot or len(boot) != 4 or boot != street_identity(graph):
+            return
+        record = read_json(graph / STREET_COVERAGE, 2 * MAX_BOUNDARY)
+        if (record["inputs"] != street_receipt(graph)
+                or hashlib.sha256(record["boundaries"].encode()).hexdigest() != record["boundaryDigest"]
+                or file_digest(graph / "valhalla_tiles.tar") != record["artifactDigest"]
+                or boot != street_identity(graph)):
+            return
+        return boot, {
+            "artifactDigest": record["artifactDigest"],
+            "boundaryDigest": record["boundaryDigest"],
+            "generation": str(uuid.uuid4()),
+        }
+    except (OSError, KeyError, ValueError, TypeError, AttributeError):
+        return None
+
+
 def street_inputs(graph):
     # The host publishes immutable hardlinks by replacement. The image's
     # file_hashes.txt hashes their names, which survive regional updates.
@@ -342,6 +413,7 @@ def publish_street_graph(graph, stage, attempt, inputs):
     # manifest and live extract belong to the old tiles, even if names match.
     atomic_json(graph / STREET_ATTEMPT, dict(attempt, phase="publishing"))
     atomic_json(graph / STREET_RECEIPT, {})
+    (graph / STREET_COVERAGE).unlink(missing_ok=True)
     old = stage / "retired"
     old.mkdir()
     for name in (GENERATIONS_MANIFEST, UNVERIFIED_GENERATIONS, "traffic-engine.json",
@@ -357,6 +429,7 @@ def publish_street_graph(graph, stage, attempt, inputs):
         output.flush()
         os.fsync(output.fileno())
     fsync_directory(graph)
+    publish_street_coverage(graph, stage, inputs)
     atomic_json(graph / STREET_RECEIPT, inputs)
     atomic_json(graph / STREET_ATTEMPT, dict(attempt, phase="completed"))
 
@@ -910,6 +983,11 @@ class ProofProxyHandler(http.server.BaseHTTPRequestHandler):
             streets = None
             if response.status == 200 and urlsplit(self.path).path == "/status":
                 streets = street_status(self.server.graph_dir)
+                loaded = self.server.street_proof
+                if (loaded and streets["state"] != "unknown" and self.server.child_alive()
+                        and not (self.server.graph_dir / MAINTENANCE_FENCE).exists()
+                        and loaded[0] == street_identity(self.server.graph_dir)):
+                    streets["coverage"] = loaded[1]
             response_body = sanitized_response(response_body, proof, streets)
             self.send_response(response.status, response.reason)
             response_connection_headers = {
@@ -993,6 +1071,7 @@ def create_proxy_server(
     server.engine_path = Path(engine_path)
     server.graph_dir = server.engine_path.parent
     server.child_alive = child_alive
+    server.street_proof = None
     server.backend_timeout = backend_timeout
     server.client_timeout = client_timeout
     server.concurrency = threading.BoundedSemaphore(max_concurrency)
@@ -1289,6 +1368,7 @@ def serve(command, graph_dir, state_dir, proxy_address, backend_address, mainten
         )
     child_env = image_environment(os.environ)
     child_env.update(use_tiles_ignore_pbf="True", force_rebuild="False")
+    boot = street_identity(graph_dir) if command[0] == "valhalla_service" else None
     child = subprocess.Popen(command, start_new_session=True, env=child_env)
     proxy = None
     proxy_thread = None
@@ -1363,6 +1443,11 @@ def serve(command, graph_dir, state_dir, proxy_address, backend_address, mainten
                 target=proxy.serve_forever, name="traffic-proof-proxy", daemon=True
             )
             proxy_thread.start()
+            if boot:
+                def attest_streets(server):
+                    server.street_proof = confirm_street_archive(graph_dir, boot)
+                threading.Thread(target=attest_streets, args=(proxy,),
+                                 name="street-archive-reattest", daemon=True).start()
         while child.poll() is None and not stopping:
             if proxy_thread is not None and not proxy_thread.is_alive():
                 print(

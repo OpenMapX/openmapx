@@ -18,7 +18,9 @@ Choose **Add a label** on the place's **Overview** tab to set **Home**, **Work**
 
 OpenMapX recognizes a saved place by its original ID, an OpenStreetMap element or an Overture Maps feature ID (GERS). For example, an Overture restaurant with the same OpenStreetMap ID as your saved restaurant shows as saved. Two branches stay separate even if they share a brand or social account. Pins without a provider ID match by their coordinates.
 
-Lists and labels keep the place name, address, coordinates, identifiers and source credits so you can [reopen the place](./places.md) even if live details disappear. If a source declares its data restricted or forbids redistribution, OpenMapX keeps only the place ID, coordinates and your own label or note.
+Lists and labels keep your selected coordinates and your own label or note so you can [reopen the place](./places.md). OpenMapX keeps names, addresses, identifiers and source credits where allowed. If a source disappears or restricts use, some details may be missing when you open, share or export a list. A provider ID you can reopen privately may be missing from a shared link.
+
+If OpenMapX cannot read a saved place or label, you can still use the other entries. The affected entry keeps its coordinates and your note or label. Download your account data to recover the original record before deleting it.
 
 Offline, the browser may display the last saved copy while checking your session. After the check, only the signed-in account can use its copy. A confirmed sign-out removes it. Reconnect before retrying failed edits.
 
@@ -48,7 +50,7 @@ Each file and its expanded contents may be up to 200 MiB with at most 10,000 arc
 
 Under **Saved → Lists**, open the list's menu (⋮). Choose **Export as GPX** for a GPS device, **Export as GeoJSON** for GIS software or **Export as KML** for Google Earth. The file takes the list's name, for example `favorites.gpx`. Export one list at a time. Labels such as Home and Work are excluded.
 
-The file contains names, coordinates, addresses and notes. GPX and KML include addresses and notes in descriptions. GeoJSON also contains OpenMapX place IDs. Reimporting an OpenMapX export preserves source credits and keeps addresses separate from notes.
+The file contains coordinates, notes and any available names and addresses. GPX and KML include addresses and notes in descriptions. GeoJSON also contains OpenMapX place IDs. Reimporting an OpenMapX export preserves source credits and keeps addresses separate from notes.
 
 ## How saved data is protected
 
@@ -59,13 +61,13 @@ Use HTTPS. The app restricts private lists to your account, but [the operator ca
 Any list can be published through a **share link**, a short URL (`https://<your-host>/s/…`) that anyone can open without an account. Open a list, press **Share**, and choose the link type:
 
 - **Live**: viewers always see the current list, including later edits.
-- **Snapshot**: viewers see the list exactly as it was when the link was created.
+- **Snapshot**: viewers see the places selected when you created the link. Later list edits do not change the snapshot. Source restrictions still apply.
 
 Links can be given an optional expiry (Never, 1, 7, or 30 days), **reset** (the old URL stops working immediately and a new one is issued), or **deleted** at any time. Revocation is immediate and responses are non-cacheable (`Cache-Control: no-store`).
 
 Each account can hold 100 share links, including expired links until deleted. Snapshot lists support at most 1,000 places. Live list reads also return at most 1,000 entries, so use smaller lists when sharing a large collection.
 
-Anyone with the URL can read the shared content. The page omits account identity and asks search engines not to index it; that does not prevent recipients from copying or forwarding it. Shared places include their provider identifiers and credits when available. Place names, notes, addresses and locations can still identify you. Review them before creating a link.
+Anyone with the URL can read the shared content. The page omits account identity and asks search engines not to index it; that does not prevent recipients from copying or forwarding it. Shared places include their provider identifiers and credits when available. Notes stay private. List names, place names, addresses and locations can still identify you. Review them before creating a link.
 
 The database stores a hash of the bearer token, while the list or snapshot content remains readable to the server. A revoked link cannot retract copies a recipient already saved.
 

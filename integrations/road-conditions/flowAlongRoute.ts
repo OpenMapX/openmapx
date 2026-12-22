@@ -164,5 +164,7 @@ export async function flowSpansForRoutes(
       }
     }),
   );
+  if ((await roadConditionsPolicy(ctx)).revision !== policy.revision)
+    throw new Error("Observation policy changed");
   return { routes: results };
 }

@@ -24,6 +24,8 @@ The offline list lets you inspect areas, resume an interrupted download where po
 
 In the phone app, downloaded areas and map fonts are stored per server in native app storage (excluded from cloud backup) rather than browser caches, so they survive clearing website data. Switch back to the server you used for the download to find its areas. Switching servers does not move or erase downloads, and one server cannot read another server’s downloads. If a stored archive is missing or damaged, it is excluded from the map and shown with an error in **Offline maps** so you can download it again.
 
+If the app cannot read a download’s details, **Offline maps** lists the area by a short identifier and shows its size when known. Update the app, return to the same server and choose **Check again**. A compatible version can open a download saved by a newer app. The files take up storage while you wait. To discard them, choose **Remove** for that area and confirm. Removal deletes the local files, including any unfinished download.
+
 ### Open the phone app offline
 
 If the selected server cannot load, the app opens its built-in map. Choose a downloaded area at the top to move to it. If the list is empty, check **Servers**. You need a connection to download new areas. Losing signal while the full map is open leaves that page in place.

@@ -46,6 +46,7 @@ export interface Waypoint {
   /** Durable saved-place identity, independent of the current routing target. */
   place?: ReturnType<typeof import("./placeIds").savedPlaceIds> & { routingEntrance?: LngLat };
   id: string;
+  /** The original selected point, even when routing via a known entrance. */
   coords: LngLat | null;
   label: string;
   type: "origin" | "waypoint" | "destination";
