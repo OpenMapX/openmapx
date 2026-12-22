@@ -19,7 +19,7 @@ Use a publisher prefix for extension, service and integration IDs. The host rese
 
 ### Create a weather provider
 
-Run these commands at the repository root in one shell. This uses the SDK and CLI from your checkout so you can target a specific release without depending on npm availability. Keep the printed directory if you want to continue working on the project.
+Run these commands at the repository root in one shell. This uses the SDK and CLI tarballs from your checkout. npm still needs the other dependencies or a populated local cache. Keep the printed directory if you want to continue working on the project.
 
 ```bash
 work=$(mktemp -d)
@@ -27,14 +27,16 @@ echo "$work"
 pnpm --filter @openmapx/extension-cli pack --out "$work/extension-cli.tgz"
 pnpm --filter @openmapx/extension-contracts pack --out "$work/extension-contracts.tgz"
 pnpm --filter @openmapx/integration-sdk pack --out "$work/integration-sdk.tgz"
-node packages/extension-cli/dist/cli.js scaffold provider demo-weather --domain weather --out "$work"
+mkdir "$work/bootstrap"
+npm install --prefix "$work/bootstrap" --ignore-scripts "$work/extension-cli.tgz"
+node "$work/bootstrap/node_modules/@openmapx/extension-cli/dist/cli.js" scaffold provider demo-weather --domain weather --out "$work"
 cd "$work/demo-weather"
 mkdir -p tools
 mv ../extension-cli.tgz ../extension-contracts.tgz ../integration-sdk.tgz tools/
 npm install --save-dev --ignore-scripts ./tools/extension-cli.tgz ./tools/extension-contracts.tgz ./tools/integration-sdk.tgz
 ```
 
-Install the three tarballs together so npm can resolve the SDK's contracts dependency. Keep the CLI and SDKs in `devDependencies`. Put imported runtime libraries in `dependencies` so packaging can include their licence notices. Commit the tarballs with `package-lock.json` so `npm ci` can resolve the same files on a fresh checkout. You can switch to compatible registry versions if published.
+Install the three tarballs together so npm can resolve the SDK's contracts dependency. Keep the CLI and SDKs in `devDependencies`. Put imported runtime libraries in `dependencies` so packaging can include their licence notices. Commit the tarballs with `package-lock.json` so `npm ci --ignore-scripts` can resolve the same files on a fresh checkout. You can switch to compatible registry versions if published.
 
 ### Build and check the archive
 
@@ -56,6 +58,8 @@ The scaffold's weather endpoint and metadata are examples. Replace the endpoint,
 - `scaffold provider demo-facts --domain knowledge` adds a telescope fact to that fictional place. Install both examples to see it in place details. The two examples need no upstream credentials.
 - `scaffold engine demo-router` pairs a routing provider with a service.
 - `scaffold overlay demo-overlay` adds a map control to toggle a layer, a legend and a detail panel. Its `/items` route reads from a table created by the migration. The layer starts empty. A scheduled job deletes records older than 30 days every 15 minutes. Pack and install `@openmapx/web-sdk` alongside the other tarballs for this example.
+
+To check all four packages together from a checkout, see [Qualify initial candidates](./package-releases.md#qualify-initial-candidates-without-publishing). The [external author fixture](https://github.com/OpenMapX/openmapx/tree/main/scripts/fixtures/external-author) includes a backend route, a localized panel and a table that survives a reinstall.
 
 You can now [test the archive on a local host](#test-in-a-local-development-host) or adapt the provider below.
 

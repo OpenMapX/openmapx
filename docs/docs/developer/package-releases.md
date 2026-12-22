@@ -11,13 +11,13 @@ The [package workflow](https://github.com/OpenMapX/openmapx/blob/main/.github/wo
 
 - `@openmapx/extension-contracts` and `@openmapx/extension-cli` have independent versions.
 - `@openmapx/integration-sdk` and `@openmapx/web-sdk` follow the [extension protocols](./extension-compatibility.md). Each starts at `1.0.0`. Keep both on the Changesets ignore list until first publication so an update to contracts cannot bump an unpublished SDK. Check registry availability separately.
-- Private workspaces have no release tags. Changesets rejects a versioned package with an unversioned private dependency. Before removing the backend SDK from the ignore list, resolve how to declare its bundled workspaces without listing private packages in runtime dependencies. Update the declared-imports check with that change.
+- Private workspaces have no release tags. List bundled private workspaces in `devDependencies` for packages marked `bundleWorkspaceDependencies` in the public package list. This keeps them visible to the declared-imports and release checks. Keep versioned runtime dependencies such as extension contracts in `dependencies`.
 
 ## Prepare and review a batch
 
 1. Merge the changes and their [Changesets](https://github.com/OpenMapX/openmapx/blob/main/CONTRIBUTING.md) through normal review.
 2. Run **Independent qualified package release** with operation **version**. An empty queue makes no changes. Otherwise the workflow opens or updates `changeset-release/main`, assigns Medformatik and adds the `ci` label.
-3. Review versions, changelogs, consumed notes and versioned schema IDs. This step leaves the lockfile unchanged. CI regenerates the batch using trusted tooling. Put any additional source, configuration or dependency changes in their own PR.
+3. Review versions, changelogs and consumed notes. This step leaves the lockfile unchanged. Editor schema IDs follow the extension protocol and stay fixed when the package version changes. CI regenerates the batch using trusted tooling. Put any additional source, configuration or dependency changes in their own PR.
 4. Approve the bot's workflow run in GitHub if prompted. Merge only after required checks and review. Merging stages the versions for publication.
 
 To validate pending notes locally without consuming them, run `node scripts/version-public-packages.mjs --check` in a clean checkout. Omit `--check` to generate the batch locally. If GitHub cannot open the version PR, check the repository setting for [creating pull requests from Actions](https://changesets.dev/guide/automating). The workflow opens a PR without approving it.
@@ -28,6 +28,20 @@ Run **qualify** after versioning pending notes. This builds and packs all four p
 
 Download the candidate artifact. Compare the tarballs, the Changesets plan and `receipt.json`. Check the source commit, workflow run and attempt, versions selected for publication, companion packages used only for testing, tool versions, SHA-512 integrities, plan hash and candidate hash. The consumer must use the same bytes throughout.
 
+To repeat the consumer checks locally, run `pnpm check-packed-packages`. It prints the candidate versions and SHA-512 integrity values. After the first installation populates a temporary npm cache, the external author fixture replays the lockfile offline with scripts disabled. The fixture checks that a private import fails, builds two versions, runs the CLI install checks and renders the panel with the web SDK test host.
+
+To exercise the installation with Docker available, add `--installed-host`. The test uses a disposable API host and migrated PostgreSQL container. It checks the route and served panel, update and disable, incompatible version recovery, same-publisher reinstall, refusal of a different publisher and final purge. It supplies installation records locally. Use [the installation smoke test](./ci-performance.md) for deployment checks.
+
+To check existing tarballs, supply all four from the same qualification run. Use the actual paths from the candidate receipt.
+
+```bash
+pnpm check-packed-packages --installed-host \
+  --tarball "@openmapx/extension-cli=$work/extension-cli.tgz" \
+  --tarball "@openmapx/extension-contracts=$work/extension-contracts.tgz" \
+  --tarball "@openmapx/integration-sdk=$work/integration-sdk.tgz" \
+  --tarball "@openmapx/web-sdk=$work/web-sdk.tgz"
+```
+
 The backend SDK must pass NodeNext and Bundler resolution without browser peers or DOM globals. Use Bundler resolution for the browser SDK because a MapLibre dependency fails NodeNext library checking. Keep library checking enabled for both.
 
 ## One-time npm preparation and first publication
@@ -35,6 +49,8 @@ The backend SDK must pass NodeNext and Bundler resolution without browser peers 
 An npm owner must verify access, scope and package ownership, two-factor authentication and any private version history. A public registry 404 cannot establish ownership. Resolve conflicts before publishing.
 
 The first publication of a package needs separate authorization. Use the reviewed version and tarball from qualification. The routine workflow refuses a missing package record. Never create a placeholder version to bypass this check.
+
+Once both SDKs have been published and verified, remove them from `.changeset/config.json`’s `ignore` list in a separate reviewed change. A later contracts update can then bump dependent SDKs. Check the resulting versions against the [extension protocols](./extension-compatibility.md).
 
 After first publication, configure [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) for each package. Select GitHub repository **OpenMapX/openmapx**, workflow **package-release.yml** and environment **named-release**. Allow direct publication with **npm publish**. Require two-factor authentication and disallow traditional tokens. Check when the trust configuration expires and validate it within that window. Ask the owner to recreate expired trust.
 
