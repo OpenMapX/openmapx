@@ -43,6 +43,7 @@ Choose the smallest region covering the routes and searches you need. Start larg
 | ----------------- | ------------------------ | -------------------------------------------------------------------------------------------- |
 | Nominatim         | 64 GiB                   | Initial OSM import, database, flat-node storage, and replication                             |
 | regol-server      | 8 GiB                    | One PBF, two retained GOLs, at least 2.5 × PBF free for the next build plus spill space      |
+| geors             | 6 GiB                    | [geors](../guides/geocoders.md#geors) shares the PBF and needs its own indexes               |
 | Overpass          | 32 GiB                   | Converted OSM input, database, and update working space                                      |
 | Valhalla          | 16 GiB                   | Routing tiles, elevation, administrative and time-zone data                                  |
 | MOTIS             | 16 GiB **per slot**      | Two slots, temporary build files, catalog rollback copies and feed-proxy cache               |
