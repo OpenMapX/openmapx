@@ -9,7 +9,7 @@ import {
   canonicalCandidate,
   compareProductVersions,
   digestPattern,
-  validateReadiness,
+  validatePublishedReadiness,
 } from "./product-release-plan.mjs";
 
 import { MIGRATIONS, parseReleasedMigrations } from "./released-migrations.mjs";
@@ -260,7 +260,7 @@ export function createReleasePorts() {
             canonicalCandidate(candidate.manifest) === canonicalCandidate(manifest),
           "Invalid published candidate",
         );
-        validateReadiness(JSON.parse(record.assets["readiness.json"]), candidate, digest);
+        validatePublishedReadiness(JSON.parse(record.assets["readiness.json"]), candidate, digest);
       }
       history.push(manifest);
     }

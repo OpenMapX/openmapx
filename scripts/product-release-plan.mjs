@@ -176,7 +176,9 @@ export function planProductRelease({
     manifest,
   };
 }
-export const readinessChecks = [
+// Published evidence is immutable. New requirements need a new schema and
+// validator, leaving this set intact for already published releases.
+const readinessChecksV2 = Object.freeze([
   "cleanInstall",
   "authentication",
   "navigation",
@@ -184,12 +186,25 @@ export const readinessChecks = [
   "providerFailure",
   "credits",
   "serviceHealth",
-];
+]);
+export const readinessChecks = readinessChecksV2;
 function evidenceLink(value) {
   const url = typeof value === "string" && URL.parse(value);
   return url && url.protocol === "https:" && !url.username && !url.password;
 }
-export function validateReadiness(readiness, candidate, digest) {
+export function validatePublishedReadiness(readiness, candidate, digest) {
+  switch (readiness?.schemaVersion) {
+    case 2:
+      return validateReadinessV2(readiness, candidate, digest);
+    default:
+      throw new Error("Unsupported published readiness schema");
+  }
+}
+
+// Drafts must pass the current validator even after older versions are published.
+export const validateReadiness = validateReadinessV2;
+
+function validateReadinessV2(readiness, candidate, digest) {
   exactObject(
     readiness,
     [
@@ -253,8 +268,8 @@ export function validateReadiness(readiness, candidate, digest) {
       "Invalid or duplicate upgrade evidence",
     );
   }
-  exactObject(readiness.checks, readinessChecks, "readiness checks");
-  for (const check of readinessChecks)
+  exactObject(readiness.checks, readinessChecksV2, "readiness checks");
+  for (const check of readinessChecksV2)
     assert(
       readiness.checks?.[check]?.passed === true &&
         typeof readiness.checks[check].evidence === "string" &&

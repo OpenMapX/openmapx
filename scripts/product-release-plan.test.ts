@@ -174,6 +174,34 @@ describe("readiness evidence", () => {
     } as Record<string, unknown> & { checks: Record<string, unknown> };
   }
 
+  it("verifies published schema 2 with its original checks as draft requirements evolve", () => {
+    const candidate = release.planProductRelease(fixture());
+    const historical = readinessFor(candidate);
+    historical.checks = Object.fromEntries(
+      [
+        "cleanInstall",
+        "authentication",
+        "navigation",
+        "savedPlaces",
+        "providerFailure",
+        "credits",
+        "serviceHealth",
+      ].map((key) => [key, { passed: true, evidence: `https://example.invalid/v2/${key}` }]),
+    );
+    const verify = (record: unknown) =>
+      release.validatePublishedReadiness(record, candidate, digest);
+    expect(verify(historical)).toBe(historical);
+    expect(() => verify({ ...historical, schemaVersion: 999 })).toThrow(/schema/i);
+    expect(() => verify({ ...historical, candidateHash: "0".repeat(64) })).toThrow(/mismatch/i);
+    const newerChecks = {
+      ...historical.checks,
+      additionalCheck: { passed: true, evidence: "https://example.invalid/later" },
+    };
+    expect(() => verify({ ...historical, checks: newerChecks })).toThrow(/checks/i);
+    delete historical.checks.authentication;
+    expect(() => verify(historical)).toThrow(/authentication/i);
+  });
+
   it("needs no upgrade rehearsal for a clean-installation-only release", () => {
     const candidate = release.planProductRelease(fixture());
     expect(candidate.manifest.product.upgradeOrigins).toEqual([]);

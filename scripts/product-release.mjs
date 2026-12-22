@@ -11,6 +11,7 @@ import {
   planProductRelease,
   productImageNames,
   sha256,
+  validatePublishedReadiness,
   validateReadiness,
   validInstant,
 } from "./product-release-plan.mjs";
@@ -461,7 +462,7 @@ export async function promoteProductRelease({ from, version }, ports) {
       candidate.notesSha256 === sourceManifest.product.notesSha256,
     "Source release notes mismatch",
   );
-  validateReadiness(
+  validatePublishedReadiness(
     JSON.parse(assets["readiness.json"] ?? "null"),
     candidate,
     sourceManifestDigest,
