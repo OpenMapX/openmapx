@@ -1,42 +1,35 @@
 "use client";
 
 import type { AttributionDetail, AttributionLogoRef } from "@openmapx/core/attribution";
-import type { Attribution } from "@openmapx/mobility-core/attribution";
-import { createContext, useContext, useEffect, useId } from "react";
+import { createContext, useContext, useId, useLayoutEffect } from "react";
 
 export interface AttributionGroupContribution {
-  attributions: readonly Attribution[];
   entries: readonly AttributionDetail[];
   logos: readonly AttributionLogoRef[];
 }
-type Register = (id: string, contribution: AttributionGroupContribution | null) => void;
 export type AttributionGroupPlacement = "details" | "footer";
 export const AttributionGroupContext = createContext<{
-  register: Register;
-  placement: AttributionGroupPlacement;
+  register: (id: string, snapshot: string | null) => void;
+  members: ReadonlyMap<string, string>;
 } | null>(null);
 
-export function useAttributionGroupPlacement() {
-  return useContext(AttributionGroupContext)?.placement;
-}
-
-/** Registers mounted content and returns how the owning panel presents its credit. */
+/** Only an acknowledged, current contribution can yield its own disclosure to the owner. */
 export function useGroupedAttributionDetails(
   contribution: AttributionGroupContribution,
   enabled: boolean,
-): AttributionGroupPlacement | null {
+) {
   const group = useContext(AttributionGroupContext);
   const register = group?.register;
   const id = useId();
-  // Callers commonly create fresh arrays during render. Register only when the
-  // captured content changes, not when this group renders its collected action.
-  const snapshot = register && enabled ? JSON.stringify(contribution) : "";
-  useEffect(() => {
-    if (!register || !enabled) return;
-    const current = JSON.parse(snapshot) as AttributionGroupContribution;
-    if (current.entries.length === 0) return;
-    register(id, current);
+  const snapshot =
+    enabled && register && (contribution.entries.length || contribution.logos.length)
+      ? JSON.stringify(contribution)
+      : "";
+  useLayoutEffect(() => {
+    if (!register || !snapshot) return;
+    register(id, snapshot);
     return () => register(id, null);
-  }, [register, id, snapshot, enabled]);
-  return register && enabled ? group.placement : null;
+  }, [id, register, snapshot]);
+  const grouped = Boolean(snapshot && group?.members.get(id) === snapshot);
+  return { grouped };
 }

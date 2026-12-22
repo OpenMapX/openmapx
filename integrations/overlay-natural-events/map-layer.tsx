@@ -1,13 +1,14 @@
 "use client";
 
 import { escapeHtml, sanitizeUrl, useOverlayExclusion } from "@openmapx/core";
-import { captureHazardFeatures } from "@openmapx/integration-framework";
+import { captureHazardFeatures, readCapturedContributors } from "@openmapx/integration-framework";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import * as maplibregl from "maplibre-gl";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
+import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import {
@@ -17,6 +18,7 @@ import {
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
 import { ALL_CATEGORIES, useNaturalEventStore } from "./store";
 
 const SOURCE_ID = "openmapx-natural-events-source";
@@ -218,6 +220,7 @@ export function NaturalEventLayer() {
   }, [layerVisible, fetchEvents]);
 
   // Click popup
+  const creditOptions = usePopupCreditOptions();
   useMapOverlayInteraction({
     id: "overlay-natural-events",
     layerIds: [CIRCLE_LAYER_ID],
@@ -267,7 +270,7 @@ export function NaturalEventLayer() {
           </div>
           ${date ? `<div style="font-size:12px;color:#666;margin-bottom:4px">${date}</div>` : ""}
           ${magLabel ? `<div style="font-size:12px;margin-bottom:4px"><span style="color:#666">${t("magnitude")}:</span> <strong>${magLabel}</strong></div>` : ""}
-          <div style="font-size:10px;color:#aaa;border-top:1px solid #eee;padding-top:4px;margin-top:4px">
+          <div style="font-size:12px;color:var(--omx-overlay-text);border-top:1px solid var(--omx-border-light);padding-top:4px;margin-top:4px">
             ${sourceUrl ? `<a href="${sourceUrl}" target="_blank" rel="noreferrer" style="color:inherit;text-decoration:underline">${t("viewSource")}</a>` : ""}
             ${sourceUrl && link ? " · " : ""}
             ${link ? `<a href="${link}" target="_blank" rel="noreferrer" style="color:inherit;text-decoration:underline">${dataSource}</a>` : ""}
@@ -282,7 +285,13 @@ export function NaturalEventLayer() {
           className: "omx-popup",
         })
           .setLngLat(coords)
-          .setHTML(html),
+          .setHTML(
+            html +
+              buildPopupCreditsHtml(
+                readCapturedContributors(p._mapAttributions) ?? [],
+                creditOptions,
+              ),
+          ),
       );
     },
   });

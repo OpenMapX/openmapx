@@ -10,7 +10,10 @@ import { getMapFooterCenterCovered } from "@/lib/mapFooterCenter";
 import { getMapObstructionInsets } from "@/lib/mapObstructions";
 import { MapFooter } from "./MapFooter";
 
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", () => ({
+  useLocale: () => "en",
+  useTranslations: () => (key: string) => key,
+}));
 if (typeof CSS !== "undefined") CSS.supports = () => false;
 class Observer {
   observe() {}
@@ -71,7 +74,7 @@ function move(host: HTMLElement, height: number) {
   });
 }
 
-it("hands the same focused footer into the real sheet slot before the 97px credits are covered by its 51px map band, then returns them", async () => {
+it("reserves room on the map and uses only the bottom outlet when a sheet still cannot clear the credits", async () => {
   const { container } = render(
     <>
       <MapFooter />
@@ -92,8 +95,13 @@ it("hands the same focused footer into the real sheet slot before the 97px credi
   move(host, 180);
   expect(host.contains(footer)).toBe(false);
   act(() => button.focus());
+  move(host, 610);
+  expect(host.contains(footer)).toBe(false);
+  expect(footer.parentElement?.style.getPropertyValue("--omx-map-footer-bottom")).toBe("610px");
   move(host, 793);
-  expect(host.querySelector('[slot="footer"]')?.contains(footer)).toBe(true);
+  expect(host.style.getPropertyValue("--omx-map-footer-clearance")).toContain("97px");
+  expect(host.querySelector("[data-map-footer-outlet]")?.contains(footer)).toBe(true);
+  expect(host.querySelector('[slot="header"] footer')).toBeNull();
   expect(screen.getByRole("button", { name: "credits" })).toBe(button);
   expect(document.activeElement).toBe(button);
   move(host, 439);
@@ -168,7 +176,7 @@ it("keeps the detail above navigation even when navigation registers later, and 
   await prepare(container);
   const footer = container.querySelector("footer") as HTMLElement;
   const detail = container.querySelector("bottom-sheet") as HTMLElement;
-  move(detail, 600);
+  move(detail, 780);
   expect(detail.contains(footer)).toBe(true);
   rerender(view(true, true));
   await prepare(container);
@@ -301,6 +309,11 @@ it("recomputes the hypothetical map fit after intrinsic content changes without 
   for (let index = 0; index < 5; index++) act(() => window.dispatchEvent(new Event("resize")));
   expect(host.contains(footer)).toBe(true);
   expect(Array.from(host.querySelectorAll('[slot="snap"]'))).toEqual(markers);
+  // Observing a line wrap must not synchronously resize the observed sheet.
+  const clearance = () => host.style.getPropertyValue("--omx-map-footer-clearance");
+  expect(clearance()).toContain("97px");
+  act(() => vi.advanceTimersByTime(20));
+  expect(clearance()).toContain("420px");
   height = 97;
   act(() => window.dispatchEvent(new Event("resize")));
   expect(host.contains(footer)).toBe(false);

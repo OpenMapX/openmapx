@@ -34,7 +34,7 @@
       "sourceId": "open-meteo-marine",
       "name": "Open-Meteo Marine",
       "url": "https://open-meteo.com/en/docs/marine-weather-api",
-      "attribution": "Wave data from <a href=\"https://open-meteo.com/\">Open-Meteo</a> (ECMWF WAM, DWD)",
+      "attribution": "<a href=\"https://open-meteo.com/\">Open-Meteo</a> · Generated using E.U. Copernicus Marine Service Information",
       "commercialUse": "no",
       "notes": "Open-Meteo's free tier is licensed for non-commercial use only; commercial use requires a paid Open-Meteo API plan.",
       "providerCountry": "CH",
@@ -71,10 +71,14 @@
               "placement": "visible",
               "surfaces": ["content"],
               "basis": "provider-terms",
-              "reviewedAt": "2026-10-14",
-              "evidenceUrls": ["https://open-meteo.com/en/licence"],
-              "reason": "Reviewed provider-specific attribution placement; complete notices remain available",
-              "compactText": "<a href=\"https://open-meteo.com/\">Weather data by Open-Meteo.com</a>"
+              "reviewedAt": "2026-12-21",
+              "evidenceUrls": [
+                "https://open-meteo.com/en/licence",
+                "https://open-meteo.com/en/docs/marine-weather-api",
+                "https://help.marine.copernicus.eu/en/articles/4444611-citing-copernicus-marine-products-and-services"
+              ],
+              "reason": "Display the Open-Meteo link and the acknowledgement shared by both Copernicus Marine products beside their readings.",
+              "compactText": "<a href=\"https://open-meteo.com/\">Open-Meteo</a> · Generated using E.U. Copernicus Marine Service Information"
             }
           }
         ],
@@ -82,6 +86,102 @@
           {
             "text": "CC-BY-4.0 (free tier: non-commercial only)",
             "url": "https://open-meteo.com/en/terms"
+          }
+        ]
+      }
+    },
+    {
+      "sourceId": "open-meteo-marine-mfwam",
+      "name": "Météo-France MFWAM",
+      "url": "https://data.marine.copernicus.eu/product/GLOBAL_ANALYSISFORECAST_WAV_001_027/description",
+      "attribution": "Météo-France MFWAM <a href=\"https://doi.org/10.48670/moi-00017\">GLOBAL_ANALYSISFORECAST_WAV_001_027</a>",
+      "commercialUse": "no",
+      "notes": "Open-Meteo's free tier is licensed for non-commercial use only; commercial use requires a paid Open-Meteo API plan.",
+      "providerCountry": "CH",
+      "providerPrivacyUrl": "https://open-meteo.com/en/terms",
+      "endUserExposure": "server-only",
+      "personalData": false,
+      "cookies": false,
+      "dpaAvailable": false,
+      "licensing": {
+        "version": 1,
+        "bindings": [
+          {
+            "scope": "data",
+            "subject": "GLOBAL_ANALYSISFORECAST_WAV_001_027",
+            "license": {
+              "kind": "unknown",
+              "raw": "Copernicus Marine Service",
+              "url": "https://data.marine.copernicus.eu/product/GLOBAL_ANALYSISFORECAST_WAV_001_027/description"
+            },
+            "attribution": {
+              "placement": "visible",
+              "surfaces": ["content"],
+              "basis": "provider-terms",
+              "reviewedAt": "2026-12-21",
+              "evidenceUrls": [
+                "https://open-meteo.com/en/docs/marine-weather-api",
+                "https://data.marine.copernicus.eu/product/GLOBAL_ANALYSISFORECAST_WAV_001_027/description",
+                "https://help.marine.copernicus.eu/en/articles/4444611-citing-copernicus-marine-products-and-services",
+                "https://doi.org/10.48670/moi-00017"
+              ],
+              "reason": "Link the model and product used for this reading alongside the shared Copernicus acknowledgement.",
+              "compactText": "Météo-France MFWAM <a href=\"https://doi.org/10.48670/moi-00017\">GLOBAL_ANALYSISFORECAST_WAV_001_027</a>"
+            }
+          }
+        ],
+        "declarations": [
+          {
+            "text": "Météo-France MFWAM GLOBAL_ANALYSISFORECAST_WAV_001_027",
+            "url": "https://doi.org/10.48670/moi-00017"
+          }
+        ]
+      }
+    },
+    {
+      "sourceId": "open-meteo-marine-smoc",
+      "name": "Météo-France SMOC",
+      "url": "https://data.marine.copernicus.eu/product/GLOBAL_ANALYSISFORECAST_PHY_001_024/description",
+      "attribution": "Météo-France SMOC <a href=\"https://doi.org/10.48670/moi-00016\">GLOBAL_ANALYSISFORECAST_PHY_001_024</a>",
+      "commercialUse": "no",
+      "notes": "Open-Meteo's free tier is licensed for non-commercial use only; commercial use requires a paid Open-Meteo API plan.",
+      "providerCountry": "CH",
+      "providerPrivacyUrl": "https://open-meteo.com/en/terms",
+      "endUserExposure": "server-only",
+      "personalData": false,
+      "cookies": false,
+      "dpaAvailable": false,
+      "licensing": {
+        "version": 1,
+        "bindings": [
+          {
+            "scope": "data",
+            "subject": "GLOBAL_ANALYSISFORECAST_PHY_001_024",
+            "license": {
+              "kind": "unknown",
+              "raw": "Copernicus Marine Service",
+              "url": "https://data.marine.copernicus.eu/product/GLOBAL_ANALYSISFORECAST_PHY_001_024/description"
+            },
+            "attribution": {
+              "placement": "visible",
+              "surfaces": ["content"],
+              "basis": "provider-terms",
+              "reviewedAt": "2026-12-21",
+              "evidenceUrls": [
+                "https://open-meteo.com/en/docs/marine-weather-api",
+                "https://data.marine.copernicus.eu/product/GLOBAL_ANALYSISFORECAST_PHY_001_024/description",
+                "https://help.marine.copernicus.eu/en/articles/4444611-citing-copernicus-marine-products-and-services",
+                "https://doi.org/10.48670/moi-00016"
+              ],
+              "reason": "Link the model and product used for this reading alongside the shared Copernicus acknowledgement.",
+              "compactText": "Météo-France SMOC <a href=\"https://doi.org/10.48670/moi-00016\">GLOBAL_ANALYSISFORECAST_PHY_001_024</a>"
+            }
+          }
+        ],
+        "declarations": [
+          {
+            "text": "Météo-France SMOC GLOBAL_ANALYSISFORECAST_PHY_001_024",
+            "url": "https://doi.org/10.48670/moi-00016"
           }
         ]
       }

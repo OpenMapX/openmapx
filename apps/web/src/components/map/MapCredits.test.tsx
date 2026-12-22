@@ -3,16 +3,19 @@ import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { OPENMAPTILES_ATTRIBUTION } from "@/lib/map";
-import { nth } from "@/test";
 import { MapCredits } from "./MapCredits";
 
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", () => ({
+  useLocale: () => "en",
+  useTranslations: () => (key: string) => key,
+}));
 const CREDITS = [OPENSTREETMAP_ATTRIBUTION, OPENMAPTILES_ATTRIBUTION];
 describe("MapCredits", () => {
   it("keeps required OSM and schema credits permanently present even on minimaps", () => {
     render(<MapCredits attributions={CREDITS} />);
     const strip = screen.getByTestId("map-credits");
     expect(strip.textContent).toContain("OpenStreetMap");
+    expect(strip.querySelector("[data-attribution-row]")).not.toBeNull();
     expect(strip.textContent).toContain("OpenMapTiles");
     expect(strip.querySelector('a[href="https://openmaptiles.org/"]')).not.toBeNull();
   });
@@ -77,8 +80,7 @@ it("links distinct captured terms in details with a short label and keeps raw UR
   expect(screen.getByTestId("map-credits").textContent).not.toContain(url);
   fireEvent.click(screen.getByRole("button", { name: "credits" }));
   await screen.findByRole("dialog");
-  const links = screen.getAllByRole("link", { name: "termsOfUse" });
-  expect(links).toHaveLength(1);
-  expect(nth(links, 0).getAttribute("href")).toBe(url);
+  const links = screen.getAllByRole("link").filter((link) => link.getAttribute("href") === url);
+  expect(links.map((link) => link.textContent)).toEqual(["CC-BY-4.0", "Repeated declaration"]);
   expect(screen.queryByText(url)).toBeNull();
 });

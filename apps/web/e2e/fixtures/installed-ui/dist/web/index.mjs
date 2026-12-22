@@ -11,6 +11,7 @@ const SvgIcon = shared["@mui/material/SvgIcon"].default;
 const { useTheme } = shared["@mui/material/styles"];
 const { useQueryClient } = shared["@tanstack/react-query"];
 const {
+  AttributionStrip,
   MapControlButton,
   PanelHeader,
   useMap,
@@ -210,6 +211,69 @@ function ProofControl() {
   });
 }
 
+// The OpenConditions v0.12.0 camera policy with a local synthetic frame.
+// Never include live camera images in test or review artifacts.
+function CameraFrame() {
+  const copyright =
+    'Webcams provided by <a href="https://www.windy.com/">windy.com</a> — <a href="https://www.windy.com/webcams/add">add new webcam</a>';
+  const terms = "https://account.windy.com/agreements/windy-webcams-api-terms-of-use";
+  const provider = {
+    sourceId: "camera-proof",
+    name: "Windy",
+    url: "https://www.windy.com/webcams",
+    attributionText: copyright,
+    licensing: {
+      version: 1,
+      bindings: [
+        {
+          scope: "service",
+          subject: "Webcams API",
+          license: { kind: "unknown" },
+          attribution: {
+            placement: "visible",
+            surfaces: ["map", "image", "content"],
+            basis: "provider-terms",
+            reviewedAt: "2026-10-14",
+            evidenceUrls: [terms, "https://api.windy.com/webcams/terms"],
+            reason:
+              "Normal site text size/color; Every image links own API-supplied webcam page or player; No arbitrary redistribution",
+            compactText: copyright,
+            prominence: "normal",
+          },
+        },
+      ],
+    },
+  };
+  return jsx(Box, {
+    component: "figure",
+    sx: { mx: 2 },
+    children: [
+      jsx(
+        "a",
+        {
+          href: "https://www.windy.com/webcams/1179853135",
+          children: jsx("img", {
+            src:
+              "data:image/svg+xml," +
+              encodeURIComponent(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><circle cx="24" cy="24" r="20" fill="#d81b60"/></svg>',
+              ),
+            width: 48,
+            height: 48,
+            alt: "Synthetic camera frame",
+          }),
+        },
+        "frame",
+      ),
+      jsx(
+        AttributionStrip,
+        { attributions: [provider], surface: "image", provenanceDisplay: "details" },
+        "credit",
+      ),
+    ],
+  });
+}
+
 function ProofPanel({ params }) {
   const t = useTranslations("panel");
   return jsx(Box, {
@@ -224,6 +288,7 @@ function ProofPanel({ params }) {
         },
         "body",
       ),
+      jsx(CameraFrame, {}, "camera"),
     ],
   });
 }

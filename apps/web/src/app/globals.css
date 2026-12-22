@@ -249,8 +249,8 @@ main {
     margin-top: 10px;
     padding-top: 8px;
     border-top: 1px solid var(--omx-border-light);
-    font-size: 10px;
-    opacity: 0.55;
+    font-size: 0.75rem;
+    color: var(--omx-overlay-text);
   }
   /* Stacked popup: several conditions at one spot, listed in a single card. */
   .omx-overlay-popup--stack {
@@ -313,29 +313,41 @@ main {
 
   /* Popup credits (buildPopupCreditsHtml): links read like AttributionText's
    * in panels, in the surrounding colour and underlined on hover. */
+  .omx-popup .maplibregl-popup-content:has(.omx-credits) {
+    max-height: min(60dvh, 500px);
+    overflow-y: auto;
+  }
   .omx-credits {
     overflow-wrap: anywhere;
+    color: var(--omx-overlay-text);
+    font-size: 0.75rem;
+    line-height: 1.45;
+    margin-top: 4px;
   }
   .omx-credits a {
     color: inherit;
-    text-decoration: none;
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   .omx-credits a:hover,
   .omx-credits a:focus-visible {
     text-decoration: underline;
   }
   .omx-credits__notice--prominent {
+    font-weight:400;
+    color: var(--omx-overlay-text);
     font-size: 1rem;
     line-height: 1.4;
   }
+  .omx-credits__notice + .omx-credits__details {margin-left: 6px;}
   .omx-credits__details {
     display: inline;
   }
   .omx-credits__details > summary {
+    min-height: 24px;
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    margin-left: 6px;
     padding: 0 3px;
     border-radius: 4px;
     font-weight: 500;
@@ -541,8 +553,8 @@ main {
   }
   .omx-incident__footer {
     margin-top: 12px;
-    font-size: 11px;
+    font-size: 0.75rem;
     line-height: 1.35;
-    opacity: 0.55;
+    color: var(--omx-overlay-text);
   }
 }

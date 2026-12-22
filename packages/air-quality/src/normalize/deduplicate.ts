@@ -47,7 +47,11 @@ function sourceMetadataConflict(records: readonly DeduplicationRecord[]): boolea
   const seen = new Map<string, string>();
   for (const record of records) {
     for (const source of record.sources) {
-      const serialized = JSON.stringify(source, Object.keys(source).sort());
+      const serialized = JSON.stringify(source, (_key, value: unknown) =>
+        value && typeof value === "object" && !Array.isArray(value)
+          ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+          : value,
+      );
       const existing = seen.get(source.sourceId);
       if (existing !== undefined && existing !== serialized) return true;
       seen.set(source.sourceId, serialized);

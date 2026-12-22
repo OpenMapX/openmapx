@@ -1,3 +1,4 @@
+import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import { describe, expect, it } from "vitest";
 import { type DeduplicationRecord, deduplicateRecords } from "../normalize/deduplicate";
 
@@ -93,4 +94,14 @@ describe("redistributor deduplication", () => {
       ]).records,
     ).toHaveLength(2);
   });
+});
+
+it("detects changed grants nested under the same source ID", () => {
+  const withTerms = (license: string) => ({
+    ...record,
+    sources: [{ ...source("openaq"), licensing: licensingFromDeclaration(license) }],
+  });
+  expect(deduplicateRecords([withTerms("CC-BY-4.0"), withTerms("CC0-1.0")]).conflicts).toHaveLength(
+    1,
+  );
 });

@@ -9,8 +9,9 @@ import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import type { AttributionDetail, AttributionLogoRef } from "@openmapx/core/attribution";
 import { useTranslations } from "next-intl";
-import { useId, useRef, useState } from "react";
+import { type RefObject, useId, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { useCreditFocus } from "@/hooks/useCreditFocus";
 import { resolveAttributionLogos, useAttributionLogoAssets } from "@/lib/useAttributionLogoAssets";
 import { AttributionEntry } from "./AttributionEntry";
 import { AttributionLogos } from "./AttributionNotices";
@@ -21,12 +22,16 @@ export function AttributionDetails({
   label,
   logos = [],
   iconOnly = false,
+  compact = false,
+  fallbackFocusTarget,
 }: {
   entries: readonly AttributionDetail[];
   label?: string;
   logos?: readonly AttributionLogoRef[];
-  /** Small image captions retain the same named, keyboard-accessible action. */
+  /** Small map and image captions retain the same named, keyboard-accessible action. */
   iconOnly?: boolean;
+  compact?: boolean;
+  fallbackFocusTarget?: RefObject<HTMLElement | null>;
 }) {
   const t = useTranslations("footer");
   const tc = useTranslations("common");
@@ -35,7 +40,9 @@ export function AttributionDetails({
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
-  if (entries.length === 0) return null;
+  useCreditFocus(open, triggerRef, fallbackFocusTarget);
+  const occurrences = new Map<string, number>();
+  if (entries.length === 0 && !hasLogos) return null;
   const title = label ?? t("attributions");
   return (
     <>
@@ -64,13 +71,16 @@ export function AttributionDetails({
           verticalAlign: "middle",
           gap: 0.5,
           position: "relative",
-          minHeight: "1em",
+          // A single map line is 13px plus 2px padding on either side.
+          // Enlarge the hit target without pushing the map or sheet up.
+          minHeight: compact ? "1.3em" : iconOnly ? 24 : 32,
           "&::after": {
             content: '""',
             position: "absolute",
-            inset: "min(0px, calc((100% - 24px) / 2)) 0",
+            inset: compact ? (iconOnly ? "-6px 0 -5px" : "-9px 0 -2px") : iconOnly ? 0 : "-4px 0",
           },
-          minWidth: iconOnly ? 24 : undefined,
+          minWidth: iconOnly || compact ? 24 : 32,
+          ...(compact && { flexShrink: 0 }),
           px: iconOnly ? 0.25 : 0.5,
           py: 0,
           borderRadius: 1,
@@ -82,7 +92,9 @@ export function AttributionDetails({
           },
         }}
       >
-        <InfoOutlinedIcon sx={{ fontSize: "1.15em", flexShrink: 0 }} />
+        <InfoOutlinedIcon
+          sx={{ fontSize: compact && iconOnly ? "1.3em" : "1.15em", flexShrink: 0 }}
+        />
         {!iconOnly && title}
       </ButtonBase>
       <Dialog
@@ -96,7 +108,10 @@ export function AttributionDetails({
           transition: {
             // MUI removes background hiding before calling the child's exit
             // callback. Restore here, once the trigger is accessible again.
-            onExited: () => triggerRef.current?.focus(),
+            onExited: () => {
+              if (!triggerRef.current?.closest('[aria-hidden="true"]'))
+                triggerRef.current?.focus({ preventScroll: true });
+            },
           },
         }}
         onClick={(event) => event.stopPropagation()}
@@ -122,11 +137,16 @@ export function AttributionDetails({
               lineHeight: 1.6,
             }}
           >
-            {entries.map((entry) => (
-              <li key={entry.html}>
-                <AttributionEntry entry={entry} />
-              </li>
-            ))}
+            {entries.map((entry) => {
+              const key = JSON.stringify(entry);
+              const index = occurrences.get(key) ?? 0;
+              occurrences.set(key, index + 1);
+              return (
+                <li key={JSON.stringify([key, index])}>
+                  <AttributionEntry entry={entry} />
+                </li>
+              );
+            })}
           </Box>
         </DialogContent>
         <DialogActions>

@@ -131,6 +131,7 @@ export interface CoordinatorSessionOps {
     now: number,
     origin: "command" | "native",
   ): Promise<SessionEnded | null>;
+  finishCarReplacement(previous: MobileNavigationSession, now: number): Promise<void>;
   recoverTerminalAck(sessionId: string): Promise<MobileTerminalAck | null>;
   recoverArrival(session: MobileNavigationSession, now: number): Promise<void>;
 }

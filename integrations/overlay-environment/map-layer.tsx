@@ -341,7 +341,7 @@ export function EnvironmentLayer() {
           ${model ? `<div style="font-size:11px;color:#999;margin-bottom:6px">${model}</div>` : ""}
           <div style="font-size:12px;margin-bottom:4px">${sensorsHtml}</div>
           ${lastUp ? `<div style="font-size:11px;color:#999;margin-bottom:4px">${lastUp}</div>` : ""}
-          <div style="font-size:10px;color:#aaa;border-top:1px solid #eee;padding-top:4px">
+          <div style="font-size:12px;color:var(--omx-overlay-text);border-top:1px solid var(--omx-border-light);padding-top:4px">
             ${buildPopupCreditsHtml(readCapturedContributors(p._mapAttributions) ?? [], {
               ...creditOptionsRef.current,
               dark: document.documentElement.classList.contains("dark"),

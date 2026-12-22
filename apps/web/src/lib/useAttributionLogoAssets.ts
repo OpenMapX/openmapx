@@ -87,8 +87,7 @@ export function useAttributionLogoAssets(): (
 }
 
 /**
- * The resolvable references once each, deduplicated by the image they show
- * so a host asset and a source naming the same file appear once.
+ * The resolvable references once each, deduplicated only when the image, accessible name and link agree.
  */
 export function resolveAttributionLogos(
   refs: readonly AttributionLogoRef[],
@@ -98,8 +97,10 @@ export function resolveAttributionLogos(
   const resolved: { ref: AttributionLogoRef; asset: AttributionLogoAsset }[] = [];
   for (const ref of refs) {
     const asset = resolve(ref);
-    if (!asset || seen.has(asset.src)) continue;
-    seen.add(asset.src);
+    if (!asset) continue;
+    const key = JSON.stringify([asset.src, asset.darkSrc, asset.name, asset.href]);
+    if (seen.has(key)) continue;
+    seen.add(key);
     resolved.push({ ref, asset });
   }
   return resolved;

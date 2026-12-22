@@ -130,6 +130,7 @@ export function WeatherLegend() {
         </Typography>
       ) : null}
       <AttributionStrip
+        keepVisibleWithContent
         variant="plain"
         attributions={snapshotContributors(
           currentWeather ? weatherContributors : [],

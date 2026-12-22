@@ -7,7 +7,7 @@ import {
   type WebToNativeMessage,
 } from "@openmapx/core/navigation";
 import { type ReplyTarget, replyTo } from "../bridge/channel";
-import type { CommitResult } from "../storage/SessionRepository";
+import type { CommitResult, SessionEffect } from "../storage/SessionRepository";
 import { referenceRequestEffects } from "./ground/groundReferences";
 import {
   type CommandResponse,
@@ -153,43 +153,44 @@ export async function executeCarTripStart(
     channelNonce: NATIVE_CHANNEL,
     sentAtMs: now,
   };
-  if (current && !isTerminalSession(current)) {
-    // The latest intent wins over a preparation that was never started, as
-    // it does for a page's own prepare. A running trip yields only when the
-    // car names it. Either way the page did not ask for this end, so it is
-    // told, and a phone page still showing the preparation resets.
-    if (current.status !== "preparing" && current.sessionId !== replaceSessionId)
-      return errorResponse("session-active");
-    await ops.endSession(current, "stopped", now, "native");
-  }
-  if (!valid()) return errorResponse("invalid-state");
-  const prepared = await prepareSession(
-    deps,
-    ops,
-    { ...base, type: "session.prepare", payload: { startPackage } },
-    now,
-  );
-  if (prepared.type !== "session.prepared") return prepared;
-  if (!valid()) {
-    const preparing = await deps.repository.loadActive(now);
-    // Never shown to the page, so only the car's own answer reports it.
-    if (preparing && preparing.sessionId === prepared.sessionId)
-      await ops.endSession(preparing, "stopped", now, "command");
+  if (
+    replaceSessionId !== undefined &&
+    (!current || current.sessionId !== replaceSessionId || isTerminalSession(current))
+  )
     return errorResponse("invalid-state");
-  }
-  const response = await startSession(
+  const replacing = current && !isTerminalSession(current);
+  if (replacing && current.status !== "preparing" && current.sessionId !== replaceSessionId)
+    return errorResponse("session-active");
+  const prepared = deps.processors.get("ground")?.prepare(startPackage, {
+    sessionId: deps.newSessionId(),
+    nowMs: now,
+    permissionMode: "background",
+  });
+  if (!prepared) return errorResponse("mode-unsupported");
+  if (!prepared.ok) return errorResponse(prepared.code);
+  // Only an in-memory preparation exists during the final permission read.
+  const permission = await deps.permissions.state();
+  if (!valid()) return errorResponse("invalid-state");
+  if (!allowsNavigationStart(context(), permission)) return errorResponse("app-not-visible");
+  const active: MobileNavigationSession = {
+    ...prepared.session,
+    status: "active",
+    revision: prepared.session.revision + 1,
+    permissionMode: "background",
+  };
+  if (!(await deps.repository.commitCarStart(current, active, valid, now)))
+    return errorResponse("invalid-state");
+  if (replacing) await ops.finishCarReplacement(current, now);
+  const response = await finishStart(
     deps,
     ops,
-    {
-      ...base,
-      type: "session.start",
-      payload: {},
-      sessionId: prepared.sessionId,
-      revision: prepared.revision,
-    },
+    active,
+    [
+      { kind: "start-location", permissionMode: "background" },
+      { kind: "publish-snapshot", immediate: true },
+      ...referenceRequestEffects(active),
+    ],
     now,
-    context(),
-    valid,
   );
   replyToCommand(deps, response, base);
   return response;
@@ -318,8 +319,6 @@ async function startSession(
   ops: CoordinatorSessionOps,
   command: Extract<WebToNativeMessage, { type: "session.start" }>,
   now: number,
-  authorizedContext?: NavigationStartContext,
-  valid: () => boolean = () => true,
 ): Promise<CommandResponse> {
   const { repository, permissions } = deps;
   const current = await repository.loadActive(now);
@@ -332,11 +331,10 @@ async function startSession(
   // Android refuses to start a location foreground service from the
   // background, and asking for permission while invisible is a prompt the user
   // cannot connect to anything they did.
-  const startContext = authorizedContext ??
-    permissions.startContext?.() ?? {
-      kind: "phone",
-      activityVisible: permissions.isAppActive(),
-    };
+  const startContext = permissions.startContext?.() ?? {
+    kind: "phone",
+    activityVisible: permissions.isAppActive(),
+  };
   if (!allowsNavigationStart(startContext, await permissions.state()))
     return errorResponse("app-not-visible");
 
@@ -346,7 +344,6 @@ async function startSession(
     return errorResponse("permission-denied");
   }
 
-  if (!valid()) return errorResponse("invalid-state");
   const committed = await repository.compareAndSwap(
     current.sessionId,
     current.revision,
@@ -367,19 +364,28 @@ async function startSession(
   );
   if (!committed.ok) return errorResponse(committed.code);
 
-  const { failed } = await deps.effects.run(committed.effects);
+  return finishStart(deps, ops, committed.session, committed.effects, now);
+}
+
+async function finishStart(
+  deps: CoordinatorDeps,
+  ops: CoordinatorSessionOps,
+  session: MobileNavigationSession,
+  effects: SessionEffect[],
+  now: number,
+): Promise<CommandResponse> {
+  const { failed } = await deps.effects.run(effects);
   if (failed > 0) {
     // The driver could not be started, so the session must not claim it is
     // tracking. Terminalise atomically rather than leaving a phantom.
-    await ops.endSession(committed.session, "error", now, "command");
+    await ops.endSession(session, "error", now, "command");
     return errorResponse("driver-start-failed");
   }
-
   return {
     type: "session.started",
-    payload: { sessionId: committed.session.sessionId, revision: committed.session.revision },
-    sessionId: committed.session.sessionId,
-    revision: committed.session.revision,
+    payload: { sessionId: session.sessionId, revision: session.revision },
+    sessionId: session.sessionId,
+    revision: session.revision,
   };
 }
 

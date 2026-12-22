@@ -83,6 +83,26 @@ export class NavigationCoordinator {
     commit: (current, mutation, now) => this.commit(current, mutation, now),
     endSession: (session, finalStatus, now, origin) =>
       this.endSession(session, finalStatus, now, origin),
+    finishCarReplacement: async (previous, now) => {
+      // Storage already contains the new active trip. Publish it only with
+      // its own start effects, after cleaning up the previous driver.
+      await this.finishSessionEnd(
+        {
+          sessionId: previous.sessionId,
+          kind: previous.kind,
+          finalStatus: "stopped",
+          finalRevision: previous.revision,
+          completedAtMs: now,
+        },
+        [
+          { kind: "stop-location" },
+          { kind: "stop-audio" },
+          { kind: "cancel-session-alerts", sessionId: previous.sessionId },
+          { kind: "reconcile-surface" },
+        ],
+        "native",
+      );
+    },
     recoverTerminalAck: (sessionId) => this.recoverTerminalAck(sessionId),
     recoverArrival: (session, now) => this.recoverArrival(session, now),
   };
@@ -308,6 +328,14 @@ export class NavigationCoordinator {
       now,
     );
     if (!ack) return null;
+    return this.finishSessionEnd(ack, effects, origin);
+  }
+
+  private async finishSessionEnd(
+    ack: MobileTerminalAck,
+    effects: SessionEffect[],
+    origin: "command" | "native",
+  ): Promise<SessionEnded> {
     this.cancelLocationRelease?.();
     this.cancelLocationRelease = null;
     const { failed } = await this.deps.effects.run(effects);

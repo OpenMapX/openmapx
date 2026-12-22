@@ -536,7 +536,12 @@ export function MobileBottomSheet({
     () => ({ detent: state.detent, isExpanded: state.isExpanded, inSheet: true, snapTo }),
     [state, snapTo],
   );
-  const maxHeight = detents.maxHeight;
+  // Reserve only the measured map edge above a fully expanded sheet.
+  // Never push the top snap through the middle one or constrain the
+  // content-measured two-snap navigation sheet.
+  const maxHeight = detents.mid
+    ? `min(${detents.maxHeight}, max(calc(${detents.mid} + 1px), calc(100dvh - var(--omx-map-footer-clearance, 0px))))`
+    : detents.maxHeight;
 
   return (
     <DetailChromeContext.Provider value={chromeApi}>

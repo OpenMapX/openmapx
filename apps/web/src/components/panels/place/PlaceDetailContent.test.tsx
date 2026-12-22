@@ -490,7 +490,7 @@ describe("persistent header attribution", () => {
     aggregateState.data = { stars: 1.25, count: 1, contributors: [receipt("Mangrove capture")] };
     renderAtDetent("mid", headerPlace);
     fireEvent.click(screen.getByRole("tab", { name: "info" }));
-    const footer = screen.getByRole("contentinfo", { name: "Data sources" });
+    const footer = screen.getByRole("button", { name: "attributions" });
     expect(footer.closest("[data-omx-peek]")).toBeNull();
     expect(screen.getAllByRole("button", { name: "attributions" })).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "attributions" }));
@@ -600,4 +600,13 @@ describe("address header locality", () => {
     fireEvent.click(screen.getByRole("button", { name: "attributions" }));
     expect(within(screen.getByRole("dialog")).getByText("Locality source")).toBeVisible();
   });
+});
+it("keeps the transit stop name supplier with the stop header", () => {
+  renderAtDetent("mid", {
+    ...place,
+    rawCategory: "transit_stop",
+    fieldContributors: { name: [{ sourceId: "station", name: "Station gazetteer" }] },
+  } as Place);
+  expect(screen.getByText("Station gazetteer")).toBeVisible();
+  expect(screen.getAllByRole("button", { name: "attributions" })).toHaveLength(1);
 });

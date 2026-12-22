@@ -8,6 +8,10 @@ function base64Literal(script: string): string {
   return literal;
 }
 
+it("rejects oversized UTF-8 before base64 encoding", () => {
+  expect(buildOutboundScript("東京", 7)).toBeNull();
+  expect(buildOutboundScript("東京", 8)).toContain("atob");
+});
 describe("base64", () => {
   it("round-trips ASCII against the platform decoder", () => {
     const encoded = encodeBase64(utf8Bytes("hello world"));

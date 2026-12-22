@@ -238,10 +238,15 @@ class CarMappingTest {
     val routes =
       org.json
         .JSONArray()
-        .put(JSONObject().put("durationSeconds", 23580).put("distanceMeters", 637300))
-        .put(JSONObject().put("durationSeconds", 24000).put("distanceMeters", 640000))
+        .put(JSONObject().put("index",0).put("credit","").put("durationSeconds", 23580).put("distanceMeters", 637300))
+        .put(JSONObject().put("index",1).put("credit","").put("durationSeconds", 24000).put("distanceMeters", 640000))
+    CarState.connected = true
+    CarState.planId = "p"
+    val probe = CarState.credits.probe(1L, 1L, "p", 0)
+    assertTrue(CarState.credits.receive(JSONObject(probe.toString())
+      .put("type","car-credit-status").put("creditRevision",1).put("fits",true)))
     val preview =
-      PreviewScreen(context, routes).onGetTemplate()
+      PreviewScreen(context, routes, "p").onGetTemplate()
         as androidx.car.app.navigation.model.MapWithContentTemplate
     assertEquals(listOf("A", "B", "C"), (0..2).map(RouteBadge::letter))
     // Start must be in the action strip: the host draws no action below a list here.
@@ -249,18 +254,19 @@ class CarMappingTest {
     // Replacing a running trip asks first, with its own Start.
     CarState.projection = JSONObject().put("sessionId", "running")
     try {
-      val screen = PreviewScreen(context, routes)
+      val screen = PreviewScreen(context, routes, "p")
       screen.onGetTemplate()
       assertNotNull(screen)
     } finally {
       CarState.projection = null
+      CarState.connected = false
     }
     for (
       code in
         listOf("phone-setup", "location-unavailable", "no-route", "network", "update-required", "other")
     ) {
       CarState.result = JSONObject().put("error", code)
-      assertNotNull(PreviewScreen(context, routes).onGetTemplate())
+      assertNotNull(PreviewScreen(context, routes, "p").onGetTemplate())
     }
     assertEquals(R.string.car_update_required, CarErrors.message("update-required"))
     CarState.result = JSONObject()

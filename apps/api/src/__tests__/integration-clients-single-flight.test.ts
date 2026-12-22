@@ -394,13 +394,20 @@ describe("integration cache single-flight", () => {
 
   it("shares a cold marine grid cell and returns each caller's coordinates on cold and warm reads", async () => {
     const { setup } = await import("../../../../integrations/knowledge-marine-weather/index");
+    const { marineFixture } = await import(
+      "../../../../integrations/knowledge-marine-weather/__fixtures__/models"
+    );
+    const { default: manifest } = await import(
+      "../../../../integrations/knowledge-marine-weather/manifest.json"
+    );
     const ctx = createMockIntegrationContext({ cache: createCacheClient("marine-test") });
+    ctx.manifest.dataSources = structuredClone(
+      manifest.dataSources,
+    ) as typeof ctx.manifest.dataSources;
     setup(ctx);
     const handler = ctx.registered.routes.find((r) => r.path === "/marine")?.handler;
     if (!handler) throw new Error("Missing marine route");
-    const fetch = vi.fn(async () =>
-      Response.json({ hourly: { time: ["2026-06-14T00:00"], wave_height: [1] } }),
-    );
+    const fetch = vi.fn(async () => Response.json(marineFixture()));
     vi.stubGlobal("fetch", fetch);
     const request = async (lat: number) => {
       const { reply, result } = createRecordingReply();
@@ -416,7 +423,21 @@ describe("integration cache single-flight", () => {
     expect([...sharedTtls.values()]).toEqual([1800]);
     expect(first).toMatchObject({ location: { lat: 54.001, lng: 8 } });
     expect(second).toMatchObject({ location: { lat: 54.002, lng: 8 } });
-    expect(await request(54.003)).toMatchObject({ location: { lat: 54.003, lng: 8 } });
+    const captured = {
+      fieldContributors: {
+        "current.wave": [
+          { sourceId: "open-meteo-marine" },
+          { sourceId: "open-meteo-marine-mfwam", name: manifest.dataSources[1]?.name },
+        ],
+      },
+    };
+    expect(first).toMatchObject(captured);
+    expect(second).toMatchObject(captured);
+    ctx.manifest.dataSources = [];
+    expect(await request(54.003)).toMatchObject({ ...captured, location: { lat: 54.003, lng: 8 } });
+    ctx.manifest.dataSources = structuredClone(
+      manifest.dataSources,
+    ) as typeof ctx.manifest.dataSources;
     expect(fetch).toHaveBeenCalledTimes(1);
     await request(54.1);
     expect(fetch).toHaveBeenCalledTimes(2);

@@ -9,14 +9,11 @@ import {
   dedupeAttributionHtml,
   mergeAttributionDetails,
   type PlacePhoto,
-  parseAttributionHtml,
   projectAttributionPresentations,
   safeHref,
   withPhotoContributors,
 } from "@openmapx/core";
 import { resolveBindingPlacement } from "@openmapx/mobility-core/attribution-placement";
-import { contributorKey } from "@openmapx/mobility-core/contributors";
-import { licensingLinks } from "@openmapx/mobility-core/licensing";
 import { useTranslations } from "next-intl";
 import { memo, useMemo } from "react";
 import { AttributionDetails } from "@/components/ui/AttributionDetails";
@@ -75,7 +72,7 @@ function photoCreditPresentation(photo: PlacePhoto) {
   const captionLinks = (photo.attributionLinks ?? []).filter(
     (link) =>
       link.label.trim().length > 0 &&
-      link.url !== customLink?.url &&
+      (link.url !== customLink?.url || link.label !== customLink.label) &&
       (!detailsAllowed || (photo.attributionOverride?.includes(link.label) ?? false)),
   );
   const linkHtml = (name: string, url?: string) =>
@@ -130,8 +127,7 @@ function photoCreditPresentation(photo: PlacePhoto) {
   // in the immutable photo, while presenting creator, file and grant separately.
   // Only simplify the source/credit composition our acquisition helper generated. Distinct
   // provider notices, custom file credits and strict policies remain unchanged.
-  const seenDetails = new Set<string>();
-  const details = group.details.flatMap((entry) => {
+  const details = group.details.flatMap((entry, index) => {
     const receipt = entry.attribution;
     const ownPolicy = receipt?.licensing?.bindings.some(
       (binding) => binding.attribution !== undefined || binding.scope === "service",
@@ -175,32 +171,15 @@ function photoCreditPresentation(photo: PlacePhoto) {
                 : undefined),
           }
         : receipt;
-    const key = cleaned ? contributorKey({ ...cleaned, sourceId: "" }) : entry.html;
-    if (seenDetails.has(key)) return [];
-    seenDetails.add(key);
-    const displayedUrls = new Set([
-      cleaned?.url,
-      cleaned?.publisher?.url,
-      ...(cleaned?.licensing
-        ? licensingLinks(cleaned.licensing).flatMap((binding) => [
-            binding.url,
-            ...(binding.licenses?.map((license) => license.url) ?? []),
-          ])
-        : []),
-    ]);
-    const extraLinks = [
-      ...(photo.attributionLinks ?? []),
-      ...parseAttributionHtml(entry.html).links,
-    ].filter((link) => {
-      if (displayedUrls.has(link.url)) return false;
-      displayedUrls.add(link.url);
-      return true;
-    });
+    // A label can describe a different obligation at the very same URL.
+    // The file owns supplemental links, not each contributing service.
+    const extraLinks = index === 0 ? (photo.attributionLinks ?? []) : [];
     return [
       {
         ...entry,
         attribution: cleaned,
-        ...(detailsAllowed && generatedNotice ? { links: extraLinks } : {}),
+        ...(cleaned !== receipt ? { supplements: [] } : {}),
+        links: [...(entry.links ?? []), ...extraLinks],
       },
     ];
   });
@@ -254,8 +233,7 @@ export const PhotoAttribution = memo(function PhotoAttribution({
   }
   const linkSx = {
     color: "inherit",
-    textDecoration: "none",
-    "&:hover": { textDecoration: "underline" },
+    textDecoration: "underline",
   } as const;
   const linked = (text: string, url?: string) =>
     safeHref(url) ? (

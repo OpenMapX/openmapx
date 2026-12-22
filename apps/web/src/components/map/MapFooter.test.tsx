@@ -13,6 +13,7 @@ import { nth } from "@/test";
 import { MapFooter } from "./MapFooter";
 
 vi.mock("next-intl", () => ({
+  useLocale: () => "en",
   useTranslations: () => (key: string) => key,
 }));
 
@@ -180,7 +181,7 @@ it("keeps one hundred eligible sources out of the permanent strip and exposes ev
   expect(screen.getByRole("dialog").textContent).toContain("Required notice 99");
 });
 
-it("offers layer management for unusually tall required credits without clipping them", () => {
+it("keeps tall required credits readable without asking the user to change layers", () => {
   const actual = HTMLElement.prototype.getBoundingClientRect;
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
     this: HTMLElement,
@@ -203,15 +204,13 @@ it("offers layer management for unusually tall required credits without clipping
       ],
     },
   });
-  const opened = vi.fn();
-  window.addEventListener("openmapx:open-layer-selector", opened);
   render(<MapFooter />);
   expect(screen.getByTestId("mandatory-map-attributions").textContent).toContain(
     "Full compulsory source wording",
   );
-  fireEvent.click(screen.getByRole("button", { name: "manageOverlays" }));
-  expect(opened).toHaveBeenCalledTimes(1);
-  window.removeEventListener("openmapx:open-layer-selector", opened);
+  expect(screen.queryByText("manyRequiredCredits")).toBeNull();
+  expect(screen.queryByRole("button", { name: "manageOverlays" })).toBeNull();
+  expect(screen.getAllByRole("button")).toEqual([screen.getByRole("button", { name: "credits" })]);
   vi.restoreAllMocks();
 });
 
@@ -254,8 +253,8 @@ describe("footer background joining", () => {
       joined: true,
     },
   ])("paints the expected background for $name", ({ legal, credits, joined }) => {
-    // jsdom has no layout. These rectangles reproduce actual bottom-aligned
-    // flex rows, including the taller Map credits button measured in a browser.
+    // Exercise unequal heights, including logos and wrapped notices, without
+    // assuming the browser's usual single-line height in jsdom.
     const actual = HTMLElement.prototype.getBoundingClientRect;
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
       this: HTMLElement,
@@ -351,4 +350,19 @@ it("rides a driving sheet on the compositor from its zero-height edge, and stops
   } finally {
     follow.track = null;
   }
+});
+it("orders late native basemap credits before overlays and visibly credits modified sky imagery", async () => {
+  const { MILKY_WAY_ATTRIBUTION } = await import("./layers/globe/globeCredits");
+  const sky = buildAttributionPresentation(MILKY_WAY_ATTRIBUTION, "map", { modified: "Edited" });
+  expect(sky.visibleHtml).toContain("ESO/S. Brunier");
+  expect(sky.visibleHtml).toContain("Edited");
+  expect(sky.fullHtml).toContain("dimmed");
+  const base = buildAttributionPresentation({ name: "Base tiles", sourceId: "tiles" }, "map");
+  useMapAttributionStore.setState({
+    byLayer: { sky: [sky], "native-basemap:offline::instance": [base] },
+  });
+  render(<MapFooter />);
+  expect(screen.getByTestId("mandatory-map-attributions").textContent).toMatch(
+    /Base tiles.*ESO\/S\. Brunier/,
+  );
 });

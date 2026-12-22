@@ -26,6 +26,7 @@ import {
   tzOffsetLabel,
   useSettingsStore,
 } from "@openmapx/core";
+import type { TransitLegCapture } from "@openmapx/core/navigation";
 import {
   changedFromPlatform,
   composeWalkInstruction,
@@ -36,6 +37,9 @@ import type { Attribution } from "@openmapx/mobility-core/attribution";
 import {
   captureResultContributors,
   contributorKey,
+  contributorsForNestedRecordFields,
+  contributorsForRecordFields,
+  type FieldContributors,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import type { TransportMode, TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
@@ -83,12 +87,12 @@ const STREET_LEG: Partial<
 function isPerLegRedundant(
   legAttrs: Attribution[] | undefined,
   tripAttrs: Attribution[] | undefined,
+  consolidated: boolean,
 ): boolean {
   if (!legAttrs || legAttrs.length === 0) return true;
-  const trip = tripAttrs ?? [];
-  if (legAttrs.length !== trip.length) return false;
-  const legIds = new Set(legAttrs.map(contributorKey));
-  return trip.every((a) => legIds.has(contributorKey(a)));
+  if (!tripAttrs || (!consolidated && legAttrs.length !== tripAttrs.length)) return false;
+  const trip = new Set(tripAttrs.map(contributorKey));
+  return legAttrs.every((a) => trip.has(contributorKey(a)));
 }
 
 function LegStatusDetails({ leg, itinerary }: { leg: TripLeg; itinerary: TripItinerary }) {
@@ -177,18 +181,131 @@ function StreetLegSummary({ leg, label }: { leg: TripLeg; label: string }) {
   );
 }
 
+function displayedLegContributors(itinerary: TripItinerary, leg: TripLeg, index: number) {
+  const path = [
+    {
+      field: `legs.${index}`,
+      record: { ...leg, contributors: leg.contributors ?? leg.attributions },
+    },
+  ];
+  const fields = [
+    "mode",
+    "startTime",
+    "endTime",
+    "headsign",
+    "durationSeconds",
+    "scheduledStartTime",
+    "scheduledEndTime",
+    "realtime",
+    "cancelled",
+    "category",
+    "tripShortName",
+    "bikesAllowed",
+    "distanceMeters",
+    "ascentMeters",
+    "steps",
+    "rental",
+    "occupancy",
+    "operatorName",
+    "flex",
+    "alerts",
+    "alternatives",
+    "_intermediateStopCount",
+  ] as const;
+  const endpoint = (field: "from" | "to") => {
+    const record = leg[field];
+    const visible = field === "from" || index === itinerary.legs.length - 1;
+    return contributorsForNestedRecordFields(
+      itinerary,
+      [...path, { record, field }],
+      [
+        ...(visible || (!leg.headsign && !leg.route?.longName) ? ["name"] : []),
+        ...(visible && leg.mode !== "walking" && record.level != null ? ["level"] : []),
+        ...(record.platformCode ? ["platformCode"] : []),
+        ...(record.scheduledPlatformCode ? ["scheduledPlatformCode"] : []),
+      ],
+    );
+  };
+  return snapshotContributors(
+    contributorsForNestedRecordFields(
+      itinerary,
+      path,
+      fields.filter((key) => leg[key] != null),
+    ),
+    endpoint("from"),
+    endpoint("to"),
+    leg.route
+      ? contributorsForNestedRecordFields(
+          itinerary,
+          [...path, { field: "route", record: leg.route }],
+          [
+            "shortName",
+            ...(!leg.headsign && leg.route.longName ? ["longName"] : []),
+            ...(leg.route.color ? ["color"] : []),
+            ...(leg.route.textColor ? ["textColor"] : []),
+          ],
+        )
+      : [],
+  );
+}
+
+/** A plan may carry a roll-up of the receipts of all legs. Exclude hidden
+ * legs and fares, but keep independent service terms for the displayed trip. */
+export function visibleJourneyContributors(
+  itinerary: TripItinerary & { fieldContributors?: FieldContributors },
+  first: number,
+  current: number,
+  captures: readonly TransitLegCapture[],
+): Attribution[] {
+  const byLeg = itinerary.legs.map((leg, i) => displayedLegContributors(itinerary, leg, i));
+  const children = new Set(
+    [...byLeg.flat(), ...(itinerary.fare?.contributors ?? [])].map(contributorKey),
+  );
+  // An explicit supplier for the service is authoritative, even if a past
+  // leg used it too. In legacy roll-ups, a service grant can cover both.
+  const service = contributorsForRecordFields(itinerary, ["source", "instance"]);
+  const own = itinerary.fieldContributors
+    ? service
+    : service.filter(
+        (a) =>
+          !children.has(contributorKey(a)) ||
+          a.licensing?.bindings.some((binding) => binding.scope === "service"),
+      );
+  const stops = captures.flatMap((c) => {
+    const leg = itinerary.legs[c.legIndex];
+    if (c.status !== "captured" || c.legIndex < first || leg?.tripId !== c.tripId) return [];
+    return c.stops.flatMap((stop, i) => {
+      const firstStop = i === 0;
+      if (firstStop || i === c.stops.length - 1) {
+        const key = firstStop ? "departurePlatform" : "arrivalPlatform";
+        return stop[key] || stop.platform
+          ? contributorsForRecordFields(stop, [key, "platform", "scheduledPlatform"])
+          : [];
+      }
+      if (c.legIndex !== current) return [];
+      return contributorsForRecordFields(stop, [
+        "name",
+        "canceled",
+        ...(stop.expectedDeparture || stop.scheduledDeparture
+          ? ["scheduledDeparture", "expectedDeparture"]
+          : ["scheduledArrival", "expectedArrival"]),
+      ]);
+    });
+  });
+  return snapshotContributors(own, ...byLeg.slice(first), stops);
+}
+
 /** Everyone whose data the trip shows, for its credits. */
 export function itineraryContributors(
   itinerary: TripItinerary,
   attributions: Attribution[] = [],
 ): Attribution[] {
-  return itinerary.contributors !== undefined
-    ? snapshotContributors(itinerary.contributors)
-    : snapshotContributors(
-        captureResultContributors(itinerary, attributions),
-        ...itinerary.legs.map((leg) => leg.contributors ?? leg.attributions ?? []),
-        itinerary.fare?.contributors ?? [],
-      );
+  return snapshotContributors(
+    captureResultContributors(itinerary, attributions),
+    contributorsForRecordFields(itinerary, ["source", "instance"]),
+    ...itinerary.legs.map((leg, index) => displayedLegContributors(itinerary, leg, index)),
+    itinerary.fare?.contributors ?? [],
+  );
 }
 
 /**
@@ -203,6 +320,7 @@ export function TransitLegTimeline({
   originLabel,
   destinationLabel,
   selectedAttributions,
+  consolidated = false,
   originTimeZone = null,
   destinationTimeZone = null,
   onStopClick,
@@ -218,6 +336,8 @@ export function TransitLegTimeline({
   destinationLabel: string;
   /** The trip's credits, so a leg only repeats its own when they differ. */
   selectedAttributions: Attribution[];
+  /** Navigation already credits the exact set of displayed legs and stops. */
+  consolidated?: boolean;
   originTimeZone?: string | null;
   destinationTimeZone?: string | null;
   /** Opens a stop; without it the stops are plain text. */
@@ -259,6 +379,7 @@ export function TransitLegTimeline({
         const duration =
           (new Date(leg.endTime).getTime() - new Date(leg.startTime).getTime()) / 60000;
         const stops = street ? undefined : renderStops?.(leg, i);
+        const legCredits = displayedLegContributors(itinerary, leg, i);
         const transfer = leg.route ? nextTransferFor(legs, i) : null;
 
         return (
@@ -447,6 +568,7 @@ export function TransitLegTimeline({
                   )}
                   {stops === undefined && (
                     <TransitLegStops
+                      covered={selectedAttributions}
                       tripId={liveTrip(leg.tripId)}
                       stopCount={leg._intermediateStopCount}
                       fromStopId={leg.from.stopId}
@@ -455,19 +577,11 @@ export function TransitLegTimeline({
                   )}
                   <LegAlerts routeId={live ? leg.routeId : undefined} legAlerts={leg.alerts} />
                   {live && leg.tripId && <LegRemarks tripId={leg.tripId} />}
-                  {!isPerLegRedundant(
-                    snapshotContributors(leg.contributors ?? leg.attributions ?? []),
-                    selectedAttributions,
-                  ) && (
-                    <Box sx={{ mt: 0.5 }}>
-                      <AttributionStrip
-                        attributions={snapshotContributors(
-                          leg.contributors ?? leg.attributions ?? [],
-                        )}
-                        variant="inline"
-                      />
-                    </Box>
-                  )}
+                </Box>
+              )}
+              {!isPerLegRedundant(legCredits, selectedAttributions, consolidated) && (
+                <Box sx={{ mt: 0.5 }}>
+                  <AttributionStrip attributions={legCredits} variant="inline" />
                 </Box>
               )}
               <LegStatusDetails leg={leg} itinerary={itinerary} />

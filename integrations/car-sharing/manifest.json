@@ -701,7 +701,7 @@
       "name": "Transitous",
       "url": "https://api.transitous.org/",
       "commercialUse": "conditional",
-      "attribution": "Public transport data via <a href=\"https://transitous.org/\">Transitous</a> (see <a href=\"https://transitous.org/sources/\">data sources</a>)",
+      "attribution": "Public transport data via <a href=\"https://transitous.org/\">Transitous</a> (see <a href=\"https://transitous.org/sources/\">Transitous sources</a>)",
       "notes": "The public Transitous API requires open-source, non-commercial use, a contact in the User-Agent and a visible link to transitous.org/sources/. Coordinate automated or heavy use with Transitous (transitous.org/api/). Upstream MOTIS is MIT licensed; that software license is separate from OpenMapX integration code, Transitous tooling, and the per-source timetable data licenses (mostly CC-BY / CC-BY-SA / open-government licences).",
       "providerCountry": "DE",
       "providerPrivacyUrl": "https://transitous.org/privacy/",
@@ -730,10 +730,10 @@
             "attribution": {
               "placement": "visible",
               "surfaces": ["map", "content"],
-              "basis": "recommendation",
-              "reviewedAt": "2026-10-14",
+              "basis": "provider-terms",
+              "reviewedAt": "2026-12-21",
               "evidenceUrls": ["https://transitous.org/api/"],
-              "reason": "Visible source link expressly required; persistent interpretation conservative; Preserve each contributing feed license; Commercial use prohibited by public API policy",
+              "reason": "Show the source link with the service credit. Each contributing feed retains its own terms.",
               "compactText": "<a href=\"https://transitous.org/sources/\">Transitous sources</a>"
             }
           }

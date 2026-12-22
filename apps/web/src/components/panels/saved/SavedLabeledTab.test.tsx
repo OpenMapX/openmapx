@@ -33,7 +33,7 @@ it("collects home, work and custom address suppliers and removes unmounted label
     </NextIntlClientProvider>
   );
   const view = render(content());
-  expect(screen.getAllByText("Frozen address supplier")).toHaveLength(1);
+  expect(screen.getAllByText("Frozen address supplier")).toHaveLength(3);
   expect(screen.getAllByRole("button", { name: "Credits" })).toHaveLength(1);
   state.labels = [];
   view.rerender(content());

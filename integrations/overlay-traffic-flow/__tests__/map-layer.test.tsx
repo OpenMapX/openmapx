@@ -18,6 +18,7 @@ vi.mock("@/integration-api/map/MapContext", () => ({
 }));
 
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
+  useOptionalEnv: () => undefined,
   useEnv: () => ({ martinBaseUrl: "https://api.test/martin" }),
 }));
 

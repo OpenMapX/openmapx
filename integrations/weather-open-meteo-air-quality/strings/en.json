@@ -3,7 +3,7 @@
   "description": "Global air quality index and pollutant forecasts",
   "dataSources": {
     "open-meteo-air-quality": {
-      "purpose": "Current air quality index and pollutant concentrations",
+      "purpose": "Current and forecast air quality and pollutant concentrations from CAMS ENSEMBLE data providers via Open-Meteo",
       "dataSent": "Coordinates (latitude, longitude)",
       "dataReceived": "European and US AQI values, PM10, PM2.5, CO, NO2, SO2, ozone concentrations. Cached 15 min."
     }

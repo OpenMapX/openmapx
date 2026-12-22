@@ -50,7 +50,7 @@ const source: AirQualitySourceRef = {
   owner: "Open-Meteo and Copernicus Atmosphere Monitoring Service",
   licensing,
   methodologyUrl: "https://open-meteo.com/en/docs/air-quality-api",
-  attribution: "Open-Meteo; CAMS ENSEMBLE data providers",
+  attribution: sourceManifest.dataSources[0]?.attribution ?? null,
 };
 
 const pollutants: ReadonlyArray<{

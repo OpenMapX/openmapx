@@ -43,8 +43,7 @@ The renderer turns it into Earth's frame using sidereal time.
   resized, recompressed, and faint point stars removed with a morphological
   opening (the renderer draws its own sharp stars; photographed ones smear
   where the panorama is stretched near the galactic poles). Brightness is
-  reduced when drawn. The changes are stated here and on the app's licences
-  page.
+  reduced when drawn. The map identifies the modified image while it is visible. Map credits and the licences page describe the changes.
 
 Prepared with:
 

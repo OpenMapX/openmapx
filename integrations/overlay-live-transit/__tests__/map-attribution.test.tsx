@@ -4,7 +4,10 @@ import { fireEvent, render, screen, within } from "@/test";
 import { prepareVehicleTransition, toFeature, vehicleMapContributors } from "../map-layer";
 import { LiveTransitPopup } from "../popup";
 
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", () => ({
+  useLocale: () => "en",
+  useTranslations: () => (key: string) => key,
+}));
 const receipt = (name: string) => ({ sourceId: name, name, url: `https://example.com/${name}` });
 const vehicle = {
   id: "bus",

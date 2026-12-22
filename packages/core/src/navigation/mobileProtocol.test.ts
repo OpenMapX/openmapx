@@ -211,6 +211,8 @@ describe("voice contract", () => {
 describe("negotiateMobileProtocol", () => {
   it.each([
     [{ min: 3, max: 3 }, { min: 3, max: 3 }, 3],
+    [{ min: 3, max: 3 }, { min: MOBILE_PROTOCOL_MIN, max: MOBILE_PROTOCOL_MAX }, null],
+    [{ min: MOBILE_PROTOCOL_MIN, max: MOBILE_PROTOCOL_MAX }, { min: 3, max: 3 }, null],
     [{ min: 3, max: 4 }, { min: 4, max: 5 }, 4],
     [{ min: 3, max: 5 }, { min: 3, max: 4 }, 4],
     [{ min: 2, max: 2 }, { min: 3, max: 3 }, null],

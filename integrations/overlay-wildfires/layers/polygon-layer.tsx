@@ -1,11 +1,14 @@
 "use client";
 
+import { readCapturedContributors } from "@openmapx/integration-framework";
 import * as maplibregl from "maplibre-gl";
 import { useEffect, useMemo, useRef } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
+import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useMapOverlayInteraction } from "@/integration-api/map/useMapOverlayInteraction";
+import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
 import type { WildfirePopupController, WildfirePopupLease } from "../popup-controller";
 import {
   renderWildfirePopupModel,
@@ -116,6 +119,7 @@ export function usePolygonLayerLifecycle({
     return () => popupController.close(lease);
   }, [active, popupController]);
 
+  const creditOptions = usePopupCreditOptions();
   useMapOverlayInteraction({
     id: `overlay-wildfires-${fillId}`,
     layerIds: [fillId, lineId],
@@ -135,7 +139,13 @@ export function usePolygonLayerLifecycle({
           className: "omx-popup",
         })
           .setLngLat(event.lngLat)
-          .setHTML(renderWildfirePopupModel(model, translate))
+          .setHTML(
+            renderWildfirePopupModel(model, translate) +
+              buildPopupCreditsHtml(
+                readCapturedContributors(feature.properties?._mapAttributions) ?? [],
+                creditOptions,
+              ),
+          )
           .addTo(map),
       );
     },

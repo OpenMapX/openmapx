@@ -12,6 +12,7 @@ import {
   subscribeMapObstructions,
 } from "@/lib/mapObstructions";
 import { subscribeMobileFooterSurfaces, topMobileFooterSurface } from "@/lib/mobileFooterSurface";
+import { createManagedAnimationFrame } from "@/lib/timers";
 
 /** Viewport top of `element`'s layout box, ignoring its own transforms and animations. */
 function layoutTop(element: HTMLElement): number {
@@ -33,7 +34,7 @@ export function useMapFooterSurface(
 ) {
   const [home, setHome] = useState<HTMLDivElement | null>(null);
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
-  const [placement, setPlacement] = useState({ docked: false, mapBudget: 0 });
+  const [sheetHeight, setSheetHeight] = useState(0);
   useLayoutEffect(() => {
     const node = document.createElement("div");
     node.dataset.mapFooterSurface = "map";
@@ -45,6 +46,15 @@ export function useMapFooterSurface(
   useLayoutEffect(() => {
     if (!container || !home) return;
     let owner: HTMLElement | null = null;
+    const clearanceFrame = createManagedAnimationFrame();
+    let clearance = "";
+    const release = () => {
+      clearanceFrame.cancel();
+      clearance = "";
+      owner?.removeAttribute("data-map-footer-owned");
+      owner?.style.removeProperty("--omx-footer-keyboard-avoidance");
+      owner?.style.removeProperty("--omx-map-footer-clearance");
+    };
     let updating = false;
     const update = () => {
       if (updating) return;
@@ -54,29 +64,41 @@ export function useMapFooterSurface(
       const viewportTop = vv?.offsetTop ?? 0;
       const viewportBottom = viewportTop + (vv?.height ?? window.innerHeight);
       const top = Math.max(viewportTop, getMapObstructionInsets().top);
-      const follow = surface ? Math.min(surface.visibleHeight, surface.followCap) : 0;
       const mapBottom = surface
-        ? Math.min(viewportBottom, surface.bottom - follow)
+        ? Math.min(viewportBottom, surface.bottom - surface.visibleHeight)
         : viewportBottom;
       const mapBudget = Math.max(0, mapBottom - top);
       // One pixel tolerates the engine's fractional snap-marker boundary. The
       // hypothetical rectangle is independent of the current physical parent.
       const footerHeight = footer?.getBoundingClientRect().height ?? 0;
-      const docked =
-        !!surface &&
-        (mapBottom > surface.bottom - surface.visibleHeight + 1 || footerHeight > mapBudget + 1);
-      const nextOwner = docked ? surface.host : null;
+      const docked = !!surface && (mapBudget === 0 || footerHeight > mapBudget + 1);
+      const nextOwner = surface?.host ?? null;
       if (owner !== nextOwner) {
-        owner?.removeAttribute("data-map-footer-owned");
-        owner?.style.removeProperty("--omx-footer-keyboard-avoidance");
+        release();
         owner = nextOwner;
       }
       if (owner && surface) {
-        owner.setAttribute("data-map-footer-owned", "");
-        owner.style.setProperty(
-          "--omx-footer-keyboard-avoidance",
-          `${Math.max(0, surface.bottom - viewportBottom)}px`,
-        );
+        // Use the full measured strip, including its air above and below,
+        // independently of the current snap. The reservation stays the same
+        // while dragging and while the footer is in the fallback slot.
+        const nextClearance = footerHeight
+          ? `calc(max(var(--omx-safe-top), ${top}px) + ${Math.ceil(footerHeight)}px)`
+          : "0px";
+        // A wrap can be reported by ResizeObserver while the sheet itself is
+        // being measured. Apply only the latest height outside that delivery.
+        if (clearance !== nextClearance) {
+          clearance = nextClearance;
+          clearanceFrame.scheduleIfIdle(() =>
+            owner?.style.setProperty("--omx-map-footer-clearance", clearance),
+          );
+        }
+        owner.toggleAttribute("data-map-footer-owned", docked);
+        if (docked) {
+          owner.style.setProperty(
+            "--omx-footer-keyboard-avoidance",
+            `${Math.max(0, surface.bottom - viewportBottom)}px`,
+          );
+        } else owner.style.removeProperty("--omx-footer-keyboard-avoidance");
       }
       container.dataset.mapFooterSurface = docked ? "sheet" : "map";
       // With no sheet retain the established safe-area inset; the keyboard
@@ -86,7 +108,7 @@ export function useMapFooterSurface(
         "--omx-map-footer-bottom",
         surface || bottom > 0 ? `${bottom}px` : "var(--omx-safe-bottom)",
       );
-      const target = docked ? surface.outlet : home;
+      const target = docked && surface ? surface.outlet : home;
       if (container.parentElement !== target) {
         const focused = document.activeElement;
         const restore = focused instanceof HTMLElement && container.contains(focused);
@@ -111,11 +133,7 @@ export function useMapFooterSurface(
             : layoutTop(footer);
         publishMapObstruction(MAP_FOOTER_OBSTRUCTION_ID, "bottom", window.innerHeight - footerTop);
       }
-      setPlacement((previous) =>
-        previous.docked === docked && previous.mapBudget === mapBudget
-          ? previous
-          : { docked, mapBudget },
-      );
+      setSheetHeight(owner?.clientHeight ?? 0);
       updating = false;
     };
     update();
@@ -136,10 +154,9 @@ export function useMapFooterSurface(
       window.removeEventListener("resize", update);
       window.visualViewport?.removeEventListener("resize", update);
       window.visualViewport?.removeEventListener("scroll", update);
-      owner?.removeAttribute("data-map-footer-owned");
-      owner?.style.removeProperty("--omx-footer-keyboard-avoidance");
+      release();
       publishMapObstruction(MAP_FOOTER_OBSTRUCTION_ID, "bottom", null);
     };
   }, [container, home, footer, mobile, centerCovered]);
-  return { container, setHome, ...placement };
+  return { container, setHome, sheetHeight };
 }

@@ -224,6 +224,31 @@ describe("TransitDetailsView destination time zone", () => {
 });
 
 describe("TransitDetailsView per-leg attribution", () => {
+  it("keeps the nested supplier of a walk alongside the trip and the street leg", () => {
+    const itinerary = makeItinerary([[ATTR_DELFI], undefined]);
+    itinerary.contributors = [ATTR_DELFI];
+    const walk = itinerary.legs[1];
+    if (!walk) throw new Error("Missing second leg");
+    walk.mode = "walking";
+    walk.route = undefined;
+    walk.fieldContributors = { "from.name": [ATTR_SBB] };
+    render(
+      <TransitDetailsView
+        itinerary={itinerary}
+        originLabel="A"
+        destinationLabel="B"
+        attributions={[]}
+        onBack={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("attribution-strip-panel-header")).toHaveTextContent(
+      "de_DELFI,ch_SBB",
+    );
+    expect(
+      screen.getAllByTestId("attribution-strip-inline").map((strip) => strip.textContent),
+    ).toEqual(["de_DELFI", "ch_SBB"]);
+  });
+
   it("renders an inline AttributionStrip when the leg's attribution differs from the trip union", () => {
     const itinerary = makeItinerary([[ATTR_DELFI], [ATTR_SBB]]);
     render(

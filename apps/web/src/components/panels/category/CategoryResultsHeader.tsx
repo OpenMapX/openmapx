@@ -211,12 +211,7 @@ export function CategoryResultsHeader({
       )}
       {attributions && attributions.length > 0 && (
         <Box sx={{ mt: 0.5, minWidth: 0 }}>
-          <AttributionStrip
-            attributions={attributions}
-            variant="plain"
-            label={tc("dataSources")}
-            maxVisible={isTransit ? undefined : 3}
-          />
+          <AttributionStrip attributions={attributions} variant="plain" label={tc("dataSources")} />
         </Box>
       )}
     </Box>

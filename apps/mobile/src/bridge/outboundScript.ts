@@ -37,12 +37,16 @@ export const BASE64_LITERAL = /^[A-Za-z0-9+/]*={0,2}$/;
  * The caller validates against the protocol schema first; this function assumes
  * the value is serialisable and makes no attempt to sanitise its contents.
  */
-export function buildOutboundScript(message: unknown): string {
+export function buildOutboundScript(message: unknown): string;
+export function buildOutboundScript(message: unknown, limit: number): string | null;
+export function buildOutboundScript(message: unknown, limit = Infinity): string | null {
   const json = JSON.stringify(message);
   if (typeof json !== "string") {
     throw new Error("outbound bridge message must be JSON-serialisable");
   }
-  const encoded = encodeBase64(utf8Bytes(json));
+  const bytes = utf8Bytes(json);
+  if (bytes.byteLength > limit) return null;
+  const encoded = encodeBase64(bytes);
   return decoderProgram(encoded);
 }
 

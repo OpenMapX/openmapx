@@ -20,6 +20,11 @@ import {
   useSearchStore,
   useSidebarStore,
 } from "@openmapx/core";
+import {
+  buildAttributionPresentation,
+  dedupeAttributionHtml,
+  parseAttributionHtml,
+} from "@openmapx/core/attribution";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
@@ -27,6 +32,7 @@ import { AttributionText } from "@/components/ui/AttributionText";
 import { useMap } from "@/integration-api/map/MapContext";
 import { SEARCH_BAR_CLEARANCE } from "@/lib/layout";
 import { createManagedTimeout } from "@/lib/timers";
+import { locationCredits, locationEvidence } from "../mapLocation";
 
 /** Capture month and year in the active locale, or null when unknown. */
 export function formatCaptureDate(capturedAt: string | undefined, locale: string): string | null {
@@ -73,7 +79,26 @@ export function StreetLevelInfoCard({
     return () => timer.cancel();
   }, [lng, lat]);
 
-  const { data: reverseGeo } = useReverseGeocoding(debouncedLngLat);
+  const { data: result } = useReverseGeocoding(debouncedLngLat);
+  const reverseGeo = debouncedLngLat?.[0] === lng && debouncedLngLat[1] === lat ? result : null;
+  const visible = (image.contributors ?? [])
+    .map((receipt) => buildAttributionPresentation(receipt, "image").visibleHtml)
+    .filter(Boolean);
+  const credit = image.licensing
+    ? buildLicensingHtml({
+        ...image.licensing,
+        bindings: image.licensing.bindings.filter((b) => b.scope !== "service"),
+      })
+    : "";
+  const showFileGrant =
+    credit &&
+    !visible.some(
+      (html) =>
+        dedupeAttributionHtml([html, credit]).length === 1 &&
+        dedupeAttributionHtml([html, credit])[0] === html,
+    );
+  const showAuthor =
+    image.author && !visible.some((html) => parseAttributionHtml(html).text === image.author);
   const captureDate = formatCaptureDate(image.capturedAt, locale);
 
   const showOnMap = () => {
@@ -85,6 +110,7 @@ export function StreetLevelInfoCard({
       flyTo(debouncedLngLat, 17);
       setSelectedPlace(
         createPlace({
+          ...locationEvidence(null, reverseGeo, true),
           primaryScheme: "coordinate",
           ids: { coordinate: coordinateId(debouncedLngLat) },
           name: label,
@@ -156,6 +182,7 @@ export function StreetLevelInfoCard({
             size="small"
             onClick={showOnMap}
             sx={{ color: "rgba(255,255,255,0.7)", p: 0.5 }}
+            disabled={!reverseGeo}
             aria-label={t("showOnMap")}
           >
             <PlaceIcon sx={{ fontSize: 19 }} />
@@ -170,6 +197,10 @@ export function StreetLevelInfoCard({
         </Box>
       </Box>
 
+      <AttributionStrip
+        attributions={locationCredits(null, reverseGeo, ["address", "city"])}
+        color="#fff"
+      />
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 1.25 }}>
         <Box
           sx={{
@@ -187,10 +218,10 @@ export function StreetLevelInfoCard({
         attributions={[...(image.contributors ?? [])]}
         surface="image"
         variant="plain"
-        provenanceDisplay="details"
+        key={image.id}
         color="#fff"
       />
-      {image.author && (
+      {showAuthor && (
         <Typography sx={{ fontSize: 12, color: "rgba(255,255,255,0.65)", mt: 0.5 }}>
           {image.author}
         </Typography>
@@ -202,14 +233,7 @@ export function StreetLevelInfoCard({
         <Typography sx={{ fontSize: 12, color: "rgba(255,255,255,0.65)" }}>
           {captureDate ?? ""}
         </Typography>
-        {image.licensing && (
-          <AttributionText
-            html={buildLicensingHtml({
-              ...image.licensing,
-              bindings: image.licensing.bindings.filter((binding) => binding.scope !== "service"),
-            })}
-          />
-        )}
+        {showFileGrant && <AttributionText html={credit} sx={{ color: "inherit" }} />}
       </Box>
     </Box>
   );

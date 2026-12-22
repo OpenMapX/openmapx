@@ -13,7 +13,7 @@ import ListItemText from "@mui/material/ListItemText";
 import MenuItem from "@mui/material/MenuItem";
 import Typography from "@mui/material/Typography";
 import type { LabeledPlace } from "@openmapx/core";
-import { useDeleteLabel, useLabeledPlaces, usePlaceStore } from "@openmapx/core";
+import { useDeleteLabel, useLabeledPlaces } from "@openmapx/core";
 import { savedPlaceContributors } from "@openmapx/core/saved-place-contributors";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -39,7 +39,6 @@ export function SavedLabeledTab() {
   const t = useTranslations("saved");
   const { data: labels, isLoading } = useLabeledPlaces();
   const deleteLabelMutation = useDeleteLabel();
-  const setSelectedPlace = usePlaceStore((s) => s.setSelectedPlace);
   const { flyTo } = useMap();
 
   const handleLabelClick = (label: LabeledPlace) => openLabeledPlace(label, flyTo);

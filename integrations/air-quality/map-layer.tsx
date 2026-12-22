@@ -1,17 +1,23 @@
 "use client";
 
 import { escapeHtml, useOverlayExclusion } from "@openmapx/core";
+import { readCapturedContributors } from "@openmapx/integration-framework";
 import * as maplibregl from "maplibre-gl";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useEffectEvent, useMemo } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
+import {
+  buildPopupCreditsHtml,
+  type PopupCreditsOptions,
+} from "@/integration-api/map/popupCredits";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import {
   useMapOverlayInteraction,
   useMapOverlayPopup,
 } from "@/integration-api/map/useMapOverlayInteraction";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
+import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
 
 import { useAirQualityStore } from "./store";
 import { MONITOR_MIN_ZOOM, MONITOR_SOURCE_ID, useMonitorStations } from "./use-monitor-stations";
@@ -137,13 +143,14 @@ function formatInstant(value: unknown, locale: string, fallback: string): string
 }
 
 function row(label: string, value: string): string {
-  return `<div style="font-size:11px;color:#555;margin-top:3px"><strong>${escapeHtml(label)}:</strong> ${escapeHtml(value)}</div>`;
+  return `<div style="font-size:12px;color:inherit;margin-top:3px"><strong>${escapeHtml(label)}:</strong> ${escapeHtml(value)}</div>`;
 }
 
 export function buildMonitorPopupHtml(
   properties: Record<string, unknown>,
   labels: MonitorPopupLabels,
   locale: string,
+  options: PopupCreditsOptions = {},
 ): string {
   const numericValue = Number(properties.value);
   const value = Number.isFinite(numericValue)
@@ -154,7 +161,13 @@ export function buildMonitorPopupHtml(
     booleanValue(properties.estimated) ? labels.estimated : "",
     booleanValue(properties.gapFilled) ? labels.gapFilled : "",
   ].filter(Boolean);
-  const sources = sourceIds(properties.sourceIds);
+  const receipts =
+    readCapturedContributors(properties._mapAttributions) ??
+    readCapturedContributors(properties.contributors);
+  const credits =
+    receipts === undefined
+      ? row(labels.sources, sourceIds(properties.sourceIds).join(", ") || labels.unknown)
+      : buildPopupCreditsHtml(receipts, options);
   const stationClass = knownValue(
     properties.stationClass,
     labels.stationClassValues,
@@ -170,7 +183,7 @@ export function buildMonitorPopupHtml(
   return `<div style="font-family:'Plus Jakarta Sans',Arial,sans-serif;min-width:220px;max-width:280px">
     <div style="font-size:14px;font-weight:700;margin-bottom:6px">${escapeHtml(stringValue(properties.name) || labels.unknown)}</div>
     <div style="font-size:20px;font-weight:700">${escapeHtml(value)} ${escapeHtml(unitText(stringValue(properties.unit)))}</div>
-    <div style="font-size:12px;color:#555">${escapeHtml(pollutantSymbol(stringValue(properties.pollutant)))} · ${escapeHtml(labels.concentration)}</div>
+    <div style="font-size:12px;color:inherit">${escapeHtml(pollutantSymbol(stringValue(properties.pollutant)))} · ${escapeHtml(labels.concentration)}</div>
     ${row(labels.observed, formatInstant(properties.observedAt, locale, labels.unknown))}
     ${row(labels.interval, interval)}
     ${row(labels.freshness, knownValue(properties.freshness, labels.freshnessValues, labels.unknown))}
@@ -179,8 +192,8 @@ export function buildMonitorPopupHtml(
     ${row(labels.completeness, Number.isFinite(completeness) ? `${completeness}%` : labels.unknown)}
     ${evidenceFlags.length > 0 ? row(labels.quality, evidenceFlags.join(" · ")) : ""}
     ${row(labels.provider, stringValue(properties.providerId) || labels.unknown)}
-    ${row(labels.sources, sources.join(", ") || labels.unknown)}
     ${row(labels.owner, stringValue(properties.owner) || labels.unknown)}
+    ${credits}
   </div>`;
 }
 
@@ -235,6 +248,7 @@ export function AirQualityLayer() {
   const monitorsActive = layerVisible && mode.kind === "monitors";
   const labels = useMemo(() => popupLabels(t), [t]);
   const popup = useMapOverlayPopup(monitorsActive);
+  const creditOptions = usePopupCreditOptions();
 
   useMonitorStations();
   useOverlayExclusion("air-quality", layerVisible);
@@ -309,7 +323,10 @@ export function AirQualityLayer() {
       new maplibregl.Popup({ closeButton: true, maxWidth: "300px", className: "omx-popup" })
         .setLngLat(feature.geometry.coordinates as [number, number])
         .setHTML(
-          buildMonitorPopupHtml(feature.properties as Record<string, unknown>, labels, locale),
+          buildMonitorPopupHtml(feature.properties as Record<string, unknown>, labels, locale, {
+            ...creditOptions,
+            dark: document.documentElement.classList.contains("dark"),
+          }),
         ),
     );
   };

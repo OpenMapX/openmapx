@@ -11,6 +11,7 @@ import {
   captureTransitLegStops,
   DEFAULT_TRANSIT_TICK_OPTIONS,
   freshTransitTickState,
+  journeyStopsWithContributors,
   processTransitFix,
   refreshTransitCaptures,
   transitItineraryFingerprint,
@@ -91,7 +92,9 @@ export function useTransitNavigationEngine(): void {
     if (captureVersion.current === version) return;
     captureVersion.current = version;
     // One journey query per trip, in trip order.
-    const byTrip = Object.fromEntries(trips.map((id, i) => [id, journeys[i]?.data?.data?.stops]));
+    const byTrip = Object.fromEntries(
+      trips.map((id, i) => [id, journeyStopsWithContributors(journeys[i]?.data?.data)]),
+    );
     useNavigationStore
       .getState()
       .setTransitCaptures(
@@ -156,7 +159,9 @@ export function useTransitNavigationEngine(): void {
       })
     )
       return;
-    const byTrip = Object.fromEntries(trips.map((id, i) => [id, journeys[i]?.data?.data?.stops]));
+    const byTrip = Object.fromEntries(
+      trips.map((id, i) => [id, journeyStopsWithContributors(journeys[i]?.data?.data)]),
+    );
     const fresh = captureTransitLegStops(itinerary.legs, byTrip, Date.now()).filter((c) =>
       trips.includes(c.tripId),
     );

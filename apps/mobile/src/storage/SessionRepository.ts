@@ -223,6 +223,58 @@ export class SessionRepository {
     return result;
   }
 
+  /** The old trip and its commands remain usable until the authorized
+   * replacement and the old acknowledgement commit in the same transaction. */
+  async commitCarStart(
+    previous: MobileNavigationSession | null,
+    active: MobileNavigationSession,
+    valid: () => boolean,
+    nowMs: number,
+  ): Promise<boolean> {
+    const revoked = new Error("car start no longer authorized");
+    let committed = false;
+    try {
+      await this.database.withExclusiveTransactionAsync(async (tx) => {
+        const selected = await tx.getFirstAsync<{ origin: string }>(CURRENT_INSTANCE);
+        if (
+          selected?.origin !== this.instance ||
+          (await tx.getFirstAsync(HAS_FOREIGN_TRIP, [this.instance]))
+        )
+          return;
+        const row = await tx.getFirstAsync<ActiveRow>(SELECT_ACTIVE, [this.instance]);
+        if (
+          row?.session_id !== previous?.sessionId ||
+          row?.revision !== previous?.revision ||
+          !valid()
+        )
+          return;
+        if (previous) {
+          if (!TERMINAL_STATUSES.has(previous.status)) {
+            await tx.runAsync(UPSERT_TERMINAL_ACK, [
+              this.instance,
+              previous.sessionId,
+              previous.kind,
+              "stopped",
+              previous.revision,
+              nowMs,
+            ]);
+          }
+          await deleteSessionRows(tx, this.instance, previous.sessionId);
+        }
+        await writeActive(tx, this.instance, active);
+        // Throw to roll back *all* writes if a resize or disconnect arrived
+        // while SQLite was working. No device effects have run at this point.
+        if (!valid()) throw revoked;
+        committed = true;
+      });
+    } catch (error) {
+      if (error !== revoked) throw error;
+      return false;
+    }
+    if (committed) this.parseMemo.clear();
+    return committed;
+  }
+
   /**
    * Applies a mutation only if the caller's expected revision is still current.
    *

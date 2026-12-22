@@ -2,6 +2,7 @@ import { MOBILE_PROTOCOL_MAX, routeFingerprint } from "@openmapx/core/navigation
 import { groundFullSnapshot, groundProgressSnapshot } from "../navigation/snapshots/groundSnapshot";
 import type { SessionRepository } from "../storage/SessionRepository";
 import { buildCarTripProjection } from "./CarTripProjection";
+import { activeLimitCredit } from "./carRowCredit";
 import { nativeCar } from "./nativeCar";
 
 let sequence = 0;
@@ -13,6 +14,7 @@ let last: {
   revision: number;
   at: number;
   fingerprint?: string;
+  ownership?: string;
 } | null = null;
 /** Read committed state independently of whether the phone document accepted its message. */
 export function publishCarState(
@@ -49,28 +51,27 @@ async function publish(
       (terminalSession
         ? { id: terminalSession.sessionId, revision: terminalSession.revision, at: now }
         : null);
-    last = null;
     const ack = previous ? await repository.readTerminalAck(previous.id) : null;
-    await native.publish(
-      JSON.stringify({
-        origin: repository.instance,
-        projection: null,
-        message: previous
-          ? {
-              protocolVersion: MOBILE_PROTOCOL_MAX,
-              type: "session.stopped",
-              messageId: `car-${++sequence}`,
-              channelNonce: "car-native",
-              sentAtMs: now,
-              payload: {
-                sessionId: previous.id,
-                revision: ack?.finalRevision ?? terminalSession?.revision ?? previous.revision,
-                finalStatus: ack?.finalStatus ?? terminalSession?.status ?? "stopped",
-              },
-            }
-          : null,
-      }),
-    );
+    const terminal = JSON.stringify({
+      origin: repository.instance,
+      projection: null,
+      message: previous
+        ? {
+            protocolVersion: MOBILE_PROTOCOL_MAX,
+            type: "session.stopped",
+            messageId: `car-${++sequence}`,
+            channelNonce: "car-native",
+            sentAtMs: now,
+            payload: {
+              sessionId: previous.id,
+              revision: ack?.finalRevision ?? terminalSession?.revision ?? previous.revision,
+              finalStatus: ack?.finalStatus ?? terminalSession?.status ?? "stopped",
+            },
+          }
+        : null,
+    });
+    last = null;
+    await native.publish(terminal);
     return;
   }
   if (last?.id === session.sessionId) {
@@ -90,15 +91,37 @@ async function publish(
   if (pending) clearTimeout(pending);
   pending = null;
   const fingerprint = routeFingerprint(session.payload.startPackage.route.geometry);
+  // A geometry fingerprint alone misses replacement receipts on the same road.
+  const badge = activeLimitCredit(
+    session.payload.startPackage,
+    session.payload.progress,
+    session.payload.currentSpeedLimit,
+  );
+  const ownership = JSON.stringify([
+    badge,
+    [session.payload.startPackage.route, ...session.payload.startPackage.alternatives].map(
+      ({ contributors, fieldContributors, geometryContributors }) => [
+        contributors,
+        fieldContributors,
+        geometryContributors,
+      ],
+    ),
+  ]);
   const fullNeeded =
-    forceFull || immediate || last?.id !== session.sessionId || last.fingerprint !== fingerprint;
+    forceFull ||
+    immediate ||
+    last?.id !== session.sessionId ||
+    last.fingerprint !== fingerprint ||
+    last.ownership !== ownership;
   const snapshot = fullNeeded ? groundFullSnapshot(session) : groundProgressSnapshot(session);
+  if (snapshot.type === "full") snapshot.route.carSpeedLimitContributors = badge;
   const next = {
     instance: repository.instance,
     id: session.sessionId,
     revision: session.revision,
     at: now,
     fingerprint,
+    ownership,
   };
   await native.publish(
     JSON.stringify({

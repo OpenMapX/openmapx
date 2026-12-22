@@ -16,41 +16,7 @@ import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
  */
 export const OSM_ATTRIBUTION: Attribution = OPENSTREETMAP_ATTRIBUTION;
 
-export const OPENMAPTILES_ATTRIBUTION: Attribution = {
-  sourceId: "openmaptiles",
-  name: "© OpenMapTiles",
-  url: "https://openmaptiles.org/",
-  licensing: {
-    version: 1,
-    bindings: [
-      {
-        scope: "style",
-        subject: "OpenMapTiles schema and map design",
-        license: { kind: "spdx", expression: "CC-BY-4.0" },
-        attribution: {
-          placement: "visible",
-          surfaces: ["map", "image"],
-          basis: "provider-terms",
-          reviewedAt: "2026-10-14",
-          evidenceUrls: ["https://github.com/openmaptiles/openmaptiles/blob/master/LICENSE.md"],
-          reason: "Schema-derived maps require visible linked OpenMapTiles credit",
-          compactText: '© <a href="https://openmaptiles.org/">OpenMapTiles</a>',
-        },
-      },
-      {
-        scope: "software",
-        subject: "OpenMapTiles code",
-        license: { kind: "spdx", expression: "BSD-3-Clause" },
-      },
-    ],
-  },
-};
-
-export const OPENFREEMAP_ATTRIBUTION: Attribution = {
-  sourceId: "openfreemap",
-  name: "OpenFreeMap",
-  url: "https://openfreemap.org/",
-};
+export { OPENFREEMAP_ATTRIBUTION, OPENMAPTILES_ATTRIBUTION } from "@openmapx/core/attribution";
 
 export const MAPTILER_ATTRIBUTION: Attribution = {
   sourceId: "maptiler",

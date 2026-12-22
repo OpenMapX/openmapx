@@ -1,5 +1,5 @@
 import type { AirQualityStationFeature, AirQualityStationsResponse } from "@openmapx/air-quality";
-import { apiClient } from "@openmapx/core";
+import { ApiClientError, apiClient } from "@openmapx/core";
 import type { MapGeoJSONFeature } from "maplibre-gl";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -227,6 +227,72 @@ describe("canonical air-quality monitor layer", () => {
     expect(html).not.toContain("<script>");
     expect(html).not.toContain("AQI");
     expect(html).not.toContain("Good");
+  });
+
+  it("renders a popup from its captured terms even after the marker stops painting", () => {
+    const receipt = {
+      sourceId: "openaq",
+      name: "OpenAQ",
+      url: "https://openaq.org/",
+      attributionText: "Owner credit",
+    };
+    const properties = { ...FEATURE.properties, _mapAttributions: JSON.stringify([receipt]) };
+    const html = buildMonitorPopupHtml(properties, POPUP_LABELS, "en-GB");
+    expect(html).toContain("Owner credit");
+    expect(html).toContain('href="https://openaq.org/"');
+    expect(html).not.toContain("fixture-source, other-source");
+    expect(
+      buildMonitorPopupHtml({ ...properties, _mapAttributions: "[]" }, POPUP_LABELS, "en-GB"),
+    ).not.toContain("fixture-source, other-source");
+  });
+
+  it("credits only painted monitor receipts", () => {
+    vi.useFakeTimers();
+    try {
+      render(<AirQualityLayer />);
+      const properties = {
+        ...FEATURE.properties,
+        _mapAttributions: JSON.stringify([{ sourceId: "openaq", name: "Contemporaneous owner" }]),
+      };
+      const paint = () =>
+        act(() => {
+          fake.emit("render");
+          vi.advanceTimersByTime(250);
+        });
+      const credits = () =>
+        Object.values(useMapAttributionStore.getState().byLayer)
+          .flat()
+          .map((entry) => entry.fullHtml)
+          .join(" ");
+      fake.setRenderedFeatures(MONITOR_LAYER_ID, [
+        { ...FEATURE, properties } as unknown as MapGeoJSONFeature,
+      ]);
+      paint();
+      expect(credits()).toContain("Contemporaneous owner");
+      fake.setRenderedFeatures(MONITOR_LAYER_ID, []);
+      paint();
+      expect(credits()).not.toContain("Contemporaneous owner");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("restarts once on an expired page and discards the old partial snapshot", async () => {
+    monitorHook.use.mockImplementation(() => monitorHook.actual?.());
+    const page = {
+      features: [FEATURE],
+      nextCursor: null,
+      meta: { truncated: false, warnings: [] },
+    };
+    const get = vi
+      .spyOn(apiClient, "get")
+      .mockResolvedValueOnce({ ...page, nextCursor: "old" })
+      .mockRejectedValueOnce(new ApiClientError(409, null, null))
+      .mockResolvedValueOnce(page);
+    render(<AirQualityLayer />);
+    await waitFor(() => expect(useAirQualityStore.getState().stationCount).toBe(1));
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(get.mock.calls[2]?.[1]).not.toHaveProperty("cursor");
   });
 
   it("supports pointer and keyboard popup activation and owns only one popup", () => {

@@ -44,7 +44,7 @@ import {
   useState,
 } from "react";
 import { useSaveParking } from "@/components/panels/parking/useSaveParking";
-import Menu from "@/components/ui/Menu";
+import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import Popover from "@/components/ui/Popover";
 import { useAnimationFrame } from "@/hooks/useTimers";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
@@ -60,6 +60,7 @@ import { cameFromTouch } from "@/lib/mapTouch";
 import {
   describeMapLocation,
   formatMapCoordinates,
+  locationCredits,
   type MapLocation,
   mapLocationCopyRows,
   mapLocationPlace,
@@ -417,8 +418,6 @@ export function MapContextMenu(): React.ReactNode {
             slotProps={{
               root: { sx: { pointerEvents: "none" } },
               paper: {
-                role: "menu",
-                "aria-label": t("ariaLabel", { location: title }),
                 sx: {
                   width: 304,
                   maxWidth: "calc(100vw - 16px)",
@@ -459,158 +458,166 @@ export function MapContextMenu(): React.ReactNode {
                     </Typography>
                   )}
                 </Box>
-                <Box
-                  sx={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr 1fr",
-                    gap: 1,
-                    px: 1.5,
-                    pb: 1.5,
-                  }}
-                >
-                  <ButtonBase
-                    {...commonActionProps("from")}
-                    autoFocus
-                    aria-label={t("fromHere")}
-                    onClick={() => chooseRouteEndpoint("origin")}
-                    sx={(theme) => ({
-                      minHeight: 44,
-                      borderRadius: 999,
-                      bgcolor: "action.hover",
+                <AttributionStrip
+                  inset
+                  attributions={locationCredits(target?.poi ?? null, reverseGeo, [
+                    "title",
+                    "address",
+                  ])}
+                />
+                <Box role="menu" aria-label={t("ariaLabel", { location: title })}>
+                  <Box
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr",
                       gap: 1,
                       px: 1.5,
-                      "&.Mui-focusVisible": {
-                        outline: `2px solid ${theme.palette.primary.main}`,
-                        outlineOffset: 2,
-                      },
-                    })}
+                      pb: 1.5,
+                    }}
                   >
-                    <MyLocationIcon fontSize="small" />
-                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                      {t("fromHere")}
-                    </Typography>
-                  </ButtonBase>
-                  <ButtonBase
-                    {...commonActionProps("to")}
-                    aria-label={t("toHere")}
-                    onClick={() => chooseRouteEndpoint("destination")}
-                    sx={(theme) => ({
-                      minHeight: 44,
-                      borderRadius: 999,
-                      bgcolor: "primary.main",
-                      color: "primary.contrastText",
-                      gap: 1,
-                      px: 1.5,
-                      "&.Mui-focusVisible": {
-                        outline: `2px solid ${theme.palette.primary.main}`,
-                        outlineOffset: 2,
-                      },
-                    })}
-                  >
-                    <LocationOnIcon fontSize="small" />
-                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                      {t("toHere")}
-                    </Typography>
-                  </ButtonBase>
-                </Box>
-                <Divider />
-                <MenuList component="div" role="presentation" disablePadding>
-                  {/* The coordinates, copied in one tap; the most asked-for value.
+                    <ButtonBase
+                      {...commonActionProps("from")}
+                      autoFocus
+                      aria-label={t("fromHere")}
+                      onClick={() => chooseRouteEndpoint("origin")}
+                      sx={(theme) => ({
+                        minHeight: 44,
+                        borderRadius: 999,
+                        bgcolor: "action.hover",
+                        gap: 1,
+                        px: 1.5,
+                        "&.Mui-focusVisible": {
+                          outline: `2px solid ${theme.palette.primary.main}`,
+                          outlineOffset: 2,
+                        },
+                      })}
+                    >
+                      <MyLocationIcon fontSize="small" />
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                        {t("fromHere")}
+                      </Typography>
+                    </ButtonBase>
+                    <ButtonBase
+                      {...commonActionProps("to")}
+                      aria-label={t("toHere")}
+                      onClick={() => chooseRouteEndpoint("destination")}
+                      sx={(theme) => ({
+                        minHeight: 44,
+                        borderRadius: 999,
+                        bgcolor: "primary.main",
+                        color: "primary.contrastText",
+                        gap: 1,
+                        px: 1.5,
+                        "&.Mui-focusVisible": {
+                          outline: `2px solid ${theme.palette.primary.main}`,
+                          outlineOffset: 2,
+                        },
+                      })}
+                    >
+                      <LocationOnIcon fontSize="small" />
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                        {t("toHere")}
+                      </Typography>
+                    </ButtonBase>
+                  </Box>
+                  <Divider />
+                  <MenuList component="div" role="presentation" disablePadding>
+                    {/* The coordinates, copied in one tap; the most asked-for value.
                       An unnamed spot already shows them as its title. */}
-                  {showCoordinates && (
+                    {showCoordinates && (
+                      <MenuItem
+                        {...commonActionProps("coords")}
+                        aria-label={`${t("copyCoordinates")}: ${formatMapCoordinates(target.coordinates)}`}
+                        onClick={() => void copyValue(formatMapCoordinates(target.coordinates))}
+                        sx={{ minHeight: "44px !important" }}
+                      >
+                        <ListItemIcon>
+                          <PinDropOutlinedIcon fontSize="small" />
+                        </ListItemIcon>
+                        <ListItemText
+                          slotProps={{ primary: { sx: { fontVariantNumeric: "tabular-nums" } } }}
+                        >
+                          {formatMapCoordinates(target.coordinates)}
+                        </ListItemText>
+                        <ContentCopyIcon fontSize="small" sx={{ color: "text.secondary" }} />
+                      </MenuItem>
+                    )}
                     <MenuItem
-                      {...commonActionProps("coords")}
-                      aria-label={`${t("copyCoordinates")}: ${formatMapCoordinates(target.coordinates)}`}
-                      onClick={() => void copyValue(formatMapCoordinates(target.coordinates))}
+                      {...commonActionProps("copy")}
+                      aria-haspopup="menu"
+                      aria-expanded={copyOpen}
+                      onClick={openCopyMenu}
+                      onMouseEnter={openCopyMenu}
                       sx={{ minHeight: "44px !important" }}
                     >
                       <ListItemIcon>
-                        <PinDropOutlinedIcon fontSize="small" />
+                        <CopyAllIcon fontSize="small" />
                       </ListItemIcon>
-                      <ListItemText
-                        slotProps={{ primary: { sx: { fontVariantNumeric: "tabular-nums" } } }}
-                      >
-                        {formatMapCoordinates(target.coordinates)}
-                      </ListItemText>
-                      <ContentCopyIcon fontSize="small" sx={{ color: "text.secondary" }} />
+                      <ListItemText>{t("copyLocation")}</ListItemText>
+                      <ChevronRightIcon fontSize="small" />
                     </MenuItem>
-                  )}
-                  <MenuItem
-                    {...commonActionProps("copy")}
-                    aria-haspopup="menu"
-                    aria-expanded={copyOpen}
-                    onClick={openCopyMenu}
-                    onMouseEnter={openCopyMenu}
-                    sx={{ minHeight: "44px !important" }}
-                  >
-                    <ListItemIcon>
-                      <CopyAllIcon fontSize="small" />
-                    </ListItemIcon>
-                    <ListItemText>{t("copyLocation")}</ListItemText>
-                    <ChevronRightIcon fontSize="small" />
-                  </MenuItem>
-                  <MenuItem
-                    {...commonActionProps("details")}
-                    onClick={openPlaceDetails}
-                    sx={{ minHeight: "44px !important" }}
-                  >
-                    <ListItemIcon>
-                      <PlaceIcon fontSize="small" />
-                    </ListItemIcon>
-                    <ListItemText>{t("openPlaceDetails")}</ListItemText>
-                  </MenuItem>
-                  <MenuItem
-                    {...commonActionProps("nearby")}
-                    onClick={searchNearby}
-                    sx={{ minHeight: "44px !important" }}
-                  >
-                    <ListItemIcon>
-                      <SearchIcon fontSize="small" />
-                    </ListItemIcon>
-                    <ListItemText>{t("searchNearby")}</ListItemText>
-                  </MenuItem>
-                  <MenuItem
-                    {...commonActionProps("measure")}
-                    onClick={measureFromHere}
-                    sx={{ minHeight: "44px !important" }}
-                  >
-                    <ListItemIcon>
-                      <StraightenIcon fontSize="small" />
-                    </ListItemIcon>
-                    <ListItemText>{t("measureDistance")}</ListItemText>
-                  </MenuItem>
-                  <MenuItem
-                    {...commonActionProps("parking")}
-                    onClick={() => void saveParkingHere()}
-                    sx={{ minHeight: "44px !important" }}
-                  >
-                    <ListItemIcon>
-                      <LocalParkingIcon fontSize="small" />
-                    </ListItemIcon>
-                    <ListItemText>{tParking("saveHere")}</ListItemText>
-                  </MenuItem>
-                  <MenuItem
-                    {...commonActionProps("share")}
-                    onClick={() => void shareLocation()}
-                    sx={{ minHeight: "44px !important" }}
-                  >
-                    <ListItemIcon>
-                      <ShareIcon fontSize="small" />
-                    </ListItemIcon>
-                    <ListItemText>{t("shareLocation")}</ListItemText>
-                  </MenuItem>
-                </MenuList>
+                    <MenuItem
+                      {...commonActionProps("details")}
+                      onClick={openPlaceDetails}
+                      sx={{ minHeight: "44px !important" }}
+                    >
+                      <ListItemIcon>
+                        <PlaceIcon fontSize="small" />
+                      </ListItemIcon>
+                      <ListItemText>{t("openPlaceDetails")}</ListItemText>
+                    </MenuItem>
+                    <MenuItem
+                      {...commonActionProps("nearby")}
+                      onClick={searchNearby}
+                      sx={{ minHeight: "44px !important" }}
+                    >
+                      <ListItemIcon>
+                        <SearchIcon fontSize="small" />
+                      </ListItemIcon>
+                      <ListItemText>{t("searchNearby")}</ListItemText>
+                    </MenuItem>
+                    <MenuItem
+                      {...commonActionProps("measure")}
+                      onClick={measureFromHere}
+                      sx={{ minHeight: "44px !important" }}
+                    >
+                      <ListItemIcon>
+                        <StraightenIcon fontSize="small" />
+                      </ListItemIcon>
+                      <ListItemText>{t("measureDistance")}</ListItemText>
+                    </MenuItem>
+                    <MenuItem
+                      {...commonActionProps("parking")}
+                      onClick={() => void saveParkingHere()}
+                      sx={{ minHeight: "44px !important" }}
+                    >
+                      <ListItemIcon>
+                        <LocalParkingIcon fontSize="small" />
+                      </ListItemIcon>
+                      <ListItemText>{tParking("saveHere")}</ListItemText>
+                    </MenuItem>
+                    <MenuItem
+                      {...commonActionProps("share")}
+                      onClick={() => void shareLocation()}
+                      sx={{ minHeight: "44px !important" }}
+                    >
+                      <ListItemIcon>
+                        <ShareIcon fontSize="small" />
+                      </ListItemIcon>
+                      <ListItemText>{t("shareLocation")}</ListItemText>
+                    </MenuItem>
+                  </MenuList>
+                </Box>
               </Box>
             )}
           </Popover>
-          <Menu
+          <Popover
             anchorEl={copyRowRef.current}
             open={copyOpen}
             onClose={() => {
               setCopyOpen(false);
               focusAction("copy");
             }}
-            autoFocus
             disableEnforceFocus
             disableRestoreFocus
             hideBackdrop
@@ -635,16 +642,22 @@ export function MapContextMenu(): React.ReactNode {
               }
             }}
           >
-            {copyRows.map((row) => (
-              <MenuItem
-                key={row.value}
-                onClick={() => void copyValue(row.value)}
-                sx={{ minHeight: "44px !important" }}
-              >
-                <ListItemText primary={row.label} secondary={row.value} />
-              </MenuItem>
-            ))}
-          </Menu>
+            <MenuList autoFocusItem={copyOpen} variant="menu">
+              {copyRows.map((row) => (
+                <MenuItem
+                  key={row.value}
+                  onClick={() => void copyValue(row.value)}
+                  sx={{ minHeight: "44px !important" }}
+                >
+                  <ListItemText primary={row.label} secondary={row.value} />
+                </MenuItem>
+              ))}
+            </MenuList>
+            <AttributionStrip
+              inset
+              attributions={locationCredits(target?.poi ?? null, reverseGeo, ["name", "address"])}
+            />
+          </Popover>
         </Box>
       </ClickAwayListener>
       <Snackbar

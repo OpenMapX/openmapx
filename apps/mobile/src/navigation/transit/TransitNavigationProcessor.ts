@@ -3,6 +3,7 @@ import {
   freshTransitTickState,
   type JourneyStopLike,
   lngLatSchema,
+  MAX_MESSAGE_BYTES,
   mergeTransitRefresh,
   prepareTransitProgress,
   refreshTransitCaptures,
@@ -23,6 +24,7 @@ import type {
   ProcessorPreparation,
   WalkRepairRoute,
 } from "../processor";
+import { transitFullSnapshot } from "../snapshots/transitSnapshot";
 import {
   isCurrentGeneration,
   onRefreshFailed,
@@ -236,7 +238,16 @@ export class TransitNavigationProcessor implements NavigationProcessor<"transit"
     const { refresh } = session.payload;
     if (refresh.status !== "in-flight" || !isCurrentGeneration(refresh, outcome)) return null;
 
-    const payload = (outcome.ok && adoptRefresh(session, outcome, nowMs)) || {
+    const refreshed = outcome.ok ? adoptRefresh(session, outcome, nowMs) : null;
+    // Leave room for escaped channel, session and message IDs (128 code
+    // units each), revision and snapshot envelope. Check before persisting.
+    const fits =
+      refreshed &&
+      new TextEncoder().encode(
+        JSON.stringify(transitFullSnapshot({ ...session, payload: refreshed }, "unavailable")),
+      ).byteLength <=
+        MAX_MESSAGE_BYTES - 4096;
+    const payload = (fits && refreshed) || {
       ...session.payload,
       refresh: onRefreshFailed(
         refresh,

@@ -30,6 +30,7 @@ import {
 } from "@openmapx/mobility-core/contributors";
 import type { WebSdk } from "@openmapx/web-sdk";
 import { useLocale } from "next-intl";
+import { createElement } from "react";
 import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
 import Dialog from "@/integration-api/components/Dialog";
 import { LocationMinimap } from "@/integration-api/components/LocationMinimap";
@@ -54,7 +55,7 @@ import {
 } from "@/integration-api/map/mapInteractionArbiter";
 import { EMPTY_FEATURE_COLLECTION } from "@/integration-api/map/mapLayerGroup";
 import { buildPopupCard } from "@/integration-api/map/popupCard";
-import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
+import { renderPopupCredits } from "@/integration-api/map/popupCredits";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import {
@@ -169,7 +170,11 @@ export const webSdkHost = Object.freeze({
   PRIMARY_BLUE_HEX,
   BRAND_HEX,
   Dialog,
-  AttributionStrip,
+  AttributionStrip: (props) =>
+    createElement(AttributionStrip, {
+      ...props,
+      provenanceDisplay: props.provenanceDisplay ?? "chips",
+    }),
   LocationMinimap,
   MapControlButton,
   useFullScreenOnMobile,
@@ -203,7 +208,8 @@ export const webSdkHost = Object.freeze({
   registerCustomMapHitTester,
   registerInteractiveLayers: retainInteractiveLayers,
   buildPopupCard,
-  buildPopupCreditsHtml,
+  buildPopupCreditsHtml: (receipts, options) =>
+    renderPopupCredits(receipts, options ?? {}, "chips"),
   usePopupCreditOptions,
   escapeHtml,
   sanitizeUrl,

@@ -1,6 +1,8 @@
 import type { CurrentWeather } from "@openmapx/core";
+import type { ContributingRecord } from "@openmapx/integration-framework";
 import { beforeEach, expect, it, vi } from "vitest";
-import { render } from "@/test";
+import { act, nth, render, screen } from "@/test";
+import manifest from "../weather-open-meteo/manifest.json";
 import { WeatherLegend } from "./legend";
 import { useWeatherStore } from "./store";
 
@@ -59,4 +61,35 @@ it("omits absent cloud cover while preserving reported pressure", () => {
   const { container } = renderWith({ ...BASE, pressure: 1012 });
   expect(container).toHaveTextContent("pressure: 1012 hPa");
   expect(container).not.toHaveTextContent("cloudCover");
+});
+
+it("links the measured weather and only credits a rendered location, independently of radar", () => {
+  const source = nth(manifest.dataSources, 0);
+  const { container } = renderWith(BASE);
+  act(() =>
+    useWeatherStore.setState({
+      currentWeatherContributors: [
+        {
+          sourceId: source.sourceId,
+          name: source.name,
+          url: source.url,
+          licensing: source.licensing,
+        },
+      ] as NonNullable<ContributingRecord["contributors"]>,
+      locationNameContributors: [
+        { sourceId: "geo", name: "Location provider", url: "https://geo.test" },
+      ],
+      locationName: "Town",
+    }),
+  );
+  expect(screen.getByRole("link", { name: "Weather data by Open-Meteo.com" })).toHaveAttribute(
+    "href",
+    "https://open-meteo.com/",
+  );
+  expect(container).toHaveTextContent("Location provider");
+  act(() => useWeatherStore.setState({ locationName: "" }));
+  expect(container).not.toHaveTextContent("Location provider");
+  expect(container).not.toHaveTextContent("RainViewer");
+  act(() => useWeatherStore.setState({ currentWeather: null }));
+  expect(container).not.toHaveTextContent("Open-Meteo");
 });

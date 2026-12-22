@@ -443,6 +443,7 @@
     "hideLegend": "Hide overlay legend"
   },
   "footer": {
+    "retrieved": "Retrieved",
     "licenceVariesByItem": "Varies by item",
     "termsOfUse": "Terms of use",
     "sourceLink": "Source",
@@ -452,9 +453,7 @@
     "terms": "Terms",
     "licenses": "Licenses",
     "credits": "Map credits",
-    "attributions": "Credits",
-    "manyRequiredCredits": "Too many credits?",
-    "manageOverlays": "Manage overlays"
+    "attributions": "Credits"
   },
   "layers": {
     "layers": "Layers",
@@ -1564,6 +1563,7 @@
     "period": "{seconds, number} s",
     "heightM": "{m, number, ::.0} m",
     "velocityMs": "{ms, number, ::.0} m/s",
+    "derivedSeaState": "Douglas sea state from wave height · {state}",
     "seaState-calm-glassy": "Calm — glassy",
     "seaState-calm-rippled": "Calm — rippled",
     "seaState-smooth": "Smooth",
@@ -3737,6 +3737,7 @@
     "retry": "Try again",
     "offlineOptions": "Offline options",
     "backToMap": "Back to map",
+    "areaCreditUnavailable": "Some areas are hidden because their credits don’t fit on this screen.",
     "areaUnavailable": "An area could not be opened. Check your downloads when you reconnect.",
     "offlineTitle": "You are offline",
     "offlineBody": "The server could not be reached. Retry when you have a connection.",

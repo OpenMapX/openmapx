@@ -51,3 +51,99 @@ it("publishes without a phone, drops stale revisions, coalesces and clears on te
   });
   jest.useRealTimers();
 });
+
+it("publishes a full snapshot when only ownership of a route field changes", async () => {
+  const publish = jest.fn(async (_json: string) => {});
+  (nativeCar as jest.Mock).mockReturnValue({ publish });
+  const session = groundSessionFixture();
+  const repository = {
+    instance: "https://credits.example",
+    loadActive: async () => ({ ...session, kind: "ground", status: "active" }),
+  } as unknown as SessionRepository;
+  await publishCarState(repository, 1000, true);
+  session.revision++;
+  session.payload.startPackage.route.fieldContributors = {
+    geometry: [{ sourceId: "r", name: "Replacement" }],
+  };
+  await publishCarState(repository, 3000);
+  expect(JSON.parse(publish.mock.calls[1]?.[0] ?? "{}").message.payload.snapshot).toMatchObject({
+    type: "full",
+    route: { fieldContributors: { geometry: [{ name: "Replacement" }] } },
+  });
+});
+
+it("updates the car limit receipt when equal limits switch from a segment to live data to a step", async () => {
+  const publish = jest.fn(async (_json: string) => {});
+  (nativeCar as jest.Mock).mockReturnValue({ publish });
+  const session = groundSessionFixture({ status: "active" });
+  const repository = {
+    instance: "https://limit.example",
+    loadActive: async () => session,
+  } as unknown as SessionRepository;
+  const source = (name: string) => [
+    {
+      sourceId: name,
+      name,
+      licensing: {
+        version: 1 as const,
+        bindings: [
+          {
+            scope: "data" as const,
+            subject: "Routes",
+            license: { kind: "spdx" as const, expression: "CC0-1.0" },
+          },
+        ],
+      },
+    },
+  ];
+  const pkg = session.payload.startPackage;
+  pkg.route.fieldContributors = {
+    "segmentSpeedLimits.0": source("segment"),
+    "capturedLiveSpeedLimits.0": source("live"),
+  };
+  pkg.route.segmentSpeedLimits = [50];
+  pkg.capturedLiveSpeedLimits = [50];
+  Object.assign(pkg.route.steps[0] ?? {}, {
+    speedLimit: 50,
+    fieldContributors: { speedLimit: source("step") },
+  });
+  session.payload.progress = { currentStepIndex: 0, segmentIndex: 0 };
+  session.payload.currentSpeedLimit = 50;
+  for (const [i, name] of ["segment", "live", "step"].entries()) {
+    if (i === 1) pkg.route.segmentSpeedLimits = [null];
+    if (i === 2) pkg.capturedLiveSpeedLimits = [null];
+    session.revision++;
+    await publishCarState(repository, (i + 1) * 2000);
+    expect(JSON.parse(publish.mock.calls[i]?.[0] ?? "{}").message.payload.snapshot).toMatchObject({
+      type: "full",
+      route: { carSpeedLimitContributors: source(name) },
+    });
+  }
+});
+
+it.each([true, false])(
+  "publishes the committed replacement or the terminal state, started=%s",
+  async (started) => {
+    const publish = jest.fn(async (_json: string) => {});
+    (nativeCar as jest.Mock).mockReturnValue({ publish });
+    let session: ReturnType<typeof groundSessionFixture> | null = groundSessionFixture({
+      sessionId: "old",
+      status: "active",
+    });
+    const repository = {
+      instance: "https://swap.example",
+      loadActive: async () => session,
+      ownsDeviceWork: async () => true,
+      readTerminalAck: async () => ({ finalStatus: "stopped", finalRevision: 2 }),
+    } as unknown as SessionRepository;
+    await publishCarState(repository, 1000, true);
+    session = started ? groundSessionFixture({ sessionId: "new", status: "active" }) : null;
+    await publishCarState(repository, 2000, true);
+    expect(publish).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(publish.mock.calls[1]?.[0] ?? "{}").message).toMatchObject(
+      started
+        ? { type: "snapshot.update", sessionId: "new" }
+        : { type: "session.stopped", payload: { sessionId: "old" } },
+    );
+  },
+);

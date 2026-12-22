@@ -76,7 +76,7 @@
     "manifest_paths": "integrations/air-quality-eccc/manifest.json",
     "manifest_source_ids": "eccc-aqhi-geomet",
     "standard_revision": "unclaimed-eccc-geomet-method-2026-08-30",
-    "terms_record": "https://eccc-msc.github.io/open-data/licence/readme_en/",
+    "terms_record": "https://eccc-msc.github.io/open-data/en/licence/",
     "fixture_metadata": "integrations/air-quality-eccc/__fixtures__/metadata.json",
     "focused_test": "pnpm exec vitest run --project node integrations/air-quality-eccc integrations/air-quality/current.test.ts packages/air-quality/src/__tests__/api-schema.test.ts",
     "live_smoke_date": "2026-08-30",

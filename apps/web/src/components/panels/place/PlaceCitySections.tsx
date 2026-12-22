@@ -195,7 +195,12 @@ function Neighborhoods({ place }: { place: Place }) {
             }
             imageAttribution={
               n.photo && isDisplayablePhoto(n.photo) ? (
-                <PhotoAttribution photo={n.photo} color="currentColor" />
+                <PhotoAttribution
+                  thumbnail
+                  key={n.photo.url}
+                  photo={n.photo}
+                  color="currentColor"
+                />
               ) : undefined
             }
             placeholder={<ApartmentIcon sx={{ fontSize: 32 }} />}

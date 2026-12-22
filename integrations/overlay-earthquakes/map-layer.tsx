@@ -1,13 +1,14 @@
 "use client";
 
 import { escapeHtml, formatRelativeTime, sanitizeUrl, useOverlayExclusion } from "@openmapx/core";
-import { captureHazardFeatures } from "@openmapx/integration-framework";
+import { captureHazardFeatures, readCapturedContributors } from "@openmapx/integration-framework";
 import * as maplibregl from "maplibre-gl";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo } from "react";
 import { createHeatmapPaint } from "@/integration-api/map/heatmapLayer";
 import { useMap } from "@/integration-api/map/MapContext";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
+import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import {
@@ -17,6 +18,7 @@ import {
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
 import { useEarthquakeStore } from "./store";
 
 const SOURCE_ID = "openmapx-earthquakes-source";
@@ -390,6 +392,7 @@ export function EarthquakeLayer() {
   }, [layerVisible, timeRange, fetchEarthquakes]);
 
   // Click popup
+  const creditOptions = usePopupCreditOptions();
   useMapOverlayInteraction({
     id: "overlay-earthquakes",
     layerIds: [CIRCLE_LAYER_ID],
@@ -409,7 +412,13 @@ export function EarthquakeLayer() {
           className: "omx-popup",
         })
           .setLngLat(coords)
-          .setHTML(html),
+          .setHTML(
+            html +
+              buildPopupCreditsHtml(
+                readCapturedContributors(p._mapAttributions) ?? [],
+                creditOptions,
+              ),
+          ),
       );
     },
   });

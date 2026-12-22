@@ -3,6 +3,7 @@ const { createHash } = require("node:crypto");
 const { readFileSync, writeFileSync } = require("node:fs");
 const { resolve } = require("node:path");
 const { buildSync } = require("esbuild");
+const { ATTRIBUTION_LOGO_ASSETS } = require("../../web/src/lib/attributionLogoAssets.ts");
 const mapAssetNotices = require("../../web/scripts/map-asset-notices.cjs");
 
 const web = resolve(__dirname, "../../web");
@@ -52,6 +53,16 @@ function messages(locale) {
       }),
     );
   return {
+    common: select("common", ["close", "dataModified"]),
+    footer: select("footer", [
+      "attributions",
+      "terms",
+      "termsOfUse",
+      "licenceVariesByItem",
+      "sourceLink",
+      "additionalSource",
+      "retrieved",
+    ]),
     navigation: select("navigation", [
       "recenter",
       "waitingForGps",
@@ -61,10 +72,24 @@ function messages(locale) {
       "offlineMapNotDownloaded",
     ]),
     settings: select("settings", ["offlineVerifying", "noAreas", "overviewTitle"]),
-    mobileShell: select("mobileShell", ["areaUnavailable", "updateRequired"]),
+    mobileShell: select("mobileShell", [
+      "areaUnavailable",
+      "areaCreditUnavailable",
+      "updateRequired",
+    ]),
   };
 }
 const script = bundle("src/lib/mobile/offlineEntry.ts", {
+  OFFLINE_LOGOS: JSON.stringify(
+    Object.fromEntries(
+      Object.values(ATTRIBUTION_LOGO_ASSETS)
+        .flatMap(({ src, darkSrc }) => (darkSrc ? [src, darkSrc] : [src]))
+        .map((path) => [
+          path,
+          data("public" + path, path.endsWith(".svg") ? "image/svg+xml" : "image/png"),
+        ]),
+    ),
+  ),
   OFFLINE_COPY: JSON.stringify({ de: messages("de"), en: messages("en") }),
   OFFLINE_WORKER: JSON.stringify(worker),
   OFFLINE_SPRITES: JSON.stringify(sprites),

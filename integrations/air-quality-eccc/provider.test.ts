@@ -10,6 +10,20 @@ import forecastFixture from "./__fixtures__/forecast.json";
 import metadata from "./__fixtures__/metadata.json";
 import { createEcccAirQualityProvider, EcccProviderError } from "./provider.js";
 
+const requiredSource = {
+  attribution:
+    "Contains information licenced under the Data Server End-use Licence of Environment and Climate Change Canada.",
+  methodologyUrl: "https://eccc-msc.github.io/open-data/en/msc-data/aqhi/readme_aqhi/",
+  licensing: {
+    bindings: [
+      {
+        license: { url: "https://eccc-msc.github.io/open-data/en/licence/" },
+        attribution: { placement: "details" },
+      },
+    ],
+    declarations: [{ url: "https://eccc-msc.github.io/open-data/en/licence/" }],
+  },
+};
 const call = { signal: new AbortController().signal, deadlineAt: Date.now() + 4_000 };
 
 function context() {
@@ -47,6 +61,7 @@ describe("ECCC named-community air-quality provider", () => {
 
     expect(evidence).toHaveLength(1);
     expect(evidence?.[0]).toMatchObject({
+      sources: [requiredSource],
       providerId: "eccc-aqhi",
       sourceIds: ["eccc-aqhi-geomet"],
       dataAuthority: "official-agency",
@@ -87,6 +102,23 @@ describe("ECCC named-community air-quality provider", () => {
     });
   });
 
+  it("preserves a supplied originator statement instead of substituting the fallback", async () => {
+    const current = structuredClone(currentFixture);
+    for (const item of current.features)
+      Object.assign(item.properties, { attribution: "Local agency statement" });
+    const ctx = createMockIntegrationContext({ http: fakeHttpClient(() => current) });
+    const result = await createEcccAirQualityProvider(ctx).getCurrent?.(
+      {
+        latitude: 43.6758333,
+        longitude: -79.3969444,
+        evaluatedAt: "2026-08-30T10:30:00.000Z",
+        countryCode: "CA",
+      },
+      call,
+    );
+    expect(result?.[0]?.sources[0]?.attribution).toBe("Local agency statement");
+  });
+
   it("returns hourly forecast frames for one nearest community and keeps publication time", async () => {
     const { ctx, http } = context();
     const evidence = await createEcccAirQualityProvider(ctx).getForecast?.(
@@ -100,6 +132,7 @@ describe("ECCC named-community air-quality provider", () => {
       call,
     );
 
+    for (const frame of evidence ?? []) expect(frame.sources).toMatchObject([requiredSource]);
     expect(evidence?.map(({ forecastFor }) => forecastFor)).toEqual([
       "2026-08-30T11:00:00.000Z",
       "2026-08-30T12:00:00.000Z",

@@ -126,6 +126,11 @@ export function DirectionsPanelContent() {
     cachedDuration: ground.cachedDuration,
     locale,
   });
+  const modeCredits = snapshotContributors(...modeButtons.map((b) => b.contributors));
+  // These results share the panel with the always-mounted duration row. Suppress
+  // only a complete match, including retrieval time, while that row is shown.
+  const covered = new Set(modeCredits.map((credit) => JSON.stringify(credit)));
+  const additional = (credit: (typeof modeCredits)[number]) => !covered.has(JSON.stringify(credit));
   // Rows that describe driving the route yourself (time picker, avoid options,
   // share, optimize) do not apply when someone else is doing the driving.
   const hidesRouteControls = mode === "flying" || mode === "ride";
@@ -217,13 +222,13 @@ export function DirectionsPanelContent() {
         {showOptions && !hidesRouteControls && <RouteOptions />}
         <Divider />
         <AttributionDetailsGroup placement="footer" label={tc("dataSources")}>
-          <AttributionStrip
-            attributions={snapshotContributors(...modeButtons.map((b) => b.contributors))}
-            provenanceDisplay="details"
-          />
+          <AttributionStrip inset attributions={modeCredits} />
           <DirectionsResults
-            ground={ground}
-            transit={transit}
+            ground={{
+              ...ground,
+              routingAttributions: ground.routingAttributions.filter(additional),
+            }}
+            transit={{ ...transit, attributions: transit.attributions.filter(additional) }}
             recovery={recovery}
             details={details}
             onNotify={setSnackbar}

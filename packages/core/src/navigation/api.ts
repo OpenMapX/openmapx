@@ -54,4 +54,4 @@ export {
   buildTransitNavigationPackage,
   transitItineraryFingerprint,
 } from "./transitPackage";
-export type { JourneyStopLike } from "./transitStops";
+export { type JourneyStopLike, journeyStopsWithContributors } from "./transitStops";

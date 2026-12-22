@@ -231,7 +231,28 @@ export function setupCloud(
           throwOnError: true,
         },
       );
-      return wrapTransitousRT(planned ? [planned] : []);
+      if (!planned) return wrapTransitousRT([]);
+      // The service agreement and the original operators are independent.
+      // Only include feeds supplied by this response. Hosted identifiers are
+      // not evidence that a locally installed feed served this request.
+      const service = attributionTransitous();
+      const itineraries = planned.itineraries.map((itinerary) => {
+        const legs = itinerary.legs.map((leg) => ({
+          ...leg,
+          contributors: snapshotContributors(service, leg.contributors ?? leg.attributions ?? []),
+        }));
+        return {
+          ...itinerary,
+          legs,
+          contributors: snapshotContributors(
+            service,
+            itinerary.contributors ?? [],
+            ...legs.map((leg) => leg.contributors),
+            itinerary.fare?.contributors ?? [],
+          ),
+        };
+      });
+      return wrapTransitousRT([{ ...planned, itineraries }]);
     },
     async getStop(id) {
       return wrapTransitous(await motis.getStopById(transitousInstance, withPrefix(id, "mo:")));

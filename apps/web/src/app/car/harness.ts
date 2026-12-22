@@ -2,6 +2,7 @@ import { type CarNativeToWebMessage, MOBILE_PROTOCOL_MAX } from "@openmapx/core/
 
 // Synthetic Berlin street geometry, replayed through the wire/store path. No personal trace.
 export const fixtureRoute = {
+  contributors: [],
   geometry: [
     [13.3777, 52.5163],
     [13.379, 52.5163],
@@ -77,10 +78,14 @@ export function startHarness(receive: (message: CarNativeToWebMessage) => void) 
     receive({
       v: 1,
       type: "car-preview",
+      planId: "fixture",
       selected: 0,
       routes: [
-        { coordinates: fixtureRoute.geometry },
-        { coordinates: fixtureRoute.geometry.map(([x, y]) => [x + 0.001, y]) },
+        {
+          coordinates: fixtureRoute.geometry,
+          contributors: [{ sourceId: "demo", name: "Sample route data" }],
+        },
+        { contributors: [], coordinates: fixtureRoute.geometry.map(([x, y]) => [x + 0.001, y]) },
       ],
     });
   window.addEventListener("resize", resize);

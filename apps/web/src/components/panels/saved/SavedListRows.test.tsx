@@ -9,7 +9,7 @@ import {
 } from "@openmapx/core";
 import { en } from "@openmapx/i18n";
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { savedPlaceToPlace } from "@/lib/openSavedPlace";
@@ -156,8 +156,16 @@ describe("saved result rows", () => {
       expect.objectContaining({ name: "Landmark one", lat: "51", lng: "8", hasAddress: "1" }),
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
-    expect(screen.getByText("Public photographer")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /4\.0/ })).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "Photo credits" });
+    fireEvent.click(button);
+    const dialog = screen.getByRole("dialog", { name: "Photo credits" });
+    expect(dialog).toHaveTextContent("Public photographer");
+    expect(within(dialog).getByRole("link", { name: /4\.0/ })).toHaveAttribute(
+      "href",
+      "https://creativecommons.org/licenses/by-sa/4.0/",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByText("Landmark one")).toBeInTheDocument();
     expect(screen.getByText("Bare Rock")).toBeInTheDocument();
     expect(screen.getAllByText("Saved publisher").length).toBeGreaterThan(0);

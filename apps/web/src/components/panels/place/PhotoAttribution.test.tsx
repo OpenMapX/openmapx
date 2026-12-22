@@ -478,3 +478,23 @@ it("keeps visible creator text while refusing an executable author URL", () => {
   for (const anchor of container.querySelectorAll("a"))
     expect(anchor.getAttribute("href")).not.toMatch(/^javascript:/i);
 });
+it("preserves distinct labels sharing the file page and time-only changes in file captures", () => {
+  const photo = commons("CC BY 4.0");
+  const url = photo.pageUrl ?? "https://example.org/file";
+  const base = { sourceId: photo.source, name: "File archive", url, licensing: photo.licensing };
+  caption({
+    ...photo,
+    attributionLinks: [
+      { label: "Donor record", url },
+      { label: "Creator profile", url },
+    ],
+    contributors: [
+      { ...base, retrievedAt: "2026-03-01T10:00:00Z" },
+      { ...base, retrievedAt: "2026-03-02T10:00:00Z" },
+    ],
+  });
+  fireEvent.click(screen.getByRole("button", { name: /photo credits/i }));
+  for (const label of ["Donor record", "Creator profile"])
+    expect(screen.getAllByRole("link", { name: label })[0]).toHaveAttribute("href", url);
+  expect(screen.getByRole("dialog").querySelectorAll("time")).toHaveLength(2);
+});

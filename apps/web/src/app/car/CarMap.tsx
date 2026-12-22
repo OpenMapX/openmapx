@@ -4,73 +4,212 @@ import { RoadConditionsLayer } from "@integrations/road-conditions/map-layer";
 import Box from "@mui/material/Box";
 import { useColorScheme } from "@mui/material/styles";
 import { geoJsonBBox, isOverSpeed, type LngLat, useNavigationStore } from "@openmapx/core";
+import { supportsStaticCarCredit } from "@openmapx/core/attribution";
 import type { CarPosition, CarPreview, CarViewport } from "@openmapx/core/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { parseContributors } from "@openmapx/mobility-core/contributors";
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BaseAttributions } from "@/components/map/BaseAttributions";
 import { ContextualOverlays } from "@/components/map/ContextualOverlays";
 import { NavigationRouteLayer } from "@/components/map/layers/NavigationRouteLayer";
 import { RouteTrafficLayer } from "@/components/map/layers/RouteTrafficLayer";
+import { routeGeometryFeatures } from "@/components/map/layers/routeGeometryFeatures";
 import { type RoutePillAnchor, routePillAnchors } from "@/components/map/layers/routePillAnchors";
 import { MapCanvas } from "@/components/map/MapCanvas";
 import { SpeedLimitBadge } from "@/components/navigation/SpeedLimitBadge";
-import { AttributionLogos } from "@/components/ui/AttributionNotices";
-import { AttributionText } from "@/components/ui/AttributionText";
 import { useMap } from "@/integration-api/map/MapContext";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
-import { useMapAttributionPresentation } from "@/integration-api/overlay/mapAttributionStore";
+import { useMapAttributionStore } from "@/integration-api/overlay/mapAttributionStore";
+import { renderedMapAttributionTracker } from "@/integration-api/overlay/renderedMapAttributionTracker";
+import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useNavCamera } from "@/lib/navigation/useNavCamera";
+import { useAttributionLogoAssets } from "@/lib/useAttributionLogoAssets";
+import {
+  BADGE_PX,
+  CarCreditBand,
+  CLEARANCE,
+  type CreditProbe,
+  type CreditSender,
+  carCreditModel,
+  carFrame,
+  carSafeArea,
+  createCreditReporter,
+  type SpeedSize,
+} from "./CarCreditBand";
 import { carLabelSize, carLayout, fitCarBounds, routeLetter } from "./carSurface";
 import { useCarPositionMarker } from "./useCarPositionMarker";
 
-/** Diameter of a route letter badge, as drawn by the label layers below. */
-const LABEL_DIAMETER = 40;
-/** Width of the host's map control column (buttons plus margin) on Android Auto. */
-const MAP_CONTROLS_WIDTH = 88;
+type Measurement = number | null | undefined;
+function useBandHeight(band: object, reporter: ReturnType<typeof createCreditReporter>) {
+  const [reading, record] = useState<{ band: object; height: Measurement }>();
+  const measure = useMemo(
+    () => (height: Measurement) => {
+      if (height === undefined) reporter.invalidate();
+      record({ band, height });
+    },
+    [band, reporter],
+  );
+  return [reading?.band === band ? reading.height : undefined, measure] as const;
+}
 
 export function CarMap({
   viewport,
-  preview,
+  preview: requested,
   position,
   units,
   error,
+  send,
+  probe,
+  frame,
 }: {
   viewport: CarViewport;
   preview: CarPreview | null;
   position: CarPosition | null;
   units: "metric" | "imperial";
   error: (code: string) => void;
+  send: CreditSender;
+  probe: CreditProbe | null;
+  frame: RefObject<CarViewport["stable"]>;
 }) {
-  const layout = useMemo(() => carLayout(viewport), [viewport]);
-  useNavCamera(layout);
   const { setMode } = useColorScheme();
   const { mapRef, mapReady, styleVersion } = useMap();
   const speed = useNavigationStore((s) => s.progress?.speedMps);
-  const limit = useNavigationStore((s) => s.currentSpeedLimit);
+  const currentLimit = useNavigationStore((s) => s.currentSpeedLimit);
   const active = useNavigationStore((s) => s.status !== "idle");
-  useCarPositionMarker({
-    position: active || preview?.routes.length ? null : position,
-    // Centre in what is visible now; the stable area can still hold a closed list's inset.
-    stable: viewport.visible,
-  });
-  // Without a trip the speed comes from the idle position feed; choosing a route shows none.
-  const previewing = !!preview?.routes.length;
-  const shownSpeed = previewing ? undefined : active ? speed : position?.speedMps;
-  const credits = useMapAttributionPresentation();
-  const s = viewport.stable;
-  // The map controls stay on screen, but hosts do not always exclude them from the stable
-  // area; overlays keep clear of the column they occupy.
-  const right = Math.max(s.right, viewport.visible.right, MAP_CONTROLS_WIDTH);
-  const creditsRef = useRef<HTMLDivElement>(null);
-  const [creditsHeight, setCreditsHeight] = useState(24);
-  useEffect(() => {
-    const element = creditsRef.current;
-    if (!element) return;
-    const observer = new ResizeObserver(() =>
-      setCreditsHeight(element.getBoundingClientRect().height),
-    );
-    observer.observe(element);
+  const panned = useNavigationStore((s) => s.cameraMode === "free");
+  const route = useNavigationStore((s) => s.route);
+  const badge = useMemo(() => {
+    if (!active || !currentLimit || !route || !("carSpeedLimitContributors" in route)) return;
+    const sources = parseContributors(route.carSpeedLimitContributors);
+    return sources?.every(supportsStaticCarCredit) ? sources : undefined;
+  }, [route, active, currentLimit]);
+  const limit = badge ? currentLimit : null;
+  const layers = useMapAttributionStore((state) => state.byLayer);
+  const resolve = useAttributionLogoAssets();
+  const reporter = useMemo(() => createCreditReporter(send), [send]);
+  const model = useMemo(() => {
+    // Receipt identity alone does not capture style, route or intended speed layout changes.
+    void styleVersion;
+    void route;
+    void units;
+    // A new host probe requires fresh measurements even when its plan is unchanged.
+    void probe;
+    return carCreditModel(layers, requested, resolve, viewport.dark, panned, badge);
+  }, [layers, requested, resolve, viewport, styleVersion, route, units, panned, probe, badge]);
+  const installed =
+    mapReady && Object.keys(layers).some((key) => key.startsWith("native-basemap:"));
+  const [baseHeight, measureBase] = useBandHeight(model.base, reporter);
+  const [previewHeight, measurePreview] = useBandHeight(model.preview, reporter);
+  const [startHeight, measureStart] = useBandHeight(model.start, reporter);
+  const speedRef = useRef<HTMLDivElement>(null);
+  const [speedSize, setSpeedSize] = useState<SpeedSize | null>(null);
+  useLayoutEffect(() => {
+    const stack = speedRef.current;
+    if (!stack) return;
+    const measure = () => {
+      const rect = stack.getBoundingClientRect();
+      const next = { width: Math.ceil(rect.width), height: Math.ceil(rect.height) };
+      setSpeedSize((old) => (old?.width === next.width && old.height === next.height ? old : next));
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(stack);
+    measure();
     return () => observer.disconnect();
   }, []);
+  const area = useMemo(() => carSafeArea(viewport), [viewport]);
+  const hasSpeed = active || position?.speedMps !== undefined;
+  const baseFrame = useMemo(
+    () => carFrame(viewport, baseHeight ?? null, hasSpeed ? speedSize : null),
+    [viewport, baseHeight, hasSpeed, speedSize],
+  );
+  const candidateFrame = useMemo(
+    () => carFrame(viewport, previewHeight ?? null, null, requested?.routes.length),
+    [viewport, previewHeight, requested],
+  );
+  const intended = useMemo(
+    () => carFrame(viewport, startHeight ?? null, speedSize),
+    [viewport, startHeight, speedSize],
+  );
+  const pending =
+    baseHeight === undefined ||
+    !speedSize ||
+    (!!requested?.routes.length && (startHeight === undefined || previewHeight === undefined));
+  // Mount a new source only after its projected credits fit. Keep an existing
+  // source staged while the tracker reports which of its features actually drew.
+  const [staged, setStaged] = useState<CarPreview | null>(null);
+  const preview =
+    installed &&
+    requested?.routes.length &&
+    model.preview.text !== null &&
+    model.start.text !== null &&
+    (pending ? staged === requested : candidateFrame && intended)
+      ? requested
+      : null;
+  useLayoutEffect(() => {
+    if (!pending) setStaged(preview);
+  }, [pending, preview]);
+  const previewing = !!preview;
+  useLayoutEffect(() => {
+    // When a replacement cannot be shown, resume following the running trip.
+    // Re-enter overview if the host later restores room for the preview.
+    if (!active || pending || !requested?.routes.length || panned) return;
+    const store = useNavigationStore.getState();
+    const mode = previewing ? "overview" : "follow";
+    if (store.cameraMode !== mode) store.setCameraMode(mode);
+  }, [active, pending, requested, previewing, panned]);
+  const reserved = previewing ? candidateFrame : baseFrame;
+  const s = reserved ?? area;
+  const layout = useMemo(() => carLayout({ ...viewport, stable: s }), [viewport, s]);
+  useNavCamera(layout);
+  useLayoutEffect(() => {
+    frame.current = s;
+  }, [s, frame]);
+  useCarPositionMarker({ position: active || previewing ? null : position, stable: s });
+  const shownSpeed = previewing ? undefined : active ? speed : position?.speedMps;
+  const surface = useRef<HTMLDivElement>(null);
+  const [painted, setPainted] = useState<object | null>(null);
+  const [labelAnchors, setLabelAnchors] = useState<RoutePillAnchor[]>([]);
+  const ready = installed && !pending && !!reserved;
+  const visible = ready && painted === model;
+  const fits = visible && previewing && !!intended && labelAnchors.length === preview.routes.length;
+  useLayoutEffect(() => {
+    void model;
+    void speedSize;
+    reporter.invalidate();
+    return () => reporter.invalidate();
+  }, [reporter, model, speedSize]);
+  useLayoutEffect(() => {
+    if (!pending && (!ready || !previewing || visible)) reporter.update(probe, requested, fits);
+  }, [pending, ready, previewing, visible, probe, requested, reporter, fits]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const conceal = () => {
+      if (surface.current) surface.current.style.visibility = "hidden";
+      reporter.invalidate();
+      setPainted(null);
+    };
+    const render = () => {
+      // A render event runs after MapLibre paints but before the browser composites.
+      // Keep that frame hidden until the exact captured owners have been measured.
+      renderedMapAttributionTracker(map).refreshBeforePaint();
+      if (useMapAttributionStore.getState().byLayer !== layers) {
+        conceal();
+        return;
+      }
+      if (!ready) return;
+      const settled = ["car-preview", "car-preview-labels"].every((id) =>
+        previewing ? !!map.getSource(id) && map.isSourceLoaded(id) : !map.getSource(id),
+      );
+      if (settled) setPainted(model);
+    };
+    map.on("render", render);
+    map.on("styledataloading", conceal);
+    map.triggerRepaint();
+    return () => {
+      map.off("render", render);
+      map.off("styledataloading", conceal);
+    };
+  }, [mapRef, mapReady, layers, reporter, model, ready, previewing]);
   useEffect(() => {
     setMode(viewport.dark ? "dark" : "light");
   }, [viewport.dark, setMode]);
@@ -99,7 +238,6 @@ export function CarMap({
   }, [mapRef, mapReady, styleVersion]);
   // Placed like the directions map's route pills: on visible geometry, apart from each
   // other, recomputed whenever the view settles (framing or a zoom from the controls).
-  const [labelAnchors, setLabelAnchors] = useState<RoutePillAnchor[]>([]);
   useEffect(() => {
     const map = mapRef.current;
     const routes = preview?.routes ?? [];
@@ -114,17 +252,14 @@ export function CarMap({
           routes.map((route, routeIndex) => ({
             routeIndex,
             geometry: route.coordinates as LngLat[],
-            width: LABEL_DIAMETER,
+            width: BADGE_PX,
           })),
           selected,
           (coordinate) => map.project(coordinate),
           {
             width: viewport.width,
             height: viewport.height,
-            insets: {
-              ...viewport.stable,
-              right: Math.max(viewport.stable.right, MAP_CONTROLS_WIDTH),
-            },
+            insets: s,
           },
         ),
       );
@@ -133,7 +268,7 @@ export function CarMap({
     return () => {
       map.off("moveend", place);
     };
-  }, [preview, mapReady, mapRef, viewport]);
+  }, [preview, mapReady, mapRef, viewport, s]);
   const group = useMemo(
     () => ({
       sources: {
@@ -145,6 +280,9 @@ export function CarMap({
               type: "Feature" as const,
               properties: {
                 letter: routeLetter(routeIndex),
+                _mapAttributions: JSON.stringify(
+                  preview?.routes[routeIndex]?.fieldContributors?.label ?? [],
+                ),
                 selected: preview && "selected" in preview && preview.selected === routeIndex,
               },
               geometry: { type: "Point" as const, coordinates: coordinate },
@@ -155,11 +293,12 @@ export function CarMap({
           type: "geojson" as const,
           data: {
             type: "FeatureCollection" as const,
-            features: (preview?.routes ?? []).map((r, i) => ({
-              type: "Feature" as const,
-              properties: { selected: preview && "selected" in preview && preview.selected === i },
-              geometry: { type: "LineString" as const, coordinates: r.coordinates },
-            })),
+            features: (preview?.routes ?? []).flatMap((route, index) =>
+              routeGeometryFeatures(
+                { ...route, geometry: route.coordinates },
+                { selected: preview && "selected" in preview && preview.selected === index },
+              ),
+            ),
           },
         },
       },
@@ -230,20 +369,30 @@ export function CarMap({
     }),
     [preview, labelAnchors],
   );
-  useMapLayerGroup(group);
+  useMapLayerGroup(preview ? group : null);
+  useRenderedMapAttributions(
+    "car-preview",
+    ["car-preview-lines", "car-preview-label-badges", "car-preview-label-letters"],
+    previewing,
+  );
   useEffect(() => {
     const map = mapRef.current;
-    if (!mapReady || !map || !preview?.routes.length) return;
+    if (panned || !mapReady || !map || !preview?.routes.length || !reserved) return;
     const bounds = geoJsonBBox({
       type: "MultiLineString",
       coordinates: preview.routes.map((route) => route.coordinates),
     });
     // Framing a preview is not a user zoom; follow mode keeps its own zoom afterwards.
     if (bounds) fitCarBounds(map, bounds, s, 0);
-  }, [preview, mapReady, mapRef, s]);
+  }, [panned, preview, mapReady, mapRef, s, reserved]);
   return (
     <>
-      <MapCanvas carSurface onSurfaceError={error} />
+      <div
+        ref={surface}
+        style={{ position: "absolute", inset: 0, visibility: visible ? "visible" : "hidden" }}
+      >
+        <MapCanvas carSurface onSurfaceError={error} />
+      </div>
       <BaseAttributions />
       <NavigationRouteLayer />
       {/* The phone's layer: on while driving via ContextualOverlays, or when the user enabled it. */}
@@ -252,11 +401,26 @@ export function CarMap({
       <TrafficFlowLayer />
       <ContextualOverlays />
       <Box
+        ref={speedRef}
+        aria-hidden
         sx={{
+          position: "absolute",
+          display: "flex",
+          alignItems: "center",
+          gap: 1,
+          visibility: "hidden",
+        }}
+      >
+        <SpeedLimitBadge size={72} speedLimit={100} units={units} />
+        <Box sx={{ width: 84, height: 84 }} />
+      </Box>
+      <Box
+        sx={{
+          visibility: visible ? "visible" : "hidden",
           // Bottom right of the safe area, beside the map controls, as Google Maps places it.
           position: "absolute",
-          right: right + 12,
-          bottom: s.bottom + creditsHeight + 12,
+          right: area.right + CLEARANCE,
+          bottom: area.bottom + (baseHeight ?? 0) + CLEARANCE,
           display: "flex",
           alignItems: "center",
           gap: 1,
@@ -291,28 +455,28 @@ export function CarMap({
           </Box>
         )}
       </Box>
-      <Box
-        ref={creditsRef}
-        sx={{
-          position: "absolute",
-          left: s.left,
-          right,
-          bottom: s.bottom,
-          color: "text.primary",
-          fontSize: 12,
-          textAlign: "right",
-          px: 1,
-          pointerEvents: "none",
-        }}
-      >
-        <AttributionLogos logos={credits.visible.flatMap((n) => n.logos)} />
-        {credits.fullHtml.map((html, index) => (
-          <Box component="span" key={html} sx={{ bgcolor: "background.paper" }}>
-            {index > 0 && " | "}
-            <AttributionText html={html} />
-          </Box>
-        ))}
-      </Box>
+      <CarCreditBand
+        band={model.base}
+        viewport={viewport}
+        visible={visible && !previewing}
+        onMeasure={measureBase}
+      />
+      {requested?.routes.length ? (
+        <>
+          <CarCreditBand
+            band={model.preview}
+            viewport={viewport}
+            visible={visible && previewing}
+            onMeasure={measurePreview}
+          />
+          <CarCreditBand
+            band={model.start}
+            viewport={viewport}
+            visible={false}
+            onMeasure={measureStart}
+          />
+        </>
+      ) : null}
     </>
   );
 }

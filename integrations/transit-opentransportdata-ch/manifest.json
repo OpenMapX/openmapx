@@ -151,13 +151,15 @@
             "attribution": {
               "placement": "visible",
               "surfaces": ["map", "content", "image"],
-              "basis": "recommendation",
-              "reviewedAt": "2026-10-14",
+              "basis": "provider-terms",
+              "reviewedAt": "2026-12-21",
               "evidenceUrls": [
                 "https://opentransportdata.swiss/de/terms-of-use/",
-                "https://opentransportdata.swiss/en/authorised-databases/"
+                "https://opentransportdata.swiss/en/authorised-databases/",
+                "https://opentransportdata.swiss/en/terms-of-use/"
               ],
-              "reason": "source-per-publication; indirect-list-exception-requires-SBB-approval"
+              "reason": "Name the source directly on each publication. An indirect list would need SBB approval.",
+              "compactText": "<a href=\"https://opentransportdata.swiss/\">opentransportdata.swiss</a>"
             }
           }
         ],
@@ -230,13 +232,15 @@
             "attribution": {
               "placement": "visible",
               "surfaces": ["map", "content", "image"],
-              "basis": "recommendation",
-              "reviewedAt": "2026-10-14",
+              "basis": "provider-terms",
+              "reviewedAt": "2026-12-21",
               "evidenceUrls": [
                 "https://opentransportdata.swiss/de/terms-of-use/",
-                "https://opentransportdata.swiss/en/authorised-databases/"
+                "https://opentransportdata.swiss/en/authorised-databases/",
+                "https://opentransportdata.swiss/en/terms-of-use/"
               ],
-              "reason": "source-per-publication; indirect-list-exception-requires-SBB-approval"
+              "reason": "Name the source directly on each publication. An indirect list would need SBB approval.",
+              "compactText": "<a href=\"https://opentransportdata.swiss/\">opentransportdata.swiss</a>"
             }
           }
         ],
@@ -276,13 +280,15 @@
             "attribution": {
               "placement": "visible",
               "surfaces": ["map", "content", "image"],
-              "basis": "recommendation",
-              "reviewedAt": "2026-10-14",
+              "basis": "provider-terms",
+              "reviewedAt": "2026-12-21",
               "evidenceUrls": [
                 "https://opentransportdata.swiss/de/terms-of-use/",
-                "https://opentransportdata.swiss/en/authorised-databases/"
+                "https://opentransportdata.swiss/en/authorised-databases/",
+                "https://opentransportdata.swiss/en/terms-of-use/"
               ],
-              "reason": "source-per-publication; indirect-list-exception-requires-SBB-approval"
+              "reason": "Name the source directly on each publication. An indirect list would need SBB approval.",
+              "compactText": "<a href=\"https://opentransportdata.swiss/\">opentransportdata.swiss</a>"
             }
           }
         ],
@@ -322,13 +328,15 @@
             "attribution": {
               "placement": "visible",
               "surfaces": ["map", "content", "image"],
-              "basis": "recommendation",
-              "reviewedAt": "2026-10-14",
+              "basis": "provider-terms",
+              "reviewedAt": "2026-12-21",
               "evidenceUrls": [
                 "https://opentransportdata.swiss/de/terms-of-use/",
-                "https://opentransportdata.swiss/en/authorised-databases/"
+                "https://opentransportdata.swiss/en/authorised-databases/",
+                "https://opentransportdata.swiss/en/terms-of-use/"
               ],
-              "reason": "source-per-publication; indirect-list-exception-requires-SBB-approval"
+              "reason": "Name the source directly on each publication. An indirect list would need SBB approval.",
+              "compactText": "<a href=\"https://opentransportdata.swiss/\">opentransportdata.swiss</a>"
             }
           }
         ],
@@ -368,13 +376,15 @@
             "attribution": {
               "placement": "visible",
               "surfaces": ["map", "content", "image"],
-              "basis": "recommendation",
-              "reviewedAt": "2026-10-14",
+              "basis": "provider-terms",
+              "reviewedAt": "2026-12-21",
               "evidenceUrls": [
                 "https://opentransportdata.swiss/de/terms-of-use/",
-                "https://opentransportdata.swiss/en/authorised-databases/"
+                "https://opentransportdata.swiss/en/authorised-databases/",
+                "https://opentransportdata.swiss/en/terms-of-use/"
               ],
-              "reason": "source-per-publication; indirect-list-exception-requires-SBB-approval"
+              "reason": "Name the source directly on each publication. An indirect list would need SBB approval.",
+              "compactText": "<a href=\"https://opentransportdata.swiss/\">opentransportdata.swiss</a>"
             }
           }
         ],
@@ -414,13 +424,15 @@
             "attribution": {
               "placement": "visible",
               "surfaces": ["map", "content", "image"],
-              "basis": "recommendation",
-              "reviewedAt": "2026-10-14",
+              "basis": "provider-terms",
+              "reviewedAt": "2026-12-21",
               "evidenceUrls": [
                 "https://opentransportdata.swiss/de/terms-of-use/",
-                "https://opentransportdata.swiss/en/authorised-databases/"
+                "https://opentransportdata.swiss/en/authorised-databases/",
+                "https://opentransportdata.swiss/en/terms-of-use/"
               ],
-              "reason": "source-per-publication; indirect-list-exception-requires-SBB-approval"
+              "reason": "Name the source directly on each publication. An indirect list would need SBB approval.",
+              "compactText": "<a href=\"https://opentransportdata.swiss/\">opentransportdata.swiss</a>"
             }
           }
         ],
@@ -460,13 +472,15 @@
             "attribution": {
               "placement": "visible",
               "surfaces": ["map", "content", "image"],
-              "basis": "recommendation",
-              "reviewedAt": "2026-10-14",
+              "basis": "provider-terms",
+              "reviewedAt": "2026-12-21",
               "evidenceUrls": [
                 "https://opentransportdata.swiss/de/terms-of-use/",
-                "https://opentransportdata.swiss/en/authorised-databases/"
+                "https://opentransportdata.swiss/en/authorised-databases/",
+                "https://opentransportdata.swiss/en/terms-of-use/"
               ],
-              "reason": "source-per-publication; indirect-list-exception-requires-SBB-approval"
+              "reason": "Name the source directly on each publication. An indirect list would need SBB approval.",
+              "compactText": "<a href=\"https://opentransportdata.swiss/\">opentransportdata.swiss</a>"
             }
           }
         ],
@@ -506,13 +520,15 @@
             "attribution": {
               "placement": "visible",
               "surfaces": ["map", "content", "image"],
-              "basis": "recommendation",
-              "reviewedAt": "2026-10-14",
+              "basis": "provider-terms",
+              "reviewedAt": "2026-12-21",
               "evidenceUrls": [
                 "https://opentransportdata.swiss/de/terms-of-use/",
-                "https://opentransportdata.swiss/en/authorised-databases/"
+                "https://opentransportdata.swiss/en/authorised-databases/",
+                "https://opentransportdata.swiss/en/terms-of-use/"
               ],
-              "reason": "source-per-publication; indirect-list-exception-requires-SBB-approval"
+              "reason": "Name the source directly on each publication. An indirect list would need SBB approval.",
+              "compactText": "<a href=\"https://opentransportdata.swiss/\">opentransportdata.swiss</a>"
             }
           }
         ],
@@ -552,13 +568,15 @@
             "attribution": {
               "placement": "visible",
               "surfaces": ["map", "content", "image"],
-              "basis": "recommendation",
-              "reviewedAt": "2026-10-14",
+              "basis": "provider-terms",
+              "reviewedAt": "2026-12-21",
               "evidenceUrls": [
                 "https://opentransportdata.swiss/de/terms-of-use/",
-                "https://opentransportdata.swiss/en/authorised-databases/"
+                "https://opentransportdata.swiss/en/authorised-databases/",
+                "https://opentransportdata.swiss/en/terms-of-use/"
               ],
-              "reason": "source-per-publication; indirect-list-exception-requires-SBB-approval"
+              "reason": "Name the source directly on each publication. An indirect list would need SBB approval.",
+              "compactText": "<a href=\"https://opentransportdata.swiss/\">opentransportdata.swiss</a>"
             }
           }
         ],
@@ -598,13 +616,15 @@
             "attribution": {
               "placement": "visible",
               "surfaces": ["map", "content", "image"],
-              "basis": "recommendation",
-              "reviewedAt": "2026-10-14",
+              "basis": "provider-terms",
+              "reviewedAt": "2026-12-21",
               "evidenceUrls": [
                 "https://opentransportdata.swiss/de/terms-of-use/",
-                "https://opentransportdata.swiss/en/authorised-databases/"
+                "https://opentransportdata.swiss/en/authorised-databases/",
+                "https://opentransportdata.swiss/en/terms-of-use/"
               ],
-              "reason": "source-per-publication; indirect-list-exception-requires-SBB-approval"
+              "reason": "Name the source directly on each publication. An indirect list would need SBB approval.",
+              "compactText": "<a href=\"https://opentransportdata.swiss/\">opentransportdata.swiss</a>"
             }
           }
         ],
@@ -644,13 +664,15 @@
             "attribution": {
               "placement": "visible",
               "surfaces": ["map", "content", "image"],
-              "basis": "recommendation",
-              "reviewedAt": "2026-10-14",
+              "basis": "provider-terms",
+              "reviewedAt": "2026-12-21",
               "evidenceUrls": [
                 "https://opentransportdata.swiss/de/terms-of-use/",
-                "https://opentransportdata.swiss/en/authorised-databases/"
+                "https://opentransportdata.swiss/en/authorised-databases/",
+                "https://opentransportdata.swiss/en/terms-of-use/"
               ],
-              "reason": "source-per-publication; indirect-list-exception-requires-SBB-approval"
+              "reason": "Name the source directly on each publication. An indirect list would need SBB approval.",
+              "compactText": "<a href=\"https://opentransportdata.swiss/\">opentransportdata.swiss</a>"
             }
           }
         ],

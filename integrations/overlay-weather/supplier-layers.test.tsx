@@ -302,6 +302,7 @@ it("weather credits effective radar, excluding unavailable OWM and transparent p
   loaded.add("weather-radar-0");
   flush();
   expect(html()).toContain("RainViewer");
+  expect(html()).toContain("https://www.rainviewer.com/");
   expect(html()).not.toContain("OpenWeather");
   act(() => useWeatherStore.setState({ owmAvailable: true }));
   loaded.add("weather-owm-source");
@@ -454,10 +455,25 @@ it.each([
                 cloudCover: 0,
               },
               source: "unknown",
-              contributors: [{ sourceId: "current", name: "Current supplier" }],
+              contributors: [
+                {
+                  sourceId: "current",
+                  name: "Current supplier",
+                  attributionText: '<a href="https://current.test/">Current supplier</a>',
+                },
+              ],
             }
           : String(url).includes("/geocode/reverse")
-            ? { city: "City", contributors: [{ sourceId: "reverse", name: "Reverse supplier" }] }
+            ? {
+                city: "City",
+                contributors: [
+                  {
+                    sourceId: "reverse",
+                    name: "Reverse supplier",
+                    attributionText: '<a href="https://reverse.test/">Reverse supplier</a>',
+                  },
+                ],
+              }
             : String(url).includes("/config")
               ? { temperature: false }
               : { host: "https://tilecache.rainviewer.com", past: [], nowcast: [] },
@@ -485,7 +501,15 @@ it.each([
     await Promise.resolve();
   });
   expect(getByRole("link", { name: "Current supplier" })).toBeVisible();
+  expect(getByRole("link", { name: "Current supplier" })).toHaveAttribute(
+    "href",
+    "https://current.test/",
+  );
   expect(getByRole("link", { name: "Reverse supplier" })).toBeVisible();
+  expect(getByRole("link", { name: "Reverse supplier" })).toHaveAttribute(
+    "href",
+    "https://reverse.test/",
+  );
   expect(container.querySelector("[data-icon]")).toHaveAttribute(
     "data-icon",
     `meteocons:clear-${variant}-fill`,

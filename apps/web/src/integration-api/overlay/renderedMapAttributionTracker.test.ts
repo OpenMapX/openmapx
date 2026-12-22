@@ -297,3 +297,22 @@ describe("rendered credits in the viewer's language", () => {
     useAttributionLabelStore.setState({ labels: { modified: "data modified" } });
   });
 });
+
+it("flushes newly painted car material before ordinary scheduled attribution work", () => {
+  const tracker = renderedMapAttributionTracker(fake.map);
+  let entries: presentations.AttributionPresentation[] = [];
+  const stop = tracker.subscribe("area", {
+    kind: "geometry",
+    layerIds: ["flow"],
+    publish: (value) => {
+      entries = value;
+    },
+  });
+  fake.setRenderedFeatures("flow", [feature([receipt])]);
+  tracker.refreshBeforePaint();
+  expect(entries[0]?.detail?.name).toBe("Road measurements");
+  fake.setRenderedFeatures("flow", []);
+  tracker.refreshBeforePaint();
+  expect(entries).toEqual([]);
+  stop();
+});

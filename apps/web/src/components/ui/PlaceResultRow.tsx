@@ -357,7 +357,7 @@ export function PlaceResultRow({
       )}
       {showPhoto && photo && (
         <Box sx={{ px: 2, pb: 0.75, color: "text.secondary", fontSize: "0.65rem" }}>
-          <PhotoAttribution photo={photo} color="currentColor" />
+          <PhotoAttribution key={photo.url} photo={photo} color="currentColor" thumbnail />
         </Box>
       )}
     </>
