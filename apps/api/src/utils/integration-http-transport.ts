@@ -17,6 +17,7 @@ export interface RequestFacts {
 }
 
 export interface IntegrationHttpPolicy {
+  rejectAmbiguousUrls?: boolean;
   completed?: (url: URL) => void;
   revalidate?: () => Promise<void>;
   configurationError?: string;

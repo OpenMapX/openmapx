@@ -64,6 +64,10 @@ For local data, leave `remoteEndpoint` empty. A fresh install starts ingest and 
 
 The host refreshes a running Data Manager when an extension changes a road conditions endpoint or credential. Wait for the command to finish before starting a data job. If it stops early, [recover the extension](#preview-admission-and-failures).
 
+### Approve a fixed data source
+
+For an installed integration that declares a fixed data source, ask the author for its [operation declaration](../developer/building-an-external-extension.md#approve-a-static-source). Check the installed version, source, public HTTPS address, paths and parameters before adding it to **Remote extension operations** in **Admin → Settings**. Save, then review and select the corresponding query under **Approved source IDs**. Each integration can use one such source. Changing the installation or configuration requires a new review.
+
 ### Read public data from another server
 
 Choose a trusted OpenConditions API and review its terms. Its operator can see the map and route areas you request, filters and record IDs. OpenMapX requests only public data and keeps your local operator token private.

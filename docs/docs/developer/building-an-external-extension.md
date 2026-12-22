@@ -81,7 +81,7 @@ export function setup(ctx: IntegrationContext): void {
 }
 ```
 
-Replace the example URL before release. The scaffold reads a configurable `endpoint` instead. Both paths use [`ctx.http`](#choosing-the-http-path). Private destinations must match resolved services that your integration declares and your extension supplies.
+Replace the example URL before release. The scaffold reads a configurable `endpoint` instead. Both paths use [`ctx.http`](#choosing-the-http-path) and require [approval for the upstream request](#approve-a-static-source). Private destinations must match resolved services that your integration declares and your extension supplies.
 
 Bundle dependencies other than the SDK, `zod`, their subpaths and Node built-ins. Avoid host internals. The host freezes `IntegrationContext`. Keep your own state outside it. Use `createMockIntegrationContext` from `@openmapx/integration-sdk/testing` to substitute services in tests.
 
@@ -118,9 +118,9 @@ In particular, `parseProviderRecords` treats a nonempty list whose every row fai
 
 ### Choosing the HTTP path
 
-Use `ctx.http` (or its injected `HttpClient`) for fixed-host credentialed, quota-bound, binary and tile requests, and `ctx.upstreamRuntime` for quota-bound acquisition. `fetchJson` from the SDK's HTTP subpath is for public, unkeyed JSON on a fixed provider host. `ctx.http` also accepts URLs from data or configuration under its destination guard. Use `safeFetch*` from that subpath when you need feed-specific private-mirror authorization, final-URL metadata or its download helpers.
+Use `ctx.http` (or its injected `HttpClient`) for approved remote requests and `ctx.upstreamRuntime` for quota-bound acquisition. The host checks the destination, method, headers and parameters on each call. SDK helpers such as `fetchJson` and `safeFetch*` cannot use a remote operation grant. The host refuses redirects for these operations.
 
-`ctx.http` bounds responses and deadlines. Credential-bearing headers refuse redirects by default. Response methods can explicitly allow trusted redirect hosts; those redirects reject URL credentials and HTTPS downgrades and remove Authorization, Cookie and Proxy-Authorization after a cross-origin hop. Custom credential headers still need careful allowlisting. Every hop validates HTTP(S), rejects URL credentials, blocks non-public literal and DNS addresses (including loopback, private, link-local, CGNAT, multicast, unspecified and IPv6 unique-local addresses), and pins the checked DNS answers to the socket. Hosts of this integration's enabled, declared and resolved service requirements delivered by the same extension package are exempt. The host checks ownership recorded by the host CLI; missing ownership, core services, other packages' services and arbitrary configured private URLs grant no exemption. Redirects into an exempt host require the previous hop's host to be exempt too. Destination refusals have `name: "HttpDestinationError"`, stable `code: "HTTP_DESTINATION_REFUSED"` and `reason: "policy" | "resolution"`, without the URL, addresses or credentials. The class is exported from `@openmapx/integration-sdk/errors`; check the code when errors cross bundle boundaries, where class identity may differ.
+`ctx.http` bounds responses and deadlines. It validates HTTP(S), rejects URL credentials, blocks non-public literal and DNS addresses (including loopback, private, link-local, CGNAT, multicast, unspecified and IPv6 unique-local addresses), and pins the checked DNS answers to the socket. Only the hosts of enabled, declared and resolved services delivered by the same extension package are exempt from the private-address check. The host checks ownership recorded by the host CLI. Missing ownership, core services, other packages' services and arbitrary configured private URLs grant no exemption. Destination refusals have `name: "HttpDestinationError"`, stable `code: "HTTP_DESTINATION_REFUSED"` and `reason: "policy" | "resolution"`, without the URL, addresses or credentials. The class is exported from `@openmapx/integration-sdk/errors`; check the code when errors cross bundle boundaries, where class identity may differ.
 
 `safeFetchJson`, `safeFetchText` and `safeFetchTextResponse` validate HTTP(S), reject private/non-public literal and resolved addresses by default, pin checked DNS addresses to sockets, and recheck every redirect. They bound the body and total deadline. The SDK supplies the transport. `safeFetchJson` always parses the complete response. Use `safeFetchTextResponse` for text and response metadata, including when you need to verify a digest before parsing. `allowPrivateHosts` is an explicit exception for an authorized private feed mirror, not a default for arbitrary configuration. When credentials are sent, supply `allowedRedirectHosts` and, for same-origin credentials, `allowedRedirectOrigin`; the private-address guard alone does not stop credential forwarding. Avoid credentials in URLs. The provider HTTP gate refuses raw `fetch` and direct runtime imports of `http`, `https`, `http2` (including their `node:` forms), `undici`, `axios`, `got` and `node-fetch`. It also checks literal `process.getBuiltinModule` calls. The other lint gate requires captured cache writes through a writer from `captureCacheWriter` (in-tree code may also use `withCache`), so results retain their source receipts.
 
@@ -342,7 +342,33 @@ pnpm openmapx integrations install "$work/demo-weather.tar.gz" --artifact --sha2
 pnpm -C apps/api dev
 ```
 
-To test a reading, first replace the sample endpoint with one you have permission to query. In **Admin → Integrations → Weather**, put the demo provider first and disable any providers that must not receive coordinates. Weather can fall back to another provider after a failure. Request a public location from the development API or substitute the managed instance’s HTTPS origin.
+### Approve a static source
+
+Replace the sample endpoint with one you have permission to query. Update the manifest and disclosures for that supplier before installing the archive. For a fixed `dataSources` entry, give the operator a declaration like this one. The example matches the weather scaffold and sends latitude and longitude rounded to four decimal places.
+
+```json
+[
+  {
+    "schemaVersion": 1,
+    "extensionId": null,
+    "integrationId": "demo-weather",
+    "version": "1.0.0",
+    "sourceId": "demo-weather",
+    "origin": "https://api.example.com",
+    "operations": [
+      { "purpose": "query", "path": "/v1/weather", "query": { "lat": "number", "lng": "number" } }
+    ]
+  }
+]
+```
+
+For a standalone archive, set `extensionId` to `null` and use the integration version. For an extension package, use the installed extension ID and extension version. Match `sourceId` to the integration's manifest. Use one declaration per integration with a single public HTTPS origin, including any port. Put the complete path in each operation. Only uncredentialed GET queries are supported. List each permitted query parameter and its [value type](https://github.com/OpenMapX/openmapx/blob/main/apps/api/src/services/remote-service-binding.ts). Keep credentials out of the declaration, headers and URL. The only permitted request headers are `Accept` and `User-Agent`. Built-in provider endpoints are reserved. A runtime catalogue uses [separate discovery and query approvals](../administration/community-extensions.md#read-public-data-from-another-server).
+
+In **Admin → Settings**, add the entry to the **Remote extension operations** array, preserving any other entries, and save. Review the recipient, paths and parameters under **Approved source IDs**, select `remote.demo-weather.query` and save again. If **Local queries only** is on, review all recipients before turning it off separately. Remove the selection to stop requests. After an update or configuration change, verify the installed version, endpoint and operations and repeat the review. An unverified checkout cannot use these approvals.
+
+### Request a reading
+
+In **Admin → Integrations → Weather**, put the demo provider first and disable any providers that must not receive coordinates. Weather can fall back to another provider after a failure. Request a public location from the development API or substitute the managed instance’s HTTPS origin.
 
 ```bash
 curl -fsS 'http://localhost:3001/api/integrations/weather/current?lat=52.52&lng=13.405'

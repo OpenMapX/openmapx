@@ -493,6 +493,7 @@ export function buildIntegrationContext(args: {
       !scope.revoked && (!!hosted || !isTransitousDestination(url, hostedOrigin));
   }
   captureRemoteOwner(integration, args.extensionId);
+  policy.rejectAmbiguousUrls = !integration.isBuiltIn;
   if (!integration.isBuiltIn && manifest.runtimeDataSources)
     policy.completed = (url) => completeDiscovery(integration, url);
   const endpointAllowed = policy.allowDestination;
@@ -508,11 +509,11 @@ export function buildIntegrationContext(args: {
         ((integration.config.controlledEndpoint &&
           URL.parse(String(integration.config.controlledEndpoint))?.origin === url.origin) ||
           url.origin === GEORS_URL));
-    if (!integration.isBuiltIn && manifest.runtimeDataSources) {
+    if (!integration.isBuiltIn && (manifest.runtimeDataSources || !managed)) {
       const remote = admitRemote(integration, url, request);
       if (remote !== undefined)
         return remote && !managed && !policy.allowPrivateHosts?.includes(url.hostname);
-      // A list returned by a service is attribution, never another network grant.
+      // Neither a static credit nor a runtime catalogue can borrow a built-in grant.
       if (!managed) return false;
     }
     return allowProviderRequest(id, url, declaredDataSources ?? [], !!managed, request);

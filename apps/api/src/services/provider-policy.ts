@@ -103,6 +103,7 @@ export function sourceDecision(
   source: Source,
   policy: Policy,
   selection: ProviderSelection,
+  approvalId = source.sourceId,
 ) {
   const id = source.sourceId;
   const config = owner.config ?? {};
@@ -139,7 +140,7 @@ export function sourceDecision(
   )
     return "data";
   if (selection.localOnly) return "localOnly";
-  if (!selection.approved.has(id)) return "approval";
+  if (!selection.approved.has(approvalId)) return "approval";
   return "permitted";
 }
 

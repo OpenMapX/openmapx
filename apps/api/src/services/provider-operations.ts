@@ -1,3 +1,4 @@
+import { isDemoEngineUrl } from "@openmapx/core/utils/platform-endpoints";
 import type { RequestFacts } from "../utils/integration-http-transport";
 
 import { paidOperation } from "./provider-policy";
@@ -43,6 +44,8 @@ type Purpose = "use" | "display" | "share" | "acquire" | "discover" | "health" |
 export interface ProviderOperation {
   integration: string;
   source: string;
+  /** Installed reads use a grant scoped to the verified operation, never a shared source grant. */
+  approvalId?: string;
   purpose: Purpose;
   managed?: boolean;
   supported?: boolean;
@@ -69,7 +72,7 @@ export function decideProvider(snapshot: ProviderSnapshot, operation: ProviderOp
                   ? "permitted"
                   : snapshot.localOnly
                     ? "localOnly"
-                    : !snapshot.approved.has(source)
+                    : !snapshot.approved.has(operation.approvalId ?? source)
                       ? "approval"
                       : snapshot.blocked.has(integration)
                         ? "policy"
@@ -80,7 +83,7 @@ export function decideProvider(snapshot: ProviderSnapshot, operation: ProviderOp
     purpose,
     revision: snapshot.revision,
     recipient: local ? "none" : operation.managed ? "managed" : "external",
-    receipt: source,
+    receipt: operation.approvalId ?? source,
   };
 }
 export function publicReason(decision: ReturnType<typeof decideProvider>) {
@@ -284,7 +287,12 @@ const summaryPath = /^\/api\/rest_v1\/page\/summary\/[^/]+$/;
 // Each row belongs to a specific consumer, even when two operations share an account.
 const sharedReads: [string, string, string, RegExp][] = [
   ["transit-irail", "irail", "api.irail.be", /^\/(stations|liveboard|connections|vehicle)\/$/],
-  ["transit-mbta", "mbta", "api-v3.mbta.com", /^\/(stops(\/[^/]+)?|predictions|vehicles|alerts)$/],
+  [
+    "transit-mbta",
+    "mbta",
+    "api-v3.mbta.com",
+    /^\/(stops(\/[^/]+)?|predictions|vehicles|alerts|facilities)$/,
+  ],
   [
     "transit-transitland",
     "transitland",
@@ -389,6 +397,30 @@ function readRules(id: string, source: string): [string, RegExp][] {
   return sharedReads
     .filter(([owner, product]) => owner === id && product === source)
     .map(([, , host, pattern]) => [host, pattern]);
+}
+
+// A static extension binding cannot substitute for a reviewed product,
+// credential, quota or contact agreement on one of the host's own providers.
+const reservedHosts = new Set([
+  ...feeds.map(({ host }) => host),
+  ...Object.values(readPaths).map(([, host]) => host),
+  ...sharedReads.map(([, , host]) => host),
+  "api.liteapi.travel",
+]);
+export function reservedProviderDestination(url: URL) {
+  return (
+    isDemoEngineUrl(url.href) ||
+    reservedHosts.has(url.hostname) ||
+    [
+      "tile.openstreetmap.org",
+      "stadiamaps.com",
+      "transitous.org",
+      "overpass.ch",
+      "maptiler.com",
+      "mangrove.reviews",
+      "wikipedia.org",
+    ].some((domain) => url.hostname === domain || url.hostname.endsWith(`.${domain}`))
+  );
 }
 
 export function operationReceipt(id: string, source: string) {

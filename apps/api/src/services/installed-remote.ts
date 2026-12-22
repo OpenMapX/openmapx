@@ -1,5 +1,6 @@
 import type { LoadedIntegration } from "@openmapx/integration-framework";
 import { integrationFileDigests } from "../integration-files";
+import { localOrLink } from "./provider-policy";
 import {
   type RemoteBinding,
   type RemoteOwner,
@@ -19,10 +20,16 @@ export function setRemoteOwnerResolver(reader: ReadOwner | undefined) {
 }
 const owners = new WeakMap<object, RemoteOwner>();
 export function captureRemoteOwner(owner: LoadedIntegration, extensionId?: string | null) {
-  if (!extensionId || owner.isBuiltIn || !owner.manifest.runtimeDataSources) return;
+  if (extensionId === undefined || owner.isBuiltIn) return;
+  const { runtimeDataSources, dataSources, version } = owner.manifest;
+  if (!runtimeDataSources && !dataSources?.length) return;
   const files = integrationFileDigests(owner.directory);
   if (!files?.size) return;
-  const identity = read?.(extensionId, owner.id);
+  // Only an explicit null in the verified host inventory denotes a standalone archive.
+  const identity =
+    extensionId === null
+      ? version && !runtimeDataSources && { version, revision: "standalone" }
+      : read?.(extensionId, owner.id);
   if (!identity) return;
   const properties = owner.manifest.configSchema?.properties ?? {};
   const urlKeys = Object.entries(properties).flatMap(([key, field]) =>
@@ -40,6 +47,17 @@ export function captureRemoteOwner(owner: LoadedIntegration, extensionId?: strin
     ...identity,
     files: [...files.entries()],
     urlKeys,
+    staticSources: runtimeDataSources
+      ? undefined
+      : (dataSources ?? [])
+          .filter(
+            (ds) =>
+              !localOrLink(owner, ds) &&
+              ds.endUserExposure !== "direct" &&
+              (!ds.credentialOwner || ds.credentialOwner === "none") &&
+              !ds.cookies,
+          )
+          .map((ds) => ds.sourceId),
   });
 }
 
@@ -51,8 +69,12 @@ export function configuredBindings(raw: unknown, integrations: readonly LoadedIn
     const owner = integrations.find((item) => item.id === spec.integrationId);
     if (!owner) continue;
     const installed = owners.get(owner);
-    if (!installed || read?.(installed.extensionId, owner.id)?.revision !== installed.revision)
-      continue;
+    if (!installed) continue;
+    if (installed.extensionId !== null) {
+      const current = read?.(installed.extensionId, owner.id);
+      if (current?.revision !== installed.revision || current.version !== installed.version)
+        continue;
+    }
     const binding = resolveRemoteBinding(installed, spec, owner.config);
     if (binding) result.set(owner, binding);
   }

@@ -32,6 +32,39 @@ const base = "https://reports.example.org:8443/public";
 const resolve = (url = base, owner = installed) =>
   resolveRemoteBinding(owner, declaration, { base: url });
 describe("verified remote service", () => {
+  it("only binds a static source to its own installed version and reviewed GET operations", () => {
+    const owner = { ...installed, staticSources: ["forecast"] };
+    const spec = {
+      schemaVersion: 1,
+      extensionId: installed.extensionId,
+      integrationId: installed.integrationId,
+      version: installed.version,
+      sourceId: "forecast",
+      origin: "https://forecast.example.org",
+      operations: [{ purpose: "query", path: "/weather", query: { lat: "number" } }],
+    };
+    const binding = resolveRemoteBinding(owner, spec, {});
+    expect(binding?.sourceId).toBe("forecast");
+    expect(resolveRemoteBinding(installed, spec, {})).toBeNull();
+    expect(resolveRemoteBinding(owner, declaration, { base })).toBeNull();
+    for (const change of [
+      { sourceId: "another" },
+      { extensionId: null },
+      { extensionId: "another" },
+      { version: "2.0.0" },
+      { setting: "base" },
+      { operations: declaration.operations },
+      { origin: "https://forecast.example.org/other" },
+      { origin: "https://127.0.0.1" },
+      { origin: "https://api.overpass.ch" },
+      { origin: "https://api.transitous.org" },
+      { origin: "https://api.maptiler.com" },
+      { origin: "https://api-v3.mbta.com" },
+      { origin: "https://upload.mangrove.reviews" },
+      { origin: "https://router.project-osrm.org" },
+    ])
+      expect(resolveRemoteBinding(owner, { ...spec, ...change }, {})).toBeNull();
+  });
   it("binds only the selected installation, file set and non-secret HTTPS setting", () => {
     const binding = resolve();
     expect(binding?.base).toBe(base);

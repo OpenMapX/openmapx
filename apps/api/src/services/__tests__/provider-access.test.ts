@@ -3,6 +3,7 @@ import {
   fetchJson,
   installScopedRequestGuard,
 } from "@openmapx/core/http/fetchJson";
+import { fakeHttpClient } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   TRANSPORT_APIS_GITHUB_TREE_URL,
@@ -10,6 +11,8 @@ import {
   TRANSPORT_APIS_JSDELIVR_PKG_URL,
   TRANSPORT_APIS_RAW_BASE,
 } from "../../../../../integrations/transit-dynamic-registry/pin";
+import { createMbtaClient } from "../../../../../integrations/transit-mbta/client";
+import { createMbtaProvider } from "../../../../../integrations/transit-mbta/provider";
 import { isAllowedHost } from "../../routes/image-hosts";
 import {
   allowProviderRequest,
@@ -19,6 +22,7 @@ import {
   policyChanged,
   providerNamespace,
 } from "../provider-access";
+import { createRedisUpstreamRuntime } from "../upstream-runtime";
 
 function fixture() {
   const snapshot = {
@@ -35,6 +39,58 @@ function fixture() {
 }
 afterEach(() => vi.unstubAllGlobals());
 describe("provider access at dispatch", () => {
+  it("admits the MBTA client's generated reads, including elevator and escalator lookups", async () => {
+    const { snapshot, dispose } = fixture();
+    const owner = "transit-mbta";
+    const check = (url: URL, method = "GET") =>
+      allowProviderRequest(owner, url, [{ sourceId: "mbta" }], false, { method });
+    const http = fakeHttpClient(({ url }) =>
+      new URL(url).pathname === "/stops/70067"
+        ? {
+            data: {
+              type: "stop",
+              id: "70067",
+              attributes: { name: "Harvard", latitude: 42.36, longitude: -71.06 },
+            },
+          }
+        : { data: [] },
+    );
+    const provider = createMbtaProvider(
+      createMbtaClient({
+        apiKey: "fixture",
+        http,
+        signal: new AbortController().signal,
+        isSourceAllowed: async () => true,
+        upstreamRuntime: createRedisUpstreamRuntime(
+          { get: async () => null, set: async () => null, eval: async () => [1, "999"] },
+          { namespace: "test", integrationId: owner },
+        ),
+      }),
+    );
+    try {
+      snapshot.enabled.add(owner);
+      snapshot.approved.add("mbta");
+      await provider.probe();
+      await provider.getStops(42.36, -71.06, 500);
+      await provider.getStop("mb:70067");
+      await provider.getDepartures("mb:70067", 10);
+      await provider.getVehiclePositions("mb:Red");
+      await provider.getAlerts({ stopId: "mb:70067" });
+      await provider.getAlerts({ routeId: "mb:Red" });
+      await provider.getFacilities("mb:70067");
+      const targets = http.calls.map((call) => new URL(call.url));
+      expect(targets.at(-1)?.searchParams.get("filter[type]")).toBe("ELEVATOR,ESCALATOR");
+      for (const target of targets) {
+        expect(check(target), target.pathname).toBe(true);
+        expect(check(target, "POST")).toBe(false);
+      }
+      expect(check(new URL("https://api-v3.mbta.com/facilities/other"))).toBe(false);
+      snapshot.approved.clear();
+      expect(check(new URL("https://api-v3.mbta.com/facilities"))).toBe(false);
+    } finally {
+      dispose();
+    }
+  });
   it("a shared host does not grant another photo source or a tile relay", () => {
     const { snapshot, dispose } = fixture();
     try {

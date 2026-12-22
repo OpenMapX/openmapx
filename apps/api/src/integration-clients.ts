@@ -181,7 +181,7 @@ export function createHttpClient(
   const urlFor = (url: string, options?: HttpClientOptions) => {
     // URL canonicalization erases dot segments before the destination guard sees them.
     if (
-      policy.completed &&
+      policy.rejectAmbiguousUrls &&
       ([...url].some((c) => c.charCodeAt(0) <= 32) ||
         /(?:\\|\/(?:\.|%2e){1,2}(?:\/|$))/i.test(url.split(/[?#]/, 1)[0] ?? ""))
     )

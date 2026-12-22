@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { isPublicUrl } from "@openmapx/core/http/validate-url";
 import { z } from "zod";
 import type { RequestFacts } from "../utils/integration-http-transport";
+import { reservedProviderDestination } from "./provider-operations";
 
 const component = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const field = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/);
@@ -21,36 +22,51 @@ const operation = z
       (value.purpose === "query" ||
         (!value.path.endsWith("/:id") && Object.keys(value.query).length === 0)),
   );
+const installation = {
+  schemaVersion: z.literal(1),
+  extensionId: component,
+  integrationId: component,
+  version: z
+    .string()
+    .regex(/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/)
+    .max(64),
+};
+const operations = z.array(operation).min(1).max(32);
 const declaration = z
-  .strictObject({
-    schemaVersion: z.literal(1),
-    extensionId: component,
-    integrationId: component,
-    version: z
-      .string()
-      .regex(/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/)
-      .max(64),
-    setting: field,
-    operations: z.array(operation).min(1).max(32),
-  })
-  .refine(
-    ({ operations }) =>
-      operations.some((op) => op.purpose === "discover") &&
-      operations.every(
-        (op, i) => !operations.some((other, j) => i !== j && matches(op.path, other.path)),
-      ),
+  .union([
+    z
+      .strictObject({ ...installation, setting: field, operations })
+      .refine((value) => value.operations.some((op) => op.purpose === "discover")),
+    z
+      .strictObject({
+        ...installation,
+        extensionId: component.nullable(),
+        sourceId: component,
+        origin: z
+          .string()
+          .max(1024)
+          .regex(/^https:\/\/[a-z\d.-]+(?::\d+)?$/i),
+        operations,
+      })
+      .refine((value) => value.operations.every((op) => op.purpose === "query")),
+  ])
+  .refine(({ operations }) =>
+    operations.every(
+      (op, i) => !operations.some((other, j) => i !== j && matches(op.path, other.path)),
+    ),
   );
 export const remoteBindingsSchema = z
   .array(declaration)
   .max(16)
   .refine((rows) => new Set(rows.map((row) => row.integrationId)).size === rows.length);
 export interface RemoteOwner {
-  extensionId: string;
+  extensionId: string | null;
   integrationId: string;
   version: string;
   revision: string;
   files: readonly (readonly string[])[];
   urlKeys: readonly string[];
+  staticSources?: readonly string[];
 }
 export type RemoteBinding = NonNullable<ReturnType<typeof resolveRemoteBinding>>;
 export type RemotePurpose = z.infer<typeof operation>["purpose"];
@@ -66,12 +82,14 @@ export function resolveRemoteBinding(
     spec.extensionId !== installed.extensionId ||
     spec.integrationId !== installed.integrationId ||
     spec.version !== installed.version ||
-    !installed.urlKeys.includes(spec.setting) ||
+    ("sourceId" in spec
+      ? !installed.staticSources?.includes(spec.sourceId)
+      : installed.staticSources !== undefined || !installed.urlKeys.includes(spec.setting)) ||
     !installed.files.some(([file]) => file === "manifest.json") ||
     !installed.files.length
   )
     return null;
-  const value = config[spec.setting];
+  const value = "origin" in spec ? spec.origin : config[spec.setting];
   if (
     typeof value !== "string" ||
     value.length > 1024 ||
@@ -82,6 +100,7 @@ export function resolveRemoteBinding(
     return null;
   const url = new URL(value);
   if (
+    ("origin" in spec && reservedProviderDestination(url)) ||
     !url.hostname.includes(".") ||
     url.hostname.endsWith(".") ||
     /\.(?:localhost|local|internal)$/.test(url.hostname)
@@ -107,7 +126,7 @@ export function resolveRemoteBinding(
       ]),
     )
     .digest("hex");
-  return { spec, base, identity };
+  return { spec, base, identity, sourceId: "sourceId" in spec ? spec.sourceId : undefined };
 }
 
 function matches(path: string, pattern: string) {
@@ -178,4 +197,8 @@ export function remoteOperation(
 
 export function bindingId(binding: RemoteBinding, purpose: RemotePurpose) {
   return `remote.${binding.spec.integrationId}.${purpose}`;
+}
+
+export function sourceApprovalId(binding: RemoteBinding | undefined, sourceId: string) {
+  return binding?.sourceId === sourceId ? bindingId(binding, "query") : sourceId;
 }

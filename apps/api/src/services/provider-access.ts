@@ -86,6 +86,13 @@ export function admitRemote(owner: object, url: URL, request: RequestFacts) {
   const purpose = remoteOperation(binding, url, request);
   if (!purpose || policyChanged()) return false;
   const integration = binding.spec.integrationId;
+  if (binding.sourceId)
+    return decideProvider(snapshot, {
+      integration,
+      source: binding.sourceId,
+      approvalId: bindingId(binding, purpose),
+      purpose,
+    }).allowed;
   const allowed = (scope: typeof purpose) =>
     decideProvider(snapshot, { source: bindingId(binding, scope), integration, purpose: scope })
       .allowed;
