@@ -6590,6 +6590,7 @@
     "providerCodes": "Review codes for environment overrides",
     "codeHelp": "Use the current codes for the approved services in DATA_USE_APPROVED_SOURCES, separated by commas. A changed account or configuration needs a new review.",
     "providerReview": {
+      "catalogue": "Waiting for an approved source catalogue",
       "unsupported": "Operation unavailable for this integration",
       "unavailable": "Could not verify access",
       "stale": "Settings changed. Check again.",
@@ -6920,6 +6921,10 @@
         "localQueriesOnly": {
           "label": "Local queries only",
           "description": "Block third-party maps, searches and fallback. Operator-controlled services can be remote. Imports and system updates are separate. Turning this off resumes approved providers."
+        },
+        "remoteBindings": {
+          "label": "Remote extension operations",
+          "description": "Save the declaration first, then review each destination and purpose. After an update or configuration change, review and approve the new operations again."
         },
         "approvedSources": {
           "label": "Approved source IDs",

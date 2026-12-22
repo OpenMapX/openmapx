@@ -127,6 +127,7 @@ import {
 } from "./services/extension-compatibility";
 import {
   canLoadHostExtension,
+  hostDecision,
   reportMissingExtensionParents,
 } from "./services/extension-host-decision";
 import {
@@ -135,6 +136,7 @@ import {
 } from "./services/extension-revocation-check";
 import { disabledIntegrationIds } from "./services/extension-state";
 import { pruneOldRecords } from "./services/health-history";
+import { setRemoteOwnerResolver } from "./services/installed-remote";
 import { pruneIntegrationTaskRuns } from "./services/integration-task-runs";
 import {
   startAdminJobReconciliation,
@@ -473,7 +475,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     }, done);
   });
   setDisallowedSourceResolver(getGatedRequestIds);
-  setRoadConditionsPolicyResolver(getRoadConditionsPolicySnapshot);
+  setRoadConditionsPolicyResolver(() => getRoadConditionsPolicySnapshot(true));
   setDisallowedIntegrationResolver(getGatedIntegrationIds);
   // The image proxy refuses a camera host whose only declaring sources the
   // policy disallows. It reads the last refreshed set on every request, so a
@@ -567,6 +569,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     server.log.warn(
       "Installed integrations are loaded from the checkout as they are, without the operations agent's records",
     );
+  setRemoteOwnerResolver((extensionId, integrationId) => {
+    try {
+      const { next } = hostDecision(extensionId);
+      if (next.state !== "enabled" || !Object.hasOwn(next.integrations, integrationId)) return null;
+      return { version: next.manifest.version, revision: next.transactionId };
+    } catch {
+      return null;
+    }
+  });
   setInstalledIntegrationResolver(
     () => readLoadableIntegrations(installedTrust),
     canLoadHostExtension,

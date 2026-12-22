@@ -6590,6 +6590,7 @@
     "providerCodes": "Prüfcodes für Umgebungsvariablen",
     "codeHelp": "Trage die aktuellen Codes der freigegebenen Dienste durch Kommas getrennt in DATA_USE_APPROVED_SOURCES ein. Prüfe neue Konten und geänderte Konfigurationen erneut.",
     "providerReview": {
+      "catalogue": "Warten auf einen genehmigten Quellenkatalog",
       "unsupported": "Vorgang für diese Integration nicht verfügbar",
       "unavailable": "Zugriff konnte nicht geprüft werden",
       "stale": "Einstellungen geändert. Erneut prüfen.",
@@ -6920,6 +6921,10 @@
         "localQueriesOnly": {
           "label": "Nur lokale Anfragen",
           "description": "Karten, Suche und Ausweichdienste Dritter sperren. Eigene Dienste können auf anderen Rechnern laufen. Importe und Systemupdates sind unabhängig. Beim Ausschalten werden freigegebene Anbieter wieder aktiv."
+        },
+        "remoteBindings": {
+          "label": "Zugriffe externer Erweiterungen",
+          "description": "Speichere zuerst die Deklaration. Prüfe jedes Ziel und jeden Zweck. Prüfe und genehmige die Zugriffe nach einer Aktualisierung oder Konfigurationsänderung erneut."
         },
         "approvedSources": {
           "label": "Freigegebene Quellen-IDs",

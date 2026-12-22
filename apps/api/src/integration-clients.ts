@@ -179,6 +179,13 @@ export function createHttpClient(
       sensitive: !!policy.authorization,
     });
   const urlFor = (url: string, options?: HttpClientOptions) => {
+    // URL canonicalization erases dot segments before the destination guard sees them.
+    if (
+      policy.completed &&
+      ([...url].some((c) => c.charCodeAt(0) <= 32) ||
+        /(?:\\|\/(?:\.|%2e){1,2}(?:\/|$))/i.test(url.split(/[?#]/, 1)[0] ?? ""))
+    )
+      throw new HttpDestinationError();
     const parsed = new URL(url);
     if (options?.params) {
       for (const [key, value] of Object.entries(options.params)) {
@@ -233,6 +240,7 @@ export function createHttpClient(
       }) === false
     )
       throw new HttpDestinationError();
+    policy.completed?.(new URL(url));
     return data;
   };
   const request = async (
@@ -296,6 +304,7 @@ export function createHttpClient(
 
       if (
         options?.cache?.ttl &&
+        !policy.completed &&
         !options.beforeDispatch &&
         policy.authorization?.origin !== u.origin
       ) {

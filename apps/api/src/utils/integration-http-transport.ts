@@ -17,6 +17,7 @@ export interface RequestFacts {
 }
 
 export interface IntegrationHttpPolicy {
+  completed?: (url: URL) => void;
   revalidate?: () => Promise<void>;
   configurationError?: string;
   admit?: (url: URL, headers: Headers, signal: AbortSignal) => Promise<void>;

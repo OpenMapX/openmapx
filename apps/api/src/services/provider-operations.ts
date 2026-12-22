@@ -1,6 +1,9 @@
 import type { RequestFacts } from "../utils/integration-http-transport";
 
+import type { RemoteBinding } from "./remote-service-binding";
 export interface ProviderSnapshot {
+  unusableCatalogues?: ReadonlySet<object>;
+  bindings?: ReadonlyMap<object, RemoteBinding>;
   revision: string;
   ready: boolean;
   localOnly: boolean;

@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+import {
+  remoteBindingsSchema,
+  remoteOperation,
+  resolveRemoteBinding,
+} from "../remote-service-binding";
+
+const installed = {
+  extensionId: "weather-pack",
+  integrationId: "reports",
+  version: "1.2.0",
+  revision: "install-1",
+  files: [
+    ["manifest.json", "a".repeat(64)],
+    ["dist/backend/index.mjs", "b".repeat(64)],
+  ],
+  urlKeys: ["base"],
+};
+const declaration = {
+  schemaVersion: 1,
+  extensionId: "weather-pack",
+  integrationId: "reports",
+  version: "1.2.0",
+  setting: "base",
+  operations: [
+    { purpose: "discover", path: "/sources", query: {} },
+    { purpose: "health", path: "/status", query: {} },
+    { purpose: "query", path: "/records/:id", query: { bbox: "bbox", limit: "integer" } },
+  ],
+};
+const base = "https://reports.example.org:8443/public";
+const resolve = (url = base, owner = installed) =>
+  resolveRemoteBinding(owner, declaration, { base: url });
+describe("verified remote service", () => {
+  it("binds only the selected installation, file set and non-secret HTTPS setting", () => {
+    const binding = resolve();
+    expect(binding?.base).toBe(base);
+    expect(resolve(base, { ...installed, version: "2.0.0" })).toBeNull();
+    expect(resolve(base, { ...installed, urlKeys: [] })).toBeNull();
+    expect(resolve(base, { ...installed, extensionId: "other" })).toBeNull();
+    expect(
+      resolve(base, { ...installed, files: [["manifest.json", "c".repeat(64)]] })?.identity,
+    ).not.toEqual(binding?.identity);
+    for (const invalid of [
+      "http://example.org",
+      "https://127.0.0.1",
+      "https://[::1]",
+      "https://user@a.example",
+      "https://a.example/../path",
+      base + "/%2e%2e/",
+      base + "#fragment",
+      base + "?token=x",
+      base + "//other",
+    ])
+      expect(resolve(invalid)).toBeNull();
+  });
+  it("limits clean requests to the reviewed method, parameters, prefix and record segment", () => {
+    const binding = resolve();
+    if (!binding) throw Error("binding missing");
+    const match = (path: string, method = "GET", headers = new Headers()) =>
+      remoteOperation(binding, new URL(base + path), { method, headers });
+    expect(match("/sources")).toBe("discover");
+    expect(match("/status")).toBe("health");
+    expect(match("/records/ab%3A1?bbox=0,0,1,1&limit=2")).toBe("query");
+    for (const path of [
+      "/sources?lat=1",
+      "/sources/",
+      "/records/%2Fsecret",
+      "/records/%252f",
+      "/records/a/b",
+      "/records/a?limit=-1",
+      "/records/a?limit=1&limit=2",
+      "/records/a?bbox=bad",
+      "2/sources",
+    ])
+      expect(match(path)).toBeNull();
+    expect(match("/sources", "POST")).toBeNull();
+    expect(match("/sources", "GET", new Headers({ Authorization: "redacted" }))).toBeNull();
+    expect(remoteBindingsSchema.safeParse([{ ...declaration, origin: "*" }]).success).toBe(false);
+    expect(remoteBindingsSchema.safeParse([declaration, declaration]).success).toBe(false);
+  });
+});
+
+import {
+  acceptRemoteCatalogue,
+  admitRemote,
+  completeDiscovery,
+  installProviderAccess,
+} from "../provider-access";
+
+it("requires a fresh approved discovery for publication, and a separate grant for queries", () => {
+  const binding = resolve();
+  if (!binding) throw Error("binding missing");
+  const owner = {};
+  const access = {
+    revision: "start",
+    ready: true,
+    enabled: new Set(["reports"]),
+    blocked: new Set<string>(),
+    localOnly: false,
+    denied: new Set<string>(),
+    approved: new Set<string>(),
+    bindings: new Map([[owner, binding]]),
+  };
+  const stop = installProviderAccess(() => access);
+  const discover = new URL(base + "/sources");
+  const allow = (path: string) => admitRemote(owner, new URL(base + path), { method: "GET" });
+  try {
+    expect(allow("/sources")).toBe(false);
+    access.approved.add("remote.reports.discover");
+    expect(allow("/sources")).toBe(true);
+    expect(allow("/status")).toBe(false);
+    completeDiscovery(owner, discover);
+    access.revision = "changed";
+    expect(acceptRemoteCatalogue(owner)).toBe(false);
+    completeDiscovery(owner, discover);
+    expect(acceptRemoteCatalogue(owner)).toBe(true);
+    expect(allow("/records/a")).toBe(false);
+    access.approved.add("remote.reports.query");
+    expect(allow("/records/a")).toBe(true);
+    expect(admitRemote(owner, new URL(base + "/records/a"), { method: "GET", scoped: true })).toBe(
+      false,
+    );
+    access.approved.delete("remote.reports.discover");
+    expect(allow("/records/a")).toBe(false);
+    access.localOnly = true;
+    expect(allow("/sources")).toBe(false);
+  } finally {
+    stop();
+  }
+});

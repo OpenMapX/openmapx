@@ -117,6 +117,7 @@ export async function configurationMigrationInventory() {
       // Only a fresh review on the destination can lift its local veto.
       const portable =
         def.key !== "dataUse.approvedSources" &&
+        def.key !== "dataUse.remoteBindings" &&
         (def.key !== "dataUse.localQueriesOnly" || row?.value !== false);
       add("account", "settings", { [def.key]: ownership }, portable);
       if (portable && !host && row) {

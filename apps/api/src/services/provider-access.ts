@@ -9,6 +9,7 @@ import {
   reviewedRead,
 } from "./provider-operations";
 import { localOrLink, paidOperation } from "./provider-policy";
+import { bindingId, remoteOperation } from "./remote-service-binding";
 
 // Installed by the application before discovery. Keep the transport independent
 // of the registry which constructs it. Standalone clients own their own policy.
@@ -110,6 +111,57 @@ const productOrigins: Record<string, readonly string[]> = {
   mapillary: ["graph.mapillary.com", "tiles.mapillary.com"],
   tomtom: ["api.tomtom.com"],
 };
+const synced = new WeakMap<object, string>();
+const completed = new WeakMap<object, string>();
+export function remoteCatalogueCurrent(owner: object, identity: string) {
+  return synced.get(owner) === identity;
+}
+export function admitRemote(owner: object, url: URL, request: RequestFacts) {
+  const snapshot = current?.();
+  const binding = snapshot?.bindings?.get(owner);
+  if (!binding || !snapshot) return undefined;
+  const purpose = remoteOperation(binding, url, request);
+  if (!purpose || policyChanged()) return false;
+  const integration = binding.spec.integrationId;
+  const allowed = (scope: typeof purpose) =>
+    decideProvider(snapshot, { source: bindingId(binding, scope), integration, purpose: scope })
+      .allowed;
+  if (!allowed(purpose)) return false;
+  if (purpose === "query" && snapshot.unusableCatalogues?.has(owner)) return false;
+  if (
+    purpose === "query" &&
+    (!allowed("discover") || !remoteCatalogueCurrent(owner, binding.identity))
+  )
+    return false;
+  return true;
+}
+export function completeDiscovery(owner: object, url: URL) {
+  const binding = current?.().bindings?.get(owner);
+  if (
+    binding &&
+    remoteOperation(binding, url, { method: "GET" }) === "discover" &&
+    admitRemote(owner, url, { method: "GET" })
+  ) {
+    completed.set(owner, binding.identity + providerNamespace());
+  }
+}
+export function acceptRemoteCatalogue(owner: object) {
+  const snapshot = current?.();
+  const binding = snapshot?.bindings?.get(owner);
+  if (!binding || !snapshot) return !completed.has(owner);
+  const accepted =
+    completed.get(owner) === binding.identity + snapshot.revision &&
+    !policyChanged() &&
+    decideProvider(snapshot, {
+      source: bindingId(binding, "discover"),
+      integration: binding.spec.integrationId,
+      purpose: "discover",
+    }).allowed;
+  completed.delete(owner);
+  if (accepted) synced.set(owner, binding.identity);
+  return accepted;
+}
+
 export function allowProviderRequest(
   id: string,
   url: URL,

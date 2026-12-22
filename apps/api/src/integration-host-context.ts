@@ -54,10 +54,14 @@ import {
   registerBackupTargetProvider,
   unregisterBackupTargetProvider,
 } from "./services/backup-targets/registry";
+import { captureRemoteOwner } from "./services/installed-remote";
 import { getMetricsRecorder } from "./services/metrics/recorder";
 import { cursorCodecFromEnvironment } from "./services/opaque-cursor";
 import {
+  acceptRemoteCatalogue,
+  admitRemote,
   allowProviderRequest,
+  completeDiscovery,
   hostedSourceAllowed,
   revalidateProviderAccess,
 } from "./services/provider-access";
@@ -488,6 +492,9 @@ export function buildIntegrationContext(args: {
     policy.allowDestination = (url) =>
       !scope.revoked && (!!hosted || !isTransitousDestination(url, hostedOrigin));
   }
+  captureRemoteOwner(integration, args.extensionId);
+  if (!integration.isBuiltIn && manifest.runtimeDataSources)
+    policy.completed = (url) => completeDiscovery(integration, url);
   const endpointAllowed = policy.allowDestination;
   policy.allowDestination = (url, request) => {
     if (scope.revoked || endpointAllowed?.(url, request) === false) return false;
@@ -501,7 +508,14 @@ export function buildIntegrationContext(args: {
         ((integration.config.controlledEndpoint &&
           URL.parse(String(integration.config.controlledEndpoint))?.origin === url.origin) ||
           url.origin === GEORS_URL));
-    return allowProviderRequest(id, url, manifest.dataSources ?? [], !!managed, request);
+    if (!integration.isBuiltIn && manifest.runtimeDataSources) {
+      const remote = admitRemote(integration, url, request);
+      if (remote !== undefined)
+        return remote && !managed && !policy.allowPrivateHosts?.includes(url.hostname);
+      // A list returned by a service is attribution, never another network grant.
+      if (!managed) return false;
+    }
+    return allowProviderRequest(id, url, declaredDataSources ?? [], !!managed, request);
   };
   policy.admit = async (url, headers, signal) => {
     if (url.origin === "https://api.transitous.org") {
@@ -617,8 +631,22 @@ export function buildIntegrationContext(args: {
     ),
     setDataSources: live(
       "setDataSources",
-      (list) =>
-        setRuntimeDataSources(integration, log, list, liveIntegrations, fastifyLog, args.incoming),
+      (list) => {
+        if (
+          !integration.isBuiltIn &&
+          manifest.runtimeDataSources &&
+          !acceptRemoteCatalogue(integration)
+        )
+          return [];
+        return setRuntimeDataSources(
+          integration,
+          log,
+          list,
+          liveIntegrations,
+          fastifyLog,
+          args.incoming,
+        );
+      },
       () => [],
     ),
     onActivate: live(
