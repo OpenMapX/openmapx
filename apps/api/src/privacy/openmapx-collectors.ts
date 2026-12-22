@@ -183,9 +183,12 @@ const storedLocation = savedPlaceSchema
   })
   .strip();
 
-async function portablePlaceProjection() {
-  const facts = await loadDestinationFacts();
-  return (row: ProjectedRow) => {
+function portablePlaceProjection() {
+  // Avoid loading the host and provider registry for an empty cursor. A
+  // nonempty export still uses one consistent view for the whole category.
+  let facts: Awaited<ReturnType<typeof loadDestinationFacts>> | undefined;
+  return async (row: ProjectedRow) => {
+    facts ??= await loadDestinationFacts();
     const place = projectSavedRow(storedLocation.parse(row), facts);
     return { ...row, ...place, coordinates: [place.lng, place.lat] };
   };
@@ -630,7 +633,7 @@ export async function* streamOpenMapxRegistrationRecords(
           .innerJoin(savedList, eq(savedPlace.listId, savedList.id))
           .where(and(eq(savedList.userId, context.userId), lte(savedPlace.createdAt, cutoff)))
           .orderBy(asc(savedPlace.id)),
-        { portable: true, map: await portablePlaceProjection() },
+        { portable: true, map: portablePlaceProjection() },
       );
       return;
     case "labeled-places":
@@ -650,7 +653,7 @@ export async function* streamOpenMapxRegistrationRecords(
           .from(labeledPlace)
           .where(eq(labeledPlace.userId, context.userId))
           .orderBy(asc(labeledPlace.id)),
-        { portable: true, map: await portablePlaceProjection() },
+        { portable: true, map: portablePlaceProjection() },
       );
       return;
     case "personal-vehicles":
