@@ -42,7 +42,7 @@
       "providerCountry": "CH",
       "providerPrivacyUrl": "https://mangrove.reviews/terms",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {
@@ -82,7 +82,7 @@
       "personalData": true,
       "cookies": true,
       "dpaAvailable": false,
-      "notes": "Optional delegated signing. Browser login and provider identity, session tokens, review content and the public review key are processed by the signer. The signer can decrypt the private key and sign; this is not end-to-end encryption. OpenMapX does not persist signer tokens. Third-party apps cannot manage signer account keys or logins.",
+      "notes": "Optional delegated signing. The signer processes browser login and provider identity, session tokens, review content and the public review key. The signer can decrypt the private key and sign on your behalf. OpenMapX stores the signer token in this tab’s sessionStorage. The OpenMapX server relays it without retaining it. Third-party apps cannot manage signer account keys or logins.",
       "licensing": {
         "version": 1,
         "bindings": [

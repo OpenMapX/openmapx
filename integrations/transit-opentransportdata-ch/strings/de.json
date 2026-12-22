@@ -34,12 +34,12 @@
     },
     "opentransportdata-ch-ojp-fare": {
       "purpose": "OJP-Fare — optionale Preisabfrage für eine geplante Reiseverbindung",
-      "dataSent": "Ein API-Token sowie die Trip- und Teilstrecken-Referenzen der geplanten Reiseverbindung (keine personenbezogenen Daten); die Anfrage erfolgt serverseitig zum Anfragezeitpunkt bei einer Tarifabfrage",
+      "dataSent": "Ein API-Token sowie die Trip- und Teilstrecken-Referenzen der geplanten Reiseverbindung; die Anfrage erfolgt serverseitig zum Anfragezeitpunkt bei einer Tarifabfrage",
       "dataReceived": "Tarifprodukte und Preisübersichten für die angefragten Teilstrecken der Reiseverbindung"
     },
     "opentransportdata-ch-formation": {
       "purpose": "Zugformation / Wagenreihung — Sektorpositionen, Fahrzeugtypen, Sitzplatz- und Barrierefreiheitsangaben für eine bestimmte Zugfahrt",
-      "dataSent": "Ein API-Token sowie Betreiberkennung (EVU), Betriebsdatum und Zugnummer der angezeigten Fahrt (keine personenbezogenen Daten); die Anfrage erfolgt serverseitig zum Anfragezeitpunkt",
+      "dataSent": "Ein API-Token sowie Betreiberkennung (EVU), Betriebsdatum und Zugnummer der angezeigten Fahrt; die Anfrage erfolgt serverseitig zum Anfragezeitpunkt",
       "dataReceived": "Zugformation mit Fahrzeugreihenfolge, -typen, -längen, Sitzplatzzahlen, Rollstuhlplätzen, Toiletten- und Niederflur-Kennzeichen sowie Sektoranordnung je Halt"
     },
     "opentransportdata-ch-occupancy-forecast": {

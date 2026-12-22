@@ -4,12 +4,12 @@
   "dataSources": {
     "mangrove": {
       "purpose": "Reading, aggregating and submitting open, signed place reviews via the Mangrove.reviews network",
-      "dataSent": "On read: a geo: subject URI with the place's coordinates and an uncertainty radius (no place name). On submit: a user-signed review JWT (rating, opinion, metadata). On image upload: the attached image file",
+      "dataSent": "OpenMapX sends the place coordinates and search radius to Mangrove for reading. Each confirmed upload sends a re-encoded photo for immediate public access, even if you never publish the review. Signed actions include your public key, instance address and a place or review reference. Published reviews can include your display name, the place name and coordinates, OpenStreetMap ID, rating, text, photo links, experience, affiliation and license. Reports include any reason you enter.",
       "dataReceived": "Signed reviews for the subject (rating, opinion, images, author key and nickname, timestamps) and uploaded image URLs"
     },
     "mangrove-signer": {
       "purpose": "Optional login and delegated review signing with the official Mangrove signer. The signer can decrypt the private key and sign on your behalf; this is not end-to-end encryption or protection against a compromised signer.",
-      "dataSent": "Browser redirect: registered client ID, callback URL, login provider, random state and optional Bluesky handle. Provider login is handled by Mangrove. Authenticated relay: session token and, when signing, review content. Tokens are not stored by OpenMapX.",
+      "dataSent": "Your browser sends Mangrove the registered client ID, callback URL, login provider, random state and optional Bluesky handle. Mangrove handles login. OpenMapX stores the signer token in this tab’s session storage. The OpenMapX server forwards the token to Mangrove without retaining it and includes the review content when signing.",
       "dataReceived": "Session token in the browser callback; reviewer ID, public signing key, optional DID and provider account name; signed review JWT; revocation result."
     }
   }

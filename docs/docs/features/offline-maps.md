@@ -40,9 +40,9 @@ Browser downloads belong to this browser and device. They are not synchronized t
 
 ### Recent map data
 
-**Remember recent map data on this device** is an optional setting, separate from area downloads and off by default. It can retain supported recent searches, routes, place details, weather, photos, and nearby results, including search text and precise map coordinates. Most entries expire within minutes to 24 hours; photo lookup caches can last up to seven days.
+**Remember recent map data on this device** is off by default. You can turn it on in **Storage** or when downloading an area. It keeps recently viewed 3D landmark models for up to 30 days and map cells for up to 7 days. These can reveal which areas you viewed. You can download an area with this setting off.
 
-Cached responses do not provide fresh searches, traffic, or guaranteed coverage. Only walking and cycling directions without closure avoidance are eligible for recent map storage. The cache excludes pending edits and imports. Turn the setting off to clear retained responses, or use **Clear recent map data** in Storage. Clearing applies across tabs and can take up to 30 seconds. If it fails, close all OpenMapX tabs, reopen the app and clear again. Remove downloaded areas and [recent searches](./search.md#clear-recent-searches) separately.
+Cached models do not guarantee coverage. Turn the setting off to clear the cache, or use **Storage → Clear recent map data**. Clearing applies across tabs and can take up to 30 seconds. If it fails, close all OpenMapX tabs, reopen the app and clear again. Remove downloaded areas, [recent searches](./search.md#clear-recent-searches) and [offline saved places](./saved-places.md#lists-and-labels) separately.
 
 Deleting your account also cancels pending saves of offline labels and lists in other tabs. If device cleanup fails, the app shows a warning even if you have already signed out.
 

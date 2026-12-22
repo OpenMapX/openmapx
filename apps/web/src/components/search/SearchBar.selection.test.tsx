@@ -1,5 +1,6 @@
 import {
   brandSuggestionRows,
+  configureStorage,
   PANEL,
   useCategorySearchStore,
   useDataSourceStore,
@@ -14,6 +15,7 @@ import { IntegrationRegistryContext } from "@openmapx/integration-framework/reac
 import type { TransitStop } from "@openmapx/mobility-core/transit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IntegrationDisclosuresProvider } from "@/lib/integrationDisclosuresContext";
+import { localStorageAdapter } from "@/lib/storage";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
 import { createFakeMap, createQueryWrapper, fireEvent, render, screen, waitFor } from "@/test";
 import { SearchBar } from "./SearchBar";
@@ -113,9 +115,11 @@ beforeEach(() => {
   usePlaceStore.setState({ selectedPlace: null });
   useSidebarStore.setState({ activeSidebarId: null });
   // Without the AI parse, Enter on a word with no confident match searches the visible area.
-  useSettingsStore.setState({ aiSearchEnabled: false, searchHistoryEnabled: true });
-  useRecentSearchStore.getState().clear();
   localStorage.clear();
+  configureStorage(localStorageAdapter);
+  useSettingsStore.setState({ aiSearchEnabled: false });
+  useSettingsStore.getState().setSearchHistoryEnabled(true);
+  useRecentSearchStore.getState().clear();
 });
 
 afterEach(() => vi.unstubAllGlobals());

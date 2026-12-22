@@ -146,6 +146,6 @@ curl -fsS http://127.0.0.1:8090/otp/gtfs/v1 \
   -d '{"query":"query OtpReadiness { __typename }"}'
 ```
 
-A `data.__typename` response means GraphQL is reachable. Enable `transit-otp`, plan a journey in the app and check its attribution and transit legs. The adapter does not provide departure boards or stop search. For a separately hosted OTP, set its endpoint only after deselecting the local service and applying the API configuration.
+A `data.__typename` response means GraphQL is reachable. Enable `transit-otp`, plan a journey in the app and check its attribution and transit legs. The adapter does not provide departure boards or stop search. For a [separately hosted OTP](../install/configuration.md#backend-endpoint-overrides), deselect the local service and apply the API configuration. Enter the same base URL, including any path, in **OpenTripPlanner endpoint URL** and **Operator-controlled endpoint**. The planner stays unconfigured if these differ. Check the server details on `/privacy` before accepting queries.
 
 Rebuild after replacing schedules, street data or `otp/config/build-config.json`. Apply [router configuration changes](../install/managing-services.md#service-file-overrides) with `openmapx services start otp`. A MOTIS sync does not rebuild OTP.

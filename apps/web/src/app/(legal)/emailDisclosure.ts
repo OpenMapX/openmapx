@@ -25,14 +25,14 @@ const TRANSFER_NOTES: Record<LegalLocale, Record<string, string>> = {
       "Die Übermittlung erfolgt in ein Land, für das ein Angemessenheitsbeschluss der EU-Kommission besteht.",
     dpf: "Der Anbieter ist unter dem EU-U.S. Data Privacy Framework zertifiziert.",
     scc: "Die Übermittlung in ein Drittland erfolgt auf Grundlage der EU-Standardvertragsklauseln (Art. 46 DSGVO).",
-    eea: "Der Anbieter ist im Europäischen Wirtschaftsraum (EWR) ansässig; eine Übermittlung in ein Drittland findet nicht statt.",
+    eea: "Der Anbieter ist im Europäischen Wirtschaftsraum (EWR) ansässig.",
   },
   en: {
     adequacy:
       "The transfer is to a country covered by an adequacy decision of the European Commission.",
     dpf: "The provider is certified under the EU-U.S. Data Privacy Framework.",
     scc: "Any transfer to a third country is made on the basis of the EU Standard Contractual Clauses (Art. 46 GDPR).",
-    eea: "The provider is based in the European Economic Area (EEA); no transfer to a third country takes place.",
+    eea: "The provider is based in the European Economic Area (EEA).",
   },
 };
 

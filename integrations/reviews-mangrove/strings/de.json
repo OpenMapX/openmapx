@@ -4,12 +4,12 @@
   "dataSources": {
     "mangrove": {
       "purpose": "Lesen, Aggregieren und Einreichen offener, signierter Ortsbewertungen über das Mangrove.reviews-Netzwerk",
-      "dataSent": "Beim Lesen: eine geo:-Subjekt-URI mit den Koordinaten des Ortes und einem Unsicherheitsradius (ohne Ortsname). Beim Einreichen: ein vom Nutzer signiertes Bewertungs-JWT (Bewertung, Meinung, Metadaten). Beim Bild-Upload: die angehängte Bilddatei",
+      "dataSent": "Zum Lesen sendet OpenMapX die Koordinaten des Ortes und den Suchradius an Mangrove. Nach Bestätigung des Uploads wird jedes Foto neu kodiert und ist sofort öffentlich zugänglich, auch wenn Sie die Bewertung nie veröffentlichen. Signierte Aktionen enthalten Ihren öffentlichen Schlüssel, die Adresse der Instanz und einen Verweis auf den Ort oder die Bewertung. Veröffentlichte Bewertungen können Ihren Anzeigenamen, Ortsnamen und Koordinaten, OpenStreetMap-ID, Sterne, Text, Fotolinks, Erlebnis, Verbindung zum Ort und Lizenz enthalten. Meldungen enthalten den ggf. angegebenen Grund.",
       "dataReceived": "Signierte Bewertungen zum Subjekt (Bewertung, Meinung, Bilder, Autorenschlüssel und Spitzname, Zeitstempel) sowie URLs hochgeladener Bilder"
     },
     "mangrove-signer": {
       "purpose": "Optionale Anmeldung und delegiertes Signieren von Bewertungen beim offiziellen Mangrove-Signierdienst. Der Dienst kann den privaten Schlüssel entschlüsseln und in deinem Namen signieren; dies ist keine Ende-zu-Ende-Verschlüsselung und schützt nicht vor einem kompromittierten Signierdienst.",
-      "dataSent": "Browser-Weiterleitung: registrierte Client-ID, Rückruf-URL, Anmeldeanbieter, zufälliger Statuswert und optionaler Bluesky-Handle. Die Anmeldung beim Anbieter erfolgt über Mangrove. Authentifizierte Weiterleitung: Sitzungstoken und beim Signieren der Bewertungsinhalt. OpenMapX speichert die Token nicht dauerhaft.",
+      "dataSent": "Ihr Browser sendet die registrierte Client-ID, Rückruf-URL, den Anmeldeanbieter, einen zufälligen Statuswert und ggf. den Bluesky-Handle an Mangrove. Mangrove übernimmt die Anmeldung. OpenMapX speichert das Token des Signierdienstes im Sitzungsspeicher dieses Tabs. Der OpenMapX-Server leitet das Token an Mangrove weiter, ohne es zu speichern. Beim Signieren übermittelt er auch den Inhalt der Bewertung.",
       "dataReceived": "Sitzungstoken im Browser-Rückruf; Bewertenden-ID, öffentlicher Signierschlüssel, optionale DID und Kontoname beim Anbieter; signiertes Bewertungs-JWT; Ergebnis des Token-Widerrufs."
     }
   }

@@ -22,8 +22,13 @@ import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
+import {
+  setOfflineSavedPlacesEnabled,
+  useOfflineSavedPlacesEnabled,
+} from "@/lib/offlineSavedPlaces";
 import { setLocaleAndReload } from "@/lib/setLocale";
 import { NavigationSettingsDialog } from "./NavigationSettingsDialog";
+import { NlpCloudPreference } from "./NlpCloudPreference";
 import { ChoiceRow, LinkRow, Section, SwitchRow } from "./settingsPrimitives";
 import { VehiclesDialog } from "./VehiclesDialog";
 
@@ -66,6 +71,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const setTouchZoomButtons = useSettingsStore((s) => s.setTouchZoomButtons);
   const rememberMapView = useSettingsStore((s) => s.rememberMapView);
   const setRememberMapView = useSettingsStore((s) => s.setRememberMapView);
+  const offlineSavedPlaces = useOfflineSavedPlacesEnabled();
   const showLocalScript = useSettingsStore((s) => s.showLocalScript);
   const setShowLocalScript = useSettingsStore((s) => s.setShowLocalScript);
   const coarsePointer = useMediaQuery("(pointer: coarse)", { noSsr: true });
@@ -117,6 +123,12 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
             description={ts("rememberMapViewHint")}
             checked={rememberMapView}
             onChange={setRememberMapView}
+          />
+          <SwitchRow
+            label={ts("offlineSavedPlaces")}
+            description={ts("offlineSavedPlacesHint")}
+            checked={offlineSavedPlaces}
+            onChange={setOfflineSavedPlacesEnabled}
           />
           <SwitchRow
             label={ts("showLocalScript")}
@@ -182,6 +194,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
             checked={aiSearchEnabled}
             onChange={setAiSearchEnabled}
           />
+          <NlpCloudPreference />
           <SwitchRow
             label={ts("searchHistory")}
             description={ts("searchHistoryHint")}

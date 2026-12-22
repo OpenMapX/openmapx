@@ -1,9 +1,15 @@
 import { createHash } from "node:crypto";
 import { effectiveProviderOrder, type LoadedIntegration } from "@openmapx/integration-framework";
-import { createMockIntegrationContext, nth } from "@openmapx/integration-framework/testing";
+import {
+  createMockIntegrationContext,
+  createRecordingReply,
+  nth,
+  routeRequest,
+} from "@openmapx/integration-framework/testing";
 import type { Review, ReviewProvider, ReviewSubject } from "@openmapx/provider-kit/reviews";
 import { describe, expect, it, vi } from "vitest";
 import mangroveManifest from "../../reviews-mangrove/manifest.json";
+import { setup } from "../index.js";
 import {
   cacheKeyForSubject,
   fetchAggregate,
@@ -168,6 +174,21 @@ describe("review submission and image upload", () => {
     await expect(uploadReviewImage(new Blob(), "one.jpg", [])).rejects.toThrow(
       "No review provider supports image uploads",
     );
+  });
+
+  it("discards filenames from older clients before relaying a public photo", async () => {
+    const provider = writer("mangrove", {
+      uploadImage: async (_file, filename) => ({ src: `https://files.test/${filename}` }),
+    });
+    const ctx = host([loadedIntegration("reviews-mangrove", ["reviews"], true, [provider])]);
+    setup(ctx);
+    const route = ctx.registered.routes.find((route) => route.path === "/image");
+    const { reply, result } = createRecordingReply();
+    await route?.handler(
+      routeRequest({ body: { dataUrl: "data:image/png;base64,QQ==", filename: "Jane-home.png" } }),
+      reply,
+    );
+    expect(result.body).toEqual({ src: "https://files.test/upload.png" });
   });
 });
 

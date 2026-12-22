@@ -15,6 +15,46 @@ function ownsHistory() {
   return activeOwner !== undefined && getStorage().getString(OWNER_KEY) === activeOwner;
 }
 
+function optedIn() {
+  // Storage events can arrive after a selection or a car display update.
+  return getStorage().getString(SETTING_KEY) === "true";
+}
+
+function removeHistory() {
+  const storage = getStorage();
+  storage.remove(STORAGE_KEY);
+  storage.remove(DESTINATIONS_KEY);
+  storage.remove(OWNER_KEY);
+}
+
+function mayRecord(history: RecentSearchState) {
+  if (!useSettingsStore.getState().searchHistoryEnabled) return false;
+  if (!optedIn()) {
+    history.clear();
+    return false;
+  }
+  if (activeOwner === undefined || ownsHistory()) return true;
+  // Another tab cleared history or switched accounts before its storage event.
+  // Drop both in-memory lists before appending anything to a new history.
+  history.hydrate();
+  return getStorage().getString(OWNER_KEY) === null;
+}
+
+/** Bind the owner only when recording history. Never claim another tab's data. */
+function saveHistory(key: string, values: unknown[]) {
+  if (activeOwner === undefined || !optedIn()) return;
+  const storage = getStorage();
+  try {
+    if (storage.getString(OWNER_KEY) === null) {
+      removeHistory();
+      storage.setString(OWNER_KEY, activeOwner);
+    }
+    if (ownsHistory()) storage.setString(key, JSON.stringify(values));
+  } catch {
+    // Refused storage leaves this selection in memory only.
+  }
+}
+
 function normalize(values: unknown): string[] {
   if (!Array.isArray(values)) return [];
   const seen = new Set<string>();
@@ -55,46 +95,38 @@ export const useRecentSearchStore = create<RecentSearchState>((set, get) => ({
   entries: [],
   destinations: [],
   addDestination: (input) => {
-    if (!useSettingsStore.getState().searchHistoryEnabled) return;
+    if (!mayRecord(get())) return;
     const parsed = carDestinationSchema.safeParse(input);
     if (!parsed.success) return;
     const destinations = [
       parsed.data,
       ...get().destinations.filter((p) => p.id !== parsed.data.id),
     ].slice(0, 20);
-    if (ownsHistory()) getStorage().setString(DESTINATIONS_KEY, JSON.stringify(destinations));
+    saveHistory(DESTINATIONS_KEY, destinations);
     set({ destinations });
   },
   add: (query) => {
-    if (
-      !useSettingsStore.getState().searchHistoryEnabled ||
-      getStorage().getString(SETTING_KEY) === "false"
-    ) {
-      get().clear();
-      return;
-    }
+    if (!mayRecord(get())) return;
     const entries = normalize([query, ...get().entries]);
     if (!entries.length) return;
-    if (ownsHistory()) getStorage().setString(STORAGE_KEY, JSON.stringify(entries));
+    saveHistory(STORAGE_KEY, entries);
     set({ entries });
   },
   clear: () => {
-    if (ownsHistory()) {
-      getStorage().remove(STORAGE_KEY);
-      getStorage().remove(DESTINATIONS_KEY);
+    try {
+      if (ownsHistory() || !optedIn()) removeHistory();
+    } catch {
+      // Clear visible history even if access to browser storage was revoked.
     }
     set({ entries: [], destinations: [] });
   },
   hydrate: () => {
-    if (!ownsHistory()) {
-      set({ entries: [], destinations: [] });
+    if (!optedIn()) {
+      get().clear();
       return;
     }
-    if (
-      !useSettingsStore.getState().searchHistoryEnabled ||
-      getStorage().getString(SETTING_KEY) === "false"
-    ) {
-      get().clear();
+    if (!useSettingsStore.getState().searchHistoryEnabled || !ownsHistory()) {
+      set({ entries: [], destinations: [] });
       return;
     }
     let destinations: CarDestination[] = [];
@@ -124,7 +156,13 @@ export function subscribeRecentSearchStorage(): () => void {
   const onStorage = (event: StorageEvent) => {
     if (
       event.key !== null &&
-      ![SETTING_KEY, STORAGE_KEY, DESTINATIONS_KEY, OWNER_KEY].includes(event.key)
+      ![
+        SETTING_KEY,
+        STORAGE_KEY,
+        DESTINATIONS_KEY,
+        OWNER_KEY,
+        STORAGE_KEYS.rememberMapView.key,
+      ].includes(event.key)
     )
       return;
     useSettingsStore.getState().hydrate();
@@ -136,13 +174,10 @@ export function subscribeRecentSearchStorage(): () => void {
 
 /** Bind text and coordinate history together before releasing the next view. */
 export function scopeRecentHistory(account: string | null | undefined) {
-  const storage = getStorage();
   activeOwner = account === undefined ? undefined : JSON.stringify(account);
-  if (activeOwner !== undefined && !ownsHistory()) {
+  if (activeOwner !== undefined && optedIn() && !ownsHistory()) {
     try {
-      storage.remove(STORAGE_KEY);
-      storage.remove(DESTINATIONS_KEY);
-      storage.setString(OWNER_KEY, activeOwner);
+      removeHistory();
     } catch {
       // A refused cleanup must never reassign the previous owner's records.
       activeOwner = undefined;
@@ -152,7 +187,7 @@ export function scopeRecentHistory(account: string | null | undefined) {
 }
 
 export function scopeRecentDestinations(account: string | null) {
-  return activeOwner === JSON.stringify(account) && ownsHistory()
+  return optedIn() && activeOwner === JSON.stringify(account) && ownsHistory()
     ? useRecentSearchStore.getState().destinations
     : [];
 }

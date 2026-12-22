@@ -3,8 +3,8 @@
   "description": "Precipitation radar, temperature, and other weather map layers",
   "dataSources": {
     "rainviewer": {
-      "purpose": "Precipitation radar animation (metadata server-only, but radar TILES loaded directly by browser)",
-      "dataSent": "No user data (static metadata feed)",
+      "purpose": "Precipitation radar animation",
+      "dataSent": "The server requests the selected radar frame and map tiles (zoom and tile coordinates).",
       "dataReceived": "CDN host URL, past radar frames and nowcast predictions; PNG radar tiles"
     },
     "openweathermap": {

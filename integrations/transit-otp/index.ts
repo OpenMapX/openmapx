@@ -1,3 +1,4 @@
+import { isControlledEngineUrl } from "@openmapx/core/utils/platform-endpoints";
 import {
   captureTransitContributors,
   type HostIntegrationContext,
@@ -17,7 +18,8 @@ export function setup(ctx: HostIntegrationContext): void {
   const local = ctx.getRequiredService("otp");
   const endpoint = local?.enabled
     ? local.url
-    : typeof ctx.config.endpoint === "string"
+    : typeof ctx.config.endpoint === "string" &&
+        isControlledEngineUrl(ctx.config.endpoint, ctx.config.controlledEndpoint)
       ? ctx.config.endpoint.trim()
       : undefined;
   if (!endpoint) {

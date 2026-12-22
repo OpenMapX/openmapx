@@ -43,16 +43,20 @@ describe("useSettingsStore", () => {
     expect(useSettingsStore.getState().aiSearchEnabled).toBe(false);
   });
 
-  it("turning search history off persists the preference and removes saved queries", () => {
+  it("turning search history off persists the preference and removes both histories and their owner", () => {
     const storage = makeMemoryStorage();
     configureStorage(storage);
     storage.setString("openmapx:search:recent-searches", '["Berlin"]');
+    storage.setString("openmapx:search:recent-destinations", '[{"id":"my-studio"}]');
+    storage.setString("openmapx:search:recent-destinations-account", '"a"');
 
     useSettingsStore.getState().setSearchHistoryEnabled(false);
 
     expect(useSettingsStore.getState().searchHistoryEnabled).toBe(false);
     expect(storage.getString("openmapx:search:history-enabled")).toBe("false");
     expect(storage.getString("openmapx:search:recent-searches")).toBeNull();
+    expect(storage.getString("openmapx:search:recent-destinations")).toBeNull();
+    expect(storage.getString("openmapx:search:recent-destinations-account")).toBeNull();
     useSettingsStore.setState({ searchHistoryEnabled: true });
     useSettingsStore.getState().hydrate();
     expect(useSettingsStore.getState().searchHistoryEnabled).toBe(false);

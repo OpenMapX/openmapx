@@ -26,16 +26,13 @@ export function useWriteReviewDialogEffects({
   useEffect(() => {
     if (!open) return;
     const draft = takeReviewDraft(window.sessionStorage, draftKey);
-    if (!draft) return;
-    restoreRef.current(draft);
-  }, [open, draftKey]);
+    if (draft) restoreRef.current(draft);
 
-  // Closing the dialog clears both mutations. TanStack binds `reset` once per
-  // mutation observer, so it is a stable dependency.
-  useEffect(() => {
-    if (!open) {
+    // Detach per-call callbacks on close or a change of draft. TanStack binds
+    // both reset functions once per observer, so they are stable dependencies.
+    return () => {
       resetSubmit();
       resetUpload();
-    }
-  }, [open, resetSubmit, resetUpload]);
+    };
+  }, [open, draftKey, resetSubmit, resetUpload]);
 }

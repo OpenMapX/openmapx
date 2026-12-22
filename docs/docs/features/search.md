@@ -33,10 +33,13 @@ Try “vegan cafes with wifi open now”. Choose the sentence suggestion above t
 
 ### Privacy and consent
 
-The default parser order uses a local Ollama model if available, then a keyword parser. A model receives your query and a rounded map center. Avoid entering sensitive details. Cloud models require separate configuration.
+By default, the server uses a local Ollama model if available, then a keyword parser. A local model can run on a separate private server and receive your full search and map coordinates with up to five decimal places. Check the privacy page for your instance.
 
-- In the default consent mode, review the listed processors before agreeing. The app can remember your choice for later queries.
-- A strict policy excludes cloud parsing. An open policy can allow a cloud request on the first search. A remembered refusal still applies.
+If your instance also offers cloud AI, the app asks before sending your full search text and the rounded coordinates of the map center to the listed providers. The server rounds each coordinate to at most two decimal places. Search text stays as entered, so an address or a name can still identify you. Avoid sensitive details.
+
+Choose **No thanks** to keep using search without cloud AI. To change your choice, open **Settings → Search → Cloud AI search** on the map. Turning it off stops future cloud requests. This browser remembers the choice for the current account or signed-out visitor and the listed providers. A different account, provider list or cloud policy requires a new choice.
+
+The default cloud policy requires you to sign in first. An open policy also lets signed-out visitors opt in. With a strict policy or without operator approval, cloud AI is unavailable.
 
 <span id="provider-architecture" />Even a locally parsed query can go to a hosted [geocoder](../guides/geocoders.md) or [place source](../guides/osm-data-queries.md) for results. Your browser decodes coordinates and Plus Codes locally, but opening the pin can request an address and photos from the server. See the instance's privacy page or the [parser and consent reference](../developer/natural-language-search.md#provider-architecture).
 
@@ -50,7 +53,9 @@ If permission was denied, check the microphone setting and, on iOS, speech recog
 
 ## Clear recent searches
 
-Search history is on by default. Recent destinations and search terms stay on this device. Focus the empty search box and choose **Recent searches → Clear history**. To clear the list and stop adding searches, turn off **Settings → Search history**. If you also enabled [recent map data](./offline-maps.md#recent-map-data), clear that cache separately.
+Search history is off by default. Turn on **Settings → Search → Search history** to keep up to 10 search terms and 20 destinations with their coordinates on this device. Recent destinations can also appear on a connected car display.
+
+Focus the empty search box and choose **Recent searches → Clear history** to remove both lists. Turning off **Search history** clears them and stops recording new entries. If you also enabled [recent map data](./offline-maps.md#recent-map-data), clear that cache separately.
 
 ## When names fail but coordinates work
 

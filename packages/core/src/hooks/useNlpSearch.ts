@@ -29,8 +29,10 @@ export function useNlpSearch(
   mapBbox: BoundingBox | null,
   enabled: boolean,
   lang?: string,
-  cloudAccess: NlpCloudAccess = "deny",
+  requestedAccess: NlpCloudAccess = "deny",
+  cloudScope?: string,
 ) {
+  const cloudAccess = cloudScope ? requestedAccess : "deny";
   const centerKey = mapCenter ? `${mapCenter[0].toFixed(2)},${mapCenter[1].toFixed(2)}` : null;
 
   const boundsKey = mapBbox
@@ -38,11 +40,11 @@ export function useNlpSearch(
     : null;
 
   return useQuery<NlpParseResponse>({
-    queryKey: ["nlp-search", query, lang, centerKey, boundsKey, cloudAccess],
+    queryKey: ["nlp-search", query, lang, centerKey, boundsKey, cloudAccess, cloudScope],
     queryFn: ({ signal }) =>
       apiClient.post<NlpParseResponse>(
         API_ENDPOINTS.nlpParse,
-        { query, mapCenter, mapBbox, lang, cloudAccess },
+        { query, mapCenter, mapBbox, lang, cloudAccess, cloudScope },
         apiQueryRequestOptions(signal, RAPID_QUERY_POLICY),
       ),
     enabled: enabled && query.trim().length >= 4 && !!mapCenter && !!mapBbox,

@@ -22,7 +22,9 @@ Lists and labels keep your selected coordinates and your own label or note so yo
 
 If OpenMapX cannot read a saved place or label, you can still use the other entries. The affected entry keeps its coordinates and your note or label. Download your account data to recover the original record before deleting it.
 
-Offline, the browser may display the last saved copy while checking your session. After the check, only the signed-in account can use its copy. A confirmed sign-out removes it. Reconnect before retrying failed edits.
+To keep a local copy, turn on **Settings → Map → Offline saved places**, then open the lists you need while online. This is off by default. Anyone using this browser offline or while it checks your session may see the last copy, including labels, notes and coordinates. Leave it off on shared devices.
+
+Once the session check finishes, only the signed-in account can use its copy. Turning off **Offline saved places** or signing out while connected removes the local copy. Your lists and labels remain in your account. Reconnect before retrying failed edits.
 
 ## Importing places
 

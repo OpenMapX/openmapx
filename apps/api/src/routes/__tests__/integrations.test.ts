@@ -9,6 +9,7 @@ import { toIntegrationMeta } from "@openmapx/integration-framework";
 import Fastify from "fastify";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { isSafeModeActive } from "../../safe-mode";
+import { installProviderAccess } from "../../services/provider-access";
 import { integrationsRoute } from "../integrations";
 
 vi.mock("@openmapx/integration-framework", async (importOriginal) => {
@@ -407,6 +408,100 @@ describe("integration metadata memo", () => {
     expect(appended.headers.etag).not.toBe(replaced.headers.etag);
     expect(integrationsResponseSchema.parse(appended.json()).disclosures).toHaveLength(before + 1);
     await isolated.close();
+  });
+
+  it("avoids a provider policy refresh for local-only search", async () => {
+    const row = integration();
+    row.id = "search-nlp";
+    const { isolated, get } = await memoApp({ list: [row] });
+    const refresh = vi.fn(async () => {});
+    const unbind = installProviderAccess(
+      () => ({
+        revision: "policy",
+        ready: true,
+        localOnly: true,
+        approved: new Set<string>(),
+        denied: new Set<string>(),
+        blocked: new Set<string>(),
+        enabled: new Set(["search-nlp"]),
+      }),
+      refresh,
+    );
+    try {
+      expect((await get()).statusCode).toBe(200);
+      expect(refresh).not.toHaveBeenCalled();
+    } finally {
+      unbind();
+      await isolated.close();
+    }
+  });
+
+  it("removes blocked cloud recipients and invalidates the previously approved ETag", async () => {
+    const row = integration();
+    row.id = "search-nlp";
+    row.disclosures = [
+      {
+        type: "ai-search",
+        integrationId: "search-nlp",
+        aiActive: true,
+        localActive: true,
+        cloudActive: true,
+        cloudAvailable: true,
+        cloudConsentRequired: true,
+        cloudRequiresSignIn: true,
+        cloudProviderLabels: ["Model"],
+        cloudProcessors: [
+          {
+            id: "vendor",
+            name: "Vendor",
+            countryCode: "DE",
+            privacyUrl: "https://example.test/privacy",
+          },
+        ],
+      },
+    ];
+    const { isolated, get } = await memoApp({ list: [row] });
+    let enabled = true;
+    const approved = new Set<string>();
+    const unbind = installProviderAccess(
+      () => ({
+        revision: "policy",
+        ready: true,
+        localOnly: false,
+        denied: new Set<string>(),
+        approved,
+        blocked: new Set<string>(),
+        enabled: new Set(["search-nlp"]),
+      }),
+      async () => {
+        if (enabled) approved.add("search-nlp-cloud");
+        else approved.clear();
+      },
+    );
+    try {
+      const first = await get();
+      expect(first.json().disclosures[0]).toEqual(row.disclosures[0]);
+      enabled = false;
+      const blocked = await get(first.headers.etag as string);
+      expect(blocked.statusCode).toBe(200);
+      expect(blocked.json().disclosures[0]).toMatchObject({
+        aiActive: true,
+        localActive: true,
+        cloudActive: false,
+        cloudAvailable: false,
+        cloudProcessors: [],
+        cloudProviderLabels: [],
+        cloudConsentRequired: false,
+        cloudRequiresSignIn: false,
+      });
+      enabled = true;
+      const restored = await get(blocked.headers.etag as string);
+      expect(restored.statusCode).toBe(200);
+      expect(restored.json().disclosures[0]).toEqual(row.disclosures[0]);
+    } finally {
+      unbind();
+      await isolated.close();
+    }
   });
 
   it("keys the email disclosure by content", async () => {

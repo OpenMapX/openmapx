@@ -1,1419 +1,360 @@
-import Box from "@mui/material/Box";
 import Link from "@mui/material/Link";
-import Table from "@mui/material/Table";
-import TableBody from "@mui/material/TableBody";
-import TableCell from "@mui/material/TableCell";
-import TableContainer from "@mui/material/TableContainer";
-import TableHead from "@mui/material/TableHead";
-import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
-import type { Disclosure, IntegrationMetadata } from "@openmapx/core/api-contracts";
-import { sectionSlug } from "@openmapx/core/legal";
-import type { PublicLegalConfig } from "@openmapx/core/server-api";
-import { emailCountryName, emailTransferNote } from "../emailDisclosure";
-import { generatePrivacySectionsFromManifests } from "../generateLegalSections";
+import { safeHref } from "@openmapx/core/utils/format";
 import { IntegrationPrivacyNotices, IntegrationRetentionItems } from "./IntegrationPrivacyNotices";
-import { resolvePrivacyNotices } from "./privacyNotice";
+import {
+  Contact,
+  MailProvider,
+  type PolicyProps,
+  Recipients,
+  Section,
+  withDisabledNotices,
+} from "./Policy";
 import { privacyTitles } from "./sections";
 
-export default function PrivacyContent({
-  integrations = [],
-  disclosures = [],
-  legal,
-}: {
-  integrations?: IntegrationMetadata[] | null;
-  disclosures?: Disclosure[];
-  legal: PublicLegalConfig;
-}) {
-  // Every published fact comes from the API, which resolves environment,
-  // administration settings and defaults in one place.
+export default function PrivacyContent(props: PolicyProps) {
+  const { legal, disclosures } = props;
   const {
-    name,
-    street,
-    postalCode,
-    city,
-    country,
-    dataRequestEmail: email,
     hostingProvider,
     hostingLocations,
     supervisoryAuthority,
     supervisoryAuthorityUrl,
-    serverLogRetentionDays,
-    backupRetentionDays,
-    auditLogRetentionDays,
     backupTarget,
   } = legal;
+  const notices = withDisabledNotices(props);
   const T = privacyTitles("en");
-  // Unknown extensions may add processing, so the overview keeps the bullet.
-  const hasExtensionNotices =
-    integrations === null || resolvePrivacyNotices(integrations, "en").length > 0;
-
   return (
-    <Box>
+    <>
       <Typography variant="h4" component="h1" sx={{ fontWeight: 700, mb: 1 }}>
         Privacy Policy
       </Typography>
-      <Typography
-        variant="body2"
-        sx={{
-          color: "text.secondary",
-          mb: 4,
-        }}
-      >
-        Last updated: December 21, 2026
+      <Typography variant="body2" sx={{ color: "text.secondary", mb: 4 }}>
+        Last updated: December 22, 2026
       </Typography>
       <Section title={T.controller}>
-        <Typography>
-          The controller responsible for data processing on this website within the meaning of the
-          General Data Protection Regulation (GDPR) is:
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          {name}
-          <br />
-          {street}
-          <br />
-          {postalCode} {city}, {country}
-          <br />
-          Email: <Link href={`mailto:${email}`}>{email}</Link>
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          We are not legally required to appoint a Data Protection Officer and have therefore not
-          designated one. For any data-protection matters, you can reach us at the email address
-          above.
-        </Typography>
+        <Contact legal={legal} locale="en" />
       </Section>
       <Section title={T.overview}>
-        <Typography>
-          OpenMapX is an open-data mapping platform. We are committed to minimizing the personal
-          data we process. We do <strong>not</strong> use any analytics, tracking, or advertising
-          services. We do not sell or share your personal data with third parties for marketing
-          purposes.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>Data processing occurs in the following contexts:</Typography>
-        <ul>
-          <li>
-            <Typography>
-              Providing the mapping service (map tiles, search, routing, isochrones, elevation
-              profiles)
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              Displaying third-party data layers (traffic, transit, air quality, natural disasters,
-              hiking trails, street-level imagery, place photos, parking, fuel prices, EV charging,
-              shared mobility)
-            </Typography>
-          </li>
-          <li>
-            <Typography>User account management (if you create an account)</Typography>
-          </li>
-          <li>
-            <Typography>
-              Publishing corrections you write to OpenStreetMap, if you use the contribution feature
-              (see Section&nbsp;7)
-            </Typography>
-          </li>
-          {hasExtensionNotices && (
-            <li>
-              <Typography>
-                Passing on what you submit through features of installed extensions (see
-                Section&nbsp;8)
-              </Typography>
-            </li>
-          )}
-          <li>
-            <Typography>
-              Optional, read-only display of personal location history from a Dawarich instance that
-              you connect
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              Client-side storage of preferences and saved places on your device
-            </Typography>
-          </li>
-          <li>
-            <Typography>Server-side caching for performance optimization</Typography>
-          </li>
-        </ul>
+        <p>
+          You can browse the map, search and plan routes without an account. Even then, requests
+          reveal your IP address and can reveal where you are, where you plan to go or what you are
+          interested in. Avoid putting names or sensitive details into searches and public
+          contributions.
+        </p>
+        <p>
+          This policy covers this OpenMapX server and the website and mobile apps when connected to
+          it. If you choose a different server, check its operator’s policy. The core apps do not
+          use advertising trackers or sell your data.
+        </p>
+        <p>
+          To provide the service you request, we process the necessary inputs for map queries,
+          navigation, account features, sharing and publication (Art. 6(1)(b) GDPR). Without them
+          the relevant function cannot work. Optional choices, security measures and legal
+          obligations are explained below. We make no solely automated decisions with legal or
+          similarly significant effects on you.
+        </p>
       </Section>
       <Section title={T.hosting}>
-        <Typography>
-          When you visit OpenMapX, your browser automatically transmits certain technical data to
-          our server. This may include:
-        </Typography>
-        <ul>
-          <li>
-            <Typography>IP address</Typography>
-          </li>
-          <li>
-            <Typography>Date and time of the request</Typography>
-          </li>
-          <li>
-            <Typography>Browser type and version</Typography>
-          </li>
-          <li>
-            <Typography>Operating system</Typography>
-          </li>
-          <li>
-            <Typography>Referrer URL</Typography>
-          </li>
-        </ul>
-        <Typography sx={{ mt: 1 }}>
-          This data is processed to ensure the technical operation and security of the service. The
-          legal basis is Art. 6(1)(f) GDPR (legitimate interest in providing a secure and functional
-          service). Persisted OpenMapX application logs are automatically deleted after{" "}
-          {serverLogRetentionDays} days. Reverse-proxy, container, and hosting logs follow the
-          deployment operator&apos;s separately configured infrastructure policy.
-        </Typography>
-        {hostingProvider && (
-          <Typography sx={{ mt: 1 }}>
-            Our servers are hosted by {hostingProvider}, who processes data on our behalf and
-            exclusively according to our instructions (data processor pursuant to Art.&nbsp;28
-            GDPR). A data processing agreement is in place.
-            {hostingLocations ? ` The data centers are located in ${hostingLocations}.` : ""}
-          </Typography>
-        )}
+        <p>
+          {hostingProvider && <>Our host is {hostingProvider}. </>}
+          {hostingLocations && <>Hosting locations include {hostingLocations}. </>}Our servers
+          receive IP addresses, time, requested resources and browser or app details to deliver
+          responses. Queries can contain map areas, addresses, identifiers, times and route
+          preferences.
+        </p>
+        <p>
+          To prevent abuse, diagnose faults and keep the service available (our legitimate interests
+          under Art. 6(1)(f) GDPR), we limit requests and log technical events. Errors can include
+          request details. Persisted API warnings and errors are retained for{" "}
+          {legal.serverLogRetentionDays} days. Separate proxy, container and hosting logs are
+          covered in section 9.
+        </p>
       </Section>
       <Section title={T.geolocation}>
-        <Typography>
-          OpenMapX may request your device&apos;s location only when you explicitly click the
-          &quot;My Location&quot; button. Your browser will ask for permission before sharing this
-          data. Location data is:
-        </Typography>
-        <ul>
-          <li>
-            <Typography>Used exclusively to center the map on your position</Typography>
-          </li>
-          <li>
-            <Typography>Processed only in your browser (client-side)</Typography>
-          </li>
-          <li>
-            <Typography>
-              Not stored on our servers and not transmitted unless you actively use features that
-              require coordinates (e.g., routing, nearby search, transit departures)
-            </Typography>
-          </li>
-        </ul>
-        <Typography sx={{ mt: 1 }}>
-          You can start an access request in your account settings. We provide a human-readable
-          explanation together with a separate machine-readable portable copy where Article 20
-          applies. The archive is created when you download it, after a fresh sign-in, and sent
-          straight to you; we do not store a copy. Connected Dawarich data is requested from that
-          managed service when it is available; data held by independent controllers, off-host
-          backups and browser-only data are explained separately rather than silently presented as
-          complete.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          The legal basis is Art. 6(1)(a) GDPR (your explicit consent via the browser permission
-          prompt).
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          If you separately enable Personal Timeline, historical visits, journeys, bounds and route
-          geometry from your Dawarich account are processed to display the day you select. This is
-          independent of the browser&apos;s live-location permission and can reveal past locations
-          and movement patterns.
-        </Typography>
-        <Typography variant="subtitle1" sx={{ mt: 3, fontWeight: 600 }}>
-          The installed mobile app
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          The OpenMapX app for iOS and Android behaves differently from the website in one respect
-          that matters: while a navigation session <em>you started</em> is running, it uses your
-          location continuously, including when the screen is locked or the app is in the
-          background. That is what lets it keep guiding you when the phone is in your pocket.
-        </Typography>
-        <ul>
-          <li>
-            <Typography>
-              <strong>It is only ever active during a trip you started.</strong> Planning a route
-              and pressing Start is a deliberate action. Arriving, or ending navigation, stops it.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Those fixes stay on your device.</strong> Progress along the route, when to
-              speak the next instruction, and whether you have left the route are all computed on
-              the phone, against the route captured when you started.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Route requests send coordinates</strong> when you ask for directions, leave
-              the route and need a reroute, or miss a connection and need a new transit plan. If you
-              choose <strong>Save trip</strong>, we keep the trip inputs, including stop
-              coordinates, in your account until you delete the trip or your account.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>There is no location history.</strong> The app keeps the current session and
-              the latest accepted fix in local storage that is excluded from device backups, so a
-              crash or a restart can resume the trip. Both are deleted when the session ends, and
-              expire after 24 hours in any case.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>
-                There are no analytics, no advertising identifier, no crash-reporting SDK, and no
-                tracking of any kind.
-              </strong>{" "}
-              The app also has no remote push: the get-off alert for public transit is scheduled
-              locally by your phone.
-            </Typography>
-          </li>
-        </ul>
-        <Typography sx={{ mt: 1 }}>
-          You can grant foreground-only location instead. The app keeps working and tells you
-          plainly that guidance pauses when the screen locks. You can revoke the permission at any
-          time in system settings, and you can end navigation from the app at any time. Force-
-          quitting the app also ends guidance — the operating system does not restart it for us.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          For public transit, the app fetches each ridden leg&apos;s stop list once before the
-          journey starts and then counts stops on the device, so it still knows when you should get
-          off underground. Speech is produced by your phone&apos;s own text-to-speech engine;
-          nothing is sent anywhere to be spoken.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          Signing in with a third-party provider or a passkey opens your ordinary browser rather
-          than an in-app one, so you can see the real address bar. The app never holds your session;
-          it receives a single-use code, valid for two minutes, which is exchanged for a session
-          inside the app.
-        </Typography>
+        <p>
+          <strong>On the web.</strong> If you allow location access, the map can obtain your
+          position on opening, including when permission was granted earlier. It can keep following
+          you. Centring, nearby searches, map tiles, directions and automatic rerouting may reveal
+          your position to this server and relevant providers. You can enter a place manually. To
+          resume navigation, the browser can keep one route for up to 24 hours.
+        </p>
+        <p>
+          <strong>In the mobile app.</strong> Navigation you start uses location continuously,
+          including in the background or with the screen locked if permitted. Progress and transit
+          alerts run on the device. Route requests, updates and replanning can send stops and your
+          current position. To resume an interrupted trip, the device keeps the current session and
+          last accepted position until navigation ends, with a 24-hour expiry.
+        </p>
+        <p>
+          Location and microphone access are optional (consent, Art. 6(1)(a) GDPR). Stop navigation
+          or revoke permission in browser or system settings. With foreground access alone, guidance
+          can pause when the screen locks.
+        </p>
+        <p>
+          <strong>Voice.</strong> Your browser may send audio to its speech service. The mobile app
+          uses on-device recognition where supported on iOS and Android 13 or later. Search receives
+          the transcript like typed text. Your system’s voice engine may use a network service to
+          read directions aloud.
+        </p>
       </Section>
       <Section title={T.accounts}>
-        <Typography>
-          You can use OpenMapX without creating an account. If you choose to register, we process:
-        </Typography>
-        <ul>
-          <li>
-            <Typography>
-              <strong>Name and email address</strong> — for account identification and communication
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Password</strong> — stored only as a cryptographic hash (never in plain text)
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Passkeys (WebAuthn)</strong> — if you register a passkey, a public-key
-              credential is stored on our server; the private key never leaves your device. A
-              passkey authenticates you but does not encrypt your saved places, routes, vehicle, or
-              Personal Timeline data
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Session data</strong> — authentication cookies to keep you signed in
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Saved places</strong> — if you save places while signed in, the place name,
-              coordinates, and associated metadata are stored in our database so they can be
-              synchronized across devices. When you choose Save trip, we also store the trip name,
-              stops, labels, travel mode, times and route preferences in your account.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Vehicles and parking</strong> — we synchronize vehicle profiles with your
-              account. Parking pins, notes and timers stay in the browser where you save them.
-              Anyone using the same browser profile can see them, even after you sign out. Sharing a
-              pin or asking for directions to it sends the coordinates to the recipient or routing
-              service.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Mangrove review signing</strong> — the main connection flow uses Mangrove's
-              shared signer. Mangrove holds your signing key and signs on your behalf. OpenMapX
-              relays your signer session token and review content to{" "}
-              <code>signer.mangrove.reviews</code> and receives your public signing identity. See
-              Section&nbsp;6 for login and recipient details. Alternatively, you can choose an
-              encrypted local ECDSA P-256 key. For local signing, our server stores the public key,
-              encrypted private-key material and unlock-method metadata. Plaintext private-key
-              storage is not supported. Local protection options are:
-            </Typography>
-            <ul>
-              <li>
-                <Typography>
-                  <strong>Local passphrase</strong> — the private key is encrypted in your browser
-                  with a passphrase you choose, using the audited{" "}
-                  <Link
-                    href="https://age-encryption.org/v1"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    age encryption
-                  </Link>{" "}
-                  format (scrypt key-stretching plus ChaCha20-Poly1305). We only ever see the
-                  ciphertext.
-                </Typography>
-              </li>
-              <li>
-                <Typography>
-                  <strong>Passphrase and/or WebAuthn passkey</strong> — you may additionally or
-                  alternatively unlock the private key with one or more registered passkeys (e.g.
-                  your phone&apos;s biometrics, a hardware security key). We store one
-                  age-plugin-fido2prf identity string per passkey. That string encodes the
-                  credential id, relying-party id and transport hint — it contains no secret
-                  material.
-                </Typography>
-              </li>
-            </ul>
-          </li>
-          <li>
-            <Typography>
-              <strong>Review content</strong> — if you submit a review, the content you provide
-              (rating, free-text review, optional images, optional affiliations, optional experience
-              context, place reference) is signed by the shared Mangrove signer or, when you choose
-              local signing, in your browser. Our server then forwards the signed review to the
-              Mangrove.reviews network. See Section&nbsp;6 below for the publication model.
-            </Typography>
-          </li>
-        </ul>
-        <Typography sx={{ mt: 1 }}>
-          You may also sign in via third-party OAuth providers (OpenStreetMap, Mapillary). In that
-          case, we receive your public profile information (name, profile picture URL) from the
-          respective provider. Your browser is redirected directly to the selected provider during
-          authorization, so that provider may receive your IP address and browser request metadata.
-          We do not receive or store your password for these providers.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          The access and refresh tokens issued by these providers are stored encrypted at rest with
-          this deployment&apos;s authentication secret and are refreshed as needed until you unlink
-          the provider or delete your account. They are never sent to your browser. If you use the
-          OpenStreetMap contribution feature, the linked OpenStreetMap account may additionally hold
-          write permissions — see Section&nbsp;7.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          <strong>Personal Timeline (optional).</strong> If you opt in, you choose either an
-          external Dawarich instance or the Dawarich service managed by this OpenMapX operator. We
-          store the instance&apos;s public origin, safe connection metadata and your Dawarich API
-          key; the API key is encrypted at rest. For each requested day, our backend temporarily
-          processes the date, timezone, visits, journeys, bounds and route geometry and proxies the
-          request to Dawarich. OpenMapX does not persist this fetched history, put it in a shared or
-          browser-persistent cache, or include it in analytics. Disconnecting or deleting your
-          OpenMapX account deletes the OpenMapX connection and encrypted credential.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          The selected external Dawarich operator remains a separate controller or processor under
-          that operator&apos;s terms and can receive requests from the OpenMapX server. For managed
-          Dawarich, the instance is hosted by this OpenMapX operator. Browser SSO sends your stable
-          account identifier (<code>sub</code>), name and email address to managed Dawarich; the
-          separately supplied API key authorizes read-only history access. Dawarich retains its own
-          account and history data according to the instance operator&apos;s settings and retention
-          rules. You exercise Dawarich access, correction, deletion and API-key controls directly in
-          that instance&apos;s account settings.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          The feature is user-initiated and can be disconnected at any time. The project owner must
-          confirm the applicable legal basis and any consent wording for the deployment before the
-          optional feature is released; this implementation does not make that legal determination.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          The legal basis is Art. 6(1)(b) GDPR (performance of a contract / provision of the service
-          you requested). You can delete your account at any time via the account settings.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          The provision of personal data is neither a statutory nor a contractual requirement. You
-          can use OpenMapX without providing any personal data. Creating an account requires an
-          email address; without it, account-dependent features (such as saved places
-          synchronization) cannot be provided.
-        </Typography>
+        <p>
+          For sign-in and sync we store your account ID, name, email or provider identifier,
+          password hash where applicable, sessions with IP and browser details, and any
+          second-factor or recovery credentials. You can use an authenticator app. We receive
+          passkey identifiers and public keys. Your credential manager may sync private keys across
+          devices.
+        </p>
+        <p>
+          Where available, signing in with{" "}
+          <Link href="https://osmfoundation.org/wiki/Privacy_Policy">OpenStreetMap (UK)</Link> or{" "}
+          <Link href="https://www.mapillary.com/privacy">Mapillary (Meta, US)</Link> opens that
+          provider in your browser. It sees your connection and authorization request. We receive an
+          ID and public profile details such as name and image, generate an internal email
+          placeholder and store provider tokens encrypted until you unlink or delete the account.
+          Mobile sign-in can exchange a single-use code valid for two minutes for an app session.
+        </p>
+        <p>
+          <strong>Saved data.</strong> We can read synchronized lists, places, labels, notes,
+          vehicle profiles and saved trips, including stops, coordinates, times and routing
+          preferences. Anyone with a share link can read and copy a snapshot or the current live
+          list, including addresses, locations and notes. Revoking the link cannot recall copies.
+        </p>
+        <p>
+          <strong>Personal Timeline.</strong> If you connect Dawarich, we keep the server address,
+          connection details and encrypted API key until you disconnect or delete your account. We
+          request the chosen day and time zone and temporarily process visits, journeys and route
+          geometry for display, outside shared caches. Recording and history remain in Dawarich.
+        </p>
+        <p>
+          An external server you choose has its own operator and rules. For Dawarich managed by us,
+          single sign-on sends your account ID, name and email. The separate history can survive
+          disconnection, disabling the service and OpenMapX account deletion. Manage it in Dawarich
+          or contact us about access and erasure.
+        </p>
       </Section>
       <Section title={T.reviews}>
-        <Typography>
-          OpenMapX integrates the{" "}
-          <Link href="https://mangrove.reviews/" target="_blank" rel="noopener noreferrer">
-            Mangrove.reviews
+        <p>
+          When you ask us to upload a photo or publish a review, we process the data needed to carry
+          out that request (Art. 6(1)(b) GDPR). You confirm each upload separately and choose the
+          licence for your review.
+        </p>
+        <p>
+          Where reviews are available, we send the place location to{" "}
+          <Link href="https://mangrove.reviews/terms">
+            Mangrove (Open Reviews Association, Switzerland)
           </Link>{" "}
-          decentralized review network (Open Reviews Standard, operated by the Open Reviews
-          Association, Z&uuml;rich, Switzerland). Using the review feature has privacy implications
-          that go beyond our own servers, so please read this section carefully before submitting a
-          review.
-        </Typography>
-        <ul>
-          <li>
-            <Typography>
-              <strong>Shared signer and provider login.</strong> Connecting redirects your browser
-              to <code>signer.mangrove.reviews</code> and your selected OpenStreetMap, Bluesky or
-              passkey login flow. Mangrove and the selected provider can receive your IP address,
-              browser request data and login information. Through authenticated relays, OpenMapX
-              sends the signer session token and review to Mangrove and receives your public key,
-              reviewer identifier and optional account details or decentralized identifier. Mangrove
-              holds the private key and can sign for that identity; this is delegated custody, not
-              end-to-end encryption. The token is kept in this tab's session storage, bound to your
-              OpenMapX session, and is accessible to same-origin scripts. OpenMapX does not store it
-              in its database. Signer sessions normally expire after 24 hours. Disconnecting or
-              signing out removes the local token and attempts remote revocation, which may fail
-              during an outage. Manage the remote identity at Mangrove; deleting your OpenMapX
-              account does not delete it. A reconnect draft may also remain in tab storage;
-              restoration is allowed for one hour and never restores publishing consent.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Reviews are public and permanent.</strong> When you submit a review, it is
-              cryptographically signed with your keypair (see Section&nbsp;5) and published to{" "}
-              <code>api.mangrove.reviews</code>. From there it is mirrored and re-published by
-              independent aggregators we do not control. Deletion of a review is a best-effort
-              request to aggregators; we cannot guarantee removal from all copies already
-              propagated.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Your public key is a persistent pseudonym.</strong> Every review you submit is
-              signed with, and linked to, your public key. The public key is stored in cleartext by
-              Mangrove and aggregators and ties all of your reviews together into a pseudonymous
-              identity, even across sessions and devices. Anyone who learns a connection between
-              your public key and your real-world identity can link it to all prior and future
-              reviews you sign. The key is not a direct identifier (name, email, etc.), but treating
-              it as anonymous would be misleading.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>What is submitted.</strong> Each review submission contains: the subject
-              identifier (for places this is a <code>geo:</code> URI with the place&apos;s
-              coordinates and uncertainty radius), your rating, optional free-text opinion, optional
-              experience tags, optional affiliation disclosures, optional uploaded images, your
-              public key, and your signature.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Image uploads.</strong> Optional review images are uploaded to Mangrove&apos;s
-              image service (<code>files.mangrove.reviews</code>). Images are served publicly once
-              uploaded. Before your image leaves your browser, we re-encode it through an HTML
-              canvas to strip EXIF, XMP, IPTC, GPS and similar embedded metadata that cameras often
-              attach. The visible pixel content of the photo itself is retained and published as-is.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Reading reviews.</strong> When you view a place in OpenMapX, our backend
-              fetches any existing reviews for that place from <code>api.mangrove.reviews</code>,
-              forwarding the place&apos;s <code>geo:</code> URI (coordinates). Your IP address is
-              not transmitted to Mangrove for read operations because these go through our server.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Editing and deleting your own reviews.</strong> Edits and deletions are
-              themselves signed follow-up reviews. They are propagated in the same way as the
-              original review and are subject to the same caveats about mirrors and retention by
-              third parties.
-            </Typography>
-          </li>
-        </ul>
-        <Typography sx={{ mt: 1 }}>
-          The legal basis for the storage and signing of your keypair is Art.&nbsp;6(1)(b) GDPR
-          (performance of the review service you requested). The legal basis for the publication of
-          review content to the Mangrove network is Art.&nbsp;6(1)(a) GDPR (your explicit consent,
-          given when you accept the in-app Terms/Privacy checkboxes in the review dialog and press
-          &ldquo;Publish&rdquo;). You may withdraw future consent at any time by not publishing
-          further reviews; already-published reviews cannot be unpublished unilaterally because of
-          the decentralized design of the system. Where your review is thereby transferred to
-          aggregators in countries outside the European Economic Area (EEA), that transfer is based
-          on your explicit consent pursuant to Art.&nbsp;49(1)(a) GDPR.
-        </Typography>
+          to retrieve them. If you choose the shared signer, Mangrove holds your key and can sign
+          for you. We relay your session token and content. Your chosen sign-in service supplies an
+          account ID and display name to Mangrove. The tab stores the token (normally valid for 24
+          hours) and can restore a reconnect draft for one hour. For local signing, we keep your
+          public key, encrypted private key and unlock settings until replacement, removal or
+          account deletion.
+        </p>
+        <p>
+          <strong>Confirmed uploads are public immediately, even if you abandon the review.</strong>{" "}
+          Re-encoding removes embedded photo metadata. Faces, signs and other visible details
+          remain. Publishing links your public key, displayed nickname, server, place, rating, text
+          and optional details and images under the licence you choose. People can connect posts by
+          key.
+        </p>
+        <p>
+          Keep signing access to delete reviews. Delete them before removing a key or signer
+          account. Deleting your OpenMapX account does not retract posts. Shared photos, responses
+          and copies held by others can remain.
+        </p>
       </Section>
       <Section title={T.osmContributions}>
-        <Typography>
-          If your instance has contributions enabled, you can correct a small set of facts on an
-          existing{" "}
-          <Link href="https://www.openstreetmap.org/" target="_blank" rel="noopener noreferrer">
-            OpenStreetMap
-          </Link>{" "}
-          place, or leave a public OpenStreetMap note, from inside OpenMapX. This is optional: you
-          never have to use it, and nothing in this section applies unless you do.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          Like reviews, contributing publishes content outside our servers and cannot be undone by
-          us, so please read this section before you publish.
-        </Typography>
-        <ul>
-          <li>
-            <Typography>
-              <strong>Additional OpenStreetMap permissions.</strong> Ordinary sign-in requests only
-              the minimal <code>openid read_prefs</code> scopes. The first time you contribute, you
-              are redirected to OpenStreetMap to grant <code>write_api</code> (for edits) or{" "}
-              <code>write_notes</code> (for notes). You can revoke these at any time in your
-              OpenStreetMap account settings.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Provider tokens.</strong> The access and refresh tokens issued by
-              OpenStreetMap are stored on our server, encrypted at rest with this deployment&apos;s
-              authentication secret, and refreshed as needed until you unlink the provider or delete
-              your account. Tokens are never sent to your browser and never appear in our logs,
-              metrics or error messages. Tokens stored before at-rest encryption was introduced
-              remain readable and are re-encrypted when the account is next refreshed; in the rare
-              case where such a legacy value cannot be read, you are simply asked to link the
-              account again.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Requests we make on your behalf.</strong> When you open the editor, our server
-              — not your browser — contacts OpenStreetMap to read the current element, your account
-              details, your permissions and, on publication, to create the changeset and update the
-              element. OpenStreetMap therefore sees our server&apos;s IP address for these calls,
-              not yours. Your browser is redirected directly to OpenStreetMap only during the
-              authorization step, so OpenStreetMap may receive your IP address and browser request
-              metadata at that point.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>What is sent to OpenStreetMap.</strong> For an edit: the element reference,
-              the changed tags, the changeset comment you wrote, the source you selected, your
-              interface language as a <code>locale</code> tag, a <code>created_by</code> tag
-              identifying OpenMapX and its version, and an optional &ldquo;review requested&rdquo;
-              marker. For a note: the text you wrote and coordinates our server computes from the
-              element itself. We never upload values that came from our display enrichment providers
-              as if they were your evidence.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>It is public and tied to your OpenStreetMap identity.</strong> Your edit or
-              note is published under your linked OpenStreetMap account. Your OpenStreetMap user
-              name, the changeset, your comment, your stated source, the resulting tags, the note
-              text and your contribution history become part of OpenStreetMap&apos;s public database
-              and history. That database is operated by the OpenStreetMap Foundation and is governed
-              by its own{" "}
-              <Link
-                href="https://osmfoundation.org/wiki/Privacy_Policy"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                privacy policy
-              </Link>{" "}
-              and{" "}
-              <Link
-                href="https://osmfoundation.org/wiki/Licence/Contributor_Terms"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Contributor Terms
-              </Link>
-              , which you must accept before editing — not by us.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>
-                Deleting your OpenMapX account does not delete your OpenStreetMap history.
-              </strong>{" "}
-              Deleting your account here removes the stored provider tokens and the link to your
-              OpenStreetMap account. It has no effect on contributions already published to
-              OpenStreetMap; those are part of a public, permanently versioned database and are
-              outside our control. Requests concerning them go to the OpenStreetMap Foundation.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Short-lived operational state.</strong> To stop a double click from publishing
-              twice, we briefly store a submission lock and a record of the outcome. The keys are
-              one-way HMAC digests of your user id, the element reference and a random submission
-              id; the stored values contain only public result identifiers (changeset or note id),
-              the resulting links and a timestamp. Locks expire after two minutes, successful
-              results after 24 hours, and an unresolved ambiguous outcome after two minutes. Rate
-              limiting keeps a similar short-lived, digest-keyed counter. We keep no database of
-              contribution content: no tags, comments, note text or sources are stored here.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Logs and metrics are content-free.</strong> Operational telemetry records only
-              which kind of operation ran, whether it succeeded, how long it took and a random
-              request id. No element, tag, name, coordinate, comment, note text, source, account
-              name or token is recorded. Server logs follow the normal retention described in
-              Section&nbsp;14.
-            </Typography>
-          </li>
-        </ul>
-        <Typography sx={{ mt: 1 }}>
-          The legal basis for storing and refreshing the OpenStreetMap tokens is
-          Art.&nbsp;6(1)(b)&nbsp;GDPR (performance of the contribution service you requested). The
-          legal basis for publishing your contribution to OpenStreetMap is
-          Art.&nbsp;6(1)(a)&nbsp;GDPR (your explicit consent, given when you choose a source, write
-          your own comment and press &ldquo;Publish to OpenStreetMap&rdquo; after being shown
-          exactly what will be sent and that it will be public). You may withdraw future consent at
-          any time by not publishing further contributions and by revoking the permissions in your
-          OpenStreetMap account; contributions already published cannot be unpublished unilaterally,
-          because OpenStreetMap is a public database with a permanent edit history. Insofar as your
-          contribution is thereby transferred to recipients outside the European Economic Area
-          (EEA), that transfer is based on your explicit consent pursuant to
-          Art.&nbsp;49(1)(a)&nbsp;GDPR.
-        </Typography>
+        <p>
+          With separate write permission, we send your edits or notes, place or element reference,
+          location and changeset details to OpenStreetMap. Your linked identity and contributions
+          can remain in public history after unlinking or deletion here. To prevent duplicate
+          submissions, locks last two minutes and successful result references last 24 hours.
+        </p>
       </Section>
       <Section title={T.extensions}>
         <IntegrationPrivacyNotices
-          integrations={integrations}
+          integrations={notices}
+          incomplete={props.integrations === null || !legal.runtime}
           locale="en"
-          empty="No installed extension on this instance adds processing of its own."
-          unavailable="The features of installed extensions could not be listed just now; reload this page to see them."
+          empty="No additional extension notices are listed."
+          unavailable="Extension details could not be loaded. Please reload this page."
         />
       </Section>
       <Section title={T.thirdParty}>
-        <Typography>
-          To provide its mapping features, OpenMapX sends requests to various third-party APIs. When
-          you use a feature, certain data (typically map viewport coordinates, search queries, or
-          route waypoints) is transmitted to the respective provider. Our backend server acts as a
-          proxy for most of these requests, meaning third-party providers generally see our
-          server&apos;s IP address rather than yours. Below is a comprehensive list of all external
-          services:
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          A user-selected Dawarich origin is not included in the generated provider tables below
-          because its operator and location are chosen by the user. Managed Dawarich is a
-          first-party optional service of this deployment, not an integration provider. In both
-          modes, Personal Timeline requests are proxied by OpenMapX as described in Section&nbsp;5.
-        </Typography>
-
-        {generatePrivacySectionsFromManifests(integrations ?? [], "en").map((section) => (
-          <div key={section.key}>
-            <Typography variant="subtitle1" sx={{ fontWeight: 600, mt: 3, mb: 1 }}>
-              {section.labelEn}
-            </Typography>
-            <ServiceTable rows={section.rows} />
-          </div>
-        ))}
-
-        <Typography variant="subtitle1" sx={{ fontWeight: 600, mt: 3, mb: 1 }}>
-          Core Map Rendering
-        </Typography>
-        <Typography variant="body2" sx={{ mb: 1 }}>
-          If the operator enables hosted tiles outside local coverage, the main map and car map
-          request tiles outside or crossing the local boundary from the selected provider below.
-          With a very small local extract, the map requests nearly every tile from the hosted
-          provider, even when you are viewing the extract itself. The first such tile also triggers
-          a request for the provider’s tile metadata (TileJSON). Tile coordinates reveal roughly
-          where you are looking. The map credits name the provider while its tiles are visible.
-        </Typography>
-        <ServiceTable
-          rows={[
-            {
-              service: "OpenFreeMap",
-              purpose: "Online vector tiles and font glyphs when the operator approves OpenFreeMap",
-              dataSent:
-                "Browser IP address, map tile coordinates and glyph requests; may reflect the visible map area",
-              endUserExposure: "Direct (browser)",
-              country: "Hungary",
-              privacy: "https://openfreemap.org/privacy/",
-            },
-            {
-              service: "MapTiler Cloud",
-              purpose: "Satellite tiles when the operator approves the MapTiler proxy",
-              dataSent:
-                "Map asset requests and tile coordinates sent by our backend proxy; may reflect the visible map area",
-              endUserExposure: "Proxied (server)",
-              country: "Switzerland",
-              privacy: "https://www.maptiler.com/privacy-policy/",
-            },
-          ]}
-        />
-
-        <Typography variant="subtitle1" sx={{ fontWeight: 600, mt: 3, mb: 1 }}>
-          Authentication Providers
-        </Typography>
-        <ServiceTable
-          rows={[
-            {
-              service: "OpenStreetMap OAuth 2.0",
-              purpose: "User sign-in via OSM account; optional contribution permissions",
-              dataSent:
-                "Browser redirect to OSM authorization page; OAuth authorization flow (no password shared with us)",
-              endUserExposure: "Direct (browser)",
-              country: "UK",
-              privacy: "https://osmfoundation.org/wiki/Privacy_Policy",
-            },
-            {
-              service: "OpenStreetMap API (contributions)",
-              purpose:
-                "Reading the live element and publishing your edit or note, if you use the contribution feature (Section 7)",
-              dataSent:
-                "Server-side: element reference, your changed tags, your changeset comment and source, locale, created_by; or your note text and a server-computed location. Published publicly under your linked OSM account.",
-              endUserExposure: "Server-side",
-              country: "UK",
-              privacy: "https://osmfoundation.org/wiki/Privacy_Policy",
-            },
-            {
-              service: "Mapillary OAuth (Meta Platforms)",
-              purpose: "User sign-in via Mapillary account",
-              dataSent:
-                "Browser redirect to Mapillary authorization page; OAuth authorization flow (no password shared with us)",
-              endUserExposure: "Direct (browser)",
-              country: "USA",
-              privacy: "https://www.mapillary.com/privacy",
-            },
-          ]}
-        />
-
-        <Typography variant="subtitle1" sx={{ fontWeight: 600, mt: 3, mb: 1 }}>
-          Software Registries and Catalogs
-        </Typography>
-        <ServiceTable
-          rows={[
-            {
-              service: "GitHub API (Microsoft)",
-              purpose:
-                "Fetching transit API registry and GTFS feed catalog from open-source repositories (server-side only)",
-              dataSent: "No user data (server-side repository file lookups)",
-              endUserExposure: "Server-only",
-              country: "USA",
-              privacy:
-                "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement",
-            },
-          ]}
-        />
-
-        {(() => {
-          const cloudProcessors = [
-            ...new Map(
-              disclosures
-                .flatMap((d) => (d.type === "ai-search" && d.cloudActive ? d.cloudProcessors : []))
-                .map((processor) => [processor.id, processor]),
-            ).values(),
-          ];
-          if (cloudProcessors.length === 0) return null;
-          return (
-            <>
-              <Typography variant="subtitle1" sx={{ fontWeight: 600, mt: 3, mb: 1 }}>
-                AI Query Interpretation (Cloud)
-              </Typography>
-              <ServiceTable
-                rows={cloudProcessors.map((processor) => ({
-                  service: processor.name,
-                  purpose: "Interpret your natural-language search query into a structured search",
-                  dataSent:
-                    "Your search query text and approximate map center (rounded coordinates)",
-                  endUserExposure: "Server-only",
-                  country: processor.countryCode,
-                  privacy: processor.privacyUrl,
-                }))}
-              />
-              <Typography variant="body2" sx={{ mt: 1 }}>
-                Where processing takes place outside the EEA, transfers use the safeguards stated by
-                the configured processor, such as an adequacy decision or the EU Standard
-                Contractual Clauses (Art.&nbsp;46(2)(c) GDPR).
-              </Typography>
-            </>
-          );
-        })()}
-
-        <Typography variant="subtitle1" sx={{ fontWeight: 600, mt: 3, mb: 1 }}>
-          Voice Search (Microphone)
-        </Typography>
-        <Typography>
-          On the website, the search bar offers an optional voice input button. It is never active
-          until you press it. When you do, your browser asks for microphone permission and then uses
-          your browser&apos;s own built-in speech recognition (the Web Speech API) to turn what you
-          say into search text. Only the resulting text reaches our servers, as an ordinary search
-          query — the audio itself is never sent to us and is never stored by us.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          On the website, where speech recognition happens is decided by your browser, not by
-          OpenMapX. Chromium-based browsers (Chrome, Edge and most derivatives) transmit the
-          captured audio to their vendor&apos;s cloud speech service for transcription, under that
-          vendor&apos;s own privacy policy; other browsers may transcribe on your device or may not
-          offer the feature at all, in which case the button is hidden. If you do not want your
-          audio processed by your browser vendor, do not use the voice button — typing your query
-          has no microphone involvement.
-        </Typography>
-
-        <Typography sx={{ mt: 1 }}>
-          In the installed app, optional voice search uses the operating system&apos;s on-device
-          recogniser on iOS and Android 13 or later when an on-device service and the language model
-          are available. It starts only when you press the microphone button and grant microphone
-          permission (plus speech-recognition authorization on iOS). The audio is processed on your
-          device and is not transmitted or stored by OpenMapX. Downloading a missing language model
-          requires a network connection; recognition itself does not. Voice search is disabled on
-          older Android versions. On iOS, each requested language must support offline recognition;
-          there is no server fallback. The transcript is used as ordinary search text and follows
-          the same search-request and search-history rules as typed text. Transcripts are not logged
-          by the voice-input feature.
-        </Typography>
-
-        <Typography sx={{ mt: 2 }}>
-          <strong>Note on data flow:</strong> The &quot;Data Access&quot; column above indicates how
-          each service is contacted. &quot;Server-only&quot; and &quot;Proxied (server)&quot; mean
-          requests are routed through our backend server — the third-party provider only sees our
-          server&apos;s IP address, not yours. &quot;Direct (browser)&quot; means your browser
-          connects directly to the provider, exposing your IP address and browser fingerprint to
-          them. &quot;Mixed&quot; means catalog or metadata requests are server-side or proxied, but
-          specific media/player assets may be loaded directly by your browser after you take an
-          explicit action, such as confirming a viewer notice or clicking &quot;Load media&quot;.
-          OpenFreeMap receives online vector and font requests directly. If authorized, MapTiler
-          receives satellite tile requests through the API. Operator imagery is served locally.
-        </Typography>
-
-        <Typography sx={{ mt: 2 }}>
-          <strong>International transfers:</strong> Some of the above services are operated by
-          entities in the USA or other countries outside the European Economic Area (EEA). A
-          transfer of personal data to a third country only occurs where your data (such as your IP
-          address or coordinates) actually reaches that provider:
-        </Typography>
-        <ul>
-          <li>
-            <Typography>
-              <strong>Direct browser connections to media providers:</strong> Some webcam video or
-              player providers may receive your IP address and browser/device request metadata when
-              you click &quot;Load media&quot; or otherwise open live media. Street-level imagery
-              coverage, metadata, and image assets are routed through our API proxy.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Proxied requests to non-EEA providers:</strong> MapTiler Cloud receives
-              proxied satellite tile requests when approved. MapTiler AG is based in Switzerland,
-              which has an EU adequacy decision.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Server-proxied requests forwarding coordinates:</strong> For services like
-              Flickr, Wikimedia Commons, TransitLand, and Link, our backend may forward map viewport
-              coordinates (not your IP address) as part of the query. These coordinates reflect the
-              area displayed on the map and are not inherently linked to your identity or physical
-              location.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>No personal data transferred:</strong> Some US-based services (GitHub API)
-              receive no user-related data at all. Our server fetches repository files without
-              transmitting any coordinates, search queries, or user identifiers. No transfer of
-              personal data occurs in these cases. Our server no longer contacts NASA FIRMS or USGS:
-              hazard data from them reaches OpenMapX through an installed road-conditions extension,
-              which fetches their public feeds without any user data.
-            </Typography>
-          </li>
-        </ul>
-        <Typography sx={{ mt: 1 }}>
-          The legal basis for all third-party service requests is Art.&nbsp;6(1)(f) GDPR (legitimate
-          interest in providing the mapping service you are using).
-        </Typography>
+        <p>
+          Depending on the feature, we send the relevant part of a request to the services below. A
+          direct connection also exposes your IP address and browser details. The operator may also
+          run or commission separate search, routing and map servers that process these inputs. A
+          server request can identify the area or place even when the provider sees our server’s IP.
+          Open a group for the data sent. See <Link href="/terms">Terms</Link> for source credits,
+          including locally processed datasets.
+        </p>
+        <p>
+          When you follow a booking, ride, flight or delivery link, the selected site receives your
+          connection details and may receive prefilled coordinates, stops, dates or party size. Its
+          own policy applies.
+        </p>
+        <Recipients {...props} locale="en" />
       </Section>
       <Section title={T.cookies}>
-        <Typography>
-          OpenMapX uses first-party storage mechanisms only. Storage that is necessary for the
-          service is used without a consent banner. The optional recent map-data cache is disabled
-          by default and is only enabled when you switch it on in Settings.
-        </Typography>
+        <p>
+          We use cookies and device storage for sign-in, security, language, chosen settings,
+          offline downloads and the features you request. In Germany, strictly necessary storage and
+          access for transmission or a service you explicitly request fall under § 25(2) TDDDG.
+          Optional storage relies on consent (§ 25(1) TDDDG and, for personal data, Art. 6(1)(a)
+          GDPR).
+        </p>
         <ul>
           <li>
-            <Typography>
-              <strong>Session cookie</strong> — If you sign in, an HTTP-only session cookie is set
-              to authenticate your requests. This cookie is essential for the login functionality
-              and is deleted when you sign out or when it expires.
-            </Typography>
+            <strong>Device choices.</strong> Search history (including destinations), the last map
+            view and offline saved places are off until enabled. Switch each off in Settings to
+            remove its copy. Optional recent map data can reveal viewed areas. Landmark cells last
+            up to 7 days and models up to 30. You can clear them in Storage.
           </li>
           <li>
-            <Typography>
-              <strong>Language preference cookie</strong> (<code>NEXT_LOCALE</code>) — If you
-              explicitly switch the interface language, your choice (e.g., &quot;en&quot; or
-              &quot;de&quot;) is stored in a first-party cookie (max-age: 1 year, SameSite: lax) so
-              the interface remembers it across visits. This cookie is only set when you actively
-              select a language. If you have not made an explicit choice, your browser&apos;s
-              language setting is used automatically without storing a cookie.
-            </Typography>
+            <strong>Shared devices.</strong> Others can see the offline copy of lists, coordinates,
+            labels and notes while offline or while sign-in is checked. Confirmed sign-out removes
+            it. Parking pins, timers, notes and preferences can survive sign-out. Remove them or
+            clear site data. The history, map view and offline settings apply to this browser,
+            including later sign-ins. Sharing or routing to a pin sends its location.
           </li>
           <li>
-            <Typography>
-              <strong>View preferences</strong> — A small number of display settings (e.g., globe
-              vs. flat map projection) are saved in localStorage so the interface restores your
-              last-used view. No personal data is involved. Every localStorage and sessionStorage
-              key and every IndexedDB database OpenMapX creates in this browser starts with{" "}
-              <code>openmapx:</code> (for example <code>openmapx:map:globe-view</code>), and the
-              device data download in your account settings contains these preferences.
-            </Typography>
+            <strong>Storage of installed extensions</strong> in localStorage and IndexedDB (
+            <code>openmapx:ext:&lt;id&gt;</code>, index{" "}
+            <code>openmapx:extensions:storage-owners</code>) can be shared across accounts. It is
+            normally deleted when you delete your account in this browser.
           </li>
           <li>
-            <Typography>
-              <strong>Storage of installed extensions</strong> (localStorage keys beginning{" "}
-              <code>openmapx:ext:&lt;extension id&gt;:</code>, IndexedDB databases named{" "}
-              <code>openmapx:ext:&lt;extension id&gt;</code>) — Extensions that the operator of this
-              instance installed can keep data in this browser under these names; which data an
-              extension keeps is up to that extension (see Section&nbsp;8). This storage belongs to
-              the browser, not to an account: it is shared by every account that signs in here and
-              stays after sign-out. OpenMapX keeps an index of the extensions that used storage
-              (localStorage <code>openmapx:extensions:storage-owners</code>) so that it can find
-              their data again. All of it is deleted when you delete your account in this browser,
-              or when you clear this browser&apos;s site data.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Service Worker cache</strong> — A Service Worker caches static assets (HTML,
-              CSS, JavaScript), local vector tiles and fonts, and versioned offline package glyphs
-              in Cache Storage. Local tile entries expire after 30 days. Offline map archives are
-              stored in IndexedDB or the Origin Private File System and verified before use. The
-              worker does not retain hosted tiles or provider search, route, place, weather or photo
-              results. The files of installed extensions (their browser code, images and texts,
-              which are public) are cached in <code>openmapx:integration-files</code> and removed
-              after 30 days without use.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Browser memory cache</strong> — API responses are additionally cached in
-              browser memory (via TanStack Query) during your session for performance. This data is
-              discarded when you close the tab.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Optional recent map-data cache</strong> — If you enable &quot;Remember recent
-              map data on this device&quot; in Settings, OpenMapX stores 3D landmark cells in Cache
-              Storage for up to 7 days and models for up to 30 days. These entries can reveal which
-              areas you viewed. You can disable the setting or clear this data at any time in the
-              Storage settings.
-            </Typography>
+            <strong>Service Worker cache.</strong> Public app assets, fonts and local tiles can
+            remain. Local tiles expire after 30 days and extension files (
+            <code>openmapx:integration-files</code>) after 30 days without use. Downloads can
+            survive sign-out. Remove areas separately on each device and for each server in the app.
+            Browser cleanup after account deletion can fail and cannot clear other devices.
           </li>
         </ul>
-        <Typography sx={{ mt: 1 }}>
-          We do <strong>not</strong> use any tracking cookies, analytics cookies, or advertising
-          cookies. No cookie consent banner is required for strictly necessary storage
-          (&sect;&nbsp;25(2)&nbsp;TDDDG, implementing Art.&nbsp;5(3) ePrivacy Directive). The
-          optional recent map-data cache is off by default and is controlled through an explicit
-          first-party setting rather than a tracking banner.
-        </Typography>
       </Section>
       <Section title={T.caching}>
-        <Typography>
-          To improve performance and reduce load on third-party APIs, our server caches API
-          responses in Redis (an in-memory data store). Cached data typically includes map search
-          results, transit schedules, routing responses, and catalog data from external registries.
-          Cache entries expire automatically (usually within minutes to 48 hours). These entries are
-          not associated with your account and do not contain your IP address or authentication
-          state. Search or routing inputs and results may nevertheless contain coordinates or place
-          names that reveal a geographic area of interest.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          Personal Timeline responses are specifically excluded from Redis, Service Worker,
-          persisted query and browser-storage caches. Only a non-user managed-service health result
-          may be held in server memory for up to 15 seconds; it contains no timeline, account,
-          credential, hostname or request-date data.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          We also operate a PostgreSQL database for user accounts, saved places, vehicles, share
-          payloads, and cached place knowledge data (e.g., Wikidata facts, Wikipedia summaries). The
-          account and synchronized content is personal data and is server-readable. If GTFS transit
-          feeds are imported, schedule data (stop names, routes, departure times) is stored in
-          separate database schemas; cached public place knowledge and transit schedules are not
-          account data.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          If you use the OpenStreetMap contribution feature, a short-lived submission lock and
-          outcome record are held (in Redis when configured, otherwise in memory) purely to prevent
-          a double submission. Their keys are one-way digests and their values contain only public
-          result identifiers and timestamps — never contribution content. See Section&nbsp;7.
-        </Typography>
+        <p>
+          For speed and to limit upstream requests (Art. 6(1)(f) GDPR), we reuse results such as
+          routes, places and weather. Cache keys or results can reflect queries and coordinates.
+          Many expire within minutes to 48 hours, some after a week. Public datasets can stay
+          longer.
+        </p>
       </Section>
       <Section title={T.email}>
-        <Typography>If you register an account, we may send transactional emails for:</Typography>
-        <ul>
-          <li>
-            <Typography>Email address verification</Typography>
-          </li>
-          <li>
-            <Typography>Password reset requests</Typography>
-          </li>
-          <li>
-            <Typography>Two-factor authentication codes</Typography>
-          </li>
-          <li>
-            <Typography>
-              Operational alerts to administrator accounts when this instance needs attention (only
-              the severity and a short title of each problem)
-            </Typography>
-          </li>
-        </ul>
-        {(() => {
-          const email = disclosures.find((d) => d.type === "email");
-          const country = email ? emailCountryName(email.countryCode, "en") : "";
-          const transferNote = email ? emailTransferNote(email.transfer, "en") : "";
-          return (
-            <Typography sx={{ mt: 1 }}>
-              {email?.vendorName ? (
-                <>
-                  These emails are sent via {email.vendorName}
-                  {country ? ` (${country})` : ""} &mdash; a service provider acting on our behalf
-                  and strictly on our instructions (a processor under Art.&nbsp;28 GDPR)
-                  {email.privacyUrl ? (
-                    <>
-                      {" "}
-                      <Link href={email.privacyUrl} target="_blank" rel="noopener noreferrer">
-                        (privacy notice)
-                      </Link>
-                    </>
-                  ) : null}
-                  .{transferNote ? ` ${transferNote}` : ""}{" "}
-                </>
-              ) : (
-                <>These emails are sent via an SMTP server we operate or commission. </>
-              )}
-              They contain only information necessary for the respective action. We do not send
-              newsletters or marketing emails. The legal basis is Art.&nbsp;6(1)(b) GDPR
-              (performance of a contract / provision of the service you requested).
-            </Typography>
-          );
-        })()}
+        <p>
+          For account and security messages we use your email address and message content. We handle
+          support correspondence to fulfil requests or resolve issues in our legitimate interest
+          (Art. 6(1)(b) or (f) GDPR), until resolved, subject to legal retention and claims.
+        </p>
+        <MailProvider disclosures={disclosures} locale="en" />
       </Section>
       <Section title={T.rights}>
-        <Typography>You have the following rights regarding your personal data:</Typography>
-        <ul>
-          <li>
-            <Typography>
-              <strong>Right of access</strong> (Art. 15 GDPR) — You can request information about
-              which personal data we process.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Right to rectification</strong> (Art. 16 GDPR) — You can request correction of
-              inaccurate data.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Right to erasure</strong> (Art. 17 GDPR) — You can request deletion of your
-              data. You can also delete your account directly in the account settings.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Right to restriction of processing</strong> (Art. 18 GDPR) — You can request
-              that we restrict the processing of your data.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Right to data portability</strong> (Art. 20 GDPR) — You can request to receive
-              your data in a structured, commonly used, machine-readable format.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Right to object</strong> (Art. 21 GDPR) — You can object to processing based
-              on legitimate interests at any time.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Right to withdraw consent</strong> (Art. 7(3) GDPR) — Where processing is
-              based on consent (e.g., geolocation), you can withdraw it at any time by revoking the
-              browser permission.
-            </Typography>
-          </li>
-        </ul>
-        <Typography sx={{ mt: 1 }}>
-          To exercise any of these rights, contact us at the email address listed above. You also
-          have the right to lodge a complaint with a supervisory authority (Art. 77 GDPR).
+        <p>
+          Contact us for access, correction, erasure, restriction or portability where applicable
+          (Arts. 15–20 GDPR). Withdraw consent at any time using the same settings or by contacting
+          us. Earlier lawful processing remains unaffected.
+        </p>
+        <p>
+          <strong>
+            Right to object (Art. 21 GDPR). You may object to processing based on legitimate
+            interests for reasons relating to your particular situation. We must stop unless
+            compelling overriding grounds or legal claims justify continuing.
+          </strong>
+        </p>
+        <p>
+          You may complain to a supervisory authority, particularly where you live, work or believe
+          a violation occurred (Art. 77 GDPR).{" "}
           {supervisoryAuthority && (
             <>
-              {" "}
-              The competent supervisory authority is: {supervisoryAuthority}
-              {supervisoryAuthorityUrl && (
-                <>
-                  ,{" "}
-                  <Link href={supervisoryAuthorityUrl} target="_blank" rel="noopener noreferrer">
-                    {supervisoryAuthorityUrl.replace(/^https?:\/\//, "").replace(/\/+$/, "")}
-                  </Link>
-                </>
-              )}
-              .
+              Our authority is{" "}
+              <Link href={safeHref(supervisoryAuthorityUrl)}>{supervisoryAuthority}</Link>.
             </>
           )}
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          <strong>No automated decision-making.</strong> We do not use your personal data for
-          automated decision-making, including profiling, within the meaning of Art.&nbsp;22 GDPR.
-        </Typography>
+        </p>
+        <p>
+          In account settings, <strong>Download my data</strong> streams an archive after fresh
+          sign-in. We do not retain the completed archive. Download selected browser data
+          separately. Ask us about managed history, backups and records missing from the archive.
+          See <Link href="/delete-account">Delete account</Link>.
+        </p>
       </Section>
       <Section title={T.retention}>
-        <Typography>We retain personal data only as long as necessary:</Typography>
+        <p>
+          We keep accounts and synchronized items until you delete them. The following periods apply
+          to separate records. Scheduled cleanup may run later. An open privacy request can preserve
+          relevant records until closure.
+        </p>
         <ul>
           <li>
-            <Typography>
-              <strong>Account data</strong> — retained until you delete your account.
-            </Typography>
+            <strong>Privacy requests.</strong> We process identification, verification,
+            correspondence and case records to comply with our obligations (Art. 6(1)(c) and Arts.
+            12–23 GDPR). Case records are kept for {legal.dsarCaseRetentionDays} days after closure
+            for accountability and defence of claims (Art. 6(1)(f)).
           </li>
           <li>
-            <Typography>
-              <strong>Saved places and trips</strong> — retained until you remove them or delete
-              your account.
-            </Typography>
+            <strong>Sessions, sign-in confirmations and connected app tokens</strong> are deleted 30
+            days after they expire.
           </li>
           <li>
-            <Typography>
-              <strong>Vehicles and parking</strong> — we keep vehicle profiles until you delete the
-              vehicle or your account. Your browser keeps one pin per vehicle until you replace or
-              clear it, remove the vehicle here or clear site data. A countdown does not delete the
-              pin.
-            </Typography>
+            <strong>Share links</strong> last until revocation or account deletion. A dated link is
+            deleted 30 days after it expires.
           </li>
           <li>
-            <Typography>
-              <strong>Share links</strong> — retained until you revoke the link or delete your
-              account. A link with an expiry date is deleted 30 days after it expires.
-            </Typography>
+            <strong>Offline package records</strong> last until removal or account deletion.
+            Restored orphan records are eligible for deletion after 30 days.
           </li>
           <li>
-            <Typography>
-              <strong>Sessions, sign-in confirmations and tokens of connected apps</strong> —
-              deleted 30 days after they expire.
-            </Typography>
+            <strong>Receipts of administrative changes</strong> are deleted one year after the
+            change, except the latest for each account and integration until superseded.
           </li>
           <li>
-            <Typography>
-              <strong>Receipts of administrative changes</strong> — records that an administrator
-              changed an account, the sign-in policy or an integration are deleted one year after
-              the change. The newest receipt for each integration and for each account is kept until
-              a newer one replaces it.
-            </Typography>
+            <strong>Administrator activity log</strong> entries, including IP and browser, are
+            deleted after {legal.auditLogRetentionDays} days.
           </li>
           <li>
-            <Typography>
-              <strong>Administrator activity log</strong> — records of what administrators did, such
-              as changing an account&apos;s role, blocking or deleting an account, or changing
-              settings, with the administrator&apos;s IP address and browser, are deleted after{" "}
-              {`${auditLogRetentionDays} days`}. Deleting an account removes it from the entries
-              that name it, together with the IP address and browser recorded for its own actions.
-            </Typography>
+            <strong>Records of disclosures</strong> are deleted after three years.
           </li>
+          <IntegrationRetentionItems integrations={notices} locale="en" />
           <li>
-            <Typography>
-              <strong>Records of disclosures to recipients</strong> — deleted three years after the
-              disclosure.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Offline package records</strong> — retained until the package is removed or
-              you delete your account. Records of a deleted account that a backup restore brings
-              back are deleted 30 days after they were recorded.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Personal Timeline connection</strong> — the encrypted API key and safe
-              connection metadata are retained until you disconnect or delete your OpenMapX account.
-              Fetched history is not retained by OpenMapX. Disabling managed Dawarich preserves its
-              separate service volumes; retention and deletion of that Dawarich account and history
-              are controlled by the instance operator and the direct Dawarich account settings.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Local Mangrove keypair</strong> — retained until you replace or delete it or
-              delete your OpenMapX account, subject to the erasure and backup rules in this policy.
-              This does not delete the separate shared-signer identity or retract previously
-              published reviews from the Mangrove network.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Published review content</strong> — lives on the Mangrove network and its
-              mirrors, outside our control. Within OpenMapX&apos;s own display, reviews can be
-              hidden upon request; on external aggregators, retention is governed by their
-              respective policies.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>OpenStreetMap provider tokens</strong> — retained (encrypted) until you unlink
-              the provider or delete your account.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Published OpenStreetMap contributions</strong> — part of OpenStreetMap&apos;s
-              public database and permanent edit history, outside our control. Deleting your
-              OpenMapX account does not remove them.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Contribution submission state</strong> — locks expire after two minutes,
-              successful outcome records after 24 hours; neither contains contribution content.
-            </Typography>
-          </li>
-          <IntegrationRetentionItems integrations={integrations} locale="en" />
-          <li>
-            <Typography>
-              <strong>Persisted application logs</strong> — automatically deleted after{" "}
-              {serverLogRetentionDays} days. Container/runtime logs follow the deployment
-              operator&apos;s infrastructure policy.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Cache data</strong> — automatically expires within minutes to 48 hours.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Backups</strong> —{" "}
-              {`backups are kept for up to ${backupRetentionDays} days under the configured backup retention`}{" "}
-              and are used only to recover from failure, not for any other processing. Data deleted
-              or changed recently may remain in backups until they expire: deleting live data does
-              not rewrite a backup. This instance deletes each backup when that period ends.{" "}
-              {backupTarget && (
-                <>
-                  {backupTarget.encrypted === null
-                    ? `The configured destination for off-host copies is ${backupTarget.label}.`
-                    : `Off-host backup files stored with ${backupTarget.label} are ${backupTarget.encrypted ? "encrypted" : "not encrypted"}.`}{" "}
-                  The same retention period applies to any copies there. The storage provider&apos;s
-                  expiry rule is designed to remove expired copies even when this instance is
-                  unavailable.{" "}
-                </>
-              )}
-              A restore replays a pseudonymous erasure journal, so a deleted account stays deleted.
-              To ask about your data in backups, write to {email}.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Local storage and Service Worker cache</strong> — this browser&apos;s OpenMapX
-              data is cleared after a successful account deletion. Other devices retain their local
-              data until their browser/app data is cleared or cache entries expire.
-            </Typography>
+            <strong>Backups</strong> are kept for up to {legal.backupRetentionDays} days and used
+            only to recover from failure. Recently deleted data may remain in backups until they
+            expire. This instance deletes each backup when that period ends.{" "}
+            {backupTarget && (
+              <>
+                {backupTarget.encrypted === null
+                  ? `The configured destination for off-host copies is ${backupTarget.label}.`
+                  : `Off-host backup files stored with ${backupTarget.label} are ${backupTarget.encrypted ? "encrypted" : "not encrypted"}.`}{" "}
+                The storage provider's expiry rule should apply the same retention period to any
+                copies.{" "}
+              </>
+            )}
+            On restore we replay a pseudonymous erasure journal. For questions contact{" "}
+            {legal.dataRequestEmail}.
           </li>
         </ul>
-        <Typography sx={{ mt: 1 }}>
-          While a data-protection request about you is open, your sessions, tokens, share links,
-          receipts and disclosure records that existed when you made it are kept until the request
-          is closed, even if their period ends sooner.
-        </Typography>
       </Section>
       <Section title={T.security}>
-        <Typography>
-          We implement appropriate technical and organizational measures to protect your data,
-          including encrypted connections (TLS/HTTPS), hashed passwords (using modern key-derivation
-          functions), secure session management, and parameterized database queries. However, no
-          method of transmission over the Internet is 100% secure.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          <strong>Ordinary synchronized content is not end-to-end encrypted.</strong> Saved places,
-          shared route or list snapshots, vehicle profiles, and Personal Timeline connection
-          metadata must be available to the OpenMapX server for synchronization, sharing, or
-          processing. They can therefore be accessed by the operator of this deployment and by a
-          compromised application server. Encryption at rest for selected credentials and TLS in
-          transit do not change that boundary.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          <strong>Trust model for Mangrove signing (Section&nbsp;5).</strong> Shared signing trusts
-          Mangrove to protect and use the private key; Mangrove receives the review and session
-          token through our relay. For advanced local signing, the browser encrypts the private key
-          before upload using a passphrase or supported passkey. A database-only disclosure reveals
-          ciphertext rather than a usable local private key. Local encryption cannot protect an
-          unlocked key or review content from compromised application code. Both paths publish
-          reviews in readable form; neither encrypts published reviews.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          <strong>OAuth provider tokens.</strong> Tokens issued by OpenStreetMap and Mapillary are
-          encrypted at rest with this deployment&apos;s authentication secret, so a database
-          disclosure alone does not yield usable tokens. Because an OpenStreetMap token may carry
-          permission to edit the public map on your behalf, the contribution boundary additionally
-          re-checks your permissions against OpenStreetMap itself immediately before every write,
-          rather than trusting what we have stored.
-        </Typography>
-        <Typography sx={{ mt: 1 }}>
-          Personal Timeline credentials are encrypted before database storage, omitted from
-          responses, logs, audit details and metrics, and sent only by the backend to the selected
-          Dawarich API over its validated connection. The browser never calls the Dawarich API
-          directly. A managed browser SSO session does not grant OpenMapX history access; the
-          per-user API key remains a separate credential.
-        </Typography>
+        <p>
+          We restrict access and use audit records and backups to protect accounts, investigate
+          misuse and restore service (Art. 6(1)(f) GDPR). Use HTTPS and protect your device and
+          share links. Account sync is not end-to-end encrypted.
+        </p>
       </Section>
       <Section title={T.children}>
-        <Typography>
-          OpenMapX is not directed at children under the age of 16. We do not knowingly collect
-          personal data from children. If you believe that a child has provided us with personal
-          data, please contact us so we can delete it.
-        </Typography>
+        <p>
+          The service is intended for a general audience. Where a child needs parental authorization
+          for consent, a parent or guardian must provide it. Contact us if you believe a child’s
+          data was collected improperly.
+        </p>
       </Section>
       <Section title={T.changes}>
-        <Typography>
-          We may update this privacy policy from time to time. The current version is always
-          available at <Link href="/privacy">/privacy</Link>. Material changes will be indicated by
-          updating the &quot;Last updated&quot; date.
-        </Typography>
+        <p>
+          We publish updates here and will draw attention to material changes before they take
+          effect. We will ask again if a new use requires fresh consent.
+        </p>
       </Section>
-    </Box>
-  );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <Box id={sectionSlug(title)} sx={{ mb: 4, scrollMarginTop: 16 }}>
-      <Typography variant="h6" component="h2" sx={{ fontWeight: 600, mb: 1 }}>
-        {title}
-      </Typography>
-      {children}
-    </Box>
-  );
-}
-
-interface ServiceRow {
-  service: string;
-  purpose: string;
-  dataSent: string;
-  country: string;
-  privacy: string;
-  endUserExposure?: string;
-}
-
-function ServiceTable({ rows }: { rows: ServiceRow[] }) {
-  const hasExposure = rows.some((r) => r.endUserExposure);
-  return (
-    <TableContainer sx={{ mt: 1, mb: 1 }}>
-      <Table size="small">
-        <TableHead>
-          <TableRow>
-            <TableCell sx={{ fontWeight: 600 }}>Service</TableCell>
-            <TableCell sx={{ fontWeight: 600 }}>Purpose</TableCell>
-            <TableCell sx={{ fontWeight: 600 }}>Data Transmitted</TableCell>
-            {hasExposure && <TableCell sx={{ fontWeight: 600 }}>Data Access</TableCell>}
-            <TableCell sx={{ fontWeight: 600 }}>Country</TableCell>
-            <TableCell sx={{ fontWeight: 600 }}>Privacy Info</TableCell>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {rows.map((row) => (
-            <TableRow
-              key={`${row.service}-${row.country}-${row.purpose}-${row.dataSent}-${row.privacy}`}
-            >
-              <TableCell>{row.service}</TableCell>
-              <TableCell>{row.purpose}</TableCell>
-              <TableCell>{row.dataSent}</TableCell>
-              {hasExposure && <TableCell>{row.endUserExposure}</TableCell>}
-              <TableCell>{row.country}</TableCell>
-              <TableCell>
-                {row.privacy.startsWith("http") ? (
-                  <Link href={row.privacy} target="_blank" rel="noopener noreferrer">
-                    Link
-                  </Link>
-                ) : (
-                  <Typography variant="body2">{row.privacy}</Typography>
-                )}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </TableContainer>
+    </>
   );
 }

@@ -12,16 +12,6 @@ const SRC_DIR = fileURLToPath(new URL("..", import.meta.url));
 // before the JSX binding; IntegrationDetail sanitizes DpaChip's local binding.
 const ALLOWED: Record<string, string[]> = {
   "app/(legal)/LegalTabBar.tsx": ["p.href"],
-  "app/(legal)/privacy/content.en.tsx": [
-    "email.privacyUrl",
-    "supervisoryAuthorityUrl",
-    "row.privacy",
-  ],
-  "app/(legal)/privacy/content.de.tsx": [
-    "email.privacyUrl",
-    "supervisoryAuthorityUrl",
-    "row.privacy",
-  ],
   "app/(legal)/terms/content.en.tsx": ["row.url", "row.licenseUrl"],
   "app/(legal)/terms/content.de.tsx": ["row.url", "row.licenseUrl"],
   "app/(legal)/licenses/page.tsx": ["notice.licenseUrl", "notice.projectUrl"],
@@ -73,12 +63,7 @@ const ALLOWED: Record<string, string[]> = {
     `lastAcceptedJobId ? adminJobHref({ id: lastAcceptedJobId, source: "application", returnTo: "/admin/data/search", }) : "/admin/activity"`,
   ],
   "components/auth/MangroveLocalAccountSection.tsx": ["MANGROVE_HOME_URL"],
-  "components/panels/place/reviews/WriteReviewDialog.tsx": [
-    "MANGROVE_HOME_URL",
-    "MANGROVE_TERMS_URL",
-    "MANGROVE_PRIVACY_URL",
-    "LICENSE_URLS[license]",
-  ],
+  "components/panels/place/reviews/WriteReviewDialog.tsx": ["MANGROVE_HOME_URL"],
   "components/panels/place/PlaceOverviewTab.tsx": ["plusCodeUrl(plusCode)"],
   // Both bindings are `safeHref(...)` results, held in a const so the button is
   // rendered only when sanitization actually returned a URL.

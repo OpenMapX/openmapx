@@ -107,7 +107,7 @@ export function resolveEngine(
   if (local?.enabled) return { url: local.url, source: "service" as const };
   const url = integration.config.endpoint;
   if (
-    id === "brouter" &&
+    (id === "brouter" || id === "otp") &&
     (typeof url !== "string" || !isControlledEngineUrl(url, integration.config.controlledEndpoint))
   )
     return null;

@@ -34,12 +34,12 @@
     },
     "opentransportdata-ch-ojp-fare": {
       "purpose": "OJP Fare — optional price lookup for a planned itinerary",
-      "dataSent": "An API token plus the planned itinerary's trip and leg references (no personal data); the request is sent server-side at request time when a fare lookup is performed",
+      "dataSent": "An API token plus the planned itinerary's trip and leg references; the request is sent server-side at request time when a fare lookup is performed",
       "dataReceived": "Fare products and price summaries for the requested itinerary legs"
     },
     "opentransportdata-ch-formation": {
       "purpose": "Train formation / coach composition — sector positions, vehicle types, seat and accessibility details for a specific train run",
-      "dataSent": "An API token plus the operator code (EVU), operation date and train number for the journey being viewed (no personal data); the request is sent server-side at request time",
+      "dataSent": "An API token plus the operator code (EVU), operation date and train number for the journey being viewed; the request is sent server-side at request time",
       "dataReceived": "Train formation with vehicle order, types, lengths, seat counts, wheelchair places, toilet and low-floor flags, and per-stop sector layout"
     },
     "opentransportdata-ch-occupancy-forecast": {

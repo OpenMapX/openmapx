@@ -10,7 +10,6 @@ import Button from "@mui/material/Button";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
-import FormControlLabel from "@mui/material/FormControlLabel";
 import IconButton from "@mui/material/IconButton";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
@@ -19,7 +18,6 @@ import ListItemText from "@mui/material/ListItemText";
 import Paper from "@mui/material/Paper";
 import Slider from "@mui/material/Slider";
 import Stack from "@mui/material/Stack";
-import Switch from "@mui/material/Switch";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import type {
@@ -638,9 +636,7 @@ function DownloadAreaDialog({
   const maxZoomLimit = Math.min(MAX_ZOOM_LIMIT, capability?.sourceMaxZoom ?? MAX_ZOOM_LIMIT);
 
   useEffect(() => {
-    const enabled = !isRecentMapDataCacheEnabled();
-    setRecentDataOptInVisible(enabled);
-    setRecentDataOptIn(enabled);
+    setRecentDataOptInVisible(!isRecentMapDataCacheEnabled());
     setZoomRange((current) => [
       Math.min(current[0], maxZoomLimit),
       Math.min(current[1], maxZoomLimit),
@@ -868,14 +864,11 @@ function DownloadAreaDialog({
                 <Alert severity="warning">{t("offlineNetworkRequired")}</Alert>
               ) : null}
               {recentDataOptInVisible ? (
-                <FormControlLabel
-                  control={
-                    <Switch
-                      checked={recentDataOptIn}
-                      onChange={(event) => setRecentDataOptIn(event.target.checked)}
-                    />
-                  }
+                <SwitchRow
                   label={t("rememberRecentMapData")}
+                  description={t("rememberRecentMapDataDescription")}
+                  checked={recentDataOptIn}
+                  onChange={setRecentDataOptIn}
                 />
               ) : null}
               {!meteredConfirmed && network.metered ? (

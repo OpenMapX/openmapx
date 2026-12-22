@@ -154,13 +154,11 @@ export function useSearchSubmission({
 
   // Once a natural-language parse finishes without anything to offer, fall
   // back to the plain search of the visible area rather than doing nothing.
-  // Not while the answer can still change: a cloud consent prompt or the
-  // automatic retry with cloud access comes first.
+  // A pending cloud consent prompt must settle before the fallback.
   const nlpSettledEmpty =
     nlpOwned &&
     !parse.fetching &&
-    !parse.waitingForConsent &&
-    !parse.awaitingCloud &&
+    !parse.showConsent &&
     (parse.failed || (nlpData !== undefined && !isPlausibleNlSearch(nlpData.intent)));
   useEffect(() => {
     if (!nlpSettledEmpty || !ownsNlpSubmission() || !nlpSubmission) return;

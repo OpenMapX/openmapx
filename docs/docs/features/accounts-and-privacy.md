@@ -13,7 +13,7 @@ An OpenMapX account belongs to the instance where you create it. It lets you syn
 
 The server and anyone with database access can read your saved places, notes and other synchronized content. OpenMapX does not encrypt this data end to end. Passkeys and encryption of credentials or review keys protect those items only.
 
-Check the instance's privacy page for sources, retention and operator contact details. See [how OpenMapX protects account data](../developer/user-data-trust-model.md) for technical details.
+Check the instance's privacy page for recipients, retention and operator contact details. Review [search history and cloud processing](./search.md#privacy-and-consent), [offline copies of saved places](./saved-places.md#lists-and-labels) and [recent map data](./offline-maps.md#recent-map-data) separately on each device. See [how OpenMapX protects account data](../developer/user-data-trust-model.md) for technical details.
 
 ## Manage sign-in and recovery
 

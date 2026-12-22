@@ -9,8 +9,13 @@ import Typography from "@mui/material/Typography";
 import { useNavigationStore, useSettingsStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { NlpCloudPreference } from "@/components/settings/NlpCloudPreference";
 import { haptics, hapticsSupported, isHapticsEnabled, setHapticsEnabled } from "@/lib/haptics";
 import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
+import {
+  setOfflineSavedPlacesEnabled,
+  useOfflineSavedPlacesEnabled,
+} from "@/lib/offlineSavedPlaces";
 import { useHydrated } from "@/lib/useHydrated";
 
 export function PreferencesClient() {
@@ -29,6 +34,7 @@ export function PreferencesClient() {
   const setSearchHistoryEnabled = useSettingsStore((s) => s.setSearchHistoryEnabled);
   const rememberMapView = useSettingsStore((s) => s.rememberMapView);
   const setRememberMapView = useSettingsStore((s) => s.setRememberMapView);
+  const offlineSavedPlaces = useOfflineSavedPlacesEnabled();
   const showLocalScript = useSettingsStore((s) => s.showLocalScript);
   const setShowLocalScript = useSettingsStore((s) => s.setShowLocalScript);
 
@@ -81,6 +87,25 @@ export function PreferencesClient() {
                 </Typography>
                 <Typography variant="body2" sx={{ color: "text.secondary" }}>
                   {t("rememberMapViewHint")}
+                </Typography>
+              </Stack>
+            }
+            sx={{ alignItems: "flex-start", m: 0 }}
+          />
+          <FormControlLabel
+            control={
+              <Switch
+                checked={offlineSavedPlaces}
+                onChange={(e) => setOfflineSavedPlacesEnabled(e.target.checked)}
+              />
+            }
+            label={
+              <Stack spacing={0.5}>
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  {t("offlineSavedPlaces")}
+                </Typography>
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                  {t("offlineSavedPlacesHint")}
                 </Typography>
               </Stack>
             }
@@ -155,6 +180,7 @@ export function PreferencesClient() {
             }
             sx={{ alignItems: "flex-start", m: 0 }}
           />
+          <NlpCloudPreference compact />
         </Stack>
       </Paper>
     </Stack>

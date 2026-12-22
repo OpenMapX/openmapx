@@ -655,8 +655,8 @@ function itemFullyGated(item: unknown, gated: Set<string>): boolean {
  *   - a structured single-source object (e.g. a weather `{ source: "open-meteo", … }`
  *     response) collapses to `null`.
  * Keys on `sourceId` (data-source metadata / attribution) are deliberately NOT
- * matched, so the integration registry and the /privacy + /terms disclosure
- * tables keep listing every source regardless of policy.
+ * matched, so registry metadata and attribution remain complete. The privacy
+ * page selects eligible recipients separately.
  *
  * Copy-on-write: subtrees that contain nothing gated are returned by the same
  * reference, so the common case (gated set non-empty but the payload clean)

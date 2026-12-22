@@ -34,7 +34,7 @@ async function stripImageMetadata(file: File): Promise<File> {
     const quality = outType === "image/jpeg" || outType === "image/webp" ? 0.92 : undefined;
 
     const blob =
-      canvas instanceof OffscreenCanvas
+      typeof OffscreenCanvas !== "undefined" && canvas instanceof OffscreenCanvas
         ? await canvas.convertToBlob({ type: outType, quality })
         : await new Promise<Blob>((resolve, reject) => {
             (canvas as HTMLCanvasElement).toBlob(
@@ -49,16 +49,11 @@ async function stripImageMetadata(file: File): Promise<File> {
       "image/png": "png",
       "image/webp": "webp",
     };
-    const newName = renameExtension(file.name, extMap[outType] ?? "jpg");
-    return new File([blob], newName, { type: outType, lastModified: Date.now() });
+    // The local filename can be as identifying as embedded metadata.
+    return new File([blob], `upload.${extMap[outType] ?? "jpg"}`, { type: outType });
   } finally {
     bitmap.close?.();
   }
-}
-
-function renameExtension(filename: string, ext: string): string {
-  const stem = filename.replace(/\.[^./\\]+$/, "");
-  return `${stem || "image"}.${ext}`;
 }
 
 function fileToDataUrl(file: File): Promise<string> {

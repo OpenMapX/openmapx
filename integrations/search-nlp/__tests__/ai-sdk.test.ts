@@ -60,6 +60,32 @@ function makeCtx(config: Record<string, unknown>): IntegrationContext {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("createAiSdkNlpProvider", () => {
+  it.each([
+    [true, 5, "48.86, lng -2.35"],
+    [true, 1, "48.9, lng -2.4"],
+    [true, 0, "49, lng -2"],
+    [false, 5, "48.86321, lng -2.35123"],
+  ] as const)(
+    "limits the actual prompt for network=%s, decimals=%s",
+    async (requiresNetwork, roundDecimals, expected) => {
+      const model = new MockLanguageModelV4({
+        doGenerate: generation(JSON.stringify(WIRE_INTENT)),
+      });
+      const provider = createAiSdkNlpProvider({
+        id: "test",
+        label: "Test",
+        model,
+        timeoutMs: 3000,
+        requiresNetwork,
+        cloudProcessors: [],
+        cacheKey: "test",
+        roundDecimals,
+      });
+      await provider.parseQuery("museum", { ...CTX, mapCenter: [-2.35123, 48.86321] });
+      const user = model.doGenerateCalls[0]?.prompt.find((message) => message.role === "user");
+      expect(JSON.stringify(user)).toContain(`Map center: lat ${expected}.`);
+    },
+  );
   it("uses one typed structured-output path and normalizes the wire result", async () => {
     const model = new MockLanguageModelV4({ doGenerate: generation(JSON.stringify(WIRE_INTENT)) });
     const provider = createAiSdkNlpProvider({

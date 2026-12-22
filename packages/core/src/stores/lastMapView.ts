@@ -11,11 +11,9 @@ export interface LastMapView {
   zoom: number;
 }
 
-// On by default; stored only when toggled, so an absent value means enabled.
-// Read from storage rather than the settings store: the map starts before the
-// settings store is hydrated, and a disabled preference must already hold then.
+// The map can start before settings hydrate. Only a stored opt-in permits reuse.
 export function readRememberMapView(): boolean {
-  return getStorage().getString(REMEMBER_MAP_VIEW_STORAGE_KEY) !== "false";
+  return getStorage().getString(REMEMBER_MAP_VIEW_STORAGE_KEY) === "true";
 }
 
 function isLastMapView(value: unknown): value is LastMapView {

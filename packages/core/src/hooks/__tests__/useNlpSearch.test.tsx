@@ -35,7 +35,26 @@ describe("useNlpSearch", () => {
     );
   });
 
-  it("includes explicit consent in the body when granted", async () => {
+  it("separates cached answers by the scope sent with a cloud parse", async () => {
+    const post = vi.spyOn(apiClient, "post").mockResolvedValue({ provider: "cloud" } as never);
+    const { result, rerender } = renderHook(
+      (scope) => useNlpSearch("pizza places", center, bbox, true, "en", "consented", scope),
+      { initialProps: "scope-a", wrapper: createQueryWrapper() },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    rerender("scope-b");
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(post).toHaveBeenLastCalledWith(
+      API_ENDPOINTS.nlpParse,
+      expect.objectContaining({
+        cloudAccess: "consented",
+        cloudScope: "scope-b",
+      }),
+      expect.anything(),
+    );
+  });
+
+  it("keeps legacy calls without a scope local even on an older server", async () => {
     const spy = vi
       .spyOn(apiClient, "post")
       .mockResolvedValue({ provider: "local", cached: false } as never);
@@ -48,7 +67,7 @@ describe("useNlpSearch", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(spy).toHaveBeenCalledWith(
       API_ENDPOINTS.nlpParse,
-      expect.objectContaining({ cloudAccess: "consented" }),
+      expect.objectContaining({ cloudAccess: "deny" }),
       expect.objectContaining({ signal: expect.anything(), timeoutMs: 8_000 }),
     );
   });
@@ -64,7 +83,15 @@ describe("useNlpSearch", () => {
         post,
         ...renderHook(
           (props: typeof initial) =>
-            useNlpSearch("coffee near me", center, props.bbox, true, props.lang, props.cloudAccess),
+            useNlpSearch(
+              "coffee near me",
+              center,
+              props.bbox,
+              true,
+              props.lang,
+              props.cloudAccess,
+              props.cloudAccess === "consented" ? "scope" : undefined,
+            ),
           { initialProps: initial, wrapper: createQueryWrapper() },
         ),
       };

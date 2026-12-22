@@ -55,6 +55,6 @@ Zoom to level 13 or closer and choose the grid button to rotate the map to nearb
 
 ## Reopening the map
 
-OpenMapX remembers the last position and zoom in this browser. A shared link or reload uses the view in its address. Turn off **Remember map view** in **Settings** to delete the stored view. Signing out or changing accounts also resets it. Earlier links can remain in browser history.
+Turn on **Settings → Map → Remember map view** to save the last position and zoom in this browser. This is off by default. Turning it off, signing out or changing accounts deletes the saved view. A shared link or reload still uses the view in its address. Earlier links can remain in browser history.
 
 On OpenMapX vector maps, labels can include the local script below a translated name. Turn off **Show local place scripts** in **Settings** to show one language. The car display always uses one language.

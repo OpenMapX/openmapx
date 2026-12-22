@@ -1,8 +1,29 @@
+import { z } from "zod/v4";
 import type { PrivacySource } from "../privacy/contracts";
 import { serverApiUrl } from "./server-url";
 
+const runtimeSchema = z.object({
+  controlledEngines: z.array(z.string()).optional(),
+  separateLocalAi: z.boolean().optional(),
+  remoteQueryIntegrations: z.array(z.string()).optional(),
+  recipients: z.array(z.object({ id: z.string(), sources: z.array(z.string()) })),
+  disabledNotices: z.array(
+    z.object({
+      id: z.string(),
+      strings: z.record(z.string(), z.object({ privacyNotice: z.json() })),
+    }),
+  ),
+  policyReady: z.boolean(),
+  openFreeMap: z.boolean(),
+  mapTiler: z.boolean(),
+});
+
 /** Operator legal facts published on /privacy, resolved server-side (env > DB > default). */
 export interface PublicLegalConfig {
+  /** Missing on older APIs. Never treat missing provider facts as an empty list. */
+  runtime?: z.infer<typeof runtimeSchema>;
+  dpoContact?: string;
+  privacyDetails?: { en: string; de: string };
   name: string;
   street: string;
   postalCode: string;
@@ -18,7 +39,7 @@ export interface PublicLegalConfig {
   supervisoryAuthority: string;
   /** Link to the supervisory authority. Empty string → show just the name. */
   supervisoryAuthorityUrl: string;
-  /** Days server access logs are retained. Always a positive integer (defaults to 30). */
+  /** Days API warnings and errors are retained. Always a positive integer (defaults to 30). */
   serverLogRetentionDays: number;
   dataRequestEmail: string;
   dsarCaseRetentionDays: number;
@@ -64,11 +85,17 @@ const boundedNumber = (raw: unknown, fallback: number, min: number, max: number)
 export async function fetchLegalConfig(): Promise<PublicLegalConfig | null> {
   try {
     const res = await fetch(`${serverApiUrl()}/api/legal-config`, {
-      next: { revalidate: 60 },
+      cache: "no-store",
     } as RequestInit);
     if (!res.ok) return null;
     const data = (await res.json()) as Partial<PublicLegalConfig>;
     return {
+      runtime: runtimeSchema.safeParse(data.runtime).data,
+      dpoContact: asString(data.dpoContact),
+      privacyDetails: {
+        en: asString(data.privacyDetails?.en),
+        de: asString(data.privacyDetails?.de),
+      },
       name: asString(data.name),
       street: asString(data.street),
       postalCode: asString(data.postalCode),

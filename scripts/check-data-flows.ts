@@ -1,6 +1,6 @@
 /**
  * Pre-commit guard: every external host an integration contacts at runtime must
- * be disclosed as a declared data source (so it appears in /privacy + /terms),
+ * be disclosed as a declared data source (for source credits and recipient disclosures),
  * and a server-only source must not actually render media client-side.
  *
  * What it does, per integration under integrations/:

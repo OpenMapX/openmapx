@@ -156,7 +156,7 @@ import {
   useSidebarStore,
   useStreetLevelStore,
 } from "@openmapx/core";
-import type { Disclosure } from "@openmapx/core/api-contracts";
+import type { AiSearchDisclosure, Disclosure } from "@openmapx/core/api-contracts";
 import type { TransitStop } from "@openmapx/mobility-core/transit";
 import { IntegrationDisclosuresProvider } from "@/lib/integrationDisclosuresContext";
 import { localStorageAdapter } from "@/lib/storage";
@@ -224,9 +224,11 @@ beforeEach(() => {
   useStreetLevelStore.getState().closeViewer();
   useMapStore.setState({ userLocation: null });
   useSidebarStore.setState({ activeSidebarId: null });
-  useSettingsStore.setState({ aiSearchEnabled: true, searchHistoryEnabled: true });
-  useRecentSearchStore.getState().clear();
   localStorage.clear();
+  configureStorage(localStorageAdapter);
+  useSettingsStore.setState({ aiSearchEnabled: true });
+  useSettingsStore.getState().setSearchHistoryEnabled(true);
+  useRecentSearchStore.getState().clear();
 });
 
 function aggregateSuggestion(overrides: Partial<SearchSuggestion> = {}): SearchSuggestion {
@@ -248,6 +250,26 @@ function aggregateResponse(
 ): SearchSuggestionsResponse {
   return { suggestions, attributions, partial: false };
 }
+
+const cloudDisclosure: AiSearchDisclosure = {
+  type: "ai-search",
+  integrationId: "search-nlp",
+  aiActive: true,
+  localActive: true,
+  cloudActive: true,
+  cloudAvailable: true,
+  cloudConsentRequired: true,
+  cloudRequiresSignIn: true,
+  cloudProviderLabels: ["Gemini · gemini-3.5-flash-lite"],
+  cloudProcessors: [
+    {
+      id: "google",
+      name: "Google (Gemini)",
+      countryCode: "US",
+      privacyUrl: "https://policies.google.com/privacy",
+    },
+  ],
+};
 
 const renderBar = (disclosures: Disclosure[] = [], queryClient?: QueryClient) =>
   render(
@@ -2132,25 +2154,7 @@ describe("SearchBar", () => {
   });
 
   it("asks for cloud consent before parsing even when the local fallback has no plausible intent", async () => {
-    const cloudDisclosure: Disclosure = {
-      type: "ai-search",
-      integrationId: "search-nlp",
-      aiActive: true,
-      localActive: true,
-      cloudActive: true,
-      cloudAvailable: true,
-      cloudConsentRequired: true,
-      cloudRequiresSignIn: false,
-      cloudProviderLabels: ["Gemini · gemini-3.5-flash-lite"],
-      cloudProcessors: [
-        {
-          id: "google",
-          name: "Google (Gemini)",
-          countryCode: "US",
-          privacyUrl: "https://policies.google.com/privacy",
-        },
-      ],
-    };
+    useSessionMock.mockReturnValue({ data: { user: { id: "alice" } } });
     const cloudIntent = {
       filter: { selectors: [{ tags: [{ key: "amenity", value: "cafe" }] }] },
       spatial_constraint: null,
@@ -2195,41 +2199,25 @@ describe("SearchBar", () => {
   it.each<[string, { data: { user: { id: string } } | null; isPending?: boolean }, boolean]>([
     ["does not ask an anonymous visitor", { data: null, isPending: false }, false],
     ["asks a signed-in user", { data: { user: { id: "test-user" } }, isPending: false }, true],
-    ["keeps the usual prompt while the session is loading", { data: null, isPending: true }, true],
-  ])(
-    "%s for consent the server could not use when cloud requires sign-in",
-    async (_label, session, asked) => {
-      useSessionMock.mockReturnValue(session);
-      useNlpSearchMock.mockReturnValue({ data: undefined, isFetching: false });
-      renderBar([
-        {
-          type: "ai-search",
-          integrationId: "search-nlp",
-          aiActive: true,
-          localActive: true,
-          cloudActive: true,
-          cloudAvailable: true,
-          cloudConsentRequired: true,
-          cloudRequiresSignIn: true,
-          cloudProviderLabels: ["Cloud test"],
-          cloudProcessors: [],
-        },
-      ]);
-      const input = screen.getByLabelText("search.ariaLabel");
-      fireEvent.focus(input);
-      fireEvent.change(input, { target: { value: "accessible cafes with outdoor seating" } });
-      fireEvent.submit(input.closest("form") as HTMLFormElement);
+    ["keeps parsing local while the session is loading", { data: null, isPending: true }, false],
+  ])("%s when cloud requires sign-in", async (_label, session, asked) => {
+    useSessionMock.mockReturnValue(session);
+    useNlpSearchMock.mockReturnValue({ data: undefined, isFetching: false });
+    renderBar([cloudDisclosure]);
+    const input = screen.getByLabelText("search.ariaLabel");
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "accessible cafes with outdoor seating" } });
+    fireEvent.submit(input.closest("form") as HTMLFormElement);
 
-      if (asked) {
-        await screen.findByText("search.nlpConsentTitle");
-        expect(useNlpSearchMock.mock.calls.at(-1)?.[3]).toBe(false);
-      } else {
-        await waitFor(() => expect(useNlpSearchMock.mock.calls.at(-1)?.[3]).toBe(true));
-        expect(useNlpSearchMock.mock.calls.at(-1)?.[5]).toBe("deny");
-        expect(screen.queryByText("search.nlpConsentTitle")).toBeNull();
-      }
-    },
-  );
+    if (asked) {
+      await screen.findByText("search.nlpConsentTitle");
+      expect(useNlpSearchMock.mock.calls.at(-1)?.[3]).toBe(false);
+    } else {
+      await waitFor(() => expect(useNlpSearchMock.mock.calls.at(-1)?.[3]).toBe(true));
+      expect(useNlpSearchMock.mock.calls.at(-1)?.[5]).toBe("deny");
+      expect(screen.queryByText("search.nlpConsentTitle")).toBeNull();
+    }
+  });
 
   it("silently swallows an autocomplete error (no dropdown, no crash)", async () => {
     geocoder.mockReturnValue({ data: undefined, isFetching: false, isError: true });
@@ -2446,20 +2434,8 @@ describe("SearchBar NLP submission context", () => {
   it("retries with cloud consent in the submitted viewport after the map moves", async () => {
     const move = viewport();
     useSearchStore.setState({ query, isFocused: true });
-    renderBar([
-      {
-        type: "ai-search",
-        integrationId: "search-nlp",
-        aiActive: true,
-        localActive: true,
-        cloudActive: true,
-        cloudAvailable: true,
-        cloudConsentRequired: true,
-        cloudRequiresSignIn: false,
-        cloudProviderLabels: ["Cloud test"],
-        cloudProcessors: [],
-      },
-    ]);
+    useSessionMock.mockReturnValue({ data: { user: { id: "alice" } } });
+    renderBar([cloudDisclosure]);
     submit(screen.getByLabelText("search.ariaLabel"));
     await screen.findByText("search.nlpConsentTitle");
     move(bboxB, [14, 53]);
@@ -2642,7 +2618,12 @@ describe("SearchBar NLP submission ownership", () => {
     );
     const input = screen.getByLabelText("search.ariaLabel");
     fireEvent.submit(input.closest("form") as HTMLFormElement);
-    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    if (disclosures.length) {
+      await screen.findByText("search.nlpConsentTitle");
+      expect(post).not.toHaveBeenCalled();
+    } else {
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    }
     return { request, post, input, client, ...view };
   }
 
@@ -3097,59 +3078,84 @@ describe("SearchBar NLP submission ownership", () => {
   it.each(["accept", "decline"])(
     "preserves active consent %s through ordinary blur",
     async (choice) => {
-      const run = await start();
-      const cloud = deferred();
-      run.post.mockReturnValue(cloud.promise);
-      await act(async () =>
-        run.request.resolve({ ...empty, cloudAvailable: true, cloudConsentRequired: true }),
-      );
-      await screen.findByText("search.nlpConsentTitle");
-      expect(launchTextSearch).not.toHaveBeenCalled();
+      useSessionMock.mockReturnValue({ data: { user: { id: "alice" } } });
+      const run = await start([cloudDisclosure]);
       fireEvent.blur(run.input);
       fireEvent.click(
         screen.getByRole("button", {
           name: choice === "accept" ? "search.enable" : "search.noThanks",
         }),
       );
+      await waitFor(() => expect(run.post).toHaveBeenCalledTimes(1));
+      expect(run.post.mock.calls[0]?.[1]).toEqual(
+        expect.objectContaining({ cloudAccess: choice === "accept" ? "consented" : "deny", query }),
+      );
       if (choice === "accept") {
-        await waitFor(() => expect(run.post).toHaveBeenCalledTimes(2));
-        expect(run.post.mock.calls[1]?.[1]).toEqual(
-          expect.objectContaining({ cloudAccess: "consented", query }),
-        );
-        await act(async () => cloud.resolve(response));
+        expect(run.post.mock.calls[0]?.[1]).toMatchObject({
+          cloudScope: expect.stringMatching(/^[0-9a-f]{64}$/),
+        });
+        await finish(run, "success");
         fireEvent.focus(run.input);
         await screen.findByText("Owned cafés");
         expect(launchTextSearch).not.toHaveBeenCalled();
       } else {
+        await finish(run, "empty");
         await waitFor(() => expect(launchTextSearch).toHaveBeenCalledWith(fakeMap.map, query));
         expect(launchTextSearch).toHaveBeenCalledTimes(1);
-        expect(run.post).toHaveBeenCalledTimes(1);
       }
     },
   );
 
-  it("retries an active open-cloud response with the existing submitted context", async () => {
-    const run = await start();
-    const cloud = deferred();
-    run.post.mockReturnValue(cloud.promise);
-    await act(async () => run.request.resolve({ ...empty, cloudAvailable: true }));
-    await waitFor(() => expect(run.post).toHaveBeenCalledTimes(2));
-    expect(run.post.mock.calls[1]?.[1]).toEqual(
-      expect.objectContaining({ query, cloudAccess: "defer-to-server" }),
-    );
-    expect(launchTextSearch).not.toHaveBeenCalled();
-    await act(async () => cloud.resolve(response));
+  it.each(["cloud open", "cloud consent"] as const)(
+    "never escalates an undisclosed %s parse response into a cloud request",
+    async (outcome) => {
+      const run = await start();
+      await finish(run, outcome);
+      await waitFor(() => expect(launchTextSearch).toHaveBeenCalledWith(fakeMap.map, query));
+      expect(run.post).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("search.nlpConsentTitle")).toBeNull();
+    },
+  );
+
+  it("asks anonymous visitors before using open mode, ignoring legacy acceptance", async () => {
+    localStorage.setItem(STORAGE_KEYS.nlpCloudConsent.key, "true");
+    const run = await start([
+      { ...cloudDisclosure, cloudRequiresSignIn: false, cloudConsentRequired: false },
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "search.enable" }));
+    await waitFor(() => expect(run.post).toHaveBeenCalledTimes(1));
+    expect(run.post.mock.calls[0]?.[1]).toMatchObject({
+      query,
+      cloudAccess: "defer-to-server",
+      cloudScope: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    await finish(run, "success");
     await screen.findByText("Owned cafés");
+  });
+
+  it("ignores an acceptance from a superseded processor disclosure", async () => {
+    useSessionMock.mockReturnValue({ data: { user: { id: "alice" } } });
+    const run = await start([cloudDisclosure]);
+    const accept = consentActions?.onAccept;
+    expect(accept).toBeDefined();
+    run.rerender(
+      <IntegrationDisclosuresProvider
+        value={[{ ...cloudDisclosure, cloudProviderLabels: ["Other model"] }]}
+      >
+        <SearchBar />
+      </IntegrationDisclosuresProvider>,
+    );
+    act(() => accept?.());
+    expect(localStorage.getItem(STORAGE_KEYS.nlpCloudConsent.key)).toBeNull();
+    expect(run.post).not.toHaveBeenCalled();
+    expect(screen.getByText("search.nlpConsentTitle")).toBeTruthy();
   });
 
   it.each(["accept", "decline"])(
     "makes an obsolete consent %s callback inert before a store update flushes",
     async (choice) => {
-      const run = await start();
-      await act(async () =>
-        run.request.resolve({ ...empty, cloudAvailable: true, cloudConsentRequired: true }),
-      );
-      await screen.findByText("search.nlpConsentTitle");
+      useSessionMock.mockReturnValue({ data: { user: { id: "alice" } } });
+      const run = await start([cloudDisclosure]);
       const callback = choice === "accept" ? consentActions?.onAccept : consentActions?.onDecline;
       expect(callback).toBeDefined();
       const storage = { ...localStorage };
@@ -3159,7 +3165,7 @@ describe("SearchBar NLP submission ownership", () => {
         callback?.();
       });
       expect({ ...localStorage }).toEqual(storage);
-      expect(run.post).toHaveBeenCalledTimes(1);
+      expect(run.post).not.toHaveBeenCalled();
       expect(launchTextSearch).not.toHaveBeenCalled();
       expect(useSidebarStore.getState().activeSidebarId).toBe(PANEL.DIRECTIONS);
       expect(screen.queryByText("search.nlpConsentTitle")).toBeNull();

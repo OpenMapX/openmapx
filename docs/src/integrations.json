@@ -2346,7 +2346,7 @@
           }
         ],
         "credit": null,
-        "sent": "Nothing about you. The OpenMapX server requests public catalogue and model files.",
+        "sent": "Our server requests a public catalogue and individual models by identifier. A model request can reveal which landmark is in view.",
         "exposure": "proxied",
         "commercial": "yes",
         "privacy": "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement",
@@ -2390,7 +2390,7 @@
           }
         ],
         "credit": null,
-        "sent": "Nothing about you. The OpenMapX server requests public catalogue and model files.",
+        "sent": "Our server requests a public catalogue and individual models by identifier. A model request can reveal which landmark is in view.",
         "exposure": "proxied",
         "commercial": "yes",
         "privacy": "https://vercel.com/legal/privacy-policy",
@@ -2507,7 +2507,7 @@
           }
         ],
         "credit": "Data made available by Entur",
-        "sent": "A GraphQL query containing the map bounding-box coordinates, a maximum data-age window, and the ET-Client-Name header; no user data",
+        "sent": "A GraphQL query containing the map bounding-box coordinates, a maximum data-age window, and the ET-Client-Name header",
         "exposure": "server-only",
         "commercial": "yes",
         "privacy": "https://om.entur.no/personvern/",
@@ -3164,7 +3164,7 @@
           }
         ],
         "credit": null,
-        "sent": "A station ID and a date/time range (and a station-type filter when fetching the station catalog). No personal data.",
+        "sent": "A station ID and a date/time range (and a station-type filter when fetching the station catalog).",
         "exposure": "server-only",
         "commercial": "yes",
         "privacy": "https://tidesandcurrents.noaa.gov/privacy.html",
@@ -3194,7 +3194,7 @@
           }
         ],
         "credit": null,
-        "sent": "A station ID and a from/to time range (and a time-series-code filter when fetching the station catalog). No personal data.",
+        "sent": "A station ID and a from/to time range (and a time-series-code filter when fetching the station catalog).",
         "exposure": "server-only",
         "commercial": "yes",
         "privacy": "https://www.canada.ca/en/transparency/privacy.html",
@@ -3209,7 +3209,7 @@
           }
         ],
         "credit": null,
-        "sent": "A station's latitude/longitude and a from/to time range for the requested data. No personal data.",
+        "sent": "A station's latitude/longitude and a from/to time range for the requested data.",
         "exposure": "server-only",
         "commercial": "yes",
         "privacy": "https://www.kartverket.no/om-kartverket/personvern",
@@ -3224,7 +3224,7 @@
           }
         ],
         "credit": null,
-        "sent": "A station UUID for the measurement series (and a North Sea / Baltic Sea waters filter when fetching the station catalog). No personal data.",
+        "sent": "A station UUID for the measurement series (and a North Sea / Baltic Sea waters filter when fetching the station catalog).",
         "exposure": "server-only",
         "commercial": "yes",
         "privacy": "https://www.pegelonline.wsv.de/gast/datenschutzhinweise",
@@ -3239,7 +3239,7 @@
           }
         ],
         "credit": null,
-        "sent": "A station code and a time period in days for observations. No personal data.",
+        "sent": "A station code and a time period in days for observations.",
         "exposure": "server-only",
         "commercial": "conditional",
         "privacy": "https://www.unesco.org/en/legal-affairs/privacy-policy",
@@ -3501,7 +3501,7 @@
           }
         ],
         "credit": null,
-        "sent": "No user data (static metadata feed)",
+        "sent": "The server requests the selected radar frame and map tiles (zoom and tile coordinates).",
         "exposure": "proxied",
         "commercial": "no",
         "privacy": "https://www.rainviewer.com/privacy.html",
@@ -4230,7 +4230,7 @@
           }
         ],
         "credit": null,
-        "sent": "On read: a geo: subject URI with the place's coordinates and an uncertainty radius (no place name). On submit: a user-signed review JWT (rating, opinion, metadata). On image upload: the attached image file",
+        "sent": "OpenMapX sends the place coordinates and search radius to Mangrove for reading. Each confirmed upload sends a re-encoded photo for immediate public access, even if you never publish the review. Signed actions include your public key, instance address and a place or review reference. Published reviews can include your display name, the place name and coordinates, OpenStreetMap ID, rating, text, photo links, experience, affiliation and license. Reports include any reason you enter.",
         "exposure": "server-only",
         "commercial": "yes",
         "privacy": "https://mangrove.reviews/terms",
@@ -4245,7 +4245,7 @@
           }
         ],
         "credit": null,
-        "sent": "Browser redirect: registered client ID, callback URL, login provider, random state and optional Bluesky handle. Provider login is handled by Mangrove. Authenticated relay: session token and, when signing, review content. Tokens are not stored by OpenMapX.",
+        "sent": "Your browser sends Mangrove the registered client ID, callback URL, login provider, random state and optional Bluesky handle. Mangrove handles login. OpenMapX stores the signer token in this tab’s session storage. The OpenMapX server forwards the token to Mangrove without retaining it and includes the review content when signing.",
         "exposure": "mixed",
         "commercial": "unknown",
         "privacy": "https://mangrove.reviews/terms",
@@ -5395,7 +5395,7 @@
           }
         ],
         "credit": "Data made available by Entur",
-        "sent": "A GraphQL query containing either a line reference or bounding-box coordinates, a maximum data-age window, and the ET-Client-Name header; no user data",
+        "sent": "A GraphQL query containing either a line reference or bounding-box coordinates, a maximum data-age window, and the ET-Client-Name header",
         "exposure": "server-only",
         "commercial": "yes",
         "privacy": "https://om.entur.no/personvern/",
@@ -5410,7 +5410,7 @@
           }
         ],
         "credit": "Data made available by Entur",
-        "sent": "A REST request containing the stop place or quay identifier in the URL path and the ET-Client-Name header; no user data",
+        "sent": "A REST request containing the stop place or quay identifier in the URL path and the ET-Client-Name header",
         "exposure": "server-only",
         "commercial": "yes",
         "privacy": "https://om.entur.no/personvern/",
@@ -5703,7 +5703,7 @@
           }
         ],
         "credit": "Source: opentransportdata.swiss",
-        "sent": "An API token plus the planned itinerary's trip and leg references (no personal data); the request is sent server-side at request time when a fare lookup is performed",
+        "sent": "An API token plus the planned itinerary's trip and leg references; the request is sent server-side at request time when a fare lookup is performed",
         "exposure": "server-only",
         "commercial": "conditional",
         "privacy": "https://opentransportdata.swiss/en/privacy-notice/",
@@ -5718,7 +5718,7 @@
           }
         ],
         "credit": "Source: opentransportdata.swiss",
-        "sent": "An API token plus the operator code (EVU), operation date and train number for the journey being viewed (no personal data); the request is sent server-side at request time",
+        "sent": "An API token plus the operator code (EVU), operation date and train number for the journey being viewed; the request is sent server-side at request time",
         "exposure": "server-only",
         "commercial": "conditional",
         "privacy": "https://opentransportdata.swiss/en/privacy-notice/",

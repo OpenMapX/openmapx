@@ -1,3 +1,4 @@
+import { setOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,6 +11,23 @@ vi.mock("../../services/app-logger.js", () => ({
   appLogger: { add: vi.fn(), createPinoStream: () => ({ write: () => true }) },
 }));
 
+vi.mock("../../integration-host", () => ({ getAllIntegrations: () => [] }));
+const height = vi.hoisted(() => vi.fn((): { managed: boolean; url: string } | null => null));
+vi.mock("../../utils/valhalla-endpoint", () => ({ valhallaEndpoint: height }));
+vi.mock("../../utils/map-settings", () => ({
+  loadMapSettings: async () => ({
+    onlineVectors: true,
+    imagery: { available: true, endpoint: "maptiler" },
+    maptilerApiKey: "secret",
+  }),
+}));
+const runtime = {
+  policyReady: true,
+  recipients: [],
+  disabledNotices: [],
+  openFreeMap: true,
+  mapTiler: true,
+};
 let selectResolveWith: unknown[] = [];
 const mockDbSelect = vi.fn();
 function makeSelectChain() {
@@ -100,6 +118,9 @@ beforeEach(() => {
   hostStatus.mockReturnValue(null);
   readBackupInventoryPages.mockRejectedValue(new Error("store unavailable"));
   for (const key of [
+    "LEGAL_DPO_CONTACT",
+    "LEGAL_PRIVACY_DETAILS_EN",
+    "LEGAL_PRIVACY_DETAILS_DE",
     "LEGAL_CONTROLLER_NAME",
     "LEGAL_CONTROLLER_STREET",
     "LEGAL_CONTROLLER_POSTAL_CODE",
@@ -128,10 +149,53 @@ afterEach(() => {
 });
 
 describe("GET /legal-config", () => {
+  it("reports separately configured elevation and query engines without private URLs", async () => {
+    const url = "https://private.example.test/secret";
+    vi.stubEnv("OVERPASS_URL", url);
+    vi.stubEnv("OVERPASS_CONTROLLED_ENDPOINT", url);
+    const state = {
+      engines: [],
+      selectionVerified: true,
+      dispatch: vi.fn(),
+      allowPublicOverpass: false,
+    };
+    try {
+      setOsmQueryEngineState(state);
+      height.mockReturnValueOnce({ managed: false, url });
+      const selected = await app.inject({ method: "GET", url: "/legal-config" });
+      expect(selected.json().runtime.controlledEngines).toEqual(["Overpass", "Valhalla"]);
+      expect(selected.body).not.toContain("private.example");
+      setOsmQueryEngineState({
+        ...state,
+        engines: [{ serviceId: "overpass", url: "http://local:1234" }],
+      });
+      height.mockReturnValueOnce({ managed: true, url });
+      const managed = await app.inject({ method: "GET", url: "/legal-config" });
+      expect(managed.json().runtime.controlledEngines).toBeUndefined();
+    } finally {
+      setOsmQueryEngineState(null);
+    }
+  });
+  it("whitelists public details and never caches provider eligibility", async () => {
+    vi.stubEnv("LEGAL_PRIVACY_DETAILS_EN", " Infrastructure in Norway ");
+    vi.stubEnv("LEGAL_DPO_CONTACT", "contact@example.test");
+    const res = await app.inject({ method: "GET", url: "/legal-config" });
+    expect(res.headers["cache-control"]).toContain("no-store");
+    expect(res.json()).toMatchObject({
+      dpoContact: "contact@example.test",
+      privacyDetails: { en: "Infrastructure in Norway", de: "" },
+      runtime,
+    });
+    expect(res.body).not.toContain("secret");
+  });
+
   it("returns the defaults when nothing is configured", async () => {
     const res = await app.inject({ method: "GET", url: "/legal-config" });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
+      runtime,
+      dpoContact: "",
+      privacyDetails: { en: "", de: "" },
       name: "",
       street: "",
       postalCode: "",
@@ -173,6 +237,9 @@ describe("GET /legal-config", () => {
     ];
     const res = await app.inject({ method: "GET", url: "/legal-config" });
     expect(res.json()).toEqual({
+      runtime,
+      dpoContact: "",
+      privacyDetails: { en: "", de: "" },
       name: "OpenMapX e.V.",
       street: "Map Street 1",
       postalCode: "10115",

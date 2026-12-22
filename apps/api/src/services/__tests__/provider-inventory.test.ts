@@ -95,7 +95,6 @@ const noHostedRule = {
     "opentransportdata-ch-ojp-geometry-osm",
     "opentransportdata-ch-siri-sx",
   ],
-  "transit-otp": ["otp"],
   "transit-ris-routing": ["db-ris-routing"],
   "transit-tfl": ["tfl"],
   "weather-met-norway": ["met-norway"],
@@ -119,6 +118,29 @@ it("accounts for every shipped source outside local and link-only credits", () =
   }
   for (const ids of Object.values(uncovered)) ids.sort();
   expect(uncovered).toEqual(noHostedRule);
+});
+
+it("keeps OpenTripPlanner restricted to managed or confirmed operator endpoints", () => {
+  const id = "transit-otp";
+  const source = { sourceId: "otp" };
+  expect(localOrLink({ id }, source)).toBe(true);
+  const dispose = installProviderAccess(() => ({
+    ready: true,
+    revision: "otp",
+    enabled: new Set([id]),
+    approved: new Set([source.sourceId]),
+    localOnly: false,
+    denied: new Set(),
+    blocked: new Set(),
+  }));
+  try {
+    const url = new URL("https://planner.example.org/otp/gtfs/v1");
+    const request = { method: "POST", hasBody: true };
+    expect(allowProviderRequest(id, url, [source], false, request)).toBe(false);
+    expect(allowProviderRequest(id, url, [source], true, request)).toBe(true);
+  } finally {
+    dispose();
+  }
 });
 
 it("checks actual Nextbike and NOAA acquisition URLs, including each station type", async () => {

@@ -49,7 +49,7 @@
       "providerCountry": "US",
       "providerPrivacyUrl": "https://www.mbta.com/policies/privacy-policy",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {

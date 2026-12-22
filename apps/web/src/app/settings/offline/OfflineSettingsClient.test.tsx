@@ -1,7 +1,7 @@
 import { locks } from "node:worker_threads";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, userEvent, waitFor } from "@/test";
+import { render, screen, userEvent, waitFor, within } from "@/test";
 import en from "../../../../../../packages/i18n/locales/en.json";
 
 const mocks = (
@@ -31,6 +31,7 @@ const mocks = (
     storage,
     downloadOfflinePackage: vi.fn(),
     requestPersistentStorage: vi.fn(),
+    setRecentMapDataCacheEnabled: vi.fn(),
     session: { data: { user: { id: "user-a" } } as unknown, isPending: false },
   };
 });
@@ -58,8 +59,8 @@ vi.mock("@/lib/persistentStorage", () => ({
   requestPersistentStorage: mocks.requestPersistentStorage,
 }));
 vi.mock("@/lib/recentMapDataCache", () => ({
-  isRecentMapDataCacheEnabled: () => true,
-  setRecentMapDataCacheEnabled: vi.fn(),
+  isRecentMapDataCacheEnabled: () => false,
+  setRecentMapDataCacheEnabled: mocks.setRecentMapDataCacheEnabled,
 }));
 vi.mock("@/lib/useNetworkStatus", () => ({
   useNetworkStatus: () => ({ online: true, metered: false }),
@@ -208,6 +209,25 @@ describe("OfflineSettingsClient download dialog", () => {
     expect(mocks.api.prepare).not.toHaveBeenCalled();
     expect(mocks.api.getJob).not.toHaveBeenCalled();
   });
+
+  it.each([false, true])(
+    "only opts in to recent map data when selected during download (%s)",
+    async (optIn) => {
+      const user = userEvent.setup();
+      renderSettings();
+      await user.click(await screen.findByRole("button", { name: "Download a new area" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      const toggle = dialog.getByRole("switch", { name: en.settings.rememberRecentMapData });
+      expect(toggle).not.toBeChecked();
+      expect(dialog.getByText(en.settings.rememberRecentMapDataDescription)).toBeVisible();
+      if (optIn) await user.click(toggle);
+      await user.click(dialog.getByRole("button", { name: "Choose fixture area" }));
+      await user.click(dialog.getByRole("button", { name: "Start download" }));
+      await waitFor(() => expect(mocks.api.prepare).toHaveBeenCalledOnce());
+      if (optIn) expect(mocks.setRecentMapDataCacheEnabled).toHaveBeenCalledWith(true);
+      else expect(mocks.setRecentMapDataCacheEnabled).not.toHaveBeenCalled();
+    },
+  );
 
   it("closes and aborts preparation immediately when the session becomes signed out", async () => {
     const user = userEvent.setup();

@@ -21,6 +21,7 @@ import {
   readLastMapView,
   registerOverlayEntry,
   runOverlayTransaction,
+  STORAGE_KEYS,
   setOverlayLayerVisible,
   toggleOverlay,
   useCategorySearchStore,
@@ -856,6 +857,8 @@ describe("session map state", () => {
   ])("opens a shared place with %s and confirmed owner %s", async (order, owner) => {
     const previous = getStorage();
     configureStorage(localStorageAdapter);
+    localStorage.setItem(STORAGE_KEYS.rememberMapView.key, "true");
+    localStorage.setItem(STORAGE_KEYS.offlineSavedPlaces.key, "true");
     const client = createTestQueryClient();
     client.setQueryDefaults(["labeledPlaces"], { gcTime: Infinity });
     const mirror = { version: 1, userId: "a", labels: [home] };
@@ -916,7 +919,7 @@ describe("session map state", () => {
     "cancel nearby",
   ])("clears %s before the next session mounts", async (source) => {
     const previous = getStorage();
-    const memory = new Map<string, string>();
+    const memory = new Map([[STORAGE_KEYS.rememberMapView.key, "true"]]);
     configureStorage({
       getString: (key) => memory.get(key) ?? null,
       setString: (k, v) => memory.set(k, v),

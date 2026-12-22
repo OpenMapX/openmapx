@@ -26,6 +26,11 @@ export function ownedHealthService(integration: object, id: string) {
   return ownedServices.get(integration)?.get(id);
 }
 
+/** Reflect the same enabled same-package bindings used by the transport. */
+export function hasOwnedService(integration: object): boolean {
+  return (ownedServices.get(integration)?.size ?? 0) > 0;
+}
+
 // Only the built-in backup target can use its operator-selected storage.
 // prepareS3Target validates the endpoint, bucket and private HTTP at setup.
 // This grant never adds the bucket subdomain to the private DNS allowlist.
