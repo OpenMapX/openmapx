@@ -292,13 +292,17 @@ export function RoadConditionsLayer() {
     try {
       const res = await fetch(url, { credentials: "include", signal: request.signal });
       if (!res.ok) throw new Error(`road conditions request failed (${res.status})`);
-      const fc = (await res.json()) as { features?: RawFeature[] };
+      const fc = (await res.json()) as {
+        features?: RawFeature[];
+        partial?: boolean;
+        truncated?: boolean;
+      };
       if (!request.isCurrent()) return;
       lastFeaturesRef.current = Array.isArray(fc.features) ? fc.features : [];
       viewNeedsRefreshRef.current = false;
       publishFeatures();
       hasViewportDataRef.current = true;
-      setViewportFetchStatus("ready");
+      setViewportFetchStatus(fc.partial || fc.truncated ? "stale" : "ready");
     } catch {
       if (!request.isCurrent()) return;
       // Keep the last good source data visible while making the degraded state

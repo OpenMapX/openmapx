@@ -900,6 +900,10 @@ export interface HostIntegrationContext extends IntegrationContext {
     revision: string;
     validUntil: string | null;
     disallowedSourceIds: string[];
+    /** Host-only data rights for already acquired observations, independent of outbound grants. */
+    disallowedDataSourceIds?: string[];
+    /** Host cache identity including current recipient choices and publisher catalogue. */
+    displayRevision?: string;
     /** Whether a source whose rights are unclear (a permission `unknown`) may be used. */
     allowGreyArea?: boolean;
     /** Whether a source whose licence forbids commercial use may be used. */

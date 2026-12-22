@@ -125,11 +125,16 @@ export async function activeClosuresForBbox(
 
   // Load every kind: graph-bound speed caps also need application
   // assessment.
-  const settled = await Promise.allSettled(providers.map((p) => p.getEvents(bbox, {})));
-
-  const disallowed = (await ctx.getDisallowedSourceIds?.()) ?? new Set<string>();
-  // Only an authoritative policy may admit unclear or non-commercial rights.
   const policy = await ctx.getRoadConditionsPolicySnapshot?.().catch(() => undefined);
+  const disallowed = new Set(
+    policy?.disallowedDataSourceIds ?? (await ctx.getDisallowedSourceIds?.()),
+  );
+  const settled = await Promise.allSettled(
+    providers.map((p) =>
+      p.getEvents(bbox, disallowed.size ? { excludedSourceIds: [...disallowed] } : {}),
+    ),
+  );
+  // Only an authoritative policy may admit unclear or non-commercial rights.
   const rightsPolicy = rightsPolicyOf(policy?.authoritative ? policy : undefined);
   const localAccessLines: LngLat[][] = [];
   const hardLines: LngLat[][] = [];

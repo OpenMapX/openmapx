@@ -188,6 +188,12 @@ it("keeps local data visible while gating hosted capabilities and road acquisiti
   expect(await getGatedIntegrationIds()).toEqual(new Set(["knowledge-wikidata"]));
   const before = await getRoadConditionsPolicySnapshot();
   expect(before.disallowedSourceIds).toEqual(["wikidata"]);
+  expect(before).not.toHaveProperty("disallowedDataSourceIds");
+  expect(await getRoadConditionsPolicySnapshot(true)).toMatchObject({
+    revision: before.revision,
+    disallowedSourceIds: ["wikidata"],
+    disallowedDataSourceIds: [],
+  });
   vi.stubEnv("DATA_USE_APPROVED_SOURCES", providerSettingsPreview({}).choices[0]?.code);
   await refreshDataUsePolicy();
   expect(await getGatedIntegrationIds()).toEqual(new Set());

@@ -62,7 +62,7 @@ async function fetchWindow(
       fetchRoadConditionsWithStatus([box.west, box.south, box.east, box.north], { signal }),
     ),
   );
-  const ok = results.every((r) => r.ok);
+  const ok = results.every((r) => r.ok && !r.partial && !r.truncated);
   if (!ok) return { ok: false, events: [] };
   const byId = new Map<string, RoadConditionEvent>();
   for (const result of results) {
