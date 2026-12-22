@@ -81,12 +81,11 @@ export function Contact({ legal, locale }: { legal: PublicLegalConfig; locale: L
 export function withDisabledNotices({
   legal,
   integrations = [],
-}: PolicyProps): IntegrationMetadata[] | null {
-  if (!integrations) return null;
-  const active = new Set(integrations.map((i) => i.id));
+}: PolicyProps): IntegrationMetadata[] {
+  const active = new Set(integrations?.map((i) => i.id));
   const disabled = legal.runtime?.disabledNotices.filter((i) => !active.has(i.id)) ?? [];
   return [
-    ...integrations,
+    ...(integrations ?? []),
     ...disabled.map(({ id, strings }) => ({
       id,
       name: id,
@@ -178,7 +177,8 @@ export function Recipients({
   const processors = [
     ...new Map(cloud.flatMap((d) => d.cloudProcessors).map((p) => [JSON.stringify(p), p])).values(),
   ];
-  const details = legal.privacyDetails?.[locale];
+  const details = legal.privacyDetails?.[locale]?.trim();
+  const engines = runtime?.controlledEngines?.join(", ");
   return (
     <>
       {incomplete && (
@@ -221,8 +221,8 @@ export function Recipients({
           <p>
             <strong>{de ? "KI-Suche in der Cloud" : "Cloud AI search"}.</strong>{" "}
             {de
-              ? "Nur mit Ihrer Einwilligung (Art. 6 Abs. 1 lit. a DSGVO) können Suchtext und gerundete Kartenmitte zur Auswertung an folgende Dienste gehen. Widerrufen Sie die Einwilligung unter Einstellungen → Suche → KI-Suche in der Cloud. Die lokale Suche bleibt verfügbar."
-              : "With your consent (Art. 6(1)(a) GDPR), the following services may interpret your search text and rounded map centre. Withdraw consent in Settings → Search → Cloud AI search. Local search remains available."}
+              ? "Mit Ihrer Einwilligung (Art. 6 Abs. 1 lit. a DSGVO) erhalten die folgenden Dienste Ihren Suchtext und die Koordinaten der Kartenmitte, gerundet auf höchstens zwei Nachkommastellen. Der Suchtext kann genaue Adressen enthalten. Widerrufen Sie die Einwilligung unter Einstellungen → Suche → KI-Suche in der Cloud. Die lokale Suche bleibt verfügbar."
+              : "With your consent (Art. 6(1)(a) GDPR), the following services may receive your full search text and the map centre rounded to at most two decimal places. Search text can include exact addresses. Withdraw consent in Settings → Search → Cloud AI search. Local search remains available."}
           </p>
           <ul>
             {processors.map((p) => (
@@ -274,6 +274,15 @@ export function Recipients({
           </ul>
         </Box>
       ))}
+      {engines && (
+        <p>
+          <strong>{de ? "Separat eingerichtete Server" : "Separately configured servers"}</strong> —{" "}
+          {engines}.{" "}
+          {de
+            ? "Diese Server unter der Kontrolle des Betreibers können je nach Funktion Suchbegriffe, Koordinaten und Reisedaten erhalten. Das gilt auch bei der Einstellung „Nur lokale Anfragen“."
+            : "These operator-controlled servers can receive search terms, coordinates or trip details depending on the feature, even with Local queries only enabled."}
+        </p>
+      )}
       {privacySources.length > 0 && (
         <>
           <p>
@@ -297,11 +306,11 @@ export function Recipients({
             : "Infrastructure and international transfers"}
         </strong>
       </p>
-      <p>
+      <p role={details ? undefined : "alert"} style={{ whiteSpace: "pre-line" }}>
         {details ||
           (de
-            ? "Der Betreiber hat keine ergänzenden Angaben zu Infrastrukturprotokollen, Drittländern und Garantien veröffentlicht. Bitte wenden Sie sich an den Datenschutzkontakt."
-            : "The operator has not published details of infrastructure logs, international transfers and safeguards. Please contact the privacy address above.")}
+            ? "Der Betreiber hat keine ergänzenden Angaben zu den Serverbetreibern, Infrastrukturprotokollen, Drittländern und Garantien veröffentlicht. Bitte wenden Sie sich an den Datenschutzkontakt."
+            : "The operator has not published details of who runs these servers, infrastructure logs, international transfers and safeguards. Please contact the privacy address above.")}
       </p>
       <p>
         {de

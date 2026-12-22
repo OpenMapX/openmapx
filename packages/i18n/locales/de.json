@@ -422,7 +422,7 @@
     "nlpCloudSearch": "KI-Suche in der Cloud",
     "nlpCloudHint": "Erlaube {provider}, deine Anfragen auszuwerten, wenn die KI-Suche aktiv ist.",
     "nlpConsentTitle": "KI-Suche in der Cloud erlauben?",
-    "nlpConsentBody": "Um deine Suche zu verstehen, kann OpenMapX den vollständigen Suchtext und die gerundeten Koordinaten der Kartenmitte an {provider} senden. Diese Angaben können persönliche Informationen enthalten. Vermeide sensible Details.",
+    "nlpConsentBody": "OpenMapX kann deinen vollständigen Suchtext und die Kartenmitte an {provider} senden. Wir runden die Koordinaten auf höchstens zwei Nachkommastellen. Dein Suchtext kann trotzdem eine genaue Adresse verraten. Vermeide sensible Angaben.",
     "nlpConsentChoice": "Du kannst auch ohne Cloud-KI weitersuchen. Dieser Browser merkt sich deine Entscheidung. Du kannst sie unter Einstellungen → Suche → KI-Suche in der Cloud ändern.",
     "enable": "Aktivieren",
     "noThanks": "Nein danke"
@@ -1473,7 +1473,7 @@
     "affiliationNotice": "Ich bin mit <i>{placeName}</i> verbunden (z. B. Inhaber:in; Freunde/Familie der Inhaber:innen; dort beschäftigt; erhalte eine Vergütung für Bewertungen)",
     "termsAgreement": "Ich stimme den <terms>Nutzungsbedingungen</terms> von Mangrove Reviews zu",
     "privacyAgreement": "Ich stimme der <privacy>Datenschutzerklärung</privacy> von Mangrove Reviews zu",
-    "publicationAgreement": "Ich stimme zu, meine Bewertung für {placeName} als <b>{name}</b> auf Mangrove unter <license>{licenseId}</license> zu veröffentlichen. Alle können den Standort des Ortes, meinen öffentlichen Schlüssel, Sterne, Text, Fotolinks und weitere Angaben sehen.",
+    "publicationAgreement": "Meine Bewertung für {placeName} als <b>{name}</b> auf Mangrove unter <license>{licenseId}</license> veröffentlichen. Alle können den Standort des Ortes, meinen öffentlichen Schlüssel, Sterne, Text, Fotolinks und weitere Angaben sehen.",
     "contentLicense": "Lizenz der Bewertung",
     "submitReview": "Bewertung veröffentlichen",
     "sortNewest": "Neueste",

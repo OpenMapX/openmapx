@@ -42,6 +42,10 @@ export interface AiSdkNlpProviderOptions {
 }
 
 export function createAiSdkNlpProvider(options: AiSdkNlpProviderOptions): NlpProvider {
+  // Apply the disclosed limit at the outbound prompt boundary. Keep coarser
+  // operator choices and allow finer coordinates only for local models.
+  const precision = options.roundDecimals ?? 2;
+  const promptDecimals = options.requiresNetwork ? Math.min(precision, 2) : precision;
   return {
     id: options.id,
     label: options.label,
@@ -63,7 +67,7 @@ export function createAiSdkNlpProvider(options: AiSdkNlpProviderOptions): NlpPro
       const result = await generateText({
         model: options.model,
         instructions,
-        prompt: buildUserMessage(query, ctx, options.roundDecimals ?? 2),
+        prompt: buildUserMessage(query, ctx, promptDecimals),
         output: Output.object({
           name: "search_intent",
           description: "A normalized OpenStreetMap search intent",

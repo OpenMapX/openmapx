@@ -422,7 +422,7 @@
     "nlpCloudSearch": "Cloud AI search",
     "nlpCloudHint": "Allow {provider} to interpret your searches when AI search is on.",
     "nlpConsentTitle": "Allow cloud AI search?",
-    "nlpConsentBody": "To interpret your searches, OpenMapX may send your full search text and the rounded coordinates of the map center to {provider}. These can reveal personal information. Avoid sensitive details.",
+    "nlpConsentBody": "OpenMapX may send your full search text and the map center to {provider}. We round the coordinates to at most two decimal places. Your text can still reveal an exact address. Avoid sensitive details.",
     "nlpConsentChoice": "You can keep searching without cloud AI. This browser remembers your choice. You can change it under Settings → Search → Cloud AI search.",
     "enable": "Enable",
     "noThanks": "No thanks"
@@ -1473,7 +1473,7 @@
     "affiliationNotice": "I am affiliated with <i>{placeName}</i> (e.g., owner; friends/family of the owner; work there; receive compensation for reviewing)",
     "termsAgreement": "I agree to the <terms>Terms of Service</terms> of Mangrove Reviews",
     "privacyAgreement": "I agree to the <privacy>Privacy Policy</privacy> of Mangrove Reviews",
-    "publicationAgreement": "I agree to publish my review of {placeName} as <b>{name}</b> on Mangrove under <license>{licenseId}</license>. Anyone can see the place’s location, my public key, rating, text, photo links and any other details I include.",
+    "publicationAgreement": "Publish my review of {placeName} as <b>{name}</b> on Mangrove under <license>{licenseId}</license>. Anyone can see the place’s location, my public key, rating, text, photo links and any other details I include.",
     "contentLicense": "Review license",
     "submitReview": "Publish review",
     "sortNewest": "Newest",

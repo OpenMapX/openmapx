@@ -430,11 +430,11 @@ describe("applyLocalOnly", () => {
 });
 
 // The client binds a choice to the account, policy and the exact disclosed recipients.
-function cloudScope(user: string | null, consent = true, name = "Anthropic (Claude)") {
+function cloudScope(user: string | null, consent = true, name = "Anthropic (Claude)", version = 2) {
   return createHash("sha256")
     .update(
       JSON.stringify([
-        1,
+        version,
         user,
         consent,
         consent,
@@ -517,6 +517,7 @@ describe("server-side cloud decision", () => {
   it.each([
     ["unscoped legacy opt-in", undefined],
     ["another account", cloudScope("user-2")],
+    ["the earlier unbounded precision notice", cloudScope("user-1", true, undefined, 1)],
     ["a replaced processor", cloudScope("user-1", true, "Old processor")],
     ["a different privacy mode", cloudScope("user-1", false)],
   ])("keeps a parse local for %s", async (_reason, scope) => {

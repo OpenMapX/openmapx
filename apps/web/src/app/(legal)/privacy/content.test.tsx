@@ -13,7 +13,16 @@ import { describe, expect, it } from "vitest";
 import PrivacyContentDe from "./content.de";
 import PrivacyContentEn from "./content.en";
 
+const emptyRuntime = {
+  policyReady: true,
+  recipients: [],
+  disabledNotices: [],
+  openFreeMap: false,
+  mapTiler: false,
+};
+
 const legal: PublicLegalConfig = {
+  runtime: emptyRuntime,
   name: "Example Maps GmbH",
   street: "Map Street 1",
   postalCode: "10115",
@@ -125,7 +134,7 @@ describe("privacy page", () => {
   it("shows a cloud offer even before an individual grant, without implying an EEA-only guarantee", () => {
     const { container } = render(
       <PrivacyContentEn
-        legal={legal}
+        legal={{ ...legal, runtime: undefined }}
         disclosures={[
           {
             type: "ai-search",
@@ -164,6 +173,7 @@ describe("privacy page", () => {
     );
     expect(container.textContent).toContain("Provider A");
     expect(container.textContent).toContain("Provider B");
+    expect(container.textContent).toContain("at most two decimal places");
     expect(container.textContent).toContain("Post");
     expect(container.textContent).not.toContain("no transfer to a third country");
     expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
@@ -365,6 +375,43 @@ describe("privacy page", () => {
     const offParagraphs = screen.getAllByText("What is sent.");
     expect(following(note, offParagraphs[1] as Node)).toBe(true);
   });
+
+  it.each([PrivacyContentEn, PrivacyContentDe])(
+    "distinguishes missing disabled notices from an empty list and keeps available notices",
+    (Content) => {
+      const unavailable =
+        Content === PrivacyContentEn
+          ? /Extension details could not/
+          : /Hinweise zu Erweiterungen konnten nicht/;
+      const missing = { ...legal, runtime: undefined };
+      const { container, rerender } = render(<Content legal={missing} integrations={[]} />);
+      expect(container.textContent).toMatch(unavailable);
+      expect(container.textContent).not.toMatch(
+        /No additional extension|keine zusätzlichen Hinweise/,
+      );
+      rerender(<Content legal={missing} integrations={[withNotice("demo")]} />);
+      expect(container.textContent).toContain("Demo reports");
+      expect(container.textContent).toMatch(unavailable);
+    },
+  );
+
+  it.each([PrivacyContentEn, PrivacyContentDe])(
+    "identifies operator engines and preserves line breaks in deployment details",
+    (Content) => {
+      const runtime = { ...emptyRuntime, controlledEngines: ["OSRM", "OpenTripPlanner"] };
+      const { container, rerender } = render(<Content legal={{ ...legal, runtime }} />);
+      expect(container.textContent).toContain("OSRM, OpenTripPlanner");
+      expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/operator|Betreiber/i);
+      const details = "Log policy\nRetention: 30 days";
+      rerender(
+        <Content legal={{ ...legal, runtime, privacyDetails: { en: details, de: details } }} />,
+      );
+      expect(screen.getByText("Log policy Retention: 30 days")).toHaveStyle({
+        whiteSpace: "pre-line",
+      });
+      expect(container.textContent).not.toMatch(/has not published|keine ergänzenden Angaben/);
+    },
+  );
 
   it("reports the absence of notices without implying no processing", () => {
     const { container } = render(<PrivacyContentEn legal={legal} />);

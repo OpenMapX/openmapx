@@ -43,47 +43,52 @@ function NoticeParagraph({ paragraph }: { paragraph: PrivacyNoticeParagraph }) {
 
 /**
  * The body of the privacy page's section on what installed extensions process.
- * `null` means the integration metadata could not be fetched; the page then
- * must not claim that no extension adds processing.
+ * If one metadata source is missing, keep the available notices and flag the gap.
  */
 export function IntegrationPrivacyNotices({
   integrations,
+  incomplete,
   locale,
   empty,
   unavailable,
 }: {
-  integrations: IntegrationMetadata[] | null;
+  integrations: IntegrationMetadata[];
+  incomplete: boolean;
   locale: Locale;
   empty: string;
   unavailable: string;
 }) {
-  if (integrations === null) return <Typography>{unavailable}</Typography>;
   const notices = resolvePrivacyNotices(integrations, locale);
-  if (notices.length === 0) return <Typography>{empty}</Typography>;
+  if (!incomplete && notices.length === 0) return <Typography>{empty}</Typography>;
   const notes = HOST_NOTES[locale];
   // The host notes sit under the integration's heading, in the page's language
   // even inside a notice shown in another one.
-  return notices.map(({ integrationId, notice, lang, enabled }) => (
-    <div key={integrationId} lang={lang === locale ? undefined : lang}>
-      <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 600, mt: 3, mb: 1 }}>
-        {notice.title}
-      </Typography>
-      {!enabled && (
-        <Typography lang={locale} sx={{ mt: 1 }}>
-          {notes.switchedOff}
-        </Typography>
-      )}
-      {lang !== locale && (
-        <Typography lang={locale} sx={{ mt: 1 }}>
-          {notes.shownIn(languageName(lang, locale))}
-        </Typography>
-      )}
-      {notice.paragraphs.map((paragraph, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: paragraphs have no identity beyond their position
-        <NoticeParagraph key={index} paragraph={paragraph} />
+  return (
+    <>
+      {incomplete && <Typography role="alert">{unavailable}</Typography>}
+      {notices.map(({ integrationId, notice, lang, enabled }) => (
+        <div key={integrationId} lang={lang === locale ? undefined : lang}>
+          <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 600, mt: 3, mb: 1 }}>
+            {notice.title}
+          </Typography>
+          {!enabled && (
+            <Typography lang={locale} sx={{ mt: 1 }}>
+              {notes.switchedOff}
+            </Typography>
+          )}
+          {lang !== locale && (
+            <Typography lang={locale} sx={{ mt: 1 }}>
+              {notes.shownIn(languageName(lang, locale))}
+            </Typography>
+          )}
+          {notice.paragraphs.map((paragraph, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: paragraphs have no identity beyond their position
+            <NoticeParagraph key={index} paragraph={paragraph} />
+          ))}
+        </div>
       ))}
-    </div>
-  ));
+    </>
+  );
 }
 
 /** One retention list item per notice that states a retention period. */

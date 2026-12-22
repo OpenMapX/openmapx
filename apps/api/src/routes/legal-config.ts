@@ -10,6 +10,7 @@ import { retentionPeriods } from "../services/retention-settings";
 import { resolveSettingValues } from "../services/settings";
 import { loadMapSettings } from "../utils/map-settings";
 import { declareRouteAuth } from "../utils/route-auth";
+import { valhallaEndpoint } from "../utils/valhalla-endpoint";
 
 /**
  * Public, unauthenticated read of the legal facts the published legal pages
@@ -83,7 +84,9 @@ export const legalConfigRoute: FastifyPluginAsync = async (fastify) => {
     reply.header("Cache-Control", "no-store");
     return reply.send({
       runtime: {
-        ...privacyRecipients(getAllIntegrations()),
+        ...privacyRecipients(getAllIntegrations(), {
+          externalElevation: valhallaEndpoint("/height")?.managed === false,
+        }),
         policyReady: providerPolicyReady(),
         openFreeMap: map.onlineVectors,
         mapTiler: map.imagery.available && map.imagery.endpoint === "maptiler",

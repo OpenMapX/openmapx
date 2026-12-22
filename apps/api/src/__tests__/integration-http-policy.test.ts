@@ -220,6 +220,24 @@ describe("integration HTTP private-host policy", () => {
     },
   );
 
+  it("drops the private OTP origin and credentials when the approved path changes", () => {
+    const endpoint = "https://planner.example/api";
+    const otp = {
+      ...integration,
+      id: "transit-otp",
+      isBuiltIn: true,
+      manifest: manifest("transit-otp"),
+      config: { endpoint, controlledEndpoint: `${endpoint}/old`, endpointAuthorization: "secret" },
+    };
+    expect(endpointSources(otp)).toBeUndefined();
+    expect(integrationHttpPolicy(otp, new Map(), {}).engineOrigins).toEqual([]);
+    otp.config.controlledEndpoint = endpoint;
+    expect(endpointSources(otp)).toEqual({ otp: "setting" });
+    expect(integrationHttpPolicy(otp, new Map(), {}).engineOrigins).toEqual([
+      "https://planner.example",
+    ]);
+  });
+
   it("grants no implicit localhost access to unconfigured OTP", () => {
     const otp = {
       ...integration,

@@ -29,6 +29,7 @@ const unqualified = new Set([
 const local = new Set([
   "osrm",
   "brouter",
+  "otp",
   "motis-rt",
   "geors",
   "motis",

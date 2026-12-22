@@ -135,6 +135,11 @@ export default function PrivacyContent(props: PolicyProps) {
       </Section>
       <Section title={T.reviews}>
         <p>
+          When you ask us to upload a photo or publish a review, we process the data needed to carry
+          out that request (Art. 6(1)(b) GDPR). You confirm each upload separately and choose the
+          licence for your review.
+        </p>
+        <p>
           Where reviews are available, we send the place location to{" "}
           <Link href="https://mangrove.reviews/terms">
             Mangrove (Open Reviews Association, Switzerland)
@@ -170,6 +175,7 @@ export default function PrivacyContent(props: PolicyProps) {
       <Section title={T.extensions}>
         <IntegrationPrivacyNotices
           integrations={notices}
+          incomplete={props.integrations === null || !legal.runtime}
           locale="en"
           empty="No additional extension notices are listed."
           unavailable="Extension details could not be loaded. Please reload this page."
@@ -210,8 +216,8 @@ export default function PrivacyContent(props: PolicyProps) {
             <strong>Shared devices.</strong> Others can see the offline copy of lists, coordinates,
             labels and notes while offline or while sign-in is checked. Confirmed sign-out removes
             it. Parking pins, timers, notes and preferences can survive sign-out. Remove them or
-            clear site data. The offline preference applies to this device, including later
-            sign-ins. Sharing or routing to a pin sends its location.
+            clear site data. The history, map view and offline settings apply to this browser,
+            including later sign-ins. Sharing or routing to a pin sends its location.
           </li>
           <li>
             <strong>Storage of installed extensions</strong> in localStorage and IndexedDB (

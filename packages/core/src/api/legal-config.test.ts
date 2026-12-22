@@ -6,6 +6,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("fetchLegalConfig", () => {
   it("validates the public recipient snapshot without caching it across settings changes", async () => {
     const runtime = {
+      controlledEngines: ["OSRM", "OpenTripPlanner"],
       policyReady: true,
       openFreeMap: false,
       mapTiler: true,

@@ -7,7 +7,7 @@ import type { AiSearchDisclosure } from "../api/contracts/runtime-metadata";
  */
 export function nlpCloudScopeInput(userId: string | null, disclosure: AiSearchDisclosure): string {
   return JSON.stringify([
-    1,
+    2, // The user saw the two-decimal upper bound for cloud prompts.
     userId,
     disclosure.cloudConsentRequired,
     disclosure.cloudRequiresSignIn ?? false,

@@ -245,7 +245,13 @@
         "default": "consent",
         "description": "strict never calls cloud providers; consent calls them only for a signed-in user who opted in; open permits cloud calls without a consent gate."
       },
-      "roundCoordsDecimals": { "type": "integer", "default": 2, "minimum": 0, "maximum": 5 },
+      "roundCoordsDecimals": {
+        "type": "integer",
+        "default": 2,
+        "minimum": 0,
+        "maximum": 5,
+        "description": "Decimal places for the map centre. Cloud prompts always use at most two, even when local models use more."
+      },
       "intentCacheTtlSeconds": { "type": "integer", "default": 86400, "minimum": 0 },
       "rateLimitPerIpPerHour": {
         "type": "integer",

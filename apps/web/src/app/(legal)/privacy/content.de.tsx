@@ -147,6 +147,11 @@ export default function PrivacyContent(props: PolicyProps) {
       </Section>
       <Section title={T.reviews}>
         <p>
+          Wenn Sie uns beauftragen, ein Foto hochzuladen oder eine Bewertung zu veröffentlichen,
+          verarbeiten wir die dafür erforderlichen Angaben (Art. 6 Abs. 1 lit. b DSGVO). Sie
+          bestätigen jeden Upload gesondert und wählen die Lizenz für Ihre Bewertung.
+        </p>
+        <p>
           Wo Bewertungen verfügbar sind, senden wir zum Abruf die Ortskoordinaten an{" "}
           <Link href="https://mangrove.reviews/terms">
             Mangrove (Open Reviews Association, Schweiz)
@@ -186,6 +191,7 @@ export default function PrivacyContent(props: PolicyProps) {
       <Section title={T.extensions}>
         <IntegrationPrivacyNotices
           integrations={notices}
+          incomplete={props.integrations === null || !legal.runtime}
           locale="de"
           empty="Es liegen keine zusätzlichen Hinweise zu Erweiterungen vor."
           unavailable="Die Hinweise zu Erweiterungen konnten nicht geladen werden. Bitte laden Sie die Seite neu."
@@ -229,9 +235,10 @@ export default function PrivacyContent(props: PolicyProps) {
             <strong>Gemeinsam genutzte Geräte.</strong> Andere können die lokale Kopie von Listen,
             Koordinaten, Labels und Notizen offline oder während der Anmeldeprüfung sehen. Eine
             bestätigte Abmeldung entfernt sie. Parkmarkierungen, Timer, Notizen und Einstellungen
-            können bleiben. Entfernen Sie diese oder löschen Sie die Websitedaten. Die
-            Offline-Einstellung gilt für dieses Gerät auch bei späteren Anmeldungen. Beim Teilen
-            oder Navigieren zu einer Markierung wird deren Standort übermittelt.
+            können bleiben. Entfernen Sie diese oder löschen Sie die Websitedaten. Die Einstellungen
+            für Verlauf, Kartenansicht und Offline-Nutzung gelten in diesem Browser auch bei
+            späteren Anmeldungen. Beim Teilen oder Navigieren zu einer Markierung wird deren
+            Standort übermittelt.
           </li>
           <li>
             <strong>Speicher installierter Erweiterungen</strong> in localStorage und IndexedDB (

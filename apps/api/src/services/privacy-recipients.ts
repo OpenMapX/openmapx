@@ -1,16 +1,39 @@
 import { parsePrivacyNotice } from "@openmapx/core/legal";
 import type { PublicLegalConfig } from "@openmapx/core/server-api";
+import {
+  getOsmQueryEngineState,
+  isControlledEngineUrl,
+  resolvePlatformEndpoint,
+} from "@openmapx/core/utils/platform-endpoints";
+import {
+  type EngineIntegration,
+  endpointKeys,
+  engineUrlError,
+  resolveEngine,
+} from "../utils/engine-endpoints";
 import { hostedSourceAllowed, providerActive } from "./provider-access";
 import { localOrLink } from "./provider-policy";
 
-interface Owner {
-  id: string;
+interface Owner extends EngineIntegration {
   enabled: boolean;
-  isBuiltIn: boolean;
-  config: Record<string, unknown>;
   strings?: Record<string, Record<string, unknown>>;
-  manifest: { dataSources?: readonly { sourceId: string; endUserExposure?: string }[] };
+  manifest: EngineIntegration["manifest"] & {
+    dataSources?: readonly { sourceId: string; endUserExposure?: string }[];
+  };
+  resolvedServices?: Record<string, { enabled: boolean; url: string }>;
 }
+
+// Name software only. An operator-controlled base URL, path or hostname is private
+// configuration and does not establish a recipient company or country.
+const engineNames = new Map([
+  ["photon", "Photon"],
+  ["nominatim", "Nominatim"],
+  ["pelias", "Pelias"],
+  ["osrm", "OSRM"],
+  ["valhalla", "Valhalla"],
+  ["brouter", "BRouter"],
+  ["otp", "OpenTripPlanner"],
+]);
 
 // Reviewed acquisitions with fixed parameters, credits for an upstream's own
 // suppliers, and products with no outbound operation. Do not infer this from
@@ -62,8 +85,6 @@ const independentOfUser = new Set([
 // Credentials that are necessary for the actual operation (not merely a
 // health check). Never expose a configuration object or credential value.
 const required = new Map<string, string[]>([
-  // Without an endpoint this is either an operator-run service or inactive.
-  ["otp", ["endpoint"]],
   ["db-ris-stations", ["clientId", "apiKey"]],
   ["db-ris-routing", ["clientId", "apiKey"]],
   ["openweathermap", ["apiKey"]],
@@ -107,9 +128,20 @@ type Snapshot = NonNullable<PublicLegalConfig["runtime"]>;
 
 export function privacyRecipients(
   owners: readonly Owner[],
-): Pick<Snapshot, "recipients" | "disabledNotices"> {
+  { externalElevation = false } = {},
+): Pick<Snapshot, "recipients" | "disabledNotices" | "controlledEngines"> {
   const recipients: Snapshot["recipients"] = [];
   const disabledNotices: Snapshot["disabledNotices"] = [];
+  const controlledEngines = new Set<string>();
+  // Elevation and OSM queries have their own endpoint selections, independent
+  // of routing and place search integrations. Managed services take priority.
+  if (externalElevation) controlledEngines.add("Valhalla");
+  const osm = getOsmQueryEngineState();
+  if (osm.selectionVerified && osm.dispatch && !osm.engines.length) {
+    const engine = resolvePlatformEndpoint("overpass");
+    if (engine?.source === "operator" && !engineUrlError(engine.url))
+      controlledEngines.add("Overpass");
+  }
   for (const owner of owners) {
     if (!owner.enabled) {
       // Disabled features can leave retained data. Only project validated
@@ -123,16 +155,40 @@ export function privacyRecipients(
       if (Object.keys(strings).length) disabledNotices.push({ id: owner.id, strings });
       continue;
     }
-    if (!providerActive(owner.id)) continue;
+    if (owner.isBuiltIn && owner.config.controlledEndpoint) {
+      for (const key of endpointKeys(owner).keys()) {
+        const name = engineNames.get(key);
+        if (!name) continue;
+        const engine = resolveEngine(owner, key);
+        if (
+          engine &&
+          (engine.source === "setting" || engine.source === "operator") &&
+          isControlledEngineUrl(engine.url, owner.config.controlledEndpoint) &&
+          !engineUrlError(engine.url)
+        ) {
+          controlledEngines.add(name);
+        }
+      }
+    }
+    const active = providerActive(owner.id);
     const sources = (owner.manifest.dataSources ?? [])
       .filter((source) => {
         const id = source.sourceId;
-        if (source.endUserExposure === "build-time" || !hostedSourceAllowed(id, true)) return false;
+        const exposure = source.endUserExposure;
+        if (exposure === "build-time") return false;
+        // An installed extension runs in the browser too. Server transport
+        // restrictions, including local-only mode, cannot rule out these requests.
+        if (!owner.isBuiltIn && (exposure === "direct" || exposure === "mixed")) return true;
+        if (!active || !hostedSourceAllowed(id, true)) return false;
         if (!owner.isBuiltIn) return true;
         return !localOrLink(owner, source) && !independentOfUser.has(id) && configured(owner, id);
       })
       .map((s) => s.sourceId);
     if (sources.length) recipients.push({ id: owner.id, sources });
   }
-  return { recipients, disabledNotices };
+  return {
+    recipients,
+    disabledNotices,
+    ...(controlledEngines.size ? { controlledEngines: [...controlledEngines].sort() } : {}),
+  };
 }

@@ -27,8 +27,14 @@
       "endpoint": {
         "type": "string",
         "title": "OpenTripPlanner endpoint URL",
-        "description": "Base URL of the OTP server (e.g. http://localhost:8090).",
+        "description": "Base URL of your OpenTripPlanner server. The managed service takes priority.",
         "format": "url"
+      },
+      "controlledEndpoint": {
+        "type": "string",
+        "title": "Operator-controlled endpoint",
+        "format": "url",
+        "description": "Confirm that you control the planner by entering its exact base URL including any path. A changed destination requires a new declaration."
       }
     }
   },
@@ -41,10 +47,10 @@
       "name": "OpenTripPlanner (self-hosted)",
       "url": "http://localhost:8090/",
       "commercialUse": "yes",
-      "providerCountry": "US",
+      "providerCountry": "XX",
       "providerPrivacyUrl": "-",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {

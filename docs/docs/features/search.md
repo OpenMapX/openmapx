@@ -31,7 +31,7 @@ Try “vegan cafes with wifi open now”. Choose the sentence suggestion above t
 
 ### Privacy and consent
 
-By default, the server uses a local Ollama model if available, then a keyword parser. If your instance also offers cloud AI, the app asks before sending your full search text and the rounded coordinates of the map center to the listed providers. Both can reveal personal information. Avoid sensitive details.
+By default, the server uses a local Ollama model if available, then a keyword parser. If your instance also offers cloud AI, the app asks before sending your full search text and the rounded coordinates of the map center to the listed providers. The server rounds each coordinate to at most two decimal places. Search text stays as entered, so an address or a name can still identify you. Avoid sensitive details.
 
 Choose **No thanks** to keep using search without cloud AI. To change your choice, open **Settings → Search → Cloud AI search** on the map. Turning it off stops future cloud requests. This browser remembers the choice for the current account or signed-out visitor and the listed providers. A different account, provider list or cloud policy requires a new choice.
 

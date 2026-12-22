@@ -95,7 +95,7 @@ The browser needs the list of processors from `GET /api/integrations` before it 
 
 Every cloud call must fit both Valkey budgets, the deployment's daily total (`cloudRequestsPerDay`) and the caller's hourly share (`cloudRequestsPerClientPerHour`). The hourly budget applies per signed-in user or, for anonymous requests in open mode, per client network. A refused call leaves the provider's circuit breaker unchanged. The search uses local providers instead and skips caching that answer. Without a reachable Valkey, the server skips cloud processing.
 
-The model prompt includes the **full query text and rounded map center**. Both may contain personal information. OpenMapX omits account identifiers and map bounds from the prompt. Cache keys include the complete provider chain and whether cloud was authorized, so a cloud-produced result cannot satisfy a local-only request.
+The model prompt includes the **full query text and rounded map center**. For cloud providers, the server rounds latitude and longitude to at most two decimal places, even when the local model uses more. A lower setting also reduces the precision sent to the cloud. The query itself can include exact coordinates, addresses or other personal information. OpenMapX omits account identifiers and map bounds from the prompt. Cache keys include the complete provider chain and whether cloud was authorized, so a cloud-produced result cannot satisfy a local-only request.
 
 When cloud is active, OpenMapX publishes secret-free processor metadata on the legal pages. Built-in providers supply their own metadata; custom cloud-compatible definitions must supply `id`, `name`, `countryCode`, and an HTTPS `privacyUrl`. See [AI-assisted search disclosure](../administration/integrations-administration.md#ai-assisted-search-disclosure).
 
@@ -105,15 +105,15 @@ When cloud is active, OpenMapX publishes secret-free processor metadata on the l
 
 Open **Admin → Integrations**, select `search-nlp` and open **Configuration**. Provider definitions are edited as JSON; the API validates nested objects, discriminated provider shapes, URLs, conditional processor requirements, bounds, and unknown properties before saving them. Credentials remain in the vault-backed Credentials tab. `providers` is the sole provider/model configuration surface; there is no parallel per-vendor model or endpoint setting.
 
-| Setting                         | Default                    | Meaning                                                                |
-| ------------------------------- | -------------------------- | ---------------------------------------------------------------------- |
-| `providers`                     | Local Ollama, then keyword | Ordered definitions described above                                    |
-| `privacyMode`                   | `consent`                  | `strict`, `consent`, or `open`                                         |
-| `roundCoordsDecimals`           | `2`                        | Coordinate precision included in the model prompt and intent cache key |
-| `intentCacheTtlSeconds`         | `86400`                    | Parsed-intent cache lifetime                                           |
-| `rateLimitPerIpPerHour`         | `200`                      | Parses per client network per hour; see the API notes below            |
-| `cloudRequestsPerDay`           | `1000`                     | Cloud provider calls per day for the whole deployment                  |
-| `cloudRequestsPerClientPerHour` | `20`                       | Cloud provider calls per hour for one user or client network           |
+| Setting                         | Default                    | Meaning                                                                             |
+| ------------------------------- | -------------------------- | ----------------------------------------------------------------------------------- |
+| `providers`                     | Local Ollama, then keyword | Ordered definitions described above                                                 |
+| `privacyMode`                   | `consent`                  | `strict`, `consent`, or `open`                                                      |
+| `roundCoordsDecimals`           | `2`                        | Decimal places for local prompts and cache keys (0–5). Cloud prompts use at most 2. |
+| `intentCacheTtlSeconds`         | `86400`                    | Parsed-intent cache lifetime                                                        |
+| `rateLimitPerIpPerHour`         | `200`                      | Parses per client network per hour; see the API notes below                         |
+| `cloudRequestsPerDay`           | `1000`                     | Cloud provider calls per day for the whole deployment                               |
+| `cloudRequestsPerClientPerHour` | `20`                       | Cloud provider calls per hour for one user or client network                        |
 
 Definitions whose required credential is absent are skipped with an operator warning. If the whole provider array is invalid, for example because of duplicate IDs or a public endpoint marked `local`, OpenMapX logs the validation error and uses the safe local-first defaults.
 
@@ -150,11 +150,11 @@ Custom clients can call `POST /api/integrations/search-nlp/parse`. The request b
 | `consented`       | Allows cloud in `open`, and in `consent` for a signed-in user; `strict` overrides it |
 | `defer-to-server` | Allows cloud only when the operator selected `open`                                  |
 
-For either cloud option, include a `cloudScope` string matching the account and the `search-nlp` disclosure from `GET /api/integrations`. Missing or outdated values limit the request to local parsing. To calculate it, use the lowercase hexadecimal SHA-256 digest of the UTF-8 bytes of the following expression. Use the signed-in user ID or `null` for `userId`, preserve both lists in their original order and use the exact values from the disclosure `d`.
+For either cloud option, include a `cloudScope` string matching the account and the `search-nlp` disclosure from `GET /api/integrations`. Explain the full query and two-decimal limit before requesting a choice. Use scope version 2 for that notice and ask again if the user accepted an earlier version. Missing or outdated values limit the request to local parsing. To calculate it, use the lowercase hexadecimal SHA-256 digest of the UTF-8 bytes of the following expression. Use the signed-in user ID or `null` for `userId`, preserve both lists in their original order and use the exact values from the disclosure `d`.
 
 ```js
 JSON.stringify([
-  1,
+  2,
   userId,
   d.cloudConsentRequired,
   d.cloudRequiresSignIn ?? false,
