@@ -24,6 +24,14 @@ import { log } from "./output";
 import { sha256File } from "./sha256-file";
 import { codePattern, downloadTachyonIndex, tachyonCatalog } from "./tachyon-registry";
 
+export class UnrecognizedTachyonSources extends Error {
+  constructor(index: string) {
+    super(
+      `Unrecognized Tachyon sources for ${index}. No indexes were installed. Download other indexes separately or build a country index from a Photon dump. See https://docs.openmapx.org/guides/geocoders/#prepare-a-country-index`,
+    );
+  }
+}
+
 // Keep in sync with the conditional register credits on the Tachyon source.
 // A new supplier requires a terms and attribution review before installation.
 const registers: Record<string, RegExp> = {
@@ -338,9 +346,7 @@ export async function changeTachyon(
               s !== "OpenStreetMap (ODbL) via a Photon dump" && !registers[index.code]?.test(s),
           )
         )
-          throw Error(
-            `Unrecognized Tachyon sources for ${index.name}. Build from a Photon dump instead.`,
-          );
+          throw new UnrecognizedTachyonSources(index.name);
         chmodSync(path, 0o644);
       }
       // A local build may have been published while the downloads ran. Check
