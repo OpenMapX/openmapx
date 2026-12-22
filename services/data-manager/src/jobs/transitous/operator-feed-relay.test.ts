@@ -162,7 +162,13 @@ describe("OperatorFeedRelayStore", () => {
     expect(destination && existsSync(destination)).toBe(false);
   });
 
-  it("passes the fixed 512 MiB cap, exact-origin policy, and abort signal to safe-download", async () => {
+  it("rejects overrides above the national archive limit", () => {
+    expect(() => new OperatorFeedRelayStore({ maxBytes: 768 * 1024 * 1024 + 1 })).toThrow(
+      /hard maximum/,
+    );
+  });
+
+  it("passes the fixed 768 MiB cap, exact-origin policy, and abort signal to safe-download", async () => {
     let optionsSeen: SafeDownloadOptions | undefined;
     const relay = new OperatorFeedRelayStore({
       download: async (options) => {
@@ -180,7 +186,7 @@ describe("OperatorFeedRelayStore", () => {
     const payload = await relay.consume({ handle: registration.handle, runId: "run-a" });
 
     expect(optionsSeen).toMatchObject({
-      maxBytes: 512 * 1024 * 1024,
+      maxBytes: 768 * 1024 * 1024,
       credentialPolicy: "same-origin",
       allowedContentTypes: [],
     });

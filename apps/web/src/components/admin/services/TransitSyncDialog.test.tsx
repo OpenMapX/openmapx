@@ -20,7 +20,7 @@ const policy = {
   acquisition: "mirror",
   artifactOrigins: ["https://api.transitous.org"],
   originDownloadsRequired: false,
-  hostedRuntimeFallbackAllowed: true,
+  hostedRuntimeFallbackAllowed: false,
   gbfsSelection: "explicit-countries",
   maxFeedCount: 500,
   resourceEnvelope: {

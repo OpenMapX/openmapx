@@ -33,6 +33,8 @@ For a local service, follow its setup section below and check its response. For 
 3. In **Geocoding → Configuration → Provider order**, add your primary from **Available** and move it to the top. A saved order overrides automatic selection. For a host-managed local chain, set `INTEGRATION_GEOCODING_PROVIDER_ORDER=geocoding-photon,geocoding-nominatim` and apply the API environment.
 4. Type a known street name inside your coverage and check the credits under the suggestions. Select a result and check its position. Test a point on the map for reverse lookup.
 
+The same order applies to address searches and reverse lookups. With Tachyon first and geors second, either can supply an address. If Tachyon is cooling down after an outage, geors can still answer. A miss from geors alone cannot establish that the address is absent from both indexes.
+
 Only managed engines can follow a local primary. A remote primary receives the request alone. An empty answer or unknown coverage never sends a query to a hosted backup. You can explicitly allow [hosted Photon during an outage](#hosted-search). If the primary is missing, check its configuration and the service selection. An unavailable search responds with HTTP 503 and `GEOCODING_UNAVAILABLE`. A successful search can return no matches.
 
 For reverse lookup, test one point inside and one outside the area you imported. Managed Nominatim and Pelias can serve a different region from the latest download. OpenMapX asks the selected local index even if the point lies outside that download. A miss can lead to another selected local geocoder. It cannot establish a geographic reason to send coordinates to a hosted service. A location hint for text search affects ranking only. Retain the previous index until you have verified its replacement.
@@ -118,7 +120,7 @@ openmapx data tachyon status
 
 You can name several country codes in one command. OpenMapX updates only the files you select and keeps your other indexes.
 
-**Check the selection before downloading.** A bare `download` on an empty installation selects the full catalogue. With existing indexes, it refreshes the installed files. Use `download planet` for a deliberate worldwide installation, including newly published countries. Allow about **11 GB** for the initial transfer and **40 GB of SSD space** for live files, a rollback copy and a staged refresh. Check the current estimate with `--dry-run`.
+**Check the selection before downloading.** A bare `download` on an empty installation selects the full catalogue. With existing indexes, it refreshes the installed files. Use `download planet` only if you intend to install every index, including newly published countries. A single index with unrecognized sources blocks the entire installation or refresh. To isolate failures, install your main country and `world` first, then add other country codes in separate batches. Allow about **11 GB** for the initial transfer and **40 GB of SSD space** for live files, a rollback copy and a staged refresh. Check the current estimate with `--dry-run`.
 
 The CLI contacts GitHub Container Registry directly for [Tachyon's prebuilt files](https://github.com/marselnenaj/tachyon/blob/v0.2.10/docs/pipeline.md). GitHub receives the download requests, including which indexes you fetch. Neither GitHub nor GraphHopper receives searches through this download process. The CLI checks each file's size and SHA-256 against the publisher's catalogue, then checks the format, country, data date and sources before installing any downloads.
 

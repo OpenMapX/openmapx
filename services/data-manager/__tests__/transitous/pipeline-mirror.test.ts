@@ -277,7 +277,7 @@ describe("mirror-mode pipeline", () => {
     expect(remoteDownloads).toHaveLength(1);
     expect(remoteDownloads[0]).toMatchObject({
       url: new URL("https://operator.example/feed.zip"),
-      maxBytes: 512 * 1024 * 1024,
+      maxBytes: 768 * 1024 * 1024,
       credentialPolicy: "none",
     });
     expect(endRun).toHaveBeenCalledWith("run-operator-relay");

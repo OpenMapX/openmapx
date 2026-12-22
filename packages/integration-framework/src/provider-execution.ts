@@ -278,7 +278,8 @@ export async function runWithProviderHealth<T>(
     if (admit) await admit();
     return call();
   }
-  if (!(await health.isHealthy(id))) throw new Error(`Provider ${id} is cooling down`);
+  if (!(await health.isHealthy(id)))
+    throw new ProviderDeclinedError("unavailable", `Provider ${id} is cooling down`);
   const probe = health.heldProbe?.(id);
   let start: number | undefined;
   try {

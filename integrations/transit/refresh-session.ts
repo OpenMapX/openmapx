@@ -7,6 +7,7 @@ import {
 } from "@openmapx/integration-framework";
 import type { TransitTripResolveRequest, TripItinerary } from "@openmapx/mobility-core/transit";
 import type { PlannedTrip, TransitOrchestrator, TransitPlanner } from "./orchestrator.js";
+import { transitProviderSources } from "./provider-sources.js";
 import { createRefreshReplay } from "./refresh-replay.js";
 import { signRefreshHandle, verifyRefreshHandle } from "./refresh-token.js";
 import { envelope } from "./route-helpers.js";
@@ -154,22 +155,23 @@ export function createRefreshSession(
     planner: Partial<TransitPlanner> | undefined,
     tripIds: readonly string[] = [],
   ): string[] {
-    const matching = new Set(
-      collectOrderedProviders<TransitProvider>(ctx, "transit")
-        .filter(({ integrationId, provider: p }) =>
-          planner
-            ? p.id === planner.providerId &&
-              (planner.integrationId === undefined || integrationId === planner.integrationId)
-            : tripIds.some((id) => id.startsWith(p.prefix)),
-        )
-        .map((entry) => entry.integrationId),
-    );
     const manifests = new Map(
       ctx.getIntegrationsByDomain("transit").map((integration) => [integration.id, integration]),
     );
-    return [...matching].flatMap((id) =>
-      (manifests.get(id)?.manifest.dataSources ?? []).map((source) => source.sourceId),
-    );
+    const ids = new Set<string>();
+    for (const { integrationId, provider } of collectOrderedProviders<TransitProvider>(
+      ctx,
+      "transit",
+    )) {
+      const match = planner
+        ? provider.id === planner.providerId &&
+          (planner.integrationId === undefined || integrationId === planner.integrationId)
+        : tripIds.some((id) => id.startsWith(provider.prefix));
+      if (!match) continue;
+      const sources = manifests.get(integrationId)?.manifest.dataSources ?? [];
+      for (const id of transitProviderSources(integrationId, provider.id, sources)) ids.add(id);
+    }
+    return [...ids];
   }
 
   async function refreshReference(state: ReferenceRefreshState) {

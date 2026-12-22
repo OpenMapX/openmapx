@@ -174,16 +174,22 @@ export function applyFeedOverlay(feeds: FeedFile[], overlay: FeedOverlay): FeedO
   let applied = 0;
   const unmatched: FeedOverlayPatch[] = [];
   for (const patch of overlay.patches) {
-    const source = feeds
-      .flatMap((feed) => (feed.sources ?? []).map((candidate) => ({ feed, candidate })))
-      .find(
-        ({ feed, candidate }) => catalogIdentity(feed, candidate) === patch.sourceId,
-      )?.candidate;
-    if (!source) {
+    // A schedule can have multiple realtime companions with the same
+    // canonical ID. Leaving one behind can invalidate the generated config.
+    // Enabling the timetable must not opt in an upstream-disabled companion.
+    const matches = feeds.flatMap((feed) =>
+      (feed.sources ?? []).filter(
+        (candidate) => catalogIdentity(feed, candidate) === patch.sourceId,
+      ),
+    );
+    if (!matches.length) {
       unmatched.push(patch);
       continue;
     }
-    source.skip = patch.skip;
+    for (const source of matches) {
+      source.skip = patch.skip;
+      if (!patch.skip) break;
+    }
     applied++;
   }
   feeds.sort((a, b) => a.region.localeCompare(b.region));

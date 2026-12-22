@@ -136,12 +136,18 @@ function harness(
   const route = ctx.registered.routes.find((r) => r.path === "/geocode/reverse");
   if (!route) throw new Error("Missing reverse route");
   const header = vi.fn();
+  const errorSend = vi.fn();
   const reverse = async (lat: number, lng: number) => {
     const send = vi.fn();
     await route.handler(routeRequest({ query: { lat: String(lat), lng: String(lng) } }), {
       send,
       header,
-      status: vi.fn(),
+      status: (code) => ({
+        send: (value) => {
+          errorSend(code, value);
+          send(value);
+        },
+      }),
       type: vi.fn(),
     });
     return send.mock.calls[0]?.[0];
@@ -153,6 +159,7 @@ function harness(
     excluded,
     order,
     reverse,
+    errorSend,
     cache,
     header,
     provider: getGeocodingProvider(ctx),
@@ -303,9 +310,13 @@ describe.each(adapters)("managed $name", (adapter) => {
   });
 
   it("stops after an upstream failure inside the extract", async () => {
-    const { reverse, local } = harness(adapter);
+    const { reverse, local, errorSend } = harness(adapter);
     local.mockResolvedValueOnce(Response.json({}, { status: 503 }));
     expect(await reverse(...berlin)).toMatchObject({ code: "GEOCODING_UNAVAILABLE" });
+    expect(errorSend).toHaveBeenCalledWith(
+      503,
+      expect.objectContaining({ code: "GEOCODING_UNAVAILABLE" }),
+    );
   });
 
   it("does not mistake an error in a successful HTTP response for a miss", async () => {

@@ -871,3 +871,33 @@ describe("hosted transit adapters with discovery rectangles", () => {
     expect(nearby).toHaveBeenCalledOnce();
   });
 });
+
+it("keeps local MOTIS available when hosted Transitous is forbidden", async () => {
+  const planner = (id: string) =>
+    makeProvider({
+      id,
+      capabilities: { ...makeProvider({}).capabilities, planning: true },
+    });
+  const local = planner("transit-motis-local");
+  const hosted = planner("transit-motis-transitous");
+  const unknown = planner("unclassified");
+  const providers = [local, hosted, unknown];
+  const ctx = makeCtx(providers, { isHealthy: async () => true });
+  const denied = new Set(["transitous"]);
+  Object.assign(ctx, {
+    getDisallowedSourceIds: async () => denied,
+    getIntegrationsByDomain: () => [
+      {
+        id: "transit-motis",
+        manifest: { dataSources: [{ sourceId: "motis" }, { sourceId: "transitous" }] },
+        providers: new Map([["transit", providers]]),
+      },
+    ],
+  });
+  const orchestrator = createTransitOrchestrator(ctx);
+  expect(await orchestrator.planningProviders()).toEqual([local]);
+  denied.add("motis");
+  expect(await orchestrator.planningProviders()).toEqual([]);
+  denied.delete("transitous");
+  expect(await orchestrator.planningProviders()).toEqual([hosted]);
+});

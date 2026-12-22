@@ -72,6 +72,29 @@ describe("geocoding orchestrator served-provider tagging", () => {
     await expect(geocoder.reverseGeocode(52, 13)).rejects.toThrow("cooling down");
   });
 
+  it("uses the next selected local engine while the primary is cooling down", async () => {
+    const order = ["geocoding-pelias", "geocoding-photon"];
+    const ctx = ctxWith(
+      [
+        ["geocoding-pelias", provider([result("unused")])],
+        ["geocoding-photon", provider([result("local")])],
+      ],
+      order,
+    );
+    const geocoder = getGeocodingProvider({
+      ...ctx,
+      providerHealth: {
+        isHealthy: async (id) => id !== "geocoding-pelias",
+        recordSuccess: vi.fn(),
+        recordFailure: vi.fn(),
+        getSnapshot: vi.fn(),
+      },
+    });
+    expect(await geocoder.geocode("Berlin")).toMatchObject([{ id: "local" }]);
+    expect(await geocoder.autocomplete("Berlin")).toMatchObject([{ id: "local" }]);
+    expect(await geocoder.reverseGeocode(52, 13)).toMatchObject({ provider: "geocoding-photon" });
+  });
+
   it("tags single-provider results with the serving integration id", async () => {
     const ctx = ctxWith([["geocoding-maptiler", provider([result("a")])]]);
     const results = await getGeocodingProvider(ctx).geocode("q");

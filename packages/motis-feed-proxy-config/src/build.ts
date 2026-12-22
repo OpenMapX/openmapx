@@ -466,6 +466,20 @@ export function renderFeedProxyNginxConfig(
   const headerComment = options.headerComment ?? DEFAULT_HEADER_COMMENT;
   const resolver = options.resolver ?? DEFAULT_RESOLVER;
   const entries = sortedEntries(vars);
+  // Static-only timetables have no locations defining the redirect map
+  // variables. nginx rejects those maps even if no request would use them.
+  if (!entries.length) {
+    return [
+      headerComment,
+      "server {",
+      "  listen 80;",
+      "  server_name _;",
+      "  location = /healthz { return 200 'ok'; }",
+      "  location / { return 404; }",
+      "}",
+      "",
+    ].join("\n");
+  }
   const lines = [
     headerComment,
     "proxy_cache_path /var/cache/nginx/feed-proxy max_size=10g keys_zone=feed-proxy:10m inactive=1h;",

@@ -45,7 +45,7 @@ describe("buildFeedProxyConfig", () => {
     );
   });
 
-  it("writes a header-only config when there are no feeds", async () => {
+  it("serves health only without undefined redirect variables when there are no feeds", async () => {
     const outputPath = join(workDir, "feed-proxy.conf");
     const result = await buildFeedProxyConfig({
       varsJson: {},
@@ -57,6 +57,9 @@ describe("buildFeedProxyConfig", () => {
     expect(written).toContain("server {");
     expect(written).toContain("location = /healthz");
     expect(written).not.toContain("/feed/");
+    expect(written).toContain("location / { return 404; }");
+    expect(written).not.toContain("proxy_pass");
+    expect(written).not.toContain("$original_authority");
   });
 
   it("rejects malformed and non-http(s) upstream URLs", async () => {
