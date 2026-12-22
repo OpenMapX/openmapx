@@ -59,9 +59,10 @@ export const mapConfigRoute: FastifyPluginAsync = async (app) => {
           200: {
             type: "object",
             additionalProperties: false,
-            required: ["revision", "expiresAt"],
+            required: ["revision", "checkedAt", "expiresAt"],
             properties: {
               revision: { type: "string", nullable: true },
+              checkedAt: { type: "integer" },
               expiresAt: { type: "integer" },
             },
           },
@@ -73,6 +74,7 @@ export const mapConfigRoute: FastifyPluginAsync = async (app) => {
       const approved = await fallbackFor(settings, serviceUrl("tileserver"), request.signal);
       return reply.header("Cache-Control", "no-store").send({
         revision: approved?.fallbackRevision ?? null,
+        checkedAt: Date.now(),
         expiresAt: approved?.fallbackExpiresAt ?? 0,
       });
     },

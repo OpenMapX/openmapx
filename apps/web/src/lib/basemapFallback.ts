@@ -126,6 +126,7 @@ function hostedTemplate(
     const active = () => !lifetime.aborted && batch.some((item) => !item.signal.aborted);
     if (!active()) return false;
     const signal = AbortSignal.any([lifetime, AbortSignal.timeout(5000)]);
+    const started = performance.now();
     const response = await fetch(`${env.apiUrl}/api/map-config/revision`, {
       cache: "no-store",
       redirect: "error",
@@ -137,8 +138,11 @@ function hostedTemplate(
       active() &&
       !signal.aborted &&
       proof?.revision === fallback.revision &&
+      Number.isSafeInteger(proof.checkedAt) &&
+      proof.checkedAt > 0 &&
       Number.isSafeInteger(proof.expiresAt) &&
-      proof.expiresAt > Date.now()
+      // Both timestamps use the API's clock. Deduct the entire round trip.
+      proof.expiresAt - proof.checkedAt > performance.now() - started
     );
   }
   async function dispatch() {

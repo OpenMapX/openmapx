@@ -21,7 +21,7 @@ import {
   scalarQueries,
 } from "@openmapx/integration-framework";
 import type { DirectionsResult } from "@openmapx/provider-kit/routing";
-import { prepareRoutingCoverage } from "./active-coverage.js";
+import { managedValhallaEndpoint, prepareRoutingCoverage } from "./active-coverage.js";
 import {
   applyClosureExclusions,
   hashKey,
@@ -460,9 +460,12 @@ export function setup(ctx: HostIntegrationContext): void {
           waypoints,
           travelMode,
           routingOptions,
-          getRoutingProviders(travelMode, { requireTimeAware, directions: true }).map(
-            ({ integrationId, provider, hostedMode }) => [integrationId, provider.id, hostedMode],
-          ),
+          getRoutingProviders(travelMode, { requireTimeAware, directions: true }).map((entry) => [
+            entry.integrationId,
+            entry.provider.id,
+            entry.hostedMode,
+            managedValhallaEndpoint(entry),
+          ]),
         ]);
       const coverage = await prepareRoutingCoverage(
         hosted?.hostedMode === "primary" ? [] : locals,
@@ -476,6 +479,14 @@ export function setup(ctx: HostIntegrationContext): void {
         conditionResponse || !!hosted,
         closureRefTime,
       );
+      // Local and hosted Valhalla share an integration ID. Track the reason
+      // for each answer separately, including replans that may be discarded.
+      const graphDependent = new WeakSet<DirectionsResult>();
+      const capture = (raw: DirectionsResult, served: ResolvedProvider, geographic = false) => {
+        const result = captureRoutingResult(raw, served);
+        if (served.observation || geographic) graphDependent.add(result);
+        return result;
+      };
       const planWith = async (chain: typeof resolvedChain, options: RoutingOptions) => {
         let lastErr: unknown;
         let outage = chain.length > 0 && chain.length === locals.length;
@@ -492,7 +503,7 @@ export function setup(ctx: HostIntegrationContext): void {
             signal,
           } as RoutingOptions);
           await beforeDispatch(signal);
-          return captureRoutingResult(result, hosted);
+          return capture(result, hosted, geographic);
         };
         if (mode === "primary") return callHosted();
         let partial: DirectionsResult | undefined;
@@ -515,11 +526,11 @@ export function setup(ctx: HostIntegrationContext): void {
             );
             signal.throwIfAborted();
             if (resolved.partial) {
-              partial ??= captureRoutingResult(r, resolved);
+              partial ??= capture(r, resolved);
               outage = false;
               continue;
             }
-            return captureRoutingResult(r, resolved);
+            return capture(r, resolved);
           } catch (err) {
             ctx.metricsRecorder?.recordProviderCall(
               { providerId: resolved.integrationId, method: "getRoute", outcome: "error" },
@@ -590,9 +601,7 @@ export function setup(ctx: HostIntegrationContext): void {
             result.roadConditionImpact,
             planned.outcome,
           );
-        // Hosted and local Valhalla share an integration ID. Verify the
-        // observed graph at delivery even for a complete local result.
-        if (coverage.observed || hosted) await coverage.check(signal, coverage.observed);
+        if (coverage.observed || hosted) await coverage.check(signal, graphDependent.has(result));
         reply.header("Cache-Control", "no-store");
         recordRoutingRequest(ctx, {
           providerId: result.provider ?? "unknown",

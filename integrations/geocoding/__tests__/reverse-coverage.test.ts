@@ -1,5 +1,8 @@
 import type { CoveragePolygon } from "@openmapx/core/coverage";
-import { setOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
+import {
+  getOsmQueryEngineState,
+  setOsmQueryEngineState,
+} from "@openmapx/core/utils/osm-query-state";
 import {
   type HostIntegrationContext,
   integrationManifestSchema,
@@ -63,7 +66,11 @@ const adapters = [
   { name: "pelias", register: pelias, manifest: peliasManifest, empty: { features: [] } },
 ];
 
-function harness(adapter: (typeof adapters)[number], managed = true) {
+function harness(
+  adapter: (typeof adapters)[number],
+  managed = true,
+  cache = createFencedMemoryCache(),
+) {
   coverage(germany);
   const local = vi.fn(async () => Response.json(adapter.empty));
   vi.stubGlobal("fetch", local);
@@ -110,11 +117,12 @@ function harness(adapter: (typeof adapters)[number], managed = true) {
     },
   );
   const order = integrations.map((i) => i.id);
-  const cache = createFencedMemoryCache();
   const ctx = createMockIntegrationContext({
     providerOrder: { geocoding: order },
     cache,
   });
+  const excluded = new Set<string>();
+  ctx.getDisallowedIntegrationIds = async () => excluded;
   ctx.getIntegrationsByDomain = () =>
     integrations as unknown as ReturnType<HostIntegrationContext["getIntegrationsByDomain"]>;
   const health = {
@@ -142,6 +150,7 @@ function harness(adapter: (typeof adapters)[number], managed = true) {
     health,
     local,
     hosted,
+    excluded,
     order,
     reverse,
     cache,
@@ -151,6 +160,11 @@ function harness(adapter: (typeof adapters)[number], managed = true) {
 }
 
 describe.each(adapters)("managed $name", (adapter) => {
+  const match =
+    adapter.name === "nominatim"
+      ? { address: { city: "Berlin" } }
+      : { features: [{ properties: { label: "Berlin", locality: "Berlin" } }] };
+
   it("asks the managed index even when a downloaded boundary excludes Tokyo", async () => {
     const { reverse, local, hosted, order, health } = harness(adapter);
     expect(await reverse(...tokyo)).toBeNull();
@@ -235,18 +249,57 @@ describe.each(adapters)("managed $name", (adapter) => {
     expect(hosted.calls).toHaveLength(1);
   });
 
-  it("credits the local geocoder for a covered match", async () => {
-    const { reverse, local, hosted } = harness(adapter);
-    const match =
-      adapter.name === "nominatim"
-        ? { address: { city: "Berlin" } }
-        : { features: [{ properties: { label: "Berlin", locality: "Berlin" } }] };
+  it("reuses a credited local match only at the exact point and under the same permission", async () => {
+    const { reverse, local, hosted, cache } = harness(adapter);
     local.mockResolvedValueOnce(Response.json(match));
-    expect(await reverse(...berlin)).toMatchObject({
+    const result = await reverse(...berlin);
+    expect(result).toMatchObject({
       provider: adapter.manifest.id,
       city: "Berlin",
     });
+    expect(await reverse(...berlin)).toEqual(result);
+    expect(local).toHaveBeenCalledOnce();
+    expect(await reverse(52.52001, 13.4)).toBeNull();
+    expect(await reverse(52.52001, 13.4)).toBeNull();
+    expect(local).toHaveBeenCalledTimes(3);
+    expect(cache.values.size).toBe(1);
+    setOsmQueryEngineState({ ...getOsmQueryEngineState(), policyRevision: () => "changed" });
+    expect(await reverse(...berlin)).toBeNull();
+    expect(local).toHaveBeenCalledTimes(4);
     expect(hosted.calls).toHaveLength(0);
+  });
+
+  it("cannot reuse a managed address after the provider is blocked or reloaded", async () => {
+    const { reverse, local, excluded, cache } = harness(adapter);
+    local.mockResolvedValueOnce(Response.json(match));
+    expect(await reverse(...berlin)).toMatchObject({ city: "Berlin" });
+    excluded.add(adapter.manifest.id);
+    expect(await reverse(...berlin)).toMatchObject({ code: "GEOCODING_UNAVAILABLE" });
+    const reloaded = harness(adapter, true, cache);
+    expect(await reloaded.reverse(...berlin)).toBeNull();
+    expect(reloaded.local).toHaveBeenCalledOnce();
+  });
+
+  it("queries the local index directly while the service selection is unverified", async () => {
+    const { reverse, local, cache } = harness(adapter);
+    local.mockResolvedValueOnce(Response.json(match));
+    expect(await reverse(...berlin)).toMatchObject({ city: "Berlin" });
+    setOsmQueryEngineState({ ...getOsmQueryEngineState(), selectionVerified: false });
+    expect(await reverse(...berlin)).toBeNull();
+    local.mockResolvedValueOnce(Response.json(match));
+    expect(await reverse(52.521, 13.4)).toMatchObject({ city: "Berlin" });
+    expect(cache.values.size).toBe(1);
+    expect(local).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not store a reverse lookup after permission changes during acquisition", async () => {
+    const { reverse, local, cache } = harness(adapter);
+    local.mockImplementationOnce(async () => {
+      setOsmQueryEngineState({ ...getOsmQueryEngineState(), policyRevision: () => "changed" });
+      return Response.json(match);
+    });
+    expect(await reverse(...berlin)).toMatchObject({ code: "GEOCODING_UNAVAILABLE" });
+    expect(cache.values.size).toBe(0);
   });
 
   it("stops after an upstream failure inside the extract", async () => {

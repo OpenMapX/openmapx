@@ -154932,6 +154932,7 @@
                   "additionalProperties": false,
                   "required": [
                     "revision",
+                    "checkedAt",
                     "expiresAt"
                   ],
                   "properties": {
@@ -154940,6 +154941,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "checkedAt": {
+                      "type": "integer"
                     },
                     "expiresAt": {
                       "type": "integer"

@@ -78,7 +78,8 @@ describe("regional basemap tile selection", () => {
 });
 
 const revision = "/api/map-config/revision";
-const proof = { revision: "b".repeat(64), expiresAt: Date.now() + 60_000 };
+const checkedAt = Date.now();
+const proof = { revision: "b".repeat(64), checkedAt, expiresAt: checkedAt + 60_000 };
 const local = "/tiles/data/openmapx.json";
 const ofm = "https://tiles.openfreemap.org/planet";
 const proxy = "/api/maptiler/tiles/v3-openmaptiles/tiles.json";
@@ -133,9 +134,36 @@ function setup(provider: "maptiler" | "openfreemap" = "openfreemap") {
   vi.stubGlobal("fetch", fetchMock);
   return { fallback, scheme, tile, candidate, fetchMock, cleanup, removeProtocol };
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("online basemap protocol", () => {
+  it.each([-5, 5])("uses server expiry with a device clock skew of %i minutes", async (skew) => {
+    vi.spyOn(Date, "now").mockReturnValue(checkedAt + skew * 60_000);
+    const { tile, fetchMock } = setup();
+    await tile(tokyo);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      revision,
+      ofm,
+      revision,
+      `${ofm}/8/227/100.pbf`,
+    ]);
+    fetchMock.mockResolvedValueOnce(Response.json({ ...proof, expiresAt: checkedAt }));
+    expect((await tile(tokyo)).data).toEqual(new ArrayBuffer(0));
+    expect(fetchMock.mock.calls.slice(4).map(([url]) => url)).toEqual([revision]);
+  });
+  it("rejects a proof that expires while the response is pending", async () => {
+    const { tile, fetchMock } = setup();
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    fetchMock.mockImplementationOnce(async () => {
+      now.mockReturnValue(61_000);
+      return Response.json(proof);
+    });
+    expect((await tile(tokyo)).data).toEqual(new ArrayBuffer(0));
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([revision]);
+  });
   it("loads each TileJSON lazily, fetches one payload per tile and unregisters", async () => {
     const { tile, fetchMock, cleanup, removeProtocol, scheme } = setup();
     await Promise.all([tile(berlin), tile({ ...berlin, x: 138 })]);

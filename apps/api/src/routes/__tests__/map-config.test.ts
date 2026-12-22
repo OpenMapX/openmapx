@@ -143,18 +143,22 @@ describe("public map configuration", () => {
     state.datasets = { basemap: false, streetDetail: true };
     expect((await request()).json().onlineVectors).toBe(false);
   });
-  it("serves only an opaque no-store revision and expiry, withdrawn with permission or generation", async () => {
+  it("serves an opaque no-store revision and server-relative expiry, withdrawn with permission or generation", async () => {
     state.rows = [...approved, { key: "basemap.hostedFallback", value: true }];
     await localExtract();
     const probe = loaded();
     const config = (await request()).json();
+    const started = Date.now();
     const revision = await request("/map-config/revision");
     expect(revision.statusCode).toBe(200);
     expect(revision.headers["cache-control"]).toBe("no-store");
     expect(revision.json()).toEqual({
       revision: config.fallbackRevision,
+      checkedAt: expect.any(Number),
       expiresAt: expect.any(Number),
     });
+    expect(revision.json().checkedAt).toBeGreaterThanOrEqual(started);
+    expect(revision.json().checkedAt).toBeLessThan(revision.json().expiresAt);
     expect(config.fallbackRevision).toMatch(/^[a-f0-9]{64}$/);
     expect(revision.body).not.toContain("first");
     const current = await probe.mock.results[0]?.value;

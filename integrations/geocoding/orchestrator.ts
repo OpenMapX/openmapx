@@ -205,7 +205,7 @@ export function prepareReverseLookup(
   let failed = false;
   const chain = selectedChain(ctx, request);
   return {
-    coverageKey: chain.some(({ provider }) => provider.reverseGeocodeInExtract) ? null : "",
+    managedIndex: chain.some(({ provider }) => provider.reverseGeocodeInExtract),
     async run() {
       for (const { provider, integrationId } of chain) {
         if (excluded?.has(integrationId)) throw new Error("Geocoder blocked");

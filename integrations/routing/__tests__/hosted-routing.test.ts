@@ -1,4 +1,7 @@
-import { setOsmQueryEngineState } from "@openmapx/core/utils/osm-query-state";
+import {
+  getOsmQueryEngineState,
+  setOsmQueryEngineState,
+} from "@openmapx/core/utils/osm-query-state";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   createDirectionsResult,
@@ -178,6 +181,47 @@ it("an applicable unconfirmed OSRM still receives the request locally", async ()
   await request("2,2;3,3");
   expect(calls).toEqual(["local"]);
 });
+it("delivers an OSRM answer when the previously observed Valhalla goes down", async () => {
+  const { request, hosted, local, confirm } = managed("coverage", true);
+  local.mockRejectedValueOnce(new DOMException("deadline", "TimeoutError"));
+  confirm.mockResolvedValue(false);
+  const reply = await request("0.2,0.2;0.4,0.4");
+  expect(reply.code).toBe(200);
+  expect(reply.body).toMatchObject({ provider: "routing-osrm" });
+  expect(hosted).not.toHaveBeenCalled();
+});
+it.each(["outage", "coverage-and-outage"])(
+  "delivers an approved %s answer when the failed graph cannot be probed",
+  async (mode) => {
+    const { request, hosted, local, confirm } = managed(mode);
+    local.mockRejectedValueOnce(Object.assign(Error("down"), { status: 503 }));
+    confirm.mockResolvedValue(false);
+    const reply = await request("0.2,0.2;0.4,0.4");
+    expect(reply.code).toBe(200);
+    expect(hosted).toHaveBeenCalledOnce();
+  },
+);
+it("keeps a confirmed graph across a refresh of the staged inventory", async () => {
+  const { request, local, confirm } = managed("coverage");
+  local.mockImplementationOnce(async () => {
+    setOsmQueryEngineState({ ...getOsmQueryEngineState(), extractCoverage: [area] });
+    return createDirectionsResult();
+  });
+  expect((await request("0.2,0.2;0.4,0.4")).code).toBe(200);
+  expect(confirm).toHaveBeenCalledOnce();
+});
+it.each([{ selectionVerified: false }, { policyRevision: () => "changed" }])(
+  "blocks a transfer if a refresh changes selection or permission (%o)",
+  async (change) => {
+    const { request, local, hosted } = managed("coverage");
+    local.mockImplementationOnce(async () => {
+      setOsmQueryEngineState({ ...getOsmQueryEngineState(), ...change });
+      return createDirectionsResult();
+    });
+    expect((await request("0.2,0.2;2,2")).code).not.toBe(200);
+    expect(hosted).not.toHaveBeenCalled();
+  },
+);
 it.each(["0.2,0.2;2,2", "0.2,0.2;0.4,0.4"])(
   "does not deliver a stale local answer or dispatch after activation during %s",
   async (points) => {

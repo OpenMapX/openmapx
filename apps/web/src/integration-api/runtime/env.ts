@@ -90,10 +90,11 @@ export function buildClientEnv(
     mapStyleUrl: hosted ? "" : "/tiles",
     tilesUrl,
     basemapProvider: hosted ? "openfreemap" : "selfhosted",
+    // This snapshot only selects tiles. The uncached revision check supplies
+    // a fresh expiry in the API's clock before each hosted request group.
     ...(fallbackCoverage?.length &&
     mapConfig?.fallbackRevision &&
-    mapConfig.fallbackExpiresAt &&
-    mapConfig.fallbackExpiresAt > Date.now()
+    (mapConfig.fallbackExpiresAt ?? 0) > 0
       ? {
           basemapFallback: {
             provider: "openfreemap",
