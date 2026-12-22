@@ -202,7 +202,6 @@ export class GlobeSkyLayer implements CustomLayerInterface {
     const galaxy = this.bindTexture(gl, this.milkyWay, MILKY_WAY_UNIT);
     const lights = wantsLights ? this.bindTexture(gl, this.nightLights, NIGHT_LIGHTS_UNIT) : 0;
     if (!wantsLights) this.unbindTexture(gl, NIGHT_LIGHTS_UNIT);
-    if ((galaxy > 0 && galaxy < 1) || (lights > 0 && lights < 1)) repaint();
     this.report({ milkyWay: galaxy > 0 && space > 0, nightLights: lights > 0 && surface > 0 });
 
     // Keep MapLibre's depth test: opaque fills of the layers above are drawn
@@ -284,7 +283,13 @@ export class GlobeSkyLayer implements CustomLayerInterface {
 
   /** The texture's fade-in, or 0 with the unit cleared while it is not ready. */
   private bindTexture(gl: WebGL2RenderingContext, texture: GlobeTexture, unit: number): number {
-    if (texture.bind(gl, unit)) return texture.blend;
+    if (texture.bind(gl, unit)) {
+      // The upload frame may have exactly zero opacity. An idle globe
+      // still needs another frame to start the fade and show its credit.
+      const blend = texture.blend;
+      if (blend < 1) this.map?.triggerRepaint();
+      return blend;
+    }
     this.unbindTexture(gl, unit);
     return 0;
   }
