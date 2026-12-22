@@ -96,21 +96,6 @@ const transitPaths: Record<string, readonly string[]> = {
   "car-sharing": ["/api/v1/rentals"],
   "scooter-sharing": ["/api/v1/rentals"],
 };
-const productOrigins: Record<string, readonly string[]> = {
-  openweathermap: ["api.openweathermap.org", "tile.openweathermap.org"],
-  "bright-sky": ["api.brightsky.dev"],
-  mangrove: ["api.mangrove.reviews"],
-  liteapi: ["api.liteapi.travel"],
-  rainviewer: ["api.rainviewer.com", "tilecache.rainviewer.com"],
-  "nasa-gibs": ["gibs.earthdata.nasa.gov"],
-  flickr: ["www.flickr.com", "api.flickr.com"],
-  panoramax: ["api.panoramax.xyz", "panoramax.openstreetmap.fr"],
-  wikimedia: ["commons.wikimedia.org"],
-  "wikimedia-commons": ["commons.wikimedia.org"],
-  wikidata: ["www.wikidata.org", "query.wikidata.org"],
-  mapillary: ["graph.mapillary.com", "tiles.mapillary.com"],
-  tomtom: ["api.tomtom.com"],
-};
 const synced = new WeakMap<object, string>();
 const completed = new WeakMap<object, string>();
 export function remoteCatalogueCurrent(owner: object, identity: string) {
@@ -233,18 +218,6 @@ export function allowProviderRequest(
   if (url.protocol !== "https:" || url.port || url.hostname !== host) return false;
   // Link destinations, local data credits and unknown origins do not authorize
   // a server lookup. Shared API hosts need an explicit product mapping.
-  if (
-    id === "hotels" &&
-    !(host === "api.liteapi.travel" && url.pathname.startsWith("/v3.0/")) &&
-    !(host === "www.wikidata.org" && /^\/wiki\/Special:EntityData\/Q\d+\.json$/.test(url.pathname))
-  )
-    return false;
-  if (
-    host === "tiles.mapillary.com" &&
-    (id !== "street-level-imagery-mapillary" ||
-      !/^\/maps\/vtp\/mly1_public\/2\/\d+\/\d+\/\d+$/.test(url.pathname))
-  )
-    return false;
   const known = sources.filter((ds) => {
     if (localOrLink({ id }, ds)) return false;
     if (feedDefinition(ds.sourceId)) return !!matchFeed(id, ds.sourceId, url, request);
@@ -255,13 +228,14 @@ export function allowProviderRequest(
         ((read && url.pathname === "/reviews") ||
           (request.method === "PUT" && /^\/submit\/[^/]+$/.test(url.pathname)))
       );
-    const reviewed = Object.hasOwn(productOrigins, ds.sourceId)
-      ? productOrigins[ds.sourceId]
-      : undefined;
-    return reviewed
-      ? reviewed.includes(host) &&
-          (read || (id === "hotels" && ds.sourceId === "liteapi" && request.method === "POST"))
-      : read && reviewedRead(id, ds.sourceId, url);
+    if (ds.sourceId === "liteapi")
+      return (
+        id === "hotels" &&
+        host === "api.liteapi.travel" &&
+        ((read && url.pathname === "/v3.0/data/hotels") ||
+          (request.method === "POST" && url.pathname === "/v3.0/hotels/rates"))
+      );
+    return read && reviewedRead(id, ds.sourceId, url);
   });
   return (
     known.length > 0 &&

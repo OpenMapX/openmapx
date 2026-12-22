@@ -81,6 +81,44 @@ it("reports effective feed permission separately from a saved approval", async (
   }
 });
 
+it("keeps an unconfigured account inactive in both Admin and the transport", async () => {
+  const owner = {
+    id: "photos-flickr",
+    enabled: true,
+    config: { apiKey: "" },
+    manifest: { dataSources: [{ sourceId: "flickr", commercialUse: "yes" }] },
+  };
+  getAllIntegrationsMock.mockReturnValue([owner]);
+  const { bindProviderAccess } = await import("../data-use-policy");
+  const { allowProviderRequest } = await import("../provider-access");
+  const unbind = bindProviderAccess();
+  try {
+    for (const key of ["", "fixture-key"]) {
+      owner.config.apiKey = key;
+      const values = {
+        "dataUse.approvedSources": providerSettingsPreview({}).choices[0]?.code,
+        "dataUse.localQueriesOnly": false,
+      };
+      dbRowsMock.mockReturnValue(Object.entries(values).map(([key, value]) => ({ key, value })));
+      await refreshDataUsePolicy();
+      const preview = providerSettingsPreview(values);
+      const request = (path: string) =>
+        allowProviderRequest(
+          owner.id,
+          new URL("https://api.flickr.com" + path),
+          owner.manifest.dataSources,
+          false,
+        );
+      expect(preview.choices[0]?.effectiveReason).toBe(key ? "permitted" : "account");
+      expect(preview.recipients.includes("flickr")).toBe(!!key);
+      expect(request("/services/rest/")).toBe(!!key);
+      expect(request("/services/upload/")).toBe(false);
+    }
+  } finally {
+    unbind();
+  }
+});
+
 describe("getDataUsePolicy", () => {
   it("changes cache identity on account or origin rotation and closes immediately on invalidation", async () => {
     const { bindProviderAccess } = await import("../data-use-policy.js");

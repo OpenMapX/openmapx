@@ -4,7 +4,13 @@ import { safeErrorClass } from "../utils/safe-log-fields";
 import { appLogger } from "./app-logger";
 import { configuredBindings } from "./installed-remote";
 import { installProviderAccess, providerServices, remoteCatalogueCurrent } from "./provider-access";
-import { decideProvider, feedDefinition, publicReason } from "./provider-operations";
+import {
+  decideProvider,
+  feedDefinition,
+  missingAccounts,
+  operationReceipt,
+  publicReason,
+} from "./provider-operations";
 import { approvalCode, deniedByPolicy, localOrLink, sourceDecision } from "./provider-policy";
 import { bindingId } from "./remote-service-binding";
 import { resolveSettingValues, settingDefinition, settingFromEnvironment } from "./settings";
@@ -148,9 +154,10 @@ function reviewCatalog(needed?: Set<string>, bindings?: Bindings) {
     const add = (id: string, declaration: unknown) => {
       if (needed && !needed.has(id)) return;
       const entries = facts.get(id) ?? new Map<string, unknown>();
+      const operation = operationReceipt(owner.id, id);
       entries.set(owner.id, [
         declaration,
-        ...(feedDefinition(id) ? [feedDefinition(id)] : []),
+        ...(operation ? [operation] : []),
         owner.config,
         owner.manifest.version,
         owner.enabled,
@@ -216,6 +223,7 @@ export function providerSettingsPreview(
   const recipients = new Set<string>();
   const previewSnapshot = {
     revision: "preview",
+    missingAccounts: missingAccounts(getAllIntegrations()),
     ready: true,
     denied,
     approved,
@@ -437,6 +445,7 @@ export async function refreshDataUsePolicy(): Promise<void> {
         .slice(0, 20)}:`;
       access = {
         ready: authoritative,
+        missingAccounts: missingAccounts(getAllIntegrations()),
         bindings: selection.bindings,
         unusableCatalogues: new Set(
           [...(selection.bindings?.keys() ?? [])].filter(

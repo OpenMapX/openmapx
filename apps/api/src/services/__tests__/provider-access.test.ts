@@ -217,3 +217,63 @@ it.each([
     dispose();
   }
 });
+
+it.each([
+  [
+    "knowledge-sun-time",
+    "sunrise-sunset",
+    "https://api.sunrise-sunset.org/json?lat=0&lng=0&formatted=0",
+  ],
+  [
+    "knowledge-tides-canada",
+    "dfo-iwls",
+    "https://api-iwls.dfo-mpo.gc.ca/api/v1/stations?time-series-code=wlp",
+  ],
+  [
+    "knowledge-tides-norway",
+    "kartverket-sehavniva",
+    "https://vannstand.kartverket.no/tideapi.php?tide_request=stationlist&type=perm&lang=en",
+  ],
+  ["overlay-hiking", "refuges-info", "https://www.refuges.info/api/bbox?bbox=0,0,1,1"],
+  [
+    "overlay-environment",
+    "sensor-community",
+    "https://data.sensor.community/airrohr/v1/filter/box=0,0,1,1&type=SDS011",
+  ],
+  [
+    "overlay-schematic-transit",
+    "loom-tiles",
+    "https://loom.cs.uni-freiburg.de/tiles/tram/geo/0/0/0.mvt",
+  ],
+  ["weather-openweathermap", "openweathermap", "https://api.openweathermap.org/data/2.5/weather"],
+  ["overlay-weather", "openweathermap", "https://tile.openweathermap.org/map/temp_new/0/0/0.png"],
+  ["photos-flickr", "flickr", "https://api.flickr.com/services/rest/"],
+  ["photos-wikimedia", "wikimedia", "https://commons.wikimedia.org/w/api.php"],
+  [
+    "street-level-imagery-mapillary",
+    "mapillary",
+    "https://tiles.mapillary.com/maps/vtp/mly1_public/2/0/0/0",
+  ],
+  ["photos-panoramax", "panoramax", "https://api.panoramax.xyz/api/search"],
+  ["overlay-weather", "rainviewer", "https://api.rainviewer.com/public/weather-maps.json"],
+  ["overlay-satellite", "nasa-gibs", "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/wmts.cgi"],
+  ["knowledge-wikidata", "wikidata", "https://www.wikidata.org/w/api.php"],
+] as const)("limits %s reads to the reviewed client path", (owner, sourceId, url) => {
+  const { snapshot, dispose } = fixture();
+  try {
+    snapshot.enabled.add(owner);
+    snapshot.enabled.add("other");
+    snapshot.approved.add(sourceId);
+    const check = (target: string, method = "GET", id: string = owner) =>
+      allowProviderRequest(id, new URL(target), [{ sourceId }], false, { method });
+    expect(check(url)).toBe(true);
+    expect(check(url, "POST")).toBe(false);
+    expect(check(url, "GET", "other")).toBe(false);
+    expect(check(new URL("/other", url).href)).toBe(false);
+    expect(check(url.replace("https://", "https://other."))).toBe(false);
+    snapshot.approved.clear();
+    expect(check(url)).toBe(false);
+  } finally {
+    dispose();
+  }
+});

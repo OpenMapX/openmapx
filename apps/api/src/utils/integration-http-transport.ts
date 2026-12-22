@@ -231,6 +231,8 @@ export async function fetchIntegrationResponse(
         try {
           const { done, value } = await reader.read();
           signal.throwIfAborted();
+          if (policy.allowDestination?.(new URL(url), request) === false)
+            throw new HttpDestinationError();
           if (done) {
             await finish();
             controller.close();

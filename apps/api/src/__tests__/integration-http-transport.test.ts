@@ -44,6 +44,18 @@ describe("integration host text and streaming transport", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
+  it("discards a buffered body when access is revoked between headers and the last chunk", async () => {
+    let allowed = true;
+    const { response, controller } = controlledResponse();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
+    const client = createHttpClient(createNoopLogger(), { allowDestination: () => allowed });
+    const stream = await client.getStream("https://api.test/feed", options);
+    const reader = stream.stream.getReader();
+    const pending = reader.read();
+    allowed = false;
+    controller.enqueue(encode("private"));
+    await expect(pending).rejects.toMatchObject({ code: "HTTP_DESTINATION_REFUSED" });
+  });
   it("posts raw XML without JSON encoding and returns selected headers", async () => {
     const fetch = vi.fn((_url: string, _init?: RequestInit) =>
       Promise.resolve(
