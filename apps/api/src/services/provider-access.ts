@@ -1,17 +1,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDemoEngineUrl, providerHostname } from "@openmapx/core/utils/platform-endpoints";
-
+import type { RequestFacts } from "../utils/integration-http-transport";
+import {
+  type ProviderSnapshot as Access,
+  decideProvider,
+  feedDefinition,
+  matchFeed,
+  reviewedRead,
+} from "./provider-operations";
 import { localOrLink, paidOperation } from "./provider-policy";
-
-interface Access {
-  revision: string;
-  ready: boolean;
-  localOnly: boolean;
-  denied: ReadonlySet<string>;
-  approved: ReadonlySet<string>;
-  blocked: ReadonlySet<string>;
-  enabled: ReadonlySet<string>;
-}
 
 // Installed by the application before discovery. Keep the transport independent
 // of the registry which constructs it. Standalone clients own their own policy.
@@ -118,19 +115,24 @@ export function allowProviderRequest(
   url: URL,
   sources: readonly Source[],
   managed: boolean,
+  request: RequestFacts = { method: "GET" },
 ) {
   if (!current) return true;
   const s = current();
   if (policyChanged()) return false;
+  const decide = (source: string, purpose: "query" | "acquire" | "health" = "query") =>
+    decideProvider(s, { integration: id, source, purpose, revision: providerNamespace() }).allowed;
   const host = providerHostname(url);
   const matches = (domain: string) => host === domain || host.endsWith(`.${domain}`);
   if (isDemoEngineUrl(url.href) || matches("tile.openstreetmap.org") || matches("stadiamaps.com"))
     return false;
   if (url.username || url.password || url.hash) return false;
+  const read = request.method === "GET" && !request.hasBody;
   if (matches("transitous.org"))
     return (
       sources.some((ds) => ds.sourceId === "transitous") &&
-      hostedSourceAllowed("transitous", true) &&
+      read &&
+      decide("transitous") &&
       url.origin === "https://api.transitous.org" &&
       transitPaths[id]?.includes(url.pathname) === true
     );
@@ -141,7 +143,8 @@ export function allowProviderRequest(
       operation.paths.some((path) => path === url.pathname) &&
       sources.some((ds) => ds.sourceId === operation.source) &&
       url.origin === "https://api.overpass.ch" &&
-      hostedSourceAllowed(operation.source, true)
+      (id === "geocoding-photon" ? read : request.method === "POST") &&
+      decide(operation.source)
     );
   }
   if (matches("maptiler.com"))
@@ -150,7 +153,8 @@ export function allowProviderRequest(
       url.origin === "https://api.maptiler.com" &&
       /^\/geocoding\/[^/]+\.json$/.test(url.pathname) &&
       sources.some((ds) => ds.sourceId === "maptiler") &&
-      hostedSourceAllowed("maptiler", true)
+      read &&
+      decide("maptiler")
     );
   // The signed-in review attachment flow uses a separate multipart endpoint.
   // Neither approval for the signer nor a managed binding grants upload access.
@@ -160,9 +164,19 @@ export function allowProviderRequest(
       url.href === "https://upload.mangrove.reviews/" &&
       providerActive(id) &&
       sources.some((ds) => ds.sourceId === "mangrove") &&
-      hostedSourceAllowed("mangrove", true)
+      request.method === "PUT" &&
+      decide("mangrove")
     );
   if (managed) return true;
+  if (!s.enabled.has(id)) return false;
+  if (id === "reviews-mangrove" && url.origin === "https://signer.mangrove.reviews")
+    return (
+      request.method === "POST" &&
+      ["/account", "/reviews/sign", "/auth/revoke"].includes(url.pathname) &&
+      !url.search &&
+      sources.some((ds) => ds.sourceId === "mangrove-signer") &&
+      decide("mangrove-signer")
+    );
   if (!s.ready || s.localOnly || s.blocked.has(id)) return false;
   if (url.protocol !== "https:" || url.port || url.hostname !== host) return false;
   // Link destinations, local data credits and unknown origins do not authorize
@@ -181,10 +195,24 @@ export function allowProviderRequest(
     return false;
   const known = sources.filter((ds) => {
     if (localOrLink({ id }, ds)) return false;
-    const reviewed = productOrigins[ds.sourceId];
-    if (reviewed) return reviewed.includes(host);
-    const origin = ds.url && URL.parse(ds.url)?.origin;
-    return !!origin && origin === url.origin;
+    if (feedDefinition(ds.sourceId)) return !!matchFeed(id, ds.sourceId, url, request);
+    if (ds.sourceId === "mangrove")
+      return (
+        id === "reviews-mangrove" &&
+        host === "api.mangrove.reviews" &&
+        ((read && url.pathname === "/reviews") ||
+          (request.method === "PUT" && /^\/submit\/[^/]+$/.test(url.pathname)))
+      );
+    const reviewed = Object.hasOwn(productOrigins, ds.sourceId)
+      ? productOrigins[ds.sourceId]
+      : undefined;
+    return reviewed
+      ? reviewed.includes(host) &&
+          (read || (id === "hotels" && ds.sourceId === "liteapi" && request.method === "POST"))
+      : read && reviewedRead(id, ds.sourceId, url);
   });
-  return known.length > 0 && known.every((ds) => hostedSourceAllowed(ds.sourceId, true));
+  return (
+    known.length > 0 &&
+    known.every((ds) => decide(ds.sourceId, matchFeed(id, ds.sourceId, url, request) ?? "query"))
+  );
 }

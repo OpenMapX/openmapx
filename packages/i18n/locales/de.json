@@ -6580,6 +6580,10 @@
     "providerCodes": "Prüfcodes für Umgebungsvariablen",
     "codeHelp": "Trage die aktuellen Codes der freigegebenen Dienste durch Kommas getrennt in DATA_USE_APPROVED_SOURCES ein. Prüfe neue Konten und geänderte Konfigurationen erneut.",
     "providerReview": {
+      "unsupported": "Vorgang für diese Integration nicht verfügbar",
+      "unavailable": "Zugriff konnte nicht geprüft werden",
+      "stale": "Einstellungen geändert. Erneut prüfen.",
+      "policy": "Durch Einstellungen zur Datennutzung eingeschränkt",
       "unqualified": "Bis zur Prüfung nicht verfügbar",
       "nonCommercial": "Nur bei zulässiger nichtkommerzieller Nutzung",
       "unclear": "Unklare Bedingungen müssen akzeptiert werden",
@@ -6602,8 +6606,8 @@
     "disclosure": {
       "transitous": "Fahrten, Haltestellen und Leihangebote.",
       "overpass-ch-geocoding": "Suchtext und Standort.",
-      "overpass-ch-routing": "Routenpunkte und Verkehrsart.",
-      "overpass-ch-poi": "Suchgebiet und Filter.",
+      "overpass-ch-routing": "Routenpunkte und Verkehrsart. Die Ausweichsuche bei fehlender Abdeckung setzt eine bestätigte Lücke bei allen geeigneten Diensten voraus. OSRM kann seinen Graphen nicht bestätigen und verhindert diese Ausweichsuche für die unterstützten Verkehrsarten.",
+      "overpass-ch-poi": "Suchgebiet und Filter. Regol und Overpass können die aktiven Gebietsgrenzen nicht bestätigen. Übertragungen sind nur an den Hauptanbieter und bei genehmigter Ausfallsicherung möglich.",
       "maptiler-satellite": "Sichtbare Satellitenkacheln.",
       "maptiler": "Ortsanfragen und Standort.",
       "search-nlp-cloud": "Suchtext zur Interpretation."

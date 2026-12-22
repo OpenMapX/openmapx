@@ -3,6 +3,7 @@ import { getAllIntegrations } from "../integration-host";
 import { safeErrorClass } from "../utils/safe-log-fields";
 import { appLogger } from "./app-logger";
 import { installProviderAccess, providerServices } from "./provider-access";
+import { decideProvider, feedDefinition, publicReason } from "./provider-operations";
 import { approvalCode, deniedByPolicy, localOrLink, sourceDecision } from "./provider-policy";
 import { resolveSettingValues, settingDefinition, settingFromEnvironment } from "./settings";
 
@@ -143,6 +144,7 @@ function reviewCatalog(needed?: Set<string>) {
       const entries = facts.get(id) ?? new Map<string, unknown>();
       entries.set(owner.id, [
         declaration,
+        ...(feedDefinition(id) ? [feedDefinition(id)] : []),
         owner.config,
         owner.manifest.version,
         owner.enabled,
@@ -199,9 +201,30 @@ export function providerSettingsPreview(
   const selection = { approved, localOnly: false };
   const denied = computeGatedSources(policy, selection);
   const recipients = new Set<string>();
+  const previewSnapshot = {
+    revision: "preview",
+    ready: true,
+    denied,
+    approved,
+    blocked: new Set<string>(),
+    localOnly: values["dataUse.localQueriesOnly"] === true,
+    enabled: new Set(
+      getAllIntegrations()
+        .filter((owner) => owner.enabled)
+        .map((owner) => owner.id),
+    ),
+  };
   const choices = new Map<
     string,
-    { id: string; name: string; code: string; reason: string; mode: string }
+    {
+      id: string;
+      name: string;
+      code: string;
+      reason: string;
+      mode: string;
+      effective?: boolean;
+      effectiveReason?: string;
+    }
   >();
   for (const owner of getAllIntegrations()) {
     for (const ds of owner.manifest.dataSources ?? []) {
@@ -209,7 +232,15 @@ export function providerSettingsPreview(
       const code = catalog.get(id);
       if (!code || localOrLink(owner, ds)) continue;
       const result = sourceDecision(owner, ds, policy, selection);
-      if (owner.enabled && approved.has(id) && !denied.has(id)) recipients.add(id);
+      const operation = {
+        integration: owner.id,
+        source: id,
+        purpose: "query" as const,
+        supported: feedDefinition(id)?.owners.includes(owner.id) ?? true,
+      };
+      const effective = decideProvider(previewSnapshot, operation);
+      if (decideProvider({ ...previewSnapshot, localOnly: false }, operation).allowed)
+        recipients.add(id);
       const reason = !owner.enabled
         ? "disabled"
         : result === "data"
@@ -217,10 +248,12 @@ export function providerSettingsPreview(
             ? "permitted"
             : "approval"
           : result;
-      if (!choices.has(id) || owner.enabled)
+      if (!choices.has(id) || (owner.enabled && !choices.get(id)?.effective))
         choices.set(id, {
           id,
           name: ds.name ?? id,
+          effective: effective.allowed,
+          effectiveReason: effective.reason === "policy" ? reason : publicReason(effective),
           code,
           reason,
           mode: id.startsWith("overpass-ch-") ? String(owner.config?.overpassChMode ?? "off") : "",
@@ -232,6 +265,7 @@ export function providerSettingsPreview(
       choices.set(id, {
         id,
         name: "Cloud NLP",
+        effective: owner.enabled && approved.has(id) && !previewSnapshot.localOnly,
         code: catalog.get(id) ?? "",
         reason: !owner.enabled ? "disabled" : approved.has(id) ? "permitted" : "approval",
         mode: "",
@@ -250,6 +284,7 @@ export function providerSettingsPreview(
     choices.set(sat, {
       id: sat,
       name: "MapTiler Satellite",
+      effective: selected && approved.has(sat) && !previewSnapshot.localOnly,
       code,
       reason: !selected ? "agreement" : approved.has(sat) ? "permitted" : "approval",
       mode: "",

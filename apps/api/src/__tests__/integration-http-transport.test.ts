@@ -703,3 +703,29 @@ describe("explicit text/stream success statuses", () => {
     expect(source.cancel).toHaveBeenCalledOnce();
   });
 });
+
+it("observes the actual method and checks serving state after an admission wait", async () => {
+  const order: string[] = [];
+  const fetch = vi.fn(
+    async () => new Response("ok", { headers: { "Content-Type": "application/xml" } }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const client = createHttpClient(createNoopLogger(), {
+    allowDestination: (_url, request) => request?.method === "POST",
+    admit: async () => {
+      order.push("admit");
+    },
+  });
+  await expect(
+    client.postText("https://api.test/path", "data", {
+      ...options,
+      beforeDispatch: async (signal) => {
+        signal.throwIfAborted();
+        order.push("observe");
+        throw Error("generation changed");
+      },
+    }),
+  ).rejects.toThrow("generation changed");
+  expect(order).toEqual(["admit", "observe"]);
+  expect(fetch).not.toHaveBeenCalled();
+});

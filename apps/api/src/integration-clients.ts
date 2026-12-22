@@ -6,6 +6,7 @@ import {
   hasPotentiallyCredentialBearingHeaders,
   readBoundedJsonResponse,
 } from "@openmapx/core";
+import { HttpDestinationError } from "@openmapx/core/http/safe-fetch-error";
 import { parseRetryAfterMs } from "@openmapx/core/retry-after";
 import type {
   BinaryHttpResponse,
@@ -211,6 +212,7 @@ export function createHttpClient(
       redirectPolicyFor(options?.headers),
       policy,
       transport,
+      options?.beforeDispatch,
     );
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
@@ -221,7 +223,17 @@ export function createHttpClient(
         parseRetryAfterMs(response.headers.get("retry-after")) ?? undefined,
       );
     }
-    return readJson<T>(response, options);
+    const data = await readJson<T>(response, options);
+    await policy.revalidate?.();
+    if (
+      policy.allowDestination?.(new URL(url), {
+        method: init.method ?? "GET",
+        headers: new Headers(init.headers),
+        hasBody: init.body != null,
+      }) === false
+    )
+      throw new HttpDestinationError();
+    return data;
   };
   const request = async (
     url: string,
@@ -238,6 +250,7 @@ export function createHttpClient(
       redirect,
       policy,
       transport,
+      options?.beforeDispatch,
     );
     return { response, signal };
   };
@@ -281,8 +294,23 @@ export function createHttpClient(
     async get<T>(url: string, options?: HttpClientOptions): Promise<T> {
       const u = urlFor(url, options);
 
-      if (options?.cache?.ttl && policy.authorization?.origin !== u.origin) {
-        await assertIntegrationHttpDestination(u.toString(), policy, signalFor(options));
+      if (
+        options?.cache?.ttl &&
+        !options.beforeDispatch &&
+        policy.authorization?.origin !== u.origin
+      ) {
+        const request = { method: "GET", headers: new Headers(options.headers) };
+        const revision = providerNamespace();
+        const check = async () => {
+          await policy.revalidate?.();
+          if (
+            revision !== providerNamespace() ||
+            policyChanged() ||
+            policy.allowDestination?.(u, request) === false
+          )
+            throw new HttpDestinationError();
+        };
+        await assertIntegrationHttpDestination(u.toString(), policy, signalFor(options), request);
         const cacheKey = httpCacheKey(u.toString(), options?.headers) + providerNamespace();
         const cacheTtl = options.cache.ttl;
         const epoch = await cacheInvalidation.captureEpoch();
@@ -291,9 +319,14 @@ export function createHttpClient(
             const cached = await withDeadline(redis.get(cacheKey));
             if (cached) {
               const maxBytes = options.maxResponseBytes ?? configuredJsonMaxBytes();
-              if (Buffer.byteLength(cached, "utf8") <= maxBytes) return JSON.parse(cached) as T;
+              if (Buffer.byteLength(cached, "utf8") <= maxBytes) {
+                const parsed = JSON.parse(cached) as T;
+                await check();
+                return parsed;
+              }
             }
-          } catch {
+          } catch (error) {
+            if (error instanceof HttpDestinationError) throw error;
             // cache miss
           }
         }
@@ -306,7 +339,7 @@ export function createHttpClient(
           options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS,
           options.maxResponseBytes ?? configuredJsonMaxBytes(),
         ].join(":");
-        return integrationSingleFlight.run(
+        const result = await integrationSingleFlight.run(
           flightKey,
           async (flightSignal) => {
             const data = await jsonRequest<T>(
@@ -324,6 +357,8 @@ export function createHttpClient(
           },
           options.signal,
         );
+        await check();
+        return result;
       }
 
       return jsonRequest<T>(

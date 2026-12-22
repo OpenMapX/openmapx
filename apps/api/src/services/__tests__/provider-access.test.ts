@@ -61,6 +61,8 @@ describe("provider access at dispatch", () => {
       ];
       const allow = (host: string, local = false) =>
         allowProviderRequest("sample", new URL("https://" + host), sources, local);
+      snapshot.enabled.add("transit-motis");
+      snapshot.enabled.add("sample");
       snapshot.approved.add("transitous");
       const transit = (origin: string) =>
         allowProviderRequest("transit-motis", new URL(origin), [{ sourceId: "transitous" }], false);
@@ -72,7 +74,8 @@ describe("provider access at dispatch", () => {
       snapshot.denied.add("x");
       expect(allow("x.example")).toBe(false);
       expect(allow("api.y.example")).toBe(false);
-      expect(allow("y.example")).toBe(true);
+      // A credit alone is never permission to contact its publisher.
+      expect(allow("y.example")).toBe(false);
       expect(allow("other.example")).toBe(false);
       expect(allow("PHOTON.KOMOOT.IO.", true)).toBe(false);
       expect(allow("api.overpass.ch", true)).toBe(false);
@@ -90,7 +93,7 @@ describe("provider access at dispatch", () => {
     const { snapshot, dispose } = fixture();
     const upload = "https://upload.mangrove.reviews/";
     const allow = (url = upload, id = "reviews-mangrove", sourceId = "mangrove") =>
-      allowProviderRequest(id, new URL(url), [{ sourceId }], false);
+      allowProviderRequest(id, new URL(url), [{ sourceId }], false, { method: "PUT" });
     try {
       snapshot.enabled.add("reviews-mangrove");
       snapshot.approved.add("mangrove-signer");
@@ -125,8 +128,10 @@ describe("provider access at dispatch", () => {
           new URL(url),
           [{ sourceId: "overpass-ch-routing" }],
           false,
+          { method: "POST" },
         );
       expect(allowed("https://api.overpass.ch/v1/routing/route")).toBe(false);
+      snapshot.enabled.add("routing-valhalla");
       snapshot.approved.add("overpass-ch-routing");
       expect(allowed("https://api.overpass.ch/v1/routing/route")).toBe(true);
       expect(allowed("https://api.overpass.ch/v1/geocode/api")).toBe(false);
@@ -168,4 +173,47 @@ describe("provider access at dispatch", () => {
       dispose();
     }
   });
+});
+
+it.each([
+  [
+    "bike-sharing",
+    "nextbike",
+    "https://maps.nextbike.net/maps/nextbike-live.json",
+    "https://www.nextbike.de/",
+  ],
+  [
+    "knowledge-noaa-tides",
+    "noaa-co-ops",
+    "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json?type=tidepredictions&units=english&application=OpenMapX",
+    "https://tidesandcurrents.noaa.gov/",
+  ],
+  [
+    "overlay-nautical",
+    "noaa-co-ops",
+    "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json",
+    "https://tidesandcurrents.noaa.gov/",
+  ],
+] as const)("limits %s acquisition to its actual operation", (id, sourceId, url, credit) => {
+  const { snapshot, dispose } = fixture();
+  const allow = (target = url as string, method = "GET", owner = id as string) =>
+    allowProviderRequest(owner, new URL(target), [{ sourceId, url: credit }], false, { method });
+  try {
+    snapshot.enabled.add(id);
+    snapshot.approved.add(sourceId);
+    expect(allow()).toBe(true);
+    expect(allow(url, "POST")).toBe(false);
+    expect(allow(credit)).toBe(false);
+    expect(allow(new URL("/other", url).href)).toBe(false);
+    expect(allow(url.replace("https://", "https://other."))).toBe(false);
+    snapshot.enabled.add("other");
+    expect(allow(url, "GET", "other")).toBe(false);
+    snapshot.enabled.delete(id);
+    expect(allow()).toBe(false);
+    snapshot.enabled.add(id);
+    snapshot.ready = false;
+    expect(allow()).toBe(false);
+  } finally {
+    dispose();
+  }
 });

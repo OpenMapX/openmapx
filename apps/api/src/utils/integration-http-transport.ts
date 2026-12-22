@@ -9,10 +9,18 @@ import type { ResponseOptions } from "@openmapx/integration-framework";
 const DEFAULT_MAX_REDIRECTS = 8;
 
 /** Host-created policy; integration request options cannot expand this list. */
+export interface RequestFacts {
+  method: string;
+  headers?: Headers;
+  hasBody?: boolean;
+  scoped?: boolean;
+}
+
 export interface IntegrationHttpPolicy {
+  revalidate?: () => Promise<void>;
   configurationError?: string;
   admit?: (url: URL, headers: Headers, signal: AbortSignal) => Promise<void>;
-  allowDestination?: (url: URL) => boolean;
+  allowDestination?: (url: URL, request: RequestFacts) => boolean;
   engineOrigins?: readonly string[];
   allowPrivateHosts?: readonly string[];
   authorization?: { origin: string; value: string };
@@ -31,15 +39,21 @@ export async function assertIntegrationHttpDestination(
   url: string,
   policy: IntegrationHttpPolicy,
   signal?: AbortSignal,
+  request: RequestFacts = { method: "GET" },
 ) {
-  return resolveIntegrationAddresses(url, policy, signal, policy.allowDestination);
+  return resolveIntegrationAddresses(
+    url,
+    policy,
+    signal,
+    (target) => policy.allowDestination?.(target, request) !== false,
+  );
 }
 
 async function resolveIntegrationAddresses(
   url: string,
   policy: IntegrationHttpPolicy,
   signal: AbortSignal | undefined,
-  allowRequest?: IntegrationHttpPolicy["allowDestination"],
+  allowRequest?: (url: URL) => boolean,
 ) {
   if (policy.configurationError) throw new Error(policy.configurationError);
   try {
@@ -93,7 +107,13 @@ export async function fetchIntegrationResponse(
   redirect: ResponseOptions["redirect"],
   policy: IntegrationHttpPolicy,
   transport: ReturnType<typeof createIntegrationHttpTransport>,
+  beforeDispatch?: ResponseOptions["beforeDispatch"],
 ): Promise<Response> {
+  const request = {
+    method: (init.method ?? "GET").toUpperCase(),
+    headers: new Headers(init.headers),
+    hasBody: init.body != null,
+  };
   const explicitRedirect = typeof redirect === "object" ? redirect : undefined;
   if (explicitRedirect && !explicitRedirect.allowedHosts.length) {
     throw new Error("integration HTTP redirect allowlist must not be empty");
@@ -138,10 +158,11 @@ export async function fetchIntegrationResponse(
           return true;
         },
         resolveConnectionAddresses: (next) =>
-          assertIntegrationHttpDestination(next.toString(), policy, signal),
+          assertIntegrationHttpDestination(next.toString(), policy, signal, request),
         async pinnedFetchImplementation(input, addresses, nextInit) {
           const destination = new URL(input);
-          if (policy.allowDestination?.(destination) === false) throw new HttpDestinationError();
+          if (policy.allowDestination?.(destination, request) === false)
+            throw new HttpDestinationError();
           const origin = destination.origin;
           credentialsRemoved ||= origin !== previousOrigin;
           previousOrigin = origin;
@@ -157,8 +178,15 @@ export async function fetchIntegrationResponse(
             headers.delete("x-api-key");
           }
           await policy.admit?.(destination, headers, signal);
+          await beforeDispatch?.(signal);
           signal.throwIfAborted();
-          if (policy.allowDestination?.(destination) === false) throw new HttpDestinationError();
+          const finalFacts = {
+            method: (nextInit.method ?? "GET").toUpperCase(),
+            headers,
+            hasBody: nextInit.body != null,
+          };
+          if (policy.allowDestination?.(destination, finalFacts) === false)
+            throw new HttpDestinationError();
           return transport.fetch(input, addresses, { ...nextInit, headers });
         },
         releaseResponse: (intermediate, options) =>
@@ -172,6 +200,10 @@ export async function fetchIntegrationResponse(
     throw error;
   }
 
+  if (policy.allowDestination?.(new URL(url), request) === false) {
+    await transport.releaseResponse(response, { force: true });
+    throw new HttpDestinationError();
+  }
   // The response owns only its body; pooled sockets belong to the integration's generation.
   const reader = response.body?.getReader();
   let finished = false;

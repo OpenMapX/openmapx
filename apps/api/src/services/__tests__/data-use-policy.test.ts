@@ -47,6 +47,40 @@ beforeEach(() => {
   dbRowsMock.mockReturnValue([]);
 });
 
+it("reports effective feed permission separately from a saved approval", async () => {
+  const integration = {
+    id: "bike-sharing",
+    enabled: true,
+    manifest: { dataSources: [{ sourceId: "nextbike", commercialUse: "unknown" }] },
+  };
+  getAllIntegrationsMock.mockReturnValue([integration]);
+  const approved = providerSettingsPreview({}).choices[0]?.code;
+  const settings = { "dataUse.approvedSources": approved, "dataUse.allowGreyArea": true };
+  const { bindProviderAccess } = await import("../data-use-policy");
+  const { allowProviderRequest } = await import("../provider-access");
+  const unbind = bindProviderAccess();
+  try {
+    for (const localOnly of [false, true]) {
+      const values = { ...settings, "dataUse.localQueriesOnly": localOnly };
+      dbRowsMock.mockReturnValue(Object.entries(values).map(([key, value]) => ({ key, value })));
+      const preview = providerSettingsPreview(values);
+      await refreshDataUsePolicy();
+      const dispatch = allowProviderRequest(
+        integration.id,
+        new URL("https://maps.nextbike.net/maps/nextbike-live.json"),
+        integration.manifest.dataSources,
+        false,
+        { method: "GET" },
+      );
+      expect(dispatch).toBe(!localOnly);
+      expect(preview.choices[0]?.effective).toBe(dispatch);
+      expect(preview.recipients).toContain("nextbike");
+    }
+  } finally {
+    unbind();
+  }
+});
+
 describe("getDataUsePolicy", () => {
   it("changes cache identity on account or origin rotation and closes immediately on invalidation", async () => {
     const { bindProviderAccess } = await import("../data-use-policy.js");

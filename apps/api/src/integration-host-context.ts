@@ -489,8 +489,8 @@ export function buildIntegrationContext(args: {
       !scope.revoked && (!!hosted || !isTransitousDestination(url, hostedOrigin));
   }
   const endpointAllowed = policy.allowDestination;
-  policy.allowDestination = (url) => {
-    if (scope.revoked || endpointAllowed?.(url) === false) return false;
+  policy.allowDestination = (url, request) => {
+    if (scope.revoked || endpointAllowed?.(url, request) === false) return false;
     const managed =
       isBackupDestination(integration, url) ||
       [...requiresMap.values()].some(
@@ -501,7 +501,7 @@ export function buildIntegrationContext(args: {
         ((integration.config.controlledEndpoint &&
           URL.parse(String(integration.config.controlledEndpoint))?.origin === url.origin) ||
           url.origin === GEORS_URL));
-    return allowProviderRequest(id, url, manifest.dataSources ?? [], !!managed);
+    return allowProviderRequest(id, url, manifest.dataSources ?? [], !!managed, request);
   };
   policy.admit = async (url, headers, signal) => {
     if (url.origin === "https://api.transitous.org") {
@@ -512,7 +512,9 @@ export function buildIntegrationContext(args: {
     }
     await revalidateProviderAccess();
   };
-  scope.allowRequest = (url) => policy.allowDestination?.(url) === true;
+  policy.revalidate = revalidateProviderAccess;
+  scope.allowRequest = (url, method) =>
+    policy.allowDestination?.(url, { method, scoped: true }) === true;
   const http = createHttpClient(log, policy);
   shutdownHandlers.push(() => http.dispose());
   integration.resolvedServices = Object.freeze(

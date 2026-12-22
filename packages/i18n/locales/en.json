@@ -6580,6 +6580,10 @@
     "providerCodes": "Review codes for environment overrides",
     "codeHelp": "Use the current codes for the approved services in DATA_USE_APPROVED_SOURCES, separated by commas. A changed account or configuration needs a new review.",
     "providerReview": {
+      "unsupported": "Operation unavailable for this integration",
+      "unavailable": "Could not verify access",
+      "stale": "Settings changed. Check again.",
+      "policy": "Restricted by data use settings",
       "unqualified": "Unavailable pending verification",
       "nonCommercial": "Requires eligible non-commercial use",
       "unclear": "Requires acceptance of unclear terms",
@@ -6602,8 +6606,8 @@
     "disclosure": {
       "transitous": "Trip, stop and rental queries.",
       "overpass-ch-geocoding": "Search text and location.",
-      "overpass-ch-routing": "Route points and travel mode.",
-      "overpass-ch-poi": "Search area and filters.",
+      "overpass-ch-routing": "Route points and travel mode. Coverage backup needs a verified gap on every eligible engine. OSRM cannot confirm its graph, so it blocks this backup for modes it serves.",
+      "overpass-ch-poi": "Search area and filters. Regol and Overpass cannot confirm active boundaries. Only primary and approved outage transfers are available.",
       "maptiler-satellite": "Visible satellite tiles.",
       "maptiler": "Place queries and location.",
       "search-nlp-cloud": "Search text for interpretation."
