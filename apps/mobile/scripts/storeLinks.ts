@@ -1,3 +1,4 @@
+import { readMobileConfig } from "../config/mobileConfig.ts";
 /**
  * Validating the two files that make verified links work.
  *
@@ -169,6 +170,12 @@ export function checkAppleAssociation(
 
   for (const detail of details) {
     const appIds = detail.appIDs ?? (detail.appID ? [detail.appID] : []);
+    if (!appIds.includes(expectedAppId))
+      findings.push({
+        file,
+        severity: "error",
+        message: "A link rule is missing the expected application identifier",
+      });
     for (const appId of appIds) {
       if (appId !== expectedAppId) {
         findings.push({
@@ -218,7 +225,8 @@ function readClaimedPaths(detail: { components?: unknown[]; paths?: unknown[] })
   const paths: string[] = [];
   for (const component of detail.components ?? []) {
     const value = (component as { "/"?: unknown })["/"];
-    if (typeof value === "string") paths.push(value);
+    if (typeof value === "string" && !(component as { exclude?: boolean }).exclude)
+      paths.push(value);
   }
   for (const path of detail.paths ?? []) {
     if (typeof path === "string") paths.push(path);
@@ -277,11 +285,11 @@ export function checkAssetLinks(raw: string, identities: PublicSigningIdentities
         message: `an unexpected package (${packageName}) is granted our links`,
       });
     }
-    if (statement.target?.namespace && statement.target.namespace !== "android_app") {
+    if (statement.target?.namespace !== "android_app") {
       findings.push({
         file,
         severity: "error",
-        message: `unexpected namespace ${statement.target.namespace}`,
+        message: `unexpected namespace ${statement.target?.namespace}`,
       });
     }
     if (!statement.relation?.includes("delegate_permission/common.handle_all_urls")) {
@@ -291,6 +299,8 @@ export function checkAssetLinks(raw: string, identities: PublicSigningIdentities
         message: "missing handle_all_urls, so App Links will not verify",
       });
     }
+    if (!statement.target?.sha256_cert_fingerprints?.length)
+      findings.push({ file, severity: "error", message: "Missing Play signing fingerprint" });
     for (const fingerprint of statement.target?.sha256_cert_fingerprints ?? []) {
       if (isPlaceholder(fingerprint)) {
         findings.push({
@@ -325,13 +335,59 @@ export function checkAssetLinks(raw: string, identities: PublicSigningIdentities
   return findings;
 }
 
+export function checkReleaseIdentities(identities: PublicSigningIdentities): LinkFinding[] {
+  const findings = checkIdentities(identities);
+  const block = (message: string) =>
+    findings.push({ file: "public-signing-identities.json", severity: "error", message });
+  if (identities.status !== "enrolled") block("Enrollment is pending");
+  const upload = identities.google.uploadKeySha256;
+  if (!upload || (!SHA256_FINGERPRINT.test(upload) && !BARE_SHA256.test(upload)))
+    block("Record the upload key certificate SHA-256");
+  if (identities.apple.bundleIdentifier !== identities.google.packageName)
+    block("Application identifiers disagree");
+  if (!isPlaceholder(identities.apple.teamId)) {
+    try {
+      const expected = readMobileConfig({
+        OPENMAPX_MOBILE_RELEASE: "1",
+        OPENMAPX_MOBILE_WEB_ORIGIN: identities.origin,
+        OPENMAPX_MOBILE_APP_ID: identities.google.packageName,
+        OPENMAPX_APPLE_TEAM_ID: identities.apple.teamId,
+        OPENMAPX_MOBILE_SCHEME: identities.scheme,
+      });
+      if (expected.webOrigin !== identities.origin)
+        block("Association origin must match the release origin");
+    } catch {
+      block("Invalid release origin or identifiers");
+    }
+  }
+  return findings.map((f) => ({ ...f, severity: "error" }));
+}
+
 export function checkAll(
   identities: PublicSigningIdentities,
   files: { apple?: string; assetlinks?: string },
+  target: "development" | "candidate" | "distributed" = "development",
 ): LinkFinding[] {
-  return [
-    ...checkIdentities(identities),
+  const findings: LinkFinding[] = [
+    ...(target === "development"
+      ? checkIdentities(identities)
+      : checkReleaseIdentities(identities)),
     ...(files.apple === undefined ? [] : checkAppleAssociation(files.apple, identities)),
     ...(files.assetlinks === undefined ? [] : checkAssetLinks(files.assetlinks, identities)),
   ];
+  if (target === "development") return findings;
+
+  if (!files.apple)
+    findings.push({
+      file: "apple-app-site-association",
+      severity: "error",
+      message: "Association file required",
+    });
+  if (!files.assetlinks)
+    findings.push({
+      file: "assetlinks.json",
+      severity: "error",
+      message: "Association file required",
+    });
+  return findings.map((f) => ({ ...f, severity: "error" }));
 }

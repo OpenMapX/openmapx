@@ -13,22 +13,31 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
-import {
-  distDir,
-  gitState,
-  identity,
-  javaMajor,
-  readToolchains,
-  readVersion,
-  repoRoot,
-} from "./context.ts";
+import { assertLinks } from "./build-receipt.ts";
+
+import { gitState, identity, javaMajor, readToolchains, readVersion, repoRoot } from "./context.ts";
 import { compareWithPrevious, validateEnvironment, validateReleaseVersion } from "./schema.ts";
 
 const version = readVersion();
 const toolchains = readToolchains();
 const git = gitState();
+const targets = process.argv.slice(2).filter((flag) => flag !== "--skip-gates");
+if (
+  targets.length > 1 ||
+  targets.some((flag) => !["--candidate", "--distributed", "--development"].includes(flag))
+)
+  throw new Error("Specify --candidate, --distributed or --development");
+const target =
+  targets[0] === "--distributed"
+    ? "distributed"
+    : targets[0] === "--development"
+      ? "development"
+      : "candidate";
+assertLinks(target);
+if (target === "development") {
+  console.log("[release:prepare] Development association checks only. No release approval.");
+  process.exit(0);
+}
 const app = identity();
 
 const failures: string[] = [];
@@ -107,11 +116,6 @@ const GATES: { label: string; command: string; args: string[] }[] = [
     command: "pnpm",
     args: ["-C", "apps/mobile", "exec", "tsx", "compliance/store-answers.mts", "--check"],
   },
-  {
-    label: "verified link associations",
-    command: "pnpm",
-    args: ["-C", "apps/mobile", "exec", "tsx", "scripts/assert-store-links.mts", "--render"],
-  },
   { label: "tests", command: "pnpm", args: ["test"] },
   { label: "types", command: "pnpm", args: ["check-types"] },
   { label: "lint", command: "pnpm", args: ["lint"] },
@@ -124,7 +128,7 @@ if (failures.length === 0 && !skipGates) {
   for (const gate of GATES) {
     process.stdout.write(`[release:prepare] ${gate.label}… `);
     try {
-      execFileSync(gate.command, gate.args, { cwd: repoRoot, stdio: ["ignore", "ignore", "pipe"] });
+      execFileSync(gate.command, gate.args, { cwd: repoRoot, stdio: "inherit" });
       console.log("ok");
     } catch {
       console.log("FAILED");
@@ -139,22 +143,9 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-const output = distDir(version);
-mkdirSync(output, { recursive: true });
-writeFileSync(
-  resolve(output, "prepare.json"),
-  `${JSON.stringify(
-    {
-      preparedAtMs: Date.now(),
-      git,
-      version,
-      identity: app,
-      gatesRun: skipGates ? [] : GATES.map((gate) => gate.label),
-    },
-    null,
-    2,
-  )}\n`,
+console.log(
+  "[release:prepare]",
+  target,
+  skipGates ? "prerequisites checked only. Build gates skipped." : "checks passed.",
 );
-
-console.log(`\n[release:prepare] ready. Artifacts will be written to ${output}`);
-console.log("[release:prepare] nothing has been built, signed, or uploaded.");
+console.log("[release:prepare] Nothing has been built, signed or uploaded.");

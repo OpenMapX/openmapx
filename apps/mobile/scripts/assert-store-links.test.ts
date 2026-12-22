@@ -354,3 +354,62 @@ describe("the well-known service's rendered association files", () => {
     expect(() => renderAppLinks(input)).toThrow(message);
   });
 });
+
+describe("strict association checks", () => {
+  it("requires a certificate, an app claiming the callback and both association files", () => {
+    expect(
+      errors(
+        checkAssetLinks(
+          JSON.stringify([
+            {
+              relation: ["delegate_permission/common.handle_all_urls"],
+              target: {
+                namespace: "android_app",
+                package_name: REAL.google.packageName,
+                sha256_cert_fingerprints: [],
+              },
+            },
+          ]),
+          REAL,
+        ),
+      ),
+    ).not.toEqual([]);
+    expect(
+      errors(
+        checkAppleAssociation(
+          JSON.stringify({
+            applinks: { details: [{ components: [{ "/": "/mobile-auth/callback" }] }] },
+            webcredentials: { apps: [REAL.apple.applicationIdentifier] },
+          }),
+          REAL,
+        ),
+      ),
+    ).not.toEqual([]);
+    expect(errors(checkAll(REAL, {}, "candidate"))).not.toEqual([]);
+  });
+  it("blocks placeholders for release targets but reports development status separately", () => {
+    expect(errors(checkAll(PLACEHOLDER, {}))).toEqual([]);
+    for (const target of ["candidate", "distributed"] as const) {
+      expect(errors(checkAll(PLACEHOLDER, {}, target))).not.toEqual([]);
+    }
+  });
+});
+
+describe("candidate signing records", () => {
+  it("requires both issued key fingerprints, a clean enrollment status, and a public HTTPS origin", () => {
+    const files = renderAppLinks(settingsForIdentities(REAL, { apple: true, google: true }));
+    const issued = {
+      ...REAL,
+      status: "enrolled",
+      google: { ...REAL.google, uploadKeySha256: "f".repeat(64) },
+    };
+    expect(errors(checkAll(issued, files, "candidate"))).toEqual([]);
+    for (const record of [
+      REAL,
+      { ...issued, status: "pending-enrollment" },
+      { ...issued, origin: "http://localhost" },
+    ]) {
+      expect(errors(checkAll(record, files, "candidate"))).not.toEqual([]);
+    }
+  });
+});

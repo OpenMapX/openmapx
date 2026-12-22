@@ -32,7 +32,7 @@ function readText(path: string): string {
 }
 
 /** The single `ios/<AppName>/` source directory Expo generates. */
-function iosAppDirectory(mobileRoot: string): string {
+export function iosAppDirectory(mobileRoot: string): string {
   const iosRoot = join(mobileRoot, "ios");
   if (!existsSync(iosRoot)) {
     throw new MissingGeneratedProjectError("apps/mobile/ios does not exist — run a prebuild first");

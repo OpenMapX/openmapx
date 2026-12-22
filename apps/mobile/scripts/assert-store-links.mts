@@ -16,8 +16,10 @@ import { resolve } from "node:path";
 import { renderAppLinks, settingsForIdentities } from "./renderAppLinks.ts";
 import {
   checkAll,
+  checkReleaseIdentities,
   isPlaceholder,
   type LinkFinding,
+  MAX_ASSOCIATION_BYTES,
   type PublicSigningIdentities,
 } from "./storeLinks.ts";
 
@@ -27,6 +29,23 @@ const identities = JSON.parse(
   readFileSync(resolve(mobileRoot, "release/public-signing-identities.json"), "utf8"),
 ) as PublicSigningIdentities;
 
+const target = process.argv.includes("--distributed")
+  ? "distributed"
+  : process.argv.includes("--candidate")
+    ? "candidate"
+    : "development";
+if (
+  target === "distributed" &&
+  (process.argv.includes("--render") || process.argv.includes("--local"))
+)
+  throw new Error("Distribution requires both served HTTPS associations");
+if (
+  target !== "development" &&
+  !process.argv.includes("--render") &&
+  !process.argv.includes("--local") &&
+  checkReleaseIdentities(identities).length
+)
+  throw new Error("Store identities pending enrollment or invalid");
 const localIndex = process.argv.indexOf("--local");
 const localDir = localIndex >= 0 ? process.argv[localIndex + 1] : null;
 
@@ -65,25 +84,43 @@ if (process.argv.includes("--render")) {
     // `redirect: "error"` on purpose: both platforms refuse a redirected
     // association file, so following one here would report a pass the OS will
     // not agree with.
-    const response = await fetch(`${origin}${path}`, { redirect: "error" });
+    const response = await fetch(`${origin}${path}`, {
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+      cache: "no-store",
+    });
     if (!response.ok) {
       console.error(`[assert-store-links] ${path} returned HTTP ${response.status}`);
       process.exit(1);
     }
     const contentType = response.headers.get("content-type") ?? "";
-    if (!contentType.includes("application/json")) {
+    if (!/^application\/json(?:;|$)/i.test(contentType)) {
       console.error(
         `[assert-store-links] ${path} served as "${contentType}", not application/json`,
       );
       process.exit(1);
     }
-    fetched[key] = await response.text();
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("Missing association document");
+    let bytes = 0;
+    const chunks: Uint8Array[] = [];
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bytes += value.length;
+      if (bytes > MAX_ASSOCIATION_BYTES) {
+        await reader.cancel();
+        throw new Error("Association document exceeds 128 KiB");
+      }
+      chunks.push(value);
+    }
+    fetched[key] = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
   }
   files = fetched;
   sourceLabel = origin;
 }
 
-const findings: LinkFinding[] = checkAll(identities, files);
+const findings: LinkFinding[] = checkAll(identities, files, target);
 const errors = findings.filter((finding) => finding.severity === "error");
 const pending = findings.filter((finding) => finding.severity === "pending");
 

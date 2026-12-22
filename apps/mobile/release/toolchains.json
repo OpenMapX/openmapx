@@ -11,6 +11,8 @@
   },
   "android": {
     "$comment": "AGP's JdkImageTransform cannot use a JDK newer than 21, so the build refuses to run on one rather than failing deep inside Gradle with an unrelated-looking message.",
+    "buildTools": "36.0.0",
+    "bundletool": "1.18.3",
     "javaMajor": [17, 21],
     "minSdk": 24,
     "compileSdk": 36,

@@ -3,16 +3,19 @@ import { dirname, join } from "node:path";
 import type { ExpoConfig } from "expo/config";
 import type { ConfigPlugin } from "expo/config-plugins";
 import {
+  IOSConfig,
   withAndroidManifest,
   withAppBuildGradle,
   withDangerousMod,
   withEntitlementsPlist,
   withInfoPlist,
+  withXcodeProject,
 } from "expo/config-plugins";
 // Explicit `.ts` specifiers: Expo transpiles only the plugin entry file, so
 // Node resolves these imports and needs the real extension.
 import type { MobileBuildConfig } from "../config/mobileConfig.ts";
 import { readMobileConfig } from "../config/mobileConfig.ts";
+import { buildResources } from "../release/build-resources.ts";
 import { applyCarConfig } from "./carConfigTransforms.ts";
 import {
   type AndroidManifestLike,
@@ -87,6 +90,27 @@ export const withOpenMapXNativeConfig: ConfigPlugin = (config) => {
     return plistConfig;
   });
 
+  next = withXcodeProject(next, (mod) => {
+    const root = mod.modRequest.projectRoot;
+    const projectName = IOSConfig.XcodeUtils.getProjectName(root);
+    const groupName = `${projectName}/Supporting`;
+    const group = IOSConfig.XcodeUtils.ensureGroupRecursively(mod.modResults, groupName);
+    const target = join(root, "ios", groupName);
+    mkdirSync(target, { recursive: true });
+    for (const [name, contents] of Object.entries(buildResources(root))) {
+      writeFileSync(join(target, name), contents, "utf8");
+      if (!group?.children.some((entry: { comment?: string }) => entry.comment === name)) {
+        IOSConfig.XcodeUtils.addResourceFileToGroup({
+          filepath: name,
+          groupName,
+          project: mod.modResults,
+          isBuildFile: true,
+        });
+      }
+    }
+    return mod;
+  });
+
   next = withEntitlementsPlist(next, (entitlementsConfig) => {
     const updated = applyAssociatedDomains(entitlementsConfig.modResults, input);
     // Assigning rather than replacing keeps Expo's own reference intact, so the
@@ -124,7 +148,7 @@ export const withOpenMapXNativeConfig: ConfigPlugin = (config) => {
 
   // Release builds only: a development build's release variant keeps Expo's
   // debug signing, so a contributor can still install it locally.
-  if (input.release) {
+  if (input.release || process.env.OPENMAPX_UNSIGNED_REHEARSAL === "1") {
     next = withAppBuildGradle(next, (gradleConfig) => {
       if (gradleConfig.modResults.language !== "groovy") {
         throw new Error("release signing expects the generated app/build.gradle to be Groovy");
@@ -139,6 +163,13 @@ export const withOpenMapXNativeConfig: ConfigPlugin = (config) => {
   next = withDangerousMod(next, [
     "android",
     (danger) => {
+      const assets = join(danger.modRequest.platformProjectRoot, "app/src/main/assets");
+      mkdirSync(assets, { recursive: true });
+      for (const [name, contents] of Object.entries(
+        buildResources(danger.modRequest.projectRoot),
+      )) {
+        writeFileSync(join(assets, name), contents, "utf8");
+      }
       // Android's XML network policy takes precedence over Expo's debug
       // manifest cleartext flag. Keep Metro exceptions in debug resources so
       // they cannot reach a release APK/AAB, even after a release prebuild.

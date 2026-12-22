@@ -25,6 +25,8 @@ The composed shell reports actual navigation and optional module capabilities.
 
 Coordinate protocol changes across the server, web build and native app. Unopened inbox items expire after 24 hours.
 
+For a release run, record the installed package hash, source commit, receipt hash, compiled origin, protocol and web build ID. Repeat cold and warm callback handling on the processed store app after checking both served associations. A direct test key cannot demonstrate Play App Links.
+
 ## Manual checks on a virtual device
 
 Run these when the protocol changes. Use **Servers** to add a second HTTPS server on a different host. Local HTTP requires a development build with a matching network policy.

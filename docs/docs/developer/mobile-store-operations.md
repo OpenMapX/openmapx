@@ -9,19 +9,19 @@ Use this runbook after the account holder confirms enrollment, legal identity an
 
 ## What lives where
 
-| Material                                  | Storage                                                   | Commit to Git?     |
-| ----------------------------------------- | --------------------------------------------------------- | ------------------ |
-| Apple Team ID and application identifier  | `apps/mobile/release/public-signing-identities.json`      | Yes, public values |
-| Play app-signing SHA-256 fingerprint      | Same file                                                 | Yes, public value  |
-| Apple certificate and private key         | macOS Keychain and encrypted offline `.p12` recovery copy | Never              |
-| Provisioning profiles                     | Local signing setup                                       | Never              |
-| Android upload keystore and passwords     | Encrypted password manager and two tested offline backups | Never              |
-| Store API keys and app-specific passwords | Keychain or approved secret storage                       | Never              |
-| Reviewer credentials                      | Password manager; enter directly in the store console     | Never              |
+| Material                                         | Storage                                                   | Commit to Git?     |
+| ------------------------------------------------ | --------------------------------------------------------- | ------------------ |
+| Apple Team ID and application identifier         | `apps/mobile/release/public-signing-identities.json`      | Yes, public values |
+| Play app-signing and upload SHA-256 fingerprints | Same file                                                 | Yes, public value  |
+| Apple certificate and private key                | macOS Keychain and encrypted offline `.p12` recovery copy | Never              |
+| Provisioning profiles                            | Local signing setup                                       | Never              |
+| Android upload keystore and passwords            | Encrypted password manager and two tested offline backups | Never              |
+| Store API keys and app-specific passwords        | Keychain or approved secret storage                       | Never              |
+| Reviewer credentials                             | Password manager; enter directly in the store console     | Never              |
 
 `public-signing-identities.json` has `status: "pending-enrollment"`, `TEAM_ID` and `REPLACE_WITH_SHA256_FINGERPRINT`. Replace them only with verified public values. Its account-status note is not an external account inventory. These records feed the release checks; a deployment serves its associations from the well-known service settings described under [Verified links](#verified-links).
 
-`assert-store-links.mts` reports placeholders as **pending and exits 0** when there are no structural errors. Read the output: a successful exit does not establish verified links or enrollment, and `release:prepare` does not turn that pending result into a failure.
+Record the issued Team ID, Apple application identifier, Play app-signing and upload certificate SHA-256 fingerprints. Update `status` to `enrolled` only after confirming enrollment. `pnpm mobile:release:prepare --development` displays pending values without requiring account access. Candidate and distribution checks refuse pending identities even with `--skip-gates`.
 
 ## Verified links
 
@@ -54,16 +54,16 @@ Run from the repository root:
 
 ```bash
 # Render the files with the service's script from the recorded public
-# identities, without contacting production. release:prepare runs this.
-pnpm -C apps/mobile exec tsx scripts/assert-store-links.mts --render
+# identities without contacting production.
+pnpm -C apps/mobile exec tsx scripts/assert-store-links.mts --candidate --render
 
 # After deploying real identities, inspect the HTTPS responses.
-pnpm -C apps/mobile exec tsx scripts/assert-store-links.mts
+pnpm -C apps/mobile exec tsx scripts/assert-store-links.mts --distributed
 ```
 
-`--local <dir>` checks files from a directory instead, for example ones copied out of the running container from `/var/lib/openmapx/app-links/`.
+For development or candidate checks, `--local <dir>` reads files from a directory, for example ones copied out of the running container from `/var/lib/openmapx/app-links/`.
 
-The network form rejects redirects, non-success responses and content types that do not contain `application/json`. It then checks content against the recorded identities. It does not prove that an OS has accepted the associations.
+Distribution requires both live HTTPS documents. The network check rejects redirects, non-success responses, files over 128 KiB and content types other than `application/json`. It then checks content against the recorded identities. It does not prove that an OS has accepted the associations.
 
 With the signed Android app installed, inspect platform verification:
 

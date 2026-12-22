@@ -1,14 +1,8 @@
 # Release-candidate qualification matrix
 
-Complete the virtual cases before beta upload. Physical cases remain open until
-tested on the processed store build. Bind each report to source, configuration,
-web build and artifact identity using the release-candidate schema.
+Complete the virtual cases before beta upload. For each report, copy the exact commit, counter, compiled origin, bridge version, native and notice hashes and receipt SHA-256 from the trusted build record. Record the SHA-256 and public signer of the file actually checked. For Android use the upload certificate for the AAB and the Play signing certificate for the delivered APK. For iOS use the verified Team ID. Record the original upload hash separately as `uploadSha256` for a distributed build.
 
-Signing identities are placeholders and native version/signing inputs need
-verification. These are candidate blockers, not `pending-physical` outcomes. See
-`docs/docs/developer/mobile-release.md` and `qa/results/beta/README.md`.
-Remove the root `$comment` and all placeholder outcomes from `rc-template.json`
-before using it; it is not a completed or schema-valid evidence report.
+Enrollment placeholders, an unverifiable signer or missing build evidence block qualification. An unsigned rehearsal or direct test install cannot qualify a store candidate. Use [the release guide](../../../../docs/docs/developer/mobile-release.md) and [physical report instructions](../results/beta/README.md). Remove the root `$comment` and replace all placeholders and outcomes from `rc-template.json` before using it.
 
 ## Pre-beta virtual matrix
 
@@ -45,6 +39,8 @@ next one.
 - [ ] A GPS gap coasts, then recovers, without inventing progress.
 - [ ] Reroute and replan work online and are refused offline with a reason.
 - [ ] Captured route continues with all networking disabled.
+- [ ] Downgrade the reader and verify a newer offline area remains visible, consumes quota and cannot be served or overwritten. Restore the newer reader and check that the original download opens.
+- [ ] Remove one unreadable area after confirmation. Verify all other areas and servers survive, and that changing the selected file during confirmation prevents removal.
 - [ ] The alight alert is scheduled, and cancelled when the leg ends.
 - [ ] Killing the WebView renderer leaves guidance running.
 - [ ] Reload reconciles from a native full snapshot at the current revision.
