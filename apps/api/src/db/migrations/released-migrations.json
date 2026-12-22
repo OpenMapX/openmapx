@@ -1,15 +1,4 @@
 {
   "version": 1,
-  "migrations": [
-    {
-      "tag": "0000_baseline",
-      "when": 1797930773367,
-      "sha256": "d72b3e225fd0042bce8c60f847a7d1d6c8acfa5ecb5e59fcdd75c001d07481e3"
-    },
-    {
-      "tag": "0001_database_objects",
-      "when": 1797930777465,
-      "sha256": "f326075c97e560612898359388f834f2de4def4e34843213ad3cb6576bb83f99"
-    }
-  ]
+  "migrations": []
 }

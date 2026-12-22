@@ -16,6 +16,29 @@ import {
 import { privateCandidate, privateHistory } from "./fixtures/private-successor";
 import { planProductRelease } from "./product-release-plan.mjs";
 import { manifestSha256, upgradeHistory } from "./product-upgrades.mjs";
+import { RELEASED_MIGRATIONS } from "./released-migrations.mjs";
+
+const readRepoFile = (file: string) => readFileSync(join(import.meta.dirname, "..", file), "utf8");
+
+it("rehearses an unprepared baseline without letting an empty lock through release validation", () => {
+  const empty = { version: 1, migrations: [] };
+  const input = privateCandidate((file) =>
+    file === RELEASED_MIGRATIONS ? JSON.stringify(empty) : readRepoFile(file),
+  );
+  expect(planProductRelease(input).manifest.product.migrationCount).toBe(2);
+  input.migrations.lock = empty;
+  expect(() => planProductRelease(input)).toThrow(/incomplete lock/);
+});
+
+it("keeps the prepared checksums when the SQL changes before rehearsal", () => {
+  const prepared = privateCandidate().migrations.lock;
+  const input = privateCandidate((file) => {
+    if (file === RELEASED_MIGRATIONS) return JSON.stringify(prepared);
+    if (file.endsWith("/0000_baseline.sql")) return `${readRepoFile(file)} `;
+    return readRepoFile(file);
+  });
+  expect(() => planProductRelease(input)).toThrow(/0000_baseline/);
+});
 
 it("freezes the candidate SQL, writer and first installed reader at the same journal head", () => {
   const input = privateCandidate();
@@ -29,8 +52,16 @@ it("freezes the candidate SQL, writer and first installed reader at the same jou
 });
 
 it("keeps the original reader pinned after preparing a later release", () => {
-  const input = privateCandidate((file: string) => {
-    const contents = readFileSync(join(import.meta.dirname, "..", file), "utf8");
+  const prepared = privateCandidate().migrations.lock;
+  const input = privateCandidate((file) => {
+    const future = { tag: "0002_future", when: PROVIDER_POLICY_BASELINE + 1 };
+    if (file === RELEASED_MIGRATIONS) {
+      return JSON.stringify({
+        ...prepared,
+        migrations: [...prepared.migrations, { ...future, sha256: "a".repeat(64) }],
+      });
+    }
+    const contents = readRepoFile(file);
     if (file === "scripts/product-release.json") {
       return JSON.stringify({
         ...JSON.parse(contents),
@@ -38,14 +69,9 @@ it("keeps the original reader pinned after preparing a later release", () => {
         upgradeOrigins: ["2027.1.0-beta.1"],
       });
     }
-    const key = file.endsWith("_journal.json")
-      ? "entries"
-      : file.endsWith("released-migrations.json")
-        ? "migrations"
-        : null;
-    if (!key) return contents;
+    if (!file.endsWith("_journal.json")) return contents;
     const value = JSON.parse(contents);
-    value[key].push({ tag: "0002_future", when: PROVIDER_POLICY_BASELINE + 1 });
+    value.entries.push(future);
     return JSON.stringify(value);
   });
   const first = planProductRelease(input).manifest;
