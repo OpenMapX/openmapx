@@ -6,10 +6,10 @@ import { configuredBindings } from "./installed-remote";
 import { installProviderAccess, providerServices, remoteCatalogueCurrent } from "./provider-access";
 import {
   decideProvider,
-  feedDefinition,
   missingAccounts,
   operationReceipt,
   publicReason,
+  supportsOperation,
 } from "./provider-operations";
 import { approvalCode, deniedByPolicy, localOrLink, sourceDecision } from "./provider-policy";
 import { bindingId } from "./remote-service-binding";
@@ -287,7 +287,7 @@ export function providerSettingsPreview(
         integration: owner.id,
         source: id,
         purpose: "query" as const,
-        supported: feedDefinition(id)?.owners.includes(owner.id) ?? true,
+        supported: supportsOperation(owner.id, id),
       };
       const effective = decideProvider(previewSnapshot, operation);
       if (decideProvider({ ...previewSnapshot, localOnly: false }, operation).allowed)
@@ -304,7 +304,10 @@ export function providerSettingsPreview(
           id,
           name: ds.name ?? id,
           effective: effective.allowed,
-          effectiveReason: effective.reason === "policy" ? reason : publicReason(effective),
+          effectiveReason:
+            effective.reason === "policy" || reason === "unqualified"
+              ? reason
+              : publicReason(effective),
           code,
           reason,
           mode: id.startsWith("overpass-ch-") ? String(owner.config?.overpassChMode ?? "off") : "",
@@ -369,7 +372,14 @@ function computeGatedSources(policy: DataUsePolicy, selection: Selection) {
 
 // Attribution follows the data. A locally stored copy can remain displayable
 // while an outbound query or a new acquisition requires explicit approval.
-function requestRestrictions(gatedSources: Set<string>, selection: Selection) {
+function requestRestrictions(
+  gatedSources: Set<string>,
+  selection: Selection,
+  absent = missingAccounts(getAllIntegrations()),
+) {
+  // One owner without credentials cannot disable another's working account.
+  const available = new Set<string>();
+  const unavailable = new Set<string>();
   const gatedRequests = new Set(gatedSources);
   const gatedIntegrations = new Set<string>();
   for (const owner of getAllIntegrations()) {
@@ -394,10 +404,19 @@ function requestRestrictions(gatedSources: Set<string>, selection: Selection) {
         if (owner.id !== "overlay-nautical") usable = true;
       } else if (selection.localOnly || !selection.approved.has(ds.sourceId)) {
         gatedRequests.add(ds.sourceId);
-      } else usable = true;
+      } else if (
+        absent.get(owner.id)?.has(ds.sourceId) ||
+        (owner.isBuiltIn && !supportsOperation(owner.id, ds.sourceId))
+      ) {
+        unavailable.add(ds.sourceId);
+      } else {
+        usable = true;
+        if (owner.enabled) available.add(ds.sourceId);
+      }
     }
     if (sources.length && !usable && !binding) gatedIntegrations.add(owner.id);
   }
+  for (const id of unavailable) if (!available.has(id)) gatedRequests.add(id);
   return { gatedRequests, gatedIntegrations };
 }
 
@@ -413,7 +432,12 @@ export async function refreshDataUsePolicy(): Promise<void> {
     .then(({ value, authoritative, selection }) => {
       if (started !== generation) return;
       const gatedSources = computeGatedSources(value, selection);
-      const { gatedRequests, gatedIntegrations } = requestRestrictions(gatedSources, selection);
+      const absent = missingAccounts(getAllIntegrations());
+      const { gatedRequests, gatedIntegrations } = requestRestrictions(
+        gatedSources,
+        selection,
+        absent,
+      );
       const enabled = new Set(
         getAllIntegrations()
           .filter((i) => i.enabled)
@@ -445,7 +469,7 @@ export async function refreshDataUsePolicy(): Promise<void> {
         .slice(0, 20)}:`;
       access = {
         ready: authoritative,
-        missingAccounts: missingAccounts(getAllIntegrations()),
+        missingAccounts: absent,
         bindings: selection.bindings,
         unusableCatalogues: new Set(
           [...(selection.bindings?.keys() ?? [])].filter(

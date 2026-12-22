@@ -1,6 +1,31 @@
 import type { RequestFacts } from "../utils/integration-http-transport";
 
+import { paidOperation } from "./provider-policy";
 import type { RemoteBinding } from "./remote-service-binding";
+export const transitPaths: Record<string, readonly string[]> = {
+  "geocoding-motis": ["/api/v1/geocode", "/api/v1/reverse-geocode"],
+  "transit-motis": [
+    "/api/v6/plan",
+    "/api/v6/refresh-itinerary",
+    "/api/v6/stoptimes",
+    "/api/v6/trip",
+    "/api/v6/stop",
+    "/api/v6/map/stops",
+    "/api/v1/map/stops",
+    "/api/v1/geocode",
+    "/api/v1/reverse-geocode",
+  ],
+  "live-transit-motis": [
+    "/api/v6/map/trips",
+    "/api/v6/map/stops",
+    "/api/v6/stoptimes",
+    "/api/v6/trip",
+  ],
+  "bike-sharing": ["/api/v1/rentals"],
+  "car-sharing": ["/api/v1/rentals"],
+  "scooter-sharing": ["/api/v1/rentals"],
+};
+
 export interface ProviderSnapshot {
   missingAccounts?: ReadonlyMap<string, ReadonlySet<string>>;
   unusableCatalogues?: ReadonlySet<object>;
@@ -215,12 +240,16 @@ const readPaths: Record<string, [string, string, RegExp]> = {
     /^\/assets\/rss\/current_site_levels\.xml$/,
   ],
   opensensemap: ["overlay-environment", "api.opensensemap.org", /^\/(boxes)?$/],
-  openaq: ["overlay-air-quality", "api.openaq.org", /^\/v3\//],
+  openaq: [
+    "overlay-air-quality",
+    "api.openaq.org",
+    /^\/v3\/(licenses|locations(\/\d+(\/latest)?)?|sensors\/\d+\/hours)$/,
+  ],
   "ioc-sealevel": ["knowledge-tides-ioc", "www.ioc-sealevelmonitoring.org", /^\/service\.php$/],
   "wsv-pegelonline": [
     "knowledge-tides-pegelonline",
     "www.pegelonline.wsv.de",
-    /^\/webservices\/rest-api\/v2\//,
+    /^\/webservices\/rest-api\/v2\/((waters|stations)\.json|stations\/[\w-]+\/W\/measurements\.json)$/,
   ],
   "barrelman-landmarks": ["landmark-models-barrelman", "landmarks.barrelman.dev", /^\/api\/v1\//],
   "open-landmarks": [
@@ -235,17 +264,87 @@ const readPaths: Record<string, [string, string, RegExp]> = {
   ],
 };
 export function reviewedRead(id: string, source: string, url: URL) {
-  const rule = Object.hasOwn(readPaths, source) ? readPaths[source] : undefined;
-  const path = url.pathname;
-  if (rule) return rule[0] === id && rule[1] === url.hostname && rule[2].test(path);
-  return sharedReads.some(
-    ([owner, product, host, pattern]) =>
-      owner === id && product === source && host === url.hostname && pattern.test(path),
+  if (source === "wikipedia" && wikipediaReaders.has(id)) {
+    const language = url.hostname.split(".")[0] ?? "";
+    return (
+      language.length <= 32 &&
+      /^[a-z]{2,12}(?:-[a-z0-9]{1,12})*$/.test(language) &&
+      url.hostname === `${language}.wikipedia.org` &&
+      summaryPath.test(url.pathname)
+    );
+  }
+  return readRules(id, source).some(
+    ([host, pattern]) => host === url.hostname && pattern.test(url.pathname),
   );
 }
 
+const wikipediaReaders = new Set(["knowledge-wikipedia", "knowledge-wikidata"]);
+const summaryPath = /^\/api\/rest_v1\/page\/summary\/[^/]+$/;
+
 // Each row belongs to a specific consumer, even when two operations share an account.
 const sharedReads: [string, string, string, RegExp][] = [
+  ["transit-irail", "irail", "api.irail.be", /^\/(stations|liveboard|connections|vehicle)\/$/],
+  ["transit-mbta", "mbta", "api-v3.mbta.com", /^\/(stops(\/[^/]+)?|predictions|vehicles|alerts)$/],
+  [
+    "transit-transitland",
+    "transitland",
+    "transit.land",
+    /^\/api\/v2\/rest\/(routes|feeds|stops(\/[^/]+\/departures)?)$/,
+  ],
+  ["knowledge-wikidata", "wikimedia-commons", "commons.wikimedia.org", /^\/w\/api\.php$/],
+  ["knowledge-wikipedia", "wikimedia-commons", "commons.wikimedia.org", /^\/w\/api\.php$/],
+  ["photos", "wikimedia-commons", "commons.wikimedia.org", /^\/w\/api\.php$/],
+  ["poi-search", "wikimedia-commons-logos", "commons.wikimedia.org", /^\/w\/api\.php$/],
+  ["overlay-nautical", "openseamap", "tiles.openseamap.org", /^\/seamark\/\d+\/\d+\/\d+\.png$/],
+  ["overlay-nautical", "openseamap", "depth.openseamap.org", /^\/geoserver\/openseamap\/wms$/],
+  ["overlay-nautical", "openseamap", "harbour.openseamap.org", /^\/getHarbours\.php$/],
+  ["overlay-nautical", "gebco", "wms.gebco.net", /^\/mapserv$/],
+  [
+    "overlay-nautical",
+    "noaa-ncds",
+    "gis.charttools.noaa.gov",
+    /^\/arcgis\/rest\/services\/MCS\/NOAAChartDisplay\/MapServer(\/exts\/MaritimeChartService\/WMSServer)?$/,
+  ],
+  ["overlay-nautical", "kartverket-sjokart", "wms.geonorge.no", /^\/skwms1\/wms\.sjokartraster2$/],
+  [
+    "overlay-nautical",
+    "emodnet-physics",
+    "prod-geoserver.emodnet-physics.eu",
+    /^\/geoserver\/EMODnet\/ows$/,
+  ],
+  ["overlay-nautical", "dfo-iwls", "api-iwls.dfo-mpo.gc.ca", /^\/api\/v1\/stations$/],
+  ["overlay-nautical", "ioc-sealevel", "www.ioc-sealevelmonitoring.org", /^\/service\.php$/],
+  ["overlay-nautical", "kartverket-sehavniva", "vannstand.kartverket.no", /^\/(tideapi\.php)?$/],
+  [
+    "overlay-nautical",
+    "wsv-pegelonline",
+    "www.pegelonline.wsv.de",
+    /^\/webservices\/rest-api\/v2\/(stations|waters)\.json$/,
+  ],
+  [
+    "transit-dynamic-registry",
+    "jsdelivr",
+    "data.jsdelivr.com",
+    /^\/v1\/packages\/gh\/public-transport\/transport-apis@[a-f0-9]{40}$/,
+  ],
+  [
+    "transit-dynamic-registry",
+    "jsdelivr",
+    "cdn.jsdelivr.net",
+    /^\/gh\/public-transport\/transport-apis@[a-f0-9]{40}\/data\/[\w/-]+\.json$/,
+  ],
+  [
+    "transit-dynamic-registry",
+    "github",
+    "api.github.com",
+    /^\/repos\/public-transport\/transport-apis\/git\/trees\/[a-f0-9]{40}$/,
+  ],
+  [
+    "transit-dynamic-registry",
+    "github",
+    "raw.githubusercontent.com",
+    /^\/public-transport\/transport-apis\/[a-f0-9]{40}\/(readme\.md|data\/[\w/-]+\.json)$/,
+  ],
   [
     "weather-openweathermap",
     "openweathermap",
@@ -284,21 +383,38 @@ const sharedReads: [string, string, string, RegExp][] = [
   ],
 ];
 
+function readRules(id: string, source: string): [string, RegExp][] {
+  const rule = Object.hasOwn(readPaths, source) ? readPaths[source] : undefined;
+  if (rule && rule[0] === id) return [[rule[1], rule[2]]];
+  return sharedReads
+    .filter(([owner, product]) => owner === id && product === source)
+    .map(([, , host, pattern]) => [host, pattern]);
+}
+
 export function operationReceipt(id: string, source: string) {
   const feed = feedDefinition(source);
-  if (feed) return feed;
-  const rule = Object.hasOwn(readPaths, source) ? readPaths[source] : undefined;
-  const rows = rule
-    ? [[rule[0], source, rule[1], rule[2]] as const]
-    : sharedReads.filter(([, product]) => product === source);
-  if (rows.length)
-    return rows
-      .filter(([owner]) => owner === id)
-      .map(([, , host, pattern]) => [host, pattern.source]);
+  if (feed) return feed.owners.includes(id) ? feed : undefined;
+  if (source === "wikipedia" && wikipediaReaders.has(id))
+    return ["language.wikipedia.org", summaryPath.source];
+  const rows = readRules(id, source);
+  if (rows.length) return rows.map(([host, pattern]) => [host, pattern.source]);
   return undefined;
 }
 
+// Dedicated guards validate methods, credentials and products in allowProviderRequest.
+// A manifest credit by itself has no corresponding hosted operation.
+export function supportsOperation(id: string, source: string) {
+  if (source === "transitous") return Object.hasOwn(transitPaths, id);
+  if (paidOperation(id)?.source === source) return true;
+  if (source === "maptiler") return id === "geocoding-maptiler";
+  if (source === "liteapi") return id === "hotels";
+  if (source === "mangrove" || source === "mangrove-signer") return id === "reviews-mangrove";
+  return operationReceipt(id, source) !== undefined;
+}
+
 const accountFields = new Map<string, string[]>([
+  ["mbta", ["apiKey"]],
+  ["transitland", ["apiKey"]],
   ["flickr", ["apiKey"]],
   ["mapillary", ["accessToken"]],
   ["maptiler", ["apiKey"]],

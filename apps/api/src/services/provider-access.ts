@@ -7,6 +7,7 @@ import {
   feedDefinition,
   matchFeed,
   reviewedRead,
+  transitPaths,
 } from "./provider-operations";
 import { localOrLink, paidOperation } from "./provider-policy";
 import { bindingId, remoteOperation } from "./remote-service-binding";
@@ -73,29 +74,6 @@ export function providerPolicyInstalled() {
 }
 
 type Source = { sourceId: string; url?: string; endUserExposure?: string };
-const transitPaths: Record<string, readonly string[]> = {
-  "geocoding-motis": ["/api/v1/geocode", "/api/v1/reverse-geocode"],
-  "transit-motis": [
-    "/api/v6/plan",
-    "/api/v6/refresh-itinerary",
-    "/api/v6/stoptimes",
-    "/api/v6/trip",
-    "/api/v6/stop",
-    "/api/v6/map/stops",
-    "/api/v1/map/stops",
-    "/api/v1/geocode",
-    "/api/v1/reverse-geocode",
-  ],
-  "live-transit-motis": [
-    "/api/v6/map/trips",
-    "/api/v6/map/stops",
-    "/api/v6/stoptimes",
-    "/api/v6/trip",
-  ],
-  "bike-sharing": ["/api/v1/rentals"],
-  "car-sharing": ["/api/v1/rentals"],
-  "scooter-sharing": ["/api/v1/rentals"],
-};
 const synced = new WeakMap<object, string>();
 const completed = new WeakMap<object, string>();
 export function remoteCatalogueCurrent(owner: object, identity: string) {

@@ -4,6 +4,12 @@ import {
   installScopedRequestGuard,
 } from "@openmapx/core/http/fetchJson";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  TRANSPORT_APIS_GITHUB_TREE_URL,
+  TRANSPORT_APIS_JSDELIVR_CDN_BASE,
+  TRANSPORT_APIS_JSDELIVR_PKG_URL,
+  TRANSPORT_APIS_RAW_BASE,
+} from "../../../../../integrations/transit-dynamic-registry/pin";
 import { isAllowedHost } from "../../routes/image-hosts";
 import {
   allowProviderRequest,
@@ -44,7 +50,7 @@ describe("provider access at dispatch", () => {
         "photos.google.com",
         "lh3.googleusercontent.com",
       ])
-        expect(isAllowedHost(new URL("https://" + host))).toBe(false);
+        expect(isAllowedHost(new URL(`https://${host}`))).toBe(false);
       snapshot.localOnly = true;
       snapshot.denied.clear();
       expect(isAllowedHost(flickr)).toBe(false);
@@ -60,7 +66,7 @@ describe("provider access at dispatch", () => {
         { sourceId: "y", url: "https://y.example" },
       ];
       const allow = (host: string, local = false) =>
-        allowProviderRequest("sample", new URL("https://" + host), sources, local);
+        allowProviderRequest("sample", new URL(`https://${host}`), sources, local);
       snapshot.enabled.add("transit-motis");
       snapshot.enabled.add("sample");
       snapshot.approved.add("transitous");
@@ -258,6 +264,116 @@ it.each([
   ["overlay-weather", "rainviewer", "https://api.rainviewer.com/public/weather-maps.json"],
   ["overlay-satellite", "nasa-gibs", "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/wmts.cgi"],
   ["knowledge-wikidata", "wikidata", "https://www.wikidata.org/w/api.php"],
+  ["transit-dynamic-registry", "github", TRANSPORT_APIS_GITHUB_TREE_URL],
+  ["transit-dynamic-registry", "github", `${TRANSPORT_APIS_RAW_BASE}/data/at/oebb.json`],
+  ["transit-dynamic-registry", "jsdelivr", TRANSPORT_APIS_JSDELIVR_PKG_URL],
+  ["transit-dynamic-registry", "jsdelivr", `${TRANSPORT_APIS_JSDELIVR_CDN_BASE}/data/at/oebb.json`],
+  [
+    "landmark-models-barrelman",
+    "barrelman-landmarks",
+    "https://landmarks.barrelman.dev/api/v1/latest.json",
+  ],
+  [
+    "landmark-models-open-landmarks",
+    "open-landmarks",
+    "https://open-landmarks.benmaps.fr/api/v1/preview.json",
+  ],
+  ["transit-irail", "irail", "https://api.irail.be/stations/?format=json&lang=en"],
+  ["transit-mbta", "mbta", "https://api-v3.mbta.com/predictions?filter[stop]=place-sstat"],
+  ["transit-transitland", "transitland", "https://transit.land/api/v2/rest/stops"],
+  [
+    "knowledge-wikidata",
+    "wikimedia-commons",
+    "https://commons.wikimedia.org/w/api.php?action=query",
+  ],
+  [
+    "knowledge-wikipedia",
+    "wikimedia-commons",
+    "https://commons.wikimedia.org/w/api.php?action=query",
+  ],
+  ["photos", "wikimedia-commons", "https://commons.wikimedia.org/w/api.php?action=query"],
+  ["poi-search", "wikimedia-commons-logos", "https://commons.wikimedia.org/w/api.php?action=query"],
+  ["overlay-nautical", "openseamap", "https://tiles.openseamap.org/seamark/0/0/0.png"],
+  [
+    "overlay-nautical",
+    "openseamap",
+    "https://depth.openseamap.org/geoserver/openseamap/wms?service=WMS&request=GetCapabilities",
+  ],
+  ["overlay-nautical", "openseamap", "https://harbour.openseamap.org/getHarbours.php"],
+  [
+    "overlay-nautical",
+    "gebco",
+    "https://wms.gebco.net/mapserv?service=wms&request=getcapabilities",
+  ],
+  [
+    "overlay-nautical",
+    "noaa-ncds",
+    "https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer?f=json",
+  ],
+  [
+    "overlay-nautical",
+    "kartverket-sjokart",
+    "https://wms.geonorge.no/skwms1/wms.sjokartraster2?service=WMS&request=GetCapabilities",
+  ],
+  [
+    "overlay-nautical",
+    "emodnet-physics",
+    "https://prod-geoserver.emodnet-physics.eu/geoserver/EMODnet/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=EMODnet:ERD_EP_SLEV_NRT_60m&outputFormat=application/json&count=5000",
+  ],
+  [
+    "overlay-nautical",
+    "dfo-iwls",
+    "https://api-iwls.dfo-mpo.gc.ca/api/v1/stations?time-series-code=wlp",
+  ],
+  [
+    "overlay-nautical",
+    "ioc-sealevel",
+    "https://www.ioc-sealevelmonitoring.org/service.php?query=stationlist&format=json",
+  ],
+  [
+    "overlay-nautical",
+    "kartverket-sehavniva",
+    "https://vannstand.kartverket.no/tideapi.php?tide_request=stationlist&type=perm&lang=en",
+  ],
+  [
+    "overlay-nautical",
+    "wsv-pegelonline",
+    "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json?waters=NORDSEE,OSTSEE",
+  ],
+  ["knowledge-wikidata", "wikipedia", "https://de.wikipedia.org/api/rest_v1/page/summary/Kiel"],
+  ["knowledge-wikipedia", "wikipedia", "https://en.wikipedia.org/api/rest_v1/page/summary/Kiel"],
+  ["overlay-air-quality", "openaq", "https://api.openaq.org/v3/licenses"],
+  [
+    "air-quality-uk-air",
+    "uk-air-current-site-levels",
+    "https://uk-air.defra.gov.uk/assets/rss/current_site_levels.xml",
+  ],
+  [
+    "air-quality-eccc",
+    "eccc-aqhi-geomet",
+    "https://api.weather.gc.ca/collections/aqhi-observations-realtime/items",
+  ],
+  [
+    "overlay-traffic-tomtom",
+    "tomtom",
+    "https://api.tomtom.com/traffic/map/4/tile/flow/relative-delay/1/1/1.png",
+  ],
+  [
+    "live-transit-delfi-siri",
+    "delfi-siri-et-rhein-ruhr",
+    "https://stc.traines.eu/mirror/german-delfi-siri/rhein-ruhr/latest-rhein-ruhr.siri.xml",
+  ],
+  [
+    "knowledge-tides-pegelonline",
+    "wsv-pegelonline",
+    "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json?waters=NORDSEE,OSTSEE",
+  ],
+  ["overlay-environment", "opensensemap", "https://api.opensensemap.org/boxes?bbox=0,0,1,1"],
+  [
+    "knowledge-tides-ioc",
+    "ioc-sealevel",
+    "https://www.ioc-sealevelmonitoring.org/service.php?query=stationlist&format=json",
+  ],
 ] as const)("limits %s reads to the reviewed client path", (owner, sourceId, url) => {
   const { snapshot, dispose } = fixture();
   try {

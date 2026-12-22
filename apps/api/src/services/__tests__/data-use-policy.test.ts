@@ -81,6 +81,62 @@ it("reports effective feed permission separately from a saved approval", async (
   }
 });
 
+it("does not offer an unreviewed host as an effective recipient", async () => {
+  const owner = {
+    id: "unknown-client",
+    isBuiltIn: true,
+    enabled: true,
+    manifest: {
+      dataSources: [{ sourceId: "unknown", commercialUse: "yes", url: "https://example.org" }],
+    },
+  };
+  getAllIntegrationsMock.mockReturnValue([owner]);
+  const approval = providerSettingsPreview({}).choices[0]?.code;
+  const preview = providerSettingsPreview({
+    "dataUse.approvedSources": approval,
+    "dataUse.localQueriesOnly": false,
+  });
+  expect(preview.choices[0]).toMatchObject({ effective: false, effectiveReason: "unsupported" });
+  expect(preview.recipients).toEqual([]);
+  dbRowsMock.mockReturnValue([
+    { key: "dataUse.localQueriesOnly", value: false },
+    { key: "dataUse.approvedSources", value: approval },
+  ]);
+  await refreshDataUsePolicy();
+  expect(await getGatedIntegrationIds()).toContain(owner.id);
+  expect(await getGatedRequestIds()).toContain("unknown");
+  expect(await getGatedSourceIds()).not.toContain("unknown");
+});
+
+it("isolates credentials between the two consumers of a shared weather source", async () => {
+  const sources = [{ sourceId: "openweathermap", commercialUse: "yes" }];
+  const owners = [
+    {
+      id: "weather-openweathermap",
+      enabled: true,
+      isBuiltIn: true,
+      config: { apiKey: "weather-key" },
+      manifest: { dataSources: sources },
+    },
+    {
+      id: "overlay-weather",
+      enabled: true,
+      isBuiltIn: true,
+      config: { owmApiKey: "" },
+      manifest: { dataSources: sources },
+    },
+  ];
+  getAllIntegrationsMock.mockReturnValue(owners);
+  const approved = providerSettingsPreview({}).choices[0]?.code;
+  dbRowsMock.mockReturnValue([
+    { key: "dataUse.approvedSources", value: approved },
+    { key: "dataUse.localQueriesOnly", value: false },
+  ]);
+  await refreshDataUsePolicy();
+  expect(await getGatedIntegrationIds()).toEqual(new Set(["overlay-weather"]));
+  expect(await getGatedRequestIds()).not.toContain("openweathermap");
+});
+
 it("keeps an unconfigured account inactive in both Admin and the transport", async () => {
   const owner = {
     id: "photos-flickr",
@@ -105,12 +161,14 @@ it("keeps an unconfigured account inactive in both Admin and the transport", asy
       const request = (path: string) =>
         allowProviderRequest(
           owner.id,
-          new URL("https://api.flickr.com" + path),
+          new URL(`https://api.flickr.com${path}`),
           owner.manifest.dataSources,
           false,
         );
       expect(preview.choices[0]?.effectiveReason).toBe(key ? "permitted" : "account");
       expect(preview.recipients.includes("flickr")).toBe(!!key);
+      expect((await getGatedIntegrationIds()).has(owner.id)).toBe(!key);
+      expect((await getGatedRequestIds()).has("flickr")).toBe(!key);
       expect(request("/services/rest/")).toBe(!!key);
       expect(request("/services/upload/")).toBe(false);
     }
