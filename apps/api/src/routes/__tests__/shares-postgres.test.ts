@@ -5,6 +5,20 @@ import { savedList, shareLink, user } from "../../db/schema";
 import { buildTestApp } from "../../test/app";
 import { createMigratedPostgresFixture } from "../../test/postgres-fixture";
 
+// Only a live server declaration can authorize retaining a captured receipt.
+const catalogue = vi.hoisted(() => ({ enabled: true }));
+vi.mock("../../integration-host", () => ({
+  getAllIntegrations: () =>
+    catalogue.enabled
+      ? [
+          {
+            id: "fixture",
+            enabled: true,
+            manifest: { dataSources: [{ sourceId: "provider", commercialUse: "yes" }] },
+          },
+        ]
+      : [],
+}));
 const connection = vi.hoisted(() => ({
   db: null as unknown as Awaited<ReturnType<typeof createMigratedPostgresFixture>>["db"],
 }));
@@ -47,6 +61,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     }, 60_000);
 
     beforeEach(async () => {
+      catalogue.enabled = true;
       await fixture.db.delete(user).where(eq(user.id, "share-cap-user"));
       await fixture.db
         .insert(user)
@@ -185,6 +200,14 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(labeled.statusCode).toBe(200);
       const labels = await app.inject({ method: "GET", url: "/api/saved/labels" });
       expect(labels.json().labels[0].fieldContributors).toEqual(fieldContributors);
+      catalogue.enabled = false;
+      const hidden = await app.inject({ method: "GET", url: "/api/saved/labels" });
+      expect(hidden.statusCode).toBe(200);
+      expect(hidden.body).not.toContain("Original publisher");
+      expect(hidden.body).not.toContain("Acquired label");
+      catalogue.enabled = true;
+      const restored = await app.inject({ method: "GET", url: "/api/saved/labels" });
+      expect(restored.json().labels[0].fieldContributors).toEqual(fieldContributors);
     });
     it("preserves token rotation, expiry, revocation and foreign ownership through the SDK", async () => {
       const sdk = await import("@openmapx/core/sharing-sdk");
