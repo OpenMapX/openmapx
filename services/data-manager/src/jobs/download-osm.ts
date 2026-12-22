@@ -265,6 +265,7 @@ export async function downloadOsm(opts: DownloadOsmOptions): Promise<DownloadOsm
     url,
     sizeBytes,
     downloadedAt: new Date().toISOString(),
+    ...(sha256 ? { sha256 } : {}),
     path: targetPath,
     ...(md5 ? { md5 } : {}),
     ...headerFields(tryReadOsmPbfHeader(targetPath)),

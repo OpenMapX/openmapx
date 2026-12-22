@@ -28,7 +28,7 @@ const targets = {
   photon: ["photon", null],
   overpass: ["overpass", null],
 } as const;
-function readRecord(dataRoot: string, name: string, max = 16384) {
+function readRecord(dataRoot: string, name: string, max = PREPARED_EVIDENCE_BYTES) {
   return withDataDirectory(dataRoot, BUILD_RECORD_DIR, (dir) =>
     JSON.parse(dir.read(name, max, false).toString("utf8")),
   );

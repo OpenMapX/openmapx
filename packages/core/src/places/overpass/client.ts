@@ -281,7 +281,9 @@ function overpassChain(
     const local: OverpassHop[] = [];
     const partial: OverpassHop[] = [];
     for (const { serviceId, url, coverage } of state.engines) {
-      const relation = relateCoverage(coverage, area);
+      // Applied engines have no serving observation contract yet. Inventory
+      // hints must not skip the local recipient during a regional switch.
+      const relation = state.observeCoverage ? "unknown" : relateCoverage(coverage, area);
       // An engine that cannot hold the area answers it with nothing, and
       // one that holds only part of it answers only when nothing else does.
       if (relation === "not-covered")

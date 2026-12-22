@@ -92,3 +92,25 @@ it("honors Retry-After for the shared product without exposing the upstream erro
   });
   expect(post).toHaveBeenCalledOnce();
 });
+
+it("rechecks the captured geographic decision after quota and at the transport boundary", async () => {
+  const { provider, post, runtime } = hosted();
+  let allowed = true;
+  const beforeDispatch = vi.fn(async () => {
+    if (!allowed) throw Error("Changed generation");
+  });
+  const options = { beforeDispatch } as Parameters<NonNullable<typeof provider>["getRoute"]>[2];
+  runtime.admitSharedRequest.mockImplementationOnce(async () => {
+    allowed = false;
+    return { allowed: true };
+  });
+  await expect(provider?.getRoute(points, "walking", options)).rejects.toThrow();
+  expect(post).not.toHaveBeenCalled();
+  allowed = true;
+  await provider?.getRoute(points, "walking", options);
+  expect(post).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.anything(),
+    expect.objectContaining({ beforeDispatch }),
+  );
+});

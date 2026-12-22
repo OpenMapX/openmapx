@@ -77,3 +77,69 @@ describe("markCurrentOsmExtract", () => {
     expect(germany).not.toHaveProperty("current");
   });
 });
+
+it("reports structural metadata only for validated archives, independently of staged downloads", async () => {
+  const { createHash } = await import("node:crypto");
+  const { artifactFingerprint, bindBuildBoundaries } = await import(
+    "@openmapx/core/build-artifacts"
+  );
+  const { coverageBuilds } = await import("../src/osm-extract.js");
+  const root = dataDir({ "europe-france.osm.pbf": 44 });
+  const polygon = {
+    outer: [
+      [
+        [1, 1],
+        [2, 1],
+        [2, 2],
+        [1, 1],
+      ],
+    ] as [number, number][][],
+    exclusions: [],
+  };
+  const source = "a".repeat(64),
+    archive = "b".repeat(64);
+  const boundaries = JSON.stringify([[source], [polygon]]);
+  const graph = join(root, "valhalla/osm-pbf");
+  mkdirSync(graph, { recursive: true });
+  writeFileSync(
+    join(graph, ".openmapx-street-coverage.json"),
+    JSON.stringify({
+      inputs: { "de.pbf": [1, 2, 3] },
+      artifactDigest: archive,
+      boundaries,
+      boundaryDigest: createHash("sha256").update(boundaries).digest("hex"),
+    }),
+  );
+  const files = ["tiles", "street_detail"].map((id) => ({
+    path: `tile-mbtiles/${id}.mbtiles`,
+    sizeBytes: 4,
+    sha256: archive,
+    device: "1",
+    inode: "2",
+    modifiedAtMs: 1,
+    changedAtMs: 1,
+  }));
+  const record = {
+    service: "tileserver",
+    schemaVersion: 2,
+    builtAt: "2026-10-23T00:00:00.000Z",
+    runtimeImages: { tileserver: "image" },
+    toolImages: {},
+    artifactFingerprint: artifactFingerprint(files),
+    sourceFingerprints: [{ id: "pbf", sha256: source, sizeBytes: 4 }],
+  };
+  const dir = join(root, ".openmapx-builds");
+  mkdirSync(dir);
+  const built = { ...record, coverage: bindBuildBoundaries(record, [polygon]) };
+  writeFileSync(join(dir, "tileserver.json"), JSON.stringify(built));
+  writeFileSync(
+    join(dir, "tileserver.evidence.json"),
+    JSON.stringify({ schemaVersion: 1, record: built, files }),
+  );
+  const builds = coverageBuilds(root);
+  expect(builds.map((d) => d.serviceId).sort()).toEqual(["tileserver", "valhalla"]);
+  expect(JSON.stringify(builds)).not.toContain("pbf");
+  expect(JSON.stringify(builds)).not.toContain("generation");
+  writeFileSync(join(dir, "tileserver.json"), JSON.stringify(record));
+  expect(coverageBuilds(root).map((d) => d.serviceId)).toEqual(["valhalla"]);
+});

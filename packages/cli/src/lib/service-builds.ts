@@ -16,6 +16,7 @@ import {
   type ServiceBatchResult,
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
+import { buildBoundaries } from "./active-coverage";
 import {
   appliedOsrmImage,
   BUILD_ARTIFACTS,
@@ -268,6 +269,10 @@ async function recordBuild(
   const header = serviceId === "osrm" ? tryReadOsmPbfHeader(input.path) : undefined;
   const version2 = await capturePreparedBuildEvidence({
     dataRoot,
+    localBoundaries:
+      serviceId === "osrm" || serviceId === "tileserver"
+        ? buildBoundaries(dataRoot, sourceFingerprints)
+        : undefined,
     record: {
       ...record,
       schemaVersion: 2,

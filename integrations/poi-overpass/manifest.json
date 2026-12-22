@@ -23,7 +23,7 @@
         "enum": ["off", "primary", "coverage", "outage", "coverage-and-outage"],
         "default": "off",
         "title": "Hosted point of interest searches",
-        "description": "Choose when overpass.ch receives point of interest searches. Primary sends requests directly. Coverage requires a proven geographic gap. Outage requires a temporary failure of a selected local engine."
+        "description": "Primary sends place searches directly to overpass.ch. Regol and Overpass cannot confirm their active boundaries, so coverage alone keeps queries local. Outage requires a temporary failure of a selected local engine."
       },
       "overpassChPlan": {
         "type": "string",

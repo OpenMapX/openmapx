@@ -23,19 +23,13 @@ Selecting a specific built-in engine moves it first while enabled. A temporary o
 
 In **Admin → Integrations → Overpass POI Search**, confirm a [paid overpass.ch Overpass plan](https://overpass.ch/docs) authorizing your deployment, API clients and personal data processing. Set **overpass.ch service agreement** to `paid-approved`, save a dedicated **overpass.ch server key** and choose **Hosted point of interest searches**. After saving, approve `overpass-ch-poi` under **System settings → Approved source IDs**. The service receives map bounds, search text and filters. It can log usage metadata including query hashes. The selection applies to place searches only. Address searches, landmarks, worker imports and other OSM features do not share this approval.
 
-Use `primary` for direct requests, `coverage` for a verified geographic gap, `outage` for temporary failures of applied services or `coverage-and-outage` for both. The default is `off`. Keep it off during maintenance if even a temporary outage must not send requests. **Local queries** suspends hosted requests. Shared admission storage is required. The deployment allows one request at a time, at least two seconds apart and up to 5,000 attempts per 31-day window. Check the provider dashboard after a test search and account for usage by other clients.
+Use `primary` for direct requests, `coverage` for a verified geographic gap, `outage` for temporary failures of applied services or `coverage-and-outage` for both. The default is `off`. The current engines cannot confirm their loaded boundaries, so `coverage` keeps searches local and `coverage-and-outage` allows only the outage path. Keep hosted searches off during maintenance if even a temporary outage must not send requests. **Local queries** suspends hosted requests. Shared admission storage is required. The deployment allows one request at a time, at least two seconds apart and up to 5,000 attempts per 31-day window. Check the provider dashboard after a test search and account for usage by other clients.
 
 ### Coverage of the local extract
 
-regol-server answers only from the one extract in `infra/docker/data/osm/`. When Data Manager downloads an extract, it also fetches the region's boundary from Geofabrik, the `.poly` file beside the extract, and records it. Data Manager reports which of its recorded extracts is the file in that directory, and every 10 minutes the API takes that extract's boundary. regol-server then answers only queries whose area lies wholly inside the boundary.
+Data Manager records the checksum of each downloaded extract and, where available, the region's Geofabrik `.poly` boundary. The download identifies an input. An index, graph or archive can still serve the previous region. OpenMapX asks the selected local OSM query engines regardless of the downloaded boundary. An empty answer can mean the region is absent from the index. It does not trigger a hosted search.
 
-- For a query wholly outside the boundary, OpenMapX skips regol-server. With no permitted alternative, the query is unavailable.
-- For a query partly outside, OpenMapX tries other available local engines first and leaves time for a partial answer within the 45-second deadline. Navigation caches exclude incomplete answers.
-
-The engines are asked as before when:
-
-- the request has no area, such as a hiking route fetched by its relation;
-- the boundary is unknown. This applies to Overpass, which answers from the database it imported, and to community engines. It also applies when the directory holds no extract or more than one, to the planet file, a file that is not a Geofabrik region, a boundary Geofabrik could not deliver and an extract downloaded by an earlier OpenMapX version. Run `openmapx data download osm <region>` again to record the boundary. An unchanged extract is not downloaded again.
+[Valhalla](./routing-engines.md#valhalla) and [regional maps](./map-tiles.md#show-a-map-beyond-your-local-extract) can match their loaded data to boundaries recorded for the build. If the download lacks a boundary, run `openmapx data download osm <region>` again for a Geofabrik region and verify the download before rebuilding. An unchanged extract need not be downloaded again. Planet files and sources without a supported polygon have unknown geographic coverage.
 
 ## Run regol-server {/* #enabling-regol-server */}
 

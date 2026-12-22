@@ -53,7 +53,17 @@ export const listedDatasetSchema = datasetMetadataSchema.extend({
   /** The PBF matched in the active MOTIS slot, independently of osm/. */
   motisCurrent: z.boolean().optional(),
 });
-export const datasetsSchema = z.strictObject({ datasets: z.array(listedDatasetSchema) });
+/** Structural evidence only. A serving observation never travels with a build. */
+export const coverageBuildSchema = z.strictObject({
+  serviceId: z.enum(["valhalla", "tileserver", "osrm"]),
+  artifactDigest: z.string().regex(/^[0-9a-f]{64}$/),
+  boundaryDigest: z.string().regex(/^[0-9a-f]{64}$/),
+  polygons: z.array(datasetMetadataSchema.shape.osmBoundary.unwrap()).min(1).max(256),
+});
+export const datasetsSchema = z.strictObject({
+  datasets: z.array(listedDatasetSchema),
+  coverageBuilds: z.array(coverageBuildSchema).max(3).optional(),
+});
 export const reloadDatasetsSchema = z.strictObject({ ok: z.literal(true), datasets: countSchema });
 const linkIdentity = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
 export const hardlinkEntrySchema = z.strictObject({

@@ -77,6 +77,8 @@ describe("regional basemap tile selection", () => {
   });
 });
 
+const revision = "/api/map-config/revision";
+const proof = { revision: "b".repeat(64), expiresAt: Date.now() + 60_000 };
 const local = "/tiles/data/openmapx.json";
 const ofm = "https://tiles.openfreemap.org/planet";
 const proxy = "/api/maptiler/tiles/v3-openmaptiles/tiles.json";
@@ -93,11 +95,13 @@ function setup(provider: "maptiler" | "openfreemap" = "openfreemap") {
       selfHostedGlyphsUrl: "/tiles",
       streetDetailTilesUrl: "",
       fallbackCoverage: coverage,
+      fallbackRevision: proof.revision,
+      fallbackExpiresAt: proof.expiresAt,
     },
     {},
   );
   // Exercise the alternate transport as a fixture only, outside its eligibility policy.
-  if (provider === "maptiler") env.basemapFallback = { provider, coverage };
+  if (provider === "maptiler") env.basemapFallback = { provider, coverage, ...proof };
   const fallback = createBasemapFallback(env);
   if (!fallback) throw new Error("Missing fallback");
   const addProtocol = vi.fn<MapLibreRuntime["addProtocol"]>();
@@ -115,6 +119,7 @@ function setup(provider: "maptiler" | "openfreemap" = "openfreemap") {
     styleContributors: [],
   };
   const fetchMock = vi.fn(async (url: string) => {
+    if (url === revision) return Response.json(proof);
     const base =
       url === local
         ? "/tiles/data/openmapx"
@@ -141,7 +146,9 @@ describe("online basemap protocol", () => {
     ]);
     await tile(tokyo);
     expect(fetchMock.mock.calls.slice(3).map(([url]) => url)).toEqual([
+      revision,
       ofm,
+      revision,
       `${ofm}/8/227/100.pbf`,
     ]);
     cleanup();
@@ -151,7 +158,9 @@ describe("online basemap protocol", () => {
     const { tile, fetchMock } = setup("maptiler");
     await tile(tokyo);
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      revision,
       proxy,
+      revision,
       "/api/maptiler/tiles/v3-openmaptiles/8/227/100.pbf",
     ]);
   });
@@ -172,7 +181,9 @@ describe("online basemap protocol", () => {
     controller.abort();
     await expect(tile(berlin, controller)).rejects.toMatchObject({ name: "AbortError" });
     expect(fetchMock).not.toHaveBeenCalled();
-    fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    fetchMock
+      .mockResolvedValueOnce(Response.json(proof))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
     await expect(tile(tokyo)).rejects.toThrow("503");
   });
   it("retains a missing local child in MapLibre instead of acquiring its hosted parent", async () => {
@@ -266,4 +277,34 @@ describe("online basemap protocol", () => {
       expect(fallback.contributors(map)).toEqual([]);
     },
   );
+});
+
+it("checks each viewport group once, before TileJSON and again before dispatch", async () => {
+  const { tile, fetchMock } = setup();
+  const pan = () =>
+    Promise.all(Array.from({ length: 10 }, (_, i) => tile({ ...tokyo, x: 220 + i })));
+  await pan();
+  const probes = () => fetchMock.mock.calls.filter(([url]) => url === revision).length;
+  expect(probes()).toBe(2);
+  await pan();
+  expect(probes()).toBe(3);
+  const transfers = () => fetchMock.mock.calls.filter(([url]) => url.startsWith(ofm)).length;
+  expect(transfers()).toBe(21);
+  fetchMock.mockResolvedValueOnce(Response.json({ revision: null, expiresAt: 0 }));
+  await pan();
+  expect(probes()).toBe(4);
+  expect(transfers()).toBe(21);
+});
+it("blocks activation during TileJSON and cancels outstanding style work", async () => {
+  const { tile, fetchMock, cleanup } = setup();
+  fetchMock
+    .mockResolvedValueOnce(Response.json(proof))
+    .mockResolvedValueOnce(Response.json({ tiles: [`${ofm}/{z}/{x}/{y}.pbf`] }))
+    .mockResolvedValueOnce(Response.json({ ...proof, revision: "c".repeat(64) }));
+  expect((await tile(tokyo)).data).toEqual(new ArrayBuffer(0));
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([revision, ofm, revision]);
+  const pending = tile(tokyo);
+  cleanup();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  expect(fetchMock).toHaveBeenCalledTimes(3);
 });

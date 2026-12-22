@@ -80,7 +80,7 @@ import {
   type OfflinePackageGenerator,
 } from "./offline-packages/generator.js";
 import { isContentAddressedPackageId } from "./offline-packages/storage.js";
-import { markCurrentOsmExtract } from "./osm-extract.js";
+import { coverageBuilds, markCurrentOsmExtract } from "./osm-extract.js";
 import type { DataManagerReadinessSnapshot } from "./readiness.js";
 import { registerDataManagerRoute } from "./route-contract.js";
 import { StateStore } from "./state.js";
@@ -658,9 +658,13 @@ export function registerApi(app: FastifyInstance, opts: ApiOptions = {}): void {
   registerDataManagerRoute(app, "getDataOperationDefaults", async () =>
     dataOperationDefaults(transitAllowedCountries(operationsPolicy), opts.configurationInfraDir),
   );
-  registerDataManagerRoute(app, "getDatasets", async () => ({
-    datasets: markCurrentOsmExtract(dataDir, store.getAll()),
-  }));
+  registerDataManagerRoute(app, "getDatasets", async () => {
+    const builds = coverageBuilds(dataDir);
+    return {
+      datasets: markCurrentOsmExtract(dataDir, store.getAll()),
+      ...(builds.length && { coverageBuilds: builds }),
+    };
+  });
 
   registerDataManagerRoute(app, "getTransitProfile", async () => ({
     policy: publicOperationsPolicy(operationsPolicy),

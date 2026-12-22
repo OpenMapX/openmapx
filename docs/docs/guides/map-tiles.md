@@ -13,11 +13,13 @@ OpenMapX supplies its own light and dark styles and sprites. Keep the map credit
 
 ## Show a map beyond your local extract
 
-If you host a region such as Germany, the main map can use a hosted provider elsewhere. This is off by default. In **Admin → Settings → Map**, approve OpenFreeMap as described above, enable **Use hosted tiles outside local coverage**, save and reload the map. No deployment change is needed.
+If you host a region such as Germany, the main map can use a hosted provider elsewhere. This is off by default. In **Admin → Settings → Map**, approve OpenFreeMap as described above, enable **Use hosted tiles outside local coverage**, save and reload the map. A verified regional archive is required.
 
 The main map, the car map and the mobile shell use this setting. Embedded maps, share previews, minimaps and offline packages continue to use local tiles only.
 
-Keep the managed archive (zooms 0–14) aligned with the current OpenStreetMap extract. OpenMapX cannot verify that a separately built archive matches it. The API refreshes the boundary every ten minutes. If a refresh fails, the boundary expires or a ring crosses the antimeridian without being split there, new map loads stay local until a usable boundary is available. Reload after changing extracts. Remove old custom tile overrides before enabling coverage fallback.
+OpenMapX checks the archive opened by TileServer GL against its build record. Downloading a new extract has no effect on a running map. A copied archive without matching build evidence, an unavailable service or an unsplit boundary across the antimeridian leaves the map local. To enable fallback on an older installation, [build local tiles](#tileserver-gl-inputs) from a recorded regional download, run `openmapx data link` and start TileServer GL again. Allow time at startup to check the archive. Remove old custom tile overrides.
+
+With approval enabled, check `/api/map-config` for `fallbackCoverage` and `fallbackRevision`. The browser checks the current revision before requesting hosted metadata and before each group of hosted tiles. A revoked approval or a changed archive stops new hosted requests from the old map. Reload after switching regions. Missing local tiles, worldwide archive outages and gaps in street detail do not trigger this backup.
 
 Each vector tile comes from one source. Only tiles wholly inside the boundary stay local. The hosted provider supplies every outside or crossing tile, including the part inside the extract. For a very small region almost everything may be hosted. Local tiles appear only at high zoom well inside the boundary. Above zoom 14 the map enlarges zoom 14 tiles and keeps their original source. Local street detail ends at the boundary.
 

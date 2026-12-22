@@ -373,7 +373,11 @@ function linkTreeWithSentinel(
   mkdirSync(targetDir, { recursive: true, mode: 0o755 });
 
   const sourcePaths = collectSourceFiles(sourceDir).filter((name) => consumerFile(entry, name));
-  const sourceSet = new Set(sourcePaths);
+  // The regional server opens the same immutable name for its public alias
+  // and its generation ID. A later apply can unlink, never retarget, that name.
+  const regional = entry.consumerService === "tileserver" && entry.dataType === "tile-mbtiles";
+  if (regional && sourcePaths.some((name) => name.startsWith(".openmapx-regional-")))
+    throw Error("Reserved regional archive path");
 
   for (const relPath of sourcePaths) {
     const srcPath = join(sourceDir, ...relPath.split("/"));
@@ -383,7 +387,22 @@ function linkTreeWithSentinel(
     result.skipped += r.skipped;
   }
 
+  if (regional && sourcePaths.includes("tiles.mbtiles")) {
+    const archive = join(targetDir, "tiles.mbtiles");
+    const current = statSync(archive, { bigint: true });
+    const same = readSentinel(sentinelPath)?.linkedPaths.find((name) => {
+      if (!/^\.openmapx-regional-[a-f0-9-]{36}\.mbtiles$/.test(name)) return false;
+      const path = join(targetDir, name);
+      assertWithinRoot("regional archive", path, rootAbs);
+      const old = statSync(path, { bigint: true, throwIfNoEntry: false });
+      return old && old.ino === current.ino && old.dev === current.dev;
+    });
+    const name = same ?? `.openmapx-regional-${randomUUID()}.mbtiles`;
+    if (!same) linkSync(archive, join(targetDir, name));
+    sourcePaths.push(name);
+  }
   if (prune) {
+    const sourceSet = new Set(sourcePaths);
     const old = readSentinel(sentinelPath);
     const previouslyLinked = old?.linkedPaths ?? [];
     for (const relPath of previouslyLinked) {

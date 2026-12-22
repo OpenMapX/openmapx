@@ -22,6 +22,7 @@ export interface ClientEnv {
   basemapFallback?: {
     provider: "openfreemap" | "maptiler";
     coverage: NonNullable<MapConfig["fallbackCoverage"]>;
+    revision: string;
   };
   apiUrl: string;
   mapStyleUrl: string;
@@ -70,6 +71,7 @@ export function buildClientEnv(
   const tilesUrl = hosted ? "" : local || "/tiles/data/openmapx.json";
   const fallbackCoverage =
     online &&
+    tilesUrl === "/tiles/data/openmapx.json" &&
     tilesUrl === mapConfig?.selfHostedTilesUrl &&
     (!legacyTiles || legacyTiles === tilesUrl)
       ? mapConfig?.fallbackCoverage
@@ -88,8 +90,17 @@ export function buildClientEnv(
     mapStyleUrl: hosted ? "" : "/tiles",
     tilesUrl,
     basemapProvider: hosted ? "openfreemap" : "selfhosted",
-    ...(fallbackCoverage?.length
-      ? { basemapFallback: { provider: "openfreemap", coverage: fallbackCoverage } }
+    ...(fallbackCoverage?.length &&
+    mapConfig?.fallbackRevision &&
+    mapConfig.fallbackExpiresAt &&
+    mapConfig.fallbackExpiresAt > Date.now()
+      ? {
+          basemapFallback: {
+            provider: "openfreemap",
+            coverage: fallbackCoverage,
+            revision: mapConfig.fallbackRevision,
+          },
+        }
       : {}),
     styleProvider: "openmapx",
     trafficTileUrlTemplate: localQueriesOnly ? "" : `${apiBase}/api/traffic/flow/{z}/{x}/{y}.png`,

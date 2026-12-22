@@ -151,13 +151,13 @@ function harness(adapter: (typeof adapters)[number], managed = true) {
 }
 
 describe.each(adapters)("managed $name", (adapter) => {
-  it("skips the German extract in Tokyo without promoting a listed hosted service", async () => {
+  it("asks the managed index even when a downloaded boundary excludes Tokyo", async () => {
     const { reverse, local, hosted, order, health } = harness(adapter);
-    expect(await reverse(...tokyo)).toMatchObject({ code: "GEOCODING_UNAVAILABLE" });
+    expect(await reverse(...tokyo)).toBeNull();
     order.pop();
-    expect(await reverse(...tokyo)).toMatchObject({ code: "GEOCODING_UNAVAILABLE" });
-    expect(health.isHealthy).not.toHaveBeenCalled();
-    expect(local).not.toHaveBeenCalled();
+    expect(await reverse(...tokyo)).toBeNull();
+    expect(health.isHealthy).toHaveBeenCalled();
+    expect(local).toHaveBeenCalledTimes(2);
     expect(hosted.calls).toHaveLength(0);
   });
 
@@ -186,14 +186,14 @@ describe.each(adapters)("managed $name", (adapter) => {
 
   it("separates points on opposite sides of the extract in the same rounded cell", async () => {
     const { reverse, local, hosted, cache } = harness(adapter);
-    expect(await reverse(52, 16.00001)).toMatchObject({ code: "GEOCODING_UNAVAILABLE" });
+    expect(await reverse(52, 16.00001)).toBeNull();
     expect(await reverse(52, 15.99999)).toBeNull();
-    expect(local).toHaveBeenCalledOnce();
+    expect(local).toHaveBeenCalledTimes(2);
     expect(hosted.calls).toHaveLength(0);
-    expect(cache.values.size).toBe(1);
+    expect(cache.values.size).toBe(0);
   });
 
-  it("does not cache a classification failure", async () => {
+  it("never reads malformed geometry from an unrelated download", async () => {
     const { reverse, local, hosted, cache, header } = harness(adapter);
     coverage({
       get outer(): CoveragePolygon["outer"] {
@@ -201,8 +201,8 @@ describe.each(adapters)("managed $name", (adapter) => {
       },
       exclusions: [],
     });
-    expect(await reverse(...berlin)).toMatchObject({ code: "GEOCODING_UNAVAILABLE" });
-    expect(local).not.toHaveBeenCalled();
+    expect(await reverse(...berlin)).toBeNull();
+    expect(local).toHaveBeenCalledOnce();
     expect(hosted.calls).toHaveLength(0);
     expect(cache.values.size).toBe(0);
     expect(header).toHaveBeenCalledWith("Cache-Control", "no-store");
@@ -211,7 +211,7 @@ describe.each(adapters)("managed $name", (adapter) => {
   it("keeps local misses and honors an explicit change of primary", async () => {
     const { reverse, local, hosted, order, cache, header } = harness(adapter);
     expect(await reverse(...berlin)).toBeNull();
-    expect([...cache.ttls.values()]).toEqual([86400]);
+    expect(cache.values.size).toBe(0);
     expect(local).toHaveBeenCalledOnce();
     expect(hosted.calls).toHaveLength(0);
     expect(header).toHaveBeenCalledWith("Cache-Control", "no-store");
@@ -227,7 +227,8 @@ describe.each(adapters)("managed $name", (adapter) => {
         ],
       ],
     });
-    expect(await reverse(...berlin)).toMatchObject({ code: "GEOCODING_UNAVAILABLE" });
+    expect(await reverse(...berlin)).toBeNull();
+    expect(local).toHaveBeenCalledTimes(2);
     coverage(germany);
     order.reverse();
     expect(await reverse(...berlin)).toMatchObject({ provider: "geocoding-maptiler" });
