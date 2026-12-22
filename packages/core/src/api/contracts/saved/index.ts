@@ -26,6 +26,10 @@ const common = {
 const ok = { ...common, 200: json(s.savedOkSchema) };
 /** Writes that can be refused because of the account's stored lists and places. */
 const conflict = { 409: json(s.savedConflictSchema) };
+const editTrip = {
+  ...ok,
+  409: json(z.strictObject({ error: z.string(), code: z.literal("SAVED_JOURNEY_STATE_CHANGED") })),
+};
 export const savedOperations = {
   listSavedJourneys: {
     method: "GET",
@@ -48,14 +52,22 @@ export const savedOperations = {
     path: "/api/saved/journeys/:id",
     auth: "session",
     request: { params: s.savedIdParamsSchema, body: s.savedJourneyNameSchema },
-    responses: ok,
+    responses: editTrip,
   },
   deleteSavedJourney: {
     method: "DELETE",
     path: "/api/saved/journeys/:id",
     auth: "session",
     request: { params: s.savedIdParamsSchema },
-    responses: ok,
+    responses: editTrip,
+  },
+  // A separate path ensures older servers cannot silently ignore the state condition.
+  deleteUnavailableSavedJourney: {
+    method: "DELETE",
+    path: "/api/saved/journeys/:id/unavailable/:state",
+    auth: "session",
+    request: { params: s.unavailableJourneySchema },
+    responses: editTrip,
   },
   listSavedLists: {
     method: "GET",

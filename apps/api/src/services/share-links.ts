@@ -20,6 +20,7 @@ import {
   type SavedPlaceFieldContributors,
 } from "@openmapx/core/saved-place-contributors";
 import { shareLink } from "../db/share-link-schema";
+import { loadDestinationFacts, projectDestination, projectJourney } from "./destination-projection";
 
 export type {
   OwnerShare,
@@ -81,8 +82,38 @@ export function parseStoredSnapshot(
   return null;
 }
 
+export async function projectPublicList(
+  snapshot: StoredListSnapshot | null,
+): Promise<StoredListSnapshot | null> {
+  if (!snapshot) return null;
+  const facts = await loadDestinationFacts();
+  const places = [];
+  for (const raw of snapshot.places) {
+    const place = projectDestination(raw, facts, "public");
+    if (!place) return null;
+    places.push(place);
+  }
+  return { ...snapshot, places };
+}
+
+export async function projectPublicSnapshot(
+  targetType: string,
+  version: number | null,
+  value: unknown,
+) {
+  const stored = parseStoredSnapshot(targetType, version, value);
+  if (!stored) return null;
+  if (stored.targetType === "route") {
+    const facts = await loadDestinationFacts([stored.route]);
+    return { ...stored, route: projectJourney(stored.route, facts, "public") };
+  }
+  const list = await projectPublicList(stored.list);
+  return list && { ...stored, list };
+}
+
+// The share manager reads only metadata, without access to the snapshot's
+// source evidence. Keep its independently stored title free of provider names.
 function waypointName(waypoint: RouteShareWaypoint): string {
-  if (waypoint.label?.trim()) return waypoint.label.trim();
   return `${waypoint.lat.toFixed(4)}, ${waypoint.lng.toFixed(4)}`;
 }
 
@@ -116,7 +147,6 @@ export function listSnapshotFrom(
       address: place.address,
       lat: place.lat,
       lng: place.lng,
-      note: place.note,
       placeId: place.placeId,
       ...(place.ids ? { ids: place.ids } : {}),
       ...(place.fieldContributors == null ? {} : { fieldContributors: place.fieldContributors }),
@@ -147,7 +177,6 @@ export function parseStoredListSnapshot(value: unknown): StoredListSnapshot | nu
       address: typeof place.address === "string" ? place.address : null,
       lat: place.lat,
       lng: place.lng,
-      note: typeof place.note === "string" ? place.note : null,
       ...(place.ids === undefined ? {} : { ids: place.ids }),
       placeId: typeof place.placeId === "string" ? place.placeId : null,
     });
@@ -196,7 +225,11 @@ export function toOwnerShare(row: {
     targetType: row.targetType,
     targetId: row.targetId,
     mode: row.mode,
-    label: row.label,
+    label:
+      row.targetType === "route" &&
+      !/^-?\d{1,2}\.\d{4}, -?\d{1,3}\.\d{4} → -?\d{1,2}\.\d{4}, -?\d{1,3}\.\d{4}$/.test(row.label)
+        ? ""
+        : row.label,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     expiresAt: row.expiresAt ? row.expiresAt.toISOString() : null,

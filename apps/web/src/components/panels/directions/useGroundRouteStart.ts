@@ -14,6 +14,7 @@ import { useSyncExternalStore } from "react";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
 import { type StartFailure, useStartNavigation } from "@/lib/mobile/useStartNavigation";
 import { primeSpeechSynthesis } from "@/lib/navigation/useNavigationVoice";
+import { placedCoordinates } from "./directionsRequests";
 
 const GROUND_MODES = new Set<Route["mode"]>(["driving", "walking", "cycling", "motorcycle"]);
 
@@ -100,7 +101,7 @@ export function useGroundRouteStart({
   const startError = errorRoute === route ? error : null;
 
   const start = async () => {
-    const coords = waypoints.map((w) => w.coords).filter((c): c is [number, number] => c !== null);
+    const coords = placedCoordinates(waypoints);
     if (coords.length < 2) return;
     // Unlock TTS inside the user gesture (iOS Safari requirement) before any
     // await hands control back to the event loop.

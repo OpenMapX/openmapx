@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { isApiClientError } from "../api/client";
 import * as sdk from "../api/saved-sdk";
 import { sessionOwner } from "../auth/sessionOwner";
 import { useSession } from "../auth/useSession";
@@ -27,10 +28,7 @@ export function useSavedJourneys() {
   return useQuery({
     queryKey: ["savedJourneys", owner],
     queryFn: ({ signal }) =>
-      sdk
-        .listSavedJourneys({ ...expectedOwner(owner), signal })
-        .then(sdk.unwrapSavedResponse)
-        .then((r) => r.journeys),
+      sdk.listSavedJourneys({ ...expectedOwner(owner), signal }).then(sdk.unwrapSavedResponse),
     enabled: typeof owner === "string",
   });
 }
@@ -45,6 +43,7 @@ export function useSaveJourney(options: MutationHookOptions = {}) {
       trip:
         | { name: string; intent: sdk.JourneyIntent }
         | { id: string; name: string }
+        | sdk.UnavailableJourney
         | { id: string },
     ) => {
       const headers = expectedOwner(owner);
@@ -54,10 +53,18 @@ export function useSaveJourney(options: MutationHookOptions = {}) {
         return sdk
           .renameSavedJourney(trip.id, { name: trip.name }, headers)
           .then(sdk.unwrapSavedResponse);
+      if ("state" in trip)
+        return sdk
+          .deleteUnavailableSavedJourney(trip.id, trip.state, headers)
+          .then(sdk.unwrapSavedResponse);
       return sdk.deleteSavedJourney(trip.id, headers).then(sdk.unwrapSavedResponse);
     },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["savedJourneys", owner] });
+    onSettled: async (_data, error) => {
+      if (error && !(isApiClientError(error) && (error.status === 409 || error.status === 404)))
+        return;
+      const queryKey = ["savedJourneys", owner];
+      await queryClient.cancelQueries({ queryKey });
+      await queryClient.invalidateQueries({ queryKey });
     },
   });
 }

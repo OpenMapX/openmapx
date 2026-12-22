@@ -10,6 +10,19 @@ import { administrationSdkFetch } from "./helpers/administration-sdk-fetch";
 
 let database = createDbMock();
 const session = vi.fn();
+vi.mock("../../integration-host", () => ({
+  getAllIntegrations: () => [
+    {
+      enabled: true,
+      manifest: {
+        dataSources: [
+          { sourceId: "synthetic", commercialUse: "yes" },
+          { sourceId: "openstreetmap", commercialUse: "yes" },
+        ],
+      },
+    },
+  ],
+}));
 vi.mock("../../db/index", () => ({
   get db() {
     return database.db;
@@ -119,6 +132,12 @@ describe("saved serialized wire contracts", () => {
     ]);
     expect(sdk.unwrapSavedResponse(await sdk.listSavedJourneys({ client }))).toEqual({
       journeys: [{ ...trip, createdAt: timestamp, updatedAt: timestamp }],
+      unavailable: [
+        { id: list.id, state: "unreadable" },
+        { id: list.id, state: "unsupported" },
+        { id: list.id, state: "unreadable" },
+      ],
+      totalCount: 4,
     });
   });
   it("registers the complete saved session family", () => {
@@ -131,6 +150,7 @@ describe("saved serialized wire contracts", () => {
       "deleteSavedLabel",
       "deleteSavedList",
       "deleteSavedPlace",
+      "deleteUnavailableSavedJourney",
       "exportSavedList",
       "importSavedPlaces",
       "listSavedJourneys",

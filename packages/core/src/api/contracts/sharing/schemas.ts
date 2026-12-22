@@ -22,7 +22,7 @@ const timestamp = z.iso.datetime({ offset: true });
 
 export { sharingRouteSchema };
 export const sharingPlaceSchema = z.strictObject({
-  ...savedCreatePlaceSchema.shape,
+  ...savedCreatePlaceSchema.omit({ note: true }).shape,
   name: savedUpdatePlaceSchema.shape.name.unwrap(),
 });
 export const sharingListSnapshotSchema = z.strictObject({

@@ -10,6 +10,8 @@ import {
   useTransitPlanningCapabilities,
 } from "@openmapx/core";
 import { useMemo } from "react";
+import { routeTarget } from "@/lib/directions/routeTarget";
+import { placedCoordinates } from "./directionsRequests";
 import type { TransitDirectionsSnapshot } from "./useTransitDirectionsPlan";
 
 /** Bind rentals to the first advertised inventory that offers the requested vehicle. */
@@ -47,12 +49,9 @@ export function useTransitPlanRequest({
   bikeHillPreference: savedHillPreference,
   deutschlandticketOnly,
 }: TransitDirectionsSnapshot) {
-  const origin = waypoints[0]?.coords ?? null;
-  const destination = waypoints.at(-1)?.coords ?? null;
-  const routeWaypoints = useMemo(
-    () => waypoints.flatMap((wp) => (wp.coords ? [wp.coords] : [])),
-    [waypoints],
-  );
+  const origin = routeTarget(waypoints[0]);
+  const destination = routeTarget(waypoints.at(-1));
+  const routeWaypoints = useMemo(() => placedCoordinates(waypoints), [waypoints]);
   const allWaypointsFilled = routeWaypoints.length === waypoints.length && waypoints.length >= 2;
   const { data: transitPlanningCapabilities } = useTransitPlanningCapabilities(enabled);
   const debouncedDepartureTime = useDebounce(transitDepartureTime, 500);

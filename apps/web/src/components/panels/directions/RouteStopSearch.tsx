@@ -257,7 +257,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
       index > 0 &&
       insertWaypoint(
         index,
-        target,
+        selected.place.coordinates,
         selected.place.name,
         waypointPlace(categoryPlaceToPlace(selected.place)),
       )

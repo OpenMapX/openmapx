@@ -14,6 +14,7 @@ import {
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { TripPreview } from "@/components/panels/saved/TripPreview";
 import { ShareLinkCreated } from "@/components/share/ShareLinkCreated";
 import Dialog from "@/components/ui/Dialog";
 
@@ -22,12 +23,12 @@ export function ShareRouteDialog({ onClose }: { onClose: () => void }) {
   const t = useTranslations("share");
   const tCommon = useTranslations("common");
   const [mintedToken, setMintedToken] = useState<string | null>(null);
+  const [route] = useState(() => encodeJourneyIntent(journeyDraft(useDirectionsStore.getState())));
   const [error, setError] = useState(false);
   const createShare = useCreateShare(CALLER_SHOWS_ERRORS);
 
   const handleCreate = () => {
     setError(false);
-    const route = encodeJourneyIntent(journeyDraft(useDirectionsStore.getState()));
     if (!route) {
       setError(true);
       return;
@@ -49,6 +50,7 @@ export function ShareRouteDialog({ onClose }: { onClose: () => void }) {
           <ShareLinkCreated token={mintedToken} />
         ) : (
           <>
+            {route && <TripPreview intent={route} share />}
             <Button
               fullWidth
               variant="contained"

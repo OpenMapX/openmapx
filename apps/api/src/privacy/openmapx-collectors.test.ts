@@ -9,6 +9,10 @@ import {
 import { SUBJECT_DATA_CATALOGUE } from "./catalogue.js";
 import { streamDrizzleRows, streamOpenMapxRegistrationRecords } from "./openmapx-collectors.js";
 
+vi.mock("../integration-host", () => ({
+  getAllIntegrations: () => [{ enabled: true, manifest: { dataSources: [{ sourceId: "osm" }] } }],
+}));
+
 // A collector registration of the OpenMapX database that no projection reads.
 vi.mock("./catalogue.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./catalogue.js")>();
@@ -78,7 +82,7 @@ describe("OpenMapX subject collectors", () => {
       {
         ...place,
         placeId: "osm:node/123",
-        fieldContributors: { name: [{ sourceId: "osm", name: "OpenStreetMap" }] },
+        fieldContributors: { name: [{ sourceId: "osm", name: "OpenStreetMap" }], address: [] },
       },
     ]);
     const route = validateRouteShare({
@@ -117,7 +121,18 @@ describe("OpenMapX subject collectors", () => {
       cutoffAt: new Date(),
     }))
       records.push(record.data);
-    expect(records.map((row) => row.snapshot)).toEqual([list, route, null]);
+    expect(records.map((row) => row.snapshot)).toEqual([
+      list,
+      {
+        ...route,
+        waypoints: [
+          { lat: 52, lng: 13 },
+          { lat: 53, lng: 14 },
+        ],
+      },
+      null,
+    ]);
+    expect(JSON.stringify(records)).not.toMatch(/Meet here|Start/);
     expect(JSON.stringify(records)).not.toContain("foreign-");
     expect(select).toHaveBeenCalledWith(
       expect.objectContaining({ snapshotVersion: expect.anything() }),

@@ -9,13 +9,14 @@ import {
   type Waypoint,
 } from "@openmapx/core";
 import type { RouteArrivalContext } from "@/components/panels/directions/routeArrival";
+import { routeTarget } from "@/lib/directions/routeTarget";
 
 /** The ground route request without its waypoints. */
 export type GroundRouteRequest = Omit<DirectionsQueryParams, "waypoints">;
 
 /** The coordinates of every placed stop, in order. */
 export function placedCoordinates(waypoints: readonly Waypoint[]): LngLat[] {
-  return waypoints.flatMap((wp) => (wp.coords ? [wp.coords] : []));
+  return waypoints.map(routeTarget).filter((coords) => coords !== null);
 }
 
 /** Whether every stop of a trip of at least two is placed. */

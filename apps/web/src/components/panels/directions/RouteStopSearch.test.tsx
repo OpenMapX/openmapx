@@ -271,8 +271,9 @@ describe("RouteStopSearch", () => {
     ]);
   });
 
-  it("prefers a known routing entrance as the stop", () => {
+  it("keeps the selected stop separate from the routing entrance", () => {
     const entrance: LngLat = [12 * KM, 0.0005];
+    nth(fixture.search.results, 0).place.id = "osm:node/9";
     nth(fixture.search.results, 0).place.routingEntrance = entrance;
     render(view());
     fireEvent.click(chip("Fuel"));
@@ -280,7 +281,7 @@ describe("RouteStopSearch", () => {
     expect(screen.getByText("Routing to known entrance")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add stop" }));
     expect(nth(useDirectionsStore.getState().waypoints, 1)).toMatchObject({
-      coords: entrance,
+      coords: [12 * KM, 0.001],
       place: { routingEntrance: entrance },
     });
   });

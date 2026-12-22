@@ -7,6 +7,19 @@ import { makeQueryChain } from "../../test/db";
 import { savedImportLimit } from "../../utils/rate-limit";
 
 const authMock = mockRequireAuth("user-1");
+vi.mock("../../integration-host", () => ({
+  getAllIntegrations: () => [
+    {
+      enabled: true,
+      manifest: {
+        dataSources: [
+          { sourceId: "openstreetmap", commercialUse: "yes" },
+          { sourceId: "geo", commercialUse: "yes" },
+        ],
+      },
+    },
+  ],
+}));
 vi.mock("../../utils/require-auth", () => authMock);
 const state = vi.hoisted(() => ({
   queue: [] as unknown[][],
@@ -113,7 +126,12 @@ describe("saved list imports", () => {
     );
     const response = await request({ listId: "0193e4a0-0000-7000-8000-000000000001" }, [
       { ...point, name: "Renamed", placeId: "osm:node/1" },
-      { ...point, name: "Kept", placeId: "osm:node/2" },
+      {
+        ...point,
+        name: "Kept",
+        placeId: "osm:node/2",
+        fieldContributors: { name: [{ sourceId: "openstreetmap", name: "OpenStreetMap" }] },
+      },
     ]);
     expect(response.json()).toMatchObject({ imported: 1, skippedDuplicates: 1 });
     expect(state.inserted[0]?.rows).toEqual([

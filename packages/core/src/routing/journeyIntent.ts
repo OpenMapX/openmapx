@@ -45,7 +45,7 @@ export function waypointPlace(
   },
 ): Waypoint["place"] {
   const identity = savedPlaceIds({ id: source.placeId ?? source.id, ids: source.ids });
-  if (!identity.placeId && !identity.ids && !source.routingEntrance) return undefined;
+  if (!identity.placeId) return undefined;
   const parsed = placeSchema.safeParse({ ...identity, routingEntrance: source.routingEntrance });
   // A provider can supply more aliases than a saved reference can hold.
   if (parsed.success) return parsed.data;
@@ -473,7 +473,18 @@ export function readJourneyParams(params: URLSearchParams) {
         // Schedules address the original slots, including unreadable ones.
         waypoints: points.map((point, index) => {
           const place = details.places?.length === points.length && details.places[index];
-          return point && place ? { ...point, place } : point;
+          if (!point || !place) return point;
+          const { routingEntrance, ...identity } = place;
+          // A link is a preview, not evidence that another point is an entrance.
+          return {
+            ...point,
+            place:
+              routingEntrance &&
+              routingEntrance[0] === point.coords[0] &&
+              routingEntrance[1] === point.coords[1]
+                ? place
+                : identity,
+          };
         }),
         ...(details.timeMode &&
           details.tripTime &&
