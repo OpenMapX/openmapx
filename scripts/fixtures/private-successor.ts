@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fixture } from "../product-release.fixtures";
 import { planProductRelease, sha256 } from "../product-release-plan.mjs";
-import { BASELINE_TAGS, MIGRATIONS, RELEASED_MIGRATIONS } from "../released-migrations.mjs";
+import {
+  BASELINE_TAGS,
+  MIGRATIONS,
+  parseReleasedMigrations,
+  RELEASED_MIGRATIONS,
+} from "../released-migrations.mjs";
 
 // The local port supplies publication history only to the pure planner.
 // No selector, environment setting or release workflow can opt into this fixture.
@@ -15,7 +20,7 @@ export function privateCandidate(
   const current = JSON.parse(read("scripts/product-release.json"));
   if (current.version === input.configuration.version) input.configuration = current;
   input.notes = read(input.configuration.notesPath);
-  input.migrations.lock = JSON.parse(read(RELEASED_MIGRATIONS));
+  input.migrations.lock = parseReleasedMigrations(read(RELEASED_MIGRATIONS));
   input.migrations.journal = JSON.parse(read(`${MIGRATIONS}/meta/_journal.json`));
   input.migrations.lock.migrations.splice(BASELINE_TAGS.length);
   input.migrations.journal.entries.splice(BASELINE_TAGS.length);
@@ -25,6 +30,15 @@ export function privateCandidate(
   input.migrations.sql = Object.fromEntries(
     entries.map(({ tag }) => [tag, read(`${MIGRATIONS}/${tag}.sql`)]),
   );
+  // Only this rehearsal can prepare an empty development lock in memory.
+  // Never recalculate a prepared checksum from the SQL it should protect.
+  if (input.migrations.lock.migrations.length === 0) {
+    input.migrations.lock.migrations = entries.map(({ tag, when }) => ({
+      tag,
+      when,
+      sha256: sha256(input.migrations.sql[tag]),
+    }));
+  }
   input.producerManifest.databaseMigrationHead = { tag: head.tag, when: head.when };
   return input;
 }

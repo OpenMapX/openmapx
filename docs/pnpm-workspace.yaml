@@ -85,3 +85,10 @@ overrides:
   # which has no fixed release. 0.8 keeps the driver API; it only disables the
   # legacy draft-75/76 protocols by default, which sockjs clients do not use.
   "websocket-driver": "^0.8.1" # GHSA-v36f-rjg3-3v46, GHSA-c4gv-fww2-jp3r, GHSA-9g4r-f5gq-qjrr, GHSA-7487-9gcw-9w8w, GHSA-v674-7268-hvqh
+  # GHSA-42h4-gpjh-8xhf has no fix on the 2.x or 3.x lines requested by the docs tooling.
+  "domutils@<4": "4.1.2"
+
+# css-select 4/5 and cheerio-select 2 use domutils as their selector adapter.
+# Restore its isTag export until those consumers support domutils 4.
+patchedDependencies:
+  domutils@4.1.2: patches/domutils@4.1.2.patch
