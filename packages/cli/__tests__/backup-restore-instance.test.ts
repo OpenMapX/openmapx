@@ -2637,7 +2637,13 @@ describe("reexecuteInBackupRelease", () => {
       "transitous-runner": `${prefix}/transitous-runner@${sha("e")}`,
     },
     ...releaseProvenance(),
-    product: { version: "1.0.0" },
+    product: {
+      version: "1.0.0",
+      migrationCount: 2,
+      migrationLockSha256: "f".repeat(64),
+      upgradeHistory: [],
+      upgradeOrigins: [],
+    },
   });
   const canonical = (manifest: unknown, prefix = "ghcr.io/openmapx") =>
     `sha256:${coreServices.releaseManifestDigest(coreServices.parseReleaseManifest(JSON.stringify(manifest), prefix))}`;
