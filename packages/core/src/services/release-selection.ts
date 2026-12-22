@@ -13,6 +13,7 @@ export const RELEASE_REFUSAL_CODES = [
   "below_floor",
   "state_epoch",
   "helper_interface",
+  "unsupported_origin",
 ] as const;
 export type ReleaseRefusalCode = (typeof RELEASE_REFUSAL_CODES)[number];
 export interface ReleaseRefusal {

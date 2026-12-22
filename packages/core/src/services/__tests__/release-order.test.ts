@@ -204,7 +204,7 @@ describe("releaseRefusal", () => {
     expect(releaseRefusal({ current, candidate: current, fingerprint: null })).toBeNull();
   });
 
-  it("does not refuse a promoted candidate with no floor or an unreadable floor", () => {
+  it("does not let matching images cross from development to a named release", () => {
     const current = rel({ sourceSequence: 10 });
     expect(
       releaseRefusal({
@@ -212,7 +212,7 @@ describe("releaseRefusal", () => {
         candidate: rel({ sourceSequence: 10, product: { version: "1.4.0" } }, "b".repeat(64)),
         fingerprint: null,
       }),
-    ).toBeNull();
+    ).toMatchObject({ code: "unsupported_origin" });
     expect(
       releaseRefusal({
         current,
@@ -226,7 +226,7 @@ describe("releaseRefusal", () => {
         ),
         fingerprint: null,
       }),
-    ).toBeNull();
+    ).toMatchObject({ code: "unsupported_origin" });
   });
 
   it("refuses a typed digest older than the database", () => {
@@ -321,5 +321,53 @@ describe("releaseRefusal", () => {
         helperInterface: { candidate: [1, 2], launcher: [1] },
       }),
     ).toBeNull();
+  });
+});
+
+describe("named release admission", () => {
+  const one = "2027.1.0-beta.1",
+    two = "2027.1.0-beta.2",
+    three = "2027.1.0-beta.3";
+  function named(version: string, prior: OrderedRelease[], upgradeOrigins: string[]) {
+    const manifest = {
+      ...base,
+      release: `v${version}`,
+      product: {
+        version,
+        upgradeOrigins,
+        migrationLockSha256: "f".repeat(64),
+        migrationCount: 2,
+        upgradeHistory: prior.map(({ manifest, manifestDigest }) => ({
+          version: manifest.product?.version,
+          manifestSha256: manifestDigest,
+          upgradeOrigins: manifest.product?.upgradeOrigins,
+        })),
+      },
+    };
+    return { manifest, manifestDigest: releaseManifestDigest(manifest) };
+  }
+  const first = named(one, [], []);
+  const second = named(two, [first], [one]);
+  const third = named(three, [first, second], [two]);
+  const refuse = (current: OrderedRelease, candidate: OrderedRelease) =>
+    releaseRefusal({ current, candidate, fingerprint: null });
+  it("refuses an unqualified skip even with identical images and identifies the next hop", () => {
+    expect(refuse(first, third)).toMatchObject({
+      code: "unsupported_origin",
+      message: expect.stringContaining(`OPENMAPX_RELEASE=v${two}`),
+    });
+    expect(
+      refuse(first, named("2027.1.0-rc.2", [first, second, third], [three]))?.message,
+    ).toContain(`OPENMAPX_RELEASE=v${two}`);
+    expect(refuse(first, second)).toBeNull();
+    expect(refuse(second, third)).toBeNull();
+    expect(refuse(first, named(three, [first, second], [one, two]))).toBeNull();
+  });
+  it("refuses unknown digests and changing track via a producer digest", () => {
+    expect(refuse({ ...first, manifestDigest: "a".repeat(64) }, second)?.code).toBe(
+      "unsupported_origin",
+    );
+    expect(refuse(rel({}), second)?.code).toBe("unsupported_origin");
+    expect(refuse(first, rel({}))?.code).toBe("unsupported_origin");
   });
 });

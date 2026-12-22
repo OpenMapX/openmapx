@@ -29,7 +29,13 @@ describe("explicit release selection", () => {
     const beta = {
       ...manifest,
       release: "v2027.1.0-beta.1",
-      product: { version: "2027.1.0-beta.1" },
+      product: {
+        migrationLockSha256: "f".repeat(64),
+        migrationCount: 2,
+        upgradeOrigins: [],
+        upgradeHistory: [],
+        version: "2027.1.0-beta.1",
+      },
     };
     releases.validateResolvedSelection(selection, beta, digest);
     releases.validateResolvedSelection(releases.normalizeReleaseSelection("preview"), beta, digest);
@@ -136,7 +142,17 @@ it("refuses a prerelease or unnamed manifest on the stable channel and accepts a
   expect(() =>
     releases.validateResolvedSelection(
       releases.normalizeReleaseSelection("stable"),
-      { ...manifest, release: "v2027.1.0-beta.1", product: { version: "2027.1.0-beta.1" } },
+      {
+        ...manifest,
+        release: "v2027.1.0-beta.1",
+        product: {
+          migrationLockSha256: "f".repeat(64),
+          migrationCount: 2,
+          upgradeOrigins: [],
+          upgradeHistory: [],
+          version: "2027.1.0-beta.1",
+        },
+      },
       digest,
     ),
   ).toThrow();
@@ -150,7 +166,17 @@ it("refuses a prerelease or unnamed manifest on the stable channel and accepts a
   expect(() =>
     releases.validateResolvedSelection(
       releases.normalizeReleaseSelection("stable"),
-      { ...manifest, release: "v2027.1.0", product: { version: "2027.1.0" } },
+      {
+        ...manifest,
+        release: "v2027.1.0",
+        product: {
+          migrationLockSha256: "f".repeat(64),
+          migrationCount: 2,
+          upgradeOrigins: [],
+          upgradeHistory: [],
+          version: "2027.1.0",
+        },
+      },
       digest,
     ),
   ).not.toThrow();
@@ -177,4 +203,17 @@ describe("an unpublished stable channel", () => {
       "No stable release has been published yet. Choose `preview` to follow named prereleases or `main` for development builds.",
     );
   });
+});
+
+it("requires named upgrade evidence through a bare digest", () => {
+  const selection = releases.normalizeReleaseSelection(digest);
+  const candidate = { ...manifest, release: "v2027.1.0-beta.1" };
+  for (const product of [
+    undefined,
+    { version: "2027.1.0-beta.1" },
+    { version: "2027.1.0-beta.1", upgradeHistory: [], upgradeOrigins: ["unknown"] },
+  ])
+    expect(() =>
+      releases.validateResolvedSelection(selection, { ...candidate, product }, digest),
+    ).toThrow();
 });
