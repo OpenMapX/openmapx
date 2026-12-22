@@ -37,7 +37,7 @@ Only managed engines can follow a local primary. A remote primary receives the r
 
 For reverse lookup, managed Nominatim and Pelias use the recorded boundary of the current OSM extract. Test one point inside and one outside. Inside, a successful lookup with no address ends the search. Outside, OpenMapX skips that geocoder. Without a verified boundary, an empty result cannot establish an area gap. A location hint for text search affects ranking only. Keep the imported database or index aligned with the current extract when switching regions. Retain the previous index until you have verified its replacement.
 
-OpenStreetMap references, place details and country lookups use [geors](#geors), local Nominatim or the separately confirmed **Nominatim lookup URL** in Geocoding. These features may be missing even when address search works. Review [OSM query settings](./osm-data-queries.md) for place matching. When selected, `geocoding-motis` uses MOTIS, or an authorized [Transitous](./transit-engines.md) endpoint if no local MOTIS is configured.
+OpenStreetMap references, place details and country lookups use [geors](#geors), local Nominatim or the separately confirmed **Nominatim lookup URL** in Geocoding. These features may be missing even when address search works. Review [OSM query settings](./osm-data-queries.md) for place matching. When selected, `geocoding-motis` uses local MOTIS unless you explicitly select and approve [Transitous](./transit-engines.md#hosted-transit) as primary.
 
 ## Hosted search
 
@@ -236,10 +236,10 @@ Rollback consumes the saved copy and pauses automatic updates for that file unti
 
 ## geors
 
-Choose [geors](https://github.com/Fanna1119/geors) to look up places and addresses in a local OpenStreetMap extract without running Nominatim. It reads the same extract and database as [regol-server](./osm-data-queries.md#enabling-regol-server). Use a Linux amd64 host with a local filesystem. Leave room for the Rust build cache and both the current and replacement indexes. Before importing, geors checks for free space in `infra/docker/data/geors/state` equal to four times the PBF size plus 1 GiB. This estimate covers the new address index and temporary files. Actual usage varies. The service checks space again as it sorts and writes the OSM lookup tables. The default container limit is 6 GiB. Large imports can require more. Set `SERVICE_GEORS_OPENMAPX_MEMORY_MIB` in `infra/docker/.env` to change it.
+Choose [geors](https://github.com/Fanna1119/geors) to look up places and addresses in a local OpenStreetMap extract without running Nominatim. It reads the same extract and database as [regol-server](./osm-data-queries.md#enabling-regol-server). Use a Linux amd64 host with a local filesystem. Leave room for both the current and replacement indexes. Before importing, geors checks for free space in `infra/docker/data/geors/state` equal to four times the PBF size plus 1 GiB. This estimate covers the new address index and temporary files. Actual usage varies. The service checks space again as it sorts and writes the OSM lookup tables. The default container limit is 6 GiB. Large imports can require more. Set `SERVICE_GEORS_OPENMAPX_MEMORY_MIB` in `infra/docker/.env` to change it.
 
 1. [Prepare the extract and start regol-server](./osm-data-queries.md#enabling-regol-server). Confirm it serves the expected data. If a single-country extract lacks complete country boundaries, set `SERVICE_GEORS_GEORS_DEFAULT_COUNTRY` to the two-letter country code, for example `DE` for Berlin. This helps import addresses. It cannot supply missing country polygons.
-2. Run the following in the instance directory. The first start downloads locked Rust dependencies from GitHub and crates.io and compiles the service. Changes to the embedded source or compiler can require another build. Leave the service on its private network.
+2. Run the following in the instance directory. The service image contains the geocoder. The first start builds the regional index from local data. Leave the service on its private network.
 
    ```bash
    openmapx services enable geors

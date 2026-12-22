@@ -24,6 +24,7 @@ import {
 } from "../db/schema.js";
 import { SUBJECT_DATA_CATALOGUE } from "./catalogue.js";
 import { EncryptedSourceSpool } from "./encrypted-source-spool.js";
+import { acquireExportSlot, privacyExportAdmission } from "./export-admission.js";
 import { PrivacyRequestService } from "./request-service.js";
 
 const SUBJECT_ID = "controller-acceptance-subject";
@@ -190,8 +191,17 @@ async function signInFreshly(authenticatedAt = new Date()) {
     });
 }
 
+// export_delivered is visible before finishExport has checked the open tasks.
+// Wait for the account slot to be released before retrying or deleting fixtures.
+async function waitForExportSettlement() {
+  await vi.waitFor(() => acquireExportSlot(privacyExportAdmission, SUBJECT_ID).release(), {
+    timeout: 5_000,
+  });
+}
+
 async function exportApp() {
   const app = Fastify();
+  app.addHook("onClose", waitForExportSettlement);
   await app.register(privacyRequestsRoute, {
     prefix: "/api",
     database: db,
@@ -438,8 +448,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         );
 
         // A second download reuses the same active request.
+        await waitForExportSettlement();
         const again = await app.inject({ method: "POST", url: "/api/privacy/export", payload: {} });
-        expect(again.statusCode).toBe(200);
+        expect(again.statusCode, again.statusCode === 200 ? "" : again.body).toBe(200);
         expect(
           await db
             .select({ id: dataSubjectRequest.id })

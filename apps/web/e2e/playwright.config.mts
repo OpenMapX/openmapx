@@ -1,11 +1,27 @@
 import { defineConfig, type Project } from "playwright/test";
 
 const fixturePort = 3001;
-const webPort = 4311;
+const crossOriginPort = 4311;
+const webPort = 4314;
 const sameOriginWebPort = 4312;
 const gatewayPort = 4313;
 const fixtureOrigin = `http://127.0.0.1:${fixturePort}`;
-const gatewayOrigin = `http://127.0.0.1:${gatewayPort}`;
+// Managed TileJSON and glyphs are always page-relative, even with a separate API.
+function gateway(port: number, upstream: number, tilesOnly: boolean) {
+  return {
+    command: "node gateway.mts",
+    cwd: import.meta.dirname,
+    url: `http://127.0.0.1:${port}/offline`,
+    env: {
+      GATEWAY_PORT: String(port),
+      GATEWAY_FIXTURE_ORIGIN: fixtureOrigin,
+      GATEWAY_WEB_ORIGIN: `http://127.0.0.1:${upstream}`,
+      GATEWAY_TILES_ONLY: tilesOnly ? "1" : "0",
+    },
+    stdout: "pipe" as const,
+    reuseExistingServer: false,
+  };
+}
 
 /**
  * Bundled Firefox and WebKit join only when asked for, so the nightly job keeps
@@ -46,7 +62,7 @@ export default defineConfig({
     ? [["list"], ["html", { open: "never", outputFolder: "../playwright-report" }]]
     : "list",
   use: {
-    baseURL: `http://127.0.0.1:${webPort}`,
+    baseURL: `http://127.0.0.1:${crossOriginPort}`,
     headless: true,
     viewport: { width: 1280, height: 800 },
     locale: "en-US",
@@ -88,8 +104,6 @@ export default defineConfig({
         HOSTNAME: "127.0.0.1",
         NEXT_PUBLIC_API_URL: fixtureOrigin,
         INTERNAL_API_URL: fixtureOrigin,
-        NEXT_PUBLIC_TILES_URL: `${fixtureOrigin}/tiles/data/openmapx.json`,
-        NEXT_PUBLIC_MAP_STYLE_URL: `${fixtureOrigin}/tiles`,
       },
       stdout: "pipe",
       reuseExistingServer: false,
@@ -104,24 +118,12 @@ export default defineConfig({
         HOSTNAME: "127.0.0.1",
         NEXT_PUBLIC_API_URL: "",
         INTERNAL_API_URL: fixtureOrigin,
-        NEXT_PUBLIC_TILES_URL: `${gatewayOrigin}/tiles/data/openmapx.json`,
-        NEXT_PUBLIC_MAP_STYLE_URL: `${gatewayOrigin}/tiles`,
       },
       stdout: "pipe",
       reuseExistingServer: false,
       timeout: 60_000,
     },
-    {
-      command: "node gateway.mts",
-      cwd: import.meta.dirname,
-      url: `${gatewayOrigin}/offline`,
-      env: {
-        GATEWAY_PORT: String(gatewayPort),
-        GATEWAY_FIXTURE_ORIGIN: fixtureOrigin,
-        GATEWAY_WEB_ORIGIN: `http://127.0.0.1:${sameOriginWebPort}`,
-      },
-      stdout: "pipe",
-      reuseExistingServer: false,
-    },
+    gateway(crossOriginPort, webPort, true),
+    gateway(gatewayPort, sameOriginWebPort, false),
   ],
 });

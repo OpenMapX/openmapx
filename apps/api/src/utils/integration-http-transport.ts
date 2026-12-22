@@ -20,8 +20,10 @@ export interface IntegrationHttpPolicy {
 
 export function createIntegrationHttpTransport(policy: IntegrationHttpPolicy) {
   return createPinnedFetchTransport({
-    resolveConnectionAddresses: (url, signal) =>
-      assertIntegrationHttpDestination(url.toString(), policy, signal),
+    // A socket has only an origin. Recheck its addresses, never apply a
+    // request path rule (e.g. /bucket) to the connector's synthetic "/".
+    resolveConnectionAddresses: (origin, signal) =>
+      resolveIntegrationAddresses(origin.toString(), policy, signal),
   });
 }
 
@@ -30,10 +32,19 @@ export async function assertIntegrationHttpDestination(
   policy: IntegrationHttpPolicy,
   signal?: AbortSignal,
 ) {
+  return resolveIntegrationAddresses(url, policy, signal, policy.allowDestination);
+}
+
+async function resolveIntegrationAddresses(
+  url: string,
+  policy: IntegrationHttpPolicy,
+  signal: AbortSignal | undefined,
+  allowRequest?: IntegrationHttpPolicy["allowDestination"],
+) {
   if (policy.configurationError) throw new Error(policy.configurationError);
   try {
     const parsed = new URL(url);
-    if (parsed.username || parsed.password || policy.allowDestination?.(parsed) === false)
+    if (parsed.username || parsed.password || allowRequest?.(parsed) === false)
       throw new HttpDestinationError();
     return await resolveFetchConnectionAddresses(
       url,
