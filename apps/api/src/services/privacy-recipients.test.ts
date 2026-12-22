@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { integrationHttpPolicy } from "../utils/integration-http-policy";
 import { privacyRecipients } from "./privacy-recipients";
-import { installProviderAccess } from "./provider-access";
+import {
+  acceptRemoteCatalogue,
+  admitRemote,
+  completeDiscovery,
+  installProviderAccess,
+} from "./provider-access";
+import { resolveRemoteBinding } from "./remote-service-binding";
 
 const owner = (id: string, ...sources: string[]) => ({
   id,
@@ -157,6 +163,76 @@ describe("privacy recipient projection", () => {
             disclosed ? [{ id: "ext", sources: ["forwarded"] }] : [],
           );
         }
+      } finally {
+        reset();
+      }
+    },
+  );
+  it.each([true, false])(
+    "follows the extension's query approval, separate from its catalogue (dynamic %s)",
+    (dynamic) => {
+      const ext = { ...owner("reports", "forecast", "other-feed"), isBuiltIn: false };
+      const base = "https://reports.example.org";
+      const installed = {
+        extensionId: "weather",
+        integrationId: ext.id,
+        version: "1.0.0",
+        revision: "install",
+        files: [["manifest.json", "a".repeat(64)]],
+        urlKeys: ["endpoint"],
+        staticSources: dynamic ? undefined : ["forecast"],
+      };
+      const query = { purpose: "query", path: "/records", query: { bbox: "bbox" } };
+      const binding = resolveRemoteBinding(
+        installed,
+        {
+          schemaVersion: 1,
+          extensionId: "weather",
+          integrationId: ext.id,
+          version: "1.0.0",
+          ...(dynamic
+            ? {
+                setting: "endpoint",
+                operations: [{ purpose: "discover", path: "/sources", query: {} }, query],
+              }
+            : { sourceId: "forecast", origin: base, operations: [query] }),
+        },
+        { endpoint: base },
+      );
+      if (!binding) throw Error("missing test binding");
+      const snapshot = {
+        ...access,
+        enabled: new Set([ext.id]),
+        bindings: new Map([[ext, binding]]),
+        approved: new Set(["forecast", "other-feed", "remote.reports.discover"]),
+      };
+      const reset = installProviderAccess(() => snapshot);
+      try {
+        const read = () => privacyRecipients([ext]);
+        const admitted = () =>
+          admitRemote(ext, new URL("/records?bbox=0,0,1,1", base), { method: "GET" });
+        const empty = { recipients: [], disabledNotices: [] };
+        expect(admitted()).toBe(false);
+        expect(read()).toEqual(empty);
+        snapshot.approved.add("remote.reports.query");
+        if (dynamic) {
+          expect(read()).toEqual(empty);
+          completeDiscovery(ext, new URL("/sources", base));
+          expect(acceptRemoteCatalogue(ext)).toBe(true);
+        }
+        expect(admitted()).toBe(true);
+        expect(read()).toEqual(
+          dynamic
+            ? { ...empty, remoteQueryIntegrations: ["reports"] }
+            : { ...empty, recipients: [{ id: "reports", sources: ["forecast"] }] },
+        );
+        snapshot.localOnly = true;
+        expect(admitted()).toBe(false);
+        expect(read()).toEqual(empty);
+        snapshot.localOnly = false;
+        snapshot.approved.delete(dynamic ? "remote.reports.discover" : "remote.reports.query");
+        expect(admitted()).toBe(false);
+        expect(read()).toEqual(empty);
       } finally {
         reset();
       }

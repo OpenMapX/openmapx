@@ -8,6 +8,7 @@ describe("fetchLegalConfig", () => {
     const runtime = {
       controlledEngines: ["OSRM", "OpenTripPlanner"],
       separateLocalAi: true,
+      remoteQueryIntegrations: ["reports"],
       policyReady: true,
       openFreeMap: false,
       mapTiler: true,

@@ -5,6 +5,7 @@ import { serverApiUrl } from "./server-url";
 const runtimeSchema = z.object({
   controlledEngines: z.array(z.string()).optional(),
   separateLocalAi: z.boolean().optional(),
+  remoteQueryIntegrations: z.array(z.string()).optional(),
   recipients: z.array(z.object({ id: z.string(), sources: z.array(z.string()) })),
   disabledNotices: z.array(
     z.object({

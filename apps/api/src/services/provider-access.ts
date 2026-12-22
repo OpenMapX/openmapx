@@ -10,7 +10,12 @@ import {
   transitPaths,
 } from "./provider-operations";
 import { localOrLink, paidOperation } from "./provider-policy";
-import { bindingId, remoteOperation } from "./remote-service-binding";
+import {
+  bindingId,
+  type RemoteBinding,
+  type RemotePurpose,
+  remoteOperation,
+} from "./remote-service-binding";
 
 // Installed by the application before discovery. Keep the transport independent
 // of the registry which constructs it. Standalone clients own their own policy.
@@ -88,7 +93,29 @@ export function admitRemote(owner: object, url: URL, request: RequestFacts) {
   const binding = snapshot?.bindings?.get(owner);
   if (!binding || !snapshot) return undefined;
   const purpose = remoteOperation(binding, url, request);
-  if (!purpose || policyChanged()) return false;
+  return !!purpose && remotePurposeAllowed(owner, snapshot, binding, purpose);
+}
+
+/** Reuse dispatch's current grant and catalogue checks without exposing the configured URL. */
+export function remoteQueryRecipient(owner: object) {
+  const snapshot = current?.();
+  const binding = snapshot?.bindings?.get(owner);
+  if (
+    !snapshot ||
+    !binding?.spec.operations.some((op) => op.purpose === "query") ||
+    !remotePurposeAllowed(owner, snapshot, binding, "query")
+  )
+    return undefined;
+  return { sourceId: binding.sourceId };
+}
+
+function remotePurposeAllowed(
+  owner: object,
+  snapshot: Access,
+  binding: RemoteBinding,
+  purpose: RemotePurpose,
+) {
+  if (policyChanged()) return false;
   const integration = binding.spec.integrationId;
   if (binding.sourceId)
     return decideProvider(snapshot, {

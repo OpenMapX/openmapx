@@ -12,7 +12,7 @@ import {
   resolveEngine,
 } from "../utils/engine-endpoints";
 import { hasOwnedService } from "../utils/integration-http-policy";
-import { hostedSourceAllowed, providerActive } from "./provider-access";
+import { hostedSourceAllowed, providerActive, remoteQueryRecipient } from "./provider-access";
 import { localOrLink } from "./provider-policy";
 
 interface Owner extends EngineIntegration {
@@ -155,10 +155,18 @@ type Snapshot = NonNullable<PublicLegalConfig["runtime"]>;
 export function privacyRecipients(
   owners: readonly Owner[],
   { externalElevation = false } = {},
-): Pick<Snapshot, "recipients" | "disabledNotices" | "controlledEngines" | "separateLocalAi"> {
+): Pick<
+  Snapshot,
+  | "recipients"
+  | "disabledNotices"
+  | "controlledEngines"
+  | "separateLocalAi"
+  | "remoteQueryIntegrations"
+> {
   const recipients: Snapshot["recipients"] = [];
   const disabledNotices: Snapshot["disabledNotices"] = [];
   const controlledEngines = new Set<string>();
+  const remoteQueryIntegrations: string[] = [];
   let separateLocalAi = false;
   // Elevation and OSM queries have their own endpoint selections, independent
   // of routing and place search integrations. Managed services take priority.
@@ -198,6 +206,10 @@ export function privacyRecipients(
         }
       }
     }
+    // A runtime catalogue describes suppliers. Its query recipient is the
+    // approved extension server. Static grants identify a single declared source.
+    const remote = owner.isBuiltIn ? undefined : remoteQueryRecipient(owner);
+    if (remote && !remote.sourceId) remoteQueryIntegrations.push(owner.id);
     const active = providerActive(owner.id);
     const sources = (owner.manifest.dataSources ?? [])
       .filter((source) => {
@@ -210,8 +222,8 @@ export function privacyRecipients(
         // An extension can forward queries through its own service. Only
         // the first hop is subject to this host's transport policy.
         if (!owner.isBuiltIn && exposure === "proxied" && hasOwnedService(owner)) return true;
+        if (!owner.isBuiltIn) return remote?.sourceId === id;
         if (!active || !hostedSourceAllowed(id, true)) return false;
-        if (!owner.isBuiltIn) return true;
         return !localOrLink(owner, source) && !independentOfUser.has(id) && configured(owner, id);
       })
       .map((s) => s.sourceId);
@@ -222,5 +234,6 @@ export function privacyRecipients(
     disabledNotices,
     ...(controlledEngines.size ? { controlledEngines: [...controlledEngines].sort() } : {}),
     ...(separateLocalAi ? { separateLocalAi } : {}),
+    ...(remoteQueryIntegrations.length ? { remoteQueryIntegrations } : {}),
   };
 }

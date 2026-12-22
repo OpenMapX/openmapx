@@ -166,9 +166,12 @@ export function Recipients({
     dataSources: i.dataSources?.filter((s) => ids.get(i.id)?.has(s.sourceId)),
   }));
   const sections = generatePrivacySectionsFromManifests(selected, locale);
+  const remoteIds = runtime?.remoteQueryIntegrations ?? [];
+  const remotes = remoteIds.map((id) => selected.find((i) => i.id === id && i.enabled));
   const incomplete =
     !runtime?.policyReady ||
     !integrations ||
+    remotes.some((i) => !i) ||
     runtime.recipients.some(
       ({ id, sources }) =>
         !selected.some((i) => i.enabled && i.id === id && i.dataSources?.length === sources.length),
@@ -282,6 +285,15 @@ export function Recipients({
           </ul>
         </Box>
       ))}
+      {remotes.length > 0 && (
+        <p>
+          <strong>{de ? "Server von Erweiterungen" : "Extension servers"}</strong> —{" "}
+          {remotes.map((i, index) => i?.name || remoteIds[index]).join(", ")}.{" "}
+          {de
+            ? "Je nach Anfrage können diese Dienste Kartenausschnitte, Filter, Zeiten oder Datensatzkennungen erhalten."
+            : "Depending on your request, these services can receive map areas, filters, times or record IDs."}
+        </p>
+      )}
       {engines && (
         <p>
           <strong>{de ? "Separat eingerichtete Server" : "Separately configured servers"}</strong> —{" "}

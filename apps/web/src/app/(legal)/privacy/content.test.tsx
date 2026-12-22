@@ -396,6 +396,20 @@ describe("privacy page", () => {
   );
 
   it.each([PrivacyContentEn, PrivacyContentDe])(
+    "names the approved remote extension service without listing its feed catalogue",
+    (Content) => {
+      const runtime = { ...emptyRuntime, remoteQueryIntegrations: ["reports"] };
+      const { container } = render(
+        <Content
+          legal={{ ...legal, runtime }}
+          integrations={[{ ...integration("reports"), name: "Example Reports" }]}
+        />,
+      );
+      expect(container.textContent).toContain("Example Reports");
+      expect(container.textContent).toMatch(/record IDs|Datensatzkennungen/);
+    },
+  );
+  it.each([PrivacyContentEn, PrivacyContentDe])(
     "identifies operator engines and preserves line breaks in deployment details",
     (Content) => {
       const runtime = {
