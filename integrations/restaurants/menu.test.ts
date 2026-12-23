@@ -156,6 +156,26 @@ describe("restaurant website acquisition", () => {
   });
 });
 
+it.each(["\r", "\u2028"])("reads a full-size robots.txt without stalling (%j)", async (lineEnd) => {
+  const robots = `User-agent: *\n${"#".repeat(799_000)}${lineEnd}Disallow: /private\n`;
+  serverMocks.safeFetchText.mockImplementation(async (url: string) =>
+    url.endsWith("/robots.txt") ? robots : '<a href="/menu">Menu</a>',
+  );
+  const started = performance.now();
+  const { menu } = await resolveRestaurantLinks("https://restaurant.example/", log);
+  expect(performance.now() - started).toBeLessThan(3_000);
+  expect(menu?.menuUrl).toBe("https://restaurant.example/menu");
+});
+
+it("reads robots.txt with comments and any line ending", async () => {
+  serverMocks.safeFetchText.mockImplementation(async (url: string) =>
+    url.endsWith("/robots.txt")
+      ? "# all\rUser-agent: * # everyone\rDisallow: / # nothing\r"
+      : '<a href="/menu">Menu</a>',
+  );
+  expect((await resolveRestaurantLinks("https://restaurant.example/", log)).menu).toBeNull();
+});
+
 describe("homepage parsing", () => {
   const PAGE = "https://restaurant.example/";
   const linksOf = (html: string) => {
@@ -188,7 +208,7 @@ describe("homepage parsing", () => {
 
   it("prefers the menu named in JSON-LD", async () => {
     const result = await linksOf(`<script>if (1 < 2) go()</script>
-      <SCRIPT type='application/ld+json'>{"mainEntity":{"hasMenu":"/m"}}</SCRIPT>
+      <SCRIPT type='application/ld+json'>\u00a0{"mainEntity":{"hasMenu":"/m"}}\u00a0</SCRIPT>
       <a href="/menu">Menu</a>`);
     expect(result.menu).toEqual({ menuUrl: `${PAGE}m`, source: "jsonld", format: "html" });
   });

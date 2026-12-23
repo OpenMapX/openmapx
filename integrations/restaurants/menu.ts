@@ -259,7 +259,7 @@ async function rootCrawlAllowed(
 ): Promise<boolean> {
   const txt = await fetchText(`${origin}/robots.txt`, log, signal);
   if (!txt) return true; // no robots.txt ⇒ allowed
-  const lines = txt.split(/\r?\n/).map((l) => l.replace(/#.*$/, "").trim());
+  const lines = txt.split(/\r\n|\r|\n/).map((l) => (l.split("#", 1)[0] ?? "").trim());
   let groupHasStar = false;
   let sawRuleInGroup = false;
   let starDisallowAll = false;
@@ -340,7 +340,7 @@ function fromJsonLd(html: string, base: string): MenuResult | null {
   for (const { startTag, content } of elements(html, "script")) {
     if (!startTag.toLowerCase().includes("application/ld+json")) continue;
     try {
-      collectJsonLdNodes(JSON.parse(content), nodes);
+      collectJsonLdNodes(JSON.parse(content.trim()), nodes);
     } catch {
       // Ignore malformed JSON-LD blocks.
     }

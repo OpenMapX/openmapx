@@ -4,6 +4,7 @@ import type { CategoryPlaceResult } from "./overpass.service";
 import {
   CATEGORY_FILTERS,
   escapeOverpassLiteral,
+  OVERPASS_QUERY_MAX_LENGTH,
   overpassOutStatement,
   overpassPoiSearch,
 } from "./overpass.service";
@@ -47,7 +48,7 @@ export const FILTER_LIMITS = {
    * predicates, so a filter within the limits above can still compile to a
    * query far larger than itself.
    */
-  MAX_QUERY_LEN: 16_000,
+  MAX_QUERY_LEN: OVERPASS_QUERY_MAX_LENGTH,
 } as const;
 
 type ValidResult = { ok: true; filter: OverpassFilter };

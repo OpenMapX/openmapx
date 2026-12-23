@@ -52,6 +52,7 @@ const VALUE_OF_TIME_PER_HOUR = 20; // currency units/hour (money↔time conversi
 const MAX_COST_PENALTY_SEC = 6 * 60; // cap: price is a tiebreaker, below the occupancy and network caps
 const MAX_ROUTED_SITES = 100; // sites per stop whose road distances are requested
 const STRAIGHT_LINE_KMH = 80; // speed assumed when choosing those sites
+const MAX_FULL_CHARGE_SEC = 7 * 24 * 3600; // a site slower than this is no charging stop
 
 type Day = NonNullable<EnergyTariffRestrictions["days"]>[number];
 type TariffElement = EnergyTariff["elements"][number];
@@ -196,6 +197,17 @@ function powerCaps(pick: EvsePick, vehicle: PlanInput["vehicle"]) {
   const vehicleMaxKw =
     currentOf(pick.connector, pick.standard) === "dc" ? vehicle.maxDcKw : vehicle.maxAcKw;
   return { chargerPowerKw: pick.powerKw, vehicleMaxKw };
+}
+
+/**
+ * Whether a full charge ends within `MAX_FULL_CHARGE_SEC`. A vehicle or a
+ * source can state a power so low that a charge lasts years, and its price is
+ * worked out for every day it lasts.
+ */
+function chargesInTime(pick: EvsePick, vehicle: PlanInput["vehicle"]): boolean {
+  const { batteryKwh, vehicleTaperSocPct: taperSocPct } = vehicle;
+  const full = { fromSocKwh: 0, toSocKwh: batteryKwh, batteryKwh, taperSocPct };
+  return chargeSecondsFor({ ...full, ...powerCaps(pick, vehicle) }) <= MAX_FULL_CHARGE_SEC;
 }
 
 /** The station's wall clock at an instant: the site's own zone, else the zone at its location. */
@@ -776,7 +788,7 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
 
     const connCompatible = candidates
       .map((s) => ({ s, pick: pickEvse(s, vehicle) }))
-      .filter((x): x is Candidate => x.pick !== null);
+      .filter((x): x is Candidate => x.pick !== null && chargesInTime(x.pick, vehicle));
     if (connCompatible.length === 0) {
       warnings.push({ kind: "unreachable", afterStopIndex: stops.length - 1 });
       break;

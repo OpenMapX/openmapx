@@ -144,6 +144,35 @@ describe("planCharges", () => {
     expect(plan.totalChargeSeconds).toBeGreaterThan(0);
   });
 
+  it.each([
+    ["the vehicle", { vehicle: { ...vehicle, maxDcKw: 1e-300 } }, {}],
+    ["the charger", {}, { maxPowerKw: 1e-300 }],
+  ])("plans no stop where %s charges at next to no power", async (_, input, connectorPower) => {
+    const slow = site("slow", 1.35, {
+      evses: [evse("slow-1", { connectors: [connector("slow-1/1", connectorPower)] })],
+      tariffs: [tariff("day-and-night", [energy(0.5, { startTime: "08:00", endTime: "20:00" })])],
+    });
+    const cb = {
+      requestCorridorChargers: vi.fn().mockResolvedValue([slow]),
+      requestMatrix: flatMatrix(),
+    };
+    const plan = await planCharges({ ...baseInput, ...input, socStartKwh: 30 }, cb);
+    expect(plan.stops).toHaveLength(0);
+    expect(plan.warnings).toContainEqual({ kind: "unreachable", afterStopIndex: -1 });
+  });
+
+  it("still plans a stop at a household socket", async () => {
+    const socket = site("socket", 1.35, {
+      evses: [evse("socket-1", { connectors: [connector("socket-1/1", { maxPowerKw: 1.4 })] })],
+    });
+    const cb = {
+      requestCorridorChargers: vi.fn().mockResolvedValue([socket]),
+      requestMatrix: flatMatrix(),
+    };
+    const plan = await planCharges({ ...baseInput, socStartKwh: 30 }, cb);
+    expect(plan.stops[0]?.evse.key).toBe("socket-1");
+  });
+
   it("requests no distances between chargers, and none to the least promising ones", async () => {
     // 3,000 sites, the later ones ever farther from the route.
     const sites = Array.from({ length: 3_000 }, (_, i) =>
