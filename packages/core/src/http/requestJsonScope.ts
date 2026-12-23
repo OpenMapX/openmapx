@@ -25,10 +25,10 @@ export interface RequestJsonScope {
    * the entry is dropped so a later call retries. Each memoized consumer gets
    * its own structured clone, so no caller can mutate another's data.
    *
-   * Calls carrying a `signal`, `init`, `errorMessage`, credential-bearing
-   * headers or any option outside the keyed set bypass the scope and run
-   * through {@link fetchJson} unchanged. So do new requests after the entry
-   * budget is exhausted.
+   * Calls carrying a `signal` other than the scope's own, `init`,
+   * `errorMessage`, credential-bearing headers or any option outside the keyed
+   * set bypass the scope and run through {@link fetchJson} unchanged. So do new
+   * requests after the entry budget is exhausted.
    *
    * Every request the scope starts, shared or bypassing, also observes the
    * scope's own {@link RequestJsonScope.signal}.
@@ -36,8 +36,8 @@ export interface RequestJsonScope {
   getJson<T>(url: string, options?: RequestJsonOptions): Promise<T>;
   /**
    * Cancellation owned by the whole unit of work. Because every shared request
-   * carries this one signal, a consumer holding the same signal may still use
-   * the scope: no joiner can be cancelled by a signal it does not share.
+   * carries this one signal, a consumer that passes the same signal still
+   * shares: no joiner can be cancelled by a signal it does not have.
    */
   readonly signal?: AbortSignal;
 }
@@ -127,7 +127,9 @@ export function createRequestJsonScope(
     return { ...options, signal };
   }
 
-  function getJson<T>(url: string, options: RequestJsonOptions = {}): Promise<T> {
+  function getJson<T>(url: string, requested: RequestJsonOptions = {}): Promise<T> {
+    const options =
+      requested.signal === scopeSignal ? { ...requested, signal: undefined } : requested;
     const key = requestKey(url, options);
     if (key === undefined) return fetchJson<T>(url, withScopeSignal(options));
 
