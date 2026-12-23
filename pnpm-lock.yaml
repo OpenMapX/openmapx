@@ -3026,6 +3026,9 @@ importers:
       js-yaml:
         specifier: ^5.2.1
         version: 5.5.0
+      lru-cache:
+        specifier: 11.5.3
+        version: 11.5.3
       opening_hours:
         specifier: ^3.15.0
         version: 3.15.0(typescript@6.0.3)
