@@ -23,6 +23,7 @@ import {
   type ImportPlacesInput,
   isApiClientError,
   isSystemSavedList,
+  MAX_SAVED_NAME_LENGTH,
   useImportPlaces,
   useSavedLists,
   useSavedPlacesStore,
@@ -136,7 +137,9 @@ export function ImportPlacesDialog({
   const invalidName = eligible.some(
     (list) =>
       !list.target &&
-      (!list.name.trim() || list.name.trim().startsWith("$") || list.name.length > 200),
+      (!list.name.trim() ||
+        list.name.trim().startsWith("$") ||
+        list.name.length > MAX_SAVED_NAME_LENGTH),
   );
   const displayName = (name: string) => (isSystemSavedList(name) ? t(name.slice(1)) : name);
   // SessionAuthorityBoundary unmounts this dialog on every authority change.
@@ -296,7 +299,7 @@ export function ImportPlacesDialog({
                       value={list.name}
                       disabled={!list.included}
                       onChange={(event) => update(index, { name: event.target.value })}
-                      slotProps={{ htmlInput: { maxLength: 200 } }}
+                      slotProps={{ htmlInput: { maxLength: MAX_SAVED_NAME_LENGTH } }}
                       error={
                         !list.target && (!list.name.trim() || list.name.trim().startsWith("$"))
                       }

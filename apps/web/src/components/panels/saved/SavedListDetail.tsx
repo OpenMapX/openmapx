@@ -28,6 +28,7 @@ import type { SavedPlace } from "@openmapx/core";
 import {
   CALLER_SHOWS_ERRORS,
   isSystemSavedList,
+  MAX_SAVED_NAME_LENGTH,
   useDeleteList,
   useSavedListPlaces,
   useSavedLists,
@@ -106,8 +107,6 @@ export function SavedListDetail() {
   const handleMenuClose = () => {
     setMenuAnchor(null);
   };
-
-  const NAME_MAX = 40;
 
   const handleNameFocus = () => {
     setNameValue(list ? resolveListName(list.name) : "");
@@ -244,13 +243,12 @@ export function SavedListDetail() {
                   fullWidth
                   variant="standard"
                   value={editingName ? nameValue : resolveListName(list.name)}
-                  onChange={(e) => {
-                    if (e.target.value.length <= NAME_MAX) setNameValue(e.target.value);
-                  }}
+                  onChange={(e) => setNameValue(e.target.value)}
                   onFocus={handleNameFocus}
                   onBlur={handleNameBlur}
                   onKeyDown={handleNameKeyDown}
                   slotProps={{
+                    htmlInput: { maxLength: MAX_SAVED_NAME_LENGTH },
                     input: {
                       disableUnderline: true,
                       sx: {
@@ -276,7 +274,7 @@ export function SavedListDetail() {
                       textAlign: "right",
                     }}
                   >
-                    {nameValue.length}/{NAME_MAX}
+                    {nameValue.length}/{MAX_SAVED_NAME_LENGTH}
                   </Typography>
                 )}
               </>

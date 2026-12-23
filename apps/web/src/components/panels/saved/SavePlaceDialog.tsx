@@ -11,7 +11,12 @@ import DialogTitle from "@mui/material/DialogTitle";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import type { Place } from "@openmapx/core";
-import { CALLER_SHOWS_ERRORS, useCreateList, useSavedLists } from "@openmapx/core";
+import {
+  CALLER_SHOWS_ERRORS,
+  MAX_SAVED_NAME_LENGTH,
+  useCreateList,
+  useSavedLists,
+} from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
@@ -143,6 +148,7 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
                 onChange={(e) => setNewName(e.target.value)}
                 onBlur={handleCreateSubmit}
                 onKeyDown={handleCreateKeyDown}
+                slotProps={{ htmlInput: { maxLength: MAX_SAVED_NAME_LENGTH } }}
                 sx={{ mt: 1.5 }}
               />
             ) : (

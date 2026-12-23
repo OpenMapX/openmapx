@@ -204,6 +204,12 @@ describe("saved-place membership intent", () => {
       }
     },
   );
+  it("limits a new list's name to what the server accepts", async () => {
+    setup();
+    await userEvent.click(await screen.findByRole("button", { name: "saved.createNewList" }));
+    expect(screen.getByPlaceholderText("saved.enterListName")).toHaveAttribute("maxlength", "200");
+  });
+
   it("invalidates only pending membership when saving a mirrored list fails", async () => {
     session.pending = true;
     const { client, lists } = setup();

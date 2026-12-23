@@ -127,6 +127,7 @@ export { honoursRoadAvoidance } from "./roadAvoidance";
 export {
   isSystemSavedList,
   MAX_SAVED_LISTS_PER_USER,
+  MAX_SAVED_NAME_LENGTH,
   MAX_SAVED_PLACES_PER_USER,
 } from "./savedLists";
 export { sectionSlug } from "./sectionSlug";

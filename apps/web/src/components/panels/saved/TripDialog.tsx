@@ -11,6 +11,7 @@ import {
   CALLER_SHOWS_ERRORS,
   isApiClientError,
   type JourneyIntent,
+  MAX_SAVED_NAME_LENGTH,
   useSaveJourney,
 } from "@openmapx/core";
 import type { UnavailableJourney } from "@openmapx/core/saved-places-sdk";
@@ -74,7 +75,7 @@ export function TripDialog({
             label={t("tripName")}
             value={name}
             onChange={(event) => setName(event.target.value)}
-            slotProps={{ htmlInput: { maxLength: 200 } }}
+            slotProps={{ htmlInput: { maxLength: MAX_SAVED_NAME_LENGTH } }}
           />
         )}
         {action.kind === "save" && <TripPreview intent={action.intent} />}
