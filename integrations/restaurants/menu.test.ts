@@ -156,6 +156,60 @@ describe("restaurant website acquisition", () => {
   });
 });
 
+describe("homepage parsing", () => {
+  const PAGE = "https://restaurant.example/";
+  const linksOf = (html: string) => {
+    serverMocks.safeFetchText.mockImplementation(async (url: string) =>
+      url.endsWith("/robots.txt") ? "" : html,
+    );
+    return resolveRestaurantLinks(PAGE, log);
+  };
+
+  it("reads links with nested markup, other attributes and entities", async () => {
+    const result = await linksOf(`
+      <abbr href="/no">menu</abbr>
+      <A class="nav" data-href="/other" HREF = '/karte.pdf'><svg><path d=""/></svg>
+        <span>Unsere</span> Men&uuml;</A>
+      <a href="/bestellen">Jetzt <b>bestellen</b></a>`);
+    expect(result).toMatchObject({
+      menu: { menuUrl: `${PAGE}karte.pdf`, source: "pdf" },
+      orderUrl: `${PAGE}bestellen`,
+    });
+  });
+
+  it("ends a link left open at the next link", async () => {
+    const result = await linksOf('<a href="/contact">Contact <a href="/menu">Menu</a>');
+    expect(result.menu).toEqual({
+      menuUrl: `${PAGE}menu`,
+      source: "heuristic",
+      format: "html",
+    });
+  });
+
+  it("prefers the menu named in JSON-LD", async () => {
+    const result = await linksOf(`<script>if (1 < 2) go()</script>
+      <SCRIPT type='application/ld+json'>{"mainEntity":{"hasMenu":"/m"}}</SCRIPT>
+      <a href="/menu">Menu</a>`);
+    expect(result.menu).toEqual({ menuUrl: `${PAGE}m`, source: "jsonld", format: "html" });
+  });
+
+  it.each([
+    ["links left open", '<a href="/x">'],
+    ["link tags without an end", "<a "],
+    ["quoted addresses without an end", "<a href='"],
+    ["JSON-LD blocks left open", '<script type="application/ld+json">'],
+    ["script tags without an end", "<script "],
+    ["tag openers inside a link", "<", '<a href="/x">'],
+    ["entities without an end", "&a", '<a href="/x">'],
+  ])("reads a full-size page of %s without stalling", async (_name, unit, prefix = "") => {
+    const html = (prefix + unit.repeat(800_000 / unit.length)).slice(0, 800_000);
+    const started = performance.now();
+    await linksOf(html);
+    // Rescanning the page from every occurrence takes far longer than this.
+    expect(performance.now() - started).toBeLessThan(3_000);
+  });
+});
+
 describe("menu route caching", () => {
   async function menuRoute() {
     const { createMockIntegrationContext, createFencedMemoryCache, createRecordingReply } =

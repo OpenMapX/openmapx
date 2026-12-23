@@ -20,6 +20,8 @@ export interface RestaurantLinksResult {
 
 const FETCH_TIMEOUT_MS = 8000;
 const MAX_BYTES = 800_000;
+/** Links read from one homepage; the rest of a page with more is ignored. */
+const MAX_ANCHORS = 2_000;
 const USER_AGENT = "Open-MapXBot/1.0 (restaurant menu-link finder)";
 
 /**
@@ -146,10 +148,46 @@ function decodeEntities(s: string): string {
 }
 
 function stripTags(html: string): string {
-  return decodeEntities(html.replace(/<[^>]+>/g, " "))
+  return decodeEntities(html.replace(/<[^<>]*>/g, " "))
     .replace(/&[a-z]+;/gi, " ") // drop any leftover unknown entities
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * The start tag and content of every `<name>` element. The pages come from
+ * arbitrary websites, so each part of one is scanned a fixed number of times:
+ * a single regex over tag, content and end tag would read on to the end of the
+ * page again for every element left open.
+ */
+function* elements(
+  html: string,
+  name: "a" | "script",
+): Generator<{ startTag: string; content: string }> {
+  const start = new RegExp(`<${name}(?=[\\s/>])`, "gi");
+  // Links cannot nest, so the next one also ends a link that was left open.
+  const end = name === "a" ? /<\/?a(?=[\s/>])/gi : /<\/script(?=[\s/>])/gi;
+  for (let open = start.exec(html); open; open = start.exec(html)) {
+    const tagEnd = html.indexOf(">", open.index);
+    if (tagEnd === -1) return;
+    end.lastIndex = tagEnd + 1;
+    const contentEnd = end.exec(html)?.index ?? html.length;
+    yield {
+      startTag: html.slice(open.index, tagEnd + 1),
+      content: html.slice(tagEnd + 1, contentEnd),
+    };
+    start.lastIndex = contentEnd;
+  }
+}
+
+/** The page's links with their text in lower case. */
+function* anchors(html: string): Generator<{ href: string; text: string }> {
+  let read = 0;
+  for (const { startTag, content } of elements(html, "a")) {
+    if (++read > MAX_ANCHORS) return;
+    const href = /[\s"']href\s*=\s*["']([^"']+)["']/i.exec(startTag)?.[1]?.trim();
+    if (href) yield { href, text: stripTags(content).toLowerCase() };
+  }
 }
 
 const WORD_CHAR = /[\p{L}\p{N}]/u;
@@ -298,13 +336,11 @@ function collectJsonLdNodes(value: unknown, out: JsonLdNode[], depth = 0): void 
 
 /** Resolve a menu URL from embedded schema.org JSON-LD (`hasMenu` / `menu`). */
 function fromJsonLd(html: string, base: string): MenuResult | null {
-  const scriptRe = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
   const nodes: JsonLdNode[] = [];
-  for (const m of html.matchAll(scriptRe)) {
-    const body = m[1]?.trim();
-    if (!body) continue;
+  for (const { startTag, content } of elements(html, "script")) {
+    if (!startTag.toLowerCase().includes("application/ld+json")) continue;
     try {
-      collectJsonLdNodes(JSON.parse(body), nodes);
+      collectJsonLdNodes(JSON.parse(content), nodes);
     } catch {
       // Ignore malformed JSON-LD blocks.
     }
@@ -333,15 +369,13 @@ function fromHeuristics(html: string, base: string): MenuResult | null {
       return "";
     }
   })();
-  const anchorRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
   let best: { url: string; score: number; pdf: boolean } | null = null;
 
-  for (const m of html.matchAll(anchorRe)) {
-    const href = m[1]?.trim();
+  for (const { href, text } of anchors(html)) {
     // Skip non-navigational hrefs, but keep non-empty same-page fragments
     // (`#menu`, `#speisekarte`, …) — restaurants often link the menu section in
     // the nav bar via a fragment rather than a separate page.
-    if (!href || href === "#" || /^(mailto:|tel:|javascript:)/i.test(href)) continue;
+    if (href === "#" || /^(mailto:|tel:|javascript:)/i.test(href)) continue;
     let url: URL;
     try {
       url = new URL(href, base);
@@ -353,7 +387,6 @@ function fromHeuristics(html: string, base: string): MenuResult | null {
     const path = url.pathname.toLowerCase();
     // Include the fragment so a same-page `#menu` anchor counts as a path match.
     const pathOrHash = `${path}${url.hash.toLowerCase()}`;
-    const text = stripTags(m[2] ?? "").toLowerCase();
     const pdf = isPdf(path);
     // Whole-word (not substring) matching so short tokens like "food"/"karte"
     // don't match "/seafood" or "Eintrittskarten".
@@ -387,13 +420,11 @@ export interface ExtractedOrderLinks {
 
 /** Find strongly signalled order links without crawling beyond the homepage. */
 export function extractOrderLinks(html: string, base: string): ExtractedOrderLinks {
-  const anchorRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
   const baseHost = new URL(base).hostname.toLowerCase().replace(/^www\./, "");
   let best: { url: string; score: number } | null = null;
   const providerOrderUrls: string[] = [];
-  for (const match of html.matchAll(anchorRe)) {
-    const href = match[1]?.trim();
-    if (!href || /^(mailto:|tel:|javascript:|#)/i.test(href)) continue;
+  for (const { href, text } of anchors(html)) {
+    if (/^(mailto:|tel:|javascript:|#)/i.test(href)) continue;
     let url: URL;
     try {
       url = new URL(href, base);
@@ -402,7 +433,6 @@ export function extractOrderLinks(html: string, base: string): ExtractedOrderLin
     }
     if (!/^https?:$/.test(url.protocol) || url.username || url.password) continue;
     const host = url.hostname.toLowerCase().replace(/^www\./, "");
-    const text = stripTags(match[2] ?? "").toLowerCase();
     const path = `${url.pathname.toLowerCase()}${url.hash.toLowerCase()}`;
     const textMatch = ORDER_TEXT_KEYWORDS.some((keyword) => containsWord(text, keyword));
     const pathMatch = ORDER_PATH_TOKENS.some((keyword) => containsWord(path, keyword));
