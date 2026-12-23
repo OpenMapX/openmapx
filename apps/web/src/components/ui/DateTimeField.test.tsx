@@ -74,6 +74,30 @@ describe("DateTimeField", () => {
     expect(onChange).toHaveBeenLastCalledWith("2026-07-04T09:35");
   });
 
+  it("keeps a time picked before any date in the future", async () => {
+    useSettingsStore.setState({ timeFormat: "24h" });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(2026, 6, 4, 23, 57));
+    const onChange = vi.fn();
+    render(<Harness onChange={onChange} />);
+    // The picker starts from midnight, which is the start of the next day.
+    await userEvent.click(screen.getByRole("textbox", { name: "timePicker.choose" }));
+    await userEvent.click(screen.getByRole("button", { name: "timePicker.ok" }));
+    expect(onChange).toHaveBeenLastCalledWith("2026-07-05T00:00");
+  });
+
+  it.each([
+    ["2026-07-04", "2026-07-04T23:59"],
+    ["2026-07-05", "2026-07-05T00:00"],
+  ])("starts %s from a time still to come just before midnight", (date, expected) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(2026, 6, 4, 23, 57));
+    const onChange = vi.fn();
+    render(<Harness onChange={onChange} />);
+    fireEvent.change(dateInput(), { target: { value: date } });
+    expect(onChange).toHaveBeenLastCalledWith(expected);
+  });
+
   it("clears when clearable", async () => {
     const onChange = vi.fn();
     render(<Harness initial="2026-07-04T09:30" clearable onChange={onChange} />);

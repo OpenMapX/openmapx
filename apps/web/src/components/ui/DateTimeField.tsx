@@ -10,9 +10,23 @@ import { ClockTimeField, nextFiveMinutes } from "./ClockTimeField";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-function todayLocal(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+function localDate(at: Date): string {
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+}
+
+/** The time a date picked before any time starts from. */
+function startingTime(date: string): { hours: number; minutes: number } {
+  const next = nextFiveMinutes();
+  // Just before midnight the next five minutes are tomorrow's; today still has its last one.
+  if (date === localDate(new Date()) && date !== localDate(next)) return { hours: 23, minutes: 59 };
+  return { hours: next.getHours(), minutes: next.getMinutes() };
+}
+
+/** The date a time picked before any date falls on: today, or tomorrow once it has passed. */
+function nextDateAt(hours: number, minutes: number): string {
+  const day = new Date();
+  if (hours * 60 + minutes < day.getHours() * 60 + day.getMinutes()) day.setDate(day.getDate() + 1);
+  return localDate(day);
 }
 
 /** Splits a local `YYYY-MM-DDTHH:mm` value into its date and its time of day. */
@@ -106,8 +120,8 @@ export function DateTimeField({
             if (clearable) change("");
             return;
           }
-          // A date picked before any time starts from the next five minutes.
-          const time = hours === null || minutes === null ? nextFiveMinutes() : { hours, minutes };
+          const time =
+            hours === null || minutes === null ? startingTime(nextDate) : { hours, minutes };
           emit(nextDate, time.hours, time.minutes);
         }}
         slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: minDate, max: maxDate } }}
@@ -120,7 +134,9 @@ export function DateTimeField({
           minutes={minutes}
           disabled={disabled}
           error={error}
-          onChange={(nextHours, nextMinutes) => emit(date || todayLocal(), nextHours, nextMinutes)}
+          onChange={(nextHours, nextMinutes) =>
+            emit(date || nextDateAt(nextHours, nextMinutes), nextHours, nextMinutes)
+          }
         />
       </Box>
       {clearable && current && (
