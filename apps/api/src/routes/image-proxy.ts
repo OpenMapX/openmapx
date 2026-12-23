@@ -114,6 +114,14 @@ function sendBudgetExceeded(reply: FastifyReply, retryAfterSeconds = 1): Fastify
 export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
   declareRouteAuth(fastify, "public");
   const budget = createImageProxyBudgetFromEnv();
+  // Every socket opens on addresses that were checked to be public, so neither an
+  // allowlisted host nor a declared camera host can point the proxy at a private,
+  // loopback or link-local address. The images of a page mostly come from one
+  // host, so they share its connections instead of each opening its own.
+  const transport = createPinnedFetchTransport({
+    resolveConnectionAddresses: resolvePublicConnectionAddresses,
+  });
+  fastify.addHook("onClose", () => transport.dispose({ force: true }));
 
   fastify.get<{ Querystring: { url: string } }>("/image-proxy", {
     schema: {
@@ -182,10 +190,6 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
       };
       req.raw.once("aborted", abortClientRequest);
       reply.raw.once("close", abortClosedResponse);
-      // Every hop's socket opens on the addresses that were checked to be
-      // public, so neither an allowlisted host nor a declared camera host can
-      // point the proxy at a private, loopback or link-local address.
-      const transport = createPinnedFetchTransport();
 
       try {
         const imageUrl = providerPolicyInstalled()
@@ -360,6 +364,8 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
             // client's budget for data that was never transferred.
             lease.refund(Math.max(0, chargedBytes - total));
             clientAbort.signal.removeEventListener("abort", cancelActiveBody);
+            // An unread body would keep its shared connection busy.
+            await reader.cancel().catch(() => {});
             reader.releaseLock?.();
           }
           return reply;
@@ -382,12 +388,6 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
         req.raw.removeListener("aborted", abortClientRequest);
         reply.raw.removeListener("close", abortClosedResponse);
         lease.release();
-        await transport.dispose().catch((err: unknown) => {
-          req.log.warn(
-            { errorClass: safeErrorClass(err) },
-            "Image proxy connection cleanup failed",
-          );
-        });
       }
     },
   });
