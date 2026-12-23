@@ -705,7 +705,7 @@ describe("transformTrip baseline duration", () => {
 });
 
 describe("transformTrip elevation", () => {
-  const trip = (units: string, ...legElevations: number[][]) => ({
+  const trip = (units: "kilometers" | "miles", ...legElevations: number[][]) => ({
     units,
     summary: { length: 1, time: 600 },
     legs: legElevations.map((elevation) => ({
@@ -727,7 +727,7 @@ describe("transformTrip elevation", () => {
   it.each([
     ["kilometers", -500],
     ["miles", -1640.4],
-  ])("carries no profile when the graph has no elevation, in %s", (units, noData) => {
+  ] as const)("carries no profile when the graph has no elevation, in %s", (units, noData) => {
     const route = transformTrip(trip(units, [noData, noData]), "walking");
     expect(route).not.toHaveProperty("elevation");
     expect(route).not.toHaveProperty("elevationInterval");
