@@ -917,6 +917,23 @@ describe("transit-opentransportdata-ch provider", () => {
     expect(plan?.itineraries[0]?.legs[1]?.route?.shortName).toBe("IC6");
   });
 
+  it("asks for an arrival at the destination when the trip has to arrive by a time", async () => {
+    const provider = await loadProvider();
+
+    await provider.planTrip({
+      from: { lat: 46.948, lng: 7.438 },
+      to: { lat: 46.758, lng: 7.629 },
+      arrivalTime: "2025-02-03T15:30:00Z",
+    });
+
+    const [tripRequest] = ojpBodies("OJPTripRequest");
+    expect(xmlText(xmlSection(tripRequest ?? "", "Destination"), "DepArrTime")).toBe(
+      "2025-02-03T15:30:00Z",
+    );
+    expect(xmlSection(tripRequest ?? "", "Origin")).not.toContain("DepArrTime");
+    expect(tripRequest).not.toContain("ArriveBy");
+  });
+
   it("maps OJP trip results and resolves TripInfo geometry from the encoded journey id", async () => {
     const provider = await loadProvider();
 
@@ -980,6 +997,10 @@ describe("transit-opentransportdata-ch provider", () => {
     const leg = nth(nth(plan?.itineraries ?? [], 0).legs, 0);
     expect(leg.effectiveFareLegIndex).toBeUndefined();
     expect(leg.fareTransferIndex).toBeUndefined();
+    expect(itinerary.legs.map(({ startTime, endTime }) => [startTime, endTime])).toEqual([
+      ["2025-02-03T14:45:00Z", "2025-02-03T14:48:00.000Z"],
+      ["2025-02-03T14:48:00Z", "2025-02-03T15:16:00Z"],
+    ]);
 
     const [tripRequest] = ojpBodies("OJPTripRequest");
     const origin = xmlSection(tripRequest ?? "", "Origin");
