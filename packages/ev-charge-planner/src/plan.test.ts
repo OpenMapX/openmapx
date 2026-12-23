@@ -144,6 +144,22 @@ describe("planCharges", () => {
     expect(plan.totalChargeSeconds).toBeGreaterThan(0);
   });
 
+  it("requests no distances between chargers, and none to the least promising ones", async () => {
+    // 3,000 sites, the later ones ever farther from the route.
+    const sites = Array.from({ length: 3_000 }, (_, i) =>
+      site(`s${i}`, 1.35, { coordinates: [1.35, 50 + i * 0.0001] }),
+    );
+    const cb = {
+      requestCorridorChargers: vi.fn().mockResolvedValue(sites.toReversed()),
+      requestMatrix: flatMatrix(),
+    };
+    const plan = await planCharges({ ...baseInput, socStartKwh: 30 }, cb);
+    expect(plan.stops[0]?.coordinates[1]).toBeLessThan(50.01);
+    for (const [sources, targets] of cb.requestMatrix.mock.calls)
+      expect(sources.length * targets.length).toBeLessThanOrEqual(100);
+    expect(cb.requestMatrix).toHaveBeenCalledTimes(2 * plan.stops.length);
+  });
+
   it("warns unreachable when no compatible charger exists", async () => {
     const chademoOnly = site("chademo-only", 1.35, {
       evses: [
