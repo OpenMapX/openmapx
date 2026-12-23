@@ -16,6 +16,83 @@ export interface TideExtremaOptions {
   relativeDelta?: number;
 }
 
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  const middle = sorted[mid];
+  if (middle === undefined) return Number.NaN;
+  return sorted.length % 2 ? middle : ((sorted[mid - 1] ?? middle) + middle) / 2;
+}
+
+interface TimedValue {
+  at: number;
+  value: number;
+}
+
+/**
+ * Whether a sample lies within `maxDeviation` of the straight line through two
+ * others, in time.
+ */
+function onLine(
+  sample: TimedValue,
+  [from, to]: readonly [TimedValue, TimedValue],
+  maxDeviation: number,
+): boolean {
+  const slope = (to.value - from.value) / (to.at - from.at);
+  return Math.abs(from.value + slope * (sample.at - from.at) - sample.value) <= maxDeviation;
+}
+
+/**
+ * Drop spike/sentinel outliers from a gauge series. A sample near the median of
+ * its ±`window` neighbours (within `maxDeviation`, in the samples' own units)
+ * is good. The tide itself moves away from that median where the neighbours are
+ * one-sided (at both ends and beside a gap) and where readings are far apart,
+ * so any other sample gets a second look: it is good as well when it continues
+ * the good samples beside it. What is left jumped off the curve: a sensor
+ * glitch such as IOC's `-1.0` sentinel. One such outlier wrecks both the
+ * range/threshold and the extrema, so run this before {@link findTideExtrema}
+ * and before plotting the curve.
+ */
+export function despikeSeries(
+  samples: TideSample[],
+  maxDeviation: number,
+  window = 5,
+): TideSample[] {
+  if (samples.length <= window * 2) return samples;
+  const times = samples.map((sample) => Date.parse(sample.time));
+  // A series without parseable times counts as evenly spaced.
+  const at = times.every(Number.isFinite) ? times : samples.map((_, i) => i);
+  const series = samples.map(({ value }, i): TimedValue => ({ value, at: at[i] ?? i }));
+  const good = series.map(({ value }, i) => {
+    const neighbours = series.slice(Math.max(0, i - window), i + window + 1);
+    return Math.abs(value - median(neighbours.map((sample) => sample.value))) <= maxDeviation;
+  });
+
+  const continues = (sample: TimedValue, i: number): boolean => {
+    const goodBetween = (from: number, to: number) =>
+      series.slice(from, to).filter((_, offset) => good[from + offset]);
+    const [before, beforeThat] = goodBetween(Math.max(0, i - window), i).reverse();
+    const [after, afterThat] = goodBetween(i + 1, i + 1 + window);
+    return (
+      (before && after && onLine(sample, [before, after], maxDeviation)) ||
+      (before && beforeThat && onLine(sample, [beforeThat, before], maxDeviation)) ||
+      (after && afterThat && onLine(sample, [after, afterThat], maxDeviation)) ||
+      false
+    );
+  };
+  // Each sample found good can vouch for the next one.
+  let found = true;
+  while (found) {
+    found = false;
+    for (const [i, sample] of series.entries()) {
+      if (good[i] || !continues(sample, i)) continue;
+      good[i] = true;
+      found = true;
+    }
+  }
+  return samples.filter((_, i) => good[i]);
+}
+
 /**
  * Derive tide highs/lows from a noisy observation series using hysteresis
  * (a "zigzag" peak detector). A reversal is only registered once the series
@@ -27,38 +104,6 @@ export interface TideExtremaOptions {
  * non-strictly, flagged flat plateaus as both a high AND a low at the same
  * time. The hysteresis output is noise-free and strictly alternates H/L.
  */
-function median(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = sorted.length >> 1;
-  const middle = sorted[mid];
-  if (middle === undefined) return Number.NaN;
-  return sorted.length % 2 ? middle : ((sorted[mid - 1] ?? middle) + middle) / 2;
-}
-
-/**
- * Drop spike/sentinel outliers from a gauge series: a sample is removed when it
- * deviates from the median of a centred ±`window` neighbourhood by more than
- * `maxDeviation` (in the samples' own units). Tide levels change slowly, so a
- * large jump over a few seconds is a sensor glitch (e.g. IOC's `-1.0` sentinel)
- * — and one such outlier wrecks both the range/threshold and the extrema. Run
- * this before {@link findTideExtrema} and before plotting the curve.
- */
-export function despikeSeries(
-  samples: TideSample[],
-  maxDeviation: number,
-  window = 5,
-): TideSample[] {
-  if (samples.length <= window * 2) return samples;
-  const values = samples.map((s) => s.value);
-  const kept: TideSample[] = [];
-  for (const [i, sample] of samples.entries()) {
-    const lo = Math.max(0, i - window);
-    const hi = Math.min(values.length, i + window + 1);
-    if (Math.abs(sample.value - median(values.slice(lo, hi))) <= maxDeviation) kept.push(sample);
-  }
-  return kept;
-}
-
 export function findTideExtrema(samples: TideSample[], opts: TideExtremaOptions): TideExtreme[] {
   if (samples.length < 5) return [];
 

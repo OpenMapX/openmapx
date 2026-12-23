@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { deriveExtrema, fetchObservations, reformatIocTime } from "../index.js";
+import { deriveExtrema, dropSpikes, fetchObservations, reformatIocTime } from "../index.js";
 
 // The IOC Sea Level Monitoring API returns raw gauge observations (metres) with
 // UTC timestamps that carry no zone marker. These tests pin the timestamp
@@ -137,6 +137,26 @@ describe("fetchObservations", () => {
   it("reads the error entry IOC answers for an unknown code as no observations", async () => {
     mockFetch.mockResolvedValueOnce(mockOk([{ error: "Incorrect code" }]));
     expect(await fetchObservations("nosuch")).toEqual([]);
+  });
+});
+
+describe("dropSpikes", () => {
+  /** 24 hours of a semidiurnal tide with a range of 3.5 m. */
+  const tide = (stepMinutes: number) =>
+    Array.from({ length: (24 * 60) / stepMinutes + 1 }, (_, i) => ({
+      time: new Date(Date.UTC(2026, 4, 17, 0, i * stepMinutes)).toISOString(),
+      value: 1.75 * Math.sin((2 * Math.PI * i * stepMinutes) / 60 / 12.42),
+    }));
+
+  it.each([1, 15, 60])("keeps the whole tide of a gauge that reports every %i minutes", (step) => {
+    expect(dropSpikes(tide(step))).toEqual(tide(step));
+  });
+
+  it.each([1, 15, 60])("drops a sentinel from readings every %i minutes", (step) => {
+    const readings = tide(step);
+    const crest = Math.round((3 * 60) / step);
+    const broken = readings.map((p, i) => (i === crest ? { ...p, value: -1 } : p));
+    expect(dropSpikes(broken)).toEqual(readings.filter((_, i) => i !== crest));
   });
 });
 

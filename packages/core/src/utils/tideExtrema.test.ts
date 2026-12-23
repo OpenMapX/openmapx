@@ -77,6 +77,54 @@ describe("findTideExtrema", () => {
     expect(despikeSeries(withSpike, 0.25)).toHaveLength(withSpike.length - 1);
   });
 
+  describe("despikeSeries on readings that are far apart", () => {
+    const START_HOURS = [0, 1.5, 3, 4.5, 6, 7.5, 9, 10.5];
+    /** The last 24 hours of a semidiurnal tide, starting `start` hours into it. */
+    const tide = (start: number, stepMin: number, amplitude: number) =>
+      series(24 + start, stepMin, amplitude, 12.42).slice((start * 60) / stepMin);
+
+    it("keeps every reading of a tide, the newest ones included", () => {
+      for (const start of START_HOURS) {
+        for (const [stepMin, amplitude] of [
+          [1, 6],
+          [10, 1.75],
+          [15, 1.75],
+          [15, 6],
+        ] as const) {
+          const readings = tide(start, stepMin, amplitude);
+          expect(despikeSeries(readings, 0.25)).toEqual(readings);
+        }
+      }
+    });
+
+    it("keeps the readings on both sides of a gap", () => {
+      for (const start of START_HOURS) {
+        const readings = tide(start, 15, 1.75).filter((_, i) => i < 40 || i > 42);
+        expect(despikeSeries(readings, 0.25)).toEqual(readings);
+      }
+    });
+
+    it("still drops spikes everywhere, the newest reading included", () => {
+      for (const start of START_HOURS) {
+        const readings = tide(start, 15, 1.75);
+        const last = readings.length - 1;
+        for (const spikes of [[0], [1], [30], [30, 31, 32], [last - 1], [last], [last - 1, last]]) {
+          const broken = readings.map((reading, i) =>
+            spikes.includes(i) ? { ...reading, value: -9 } : reading,
+          );
+          expect(despikeSeries(broken, 0.25)).toEqual(
+            readings.filter((_, i) => !spikes.includes(i)),
+          );
+        }
+      }
+    });
+
+    it("takes readings without a parseable time as evenly spaced", () => {
+      const readings = tide(3, 15, 1.75).map((reading, i) => ({ ...reading, time: `#${i}` }));
+      expect(despikeSeries(readings, 0.25)).toEqual(readings);
+    });
+  });
+
   it("never emits a high and a low at the same flat plateau", () => {
     const flat = Array.from({ length: 60 }, (_, m) => ({
       time: new Date(Date.UTC(2026, 0, 1, 0, m)).toISOString(),
