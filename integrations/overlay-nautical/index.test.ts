@@ -276,7 +276,7 @@ describe("nautical routes", () => {
 
     it("drops a station without any capability, which has no type to draw", async () => {
       const cache = createFencedMemoryCache();
-      cache.values.set("catalog:contributors-v1:ioc", [
+      cache.values.set("catalog:contributors-v2:ioc", [
         { network: "ioc", id: "no-types", name: "Empty", lat: 42.2, lng: -71.2, types: [] },
         {
           network: "ioc",
@@ -326,7 +326,14 @@ describe("nautical routes", () => {
           { id: "8443970", name: "Boston", lat: 42.3539, lng: -71.0503, types: ["water-level"] },
         ]),
       );
-      fetchJson.mockImplementation(async () => ({ features: [] }));
+      fetchJson.mockImplementation(async () => ({
+        features: [
+          {
+            geometry: { coordinates: [10, 54] },
+            properties: { platformcode: "EMO1", last_date_observation: "2020-01-01T00:00:00Z" },
+          },
+        ],
+      }));
       const query = { west: "-72", south: "41", east: "-70", north: "43" };
       const request = async () => {
         const { reply, result } = makeReply();

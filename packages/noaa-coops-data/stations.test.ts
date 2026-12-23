@@ -89,36 +89,42 @@ it("keeps a catalog fetched across an admin cache clear out of the cache", async
   expect(cache.values.size).toBe(0);
 });
 
-it("names a failed station list, keeps the other types and asks for it again", async () => {
-  const warnings: string[] = [];
-  const cache = createFencedMemoryCache();
-  let waterLevels: unknown = httpStatus(503);
-  const http = fakeHttpClient((req) =>
-    String((req.options as { params?: { type?: string } }).params?.type) === "waterlevels"
-      ? waterLevels
-      : { stations: [{ id: "1", name: "Boston", lat: 42, lng: -71 }] },
-  );
-  const { stations, unavailable } = await loadStations(
-    http,
-    cache,
-    { ...createNoopLogger(), warn: (message: string) => warnings.push(message) },
-    ["tide-predictions", "water-level"],
-  );
+it.each([
+  ["HTTP 503", httpStatus(503)],
+  ["answer without stations", { errorMsg: "Service unavailable" }],
+])(
+  "names a station list that failed (%s), keeps the other types and asks again",
+  async (reason, failure) => {
+    const warnings: string[] = [];
+    const cache = createFencedMemoryCache();
+    let waterLevels: unknown = failure;
+    const http = fakeHttpClient((req) =>
+      String((req.options as { params?: { type?: string } }).params?.type) === "waterlevels"
+        ? waterLevels
+        : { stations: [{ id: "1", name: "Boston", lat: 42, lng: -71 }] },
+    );
+    const { stations, unavailable } = await loadStations(
+      http,
+      cache,
+      { ...createNoopLogger(), warn: (message: string) => warnings.push(message) },
+      ["tide-predictions", "water-level"],
+    );
 
-  expect(stations.map((station) => station.types)).toEqual([["tide-predictions"]]);
-  expect(unavailable).toEqual(["water-level"]);
-  expect([...cache.ttls.values()]).toEqual([5 * 60]);
-  expect(warnings).toEqual(["noaa-coops: MDAPI water-level fetch failed: HTTP 503"]);
+    expect(stations.map((station) => station.types)).toEqual([["tide-predictions"]]);
+    expect(unavailable).toEqual(["water-level"]);
+    expect([...cache.ttls.values()]).toEqual([5 * 60]);
+    expect(warnings).toEqual([`noaa-coops: MDAPI water-level fetch failed: ${reason}`]);
 
-  cache.clear();
-  waterLevels = { stations: [{ id: "1", name: "Boston", lat: 42, lng: -71 }] };
-  const recovered = await loadStations(http, cache, createNoopLogger(), [
-    "tide-predictions",
-    "water-level",
-  ]);
-  expect(recovered.stations.map((station) => station.types)).toEqual([
-    ["tide-predictions", "water-level"],
-  ]);
-  expect(recovered.unavailable).toEqual([]);
-  expect([...cache.ttls.values()]).toEqual([7 * 24 * 60 * 60]);
-});
+    cache.clear();
+    waterLevels = { stations: [{ id: "1", name: "Boston", lat: 42, lng: -71 }] };
+    const recovered = await loadStations(http, cache, createNoopLogger(), [
+      "tide-predictions",
+      "water-level",
+    ]);
+    expect(recovered.stations.map((station) => station.types)).toEqual([
+      ["tide-predictions", "water-level"],
+    ]);
+    expect(recovered.unavailable).toEqual([]);
+    expect([...cache.ttls.values()]).toEqual([7 * 24 * 60 * 60]);
+  },
+);

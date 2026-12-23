@@ -71,6 +71,9 @@ async function fetchText(http: HttpClient, url: string): Promise<string> {
     timeoutMs: FETCH_TIMEOUT_MS,
   });
   if (res.status !== 200) throw new Error(`Kartverket answered HTTP ${res.status}`);
+  // Failures come with HTTP 200 too: `<error>Position outside area</error>`.
+  const [, error] = /<error>([^<]*)/.exec(res.body) ?? [];
+  if (error !== undefined) throw new Error(`Kartverket answered: ${error}`);
   return res.body;
 }
 

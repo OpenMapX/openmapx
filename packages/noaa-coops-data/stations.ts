@@ -44,7 +44,7 @@ interface MdapiStation {
 
 interface MdapiResponse {
   count?: number;
-  stations: MdapiStation[];
+  stations?: MdapiStation[];
 }
 
 /** One MDAPI station list, or null when it could not be loaded. */
@@ -59,7 +59,9 @@ async function fetchOneType(
       timeoutMs: FETCH_TIMEOUT_MS,
       maxResponseBytes: MAX_STATION_LIST_BYTES,
     });
-    return body.stations ?? [];
+    // MDAPI can report a failure with HTTP 200.
+    if (!Array.isArray(body.stations)) throw new Error("answer without stations");
+    return body.stations;
   } catch (err) {
     log.warn(
       `noaa-coops: MDAPI ${type} fetch failed: ${err instanceof Error ? err.message : String(err)}`,

@@ -122,3 +122,11 @@ describe("fetchCurve", () => {
     ).rejects.toThrow("500");
   });
 });
+
+it.each([fetchHilo, fetchCurve])(
+  "rejects an error Kartverket answers with HTTP 200",
+  async (fetch) => {
+    const http = xmlAnswer('<?xml version="1.0"?>\n<error>Service unavailable</error>\n');
+    await expect(fetch(http, STATION)).rejects.toThrow("Service unavailable");
+  },
+);
