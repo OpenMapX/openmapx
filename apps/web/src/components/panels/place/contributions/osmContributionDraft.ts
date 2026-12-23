@@ -1,9 +1,9 @@
 /**
  * The transient state machine behind the OSM contribution editor.
  *
- * It is pure and holds only *semantic* draft state: which fields were chosen,
- * what operation each one carries, the person's evidence and comment. It never
- * copies the context's values, never holds a raw tag map, and is never
+ * It is pure and holds only draft state: which fields were chosen, the text in
+ * them, what operation each one carries, the person's evidence and comment. It
+ * never copies the context's values, never holds a raw tag map, and is never
  * persisted — no storage, no URL, no analytics.
  *
  * Two invariants are enforced here rather than spread across components:
@@ -16,6 +16,7 @@ import {
   OSM_MAX_CHANGES_PER_SUBMISSION,
   OSM_MAX_COMMENT_CODE_POINTS,
   OSM_MAX_EVIDENCE_DETAIL_CODE_POINTS,
+  OSM_MAX_TAG_CODE_POINTS,
   OSM_MIN_COMMENT_CODE_POINTS,
   OSM_MIN_EVIDENCE_DETAIL_CODE_POINTS,
   type OsmAddressField,
@@ -46,7 +47,11 @@ export interface OsmDraft {
   selected: OsmEditableFieldName[];
   operations: Partial<Record<OsmEditableFieldName, ScalarOperation>>;
   addressOperations: Partial<Record<OsmAddressField, AddressOperation>>;
+  /** Text as typed, kept even when it cannot become an operation. */
+  inputs: Partial<Record<OsmEditableFieldName, string>>;
+  addressInputs: Partial<Record<OsmAddressField, string>>;
   errors: Partial<Record<OsmEditableFieldName, OsmDraftFieldError>>;
+  addressErrors: Partial<Record<OsmAddressField, OsmDraftFieldError>>;
   evidence?: OsmEvidence;
   reviewRequested: boolean;
   comment: string;
@@ -143,7 +148,10 @@ export function emptyDraft(): OsmDraft {
     selected: [],
     operations: {},
     addressOperations: {},
+    inputs: {},
+    addressInputs: {},
     errors: {},
+    addressErrors: {},
     reviewRequested: false,
     comment: "",
   };
@@ -202,12 +210,25 @@ export function selectedChanges(draft: OsmDraft): OsmFieldChange[] {
   return changes;
 }
 
+/** The text a box shows: what was typed, else its pending value, else the live one. */
+export function shownText(
+  input: string | undefined,
+  operation: ScalarOperation | AddressOperation | undefined,
+  currentValue: string | null,
+): string {
+  return input ?? (operation?.kind === "set" ? operation.value : currentValue) ?? "";
+}
+
+export function hasDraftErrors(draft: OsmDraft): boolean {
+  return Object.keys(draft.errors).length > 0 || Object.keys(draft.addressErrors).length > 0;
+}
+
 export function isDraftDirty(draft: OsmDraft): boolean {
   return (
     selectedChanges(draft).length > 0 ||
     draft.comment.trim() !== "" ||
     draft.evidence !== undefined ||
-    Object.keys(draft.errors).length > 0
+    hasDraftErrors(draft)
   );
 }
 
@@ -230,7 +251,7 @@ export function isCommentComplete(comment: string): boolean {
 export function isDraftComplete(draft: OsmDraft): draft is CompleteOsmDraft {
   return (
     selectedChanges(draft).length > 0 &&
-    Object.keys(draft.errors).length === 0 &&
+    !hasDraftErrors(draft) &&
     isEvidenceComplete(draft.evidence) &&
     isCommentComplete(draft.comment)
   );
@@ -246,23 +267,42 @@ function editing(
 
 function withoutField(draft: OsmDraft, field: OsmEditableFieldName): OsmDraft {
   const { [field]: _dropped, ...operations } = draft.operations;
+  const { [field]: _droppedInput, ...inputs } = draft.inputs;
   const { [field]: _droppedError, ...errors } = draft.errors;
   return {
     ...draft,
     operations,
+    inputs,
     errors,
-    ...(field === "address" ? { addressOperations: {} } : {}),
+    ...(field === "address" ? { addressOperations: {}, addressInputs: {}, addressErrors: {} } : {}),
   };
 }
 
-/** Re-validate a carried-over draft against a newly fetched context. */
+function withoutAddressPart(draft: OsmDraft, component: OsmAddressField): OsmDraft {
+  const { [component]: _dropped, ...addressOperations } = draft.addressOperations;
+  const { [component]: _droppedInput, ...addressInputs } = draft.addressInputs;
+  const { [component]: _droppedError, ...addressErrors } = draft.addressErrors;
+  return { ...draft, addressOperations, addressInputs, addressErrors };
+}
+
+/** Clearing a box is never an implicit deletion, so an empty text is an error. */
+function textError(value: string): OsmDraftFieldError | undefined {
+  if (value === "") return "EMPTY";
+  if (countCodePoints(value) > OSM_MAX_TAG_CODE_POINTS) return "TOO_LONG";
+  return undefined;
+}
+
+/**
+ * Re-validate a carried-over draft against a newly fetched context. Text without
+ * an operation matched the previous live value, so it is dropped with it.
+ */
 function revalidate(draft: OsmDraft, context: OsmContributionContext): OsmDraft {
   const errors: OsmDraft["errors"] = {};
   for (const field of draft.selected) {
     const descriptor = fieldOf(context, field);
     if (!descriptor?.enabled) errors[field] = "FIELD_DISABLED";
   }
-  return { ...draft, errors };
+  return { ...draft, inputs: {}, addressInputs: {}, errors, addressErrors: {} };
 }
 
 export function osmContributionReducer(
@@ -339,25 +379,19 @@ export function osmContributionReducer(
 
       case "setText": {
         const value = event.value.trim();
-        const next = withoutField(draft, event.field);
-        if (value === "") {
-          return editing(state, { ...next, errors: { ...next.errors, [event.field]: "EMPTY" } });
-        }
-        if (countCodePoints(value) > 255) {
-          return editing(state, {
-            ...next,
-            errors: { ...next.errors, [event.field]: "TOO_LONG" },
-          });
-        }
-        if (event.field === "openingHours" && !parseOsmOpeningHours(value).ok) {
-          return editing(state, {
-            ...next,
-            errors: { ...next.errors, [event.field]: "INVALID_SYNTAX" },
-          });
-        }
-        if (currentValueOf(state.context, event.field) === value) {
-          // A no-op is simply not an operation.
+        const cleared = withoutField(draft, event.field);
+        const next = { ...cleared, inputs: { ...cleared.inputs, [event.field]: event.value } };
+        // A no-op is simply not an operation, and an empty field has nothing to clear.
+        if (value === (currentValueOf(state.context, event.field) ?? "")) {
           return editing(state, next);
+        }
+        const error =
+          textError(value) ??
+          (event.field === "openingHours" && !parseOsmOpeningHours(value).ok
+            ? "INVALID_SYNTAX"
+            : undefined);
+        if (error) {
+          return editing(state, { ...next, errors: { ...next.errors, [event.field]: error } });
         }
         return editing(state, {
           ...next,
@@ -394,18 +428,26 @@ export function osmContributionReducer(
             ? address.entries.find((candidate) => candidate.key === event.component)
             : undefined;
         if (!entry) return state;
-        const addressOperations = { ...draft.addressOperations };
-        if (value === "" || value === entry.currentValue) {
-          delete addressOperations[event.component];
-          const errors = { ...draft.errors };
-          if (value === "") errors.address = "EMPTY";
-          else delete errors.address;
-          return editing(state, { ...draft, addressOperations, errors });
+        const cleared = withoutAddressPart(draft, event.component);
+        const next = {
+          ...cleared,
+          addressInputs: { ...cleared.addressInputs, [event.component]: event.value },
+        };
+        if (value === entry.currentValue) return editing(state, next);
+        const error = textError(value);
+        if (error) {
+          return editing(state, {
+            ...next,
+            addressErrors: { ...next.addressErrors, [event.component]: error },
+          });
         }
-        addressOperations[event.component] = { kind: "set", value };
-        const errors = { ...draft.errors };
-        delete errors.address;
-        return editing(state, { ...draft, addressOperations, errors });
+        return editing(state, {
+          ...next,
+          addressOperations: {
+            ...next.addressOperations,
+            [event.component]: { kind: "set", value },
+          },
+        });
       }
 
       case "removeAddressValue": {
@@ -415,20 +457,18 @@ export function osmContributionReducer(
             ? address.entries.find((candidate) => candidate.key === event.component)
             : undefined;
         if (!entry || entry.currentValue === "") return state;
+        const next = withoutAddressPart(draft, event.component);
         return editing(state, {
-          ...draft,
+          ...next,
           addressOperations: {
-            ...draft.addressOperations,
+            ...next.addressOperations,
             [event.component]: { kind: "remove" },
           },
         });
       }
 
-      case "undoRemoveAddress": {
-        const addressOperations = { ...draft.addressOperations };
-        delete addressOperations[event.component];
-        return editing(state, { ...draft, addressOperations });
-      }
+      case "undoRemoveAddress":
+        return editing(state, withoutAddressPart(draft, event.component));
 
       // Evidence, comment and the review request do not change the tag result,
       // so they must not invalidate an existing preview or its identity.
@@ -460,7 +500,7 @@ export function osmContributionReducer(
     case "requestReview":
       if (state.step !== "edit" && state.step !== "review") return state;
       if (selectedChanges(state.draft).length === 0) return state;
-      if (Object.keys(state.draft.errors).length > 0) return state;
+      if (hasDraftErrors(state.draft)) return state;
       return {
         step: "reviewing",
         context: state.context,
@@ -543,7 +583,7 @@ export function osmContributionReducer(
     case "adoptLatest": {
       if (state.step !== "conflict") return state;
       const draft = revalidate(state.draft, state.latest);
-      if (Object.keys(draft.errors).length > 0) {
+      if (hasDraftErrors(draft)) {
         return { step: "edit", context: state.latest, draft, confirmingDiscard: false };
       }
       return {

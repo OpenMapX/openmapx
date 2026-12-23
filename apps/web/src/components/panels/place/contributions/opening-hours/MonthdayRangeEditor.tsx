@@ -9,11 +9,12 @@ import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { OSM_MONTHS, type OsmMonth, type OsmMonthdayRange } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { NumberField } from "@/components/ui/NumberField";
 import { DateEndpointEditor } from "./DateEndpointEditor";
+import { isYear } from "./helpers";
 
 interface MonthdayRangeEditorProps {
   range: OsmMonthdayRange;
@@ -38,24 +39,15 @@ export function MonthdayRangeEditor({
           spacing={1}
           sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}
         >
-          <TextField
-            size="small"
-            type="number"
+          <NumberField
             label={t("ohDateYearOptional")}
-            value={range.year ?? ""}
+            value={range.year}
+            accepts={isYear}
             disabled={disabled}
             sx={{ maxWidth: 120 }}
-            onChange={(e) => {
-              const raw = e.target.value.trim();
+            onChange={(year) => {
               const { year: _dropped, ...rest } = range;
-              if (!raw) {
-                onChange(rest);
-                return;
-              }
-              const val = Number.parseInt(raw, 10);
-              if (Number.isFinite(val) && val > 1900) {
-                onChange({ ...rest, year: val });
-              }
+              onChange(year === null ? rest : { ...rest, year });
             }}
           />
           <FormControl size="small" sx={{ minWidth: 110 }}>

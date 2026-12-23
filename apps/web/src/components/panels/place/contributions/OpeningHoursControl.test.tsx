@@ -183,21 +183,22 @@ describe("OpeningHoursControl", () => {
     await userEvent.click(screen.getByText("osmContributions.ohAdvancedConstraints"));
 
     // Add year constraint
+    const year = new Date().getFullYear();
     await userEvent.click(screen.getByText("+ osmContributions.ohAddYearRange"));
     expect(screen.getByTestId("opening-hours-live-preview").textContent).toBe(
-      "2025 Mo-Fr 09:00-17:00",
+      `${year} Mo-Fr 09:00-17:00`,
     );
 
     // Add month constraint
     await userEvent.click(screen.getByText("+ osmContributions.ohAddMonthRange"));
     expect(screen.getByTestId("opening-hours-live-preview").textContent).toBe(
-      "2025 Apr-Oct Mo-Fr 09:00-17:00",
+      `${year} Apr-Oct Mo-Fr 09:00-17:00`,
     );
 
     // Add week constraint
     await userEvent.click(screen.getByText("+ osmContributions.ohAddWeekRange"));
     expect(screen.getByTestId("opening-hours-live-preview").textContent).toBe(
-      "2025 Apr-Oct week 01-53/2 Mo-Fr 09:00-17:00",
+      `${year} Apr-Oct week 01-53/2 Mo-Fr 09:00-17:00`,
     );
   });
 
@@ -276,5 +277,79 @@ describe("OpeningHoursControl", () => {
 
     await userEvent.click(screen.getByText("osmContributions.undoRemove"));
     expect(JSON.parse(screen.getByTestId("serialized-changes").textContent ?? "[]")).toEqual([]);
+  });
+
+  it("keeps the edited rules when the value grows too long to publish", async () => {
+    render(<Harness currentOpeningHours="Mo-Fr 09:00-17:00" />);
+    await userEvent.click(screen.getByText("osmContributions.ohDaySa"));
+    const comment = "x".repeat(260);
+    fireEvent.change(screen.getByLabelText("osmContributions.ohCommentLabel"), {
+      target: { value: comment },
+    });
+
+    expect(screen.getByTestId("draft-error").textContent).toBe("TOO_LONG");
+    expect(screen.getByTestId("opening-hours-live-preview").textContent).toBe(
+      `Mo-Sa 09:00-17:00 "${comment}"`,
+    );
+
+    fireEvent.change(screen.getByLabelText("osmContributions.ohCommentLabel"), {
+      target: { value: "by appointment" },
+    });
+    expect(screen.getByTestId("draft-error").textContent).toBe("");
+    expect(JSON.parse(screen.getByTestId("serialized-changes").textContent ?? "[]")).toEqual([
+      { field: "openingHours", action: "set", value: 'Mo-Sa 09:00-17:00 "by appointment"' },
+    ]);
+  });
+
+  it("accepts a year typed digit by digit", async () => {
+    render(<Harness currentOpeningHours="2024-2025 Mo-Fr 09:00-17:00" />);
+    await userEvent.click(screen.getByText("osmContributions.ohAdvancedConstraints"));
+    const from = screen.getByLabelText("osmContributions.ohYearFrom");
+
+    await userEvent.clear(from);
+    await userEvent.type(from, "2027");
+
+    expect(from).toHaveValue(2027);
+    // The end year moves along, since a range cannot end before it starts.
+    expect(screen.getByTestId("opening-hours-live-preview").textContent).toBe(
+      "2027-2027 Mo-Fr 09:00-17:00",
+    );
+
+    const to = screen.getByLabelText("osmContributions.ohYearTo");
+    await userEvent.clear(to);
+    await userEvent.type(to, "2029");
+    expect(screen.getByTestId("opening-hours-live-preview").textContent).toBe(
+      "2027-2029 Mo-Fr 09:00-17:00",
+    );
+  });
+
+  it("goes back to the last usable year when an unfinished one is left", async () => {
+    render(<Harness currentOpeningHours="2025 Mo-Fr 09:00-17:00" />);
+    await userEvent.click(screen.getByText("osmContributions.ohAdvancedConstraints"));
+    const from = screen.getByLabelText("osmContributions.ohYearFrom");
+
+    await userEvent.clear(from);
+    await userEvent.type(from, "20");
+    expect(from).toHaveValue(20);
+    await userEvent.tab();
+
+    expect(from).toHaveValue(2025);
+    expect(screen.getByTestId("serialized-changes").textContent).toBe("[]");
+  });
+
+  it("accepts the year and day of a date typed digit by digit", async () => {
+    render(<Harness currentOpeningHours="Dec 24-Dec 31 10:00-14:00" />);
+    await userEvent.click(screen.getByText("osmContributions.ohAdvancedConstraints"));
+    const [fromYear] = screen.getAllByLabelText("osmContributions.ohDateYearOptional");
+    const [fromDay] = screen.getAllByLabelText("osmContributions.ohDateDay");
+    if (!fromYear || !fromDay) throw new Error("expected date fields");
+
+    await userEvent.type(fromYear, "2027");
+    await userEvent.clear(fromDay);
+    await userEvent.type(fromDay, "27");
+
+    expect(screen.getByTestId("opening-hours-live-preview").textContent).toBe(
+      "2027 Dec 27-31 10:00-14:00",
+    );
   });
 });
