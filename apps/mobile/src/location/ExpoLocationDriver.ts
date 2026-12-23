@@ -180,7 +180,8 @@ export class ExpoLocationDriver implements LocationDriver {
       });
       return toFix(position);
     } catch {
-      // A refusal is a null result, not a crash: the caller has a "we could not find you" state and no use for a stack.
+      // A refusal is a null result, not a crash: the caller has a "we could not
+      // find you" state and no use for a stack.
       return null;
     }
   }
