@@ -9,7 +9,7 @@ import {
 } from "@openmapx/integration-framework";
 import type { FastifyPluginAsync } from "fastify";
 import { getAllIntegrations, getProviderOrder } from "../integration-host.js";
-import { isIntegrationHealthy } from "../services/integration-health.js";
+import { hasUnprobedChecks, isIntegrationHealthy } from "../services/integration-health.js";
 import {
   hostedSourceAllowed,
   integrationBlocked,
@@ -87,7 +87,7 @@ export const capabilitiesRoute: FastifyPluginAsync = async (fastify) => {
           available:
             meta.enabled &&
             (!providerPolicyInstalled() || !integrationBlocked(integration.id)) &&
-            (healthy || !integration.manifest.healthCheck || !!account),
+            (healthy || hasUnprobedChecks(integration) || !!account),
           domains: meta.domains,
           ...routingCapability(integration.providers.get("routing")),
         };

@@ -801,6 +801,14 @@ interface ScheduledCheckState {
 // immediately and mixed local/external checks schedule independently.
 const scheduledChecks = new WeakMap<LoadedIntegration, Map<string, ScheduledCheckState>>();
 
+/** The IDs under which the results of an integration's checks are kept. */
+function checkIds({ id, manifest }: Pick<LoadedIntegration, "id" | "manifest">): string[] {
+  const checks = manifest.healthCheck;
+  return Array.isArray(checks) && checks.length > 1
+    ? checks.map((check, i) => `${id}:${check.name ?? String(i)}`)
+    : [id];
+}
+
 /** Records that the host does not probe this check, dropping what an earlier configuration found. */
 function markUnprobed(id: string): void {
   healthCache.delete(id);
@@ -858,10 +866,7 @@ export async function executeAllIntegrationHealthChecks(
     const raw = integration.manifest.healthCheck;
     if (!raw) continue;
     const checks = Array.isArray(raw) ? raw : [raw];
-    const allSubIds =
-      checks.length > 1
-        ? checks.map((hc, i) => `${integration.id}:${hc.name ?? String(i)}`)
-        : [integration.id];
+    const allSubIds = checkIds(integration);
     let generationMap = options.scheduled ? scheduledChecks.get(integration) : undefined;
     if (options.scheduled && !generationMap) {
       generationMap = new Map();
@@ -987,11 +992,13 @@ export async function executeAllIntegrationHealthChecks(
           }
         }
         const aggregate = aggregateHealth(integration.id, allSubResults);
-        if (aggregate) {
+        const undecided = !aggregate || aggregate.status === "unconfigured";
+        if (undecided && hasUnprobedChecks(integration)) {
+          // What is not probed may well work without what is not configured.
+          markUnprobed(integration.id);
+        } else if (aggregate) {
           persistHealthResult(aggregate, oldestCheckedAt, largestIntervalMs);
           returned.push(aggregate);
-        } else if (allSubIds.every((subId) => unprobed.has(subId))) {
-          markUnprobed(integration.id);
         }
       }
 
@@ -1074,6 +1081,16 @@ export const UNPROBED_MESSAGE =
 /** Whether the host probes this integration, as far as its latest sweep shows. */
 export function isIntegrationProbed(integration: Pick<LoadedIntegration, "id" | "manifest">) {
   return !!integration.manifest.healthCheck && !unprobed.has(integration.id);
+}
+
+/**
+ * Whether the host leaves out some of an integration's checks. What those
+ * reach may work while a check that did run failed.
+ */
+export function hasUnprobedChecks(
+  integration: Pick<LoadedIntegration, "id" | "manifest">,
+): boolean {
+  return checkIds(integration).some((id) => unprobed.has(id));
 }
 
 export interface IntegrationHealthSnapshot {

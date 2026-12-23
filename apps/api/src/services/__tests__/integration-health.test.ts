@@ -49,6 +49,8 @@ import {
   executeIntegrationHealthCheck,
   getCachedHealthStatus,
   getCachedIntegrationHealthSnapshot,
+  hasUnprobedChecks,
+  isIntegrationHealthy,
   isIntegrationProbed,
 } from "../integration-health";
 import { installProviderAccess } from "../provider-access";
@@ -1912,7 +1914,42 @@ describe("health checks under the provider policy", () => {
 
     expect(coreServerMocks.safeFetchStatus).toHaveBeenCalledOnce();
     expect(getCachedHealthStatus("mixed-engines")?.status).toBe("down");
+    expect(hasUnprobedChecks(integration)).toBe(true);
     vi.restoreAllMocks();
+  });
+
+  it("does not judge an integration by its unconfigured checks when another one is hosted", async () => {
+    const integration = makeIntegration([
+      { name: "hosted", type: "http", url: "https://hosted.example.org/health" },
+      {
+        name: "keyed",
+        type: "http",
+        url: "https://keyed.example.org/",
+        requiredConfigKeys: ["key"],
+      },
+    ]);
+    integration.id = "mixed-suppliers";
+    integration.isBuiltIn = true;
+
+    await executeAllIntegrationHealthChecks([integration]);
+
+    expect(getCachedHealthStatus("mixed-suppliers:keyed")?.status).toBe("unconfigured");
+    expect(getCachedHealthStatus("mixed-suppliers")).toBeUndefined();
+    expect(isIntegrationHealthy("mixed-suppliers", true)).toBe(true);
+    expect(isIntegrationProbed(integration)).toBe(false);
+  });
+
+  it("reports an integration as unconfigured when none of its checks is hosted", async () => {
+    const integration = makeIntegration([
+      { name: "one", type: "http", url: "https://a.example.org/", requiredConfigKeys: ["key"] },
+      { name: "two", type: "http", url: "https://b.example.org/", requiredConfigKeys: ["key"] },
+    ]);
+    integration.id = "keyed-suppliers";
+
+    await executeAllIntegrationHealthChecks([integration]);
+
+    expect(getCachedHealthStatus("keyed-suppliers")?.status).toBe("unconfigured");
+    expect(hasUnprobedChecks(integration)).toBe(false);
   });
 });
 
