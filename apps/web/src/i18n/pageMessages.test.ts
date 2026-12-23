@@ -3,7 +3,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import en from "@openmapx/i18n/locales/en.json";
 import { describe, expect, it } from "vitest";
-import { ADMIN_NAMESPACES, withoutAdminMessages } from "./adminMessages";
+import { ADMIN_NAMESPACES, publicPageMessages, UNSENT_NAMESPACES } from "./pageMessages";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const APP = join(SRC, "app");
@@ -40,9 +40,8 @@ function captured(match: RegExpMatchArray): string {
 const IMPORT = /(?:from\s+|import\s*\(\s*|import\s+)["']([^"']+)["']/g;
 const NAMESPACE = /(?:useTranslations|getTranslations)\(\s*(?:\{[^}]*namespace:\s*)?["'](\w+)/g;
 
-/** Every web source file a non-admin route can load, with the namespaces each one reads. */
-function publicReach() {
-  const entries = sourceFiles(APP).filter((file) => !file.startsWith(ADMIN_APP));
+/** Every web source file the given route files can load, with the namespaces each one reads. */
+function reach(entries: string[]) {
   const seen = new Set<string>();
   const queue = [...entries];
   for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
@@ -61,20 +60,31 @@ function publicReach() {
   );
 }
 
-describe("admin messages", () => {
-  it("keeps every namespace a public page can read in the public payload", () => {
-    const leaks = publicReach().filter(({ namespace }) => ADMIN_NAMESPACES.has(namespace));
-    expect(leaks).toEqual([]);
+describe("page messages", () => {
+  it("sends every namespace a public page can read to public pages", () => {
+    const publicPages = sourceFiles(APP).filter((file) => !file.startsWith(ADMIN_APP));
+    const sent = publicPageMessages(en);
+    expect(reach(publicPages).filter(({ namespace }) => !(namespace in sent))).toEqual([]);
+  });
+
+  it("leaves out only namespaces that no page can read", () => {
+    const read = reach(sourceFiles(APP)).filter(({ namespace }) =>
+      UNSENT_NAMESPACES.has(namespace),
+    );
+    expect(read).toEqual([]);
   });
 
   it("names only namespaces the catalogue defines", () => {
-    expect([...ADMIN_NAMESPACES].filter((namespace) => !(namespace in en))).toEqual([]);
+    const named = [...ADMIN_NAMESPACES, ...UNSENT_NAMESPACES];
+    expect(named.filter((namespace) => !(namespace in en))).toEqual([]);
   });
 
-  it("drops only the admin namespaces from the public payload", () => {
-    const publicMessages = withoutAdminMessages(en);
+  it("drops only the admin and unsent namespaces from the public payload", () => {
+    const publicMessages = publicPageMessages(en);
     expect(Object.keys(publicMessages)).toEqual(
-      Object.keys(en).filter((namespace) => !ADMIN_NAMESPACES.has(namespace)),
+      Object.keys(en).filter(
+        (namespace) => !ADMIN_NAMESPACES.has(namespace) && !UNSENT_NAMESPACES.has(namespace),
+      ),
     );
     expect(publicMessages).toHaveProperty("adminDrafts");
   });

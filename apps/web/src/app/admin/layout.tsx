@@ -5,7 +5,7 @@ import { getMessages } from "next-intl/server";
 import type { ReactNode } from "react";
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import { AdminMessagesProvider } from "@/components/admin/AdminMessagesProvider";
-import { onlyAdminMessages } from "@/i18n/adminMessages";
+import { adminPageMessages } from "@/i18n/pageMessages";
 import { getSelfHosted } from "@/lib/admin/serverDeployment";
 
 async function getAdminSession() {
@@ -35,7 +35,7 @@ export default async function AdminRootLayout({ children }: { children: ReactNod
 
   // The root layout leaves admin copy out of public pages; admin pages add it to the public catalogue.
   return (
-    <AdminMessagesProvider messages={onlyAdminMessages(await getMessages())}>
+    <AdminMessagesProvider messages={adminPageMessages(await getMessages())}>
       <AdminLayout user={session.user} selfHosted={selfHosted}>
         {children}
       </AdminLayout>

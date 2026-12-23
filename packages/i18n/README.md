@@ -52,10 +52,14 @@ these namespaces out of every public page's payload; the admin layout sends
 only these namespaces, and `AdminMessagesProvider` adds them to the public
 catalogue already on the page, because a nested provider replaces its parent's
 messages instead of merging them. The list lives in
-`apps/web/src/i18n/adminMessages.ts`, and a test fails when code a public page
+`apps/web/src/i18n/pageMessages.ts`, and a test fails when code a public page
 can load reads one of them. Admin code that renders on public pages, such as
 the impersonation banner (`impersonation`) and the unsaved-draft guard
 (`adminDrafts`), uses public namespaces.
+
+The same file names the namespaces that no page gets: `privacyExport`, which
+the API reads, and `mobileShell` and `mobilePermissions`, which the mobile app
+reads. Take a namespace off that list before a page uses it.
 
 Settings the API defines keep their English label and description on the
 server; `adminSettings.settings.<key>` translates them in the admin UI, and a
