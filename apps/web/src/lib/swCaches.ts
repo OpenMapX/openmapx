@@ -21,6 +21,39 @@ export const LEGACY_PROVIDER_CACHES = [
   CACHE_STORAGE_NAMES.apiPhotos,
 ];
 
+/**
+ * Caches of Serwist's bundled default rules, which earlier workers used. They
+ * could hold the data of any page opened by a link, whatever the server said
+ * about storing it.
+ */
+export const LEGACY_DEFAULT_CACHES = [
+  "pages-rsc-prefetch",
+  "pages-rsc",
+  "pages",
+  "others",
+  "apis",
+  "cross-origin",
+  "next-data",
+  "next-image",
+  "next-static-js-assets",
+  "static-data-assets",
+  "static-js-assets",
+  "static-style-assets",
+  "static-image-assets",
+  "static-font-assets",
+  "static-audio-assets",
+  "static-video-assets",
+  "google-fonts-webfonts",
+  "google-fonts-stylesheets",
+] as const;
+
+/** The app's own images and icon font, which every build copies from `public/`. */
+export function isPublicAssetPath(pathname: string): boolean {
+  return /^\/(?:(?:attribution|fonts|globe|icons)\/[A-Za-z0-9._/-]{1,128}|(?:osm|mapillary)-logo\.svg|favicon\.ico)$/.test(
+    pathname,
+  );
+}
+
 export function isManagedVectorAsset(url: URL, origin: string): boolean {
   return (
     url.origin === origin &&
@@ -40,7 +73,11 @@ export const CLEARABLE_TILE_CACHES = [
 
 export const STATIC_OFFLINE_FALLBACK_URL = "/offline";
 
-/** Navigation responses are never cache candidates, regardless of their URL. */
+/**
+ * Navigation responses are never cache candidates, regardless of their URL.
+ * The data Next.js fetches for a page opened by a link is the same content; no
+ * worker route matches it, so the browser requests it as if there were no worker.
+ */
 export function navigationCachePolicy(request: Pick<Request, "mode" | "url">) {
   if (request.mode !== "navigate") return null;
   return {
@@ -186,15 +223,6 @@ export function isPublicCacheableApiPath(pathname: string): boolean {
 /** Every API path is network-only unless it passed the public-data allowlist. */
 export function isNetworkOnlyApiPath(pathname: string): boolean {
   return pathname.startsWith("/api/") && !isPublicCacheableApiPath(pathname);
-}
-
-/**
- * The web app's own live answers: the update status the maintenance page reads
- * while the API is down, and the health probe. A stored answer would show an
- * earlier update's state.
- */
-export function isNetworkOnlyAppPath(pathname: string): boolean {
-  return pathname === "/update-status" || pathname === "/healthz";
 }
 
 /**
