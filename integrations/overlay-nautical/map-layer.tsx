@@ -9,6 +9,7 @@ import {
 } from "@openmapx/core";
 import type * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useRef } from "react";
+import { labelPaint, useDarkMap } from "@/integration-api/map/labelPaint";
 import { addLayerInSlot, removeSlottedLayers } from "@/integration-api/map/layerStack";
 import { useMap } from "@/integration-api/map/MapContext";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
@@ -305,6 +306,9 @@ export function NauticalLayer() {
   // hook below, which updates their credit in place.
   const resolveRef = useRef(resolve);
   resolveRef.current = resolve;
+  // Read when a replaced style adds the labels again.
+  const darkRef = useRef(false);
+  darkRef.current = useDarkMap();
   useRasterMapAttributions(
     "nautical",
     [
@@ -600,11 +604,7 @@ export function NauticalLayer() {
                   "text-allow-overlap": false,
                   "text-optional": true,
                 },
-                paint: {
-                  "text-color": "#0f172a",
-                  "text-halo-color": "#ffffff",
-                  "text-halo-width": 1.5,
-                },
+                paint: labelPaint(darkRef.current),
               },
               "overlay-markers",
               6,
@@ -660,11 +660,7 @@ export function NauticalLayer() {
                   "text-allow-overlap": false,
                   "text-optional": true,
                 },
-                paint: {
-                  "text-color": "#0f172a",
-                  "text-halo-color": "#ffffff",
-                  "text-halo-width": 1.5,
-                },
+                paint: labelPaint(darkRef.current),
               },
               "overlay-markers",
               7,

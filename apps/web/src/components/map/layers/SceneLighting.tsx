@@ -1,11 +1,12 @@
 "use client";
 
-import { useColorScheme, useTheme } from "@mui/material/styles";
+import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useLayerStore } from "@openmapx/core";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useMapCenterWeather } from "@/components/weather/useMapCenterWeather";
 import { useInterval } from "@/hooks/useTimers";
+import { useDarkMap } from "@/integration-api/map/labelPaint";
 import { useMap } from "@/integration-api/map/MapContext";
 import {
   computeSceneLight,
@@ -36,8 +37,7 @@ export function SceneLighting() {
   const { mapRef, mapReady } = mapContext;
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
-  const { mode, systemMode } = useColorScheme();
-  const dark = (mode === "system" ? systemMode : mode) === "dark";
+  const dark = useDarkMap();
   const satellite = useLayerStore((s) => s.activeLayer) === "satellite";
   const globeView = useLayerStore((s) => s.globeView);
   const realtime = useGlobeLightingActive();

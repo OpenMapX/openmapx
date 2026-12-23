@@ -8,6 +8,7 @@ import { length } from "@turf/length";
 import type { MapMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
+import { labelPaint, useDarkMap } from "@/integration-api/map/labelPaint";
 import { useMap } from "@/integration-api/map/MapContext";
 import { claimMapClick } from "@/integration-api/map/mapClickOwnership";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
@@ -176,7 +177,7 @@ function buildGeoJSON(
   return { lineGeoJSON, polygonGeoJSON, verticesGeoJSON, labelsGeoJSON };
 }
 
-function measurementGroup(measurement: GeoJSON.FeatureCollection): MapLayerGroup {
+function measurementGroup(measurement: GeoJSON.FeatureCollection, dark: boolean): MapLayerGroup {
   // `route-markers`, not an overlay band: the ruler is the user's active
   // in-progress edit, drawn above the base labels exactly like the route's
   // own waypoint pins, so vertices and distance labels stay legible over
@@ -287,11 +288,7 @@ function measurementGroup(measurement: GeoJSON.FeatureCollection): MapLayerGroup
           "text-allow-overlap": true,
           "text-ignore-placement": true,
         },
-        paint: {
-          "text-color": PRIMARY_BLUE,
-          "text-halo-color": "#FFFFFF",
-          "text-halo-width": 2,
-        },
+        paint: labelPaint(dark, "route"),
       },
     ],
   };
@@ -299,6 +296,7 @@ function measurementGroup(measurement: GeoJSON.FeatureCollection): MapLayerGroup
 
 export function MeasurementLayer() {
   const { mapRef, mapReady, styleVersion } = useMap();
+  const dark = useDarkMap();
   const isActive = useMeasurementStore((s) => s.isActive);
   const mode = useMeasurementStore((s) => s.mode);
   const points = useMeasurementStore((s) => s.points);
@@ -342,7 +340,10 @@ export function MeasurementLayer() {
   }, [isFinalized, mode, points, unitSystem]);
 
   useMapLayerGroup(
-    useMemo(() => (isActive ? measurementGroup(measurement) : null), [isActive, measurement]),
+    useMemo(
+      () => (isActive ? measurementGroup(measurement, dark) : null),
+      [isActive, measurement, dark],
+    ),
   );
 
   // Rubber band line following cursor
