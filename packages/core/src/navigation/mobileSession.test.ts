@@ -5,6 +5,7 @@ import {
   MOBILE_NAVIGATION_SESSION_MAX_AGE_MS,
   MOBILE_SESSION_LEDGER_LIMIT,
   parseMobileSession,
+  parseMobileSessionState,
   redactSessionForDiagnostics,
 } from "./mobileSession";
 import { navOptionsForMode } from "./options";
@@ -187,6 +188,48 @@ describe("round trip", () => {
     ]);
     delete previous.emittedEventIds;
     expect(parseMobileSession(JSON.stringify(source)).ok).toBe(true);
+  });
+});
+
+describe("a session stored apart from its start package", () => {
+  function split(source: Record<string, unknown>) {
+    const complete = parseMobileSession(source);
+    if (!complete.ok) throw new Error("expected a valid session");
+    const { startPackage, ...payload } = complete.session.payload;
+    return { complete: complete.session, startPackage, state: { ...complete.session, payload } };
+  }
+
+  it.each([
+    ["ground", groundSession()],
+    ["transit", transitSession()],
+  ])("restores the complete %s session around the same package", (_kind, source) => {
+    const { complete, startPackage, state } = split(source);
+
+    const restored = parseMobileSessionState(JSON.stringify(state), startPackage);
+
+    expect(restored).toEqual({ ok: true, session: complete });
+    expect(restored.ok && restored.session.payload.startPackage).toBe(startPackage);
+  });
+
+  it("checks everything but the package as strictly as a complete session", () => {
+    const { startPackage, state } = split(groundSession());
+    const code = (value: unknown) => {
+      const result = parseMobileSessionState(JSON.stringify(value), startPackage);
+      return result.ok ? null : result.code;
+    };
+
+    expect(code({ ...state, schemaVersion: 3 })).toBe("unsupported-schema");
+    expect(code({ ...state, revision: -1 })).toBe("invalid-session");
+    expect(code({ ...state, updatedAtMs: NOW - 1 })).toBe("invalid-session");
+    expect(code({ ...state, payload: { ...state.payload, track: [] } })).toBe("invalid-session");
+    expect(code({ ...state, payload: { ...state.payload, startPackage } })).toBe("invalid-session");
+    expect(parseMobileSessionState("not json", startPackage).ok).toBe(false);
+  });
+
+  it("rejects a package of the other kind", () => {
+    const { state } = split(groundSession());
+    const { startPackage } = split(transitSession());
+    expect(parseMobileSessionState(JSON.stringify(state), startPackage).ok).toBe(false);
   });
 });
 

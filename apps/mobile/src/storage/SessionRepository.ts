@@ -1,10 +1,11 @@
-import {
-  type MobileNavigationSession,
-  type MobileTerminalAck,
-  parseMobileSession,
-} from "@openmapx/core/navigation";
+import type { MobileNavigationSession, MobileTerminalAck } from "@openmapx/core/navigation";
 import type { Database } from "./database";
-import { SessionParseMemo } from "./sessionParseMemo";
+import {
+  encodeSessionState,
+  type KnownStartPackage,
+  SessionParseMemo,
+  type StoredSession,
+} from "./sessionParseMemo";
 import {
   CURRENT_INSTANCE,
   DELETE_ACTIVE,
@@ -13,13 +14,16 @@ import {
   DELETE_OLDEST_DIAGNOSTICS,
   DELETE_SESSION_ALERTS,
   DELETE_SESSION_COMMANDS,
+  DELETE_UNUSED_START_PACKAGES,
   DIAGNOSTIC_USAGE,
   HAS_FOREIGN_TRIP,
   INSERT_DIAGNOSTIC,
   INSERT_PROCESSED_COMMAND,
   INSERT_QUARANTINE,
   INSERT_SCHEDULED_ALERT,
+  INSERT_START_PACKAGE,
   SELECT_ACTIVE,
+  SELECT_ACTIVE_IDENTITY,
   SELECT_DIAGNOSTICS,
   SELECT_PROCESSED_COMMAND,
   SELECT_QUARANTINE,
@@ -115,14 +119,18 @@ const MAX_QUARANTINE_REASON_LENGTH = 64;
 
 const TERMINAL_STATUSES = new Set(["arrived", "stopped", "expired", "error"]);
 
-interface ActiveRow {
+interface ActiveIdentityRow {
   session_id: string;
   revision: number;
-  session_json: string;
+  kind: MobileNavigationSession["kind"];
+}
+
+interface ActiveRow extends StoredSession {
+  session_id: string;
 }
 
 export class SessionRepository {
-  /** Skips re-validating the active row while its stored text is unchanged. */
+  /** Skips re-reading and re-validating what is unchanged since the last read. */
   private readonly parseMemo = new SessionParseMemo();
 
   constructor(
@@ -156,17 +164,28 @@ export class SessionRepository {
    * explain why tracking stopped without replaying old quarantine history.
    */
   async inspectActive(nowMs: number): Promise<ActiveSessionInspection> {
-    const row = await this.database.getFirstAsync<ActiveRow>(SELECT_ACTIVE, [this.instance]);
-    if (!row) {
+    const stored = await this.readActive(this.database);
+    if (!stored) {
       this.parseMemo.clear();
       return { kind: "none" };
     }
 
-    const parsed = this.parseMemo.parse(row.session_json);
+    const { sessionId, parsed } = stored;
     if (parsed.ok) return { kind: "active", session: parsed.session };
 
-    await this.quarantineCorruptSession(row.session_id, parsed.code, nowMs);
+    await this.quarantineCorruptSession(sessionId, parsed.code, nowMs);
     return { kind: "quarantined" };
+  }
+
+  private async readActive(source: Database) {
+    const known = this.parseMemo.startPackage;
+    const row = await source.getFirstAsync<ActiveRow>(SELECT_ACTIVE, [
+      known?.id ?? null,
+      this.instance,
+    ]);
+    if (!row) return null;
+    const parsed = this.parseMemo.parse(row, known);
+    return { sessionId: row.session_id, parsed, storedPackage: this.parseMemo.startPackage };
   }
 
   async readTerminalAck(sessionId: string): Promise<MobileTerminalAck | null> {
@@ -207,14 +226,14 @@ export class SessionRepository {
         (await tx.getFirstAsync(HAS_FOREIGN_TRIP, [this.instance]))
       )
         return;
-      const existing = await tx.getFirstAsync<ActiveRow>(SELECT_ACTIVE, [this.instance]);
+      const existing = await this.readActive(tx);
       if (existing) {
-        const parsed = parseMobileSession(existing.session_json);
+        const { sessionId, parsed } = existing;
         if (parsed.ok && !TERMINAL_STATUSES.has(parsed.session.status)) {
           result = { ok: false, code: "session-active" };
           return;
         }
-        await deleteSessionRows(tx, this.instance, existing.session_id);
+        await deleteSessionRows(tx, this.instance, sessionId);
         this.parseMemo.clear();
       }
       await writeActive(tx, this.instance, session);
@@ -241,7 +260,9 @@ export class SessionRepository {
           (await tx.getFirstAsync(HAS_FOREIGN_TRIP, [this.instance]))
         )
           return;
-        const row = await tx.getFirstAsync<ActiveRow>(SELECT_ACTIVE, [this.instance]);
+        const row = await tx.getFirstAsync<ActiveIdentityRow>(SELECT_ACTIVE_IDENTITY, [
+          this.instance,
+        ]);
         if (
           row?.session_id !== previous?.sessionId ||
           row?.revision !== previous?.revision ||
@@ -289,12 +310,12 @@ export class SessionRepository {
   ): Promise<CommitResult> {
     let result: CommitResult = { ok: false, code: "no-active-session" };
     await this.database.withExclusiveTransactionAsync(async (tx) => {
-      const row = await tx.getFirstAsync<ActiveRow>(SELECT_ACTIVE, [this.instance]);
-      if (!row) {
+      const stored = await this.readActive(tx);
+      if (!stored) {
         result = { ok: false, code: "no-active-session" };
         return;
       }
-      const parsed = this.parseMemo.parse(row.session_json);
+      const { parsed, storedPackage } = stored;
       if (!parsed.ok) {
         result = { ok: false, code: "corrupt-session" };
         return;
@@ -313,7 +334,7 @@ export class SessionRepository {
         throw new Error("a committed mutation must advance the revision by exactly one");
       }
 
-      await writeActive(tx, this.instance, mutation.session);
+      await writeActive(tx, this.instance, mutation.session, storedPackage);
       result = { ok: true, session: mutation.session, effects: mutation.effects ?? [] };
     });
     return result;
@@ -333,16 +354,14 @@ export class SessionRepository {
   ): Promise<{ ack: MobileTerminalAck | null; effects: SessionEffect[] }> {
     let ack: MobileTerminalAck | null = null;
     await this.database.withExclusiveTransactionAsync(async (tx) => {
-      const row = await tx.getFirstAsync<ActiveRow>(SELECT_ACTIVE, [this.instance]);
+      const row = await tx.getFirstAsync<ActiveIdentityRow>(SELECT_ACTIVE_IDENTITY, [
+        this.instance,
+      ]);
       if (!row || row.session_id !== sessionId) return;
 
-      const parsed = parseMobileSession(row.session_json);
       const next: MobileTerminalAck = {
         sessionId,
-        // An unparseable record still deserves an acknowledgement; `kind` is the
-        // only field that cannot be recovered from the row, and the column
-        // constraint forbids inventing a third value.
-        kind: parsed.ok ? parsed.session.kind : "ground",
+        kind: row.kind,
         finalStatus,
         finalRevision: row.revision,
         completedAtMs: nowMs,
@@ -419,7 +438,9 @@ export class SessionRepository {
   ): Promise<boolean> {
     let committed = false;
     await this.database.withExclusiveTransactionAsync(async (tx) => {
-      const current = await tx.getFirstAsync<ActiveRow>(SELECT_ACTIVE, [this.instance]);
+      const current = await tx.getFirstAsync<ActiveIdentityRow>(SELECT_ACTIVE_IDENTITY, [
+        this.instance,
+      ]);
       if (current?.session_id !== sessionId || current.revision !== revision) return;
       await tx.runAsync(DELETE_SESSION_ALERTS, [this.instance, sessionId]);
       for (const alert of alerts) {
@@ -541,6 +562,7 @@ export class SessionRepository {
         null,
       ]);
       await tx.runAsync(DELETE_ACTIVE, [this.instance]);
+      await tx.runAsync(DELETE_UNUSED_START_PACKAGES);
       if (sessionId) {
         await tx.runAsync(DELETE_SESSION_ALERTS, [this.instance, sessionId]);
         await tx.runAsync(DELETE_SESSION_COMMANDS, [this.instance, sessionId]);
@@ -588,11 +610,18 @@ export class SessionRepository {
 
 /* ------------------------------------------------------------- internals --- */
 
+/** Writes the start package only when it is not the one the row already refers to. */
 async function writeActive(
   tx: Database,
   instance: string,
   session: MobileNavigationSession,
+  storedPackage: KnownStartPackage | null = null,
 ): Promise<void> {
+  const { startPackage } = session.payload;
+  const unchanged = storedPackage?.startPackage === startPackage;
+  const packageId = unchanged
+    ? storedPackage.id
+    : (await tx.runAsync(INSERT_START_PACKAGE, [JSON.stringify(startPackage)])).lastInsertRowId;
   await tx.runAsync(UPSERT_ACTIVE, [
     session.sessionId,
     session.revision,
@@ -601,14 +630,17 @@ async function writeActive(
     session.startedAtMs,
     session.updatedAtMs,
     session.expiresAtMs,
-    JSON.stringify(session),
+    encodeSessionState(session),
     instance,
+    packageId,
   ]);
+  if (!unchanged) await tx.runAsync(DELETE_UNUSED_START_PACKAGES);
 }
 
 /** Removes every location-bearing row belonging to a session. */
 async function deleteSessionRows(tx: Database, instance: string, sessionId: string): Promise<void> {
   await tx.runAsync(DELETE_ACTIVE, [instance]);
+  await tx.runAsync(DELETE_UNUSED_START_PACKAGES);
   await tx.runAsync(DELETE_SESSION_ALERTS, [instance, sessionId]);
   await tx.runAsync(DELETE_SESSION_COMMANDS, [instance, sessionId]);
 }

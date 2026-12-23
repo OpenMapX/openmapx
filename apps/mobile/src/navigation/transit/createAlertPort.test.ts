@@ -111,7 +111,7 @@ async function harness() {
   const reconcile = () => port.reconcile("session-t1");
   const rows = () => repository.listScheduledAlerts("session-t1");
   const update = async (mutate: (session: TransitMobileSession) => void) => {
-    const session = await repository.loadActive(now());
+    const session = structuredClone(await repository.loadActive(now()));
     if (session?.kind !== "transit") throw new Error("expected transit session");
     mutate(session);
     const result = await repository.compareAndSwap(session.sessionId, session.revision, () => ({

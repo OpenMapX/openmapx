@@ -51,14 +51,12 @@ function sameCoordinates(owned: RouteGeometry, candidate: RouteGeometry): boolea
  * The prepared route index for the session being guided, kept in memory.
  *
  * The engine binds a prepared matcher to the exact array it was built from, and
- * every load from storage hands back a new array with identical values, so
+ * a load from storage can hand back a new array with identical values, so
  * identity cannot be the key and a rounded fingerprint cannot be the proof — two
  * roads a few metres apart share one. The cache instead owns a private copy of
  * the geometry it indexed, remembers which session it belongs to, and reuses the
  * index only when the incoming coordinates equal that copy exactly. The linear
- * comparison replaces rebuilding the spatial index on every callback; it does
- * not remove the other route-size-dependent work of loading and validating the
- * session.
+ * comparison replaces rebuilding the spatial index on every callback.
  *
  * One entry is held. Anything else — a different session, any changed or
  * resized coordinate, an explicit `invalidate`, or a new process — prepares

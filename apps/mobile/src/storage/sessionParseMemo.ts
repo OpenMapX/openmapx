@@ -1,44 +1,98 @@
 import {
   type MobileNavigationSession,
+  type NavigationStartPackage,
   parseMobileSession,
+  parseMobileSessionState,
   type SessionParseResult,
 } from "@openmapx/core/navigation";
 
+/** A stored session: its state, and the start package it refers to by ID. */
+export interface StoredSession {
+  session_json: string;
+  start_package_id: number | null;
+  /** Null when the read left out a package that the caller already has. */
+  package_json: string | null;
+}
+
+export interface KnownStartPackage {
+  id: number;
+  startPackage: NavigationStartPackage;
+}
+
 /**
- * Remembers the validated form of the last stored text that parsed.
+ * Remembers the validated form of the last stored session that parsed.
  *
- * Navigation reads the active row several times per location fix, and most of
- * those reads see exactly the text the previous one saw. The key is the whole
- * stored text, so a session written by any context, or a different session,
- * always misses; this relies on `parseMobileSession` being a pure function of
- * its input. The store is still read every time — only the schema validation
- * of identical text is skipped.
+ * Navigation reads the active row several times per location fix. The start
+ * package it refers to holds the whole route and is written once, so it is
+ * validated once per ID and then shared, frozen, by every session returned.
  *
- * What is remembered is the validated session as JSON text, and a hit decodes
- * it again. Every caller therefore gets its own copy to mutate, exactly as
- * from a fresh parse, and the copy costs one native `JSON.parse` instead of a
- * deep clone in JavaScript. A validated session is plain JSON data, so the
- * round trip loses nothing. Failed parses are never remembered.
+ * The rest of the session changes with each fix, but most reads see exactly the
+ * text the previous one saw. That text is the second key, so a session written
+ * by any context, or a different session, always misses; this relies on parsing
+ * being a pure function of its input. What is remembered is JSON text, and a
+ * hit decodes it again: every caller gets its own state to mutate, exactly as
+ * from a fresh parse. A validated session is plain JSON data, so the round trip
+ * loses nothing. Failed parses are never remembered.
  */
 export class SessionParseMemo {
-  private entry: { text: string; validated: string } | null = null;
+  private known: KnownStartPackage | null = null;
+  private state: { packageId: number; text: string; validated: string } | null = null;
 
-  parse(text: string): SessionParseResult {
-    if (typeof text !== "string") return parseMobileSession(text);
-    if (this.entry?.text === text) {
-      return { ok: true, session: JSON.parse(this.entry.validated) as MobileNavigationSession };
+  /**
+   * The package a read may leave out. The same value goes to `parse` with the
+   * row, because another read can replace the remembered one in between.
+   */
+  get startPackage(): KnownStartPackage | null {
+    return this.known;
+  }
+
+  parse(row: StoredSession, known: KnownStartPackage | null): SessionParseResult {
+    const text = row.session_json;
+    const packageId = row.start_package_id;
+    const startPackage = known?.id === packageId ? known?.startPackage : undefined;
+    if (startPackage && this.state?.packageId === packageId && this.state.text === text) {
+      const session = JSON.parse(this.state.validated) as MobileNavigationSession;
+      session.payload.startPackage = startPackage;
+      return { ok: true, session };
     }
 
-    const parsed = parseMobileSession(text);
-    if (!parsed.ok) {
+    const parsed = startPackage
+      ? parseMobileSessionState(text, startPackage)
+      : parseMobileSession(joinStoredSession(row));
+    if (!parsed.ok || packageId === null) {
       this.clear();
       return parsed;
     }
-    this.entry = { text, validated: JSON.stringify(parsed.session) };
+    this.known = { id: packageId, startPackage: deepFreeze(parsed.session.payload.startPackage) };
+    this.state = { packageId, text, validated: encodeSessionState(parsed.session) };
     return parsed;
   }
 
   clear(): void {
-    this.entry = null;
+    this.known = null;
+    this.state = null;
   }
+}
+
+/** The part of a session that is stored with every commit. */
+export function encodeSessionState(session: MobileNavigationSession): string {
+  return JSON.stringify({ ...session, payload: { ...session.payload, startPackage: undefined } });
+}
+
+function joinStoredSession({ session_json, package_json }: StoredSession): unknown {
+  try {
+    const state = JSON.parse(session_json);
+    const startPackage = package_json === null ? undefined : JSON.parse(package_json);
+    return { ...state, payload: { ...state.payload, startPackage } };
+  } catch {
+    return undefined;
+  }
+}
+
+function deepFreeze<T>(value: T): T {
+  if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) deepFreeze(child);
+    Object.freeze(value);
+  }
+  return value;
 }
