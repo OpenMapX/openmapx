@@ -20,6 +20,7 @@ import { captureAccountMail } from "./account-mail-capture";
 import { accountActionDigest, supersedeQueuedPasswordSetup } from "./account-mail-outbox";
 import { type AccountRole, changeAccountRole, withAccountMutation } from "./account-mutations";
 import { withAccountRecoveryProof } from "./account-recovery-context";
+import { endAccountSessions } from "./account-sessions";
 import { type AuthDatabase, currentAuthDatabase } from "./auth-database";
 import { passwordLinksOf } from "./verification-secrets";
 export interface AccountActor {
@@ -379,7 +380,7 @@ export async function assistedAccountAction(
               .update(user)
               .set({ emailVerified: true, updatedAt: new Date() })
               .where(eq(user.id, subject.id));
-            await tx.delete(session).where(eq(session.userId, subject.id));
+            await endAccountSessions(tx, subject.id);
           } else if (input.action === "password") {
             if (!passwordBody) fail("INVALID_ACCOUNT_ACTION", 400);
             const headers = new Headers(input.actor.headers);
@@ -388,7 +389,7 @@ export async function assistedAccountAction(
               headers,
               body: { userId: subject.id, newPassword: passwordBody.password },
             });
-            await tx.delete(session).where(eq(session.userId, subject.id));
+            await endAccountSessions(tx, subject.id);
             await tx.delete(verification).where(passwordLinksOf(subject.id));
           } else {
             if (input.action !== "password_reset" && !subject.emailVerified)

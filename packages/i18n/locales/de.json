@@ -2246,7 +2246,7 @@
     "currentPassword": "Aktuelles Passwort",
     "newPassword": "Neues Passwort",
     "updatePassword": "Passwort aktualisieren",
-    "passwordChanged": "Passwort geändert",
+    "passwordChanged": "Passwort geändert. Deine anderen Geräte wurden abgemeldet.",
     "failedChangePassword": "Passwort konnte nicht geändert werden",
     "toggleCurrentPasswordVisibility": "Aktuelles Passwort anzeigen/verbergen",
     "toggleNewPasswordVisibility": "Neues Passwort anzeigen/verbergen",

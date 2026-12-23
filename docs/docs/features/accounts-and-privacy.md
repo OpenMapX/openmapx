@@ -23,7 +23,7 @@ Open your account menu and choose **Account settings**. Depending on your accoun
 
 When enabling two-factor authentication, complete the authenticator verification and store the backup codes somewhere safe. Passkeys depend on your browser, device, and credential provider. Keep a working recovery method before removing an existing sign-in method.
 
-Changing your email, adding or removing a passkey, connecting a new provider, disconnecting one, and deleting the account need a recent sign-in. If your last sign-in is older than ten minutes, OpenMapX asks you to sign in again and then repeat the change. With two-factor authentication on, sign in with your password and second factor; a passkey or provider sign-in is not enough for these changes. After an email change, the previous address receives a short notice that the address was changed.
+Changing your email, adding or removing a passkey, connecting a new provider, disconnecting one, and deleting the account need a recent sign-in. If your last sign-in is older than ten minutes, OpenMapX asks you to sign in again and then repeat the change. With two-factor authentication on, sign in with your password and second factor; a passkey or provider sign-in is not enough for these changes. After an email change, the previous address receives a short notice that the address was changed. Changing your password signs out your other devices.
 
 Administrators have [additional sign-in requirements](../administration/users-and-access.md#two-factor-authentication).
 

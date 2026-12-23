@@ -684,6 +684,125 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     ).toMatchObject({ email: targetEmail });
   });
 
+  it("ends an account's other sessions when its password changes, and keeps the current one", async () => {
+    const email = "password-change@example.test";
+    const { userId, cookie } = await verifiedUser(email);
+    const other = await request("/api/auth/sign-in/email", { email, password: PASSWORD });
+    expect(await sessions(userId)).toHaveLength(2);
+    const newPassword = "changed-password-1234";
+
+    const refused = await request(
+      "/api/auth/change-password",
+      { currentPassword: "not-the-password", newPassword },
+      cookie,
+    );
+    expect(refused.statusCode, refused.body).toBe(400);
+    expect(await sessions(userId)).toHaveLength(2);
+
+    // Without its sessions ended, the password must not change either.
+    await fixture.sql.unsafe(`
+      CREATE FUNCTION refuse_session_delete() RETURNS trigger LANGUAGE plpgsql
+        AS $$ BEGIN RAISE EXCEPTION 'refused by fixture'; END $$;
+      CREATE TRIGGER refuse_session_delete BEFORE DELETE ON session
+        FOR EACH ROW EXECUTE FUNCTION refuse_session_delete();`);
+    try {
+      const failed = await request(
+        "/api/auth/change-password",
+        { currentPassword: PASSWORD, newPassword },
+        cookie,
+      );
+      expect(failed.statusCode, failed.body).toBe(500);
+    } finally {
+      await fixture.sql.unsafe("DROP FUNCTION refuse_session_delete() CASCADE");
+    }
+    expect(await sessions(userId)).toHaveLength(2);
+
+    const changed = await request(
+      "/api/auth/change-password",
+      { currentPassword: PASSWORD, newPassword },
+      cookie,
+    );
+    expect(changed.statusCode, changed.body).toBe(200);
+    const [remaining, ...others] = await sessions(userId);
+    expect(others).toEqual([]);
+    expect(cookie).toContain(encodeURIComponent(remaining?.token ?? "missing"));
+    expect((await assurances(userId)).map((row) => row.sessionId)).toContain(remaining?.id);
+    const ended = await request("/api/auth/get-session", undefined, cookies(other));
+    expect(ended.json()).toBeNull();
+
+    // A caller that asks Better Auth to rotate its session keeps the new one.
+    const rotated = await request(
+      "/api/auth/change-password",
+      { currentPassword: newPassword, newPassword: PASSWORD, revokeOtherSessions: true },
+      cookie,
+    );
+    expect(rotated.statusCode, rotated.body).toBe(200);
+    const current = await request("/api/auth/get-session", undefined, cookies(rotated));
+    expect(current.json()).toMatchObject({ user: { id: userId } });
+    expect(await sessions(userId)).toHaveLength(1);
+  });
+
+  it("ends the sessions an administrator impersonates when that administrator loses access", async () => {
+    const operator = await verifiedUser("impersonation-operator@example.test");
+    const support = await verifiedUser("impersonation-support@example.test");
+    const target = await verifiedUser("impersonation-subject@example.test");
+    await fixture.db.update(user).set({ role: "admin" }).where(eq(user.id, operator.userId));
+    const ownSessions = (await sessions(target.userId)).length;
+
+    const endings: Record<string, () => Promise<Awaited<ReturnType<typeof request>>>> = {
+      ban: () => request("/api/auth/admin/ban-user", { userId: support.userId }, operator.cookie),
+      "role change": () =>
+        request(
+          "/api/auth/admin/set-role",
+          { userId: support.userId, role: "user" },
+          operator.cookie,
+        ),
+      "revoked sessions": () =>
+        request(
+          "/api/auth/admin/revoke-user-sessions",
+          { userId: support.userId },
+          operator.cookie,
+        ),
+      "password reset": async () => {
+        await request("/api/auth/request-password-reset", {
+          email: "impersonation-support@example.test",
+          redirectTo: "http://localhost:3000/reset",
+        });
+        const token = mail
+          .findLast((message) => message.to === "impersonation-support@example.test")
+          ?.text.match(/reset-password\/([^?\s]+)/)?.[1];
+        return request("/api/auth/reset-password", { token, newPassword: PASSWORD });
+      },
+    };
+    for (const [ending, end] of Object.entries(endings)) {
+      await fixture.db
+        .update(user)
+        .set({ role: "admin", banned: false })
+        .where(eq(user.id, support.userId));
+      const signin = await request("/api/auth/sign-in/email", {
+        email: "impersonation-support@example.test",
+        password: PASSWORD,
+      });
+      const impersonated = await request(
+        "/api/auth/admin/impersonate-user",
+        { userId: target.userId },
+        cookies(signin),
+      );
+      expect(impersonated.statusCode, `${ending}: ${impersonated.body}`).toBe(200);
+      expect(await sessions(target.userId), ending).toHaveLength(ownSessions + 1);
+
+      const response = await end();
+      expect(response.statusCode, `${ending}: ${response.body}`).toBe(200);
+      expect(await sessions(support.userId), ending).toEqual([]);
+      const remaining = await sessions(target.userId);
+      expect(remaining, ending).toHaveLength(ownSessions);
+      expect(
+        remaining.every((row) => row.impersonatedBy === null),
+        ending,
+      ).toBe(true);
+    }
+  });
+
   it("mints one-time tokens only from server calls", async () => {
     const { cookie } = await verifiedUser("one-time-token@example.test");
 

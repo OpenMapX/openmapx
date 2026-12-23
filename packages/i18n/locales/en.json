@@ -2246,7 +2246,7 @@
     "currentPassword": "Current password",
     "newPassword": "New password",
     "updatePassword": "Update password",
-    "passwordChanged": "Password changed",
+    "passwordChanged": "Password changed. Your other devices were signed out.",
     "failedChangePassword": "Failed to change password",
     "toggleCurrentPasswordVisibility": "toggle current password visibility",
     "toggleNewPasswordVisibility": "toggle new password visibility",

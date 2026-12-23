@@ -1,14 +1,15 @@
 import { createHash } from "node:crypto";
 import { APIError } from "better-auth/api";
-import { and, eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import z from "zod/v4";
-import { adminAuditLog, session, user } from "../db/schema";
+import { adminAuditLog, user } from "../db/schema";
 import { actorUserIdOrNull } from "../utils/actor";
 import {
   type AccountMutationContext,
   currentAccountMutation,
   withAccountMutationContext,
 } from "./account-context";
+import { endAccountSessions } from "./account-sessions";
 import { assertAdminCapacity, lockAdminGuard, mapAccountConstraint } from "./admin-invariant";
 import {
   type AuthDatabase,
@@ -153,7 +154,7 @@ async function roleChange<T>(input: RoleChange, tx: AuthDatabase, write: () => P
   const [updated] = await tx.select().from(user).where(eq(user.id, input.userId));
   if (updated?.role !== role) throw Error("Role mutation did not commit its requested state");
   if (changed) {
-    await tx.delete(session).where(eq(session.userId, input.userId));
+    await endAccountSessions(tx, input.userId);
     await tx.insert(adminAuditLog).values({
       actorUserId: input.actorId,
       targetId: input.userId,

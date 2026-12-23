@@ -14,6 +14,11 @@ import {
   enqueueCapturedAccountMail,
   isAccountSetupInvitation,
 } from "./account/account-mail-capture";
+import {
+  endImpersonationsWithSession,
+  endOtherSessionsAfterPasswordChange,
+  type PasswordChangeCtx,
+} from "./account/account-sessions";
 import { type AuthDatabase, currentAuthDatabase } from "./account/auth-database";
 import { createAuthRuntime } from "./account/auth-runtime";
 import {
@@ -284,6 +289,7 @@ function createPolicyAuth(
             await recordSessionFromAuthContext(createdSession, context, currentAuthDatabase());
           },
         },
+        delete: { before: (ended) => endImpersonationsWithSession(ended) },
       },
       user: {
         ...passwordPolicy.userHooks,
@@ -335,10 +341,11 @@ function createPolicyAuth(
     },
     hooks: {
       before: passwordPolicy.before,
-      // The admin plugin and the email-code plugin handle these endpoints
-      // internally, so the after hook is where their results can be observed.
+      // Better Auth and its plugins handle these endpoints internally, so the
+      // after hook is where their results can be observed.
       after: createAuthMiddleware(async (ctx) => {
         await handleAdminAuditEvent(ctx as unknown as AdminAuditCtx);
+        await endOtherSessionsAfterPasswordChange(ctx as unknown as PasswordChangeCtx);
         await notifyPreviousAddressOfEmailChange(ctx as unknown as EmailChangeNoticeCtx);
       }),
     },
