@@ -361,14 +361,14 @@ describe("community service manifests", () => {
       {
         ...communityService,
         provides: ["routing-engine", "acme/router", "router"],
-        produces: [{ type: "blob", sourceDir: "blob" }],
+        consumes: [{ type: "blob", mountAt: "/blob" }],
       },
       community,
     );
     expect(result.valid).toBe(false);
     expect(result.errors).toEqual([
       'provides[2]: "router" is neither a well-known capability nor namespaced as "<vendor>/<name>" (e.g. "acme/router")',
-      'produces[0].type: "blob" is neither a well-known data type nor namespaced as "<vendor>/<name>" (e.g. "acme/blob")',
+      'consumes[0].type: "blob" is neither a well-known data type nor namespaced as "<vendor>/<name>" (e.g. "acme/blob")',
     ]);
   });
 });

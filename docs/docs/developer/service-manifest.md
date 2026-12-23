@@ -50,6 +50,7 @@ An administrator reviews grants before install. Any host path, host network, pri
 | `requests.platformServices`    | The selected PostGIS or Overpass network. The latter also provides [ordered query endpoints](../guides/osm-data-queries.md#openconditions).       |
 | `requests.reachableByPlatform` | The shared extensions network with the API, data-manager and other granted services.                                                              |
 | `requests.peerServices`        | Other services of the extension on their peer network.                                                                                            |
+| `consumes`                     | A read-only copy of each [platform data type](#storage) the service names, such as the OpenStreetMap extract.                                     |
 | `requests.database.roles`      | Dedicated database logins, subject to the constraints below.                                                                                      |
 
 Shared networks permit connections in both directions. Host networking cannot be combined with platform, reachability or peer grants. Test denied access as well as approved access. Review actual ports, grants and mounted paths in the [installation preview](../administration/community-extensions.md).
@@ -134,7 +135,7 @@ The validator rejects duplicate IDs and self-reference. Service selection expand
 
 ## Storage
 
-Use persistent named `volumes` for service state. A community volume must use `openmapx-<serviceId>-<suffix>`. Use `consumes` to request a prepared data type and target path. The producer's `produces` maps the type to a relative `sourceDir`. Mark missing inputs `required` if startup cannot proceed safely. Community consumers get read-only mounts. A fixed `filename` requires exactly one input file.
+Use persistent named `volumes` for service state. A community volume must use `openmapx-<serviceId>-<suffix>`. Use `consumes` to request a prepared data type and target path. The producer's `produces` maps the type to a relative `sourceDir`. Mark missing inputs `required` if startup cannot proceed safely. Each type a community service consumes needs a `platform-data` grant and is mounted read-only. `motis-feed-proxy-config` holds provider credentials and is refused. Only built-ins may use `produces`. A community service keeps its own data in volumes and offers it over a network. A fixed `filename` requires exactly one input file.
 
 Only built-ins may use `bindMounts`. Relative sources resolve from the service directory. Keep them within their approved roots. Use `@service:<slug>:<relative-path>` or `@infra:<relative-path>` for reviewed shared files. Never mount the Docker socket. External services use explicit host path grants.
 
