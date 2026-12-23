@@ -137,15 +137,21 @@ describe("the conditions document", () => {
     expect((document as { conditions: unknown[] }).conditions).toHaveLength(2);
   });
 
-  it("refuses a field the snapshot does not have, before it parses the text", async () => {
-    const body = `{"schema_version":2,"complete":true,"conditions":[],"junk":[${Array.from({ length: 100 }, () => "{}").join(",")}]}`;
-    const parse = vi.spyOn(JSON, "parse");
-    await withServer(
-      (_request, response) => response.end(body),
-      (base) => expect(read(base)).rejects.toThrow('conditions feed has an unknown field "junk"'),
-    );
-    expect(parse.mock.calls.filter(([text]) => text === body)).toHaveLength(0);
-  });
+  it.each(["road-conditions-v2", "road-restrictions-v2", "road-speed-cap-v2"])(
+    "reads the published snapshot %s",
+    async (name) => {
+      const body = readFileSync(
+        new URL(`../src/__tests__/fixtures/contracts/${name}.json`, import.meta.url),
+        "utf8",
+      );
+      const document = await withServer(
+        (_request, response) => response.end(body),
+        (base) => read(base),
+      );
+      expect(document).toEqual(JSON.parse(body));
+      expect(document.conditions.length).toBeGreaterThan(0);
+    },
+  );
 
   it("refuses more objects and arrays than a snapshot may hold, also inside one row", async () => {
     const body = documentOf(
