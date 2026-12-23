@@ -7,6 +7,12 @@
   ],
   "description": "Platform-agnostic business logic for OpenMapX",
   "type": "module",
+  "imports": {
+    "#html-fragment": {
+      "browser": "./src/attribution/html-fragment.browser.ts",
+      "default": "./src/attribution/html-fragment.ts"
+    }
+  },
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
