@@ -114,6 +114,14 @@ describe("saved place file parsers", () => {
     expect(result.errors).toEqual([]);
     expect(result.skippedLists).toEqual(["Search", "Empty"]);
   });
+  it("lists a Takeout list whose links tell nothing about their places as skipped", async () => {
+    const data = zipSync({
+      "Takeout/Saved/Links.csv": strToU8("Title,URL\n,https://maps.app.goo.gl/abc"),
+    });
+    const result = await parseImportFiles([new File([data], "takeout.zip")]);
+    expect(result.errors).toEqual([]);
+    expect(result.skippedLists).toEqual(["Links"]);
+  });
   it("shows only skipped-list information when every saved list has no places", async () => {
     const result = await parseImportFiles([
       new File(

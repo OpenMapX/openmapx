@@ -96,6 +96,6 @@ export function parseCsv(
       : field("note", "description", "comment");
     return [makePlace({ name, ...coords, note, address: field("address") })];
   });
-  if (!places.length && skippedRows) throw new ImportFileError("noCoordinates");
+  if (!takeout && !places.length && skippedRows) throw new ImportFileError("noCoordinates");
   return [{ ...fileList(filename, places, filename), ...(skippedRows ? { skippedRows } : {}) }];
 }
