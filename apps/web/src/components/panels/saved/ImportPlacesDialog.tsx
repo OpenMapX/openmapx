@@ -319,6 +319,11 @@ export function ImportPlacesDialog({
                     <Typography variant="body2">
                       {t("importReady", { count: readyCount })}
                     </Typography>
+                    {list.skippedRows !== undefined && (
+                      <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                        {t("importSkippedRows", { count: list.skippedRows })}
+                      </Typography>
+                    )}
                     {approximate > 0 && (
                       <Box>
                         <FormControlLabel

@@ -451,6 +451,34 @@ describe("saved place file parsers", () => {
       )[0]?.places[0],
     ).toMatchObject({ name: "Here, yes", lat: 52, lng: 13, note: "Note", address: "Street" });
   });
+  it.each([
+    ["semicolons", "name;lat;lon\nCafe;52,5163;-13,3777"],
+    ["tabs", "name\tlat\tlon\nCafe\t52,5163\t-13,3777"],
+    ["commas and quotes", 'name,lat,lon\nCafe,"52,5163","-13,3777"'],
+    ["semicolons and decimal points", "name;lat;lon\nCafe;52.5163;-13.3777"],
+  ])("reads the coordinates of a spreadsheet export with %s", (_label, csv) => {
+    const [list] = parse("points.csv", csv);
+    expect(list?.places).toMatchObject([{ name: "Cafe", lat: 52.5163, lng: -13.3777 }]);
+    expect(list?.skippedRows).toBeUndefined();
+  });
+  it("counts the rows it has to leave out", () => {
+    const [list] = parse(
+      "points.csv",
+      "name;lat;lon\nCafe;52,5;13,4\nNo place;;\nGrouped;52.516.300;13,4\nOut of range;525;13\n;;\n",
+    );
+    expect(list?.places.map((place) => place.name)).toEqual(["Cafe"]);
+    expect(list?.skippedRows).toBe(3);
+  });
+  it("tells a table without any usable coordinates from one without rows", async () => {
+    const result = await parseImportFiles([
+      new File(["name,lat,lon\nCafe,north,east"], "Words.csv"),
+      new File(["name,lat,lon\n"], "Empty.csv"),
+    ]);
+    expect(result.errors).toEqual([
+      { file: "Words.csv", code: "noCoordinates" },
+      { file: "Empty.csv", code: "empty" },
+    ]);
+  });
   it("detects localized Takeout entries by content and ignores reviews and other data", async () => {
     const data = zipSync({
       "Takeout/Gespeichert/Want to go.csv": strToU8(

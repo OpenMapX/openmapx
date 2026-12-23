@@ -36,7 +36,7 @@ Supported formats are:
 - **KML** and **KMZ** bookmarks, including every KML file inside a KMZ. Folders remain together in their document's list. A KML that only links to online data must be exported again without the **keep data up to date** option.
 - **GPX waypoints** (favourites). Tracks and routes are ignored. A GPX containing several waypoint groups becomes one list per group.
 - **GeoJSON Point features**, with names, descriptions, and addresses.
-- **CSV** with latitude and longitude columns (`lat`/`latitude`/`y` and `lon`/`lng`/`long`/`longitude`/`x`), optionally a name/title, note/description/comment, and address. When you open a CSV directly, OpenMapX uses these coordinates even if the file also has **Title** and **URL** columns.
+- **CSV** with latitude and longitude columns (`lat`/`latitude`/`y` and `lon`/`lng`/`long`/`longitude`/`x`), optionally a name/title, note/description/comment, and address. Coordinates are decimal degrees with a decimal point or a decimal comma. Rows without usable coordinates are left out, and the review shows how many. When you open a CSV directly, OpenMapX uses these coordinates even if the file also has **Title** and **URL** columns.
 
 In [Google Takeout](https://takeout.google.com/), deselect unrelated products. Include **Saved** and, for older starred places, **Maps (your places)**. Download the ZIP and open it directly in OpenMapX. Check the proposed destination for each list. The importer skips empty lists and unrelated items.
 
