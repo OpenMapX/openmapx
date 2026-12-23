@@ -1,5 +1,5 @@
 import type { TransitProvider } from "@openmapx/integration-framework";
-import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
+import { createMockIntegrationContext, nth } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const STATIONS = {
@@ -99,6 +99,64 @@ describe("iRail planTrip", () => {
     expect(url.searchParams.get("date")).toBe("011226");
     expect(url.searchParams.get("time")).toBe("1805");
     expect(url.searchParams.get("timeSel")).toBe("arrival");
+  });
+
+  /** About 1 km north of its station: a walk of 13 minutes. */
+  const northOf = ({ lat, lng }: typeof brussels) => ({ lat: lat + 0.009, lng });
+
+  it("asks for trains that leave after the walk to the station", async () => {
+    await (await planner()).planTrip?.({
+      from: northOf(brussels),
+      to: leuven,
+      departureTime: "2026-07-01T06:30:20Z",
+    });
+    expect(connectionRequest().searchParams.get("time")).toBe("0844");
+  });
+
+  it("asks for trains that arrive early enough for the walk from the station", async () => {
+    await (await planner()).planTrip?.({
+      from: brussels,
+      to: northOf(leuven),
+      arrivalTime: "2026-12-01T17:05:40Z",
+    });
+    expect(connectionRequest().searchParams.get("time")).toBe("1752");
+  });
+
+  it("counts both walks in the start, the end and the duration of the trip", async () => {
+    const stationOf = (index: number) => {
+      const { locationX, locationY } = nth(STATIONS.station, index);
+      return { locationX, locationY };
+    };
+    const at = (instant: string) => String(Date.parse(instant) / 1000);
+    fetchMock.mockImplementation(async (input: string | URL) =>
+      new URL(String(input)).pathname.startsWith("/stations")
+        ? Response.json(STATIONS)
+        : Response.json({
+            connection: [
+              {
+                duration: "1500",
+                departure: { time: at("2026-07-01T06:45:00Z"), stationinfo: stationOf(0) },
+                arrival: { time: at("2026-07-01T07:10:00Z"), stationinfo: stationOf(1) },
+              },
+            ],
+          }),
+    );
+    const result = await (await planner()).planTrip?.({
+      from: northOf(brussels),
+      to: northOf(leuven),
+      departureTime: "2026-07-01T06:30:00Z",
+    });
+    const itinerary = nth(nth(result?.data ?? [], 0).itineraries, 0);
+    expect(itinerary).toMatchObject({
+      startTime: "2026-07-01T06:32:00.000Z",
+      endTime: "2026-07-01T07:23:00.000Z",
+      duration: 51 * 60,
+    });
+    expect(itinerary.legs.map((leg) => [leg.mode, leg.startTime, leg.endTime])).toEqual([
+      ["walking", "2026-07-01T06:32:00.000Z", "2026-07-01T06:45:00.000Z"],
+      ["rail", "2026-07-01T06:45:00.000Z", "2026-07-01T07:10:00.000Z"],
+      ["walking", "2026-07-01T07:10:00.000Z", "2026-07-01T07:23:00.000Z"],
+    ]);
   });
 
   it("steps aside for a real mode restriction", async () => {
