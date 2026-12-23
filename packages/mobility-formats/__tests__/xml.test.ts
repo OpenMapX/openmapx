@@ -47,6 +47,12 @@ describe("parseXmlDocument entity guard", () => {
   });
 });
 
+it("answers for a long malformed attribute section before the test times out", () => {
+  // A validator whose time grows with the square of the gap needs minutes here.
+  const gap = " ".repeat(500_000);
+  expect(parseXmlDocument(`<root${gap}=></root>`)).toEqual({ root: "" });
+});
+
 describe("assertNoXmlEntityDeclarations", () => {
   it("rejects the billion-laughs entity declaration", () => {
     expect(() => assertNoXmlEntityDeclarations(BILLION_LAUGHS)).toThrow(
