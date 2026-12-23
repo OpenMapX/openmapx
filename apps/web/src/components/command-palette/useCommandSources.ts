@@ -38,6 +38,7 @@ import { useOverlayLayerVisible } from "@/integration-api/overlay/useOverlayStor
 import { useOptionalEnv } from "@/integration-api/runtime/EnvProvider";
 import { shareCurrentUrl } from "@/lib/deepLink";
 import { layerAvailable } from "@/lib/layerAvailable";
+import { isMapTool, isMapToolActive, toggleMapTool } from "@/lib/mapTools";
 import { setLocaleAndReload } from "@/lib/setLocale";
 import { useAlignToStreets } from "@/lib/useAlignToStreets";
 import { LAYER_SELECTOR_OPEN_EVENT } from "./constants";
@@ -159,8 +160,11 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
         label: t("cmdToggleOverlay", { name: overlayLabel }),
         iconKey: "overlay",
         keywords,
-        isActive: () => isOverlayActive(overlayId),
+        isActive: () =>
+          isMapTool(overlayId) ? isMapToolActive(overlayId) : isOverlayActive(overlayId),
         run: () => {
+          // A started tool is used on the map, so the palette makes way for it.
+          if (isMapTool(overlayId)) return toggleMapTool(overlayId) ? undefined : false;
           toggleOverlay(overlayId, { kind: "user" });
           return false;
         },
