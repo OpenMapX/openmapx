@@ -1,6 +1,13 @@
-import { initOverlayRegistry, useLayerStore } from "@openmapx/core";
+import {
+  configureStorage,
+  getStorage,
+  initOverlayRegistry,
+  STORAGE_KEYS,
+  useLayerStore,
+} from "@openmapx/core";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { localStorageAdapter } from "@/lib/storage";
 import { createFakeMap, type FakeMap } from "@/test";
 import { DeepLinkManager } from "./DeepLinkManager";
 import { GlobeProjection } from "./layers/GlobeProjection";
@@ -80,6 +87,23 @@ describe("globe camera restoration", () => {
       expect(window.location.search).toContain("17.5");
     },
   );
+
+  it.each([
+    ["on", "a link without the globe", "/?map=50.778,6.0805,12"],
+    ["off", "a link that shows the globe", VIEW],
+  ])("keeps the globe %s as the viewer's own choice after %s", (choice, _link, url) => {
+    const previous = getStorage();
+    configureStorage(localStorageAdapter);
+    try {
+      useLayerStore.getState().setGlobeView(choice === "on");
+      window.history.replaceState(null, "", url);
+      render(<Scene />);
+      expect(useLayerStore.getState().globeView).toBe(choice === "off");
+      expect(localStorage.getItem(STORAGE_KEYS.globeView.key)).toBe(String(choice === "on"));
+    } finally {
+      configureStorage(previous);
+    }
+  });
 
   it("leaves the camera and projection as they are on a history traversal", () => {
     render(<Scene />);
