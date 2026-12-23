@@ -99,6 +99,15 @@ describe("timeTripLegs", () => {
     ).toEqual(["08:05-08:30", "08:30-08:40", "08:40-09:00"]);
   });
 
+  it("ignores a time it cannot read instead of failing the whole answer", () => {
+    const start = "2025-02-03T08:00:00Z";
+    expect(times({ legs: [walk(5, { timeWindowStart: "soon" })], startTime: start })).toEqual([
+      "08:00-08:05",
+    ]);
+    expect(times({ legs: [walk(5)], startTime: "soon" })).toBeNull();
+    expect(times({ legs: [ride("soon", "later"), walk(5)] })).toBeNull();
+  });
+
   it("does not invent times for a trip that states none", () => {
     expect(times({ legs: [walk(5), ride()] })).toBeNull();
   });

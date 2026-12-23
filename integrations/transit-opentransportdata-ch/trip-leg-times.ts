@@ -12,6 +12,11 @@ function shift(time: string, seconds: number): string {
   return new Date(Date.parse(time) + seconds * 1000).toISOString();
 }
 
+/** A time the supplier states, unless it cannot be read. */
+function readable(time: string | undefined): string | undefined {
+  return time && Number.isFinite(Date.parse(time)) ? time : undefined;
+}
+
 function legDuration(leg: OjpTripLeg): number | undefined {
   return leg.durationSeconds ?? leg.walkDurationSeconds;
 }
@@ -21,15 +26,17 @@ function withStatedTimes(leg: OjpTripLeg): PartlyTimedOjpLeg {
   if (leg.kind === "timed") {
     return {
       leg,
-      startTime: leg.boardCall?.departureEstimated ?? leg.boardCall?.departureTimetabled,
-      endTime: leg.alightCall?.arrivalEstimated ?? leg.alightCall?.arrivalTimetabled,
+      startTime:
+        readable(leg.boardCall?.departureEstimated) ?? readable(leg.boardCall?.departureTimetabled),
+      endTime:
+        readable(leg.alightCall?.arrivalEstimated) ?? readable(leg.alightCall?.arrivalTimetabled),
     };
   }
   return {
     leg,
-    startTime: leg.timeWindowStart,
+    startTime: readable(leg.timeWindowStart),
     // A window can be longer than the walk that has to fit into it.
-    endTime: legDuration(leg) == null ? leg.timeWindowEnd : undefined,
+    endTime: legDuration(leg) == null ? readable(leg.timeWindowEnd) : undefined,
   };
 }
 
@@ -48,7 +55,7 @@ function isTimed(entry: PartlyTimedOjpLeg): entry is TimedOjpLeg {
 export function timeTripLegs(trip: OjpTripResult): TimedOjpLeg[] | null {
   const entries = trip.legs.map(withStatedTimes);
 
-  let previousEnd = trip.startTime;
+  let previousEnd = readable(trip.startTime);
   for (const entry of entries) {
     entry.startTime ??= previousEnd;
     const duration = legDuration(entry.leg);
@@ -56,7 +63,7 @@ export function timeTripLegs(trip: OjpTripResult): TimedOjpLeg[] | null {
     previousEnd = entry.endTime;
   }
 
-  let nextStart = trip.endTime;
+  let nextStart = readable(trip.endTime);
   for (const entry of entries.toReversed()) {
     entry.endTime ??= nextStart ?? entry.startTime;
     if (entry.endTime) entry.startTime ??= shift(entry.endTime, -(legDuration(entry.leg) ?? 0));
