@@ -1,6 +1,7 @@
 import type { AuditAction } from "@openmapx/core/api-contracts";
 import { currentAccountMutation } from "../account/account-context";
 import { writeAuditLog } from "./audit-log";
+import { summarizeExternalUrl } from "./safe-log-fields";
 
 // Map plugin endpoint paths to the audit actions they record. Keep keys
 // aligned with the route tables of better-auth's `admin` plugin, in
@@ -57,9 +58,13 @@ function pickString(value: unknown): string | undefined {
 
 function oauthClientDetails(client: OAuthClientFields): Record<string, unknown> {
   const name = pickString(client.client_name);
+  const { redirect_uris: uris } = client;
   return {
     ...(name ? { name } : {}),
-    ...(Array.isArray(client.redirect_uris) ? { redirectUris: client.redirect_uris } : {}),
+    // The audit log redacts whole addresses; the host still names the recipient.
+    ...(Array.isArray(uris)
+      ? { redirectUris: uris.map((uri) => summarizeExternalUrl(String(uri))) }
+      : {}),
   };
 }
 

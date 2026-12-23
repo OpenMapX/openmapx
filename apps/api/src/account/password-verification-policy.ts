@@ -66,7 +66,7 @@ const NEW_ADDRESS_FIELDS: Readonly<Record<string, string>> = {
 const EMAIL_PROVEN_SESSION_PATHS = new Set(["/verify-email", ...EMAIL_ONLY_SIGN_IN_PATHS]);
 
 export function applyPasswordVerificationPolicy(policy: AuthPolicySnapshot) {
-  const sessionHooks: NonNullable<NonNullable<BetterAuthOptions["databaseHooks"]>["session"]> = {
+  const sessionHooks = {
     create: {
       before: async (session, context) => {
         if (!context?.path || !EMAIL_PROVEN_SESSION_PATHS.has(context.path)) return;
@@ -92,7 +92,7 @@ export function applyPasswordVerificationPolicy(policy: AuthPolicySnapshot) {
         });
       },
     },
-  };
+  } satisfies NonNullable<BetterAuthOptions["databaseHooks"]>["session"];
   const userHooks: NonNullable<NonNullable<BetterAuthOptions["databaseHooks"]>["user"]> = {
     create: {
       before: async (user, context) => {

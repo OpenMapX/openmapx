@@ -90,9 +90,16 @@ describe("handleAdminAuditEvent", () => {
       }),
     );
     const entry = { actorId: "admin-1", targetId: "client-1", request: undefined };
+    const recipients = [
+      { host: "timeline.example.test", digest: expect.stringMatching(/^[a-f0-9]{32}$/) },
+    ];
     expect(write.mock.calls.map(([call]) => call)).toEqual([
-      { ...entry, action: "oauth_client.create", details: { name: "Timeline", redirectUris } },
-      { ...entry, action: "oauth_client.update", details: { redirectUris } },
+      {
+        ...entry,
+        action: "oauth_client.create",
+        details: { name: "Timeline", redirectUris: recipients },
+      },
+      { ...entry, action: "oauth_client.update", details: { redirectUris: recipients } },
       { ...entry, action: "oauth_client.secret.rotate", details: null },
       { ...entry, action: "oauth_client.delete", details: null },
     ]);

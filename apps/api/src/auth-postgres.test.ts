@@ -352,7 +352,7 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
 
   function mailedCode(to: string) {
     const message = mail.findLast((candidate) => candidate.to === to);
-    const code = message?.text.match(/Your code is: (\d+)/)?.[1];
+    const code = message?.text.match(/Your code is: ([\d ]+)/)?.[1]?.replaceAll(" ", "");
     if (!code) throw new Error(`Missing one-time code in captured mail to ${to}`);
     return code;
   }
@@ -924,6 +924,29 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     expect(upgraded.json()).toMatchObject({ url: expect.any(String) });
   });
 
+  it("lets an impersonated session last no longer than the administrator's own", async () => {
+    const operator = await verifiedUser("impersonation-expiry@example.test");
+    const target = await verifiedUser("impersonation-expiry-subject@example.test");
+    await fixture.db.update(user).set({ role: "admin" }).where(eq(user.id, operator.userId));
+    const impersonate = async () => {
+      const response = await request(
+        "/api/auth/admin/impersonate-user",
+        { userId: target.userId },
+        operator.cookie,
+      );
+      expect(response.statusCode, response.body).toBe(200);
+      return new Date(response.json().session.expiresAt).getTime();
+    };
+    const hour = 60 * 60_000;
+    expect(Math.abs((await impersonate()) - Date.now() - hour)).toBeLessThan(60_000);
+
+    const expiresAt = new Date(Date.now() + hour / 6);
+    await fixture.db.update(session).set({ expiresAt }).where(eq(session.userId, operator.userId));
+    expect(await impersonate()).toBe(expiresAt.getTime());
+    const stored = await sessions(target.userId);
+    expect(stored.map((row) => row.expiresAt.getTime())).toContain(expiresAt.getTime());
+  });
+
   it("keeps provider and session tokens on the server", async () => {
     const { userId, cookie } = await osmSignIn();
     const [linked] = await auth.api.listUserAccounts({ headers: new Headers({ cookie }) });
@@ -1202,6 +1225,12 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     );
     expect(rotated.statusCode).toBe(200);
     expect(rotated.json().client_secret).toEqual(expect.any(String));
+    const updated = await request(
+      "/api/auth/oauth2/update-client",
+      { client_id: client.client_id, update: { redirect_uris: client.redirect_uris } },
+      cookie,
+    );
+    expect(updated.statusCode, updated.body).toBe(200);
     expect(rotated.json().client_secret).not.toBe(client.client_secret);
     const [persisted] = await fixture.db
       .select()
@@ -1218,8 +1247,14 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     expect(audited.map(({ action, actorUserId }) => [action, actorUserId])).toEqual([
       ["oauth_client.create", userId],
       ["oauth_client.secret.rotate", userId],
+      ["oauth_client.update", userId],
     ]);
-    expect(audited[0]?.details).toMatchObject({ name: "OpenMapX Managed Dawarich" });
+    const redirectUris = [{ host: "timeline.example.test", digest: expect.any(String) }];
+    expect(audited.map(({ details }) => details)).toEqual([
+      { name: "OpenMapX Managed Dawarich", redirectUris },
+      null,
+      { redirectUris },
+    ]);
     expect(JSON.stringify(audited)).not.toContain(client.client_secret);
     expect(JSON.stringify(audited)).not.toContain(rotated.json().client_secret);
     const query = new URLSearchParams({
@@ -1383,11 +1418,13 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
       nonce: "fixture-nonce",
     });
     expect(claims.exp).toBeGreaterThan(Math.floor(Date.now() / 1000));
-    const userInfo = await server.inject({
-      method: "GET",
-      url: "/api/auth/oauth2/userinfo",
-      headers: { host: "localhost:3001", authorization: `Bearer ${tokens.access_token}` },
-    });
+    const userInfoFor = (accessToken: string) =>
+      server.inject({
+        method: "GET",
+        url: "/api/auth/oauth2/userinfo",
+        headers: { host: "localhost:3001", authorization: `Bearer ${accessToken}` },
+      });
+    const userInfo = await userInfoFor(tokens.access_token);
     expect(userInfo.statusCode, userInfo.body).toBe(200);
     expect(userInfo.json()).toMatchObject({
       sub: userId,
@@ -1401,6 +1438,21 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     const unknown = await exchange("invalid-authorization-code", verifier);
     expect(unknown.statusCode, unknown.body).toBeGreaterThanOrEqual(400);
     expect(unknown.json()).toHaveProperty("error");
+
+    // A new password ends the session a token came from, and the token with it.
+    const renewed = await request(`/api/auth/oauth2/authorize?${query}`, undefined, cookie);
+    const nextCode = new URL(String(renewed.headers.location)).searchParams.get("code");
+    const { access_token: accessToken } = (await exchange(nextCode ?? "", verifier)).json();
+    expect((await userInfoFor(accessToken)).statusCode).toBe(200);
+    const signin = await request("/api/auth/sign-in/email", { email, password: PASSWORD });
+    const changed = await request(
+      "/api/auth/change-password",
+      { currentPassword: PASSWORD, newPassword: "changed-password-1234" },
+      cookies(signin),
+    );
+    expect(changed.statusCode, changed.body).toBe(200);
+    const afterwards = await userInfoFor(accessToken);
+    expect(afterwards.statusCode, afterwards.body).toBe(401);
   });
 
   // A backup leaves the signing keys out, and a cookie sign-in never reads

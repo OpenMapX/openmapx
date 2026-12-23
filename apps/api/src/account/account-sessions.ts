@@ -1,9 +1,35 @@
 import { isAPIError } from "better-auth/api";
-import { and, eq, ne, or } from "drizzle-orm";
-import { session } from "../db/schema";
+import { and, arrayContains, eq, inArray, isNull, ne, not, or, type SQL } from "drizzle-orm";
+import { oauthAccessToken, oauthRefreshToken, session } from "../db/schema";
 import { type AuthDatabase, currentAuthDatabase } from "./auth-database";
 
-type SessionDatabase = Pick<AuthDatabase, "delete">;
+type SessionDatabase = Pick<AuthDatabase, "delete" | "select" | "update">;
+
+/**
+ * Deletes sessions and revokes what a connected service got through them, as
+ * Better Auth does on its own routes. Deleting the session alone clears it from
+ * those tokens, which then pass as tokens that never had one. Access a person
+ * granted beyond the session (`offline_access`) stays.
+ */
+async function endSessions(database: SessionDatabase, ending: SQL | undefined): Promise<void> {
+  const ids = database.select({ id: session.id }).from(session).where(ending);
+  const revoked = new Date();
+  await database
+    .update(oauthAccessToken)
+    .set({ revoked })
+    .where(and(inArray(oauthAccessToken.sessionId, ids), isNull(oauthAccessToken.revoked)));
+  await database
+    .update(oauthRefreshToken)
+    .set({ revoked })
+    .where(
+      and(
+        inArray(oauthRefreshToken.sessionId, ids),
+        isNull(oauthRefreshToken.revoked),
+        not(arrayContains(oauthRefreshToken.scopes, ["offline_access"])),
+      ),
+    );
+  await database.delete(session).where(ending);
+}
 
 /**
  * Ends every session of an account, and every session it opened on another
@@ -16,14 +42,27 @@ export async function endAccountSessions(
   keepSessionId?: string,
 ): Promise<void> {
   const own = eq(session.userId, userId);
-  await database
-    .delete(session)
-    .where(
-      or(
-        keepSessionId === undefined ? own : and(own, ne(session.id, keepSessionId)),
-        eq(session.impersonatedBy, userId),
-      ),
-    );
+  await endSessions(
+    database,
+    or(
+      keepSessionId === undefined ? own : and(own, ne(session.id, keepSessionId)),
+      eq(session.impersonatedBy, userId),
+    ),
+  );
+}
+
+/**
+ * Database hook that lets an impersonated session last no longer than the
+ * administrator's own. It could otherwise outlive that session, and nothing
+ * that ends the administrator's sessions later would find one to end it with.
+ */
+export function limitImpersonatedSession(
+  created: { expiresAt: Date; impersonatedBy?: unknown },
+  context: { context: { session?: { session: { expiresAt: Date } } | null } } | null,
+): { data: { expiresAt: Date } } | undefined {
+  const own = context?.context.session?.session;
+  if (!created.impersonatedBy || !own || own.expiresAt >= created.expiresAt) return;
+  return { data: { expiresAt: own.expiresAt } };
 }
 
 /**
@@ -36,7 +75,7 @@ export async function endImpersonationsWithSession(
   database: SessionDatabase = currentAuthDatabase(),
 ): Promise<void> {
   if (ended.expiresAt <= new Date()) return;
-  await database.delete(session).where(eq(session.impersonatedBy, ended.userId));
+  await endSessions(database, eq(session.impersonatedBy, ended.userId));
 }
 
 /** The part of a Better Auth after-hook context the password change reads. */

@@ -3,14 +3,15 @@ import { and, eq, like, or, type SQL } from "drizzle-orm";
 import { verification } from "../db/schema";
 
 /**
- * Emailed codes reset a password or confirm a new address. Three wrong
- * entries use a code up, but anyone can request the next one for an address
- * they do not own, and the request limits count one client, not one account.
- * Capping attempts per account instead would let a stranger lock its owner
- * out of recovery. So the code itself has to withstand guessing from many
- * addresses: twelve digits leave a trillion possibilities.
+ * Emailed codes reset a password or confirm a new address. Anyone can request
+ * one for an address they do not own and enter codes for it, and the request
+ * limits count one client, not one account. A code that a few wrong entries use
+ * up would let a stranger lock the owner out of recovery. So the code itself
+ * has to withstand guessing from many addresses: twelve digits leave a trillion
+ * possibilities.
  */
 const EMAIL_CODE_LENGTH = 12;
+const EMAIL_CODE_ATTEMPTS = 100;
 
 /** The identifier prefix Better Auth gives a password link. */
 const PASSWORD_LINK_PREFIX = "reset-password:";
@@ -29,6 +30,7 @@ const STORED_PASSWORD_LINK_PREFIX = "password-link-sha256:";
 export function emailCodeOptions(secret: string) {
   return {
     otpLength: EMAIL_CODE_LENGTH,
+    allowedAttempts: EMAIL_CODE_ATTEMPTS,
     storeOTP: {
       hash: async (code: string) =>
         createHmac("sha256", secret).update(`email-code:${code}`).digest("base64url"),

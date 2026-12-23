@@ -73,6 +73,20 @@ it("mails a twelve-digit code and stores only a keyed hash of it", async () => {
   await expect(signIn("changed-password")).resolves.toMatchObject({ user: { email: EMAIL } });
 });
 
+it("keeps a code usable after wrong entries by someone else", async () => {
+  const { auth, sent, signIn } = await withAccount();
+  await auth.api.requestPasswordResetEmailOTP({ body: { email: EMAIL } });
+  const { code } = sent;
+  if (!code) throw new Error("No code was sent");
+  const reset = (otp: string) =>
+    auth.api.resetPasswordEmailOTP({ body: { email: EMAIL, otp, password: "changed-password" } });
+  const wrong = code === "000000000000" ? "1".repeat(12) : "0".repeat(12);
+  for (let entry = 0; entry < 20; entry++)
+    await expect(reset(wrong)).rejects.toMatchObject({ body: { code: "INVALID_OTP" } });
+  await reset(code);
+  await expect(signIn("changed-password")).resolves.toMatchObject({ user: { email: EMAIL } });
+});
+
 it("stores a password link so that the row cannot be used as a link", async () => {
   const { auth, store, sent, signIn } = await withAccount();
   await auth.api.requestPasswordReset({ body: { email: EMAIL } });
