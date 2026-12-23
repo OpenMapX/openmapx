@@ -1,11 +1,12 @@
 import LinkIcon from "@mui/icons-material/Link";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import Divider from "@mui/material/Divider";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
 import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
-import { oauthProviders } from "@openmapx/core";
+import { oauthProviders, useCapabilities } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import type { useAccountCredentials } from "../useAccountCredentials";
 import { AccountSectionTitle } from "./shared";
@@ -72,11 +73,20 @@ function ProviderAction({
 
 export function ConnectedAccountsSection({ credentials }: { credentials: Credentials }) {
   const t = useTranslations("account");
+  const { signInProviders } = useCapabilities();
+  const isLinked = (providerId: string) =>
+    credentials.linkedAccounts.some((account) => account.providerId === providerId);
+  // A connected account stays removable after its provider is turned off here.
+  const providers = oauthProviders.filter(
+    ({ providerId }) => signInProviders.includes(providerId) || isLinked(providerId),
+  );
+  if (providers.length === 0) return null;
   return (
     <>
+      <Divider sx={{ mb: 2 }} />
       <AccountSectionTitle>{t("connectedAccounts")}</AccountSectionTitle>
       <List dense disablePadding>
-        {oauthProviders.map((provider) => (
+        {providers.map((provider) => (
           <ListItem key={provider.providerId}>
             <ListItemIcon sx={{ minWidth: 36 }}>
               <Box
@@ -88,11 +98,7 @@ export function ConnectedAccountsSection({ credentials }: { credentials: Credent
             </ListItemIcon>
             <ListItemText
               primary={provider.name}
-              secondary={
-                credentials.linkedAccounts.some((a) => a.providerId === provider.providerId)
-                  ? t("connected")
-                  : t("notConnected")
-              }
+              secondary={isLinked(provider.providerId) ? t("connected") : t("notConnected")}
             />
             <ProviderAction provider={provider} credentials={credentials} />
           </ListItem>

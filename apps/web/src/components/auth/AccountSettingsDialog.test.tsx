@@ -54,6 +54,7 @@ const credentials = vi.hoisted(() => ({
   deleteUser: vi.fn(),
   clearDeviceData: vi.fn(),
   generateBackupCodes: vi.fn(),
+  signInProviders: vi.fn(),
 }));
 vi.mock("@/lib/accountDeletionCleanup", () => ({
   clearPrivateDeviceData: credentials.clearDeviceData,
@@ -80,6 +81,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
     },
     getInitials: () => "AT",
     oauthProviders: [{ providerId: "openstreetmap", name: "OpenStreetMap", icon: "/osm-logo.svg" }],
+    useCapabilities: () => ({ signInProviders: credentials.signInProviders() }),
     proxyImageUrl: (url: string) => url,
   };
 });
@@ -88,6 +90,7 @@ const emailOk = { data: { success: true }, error: null };
 
 beforeEach(() => {
   for (const mock of Object.values(credentials)) mock.mockReset();
+  credentials.signInProviders.mockReturnValue(["openstreetmap"]);
   credentials.listPasskeys.mockResolvedValue({ data: [] });
   credentials.listAccounts.mockResolvedValue({ data: [] });
   credentials.add.mockResolvedValue({ data: { id: "new-key", name: "New passkey" }, error: null });
@@ -511,6 +514,18 @@ describe("AccountSettingsDialog credential actions", () => {
     });
     expect(screen.getByText("account.connected")).toBeInTheDocument();
     expect(screen.queryByText("account.accountUnlinked")).not.toBeInTheDocument();
+  });
+
+  it("offers no account this server has no client for, but lets a connected one go", async () => {
+    credentials.signInProviders.mockReturnValue([]);
+    const view = renderAccount();
+    await waitFor(() => expect(credentials.listAccounts).toHaveBeenCalled());
+    expect(screen.queryByText("account.connectedAccounts")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "account.connect" })).not.toBeInTheDocument();
+    view.unmount();
+    await seedCredentials();
+    await unlinkProvider();
+    await waitFor(() => expect(credentials.unlink).toHaveBeenCalledTimes(1));
   });
 
   it("starts the owned OAuth redirect only after a successful link response", async () => {
