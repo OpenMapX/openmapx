@@ -14,6 +14,8 @@ import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import {
   buildOjpLocationInformationRequestXml,
   decodeGtfsRtFeedToObject,
+  decodeSwissGtfsRtFeedToObject,
+  type GtfsRtFeedObject,
 } from "@openmapx/mobility-formats";
 
 const DEFAULTS = {
@@ -246,7 +248,12 @@ export function createSwissTransitClient(options: SwissClientOptions) {
     requestXml(xml, [config.ojpEndpoint, config.fallbackEndpoint], "ojp", cacheOptions);
   const requestSwissOjpFare = (xml: string, cacheOptions?: SwissRequestCacheOptions) =>
     requestXml(xml, [config.ojpFareEndpoint], "ojp-fare", cacheOptions);
-  const binaryFeed = (family: "gtfs-sa" | "gtfs-rt", endpoint: string, ttl: number) =>
+  const binaryFeed = (
+    family: "gtfs-sa" | "gtfs-rt",
+    endpoint: string,
+    ttl: number,
+    decode: (bytes: Uint8Array) => GtfsRtFeedObject,
+  ) =>
     cached(family, family, endpoint, ttl, async (signal) => {
       await consume(family, signal);
       const response = await options.http.getBytes(
@@ -258,7 +265,7 @@ export function createSwissTransitClient(options: SwissClientOptions) {
         ]),
       );
       checkStatus(response.status);
-      return decodeGtfsRtFeedToObject(response.bytes);
+      return decode(response.bytes);
     });
   return {
     config,
@@ -266,8 +273,10 @@ export function createSwissTransitClient(options: SwissClientOptions) {
     isSwissTransitConfigured,
     requestSwissOjp,
     requestSwissOjpFare,
-    fetchSwissGtfsSaFeed: () => binaryFeed("gtfs-sa", config.gtfsSaEndpoint, 60),
-    fetchSwissGtfsRtFeed: () => binaryFeed("gtfs-rt", config.gtfsRtEndpoint, 30),
+    fetchSwissGtfsSaFeed: () =>
+      binaryFeed("gtfs-sa", config.gtfsSaEndpoint, 60, decodeGtfsRtFeedToObject),
+    fetchSwissGtfsRtFeed: () =>
+      binaryFeed("gtfs-rt", config.gtfsRtEndpoint, 30, decodeSwissGtfsRtFeedToObject),
     fetchSwissSiriSxFeed: (kind: "complete" | "unplanned" = "complete") => {
       const endpoint = kind === "complete" ? config.siriSxEndpoint : config.siriSxUnplannedEndpoint;
       return cached(

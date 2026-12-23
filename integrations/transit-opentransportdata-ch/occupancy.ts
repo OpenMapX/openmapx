@@ -12,6 +12,7 @@ import {
   nestedFieldContributors,
   normalizeText,
   retainedFieldContributors,
+  SWISS_TIMEZONE,
   type SwissProviderRuntime,
   stripProviderPrefix,
   uniqueStrings,
@@ -25,7 +26,6 @@ import {
 } from "./datasets.js";
 import { extractSwissTrainNumber } from "./formation.js";
 
-const SWISS_TIMEZONE = "Europe/Zurich";
 const SWISS_DATE_TIME_FORMATTER = new Intl.DateTimeFormat("en-CA", {
   timeZone: SWISS_TIMEZONE,
   year: "numeric",

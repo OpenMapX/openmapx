@@ -10,5 +10,8 @@
     "@openmapx/mobility-core": "workspace:^",
     "@openmapx/mobility-formats": "workspace:^",
     "fflate": "^0.8.3"
+  },
+  "devDependencies": {
+    "pbf": "^5.1.2"
   }
 }

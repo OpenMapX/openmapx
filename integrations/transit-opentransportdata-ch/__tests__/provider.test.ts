@@ -4,7 +4,13 @@ import { contributorsForField } from "@openmapx/mobility-core/contributors";
 import { encodeGtfsRtFeed } from "@openmapx/mobility-formats";
 import { strToU8, zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
-import { allowQuota, memoryCache, testHttp } from "./helpers.js";
+import {
+  allowQuota,
+  encodeSwissTripUpdates,
+  memoryCache,
+  type SwissTripUpdateFixture,
+  testHttp,
+} from "./helpers.js";
 
 const SERVICE_POINTS_PAGE =
   "https://data.opentransportdata.swiss/en/dataset/service-points-actual-date";
@@ -666,32 +672,23 @@ beforeEach(() => {
       return new Response(new Uint8Array(bytes), { status: 200 });
     }
     if (url === GTFS_RT_ENDPOINT) {
-      const bytes = encodeGtfsRtFeed({
-        header: { gtfsRealtimeVersion: "2.0", timestamp: 1_739_846_400 },
-        entity: [
+      return new Response(
+        encodeSwissTripUpdates([
           {
-            id: "trip-update-1",
-            tripUpdate: {
-              trip: {
-                routeId: "IC6",
-                scheduleRelationship: 0,
-                startDate: "20250203",
-                tripId: "gtfs-trip-1",
+            originalTripId: "ojp-92-12-_-j25-1-419-TA",
+            startDate: "20250203",
+            stops: [
+              {
+                stopId: "ch:1:sloid:7000:5:10",
+                stopSequence: 1,
+                delaySeconds: 120,
+                skipped: true,
               },
-              stopTimeUpdate: [
-                {
-                  departure: { delay: 120 },
-                  stopId: "ch:1:sloid:7000:5:10",
-                  stopSequence: 1,
-                  scheduleRelationship: 1,
-                },
-              ],
-              timestamp: 1_739_846_520,
-            },
+            ],
           },
-        ],
-      });
-      return new Response(new Uint8Array(bytes), { status: 200 });
+        ]),
+        { status: 200 },
+      );
     }
     if (url === SIRI_SX_ENDPOINT || url === SIRI_SX_UNPLANNED_ENDPOINT) {
       return new Response(SIRI_SX_XML, { status: 200 });
@@ -1296,22 +1293,13 @@ it("credits retained GTFS-RT missing times but excludes a no-op update", async (
   fetchMock.mockImplementation(async (input: string | URL, init?: RequestInit) => {
     if (String(input) === GTFS_RT_ENDPOINT)
       return new Response(
-        new Uint8Array(
-          encodeGtfsRtFeed({
-            header: { gtfsRealtimeVersion: "2.0" },
-            entity: [
-              {
-                id: "noop",
-                tripUpdate: {
-                  trip: { routeId: "IC6", startDate: "20250203", tripId: "gtfs-trip-1" },
-                  stopTimeUpdate: [
-                    { departure: { delay: 120 }, stopId: "ch:1:sloid:7000:5:10", stopSequence: 1 },
-                  ],
-                },
-              },
-            ],
-          }),
-        ),
+        encodeSwissTripUpdates([
+          {
+            originalTripId: "ojp-92-12-_-j25-1-419-TA",
+            startDate: "20250203",
+            stops: [{ stopId: "ch:1:sloid:7000:5:10", stopSequence: 1, delaySeconds: 120 }],
+          },
+        ]),
       );
     if (!defaultImpl) throw new Error("missing fixture");
     return defaultImpl(input, init);
@@ -1324,6 +1312,145 @@ it("credits retained GTFS-RT missing times but excludes a no-op update", async (
   expect(unchanged.serviceInfo?.contributors?.map((r) => r.sourceId)).not.toContain(
     "opentransportdata-ch-gtfs-rt",
   );
+});
+
+describe("Swiss GTFS-RT journey matching", () => {
+  const JOURNEY = "ojp-92-12-_-j25-1-419-TA";
+  const BERN = "ch:1:sloid:7000:5:10";
+
+  /** The board without its own realtime fields, so any overlay is visible. */
+  async function departureWith(
+    updates: SwissTripUpdateFixture[],
+    stopEventXml: (xml: string) => string = (xml) => xml,
+  ) {
+    const defaultImpl = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input: string | URL, init?: RequestInit) => {
+      if (String(input) === GTFS_RT_ENDPOINT) return new Response(encodeSwissTripUpdates(updates));
+      if (
+        String(input) === OJP_ENDPOINT &&
+        String(init?.body ?? "").includes("OJPStopEventRequest")
+      )
+        return new Response(
+          stopEventXml(
+            STOP_EVENT_RESPONSE_XML.replace(/<EstimatedTime>.*?<\/EstimatedTime>/gs, ""),
+          ),
+        );
+      if (!defaultImpl) throw new Error("missing fixture");
+      return defaultImpl(input, init);
+    });
+    const provider = await loadProvider();
+    return nth(await provider.getDepartures("otdch:8507000", 30), 0);
+  }
+
+  it("ignores another journey's cancellation and delay at the same stop", async () => {
+    const departure = await departureWith([
+      {
+        originalTripId: "ch:1:sjyid:100001:2181-001",
+        startDate: "20250203",
+        stops: [{ stopId: BERN, stopSequence: 1, skipped: true }],
+      },
+      {
+        originalTripId: "ch:1:sjyid:100001:2183-001",
+        startDate: "20250203",
+        stops: [{ stopId: BERN, stopSequence: 1, delaySeconds: 180 }],
+      },
+      { startDate: "20250203", stops: [{ stopId: BERN, stopSequence: 1, delaySeconds: 240 }] },
+    ]);
+
+    expect(departure.canceled).toBeUndefined();
+    expect(departure.delaySeconds).toBeUndefined();
+    expect(departure.expectedAt).toBeUndefined();
+  });
+
+  it("ignores the same journey on another day", async () => {
+    const departure = await departureWith([
+      {
+        originalTripId: JOURNEY,
+        startDate: "20250202",
+        stops: [{ stopId: BERN, stopSequence: 1, delaySeconds: 180 }],
+      },
+    ]);
+
+    expect(departure.delaySeconds).toBeUndefined();
+  });
+
+  it("applies a delay of more than 20 minutes", async () => {
+    const departure = await departureWith([
+      {
+        originalTripId: JOURNEY,
+        startDate: "20250203",
+        stops: [{ stopId: BERN, stopSequence: 1, delaySeconds: 45 * 60 }],
+      },
+    ]);
+
+    expect(departure.delaySeconds).toBe(45 * 60);
+    expect(departure.expectedAt).toBe("2025-02-03T15:32:00.000Z");
+  });
+
+  it("applies a whole-trip cancellation that lists no stops", async () => {
+    const departure = await departureWith([
+      { originalTripId: JOURNEY, startDate: "20250203", canceled: true },
+    ]);
+
+    expect(departure.canceled).toBe(true);
+  });
+
+  it("dates the journey by its Swiss calendar day at its first stop", async () => {
+    const update = (startDate: string, delaySeconds: number): SwissTripUpdateFixture => ({
+      originalTripId: JOURNEY,
+      startDate,
+      stops: [{ stopId: BERN, stopSequence: 2, delaySeconds }],
+    });
+    // Leaves its first stop at 23:50 on 2 February and Bern at 01:30 on the 3rd, Swiss time.
+    const departure = await departureWith(
+      [update("20250203", 60), update("20250202", 300)],
+      (xml) =>
+        xml
+          .replace("2025-02-03T14:47:00Z", "2025-02-03T00:30:00Z")
+          .replace("<Order>1</Order>", "<Order>2</Order>")
+          .replace(
+            "<ThisCall>",
+            `<PreviousCall><CallAtStop>
+             <siri:StopPointRef>ch:1:sloid:7100:3:4</siri:StopPointRef>
+             <StopPointName><Text>Thun</Text></StopPointName>
+             <Order>1</Order>
+             <ServiceDeparture><TimetabledTime>2025-02-02T22:50:00Z</TimetabledTime></ServiceDeparture>
+           </CallAtStop></PreviousCall><ThisCall>`,
+          ),
+    );
+
+    expect(departure.delaySeconds).toBe(300);
+  });
+
+  it("dates a journey that starts after midnight by its Swiss day", async () => {
+    const departure = await departureWith(
+      [
+        {
+          originalTripId: JOURNEY,
+          startDate: "20250203",
+          stops: [{ stopId: BERN, stopSequence: 1, delaySeconds: 300 }],
+        },
+      ],
+      (xml) => xml.replace("2025-02-03T14:47:00Z", "2025-02-02T23:15:00Z"),
+    );
+
+    expect(departure.delaySeconds).toBe(300);
+  });
+
+  it("uses the call's own update when the journey serves the stop twice", async () => {
+    const departure = await departureWith([
+      {
+        originalTripId: JOURNEY,
+        startDate: "20250203",
+        stops: [
+          { stopId: BERN, stopSequence: 1, delaySeconds: 180 },
+          { stopId: BERN, stopSequence: 9, delaySeconds: 60 },
+        ],
+      },
+    ]);
+
+    expect(departure.delaySeconds).toBe(180);
+  });
 });
 
 it("captures secondary journey forecast fields and keeps the archive's original receipt across config changes", async () => {

@@ -14,7 +14,8 @@
     "csv-parse": "^7.0.3",
     "fast-xml-parser": "^5.11.2",
     "gbfs-typescript-types": "^1.0.15",
-    "gtfs-realtime-bindings-transit": "^1.11.0"
+    "gtfs-realtime-bindings-transit": "^1.11.0",
+    "pbf": "^5.1.2"
   },
   "devDependencies": {
     "@graphql-typed-document-node/core": "3.2.0",

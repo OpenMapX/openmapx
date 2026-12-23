@@ -17,6 +17,7 @@ import type { SwissTransitClient } from "./client.js";
 import type { SwissDatasets } from "./datasets.js";
 
 export const PROVIDER = "otdch";
+export const SWISS_TIMEZONE = "Europe/Zurich";
 const PREFIX = "otdch:";
 
 /** A route stop keeps its place in the list even when it cannot be placed on the map. */
