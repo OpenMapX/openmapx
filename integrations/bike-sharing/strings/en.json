@@ -1,6 +1,7 @@
 {
   "name": "Bike Sharing",
   "description": "Bike sharing station locations and availability",
+  "searchCategory": "Bike Sharing",
   "section": {
     "transit": "Public Transit",
     "vehicleDetails": "Vehicle Details",

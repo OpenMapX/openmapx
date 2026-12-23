@@ -28,7 +28,9 @@ const SPARSE: CurrentWeather = {
 };
 let current: CurrentWeather = FULL;
 
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", () => ({
+  useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
+}));
 vi.mock("@openmapx/core", async (original) => ({
   ...(await original<typeof import("@openmapx/core")>()),
   useCurrentWeather: () => ({

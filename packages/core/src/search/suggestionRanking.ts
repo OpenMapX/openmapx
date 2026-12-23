@@ -274,12 +274,14 @@ function bestCategoryMatch(
 export interface IntegrationSearchCategory {
   id: string;
   label: string;
+  /** `label` in the app's language. */
+  name?: string;
   iconPath?: string;
 }
 
 export interface CategoryMatchInput {
   query: string;
-  categories: readonly CategoryDefinition[];
+  categories: readonly (CategoryDefinition & { name?: string })[];
   /** Categories that integrations register for search (parking, charging…). */
   integrationCategories?: readonly IntegrationSearchCategory[];
   chipTranslations?: Readonly<Record<string, ChipTranslation>>;
@@ -346,18 +348,26 @@ export function matchCategorySuggestions({
       chipTranslations[category.id] ?? chipTranslations[category.id.replaceAll("-", "_")];
     push(
       category.id,
-      translation?.name || category.label,
+      translation?.name || category.name || category.label,
       category.iconPath,
-      bestCategoryMatch([category.label, translation?.name], translation?.terms ?? [], query),
+      bestCategoryMatch(
+        [category.label, category.name, translation?.name],
+        translation?.terms ?? [],
+        query,
+      ),
     );
   }
   for (const category of categories) {
     const translation = chipTranslations[category.id];
     push(
       category.id,
-      translation?.name || category.label,
+      translation?.name || category.name || category.label,
       category.iconPath,
-      bestCategoryMatch([category.label, translation?.name], translation?.terms ?? [], query),
+      bestCategoryMatch(
+        [category.label, category.name, translation?.name],
+        translation?.terms ?? [],
+        query,
+      ),
     );
   }
   return rows;

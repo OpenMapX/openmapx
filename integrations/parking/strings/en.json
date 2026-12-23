@@ -1,6 +1,7 @@
 {
   "name": "Parking Facilities",
   "description": "Car parks with their spaces, live occupancy and tariffs, from every enabled parking provider",
+  "searchCategory": "Parking",
   "siteFallbackName": "Car park",
   "literal": "{value}",
   "section": {

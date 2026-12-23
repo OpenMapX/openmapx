@@ -2247,6 +2247,21 @@ describe("SearchBar", () => {
     });
   });
 
+  it("nearby mode: finds a category by its name in the app's language and in English", () => {
+    useCategorySearchStore.setState({
+      anchor: { id: "p1", name: "Alexanderplatz", coordinates: [13.41, 52.52] } as unknown as Place,
+      exploreBoxOpen: false,
+    });
+    renderBar();
+    const input = screen.getByLabelText("search.ariaLabel");
+    fireEvent.focus(input);
+    for (const typed of ["names.atm", "ATMs"]) {
+      fireEvent.change(input, { target: { value: typed } });
+      expect(screen.getByRole("option", { name: /category\.names\.atms/ })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: /names\.restaurants/ })).toBeNull();
+    }
+  });
+
   it("nearby mode: lists categories, launches from a click, and cancel restores the place panel", () => {
     const anchor = {
       id: "p1",
@@ -2259,15 +2274,14 @@ describe("SearchBar", () => {
     const input = screen.getByLabelText("search.ariaLabel");
     fireEvent.focus(input);
 
-    screen.getByText("Restaurants");
+    screen.getByText("category.names.restaurants");
 
-    fireEvent.click(screen.getByText("Restaurants"));
-    // "restaurants" is the CATEGORY_DEFINITIONS id of the "Restaurants" chip.
+    fireEvent.click(screen.getByText("category.names.restaurants"));
     expect(launchExploreFromPlace).toHaveBeenCalledWith(
       fakeMap.map,
       expect.objectContaining({ name: "Alexanderplatz" }),
       "restaurants",
-      "Restaurants",
+      "category.names.restaurants",
     );
 
     fireEvent.click(screen.getByLabelText("search.cancelNearby"));

@@ -66,6 +66,7 @@ Observe these constraints:
   Leave `partial` out of a complete answer. When an answer is partial for both reasons, send `"area"`. The route never caches a partial answer, sends it with `Cache-Control: no-store` and passes `partial` to the client. The client treats it as stale at once and asks again every 5 seconds, at most three times, while the view stays put. Only for `"area"` does the list suggest zooming in.
 
 - `id` is the stable provider ID (`"fuel"`, `"ev-charging"`). Keep it aligned with the integration manifest ID and `frontend.searchCategory.id`. Listing uses the manifest ID, while search/detail resolve the provider ID.
+- `frontend.searchCategory.label` names the chip and the search category. Translate it as `searchCategory` in `strings/<locale>.json`. Other languages show the label from the manifest.
 - `attribution` is the integration-level credit list: typically derived from the manifest rather than hand-written (see [Attribution](#attribution-and-freshness)).
 - `bbox` is a `BoundingBox` object `{ south, west, north, east }` (not a tuple), re-exported from `@openmapx/core` along with the `DataSource*` result types.
 - `filters` is an open `Record<string, unknown>`: the active filter values keyed by the filter ids from `getFilters()`. There is no dedicated filter type.

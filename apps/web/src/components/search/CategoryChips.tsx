@@ -30,6 +30,7 @@ import { homeAndWork, openLabeledPlace } from "@/components/panels/saved/openLab
 import { useMap } from "@/integration-api/map/MapContext";
 import { useMeasuredMapObstruction } from "@/lib/mapObstructions";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
+import { useCategoryName, useSearchCategoryName } from "@/lib/useCategoryNames";
 import { FINE_POINTER_QUERY } from "@/lib/useFinePointer";
 import { FLOATING_CHIP_HEIGHT, floatingChipSx, floatingToolbarSx } from "./floatingChipSx";
 import { useHorizontalScrollEdges } from "./useHorizontalScrollEdges";
@@ -119,33 +120,16 @@ export function CategoryChips() {
   const { activeSource, toggleSource, setActiveSource } = useDataSourceStore();
   const { data: sourcesData } = useDataSources();
   const registry = useIntegrationRegistry();
+  const categoryName = useCategoryName();
+  const searchCategoryName = useSearchCategoryName();
+  const integrationOf = (sourceId: string) =>
+    registry.getAll().find((i) => i.frontend?.searchCategory?.id === sourceId);
   // A data source can stay out of the bar (shown elsewhere, such as in an
   // overlay) while search still finds it.
   const chipBarSources = (sourcesData?.sources ?? []).filter(
-    (source) =>
-      registry
-        .getAll()
-        .find(
-          (i) =>
-            i.frontend?.searchCategory &&
-            (i.frontend.searchCategory as { id: string }).id === source.id,
-        )?.frontend?.searchCategory?.showInChipBar !== false,
+    (source) => integrationOf(source.id)?.frontend?.searchCategory?.showInChipBar !== false,
   );
   const chips = discoveryChips(chipBarSources);
-
-  // Build icon path lookup from data source integration manifests
-  const dataSourceIcons = useCallback(
-    (sourceId: string): string | undefined => {
-      const all = registry.getAll();
-      const match = all.find(
-        (i) =>
-          i.frontend?.searchCategory &&
-          (i.frontend.searchCategory as { id: string }).id === sourceId,
-      );
-      return (match?.frontend?.searchCategory as { iconPath?: string })?.iconPath;
-    },
-    [registry],
-  );
 
   const handleSourceClick = useCallback(
     (sourceId: string, label: string, isActive: boolean) => {
@@ -307,12 +291,16 @@ export function CategoryChips() {
             if (chip.kind === "source") {
               const { source } = chip;
               const isActive = activeSource === source.id;
+              const integration = integrationOf(source.id);
+              const label = integration
+                ? searchCategoryName(integration)
+                : source.categoryChipLabel;
               return (
                 <Chip
                   key={`source:${source.id}`}
-                  icon={chipIcon(dataSourceIcons(source.id))}
-                  label={source.categoryChipLabel}
-                  onClick={() => handleSourceClick(source.id, source.categoryChipLabel, isActive)}
+                  icon={chipIcon(integration?.frontend?.searchCategory?.iconPath)}
+                  label={label}
+                  onClick={() => handleSourceClick(source.id, label, isActive)}
                   variant={isActive ? "filled" : "outlined"}
                   color={isActive ? "primary" : "default"}
                   sx={chipSx(isActive)}
@@ -321,12 +309,13 @@ export function CategoryChips() {
             }
             const { category } = chip;
             const isActive = activeCategory === category.id;
+            const label = categoryName(category.id);
             return (
               <Chip
                 key={`category:${category.id}`}
-                label={category.label}
+                label={label}
                 icon={chipIcon(category.iconPath)}
-                onClick={() => handleCategoryClick(category.id, category.label, isActive)}
+                onClick={() => handleCategoryClick(category.id, label, isActive)}
                 variant={isActive ? "filled" : "outlined"}
                 sx={chipSx(isActive)}
               />

@@ -1,6 +1,7 @@
 {
   "name": "Roller-Sharing",
   "description": "E-Scooter- und Moped-Sharing von GBFS-Feeds, Felyx und Link",
+  "searchCategory": "E-Scooter",
   "section": {
     "transit": "ÖPNV in der Nähe",
     "vehicleDetails": "Fahrzeugdetails",
