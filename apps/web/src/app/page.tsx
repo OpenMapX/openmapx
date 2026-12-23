@@ -40,6 +40,7 @@ import { MapControls } from "@/components/map/MapControls";
 import { MapFooter } from "@/components/map/MapFooter";
 import { MapLayerHost } from "@/components/map/MapLayerHost";
 import { MapPaddingSync } from "@/components/map/MapPaddingSync";
+import { MapResourceHints } from "@/components/map/MapResourceHints";
 import { MapScaleBar } from "@/components/map/MapScaleBar";
 import { MapStylePoiClickHandler } from "@/components/map/MapStylePoiClickHandler";
 import { Navigation3dController } from "@/components/map/Navigation3dController";
@@ -71,6 +72,7 @@ import { MapProvider } from "@/integration-api/map/MapContext";
 export default function HomePage() {
   return (
     <MapProvider>
+      <MapResourceHints />
       <GlobalKeybindings />
       <ElevationHoverProvider>
         <Box sx={{ position: "relative", width: "100%", height: "100dvh", overflow: "hidden" }}>

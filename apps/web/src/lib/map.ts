@@ -8,6 +8,7 @@ import {
   OPENMAPTILES_ATTRIBUTION,
   OSM_ATTRIBUTION,
 } from "./baseMapAttributions";
+import { type MapStyleVariant, openMapXStyleUrl } from "./mapStyleAssets";
 import { resolveOfflinePackageStyle } from "./offlineAreas/packageStyle";
 import { buildScriptFontFaces } from "./scriptFontFaces";
 
@@ -110,9 +111,6 @@ export function offlineMapCredits(
   return credits;
 }
 
-/** Which OpenMapX style variant to load — keyed on the resolved colour scheme. */
-export type MapStyleVariant = "light" | "dark";
-
 /**
  * Whether the deployment serves its own (OpenMapTiles) vector tiles rather than
  * a hosted provider's. Local tiles omit hosted-vector credits; OSM and
@@ -136,8 +134,7 @@ export async function loadOpenMapXStyle(
     manifest: OfflineMapPackageManifest;
   }[],
 ): Promise<Record<string, unknown>> {
-  const file = variant === "dark" ? "openmapx-dark.json" : "openmapx-streets.json";
-  const res = await fetch(`/styles/${file}`);
+  const res = await fetch(openMapXStyleUrl(variant));
   if (!res.ok) {
     throw new Error(`Failed to load OpenMapX style "${variant}": HTTP ${res.status}`);
   }
