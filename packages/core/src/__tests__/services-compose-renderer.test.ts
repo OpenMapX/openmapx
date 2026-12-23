@@ -1185,7 +1185,7 @@ describe("renderCompose", () => {
         ...communitySvc("probe", {
           consumes: [{ type: "osm-data", mountAt: "/custom_files" }],
         }),
-        extension: { id: "probe-ext", approvedGrants: ["platform-data:osm-data"] },
+        extension: { id: "probe-ext", approvedGrants: ["platform-data:osm-data" as const] },
       },
       svc("data-manager", {
         provides: ["osm-data"],
