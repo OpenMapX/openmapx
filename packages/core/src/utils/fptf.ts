@@ -4,6 +4,7 @@
  * Shared by the FPTF-based transit providers, such as the HAFAS mgate adapter,
  * to avoid duplicating departure/remark normalization logic.
  */
+import { hexColorDigits } from "@openmapx/mobility-core/hex-color";
 import { type LineName, splitLineName } from "@openmapx/mobility-core/line-name";
 import type {
   Departure,
@@ -193,7 +194,7 @@ export function normalizeFptfDeparture(d: any, prefix: string): Departure {
       shortName: lineName.name,
       longName: line.productName ?? line.name ?? "",
       mode,
-      color: line.color?.bg?.replace(/^#/, "") ?? undefined,
+      color: hexColorDigits(line.color?.bg),
     },
     headsign: d.direction ?? "",
     scheduledAt,
