@@ -101,12 +101,14 @@ async function refreshLiveReadings(
  * relative to Mean Lower Low Water (MLLW) for the station" and "Local Standard
  * Time, corrected for Daylight Saving Time when appropriate, local to the
  * requested station".
+ *
+ * `complete` is false when the curve is missing because its request failed.
  */
 async function buildTidesResponse(
   clients: UpstreamClients,
   station: NoaaStation,
   distanceKm: number,
-): Promise<TidesResponse | null> {
+): Promise<{ response: TidesResponse; complete: boolean } | null> {
   const { http, log, cache } = clients;
   const events = await fetchHighLowPredictions(http, station.id, log);
   if (!events) return null;
@@ -118,7 +120,8 @@ async function buildTidesResponse(
     ? Promise.resolve(curveCached)
     : captureCacheWriter(cache).then(async (writer) => {
         const c = await fetchTideCurve(http, station.id, log);
-        const compact = c?.map((e) => ({ time: e.time, valueFt: e.valueFt })) ?? [];
+        if (!c) return null;
+        const compact = c.map((e) => ({ time: e.time, valueFt: e.valueFt }));
         if (compact.length) {
           void writer.set(`curve:${station.id}:${todayKey()}`, compact, PREDICTIONS_CACHE_TTL);
         }
@@ -128,22 +131,25 @@ async function buildTidesResponse(
   const [curve, live] = await Promise.all([curvePromise, refreshLiveReadings(clients, station.id)]);
 
   return {
-    station: {
-      id: station.id,
-      name: station.name,
-      lat: station.lat,
-      lng: station.lng,
-      distanceKm: Number(distanceKm.toFixed(2)),
-      timezoneCorrHours: station.timezoneCorrHours,
+    complete: curve !== null,
+    response: {
+      station: {
+        id: station.id,
+        name: station.name,
+        lat: station.lat,
+        lng: station.lng,
+        distanceKm: Number(distanceKm.toFixed(2)),
+        timezoneCorrHours: station.timezoneCorrHours,
+      },
+      events,
+      curve: curve ?? [],
+      datum: "MLLW",
+      units: "english",
+      timeZone: "lst_ldt",
+      heightSource: "prediction",
+      currentLevel: live.currentLevel,
+      met: live.met,
     },
-    events,
-    curve: curve ?? [],
-    datum: "MLLW",
-    units: "english",
-    timeZone: "lst_ldt",
-    heightSource: "prediction",
-    currentLevel: live.currentLevel,
-    met: live.met,
   };
 }
 
@@ -155,9 +161,12 @@ export function setup(ctx: IntegrationContext): void {
   registerPlaceResolver("coops", async (value) => {
     const id = value.replace(/:.*/s, "").trim();
     if (!id) return null;
-    const stations = await loadStations(ctx.http, ctx.cache, ctx.log);
+    const { stations, unavailable } = await loadStations(ctx.http, ctx.cache, ctx.log);
     const station = findStationById(stations, id);
-    if (!station) return null;
+    if (!station) {
+      if (unavailable.length > 0) throw new Error("NOAA station list unavailable");
+      return null;
+    }
     const place: Place = createPlace({
       primaryScheme: "coops",
       ids: { coops: station.id },
@@ -189,9 +198,13 @@ export function setup(ctx: IntegrationContext): void {
     let distanceKm = 0;
     let coordinateEntry: { key: string; writer: CacheWriter } | null = null;
     if (stationParam) {
-      const stations = await loadStations(ctx.http, ctx.cache, ctx.log);
+      const { stations, unavailable } = await loadStations(ctx.http, ctx.cache, ctx.log);
       resolvedStation = findStationById(stations, stationParam);
       if (!resolvedStation) {
+        if (unavailable.length > 0) {
+          reply.status(502).send({ error: "Tide station catalog unavailable" });
+          return;
+        }
         reply.status(404).send({ error: "Unknown station" });
         return;
       }
@@ -223,8 +236,8 @@ export function setup(ctx: IntegrationContext): void {
       }
 
       const writer = await captureCacheWriter(ctx.cache);
-      const stations = await loadStations(ctx.http, ctx.cache, ctx.log);
-      if (stations.length === 0) {
+      const { stations, unavailable } = await loadStations(ctx.http, ctx.cache, ctx.log);
+      if (unavailable.includes("tide-predictions")) {
         reply.status(502).send({ error: "Tide station catalog unavailable" });
         return;
       }
@@ -253,15 +266,15 @@ export function setup(ctx: IntegrationContext): void {
 
     // Cache the by-coords response too so the next user at the same place
     // hits a fast Redis path.
-    if (coordinateEntry) {
+    if (coordinateEntry && result.complete) {
       await coordinateEntry.writer.set(
         coordinateEntry.key,
-        withContributors(result, captured),
+        withContributors(result.response, captured),
         PREDICTIONS_CACHE_TTL,
       );
     }
 
-    reply.header("Cache-Control", "public, max-age=3600");
-    reply.send(withContributors(result, captured));
+    reply.header("Cache-Control", result.complete ? "public, max-age=3600" : "no-store");
+    reply.send(withContributors(result.response, captured));
   });
 }

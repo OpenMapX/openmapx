@@ -30,6 +30,12 @@ export interface NoaaStation extends ContributingRecord {
   tidal?: boolean;
 }
 
+/** The merged station lists, and the lists that could not be loaded. */
+export interface NoaaStationCatalog {
+  stations: NoaaStation[];
+  unavailable: NoaaStationType[];
+}
+
 export type {
   MetObservation as MetReadings,
   TideEvent,

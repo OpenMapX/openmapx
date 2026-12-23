@@ -30,6 +30,8 @@ import {
 } from "@openmapx/integration-framework/testing";
 import { parseHarbourJsonp, setup } from "./index.js";
 
+const noaaCatalog = (stations: unknown[]) => ({ stations, unavailable: [] });
+
 describe("parseHarbourJsonp", () => {
   it("parses putHarbourMarker lines into [lng,lat] Point features with category->type", () => {
     const jsonp = [
@@ -150,16 +152,18 @@ describe("nautical routes", () => {
 
   describe("/stations", () => {
     it("preserves an explicit empty NOAA catalog receipt during normalization", async () => {
-      loadStations.mockResolvedValue([
-        {
-          id: "empty",
-          name: "Boston",
-          lat: 42,
-          lng: -71,
-          types: ["water-level"],
-          contributors: [],
-        },
-      ]);
+      loadStations.mockResolvedValue(
+        noaaCatalog([
+          {
+            id: "empty",
+            name: "Boston",
+            lat: 42,
+            lng: -71,
+            types: ["water-level"],
+            contributors: [],
+          },
+        ]),
+      );
       fetchJson.mockResolvedValue(null);
       mockFetch.mockResolvedValue({ ok: false, status: 503 } as Response);
       const { reply, result } = makeReply();
@@ -173,23 +177,25 @@ describe("nautical routes", () => {
 
     it("assembles merged GeoJSON with [lng,lat] order, primaryType ranking and capability flags", async () => {
       // NOAA loader returns a tide+water station; non-NOAA loaders return nothing.
-      loadStations.mockResolvedValue([
-        {
-          id: "8443970",
-          contributors: [{ sourceId: "noaa-co-ops", name: "Original NOAA notice" }],
-          name: "Boston",
-          lat: 42.3539,
-          lng: -71.0503,
-          types: ["tide-predictions", "water-level"],
-        },
-        {
-          id: "cur1",
-          name: "Current Station",
-          lat: 42.0,
-          lng: -71.0,
-          types: ["currents"],
-        },
-      ]);
+      loadStations.mockResolvedValue(
+        noaaCatalog([
+          {
+            id: "8443970",
+            contributors: [{ sourceId: "noaa-co-ops", name: "Original NOAA notice" }],
+            name: "Boston",
+            lat: 42.3539,
+            lng: -71.0503,
+            types: ["tide-predictions", "water-level"],
+          },
+          {
+            id: "cur1",
+            name: "Current Station",
+            lat: 42.0,
+            lng: -71.0,
+            types: ["currents"],
+          },
+        ]),
+      );
       // Non-NOAA networks all return empty (fetchJson) — kartverket uses raw fetch (stub 503).
       fetchJson.mockResolvedValue(null);
       mockFetch.mockResolvedValue({ ok: false, status: 503 } as Response);
@@ -247,10 +253,12 @@ describe("nautical routes", () => {
     });
 
     it("applies the type filter so only matching-capability stations render", async () => {
-      loadStations.mockResolvedValue([
-        { id: "tide-only", name: "T", lat: 42.0, lng: -71.0, types: ["tide-predictions"] },
-        { id: "wl-only", name: "W", lat: 42.1, lng: -71.1, types: ["water-level"] },
-      ]);
+      loadStations.mockResolvedValue(
+        noaaCatalog([
+          { id: "tide-only", name: "T", lat: 42.0, lng: -71.0, types: ["tide-predictions"] },
+          { id: "wl-only", name: "W", lat: 42.1, lng: -71.1, types: ["water-level"] },
+        ]),
+      );
       fetchJson.mockResolvedValue(null);
       mockFetch.mockResolvedValue({ ok: false, status: 503 } as Response);
 
@@ -281,7 +289,7 @@ describe("nautical routes", () => {
       ]);
       ctx = createMockIntegrationContext({ cache });
       setup(ctx);
-      loadStations.mockResolvedValue([]);
+      loadStations.mockResolvedValue(noaaCatalog([]));
       fetchJson.mockResolvedValue(null);
       mockFetch.mockResolvedValue({ ok: false, status: 503 } as Response);
 
@@ -310,9 +318,11 @@ describe("nautical routes", () => {
       });
       ctx = createMockIntegrationContext({ cache, http });
       setup(ctx);
-      loadStations.mockResolvedValue([
-        { id: "8443970", name: "Boston", lat: 42.3539, lng: -71.0503, types: ["water-level"] },
-      ]);
+      loadStations.mockResolvedValue(
+        noaaCatalog([
+          { id: "8443970", name: "Boston", lat: 42.3539, lng: -71.0503, types: ["water-level"] },
+        ]),
+      );
       fetchJson.mockImplementation(async () => ({ features: [] }));
       const query = { west: "-72", south: "41", east: "-70", north: "43" };
       const request = async () => {
@@ -406,7 +416,7 @@ describe("/harbor/:id", () => {
       allowPublicOverpass: false,
     });
     overpassQuery.mockReset();
-    loadStations.mockReset().mockResolvedValue([farStation]);
+    loadStations.mockReset().mockResolvedValue(noaaCatalog([farStation]));
     findNearestStation.mockReset().mockReturnValue(null);
   });
 
@@ -455,7 +465,7 @@ describe("/harbor/:id", () => {
   });
 
   it("does not cache surroundings while the NOAA catalog is unavailable", async () => {
-    loadStations.mockResolvedValue([]);
+    loadStations.mockResolvedValue({ stations: [], unavailable: ["tide-predictions"] });
     overpassQuery.mockResolvedValue({ elements: [] });
     const { cache, read } = harborReader();
 
@@ -480,7 +490,7 @@ describe("/harbor/:id", () => {
       allowPublicOverpass: false,
     });
     overpassQuery.mockReset();
-    loadStations.mockReset().mockResolvedValue([farStation]);
+    loadStations.mockReset().mockResolvedValue(noaaCatalog([farStation]));
     findNearestStation.mockReset().mockReturnValue(null);
     overpassQuery.mockResolvedValue({
       elements: [

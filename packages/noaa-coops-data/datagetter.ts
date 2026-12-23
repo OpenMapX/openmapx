@@ -91,6 +91,7 @@ export async function fetchHighLowPredictions(
 /**
  * Fetch a continuous tide-prediction curve for charting. 6-min interval over
  * 24 h starting yesterday-UTC (same TZ rationale as the hi/lo fetcher).
+ * Empty when the station has no curve, null when the request failed.
  */
 export async function fetchTideCurve(
   http: HttpClient,
@@ -115,7 +116,8 @@ export async function fetchTideCurve(
     log.warn(`noaa-coops: curve fetch failed for ${stationId}: ${message}`),
   );
   if (!body) return null;
-  if (body.error?.message) return null;
+  // NOAA answers a station without a curve with this message; anything else failed.
+  if (body.error?.message) return /no predictions data/i.test(body.error.message) ? [] : null;
   return (body.predictions ?? [])
     .map((p) => ({
       time: p.t,
