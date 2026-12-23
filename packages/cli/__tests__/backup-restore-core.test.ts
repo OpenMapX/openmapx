@@ -31,7 +31,11 @@ import {
 import { dropLeftoverPreviousDatabases, restoreBackup } from "../src/lib/backup-restore";
 import { PROVIDER_POLICY_BASELINE } from "../src/lib/provider-baseline";
 import { replayAndClose } from "../src/lib/restore-replay";
-import { RESTORE_VOLUMES_SCRIPT, VOLUMES_UNCHANGED_EXIT_CODE } from "../src/lib/volume-restore";
+import {
+  RESTORE_VOLUMES_SCRIPT,
+  VOLUME_RESTORE_STARTED,
+  VOLUMES_UNCHANGED_EXIT_CODE,
+} from "../src/lib/volume-restore";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
 vi.mock("@openmapx/core/storage", async (original) => {
@@ -79,6 +83,7 @@ let runningServices: string[];
 let pgRestoreFails: boolean;
 /** Exit code of the helper that replaces a service's volumes. */
 let volumeRestoreExit: number;
+let volumeRestoreOutput: string;
 let sawStoreLockDuringRun: boolean;
 let sawLeaseStoreDuringRun: boolean;
 /** What `docker info --format {{.Driver}}` prints. */
@@ -316,6 +321,7 @@ beforeEach(() => {
   runningServices = ["postgis"];
   pgRestoreFails = false;
   volumeRestoreExit = 0;
+  volumeRestoreOutput = "";
   sawStoreLockDuringRun = false;
   sawLeaseStoreDuringRun = false;
   dockerDriver = "";
@@ -374,7 +380,11 @@ beforeEach(() => {
       });
     }
     if (command === "docker" && args.includes(RESTORE_VOLUMES_SCRIPT) && volumeRestoreExit) {
-      return Promise.resolve({ exitCode: volumeRestoreExit, stdout: "", stderr: "tar: no space" });
+      return Promise.resolve({
+        exitCode: volumeRestoreExit,
+        stdout: volumeRestoreOutput,
+        stderr: "tar: no space",
+      });
     }
     if (command === "docker" && args.includes("openmapx-restore") && pgRestoreFails) {
       return Promise.resolve({ exitCode: 1, stdout: "", stderr: "pg_restore failed" });
@@ -516,14 +526,32 @@ describe("restoreBackup core", () => {
   });
 
   it.each([
-    ["restarts a service whose volumes are unchanged", VOLUMES_UNCHANGED_EXIT_CODE, ["timeline"]],
-    ["leaves a service stopped whose volumes may be half replaced", 1, []],
-  ])("%s after a failed volume restore", async (_name, exitCode, started) => {
+    [
+      "restarts a service whose volumes are unchanged",
+      VOLUMES_UNCHANGED_EXIT_CODE,
+      `${VOLUME_RESTORE_STARTED}\n`,
+      ["timeline"],
+    ],
+    ["restarts a service whose restore helper never started", 125, "", ["timeline"]],
+    [
+      "leaves a service stopped whose volumes may be half replaced",
+      1,
+      `${VOLUME_RESTORE_STARTED}\n`,
+      [],
+    ],
+    [
+      "leaves a service stopped whose restore helper was lost",
+      125,
+      `${VOLUME_RESTORE_STARTED}\n`,
+      [],
+    ],
+  ])("%s after a failed volume restore", async (_name, exitCode, output, started) => {
     writeBackup("with-volume", [tarVolume("timeline", "openmapx-files")], {
       "timeline__openmapx-files.tar.gz": "tar",
     });
     running(["timeline"]);
     volumeRestoreExit = exitCode;
+    volumeRestoreOutput = output;
     const printed: string[] = [];
     const errorSpy = vi.spyOn(console, "error").mockImplementation((line: unknown) => {
       printed.push(String(line));
@@ -1196,9 +1224,8 @@ describe("restoreBackup core", () => {
     it("counts what a volume archive unpacks to, since the old contents stay until then", async () => {
       running(["timeline"]);
       dockerDriver = "overlay2";
-      vi.mocked(measureStorage).mockResolvedValueOnce(
-        measured({ id: "docker", freeBytes: 3 * GiB + 2 ** 20 }),
-      );
+      const almostFull = measured({ id: "docker", freeBytes: 3 * GiB + 2 ** 20 });
+      vi.mocked(measureStorage).mockResolvedValueOnce(almostFull).mockResolvedValueOnce(almostFull);
       const archive = gzipSync(Buffer.alloc(3 * 2 ** 20));
       expect(archive.length).toBeLessThan(2 ** 14);
       writeBackup("with-volume", [tarVolume("timeline", "openmapx-files")], {
@@ -1219,6 +1246,45 @@ describe("restoreBackup core", () => {
         errorSpy.mockRestore();
       }
       expect(composeStops()).toEqual([]);
+    });
+
+    it("deletes the copy an interrupted restore unpacked before it refuses for lack of space", async () => {
+      running(["timeline"]);
+      dockerDriver = "overlay2";
+      vi.mocked(measureStorage)
+        .mockResolvedValueOnce(measured({ id: "docker", freeBytes: 1 * GiB }))
+        .mockResolvedValueOnce(measured({ id: "docker", freeBytes: 50 * GiB }));
+      const answer = vi.mocked(execa).getMockImplementation() as unknown as (
+        ...args: unknown[]
+      ) => Promise<unknown>;
+      vi.mocked(execa).mockImplementation(((command: string, args: string[]) =>
+        args[0] === "volume"
+          ? Promise.resolve({ exitCode: 0, stdout: "openmapx_openmapx-files\nother\n" })
+          : answer(command, args)) as never);
+      writeBackup(
+        "with-volumes",
+        [tarVolume("timeline", "openmapx-files"), tarVolume("timeline", "openmapx-imports")],
+        {
+          "timeline__openmapx-files.tar.gz": gzipSync(Buffer.alloc(2 ** 20)),
+          "timeline__openmapx-imports.tar.gz": gzipSync(Buffer.alloc(2 ** 20)),
+        },
+      );
+
+      await restoreBackup(infraDir, {
+        backupId: "with-volumes",
+        stopRunning: true,
+        leaveStopped: false,
+      });
+
+      const docker = vi.mocked(execa).mock.calls.map(([, args]) => (args ?? []) as string[]);
+      const [discard, restore, ...more] = docker.filter((args) => args[0] === "run");
+      expect(more).toEqual([]);
+      expect(restore).toContain(RESTORE_VOLUMES_SCRIPT);
+      // Mounting a volume that does not exist would create it.
+      expect(discard?.filter((arg) => arg.includes(":/"))).toEqual([
+        "openmapx_openmapx-files:/target/1",
+      ]);
+      expect(discard?.at(-1)).toContain('rm -rf "$volume/.openmapx-restore"');
     });
 
     it("names a missing extension instead of the role", async () => {

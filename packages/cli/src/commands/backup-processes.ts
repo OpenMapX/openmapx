@@ -20,6 +20,7 @@ import { BACKUP_HELPER_IMAGE_PATTERN } from "../lib/backup-helper-image";
 import { databaseClientExec } from "../lib/database-session";
 import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution-deadline";
 import { ensureHostImages } from "../lib/image-acquisition";
+import { ARCHIVE_VOLUME_SCRIPT } from "../lib/volume-restore";
 
 export interface BackupComposeContext {
   readonly composeArgs: readonly string[];
@@ -367,15 +368,12 @@ export async function tarVolumeToFile(
       "--label",
       label,
       "--entrypoint",
-      "tar",
+      "sh",
       "-v",
       `${volumeName}:/source:ro`,
       options.helperImage,
-      "-czf",
-      "-",
-      "-C",
-      "/source",
-      ".",
+      "-c",
+      ARCHIVE_VOLUME_SCRIPT,
     ],
     {
       ...processOptions,

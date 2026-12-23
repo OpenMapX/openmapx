@@ -55,6 +55,7 @@ import {
 } from "./restore-replay";
 import { hasMigrationsNewerThan } from "./rollback";
 import {
+  discardUnpackedArchives,
   restoreServiceVolumes,
   unpackedArchiveBytes,
   VolumesNotWholeError,
@@ -286,12 +287,10 @@ async function measureDockerFilesystem(infraDir: string): Promise<FilesystemStat
   return undefined;
 }
 
-/** Refuses a restore that would leave the Docker filesystem critically full. */
-function assertRoomToRestore(docker: FilesystemStatus, needed: number): void {
-  if (storageLevel({ ...docker, freeBytes: Math.max(0, docker.freeBytes - needed) }) === "critical")
-    throw new Error(
-      `Not enough free space to restore: ${formatBytes(docker.freeBytes)} free on the Docker filesystem, about ${formatBytes(needed)} needed`,
-    );
+/** Whether a restore that needs so much would not leave the Docker filesystem critically full. */
+function hasRoomToRestore(docker: FilesystemStatus, needed: number): boolean {
+  const freeBytes = Math.max(0, docker.freeBytes - needed);
+  return storageLevel({ ...docker, freeBytes }) !== "critical";
 }
 
 /**
@@ -561,19 +560,31 @@ export async function restoreBackup(
     requiredRevertBackup: input.resumingRevert ? coreServices.requiredRevertBackup(infraDir) : null,
   };
   validateRestoreDataProtection(pre.manifest, protection);
-  const docker = await measureDockerFilesystem(infraDir);
+  let docker = await measureDockerFilesystem(infraDir);
   if (!docker) log.warn(UNMEASURED_DOCKER_MESSAGE);
+  // Resolved only when a volume archive is restored, before anything is stopped.
+  const helperImage = pre.targets.some((service) => service.volumes.length > 0)
+    ? await resolveBackupHelperImage(infraDir)
+    : undefined;
   // Each restored database is held twice until its swap, estimated as three times its dump.
   let neededBytes =
     3 *
     pre.targets
       .flatMap((target) => target.databases)
       .reduce((total, dump) => total + dump.sizeBytes, 0);
-  if (docker) assertRoomToRestore(docker, neededBytes);
-  // Resolved only when a volume archive is restored, before anything is stopped.
-  const helperImage = pre.targets.some((service) => service.volumes.length > 0)
-    ? await resolveBackupHelperImage(infraDir)
-    : undefined;
+  const assertRoom = async (): Promise<void> => {
+    if (!docker || hasRoomToRestore(docker, neededBytes)) return;
+    if (helperImage !== undefined) {
+      const volumes = pre.targets.flatMap((target) => target.volumes);
+      await discardUnpackedArchives(volumes, helperImage);
+      docker = (await measureDockerFilesystem(infraDir)) ?? docker;
+      if (hasRoomToRestore(docker, neededBytes)) return;
+    }
+    throw new Error(
+      `Not enough free space to restore: ${formatBytes(docker.freeBytes)} free on the Docker filesystem, about ${formatBytes(neededBytes)} needed`,
+    );
+  };
+  await assertRoom();
 
   const ctx = ctxFromRepo(rootDir);
   const running = await listRunningServices(ctx);
@@ -627,7 +638,7 @@ export async function restoreBackup(
         verified.add(component.file);
       }
     }
-    if (docker) assertRoomToRestore(docker, neededBytes);
+    await assertRoom();
     // A full restore has checked the files it restores; the rest are checked
     // too, so the whole backup's integrity can be recorded. The kit and the
     // extension state are not restored here, so a problem there is reported
