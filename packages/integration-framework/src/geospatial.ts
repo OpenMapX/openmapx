@@ -122,28 +122,30 @@ export function parseWgs84PointList(value: unknown, limits: PointListLimits): Wg
 }
 
 function wrapLongitude(value: number): number {
+  if (Math.abs(value) <= 180) return value;
   const wrapped = ((((value + 180) % 360) + 360) % 360) - 180;
   // Keep +180 for an eastern edge that sits exactly on the antimeridian.
   return wrapped === -180 && value > 0 ? 180 : wrapped;
 }
 
 /**
- * Viewport-driven boxes (raw `map.getBounds()`) legitimately exceed the
- * request-cost limits at low zoom, carry world-copy longitudes outside ±180,
- * or cross the antimeridian. Clamp them into a valid, bounded box around the
- * viewport centre instead of rejecting the request; only non-finite input is
- * an error.
+ * One ordered WGS84 box for a raw `map.getBounds()`, which can carry world-copy
+ * longitudes outside ±180 or cross the antimeridian. A west edge greater than
+ * the east one is such a crossing, so a caller that limits the span must limit
+ * the span of this box: the difference of the raw edges is negative there.
  */
-export function clampViewportBoundingBox(
-  values: { west: unknown; south: unknown; east: unknown; north: unknown },
-  limits: BoundingBoxLimits,
-): Wgs84BoundingBox | null {
+export function normalizeViewportBoundingBox(values: {
+  west?: unknown;
+  south?: unknown;
+  east?: unknown;
+  north?: unknown;
+}): Wgs84BoundingBox | null {
   const bounds = parseViewportBounds(values);
   if (!bounds) return null;
   const [rawWest, rawSouth, rawEast, rawNorth] = bounds;
 
-  let south = Math.max(-90, Math.min(rawSouth, rawNorth));
-  let north = Math.min(90, Math.max(rawSouth, rawNorth));
+  const south = Math.max(-90, Math.min(rawSouth, rawNorth));
+  const north = Math.min(90, Math.max(rawSouth, rawNorth));
   let west: number;
   let east: number;
   if (rawEast - rawWest >= 360) {
@@ -161,6 +163,22 @@ export function clampViewportBoundingBox(
       else west = -180;
     }
   }
+  if (east <= west || north <= south) return null;
+  return [west, south, east, north];
+}
+
+/**
+ * Viewport-driven boxes legitimately exceed the request-cost limits at low
+ * zoom. Clamp them into a valid, bounded box around the viewport centre instead
+ * of rejecting the request; only non-finite or empty input is an error.
+ */
+export function clampViewportBoundingBox(
+  values: { west: unknown; south: unknown; east: unknown; north: unknown },
+  limits: BoundingBoxLimits,
+): Wgs84BoundingBox | null {
+  const viewport = normalizeViewportBoundingBox(values);
+  if (!viewport) return null;
+  let [west, south, east, north] = viewport;
 
   const centreLng = (west + east) / 2;
   const centreLat = (south + north) / 2;
@@ -175,6 +193,5 @@ export function clampViewportBoundingBox(
   east = Math.min(180, centreLng + lngSpan / 2);
   south = Math.max(-90, centreLat - latSpan / 2);
   north = Math.min(90, centreLat + latSpan / 2);
-  if (east - west <= 0 || north - south <= 0) return null;
   return [west, south, east, north];
 }

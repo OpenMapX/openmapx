@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   clampViewportBoundingBox,
   coverageOverlaps,
+  normalizeViewportBoundingBox,
   parsePositiveRadius,
   parseViewportBounds,
   parseWgs84BoundingBox,
@@ -138,6 +139,33 @@ describe("clampViewportBoundingBox", () => {
 
   it("rejects non-finite input only", () => {
     expect(clampViewportBoundingBox({ west: "x", south: 1, east: 2, north: 3 }, limits)).toBeNull();
+  });
+});
+
+describe("normalizeViewportBoundingBox", () => {
+  it("returns an ordered WGS84 viewport exactly as given", () => {
+    expect(
+      normalizeViewportBoundingBox({ west: "6.07", south: "50.769", east: "6.098", north: 50.786 }),
+    ).toEqual([6.07, 50.769, 6.098, 50.786]);
+  });
+
+  it("gives a reversed box the extent it really covers", () => {
+    const box = normalizeViewportBoundingBox({ west: 5, south: 1, east: 4.9, north: 0 });
+    expect(box).toEqual([-180, 0, 4.9, 1]);
+  });
+
+  it("shifts a world copy back and keeps the whole world", () => {
+    const copy = normalizeViewportBoundingBox({ west: 366, south: 50, east: 367, north: 51 });
+    expect(copy?.map((edge) => Math.round(edge))).toEqual([6, 50, 7, 51]);
+    expect(normalizeViewportBoundingBox({ west: -540, south: -95, east: 540, north: 95 })).toEqual([
+      -180, -90, 180, 90,
+    ]);
+  });
+
+  it("rejects a missing edge and an empty box", () => {
+    expect(normalizeViewportBoundingBox({ west: 5, south: 1, east: 6 })).toBeNull();
+    expect(normalizeViewportBoundingBox({ west: 5, south: 1, east: 5, north: 2 })).toBeNull();
+    expect(normalizeViewportBoundingBox({ west: 5, south: 2, east: 6, north: 2 })).toBeNull();
   });
 });
 
