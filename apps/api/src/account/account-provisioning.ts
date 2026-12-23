@@ -10,7 +10,7 @@ import {
   assistedAccountVerifySchema,
   provisionAccountSchema,
 } from "@openmapx/core/api-contracts";
-import { and, desc, eq, inArray, like, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { auth, withAuthOperation } from "../auth";
 import type { AccountAction } from "../db/account-provisioning-schema";
 import { accountActionReceipt, accountMailOutbox, session, user, verification } from "../db/schema";
@@ -21,6 +21,7 @@ import { accountActionDigest, supersedeQueuedPasswordSetup } from "./account-mai
 import { type AccountRole, changeAccountRole, withAccountMutation } from "./account-mutations";
 import { withAccountRecoveryProof } from "./account-recovery-context";
 import { type AuthDatabase, currentAuthDatabase } from "./auth-database";
+import { passwordLinksOf } from "./verification-secrets";
 export interface AccountActor {
   id: string;
   sessionId: string;
@@ -249,11 +250,7 @@ async function issueAccountMail(
 ) {
   const origin = configuredTrustedWebOrigins()[0];
   if (kind === "password_setup") {
-    await tx
-      .delete(verification)
-      .where(
-        and(eq(verification.value, subject.id), like(verification.identifier, "reset-password:%")),
-      );
+    await tx.delete(verification).where(passwordLinksOf(subject.id));
     await supersedeQueuedPasswordSetup(subject.id, tx);
   }
   await captureAccountMail(
@@ -392,14 +389,7 @@ export async function assistedAccountAction(
               body: { userId: subject.id, newPassword: passwordBody.password },
             });
             await tx.delete(session).where(eq(session.userId, subject.id));
-            await tx
-              .delete(verification)
-              .where(
-                and(
-                  eq(verification.value, subject.id),
-                  like(verification.identifier, "reset-password:%"),
-                ),
-              );
+            await tx.delete(verification).where(passwordLinksOf(subject.id));
           } else {
             if (input.action !== "password_reset" && !subject.emailVerified)
               await issueAccountMail(tx, key, subject, "email_verification");

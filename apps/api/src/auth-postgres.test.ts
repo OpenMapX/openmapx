@@ -384,6 +384,19 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     await expect(auth.api.signInEmailOTP({ body: { email, otp: signInCode } })).rejects.toThrow();
     expect(await sessions(userId)).toHaveLength(0);
 
+    // Neither unused code route tells a guesser whether a code is right.
+    const resetCode = await auth.api.createVerificationOTP({
+      body: { email, type: "forget-password" },
+    });
+    for (const [path, body] of [
+      [
+        "/api/auth/email-otp/check-verification-otp",
+        { email, type: "forget-password", otp: resetCode },
+      ],
+      ["/api/auth/forget-password/email-otp", { email }],
+    ] as const)
+      expect((await request(path, body)).statusCode, path).toBe(404);
+
     const verificationCode = await auth.api.createVerificationOTP({
       body: { email, type: "email-verification" },
     });

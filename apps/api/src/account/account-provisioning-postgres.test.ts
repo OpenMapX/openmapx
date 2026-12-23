@@ -494,11 +494,14 @@ dbDescribe("audited account provisioning and assisted recovery", () => {
   it("refuses an actually expired setup token without changing the credential", async () => {
     const { target, token } = await issuedSetup(),
       { verification } = await import("../db/schema"),
+      { passwordLinksOf } = await import("./verification-secrets"),
       before = await fixture.db.select().from(account).where(eq(account.userId, target.userId));
-    await fixture.db
+    const expired = await fixture.db
       .update(verification)
       .set({ expiresAt: new Date(Date.now() - 1000) })
-      .where(eq(verification.identifier, `reset-password:${token}`));
+      .where(passwordLinksOf(target.userId))
+      .returning();
+    expect(expired).toHaveLength(1);
     await expect(
       auth.api.resetPassword({ body: { token, newPassword: "synthetic-expired-reset-password" } }),
     ).rejects.toThrow();

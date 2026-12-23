@@ -23,6 +23,7 @@ import {
 } from "./account/credential-change-policy";
 import { applyPasswordVerificationPolicy } from "./account/password-verification-policy";
 import { shareGenericOAuthProviders } from "./account/shared-oauth-providers";
+import { emailCodeOptions, verificationIdentifierStorage } from "./account/verification-secrets";
 import { schemaIndexes } from "./auth/schema-indexes-plugin";
 import { AUTH_CLIENT_ADDRESS_HEADER } from "./auth-client-address";
 import {
@@ -267,6 +268,7 @@ function createPolicyAuth(
       // see `providerAvatarSync` and `OsmAccountService`.
       encryptOAuthTokens: true,
     },
+    verification: { storeIdentifier: verificationIdentifierStorage },
     session: {
       expiresIn: policy.sessionDurationHours * 3600,
       disableSessionRefresh: true,
@@ -433,6 +435,7 @@ function createPolicyAuth(
       // Auth also refuses to enroll emailed codes as a second factor.
       twoFactor({ issuer: "OpenMapX" }),
       emailOTP({
+        ...emailCodeOptions(secret),
         async sendVerificationOTP({ email, otp, type }) {
           const mail = emailOtpEmail(otp, type);
           // Email OTP can be sent during account changes before a user row is
