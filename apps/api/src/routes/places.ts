@@ -1,5 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { lookupByCoords, lookupByNameAndCoords } from "@integrations/geocoding/place-lookup";
+import {
+  lookupByCoords,
+  lookupByNameAndCoords,
+  placeIndexVersion,
+} from "@integrations/geocoding/place-lookup";
 import { projectPhotos } from "@integrations/photos/media";
 import { disallowedPhotoIntegrationIds } from "@integrations/photos/orchestrator";
 import {
@@ -174,7 +178,24 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
         const onIncomplete = () => {
           complete = false;
         };
+        const ttlFor = () => (complete ? TTL.places.detail : TTL.places.incompleteDetail);
         const cached: typeof withCache = local ? (_key, _ttl, load) => load() : withCache;
+        // What other sources add belongs to the place exactly as this version of
+        // the local index has it. It is kept, or every view and every refresh of
+        // an open place would ask Wikimedia and the others again.
+        const enrich = (place: Place, signal: AbortSignal) => {
+          const load = () =>
+            enrichPlace(place, placeRequest.identity.lang ?? undefined, signal, onIncomplete);
+          const index = placeIndexVersion(place);
+          // A boundary can change with the index while the place reads the same.
+          if (!local || (!index && place.osmTags?.boundary)) return load();
+          return withCache(
+            hashKey("cache:place-enrichment", { request: cacheKey, place, index }),
+            TTL.places.detail,
+            load,
+            { ttlFor },
+          );
+        };
         const resolveAndEnrich = (signal: AbortSignal) =>
           cached(
             cacheKey,
@@ -204,27 +225,20 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
                     };
                     throw err;
                   }
-                  return enrichPlace(
-                    resolved,
-                    placeRequest.identity.lang ?? undefined,
-                    signal,
-                    onIncomplete,
-                  );
+                  return enrich(resolved, signal);
                 }
                 // The optional search provider may be disabled. An ambient
                 // publication still owns its GERS identity; never snap that record
                 // to a neighboring OSM object through coordinate fallback.
                 if (published) {
-                  return enrichPlace(
+                  return enrich(
                     categoryPlaceToPlace(
                       ambientPlaceToCategoryPlace(
                         published.place,
                         placeRequest.identity.lang ?? "en",
                       ),
                     ),
-                    placeRequest.identity.lang ?? undefined,
                     signal,
-                    onIncomplete,
                   );
                 }
                 // No resolver registered for this scheme. The coord-fallback
@@ -294,16 +308,9 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
                 throw err;
               }
 
-              return enrichPlace(
-                place,
-                placeRequest.identity.lang ?? undefined,
-                signal,
-                onIncomplete,
-              );
+              return enrich(place, signal);
             },
-            {
-              ttlFor: () => (complete ? TTL.places.detail : TTL.places.incompleteDetail),
-            },
+            { ttlFor },
           );
         // Cached details never enter the queue. A miss is admitted against the
         // global and per-network budget, and equal requests share one execution.

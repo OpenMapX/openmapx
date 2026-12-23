@@ -43,6 +43,7 @@ const mockLookupByNameAndCoords = vi.fn();
 const mockLookupByOsmFilters = vi.fn();
 const mockLookupAddressByCoords = vi.fn();
 const mockFetchOsmBoundary = vi.fn();
+const mockPlaceIndexVersion = vi.fn();
 
 vi.mock("../../../../../integrations/geocoding/place-lookup.js", () => ({
   lookupByOsmRef: mockLookupByOsmRef,
@@ -51,6 +52,13 @@ vi.mock("../../../../../integrations/geocoding/place-lookup.js", () => ({
   lookupByOsmFilters: mockLookupByOsmFilters,
   lookupAddressByCoords: mockLookupAddressByCoords,
   fetchOsmBoundary: mockFetchOsmBoundary,
+  placeIndexVersion: mockPlaceIndexVersion,
+}));
+
+const localIndex = vi.hoisted(() => ({ active: false }));
+vi.mock("@openmapx/integration-framework", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  isGeorsActive: () => localIndex.active,
 }));
 
 // Mock knowledge service
@@ -121,7 +129,9 @@ vi.mock("../../services/review-links.js", () => ({
 
 // Mock cache
 
-const mockWithCache = vi.fn((_key: string, _ttl: number, fn: () => unknown) => fn());
+const mockWithCache = vi.fn(
+  (_key: string, _ttl: number, fn: () => unknown, _options?: { ttlFor?: () => number }) => fn(),
+);
 const mockHashKey = vi.fn((prefix: string, data: unknown) => `${prefix}:${JSON.stringify(data)}`);
 const mockCacheGet = vi.fn().mockResolvedValue(null);
 vi.mock("../../utils/cache.js", () => ({
@@ -1055,6 +1065,53 @@ describe("GET /places/:id", () => {
       await app.inject({ method: "GET", url });
       expect(keysFor("cache:place-v4-photo-metadata")[2]).toBe(gated);
     });
+  });
+
+  it("reads a local place again but asks other sources only once for the same one", async () => {
+    const stored = new Map<string, unknown>();
+    const lifetimes: number[] = [];
+    mockWithCache.mockImplementation(async (key, ttl, load, options) => {
+      if (stored.has(key)) return stored.get(key);
+      const value = await load();
+      stored.set(key, value);
+      lifetimes.push(options?.ttlFor?.() ?? ttl);
+      return value;
+    });
+    mockGetPlaceKnowledge.mockResolvedValue({ description: "Triumphal arch" });
+    mockBuildReviewLinks.mockReturnValue([]);
+    mockLookupByOsmRef.mockResolvedValue(MOCK_PLACE);
+    mockPlaceIndexVersion.mockReturnValue("monday");
+    localIndex.active = true;
+    const open = async (lang = "de") => {
+      const url = `/places/${encodeURIComponent("osm:node/12345")}?lang=${lang}`;
+      const response = await app.inject({ method: "GET", url });
+      expect(response.json()).toMatchObject({ description: "Triumphal arch" });
+      return [mockLookupByOsmRef, mockGetPlaceKnowledge].map((mock) => mock.mock.calls.length);
+    };
+    try {
+      expect(await open()).toEqual([1, 1]);
+      expect(await open()).toEqual([2, 1]);
+      expect(await open("en")).toEqual([3, 2]);
+      // An import can change the place itself, or only what surrounds it.
+      mockLookupByOsmRef.mockResolvedValue({ ...MOCK_PLACE, name: "Renamed" });
+      expect(await open()).toEqual([4, 3]);
+      mockPlaceIndexVersion.mockReturnValue("tuesday");
+      mockGetPlaceKnowledge.mockImplementationOnce(async (_place, _lang, options) => {
+        options.onError(new Error("busy"));
+        return { description: "Triumphal arch" };
+      });
+      expect(await open()).toEqual([5, 4]);
+      expect(lifetimes).toEqual([86400, 86400, 86400, 300]);
+      // Without a version nothing tells a new boundary from the old one.
+      mockPlaceIndexVersion.mockReturnValue(undefined);
+      const osmTags = { boundary: "administrative" };
+      mockLookupByOsmRef.mockResolvedValue({ ...MOCK_PLACE, osmTags });
+      expect(await open()).toEqual([6, 5]);
+      expect(await open()).toEqual([7, 6]);
+    } finally {
+      localIndex.active = false;
+      mockWithCache.mockImplementation((_key, _ttl, load) => load());
+    }
   });
 
   it("recomputes a reused cached schedule and keeps only its field check date", async () => {
