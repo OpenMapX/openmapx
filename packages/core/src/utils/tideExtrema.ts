@@ -16,81 +16,114 @@ export interface TideExtremaOptions {
   relativeDelta?: number;
 }
 
-function median(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = sorted.length >> 1;
-  const middle = sorted[mid];
-  if (middle === undefined) return Number.NaN;
-  return sorted.length % 2 ? middle : ((sorted[mid - 1] ?? middle) + middle) / 2;
+export interface DespikeOptions {
+  /** How far a reading may lie off the curve, in the samples' own units. */
+  maxDeviation: number;
+  /**
+   * How far the curve itself may bend away from a straight line, in the samples'
+   * own units per hour². A tide ranging 8 m needs 0.5 m.
+   */
+  maxBend: number;
+  /** The most readings in a row that may be spikes. Default 5. */
+  maxRun?: number;
 }
 
-interface TimedValue {
+interface Reading {
+  sample: TideSample;
+  /** Hours. */
   at: number;
   value: number;
 }
 
-/**
- * Whether a sample lies within `maxDeviation` of the straight line through two
- * others, in time.
- */
-function onLine(
-  sample: TimedValue,
-  [from, to]: readonly [TimedValue, TimedValue],
-  maxDeviation: number,
+/** Readings that form a curve, linked from the last one back. */
+interface Chain {
+  reading: Reading;
+  /** The readings in it, less `maxRun` for each break in the curve. */
+  score: number;
+  previous?: Chain;
+  /** The curve breaks before this reading. */
+  startsCurve: boolean;
+}
+
+/** Whether a reading lies on the curve through two others, which bends more the further apart they are. */
+function onCurve(
+  { at, value }: Reading,
+  from: Reading,
+  to: Reading,
+  { maxDeviation, maxBend }: DespikeOptions,
 ): boolean {
   const slope = (to.value - from.value) / (to.at - from.at);
-  return Math.abs(from.value + slope * (sample.at - from.at) - sample.value) <= maxDeviation;
+  const expected = from.value + slope * (at - from.at);
+  const bend = maxBend * Math.abs((at - from.at) * (at - to.at));
+  return Math.abs(value - expected) <= maxDeviation + bend;
+}
+
+function better(a: Chain | undefined, b: Chain): Chain {
+  return a && a.score >= b.score ? a : b;
 }
 
 /**
- * Drop spike/sentinel outliers from a gauge series. A sample near the median of
- * its ±`window` neighbours (within `maxDeviation`, in the samples' own units)
- * is good. The tide itself moves away from that median where the neighbours are
- * one-sided (at both ends and beside a gap) and where readings are far apart,
- * so any other sample gets a second look: it is good as well when it continues
- * the good samples beside it. What is left jumped off the curve: a sensor
- * glitch such as IOC's `-1.0` sentinel. One such outlier wrecks both the
- * range/threshold and the extrema, so run this before {@link findTideExtrema}
- * and before plotting the curve.
+ * Drop spike/sentinel outliers from a gauge series, such as IOC's `-1.0`. One
+ * such outlier wrecks both the range/threshold and the extrema, so run this
+ * before {@link findTideExtrema} and before plotting the curve.
+ *
+ * What stays is the largest set of readings that forms a curve, where each lies
+ * between the two beside it. Judging the set and not each reading by its
+ * neighbours keeps a steep or coarsely sampled tide whole, the readings at both
+ * ends and beside a gap included. A curve may break and go on elsewhere, after
+ * the gauge was moved say, when more than `maxRun` readings follow there.
  */
-export function despikeSeries(
-  samples: TideSample[],
-  maxDeviation: number,
-  window = 5,
-): TideSample[] {
-  if (samples.length <= window * 2) return samples;
-  const times = samples.map((sample) => Date.parse(sample.time));
-  // A series without parseable times counts as evenly spaced.
-  const at = times.every(Number.isFinite) ? times : samples.map((_, i) => i);
-  const series = samples.map(({ value }, i): TimedValue => ({ value, at: at[i] ?? i }));
-  const good = series.map(({ value }, i) => {
-    const neighbours = series.slice(Math.max(0, i - window), i + window + 1);
-    return Math.abs(value - median(neighbours.map((sample) => sample.value))) <= maxDeviation;
-  });
+export function despikeSeries(samples: TideSample[], options: DespikeOptions): TideSample[] {
+  const { maxRun = 5 } = options;
+  if (samples.length <= maxRun * 2) return samples;
+  const times = samples.map((sample) => Date.parse(sample.time) / 3_600_000);
+  // A series without parseable times counts as read every minute.
+  const timed = times.every(Number.isFinite);
+  const readings = samples.map(
+    (sample, i): Reading => ({
+      sample,
+      value: sample.value,
+      at: timed ? (times[i] ?? 0) : i / 60,
+    }),
+  );
 
-  const continues = (sample: TimedValue, i: number): boolean => {
-    const goodBetween = (from: number, to: number) =>
-      series.slice(from, to).filter((_, offset) => good[from + offset]);
-    const [before, beforeThat] = goodBetween(Math.max(0, i - window), i).reverse();
-    const [after, afterThat] = goodBetween(i + 1, i + 1 + window);
-    return (
-      (before && after && onLine(sample, [before, after], maxDeviation)) ||
-      (before && beforeThat && onLine(sample, [beforeThat, before], maxDeviation)) ||
-      (after && afterThat && onLine(sample, [after, afterThat], maxDeviation)) ||
-      false
-    );
-  };
-  // Each sample found good can vouch for the next one.
-  let found = true;
-  while (found) {
-    found = false;
-    for (const [i, sample] of series.entries()) {
-      if (good[i] || !continues(sample, i)) continue;
-      good[i] = true;
-      found = true;
+  let best: Chain | undefined;
+  // The best chains ending in each of the last readings, the newest reading first.
+  const recent: Chain[][] = [];
+  for (const reading of readings) {
+    const resumed = best && best.score > maxRun ? best : undefined;
+    const ending: Chain[] = [
+      {
+        reading,
+        score: 1 + (resumed ? resumed.score - maxRun : 0),
+        previous: resumed,
+        startsCurve: true,
+      },
+    ];
+    for (const chains of recent) {
+      let longest: Chain | undefined;
+      for (const chain of chains) {
+        const { previous, startsCurve } = chain;
+        if (startsCurve || !previous || onCurve(chain.reading, previous.reading, reading, options))
+          longest = better(longest, chain);
+      }
+      if (longest)
+        ending.push({ reading, score: longest.score + 1, previous: longest, startsCurve: false });
     }
+    best = ending.reduce(better, best);
+    recent.unshift(ending);
+    recent.length = Math.min(recent.length, maxRun + 1);
   }
-  return samples.filter((_, i) => good[i]);
+
+  const kept: Reading[] = [];
+  for (let chain = best; chain; chain = chain.previous) kept.unshift(chain.reading);
+  // Nothing lies beyond the first and the last reading, so they have to continue the curve.
+  const [first, second, third] = kept;
+  if (first && second && third && !onCurve(first, second, third, options)) kept.shift();
+  const [last, beforeLast, beforeThat] = kept.slice(-3).reverse();
+  if (last && beforeLast && beforeThat && !onCurve(last, beforeThat, beforeLast, options))
+    kept.pop();
+  return kept.map((reading) => reading.sample);
 }
 
 /**

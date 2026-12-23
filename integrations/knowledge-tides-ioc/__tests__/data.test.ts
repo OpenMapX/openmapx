@@ -141,16 +141,25 @@ describe("fetchObservations", () => {
 });
 
 describe("dropSpikes", () => {
-  /** 24 hours of a semidiurnal tide with a range of 3.5 m. */
-  const tide = (stepMinutes: number) =>
+  /** 24 hours of a semidiurnal tide with a range of 3.5 m, starting some hours into it. */
+  const tide = (stepMinutes: number, { start = 0, range = 3.5 } = {}) =>
     Array.from({ length: (24 * 60) / stepMinutes + 1 }, (_, i) => ({
       time: new Date(Date.UTC(2026, 4, 17, 0, i * stepMinutes)).toISOString(),
-      value: 1.75 * Math.sin((2 * Math.PI * i * stepMinutes) / 60 / 12.42),
+      value: (range / 2) * Math.sin((2 * Math.PI * (start + (i * stepMinutes) / 60)) / 12.42),
     }));
+  const PHASES = Array.from({ length: 25 }, (_, i) => i / 2);
 
-  it.each([1, 15, 60])("keeps the whole tide of a gauge that reports every %i minutes", (step) => {
-    expect(dropSpikes(tide(step))).toEqual(tide(step));
-  });
+  it.each([1, 15, 30, 60])(
+    "keeps the whole tide of a gauge that reports every %i minutes",
+    (step) => {
+      for (const start of PHASES) {
+        for (const range of [1, 3.5, 6]) {
+          const readings = tide(step, { start, range });
+          expect(dropSpikes(readings)).toEqual(readings);
+        }
+      }
+    },
+  );
 
   it.each([1, 15, 60])("drops a sentinel from readings every %i minutes", (step) => {
     const readings = tide(step);

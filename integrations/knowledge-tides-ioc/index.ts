@@ -182,21 +182,13 @@ export function deriveExtrema(curve: Array<{ time: string; value: number }>): Ti
 /**
  * IOC raw gauge data carries occasional spikes / sentinels (e.g. an exact
  * -1.0 m glitch). They go before plotting or deriving extrema, since one
- * outlier corrupts the range, threshold and event list.
- *
- * Between readings minutes apart, 0.25 m off the curve is a glitch. Some
- * gauges report only every hour, and over that time the curve of a large tide
- * itself bends by about as much again, growing with the square of the time.
+ * outlier corrupts the range, threshold and event list. Some gauges report
+ * only every hour, and over that time the curve of a large tide itself bends.
  */
 export function dropSpikes(
   curve: Array<{ time: string; value: number }>,
 ): Array<{ time: string; value: number }> {
-  const intervals = curve
-    .slice(1)
-    .map((p, i) => Date.parse(p.time) - Date.parse(curve[i]?.time ?? ""))
-    .sort((a, b) => a - b);
-  const hours = (intervals[intervals.length >> 1] ?? 0) / 3_600_000;
-  return despikeSeries(curve, 0.25 + 0.5 * (Number.isFinite(hours) ? hours : 0) ** 2);
+  return despikeSeries(curve, { maxDeviation: 0.25, maxBend: 0.5 });
 }
 
 async function buildTidesResponse(

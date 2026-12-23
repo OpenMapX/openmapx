@@ -129,11 +129,11 @@ async function buildTidesResponse(
   const obs = await fetchMeasurements(station.uuid);
   if (obs.length === 0) return null;
 
-  // Drop spike/sentinel outliers (>25 cm from the local median) before plotting
+  // Drop spike/sentinel outliers (>25 cm off the curve) before plotting
   // or deriving extrema — one bad reading corrupts the range, threshold and events.
   const curveRaw = despikeSeries(
     obs.map((p) => ({ time: reformatPegelTime(p.timestamp), value: p.value })),
-    25,
+    { maxDeviation: 25, maxBend: 50 },
   ).map((p) => ({ time: p.time, valueCm: p.value }));
   const curve = curveRaw.map((p) => ({
     time: p.time,
