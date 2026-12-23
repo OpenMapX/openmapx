@@ -23,6 +23,7 @@ import {
   scalarQueries,
   snapshotContributors,
 } from "@openmapx/integration-framework";
+import { projectPhotos } from "@openmapx/integration-photos/media";
 import { getChipTranslations, suggestPresets } from "@openmapx/presets";
 import { createPoiSearchOrchestrator, type PoiSearchResponse } from "./orchestrator.js";
 
@@ -424,8 +425,11 @@ export function setup(ctx: HostIntegrationContext): void {
         (value) => isDisplayablePhoto(value),
       );
       if (!isDisplayablePhoto(result as PlacePhoto)) throw new Error("Incomplete cached logo");
-      reply.header("Cache-Control", "public, max-age=86400");
-      reply.send(result);
+      // The image proxy serves a logo only through a short-lived reference.
+      const [logo] = projectPhotos([result as PlacePhoto], "poi-search");
+      if (!logo) throw new Error("Logo display not permitted");
+      reply.header("Cache-Control", "private, no-store");
+      reply.send(logo);
     } catch {
       reply.header("Cache-Control", "no-store");
       reply.status(503).send({ error: "Logo metadata unavailable" });
