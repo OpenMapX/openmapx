@@ -35,7 +35,7 @@ Read values from `ctx.config` and the provided secret facilities. Never send cre
 
 ### Health checks
 
-A required service dependency needs a `healthCheck`. A health check may be a single object or an array. Any failing check makes the integration down. Otherwise, a single success makes it up. If no check can run, it is unconfigured. Use `http`, `tcp`, `ping` or `custom` as supported by the host. A URL template can use `${configKey}`, `${service:<id>}` or `${endpoint:<id>}`. Missing required settings or services can leave a check unconfigured. Avoid spending a supplier's quota on an expensive probe. See [integration health](../administration/integrations-administration.md#integration-health).
+A required service dependency needs a `healthCheck`. A health check may be a single object or an array. Any failing check makes the integration down. Otherwise, a single success makes it up. If no check can run, it is unconfigured. Use `http`, `tcp`, `ping` or `custom` as supported by the host. A URL template can use `${configKey}`, `${service:<id>}` or `${endpoint:<id>}`. Missing required settings or services can leave a check unconfigured. The host runs only checks that stay within the deployment. It skips a check registered with `ctx.registerHealthCheck` when the integration declares a hosted data source or, for an installed integration, has a remote binding. Avoid spending a supplier's quota on an expensive probe. See [integration health](../administration/integrations-administration.md#integration-health).
 
 ## Capability requirement resolution
 

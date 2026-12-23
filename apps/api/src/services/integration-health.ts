@@ -29,7 +29,8 @@ import {
 import { ownedHealthService } from "../utils/integration-http-policy";
 import { getSecretFields } from "../utils/validate-config-body";
 import { recordHealthResult } from "./health-history";
-import { providerPolicyInstalled } from "./provider-access";
+import { hasRemoteBinding, providerPolicyInstalled } from "./provider-access";
+import { localOrLink } from "./provider-policy";
 import { serviceUrl } from "./service-registry";
 
 function allowHealthProbe(url: string): boolean {
@@ -65,6 +66,20 @@ function defaultIntervalForCadence(cadence: HealthCheckCadenceClass): number {
     case "external":
       return EXTERNAL_HEALTH_CHECK_INTERVAL_MS;
   }
+}
+
+/**
+ * Whether an integration's own check reaches nothing outside this deployment.
+ * The host never probes a hosted supplier, which would spend the operator's
+ * quota. A built-in integration names such a supplier among its data sources;
+ * an installed one can reach a server of its own only through the operator's
+ * remote binding.
+ */
+function customCheckStaysLocal(integration: LoadedIntegration): boolean {
+  if (!integration.isBuiltIn) return !hasRemoteBinding(integration);
+  return (integration.manifest.dataSources ?? []).every((source) =>
+    localOrLink(integration, source),
+  );
 }
 
 function hasRequiredLocalService(integration: LoadedIntegration): boolean {
@@ -269,15 +284,15 @@ async function executeSingleHealthCheck(
   }
 
   // Custom health check (registered via ctx.registerHealthCheck) — only for primary
-  if (providerPolicyInstalled() && (integration.customHealthCheck || hc.type === "tcp"))
-    return null;
   if (!suffix && integration.customHealthCheck) {
+    if (providerPolicyInstalled() && !customCheckStaysLocal(integration)) return null;
     const start = Date.now();
-    const customCadence: HealthCheckCadenceClass = hasRequiredLocalService(integration)
-      ? "local"
-      : requiredKeyNames.size > 0
-        ? "keyed"
-        : "external";
+    const customCadence: HealthCheckCadenceClass =
+      providerPolicyInstalled() || hasRequiredLocalService(integration)
+        ? "local"
+        : requiredKeyNames.size > 0
+          ? "keyed"
+          : "external";
     try {
       const result = await integration.customHealthCheck();
       // Normalize the unconfigured-with-message shape to match the
@@ -314,8 +329,9 @@ async function executeSingleHealthCheck(
     }
   }
 
-  // TCP health check
+  // TCP health check, which reaches public hosts only
   if (hc.type === "tcp" && hc.url) {
+    if (providerPolicyInstalled()) return null;
     const start = Date.now();
     const timeoutSignal = AbortSignal.timeout(TIMEOUT);
     const url = new URL(hc.url.startsWith("tcp://") ? hc.url : `tcp://${hc.url}`);
@@ -785,7 +801,16 @@ interface ScheduledCheckState {
 // immediately and mixed local/external checks schedule independently.
 const scheduledChecks = new WeakMap<LoadedIntegration, Map<string, ScheduledCheckState>>();
 
+/** Records that the host does not probe this check, dropping what an earlier configuration found. */
+function markUnprobed(id: string): void {
+  healthCache.delete(id);
+  healthCacheCheckedAt.delete(id);
+  healthCacheIntervalMs.delete(id);
+  unprobed.add(id);
+}
+
 function persistHealthResult(status: ServiceStatus, checkedAt: number, intervalMs: number): void {
+  unprobed.delete(status.id);
   healthCache.set(status.id, status);
   healthCacheCheckedAt.set(status.id, checkedAt);
   healthCacheIntervalMs.set(status.id, intervalMs);
@@ -918,7 +943,10 @@ export async function executeAllIntegrationHealthChecks(
               }
             }
           }
-          if (!execution) return null;
+          if (!execution) {
+            if (!threw) markUnprobed(suffix ? `${integration.id}:${suffix}` : integration.id);
+            return null;
+          }
           const normalIntervalMs =
             integration.manifest.healthCheckIntervalMs ??
             defaultIntervalForCadence(execution.cadence);
@@ -958,12 +986,12 @@ export async function executeAllIntegrationHealthChecks(
             largestIntervalMs = subIntervalMs;
           }
         }
-        if (allSubResults.length > 1 && allSubResults.every((r) => r.id !== integration.id)) {
-          const aggregate = aggregateHealth(integration.id, allSubResults);
-          if (aggregate) {
-            persistHealthResult(aggregate, oldestCheckedAt, largestIntervalMs);
-            returned.push(aggregate);
-          }
+        const aggregate = aggregateHealth(integration.id, allSubResults);
+        if (aggregate) {
+          persistHealthResult(aggregate, oldestCheckedAt, largestIntervalMs);
+          returned.push(aggregate);
+        } else if (allSubIds.every((subId) => unprobed.has(subId))) {
+          markUnprobed(integration.id);
         }
       }
 
@@ -1026,6 +1054,8 @@ function aggregateHealth(integrationId: string, subResults: ServiceStatus[]): Se
 const healthCache = new Map<string, ServiceStatus>();
 const healthCacheCheckedAt = new Map<string, number>();
 const healthCacheIntervalMs = new Map<string, number>();
+/** Checks the host left out in their latest run, such as those of hosted suppliers. */
+const unprobed = new Set<string>();
 let healthCacheUpdatedAt = 0;
 
 /** How fresh the cache is (ms since last update). */
@@ -1036,6 +1066,14 @@ export function healthCacheAge(): number {
 /** Get cached health status for a single integration. */
 export function getCachedHealthStatus(id: string): ServiceStatus | undefined {
   return healthCache.get(id);
+}
+
+export const UNPROBED_MESSAGE =
+  "This integration is not probed. Verify a hosted supplier with a real request";
+
+/** Whether the host probes this integration, as far as its latest sweep shows. */
+export function isIntegrationProbed(integration: Pick<LoadedIntegration, "id" | "manifest">) {
+  return !!integration.manifest.healthCheck && !unprobed.has(integration.id);
 }
 
 export interface IntegrationHealthSnapshot {

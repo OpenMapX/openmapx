@@ -47,8 +47,11 @@ import { recordHealthResult } from "../health-history";
 import {
   executeAllIntegrationHealthChecks,
   executeIntegrationHealthCheck,
+  getCachedHealthStatus,
   getCachedIntegrationHealthSnapshot,
+  isIntegrationProbed,
 } from "../integration-health";
+import { installProviderAccess } from "../provider-access";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../../");
 
@@ -1806,6 +1809,110 @@ describe("scheduled integration health checks", () => {
     await executeAllIntegrationHealthChecks([replacement], { scheduled: true });
     expect(globalThis.fetch).toHaveBeenCalledTimes(2);
     expect(getCachedIntegrationHealthSnapshot([replacement]).results[0]?.status).toBe("up");
+  });
+});
+
+describe("health checks under the provider policy", () => {
+  const bindings = new Map<object, never>();
+  let dispose: () => void;
+
+  beforeEach(() => {
+    bindings.clear();
+    dispose = installProviderAccess(() => ({
+      revision: "one",
+      ready: true,
+      localOnly: false,
+      denied: new Set(),
+      approved: new Set(),
+      enabled: new Set(),
+      blocked: new Set(),
+      bindings,
+    }));
+  });
+  afterEach(() => dispose());
+
+  function custom(id: string, sourceIds: string[], isBuiltIn = true) {
+    const integration = makeIntegration({ type: "custom" });
+    integration.id = id;
+    integration.isBuiltIn = isBuiltIn;
+    integration.manifest.dataSources = sourceIds.map((sourceId) => ({
+      sourceId,
+    })) as LoadedIntegration["manifest"]["dataSources"];
+    const check = vi.fn().mockResolvedValue({ status: "down", error: "no answer" });
+    integration.customHealthCheck = check;
+    return { integration, check };
+  }
+
+  it.each([
+    ["routing-brouter", ["brouter"]],
+    ["transit-otp", ["otp"]],
+    ["poi-overture", ["overture", "foursquare"]],
+    ["overlay-tool-travel-time", []],
+  ])("runs the check of %s, which stays in this deployment", async (id, sources) => {
+    const { integration, check } = custom(id, sources);
+
+    await executeAllIntegrationHealthChecks([integration], { scheduled: true });
+
+    expect(check).toHaveBeenCalledOnce();
+    expect(getCachedHealthStatus(id)).toMatchObject({ status: "down", error: "no answer" });
+    expect(isIntegrationProbed(integration)).toBe(true);
+    expect(getCachedIntegrationHealthSnapshot([integration]).intervalMsById).toEqual({
+      [id]: 60_000,
+    });
+  });
+
+  it("never runs the check of a hosted supplier", async () => {
+    const { integration, check } = custom("transit-tfl", ["tfl"]);
+
+    await expect(executeIntegrationHealthCheck(integration)).resolves.toEqual([]);
+    await executeAllIntegrationHealthChecks([integration]);
+
+    expect(check).not.toHaveBeenCalled();
+    expect(getCachedHealthStatus("transit-tfl")).toBeUndefined();
+    expect(isIntegrationProbed(integration)).toBe(false);
+  });
+
+  it("runs an installed integration's check unless it is bound to a remote server", async () => {
+    const local = custom("community-engine", ["community-engine"], false);
+    const remote = custom("community-remote", ["community-remote"], false);
+    bindings.set(remote.integration, {} as never);
+
+    await executeAllIntegrationHealthChecks([local.integration, remote.integration]);
+
+    expect(local.check).toHaveBeenCalledOnce();
+    expect(remote.check).not.toHaveBeenCalled();
+  });
+
+  it("forgets the result of a local engine once a hosted one replaced it", async () => {
+    const id = "engine-switch";
+    const local = custom(id, ["brouter"]);
+    await executeAllIntegrationHealthChecks([local.integration]);
+    expect(getCachedHealthStatus(id)?.status).toBe("down");
+
+    const hosted = custom(id, ["hosted-engine"]);
+    await executeAllIntegrationHealthChecks([hosted.integration]);
+
+    expect(getCachedHealthStatus(id)).toBeUndefined();
+    expect(getCachedIntegrationHealthSnapshot([hosted.integration]).results).toEqual([]);
+  });
+
+  it("reports an integration by the checks that ran when another one is hosted", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 503 }));
+    const integration = makeIntegration([
+      { name: "local", type: "http", urlTemplate: "$" + "{service:valhalla}/status" },
+      { name: "hosted", type: "http", url: "https://hosted.example.org/health" },
+    ]);
+    integration.id = "mixed-engines";
+    integration.isBuiltIn = true;
+    integration.resolvedServices = {
+      valhalla: { enabled: true, url: "http://valhalla:8002" },
+    } as unknown as LoadedIntegration["resolvedServices"];
+
+    await executeAllIntegrationHealthChecks([integration]);
+
+    expect(coreServerMocks.safeFetchStatus).toHaveBeenCalledOnce();
+    expect(getCachedHealthStatus("mixed-engines")?.status).toBe("down");
+    vi.restoreAllMocks();
   });
 });
 
