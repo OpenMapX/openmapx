@@ -13,16 +13,24 @@ function unitRate(segment: PricingSegment | null | undefined): number | undefine
   return rate > 0 ? rate : undefined;
 }
 
+/** What the segment charges once per ride. */
+function onceRate(segment: PricingSegment | null | undefined): number {
+  return segment?.interval === 0 ? Math.max(0, segment.rate ?? 0) : 0;
+}
+
 /** What a GBFS pricing plan charges, as a flat price and rates per kilometre and hour. */
 export function planRates(plan: {
   price?: number | null;
   perKmPricing?: PricingSegment[] | null;
   perMinPricing?: PricingSegment[] | null;
 }): Pick<PricingDetail, "flatRate" | "perKmRate" | "perHourRate"> {
-  const perKmRate = unitRate(plan.perKmPricing?.[0]);
-  const perMinuteRate = unitRate(plan.perMinPricing?.[0]);
+  const perKm = plan.perKmPricing?.[0];
+  const perMinute = plan.perMinPricing?.[0];
+  const perKmRate = unitRate(perKm);
+  const perMinuteRate = unitRate(perMinute);
+  const flatRate = Math.max(0, plan.price ?? 0) + onceRate(perKm) + onceRate(perMinute);
   return {
-    flatRate: plan.price && plan.price > 0 ? plan.price : undefined,
+    flatRate: flatRate || undefined,
     perKmRate,
     perHourRate: perMinuteRate && perMinuteRate * 60,
   };

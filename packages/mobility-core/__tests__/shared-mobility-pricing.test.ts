@@ -14,14 +14,16 @@ describe("planRates", () => {
     ).toEqual({ flatRate: 1, perKmRate: 0.4, perHourRate: 3 });
   });
 
-  it("has no rate for what is free or charged once", () => {
+  it("adds what is charged once to the flat price", () => {
+    const perMinPricing = [{ rate: 2, interval: 0 }];
+    expect(planRates({ price: 0, perMinPricing })).toEqual({ flatRate: 2 });
     expect(
-      planRates({
-        price: 0,
-        perKmPricing: [{ rate: 0, interval: 1 }],
-        perMinPricing: [{ rate: 2, interval: 0 }],
-      }),
-    ).toEqual({});
+      planRates({ price: 1, perKmPricing: [{ rate: 0.5, interval: 0 }], perMinPricing }),
+    ).toEqual({ flatRate: 3.5 });
+  });
+
+  it("has no rate for what is free", () => {
+    expect(planRates({ price: 0, perKmPricing: [{ rate: 0, interval: 1 }] })).toEqual({});
     expect(planRates({ price: null, perKmPricing: null, perMinPricing: [] })).toEqual({});
   });
 });
