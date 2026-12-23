@@ -302,7 +302,7 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
               );
             },
             {
-              ttlFor: () => (complete ? TTL.places.detail : TTL.places.incompleteDetail),
+              ttlFor: () => (complete ? TTL.places.detail : TTL.incomplete),
             },
           );
         // Cached details never enter the queue. A miss is admitted against the

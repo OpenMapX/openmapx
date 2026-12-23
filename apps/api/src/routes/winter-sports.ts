@@ -52,10 +52,18 @@ export const winterSportsRoute: FastifyPluginAsync = async (fastify) => {
       const cacheKey = `cache:winter-sports:features-v2:${area.south},${area.west},${area.north},${area.east}`;
 
       try {
-        const { data, status } = await withCacheStatus(cacheKey, TTL.winterSports, () => {
-          if (!ownerEnabled()) throw ownerDisabled;
-          return fetchWinterSportsFeatures(area.south, area.west, area.north, area.east);
-        });
+        let complete = true;
+        const { data, status } = await withCacheStatus(
+          cacheKey,
+          TTL.winterSports,
+          () => {
+            if (!ownerEnabled()) throw ownerDisabled;
+            return fetchWinterSportsFeatures(area.south, area.west, area.north, area.east, () => {
+              complete = false;
+            });
+          },
+          { ttlFor: () => (complete ? TTL.winterSports : TTL.incomplete) },
+        );
 
         reply.header("Cache-Control", "private, no-store");
         reply.header("X-Cache", status);

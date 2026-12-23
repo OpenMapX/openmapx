@@ -56,10 +56,18 @@ export const neighborhoodsRoute: FastifyPluginAsync = async (fastify) => {
       const cacheKey = `cache:neighborhoods-v2-contributors:${area.south},${area.west},${area.north},${area.east}:${lang ?? "en"}`;
 
       try {
-        const { data, status } = await withCacheStatus(cacheKey, TTL.winterSports, () => {
-          if (!ownerEnabled()) throw ownerDisabled;
-          return fetchNeighborhoods(area.south, area.west, area.north, area.east, lang);
-        });
+        let complete = true;
+        const { data, status } = await withCacheStatus(
+          cacheKey,
+          TTL.winterSports,
+          () => {
+            if (!ownerEnabled()) throw ownerDisabled;
+            return fetchNeighborhoods(area.south, area.west, area.north, area.east, lang, () => {
+              complete = false;
+            });
+          },
+          { ttlFor: () => (complete ? TTL.winterSports : TTL.incomplete) },
+        );
         reply.header("Cache-Control", "private, no-store");
         reply.header("X-Cache", status);
         return data;

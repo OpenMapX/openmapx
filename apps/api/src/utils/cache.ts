@@ -173,10 +173,10 @@ export const TTL = {
     reverse: 86400,
     autocomplete: 3600,
   },
+  /** A result some source failed for: asked again soon, not kept for its full time without it. */
+  incomplete: 300,
   places: {
     detail: 86400,
-    /** A place some enrichment failed for: asked again soon, not kept a day without it. */
-    incompleteDetail: 300,
   },
   directions: 3600,
   isochrone: 3600,
