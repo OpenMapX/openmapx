@@ -26,6 +26,9 @@ export function wholeNumber(min: number, max = Number.MAX_SAFE_INTEGER) {
 /** Years the opening hours syntax can hold. */
 export const isYear = wholeNumber(1901, 9999);
 
+/** Minutes before or after a solar event the opening hours syntax can hold: a day at most. */
+export const isSolarOffset = wholeNumber(-24 * 60, 24 * 60);
+
 export function withPosition<T>(
   items: readonly T[],
   prefix: string,

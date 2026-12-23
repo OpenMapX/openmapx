@@ -323,6 +323,25 @@ describe("OpeningHoursControl", () => {
     );
   });
 
+  it("keeps the visual editor while a solar offset is longer than a day", async () => {
+    render(<Harness currentOpeningHours="Mo-Fr (sunrise+01:30)-17:00" />);
+    const offset = screen.getByLabelText("osmContributions.ohSolarOffsetMinutes");
+
+    await userEvent.clear(offset);
+    await userEvent.type(offset, "1500");
+    expect(offset).toBeInTheDocument();
+    expect(offset).toHaveValue(1500);
+    expect(screen.getByTestId("opening-hours-live-preview").textContent).toBe(
+      "Mo-Fr (sunrise+02:30)-17:00",
+    );
+
+    await userEvent.clear(offset);
+    await userEvent.type(offset, "-1440");
+    expect(screen.getByTestId("opening-hours-live-preview").textContent).toBe(
+      "Mo-Fr (sunrise-24:00)-17:00",
+    );
+  });
+
   it("goes back to the last usable year when an unfinished one is left", async () => {
     render(<Harness currentOpeningHours="2025 Mo-Fr 09:00-17:00" />);
     await userEvent.click(screen.getByText("osmContributions.ohAdvancedConstraints"));

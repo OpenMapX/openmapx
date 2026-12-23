@@ -12,7 +12,7 @@ import { OSM_SOLAR_EVENTS, type OsmSolarEvent, type OsmTimePoint } from "@openma
 import { useTranslations } from "next-intl";
 import { ClockTimeField } from "@/components/ui/ClockTimeField";
 import { NumberField } from "@/components/ui/NumberField";
-import { SOLAR_LABEL_KEY } from "./helpers";
+import { isSolarOffset, SOLAR_LABEL_KEY } from "./helpers";
 
 interface TimePointEditorProps {
   label: string;
@@ -106,7 +106,7 @@ export function TimePointEditor({
             <NumberField
               label={t("ohSolarOffsetMinutes")}
               value={point.offsetMinutes}
-              accepts={Number.isInteger}
+              accepts={isSolarOffset}
               disabled={disabled}
               sx={{ maxWidth: 150 }}
               onChange={(offsetMinutes) => {
