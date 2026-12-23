@@ -81,6 +81,19 @@ describe("spatial stop clustering", () => {
     }
   });
 
+  it("asks for each provider's priority once, however many stops it returned", () => {
+    const stops = Array.from({ length: 200 }, (_, i) =>
+      stop(String(i), i / 100, 0, "Market Station", i % 2 ? "a" : "b"),
+    );
+    const asked: string[] = [];
+    const priority = (provider: string) => {
+      asked.push(provider);
+      return provider === "b" ? 1 : 10;
+    };
+    deduplicateStops(stops, priority);
+    expect(asked.toSorted()).toEqual(["a", "b"]);
+  });
+
   it("preserves transitive clusters, stable ties and provider priority", () => {
     const stops = [
       stop("a", 0, 0),

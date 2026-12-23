@@ -221,11 +221,17 @@ export function deduplicateStops(
 ): TransitStop[] {
   if (stops.length <= 1) return stops;
 
-  const getPriority = priorityResolver ?? (() => DEFAULT_PRIORITY);
+  // A resolver may walk every provider, so ask once per provider, not per comparison.
+  const priorities = new Map<string, number>();
+  for (const { provider } of stops) {
+    if (!priorities.has(provider))
+      priorities.set(provider, priorityResolver?.(provider) ?? DEFAULT_PRIORITY);
+  }
+  const priorityOf = (stop: TransitStop) => priorities.get(stop.provider) ?? DEFAULT_PRIORITY;
 
   // Sort by provider priority (best first) so the cluster representative
   // is always the highest-priority stop.
-  const sorted = [...stops].sort((a, b) => getPriority(a.provider) - getPriority(b.provider));
+  const sorted = [...stops].sort((a, b) => priorityOf(a) - priorityOf(b));
 
   // Pre-compute normalised names
   const named = sorted.map((stop) => ({ stop, name: normalizeName(stop.name) }));
