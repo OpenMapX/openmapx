@@ -16,6 +16,9 @@ import { bindingId, type RemoteBinding, sourceApprovalId } from "./remote-servic
 import { resolveSettingValues, settingDefinition, settingFromEnvironment } from "./settings";
 
 type Bindings = ReturnType<typeof configuredBindings>;
+type PolicyOwner = ReturnType<typeof getAllIntegrations>[number] & {
+  hostedTransitousAllowed?: boolean;
+};
 type Selection = { localOnly: boolean; approved: Set<string>; bindings?: Bindings };
 // Never expose a digest that would allow guessing credentials offline. As with
 // the rate limiter, use a per-process secret when running outside a deployment.
@@ -58,6 +61,8 @@ const NON_COMMERCIAL_SETTING = "dataUse.allowNonCommercial";
 const GREY_AREA_SETTING = "dataUse.allowGreyArea";
 
 interface PolicyCache {
+  /** What the derived sets were computed from; see {@link policyInputs}. */
+  inputs: readonly unknown[];
   selection: Selection;
   value: DataUsePolicy;
   authoritative: boolean;
@@ -78,6 +83,50 @@ const CACHE_TTL_MS = 30_000;
 const RETRY_MS = 1_000;
 
 /**
+ * Everything the derived sets, approvals and revision are computed from, as one
+ * flat list of primitives and object references. The policy is read again
+ * before and after every provider request, and almost always finds the same
+ * inputs, so equal lists reuse the last derivation instead of hashing every
+ * manifest and account again. A field that changes more often than needed only
+ * costs a recomputation.
+ */
+function policyInputs(
+  values: Record<string, unknown>,
+  bindings: Bindings,
+  integrations: readonly PolicyOwner[],
+): unknown[] {
+  const inputs: unknown[] = [
+    values[NON_COMMERCIAL_SETTING],
+    values[GREY_AREA_SETTING],
+    values["dataUse.localQueriesOnly"],
+    values["dataUse.approvedSources"],
+    providerServices(),
+    process.env.MAPTILER_API_KEY,
+    process.env.TOMTOM_TRAFFIC_KEY,
+    process.env.TOMTOM_TRAFFIC_URL,
+    process.env.TRANSITOUS_CONTACT,
+  ];
+  for (const [owner, binding] of bindings) inputs.push(owner, binding.identity);
+  for (const owner of integrations) {
+    const { config, enabled, hostedTransitousAllowed, manifest, resolvedServices } = owner;
+    inputs.push(owner, enabled, hostedTransitousAllowed, manifest);
+    // Setup may publish sources or change values on the objects it was given.
+    inputs.push(manifest.version, manifest.runtimeDataSources);
+    for (const source of manifest.dataSources ?? []) inputs.push(source);
+    for (const key in config) inputs.push(key, config[key]);
+    for (const id in resolvedServices) {
+      const service: object | undefined = resolvedServices[id];
+      inputs.push(id, ...Object.values(service ?? {}));
+    }
+  }
+  return inputs;
+}
+
+function sameInputs(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
+}
+
+/**
  * Resolve the policy from env and the database. When the database cannot be
  * read, the previous policy's values stand in for the stored settings (an
  * environment pin still applies) and the result is not authoritative: a
@@ -88,7 +137,7 @@ const RETRY_MS = 1_000;
  */
 async function loadPolicy(
   previous: PolicyCache | null,
-): Promise<{ value: DataUsePolicy; authoritative: boolean; selection: Selection }> {
+): Promise<Pick<PolicyCache, "value" | "authoritative" | "selection" | "inputs">> {
   const envNC = settingFromEnvironment(settingDefinition(NON_COMMERCIAL_SETTING)) as
     | boolean
     | undefined;
@@ -101,6 +150,7 @@ async function loadPolicy(
         value: { allowNonCommercial: false, allowGreyArea: false },
         selection: closed,
         authoritative: false,
+        inputs: [],
       };
     }
     const values = await resolveSettingValues([
@@ -110,8 +160,12 @@ async function loadPolicy(
       "dataUse.approvedSources",
       "dataUse.remoteBindings",
     ]);
-    const bindings = configuredBindings(values["dataUse.remoteBindings"], getAllIntegrations());
+    const integrations = getAllIntegrations();
+    const bindings = configuredBindings(values["dataUse.remoteBindings"], integrations);
+    const inputs = policyInputs(values, bindings, integrations);
+    if (previous?.authoritative && sameInputs(previous.inputs, inputs)) return previous;
     return {
+      inputs,
       value: {
         allowNonCommercial: values[NON_COMMERCIAL_SETTING] as boolean,
         allowGreyArea: values[GREY_AREA_SETTING] as boolean,
@@ -142,6 +196,7 @@ async function loadPolicy(
       },
       selection: closed,
       authoritative: false,
+      inputs: [],
     };
   }
 }
@@ -452,8 +507,13 @@ function requestRestrictions(
 export async function refreshDataUsePolicy(): Promise<void> {
   const started = generation;
   inFlight ??= loadPolicy(cache)
-    .then(({ value, authoritative, selection }) => {
+    .then((loaded) => {
       if (started !== generation) return;
+      if (loaded === cache) {
+        cache.at = Date.now();
+        return;
+      }
+      const { value, authoritative, selection, inputs } = loaded;
       const gatedSources = computeGatedSources(value, selection);
       const absent = missingAccounts(getAllIntegrations());
       const { gatedRequests, gatedIntegrations } = requestRestrictions(
@@ -507,6 +567,7 @@ export async function refreshDataUsePolicy(): Promise<void> {
         enabled,
       };
       cache = {
+        inputs,
         value,
         selection,
         authoritative,
@@ -571,6 +632,7 @@ export function invalidateDataUsePolicy(
   const selection = closed;
   const gatedSources = computeGatedSources(value, selection);
   cache = {
+    inputs: [],
     selection,
     value,
     authoritative: false,
@@ -660,48 +722,63 @@ function itemFullyGated(item: unknown, gated: Set<string>): boolean {
  *
  * Copy-on-write: subtrees that contain nothing gated are returned by the same
  * reference, so the common case (gated set non-empty but the payload clean)
- * costs a walk, not a deep clone of every response. Where something IS removed,
+ * costs a walk that allocates nothing. Where something IS removed,
  * fresh objects are built along that path — the payload may be a reference the
  * handler still holds (or has cached), so it is never mutated in place.
  */
 export function filterGatedSources<T>(value: T, gated: Set<string>): T {
+  if (!value || typeof value !== "object") return value;
+  // A standalone object with any gated contributor collapses to null —
+  // e.g. a single-source weather `{ source: "open-meteo", … }` response. Uses
+  // the same predicate as the array filter, so an object whose provenance is a
+  // fully-gated `sources` array or a GeoJSON `properties.source` is caught too.
+  if (isPlainObject(value) && itemFullyGated(value, gated)) return null as unknown as T;
+  return filterWithin(value, gated);
+}
+
+/**
+ * Only plain objects are searched. Anything with a prototype — Date, Buffer,
+ * class instances — serializes via its own toJSON/serializer and carries no
+ * source-tagged rows; rebuilding it via Object.keys would corrupt it (a drizzle
+ * Date field would become `{}`).
+ */
+function isPlainObject(value: object): boolean {
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+/** Filters what `value` holds, once `value` itself is known not to be gated. */
+function filterWithin<T extends object>(value: T, gated: Set<string>): T {
   if (Array.isArray(value)) {
-    let changed = false;
-    const out: unknown[] = [];
-    for (const item of value) {
-      if (itemFullyGated(item, gated)) {
-        changed = true;
-        continue;
+    let out: unknown[] | undefined;
+    for (let i = 0; i < value.length; i += 1) {
+      const item = value[i];
+      let filtered = item;
+      if (item && typeof item === "object") {
+        if (itemFullyGated(item, gated)) {
+          out ??= value.slice(0, i);
+          continue;
+        }
+        filtered = filterWithin(item, gated);
+        if (filtered !== item) out ??= value.slice(0, i);
       }
-      const filtered = filterGatedSources(item, gated);
-      if (filtered !== item) changed = true;
-      out.push(filtered);
+      out?.push(filtered);
     }
-    return (changed ? out : value) as T;
+    return (out ?? value) as T;
   }
-  if (value && typeof value === "object") {
-    // Only recurse into plain objects. Anything with a prototype — Date,
-    // Buffer, class instances — serializes via its own toJSON/serializer and
-    // carries no source-tagged rows; rebuilding it via Object.keys would
-    // corrupt it (a drizzle Date field would become `{}`).
-    const proto = Object.getPrototypeOf(value);
-    if (proto !== Object.prototype && proto !== null) return value;
-    // A standalone object with any gated contributor collapses to null —
-    // e.g. a single-source weather `{ source: "open-meteo", … }` response. Uses
-    // the same predicate as the array filter, so an object whose provenance is a
-    // fully-gated `sources` array or a GeoJSON `properties.source` is caught too.
-    if (itemFullyGated(value, gated)) return null as unknown as T;
-    const obj = value as Record<string, unknown>;
-    let changed = false;
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(obj)) {
-      const filtered = filterGatedSources(obj[key], gated);
-      if (filtered !== obj[key]) changed = true;
+  if (!isPlainObject(value)) return value;
+  const obj = value as Record<string, unknown>;
+  let out: Record<string, unknown> | undefined;
+  for (const key of Object.keys(obj)) {
+    const child = obj[key];
+    if (!child || typeof child !== "object") continue;
+    const filtered = filterGatedSources(child, gated);
+    if (filtered !== child) {
+      out ??= { ...obj };
       out[key] = filtered;
     }
-    return (changed ? out : value) as T;
   }
-  return value;
+  return (out ?? value) as T;
 }
 
 /** Existing policy authority, leased for a shared road-event writer. */
