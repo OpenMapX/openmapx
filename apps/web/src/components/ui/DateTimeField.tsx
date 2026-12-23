@@ -7,6 +7,7 @@ import TextField from "@mui/material/TextField";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { ClockTimeField, nextFiveMinutes } from "./ClockTimeField";
+import { useDateInput } from "./useDateInput";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -99,6 +100,17 @@ export function DateTimeField({
     change(`${nextDate}T${pad(nextHours)}:${pad(nextMinutes)}`);
   }
 
+  const dateInput = useDateInput({
+    value: date,
+    min: minDate,
+    max: maxDate,
+    onAccept: (nextDate) => {
+      const time = hours === null || minutes === null ? startingTime(nextDate) : { hours, minutes };
+      emit(nextDate, time.hours, time.minutes);
+    },
+    onClear: clearable ? () => change("") : undefined,
+  });
+
   return (
     <Box
       role="group"
@@ -111,20 +123,15 @@ export function DateTimeField({
         size="small"
         type="date"
         label={dateLabel ?? t("date")}
-        value={date}
+        value={dateInput.value}
         disabled={disabled}
         error={error}
-        onChange={(e) => {
-          const nextDate = e.target.value;
-          if (!nextDate) {
-            if (clearable) change("");
-            return;
-          }
-          const time =
-            hours === null || minutes === null ? startingTime(nextDate) : { hours, minutes };
-          emit(nextDate, time.hours, time.minutes);
+        onChange={dateInput.onChange}
+        onBlur={dateInput.onBlur}
+        slotProps={{
+          inputLabel: { shrink: true },
+          htmlInput: { min: dateInput.min, max: dateInput.max },
         }}
-        slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: minDate, max: maxDate } }}
         sx={{ flex: 1, minWidth: 0 }}
       />
       <Box sx={{ flexShrink: 0 }}>

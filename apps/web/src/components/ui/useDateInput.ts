@@ -8,6 +8,8 @@ export interface DateInputOptions {
   max?: string;
   /** Receives each date within the bounds. */
   onAccept: (date: string) => void;
+  /** Called when the field is emptied; without it the accepted date stays. */
+  onClear?: () => void;
 }
 
 /**
@@ -18,7 +20,7 @@ export interface DateInputOptions {
  * the field throws away what was typed so far, so the field keeps it, and shows
  * the accepted date again once it is left.
  */
-export function useDateInput({ value, min, max, onAccept }: DateInputOptions) {
+export function useDateInput({ value, min, max, onAccept, onClear }: DateInputOptions) {
   const [typed, setTyped] = useState<string | null>(null);
   const [prevValue, setPrevValue] = useState(value);
   if (prevValue !== value) {
@@ -32,6 +34,7 @@ export function useDateInput({ value, min, max, onAccept }: DateInputOptions) {
     onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       const next = event.target.value;
       setTyped(next);
+      if (!next) onClear?.();
       // Calendar dates sort as text while their years have four digits.
       if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) return;
       if ((!min || next >= min) && (!max || next <= max)) onAccept(next);

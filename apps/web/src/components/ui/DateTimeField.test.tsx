@@ -114,16 +114,24 @@ describe("DateTimeField", () => {
   });
 });
 
-it("limits the selectable dates when bounds are given", () => {
+it("gives only dates within its bounds, whatever is typed on the way", () => {
+  const onChange = vi.fn();
   render(
     <DateTimeField
       label="Pickup"
-      value=""
-      onChange={() => {}}
+      value="2026-12-12T09:30"
+      onChange={onChange}
       minDate="2026-12-10"
       maxDate="2027-01-08"
     />,
   );
   expect(dateInput().min).toBe("2026-12-10");
   expect(dateInput().max).toBe("2027-01-08");
+  for (const typed of ["2026-12-02", "0002-12-02", "2027-01-09"]) {
+    fireEvent.change(dateInput(), { target: { value: typed } });
+    expect(dateInput().value).toBe(typed);
+  }
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.change(dateInput(), { target: { value: "2027-01-08" } });
+  expect(onChange.mock.calls).toEqual([["2027-01-08T09:30"]]);
 });
