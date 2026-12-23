@@ -35,6 +35,19 @@ const UNUSED_EMAIL_CODE_PATHS = new Set([
 ]);
 
 /**
+ * Routes that hand out or use tokens the API keeps for itself: the linked
+ * providers' access tokens, which contributions and profile pictures read
+ * through a server call, and a signed copy of the session. No client uses
+ * them, and an answer would put a token where page scripts can read it.
+ */
+const SERVER_CALL_ONLY_PATHS = new Set([
+  "/get-access-token",
+  "/refresh-token",
+  "/account-info",
+  "/token",
+]);
+
+/**
  * The request field that names a new account address, per route. Provider
  * sign-in gives OpenStreetMap and Mapillary accounts `<id>@osm.invalid` and
  * `<id>@mapillary.invalid`, so nobody may claim an address in the reserved
@@ -106,7 +119,11 @@ export function applyPasswordVerificationPolicy(policy: AuthPolicySnapshot) {
     },
   };
   const before = createAuthMiddleware(async (ctx) => {
-    if (EMAIL_ONLY_SIGN_IN_PATHS.has(ctx.path) || UNUSED_EMAIL_CODE_PATHS.has(ctx.path))
+    if (
+      EMAIL_ONLY_SIGN_IN_PATHS.has(ctx.path) ||
+      UNUSED_EMAIL_CODE_PATHS.has(ctx.path) ||
+      (ctx.request && SERVER_CALL_ONLY_PATHS.has(ctx.path))
+    )
       throw new APIError("NOT_FOUND", { code: "NOT_FOUND", message: "Not found" });
     const addressField = NEW_ADDRESS_FIELDS[ctx.path];
     const address = addressField ? ctx.body?.[addressField] : undefined;

@@ -454,7 +454,8 @@ function createPolicyAuth(
           enabled: true,
         },
       }),
-      jwt(),
+      // Signs OpenID Connect tokens. No client reads a signed copy of its session.
+      jwt({ disableSettingJwtHeader: true }),
       oauthProvider(managedOAuthProviderOptions),
       // After the plugins whose tables it indexes.
       schemaIndexes(),

@@ -917,6 +917,34 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     expect(upgraded.json()).toMatchObject({ url: expect.any(String) });
   });
 
+  it("keeps provider and session tokens on the server", async () => {
+    const { userId, cookie } = await osmSignIn();
+    const [linked] = await auth.api.listUserAccounts({ headers: new Headers({ cookie }) });
+    assert.isDefined(linked);
+    const body = { accountId: linked.id };
+
+    for (const [path, payload] of [
+      ["/api/auth/get-access-token", body],
+      ["/api/auth/get-access-token/", body],
+      ["/api/auth//get-access-token", body],
+      ["/api/auth/Get-Access-Token", body],
+      ["/api/auth/get%2Daccess%2Dtoken", body],
+      ["/api/auth/refresh-token", body],
+      [`/api/auth/account-info?accountId=${linked.id}`, undefined],
+      ["/api/auth/token", undefined],
+    ] as const) {
+      const response = await request(path, payload, cookie);
+      expect(response.statusCode, `${path}: ${response.body}`).toBe(404);
+      expect(response.body, path).not.toContain("fixture-osm-access-token");
+    }
+    const current = await request("/api/auth/get-session", undefined, cookie);
+    expect(current.json()).toMatchObject({ user: { id: userId } });
+    expect(current.headers).not.toHaveProperty("set-auth-jwt");
+
+    for (const call of [{ body, headers: new Headers({ cookie }) }, { body: { ...body, userId } }])
+      expect((await auth.api.getAccessToken(call)).accessToken).toBe("fixture-osm-access-token");
+  });
+
   /** Whether restoring an older backup would erase `userId` again. */
   function erasedOnRestore(userId: string) {
     return isErasedSubject(readErasureJournal(journal, journalKey), journalKey, userId);
