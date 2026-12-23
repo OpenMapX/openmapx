@@ -13,7 +13,7 @@ import { localizeMapLabels } from "@/components/map/localizeTextField";
 import { MapCredits } from "@/components/map/MapCredits";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
-import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { useBasemapEnv } from "@/integration-api/runtime/useBasemapEnv";
 import { loadMaptilerStyle, loadOpenMapXStyle } from "@/lib/map";
 import { loadMapLibreRuntime } from "@/lib/maplibreRuntime";
 import { captureNativeBasemapRequest } from "@/lib/nativeBasemapAcquisition";
@@ -38,7 +38,7 @@ export function LocationMinimap({
   sx,
   onCreditsChange,
 }: LocationMinimapProps) {
-  const env = useEnv();
+  const env = useBasemapEnv();
   const locale = useLocale();
   const showLocalScript = useSettingsStore((s) => s.showLocalScript);
   const labelPrefsRef = useRef({ locale, showLocalScript });

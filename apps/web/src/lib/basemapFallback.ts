@@ -1,7 +1,7 @@
 import { type CoveragePolygon, relateCoverage } from "@openmapx/core/coverage";
 import type { Map as MapLibreMap, VectorTileSource } from "maplibre-gl";
 import type { NativeBasemapCandidate } from "@/integration-api/overlay/nativeBasemap";
-import type { ClientEnv } from "@/integration-api/runtime/env";
+import type { BasemapEnv } from "@/integration-api/runtime/env";
 import { clientLog } from "@/lib/clientLog";
 import { MAPTILER_ATTRIBUTION, OPENFREEMAP_ATTRIBUTION } from "./baseMapAttributions";
 import { hostedVectorTileJson } from "./map";
@@ -109,8 +109,8 @@ function tileTemplate(url: string, lifetime?: AbortSignal) {
 /** A permission read belongs only to callers already waiting in one frame.
  * New requests form a new group even while a previous check is in flight. */
 function hostedTemplate(
-  env: ClientEnv,
-  fallback: NonNullable<ClientEnv["basemapFallback"]>,
+  env: BasemapEnv,
+  fallback: NonNullable<BasemapEnv["basemapFallback"]>,
   lifetime: AbortSignal,
 ) {
   type Waiting = {
@@ -189,7 +189,7 @@ let sequence = 0;
 
 /** One scheme per live viewport. Preview maps and pending style swaps must
  * never change the producer or coverage of tiles on an installed map. */
-export function createBasemapFallback(env: ClientEnv) {
+export function createBasemapFallback(env: BasemapEnv) {
   const fallback = env.basemapFallback;
   if (!fallback || !env.tilesUrl) return;
   const scheme = `openmapx-basemap-${++sequence}`;

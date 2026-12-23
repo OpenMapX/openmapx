@@ -6,7 +6,7 @@ import { useRef } from "react";
 import { MapCredits } from "@/components/map/MapCredits";
 import { useStandaloneMap, useStandaloneMapVariant } from "@/components/map/useStandaloneMap";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
-import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { useBasemapEnv } from "@/integration-api/runtime/useBasemapEnv";
 import { loadOpenMapXStyle, offlineMapCredits } from "@/lib/map";
 import {
   configureDefaultOfflinePackageResolver,
@@ -84,7 +84,7 @@ interface Props {
 
 export function OfflineMapView({ packages, fitTo, height = 360 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const env = useEnv();
+  const env = useBasemapEnv();
   const variant = useStandaloneMapVariant();
 
   useStandaloneMap(containerRef, () => {

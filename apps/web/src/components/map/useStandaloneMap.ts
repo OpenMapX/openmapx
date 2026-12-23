@@ -6,7 +6,7 @@ import type * as maplibregl from "maplibre-gl";
 import { useLocale } from "next-intl";
 import { type DependencyList, type RefObject, useCallback, useEffect, useRef } from "react";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
-import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { useBasemapEnv } from "@/integration-api/runtime/useBasemapEnv";
 import { loadMaptilerStyle, loadOpenMapXStyle } from "@/lib/map";
 import { loadMapLibreRuntime, type MapLibreRuntime } from "@/lib/maplibreRuntime";
 import { localizeMapLabels } from "./localizeTextField";
@@ -112,7 +112,7 @@ export function useStandaloneMapVariant(): "light" | "dark" {
  * with the environment or colour scheme, so it can be a map dependency.
  */
 export function useStandaloneBasemapStyle(): () => Promise<StandaloneMapStyle> {
-  const env = useEnv();
+  const env = useBasemapEnv();
   const variant = useStandaloneMapVariant();
   return useCallback(
     async () =>

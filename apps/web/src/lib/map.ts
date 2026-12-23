@@ -1,7 +1,7 @@
 import type { OfflineMapPackageManifest } from "@openmapx/core";
 import { buildRuntimeAttributionHtml } from "@openmapx/core/attribution";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
-import type { ClientEnv } from "@/integration-api/runtime/env";
+import type { BasemapEnv } from "@/integration-api/runtime/env";
 import {
   MAPTILER_ATTRIBUTION,
   OPENFREEMAP_ATTRIBUTION,
@@ -22,12 +22,12 @@ function creditHtml(attr: Attribution): string {
   return buildRuntimeAttributionHtml(attr);
 }
 
-function apiRoute(env: ClientEnv, path: string): string {
+function apiRoute(env: BasemapEnv, path: string): string {
   const base = env.apiUrl.replace(/\/$/, "");
   return base ? `${base}${path}` : path;
 }
 
-export function maptilerStyleUrl(style = "bright-v2", env: ClientEnv): string {
+export function maptilerStyleUrl(style = "bright-v2", env: BasemapEnv): string {
   return apiRoute(env, `/api/maptiler/maps/${encodeURIComponent(style)}/style.json`);
 }
 
@@ -43,7 +43,7 @@ export function maptilerStyleUrl(style = "bright-v2", env: ClientEnv): string {
  */
 export async function loadMaptilerStyle(
   style: string,
-  env: ClientEnv,
+  env: BasemapEnv,
 ): Promise<Record<string, unknown>> {
   const url = maptilerStyleUrl(style, env);
   const res = await fetch(url);
@@ -73,7 +73,7 @@ export async function loadMaptilerStyle(
  * shared {@link OSM_ATTRIBUTION} et al. so the metadata can't drift from the
  * main map's.
  */
-export function baseMapCreditsHtml(env: ClientEnv): string[] {
+export function baseMapCreditsHtml(env: BasemapEnv): string[] {
   return baseMapVectorCredits(env).map(creditHtml);
 }
 
@@ -85,7 +85,7 @@ export function baseMapCreditsHtml(env: ClientEnv): string[] {
  * - MapTiler — only when the deployment renders MapTiler's hosted `v3-openmaptiles`
  *   tiles. Credit OpenFreeMap for both hosted and downloaded vectors.
  */
-export function baseMapVectorCredits(env: ClientEnv): Attribution[] {
+export function baseMapVectorCredits(env: BasemapEnv): Attribution[] {
   const credits = [OSM_ATTRIBUTION, OPENMAPTILES_ATTRIBUTION];
   if (env.tilesUrl === "/tiles/data/world.json") credits.push(OPENFREEMAP_ATTRIBUTION);
   else if (!usesSelfHostedTiles(env)) {
@@ -118,18 +118,18 @@ export type MapStyleVariant = "light" | "dark";
  * a hosted provider's. Local tiles omit hosted-vector credits; OSM and
  * OpenMapTiles are credited separately in all cases.
  */
-export function usesSelfHostedTiles(env: ClientEnv): boolean {
+export function usesSelfHostedTiles(env: BasemapEnv): boolean {
   return Boolean(env.tilesUrl);
 }
 
-export function hostedVectorTileJson(env: ClientEnv, provider: ClientEnv["basemapProvider"]) {
+export function hostedVectorTileJson(env: BasemapEnv, provider: BasemapEnv["basemapProvider"]) {
   return provider === "openfreemap"
     ? "https://tiles.openfreemap.org/planet"
     : apiRoute(env, "/api/maptiler/tiles/v3-openmaptiles/tiles.json");
 }
 
 export async function loadOpenMapXStyle(
-  env: ClientEnv,
+  env: BasemapEnv,
   variant: MapStyleVariant = "light",
   offlinePackages?: readonly {
     packageId: string;
