@@ -64,6 +64,22 @@ export const extensionSql = postgres(connectionString, {
   },
 });
 
+/**
+ * Ambient place tiles. A map view asks for many of them at once, so they wait
+ * for each other here instead of taking the main pool's connections.
+ */
+export const ambientTileSql = postgres(connectionString, {
+  ...clientOptions,
+  max: 4,
+  connect_timeout: 10,
+  idle_timeout: 60,
+  connection: {
+    application_name: "openmapx-api-ambient-tiles",
+    statement_timeout: 2000,
+    TimeZone: DATABASE_SESSION_TIME_ZONE,
+  },
+});
+
 export const db = drizzle(sql, { schema });
 
 /**

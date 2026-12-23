@@ -121,7 +121,7 @@ Before exposing the app, copy [middlewares.yml](https://github.com/OpenMapX/open
 
 ## PostgreSQL workload diagnostics
 
-Use `pg_stat_activity` to distinguish `openmapx-api`, `openmapx-api-integrations`, `openmapx-api-extensions` and `openmapx-data-manager`. Avoid sharing query text or connection URLs.
+Use `pg_stat_activity` to distinguish `openmapx-api`, `openmapx-api-integrations`, `openmapx-api-extensions`, `openmapx-api-ambient-tiles` and `openmapx-data-manager`. Avoid sharing query text or connection URLs.
 
 `POSTGIS_DIAGNOSTICS` and `POSTGIS_TRACK_IO_TIMING` default to `false` independently. Initialize with both disabled. Before opting in, verify recovery and [measure the cost on a disposable workload](../developer/ci-performance.md#replay-a-database-workload). Set the chosen flags and recreate PostGIS in a maintenance window. For statement diagnostics have a database administrator run `CREATE EXTENSION IF NOT EXISTS pg_stat_statements`. Check the settings, service health and an actual query. Read counters through `pg_stat_statements(false)` without resetting production statistics. To revert, restore the previous flags and recreate the container.
 

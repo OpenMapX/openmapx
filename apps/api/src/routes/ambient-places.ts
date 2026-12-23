@@ -9,7 +9,7 @@ import * as dm from "@openmapx/core/data-manager-sdk";
 import { envString } from "@openmapx/core/server-env";
 import { readDataManagerToken } from "@openmapx/core/service-secret-files";
 import type { FastifyInstance } from "fastify";
-import { sql } from "../db/index.js";
+import { ambientTileSql, sql } from "../db/index.js";
 import { writeAuditLog } from "../utils/audit-log.js";
 import { BoundedSingleFlight } from "../utils/bounded-single-flight.js";
 import { systemMaintenanceLimit } from "../utils/rate-limit.js";
@@ -67,9 +67,12 @@ export async function ambientPlacesRoute(
   options: AmbientRouteOptions,
 ): Promise<void> {
   declareRouteAuth(app, "public");
-  const readerLimit = 8;
+  // Tiles being read or waiting for a connection. One desktop view opens with
+  // about 20 of them, and MapLibre does not ask again for a refused tile.
+  const readerLimit = 32;
   const tiles = new BoundedSingleFlight(readerLimit);
-  const readTile = options.readTile ?? ((g, z, x, y) => readAmbientTile(sql, g, z, x, y));
+  const readTile =
+    options.readTile ?? ((g, z, x, y) => readAmbientTile(ambientTileSql, g, z, x, y));
   let pending = 0;
   app.get("/ambient-places/manifest", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
@@ -111,8 +114,8 @@ export async function ambientPlacesRoute(
       )
         return reply.code(400).send({ error: "Invalid regional tile coordinates" });
       try {
-        // Only a new immutable tile consumes a database permit. The bounded
-        // flight helper runs untracked keys directly when its table is full.
+        // Only a new immutable tile consumes a permit. The bounded flight
+        // helper runs untracked keys directly when its table is full.
         const tile = await tiles.run(`${generation}/${z}/${x}/${y}`, async () => {
           if (pending >= readerLimit) return undefined;
           pending++;
