@@ -2,15 +2,25 @@ import { describe, expect, it } from "vitest";
 import { buildArtifact } from "../generate";
 
 describe("buildArtifact", () => {
-  it("produces a v2 artifact with a plausible number of brands", () => {
+  it("produces a v3 artifact with a plausible number of brands", () => {
     const artifact = buildArtifact();
-    expect(artifact.v).toBe(2);
+    expect(artifact.v).toBe(3);
     expect(artifact.license).toContain("BSD-3-Clause");
     expect(artifact.brands.length).toBeGreaterThan(20_000);
   });
 
   it("is deterministic — two builds serialize identically", () => {
     expect(JSON.stringify(buildArtifact())).toBe(JSON.stringify(buildArtifact()));
+  });
+
+  it("stores each distinct origin map once", () => {
+    const { brands, origins } = buildArtifact();
+    expect(new Set(origins.map((fields) => JSON.stringify(fields))).size).toBe(origins.length);
+    expect(new Set(brands.map((brand) => brand.origins)).size).toBe(origins.length);
+    for (const brand of brands) {
+      const fields = Object.keys(brand).filter((field) => field !== "origins");
+      expect(Object.keys(origins[brand.origins] ?? {})).toEqual(fields);
+    }
   });
 
   it("never emits a Facebook or Twitter logo URL", () => {
@@ -65,8 +75,11 @@ it("records selected source origins for Wikidata fields and NSI fallback names a
       },
     },
   });
-  expect(artifact.v).toBe(2);
-  expect(artifact.brands.find((brand) => brand.qid === "Q1")).toMatchObject({
+  const described = (qid: string) => {
+    const brand = artifact.brands.find((candidate) => candidate.qid === qid);
+    return { name: brand?.name, origins: artifact.origins[brand?.origins ?? -1] };
+  };
+  expect(described("Q1")).toMatchObject({
     name: "Selected Wikidata name",
     origins: {
       name: ["name-suggestion-index", "wikidata"],
@@ -76,7 +89,7 @@ it("records selected source origins for Wikidata fields and NSI fallback names a
       matchNames: ["name-suggestion-index"],
     },
   });
-  expect(artifact.brands.find((brand) => brand.qid === "Q2")).toMatchObject({
+  expect(described("Q2")).toMatchObject({
     name: "NSI fallback",
     origins: { name: ["name-suggestion-index"] },
   });

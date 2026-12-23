@@ -7,7 +7,7 @@ import type { BrandKind } from "@openmapx/core";
 import { BRAND_QID_KEYS } from "@openmapx/core/places/brandFilter";
 import { dataSourceToAttribution } from "@openmapx/mobility-core/contributors";
 import { normalize } from "./normalize.ts";
-import type { BrandArtifact, BrandEntry } from "./types.ts";
+import type { BrandArtifact, BrandEntry, BrandFieldOrigins } from "./types.ts";
 
 const require = createRequire(import.meta.url);
 
@@ -184,7 +184,7 @@ export function buildArtifact(inputs?: BrandArtifactInputs): BrandArtifact {
     }
   }
 
-  const brands: BrandArtifact["brands"] = [];
+  const described: { brand: BrandEntry; origins: BrandFieldOrigins }[] = [];
   for (const [qid, entry] of acc) {
     const wd = wikidata[qid];
     // Facebook and Twitter logo URLs are dropped here and nowhere else: they
@@ -208,20 +208,32 @@ export function buildArtifact(inputs?: BrandArtifactInputs): BrandArtifact {
     const website = wd?.officialWebsites?.[0];
     if (website) brand.website = website;
 
-    const origins: Record<string, string[]> = Object.fromEntries(
+    const origins: BrandFieldOrigins = Object.fromEntries(
       Object.keys(brand).map((field) => [field, ["name-suggestion-index"]]),
     );
     if (wd?.label !== undefined) origins.name = ["name-suggestion-index", "wikidata"];
     for (const field of ["description", "website", "logoFile"]) {
       if (field in brand) origins[field] = ["name-suggestion-index", "wikidata"];
     }
-    brands.push({ ...brand, origins });
+    described.push({ brand, origins });
   }
 
-  brands.sort((a, b) => a.qid.localeCompare(b.qid));
+  described.sort((a, b) => a.brand.qid.localeCompare(b.brand.qid));
+
+  const origins: BrandFieldOrigins[] = [];
+  const originIndexes = new Map<string, number>();
+  const brands = described.map(({ brand, origins: fields }) => {
+    const key = JSON.stringify(fields);
+    let index = originIndexes.get(key);
+    if (index === undefined) {
+      index = origins.push(fields) - 1;
+      originIndexes.set(key, index);
+    }
+    return { ...brand, origins: index };
+  });
 
   return {
-    v: 2,
+    v: 3,
     inputHashes: {
       nsi: createHash("sha256").update(nsiRaw).digest("hex"),
       wikidata: createHash("sha256").update(wikidataRaw).digest("hex"),
@@ -229,6 +241,7 @@ export function buildArtifact(inputs?: BrandArtifactInputs): BrandArtifact {
     sourceCredits,
     source: nsiVersion,
     license: "BSD-3-Clause (Name Suggestion Index contributors)",
+    origins,
     brands,
   };
 }

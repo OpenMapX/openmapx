@@ -1,10 +1,10 @@
 import { type BrandIndex, loadBrandIndex } from "./loader";
-import { searchBrands } from "./matcher";
+import { brandSearchIndex, searchBrands } from "./matcher";
 import { type BrandNameOptions, matchBrandName, resolveBrandByTags } from "./resolve";
 import type { BrandEntry, BrandKind, BrandMatch } from "./types";
 
-// Built once per process on first use. The artifact is ~6 MB of JSON; parsing
-// it costs ~100 ms, so the first caller pays and everyone after reads the Map.
+// Built once per process on first use: parsing the artifact and indexing its
+// names takes several hundred milliseconds, so the first caller pays for it.
 let cachedIndex: BrandIndex | undefined;
 
 function getIndex(): BrandIndex {
@@ -14,7 +14,7 @@ function getIndex(): BrandIndex {
 
 /** Warms the index off the request path. Safe to call more than once. */
 export function warmBrandIndex(): void {
-  getIndex();
+  brandSearchIndex(getIndex());
 }
 
 export function suggestBrands(

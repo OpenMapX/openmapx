@@ -4,16 +4,24 @@ import type { Attribution } from "@openmapx/mobility-core/attribution";
 /** One catalogued chain, operator, or network — keyed by its Wikidata QID. */
 export type BrandEntry = BrandDetail;
 
+/** Which upstream datasets supplied each field of a brand. */
+export type BrandFieldOrigins = Record<string, string[]>;
+
 /** The committed artifact. `v` guards against loading an incompatible shape. */
 export interface BrandArtifact {
-  v: 2;
+  v: 3;
   inputHashes: { nsi: string; wikidata: string };
   sourceCredits: Attribution[];
   /** NSI package version the artifact was generated from, e.g. "8.0.20260729". */
   source: string;
   /** Licence of the upstream data. */
   license: string;
-  brands: Array<BrandEntry & { origins: Record<string, string[]> }>;
+  /**
+   * The distinct origin maps, referenced by index from `brands`. Tens of thousands of
+   * brands share about a dozen of them.
+   */
+  origins: BrandFieldOrigins[];
+  brands: Array<BrandEntry & { origins: number }>;
 }
 
 /**

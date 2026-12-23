@@ -64,6 +64,26 @@ describe("searchBrands", () => {
     expect(result.map((r) => r.qid)).toEqual(["Q2"]);
   });
 
+  it.each(["s", "su", "sup", "super star", "st", "star s"])("matches %j at a word start", (q) => {
+    const result = searchBrands(
+      index([
+        entry({ qid: "Q1", name: "Super Star Shop" }),
+        entry({ qid: "Q2", name: "Aldi", matchNames: ["aldi", "super star store"] }),
+        entry({ qid: "Q3", name: "Casual", matchNames: ["casual"] }),
+      ]),
+      { q, limit: 10 },
+    );
+    expect(result.map((r) => r.qid)).toEqual(["Q1", "Q2"]);
+  });
+
+  it("finds a display name missing from the match names", () => {
+    const result = searchBrands(
+      index([entry({ qid: "Q1", name: "Café Übersee", matchNames: ["ubersee gmbh"] })]),
+      { q: "cafe ü", limit: 10 },
+    );
+    expect(result[0]).toMatchObject({ matchedOn: "name", matchedValue: "Café Übersee" });
+  });
+
   it("keeps only entries with the requested role", () => {
     const result = searchBrands(
       index([
