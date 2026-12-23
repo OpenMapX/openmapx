@@ -74,17 +74,17 @@ describe("fetchHilo", () => {
     expect(events).toEqual([{ time: "2026-05-18T11:38:00+01:00", type: "L", valueFt: -1.64 }]);
   });
 
-  it("returns an empty array when the upstream request fails", async () => {
-    expect(
-      await fetchHilo(
+  it("rejects when the upstream request fails", async () => {
+    await expect(
+      fetchHilo(
         fakeHttpClient(() => httpStatus(503)),
         STATION,
       ),
-    ).toEqual([]);
+    ).rejects.toThrow("503");
     const thrown = fakeHttpClient(() => {
       throw new Error("integration HTTP response too large");
     });
-    expect(await fetchHilo(thrown, STATION)).toEqual([]);
+    await expect(fetchHilo(thrown, STATION)).rejects.toThrow("too large");
   });
 
   it("ignores curve (flag=pre) entries when reading high/low events", async () => {
@@ -113,12 +113,12 @@ describe("fetchCurve", () => {
     ]);
   });
 
-  it("returns an empty array when the upstream request fails", async () => {
-    expect(
-      await fetchCurve(
+  it("rejects when the upstream request fails", async () => {
+    await expect(
+      fetchCurve(
         fakeHttpClient(() => httpStatus(500)),
         STATION,
       ),
-    ).toEqual([]);
+    ).rejects.toThrow("500");
   });
 });

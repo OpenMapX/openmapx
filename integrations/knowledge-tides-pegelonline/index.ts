@@ -72,27 +72,20 @@ export function reformatPegelTime(stamp: string): string {
   return iso ?? stamp;
 }
 
-async function fetchJson<T>(url: string): Promise<T | null> {
+async function fetchJson<T>(url: string): Promise<T> {
   return coreFetchJson<T>(url, {
     timeoutMs: FETCH_TIMEOUT_MS,
-    nullOnError: true,
     headers: { Accept: "application/json" },
   });
 }
 
 async function loadStations(ctx: IntegrationContext): Promise<CachedStation[]> {
   const cached = await ctx.cache.get<CachedStation[]>("catalog:contributors-v1");
-  if (cached) return cached;
+  if (cached?.length) return cached;
   const captured = resolveIntegrationContributors(ctx, ["wsv-pegelonline"]);
   const writer = await captureCacheWriter(ctx.cache);
 
-  let stations: CachedStation[];
-  try {
-    stations = await loadPegelonlineStations(ctx.http);
-  } catch {
-    ctx.log.warn("Pegelonline station list unavailable");
-    return [];
-  }
+  const stations = await loadPegelonlineStations(ctx.http);
   const acquired = stations.map((station) => withContributors(station, captured));
   await writer.set("catalog:contributors-v1", acquired, CATALOG_TTL);
   return acquired;
@@ -104,7 +97,6 @@ export async function fetchMeasurements(uuid: string): Promise<PegelMeasurement[
   const raw = await fetchJson<PegelMeasurement[]>(
     `${BASE}/stations/${uuid}/W/measurements.json?start=P1D`,
   );
-  if (!raw) return [];
   // Downsample: keep every 15th sample (~15 min if equidistance=1).
   return raw.filter((_, i) => i % 15 === 0);
 }

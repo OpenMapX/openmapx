@@ -3,7 +3,7 @@ import { haversineKm } from "@openmapx/core/utils/geo-server";
 import type { PlaceResolverContext } from "@openmapx/place-ids";
 import { registerPlaceResolver } from "@openmapx/place-ids";
 import { captureCacheWriter } from "./cache-writer";
-import type { IntegrationContext } from "./context";
+import type { IntegrationContext, RouteHandler } from "./context";
 import { scalarQuery } from "./query";
 
 export type {
@@ -43,7 +43,10 @@ export interface TidesIntegrationConfig<S extends TideStationBase> {
   /** Exact dataset used by this adapter, distinct from its place-id scheme. */
   readonly sourceId: string;
 
-  /** Load (and cache) the station catalog. Fully provider-specific. */
+  /**
+   * Load (and cache) the station catalog. Fully provider-specific. Reject when
+   * it cannot be loaded, so an outage is not remembered as "no station here".
+   */
   loadStations(ctx: IntegrationContext): Promise<S[]>;
 
   /**
@@ -69,8 +72,16 @@ export interface TidesIntegrationConfig<S extends TideStationBase> {
    * Build the station's tide payload from provider-specific source data. The
    * result may be cached by station and shared between callers, so it carries
    * no caller distance.
+   *
+   * Return null when the station publishes nothing and reject when its data
+   * could not be loaded. Call `onIncomplete` when only part of it could: the
+   * response is then served but not cached.
    */
-  buildTidesResponse(ctx: IntegrationContext, station: S): Promise<TideStationResponse | null>;
+  buildTidesResponse(
+    ctx: IntegrationContext,
+    station: S,
+    onIncomplete: () => void,
+  ): Promise<TideStationResponse | null>;
 
   /** Search radius for `findNearest` (km). */
   readonly maxStationDistanceKm: number;
@@ -90,7 +101,7 @@ export interface TidesIntegrationConfig<S extends TideStationBase> {
   /** `Cache-Control: public, max-age=<this>` value for successful responses. */
   readonly cacheControlMaxAge: number;
 
-  /** 502 body `{ error }` when a station resolves but has no data. */
+  /** 502 body `{ error }` when the supplier fails or a requested station has no data. */
   readonly unavailableMessage: string;
 
   /**
@@ -150,7 +161,13 @@ export function createTidesIntegration<S extends TideStationBase>(
     return config.createPlace(station, resolveCtx);
   });
 
-  ctx.registerRoute("GET", "/tides", async (req, reply) => {
+  const respond: RouteHandler = async (req, reply) => {
+    let complete = true;
+    const onIncomplete = () => {
+      complete = false;
+    };
+    const cacheControl = () =>
+      complete ? `public, max-age=${config.cacheControlMaxAge}` : "no-store";
     const stationParam = scalarQuery(req.query, "station");
     let resolvedStation: S | null = null;
     let distanceKm = 0;
@@ -187,7 +204,7 @@ export function createTidesIntegration<S extends TideStationBase>(
         // must never mutate the stored prediction generation.
         const response = structuredClone(cached);
         await config.onWarmNearestHit?.(ctx, response);
-        reply.header("Cache-Control", `public, max-age=${config.cacheControlMaxAge}`);
+        reply.header("Cache-Control", cacheControl());
         reply.send(response);
         return;
       }
@@ -203,25 +220,35 @@ export function createTidesIntegration<S extends TideStationBase>(
       resolvedStation = nearest.station;
       distanceKm = nearest.distanceKm;
 
-      const result = await config.buildTidesResponse(ctx, resolvedStation);
+      const result = await config.buildTidesResponse(ctx, resolvedStation, onIncomplete);
       if (!result) {
         await writer.set(cacheKey, { notFound: true } as const, config.nearestCacheTtl);
         reply.status(204).send(null);
         return;
       }
       const response = forCaller(result, distanceKm);
-      await writer.set(cacheKey, response, config.nearestCacheTtl);
-      reply.header("Cache-Control", `public, max-age=${config.cacheControlMaxAge}`);
+      if (complete) await writer.set(cacheKey, response, config.nearestCacheTtl);
+      reply.header("Cache-Control", cacheControl());
       reply.send(structuredClone(response));
       return;
     }
 
-    const result = await config.buildTidesResponse(ctx, resolvedStation);
+    const result = await config.buildTidesResponse(ctx, resolvedStation, onIncomplete);
     if (!result) {
       reply.status(502).send({ error: config.unavailableMessage });
       return;
     }
-    reply.header("Cache-Control", `public, max-age=${config.cacheControlMaxAge}`);
+    reply.header("Cache-Control", cacheControl());
     reply.send(forCaller(result, distanceKm));
+  };
+
+  ctx.registerRoute("GET", "/tides", async (req, reply) => {
+    try {
+      await respond(req, reply);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      ctx.log.warn(`${config.unavailableMessage}: ${reason}`);
+      reply.status(502).send({ error: config.unavailableMessage });
+    }
   });
 }

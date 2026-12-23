@@ -261,16 +261,17 @@ describe("loadAllTideStations", () => {
         return {
           status: 200,
           headers: {},
-          body: '<?xml version="1.0"?><stationlist></stationlist>',
+          body: '<location name="Bergen" code="BGO" latitude="60.4" longitude="5.3" type="PERM"/>',
         };
       }
-      return url.includes("ioc-sealevelmonitoring") ? httpStatus(503) : [];
+      if (url.includes("ioc-sealevelmonitoring")) return httpStatus(503);
+      return [{ id: "halifax", uuid: "kiel", latitude: 54.4, longitude: 10.2 }];
     });
 
     const { unavailable } = await loadAllTideStations(http, cache, log, "test-ua");
 
     expect(unavailable).toEqual(["ioc"]);
     expect(cache.values.has("catalog:contributors-v1:ioc")).toBe(false);
-    expect(cache.values.get("catalog:contributors-v1:pegel")).toEqual([]);
+    expect(cache.values.get("catalog:contributors-v1:pegel")).toMatchObject([{ id: "kiel" }]);
   });
 });

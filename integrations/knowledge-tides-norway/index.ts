@@ -62,34 +62,25 @@ export function isoTimeFromKartverket(stamp: string): string {
 /** The station list is a few KB and a 48 h curve a few tens of KB. */
 const MAX_XML_BYTES = 2 * 1024 * 1024;
 
-async function fetchText(http: HttpClient, url: string): Promise<string | null> {
-  try {
-    const res = await http.getText(url, {
-      maxBytes: MAX_XML_BYTES,
-      contentTypes: ["text/xml", "application/xml"],
-      discardErrorBody: true,
-      headers: { "User-Agent": USER_AGENT, Accept: "application/xml,text/xml,*/*" },
-      timeoutMs: FETCH_TIMEOUT_MS,
-    });
-    return res.status === 200 ? res.body : null;
-  } catch {
-    return null;
-  }
+async function fetchText(http: HttpClient, url: string): Promise<string> {
+  const res = await http.getText(url, {
+    maxBytes: MAX_XML_BYTES,
+    contentTypes: ["text/xml", "application/xml"],
+    discardErrorBody: true,
+    headers: { "User-Agent": USER_AGENT, Accept: "application/xml,text/xml,*/*" },
+    timeoutMs: FETCH_TIMEOUT_MS,
+  });
+  if (res.status !== 200) throw new Error(`Kartverket answered HTTP ${res.status}`);
+  return res.body;
 }
 
 async function loadStations(ctx: IntegrationContext): Promise<CachedStation[]> {
   const cached = await ctx.cache.get<CachedStation[]>("catalog:contributors-v1");
-  if (cached) return cached;
+  if (cached?.length) return cached;
   const captured = resolveIntegrationContributors(ctx, ["kartverket-sehavniva"]);
   const writer = await captureCacheWriter(ctx.cache);
 
-  let stations: CachedStation[];
-  try {
-    stations = await loadKartverketStations(ctx.http);
-  } catch {
-    ctx.log.warn("Kartverket station list unavailable");
-    return [];
-  }
+  const stations = await loadKartverketStations(ctx.http);
   const acquired = stations.map((station) => withContributors(station, captured));
   await writer.set("catalog:contributors-v1", acquired, CATALOG_TTL);
   return acquired;
@@ -113,7 +104,6 @@ export async function fetchHilo(http: HttpClient, station: CachedStation): Promi
     `&datatype=TAB&refcode=CD&place=${encodeURIComponent(station.name)}` +
     `&lang=en&dst=0&tide_request=locationdata`;
   const xml = await fetchText(http, url);
-  if (!xml) return [];
   const events: TideEvent[] = [];
   // <waterlevel value="14.3" time="2026-05-18T05:24:00+01:00" flag="low"/>
   const re = /<waterlevel\s+value="([\d.-]+)"\s+time="([^"]+)"\s+flag="(high|low)"\s*\/>/g;
@@ -140,7 +130,6 @@ export async function fetchCurve(
     `&datatype=PRE&refcode=CD&place=${encodeURIComponent(station.name)}` +
     `&lang=en&interval=30&dst=0&tide_request=locationdata`;
   const xml = await fetchText(http, url);
-  if (!xml) return [];
   const curve: TideCurvePoint[] = [];
   const re = /<waterlevel\s+value="([\d.-]+)"\s+time="([^"]+)"\s+flag="pre"\s*\/>/g;
   for (const [, value = "", time = ""] of xml.matchAll(re)) {
@@ -157,6 +146,7 @@ export async function fetchCurve(
 async function buildTidesResponse(
   ctx: IntegrationContext,
   station: CachedStation,
+  onIncomplete: () => void,
 ): Promise<TideStationResponse | null> {
   const dayKey = new Date().toISOString().slice(0, 10);
   const cacheKey = `tides:height-source-v1:${station.code}:${dayKey}`;
@@ -165,11 +155,17 @@ async function buildTidesResponse(
   const captured = resolveIntegrationContributors(ctx, ["kartverket-sehavniva"]);
   const writer = await captureCacheWriter(ctx.cache);
 
-  const [events, curve] = await Promise.all([
+  const [hilo, series] = await Promise.allSettled([
     fetchHilo(ctx.http, station),
     fetchCurve(ctx.http, station),
   ]);
-  if (events.length === 0 && curve.length === 0) return null;
+  const events = hilo.status === "fulfilled" ? hilo.value : [];
+  const curve = series.status === "fulfilled" ? series.value : [];
+  const failure = [hilo, series].find((result) => result.status === "rejected");
+  if (events.length === 0 && curve.length === 0) {
+    if (failure) throw failure.reason;
+    return null;
+  }
 
   const result: TideStationResponse = {
     contributors: snapshotContributors(station.contributors ?? [], captured),
@@ -191,7 +187,8 @@ async function buildTidesResponse(
     timeZone: "iso_offset",
     heightSource: "prediction",
   };
-  await writer.set(cacheKey, result, TIDES_TTL);
+  if (failure) onIncomplete();
+  else await writer.set(cacheKey, result, TIDES_TTL);
   return result;
 }
 

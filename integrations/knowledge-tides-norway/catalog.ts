@@ -44,5 +44,6 @@ export async function loadKartverketStations(
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
     stations.push({ code: match[2] ?? "", name: match[1] ?? "", lat, lng });
   }
+  if (stations.length === 0) throw new Error("Kartverket station list is empty");
   return stations;
 }

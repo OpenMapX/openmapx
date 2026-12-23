@@ -129,9 +129,14 @@ describe("fetchObservations", () => {
     expect(obs.map((p) => p.sensor)).toEqual(["ra2"]);
   });
 
-  it("returns an empty array when the upstream call fails", async () => {
+  it("rejects when the upstream call fails", async () => {
     mockFetch.mockResolvedValueOnce({ ok: false, status: 500 } as Response);
-    expect(await fetchObservations("acld")).toEqual([]);
+    await expect(fetchObservations("acld")).rejects.toThrow("500");
+  });
+
+  it("reads the error entry IOC answers for an unknown code as no observations", async () => {
+    mockFetch.mockResolvedValueOnce(mockOk([{ error: "Incorrect code" }]));
+    expect(await fetchObservations("nosuch")).toEqual([]);
   });
 });
 

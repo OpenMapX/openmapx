@@ -311,10 +311,13 @@ describe("nautical routes", () => {
           return {
             status: 200,
             headers: {},
-            body: '<?xml version="1.0"?><stationlist></stationlist>',
+            body: '<location name="Bergen" code="BGO" latitude="60.4" longitude="5.3" type="PERM"/>',
           };
         }
-        return url.includes("api-iwls.dfo") ? iwls : [];
+        if (url.includes("api-iwls.dfo")) return iwls;
+        return url.includes("ioc-sealevelmonitoring")
+          ? [{ Code: "bres", Location: "Brest", Lat: 48.4, Lon: -4.5, status: 1 }]
+          : [{ uuid: "p-1", shortname: "Kiel", latitude: 54.4, longitude: 10.2 }];
       });
       ctx = createMockIntegrationContext({ cache, http });
       setup(ctx);
