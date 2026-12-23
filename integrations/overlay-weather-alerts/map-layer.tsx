@@ -16,6 +16,7 @@ import {
   useMapOverlayPopup,
 } from "@/integration-api/map/useMapOverlayInteraction";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
+import { useOverlayInForeground } from "@/integration-api/overlay/useOverlayInForeground";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
@@ -396,15 +397,16 @@ export function WeatherAlertLayer() {
   );
 
   // Auto-refresh
+  const inForeground = useOverlayInForeground(layerVisible);
   useEffect(() => {
-    if (!layerVisible) return;
+    if (!inForeground) return;
     const interval = setInterval(() => {
       // A refresh that never answers must not keep old alerts up either.
       expireStale();
       void fetchAlerts();
     }, REFRESH_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, [layerVisible, fetchAlerts, expireStale]);
+  }, [inForeground, fetchAlerts, expireStale]);
 
   // A tab that slept or lost focus may hold alerts past the bound: drop them at once, and
   // refetch as soon as the tab is visible again.

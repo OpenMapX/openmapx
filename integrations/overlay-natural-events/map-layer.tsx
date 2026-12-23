@@ -15,6 +15,7 @@ import {
   useMapOverlayInteraction,
   useMapOverlayPopup,
 } from "@/integration-api/map/useMapOverlayInteraction";
+import { repeatInForeground } from "@/integration-api/overlay/repeatInForeground";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
@@ -213,10 +214,7 @@ export function NaturalEventLayer() {
   // Auto-refresh
   useEffect(() => {
     if (!layerVisible) return;
-    const interval = setInterval(() => {
-      fetchEvents();
-    }, REFRESH_INTERVAL_MS);
-    return () => clearInterval(interval);
+    return repeatInForeground(() => void fetchEvents(), REFRESH_INTERVAL_MS);
   }, [layerVisible, fetchEvents]);
 
   // Click popup

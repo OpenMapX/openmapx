@@ -3,6 +3,7 @@
 import type { Map as MaplibreMap } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
+import { repeatInForeground } from "@/integration-api/overlay/repeatInForeground";
 import { useWildfireStore, type WildfireSourceId } from "../store";
 import type { WildfireFeatureCollection } from "../types";
 import { isViewportWildfireFeatureCollection } from "./viewport-wildfire-validation";
@@ -283,8 +284,7 @@ export function useViewportWildfireSource<T = WildfireFeatureCollection>({
   // Its own effect: a new refresh interval must not clear what is drawn.
   useEffect(() => {
     if (!active || !mapReady || !mapRef.current) return;
-    const refreshTimer = setInterval(() => void fetchViewport(true), refreshMs);
-    return () => clearInterval(refreshTimer);
+    return repeatInForeground(() => void fetchViewport(true), refreshMs);
   }, [active, fetchViewport, mapReady, mapRef, refreshMs]);
 
   return active && aboveMinZoom;

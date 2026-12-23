@@ -15,6 +15,7 @@ import {
   useMapOverlayInteraction,
   useMapOverlayPopup,
 } from "@/integration-api/map/useMapOverlayInteraction";
+import { repeatInForeground } from "@/integration-api/overlay/repeatInForeground";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
@@ -369,11 +370,7 @@ export function EarthquakeLayer() {
       month: 600_000,
     };
 
-    const interval = setInterval(() => {
-      void fetchEarthquakes();
-    }, intervals[timeRange] ?? 300_000);
-
-    return () => clearInterval(interval);
+    return repeatInForeground(() => void fetchEarthquakes(), intervals[timeRange] ?? 300_000);
   }, [layerVisible, timeRange, fetchEarthquakes]);
 
   // Click popup

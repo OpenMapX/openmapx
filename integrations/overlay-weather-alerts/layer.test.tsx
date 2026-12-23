@@ -93,7 +93,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function becomeVisible() {
+function changeVisibility() {
   act(() => {
     document.dispatchEvent(new Event("visibilitychange"));
   });
@@ -112,7 +112,7 @@ describe("WeatherAlertLayer freshness", () => {
 
     now = T + ALERT_DISPLAY_MAX_AGE_MS - 1_000;
     answer = () => new Response("{}", { status: 503 });
-    becomeVisible();
+    changeVisibility();
     await waitFor(() => expect(useWeatherAlertStore.getState().unavailable).toBe(true));
     expect(drawn()).toEqual(["current", "open-ended"]);
   });
@@ -123,9 +123,27 @@ describe("WeatherAlertLayer freshness", () => {
 
     now = T + ALERT_DISPLAY_MAX_AGE_MS + 1_000;
     answer = () => new Response("{}", { status: 503 });
-    becomeVisible();
+    changeVisibility();
     await waitFor(() => expect(drawn()).toEqual([]));
     expect(useWeatherAlertStore.getState()).toMatchObject({ alertCount: 0, unavailable: true });
+  });
+
+  it("refreshes on its interval only while the page is visible", async () => {
+    const started = vi.spyOn(globalThis, "setInterval");
+    const stopped = vi.spyOn(globalThis, "clearInterval");
+    render(<WeatherAlertLayer />);
+    await waitFor(() => expect(drawn()).toEqual(["current", "open-ended"]));
+    const refreshes = () =>
+      started.mock.results.filter((_, i) => started.mock.calls[i]?.[1] === 120_000);
+    expect(refreshes()).toHaveLength(1);
+
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    changeVisibility();
+    expect(stopped).toHaveBeenCalledWith(refreshes()[0]?.value);
+
+    visibility.mockReturnValue("visible");
+    changeVisibility();
+    expect(refreshes()).toHaveLength(2);
   });
 
   it("clears the layer when the bound passes, with no refresh in between", async () => {
@@ -148,7 +166,7 @@ describe("WeatherAlertLayer freshness", () => {
     render(<WeatherAlertLayer />);
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(drawn()).toEqual(["current", "open-ended"]));
-    becomeVisible();
+    changeVisibility();
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
   });
 
@@ -190,7 +208,7 @@ describe("WeatherAlertLayer freshness", () => {
     click("dropped");
     expect(popups.open).toBe(1);
     answer = () => new Response(JSON.stringify({ ...ALERTS, features: [feature("kept", null)] }));
-    becomeVisible();
+    changeVisibility();
     await waitFor(() => expect(drawn()).toEqual(["kept"]));
     expect(popups.open).toBe(0);
 
@@ -234,7 +252,7 @@ it("captures per-feature receipts before last-good retention and keeps them thro
   expect(JSON.parse(String(data.features[0]?.properties._mapAttributions))).toEqual([a]);
   now += 60_000;
   answer = () => new Response("{}", { status: 503 });
-  becomeVisible();
+  changeVisibility();
   await waitFor(() => expect(useWeatherAlertStore.getState().unavailable).toBe(true));
   expect(
     (fake.state.sources.get(SOURCE_ID)?.data as typeof data).features[0]?.properties
@@ -294,7 +312,7 @@ it("credits only rendered unexpired severity-filtered alerts during panning, wor
   await waitFor(() => expect(credits()).toEqual(["Publisher a"]));
   now = T + 61_000;
   answer = () => new Response("{}", { status: 503 });
-  becomeVisible();
+  changeVisibility();
   await waitFor(() => expect(drawn()).toEqual(["b", "offscreen"]));
   // The old worker snapshot still paints A until source processing catches up.
   expect(credits()).toEqual(["Publisher a"]);
