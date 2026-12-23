@@ -124,6 +124,25 @@ export function round(value: number, decimals: number): number {
   return Math.round(value * factor) / factor;
 }
 
+/**
+ * Widens an area to the coordinate grid. Rounding each edge to the nearest step
+ * would move some of them inward and lose features at the border of a small area.
+ */
+export function roundBboxOutward(
+  bbox: { south: number; west: number; north: number; east: number },
+  decimals: number,
+): { south: number; west: number; north: number; east: number } {
+  const factor = 10 ** decimals;
+  const down = (value: number) => Math.floor(value * factor) / factor;
+  const up = (value: number) => Math.ceil(value * factor) / factor;
+  return {
+    south: down(bbox.south),
+    west: down(bbox.west),
+    north: up(bbox.north),
+    east: up(bbox.east),
+  };
+}
+
 // Centralized TTL constants
 
 export const TTL = {

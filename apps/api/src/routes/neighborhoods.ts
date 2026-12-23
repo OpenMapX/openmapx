@@ -2,7 +2,7 @@ import { OverpassRateLimitError, OverpassTimeoutError } from "@openmapx/core";
 import type { FastifyPluginAsync } from "fastify";
 import { getIntegration } from "../integration-host";
 import { fetchNeighborhoods } from "../services/neighborhoods/index.js";
-import { round, TTL, withCacheStatus } from "../utils/cache.js";
+import { roundBboxOutward, TTL, withCacheStatus } from "../utils/cache.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
 
 /**
@@ -52,16 +52,13 @@ export const neighborhoodsRoute: FastifyPluginAsync = async (fastify) => {
         return { neighborhoods: [] };
       }
 
-      const rs = round(south, 2);
-      const rw = round(west, 2);
-      const rn = round(north, 2);
-      const re = round(east, 2);
-      const cacheKey = `cache:neighborhoods-v2-contributors:${rs},${rw},${rn},${re}:${lang ?? "en"}`;
+      const area = roundBboxOutward({ south, west, north, east }, 2);
+      const cacheKey = `cache:neighborhoods-v2-contributors:${area.south},${area.west},${area.north},${area.east}:${lang ?? "en"}`;
 
       try {
         const { data, status } = await withCacheStatus(cacheKey, TTL.winterSports, () => {
           if (!ownerEnabled()) throw ownerDisabled;
-          return fetchNeighborhoods(rs, rw, rn, re, lang);
+          return fetchNeighborhoods(area.south, area.west, area.north, area.east, lang);
         });
         reply.header("Cache-Control", "private, no-store");
         reply.header("X-Cache", status);

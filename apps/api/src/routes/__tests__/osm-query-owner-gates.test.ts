@@ -17,9 +17,9 @@ vi.mock("../../services/neighborhoods/index.js", () => ({
 vi.mock("../../services/winter-sports/overpass", () => ({
   fetchWinterSportsFeatures: mocks.winter,
 }));
-vi.mock("../../utils/cache.js", () => ({
-  round: (x: number) => x,
-  TTL: { winterSports: 1 },
+vi.mock("../../redis.js", () => ({ redis: null }));
+vi.mock("../../utils/cache.js", async (original) => ({
+  ...(await original<typeof import("../../utils/cache.js")>()),
   withCacheStatus: mocks.cache,
 }));
 
@@ -57,6 +57,34 @@ it.each(routes)(
       integration = { enabled: true };
       expect((await request()).statusCode).toBe(200);
       expect(acquire).toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  },
+);
+
+it.each(routes)(
+  "%s asks for an area that covers the requested one",
+  async (owner, path, plugin, acquire) => {
+    const app = Fastify();
+    await app.register(plugin);
+    mocks.integration.mockImplementation((id: string) =>
+      id === owner ? { enabled: true } : undefined,
+    );
+    const requested = { south: 46.5551, west: -7.3449, north: 46.5749, east: -7.3251 };
+    try {
+      const response = await app.inject({
+        url: path,
+        query: Object.fromEntries(Object.entries(requested).map(([k, v]) => [k, String(v)])),
+      });
+      expect(response.statusCode).toBe(200);
+      const [south, west, north, east] = acquire.mock.calls[0] as unknown as number[];
+      expect({ south, west, north, east }).toEqual({
+        south: 46.55,
+        west: -7.35,
+        north: 46.58,
+        east: -7.32,
+      });
     } finally {
       await app.close();
     }
