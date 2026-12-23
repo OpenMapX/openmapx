@@ -106,6 +106,54 @@ describe("DateTimeField", () => {
     expect(screen.queryByRole("button", { name: "common.clear" })).toBeNull();
   });
 
+  it("keeps its value while part of the date is being typed again", () => {
+    const onChange = vi.fn();
+    render(<Harness initial="2026-07-04T18:05" clearable onChange={onChange} />);
+    // The browser empties a date with a missing part and calls it bad input.
+    const incomplete = vi.spyOn(dateInput().validity, "badInput", "get").mockReturnValue(true);
+    fireEvent.change(dateInput(), { target: { value: "" } });
+    fireEvent.blur(dateInput());
+    expect(onChange).not.toHaveBeenCalled();
+    expect(dateInput().value).toBe("2026-07-04");
+
+    fireEvent.change(dateInput(), { target: { value: "" } });
+    incomplete.mockReturnValue(false);
+    fireEvent.change(dateInput(), { target: { value: "2026-07-05" } });
+    expect(onChange.mock.calls).toEqual([["2026-07-05T18:05"]]);
+  });
+
+  it("clears once the date is left with every part removed", () => {
+    const onChange = vi.fn();
+    render(<Harness initial="2026-07-04T18:05" clearable onChange={onChange} />);
+    const incomplete = vi.spyOn(dateInput().validity, "badInput", "get").mockReturnValue(true);
+    fireEvent.change(dateInput(), { target: { value: "" } });
+    // The value was empty already, so removing the last part reports no change.
+    incomplete.mockReturnValue(false);
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.blur(dateInput());
+    expect(onChange.mock.calls).toEqual([[""]]);
+  });
+
+  it("clears at once when the browser empties the whole date", () => {
+    const onChange = vi.fn();
+    render(<Harness initial="2026-07-04T18:05" clearable onChange={onChange} />);
+    fireEvent.change(dateInput(), { target: { value: "" } });
+    fireEvent.blur(dateInput());
+    expect(onChange.mock.calls).toEqual([[""]]);
+  });
+
+  it("waits for all four digits of a year without any bounds", () => {
+    const onChange = vi.fn();
+    render(<Harness initial="2026-07-04T18:05" onChange={onChange} />);
+    for (const typed of ["0002-07-04", "0020-07-04", "0202-07-04"]) {
+      fireEvent.change(dateInput(), { target: { value: typed } });
+      expect(dateInput().value).toBe(typed);
+    }
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.change(dateInput(), { target: { value: "2027-07-04" } });
+    expect(onChange.mock.calls).toEqual([["2027-07-04T18:05"]]);
+  });
+
   it("keeps its value when the date is emptied and it is not clearable", () => {
     const onChange = vi.fn();
     render(<Harness initial="2026-07-04T09:30" onChange={onChange} />);
