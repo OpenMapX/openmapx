@@ -815,9 +815,16 @@ describe("session map state", () => {
         await waitFor(() =>
           expect(usePlaceStore.getState().selectedPlace?.address).toBe(place.address),
         );
-        const view = renderHook(() => useMergedPlace(usePlaceStore((s) => s.selectedPlace)), {
-          wrapper: createQueryWrapper(client),
-        });
+        const view = renderHook(
+          () =>
+            useMergedPlace(
+              usePlaceStore((s) => s.selectedPlace),
+              "en",
+            ),
+          {
+            wrapper: createQueryWrapper(client),
+          },
+        );
         await waitFor(() => expect(view.result.current.place?.liveDetailsUnavailable).toBe(true));
         expect(get.mock.calls[0]?.[1]).toMatchObject({ savedReference: "1" });
         expect(new URL(requestDeepLinkUpdate()).hash).toBe("");

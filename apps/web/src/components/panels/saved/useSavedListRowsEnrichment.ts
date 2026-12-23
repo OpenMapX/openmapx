@@ -6,6 +6,7 @@ import {
   type PlaceSelection,
   usePlaceDetails,
 } from "@openmapx/core";
+import { useLocale } from "next-intl";
 import { type RefObject, useEffect, useState } from "react";
 
 /**
@@ -52,13 +53,14 @@ export function useSavedPlaceResolution(
   identity: string,
   onComplete: (key: string, place: Place | null | undefined) => void,
 ) {
+  const locale = useLocale();
   // Match useMergedPlace's inputs so opening the card reuses this query.
   const detailsId = directPlaceDetailsId(place, false);
   const details = usePlaceDetails(
     detailsId,
     place.coordinates,
     place.name,
-    undefined,
+    locale,
     Boolean(place.address),
     place.savedReference,
   );

@@ -34,6 +34,7 @@ const squareBoundary = {
   ],
 };
 
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 vi.mock("@/integration-api/map/MapContext", () => ({
   useMap: () => ({
     mapRef: { current: fake.map },

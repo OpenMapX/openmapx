@@ -23,7 +23,7 @@ import {
   scalarQueries,
   snapshotContributors,
 } from "@openmapx/integration-framework";
-import { getChipTranslations, suggestPresets } from "@openmapx/presets";
+import { getCategoryLabel, getChipTranslations, suggestPresets } from "@openmapx/presets";
 import { createPoiSearchOrchestrator, type PoiSearchResponse } from "./orchestrator.js";
 
 const BRAND_KINDS: readonly BrandKind[] = ["brand", "operator", "network"];
@@ -50,13 +50,19 @@ function sendOverpassFailure(reply: Parameters<RouteHandler>[1], err: unknown): 
   return false;
 }
 
-/** Re-evaluate the final fused schedule after reading the stable-result cache. */
-async function withCurrentHours(result: PoiSearchResponse): Promise<PoiSearchResponse> {
+/** Re-evaluate the final fused schedule after reading the stable-result cache, and name categories. */
+async function forDisplay(
+  result: PoiSearchResponse,
+  lang: string | undefined,
+): Promise<PoiSearchResponse> {
   return {
     ...result,
     results: await Promise.all(
       result.results.map(async (place) => ({
         ...place,
+        categoryLabel:
+          place.categoryLabel ??
+          (place.category && getCategoryLabel(place.category, place.osmTags, lang)),
         openingHoursInfo: await currentOpeningHoursInfo(place.openingHours, {
           lat: place.coordinates[1],
           lon: place.coordinates[0],
@@ -142,7 +148,7 @@ export function setup(ctx: HostIntegrationContext): void {
       );
       req.signal?.throwIfAborted();
       reply.header("Cache-Control", "no-store");
-      reply.send(await withCurrentHours(result));
+      reply.send(await forDisplay(result, lang));
     } catch (err) {
       if (sendOverpassFailure(reply, err)) return;
       const e = err as { statusCode?: number; message: string };
@@ -186,7 +192,7 @@ export function setup(ctx: HostIntegrationContext): void {
       );
       req.signal?.throwIfAborted();
       reply.header("Cache-Control", "no-store");
-      reply.send(await withCurrentHours(result));
+      reply.send(await forDisplay(result, lang));
     } catch (err) {
       if (sendOverpassFailure(reply, err)) return;
       const e = err as { statusCode?: number; message: string };
@@ -264,7 +270,7 @@ export function setup(ctx: HostIntegrationContext): void {
       );
       req.signal?.throwIfAborted();
       reply.header("Cache-Control", "no-store");
-      reply.send(await withCurrentHours(result));
+      reply.send(await forDisplay(result, lang));
     } catch (err) {
       if (sendOverpassFailure(reply, err)) return;
       const e = err as { statusCode?: number; message: string };
@@ -491,7 +497,7 @@ export function setup(ctx: HostIntegrationContext): void {
       );
       req.signal?.throwIfAborted();
       reply.header("Cache-Control", "no-store");
-      reply.send(await withCurrentHours(result));
+      reply.send(await forDisplay(result, lang));
     } catch (err) {
       if (sendOverpassFailure(reply, err)) return;
       const e = err as { statusCode?: number; message: string };

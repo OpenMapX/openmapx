@@ -43,7 +43,7 @@ it("keeps selected phone owner when resolved detail has no phone", () => {
     fieldContributors: { phone: [a] },
     contributors: [a],
   } as Place;
-  const { result } = renderHook(() => useMergedPlace(selected));
+  const { result } = renderHook(() => useMergedPlace(selected, "en"));
   expect(result.current.place?.phone).toBe("+49 123");
   expect(contributorsForField(result.current.place ?? {}, "phone")).toEqual([a]);
 });
@@ -82,7 +82,7 @@ it("preserves each retained identity and nested winner independently", () => {
       "brand.wikidata": [],
     },
   } as Place;
-  const { result } = renderHook(() => useMergedPlace(selected));
+  const { result } = renderHook(() => useMergedPlace(selected, "en"));
   expect(result.current.place?.name).toBe("Selected name");
   expect(contributorsForField(result.current.place ?? {}, "name")).toEqual([a]);
   expect(contributorsForField(result.current.place ?? {}, "ids.wikidata")).toEqual([a]);
@@ -121,7 +121,7 @@ it("uses captured reverse address and matched schedule ownership with neutral co
     address: "",
     fieldContributors: { address: [], openingHours: [] },
   } as Place;
-  const { result } = renderHook(() => useMergedPlace(selected));
+  const { result } = renderHook(() => useMergedPlace(selected, "en"));
   expect(result.current.place?.address).toBe("Reverse address");
   expect(contributorsForField(result.current.place ?? {}, "address")).toEqual([a]);
   expect(contributorsForField(result.current.place ?? {}, "openingHours")).toEqual([b]);
@@ -160,7 +160,7 @@ it("shows a matched data source's hours with the verdict its route evaluated", (
     coordinates: [6, 51],
     address: "",
   } as Place;
-  const { result } = renderHook(() => useMergedPlace(selected));
+  const { result } = renderHook(() => useMergedPlace(selected, "en"));
   expect(result.current.place?.openingHoursInfo).toBe(openingHoursInfo);
   expect(contributorsForField(result.current.place ?? {}, "openingHoursInfo")).toEqual([b]);
   state.matched = null;
@@ -181,7 +181,7 @@ it("preserves an unknown saved coordinate axis through the real panel merge and 
     coordinates: [8, 50],
     ...savedPlaceContributorsForPlace(saved),
   };
-  const { result, unmount } = renderHook(() => useMergedPlace(selected));
+  const { result, unmount } = renderHook(() => useMergedPlace(selected, "en"));
   expect(result.current.place?.fieldContributors).not.toHaveProperty("coordinates");
   expect(result.current.place?.fieldContributors?.["coordinates.1"]).toEqual([latitude]);
   expect(captureSavedPlaceContributors(result.current.place ?? {})).toEqual(saved);
@@ -202,7 +202,7 @@ it("keeps canonical parent ownership and authoritative child overrides through p
     coordinates: [8, 50],
     fieldContributors: { name: [], address: [], coordinates: [parent], "coordinates.0": [] },
   };
-  const { result, unmount } = renderHook(() => useMergedPlace(selected));
+  const { result, unmount } = renderHook(() => useMergedPlace(selected, "en"));
   expect(captureSavedPlaceContributors(result.current.place ?? {})).toEqual({
     name: [],
     address: [],
@@ -224,7 +224,7 @@ it("keeps entirely unknown saved coordinate ownership absent through panel merge
     address: "",
     coordinates: [8, 50],
   };
-  const { result, unmount } = renderHook(() => useMergedPlace(selected));
+  const { result, unmount } = renderHook(() => useMergedPlace(selected, "en"));
   expect(result.current.place?.fieldContributors).not.toHaveProperty("coordinates");
   const captured = captureSavedPlaceContributors(result.current.place ?? {});
   expect(captured).not.toHaveProperty("lat");
@@ -247,7 +247,7 @@ it("retains nearest canonical identity ancestors and explicit empty overrides in
     coordinates: [8, 50],
     fieldContributors: { ids: [identity], "ids.wikidata": [], name: [], address: [] },
   };
-  const { result, unmount } = renderHook(() => useMergedPlace(selected));
+  const { result, unmount } = renderHook(() => useMergedPlace(selected, "en"));
   expect(result.current.place?.fieldContributors?.["ids.osm"]).toEqual([identity]);
   expect(result.current.place?.fieldContributors?.["ids.wikidata"]).toEqual([]);
   expect(captureSavedPlaceContributors(result.current.place ?? {})).toEqual({
@@ -274,7 +274,7 @@ it.each([{ empty: false }, { empty: true }])(
       coordinates: [8, 50],
       contributors,
     };
-    const { result, unmount } = renderHook(() => useMergedPlace(selected));
+    const { result, unmount } = renderHook(() => useMergedPlace(selected, "en"));
     expect(captureSavedPlaceContributors(result.current.place ?? {})).toEqual({
       name: contributors,
       address: contributors,
@@ -303,7 +303,7 @@ it("keeps the transit stop a place was opened for when OSM details arrive", () =
     rawCategory: "transit_stop",
     transitStop: { id: "mo:de:05315:11907:4:13", name: "Köln Bf Deutz/Messe LANXESS arena" },
   } as Place;
-  const { result } = renderHook(() => useMergedPlace(selected));
+  const { result } = renderHook(() => useMergedPlace(selected, "en"));
   expect(result.current.place?.name).toBe("Bf Deutz/Messe / LANXESS arena");
   expect(result.current.place?.transitStop).toEqual(selected.transitStop);
 });
@@ -329,7 +329,7 @@ it("keeps a saved point where it was saved when a nearby record loads", async ()
     coordinates: [8.1236, 50.6545],
     fieldContributors: { coordinates: [{ sourceId: "osm", name: "OSM" }] },
   } as Place;
-  const { result, unmount } = renderHook(() => useMergedPlace(selected));
+  const { result, unmount } = renderHook(() => useMergedPlace(selected, "en"));
   expect(result.current.place?.coordinates).toEqual([8.123456, 50.654321]);
   expect(result.current.place?.address).toBe("Street 1");
   expect(result.current.place?.ids).toEqual(selected.ids);
@@ -351,7 +351,7 @@ it("takes a durable record's own coordinates", () => {
     coordinates: [8.1, 50.6],
   } as Place;
   state.nom = { ...selected, coordinates: [8.1236, 50.6545], address: "Street 1" } as Place;
-  const { result, unmount } = renderHook(() => useMergedPlace(selected));
+  const { result, unmount } = renderHook(() => useMergedPlace(selected, "en"));
   expect(result.current.place?.coordinates).toEqual([8.1236, 50.6545]);
   unmount();
   state.nom = null;

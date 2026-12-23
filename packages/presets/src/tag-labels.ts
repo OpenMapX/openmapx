@@ -1,0 +1,51 @@
+import { CATEGORY_FILTERS, POI_CATEGORY_KEYS } from "@openmapx/core";
+import { getTranslations, resolveLang } from "./loader";
+
+/**
+ * The schema names things for map editors. What only they need is left out:
+ * "Hospital Grounds", "Train Station (Halt / Request)".
+ */
+const EDITOR_NOTES = / Grounds$| Counter$| \/ (?:-k|C)omplex$| \([^()]*\)$/u;
+
+/** German names that describe the mapped area rather than the place in it. */
+const GERMAN_PLACE_NAMES: Record<string, string | undefined> = {
+  "Bank-Filiale": "Bank",
+  "Eisenbahn-Station": "Bahnhof",
+  Gefängnisanlage: "Gefängnis",
+  Hochschulgelände: "Hochschule",
+  Kindergartengelände: "Kindergarten",
+  Klostergelände: "Kloster",
+  Kraftwerksgelände: "Kraftwerk",
+  Schulgelände: "Schule",
+  Universitätsgelände: "Universität",
+};
+
+/** What an OSM tag says a place is, in the given language or English. */
+export function getTagLabel(key: string, value: string, lang?: string): string {
+  const known = resolveLang(lang);
+  // "yes" says no more than the key, which has a name of its own.
+  const presetId = value === "yes" ? key : `${key}/${value}`;
+  const name = (getTranslations(known)[presetId] ?? getTranslations("en")[presetId])?.name;
+  if (name) {
+    const label = name.replace(EDITOR_NOTES, "");
+    return (known === "de" && GERMAN_PLACE_NAMES[label]) || label;
+  }
+  const raw = value !== "yes" ? value : key;
+  return raw.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/**
+ * The same for the category of a search result: the value of one of its OSM
+ * tags, or the id of one of our own categories, which stands for its main tag.
+ * Undefined for a category from elsewhere.
+ */
+export function getCategoryLabel(
+  category: string,
+  osmTags: Readonly<Record<string, string>> | undefined,
+  lang?: string,
+): string | undefined {
+  const key = POI_CATEGORY_KEYS.find((candidate) => osmTags?.[candidate] === category);
+  if (key) return getTagLabel(key, category, lang);
+  const main = CATEGORY_FILTERS[category]?.[0];
+  return main && getTagLabel(main.key, main.value, lang);
+}

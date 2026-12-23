@@ -126,6 +126,43 @@ describe("POST /filter route", () => {
     }
   });
 
+  it("names the category of each result in the requested language", async () => {
+    const ctx = makeRouteCtx();
+    const place = { name: "Imbiss", coordinates: [13.4, 52.5] };
+    const provider = {
+      id: "fake-overpass",
+      categories: [],
+      search: vi.fn(),
+      searchByFilter: vi.fn(async () => [
+        {
+          ...place,
+          id: "osm:node/1",
+          category: "fast_food",
+          osmTags: { amenity: "fast_food" },
+        },
+        { ...place, id: "overture:2", name: "Kette", category: "another_taxonomy" },
+        { ...place, id: "acme:3", name: "Laden", category: "bakery", categoryLabel: "Backstube" },
+      ]),
+    };
+    (ctx as unknown as Record<string, unknown>).getIntegrationsByDomain = () => [
+      { providers: new Map([["poi-search", [provider]]]) },
+    ];
+    setup(ctx);
+    const reply = makeReply();
+    const body = { filter: VALID_FILTER, ...VALID_BBOX, lang: "de" };
+    await getHandler(ctx)({ query: {}, params: {}, body }, reply);
+    const { results } = reply.payload as {
+      results: Array<{ id: string; category: string; categoryLabel?: string }>;
+    };
+    const shown = Object.fromEntries(results.map((r) => [r.id, [r.category, r.categoryLabel]]));
+    expect(shown).toEqual({
+      "osm:node/1": ["fast_food", "Schnellimbiss"],
+      "overture:2": ["another_taxonomy", undefined],
+      // A provider's own label stays.
+      "acme:3": ["bakery", "Backstube"],
+    });
+  });
+
   it("re-evaluates a cached PH result at the response boundary", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-26T14:00:00Z"));

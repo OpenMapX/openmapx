@@ -145,6 +145,8 @@ export interface Place extends Identified, ContributingRecord {
   coordinates: LngLat;
   routingEntrance?: LngLat;
   category?: string;
+  /** `category` in the requested language, for display only; absent when it reads the same. */
+  categoryLabel?: string;
   /** Raw category string from the geocoding provider (e.g. "railway/station", "highway/bus_stop"). */
   rawCategory?: string;
   phone?: string;

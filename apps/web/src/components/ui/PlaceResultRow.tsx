@@ -171,9 +171,9 @@ export function PlaceResultRow({
   const hoursText = useTranslations("openingHours");
   const distanceMetres = resultDistanceMetres(distanceReference, place.coordinates);
   const attributes = selectResultAttributes(place.osmTags);
-  const tagLabel = place.category
-    ? place.category.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
-    : undefined;
+  const tagLabel =
+    place.categoryLabel ??
+    place.category?.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
   const brandIdentity = placeBrandIdentity(place);
   const photo = summary?.photo && isDisplayablePhoto(summary.photo) ? summary.photo : undefined;
   const photoUrl = photo?.thumbnailUrl ?? photo?.url;

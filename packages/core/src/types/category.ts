@@ -477,6 +477,8 @@ export interface CategoryPlace extends ContributingRecord {
   /** Explicit source-supplied routing entrance; ordinary coordinates remain a fallback. */
   routingEntrance?: LngLat;
   category?: string;
+  /** `category` in the requested language, for display only. */
+  categoryLabel?: string;
   address?: string;
   phone?: string;
   email?: string;
@@ -571,6 +573,7 @@ export function categoryPlaceToPlace(place: CategoryPlace, categoryId?: string):
     coordinates: place.coordinates,
     routingEntrance: place.routingEntrance,
     category: place.category,
+    categoryLabel: place.categoryLabel,
     rawCategory: categoryId,
     phone: place.phone,
     email: place.email,
@@ -602,6 +605,8 @@ export interface PoiSearchResult extends ContributingRecord {
   name: string;
   coordinates: LngLat;
   category?: string;
+  /** `category` in the requested language, for display only. */
+  categoryLabel?: string;
   address?: string;
   phone?: string;
   email?: string;

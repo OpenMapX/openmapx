@@ -1,16 +1,8 @@
 import { buildChipOverlapSet } from "./chip-overlap";
 import { buildChipTranslations, type ChipTranslation } from "./chip-translations";
-import { loadPresetIndex } from "./loader";
+import { ENABLED_LANGS, type EnabledLang, loadPresetIndex, resolveLang } from "./loader";
 import { searchPresets } from "./matcher";
 import type { PresetIndexEntry, PresetMatch } from "./types";
-
-/** Languages whose translations we ship in the API. Extend when adding UI locales. */
-const ENABLED_LANGS = ["en", "de"] as const;
-type EnabledLang = (typeof ENABLED_LANGS)[number];
-
-function resolveLang(lang: string | undefined): EnabledLang {
-  return lang && (ENABLED_LANGS as readonly string[]).includes(lang) ? (lang as EnabledLang) : "en";
-}
 
 let cachedIndex: ReturnType<typeof loadPresetIndex> | undefined;
 let cachedPresetMap: Map<string, PresetIndexEntry> | undefined;
@@ -111,4 +103,5 @@ export type {
   SemanticCategoryLanguage,
 } from "./semantic-category-catalog";
 export { buildSemanticCategoryCatalog } from "./semantic-category-catalog";
+export { getCategoryLabel, getTagLabel } from "./tag-labels";
 export type { PresetMatch } from "./types";

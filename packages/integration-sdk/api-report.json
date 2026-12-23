@@ -3664,6 +3664,9 @@
           "category?": {
             "signature": "string | undefined"
           },
+          "categoryLabel?": {
+            "signature": "string | undefined"
+          },
           "city?": {
             "signature": "string | undefined"
           },
@@ -3963,6 +3966,9 @@
           "category?": {
             "signature": "string | undefined"
           },
+          "categoryLabel?": {
+            "signature": "string | undefined"
+          },
           "contributors?": {
             "signature": "readonly Attribution[] | undefined"
           },
@@ -4106,6 +4112,9 @@
             "signature": "undefined | { name: string; wikidata?: string | undefined; }"
           },
           "category?": {
+            "signature": "string | undefined"
+          },
+          "categoryLabel?": {
             "signature": "string | undefined"
           },
           "contributors?": {

@@ -47,6 +47,7 @@ function fuseOsmOverturePair(osmR: PoiSearchResult, overtR: PoiSearchResult): Po
     names: osmR.names ?? overtR.names,
     provenance: mergeProvenance(osmR.provenance, overtR.provenance),
     category: osmR.category ?? overtR.category,
+    categoryLabel: osmR.category ? osmR.categoryLabel : overtR.categoryLabel,
     osmTags: { ...osmR.osmTags, ...overtureBrandTags },
   };
   const fields: Record<string, Attribution[]> = {};

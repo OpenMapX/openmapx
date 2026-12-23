@@ -104,7 +104,9 @@ export function StylePoiHoverCard({
   const status = hours?.status;
   const hoursDetail = status ? hoursText.detail(status) : "";
   const wheelchair = details?.osmTags?.wheelchair;
-  const category = details?.category?.toLowerCase() === "poi" ? undefined : details?.category;
+  const category =
+    details?.categoryLabel ??
+    (details?.category?.toLowerCase() === "poi" ? undefined : details?.category);
 
   return (
     // Shown only while a pointer hovers a map icon: a click opens the place the

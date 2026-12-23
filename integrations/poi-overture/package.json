@@ -9,6 +9,7 @@
     "@openmapx/integration-framework": "workspace:^",
     "@openmapx/mobility-core": "workspace:^",
     "@openmapx/place-ids": "workspace:^",
+    "@openmapx/presets": "workspace:^",
     "@openmapx/provider-kit": "workspace:^"
   }
 }

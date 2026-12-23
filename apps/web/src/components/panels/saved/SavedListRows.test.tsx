@@ -272,7 +272,7 @@ describe("saved result rows", () => {
     show();
     expect(screen.getByText(place.name)).toBeInTheDocument();
     function CoordinateCard() {
-      const { place: merged } = useMergedPlace(savedPlaceToPlace(place));
+      const { place: merged } = useMergedPlace(savedPlaceToPlace(place), "en");
       return <span>{merged?.name}</span>;
     }
     view.rerender(
@@ -309,7 +309,7 @@ describe("saved result rows", () => {
         place.id,
         place.coordinates,
         place.name,
-        undefined,
+        "en",
         Boolean(place.address),
         place.savedReference,
       );

@@ -107,6 +107,8 @@ describe("overture place resolver", () => {
     expect(place?.id).toBe(`overture:${GERS_ID}`);
     expect(place?.ids.overture).toBe(GERS_ID);
     expect(place?.name).toBe("Testcafé Berlin");
+    expect(place).toMatchObject({ category: "cafes", categoryLabel: "Cafe" });
+    expect(await resolver?.(GERS_ID, { lang: "de" })).toMatchObject({ categoryLabel: "Café" });
     expect(place?.address).toBe("Teststraße 4, 10115 Berlin");
     expect(place?.city).toBe("Berlin");
     expect(place?.countryCode).toBe("de");

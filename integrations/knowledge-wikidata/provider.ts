@@ -97,6 +97,14 @@ const UNIT_LABELS: Record<string, string> = {
   Q253276: "mi",
 };
 
+/** The text in the first of the languages that has one. */
+function inFirstLanguage(
+  texts: Record<string, { value: string }> | undefined,
+  languages: readonly string[],
+): string | undefined {
+  return languages.map((code) => texts?.[code]?.value).find(Boolean);
+}
+
 function formatQuantity(qv: QuantityValue, lang = "en"): string {
   const n = Math.round(Number.parseFloat(qv.amount));
   const formatted = n.toLocaleString(lang);
@@ -116,12 +124,16 @@ export const wikidataSource: KnowledgeProvider = {
     if (!qid) return null;
 
     const effectiveLang = lang ?? "en";
+    // Many items have no text or article in a smaller language. "mul" holds
+    // names that are the same in every language, such as an architect's.
+    const wikis = [...new Set([effectiveLang, "en"])];
+    const languages = [...wikis, "mul"];
     const url = new URL("https://www.wikidata.org/w/api.php");
     url.searchParams.set("action", "wbgetentities");
     url.searchParams.set("ids", qid);
     url.searchParams.set("props", "claims|descriptions|sitelinks");
-    url.searchParams.set("languages", effectiveLang);
-    url.searchParams.set("sitefilter", `${effectiveLang}wiki`);
+    url.searchParams.set("languages", languages.join("|"));
+    url.searchParams.set("sitefilter", wikis.map((code) => `${code}wiki`).join("|"));
     url.searchParams.set("format", "json");
 
     // Share identical Wikimedia JSON only within one full enrichment, and only
@@ -145,7 +157,7 @@ export const wikidataSource: KnowledgeProvider = {
     const result: KnowledgeResult = {};
 
     // Short Wikidata description (tagline for Overview tab)
-    const desc = entity.descriptions?.[effectiveLang]?.value;
+    const desc = inFirstLanguage(entity.descriptions, languages);
     if (desc) {
       result.description = desc.charAt(0).toUpperCase() + desc.slice(1);
     }
@@ -208,12 +220,13 @@ export const wikidataSource: KnowledgeProvider = {
       (async () => {
         if (context?.cardPhoto) return;
         // Wikipedia URL + extract (longer summary for Info tab)
-        const wikiTitle = entity.sitelinks?.[`${effectiveLang}wiki`]?.title;
+        const wikiLang = wikis.find((code) => entity.sitelinks?.[`${code}wiki`]?.title);
+        const wikiTitle = wikiLang && entity.sitelinks?.[`${wikiLang}wiki`]?.title;
         if (wikiTitle) {
           const encodedTitle = encodeURIComponent(wikiTitle.replace(/ /g, "_"));
-          result.wikipediaUrl = `https://${effectiveLang}.wikipedia.org/wiki/${encodedTitle}`;
+          result.wikipediaUrl = `https://${wikiLang}.wikipedia.org/wiki/${encodedTitle}`;
 
-          const summaryUrl = `https://${effectiveLang}.wikipedia.org/api/rest_v1/page/summary/${encodedTitle}`;
+          const summaryUrl = `https://${wikiLang}.wikipedia.org/api/rest_v1/page/summary/${encodedTitle}`;
           const wpData = scope
             ? await scope
                 .getJson<{ extract?: string }>(summaryUrl, {
@@ -255,7 +268,7 @@ export const wikidataSource: KnowledgeProvider = {
           labelUrl.searchParams.set("action", "wbgetentities");
           labelUrl.searchParams.set("ids", allIds.join("|"));
           labelUrl.searchParams.set("props", "labels");
-          labelUrl.searchParams.set("languages", effectiveLang);
+          labelUrl.searchParams.set("languages", languages.join("|"));
           labelUrl.searchParams.set("format", "json");
 
           const labelData = await fetchJson<{
@@ -268,7 +281,7 @@ export const wikidataSource: KnowledgeProvider = {
           if (labelData) {
             for (const { label, ids } of itemsToResolve) {
               const resolved = ids
-                .map((id) => labelData.entities?.[id]?.labels?.[effectiveLang]?.value)
+                .map((id) => inFirstLanguage(labelData.entities?.[id]?.labels, languages))
                 .filter(Boolean) as string[];
               if (resolved.length) facts.push({ label, value: resolved.join(", ") });
             }

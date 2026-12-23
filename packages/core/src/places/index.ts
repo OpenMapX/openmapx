@@ -50,6 +50,7 @@ export type { OsmFilter } from "./overpass.service";
 export {
   buildCategoryWithAttributesQuery,
   CATEGORY_FILTERS,
+  POI_CATEGORY_KEYS,
   searchByCategory,
   searchByCategoryWithAttributes,
   searchByOsmTags,

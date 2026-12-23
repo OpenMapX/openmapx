@@ -275,7 +275,7 @@ export function MapStylePoiClickHandler() {
     lookupReady && hoveredPlace ? hoveredPlace.id : null,
     hoveredPlace?.coordinates,
     hoveredPlace?.name,
-    undefined,
+    locale,
     true,
   );
   const { data: session } = useSession();
