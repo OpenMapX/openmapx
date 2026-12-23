@@ -24,7 +24,8 @@ async function convertPbfToBz2(opts: ConvertOverpassOptions): Promise<void> {
   // output), so osmium writes plain XML to a pipe and lbzip2 compresses it on
   // every core. The result lands in a temporary file renamed over the target
   // only once both processes succeed, so a failed run never leaves a truncated
-  // `data.osm.bz2` behind.
+  // `data.osm.bz2` behind. Neither stream may be buffered: an extract is far
+  // larger than execa's 100 MB limit and this process's heap.
   const threads = Math.max(2, availableParallelism());
   const temporary = `${opts.targetBz2}.tmp`;
   const pipeFailure = new AbortController();
@@ -32,11 +33,13 @@ async function convertPbfToBz2(opts: ConvertOverpassOptions): Promise<void> {
     ? AbortSignal.any([opts.signal, pipeFailure.signal])
     : pipeFailure.signal;
   const osmium = execa("osmium", ["cat", opts.sourcePbf, "-f", "osm", "-o", "-"], {
+    buffer: false,
     stderr: "inherit",
     cancelSignal: signal,
     forceKillAfterDelay: 5000,
   });
   const compressed = osmium.pipe("lbzip2", ["-n", String(threads), "-c"], {
+    buffer: false,
     stdout: { file: temporary },
     stderr: "inherit",
     cancelSignal: signal,
