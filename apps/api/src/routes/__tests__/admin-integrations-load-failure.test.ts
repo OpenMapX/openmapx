@@ -69,7 +69,7 @@ vi.mock("../../services/integration-credential-status", async (original) => ({
     ownership: {},
     credentials: [],
   }),
-  computeCredentialStatus: async () => [],
+  listIntegrationCredentials: async () => new Map(),
   latestIntegrationApplication: async () => null,
 }));
 vi.mock("../../services/job-runner.js", () => ({ jobRunner: {} }));

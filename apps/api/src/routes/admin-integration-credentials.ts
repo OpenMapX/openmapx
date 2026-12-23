@@ -12,15 +12,15 @@ import {
 } from "../services/direct-ops-idempotency";
 import { EXTENSION_SETTING_MANAGED_CODE, managedSettingFor } from "../services/extension-settings";
 import {
-  computeCredentialStatus,
   getIntegrationDisplayName,
   inspectIntegrationCredentialView,
   latestIntegrationApplication,
+  listIntegrationCredentials,
 } from "../services/integration-credential-status";
 import { executeIntegrationHealthCheck } from "../services/integration-health";
 import { INTEGRATION_SETTINGS_NOT_APPLIED } from "../services/integration-settings-result";
 import { jobRunner } from "../services/job-runner";
-import { isSecretsConfigured, listSecrets, secretsKeyProblem } from "../services/secrets";
+import { isSecretsConfigured, secretsKeyProblem } from "../services/secrets";
 import { requiredCredentials, validAuthorization } from "../utils/engine-endpoints";
 import { getAdminSession } from "../utils/require-admin";
 import { getSecretFields } from "../utils/validate-config-body";
@@ -29,26 +29,23 @@ import { registerIntegrationAdminRoute } from "./admin-integration-contract";
 export async function adminIntegrationCredentialsRoute(app: FastifyInstance): Promise<void> {
   // GET /admin/credentials — consolidated view across all integrations
   registerIntegrationAdminRoute(app, "listAdminCredentials", async () => {
-    const result = await Promise.all(
-      getAllIntegrations()
-        .filter((i) => getSecretFields(i.manifest.configSchema).length > 0)
-        .map(async (i) => {
-          const [statuses, vault] = await Promise.all([
-            computeCredentialStatus(i),
-            listSecrets(i.id),
-          ]);
-          return {
-            integrationId: i.id,
-            name: getIntegrationDisplayName(i),
-            enabled: i.enabled,
-            secretFields: statuses.length,
-            vaultStored: vault.length,
-            missingCredentials: requiredCredentials(i, statuses).filter(
-              (s) => s.source === "missing",
-            ).length,
-          };
-        }),
+    const holders = getAllIntegrations().filter(
+      (i) => getSecretFields(i.manifest.configSchema).length > 0,
     );
+    const states = await listIntegrationCredentials(holders);
+    const result = holders.map((i) => {
+      const { credentials = [], storedSecrets = 0 } = states.get(i.id) ?? {};
+      return {
+        integrationId: i.id,
+        name: getIntegrationDisplayName(i),
+        enabled: i.enabled,
+        secretFields: credentials.length,
+        vaultStored: storedSecrets,
+        missingCredentials: requiredCredentials(i, credentials).filter(
+          (s) => s.source === "missing",
+        ).length,
+      };
+    });
 
     return { credentials: result, secretsConfigured: isSecretsConfigured() };
   });

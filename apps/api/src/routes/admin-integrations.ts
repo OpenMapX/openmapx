@@ -18,10 +18,10 @@ import {
 import { EXTENSION_SETTING_MANAGED_CODE, managedSettingsFor } from "../services/extension-settings";
 import { getTimeline } from "../services/health-history";
 import {
-  computeCredentialStatus,
   getIntegrationDisplayName,
   inspectIntegrationCredentialView,
   latestIntegrationApplication,
+  listIntegrationCredentials,
 } from "../services/integration-credential-status";
 import {
   executeAllIntegrationHealthChecks,
@@ -117,38 +117,37 @@ async function applyIntegrationConfig(options: {
 export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void> {
   registerIntegrationAdminRoute(app, "listAdminIntegrations", async () => {
     const all = getAllIntegrations();
-    return Promise.all(
-      all.map(async (integration) => {
-        const cached = integration.manifest.healthCheck
-          ? getCachedHealthStatus(integration.id)
-          : undefined;
-        const statuses = await computeCredentialStatus(integration);
-        const configured = integrationConfigured(integration, statuses);
-        const health = cached
-          ? { status: cached.status, responseTime: cached.responseTime, error: cached.error }
-          : null;
-        return {
-          id: integration.id,
-          name: getIntegrationDisplayName(integration),
-          description: integration.manifest.description,
-          version: integration.manifest.version,
-          domains: integration.manifest.domains,
-          quality: integration.manifest.quality ?? "built-in",
-          isBuiltIn: integration.isBuiltIn,
-          loadState: integration.loadState,
-          loadError: integration.loadError?.message ?? null,
-          loadErrorPhase: integration.loadError?.phase ?? null,
-          status: integrationStatus(integration, configured, health),
-          enabled: integration.enabled,
-          configured,
-          hasHealthCheck: !!integration.manifest.healthCheck,
-          health,
-          dependencies: integration.manifest.dependencies ?? [],
-          requires: integration.manifest.requires ?? [],
-          infrastructure: integration.manifest.infrastructure ?? null,
-        };
-      }),
-    );
+    const credentials = await listIntegrationCredentials(all);
+    return all.map((integration) => {
+      const cached = integration.manifest.healthCheck
+        ? getCachedHealthStatus(integration.id)
+        : undefined;
+      const statuses = credentials.get(integration.id)?.credentials ?? [];
+      const configured = integrationConfigured(integration, statuses);
+      const health = cached
+        ? { status: cached.status, responseTime: cached.responseTime, error: cached.error }
+        : null;
+      return {
+        id: integration.id,
+        name: getIntegrationDisplayName(integration),
+        description: integration.manifest.description,
+        version: integration.manifest.version,
+        domains: integration.manifest.domains,
+        quality: integration.manifest.quality ?? "built-in",
+        isBuiltIn: integration.isBuiltIn,
+        loadState: integration.loadState,
+        loadError: integration.loadError?.message ?? null,
+        loadErrorPhase: integration.loadError?.phase ?? null,
+        status: integrationStatus(integration, configured, health),
+        enabled: integration.enabled,
+        configured,
+        hasHealthCheck: !!integration.manifest.healthCheck,
+        health,
+        dependencies: integration.manifest.dependencies ?? [],
+        requires: integration.manifest.requires ?? [],
+        infrastructure: integration.manifest.infrastructure ?? null,
+      };
+    });
   });
 
   // GET /admin/integrations/env-vars — bulk env-var catalogue used by the
