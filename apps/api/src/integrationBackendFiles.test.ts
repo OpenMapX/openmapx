@@ -38,6 +38,7 @@ const inventory = {
     ...measured,
   },
   "data-source": {
+    ...policy,
     getIntegrationsByDomain: "Discover data sources",
     metricsRecorder: "Measure shared mobility calls",
   },
