@@ -951,7 +951,7 @@ const TAG_SPECS: readonly TagSpec[] = [
     section: "remaining",
     layout: "grid",
     // OSM writes a span as "1788..1791".
-    render: valued("start_date", <EventIcon sx={ICON} />, (value) => value.replace("..", "–")),
+    render: valued("start_date", <EventIcon sx={ICON} />, (value) => value.replaceAll("..", "–")),
   },
   {
     id: "heritage",

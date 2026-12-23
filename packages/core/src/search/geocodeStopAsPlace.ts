@@ -97,7 +97,7 @@ const GENERIC_STOP_WORDS = new Set([
  */
 function stopWords(name: string): string[] {
   return name
-    .replace(/\([^)]*\)|\[[^\]]*\]/gu, " ")
+    .replace(/\([^()]*\)|\[[^[\]]*\]/gu, " ")
     .split("/")
     .flatMap((part, index) => [
       ...(index > 0 ? ["/"] : []),
