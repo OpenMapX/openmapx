@@ -52,7 +52,7 @@ function fixture() {
   const batch = planPackageRelease({
     operation: "qualify",
     context,
-    toolVersion: "3.0.3",
+    toolVersion: "3.2.0",
     packages,
     pending: [],
     nativePlan: { version: 1, plan: [] },
@@ -90,7 +90,7 @@ function candidate() {
     directory: f.cwd,
     batch: f.batch,
     items: f.items,
-    tools: { changesets: "3.0.3", npm: "11.19.0", pnpm: "12.11.2", node: "v24.21.0" },
+    tools: { changesets: "3.2.0", npm: "11.19.0", pnpm: "12.11.2", node: "v24.21.0" },
   });
   return { ...f, receipt };
 }
@@ -149,7 +149,7 @@ describe("immutable candidate receipt and exact bytes", () => {
         directory: f.cwd,
         batch: f.batch,
         items: f.items,
-        tools: { changesets: "3.0.3" },
+        tools: { changesets: "3.2.0" },
         run,
       });
     if (range === "^0.1.0") expect(write).not.toThrow();

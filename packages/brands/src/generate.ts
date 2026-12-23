@@ -12,13 +12,9 @@ import type { BrandArtifact, BrandEntry } from "./types.ts";
 const require = createRequire(import.meta.url);
 
 /**
- * `name-suggestion-index`'s package.json declares an `exports` map whose
- * `"dist/*"` key is missing the leading `./` that Node requires for a subpath
- * pattern, so Node treats it as an unrecognized condition and refuses to
- * resolve *any* subpath — including `package.json` itself — via
- * `require.resolve`. Work around it by resolving the package's main entry
- * (which Node does expose, via the `require` condition) and walking up to the
- * directory whose `package.json` actually names this package.
+ * `name-suggestion-index`'s `exports` map leaves out its own `package.json`,
+ * which holds the catalogue version. Resolve the main entry instead and walk up
+ * to the directory whose `package.json` names this package.
  */
 function resolvePackageRoot(packageName: string): string {
   let dir = dirname(require.resolve(packageName));

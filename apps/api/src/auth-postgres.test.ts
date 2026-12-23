@@ -1007,7 +1007,7 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
         client_name: "OpenMapX Managed Dawarich",
         client_uri: publicOrigin,
         software_id: "openmapx-managed-dawarich",
-        software_version: "1.19.0",
+        software_version: "1.25.0",
         redirect_uris: [`${publicOrigin}/users/auth/openid_connect/callback`],
         token_endpoint_auth_method: "client_secret_basic",
         grant_types: ["authorization_code"],

@@ -359,10 +359,10 @@ describe.skipIf(skipDatabase)("user erasure as the API role", () => {
     if (!request) throw new Error("The privacy case was not created");
     await api`INSERT INTO data_subject_request_event (request_id, event_type, actor_kind, actor_user_id)
       VALUES (${request.id}, 'received', 'subject', ${userId})`;
-    // Better Auth 1.7.18's email-otp plugin stores its codes under
-    // `${type}-otp-${email}` with the address lower-cased
-    // (plugins/email-otp/utils.mjs:5, routes.mjs:95-101) and a change of
-    // address under `change-email-otp-${userId}:${newEmail}` (routes.mjs:642).
+    // Better Auth's email-otp plugin stores its codes under
+    // `${type}-otp-${email}` with the address lower-cased (`toOTPIdentifier`
+    // in plugins/email-otp) and a change of address under
+    // `change-email-otp-${userId}:${newEmail}`.
     // auth-postgres.test.ts creates the same rows through Better Auth itself.
     const verificationRows: [string, string, string][] = [
       ["v-value", "reset-password:token", userId],

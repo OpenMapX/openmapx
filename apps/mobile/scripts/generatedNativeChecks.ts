@@ -110,7 +110,8 @@ function checkIos(
     scenes.UIApplicationSupportsMultipleScenes !== false ||
     !Array.isArray(applicationScenes) ||
     applicationScenes.length !== 1 ||
-    asObject(applicationScenes[0]).UISceneDelegateClassName !== "EXExpoAppSceneDelegate"
+    asObject(applicationScenes[0]).UISceneDelegateClassName !==
+      "$(PRODUCT_MODULE_NAME).SceneDelegate"
   ) {
     fail("iOS scene lifecycle must use the Expo single-window scene delegate");
   }

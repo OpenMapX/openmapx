@@ -5,9 +5,11 @@ import * as zod from "zod";
 
 export const apiWebPredictionControllerIndexParamsPageOffsetMin = 0;
 
+export const apiWebPredictionControllerIndexParamsPageLimitMin = 1;
+
 export const ApiWebPredictionControllerIndexParams = zod.object({
   "page[offset]": zod.int().min(apiWebPredictionControllerIndexParamsPageOffsetMin).optional(),
-  "page[limit]": zod.int().min(1).optional(),
+  "page[limit]": zod.int().min(apiWebPredictionControllerIndexParamsPageLimitMin).optional(),
   sort: zod
     .enum([
       "arrival_time",

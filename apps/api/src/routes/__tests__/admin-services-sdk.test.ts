@@ -60,10 +60,10 @@ const service = {
   },
 };
 const bundle = new Map([
-  ["dawarich-app", ["1.19.0", "freikin/dawarich", "1.19.0"]],
-  ["dawarich-sidekiq", ["1.19.0", "freikin/dawarich", "1.19.0"]],
-  ["dawarich-postgis", ["18-3.6", "ghcr.io/baosystems/postgis", "18-3.6"]],
-  ["dawarich-redis", ["8.10", "redis", "8.10-alpine"]],
+  ["dawarich-app", ["1.25.0", "freikin/dawarich", "1.25.0"]],
+  ["dawarich-sidekiq", ["1.25.0", "freikin/dawarich", "1.25.0"]],
+  ["dawarich-postgis", ["18-3.7", "ghcr.io/baosystems/postgis", "18-3.7"]],
+  ["dawarich-redis", ["8.12", "redis", "8.12-alpine"]],
 ]);
 const getService = vi.fn((id: string) => {
   const item = bundle.get(id);

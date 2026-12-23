@@ -52,3 +52,13 @@ it("recognizes only an actual SMTP rejection, leaving connection loss ambiguous"
   );
   await expect(sendMail(message)).rejects.not.toBeInstanceOf(MailDeliveryRefusedError);
 });
+it("treats an address that nodemailer refuses to send to as a conclusive refusal", async () => {
+  vi.stubEnv("EMAILLABS_APP_KEY", "");
+  mocks.smtp.mockRejectedValue(
+    Object.assign(Error("synthetic invalid sender"), { code: "EENVELOPE", command: "API" }),
+  );
+  await expect(sendMail(message)).rejects.toMatchObject({
+    name: "MailDeliveryRefusedError",
+    code: "EENVELOPE",
+  });
+});

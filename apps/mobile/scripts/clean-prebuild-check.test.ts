@@ -56,7 +56,7 @@ function surface(): GeneratedNativeSurface {
     androidManifest: androidManifest(),
     networkSecurityConfig: '<base-config cleartextTrafficPermitted="false">',
     gradleProperties:
-      "android.minSdkVersion=24\nandroid.compileSdkVersion=36\nandroid.targetSdkVersion=36",
+      "android.minSdkVersion=24\nandroid.compileSdkVersion=37\nandroid.targetSdkVersion=36",
     locationServiceForegroundType: "location",
   };
 }

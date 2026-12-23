@@ -22,7 +22,7 @@ const EXPECTED: ExpectedNativeSurface = {
   hasAppleTeamId: true,
   iosDeploymentTarget: "16.4",
   androidMinSdk: 24,
-  androidCompileSdk: 36,
+  androidCompileSdk: 37,
   androidTargetSdk: 36,
 };
 
@@ -104,7 +104,7 @@ function surface(): GeneratedNativeSurface {
         UIApplicationSupportsMultipleScenes: false,
         UISceneConfigurations: {
           UIWindowSceneSessionRoleApplication: [
-            { UISceneDelegateClassName: "EXExpoAppSceneDelegate" },
+            { UISceneDelegateClassName: "$(PRODUCT_MODULE_NAME).SceneDelegate" },
           ],
         },
       },
@@ -131,7 +131,7 @@ function surface(): GeneratedNativeSurface {
     networkSecurityConfig: '<base-config cleartextTrafficPermitted="false">',
     gradleProperties: [
       "android.minSdkVersion=24",
-      "android.compileSdkVersion=36",
+      "android.compileSdkVersion=37",
       "android.targetSdkVersion=36",
     ].join("\n"),
     locationServiceForegroundType: "location",

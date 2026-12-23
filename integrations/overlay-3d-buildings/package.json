@@ -6,9 +6,9 @@
   "type": "module",
   "dependencies": {
     "@mapbox/vector-tile": "^3.0.0",
-    "@maplibre/vt-pbf": "^4.3.3",
+    "@maplibre/vt-pbf": "^4.3.5",
     "@openmapx/core": "workspace:^",
-    "pbf": "^5.1.2",
+    "pbf": "^5.2.1",
     "polyclip-ts": "^0.16.8"
   },
   "peerDependencies": {
@@ -16,8 +16,8 @@
     "react": ">=19"
   },
   "devDependencies": {
-    "@types/react": "^19.3.0",
-    "maplibre-gl": "^6.16.0",
+    "@types/react": "^19.3.4",
+    "maplibre-gl": "^6.22.0",
     "react": "19.3.1"
   }
 }
