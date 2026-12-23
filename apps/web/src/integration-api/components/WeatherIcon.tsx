@@ -1,10 +1,6 @@
 "use client";
 
-import { addCollection, Icon } from "@iconify/react/offline";
 import { type LngLat, weatherCodeToIcon, weatherIconIsDay } from "@openmapx/core";
-import weatherMeteocons from "./meteocons.json";
-
-addCollection(weatherMeteocons);
 
 interface Props {
   code: number;
@@ -14,8 +10,21 @@ interface Props {
   size?: number;
 }
 
+/**
+ * The Meteocons SVGs are written to `/icons/meteocons/` at build time (see
+ * `apps/web/scripts/copy-preset-icons.mjs`).
+ */
 export function WeatherIcon({ code, isDay, time, location, size = 24 }: Props) {
-  const iconName = weatherCodeToIcon(code, weatherIconIsDay(isDay, time, location));
+  const name = weatherCodeToIcon(code, weatherIconIsDay(isDay, time, location));
 
-  return <Icon icon={`meteocons:${iconName}`} width={size} height={size} aria-hidden="true" />;
+  return (
+    // biome-ignore lint/performance/noImgElement: a small static SVG gains nothing from next/image.
+    <img
+      src={`/icons/meteocons/${name}.svg`}
+      alt=""
+      aria-hidden="true"
+      width={size}
+      height={size}
+    />
+  );
 }

@@ -15,7 +15,7 @@ export function weatherIconIsDay(
 
 export interface WeatherCodeInfo {
   description: string;
-  /** Meteocons icon name (without `meteocons:` prefix). Use with @iconify/react. */
+  /** Meteocons icon name. */
   icon?: string;
   severity: "none" | "light" | "moderate" | "heavy" | "extreme";
 }
@@ -29,7 +29,7 @@ interface CodeEntry {
 
 /**
  * WMO weather interpretation codes mapped to Basmilius Meteocons (fill variant).
- * Icon names match the `meteocons` iconify set.
+ * Icon names match the `@iconify-json/meteocons` package.
  * @see https://github.com/basmilius/weather-icons
  */
 const WMO_CODES: Record<number, CodeEntry> = {

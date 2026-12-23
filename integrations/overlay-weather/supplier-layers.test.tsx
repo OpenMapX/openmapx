@@ -35,10 +35,6 @@ vi.mock("@/integration-api/runtime/EnvProvider", () => ({
 }));
 
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
-vi.mock("@iconify/react/offline", () => ({
-  addCollection: vi.fn(),
-  Icon: ({ icon }: { icon: string }) => <svg data-icon={icon} />,
-}));
 
 import { HikingTrailsLayer } from "../overlay-hiking/map-layer";
 import { MountainShelterLayer } from "../overlay-hiking/shelter-layer";
@@ -510,9 +506,9 @@ it.each([
     "href",
     "https://reverse.test/",
   );
-  expect(container.querySelector("[data-icon]")).toHaveAttribute(
-    "data-icon",
-    `meteocons:clear-${variant}-fill`,
+  expect(container.querySelector("img")).toHaveAttribute(
+    "src",
+    `/icons/meteocons/clear-${variant}-fill.svg`,
   );
   expect(html()).toBe("");
 });
