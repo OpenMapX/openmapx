@@ -1,8 +1,5 @@
 export type SearchTermKind =
-  | "authoritative_code"
-  | "explicit_reference"
-  | "explicit_alias"
-  | "generated_acronym";
+  "authoritative_code" | "explicit_reference" | "explicit_alias" | "generated_acronym";
 
 export interface SearchTerm {
   normalizedTerm: string;

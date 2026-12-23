@@ -45,14 +45,7 @@ export interface CanonicalOfflinePackageRequest {
 export type OfflinePackageJobStatus = "preparing" | "ready-to-download" | "failed" | "expired";
 
 export type OfflinePackageLocalStatus =
-  | "queued"
-  | "preparing"
-  | "downloading"
-  | "paused"
-  | "verifying"
-  | "ready"
-  | "error"
-  | "deleting";
+  "queued" | "preparing" | "downloading" | "paused" | "verifying" | "ready" | "error" | "deleting";
 
 export interface OfflineMapPackageManifest {
   schemaVersion: 2;

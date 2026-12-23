@@ -16,8 +16,7 @@ export interface IntegrationMessages {
 }
 
 export type IntegrationMessagesCheck =
-  | { ok: true; messages: IntegrationMessages }
-  | { ok: false; reason: string };
+  { ok: true; messages: IntegrationMessages } | { ok: false; reason: string };
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

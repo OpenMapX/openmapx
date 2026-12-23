@@ -1,10 +1,5 @@
 export type SemanticNegativeFamily =
-  | "proper-name"
-  | "brand"
-  | "address-code"
-  | "ambiguous"
-  | "no-place-type"
-  | "unsupported-category";
+  "proper-name" | "brand" | "address-code" | "ambiguous" | "no-place-type" | "unsupported-category";
 
 export interface SemanticTaxonomyCaseV1 {
   id: string;

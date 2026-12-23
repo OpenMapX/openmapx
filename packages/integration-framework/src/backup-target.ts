@@ -15,12 +15,7 @@ import type {
 } from "./context";
 
 export type BackupTargetErrorReason =
-  | "auth"
-  | "not-found"
-  | "quota"
-  | "unavailable"
-  | "unsafe-bucket"
-  | "not-set-up";
+  "auth" | "not-found" | "quota" | "unavailable" | "unsafe-bucket" | "not-set-up";
 
 export class BackupTargetError extends Error {
   override name = "BackupTargetError";
