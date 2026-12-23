@@ -1,5 +1,6 @@
 import * as photoCore from "@openmapx/core";
 import { parseCommonsPage, withPhotoContributors } from "@openmapx/core";
+import type { Attribution } from "@openmapx/mobility-core/attribution";
 import type { Licensing } from "@openmapx/mobility-core/licensing";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -29,6 +30,13 @@ function commons(license = "Public domain", extra = {}) {
   });
   if (!photo) throw new Error("Complete Commons fixture must parse");
   return photo;
+}
+
+/** Receipts are frozen, so a test that needs another one replaces it. */
+function changeReceipt(photo: ReturnType<typeof commons>, change: Partial<Attribution>) {
+  const [receipt, ...others] = photo.contributors ?? [];
+  if (!receipt) throw new Error("Captured fixture receipt missing");
+  photo.contributors = [{ ...receipt, ...change }, ...others];
 }
 
 function caption(photo = commons(), thumbnail = false) {
@@ -107,7 +115,6 @@ describe("photo credit presentation", () => {
     "preserves stricter %s policy when the other file declaration has no policy",
     (owner) => {
       const photo = commons("CC BY 4.0");
-      if (!photo.contributors?.[0]) throw new Error("Captured fixture receipt missing");
       const strict: Licensing = {
         version: 1,
         bindings: [
@@ -130,7 +137,7 @@ describe("photo credit presentation", () => {
         ],
       };
       if (owner === "photo") photo.licensing = structuredClone(strict);
-      else photo.contributors[0].licensing = structuredClone(strict);
+      else changeReceipt(photo, { licensing: strict });
       const { container } = caption(photo, true);
       expect(container.textContent).toContain("Exact required image notice");
       expect(screen.getByRole("img", { name: "Mapillary" })).toBeVisible();
@@ -141,8 +148,7 @@ describe("photo credit presentation", () => {
 
   it("retains an exact captured source URL alongside a different file-page URL", () => {
     const photo = commons("CC BY 4.0");
-    if (!photo.contributors?.[0]) throw new Error("Captured fixture receipt missing");
-    photo.contributors[0].url = "https://archive.example/exact-source";
+    changeReceipt(photo, { url: "https://archive.example/exact-source" });
     const before = structuredClone(photo);
     caption(photo);
     fireEvent.click(screen.getByRole("button", { name: /photo credits/i }));
@@ -155,8 +161,7 @@ describe("photo credit presentation", () => {
 
 it("retains a distinct captured publisher when simplifying generated photo credit", () => {
   const photo = commons();
-  if (!photo.contributors?.[0]) throw new Error("Missing photo receipt");
-  photo.contributors[0].publisher = { name: "Original archive" };
+  changeReceipt(photo, { publisher: { name: "Original archive" } });
   caption(photo);
   fireEvent.click(screen.getByRole("button", { name: /photo credits/i }));
   expect(screen.getByRole("dialog").textContent).toContain("Original archive");
@@ -455,10 +460,7 @@ it.each(["photo", "receipt"] as const)(
       ],
     };
     if (owner === "photo") photo.licensing = strict;
-    else {
-      if (!photo.contributors?.[0]) throw new Error("Expected captured file receipt");
-      photo.contributors[0].licensing = strict;
-    }
+    else changeReceipt(photo, { licensing: strict });
     const view = caption(photo, true);
     expect(view.container.textContent).toContain("Required German-port notice");
   },

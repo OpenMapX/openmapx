@@ -135,8 +135,7 @@ describe("conservative vector tile coverage credits", () => {
   it("keeps retained receipts, replaces changed same-source notices, and respects ratio versus LOS fields", () => {
     const f = fixture();
     const first = f.read();
-    if (!first[0]) throw new Error("Expected captured supplier");
-    first[0].attributionText = "Mutated caller copy";
+    first.pop();
     expect(f.read()).toEqual([receipt("First notice")]);
     // A pending/failed refresh retaining drawable raw data keeps its credit.
     expect(f.read()).toEqual([receipt("First notice")]);

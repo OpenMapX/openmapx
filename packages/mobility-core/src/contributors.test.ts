@@ -41,6 +41,25 @@ describe("canonical contributor snapshots", () => {
     expect(record.contributors).toEqual([a]);
     expect(record).toMatchObject({ id: "record" });
   });
+  it("shares one unchangeable receipt between all records it credits", () => {
+    const [receipt] = snapshotContributors([b]);
+    if (!receipt?.licensing) throw new Error("Expected the captured receipt");
+    const first = withContributors({ id: "1" }, [receipt]);
+    const second = withContributors({ id: "2" }, [receipt]);
+    expect(first.contributors[0]).toBe(receipt);
+    expect(second.contributors[0]).toBe(receipt);
+    expect(first.contributors).not.toBe(second.contributors);
+    expect(() => {
+      receipt.name = "changed";
+    }).toThrow(TypeError);
+    expect(Object.isFrozen(receipt.licensing.bindings)).toBe(true);
+    const derived = snapshotContributors([{ ...receipt, name: "B, modified" }]);
+    expect(derived).toEqual([{ ...b, name: "B, modified" }]);
+    expect(contributorsForRecords([first, second, { contributors: derived }])).toEqual([
+      b,
+      ...derived,
+    ]);
+  });
   it("retains distinct required notices of the same source and deduplicates identical receipts", () => {
     const notice = { sourceId: "a", name: "Required notice" };
     expect(snapshotContributors([a, notice], [a, b])).toEqual([a, notice, b]);

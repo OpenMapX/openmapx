@@ -41,9 +41,10 @@ it("captures NOAA catalog receipts before caching and preserves them across call
       maxResponseBytes: 16 * 1024 * 1024,
     },
   });
-  const receipt = first[0]?.contributors?.[0];
-  if (!receipt) throw new Error("missing receipt");
-  receipt.name = "mutated-consumer";
+  const station = first[0];
+  const receipt = station?.contributors?.[0];
+  if (!station || !receipt) throw new Error("missing receipt");
+  station.contributors = [{ ...receipt, name: "changed-consumer" }];
   expect(
     (await loadStations(http, cache, log, undefined, original))[0]?.contributors?.[0]?.name,
   ).toBe("original-notice");
