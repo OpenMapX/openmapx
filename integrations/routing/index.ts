@@ -1,9 +1,9 @@
 import {
-  type ConnectorStandard,
   type EvDirectionsResult,
   type EvVehicleSpec,
   type JunctionLookupResult,
   type LngLat,
+  normalizeEvSpec,
   overpassQuerySafe,
   type Route,
   type RoutingOptions,
@@ -268,45 +268,38 @@ function optionalNumberInRange(
   return n;
 }
 
-/** Validate a caller-supplied full vehicle spec; throws a 400 if present but malformed. */
+/** Validate a caller-supplied full vehicle spec; throws a 400 if present but unusable. */
 function parseVehicleSpec(v: unknown): EvVehicleSpec | undefined {
   if (v == null) return undefined;
-  if (typeof v !== "object") {
-    throw Object.assign(new Error("vehicle must be an object"), { status: 400 });
-  }
-  const o = v as Record<string, unknown>;
-  const num = (k: string) => Number(o[k]);
-  const batteryKwh = num("batteryKwh");
-  const baseWhPerKm = num("baseWhPerKm");
-  const maxDcKw = num("maxDcKw");
-  const maxAcKw = num("maxAcKw");
-  const massTonnes = num("massTonnes");
-  const vehicleTaperSocPct = num("vehicleTaperSocPct");
-  const { connectors } = o;
-  if (
-    !(batteryKwh > 0) ||
-    !(baseWhPerKm > 0) ||
-    !(maxDcKw > 0) ||
-    !(maxAcKw >= 0) ||
-    !Array.isArray(connectors) ||
-    connectors.length === 0
-  ) {
+  const spec = normalizeEvSpec(v);
+  if (!spec) {
     throw Object.assign(
       new Error(
-        "vehicle spec is invalid: needs positive batteryKwh, baseWhPerKm and maxDcKw, maxAcKw >= 0, and a non-empty connectors array",
+        "vehicle spec is invalid: needs realistic batteryKwh, baseWhPerKm and maxDcKw numbers and at least one known connector",
       ),
       { status: 400 },
     );
   }
-  return {
-    batteryKwh,
-    baseWhPerKm,
-    massTonnes: Number.isFinite(massTonnes) ? massTonnes : 2,
-    maxDcKw,
-    maxAcKw,
-    vehicleTaperSocPct: Number.isFinite(vehicleTaperSocPct) ? vehicleTaperSocPct : 80,
-    connectors: connectors as ConnectorStandard[],
-  };
+  return spec;
+}
+
+/** Each planned charger is compared with every listed network. */
+const MAX_NETWORKS = 100;
+const MAX_NETWORK_NAME_LENGTH = 200;
+
+/** Parse an optional list of charging-network names; throws a 400 for anything else. */
+function parseNetworks(v: unknown, name: string): string[] | undefined {
+  if (v == null) return undefined;
+  if (
+    !Array.isArray(v) ||
+    v.length > MAX_NETWORKS ||
+    !v.every((n) => typeof n === "string" && n.length <= MAX_NETWORK_NAME_LENGTH)
+  ) {
+    throw Object.assign(new Error(`${name} must list at most ${MAX_NETWORKS} network names`), {
+      status: 400,
+    });
+  }
+  return v;
 }
 
 /**
@@ -1294,10 +1287,8 @@ export function setup(ctx: HostIntegrationContext): void {
           avoidTolls: !!body?.avoidTolls,
           avoidHighways: !!body?.avoidHighways,
           avoidFerries: !!body?.avoidFerries,
-          preferredNetworks: Array.isArray(body?.preferredNetworks)
-            ? body.preferredNetworks
-            : undefined,
-          avoidedNetworks: Array.isArray(body?.avoidedNetworks) ? body.avoidedNetworks : undefined,
+          preferredNetworks: parseNetworks(body?.preferredNetworks, "preferredNetworks"),
+          avoidedNetworks: parseNetworks(body?.avoidedNetworks, "avoidedNetworks"),
           exclusiveNetworks:
             typeof body?.exclusiveNetworks === "boolean" ? body.exclusiveNetworks : undefined,
           preferCheaper: typeof body?.preferCheaper === "boolean" ? body.preferCheaper : undefined,

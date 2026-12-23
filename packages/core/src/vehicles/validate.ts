@@ -1,4 +1,4 @@
-import type { ConnectorStandard, EvVehicleSpec } from "../types/ev";
+import { CONNECTOR_STANDARDS, type ConnectorStandard, type EvVehicleSpec } from "../types/ev";
 import {
   PARKED_SOURCES,
   type ParkedDraft,
@@ -41,28 +41,50 @@ function optionalText(value: unknown, max: number): { ok: true; value: string | 
   return trimmed.length > max ? null : { ok: true, value: trimmed };
 }
 
-/** A spec is usable only when every number the planner divides by is positive. */
+/**
+ * What the charge planner can work with, from an electric bicycle to a mining
+ * truck. Outside it a plan makes no sense and its arithmetic can lose all
+ * precision.
+ */
+const EV_SPEC_RANGES = {
+  batteryKwh: [0.1, 5_000],
+  baseWhPerKm: [1, 20_000],
+  massTonnes: [0.01, 1_000],
+  maxDcKw: [0.05, 10_000],
+  maxAcKw: [0, 10_000],
+  vehicleTaperSocPct: [1, 100],
+} as const satisfies Record<keyof Omit<EvVehicleSpec, "connectors">, readonly [number, number]>;
+
+function isConnectorStandard(value: unknown): value is ConnectorStandard {
+  return CONNECTOR_STANDARDS.some((standard) => standard === value);
+}
+
+/**
+ * A spec needs a battery, a consumption, a charging power and a known
+ * connector; the other figures fall back to a typical car's.
+ */
 export function normalizeEvSpec(input: unknown): EvVehicleSpec | null {
   const spec = record(input);
   if (!spec) return null;
-  if (!positive(spec.batteryKwh) || !positive(spec.baseWhPerKm) || !positive(spec.maxDcKw)) {
-    return null;
-  }
-  const connectors = Array.isArray(spec.connectors)
-    ? spec.connectors.filter((c): c is ConnectorStandard => typeof c === "string" && c !== "")
-    : [];
+  const inRange = (field: keyof typeof EV_SPEC_RANGES): number | null => {
+    const value = spec[field];
+    const [min, max] = EV_SPEC_RANGES[field];
+    return typeof value === "number" && value >= min && value <= max ? value : null;
+  };
+  const batteryKwh = inRange("batteryKwh");
+  const baseWhPerKm = inRange("baseWhPerKm");
+  const maxDcKw = inRange("maxDcKw");
+  if (batteryKwh === null || baseWhPerKm === null || maxDcKw === null) return null;
+  const listed: unknown[] = Array.isArray(spec.connectors) ? spec.connectors : [];
+  const connectors = [...new Set(listed.filter(isConnectorStandard))];
   if (connectors.length === 0) return null;
-  const maxAcKw =
-    typeof spec.maxAcKw === "number" && Number.isFinite(spec.maxAcKw) && spec.maxAcKw >= 0
-      ? spec.maxAcKw
-      : 0;
   return {
-    batteryKwh: spec.batteryKwh,
-    baseWhPerKm: spec.baseWhPerKm,
-    massTonnes: positive(spec.massTonnes) ? spec.massTonnes : 2,
-    maxDcKw: spec.maxDcKw,
-    maxAcKw,
-    vehicleTaperSocPct: positive(spec.vehicleTaperSocPct) ? spec.vehicleTaperSocPct : 80,
+    batteryKwh,
+    baseWhPerKm,
+    massTonnes: inRange("massTonnes") ?? 2,
+    maxDcKw,
+    maxAcKw: inRange("maxAcKw") ?? 0,
+    vehicleTaperSocPct: inRange("vehicleTaperSocPct") ?? 80,
     connectors,
   };
 }
