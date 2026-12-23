@@ -9,7 +9,7 @@ const write = vi.mocked(writeAuditLog);
 
 function makeCtx(overrides: Partial<AdminAuditCtx>): AdminAuditCtx {
   return {
-    path: "/admin/set-role",
+    path: "/admin/unban-user",
     body: {},
     request: undefined,
     context: { returned: {}, session: { user: { id: "admin-1" } } },
@@ -22,11 +22,11 @@ afterEach(() => {
 });
 
 describe("handleAdminAuditEvent", () => {
-  it("audits a state-changing set-role operation", async () => {
+  it("audits a state-changing operation", async () => {
     await handleAdminAuditEvent(
       makeCtx({
-        path: "/admin/set-role",
-        body: { userId: "u-2", role: "admin" },
+        path: "/admin/revoke-user-sessions",
+        body: { userId: "u-2" },
         context: { returned: {}, session: { user: { id: "admin-1" } } },
       }),
     );
@@ -35,8 +35,8 @@ describe("handleAdminAuditEvent", () => {
       expect.objectContaining({
         actorId: "admin-1",
         targetId: "u-2",
-        action: "user.role.change",
-        details: { role: "admin" },
+        action: "user.session.revoke_all",
+        details: null,
       }),
     );
   });

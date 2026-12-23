@@ -13,13 +13,13 @@ Register a regular account. The first person to sign up has no special privilege
 
 If the web interface is unavailable, the host commands `openmapx users list`, `openmapx users promote <email>`, `openmapx users demote <email>` and `openmapx users verify <email>` work against the running `postgis` container. They require a generated configuration and access to Docker. Anyone with that access can change a user's role or mark an address verified without a browser session. Demoting an account signs it out everywhere.
 
-To change a role in the app, use the list or **Profile**. The list prevents self-demotion. Verify another administrator can sign in before removing access. The database refuses to remove, ban or demote the last active administrator.
+To change a role in the app, use the list or **Profile**, then confirm with a new sign-in as in [Account recovery](#account-recovery). The account is signed out everywhere. The list prevents self-demotion. Verify another administrator can sign in before removing access. The database refuses to remove, ban or demote the last active administrator.
 
 ## Manage an account
 
 Check the exact account on **Profile** before acting. You can edit the display name and role. Owners change their own email through a verified flow.
 
-- **Create User** accepts a name, email and starting role. Leave the password blank for a one-use setup link. The welcome option requests separate verification and setup messages. Creating the account leaves the email unverified.
+- **Create User** accepts a name and email. The account starts as a `user`. Change its role afterwards to make it an administrator. Leave the password blank for a one-use setup link. The welcome option requests separate verification and setup messages. Creating the account leaves the email unverified.
 - **Sessions** shows IP addresses, user agents and expiry. Treat them as personal data. **Revoke** ends one session. **Revoke All Sessions** forces fresh sign-in everywhere.
 - **Ban** suspends access and invalidates sessions while preserving data. **Unban** allows sign-in again.
 - **Impersonate** opens a session with access to the user's data. Use it only with authorization and end it after support work. It lasts at most one hour and also ends when one of the administrator's own sessions ends, for example after a sign-out, ban, role change or new password. An impersonated user cannot change credentials, passkeys, linked identities, email or second factor, delete the account or authorize mobile sign-in.

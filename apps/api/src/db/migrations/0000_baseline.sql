@@ -72,7 +72,7 @@ CREATE TABLE "admin_action_reauthentication" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "admin_action_reauthentication_status_check" CHECK ("admin_action_reauthentication"."status" in ('pending','completed','consumed','superseded','expired')),
-	CONSTRAINT "admin_action_reauthentication_purpose_check" CHECK ("admin_action_reauthentication"."purpose" in ('user.email.verify', 'user.password.set', 'user.password_reset.send', 'user.invitation.send', 'credential.export', 'credential.import', 'privacy.export')),
+	CONSTRAINT "admin_action_reauthentication_purpose_check" CHECK ("admin_action_reauthentication"."purpose" in ('user.email.verify', 'user.password.set', 'user.role.change', 'user.password_reset.send', 'user.invitation.send', 'credential.export', 'credential.import', 'privacy.export')),
 	CONSTRAINT "admin_action_reauthentication_completed_method_check" CHECK ("admin_action_reauthentication"."completed_method" in ('password','password_totp','password_recovery','passkey','federated'))
 );
 --> statement-breakpoint

@@ -1,6 +1,6 @@
 {
-  "id": "deec61c9-b51c-4413-9b57-cd6a83c570a8",
-  "prevId": "d556e363-c839-468f-a5bd-7f68fc41bffe",
+  "id": "e0d48576-8da6-4103-acc8-f6ffa2a08a8e",
+  "prevId": "9246c034-3757-432b-91a3-560193cc6c68",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -715,7 +715,7 @@
         },
         "admin_action_reauthentication_purpose_check": {
           "name": "admin_action_reauthentication_purpose_check",
-          "value": "\"admin_action_reauthentication\".\"purpose\" in ('user.email.verify', 'user.password.set', 'user.password_reset.send', 'user.invitation.send', 'credential.export', 'credential.import', 'privacy.export')"
+          "value": "\"admin_action_reauthentication\".\"purpose\" in ('user.email.verify', 'user.password.set', 'user.role.change', 'user.password_reset.send', 'user.invitation.send', 'credential.export', 'credential.import', 'privacy.export')"
         },
         "admin_action_reauthentication_completed_method_check": {
           "name": "admin_action_reauthentication_completed_method_check",

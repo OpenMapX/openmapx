@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import type { AdminReauthPurpose } from "@openmapx/core/api-contracts";
 import { itemAt } from "@openmapx/core/item-at";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { account, user } from "../db/schema";
 import { createMigratedPostgresFixture } from "../test/postgres-fixture";
@@ -96,7 +97,6 @@ dbDescribe("audited account provisioning and assisted recovery", () => {
     const input = {
       name: "Invited synthetic subject",
       email: `invite-${randomUUID()}@example.test`,
-      role: "user" as const,
       password: "synthetic-supplied-password",
       sendInvitation: true,
       idempotencyKey: randomUUID(),
@@ -134,7 +134,6 @@ dbDescribe("audited account provisioning and assisted recovery", () => {
     const input = {
       name: "Unknown mail subject",
       email: `unknown-${randomUUID()}@example.test`,
-      role: "user" as const,
       sendInvitation: true,
       idempotencyKey: randomUUID(),
       actor: admin,
@@ -160,7 +159,6 @@ dbDescribe("audited account provisioning and assisted recovery", () => {
     const input = {
       name: "Setup subject",
       email: `setup-${randomUUID()}@example.test`,
-      role: "user" as const,
       sendInvitation: false,
       idempotencyKey: randomUUID(),
       actor: admin,
@@ -179,7 +177,7 @@ dbDescribe("audited account provisioning and assisted recovery", () => {
 
   async function proofFor(
     admin: Awaited<ReturnType<typeof actor>>,
-    purpose: "user.email.verify" | "user.password.set" | "user.invitation.send",
+    purpose: AdminReauthPurpose,
     targetId: string,
   ) {
     const { AdminActionReauthentication } = await import("./admin-reauthentication"),
@@ -227,7 +225,6 @@ dbDescribe("audited account provisioning and assisted recovery", () => {
       target = await provisionAccount({
         name: "Verification subject",
         email: `verify-${randomUUID()}@example.test`,
-        role: "user",
         password: "synthetic-original-password",
         sendInvitation: false,
         idempotencyKey: randomUUID(),
@@ -299,7 +296,6 @@ dbDescribe("audited account provisioning and assisted recovery", () => {
       target = await provisionAccount({
         name: "Audit rollback subject",
         email: `audit-${randomUUID()}@example.test`,
-        role: "user",
         password: "synthetic-original-password",
         sendInvitation: false,
         idempotencyKey: randomUUID(),
@@ -374,7 +370,6 @@ dbDescribe("audited account provisioning and assisted recovery", () => {
       target = await provisionAccount({
         name: "Password subject",
         email: `password-${randomUUID()}@example.test`,
-        role: "user",
         password: "synthetic-original-password",
         sendInvitation: false,
         idempotencyKey: randomUUID(),
@@ -425,7 +420,6 @@ dbDescribe("audited account provisioning and assisted recovery", () => {
       result = await provisionAccount({
         name: "Changed email subject",
         email: `before-${randomUUID()}@example.test`,
-        role: "user",
         sendInvitation: true,
         idempotencyKey: randomUUID(),
         actor: admin,
@@ -445,7 +439,6 @@ dbDescribe("audited account provisioning and assisted recovery", () => {
       input = {
         name: "Reset link subject",
         email: `link-${randomUUID()}@example.test`,
-        role: "user" as const,
         password: "synthetic-original-password",
         sendInvitation: true,
         idempotencyKey: randomUUID(),
@@ -584,7 +577,6 @@ dbDescribe("audited account provisioning and assisted recovery", () => {
       input = {
         name: "Publication gap subject",
         email: `gap-${randomUUID()}@example.test`,
-        role: "user" as const,
         sendInvitation: true,
         idempotencyKey: randomUUID(),
         actor: admin,
@@ -643,7 +635,6 @@ dbDescribe("audited account provisioning and assisted recovery", () => {
       body = {
         name: "SDK synthetic subject",
         email: `sdk-${randomUUID()}@example.test`,
-        role: "user" as const,
         sendInvitation: true,
       };
     let stop: (() => Promise<void>) | undefined;
@@ -739,7 +730,6 @@ dbDescribe("audited account provisioning and assisted recovery", () => {
       input = {
         name: "Erased subject",
         email: `erased-${randomUUID()}@example.test`,
-        role: "user" as const,
         sendInvitation: true,
         idempotencyKey: randomUUID(),
         actor: admin,
@@ -786,14 +776,14 @@ dbDescribe("audited account provisioning and assisted recovery", () => {
       target = await provisionAccount({
         name: "Role subject",
         email: `role-${randomUUID()}@example.test`,
-        role: "user",
         password: "synthetic-password",
         sendInvitation: false,
         idempotencyKey: randomUUID(),
         actor: admin,
       }),
+      grant = await proofFor(admin, "user.role.change", target.userId),
       input = {
-        actor: admin,
+        ...grant,
         userId: target.userId,
         idempotencyKey: randomUUID(),
         body: { role: "admin", expectedRole: "user" },
@@ -819,6 +809,72 @@ dbDescribe("audited account provisioning and assisted recovery", () => {
           ),
         ),
     ).toHaveLength(1);
+  }, 30000);
+  it("changes a role only with a confirmed sign-in for that account's role", async () => {
+    const admin = await actor(),
+      { provisionAccount, changeProvisionedAccountRole } = await import("./account-provisioning"),
+      subject = async () =>
+        (
+          await provisionAccount({
+            name: "Guarded role subject",
+            email: `guarded-${randomUUID()}@example.test`,
+            password: "synthetic-password",
+            sendInvitation: false,
+            idempotencyKey: randomUUID(),
+            actor: admin,
+          })
+        ).userId,
+      userId = await subject(),
+      other = await subject(),
+      change = (grant: { actor: typeof admin; proof?: { challengeId: string; nonce: Buffer } }) =>
+        changeProvisionedAccountRole({
+          ...grant,
+          userId,
+          idempotencyKey: randomUUID(),
+          body: { role: "admin", expectedRole: "user" },
+        });
+    await expect(change({ actor: admin })).rejects.toMatchObject({
+      code: "REAUTHENTICATION_REQUIRED",
+    });
+    for (const [purpose, targetId] of [
+      ["user.password.set", userId],
+      ["user.role.change", other],
+    ] as const)
+      await expect(change(await proofFor(admin, purpose, targetId))).rejects.toMatchObject({
+        code: "REAUTHENTICATION_FAILED",
+      });
+    await expect(
+      auth.api.setRole({ headers: admin.headers, body: { userId, role: "admin" } }),
+    ).rejects.toMatchObject({ body: { code: "USE_ACCOUNT_ACTION" } });
+    for (const role of [{ role: "admin" as const }, { data: { role: "admin" } }])
+      await expect(
+        auth.api.createUser({
+          headers: admin.headers,
+          body: {
+            name: "Direct administrator",
+            email: `direct-${randomUUID()}@example.test`,
+            password: "synthetic-password",
+            ...role,
+          },
+        }),
+      ).rejects.toMatchObject({ body: { code: "USE_ACCOUNT_ACTION" } });
+    const roles = await fixture.db
+      .select({ role: user.role })
+      .from(user)
+      .where(inArray(user.id, [userId, other]));
+    expect(roles).toEqual([{ role: "user" }, { role: "user" }]);
+
+    const grant = await proofFor(admin, "user.role.change", userId);
+    expect(await change(grant)).toMatchObject({ role: "admin", changed: true });
+    // The confirmation is used up.
+    await expect(
+      changeProvisionedAccountRole({
+        ...grant,
+        userId,
+        idempotencyKey: randomUUID(),
+        body: { role: "user", expectedRole: "admin" },
+      }),
+    ).rejects.toMatchObject({ code: "REAUTHENTICATION_FAILED" });
   }, 30000);
   it("enforces the actor quota before creating another user (seeded SQL history)", async () => {
     const admin = await actor(),
@@ -852,7 +908,6 @@ dbDescribe("audited account provisioning and assisted recovery", () => {
       provisionAccount({
         name: "Over quota subject",
         email,
-        role: "user",
         sendInvitation: true,
         idempotencyKey: randomUUID(),
         actor: admin,
@@ -868,7 +923,6 @@ dbDescribe("audited account provisioning and assisted recovery", () => {
       input = {
         name: "Mail retention subject",
         email: `retention-${randomUUID()}@example.test`,
-        role: "user" as const,
         sendInvitation: true,
         idempotencyKey: randomUUID(),
         actor: admin,

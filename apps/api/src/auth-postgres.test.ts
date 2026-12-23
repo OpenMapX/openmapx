@@ -749,29 +749,36 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     await fixture.db.update(user).set({ role: "admin" }).where(eq(user.id, operator.userId));
     const ownSessions = (await sessions(target.userId)).length;
 
-    const endings: Record<string, () => Promise<Awaited<ReturnType<typeof request>>>> = {
-      ban: () => request("/api/auth/admin/ban-user", { userId: support.userId }, operator.cookie),
+    const { changeAccountRole } = await import("./account/account-mutations");
+    const succeeds = async (...input: Parameters<typeof request>) => {
+      const response = await request(...input);
+      expect(response.statusCode, `${input[0]}: ${response.body}`).toBe(200);
+    };
+    const endings: Record<string, () => Promise<unknown>> = {
+      ban: () => succeeds("/api/auth/admin/ban-user", { userId: support.userId }, operator.cookie),
       "role change": () =>
-        request(
-          "/api/auth/admin/set-role",
-          { userId: support.userId, role: "user" },
-          operator.cookie,
-        ),
+        changeAccountRole({
+          actorId: operator.userId,
+          userId: support.userId,
+          role: "user",
+          expectedRole: "admin",
+          idempotencyKey: "impersonation-role-change",
+        }),
       "revoked sessions": () =>
-        request(
+        succeeds(
           "/api/auth/admin/revoke-user-sessions",
           { userId: support.userId },
           operator.cookie,
         ),
       "password reset": async () => {
-        await request("/api/auth/request-password-reset", {
+        await succeeds("/api/auth/request-password-reset", {
           email: "impersonation-support@example.test",
           redirectTo: "http://localhost:3000/reset",
         });
         const token = mail
           .findLast((message) => message.to === "impersonation-support@example.test")
           ?.text.match(/reset-password\/([^?\s]+)/)?.[1];
-        return request("/api/auth/reset-password", { token, newPassword: PASSWORD });
+        await succeeds("/api/auth/reset-password", { token, newPassword: PASSWORD });
       },
     };
     for (const [ending, end] of Object.entries(endings)) {
@@ -791,8 +798,7 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
       expect(impersonated.statusCode, `${ending}: ${impersonated.body}`).toBe(200);
       expect(await sessions(target.userId), ending).toHaveLength(ownSessions + 1);
 
-      const response = await end();
-      expect(response.statusCode, `${ending}: ${response.body}`).toBe(200);
+      await end();
       expect(await sessions(support.userId), ending).toEqual([]);
       const remaining = await sessions(target.userId);
       expect(remaining, ending).toHaveLength(ownSessions);

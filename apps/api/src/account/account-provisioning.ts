@@ -276,7 +276,6 @@ export async function provisionAccount(
   input: {
     name: string;
     email: string;
-    role: "user" | "admin";
     password?: string;
     sendInvitation: boolean;
     idempotencyKey: string;
@@ -287,7 +286,6 @@ export async function provisionAccount(
   const body = provisionAccountSchema.parse({
       name: input.name,
       email: input.email,
-      role: input.role,
       password: input.password,
       sendInvitation: input.sendInvitation,
     }),
@@ -310,7 +308,6 @@ export async function provisionAccount(
           name: body.name,
           email: body.email,
           password: body.password ?? randomBytes(96).toString("base64url"),
-          data: { role: body.role },
         },
       });
       const [subject] = await tx.select().from(user).where(eq(user.id, created.user.id));
@@ -421,7 +418,13 @@ export async function assistedAccountAction(
 }
 
 export async function changeProvisionedAccountRole(
-  input: { userId: string; body: unknown; actor: AccountActor; idempotencyKey: string },
+  input: {
+    userId: string;
+    body: unknown;
+    actor: AccountActor;
+    idempotencyKey: string;
+    proof?: { challengeId: string; nonce: Buffer | string };
+  },
   database: AuthDatabase = currentAuthDatabase(),
 ) {
   const body = accountRoleChangeSchema.parse(input.body),
@@ -436,15 +439,27 @@ export async function changeProvisionedAccountRole(
         role: body.role,
       },
       async (tx) => {
-        const change = await changeAccountRole(
+        if (!input.proof) fail("REAUTHENTICATION_REQUIRED", 403);
+        const change = await withAccountRecoveryProof(
           {
             actorId: input.actor.id,
-            userId: input.userId,
-            role: body.role,
-            expectedRole: body.expectedRole,
-            idempotencyKey: input.idempotencyKey,
+            targetId: input.userId,
+            purpose: "user.role.change",
+            ...input.proof,
+            sessionId: input.actor.sessionId,
           },
           tx,
+          () =>
+            changeAccountRole(
+              {
+                actorId: input.actor.id,
+                userId: input.userId,
+                role: body.role,
+                expectedRole: body.expectedRole,
+                idempotencyKey: input.idempotencyKey,
+              },
+              tx,
+            ),
         );
         return { ...change, created: false };
       },

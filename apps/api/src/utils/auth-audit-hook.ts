@@ -8,7 +8,6 @@ import { writeAuditLog } from "./audit-log";
 const ADMIN_AUDIT_ROUTES: Record<string, { action: AuditAction }> = {
   "/admin/ban-user": { action: "user.ban" },
   "/admin/unban-user": { action: "user.unban" },
-  "/admin/set-role": { action: "user.role.change" },
   "/admin/impersonate-user": { action: "user.impersonate" },
   "/admin/remove-user": { action: "user.delete" },
   "/admin/create-user": { action: "user.create" },
@@ -49,7 +48,6 @@ function pickString(value: unknown): string | undefined {
 export async function handleAdminAuditEvent(ctx: AdminAuditCtx): Promise<void> {
   if (ctx.path === "/admin/set-user-password" && currentAccountMutation()?.action === "password")
     return;
-  if (ctx.path === "/admin/set-role" && currentAccountMutation()?.roleAudit) return;
   const route = ADMIN_AUDIT_ROUTES[ctx.path];
   if (!route) return;
 
@@ -67,10 +65,7 @@ export async function handleAdminAuditEvent(ctx: AdminAuditCtx): Promise<void> {
   const targetId = route.action === "user.delete" ? null : (pickString(body.userId) ?? null);
 
   const details: Record<string, unknown> = {};
-  if (route.action === "user.role.change") {
-    const role = pickString(body.role);
-    if (role) details.role = role;
-  } else if (route.action === "user.ban") {
+  if (route.action === "user.ban") {
     const reason = pickString(body.banReason);
     if (reason) details.reason = reason;
     if (typeof body.banExpiresIn === "number") {
