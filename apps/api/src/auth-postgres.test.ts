@@ -9,11 +9,12 @@ import {
 } from "@openmapx/core/erasure-journal";
 import { en } from "@openmapx/i18n";
 import { symmetricDecrypt } from "better-auth/crypto";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   account,
+  adminAuditLog,
   jwks,
   oauthAccessToken,
   oauthClient,
@@ -1209,6 +1210,18 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     expect(persisted?.clientSecret).toBe(
       createHash("sha256").update(rotated.json().client_secret).digest("base64url"),
     );
+    const audited = await fixture.db
+      .select()
+      .from(adminAuditLog)
+      .where(eq(adminAuditLog.targetId, client.client_id))
+      .orderBy(asc(adminAuditLog.createdAt));
+    expect(audited.map(({ action, actorUserId }) => [action, actorUserId])).toEqual([
+      ["oauth_client.create", userId],
+      ["oauth_client.secret.rotate", userId],
+    ]);
+    expect(audited[0]?.details).toMatchObject({ name: "OpenMapX Managed Dawarich" });
+    expect(JSON.stringify(audited)).not.toContain(client.client_secret);
+    expect(JSON.stringify(audited)).not.toContain(rotated.json().client_secret);
     const query = new URLSearchParams({
       response_type: "code",
       client_id: client.client_id,

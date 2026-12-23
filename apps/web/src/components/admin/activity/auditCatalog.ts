@@ -35,6 +35,10 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
       "credential.export",
       "credential.import.preview",
       "credential.import",
+      "oauth_client.create",
+      "oauth_client.update",
+      "oauth_client.secret.rotate",
+      "oauth_client.delete",
     ],
   },
   {
@@ -86,6 +90,7 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
       "transit.catalog.activate",
       "transit.catalog.cancel",
       "transit.lock.bump",
+      "transit.motis.restart",
       "transit.source.add",
       "transit.source.enable",
       "transit.source.disable",
@@ -135,6 +140,7 @@ export const AUDIT_TARGET_TYPES: readonly AuditTargetType[] = RECORDED_TARGET_TY
 
 export const DESTRUCTIVE_AUDIT_ACTIONS: ReadonlySet<string> = new Set<AuditAction>([
   "integration.credential.delete",
+  "oauth_client.delete",
   "backup.delete",
   "ambient_places.discard",
   "extension.remove",

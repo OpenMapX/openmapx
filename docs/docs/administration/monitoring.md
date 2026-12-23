@@ -183,7 +183,7 @@ Check the affected count. Use `ROLLBACK;` if it differs or you are unsure. `COMM
 
 ### Audit log
 
-Use **Activity → Audit Log** to find who changed a setting, account or service. Filter by action or target and compare the time with the job. API actions made through an administrator session can identify that administrator. The log can miss failed audit writes and direct host or database changes. It includes personal information such as IP addresses. The default retention is 365 days.
+Use **Activity → Audit Log** to find who changed a setting, account, sign-in client or service. Filter by action or target and compare the time with the job. API actions made through an administrator session can identify that administrator. The log can miss failed audit writes and direct host or database changes. It includes personal information such as IP addresses. The default retention is 365 days.
 
 ### Jobs
 
