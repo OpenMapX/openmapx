@@ -67,8 +67,18 @@ const FIXTURE_ROWS = [
   },
 ];
 
-function makeFakeDb(rows: unknown[] = FIXTURE_ROWS) {
-  const query = vi.fn().mockResolvedValue(rows);
+/** The provider's one result row: all places, and the catalogue the first one names. */
+function published(rows: Record<string, unknown>[]) {
+  return [
+    {
+      places: rows.map(({ sources_catalogue: _catalogue, ...place }) => place),
+      sources_catalogue: rows[0]?.sources_catalogue ?? null,
+    },
+  ];
+}
+
+function makeFakeDb(rows: Record<string, unknown>[] = FIXTURE_ROWS) {
+  const query = vi.fn().mockResolvedValue(published(rows));
   const probe = vi.fn().mockResolvedValue([{ present: true }]);
   const db = fakeDatabaseClient((sql, ...args) =>
     sql.includes("to_regnamespace('overture_places')") ? probe(sql, ...args) : query(sql, ...args),
@@ -163,7 +173,7 @@ describe("poi-overture provider.search", () => {
     const result = provider.search("cafes", BBOX, { signal: controller.signal });
     await vi.waitFor(() => expect(db.query).toHaveBeenCalledOnce());
     controller.abort();
-    resolve(FIXTURE_ROWS);
+    resolve(published(FIXTURE_ROWS));
     await expect(result).rejects.toBe(controller.signal.reason);
     expect(nth(db.probe.mock.calls, 0)[2]).toEqual({ signal: controller.signal });
     expect(nth(db.query.mock.calls, 0)[2]).toEqual({ signal: controller.signal });
@@ -192,14 +202,11 @@ describe("poi-overture provider.search", () => {
     expect(first.email).toBe("mitte@starbucks.example");
     expect(first.category).toBe("cafes");
     expect(first.provenance?.map((source) => source.sourceId)).toEqual(["overture", "foursquare"]);
-    expect(nth(db.query.mock.calls, 0)[0]).toContain("taxonomy_hierarchy && $5::TEXT[]");
+    expect(nth(db.query.mock.calls, 0)[0]).toContain("taxonomy_hierarchy && $6::TEXT[]");
+    expect(nth(db.query.mock.calls, 0)[0]).toContain("WHERE singleton = 1 AND schema_version = $1");
     expect(nth(db.query.mock.calls, 0)[0]).toContain(
-      "JOIN overture_places.conflation_state AS state",
+      "JOIN state ON state.release = places.release",
     );
-    expect(nth(db.query.mock.calls, 0)[0]).toContain(
-      "ON state.singleton = 1 AND state.release = places.release",
-    );
-    expect(nth(db.query.mock.calls, 0)[0]).toContain("state.sources_catalogue");
     expect(nth(db.query.mock.calls, 0)[0]).toContain(
       "(operating_status IS NULL OR operating_status = 'open')",
     );
@@ -208,7 +215,7 @@ describe("poi-overture provider.search", () => {
     expect(nth(db.query.mock.calls, 0)[0]).toContain(
       "NULLIF(BTRIM(COALESCE(addresses->0->>'freeform', '')), '') IS NOT NULL",
     );
-    expect(nth(db.query.mock.calls, 0)[1][4]).toEqual([
+    expect(nth(db.query.mock.calls, 0)[1][5]).toEqual([
       "cafe",
       "coffee_shop",
       "tea_room",
@@ -289,7 +296,7 @@ describe("poi-overture provider.search", () => {
   });
 
   it("includes phone when present", async () => {
-    const db = makeFakeDb([FIXTURE_ROWS[1]]);
+    const db = makeFakeDb([nth(FIXTURE_ROWS, 1)]);
     const ctx = createMockIntegrationContext({ db });
     const { setup } = await import("../index.js");
     setup(ctx);
@@ -305,7 +312,8 @@ describe("poi-overture health check", () => {
   });
 
   it("returns up when overture_places.places is queryable", async () => {
-    const db = makeFakeDb([
+    const db = makeFakeDb();
+    db.query.mockResolvedValue([
       {
         place_count: "3913971",
         place_release: "2026-07-22.0",
@@ -326,7 +334,8 @@ describe("poi-overture health check", () => {
   });
 
   it("keeps searchable places up while reporting a failed optional conflation phase", async () => {
-    const db = makeFakeDb([
+    const db = makeFakeDb();
+    db.query.mockResolvedValue([
       {
         place_count: 100,
         place_release: "2026-07-22.0",
@@ -349,7 +358,8 @@ describe("poi-overture health check", () => {
   });
 
   it("returns down when an older builder wrote the places", async () => {
-    const db = makeFakeDb([
+    const db = makeFakeDb();
+    db.query.mockResolvedValue([
       {
         place_count: 100,
         place_release: "2026-07-22.0",
@@ -370,7 +380,8 @@ describe("poi-overture health check", () => {
   });
 
   it("returns down when the place snapshot and conflation state releases disagree", async () => {
-    const db = makeFakeDb([
+    const db = makeFakeDb();
+    db.query.mockResolvedValue([
       {
         place_count: 100,
         place_release: "2026-07-22.0",
@@ -437,19 +448,21 @@ it("captures exact localized-name and contact suppliers before the database read
   const provider = nth(ctx.registered.poiSearch, 0) as PoiSearchProvider;
   const pending = toOutcome(provider.search("cafes", BBOX, { lang: "de" }));
   nameSource.name = "Changed catalogue";
-  finish([
-    {
-      ...FIXTURE_ROWS[0],
-      sources_catalogue,
-      names: { primary: "Base", common: { de: "Cafe" } },
-      phones: ["123"],
-      sources: [
-        { property: "", dataset: "Meta" },
-        { property: "/names/common/de", dataset: "Microsoft" },
-        { property: "/phones/0", dataset: "Foursquare" },
-      ],
-    },
-  ]);
+  finish(
+    published([
+      {
+        ...FIXTURE_ROWS[0],
+        sources_catalogue,
+        names: { primary: "Base", common: { de: "Cafe" } },
+        phones: ["123"],
+        sources: [
+          { property: "", dataset: "Meta" },
+          { property: "/names/common/de", dataset: "Microsoft" },
+          { property: "/phones/0", dataset: "Foursquare" },
+        ],
+      },
+    ]),
+  );
   const result = nth((await pending).results, 0);
   expect(result.fieldContributors?.name?.map((receipt) => receipt.sourceId).sort()).toEqual([
     "microsoft-places",
@@ -471,9 +484,9 @@ it("captures exact localized-name and contact suppliers before the database read
 it("credits the stored catalogue and keeps an explicit empty catalogue empty", async () => {
   const manifest = (await import("../manifest.json")).default;
   const db = makeFakeDb();
-  db.query.mockResolvedValue([
-    { ...FIXTURE_ROWS[0], sources: [{ property: "", dataset: "Meta" }] },
-  ]);
+  db.query.mockResolvedValue(
+    published([{ ...FIXTURE_ROWS[0], sources: [{ property: "", dataset: "Meta" }] }]),
+  );
   const ctx = createMockIntegrationContext({ db, manifest: manifest as never });
   const { setup } = await import("../index.js");
   setup(ctx);
@@ -483,9 +496,11 @@ it("credits the stored catalogue and keeps an explicit empty catalogue empty", a
       (r) => r.sourceId,
     ),
   ).toEqual(["overture"]);
-  db.query.mockResolvedValue([
-    { ...FIXTURE_ROWS[0], sources_catalogue: [], sources: [{ property: "", dataset: "Meta" }] },
-  ]);
+  db.query.mockResolvedValue(
+    published([
+      { ...FIXTURE_ROWS[0], sources_catalogue: [], sources: [{ property: "", dataset: "Meta" }] },
+    ]),
+  );
   expect(nth((await toOutcome(provider.search("cafes", BBOX))).results, 0).contributors).toEqual(
     [],
   );
@@ -546,14 +561,16 @@ it("credits the retained requested category rather than a competing global taxon
     "overture",
     "meta-places",
   ]);
-  db.query.mockResolvedValue([
-    {
-      ...reviewedRow,
-      basic_category: null,
-      taxonomy_primary: null,
-      taxonomy_alternates: ["restaurant"],
-    },
-  ]);
+  db.query.mockResolvedValue(
+    published([
+      {
+        ...reviewedRow,
+        basic_category: null,
+        taxonomy_primary: null,
+        taxonomy_alternates: ["restaurant"],
+      },
+    ]),
+  );
   const criterion = nth((await toOutcome(provider.search("cafes", BBOX))).results, 0);
   expect(criterion.category).toBe("cafes");
   expect(criterion.fieldContributors?.category).toEqual([]);
