@@ -71,8 +71,8 @@ exit 0
 for last in "$@"; do :; done
 name=$(printf '%s' "$last" | od -An -tx1 | tr -d ' \\n')
 if [ -f "$FAKE/owners/$name" ]; then
-  read -r uid gid < "$FAKE/owners/$name"
-  printf 'drwxr-xr-x  2 %s  %s  64 Jan  1 00:00 %s\\n' "$uid" "$gid" "$last"
+  read -r uid gid mode < "$FAKE/owners/$name"
+  printf '%s  2 %s  %s  64 Jan  1 00:00 %s\\n' "$mode" "$uid" "$gid" "$last"
   exit 0
 fi
 exec /bin/ls "$@"
@@ -88,8 +88,8 @@ exec /usr/bin/id "$@"
   for (const name of ["docker", "ls", "id"]) chmodSync(join(bin, name), 0o755);
 }
 
-function ownedBy(path: string, uid: number, gid: number) {
-  writeFileSync(join(fake, "owners", hex(path)), `${uid} ${gid}\n`);
+function ownedBy(path: string, uid: number, gid: number, mode = "drwxr-xr-x") {
+  writeFileSync(join(fake, "owners", hex(path)), `${uid} ${gid} ${mode}\n`);
 }
 
 function stateOwnedBy(dir: string, uid: number, gid: number) {
@@ -464,19 +464,26 @@ describe("launcher interface version 1", () => {
   });
 
   // Frozen once released: a change here is a launcher interface change.
-  it("refuses as root to take the image from a found instance of another account", () => {
+  it("refuses as root to take the image from a found instance another account controls", () => {
     const parts = ["", "infra", "infra/docker", "infra/docker/state"];
+    const controls = [
+      [1001, "drwxr-xr-x"],
+      [1001, "lrwxrwxrwx"],
+      [0, "drwxrwxrwx"],
+      [0, "drwxrwxrwt"],
+    ] as const;
+    const cases = parts.flatMap((part) => controls.map((control) => [part, ...control] as const));
     for (const env of [{}, { SUDO_UID: "1000" }] as Record<string, string>[]) {
-      for (const part of parts) {
+      for (const [part, uid, mode] of cases) {
         instanceOwnedBy(instance, 0, 0);
-        ownedBy(join(instance, part), 1001, 1001);
+        ownedBy(join(instance, part), uid, uid, mode);
         const refused = runLauncher(["check"], {
           cwd: join(instance, "infra"),
           callerUid: 0,
           env,
         });
         expect(refused.status).not.toBe(0);
-        expect(refused.stderr).toContain(`The instance ${instance} belongs to another account`);
+        expect(refused.stderr).toContain(`can change the instance directory ${instance}`);
         expect(refused.stderr).toContain(`OPENMAPX_ROOT_DIR=${instance} openmapx`);
         expect(dockerCalls()).toEqual([]);
         runLauncher(["check"], {
@@ -487,6 +494,24 @@ describe("launcher interface version 1", () => {
         expect(dockerCalls()).toHaveLength(1);
       }
     }
+  });
+
+  // Frozen once released: a change here is a launcher interface change.
+  it("refuses as root to start an instance where another account could create one", () => {
+    writeFileSync(launcher, launcherScriptFor(BOOTSTRAP_IMG));
+    for (const [uid, mode] of [
+      [1001, "drwxr-xr-x"],
+      [0, "drwxrwxrwt"],
+    ] as const) {
+      ownedBy(emptyDir, uid, uid, mode);
+      const refused = runLauncher(["check"], { cwd: emptyDir, callerUid: 0 });
+      expect(refused.status).not.toBe(0);
+      expect(refused.stderr).toContain(`can change the instance directory ${emptyDir}`);
+    }
+    expect(dockerCalls()).toEqual([]);
+    ownedBy(emptyDir, 0, 0);
+    expect(runLauncher(["check"], { cwd: emptyDir, callerUid: 0 }).stderr).toBe("");
+    expect(dockerArgv()).toContain(BOOTSTRAP_IMG);
   });
 
   // Frozen once released: a change here is a launcher interface change.
