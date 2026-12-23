@@ -131,7 +131,7 @@ export function DetailsView({
         )
       : stepCredits(route.steps),
   );
-  const dist = formatOverviewDistance(route.distance, units);
+  const dist = formatOverviewDistance(route.distance, units, locale);
 
   const intermediateLabels = waypointLabels ? waypointLabels.slice(1, -1).filter(Boolean) : [];
 
@@ -281,7 +281,7 @@ function LegByLegView({
         const legCountries = stepCountries(leg.steps, legStartMeters, routeCountries, country);
         const fromLabel = waypointLabels[i] || t("origin");
         const toLabel = waypointLabels[i + 1] || t("destination");
-        const legDist = formatOverviewDistance(leg.distance, units);
+        const legDist = formatOverviewDistance(leg.distance, units, locale);
         const isExpanded = expandedLegs.has(i);
 
         return (

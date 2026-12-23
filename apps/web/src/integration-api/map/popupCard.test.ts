@@ -184,6 +184,19 @@ describe("buildPopupCard", () => {
     expect(cards[1]?.querySelector("details")).toBeNull();
   });
 
+  it("formats numbers in the language of the app", () => {
+    document.documentElement.lang = "de";
+    try {
+      const html = buildPopupCard(
+        { titleField: "name", rows: [{ field: "size", label: "Size", format: "number" }] },
+        { name: "Site", size: 1234.5 },
+      );
+      expect(html).toContain("1.234,5");
+    } finally {
+      document.documentElement.lang = "";
+    }
+  });
+
   it("renders a single item with details without turning it into a stack", () => {
     const html = buildStackedPopupCardItems({ titleField: "headline", rows: [] }, [
       {

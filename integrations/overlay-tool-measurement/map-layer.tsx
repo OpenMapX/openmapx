@@ -6,6 +6,7 @@ import { area } from "@turf/area";
 import { lineString, polygon as turfPolygon } from "@turf/helpers";
 import { length } from "@turf/length";
 import type { MapMouseEvent } from "maplibre-gl";
+import { useLocale } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import { useMap } from "@/integration-api/map/MapContext";
@@ -76,6 +77,7 @@ function buildGeoJSON(
   mode: "line" | "polygon",
   unitSystem: "metric" | "imperial",
   isFinalized: boolean,
+  locale: string,
 ): GeoJSONData {
   const empty: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
   const lineGeoJSON: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -147,7 +149,7 @@ function buildGeoJSON(
     labelsGeoJSON.features.push({
       type: "Feature",
       geometry: { type: "Point", coordinates: mid },
-      properties: { label: formatMeasurementDistance(dist, unitSystem), type: "segment" },
+      properties: { label: formatMeasurementDistance(dist, unitSystem, locale), type: "segment" },
     });
   }
 
@@ -159,7 +161,7 @@ function buildGeoJSON(
       type: "Feature",
       geometry: { type: "Point", coordinates: lastPoint },
       properties: {
-        label: formatMeasurementDistance(total, unitSystem),
+        label: formatMeasurementDistance(total, unitSystem, locale),
         type: "total",
       },
     });
@@ -169,7 +171,7 @@ function buildGeoJSON(
     labelsGeoJSON.features.push({
       type: "Feature",
       geometry: { type: "Point", coordinates: c },
-      properties: { label: formatArea(a, unitSystem), type: "area" },
+      properties: { label: formatArea(a, unitSystem, locale), type: "area" },
     });
   }
 
@@ -298,6 +300,7 @@ function measurementGroup(measurement: GeoJSON.FeatureCollection): MapLayerGroup
 }
 
 export function MeasurementLayer() {
+  const locale = useLocale();
   const { mapRef, mapReady, styleVersion } = useMap();
   const isActive = useMeasurementStore((s) => s.isActive);
   const mode = useMeasurementStore((s) => s.mode);
@@ -329,6 +332,7 @@ export function MeasurementLayer() {
       mode,
       unitSystem,
       isFinalized,
+      locale,
     );
     return {
       type: "FeatureCollection" as const,
@@ -339,7 +343,7 @@ export function MeasurementLayer() {
         ...labelsGeoJSON.features,
       ],
     };
-  }, [isFinalized, mode, points, unitSystem]);
+  }, [isFinalized, locale, mode, points, unitSystem]);
 
   useMapLayerGroup(
     useMemo(() => (isActive ? measurementGroup(measurement) : null), [isActive, measurement]),

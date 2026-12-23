@@ -315,7 +315,7 @@ function connectorsSection(site: ChargingSite): DataSourceDetailSection | null {
     ],
     rows: groups.map((group): [Translatable, Translatable, Translatable, ...Translatable[]] => [
       standardToken(group.standard),
-      group.powerKw ? `${group.powerKw} kW` : "-",
+      group.powerKw ? token("summary.powerKw", { power: group.powerKw }) : "-",
       group.current ? token(`current.${group.current}`) : "-",
       group.quantity,
       group.status ? token(`status.${group.status}`) : "",
@@ -627,7 +627,10 @@ function applicabilityLabel(groups: ConnectorGroup[]): Translatable {
   if (currents.length === 1 && groups.every((g) => g.current)) {
     parts.push(token(`current.${currents[0]}`));
   }
-  if (powers.length === 1 && groups.every((g) => g.powerKw)) parts.push(`${powers[0]} kW`);
+  const [power] = powers;
+  if (power && powers.length === 1 && groups.every((g) => g.powerKw)) {
+    parts.push(token("summary.powerKw", { power }));
+  }
   return joinParts(parts, "qualifier.and") ?? token("pricing.allConnectors");
 }
 

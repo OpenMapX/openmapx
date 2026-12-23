@@ -34,6 +34,7 @@ export { ConfigurationError } from "./errors";
 export { beforeFirst, escapeHtml, isSafeHttpUrl, safeHref, sanitizeUrl } from "./format";
 export {
   formatArea,
+  formatDecimal,
   formatDuration,
   formatMeasurementDistance,
   formatOverviewDistance,

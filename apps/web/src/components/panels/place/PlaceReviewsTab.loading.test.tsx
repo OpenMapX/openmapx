@@ -7,7 +7,10 @@ const state = vi.hoisted(() => ({
   reviews: { data: undefined as Review[] | undefined, isLoading: true },
   aggregate: { data: undefined as ReviewAggregate | undefined, isLoading: true },
 }));
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", () => ({
+  useLocale: () => "en",
+  useTranslations: () => (key: string) => key,
+}));
 vi.mock("../../../../../../packages/core/src/auth/useSession", () => ({
   useSession: () => ({ data: null }),
 }));

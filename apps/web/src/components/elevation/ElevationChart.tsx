@@ -3,7 +3,8 @@
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import type { ElevationPoint } from "@openmapx/core";
-import { computeGrades, downsampleLTTB } from "@openmapx/core";
+import { computeGrades, downsampleLTTB, formatDecimal } from "@openmapx/core";
+import { useLocale } from "next-intl";
 import { useCallback, useMemo } from "react";
 import {
   Area,
@@ -49,11 +50,13 @@ function CustomTooltip({
   payload,
   units,
   grades,
+  locale,
 }: {
   active?: boolean;
   payload?: Array<{ payload: ChartDatum }>;
   units: "metric" | "imperial";
   grades: number[];
+  locale: string;
 }) {
   if (!active || !payload?.[0]) return null;
   const d = payload[0].payload;
@@ -65,9 +68,9 @@ function CustomTooltip({
       : `${Math.round(d.elevation)} m`;
   const dist =
     units === "imperial"
-      ? `${(d.distance / 1609.34).toFixed(1)} mi`
+      ? `${formatDecimal(d.distance / 1609.34, 1, locale)} mi`
       : d.distance >= 1000
-        ? `${(d.distance / 1000).toFixed(1)} km`
+        ? `${formatDecimal(d.distance / 1000, 1, locale)} km`
         : `${Math.round(d.distance)} m`;
 
   return (
@@ -108,13 +111,14 @@ function CustomTooltip({
         }}
       >
         {grade >= 0 ? "+" : ""}
-        {grade.toFixed(1)}%
+        {formatDecimal(grade, 1, locale)}%
       </Typography>
     </Box>
   );
 }
 
 export function ElevationChart({ points, mode, units }: ElevationChartProps) {
+  const locale = useLocale();
   const { setHoveredIndex } = useElevationHover();
 
   // Downsample for chart rendering (max 600 points)
@@ -181,10 +185,12 @@ export function ElevationChart({ points, mode, units }: ElevationChartProps) {
 
   const formatXAxis = useCallback(
     (value: number) => {
-      if (units === "imperial") return `${(value / 1609.34).toFixed(1)} mi`;
-      return value >= 1000 ? `${(value / 1000).toFixed(1)} km` : `${Math.round(value)} m`;
+      if (units === "imperial") return `${formatDecimal(value / 1609.34, 1, locale)} mi`;
+      return value >= 1000
+        ? `${formatDecimal(value / 1000, 1, locale)} km`
+        : `${Math.round(value)} m`;
     },
-    [units],
+    [units, locale],
   );
 
   const formatYAxis = useCallback(
@@ -266,7 +272,7 @@ export function ElevationChart({ points, mode, units }: ElevationChartProps) {
             unit={units === "imperial" ? " ft" : " m"}
           />
           <Tooltip
-            content={<CustomTooltip units={units} grades={grades} />}
+            content={<CustomTooltip units={units} grades={grades} locale={locale} />}
             cursor={{ stroke: "#999", strokeDasharray: "3 3" }}
           />
           {showSeaLevel && (

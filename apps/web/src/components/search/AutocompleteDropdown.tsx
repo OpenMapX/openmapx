@@ -26,7 +26,7 @@ import {
   resultDistanceMetres,
   useSettingsStore,
 } from "@openmapx/core";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useRef } from "react";
 import { BRAND } from "@/integration-api/runtime/theme";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
@@ -196,6 +196,7 @@ export function AutocompleteDropdown({
   idPrefix,
 }: AutocompleteDropdownProps) {
   const t = useTranslations("search");
+  const locale = useLocale();
   const units = useSettingsStore((s) => s.units);
   const activeRef = useRef<HTMLLIElement>(null);
   useScrollHighlightedOption(activeRef, highlightedIndex);
@@ -283,7 +284,7 @@ export function AutocompleteDropdown({
                       textAlign: "center",
                     }}
                   >
-                    {formatMeasurementDistance(distance, units)}
+                    {formatMeasurementDistance(distance, units, locale)}
                   </Typography>
                 )}
               </ListItemIcon>
@@ -318,7 +319,7 @@ export function AutocompleteDropdown({
                     {description}
                     {showDistance && distance !== null && (
                       <Box component="span" sx={VISUALLY_HIDDEN}>
-                        {`, ${formatMeasurementDistance(distance, units)} ${t(
+                        {`, ${formatMeasurementDistance(distance, units, locale)} ${t(
                           distanceReference?.kind === "user_location" ? "fromYou" : "fromMapCenter",
                         )}`}
                       </Box>

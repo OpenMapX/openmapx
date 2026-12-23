@@ -139,7 +139,9 @@ export function TransitDetailsView({
   if (itinerary.transfers > 0) summaryBits.push(t("transfers", { count: itinerary.transfers }));
   if (itinerary.walkDistance > 0) {
     summaryBits.push(
-      t("walkDistance", { distance: formatOverviewDistance(itinerary.walkDistance, units) }),
+      t("walkDistance", {
+        distance: formatOverviewDistance(itinerary.walkDistance, units, locale),
+      }),
     );
   }
 

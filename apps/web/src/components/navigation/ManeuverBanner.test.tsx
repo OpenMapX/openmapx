@@ -12,6 +12,7 @@ vi.mock("next-intl", () => ({
     if (key === "toward") return `toward ${String(values?.places ?? "")}`;
     return key;
   },
+  useLocale: () => "en",
 }));
 vi.mock("@openmapx/core", async () => ({
   ...(await import("../../../../../packages/core/src/navigation/signFormat")),

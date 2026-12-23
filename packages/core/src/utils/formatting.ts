@@ -51,9 +51,23 @@ export function measurementDistanceParts(
     : { value: tenths, unit: "km", decimals: 1 };
 }
 
-export function formatMeasurementDistance(metres: number, system: UnitSystem = "metric"): string {
+/** A number with a fixed count of decimals in the viewer's language: "3.7", German "3,7". */
+export function formatDecimal(value: number, decimals: number, locale: string): string {
+  return new Intl.NumberFormat(locale, {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+    useGrouping: false,
+  }).format(value);
+}
+
+/** A distance as guidance shows it, with the number in the viewer's language. */
+export function formatMeasurementDistance(
+  metres: number,
+  system: UnitSystem,
+  locale: string,
+): string {
   const { value, unit, decimals } = measurementDistanceParts(metres, system);
-  return `${value.toFixed(decimals)} ${unit}`;
+  return `${formatDecimal(value, decimals, locale)} ${unit}`;
 }
 
 /**
@@ -62,26 +76,27 @@ export function formatMeasurementDistance(metres: number, system: UnitSystem = "
  * the small unit below one large unit, one decimal while single-digit, whole numbers
  * from 10 up ("5.3 mi", "249 mi", not "248.55 mi"). Metric is the guidance rounding.
  */
-export function formatOverviewDistance(metres: number, system: UnitSystem = "metric"): string {
-  if (system !== "imperial") return formatMeasurementDistance(metres, system);
+export function formatOverviewDistance(metres: number, system: UnitSystem, locale: string): string {
+  if (system !== "imperial") return formatMeasurementDistance(metres, system, locale);
   const safe = Number.isFinite(metres) ? Math.max(0, metres) : 0;
   const feet = safe * FEET_PER_METRE;
   if (Math.round(feet) < FEET_PER_MILE) return `${Math.round(feet)} ft`;
   const miles = feet / FEET_PER_MILE;
   const tenths = Math.round(miles * 10) / 10;
-  return tenths >= 10 ? `${Math.round(miles)} mi` : `${tenths.toFixed(1)} mi`;
+  return tenths >= 10 ? `${Math.round(miles)} mi` : `${formatDecimal(tenths, 1, locale)} mi`;
 }
 
-export function formatArea(squareMetres: number, system: UnitSystem = "metric"): string {
+export function formatArea(squareMetres: number, system: UnitSystem, locale: string): string {
   if (system === "imperial") {
     const sqFt = squareMetres * SQ_FEET_PER_SQ_METRE;
     if (sqFt < SQ_FEET_PER_ACRE) return `${Math.round(sqFt)} ft\u00B2`;
-    if (sqFt < SQ_FEET_PER_SQ_MILE) return `${(sqFt / SQ_FEET_PER_ACRE).toFixed(2)} ac`;
-    return `${(sqFt / SQ_FEET_PER_SQ_MILE).toFixed(2)} mi\u00B2`;
+    if (sqFt < SQ_FEET_PER_SQ_MILE)
+      return `${formatDecimal(sqFt / SQ_FEET_PER_ACRE, 2, locale)} ac`;
+    return `${formatDecimal(sqFt / SQ_FEET_PER_SQ_MILE, 2, locale)} mi\u00B2`;
   }
   if (squareMetres < 10_000) return `${Math.round(squareMetres)} m\u00B2`;
-  if (squareMetres < 1_000_000) return `${(squareMetres / 10_000).toFixed(2)} ha`;
-  return `${(squareMetres / 1_000_000).toFixed(2)} km\u00B2`;
+  if (squareMetres < 1_000_000) return `${formatDecimal(squareMetres / 10_000, 2, locale)} ha`;
+  return `${formatDecimal(squareMetres / 1_000_000, 2, locale)} km\u00B2`;
 }
 
 function durationPart(locale: string, unit: "second" | "minute" | "hour", value: number): string {

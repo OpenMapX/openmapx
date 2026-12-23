@@ -469,7 +469,7 @@ describe("mapVehicleToResult", () => {
 
     it("emits a distance format token when only range is known", () => {
       const result = mapVehicleToResult(makeVehicle({ rangeMeters: 12000 }));
-      expect(result.summary).toEqual({ $t: "format.distanceKm", values: { value: "12.0" } });
+      expect(result.summary).toEqual({ $t: "format.distanceKm", values: { value: 12 } });
     });
 
     it("emits the combined battery+range token when both are known", () => {
@@ -479,7 +479,7 @@ describe("mapVehicleToResult", () => {
       const result = mapVehicleToResult(makeVehicle({ batteryLevel: 80, rangeMeters: 25000 }));
       expect(result.summary).toEqual({
         $t: "summary.batteryRange",
-        values: { battery: 80, km: "25.0" },
+        values: { battery: 80, km: 25 },
       });
     });
 
@@ -865,7 +865,7 @@ describe("mapVehicleToDetail", () => {
     const section = findSection(detail.sections, "section.vehicleInfo");
     expect(findRow(section, "row.range")?.[1]).toEqual({
       $t: "format.distanceKm",
-      values: { value: "15.5" },
+      values: { value: 15.5 },
     });
   });
 
