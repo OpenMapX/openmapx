@@ -41,7 +41,6 @@ import { resolveBackupHelperImage } from "./backup-helper-image";
 import { readAppliedRelease, runningMigrationHead } from "./backup-release";
 import { databaseClientExec } from "./database-session";
 import { cliProcessOptions } from "./execution-deadline";
-import { ensureHostImages } from "./image-acquisition";
 import { formatBytes, log } from "./output";
 import { repoPaths } from "./paths";
 import { providerBaselineRefusal } from "./provider-baseline";
@@ -55,6 +54,11 @@ import {
   waitForPostgres,
 } from "./restore-replay";
 import { hasMigrationsNewerThan } from "./rollback";
+import {
+  restoreServiceVolumes,
+  unpackedArchiveBytes,
+  VolumesNotWholeError,
+} from "./volume-restore";
 
 export { replayErasureRequests } from "./restore-replay";
 
@@ -282,21 +286,8 @@ async function measureDockerFilesystem(infraDir: string): Promise<FilesystemStat
   return undefined;
 }
 
-/**
- * Refuses a restore whose scratch databases would leave the Docker
- * filesystem critically full: each restored database is held twice until
- * its swap, estimated as three times its dump. Prints a note and skips the
- * check when that filesystem cannot be measured.
- */
-async function assertRoomToRestore(infraDir: string, targets: RestoreTarget[]): Promise<void> {
-  const dumps = targets.flatMap((target) => target.databases);
-  if (dumps.length === 0) return;
-  const needed = 3 * dumps.reduce((total, dump) => total + dump.sizeBytes, 0);
-  const docker = await measureDockerFilesystem(infraDir);
-  if (!docker) {
-    log.warn(UNMEASURED_DOCKER_MESSAGE);
-    return;
-  }
+/** Refuses a restore that would leave the Docker filesystem critically full. */
+function assertRoomToRestore(docker: FilesystemStatus, needed: number): void {
   if (storageLevel({ ...docker, freeBytes: Math.max(0, docker.freeBytes - needed) }) === "critical")
     throw new Error(
       `Not enough free space to restore: ${formatBytes(docker.freeBytes)} free on the Docker filesystem, about ${formatBytes(needed)} needed`,
@@ -570,7 +561,15 @@ export async function restoreBackup(
     requiredRevertBackup: input.resumingRevert ? coreServices.requiredRevertBackup(infraDir) : null,
   };
   validateRestoreDataProtection(pre.manifest, protection);
-  await assertRoomToRestore(infraDir, pre.targets);
+  const docker = await measureDockerFilesystem(infraDir);
+  if (!docker) log.warn(UNMEASURED_DOCKER_MESSAGE);
+  // Each restored database is held twice until its swap, estimated as three times its dump.
+  let neededBytes =
+    3 *
+    pre.targets
+      .flatMap((target) => target.databases)
+      .reduce((total, dump) => total + dump.sizeBytes, 0);
+  if (docker) assertRoomToRestore(docker, neededBytes);
   // Resolved only when a volume archive is restored, before anything is stopped.
   const helperImage = pre.targets.some((service) => service.volumes.length > 0)
     ? await resolveBackupHelperImage(infraDir)
@@ -594,6 +593,18 @@ export async function restoreBackup(
 
   const active = new Set(running);
   const startedForRestore = new Set<string>();
+  const startDatabase = async (
+    id: string,
+    purpose: string,
+    { postgresUser, postgresDb }: Pick<BackupDatabaseComponent, "postgresUser" | "postgresDb">,
+  ): Promise<void> => {
+    log.dim(`  starting ${id} for ${purpose}…`);
+    await dockerCompose(ctx, ["start", id]);
+    active.add(id);
+    if (!running.has(id)) startedForRestore.add(id);
+    // The container runs before its server accepts connections.
+    await waitForPostgres(ctx, id, postgresUser, postgresDb);
+  };
   // Check every file and plan every database restore before anything is
   // stopped or changed, so a backup that cannot be restored leaves the
   // deployment as it was.
@@ -605,7 +616,10 @@ export async function restoreBackup(
       for (const component of [...svc.databases, ...svc.volumes]) {
         try {
           backupFilePath(pre.backupDir, component);
-          await verifyBackupComponentFile(component, pre.backupDir);
+          const file = await verifyBackupComponentFile(component, pre.backupDir);
+          // A volume keeps its old contents until its archive is unpacked beside them.
+          if (docker && component.kind === "volume")
+            neededBytes += await unpackedArchiveBytes(file);
         } catch (error) {
           await recordBackupIntegrity(infraDir, pre.stored, false);
           throw error;
@@ -613,6 +627,7 @@ export async function restoreBackup(
         verified.add(component.file);
       }
     }
+    if (docker) assertRoomToRestore(docker, neededBytes);
     // A full restore has checked the files it restores; the rest are checked
     // too, so the whole backup's integrity can be recorded. The kit and the
     // extension state are not restored here, so a problem there is reported
@@ -627,12 +642,7 @@ export async function restoreBackup(
         const file = backupFilePath(pre.backupDir, vol);
         // Database restores require a live server. A service can hold a
         // database regardless of its id, so never infer the behavior from `postgis`.
-        if (!active.has(svc.id)) {
-          log.dim(`  starting ${svc.id} for restore…`);
-          await dockerCompose(ctx, ["start", svc.id]);
-          active.add(svc.id);
-          startedForRestore.add(svc.id);
-        }
+        if (!active.has(svc.id)) await startDatabase(svc.id, "restore", vol);
         try {
           plans.set(
             vol,
@@ -694,12 +704,9 @@ export async function restoreBackup(
   }
 
   const stopped: string[] = [];
-  const protectedDatabases: Array<{
-    serviceId: string;
-    postgresUser: string;
-    database: string;
-  }> = [];
+  const protectedDatabases: Array<{ serviceId: string; component: BackupDatabaseComponent }> = [];
   let protectedDatabaseSafe = true;
+  const servicesWithBrokenVolumes = new Set<string>();
   try {
     for (const id of dependentStops) {
       log.dim(`  stopping ${id} to isolate account-database restore…`);
@@ -719,12 +726,7 @@ export async function restoreBackup(
 
       for (const vol of svc.databases) {
         const file = backupFilePath(pre.backupDir, vol);
-        if (!active.has(svc.id)) {
-          log.dim(`  starting ${svc.id} for restore…`);
-          await dockerCompose(ctx, ["start", svc.id]);
-          active.add(svc.id);
-          if (!running.has(svc.id)) startedForRestore.add(svc.id);
-        }
+        if (!active.has(svc.id)) await startDatabase(svc.id, "restore", vol);
         const user = vol.postgresUser;
         const db = vol.postgresDb;
         log.dim(`  restoring database ${db} (user=${user}) from ${vol.file}…`);
@@ -743,7 +745,7 @@ export async function restoreBackup(
           },
         });
         if (platform) {
-          protectedDatabases.push({ serviceId: svc.id, postgresUser: user, database: db });
+          protectedDatabases.push({ serviceId: svc.id, component: vol });
           input.onSwapped?.(db);
         }
       }
@@ -755,27 +757,30 @@ export async function restoreBackup(
         if (running.has(svc.id)) stopped.push(svc.id);
       }
 
-      for (const vol of tarVolumes) {
-        backupFilePath(pre.backupDir, vol);
-        log.dim(`  restoring volume ${vol.resolvedName} from ${vol.file}…`);
+      if (tarVolumes.length > 0) {
+        for (const vol of tarVolumes) {
+          backupFilePath(pre.backupDir, vol);
+          log.dim(`  restoring volume ${vol.resolvedName} from ${vol.file}…`);
+        }
         if (helperImage === undefined) throw new Error("No archive helper image resolved");
-        await tarRestoreFromFile(vol.resolvedName, pre.backupDir, vol.file, helperImage);
+        try {
+          await restoreServiceVolumes(tarVolumes, pre.backupDir, helperImage);
+        } catch (error) {
+          if (error instanceof VolumesNotWholeError) servicesWithBrokenVolumes.add(svc.id);
+          throw error;
+        }
       }
     }
 
     // Replay only after every archive has been restored. This prevents a tar
     // target later in the manifest from reintroducing state after quarantine.
     for (const target of protectedDatabases) {
-      if (!active.has(target.serviceId)) {
-        log.dim(`  starting ${target.serviceId} for erasure replay…`);
-        await dockerCompose(ctx, ["start", target.serviceId]);
-        active.add(target.serviceId);
-        await waitForPostgres(ctx, target.serviceId, target.postgresUser, target.database);
-      }
+      if (!active.has(target.serviceId))
+        await startDatabase(target.serviceId, "erasure replay", target.component);
       await replayAndClose(ctx, {
         infraDir,
         serviceId: target.serviceId,
-        database: target.database,
+        database: target.component.postgresDb,
         backup: input.backupId,
         createdAt: pre.stored.createdAt,
         extensionDrift,
@@ -818,6 +823,12 @@ export async function restoreBackup(
         ) {
           log.warn(
             `Leaving ${id} stopped because the account database was not safely replayed after restore; run \`openmapx backup replay-erasures\``,
+          );
+          continue;
+        }
+        if (servicesWithBrokenVolumes.has(id)) {
+          log.warn(
+            `Leaving ${id} stopped because its volumes may hold only part of the backup; run the restore again`,
           );
           continue;
         }
@@ -1018,64 +1029,4 @@ async function execWithArchive(
     : Promise.resolve();
   const [result] = await Promise.all([sub, feed]);
   return result;
-}
-
-/**
- * Restores a volume with the pinned archive helper, as root so it can write
- * every file back with its owner, without network. It reads the archive
- * through a read-only bind of the backup directory.
- */
-async function tarRestoreFromFile(
-  volumeName: string,
-  backupDir: string,
-  fileName: string,
-  helperImage: string,
-): Promise<void> {
-  // An image id or the launcher's own image: present, or refused before the volume is wiped.
-  await ensureHostImages([helperImage]);
-  const result = await execa(
-    "docker",
-    [
-      "run",
-      coreServices.NO_PULL_FLAG,
-      "--rm",
-      "--init",
-      "--label",
-      "openmapx.backup-restore=true",
-      "--user",
-      "0:0",
-      "--network",
-      "none",
-      "--entrypoint",
-      "sh",
-      "-v",
-      `${volumeName}:/target`,
-      "-v",
-      `${backupDir}:/backup:ro`,
-      helperImage,
-      "-c",
-      // Wipe the volume contents (including dotfiles), then untar. We do NOT
-      // swallow `find` errors here — a permission/read-only failure during
-      // the wipe is a real problem and we want it to surface rather than
-      // silently leaving stale files for tar to layer on top of. The archive's
-      // numeric owners are restored, not the helper image's users of the same name.
-      `cd /target && find . -mindepth 1 -delete && ` +
-        `tar --numeric-owner -xzf /backup/${shellEscape(fileName)} -C /target`,
-    ],
-    { ...cliProcessOptions(), reject: false },
-  );
-  if (result.exitCode !== 0) {
-    throw new Error(
-      `tar restore of volume ${volumeName} failed (exit ${result.exitCode}): ${result.stderr ?? ""}`,
-    );
-  }
-}
-
-/**
- * Minimal shell escape for a filename embedded in the `sh -c` payload above.
- * We already validate filenames via the `<name>` regex (and the file name
- * itself is `<id>__<volname>.tar.gz` — controlled), but defense-in-depth.
- */
-function shellEscape(s: string): string {
-  return `'${s.replace(/'/g, "'\\''")}'`;
 }

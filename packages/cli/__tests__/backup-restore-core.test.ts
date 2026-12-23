@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import {
   LEASE_STORE_FILE,
   LEASE_STORE_LOCK,
@@ -30,6 +31,7 @@ import {
 import { dropLeftoverPreviousDatabases, restoreBackup } from "../src/lib/backup-restore";
 import { PROVIDER_POLICY_BASELINE } from "../src/lib/provider-baseline";
 import { replayAndClose } from "../src/lib/restore-replay";
+import { RESTORE_VOLUMES_SCRIPT, VOLUMES_UNCHANGED_EXIT_CODE } from "../src/lib/volume-restore";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
 vi.mock("@openmapx/core/storage", async (original) => {
@@ -75,6 +77,8 @@ let rootDir: string;
 let infraDir: string;
 let runningServices: string[];
 let pgRestoreFails: boolean;
+/** Exit code of the helper that replaces a service's volumes. */
+let volumeRestoreExit: number;
 let sawStoreLockDuringRun: boolean;
 let sawLeaseStoreDuringRun: boolean;
 /** What `docker info --format {{.Driver}}` prints. */
@@ -186,7 +190,7 @@ function tarVolume(service: string, volume: string): BackupServiceComponent {
 function writeBackup(
   backupId: string,
   components: BackupServiceComponent[],
-  files: Record<string, string>,
+  files: Record<string, string | Buffer>,
   options: { sizeBytes?: Record<string, number>; labels?: Record<string, string> } = {},
 ): void {
   const dir = join(infraDir, "backups", backupId);
@@ -311,6 +315,7 @@ beforeEach(() => {
 
   runningServices = ["postgis"];
   pgRestoreFails = false;
+  volumeRestoreExit = 0;
   sawStoreLockDuringRun = false;
   sawLeaseStoreDuringRun = false;
   dockerDriver = "";
@@ -367,6 +372,9 @@ beforeEach(() => {
         stdout: `${JSON.stringify({ backup: "pre-update-1", restoredAt: MARKER_RESTORED_AT })}\n`,
         stderr: "",
       });
+    }
+    if (command === "docker" && args.includes(RESTORE_VOLUMES_SCRIPT) && volumeRestoreExit) {
+      return Promise.resolve({ exitCode: volumeRestoreExit, stdout: "", stderr: "tar: no space" });
     }
     if (command === "docker" && args.includes("openmapx-restore") && pgRestoreFails) {
       return Promise.resolve({ exitCode: 1, stdout: "", stderr: "pg_restore failed" });
@@ -464,18 +472,130 @@ describe("restoreBackup core", () => {
       "--entrypoint",
       "sh",
       "-v",
-      "openmapx_openmapx-files:/target",
+      "openmapx_openmapx-files:/target/1",
       "-v",
       `${join(infraDir, "backups", "with-volume")}:/backup:ro`,
       HELPER_IMAGE,
     ]);
-    expect(runs[0]?.[17]).toBe("-c");
-    expect(runs[0]?.[18]).toBe(
-      "cd /target && find . -mindepth 1 -delete && " +
-        "tar --numeric-owner -xzf /backup/'timeline__openmapx-files.tar.gz' -C /target",
+    expect(runs[0]?.slice(17)).toEqual([
+      "-c",
+      RESTORE_VOLUMES_SCRIPT,
+      "restore-volumes",
+      "timeline__openmapx-files.tar.gz",
+    ]);
+  });
+
+  it("hands all volumes of a service to one helper, so they are replaced together", async () => {
+    writeBackup(
+      "two-volumes",
+      [tarVolume("timeline", "openmapx-files"), tarVolume("timeline", "openmapx-imports")],
+      {
+        "timeline__openmapx-files.tar.gz": "tar",
+        "timeline__openmapx-imports.tar.gz": "tar",
+      },
     );
-    expect(runs[0]).toHaveLength(19);
-    expect(runs[0]).not.toContain("alpine");
+    running(["timeline"]);
+    await restoreBackup(infraDir, {
+      backupId: "two-volumes",
+      stopRunning: true,
+      leaveStopped: false,
+    });
+    const docker = vi.mocked(execa).mock.calls.map(([, args]) => (args ?? []) as string[]);
+    const runs = docker.filter((args) => args[0] === "run");
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toEqual(
+      expect.arrayContaining([
+        "openmapx_openmapx-files:/target/1",
+        "openmapx_openmapx-imports:/target/2",
+      ]),
+    );
+    expect(runs[0]?.slice(-2)).toEqual([
+      "timeline__openmapx-files.tar.gz",
+      "timeline__openmapx-imports.tar.gz",
+    ]);
+  });
+
+  it.each([
+    ["restarts a service whose volumes are unchanged", VOLUMES_UNCHANGED_EXIT_CODE, ["timeline"]],
+    ["leaves a service stopped whose volumes may be half replaced", 1, []],
+  ])("%s after a failed volume restore", async (_name, exitCode, started) => {
+    writeBackup("with-volume", [tarVolume("timeline", "openmapx-files")], {
+      "timeline__openmapx-files.tar.gz": "tar",
+    });
+    running(["timeline"]);
+    volumeRestoreExit = exitCode;
+    const printed: string[] = [];
+    const errorSpy = vi.spyOn(console, "error").mockImplementation((line: unknown) => {
+      printed.push(String(line));
+    });
+    try {
+      await expect(
+        restoreBackup(infraDir, {
+          backupId: "with-volume",
+          stopRunning: true,
+          leaveStopped: false,
+        }),
+      ).rejects.toThrow("openmapx_openmapx-files");
+    } finally {
+      errorSpy.mockRestore();
+    }
+    expect(composeStops()).toEqual(["timeline"]);
+    expect(composeStarts()).toEqual(started);
+    expect(printed.some((line) => line.includes("Leaving timeline stopped"))).toBe(
+      started.length === 0,
+    );
+  });
+
+  it("waits for a database server it had to start before it reads the backup", async () => {
+    running([]);
+    await restoreBackup(infraDir, {
+      backupId: "pre-update-1",
+      serviceIds: ["postgis"],
+      stopRunning: false,
+      leaveStopped: false,
+    });
+    const docker = vi.mocked(execa).mock.calls.map(([, args]) => (args ?? []) as string[]);
+    const start = docker.findIndex((args) => args.includes("start") && args.includes("postgis"));
+    const ready = docker.findIndex((args) => args.includes("pg_isready"));
+    const plan = docker.findIndex((args) => args.includes("--section=data"));
+    expect(start).toBeGreaterThan(-1);
+    expect(ready).toBeGreaterThan(start);
+    expect(plan).toBeGreaterThan(ready);
+  });
+
+  it("stops the database server again when it never becomes ready", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    running([]);
+    const answer = vi.mocked(execa).getMockImplementation() as unknown as (
+      ...args: unknown[]
+    ) => Promise<object>;
+    vi.mocked(execa).mockImplementation(((command: string, args: string[], options?: object) =>
+      args.includes("pg_isready")
+        ? Promise.resolve({ exitCode: 2, stdout: "", stderr: "" })
+        : answer(command, args, options)) as never);
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      let failure: Error | undefined;
+      void restoreBackup(infraDir, {
+        backupId: "pre-update-1",
+        serviceIds: ["postgis"],
+        stopRunning: false,
+        leaveStopped: false,
+      }).catch((error: Error) => {
+        failure = error;
+      });
+      // Every file read of the preflight takes real turns between the retries.
+      while (!failure) {
+        await new Promise((resolve) => setImmediate(resolve));
+        await vi.advanceTimersByTimeAsync(1_000);
+      }
+      expect(failure.message).toBe("PostgreSQL did not become ready (postgis)");
+      expect(composeStarts()).toEqual(["postgis"]);
+      expect(composeStops()).toEqual(["postgis"]);
+    } finally {
+      errorSpy.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("refuses a volume restore without a pinned helper image before stopping anything", async () => {
@@ -1073,18 +1193,32 @@ describe("restoreBackup core", () => {
       expect(vi.mocked(measureStorage)).not.toHaveBeenCalled();
     });
 
-    it("asks Docker for its driver only when a database is restored", async () => {
-      writeBackup("with-volume", [tarVolume("timeline", "openmapx-files")], {
-        "timeline__openmapx-files.tar.gz": "tar",
-      });
+    it("counts what a volume archive unpacks to, since the old contents stay until then", async () => {
       running(["timeline"]);
-      await restoreBackup(infraDir, {
-        backupId: "with-volume",
-        stopRunning: true,
-        leaveStopped: false,
+      dockerDriver = "overlay2";
+      vi.mocked(measureStorage).mockResolvedValueOnce(
+        measured({ id: "docker", freeBytes: 3 * GiB + 2 ** 20 }),
+      );
+      const archive = gzipSync(Buffer.alloc(3 * 2 ** 20));
+      expect(archive.length).toBeLessThan(2 ** 14);
+      writeBackup("with-volume", [tarVolume("timeline", "openmapx-files")], {
+        "timeline__openmapx-files.tar.gz": archive,
       });
-      const calls = vi.mocked(execa).mock.calls as unknown as Array<[string, string[]]>;
-      expect(calls.some(([, args]) => args[0] === "info")).toBe(false);
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await expect(
+          restoreBackup(infraDir, {
+            backupId: "with-volume",
+            stopRunning: true,
+            leaveStopped: false,
+          }),
+        ).rejects.toThrow(
+          "Not enough free space to restore: 3.00 GB free on the Docker filesystem, about 3.0 MB needed",
+        );
+      } finally {
+        errorSpy.mockRestore();
+      }
+      expect(composeStops()).toEqual([]);
     });
 
     it("names a missing extension instead of the role", async () => {

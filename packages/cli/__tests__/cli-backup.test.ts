@@ -1774,7 +1774,7 @@ describe("backup volume modes", () => {
     });
 
     const calls = mockedCommandCalls();
-    const tar = calls.findIndex(([, args]) => args.includes("openmapx_postgis-files:/target"));
+    const tar = calls.findIndex(([, args]) => args.includes("openmapx_postgis-files:/target/1"));
     const restartDatabase = calls.findIndex(
       ([, args], index) => index > tar && args.includes(" start postgis"),
     );
