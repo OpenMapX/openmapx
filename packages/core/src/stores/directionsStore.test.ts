@@ -1,5 +1,6 @@
 import { assert, beforeEach, describe, expect, it } from "vitest";
 import { transitPlanQueryKey } from "../api/transit";
+import { resolveScheduleConstraints } from "../routing/scheduleConstraints";
 import { providerPlanSelection } from "../travel-plans/__fixtures__/providerPlan";
 import {
   MAX_DIRECTIONS_WAYPOINTS,
@@ -150,9 +151,18 @@ describe("waypoint schedules", () => {
       s.setWaypointSchedule(1, { fixedAt: "2027-01-15T14:00", timeZone: "Europe/Berlin" });
       if (clearFirst) s.setWaypoint(1, null, "");
       s.setWaypoint(1, [-0.1276, 51.5072], "London");
-      expect(useDirectionsStore.getState().waypoints[1]?.schedule).toEqual({
-        fixedAt: "2027-01-15T14:00",
+      const { waypoints } = useDirectionsStore.getState();
+      expect(waypoints[1]?.schedule).toEqual({ fixedAt: "2027-01-15T14:00" });
+      const { stops } = resolveScheduleConstraints({
+        waypoints: [
+          { coords: [13.4, 52.52] },
+          { coords: [-0.1276, 51.5072], schedule: waypoints[1]?.schedule },
+        ],
+        anchor: { kind: "now" },
+      });
+      expect(stops[1]).toMatchObject({
         timeZone: "Europe/London",
+        latestArrivalMs: Date.parse("2027-01-15T14:00:00Z"),
       });
     },
   );
