@@ -4,7 +4,7 @@ import { escapeHtml, formatRelativeTime, sanitizeUrl, useOverlayExclusion } from
 import { captureHazardFeatures, readCapturedContributors } from "@openmapx/integration-framework";
 import * as maplibregl from "maplibre-gl";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createHeatmapPaint } from "@/integration-api/map/heatmapLayer";
 import { useMap } from "@/integration-api/map/MapContext";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
@@ -26,27 +26,10 @@ const CIRCLE_LAYER_ID = "openmapx-earthquakes-circles";
 const HEATMAP_LAYER_ID = "openmapx-earthquakes-heatmap";
 const PULSE_LAYER_ID = "openmapx-earthquakes-pulse";
 
-const MAG_RADIUS_EXPR: maplibregl.ExpressionSpecification = [
-  "interpolate",
-  ["exponential", 2],
-  ["get", "mag"],
-  0,
-  2,
-  2,
-  3,
-  3,
-  5,
-  4,
-  8,
-  5,
-  13,
-  6,
-  20,
-  7,
-  30,
-  8,
-  42,
-];
+/** Earthquakes younger than this pulse. */
+const PULSE_MAX_AGE_MS = 3_600_000;
+const PULSE_DURATION_MS = 2000;
+const PULSE_WIDTH_PX = 14;
 
 function scaledMagRadius(factor: number): maplibregl.ExpressionSpecification {
   return [
@@ -232,21 +215,25 @@ function earthquakesGroup(colorMode: "depth" | "recency", showHeatmap: boolean):
           "circle-stroke-width": 1.5,
         },
       },
-      // Pulse layer for events < 1 hour old; its radius and stroke are animated.
+      // A ring that grows out of recent events. Only its stroke is animated: the
+      // stroke has one value for the whole layer, so a frame changes a uniform,
+      // while a new radius expression would lay out the source again each time.
       {
         id: PULSE_LAYER_ID,
         type: "circle",
         source: SOURCE_ID,
-        filter: ["<", ["get", "ageMs"], 3_600_000],
+        filter: ["<", ["get", "ageMs"], PULSE_MAX_AGE_MS],
         slot: "overlay-points",
         order: 3,
         paint: {
-          "circle-radius": MAG_RADIUS_EXPR,
+          "circle-radius": CIRCLE_RADIUS_EXPR,
           "circle-color": "#ef4444",
           "circle-opacity": 0,
           "circle-stroke-color": "#ef4444",
-          "circle-stroke-width": 2,
+          "circle-stroke-width": 0,
+          "circle-stroke-width-transition": { duration: 0 },
           "circle-stroke-opacity": 0,
+          "circle-stroke-opacity-transition": { duration: 0 },
         },
       },
     ],
@@ -258,20 +245,13 @@ function earthquakesGroup(colorMode: "depth" | "recency", showHeatmap: boolean):
  * while the layer is absent, so the pulse resumes once a style rebuild puts it back.
  */
 function startPulseAnimation(map: maplibregl.Map): () => void {
-  const duration = 2000;
   const start = performance.now();
 
   function frame(now: number) {
     if (map.getLayer(PULSE_LAYER_ID)) {
-      const elapsed = ((now - start) % duration) / duration;
-      const scale = 1 + elapsed * 0.8;
-      const opacity = 0.6 * (1 - elapsed);
-      map.setPaintProperty(PULSE_LAYER_ID, "circle-radius", [
-        "*",
-        MAG_RADIUS_EXPR,
-        scale,
-      ] as maplibregl.ExpressionSpecification);
-      map.setPaintProperty(PULSE_LAYER_ID, "circle-stroke-opacity", opacity);
+      const elapsed = ((now - start) % PULSE_DURATION_MS) / PULSE_DURATION_MS;
+      map.setPaintProperty(PULSE_LAYER_ID, "circle-stroke-width", PULSE_WIDTH_PX * elapsed);
+      map.setPaintProperty(PULSE_LAYER_ID, "circle-stroke-opacity", 0.6 * (1 - elapsed));
     }
     frameId = requestAnimationFrame(frame);
   }
@@ -301,6 +281,7 @@ export function EarthquakeLayer() {
   useOverlayExclusion("earthquakes", layerVisible);
   const t = useTranslations("earthquakes");
   const popup = useMapOverlayPopup(layerVisible);
+  const [hasRecentEvent, setHasRecentEvent] = useState(false);
   const { publish: publishGeoJson, beginRequest } = useGeoJsonSourceDataBridge({
     mapRef,
     mapReady,
@@ -324,13 +305,16 @@ export function EarthquakeLayer() {
         setUnavailable(true);
         return;
       }
-      const data = await res.json();
+      const data: GeoJSON.FeatureCollection = await res.json();
       if (!request.isCurrent()) return;
 
       const captured = captureHazardFeatures(data, resolveContributors, (feature) =>
         Array.isArray(feature.properties?.sources) ? feature.properties.sources : [],
       );
       publishGeoJson([{ sourceId: SOURCE_ID, data: captured }]);
+      setHasRecentEvent(
+        captured.features.some((feature) => Number(feature.properties?.ageMs) < PULSE_MAX_AGE_MS),
+      );
       setUnavailable(false);
       setLastUpdated(Date.now());
     } catch {
@@ -369,9 +353,10 @@ export function EarthquakeLayer() {
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !layerVisible) return;
+    // The animation redraws the map on every frame, so it needs something to show.
+    if (!map || !mapReady || !layerVisible || !hasRecentEvent) return;
     return startPulseAnimation(map);
-  }, [mapRef, mapReady, layerVisible]);
+  }, [mapRef, mapReady, layerVisible, hasRecentEvent]);
 
   // Auto-refresh
   useEffect(() => {
