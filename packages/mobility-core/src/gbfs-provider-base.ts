@@ -7,6 +7,7 @@ import type { Attribution } from "./types/attribution.js";
  */
 
 import { type CacheClient, type CacheWriter, cacheGet, captureCacheWriter, TTL } from "./cache.js";
+import { capitalizeWords } from "./capitalize-words.js";
 import { isEnturGbfsUrl } from "./entur-gbfs.js";
 import {
   filterCatalogByBbox,
@@ -303,9 +304,7 @@ async function fetchSystemData(
     vehicleTypes,
     pricingPlans,
   } = systemData;
-  const operator = (systemInfo?.operator ?? systemInfo?.name ?? systemName).replace(/\b\w/g, (c) =>
-    c.toUpperCase(),
-  );
+  const operator = capitalizeWords(systemInfo?.operator ?? systemInfo?.name ?? systemName);
   const source = `gbfs/${systemId}`;
 
   // When a system has no vehicle_types feed, use the caller-specified default.

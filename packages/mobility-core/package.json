@@ -25,6 +25,10 @@
       "types": "./src/cache-writer.ts",
       "default": "./src/cache-writer.ts"
     },
+    "./capitalize-words": {
+      "types": "./src/capitalize-words.ts",
+      "default": "./src/capitalize-words.ts"
+    },
     "./contributors": {
       "types": "./src/contributors.ts",
       "default": "./src/contributors.ts"

@@ -277,9 +277,9 @@ describe("fetchSwissSharedMobilityData", () => {
 describe("GBFS station pricing summary", () => {
   const bbox = { south: 46.9, west: 7.3, north: 47.0, east: 7.5 };
 
-  function mockStationWithPlans(bike: GbfsVehicleType, plans: GbfsPricingPlan[]) {
+  function mockStationWithPlans(bike: GbfsVehicleType, plans: GbfsPricingPlan[], name = "Bikes") {
     vi.mocked(fetchGbfsSystem).mockResolvedValue({
-      systemInfo: { systemId: "sharedmobility.ch", name: "Bikes", timezone: "Europe/Zurich" },
+      systemInfo: { systemId: "sharedmobility.ch", name, timezone: "Europe/Zurich" },
       stations: [{ stationId: "s1", name: "Bahnhof", lat: 46.95, lon: 7.44 }],
       stationStatuses: new Map([
         [
@@ -299,6 +299,18 @@ describe("GBFS station pricing summary", () => {
       pricingPlans: new Map(plans.map((plan) => [plan.planId, plan])),
     });
   }
+
+  it("capitalises an operator name without breaking its accented letters", async () => {
+    mockStationWithPlans(
+      { vehicleTypeId: "bike", formFactor: "bicycle", propulsionType: "human" },
+      [],
+      "vélo'v métropole",
+    );
+
+    const result = await fetchSwissSharedMobilityData(bbox, new Set(["bicycle"]), dependencies());
+
+    expect(result.stations[0]?.operator).toBe("Vélo'v Métropole");
+  });
 
   it.each([
     ["EUR", "3.00 € + 0.25 €/km + 30.00 €/h"],

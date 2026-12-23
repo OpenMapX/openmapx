@@ -10,6 +10,7 @@
  * can find from `apps/api/dist/server.js`.
  */
 
+import { capitalizeWords } from "@openmapx/mobility-core/capitalize-words";
 import presets from "@openstreetmap/id-tagging-schema/dist/presets.json" with { type: "json" };
 import enTranslations from "@openstreetmap/id-tagging-schema/dist/translations/en.json" with {
   type: "json",
@@ -52,5 +53,5 @@ export function resolveOsmLabel(osmClass: string, osmType: string): string {
 
   // Fallback: title-case the raw type (or class when type is the generic "yes")
   const raw = osmType !== "yes" ? osmType : osmClass;
-  return raw.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  return capitalizeWords(raw.replace(/_/g, " "));
 }
