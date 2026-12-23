@@ -39,6 +39,34 @@ it("only reports live inventory and expires outage approval without probing any 
   expect(outage()).toBeUndefined();
   expect(photonSearchInfo(config)?.countries).toBeUndefined();
 });
+it("renews a report that is about to expire without holding up the request", async () => {
+  vi.useFakeTimers();
+  const report = (cc: string) =>
+    Response.json({ ready: true, index: { shards: [{ cc, data: "2026-01-01" }] } });
+  const renewal = Promise.withResolvers<Response>();
+  const fetcher = vi.fn().mockResolvedValueOnce(report("de")).mockReturnValue(renewal.promise);
+  vi.stubGlobal("fetch", fetcher);
+  selectSearchEngines(engines, true);
+  await refreshSearchReadiness();
+
+  vi.advanceTimersByTime(5_000);
+  await refreshSearchReadiness();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+
+  vi.advanceTimersByTime(9_000);
+  await refreshSearchReadiness();
+  await refreshSearchReadiness();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(photonSearchInfo(config)?.countries).toEqual(["DE"]);
+
+  vi.advanceTimersByTime(1_200);
+  const expired = refreshSearchReadiness();
+  expect(photonSearchInfo(config)?.countries).toBeUndefined();
+  renewal.resolve(report("fr"));
+  await expired;
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(photonSearchInfo(config)?.countries).toEqual(["FR"]);
+});
 it("ignores a successful response after service removal", async () => {
   const pending = Promise.withResolvers<Response>();
   vi.stubGlobal(
