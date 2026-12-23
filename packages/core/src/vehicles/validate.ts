@@ -41,34 +41,43 @@ function optionalText(value: unknown, max: number): { ok: true; value: string | 
   return trimmed.length > max ? null : { ok: true, value: trimmed };
 }
 
+type EvSpecRanges = Record<keyof Omit<EvVehicleSpec, "connectors">, readonly [number, number]>;
+
+/** A saved vehicle: any figure the planner can divide by. */
+const ANY_POSITIVE = [Number.MIN_VALUE, Number.MAX_VALUE] as const;
+const SAVED_EV_RANGES: EvSpecRanges = {
+  batteryKwh: ANY_POSITIVE,
+  baseWhPerKm: ANY_POSITIVE,
+  massTonnes: ANY_POSITIVE,
+  maxDcKw: ANY_POSITIVE,
+  maxAcKw: [0, Number.MAX_VALUE],
+  vehicleTaperSocPct: ANY_POSITIVE,
+};
+
 /**
  * What the charge planner can work with, from an electric bicycle to a mining
  * truck. Outside it a plan makes no sense and its arithmetic can lose all
  * precision.
  */
-const EV_SPEC_RANGES = {
+const PLANNABLE_EV_RANGES: EvSpecRanges = {
   batteryKwh: [0.1, 5_000],
   baseWhPerKm: [1, 20_000],
   massTonnes: [0.01, 1_000],
   maxDcKw: [0.05, 10_000],
   maxAcKw: [0, 10_000],
   vehicleTaperSocPct: [1, 100],
-} as const satisfies Record<keyof Omit<EvVehicleSpec, "connectors">, readonly [number, number]>;
+};
 
 function isConnectorStandard(value: unknown): value is ConnectorStandard {
   return CONNECTOR_STANDARDS.some((standard) => standard === value);
 }
 
-/**
- * A spec needs a battery, a consumption, a charging power and a known
- * connector; the other figures fall back to a typical car's.
- */
-export function normalizeEvSpec(input: unknown): EvVehicleSpec | null {
+function evSpecWithin(ranges: EvSpecRanges, input: unknown): EvVehicleSpec | null {
   const spec = record(input);
   if (!spec) return null;
-  const inRange = (field: keyof typeof EV_SPEC_RANGES): number | null => {
+  const inRange = (field: keyof EvSpecRanges): number | null => {
     const value = spec[field];
-    const [min, max] = EV_SPEC_RANGES[field];
+    const [min, max] = ranges[field];
     return typeof value === "number" && value >= min && value <= max ? value : null;
   };
   const batteryKwh = inRange("batteryKwh");
@@ -87,6 +96,22 @@ export function normalizeEvSpec(input: unknown): EvVehicleSpec | null {
     vehicleTaperSocPct: inRange("vehicleTaperSocPct") ?? 80,
     connectors,
   };
+}
+
+/**
+ * A spec needs a battery, a consumption, a charging power and a known
+ * connector; the other figures fall back to a typical car's.
+ */
+export function normalizeEvSpec(input: unknown): EvVehicleSpec | null {
+  return evSpecWithin(SAVED_EV_RANGES, input);
+}
+
+/**
+ * A spec the charge planner accepts. A garage may hold a vehicle outside these
+ * ranges, which stays readable and can be corrected or deleted there.
+ */
+export function plannableEvSpec(input: unknown): EvVehicleSpec | null {
+  return evSpecWithin(PLANNABLE_EV_RANGES, input);
 }
 
 function isElectric(powertrain: VehiclePowertrain): boolean {

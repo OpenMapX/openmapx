@@ -3,8 +3,8 @@ import {
   type EvVehicleSpec,
   type JunctionLookupResult,
   type LngLat,
-  normalizeEvSpec,
   overpassQuerySafe,
+  plannableEvSpec,
   type Route,
   type RoutingOptions,
   type TravelMode,
@@ -271,7 +271,7 @@ function optionalNumberInRange(
 /** Validate a caller-supplied full vehicle spec; throws a 400 if present but unusable. */
 function parseVehicleSpec(v: unknown): EvVehicleSpec | undefined {
   if (v == null) return undefined;
-  const spec = normalizeEvSpec(v);
+  const spec = plannableEvSpec(v);
   if (!spec) {
     throw Object.assign(
       new Error(
