@@ -98,6 +98,12 @@ function stateOwnedBy(dir: string, uid: number, gid: number) {
   ownedBy(state, uid, gid);
 }
 
+/** Every directory that leads to the image an instance names. */
+function instanceOwnedBy(dir: string, uid: number, gid: number) {
+  for (const path of [dir, join(dir, "infra"), join(dir, "infra/docker")]) ownedBy(path, uid, gid);
+  stateOwnedBy(dir, uid, gid);
+}
+
 function writeCliImage(dir: string, image: string) {
   const current = join(dir, "infra/docker/state/host/configuration/current");
   mkdirSync(current, { recursive: true });
@@ -428,12 +434,59 @@ describe("launcher interface version 1", () => {
   // Frozen once released: a change here is a launcher interface change.
   it("runs as the owner of infra/docker/state when called as root, and refuses another user", () => {
     stateOwnedBy(instance, 1000, 1000);
-    runLauncher(["check"], { cwd: instance, callerUid: 0 });
+    runLauncher(["check"], {
+      cwd: instance,
+      callerUid: 0,
+      env: { OPENMAPX_ROOT_DIR: instance },
+    });
     expect(dockerArgv()).toEqual(expect.arrayContaining(["--user", "1000:1000"]));
     const refused = runLauncher(["check"], { cwd: instance, callerUid: 1001 });
     expect(refused.status).not.toBe(0);
     expect(refused.stderr).toContain("Run openmapx as 1000 or root");
     expect(dockerCalls()).toEqual([]);
+  });
+
+  // Frozen once released: a change here is a launcher interface change.
+  it("runs a found instance as root when it belongs to root or to the account that called sudo", () => {
+    const nested = join(instance, "infra/docker");
+    instanceOwnedBy(instance, 1000, 1000);
+    for (const cwd of [instance, nested]) {
+      const result = runLauncher(["check"], { cwd, callerUid: 0, env: { SUDO_UID: "1000" } });
+      expect(result.stderr).toBe("");
+      expect(dockerArgv()).toEqual(expect.arrayContaining(["--user", "1000:1000", IMG]));
+    }
+    instanceOwnedBy(instance, 0, 0);
+    for (const env of [{}, { SUDO_UID: "1000" }] as Record<string, string>[]) {
+      const result = runLauncher(["check"], { cwd: instance, callerUid: 0, env });
+      expect(result.stderr).toBe("");
+      expect(dockerArgv()).toEqual(expect.arrayContaining(["--user", "0:0", IMG]));
+    }
+  });
+
+  // Frozen once released: a change here is a launcher interface change.
+  it("refuses as root to take the image from a found instance of another account", () => {
+    const parts = ["", "infra", "infra/docker", "infra/docker/state"];
+    for (const env of [{}, { SUDO_UID: "1000" }] as Record<string, string>[]) {
+      for (const part of parts) {
+        instanceOwnedBy(instance, 0, 0);
+        ownedBy(join(instance, part), 1001, 1001);
+        const refused = runLauncher(["check"], {
+          cwd: join(instance, "infra"),
+          callerUid: 0,
+          env,
+        });
+        expect(refused.status).not.toBe(0);
+        expect(refused.stderr).toContain(`The instance ${instance} belongs to another account`);
+        expect(refused.stderr).toContain(`OPENMAPX_ROOT_DIR=${instance} openmapx`);
+        expect(dockerCalls()).toEqual([]);
+        runLauncher(["check"], {
+          cwd: home,
+          callerUid: 0,
+          env: { ...env, OPENMAPX_ROOT_DIR: instance },
+        });
+        expect(dockerCalls()).toHaveLength(1);
+      }
+    }
   });
 
   // Frozen once released: a change here is a launcher interface change.

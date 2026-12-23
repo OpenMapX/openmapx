@@ -277,7 +277,7 @@ openmapx launcher print
 
 Print the launcher for this release. The command needs the image of the current launcher or an explicit `--image <reference@sha256:…>` for bootstrapping. `launcher install <path>` replaces a writable launcher in the instance or working directory in one rename. To install it system-wide, [replace the launcher from the host](../install/upgrading.md#replacing-the-openmapx-launcher).
 
-Run as the owner of `infra/docker/state` or, before it exists, the instance directory. The launcher refuses other accounts except root. An incompatible interface version prints replacement instructions. The launcher's `--release` option uses `openmapx release cli-image <selector>` to resolve and pull the CLI image by digest.
+Run as the owner of `infra/docker/state` or, before it exists, the instance directory. The launcher refuses other accounts except root. An instance names the image that gets access to the Docker socket, so root can use an instance found from the working directory only if it belongs to root or to the account that called `sudo`. Set `OPENMAPX_ROOT_DIR` to use an instance of another account you trust. An incompatible interface version prints replacement instructions. The launcher's `--release` option uses `openmapx release cli-image <selector>` to resolve and pull the CLI image by digest.
 
 ## `init`
 
