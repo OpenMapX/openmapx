@@ -13,6 +13,7 @@ import { parseId } from "../types/identified";
 import type { Place, PlaceIds } from "../types/place";
 import { createPlace } from "../types/placeIds";
 import { haversineDistance } from "../utils/coordinates";
+import { matchKey } from "./searchSuggestion";
 
 /**
  * Collect every identifier a transit stop carries — its explicit `ids`
@@ -77,9 +78,67 @@ export async function resolveStopAsPlace(stop: TransitStop): Promise<Place> {
   return place ?? makeSyntheticStopPlace(stop);
 }
 
+/** Words that say something is a stop, not which one. */
+const GENERIC_STOP_WORDS = new Set([
+  "bahnhof",
+  "bf",
+  "gare",
+  "halt",
+  "rail",
+  "station",
+  "stop",
+  "underground",
+]);
+
+/**
+ * The words that tell a stop from others, in order. Notes in brackets are left
+ * out, and so are "S" and "U" where they name the mode of the word after them.
+ * A slash counts as a word, since it joins a stop to the street beside it.
+ */
+function stopWords(name: string): string[] {
+  return name
+    .replace(/\([^)]*\)|\[[^\]]*\]/gu, " ")
+    .split("/")
+    .flatMap((part, index) => [
+      ...(index > 0 ? ["/"] : []),
+      ...matchKey(part)
+        .split(" ")
+        .filter((word) => word !== "" && !GENERIC_STOP_WORDS.has(word))
+        .filter((word, at, words) => !/^[su]$/u.test(word) || at === words.length - 1),
+    ]);
+}
+
+/**
+ * Whether a geocoder's label names the stop itself. At an interchange other
+ * stops share most of the name: "S+U Alexanderplatz/Grunerstraße" is not
+ * "S+U Alexanderplatz Bhf (Berlin)". Only a leading town may be missing from
+ * either name: one the label's address has, or that a comma sets apart in the
+ * stop's name, as in "Potsdam, Bassinplatz".
+ */
+function namesStop(label: string, stopName: string): boolean {
+  const parts = label.split(",");
+  const wanted = stopWords(stopName);
+  const [stopTown = ""] = stopName.includes(",") ? stopName.split(",") : [];
+  // The name can hold a comma itself, as in "Zürich, Paradeplatz".
+  return [1, 2].some((nameParts) => {
+    const named = stopWords(parts.slice(0, nameParts).join(" "));
+    // An address part can put a postcode before the town.
+    const towns = [stopTown, ...parts.slice(nameParts)].map((part) =>
+      stopWords(part.replace(/\d+/gu, " ")).join(" "),
+    );
+    const [shorter, longer] = named.length < wanted.length ? [named, wanted] : [wanted, named];
+    const lead = longer.length - shorter.length;
+    return (
+      (shorter.length > 0 || lead === 0) &&
+      shorter.every((word, index) => word === longer[lead + index]) &&
+      (lead === 0 || towns.includes(longer.slice(0, lead).join(" ")))
+    );
+  });
+}
+
 /**
  * Tries to resolve a transit stop to a matching OSM place by geocoding the stop
- * name and finding a result within 500 m whose name overlaps with the stop name.
+ * name and taking the nearest result within 500 m that names the same stop.
  * Results with a known non-transit category are excluded.
  *
  * Returns the matched Place or null if no match is found or the request fails.
@@ -88,18 +147,21 @@ export async function geocodeStopAsPlace(stop: TransitStop): Promise<Place | nul
   try {
     const results = await apiClient.get<SearchResult[]>(API_ENDPOINTS.geocode, {
       q: stop.name,
+      lat: String(stop.lat),
+      lng: String(stop.lng),
     });
     const stopCoords: LngLat = [stop.lng, stop.lat];
-    const match = results.find((r) => {
-      if (haversineDistance(r.coordinates, stopCoords) > 500) return false;
-      const rName = r.label.toLowerCase();
-      const sName = stop.name.toLowerCase();
-      if (!rName.includes(sName.slice(0, 12)) && !sName.includes(rName.slice(0, 12))) return false;
+    let match: SearchResult | undefined;
+    let matchMetres = 500;
+    for (const result of results) {
       // Reject results with a known category that is not transit-related.
       // Results without a rawCategory (e.g. Pelias, or uncategorised OSM features) are accepted.
-      if (r.rawCategory && !isTransitRawCategory(r.rawCategory)) return false;
-      return true;
-    });
+      if (result.rawCategory && !isTransitRawCategory(result.rawCategory)) continue;
+      const metres = haversineDistance(result.coordinates, stopCoords);
+      if (metres > matchMetres || !namesStop(result.label, stop.name)) continue;
+      match = result;
+      matchMetres = metres;
+    }
     if (!match) return null;
     // When the geocoder matches an OSM feature, promote `osm` to primary —
     // either way we keep every known id from the stop so downstream panels
