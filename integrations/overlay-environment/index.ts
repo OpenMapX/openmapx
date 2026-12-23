@@ -199,7 +199,7 @@ export function setup(ctx: IntegrationContext): void {
     try {
       const writer = await captureCacheWriter(ctx.cache);
       const log = ctx.log;
-      const osm = await fetchOpenSenseMap(
+      const query = [
         cell.south,
         cell.west,
         cell.north,
@@ -207,16 +207,11 @@ export function setup(ctx: IntegrationContext): void {
         sensorType,
         exposure,
         log,
-      );
-      const sc = await fetchSensorCommunity(
-        cell.south,
-        cell.west,
-        cell.north,
-        cell.east,
-        sensorType,
-        exposure,
-        log,
-      );
+      ] as const;
+      const [osm, sc] = await Promise.all([
+        fetchOpenSenseMap(...query),
+        fetchSensorCommunity(...query),
+      ]);
 
       const attempted = [osm, sc].filter((r) => r.outcome !== "skipped");
       // Nothing back from failed providers is not "no stations": caching it would blank the overlay.

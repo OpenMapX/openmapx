@@ -126,6 +126,23 @@ it("does not cache a failed upstream read, so the next request retries and retur
   expect(openSenseMapCalls(fetch)).toHaveLength(1);
 });
 
+it("asks Sensor.Community while openSenseMap is still answering", async () => {
+  const boxes = Promise.withResolvers<Response>();
+  const fetch = vi.fn((url: string) =>
+    url.includes("opensensemap") ? boxes.promise : Promise.resolve(Response.json([])),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const { route } = stationsRoute();
+
+  const pending = request(route, wideArea);
+  await vi.waitFor(() =>
+    expect(fetch.mock.calls.some(([url]) => url.includes("sensor.community"))).toBe(true),
+  );
+  boxes.resolve(Response.json([box("station", 6, 51)]));
+
+  expect(ids((await pending).body)).toEqual(["station"]);
+});
+
 it("serves a partial read without caching it", async () => {
   vi.stubGlobal(
     "fetch",
