@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.20
+# syntax=docker/dockerfile:1.29
 #
 # The private Transitous runner.
 #
@@ -22,9 +22,12 @@ WORKDIR /tmp/gtfsclean-build
 COPY --chmod=0755 apps/transitous-runner/build-gtfsclean.sh /usr/local/bin/build-gtfsclean
 RUN build-gtfsclean
 
-FROM node:24.22.2-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d AS base
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS base
 COPY package.json /tmp/package.json
-RUN corepack enable && \
+# Node images no longer bundle Corepack, which checks the pnpm tarball against
+# the hash in packageManager.
+RUN npm install --global corepack@0.37.0 && \
+    corepack enable && \
     corepack prepare "$(node -e "console.log(require('/tmp/package.json').packageManager)")" --activate && \
     pnpm --version
 
@@ -81,42 +84,22 @@ RUN node scripts/copy-runtime-packages.mjs /tmp/runtime-packages.json /app /runt
 # The runner needs no package manager: starting from the plain Node image keeps
 # the pnpm that corepack prepared for the build stages, and its bundled
 # dependencies, out of the shipped image.
-FROM node:24.22.2-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d AS runner
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS runner
 WORKDIR /app
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # git is required because the upstream attribution script reads the catalog's
 # submodule metadata; there is no credential helper and no remote configured.
-# Explicitly upgrade PCRE2 and Expat inherited from the pinned base, and
-# libssl3t64 and openssl (3.5.7-1~deb13u3 fixes CVE-2026-84782, DSA-6531-1)
-# that curl, git, Python and ca-certificates pull in, to their security fixes.
-# Expat 2.9.0-1~deb13u1 fixes CVE-2026-77214 (DSA-6566-1). Trixie's PCRE2
-# 10.46-1~deb13u2 point release already fixes CVE-2026-86145, CVE-2026-89157
-# and CVE-2026-89161, so it needs no floor. The version checks fail a stale
-# mirror and, when raised, invalidate this layer in the registry build cache.
-# apt and libapt-pkg7.0 3.0.4 fix CVE-2026-109518 (Debian DSA-6607-1).
-# zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1 fixes CVE-2026-76844 and CVE-2026-85091.
-# libzstd1 1.5.7+dfsg-1+deb13u1 fixes CVE-2026-124851; drop it here once the
-# pinned base image ships that version.
-# libssl3t64, openssl and openssl-provider-legacy 3.5.10-1~deb13u1 fix
-# CVE-2026-107494 and CVE-2026-124709.
-# libc6 and libc-bin 2.41-12+deb13u6 fix CVE-2026-136270.
-# login.defs and passwd 1:4.17.5-0+deb13u1 fix CVE-2026-150246.
+# git and Python pull in Expat, and ca-certificates OpenSSL's command. libexpat1
+# 2.9.0-1~deb13u1 fixes CVE-2026-77214 (DSA-6566-1) and openssl
+# 3.5.10-1~deb13u1 fixes CVE-2026-107494 and CVE-2026-124709. The version
+# checks fail a stale mirror and, when raised, invalidate this layer in the
+# registry build cache.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-      ca-certificates curl git python3 python3-pip python3-venv age tini apt libapt-pkg7.0 libpcre2-8-0 libexpat1 libssl3t64 openssl openssl-provider-legacy zlib1g libzstd1 libc6 libc-bin login.defs passwd \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' apt)" ge 3.0.4 \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libapt-pkg7.0)" ge 3.0.4 \
+      ca-certificates curl git python3 python3-pip python3-venv age tini libexpat1 openssl \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libexpat1)" ge 2.9.0-1~deb13u1 \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libssl3t64)" ge 3.5.10-1~deb13u1 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' openssl)" ge 3.5.10-1~deb13u1 \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' openssl-provider-legacy)" ge 3.5.10-1~deb13u1 \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' zlib1g)" ge 1:1.3.dfsg+really1.3.1-1+deb13u1 \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libzstd1)" ge 1.5.7+dfsg-1+deb13u1 \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge 2.41-12+deb13u6 \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-bin)" ge 2.41-12+deb13u6 \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' login.defs)" ge 1:4.17.5-0+deb13u1 \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge 1:4.17.5-0+deb13u1 \
     && apt-get clean -y \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /usr/lib/python3.*/EXTERNALLY-MANAGED

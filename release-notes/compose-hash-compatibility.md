@@ -4,7 +4,7 @@ impacts: [operator-action]
 
 ## What changes
 
-OpenMapX compares container configuration hashes only when the Compose versions match. Converge leaves services with unreadable drift alone. Release updates still replace services whose drift cannot be read.
+OpenMapX compares container configuration hashes only when the Compose versions match. Converge leaves services with unreadable drift alone. Release updates still replace services whose drift cannot be read. The host CLI image now carries Docker Compose 5.8.1 instead of 5.7.2.
 
 ## Who is affected
 

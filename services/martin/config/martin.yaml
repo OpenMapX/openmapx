@@ -1,13 +1,16 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/maplibre/martin/main/schemas/config.json
 #
 # The database connection is declared here, from service.json's
-# `MARTIN_DATABASE_URL`. The variable is deliberately not named `DATABASE_URL`:
-# Martin 1.x warns at startup whenever that legacy variable is set, and
-# Martin 2 ignores it.
+# `MARTIN_DATABASE_URL`. The variable is deliberately not named `DATABASE_URL`,
+# which Martin ignores.
 
 # Martin's own default, matching the container's `expose: [3000]` / Traefik
 # proxy target in service.json.
 listen_addresses: "0.0.0.0:3000"
+
+# Martin 2 turns its web interface on for loopback clients unless told
+# otherwise. OpenMapX does not use it.
+web_ui: disable
 
 postgres:
   # `$VAR` / `${VAR:-default}` expansion is a documented Martin config feature.

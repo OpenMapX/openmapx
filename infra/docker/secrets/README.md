@@ -225,6 +225,8 @@ Generate locally:
     age-keygen -o infra/docker/secrets/transitous-feed-proxy.age
     chmod 0600 infra/docker/secrets/transitous-feed-proxy.age
 
+Check the printed public key. The Transitous runner cannot use the post-quantum keys that `age-keygen` 1.4 and later create by default. If the key starts with `age1pq`, delete the file and run `age-keygen -pq=false` with the same `-o` option.
+
 Then add the corresponding public key (`age-keygen` prints it to stderr) to
 the Transitous PR / configuration for any feed source you want to consume
 under encryption. See https://github.com/public-transport/transitous for the

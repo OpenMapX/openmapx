@@ -14,8 +14,8 @@
   },
   "container": {
     "image": "ghcr.io/maplibre/martin",
-    "tag": "1.16.1",
-    "digest": "sha256:59902019bf9038926ff0c71174237d6852e64c457830a6349abe7090be8818ca",
+    "tag": "2.1.0",
+    "digest": "sha256:9c65d7f9cff64805d9cc0a1e7d36ce37e5ed525949d1c9a1ea19f8dcbc7d1493",
     "expose": [3000],
     "environment": {
       "MARTIN_DATABASE_URL": "postgresql://openmapx_tiles:${MARTIN_DB_PASSWORD:?MARTIN_DB_PASSWORD must be set}@openmapx-postgis:5432/openmapx"

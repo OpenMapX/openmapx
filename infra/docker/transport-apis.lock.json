@@ -3,9 +3,9 @@
   "schemaVersion": 1,
   "source": "public-transport-transport-apis",
   "ref": "v1",
-  "commit": "587514aae841a773b07eddb5de7296f07688507f",
+  "commit": "ad1bba0be4718558aa6a1d82fec1269cb0736e80",
   "entryCount": 85,
-  "lockedAt": "2026-10-30T00:19:59.041Z",
+  "lockedAt": "2026-12-23T20:24:57.455Z",
   "lockedBy": "dev@fwcr.de",
   "comment": "Pinned commit of public-transport/transport-apis consumed by integrations/transit-dynamic-registry. Bump via `pnpm pin:transport-apis`."
 }

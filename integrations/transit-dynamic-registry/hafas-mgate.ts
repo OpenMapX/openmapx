@@ -200,10 +200,13 @@ function buildProducts(rawProducts: TransportApiProduct[]): Array<{
 
 /**
  * HAFAS protocol versions for catalogue entries that state none, where the
- * endpoint rejects hafas-client's request without one ("Invalid version").
- * Taken from hafas-client's own profile for the same endpoint.
+ * endpoint rejects hafas-client's request without one: AVV answers "Invalid
+ * version", VVT the bare error "HAMM". AVV's comes from hafas-client's own
+ * profile for the same endpoint. That library has no profile for VVT's current
+ * endpoint, so VVT uses a version its other profiles are written for.
  */
 const PROTOCOL_VERSION_FALLBACKS: Readonly<Record<string, string>> = {
+  "at/vvt-hafas-mgate": "1.45",
   "de/avv-hafas-mgate": "1.26",
 };
 
