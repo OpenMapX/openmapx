@@ -442,7 +442,7 @@ export function setup(ctx: HostIntegrationContext): void {
     reply.send(result);
   });
 
-  ctx.registerRoute("POST", "/filter", async (req, reply) => {
+  const filterSearch: RouteHandler = async (req, reply) => {
     const body = req.body as
       | {
           filter?: unknown;
@@ -501,5 +501,7 @@ export function setup(ctx: HostIntegrationContext): void {
       }
       throw err;
     }
-  });
+  };
+  // A filter at every limit of `validateOverpassFilter` stays well below this.
+  ctx.registerRoute("POST", "/filter", filterSearch, { bodyLimit: 32 * 1024 });
 }

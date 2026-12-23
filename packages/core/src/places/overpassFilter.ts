@@ -42,10 +42,18 @@ export const FILTER_LIMITS = {
   MAX_TOTAL_PREDS: 40,
   MAX_VALUE_LEN: 60,
   MAX_REGEX_LEN: 120,
+  /**
+   * Every selector is compiled once per element type and repeats the shared
+   * predicates, so a filter within the limits above can still compile to a
+   * query far larger than itself.
+   */
+  MAX_QUERY_LEN: 16_000,
 } as const;
 
 type ValidResult = { ok: true; filter: OverpassFilter };
 type InvalidResult = { ok: false; error: string };
+
+const WORLD: BoundingBox = { south: -90, west: -180, north: 90, east: 180 };
 
 const KEY_REGEX = /^[a-zA-Z][a-zA-Z0-9_:]{0,40}$/;
 
@@ -190,7 +198,7 @@ export function validateOverpassFilter(input: unknown): ValidResult | InvalidRes
       }
       types.push(t as "node" | "way" | "relation");
     }
-    elementTypes = types;
+    elementTypes = [...new Set(types)];
   }
 
   const filter: OverpassFilter = {
@@ -199,6 +207,10 @@ export function validateOverpassFilter(input: unknown): ValidResult | InvalidRes
   };
   if (requirePreds !== undefined) filter.require = requirePreds;
   if (excludePreds !== undefined) filter.exclude = excludePreds;
+
+  if (buildFilterQuery(filter, WORLD).length > FILTER_LIMITS.MAX_QUERY_LEN) {
+    return err("filter is too complex");
+  }
 
   return { ok: true, filter };
 }
