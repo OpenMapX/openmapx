@@ -9,24 +9,34 @@ import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useOverlayVisibilitySetter, weatherCodeToInfo } from "@openmapx/core";
 import { snapshotContributors } from "@openmapx/integration-framework";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
 import { WeatherIcon } from "@/integration-api/components/WeatherIcon";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
 import { effectiveWeatherSubLayer, useWeatherStore, WEATHER_SUB_LAYERS } from "./store";
 
-function formatFrameTime(unix: number, pastCount: number, index: number): string {
-  if (index === pastCount - 1) return "Now";
+/** Minutes or hours from now with their sign ("-10m", "+2h"), or null for the current frame. */
+function formatFrameOffset(
+  unix: number,
+  pastCount: number,
+  index: number,
+  locale: string,
+): string | null {
   const diffMin = Math.round((unix - Date.now() / 1000) / 60);
-  if (diffMin === 0) return "Now";
-  const abs = Math.abs(diffMin);
-  const sign = diffMin < 0 ? "-" : "+";
-  if (abs >= 60) return `${sign}${Math.round(abs / 60)}h`;
-  return `${sign}${abs}m`;
+  if (index === pastCount - 1 || diffMin === 0) return null;
+  const minutes = Math.abs(diffMin);
+  const inHours = minutes >= 60;
+  return new Intl.NumberFormat(locale, {
+    style: "unit",
+    unit: inHours ? "hour" : "minute",
+    unitDisplay: "narrow",
+    signDisplay: "always",
+  }).format(Math.sign(diffMin) * (inHours ? Math.round(minutes / 60) : minutes));
 }
 
 export function WeatherLegend() {
   const t = useTranslations("weather");
+  const locale = useLocale();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const panelOpen = useWeatherStore((s) => s.panelOpen);
@@ -53,6 +63,9 @@ export function WeatherLegend() {
   const radarUnavailable = useWeatherStore((s) => s.radarUnavailable);
 
   const allFrames = [...radarPastFrames, ...radarNowcastFrames];
+  const frameLabel = (index: number) =>
+    formatFrameOffset(allFrames[index]?.time ?? 0, radarPastFrames.length, index, locale) ??
+    t("now");
   const availableSubLayers = WEATHER_SUB_LAYERS.filter(({ needsOwm }) => !needsOwm || owmAvailable);
   const showRadarControls = activeSubLayer === "radar" && allFrames.length > 0 && !radarUnavailable;
   // Providers omit readings they do not report; a line shows only those present.
@@ -64,7 +77,8 @@ export function WeatherLegend() {
           currentWeather.humidity != null && `${t("humidity")}: ${currentWeather.humidity}%`,
         ],
         [
-          currentWeather.pressure != null && `${t("pressure")}: ${currentWeather.pressure} hPa`,
+          currentWeather.pressure != null &&
+            `${t("pressure")}: ${new Intl.NumberFormat(locale, { useGrouping: false }).format(currentWeather.pressure)} hPa`,
           currentWeather.cloudCover != null && `${t("cloudCover")}: ${currentWeather.cloudCover}%`,
         ],
       ]
@@ -199,21 +213,13 @@ export function WeatherLegend() {
               setRadarFrameIndex(v as number);
             }}
             valueLabelDisplay="auto"
-            valueLabelFormat={(v) =>
-              formatFrameTime(allFrames[v]?.time ?? 0, radarPastFrames.length, v)
-            }
+            valueLabelFormat={(v) => frameLabel(v)}
             sx={{ flex: 1 }}
           />
           <Typography
             sx={{ fontSize: 11, color: "text.secondary", minWidth: 36, textAlign: "right" }}
           >
-            {allFrames[radarFrameIndex]
-              ? formatFrameTime(
-                  allFrames[radarFrameIndex].time,
-                  radarPastFrames.length,
-                  radarFrameIndex,
-                )
-              : ""}
+            {allFrames[radarFrameIndex] ? frameLabel(radarFrameIndex) : ""}
           </Typography>
         </Box>
       )}

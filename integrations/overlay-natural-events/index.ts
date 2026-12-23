@@ -44,7 +44,7 @@ export interface NaturalEventFeature {
   geometry: { type: "Point"; coordinates: [number, number] };
   properties: {
     id: string;
-    title: string;
+    title: string | null;
     categoryId: string;
     categoryTitle: string;
     /** ISO 8601 instants. */
@@ -94,7 +94,7 @@ export function hazardToFeature(hazard: NaturalHazard): NaturalEventFeature | nu
     geometry: { type: "Point", coordinates: hazard.point },
     properties: {
       id: hazard.id,
-      title: hazard.name ?? hazard.headline ?? category.title,
+      title: hazard.name ?? hazard.headline ?? null,
       categoryId: category.id,
       categoryTitle: category.title,
       date: hazard.start ?? null,

@@ -561,7 +561,50 @@
     "advanced": "Advanced",
     "expert": "Expert",
     "freeride": "Freeride",
-    "attribution": "Data"
+    "attribution": "Data",
+    "extreme": "Extreme",
+    "unnamedPiste": "Unnamed piste",
+    "unnamedLift": "Unnamed lift",
+    "pisteType": {
+      "downhill": "Downhill",
+      "nordic": "Cross-Country",
+      "skitour": "Ski Touring",
+      "sled": "Sledding",
+      "hike": "Winter Hiking",
+      "sleigh": "Sleigh",
+      "ice_skate": "Ice Skating",
+      "snow_park": "Snow Park",
+      "playground": "Ski Playground",
+      "ski_jump": "Ski Jump",
+      "fatbike": "Fatbike",
+      "connection": "Connection"
+    },
+    "aerialway": {
+      "cable_car": "Cable Car",
+      "gondola": "Gondola",
+      "chair_lift": "Chairlift",
+      "mixed_lift": "Mixed Lift",
+      "drag_lift": "Drag Lift",
+      "t-bar": "T-Bar",
+      "j-bar": "J-Bar",
+      "platter": "Platter Lift",
+      "rope_tow": "Rope Tow",
+      "magic_carpet": "Magic Carpet"
+    },
+    "grooming": {
+      "classic": "Groomed for classic",
+      "skating": "Groomed for skating",
+      "classic+skating": "Groomed for classic and skating",
+      "mogul": "Moguls",
+      "scooter": "Groomed by snowmobile",
+      "backcountry": "Not groomed"
+    },
+    "ref": "No. {ref}",
+    "lit": "Lit",
+    "snowmaking": "Snowmaking",
+    "capacity": "{count, plural, one {# person per hour} other {# people per hour}}",
+    "duration": "{minutes, number} min",
+    "occupancy": "{count, number} per chair or cabin"
   },
   "hiking": {
     "trailDifficulty": "Trail Difficulty (SAC)",
@@ -571,7 +614,10 @@
     "guesthouse": "Guesthouse",
     "waterPoint": "Water point",
     "mountainPass": "Mountain pass",
-    "attribution": "Data"
+    "attribution": "Data",
+    "unnamedShelter": "Shelter",
+    "elevation": "{metres, number} m",
+    "beds": "{count, plural, one {# bed} other {# beds}}"
   },
   "roadConditions": {
     "title": "Road conditions",
@@ -929,7 +975,29 @@
     "heatmap": "Heatmap",
     "lastUpdated": "Updated {time}",
     "unavailable": "Earthquake data is unavailable",
-    "attribution": "Earthquake data"
+    "attribution": "Earthquake data",
+    "magnitudeValue": "M {magnitude, number, ::.0}",
+    "depthValue": "{depth, number, ::.0} km ({depthClass})",
+    "severity": {
+      "micro": "Micro",
+      "minor": "Minor",
+      "light": "Light",
+      "moderate": "Moderate",
+      "strong": "Strong",
+      "major": "Major",
+      "great": "Great"
+    },
+    "depthClass": {
+      "shallow": "Shallow",
+      "intermediate": "Intermediate",
+      "deep": "Deep"
+    },
+    "alertLevel": {
+      "green": "Green",
+      "yellow": "Yellow",
+      "orange": "Orange",
+      "red": "Red"
+    }
   },
   "wildfires": {
     "wildfires": "Wildfires",
@@ -1018,7 +1086,12 @@
     "staleData": "Showing stale cached data",
     "data": "Data",
     "lastUpdated": "Updated {time}",
-    "attribution": "Fire data"
+    "attribution": "Fire data",
+    "megawatts": "{value, number, ::.0} MW",
+    "kelvin": "{value, number, ::.0} K",
+    "confidenceHigh": "High",
+    "confidenceNominal": "Nominal",
+    "confidenceLow": "Low"
   },
   "directions": {
     "travelMode": "Travel mode",
@@ -3124,7 +3197,8 @@
     "noStations": "No stations in view",
     "loading": "Loading stations…",
     "lastUpdated": "Last updated",
-    "attribution": "Data from"
+    "attribution": "Data from",
+    "unnamedStation": "Station"
   },
   "sunTime": {
     "sunTime": "Daylight & time zones",
@@ -3184,7 +3258,8 @@
     "source": "Source",
     "issued": "Issued",
     "issuer": "Issued by",
-    "moreInfo": "More information"
+    "moreInfo": "More information",
+    "untitled": "Weather alert"
   },
   "liveTransit": {
     "liveTransit": "Live Transit",
@@ -3198,7 +3273,13 @@
     "noVehicles": "No live vehicles in view",
     "lastUpdated": "Updated {time}",
     "codespace": "Codespace {id}",
-    "estimatedPosition": "Estimated position"
+    "estimatedPosition": "Estimated position",
+    "severity": {
+      "info": "Info",
+      "warning": "Warning",
+      "severe": "Severe",
+      "critical": "Critical"
+    }
   },
   "satelliteImagery": {
     "satelliteImagery": "Satellite Imagery",

@@ -167,20 +167,20 @@ export function MountainShelterLayer() {
       if (!f) return;
       const props = f.properties as Record<string, string | number>;
       const coords = (f.geometry as { coordinates: number[] }).coordinates as [number, number];
-      const name = escapeHtml(String(props.name || "Shelter"));
+      const name = escapeHtml(String(props.name || t("unnamedShelter")));
       const type = String(props.type || "");
       const typeLabel = shelterLabelsRef.current[type] || type;
-      const altitude = props.altitude ? `${props.altitude} m` : "";
-      const capacity = props.capacity ? String(props.capacity) : "";
+      const altitude = props.altitude ? t("elevation", { metres: Number(props.altitude) }) : "";
+      const beds = props.capacity ? t("beds", { count: Number(props.capacity) }) : "";
 
-      const details = [typeLabel, altitude, capacity ? `${capacity} beds` : ""]
+      const details = [typeLabel, altitude, beds]
         .filter(Boolean)
         .map((part) => escapeHtml(part))
         .join(" · ");
 
-      const html = `<div style="font-family:'Plus Jakarta Sans',Arial,sans-serif;min-width:180px;padding-right:18px">
+      const html = `<div style="min-width:180px;padding-right:18px">
         <div style="font-size:14px;font-weight:600;margin-bottom:4px">${name}</div>
-        <div style="font-size:12px;color:#666;margin-bottom:2px">${details}</div>
+        <div style="font-size:12px;color:var(--omx-overlay-text-secondary);margin-bottom:2px">${details}</div>
       </div>`;
 
       popup.show(

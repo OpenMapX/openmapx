@@ -34,7 +34,10 @@ vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   }),
 }));
 
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", () => ({
+  useLocale: () => "en",
+  useTranslations: () => (key: string) => key,
+}));
 vi.mock("@iconify/react/offline", () => ({
   addCollection: vi.fn(),
   Icon: ({ icon }: { icon: string }) => <svg data-icon={icon} />,

@@ -10,11 +10,13 @@ vi.mock("maplibre-gl", () => ({ Popup: class {} }));
 const { buildAlertPopupHtml } = await import("./map-layer");
 
 const LABELS = {
+  untitled: "Weather alert",
   issued: "Issued",
   issuer: "Issued by",
   severityText: "Severe",
   moreInfo: "More information",
 };
+const DATES = { dateTime: (value: string | number | Date) => `at ${String(value)}` };
 const SOURCE = { name: "MeteoAlarm", url: "https://www.meteoalarm.org/" };
 const LONG_TEXT = "Heavy rain. ".repeat(80).trim();
 
@@ -36,15 +38,16 @@ const PROPERTIES = {
 
 describe("buildAlertPopupHtml", () => {
   it("shows the issuer, the issue time, the notice and the source name", () => {
-    const html = buildAlertPopupHtml(PROPERTIES, LABELS, SOURCE);
+    const html = buildAlertPopupHtml(PROPERTIES, LABELS, SOURCE, DATES);
     expect(html).toContain("Issued by: AEMET &lt;Spain&gt;");
-    expect(html).toContain("Issued: ");
+    expect(html).toContain("Issued: at 2026-10-09T06:00:00Z");
+    expect(html).toContain("at 2026-10-09T08:00:00Z — at 2026-10-09T20:00:00Z");
     expect(html).toContain("Provided as issued by the national services.");
     expect(html).toContain(">MeteoAlarm</a>");
   });
 
   it("links the source name to the data source's own site, the alert's page separately", () => {
-    const html = buildAlertPopupHtml(PROPERTIES, LABELS, SOURCE);
+    const html = buildAlertPopupHtml(PROPERTIES, LABELS, SOURCE, DATES);
     expect(html).toMatch(/<a href="https:\/\/www\.meteoalarm\.org\/"[^>]*>MeteoAlarm<\/a>/);
     expect(html).toMatch(
       /<a href="https:\/\/www\.aemet\.es\/en\/eltiempo\/prediccion\/avisos"[^>]*>More information<\/a>/,
@@ -52,16 +55,18 @@ describe("buildAlertPopupHtml", () => {
   });
 
   it("names the source without a link when it has no site, and drops a page that is no web URL", () => {
-    const html = buildAlertPopupHtml({ ...PROPERTIES, sourceUrl: "javascript:alert(1)" }, LABELS, {
-      name: "MeteoAlarm",
-      url: null,
-    });
+    const html = buildAlertPopupHtml(
+      { ...PROPERTIES, sourceUrl: "javascript:alert(1)" },
+      LABELS,
+      { name: "MeteoAlarm", url: null },
+      DATES,
+    );
     expect(html).not.toContain("<a ");
     expect(html).toContain("MeteoAlarm");
   });
 
   it("shows the whole description and instruction in a scrollable block", () => {
-    const html = buildAlertPopupHtml(PROPERTIES, LABELS, SOURCE);
+    const html = buildAlertPopupHtml(PROPERTIES, LABELS, SOURCE, DATES);
     expect(html).toContain(LONG_TEXT);
     expect(html).not.toContain("...");
     expect(html).toContain("Avoid &lt;underpasses&gt;.");
@@ -73,6 +78,7 @@ describe("buildAlertPopupHtml", () => {
       { ...PROPERTIES, sent: "", senderName: null, notices: "[]" },
       LABELS,
       SOURCE,
+      DATES,
     );
     expect(html).not.toContain("Issued");
     expect(html).not.toContain("color:#777");

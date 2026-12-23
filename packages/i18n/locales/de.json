@@ -561,7 +561,50 @@
     "advanced": "Schwer",
     "expert": "Experte",
     "freeride": "Freeride",
-    "attribution": "Daten"
+    "attribution": "Daten",
+    "extreme": "Extrem",
+    "unnamedPiste": "Piste ohne Namen",
+    "unnamedLift": "Lift ohne Namen",
+    "pisteType": {
+      "downhill": "Abfahrt",
+      "nordic": "Langlauf",
+      "skitour": "Skitour",
+      "sled": "Rodeln",
+      "hike": "Winterwandern",
+      "sleigh": "Schlittenfahrt",
+      "ice_skate": "Eislaufen",
+      "snow_park": "Snowpark",
+      "playground": "Ski-Übungsgelände",
+      "ski_jump": "Skisprungschanze",
+      "fatbike": "Fatbike",
+      "connection": "Verbindung"
+    },
+    "aerialway": {
+      "cable_car": "Luftseilbahn",
+      "gondola": "Gondelbahn",
+      "chair_lift": "Sessellift",
+      "mixed_lift": "Kombibahn",
+      "drag_lift": "Schlepplift",
+      "t-bar": "Ankerlift",
+      "j-bar": "Einzelbügellift",
+      "platter": "Tellerlift",
+      "rope_tow": "Seillift",
+      "magic_carpet": "Förderband"
+    },
+    "grooming": {
+      "classic": "Für klassischen Stil gespurt",
+      "skating": "Für Skating präpariert",
+      "classic+skating": "Für klassischen Stil und Skating präpariert",
+      "mogul": "Buckelpiste",
+      "scooter": "Mit Motorschlitten präpariert",
+      "backcountry": "Nicht präpariert"
+    },
+    "ref": "Nr. {ref}",
+    "lit": "Beleuchtet",
+    "snowmaking": "Künstlich beschneit",
+    "capacity": "{count, plural, one {# Person pro Stunde} other {# Personen pro Stunde}}",
+    "duration": "{minutes, number} Min.",
+    "occupancy": "{count, number} pro Sessel oder Kabine"
   },
   "hiking": {
     "trailDifficulty": "Schwierigkeitsgrad (SAC)",
@@ -571,7 +614,10 @@
     "guesthouse": "Unterkunft",
     "waterPoint": "Wasserstelle",
     "mountainPass": "Bergpass",
-    "attribution": "Daten"
+    "attribution": "Daten",
+    "unnamedShelter": "Schutzhütte",
+    "elevation": "{metres, number} m",
+    "beds": "{count, plural, one {# Schlafplatz} other {# Schlafplätze}}"
   },
   "roadConditions": {
     "title": "Straßenverhältnisse",
@@ -929,7 +975,29 @@
     "heatmap": "Heatmap",
     "lastUpdated": "Aktualisiert {time}",
     "unavailable": "Erdbebendaten sind nicht verfügbar",
-    "attribution": "Erdbebendaten"
+    "attribution": "Erdbebendaten",
+    "magnitudeValue": "M {magnitude, number, ::.0}",
+    "depthValue": "{depth, number, ::.0} km ({depthClass})",
+    "severity": {
+      "micro": "Mikrobeben",
+      "minor": "Sehr leicht",
+      "light": "Leicht",
+      "moderate": "Mittelstark",
+      "strong": "Stark",
+      "major": "Groß",
+      "great": "Sehr groß"
+    },
+    "depthClass": {
+      "shallow": "flach",
+      "intermediate": "mitteltief",
+      "deep": "tief"
+    },
+    "alertLevel": {
+      "green": "Grün",
+      "yellow": "Gelb",
+      "orange": "Orange",
+      "red": "Rot"
+    }
   },
   "wildfires": {
     "wildfires": "Waldbrände",
@@ -1018,7 +1086,12 @@
     "staleData": "Veraltete zwischengespeicherte Daten werden angezeigt",
     "data": "Daten",
     "lastUpdated": "Aktualisiert {time}",
-    "attribution": "Feuerdaten"
+    "attribution": "Feuerdaten",
+    "megawatts": "{value, number, ::.0} MW",
+    "kelvin": "{value, number, ::.0} K",
+    "confidenceHigh": "Hoch",
+    "confidenceNominal": "Normal",
+    "confidenceLow": "Gering"
   },
   "directions": {
     "travelMode": "Verkehrsmittel",
@@ -3124,7 +3197,8 @@
     "noStations": "Keine Stationen sichtbar",
     "loading": "Lade Stationen…",
     "lastUpdated": "Zuletzt aktualisiert",
-    "attribution": "Daten von"
+    "attribution": "Daten von",
+    "unnamedStation": "Station"
   },
   "sunTime": {
     "sunTime": "Tageslicht & Zeitzonen",
@@ -3184,7 +3258,8 @@
     "source": "Quelle",
     "issued": "Ausgegeben",
     "issuer": "Herausgeber",
-    "moreInfo": "Weitere Informationen"
+    "moreInfo": "Weitere Informationen",
+    "untitled": "Wetterwarnung"
   },
   "liveTransit": {
     "liveTransit": "Live-Transit",
@@ -3198,7 +3273,13 @@
     "noVehicles": "Keine Live-Fahrzeuge im aktuellen Kartenausschnitt",
     "lastUpdated": "Aktualisiert {time}",
     "codespace": "Codespace {id}",
-    "estimatedPosition": "Geschätzte Position"
+    "estimatedPosition": "Geschätzte Position",
+    "severity": {
+      "info": "Info",
+      "warning": "Warnung",
+      "severe": "Schwerwiegend",
+      "critical": "Kritisch"
+    }
   },
   "satelliteImagery": {
     "satelliteImagery": "Satellitenbilder",

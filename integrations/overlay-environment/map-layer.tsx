@@ -7,6 +7,7 @@ import {
   withFeatureContributors,
 } from "@openmapx/integration-framework";
 import * as maplibregl from "maplibre-gl";
+import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
@@ -21,6 +22,7 @@ import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useOverlayMinZoom } from "@/integration-api/overlay/overlayZoomGate";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
 import { type EnvironmentSensorType, useEnvironmentStore } from "./store";
 
@@ -103,6 +105,8 @@ const COLOR_SCALES: Record<EnvironmentSensorType, ColorScale> = {
 
 interface SensorReading {
   title: string;
+  /** Set where the title is this app's own word rather than the station's. */
+  sensorType?: EnvironmentSensorType;
   value: number;
   unit: string;
 }
@@ -199,6 +203,9 @@ function environmentGroup(scale: ColorScale, minZoom: number): MapLayerGroup {
 }
 
 export function EnvironmentLayer() {
+  const t = useTranslations("environment");
+  const locale = useLocale();
+  const dates = useDateTimeFormat();
   const mapContext = useMap();
   const { mapRef, mapReady, styleVersion } = mapContext;
   const env = useEnv();
@@ -306,9 +313,14 @@ export function EnvironmentLayer() {
       const p = f.properties as Record<string, string | number>;
       const coords = (f.geometry as { coordinates: number[] }).coordinates as [number, number];
 
-      const name = escapeHtml(String(p.name || "Station"));
+      const name = escapeHtml(String(p.name || t("unnamedStation")));
       const model = escapeHtml(String(p.model || ""));
-      const lastUp = p.lastUpdated ? new Date(String(p.lastUpdated)).toLocaleString() : "";
+      const lastUp = p.lastUpdated ? escapeHtml(dates.dateTime(String(p.lastUpdated))) : "";
+
+      const number = new Intl.NumberFormat(locale, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      });
 
       // Parse all sensors from JSON string
       let allSensors: SensorReading[] = [];
@@ -329,18 +341,18 @@ export function EnvironmentLayer() {
         .map(
           (s) =>
             `<div style="display:flex;justify-content:space-between;gap:8px;padding:1px 0">` +
-            `<span style="color:#666">${escapeHtml(s.title)}</span>` +
-            `<span style="font-weight:500">${s.value.toFixed(1)} ${escapeHtml(s.unit)}</span>` +
+            `<span style="color:var(--omx-overlay-text-secondary)">${escapeHtml(s.sensorType ? t(s.sensorType) : s.title)}</span>` +
+            `<span style="font-weight:500">${escapeHtml(`${number.format(s.value)} ${s.unit}`)}</span>` +
             `</div>`,
         )
         .join("");
 
       const html = `
-        <div style="font-family:'Plus Jakarta Sans',Arial,sans-serif;min-width:200px">
+        <div style="min-width:200px">
           <div style="font-size:14px;font-weight:600;margin-bottom:2px">${name}</div>
-          ${model ? `<div style="font-size:11px;color:#999;margin-bottom:6px">${model}</div>` : ""}
+          ${model ? `<div style="font-size:11px;color:var(--omx-overlay-text-secondary);margin-bottom:6px">${model}</div>` : ""}
           <div style="font-size:12px;margin-bottom:4px">${sensorsHtml}</div>
-          ${lastUp ? `<div style="font-size:11px;color:#999;margin-bottom:4px">${lastUp}</div>` : ""}
+          ${lastUp ? `<div style="font-size:11px;color:var(--omx-overlay-text-secondary);margin-bottom:4px">${lastUp}</div>` : ""}
           <div style="font-size:12px;color:var(--omx-overlay-text);border-top:1px solid var(--omx-border-light);padding-top:4px">
             ${buildPopupCreditsHtml(readCapturedContributors(p._mapAttributions) ?? [], {
               ...creditOptionsRef.current,

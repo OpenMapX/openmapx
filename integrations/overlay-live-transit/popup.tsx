@@ -7,6 +7,7 @@ import {
 import type { LiveTransitVehicle } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import type { LiveTransitSnapshot } from "./types";
 
 export interface ParsedVehicle extends LiveTransitVehicle {
@@ -25,6 +26,7 @@ const severityColor = {
 /** A mounted popup owns only the vehicle fields and two alert summaries it displays. */
 export function LiveTransitPopup({ vehicle }: { vehicle: ParsedVehicle }) {
   const t = useTranslations("liveTransit");
+  const dates = useDateTimeFormat();
   const alerts = vehicle.alerts.slice(0, 2);
   const attributions = snapshotContributors(
     contributorsForRecordFields(vehicle, [
@@ -39,7 +41,7 @@ export function LiveTransitPopup({ vehicle }: { vehicle: ParsedVehicle }) {
     ...alerts.map((alert) => contributorsForRecordFields(alert, ["title", "severity"])),
   );
   return (
-    <div style={{ fontFamily: "'Plus Jakarta Sans',Arial,sans-serif", minWidth: 210 }}>
+    <div style={{ minWidth: 210 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
         <span
           style={{
@@ -60,26 +62,29 @@ export function LiveTransitPopup({ vehicle }: { vehicle: ParsedVehicle }) {
         </span>
       </div>
       {vehicle.secondaryLabel && (
-        <div style={{ fontSize: 12, color: "#4b5563" }}>{vehicle.secondaryLabel}</div>
+        <div style={{ fontSize: 12, color: "var(--omx-overlay-text-secondary)" }}>
+          {vehicle.secondaryLabel}
+        </div>
       )}
       {vehicle.codespaceId && (
-        <div style={{ fontSize: 12, color: "#4b5563" }}>
+        <div style={{ fontSize: 12, color: "var(--omx-overlay-text-secondary)" }}>
           {t("codespace", { id: vehicle.codespaceId })}
         </div>
       )}
       {vehicle.speedKmh != null && vehicle.speedKmh > 0 && (
-        <div style={{ fontSize: 12, color: "#4b5563" }}>{vehicle.speedKmh} km/h</div>
+        <div style={{ fontSize: 12, color: "var(--omx-overlay-text-secondary)" }}>
+          {vehicle.speedKmh} km/h
+        </div>
       )}
-      <div style={{ fontSize: 11, color: "#6b7280" }}>
+      <div style={{ fontSize: 11, color: "var(--omx-overlay-text-secondary)" }}>
         {t("lastUpdated", {
-          time: new Date(vehicle.updatedAt).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
+          time: dates.time(vehicle.updatedAt),
         })}
       </div>
       {vehicle.positionKind === "interpolated" && (
-        <div style={{ fontSize: 11, color: "#9ca3af", fontStyle: "italic" }}>
+        <div
+          style={{ fontSize: 11, color: "var(--omx-overlay-text-secondary)", fontStyle: "italic" }}
+        >
           {t("estimatedPosition")}
         </div>
       )}
@@ -93,7 +98,6 @@ export function LiveTransitPopup({ vehicle }: { vehicle: ParsedVehicle }) {
                 alignItems: "center",
                 gap: 8,
                 fontSize: 12,
-                color: "#374151",
               }}
             >
               <span
@@ -111,7 +115,7 @@ export function LiveTransitPopup({ vehicle }: { vehicle: ParsedVehicle }) {
                   padding: "0 6px",
                 }}
               >
-                {alert.severity.toUpperCase()}
+                {t(`severity.${alert.severity}`)}
               </span>
               <span>{alert.title}</span>
             </div>
@@ -121,7 +125,7 @@ export function LiveTransitPopup({ vehicle }: { vehicle: ParsedVehicle }) {
       <div
         style={{
           fontSize: 11,
-          color: "#6b7280",
+          color: "var(--omx-overlay-text-secondary)",
           borderTop: "1px solid #e5e7eb",
           paddingTop: 6,
           marginTop: 8,

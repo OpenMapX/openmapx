@@ -180,7 +180,7 @@ export function buildMonitorPopupHtml(
     labels.unknown,
   )}`;
 
-  return `<div style="font-family:'Plus Jakarta Sans',Arial,sans-serif;min-width:220px;max-width:280px">
+  return `<div style="min-width:220px;max-width:280px">
     <div style="font-size:14px;font-weight:700;margin-bottom:6px">${escapeHtml(stringValue(properties.name) || labels.unknown)}</div>
     <div style="font-size:20px;font-weight:700">${escapeHtml(value)} ${escapeHtml(unitText(stringValue(properties.unit)))}</div>
     <div style="font-size:12px;color:inherit">${escapeHtml(pollutantSymbol(stringValue(properties.pollutant)))} · ${escapeHtml(labels.concentration)}</div>
