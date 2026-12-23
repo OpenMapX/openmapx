@@ -34,7 +34,7 @@ vi.mock("@/lib/useWakeLock", () => ({
 }));
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
-const { TransitNavigationView } = await import("./TransitNavigationView");
+const { TransitNavigation } = await import("./TransitNavigation");
 const { MobileRuntimeProvider } = await import("@/lib/mobile/MobileRuntimeProvider");
 
 const itinerary = {
@@ -89,13 +89,13 @@ function mount(scope?: unknown) {
   return render(
     <QueryClientProvider client={client}>
       <MobileRuntimeProvider webBuildId="web-build-1" scope={scope}>
-        <TransitNavigationView />
+        <TransitNavigation />
       </MobileRuntimeProvider>
     </QueryClientProvider>,
   );
 }
 
-describe("TransitNavigationView runtime ownership", () => {
+describe("TransitNavigation runtime ownership", () => {
   beforeEach(() => {
     calls.engine = 0;
     calls.liveRefresh = [];
@@ -137,7 +137,7 @@ describe("TransitNavigationView runtime ownership", () => {
   });
 });
 
-describe("TransitNavigationView overview", () => {
+describe("TransitNavigation overview", () => {
   beforeEach(() => {
     mapCtx.fitBounds.mockClear();
     useNavigationStore.setState({ status: "navigating", kind: "transit", itinerary });
@@ -165,7 +165,7 @@ describe("TransitNavigationView overview", () => {
   });
 });
 
-describe("TransitNavigationView map coverage", () => {
+describe("TransitNavigation map coverage", () => {
   afterEach(() => {
     cleanup();
     useNavigationStore.getState().stopNavigation();

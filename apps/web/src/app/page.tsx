@@ -57,6 +57,7 @@ import { NavIncidentsProvider } from "@/components/navigation/NavIncidentsProvid
 import { NavigationBackHandler } from "@/components/navigation/NavigationBackHandler";
 import { NavigationEndFailureNotice } from "@/components/navigation/NavigationEndFailureNotice";
 import { NavigationView } from "@/components/navigation/NavigationView";
+import { NavigationViewLoadersProvider } from "@/components/navigation/navigationViews";
 import { TransitNavigationView } from "@/components/navigation/TransitNavigationView";
 import { MapClickFloatingCard } from "@/components/panels/MapClickFloatingCard";
 import { PanelHost } from "@/components/panels/PanelHost";
@@ -132,7 +133,9 @@ export default function HomePage() {
             </HideDuringNavigation>
             <SearchInAreaChip />
             <ImportedGeometryBanner />
-            <PanelHost />
+            <NavigationViewLoadersProvider>
+              <PanelHost />
+            </NavigationViewLoadersProvider>
             <MapClickFloatingCard />
             <HideDuringNavigation>
               <TopRightControls />

@@ -220,6 +220,7 @@
     "startFailed": "Navigation could not be started. Please try again.",
     "endFailed": "Navigation could not be ended and is still running. Please try again.",
     "endUnconfirmed": "OpenMapX could not confirm that navigation ended. Check the trip and end it again if it is still running.",
+    "viewLoadFailed": "The navigation screen could not be loaded.",
     "startUpdateRequired": "Update the app or server to start navigation.",
     "startUpdateApp": "Update the app to start navigation.",
     "startUpdateServer": "This server needs an update. Contact its operator.",

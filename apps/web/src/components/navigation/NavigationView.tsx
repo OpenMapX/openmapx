@@ -2,10 +2,14 @@
 
 import { useNavigationStore } from "@openmapx/core";
 import { useNavigationSessionPersistence } from "@/lib/navigation/useNavigationSessionPersistence";
-import { GroundNavigationChrome } from "./GroundNavigationChrome";
-import { GroundNavigationRuntime } from "./GroundNavigationRuntime";
+import { useWarmChunksOnIdle } from "@/lib/warmChunksOnIdle";
+import { LiveNavigationView } from "./LiveNavigationView";
 import { NavigationConnectivityTracker } from "./NavigationConnectivityTracker";
 import { NavigationSessionResumeDialog } from "./NavigationSessionResumeDialog";
+import { groundNavigationView, transitNavigationView } from "./navigationViews";
+
+// A trip must resume, and a planned one start, without a connection.
+const OFFLINE_VIEWS = [groundNavigationView.load, transitNavigationView.load];
 
 /**
  * The gate: picks which of three ground-navigation roots to show — the
@@ -19,6 +23,7 @@ export function NavigationView() {
   const status = useNavigationStore((s) => s.status);
   const kind = useNavigationStore((s) => s.kind);
   const session = useNavigationSessionPersistence();
+  useWarmChunksOnIdle(OFFLINE_VIEWS);
 
   // Ground nav only; transit navigation is handled by TransitNavigationView.
   const active = status !== "idle" && kind === "ground";
@@ -34,10 +39,10 @@ export function NavigationView() {
           onDiscard={() => void session.discard()}
         />
       ) : active ? (
-        <>
-          <GroundNavigationRuntime />
-          <GroundNavigationChrome coverage={session.coverage} />
-        </>
+        <LiveNavigationView
+          view={groundNavigationView}
+          viewProps={{ coverage: session.coverage }}
+        />
       ) : null}
     </>
   );
