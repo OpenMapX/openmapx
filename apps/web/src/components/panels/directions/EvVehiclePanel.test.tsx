@@ -4,11 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nth, render, screen } from "@/test";
 
-const garage = vi.hoisted(() => ({ vehicles: [] as unknown[] }));
+const garage = vi.hoisted(() => ({ vehicles: [] as unknown[], loading: false }));
 
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
-  useVehicles: () => ({ data: garage.vehicles }),
+  useVehicles: () => ({ data: garage.vehicles, isLoading: garage.loading }),
 }));
 
 vi.mock("@/components/settings/VehiclesDialog", () => ({
@@ -54,10 +54,23 @@ describe("EvVehiclePanel", () => {
     useSettingsStore.setState({ evVehicleId: null });
   });
 
-  it("picks a dataset vehicle by its display name", async () => {
+  it("asks for a vehicle and picks one of the dataset by its display name", async () => {
     render(<EvVehiclePanel />);
+    expect(screen.getByText("directions.ev.vehicleHint")).toBeInTheDocument();
     await pickVehicle("Volkswagen ID.4 PRO (2024)");
     expect(useSettingsStore.getState().evVehicleId).toBe("volkswagen:id_4:2024:id_4");
+    expect(screen.queryByText("directions.ev.vehicleHint")).toBeNull();
+  });
+
+  it.each([
+    ["none is saved", null, true],
+    ["the saved one may still come from the garage", "garage:v1", false],
+  ])("asks for a vehicle while the garage loads: %s", (_case, evVehicleId, asks) => {
+    garage.loading = true;
+    useSettingsStore.setState({ evVehicleId });
+    render(<EvVehiclePanel />);
+    expect(screen.queryByText("directions.ev.vehicleHint") !== null).toBe(asks);
+    garage.loading = false;
   });
 
   it("lists garage vehicles ahead of the dataset", async () => {

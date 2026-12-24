@@ -186,7 +186,7 @@ export function EvVehiclePanel() {
   const setEvHomePricePerKwh = useSettingsStore((s) => s.setEvHomePricePerKwh);
   const evHomeCurrency = useSettingsStore((s) => s.evHomeCurrency);
   const setEvHomeCurrency = useSettingsStore((s) => s.setEvHomeCurrency);
-  const { data: garageVehicles } = useVehicles();
+  const { data: garageVehicles, isLoading: garageLoading } = useVehicles();
   const [garageOpen, setGarageOpen] = useState(false);
 
   // Garage entries have no manufacturer, so they form their own leading group:
@@ -204,6 +204,9 @@ export function EvVehiclePanel() {
     ],
     [garageVehicles, tVehicles],
   );
+
+  const vehicle = options.find((option) => option.id === evVehicleId) ?? null;
+  const resolvingVehicle = evVehicleId !== null && garageLoading;
 
   // Virtualization means the highlighted option may not be mounted, so MUI's own
   // scroll-into-view cannot reach it; scroll the window by row index instead.
@@ -226,7 +229,7 @@ export function EvVehiclePanel() {
         getOptionKey={(o) => o.id}
         isOptionEqualToValue={(o, v) => o.id === v.id}
         groupBy={(o) => o.make}
-        value={options.find((o) => o.id === evVehicleId) ?? null}
+        value={vehicle}
         onChange={(_event, option) => setEvVehicleId(option?.id ?? null)}
         onHighlightChange={scrollToHighlighted}
         // Wrapping from the last option back to the first would jump the virtual
@@ -245,7 +248,13 @@ export function EvVehiclePanel() {
           } as never,
         }}
         renderInput={(params) => (
-          <TextField {...params} label={t("vehicle")} variant="outlined" size="small" />
+          <TextField
+            {...params}
+            label={t("vehicle")}
+            helperText={vehicle || resolvingVehicle ? undefined : t("vehicleHint")}
+            variant="outlined"
+            size="small"
+          />
         )}
       />
 

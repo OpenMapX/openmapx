@@ -1184,9 +1184,10 @@
     "evMode": "E-Auto",
     "ev": {
       "vehicle": "Fahrzeug",
-      "batteryStart": "Aktueller Akkustand",
+      "vehicleHint": "Wähle ein Fahrzeug, um die Route zu planen.",
+      "batteryStart": "Akkustand",
       "socTarget": "Laden bis",
-      "socArrivalMin": "Ankunftsreserve",
+      "socArrivalMin": "Zielreserve",
       "preferredNetworks": "Bevorzugte Netzwerke",
       "avoidedNetworks": "Zu vermeidende Netzwerke",
       "exclusiveNetworks": "Nur zu diesen Netzwerken routen",
