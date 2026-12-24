@@ -62,7 +62,8 @@ export function PlaceVisitSummary({
           component="span"
           sx={{
             ...part,
-            flexShrink: 0,
+            // A note on unknown hours can be long and is cut like the rest.
+            flexShrink: status.isUnknown ? 1 : 0,
             color: openingHoursTone(status),
             fontWeight: status.isUnknown ? 500 : 600,
           }}

@@ -317,6 +317,34 @@ export function PlaceOverviewTab({
         })}`}
     </Typography>
   ) : null;
+  const weekHours = hours?.weekSchedule && (
+    <Box sx={{ mt: 1, mb: 0.5 }}>
+      {hours.weekSchedule.map((entry) => (
+        <Box key={entry.weekday} sx={{ display: "flex", gap: 2, py: 0.4 }}>
+          <Typography
+            variant="body2"
+            sx={{
+              color: entry.isToday ? "text.primary" : "text.secondary",
+              fontWeight: entry.isToday ? 600 : 400,
+              width: 96,
+              flexShrink: 0,
+            }}
+          >
+            {ohText.weekday(entry.weekday)}
+          </Typography>
+          <Typography
+            variant="body2"
+            sx={{
+              color: entry.isToday ? "text.primary" : "text.secondary",
+              fontWeight: entry.isToday ? 600 : 400,
+            }}
+          >
+            {ohText.dayHours(entry)}
+          </Typography>
+        </Box>
+      ))}
+    </Box>
+  );
   const plusCode = computePlusCode(place.coordinates);
   const shortCode = shortenPlusCode(plusCode);
   const city = place.city ?? null;
@@ -660,6 +688,7 @@ export function PlaceOverviewTab({
                     </Typography>
                   }
                 >
+                  {weekHours}
                   <Box sx={{ mt: 1, mb: 1 }}>
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>
                       {tHours("reportedHours")}
@@ -707,32 +736,7 @@ export function PlaceOverviewTab({
                   </>
                 }
               >
-                <Box sx={{ mt: 1, mb: 0.5 }}>
-                  {hours.weekSchedule.map((entry) => (
-                    <Box key={entry.weekday} sx={{ display: "flex", gap: 2, py: 0.4 }}>
-                      <Typography
-                        variant="body2"
-                        sx={{
-                          color: entry.isToday ? "text.primary" : "text.secondary",
-                          fontWeight: entry.isToday ? 600 : 400,
-                          width: 96,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {ohText.weekday(entry.weekday)}
-                      </Typography>
-                      <Typography
-                        variant="body2"
-                        sx={{
-                          color: entry.isToday ? "text.primary" : "text.secondary",
-                          fontWeight: entry.isToday ? 600 : 400,
-                        }}
-                      >
-                        {ohText.dayHours(entry)}
-                      </Typography>
-                    </Box>
-                  ))}
-                </Box>
+                {weekHours}
                 {hoursSourceContext}
               </ExpandableSection>
             ) : (

@@ -304,12 +304,7 @@ export function PlaceResultRow({
               if (hours) {
                 if (hours.isUnknown) {
                   return (
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        color: "text.secondary",
-                      }}
-                    >
+                    <Typography variant="body2" sx={{ color: "text.secondary" }}>
                       {ohText.state(hours)}
                     </Typography>
                   );

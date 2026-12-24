@@ -96,6 +96,29 @@ describe("useOpeningHoursText — status detail", () => {
     );
   });
 
+  it("says that no closing time is set, or that it may be later", () => {
+    const evening = { isOpen: true, openEnd: true } as const;
+    expect(textFor("en").detail(evening)).toBe("No set closing time");
+    expect(textFor("de").detail(evening)).toBe("Ende offen");
+    const untilAtLeast = {
+      ...evening,
+      nextChange: { kind: "closes", at: "18:00", weekday: WEDNESDAY, day: "today" },
+    } as const;
+    expect(textFor("en").detail(untilAtLeast)).toBe("Closes at 06:00 PM or later");
+    expect(textFor("de").detail(untilAtLeast)).toBe("Schließt um 18:00 oder später");
+  });
+
+  it("shows the note on hours that are not definite", () => {
+    const status = { isOpen: false, isUnknown: true, comment: "nach Vereinbarung" };
+    expect(textFor("en").state(status)).toBe("nach Vereinbarung");
+    expect(textFor("en").detail(status)).toBe("");
+  });
+
+  it("adds only the reason to a place that stays closed", () => {
+    expect(textFor("de").detail({ isOpen: false })).toBe("");
+    expect(textFor("de").detail({ isOpen: false, comment: "Umbau" })).toBe("Umbau");
+  });
+
   it("appends the opening_hours comment", () => {
     const status = {
       isOpen: true,
@@ -111,6 +134,26 @@ describe("useOpeningHoursText — week schedule", () => {
     expect(textFor("en").weekday(WEDNESDAY)).toBe("Wednesday");
     expect(textFor("de").weekday(WEDNESDAY)).toBe("Mittwoch");
     expect(textFor("de").weekday(0)).toBe("Sonntag");
+  });
+
+  it("renders open ends and a day without definite hours", () => {
+    const day = (from: string, to: string) => ({
+      weekday: 0,
+      intervals: [{ from, to, openEnd: true as const }],
+      isToday: false,
+    });
+    expect(textFor("en").dayHours(day("17:00", "17:00"))).toBe("from 05:00 PM");
+    expect(textFor("de").dayHours(day("17:00", "17:00"))).toBe("ab 17:00");
+    expect(textFor("de").dayHours(day("12:00", "18:00"))).toBe("12:00–18:00 oder später");
+    const doubtful = (from: string, to: string, comment?: string) => ({
+      weekday: 0,
+      intervals: [{ from, to, unknown: { comment } }],
+      isToday: false,
+    });
+    const de = textFor("de");
+    expect(de.dayHours(doubtful("00:00", "24:00", "nach Vereinbarung"))).toBe("nach Vereinbarung");
+    expect(de.dayHours(doubtful("16:00", "19:00", "14-tägig"))).toBe("16:00–19:00 (14-tägig)");
+    expect(de.dayHours(doubtful("00:00", "24:00"))).toBe("Öffnungszeiten unbestätigt");
   });
 
   it("renders a closed day, an all-day span, and split spans", () => {

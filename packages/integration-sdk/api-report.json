@@ -11431,6 +11431,9 @@
         "nextChange?": {
           "signature": "OpeningHoursChange | undefined"
         },
+        "openEnd?": {
+          "signature": "true | undefined"
+        },
         "text?": {
           "signature": "string | undefined"
         },
@@ -11446,8 +11449,14 @@
         "from": {
           "signature": "string"
         },
+        "openEnd?": {
+          "signature": "true | undefined"
+        },
         "to": {
           "signature": "string"
+        },
+        "unknown?": {
+          "signature": "undefined | { comment?: string | undefined; }"
         }
       },
       "signature": ""
