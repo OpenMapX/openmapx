@@ -2849,7 +2849,6 @@
     "photo360": "360° photo",
     "unknownLocation": "Unknown location",
     "showOnMap": "Show on map",
-    "moreOptions": "More options",
     "providerNoticeTitle": "Load imagery from {provider}?",
     "providerNoticeBody": "Street-level imagery is provided by {provider}. If you continue, your browser will connect directly to {provider} to load the imagery.",
     "providerNoticeData": "{provider} may receive your IP address, browser and device information, and the selected image or viewed location.",

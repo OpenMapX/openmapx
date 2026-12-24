@@ -2849,7 +2849,6 @@
     "photo360": "360°-Foto",
     "unknownLocation": "Unbekannter Ort",
     "showOnMap": "Auf der Karte anzeigen",
-    "moreOptions": "Weitere Optionen",
     "providerNoticeTitle": "Bilder von {provider} laden?",
     "providerNoticeBody": "Die Straßenansichten stammen von {provider}. Wenn Sie fortfahren, verbindet sich Ihr Browser direkt mit {provider}, um die Bilder zu laden.",
     "providerNoticeData": "{provider} erhält möglicherweise Ihre IP-Adresse, Browser- und Geräteinformationen sowie das ausgewählte Bild oder den angezeigten Ort.",

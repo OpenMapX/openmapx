@@ -1,7 +1,6 @@
 "use client";
 
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
 import PlaceIcon from "@mui/icons-material/Place";
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
@@ -186,13 +185,6 @@ export function StreetLevelInfoCard({
             aria-label={t("showOnMap")}
           >
             <PlaceIcon sx={{ fontSize: 19 }} />
-          </IconButton>
-          <IconButton
-            size="small"
-            sx={{ color: "rgba(255,255,255,0.7)", p: 0.5 }}
-            aria-label={t("moreOptions")}
-          >
-            <MoreVertIcon sx={{ fontSize: 19 }} />
           </IconButton>
         </Box>
       </Box>
