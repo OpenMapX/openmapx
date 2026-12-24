@@ -219,6 +219,11 @@ export function registerInitCommand(program: Command): void {
       "Plan Tachyon country and world towns (two-letter code, reads registry metadata from ghcr.io), hosted account or later",
     )
     .option("--routing <choice>", "Plan regional routing (local), a hosted account or later")
+    .option(
+      "--notable-places",
+      "Download famous places from Wikidata through qlever.dev after startup and monthly, so search ranks landmarks. Provider setup does so unless only local queries are allowed.",
+    )
+    .option("--no-notable-places", "Leave famous places out of provider setup")
     .action(async (dir: string, options: SetupOptions & { env: boolean }) => {
       try {
         const instance = initDirectory(dir);
@@ -228,6 +233,7 @@ export function registerInitCommand(program: Command): void {
           options.search !== undefined ||
           options.routing !== undefined ||
           options.region !== undefined ||
+          options.notablePlaces !== undefined ||
           options.downloadTachyon;
         if (setup && !options.env) throw Error("Provider setup requires a new .env");
         if (setup || options.dryRun) initInstance(instance, { env: options.env, dryRun: true });
