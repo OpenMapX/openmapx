@@ -8,7 +8,8 @@ export interface OsmFilter {
  * CategoryId strings are the shared contract with packages/core.
  * The OSM tag mappings are the API's own concern and live here.
  * The first filter is what the category is named after: search suggestions
- * leave out the preset for it, since the category already stands for it.
+ * leave out the preset for it, since the category already stands for it, and
+ * the only one whose places may be listed without a name.
  */
 export const CATEGORY_FILTERS: Record<string, OsmFilter[]> = {
   restaurants: [

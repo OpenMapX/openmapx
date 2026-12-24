@@ -77,8 +77,8 @@ function dedupeRanked(ranked: readonly PoiSearchResult[]): PoiSearchResult[] {
 
   for (const candidate of ranked) {
     if (candidate.gersId && byGers.has(candidate.gersId)) continue;
-    // An unnamed record can never match the name rule, so it is always kept.
-    const name = normalizeName(candidate.name);
+    // Two places without a name are the same when their kind is.
+    const name = normalizeName(candidate.name || (candidate.category ?? ""));
     const peers = name ? byName.get(name) : undefined;
     if (peers?.some((existing) => isDuplicateWithinNameBucket(existing, candidate))) continue;
 

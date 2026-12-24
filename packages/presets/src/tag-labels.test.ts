@@ -56,6 +56,9 @@ describe("getCategoryLabel", () => {
     // The same value is something else as an amenity.
     expect(getCategoryLabel("kitchen", { shop: "kitchen" }, "de")).toBe("Küchenfachmarkt");
     expect(getCategoryLabel("yes", { building: "yes", wheelchair: "yes" }, "de")).toBe("Gebäude");
+    expect(getCategoryLabel("parking", { amenity: "parking", parking: "underground" }, "de")).toBe(
+      "Tiefgarage",
+    );
   });
 
   it("takes the main tag of our own categories", () => {

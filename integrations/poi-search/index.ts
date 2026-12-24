@@ -14,7 +14,6 @@ import {
   OverpassUnavailableError,
   type PlacePhoto,
   presetSuggestionRows,
-  unnamedPlaceName,
   validateOverpassFilter,
 } from "@openmapx/core";
 import { currentOpeningHoursInfo } from "@openmapx/core/server";
@@ -27,8 +26,17 @@ import {
   snapshotContributors,
 } from "@openmapx/integration-framework";
 import { projectPhotos } from "@openmapx/integration-photos/media";
-import { getCategoryLabel, getChipTranslations, suggestPresets } from "@openmapx/presets";
-import { createPoiSearchOrchestrator, type PoiSearchResponse } from "./orchestrator.js";
+import {
+  getCategoryLabel,
+  getChipTranslations,
+  getPresetLabel,
+  suggestPresets,
+} from "@openmapx/presets";
+import {
+  createPoiSearchOrchestrator,
+  type PoiSearchResponse,
+  PRESET_PREFIX,
+} from "./orchestrator.js";
 
 const BRAND_KINDS: readonly BrandKind[] = ["brand", "operator", "network"];
 
@@ -66,25 +74,29 @@ function searchArea(edges: Partial<Record<keyof BoundingBox, unknown>>): Boundin
   return { south, west, north, east };
 }
 
-/** Re-evaluate the final fused schedule after reading the stable-result cache, and name categories. */
+/**
+ * Re-evaluate the final fused schedule after reading the stable-result cache,
+ * and name categories. A place without a name goes by its kind.
+ */
 async function forDisplay(
   result: PoiSearchResponse,
   lang: string | undefined,
+  searched?: string,
 ): Promise<PoiSearchResponse> {
+  const preset = searched?.startsWith(PRESET_PREFIX)
+    ? getPresetLabel(searched.slice(PRESET_PREFIX.length), lang)
+    : undefined;
   return {
     ...result,
     results: await Promise.all(
       result.results.map(async (place) => {
-        const categoryLabel =
+        const kind =
           place.categoryLabel ??
           (place.category && getCategoryLabel(place.category, place.osmTags, lang));
+        const categoryLabel = place.name ? (kind ?? preset) : (preset ?? kind);
         return {
           ...place,
-          // A place without a name goes by its kind, which has a name in every language.
-          name:
-            categoryLabel && place.osmTags && place.name === unnamedPlaceName(place.osmTags)
-              ? categoryLabel
-              : place.name,
+          name: place.name || (categoryLabel ?? ""),
           categoryLabel,
           openingHoursInfo: await currentOpeningHoursInfo(place.openingHours, {
             lat: place.coordinates[1],
@@ -157,7 +169,7 @@ export function setup(ctx: HostIntegrationContext): void {
       );
       req.signal?.throwIfAborted();
       reply.header("Cache-Control", "no-store");
-      reply.send(await forDisplay(result, lang));
+      reply.send(await forDisplay(result, lang, category));
     } catch (err) {
       if (sendOverpassFailure(reply, err)) return;
       const e = err as { statusCode?: number; message: string };

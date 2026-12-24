@@ -174,7 +174,7 @@ describe("POST /filter route", () => {
         {
           ...tap,
           id: "osm:node/1",
-          name: "Drinking Water",
+          name: "",
           osmTags: { amenity: "drinking_water" },
         },
         {
@@ -186,9 +186,9 @@ describe("POST /filter route", () => {
         {
           coordinates: tap.coordinates,
           id: "osm:node/3",
-          name: "Beach",
-          category: "bar",
-          osmTags: { amenity: "bar" },
+          name: "",
+          category: "pitch",
+          osmTags: { leisure: "pitch", sport: "table_tennis" },
         },
       ]),
     };
@@ -203,8 +203,34 @@ describe("POST /filter route", () => {
     expect(Object.fromEntries(results.map((r) => [r.id, r.name]))).toEqual({
       "osm:node/1": "Trinkwasser",
       "osm:node/2": "Georgsbrunnen",
-      "osm:node/3": "Beach",
+      "osm:node/3": "Tischtennisplatte",
     });
+  });
+
+  it("calls a place without a name after the preset that found it", async () => {
+    const ctx = makeRouteCtx();
+    const place = { coordinates: [13.4, 52.5], osmTags: {} };
+    const provider = {
+      id: "fake-overpass",
+      categories: ["__preset__"],
+      search: vi.fn(async () => [
+        { ...place, id: "osm:node/1", name: "" },
+        { ...place, id: "osm:node/2", name: "Windmühle Nord" },
+      ]),
+    };
+    (ctx as unknown as Record<string, unknown>).getIntegrationsByDomain = () => [
+      { providers: new Map([["poi-search", [provider]]]) },
+    ];
+    setup(ctx);
+    const reply = makeReply();
+    const edges = { south: "48.85", west: "2.33", north: "48.87", east: "2.37" };
+    const query = { category: "preset:power/generator/source/wind", lang: "de", ...edges };
+    await ctx.routes.get("GET /search")?.({ query, params: {}, body: undefined }, reply);
+    const { results } = reply.payload as { results: Array<Record<string, unknown>> };
+    expect(results).toMatchObject([
+      { id: "osm:node/1", name: "Windkraftanlage", categoryLabel: "Windkraftanlage" },
+      { id: "osm:node/2", name: "Windmühle Nord", categoryLabel: "Windkraftanlage" },
+    ]);
   });
 
   it("re-evaluates a cached PH result at the response boundary", async () => {

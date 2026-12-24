@@ -4,6 +4,7 @@ import type { CategoryPlaceResult } from "./overpass.service";
 import {
   CATEGORY_FILTERS,
   escapeOverpassLiteral,
+  needsName,
   OVERPASS_QUERY_MAX_LENGTH,
   overpassOutStatement,
   overpassPoiSearch,
@@ -231,7 +232,8 @@ function compilePredicate(pred: TagPredicate, exclude: boolean): string {
 /**
  * Compile a validated `OverpassFilter` to an Overpass QL query string.
  * Selectors are OR-ed; require and exclude predicates are AND-ed onto every
- * line. The result is wrapped in `[out:json][timeout:15]` and bounded by the
+ * line. Of kinds such as restaurants and parks only the named places are asked
+ * for. The result is wrapped in `[out:json][timeout:15]` and bounded by the
  * shared Overpass fetch ceiling.
  */
 export function buildFilterQuery(filter: OverpassFilter, bbox: BoundingBox): string {
@@ -244,9 +246,13 @@ export function buildFilterQuery(filter: OverpassFilter, bbox: BoundingBox): str
 
   const lines: string[] = [];
   for (const selector of filter.selectors) {
+    const named = selector.tags.some(
+      ({ key, op = "=", value = "" }) => op === "=" && needsName({ key, value }),
+    );
     const selectorStr = selector.tags.map((p) => compilePredicate(p, false)).join("");
+    const nameStr = named ? '["name"]' : "";
     for (const type of elementTypes) {
-      lines.push(`${type}${selectorStr}${requireStr}${excludeStr}(${bboxStr});`);
+      lines.push(`${type}${selectorStr}${requireStr}${excludeStr}${nameStr}(${bboxStr});`);
     }
   }
 
@@ -334,7 +340,9 @@ export async function searchByFilter(
   signal?: AbortSignal,
   dispatch?: Parameters<typeof overpassPoiSearch>[3],
 ): Promise<PoiSearchOutcome> {
-  return overpassPoiSearch(buildFilterQuery(filter, bbox), signal, bbox, dispatch);
+  const outcome = await overpassPoiSearch(buildFilterQuery(filter, bbox), signal, bbox, dispatch);
+  // With neither a name nor a kind there is nothing to call a result.
+  return { ...outcome, results: outcome.results.filter((place) => place.name || place.category) };
 }
 
 /**

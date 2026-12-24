@@ -8,13 +8,13 @@ import type { PoiSearchOutcome } from "../types/category";
 import type { BoundingBox } from "../types/geometry";
 import type { PlaceProvenance } from "../types/place";
 import { contactsFromOsmTags } from "./contacts";
-import type { OsmFilter } from "./osmCategoryFilters";
+import { CATEGORY_FILTERS, type OsmFilter } from "./osmCategoryFilters";
 import { isOverpassRuntimeLimit, OverpassTimeoutError, overpassQuery } from "./overpass";
 import type { OverpassElement } from "./overpass/types";
 import { stationPlugs } from "./stationTags";
 
 export type { OsmFilter } from "./osmCategoryFilters";
-export { CATEGORY_FILTERS } from "./osmCategoryFilters";
+export { CATEGORY_FILTERS };
 
 /**
  * How many elements a POI query asks Overpass for.
@@ -98,6 +98,52 @@ export async function overpassPoiSearch(
   };
 }
 
+const kindOf = ({ key, value }: OsmFilter): string => `${key}=${value}`;
+
+const CATEGORY_KINDS: ReadonlySet<string> = new Set(
+  Object.values(CATEGORY_FILTERS).flat().map(kindOf),
+);
+
+/** Kinds that are looked for although most of their places have no name. */
+const OFTEN_UNNAMED: ReadonlySet<string> = new Set([
+  "aeroway=aerodrome",
+  "amenity=atm",
+  "amenity=bicycle_rental",
+  "amenity=car_sharing",
+  "amenity=car_wash",
+  "amenity=charging_station",
+  "amenity=drinking_water",
+  "amenity=fuel",
+  "amenity=parking",
+  "amenity=recycling",
+  "amenity=toilets",
+  "emergency=defibrillator",
+  "healthcare=blood_donation",
+  "leisure=dog_park",
+  "leisure=playground",
+  "natural=beach",
+  "tourism=viewpoint",
+]);
+
+/**
+ * Whether only the named places of a kind are worth listing. Without a name, a
+ * restaurant is an unfinished entry and a park or garden any patch of green.
+ * The kinds no category has, such as benches, are asked for by themselves.
+ */
+export function needsName(kind: OsmFilter): boolean {
+  return CATEGORY_KINDS.has(kindOf(kind)) && !OFTEN_UNNAMED.has(kindOf(kind));
+}
+
+/** One selector for each kind of a category; only its first kind may do without names. */
+function categorySelectors(filters: OsmFilter[], attributes: string, bbox: string): string {
+  return filters
+    .map((filter, index) => {
+      const named = index > 0 || needsName(filter) ? '["name"]' : "";
+      return `nwr["${filter.key}"="${filter.value}"]${attributes}${named}(${bbox});`;
+    })
+    .join("\n  ");
+}
+
 /**
  * Like every place query, this asks for relations too: many parks, hospitals and
  * museums with several buildings or an inner courtyard are mapped as one.
@@ -105,7 +151,7 @@ export async function overpassPoiSearch(
 export function buildCategoryQuery(filters: OsmFilter[], bbox: BoundingBox): string {
   const { south, west, north, east } = bbox;
   const bboxStr = `${south},${west},${north},${east}`;
-  const lines = filters.map((f) => `nwr["${f.key}"="${f.value}"](${bboxStr});`).join("\n  ");
+  const lines = categorySelectors(filters, "", bboxStr);
   return `[out:json][timeout:15];\n(\n  ${lines}\n);\n${overpassOutStatement()}`;
 }
 
@@ -113,7 +159,8 @@ export function buildCategoryQuery(filters: OsmFilter[], bbox: BoundingBox): str
  * Build an Overpass query for a single tag-set. All tag pairs are ANDed onto
  * one element selector (unlike `buildCategoryQuery`, where each filter is an
  * independent OR alternative). Wildcard values (`"*"`) become key-existence
- * predicates (`["key"]`) instead of literal-string matches.
+ * predicates (`["key"]`) instead of literal-string matches. Such a tag-set
+ * takes in every shop or building, of which only the named ones are asked for.
  */
 export function buildPresetQuery(tags: Record<string, string>, bbox: BoundingBox): string {
   const { south, west, north, east } = bbox;
@@ -125,7 +172,8 @@ export function buildPresetQuery(tags: Record<string, string>, bbox: BoundingBox
     // Defensive: empty tag-set would otherwise match every node/way in the bbox.
     return `[out:json][timeout:15];\n(\n);\n${overpassOutStatement()}`;
   }
-  return `[out:json][timeout:15];\n(\n  nwr${tagPredicates}(${bboxStr});\n);\n${overpassOutStatement()}`;
+  const named = Object.values(tags).includes("*") ? '["name"]' : "";
+  return `[out:json][timeout:15];\n(\n  nwr${tagPredicates}${named}(${bboxStr});\n);\n${overpassOutStatement()}`;
 }
 
 // OSM tag keys surfaced on results for client-side facet filters (wheelchair,
@@ -138,6 +186,11 @@ const FILTERABLE_TAG_KEYS = [
   "access",
   "fee",
   "parking_space",
+  // What a car park, sports pitch, vending machine or information point is exactly.
+  "parking",
+  "sport",
+  "vending",
+  "information",
   "outdoor_seating",
   "takeaway",
   "delivery",
@@ -208,6 +261,10 @@ export const POI_CATEGORY_KEYS = [
   "natural",
   "aeroway",
   "healthcare",
+  "historic",
+  "man_made",
+  "office",
+  "craft",
   "building",
 ] as const;
 
@@ -221,7 +278,7 @@ function getCategoryTag(tags: Record<string, string>): CategoryTag | undefined {
   return undefined;
 }
 
-/** Amenities that people know by who runs them, and the tags that say so. */
+/** Amenities that people know by who runs them, and the tags that say so. Others only go by a brand. */
 const OPERATOR_KEYS: Readonly<Record<string, readonly string[] | undefined>> = {
   atm: ["brand", "operator"],
   bicycle_rental: ["brand", "operator", "network"],
@@ -231,37 +288,16 @@ const OPERATOR_KEYS: Readonly<Record<string, readonly string[] | undefined>> = {
   parcel_locker: ["brand", "operator"],
 };
 
-/**
- * Such places are often mapped without `name`, identified only by who runs
- * them. Naming them after that keeps them in results instead of dropping every
- * unnamed one.
- */
+/** What a place without `name` is called when people know it by who runs it. */
 export function operatorName(tags: Readonly<Record<string, string>>): string | undefined {
-  const key = OPERATOR_KEYS[tags.amenity ?? ""]?.find((candidate) => tags[candidate]);
+  const keys = OPERATOR_KEYS[tags.amenity ?? ""] ?? ["brand"];
+  const key = keys.find((candidate) => tags[candidate]);
   return key && tags[key];
 }
 
-/** Kinds of place that rarely have a name and stay in results without one, called by their kind. */
-const UNNAMED_PLACE_NAMES: readonly (CategoryTag & { name: string })[] = [
-  { key: "emergency", value: "defibrillator", name: "Defibrillator" },
-  { key: "amenity", value: "toilets", name: "Toilet" },
-  { key: "amenity", value: "recycling", name: "Recycling" },
-  { key: "amenity", value: "drinking_water", name: "Drinking Water" },
-  { key: "natural", value: "beach", name: "Beach" },
-  { key: "tourism", value: "viewpoint", name: "Viewpoint" },
-  { key: "leisure", value: "dog_park", name: "Dog Park" },
-  { key: "healthcare", value: "blood_donation", name: "Blood Donation" },
-  { key: "aeroway", value: "aerodrome", name: "Airport" },
-  { key: "aeroway", value: "terminal", name: "Airport Terminal" },
-];
-
-/** What a result with these tags is called, in English, when OpenStreetMap has no name for it. */
-export function unnamedPlaceName(tags: Readonly<Record<string, string>>): string | undefined {
-  return UNNAMED_PLACE_NAMES.find(({ key, value }) => tags[key] === value)?.name;
-}
-
 /**
- * `contributors` is the Overpass answer's credit: each result's provenance
+ * A result without a name has an empty one, and goes by its kind when it is
+ * shown. `contributors` is the Overpass answer's credit: each result's provenance
  * names the source that answered (`overpass`, `overpass-kumi` or, for a
  * self-hosted engine, `openstreetmap`). Without it, `overpass` as before.
  */
@@ -276,8 +312,9 @@ export function mapOverpassElements(
   const results: CategoryPlaceResult[] = [];
   for (const el of elements) {
     const tags = el.tags ?? {};
-    const name = tags.name ?? operatorName(tags) ?? unnamedPlaceName(tags);
-    if (!name) continue;
+    const name = tags.name ?? operatorName(tags) ?? "";
+    // Nobody looks for a private place that has no name, except in an emergency.
+    if (!name && !tags.emergency && (tags.access === "private" || tags.access === "no")) continue;
 
     let lat: number;
     let lon: number;
@@ -391,10 +428,7 @@ export function buildCategoryWithAttributesQuery(
 ): string {
   const { south, west, north, east } = bbox;
   const bboxStr = `${south},${west},${north},${east}`;
-  const attrs = buildAttributePredicates(attributes);
-  const lines = filters
-    .map((f) => `nwr["${f.key}"="${f.value}"]${attrs}(${bboxStr});`)
-    .join("\n  ");
+  const lines = categorySelectors(filters, buildAttributePredicates(attributes), bboxStr);
   return `[out:json][timeout:15];\n(\n  ${lines}\n);\n${overpassOutStatement()}`;
 }
 
