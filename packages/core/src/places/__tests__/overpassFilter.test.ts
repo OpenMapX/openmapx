@@ -119,11 +119,22 @@ describe("buildFilterQuery", () => {
         { tags: [{ key: "leisure", value: "park" }] },
         { tags: [{ key: "leisure", value: "playground" }] },
         { tags: [{ key: "amenity", value: "bench" }] },
+        { tags: [{ key: "amenity", op: "~", value: "restaurant|cafe" }] },
+        { tags: [{ key: "shop", op: "exists" }] },
+        {
+          tags: [
+            { key: "drinking_water", op: "exists" },
+            { key: "amenity", value: "toilets" },
+          ],
+        },
       ]),
     ).toEqual([
       'nwr["leisure"="park"]["name"]',
       'nwr["leisure"="playground"]',
       'nwr["amenity"="bench"]',
+      'nwr["amenity"~"restaurant|cafe"]["name"]',
+      'nwr["shop"]["name"]',
+      'nwr["drinking_water"]["amenity"="toilets"]',
     ]);
   });
 

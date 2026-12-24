@@ -77,7 +77,7 @@ function dedupeRanked(ranked: readonly PoiSearchResult[]): PoiSearchResult[] {
 
   for (const candidate of ranked) {
     if (candidate.gersId && byGers.has(candidate.gersId)) continue;
-    // Two places without a name are the same when their kind is.
+    // Places without a name go by their kind: two benches side by side are one result.
     const name = normalizeName(candidate.name || (candidate.category ?? ""));
     const peers = name ? byName.get(name) : undefined;
     if (peers?.some((existing) => isDuplicateWithinNameBucket(existing, candidate))) continue;

@@ -184,6 +184,8 @@ describe("mapOverpassElements names", () => {
       node(3, { amenity: "toilets", access: "customers" }),
       node(4, { amenity: "parking", access: "private", name: "Werkstor" }),
       node(5, { emergency: "defibrillator", access: "private" }),
+      node(6, { amenity: "charging_station", access: "private", operator: "Tesla" }),
+      node(7, { amenity: "clinic", access: "private", emergency: "no" }),
     ]);
     expect(places.map(({ id }) => id)).toEqual(["osm:node/3", "osm:node/4", "osm:node/5"]);
   });
@@ -191,5 +193,7 @@ describe("mapOverpassElements names", () => {
   it("takes the kind of a place before the building it is in", () => {
     const [terminal] = mapOverpassElements([node(1, { building: "yes", aeroway: "terminal" })]);
     expect(terminal).toMatchObject({ category: "terminal", osmTags: { aeroway: "terminal" } });
+    const [turbine] = mapOverpassElements([node(1, { building: "yes", power: "generator" })]);
+    expect(turbine).toMatchObject({ category: "generator", osmTags: { power: "generator" } });
   });
 });

@@ -107,6 +107,7 @@ const CATEGORY_KINDS: ReadonlySet<string> = new Set(
 /** Kinds that are looked for although most of their places have no name. */
 const OFTEN_UNNAMED: ReadonlySet<string> = new Set([
   "aeroway=aerodrome",
+  "aeroway=terminal",
   "amenity=atm",
   "amenity=bicycle_rental",
   "amenity=car_sharing",
@@ -265,6 +266,10 @@ export const POI_CATEGORY_KEYS = [
   "man_made",
   "office",
   "craft",
+  "power",
+  "waterway",
+  "barrier",
+  "landuse",
   "building",
 ] as const;
 
@@ -312,9 +317,9 @@ export function mapOverpassElements(
   const results: CategoryPlaceResult[] = [];
   for (const el of elements) {
     const tags = el.tags ?? {};
-    const name = tags.name ?? operatorName(tags) ?? "";
     // Nobody looks for a private place that has no name, except in an emergency.
-    if (!name && !tags.emergency && (tags.access === "private" || tags.access === "no")) continue;
+    const isPrivate = tags.access === "private" || tags.access === "no";
+    if (isPrivate && !tags.name && (tags.emergency ?? "no") === "no") continue;
 
     let lat: number;
     let lon: number;
@@ -331,7 +336,7 @@ export function mapOverpassElements(
     const category = getCategoryTag(tags);
     results.push({
       id: `osm:${el.type}/${el.id}`,
-      name,
+      name: tags.name ?? operatorName(tags) ?? "",
       coordinates: [lon, lat],
       category: category?.value,
       address: formatAddress(tags),

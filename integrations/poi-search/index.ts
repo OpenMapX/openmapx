@@ -76,7 +76,8 @@ function searchArea(edges: Partial<Record<keyof BoundingBox, unknown>>): Boundin
 
 /**
  * Re-evaluate the final fused schedule after reading the stable-result cache,
- * and name categories. A place without a name goes by its kind.
+ * and name categories. A place without a name goes by its kind, and is left
+ * out when that is not known either.
  */
 async function forDisplay(
   result: PoiSearchResponse,
@@ -86,27 +87,25 @@ async function forDisplay(
   const preset = searched?.startsWith(PRESET_PREFIX)
     ? getPresetLabel(searched.slice(PRESET_PREFIX.length), lang)
     : undefined;
-  return {
-    ...result,
-    results: await Promise.all(
-      result.results.map(async (place) => {
-        const kind =
-          place.categoryLabel ??
-          (place.category && getCategoryLabel(place.category, place.osmTags, lang));
-        const categoryLabel = place.name ? (kind ?? preset) : (preset ?? kind);
-        return {
-          ...place,
-          name: place.name || (categoryLabel ?? ""),
-          categoryLabel,
-          openingHoursInfo: await currentOpeningHoursInfo(place.openingHours, {
-            lat: place.coordinates[1],
-            lon: place.coordinates[0],
-            countryCode: place.countryCode,
-          }),
-        };
-      }),
-    ),
-  };
+  const results = await Promise.all(
+    result.results.map(async (place) => {
+      const kind =
+        place.categoryLabel ??
+        (place.category && getCategoryLabel(place.category, place.osmTags, lang));
+      const categoryLabel = place.name ? (kind ?? preset) : (preset ?? kind);
+      return {
+        ...place,
+        name: place.name || (categoryLabel ?? ""),
+        categoryLabel,
+        openingHoursInfo: await currentOpeningHoursInfo(place.openingHours, {
+          lat: place.coordinates[1],
+          lon: place.coordinates[0],
+          countryCode: place.countryCode,
+        }),
+      };
+    }),
+  );
+  return { ...result, results: results.filter((place) => place.name) };
 }
 
 export function setup(ctx: HostIntegrationContext): void {

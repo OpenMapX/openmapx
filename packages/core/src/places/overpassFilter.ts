@@ -246,9 +246,12 @@ export function buildFilterQuery(filter: OverpassFilter, bbox: BoundingBox): str
 
   const lines: string[] = [];
   for (const selector of filter.selectors) {
-    const named = selector.tags.some(
-      ({ key, op = "=", value = "" }) => op === "=" && needsName({ key, value }),
-    );
+    // `|` separates the values of a `~` predicate; only naming keys asks for every shop.
+    const named =
+      selector.tags.every(({ op }) => op === "exists") ||
+      selector.tags.some(({ key, value = "" }) =>
+        value.split("|").some((alternative) => needsName({ key, value: alternative })),
+      );
     const selectorStr = selector.tags.map((p) => compilePredicate(p, false)).join("");
     const nameStr = named ? '["name"]' : "";
     for (const type of elementTypes) {
@@ -340,9 +343,7 @@ export async function searchByFilter(
   signal?: AbortSignal,
   dispatch?: Parameters<typeof overpassPoiSearch>[3],
 ): Promise<PoiSearchOutcome> {
-  const outcome = await overpassPoiSearch(buildFilterQuery(filter, bbox), signal, bbox, dispatch);
-  // With neither a name nor a kind there is nothing to call a result.
-  return { ...outcome, results: outcome.results.filter((place) => place.name || place.category) };
+  return overpassPoiSearch(buildFilterQuery(filter, bbox), signal, bbox, dispatch);
 }
 
 /**

@@ -190,6 +190,8 @@ describe("POST /filter route", () => {
           category: "pitch",
           osmTags: { leisure: "pitch", sport: "table_tennis" },
         },
+        // Nothing says what this one is.
+        { coordinates: tap.coordinates, id: "acme:4", name: "", category: "another_taxonomy" },
       ]),
     };
     (ctx as unknown as Record<string, unknown>).getIntegrationsByDomain = () => [
