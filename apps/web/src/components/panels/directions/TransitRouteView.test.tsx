@@ -63,8 +63,8 @@ const itineraryWith = (legs: TripItinerary["legs"]): TripItinerary => ({
 
 const railLeg = nth(SAMPLE_TRANSIT_ITINERARY.legs, 0);
 
-vi.mock("@openmapx/core", () => ({
-  CALLER_SHOWS_ERRORS: { meta: { errorShownByCaller: true } },
+vi.mock("@openmapx/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core")>()),
   formatMeasurementDistance: (distance: number) => `${distance} m`,
   formatOverviewDistance: (distance: number) => `${distance} m`,
   formatDuration: (duration: number) => `${duration}s`,

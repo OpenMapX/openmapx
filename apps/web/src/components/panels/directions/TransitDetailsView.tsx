@@ -41,6 +41,7 @@ import { usePlaceEnrichment } from "@/hooks/usePlaceEnrichment";
 import { useMap } from "@/integration-api/map/MapContext";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { extractFareSummary, formatFare } from "@/lib/fareUtils";
+import { otherDayText } from "@/lib/transitTime";
 import { legToMergedDeparture } from "./legDeparture";
 import { TimetableAge } from "./TimetableAge";
 import { arrivalClock } from "./useTripTimeZones";
@@ -124,12 +125,12 @@ export function TransitDetailsView({
     });
   }
   // Validate the zone before passing it to Intl.
-  const startTime = fmt.time(
-    itinerary.startTime,
+  const startClock =
     originTimeZone && tzOffsetLabel(new Date(itinerary.startTime), originTimeZone)
       ? { timeZone: originTimeZone }
-      : undefined,
-  );
+      : undefined;
+  const startTime = fmt.time(itinerary.startTime, startClock);
+  const startDay = otherDayText(itinerary.startTime, { locale, ...startClock });
   const { options, label: destinationOffsetLabel } = arrivalClock(itinerary.endTime, {
     originTimeZone,
     destinationTimeZone,
@@ -172,6 +173,11 @@ export function TransitDetailsView({
         >
           {startTime} – {endTime}{" "}
         </Typography>
+        {startDay && (
+          <Typography component="span" sx={{ fontSize: 11, color: "text.secondary", mx: 0.5 }}>
+            {startDay}
+          </Typography>
+        )}
         {destinationOffsetLabel && (
           <Typography component="span" sx={{ fontSize: 11, color: "text.secondary", ml: 0.5 }}>
             {destinationOffsetLabel}
