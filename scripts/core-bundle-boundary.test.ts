@@ -28,6 +28,7 @@ const BROWSER = [
   "./api-sdk",
   "./attribution",
   "./cache-namespaces",
+  "./calendar-event",
   "./configuration-values",
   "./coverage",
   "./data-manager-contracts",
