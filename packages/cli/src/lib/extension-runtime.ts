@@ -414,13 +414,16 @@ export async function refreshConsumers(record: Intent, signal: AbortSignal) {
   if (!pending.fence) {
     pending.fence = { id: randomUUID(), owner: lease.owner, phase: "preparing" };
     services.writeExtensionRecord(infraDir, record);
-    await releaseDataAdmission.prepare({
-      rootDir: root,
-      updateId: pending.fence.id,
-      owner: lease.owner,
-      fromRevisionId: revision,
-      manifestDigest,
-    });
+    await releaseDataAdmission.prepare(
+      {
+        rootDir: root,
+        updateId: pending.fence.id,
+        owner: lease.owner,
+        fromRevisionId: revision,
+        manifestDigest,
+      },
+      signal,
+    );
     pending.fence.phase = "prepared";
     services.writeExtensionRecord(infraDir, record);
   }
