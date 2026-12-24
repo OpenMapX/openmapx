@@ -262,7 +262,11 @@ export const appTheme = createTheme({
     },
     MuiTextField: { defaultProps: { size: "small" } },
     MuiFormControl: { defaultProps: { size: "small" } },
-    MuiAutocomplete: { defaultProps: { size: "small" } },
+    MuiAutocomplete: {
+      defaultProps: { size: "small" },
+      // The suggestions float over the form, raised like a menu.
+      styleOverrides: { paper: { boxShadow: "var(--mui-shadows-8)" } },
+    },
     MuiMenuItem: {
       styleOverrides: {
         root: {
