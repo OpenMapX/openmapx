@@ -17,7 +17,7 @@
     "overlay": {
       "id": "3d-buildings",
       "excludes": [],
-      "minZoom": 15.5
+      "minZoom": 14
     }
   },
   "backend": {

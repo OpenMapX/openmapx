@@ -352,7 +352,8 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
 
   function mailedCode(to: string) {
     const message = mail.findLast((candidate) => candidate.to === to);
-    const code = message?.text.match(/Your code is: ([\d ]+)/)?.[1]?.replaceAll(" ", "");
+    // The code stands alone on its line, in groups of up to four digits.
+    const code = message?.text.match(/^\d{1,4}(?: \d{1,4})*$/m)?.[0].replaceAll(" ", "");
     if (!code) throw new Error(`Missing one-time code in captured mail to ${to}`);
     return code;
   }

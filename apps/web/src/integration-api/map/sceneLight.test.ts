@@ -56,7 +56,7 @@ const DUSK = {
   color: "#e4def2",
   intensity: 0.3,
   sunIntensity: 1.1,
-  ambientColor: "#d9d6ea",
+  ambientColor: "#d3d8ee",
   ambientIntensity: 0.9,
   sky: { skyColor: "#5d6fa8", horizonColor: "#e3b4a6", fogColor: "#c9c1d3" },
 };
@@ -64,7 +64,7 @@ const GOLDEN = {
   color: "#ffe8d0",
   intensity: 0.46,
   sunIntensity: 2.4,
-  ambientColor: "#ffeedd",
+  ambientColor: "#f5ede6",
   ambientIntensity: 1.2,
   sky: { skyColor: "#9cc1e6", horizonColor: "#ffd8ad", fogColor: "#ffe9d2" },
 };
@@ -72,7 +72,7 @@ const DAY = {
   color: "#fffbf5",
   intensity: 0.4,
   sunIntensity: 2.2,
-  ambientColor: "#ffffff",
+  ambientColor: "#fffbf5",
   ambientIntensity: 1.4,
   sky: { skyColor: "#88c6fc", horizonColor: "#d6e8f7", fogColor: "#ffffff" },
 };
@@ -94,6 +94,7 @@ describe("computeSceneLight", () => {
       polarDeg: 30,
       color: "#e4e9f5",
       intensity: 0.4,
+      ambientColor: "#e4e9f5",
       night: true,
       sky: { skyColor: "#0a0a1a", horizonColor: "#101828", fogColor: "#0a0a0a" },
     });
@@ -226,7 +227,17 @@ describe("computeSceneLight", () => {
     // Half way from the day colour towards the overcast grey.
     expect(light.color).toBe("#f6f5f4");
     expect(light.sunColor).toBe(light.color);
+    expect(light.ambientColor).toBe(light.color);
     expect(light.sky).toEqual(DAY.sky);
+  });
+
+  it("keeps shaded faces cooler than sunlit ones while the sun is low", () => {
+    const warmth = (hex: string) =>
+      Number.parseInt(hex.slice(1, 3), 16) - Number.parseInt(hex.slice(5, 7), 16);
+    for (const altitude of [-4, 0, 2, 5]) {
+      const light = at(altitude);
+      expect(warmth(light.ambientColor)).toBeLessThan(warmth(light.color));
+    }
   });
 
   it("leaves night and neutral untouched by overcast", () => {
@@ -269,6 +280,13 @@ describe("conversions", () => {
       position: [1.5, 210, 30],
       color: "#ffffff",
       intensity: 0.4,
+      "ambient-color": "#ffffff",
+    });
+    // Buildings take their shade from the same colour as the 3D models.
+    const golden = at(2);
+    expect(toMapLibreLight(golden)).toMatchObject({
+      color: golden.color,
+      "ambient-color": golden.ambientColor,
     });
   });
 
