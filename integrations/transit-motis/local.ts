@@ -233,6 +233,7 @@ export function setupLocal(
       },
       departures: true,
       arrivals: true,
+      stationBoards: true,
       routes: { lookup: true, forStop: true, stops: true, geometry: true },
       planning: true,
       planningFeatures: {
@@ -293,20 +294,11 @@ export function setupLocal(
       );
     },
     async getStopsNearby(lat, lng, radiusMeters) {
-      const deg = radiusMeters / 111_320;
       if (await isMotisReachableCached()) {
-        const local = await motis.getStops(motisLocalInstance, [
-          lng - deg,
-          lat - deg,
-          lng + deg,
-          lat + deg,
-        ]);
-        return wrapLocal(local);
+        return wrapLocal(await motis.getStopsNearby(motisLocalInstance, lat, lng, radiusMeters));
       }
       const transitousInstance = requireHostedFallback();
-      return wrapTransitous(
-        await motis.getStops(transitousInstance, [lng - deg, lat - deg, lng + deg, lat + deg]),
-      );
+      return wrapTransitous(await motis.getStopsNearby(transitousInstance, lat, lng, radiusMeters));
     },
     async getStopsInBbox(bbox) {
       if (!(await isMotisReachableCached())) throw new Error("local MOTIS unavailable");

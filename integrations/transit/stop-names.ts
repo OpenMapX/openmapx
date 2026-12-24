@@ -36,8 +36,69 @@ export function withoutBracketedParts(
   return out;
 }
 
-/** Words saying only that a stop is a station, as in "Köln Messe/Deutz Bf". */
-const GENERIC_STATION_WORDS = new Set(["bahnhof", "station", "gare"]);
+/**
+ * Words saying only that a stop is a station, or one of which railway, as in
+ * "Köln Messe/Deutz Bf" and "Slussen T-bana".
+ */
+const GENERIC_STATION_WORDS: ReadonlySet<string> = new Set([
+  "bahnhof",
+  "bhf",
+  "station",
+  "gare",
+  "metro",
+  "underground",
+  "tube",
+  "dlr",
+  "bart",
+  "bana", // Swedish "T-bana"
+  "sparv", // Swedish "Spårv", a tram stop
+  "stasjon",
+  "letbane",
+  "metroasema",
+  "stazione",
+  "estacion",
+  "estacio",
+  "estacao",
+  "palyaudvar",
+]);
+
+/** Street words by their short spelling, which timetables prefer in any language. */
+const STREET_WORDS: Readonly<Record<string, string>> = {
+  street: "st",
+  st: "st",
+  avenue: "av",
+  ave: "av",
+  av: "av",
+  road: "rd",
+  rd: "rd",
+  boulevard: "bd",
+  blvd: "bd",
+  bd: "bd",
+  parkway: "pkwy",
+  pkwy: "pkwy",
+  square: "sq",
+  sq: "sq",
+  place: "pl",
+  plaza: "pl",
+  placa: "pl",
+  plac: "pl",
+  pl: "pl",
+  quai: "quai",
+};
+/** Other words by their short spelling. */
+const SHORT_SPELLINGS: Readonly<Record<string, string>> = {
+  ...STREET_WORDS,
+  saint: "st",
+  heights: "hts",
+  park: "pk",
+  dworzec: "dw",
+};
+const ORDINAL = /^(\d+)(?:st|nd|rd|th)$/;
+
+/** Whether a word, as {@link stopNameWords} writes it, belongs to a street's name: "Canal St", "Pl Sants". */
+export function isStreetWord(word: string | undefined): boolean {
+  return word !== undefined && Object.hasOwn(STREET_WORDS, word);
+}
 
 /**
  * Comparison key for a stop name, equal for the spellings sources use for one
@@ -53,22 +114,37 @@ const GENERIC_STATION_WORDS = new Set(["bahnhof", "station", "gare"]);
  * is kept, since it tells a main station from other stops of a city.
  */
 export function stopNameKey(name: string): string {
-  const words = stopNameWords(name).filter((word) => !GENERIC_STATION_WORDS.has(word));
-  return [...new Set(words)].sort().join(" ");
+  return [...new Set(withoutStationWords(stopNameWords(name)))].sort().join(" ");
+}
+
+/** The words without those saying only that a stop is a station, unless "Stazione" is its whole name. */
+export function withoutStationWords(words: string[]): string[] {
+  const own = words.filter((word) => !GENERIC_STATION_WORDS.has(word));
+  return own.length > 0 ? own : words;
 }
 
 /**
  * A stop name's words in order, normalised as {@link stopNameKey} compares
- * them, but keeping the words that say the stop is a station.
+ * them, but keeping the words that say the stop is a station. A single digit
+ * counts only as a street's number: "5 Av" is not "7 Av", while "Basarab 1" is
+ * line 1's part of Basarab.
  */
 export function stopNameWords(name: string): string[] {
-  return withoutBracketedParts(expandSearchQuery(name))
+  const text = withoutBracketedParts(expandSearchQuery(name))
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(PLATFORM_DESIGNATION, " ")
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word.length > 1);
+    .toLowerCase();
+  // "Quai de la Gare" is a stop's whole name, not a platform.
+  const words = splitWords(text.replace(PLATFORM_DESIGNATION, " "));
+  return words.length > 0 ? words : splitWords(text);
+}
+
+function splitWords(text: string): string[] {
+  const written = text.split(/[^\p{L}\p{N}]+/u);
+  return written.flatMap((word, i) => {
+    if (word.length < 2 && !(/\d/.test(word) && isStreetWord(written[i + 1]))) return [];
+    return [SHORT_SPELLINGS[word] ?? word.replace(ORDINAL, "$1")];
+  });
 }
 
 /** How specific a stop name is: "Köln Breslauer Platz/Hbf" names more than "Köln Hbf". */

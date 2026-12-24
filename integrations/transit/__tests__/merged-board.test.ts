@@ -55,6 +55,8 @@ async function board(
   });
   const orchestrator = {
     searchByNameRaw: vi.fn(async () => found),
+    getStopsNearbyRaw: async () => ({ ...found, data: [] }),
+    collectProviders: () => [],
     getDepartures: fetch,
     getArrivals: fetch,
   } as unknown as TransitOrchestrator;

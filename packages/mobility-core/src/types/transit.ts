@@ -250,9 +250,9 @@ export interface Departure extends ContributingRecord {
   /**
    * The stop this departure leaves from, or an arrival reaches. Sources set it
    * when they state it: a stop's board can include departures of related
-   * stops. A place's merged board sets it on every row.
+   * stops. A place's merged board sets it on every row, without the position.
    */
-  stop?: { id: string; name: string };
+  stop?: { id: string; name: string; lat?: number; lng?: number };
 }
 
 export interface TransitObservationProvenance extends ContributingRecord {

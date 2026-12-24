@@ -3703,6 +3703,9 @@
           "isOpen?": {
             "signature": "boolean | undefined"
           },
+          "localAliases?": {
+            "signature": "string[] | undefined"
+          },
           "localName?": {
             "signature": "string | undefined"
           },
@@ -7927,7 +7930,7 @@
             "signature": "TransitServiceInfo | undefined"
           },
           "stop?": {
-            "signature": "undefined | { id: string; name: string; }"
+            "signature": "undefined | { id: string; name: string; lat?: number | undefined; lng?: number | undefined; }"
           },
           "tripId": {
             "signature": "string"
@@ -8194,7 +8197,7 @@
             "signature": "TransitServiceInfo | undefined"
           },
           "stop?": {
-            "signature": "undefined | { id: string; name: string; }"
+            "signature": "undefined | { id: string; name: string; lat?: number | undefined; lng?: number | undefined; }"
           },
           "tripId": {
             "signature": "string"
@@ -12637,6 +12640,9 @@
         },
         "routes": {
           "signature": "{ lookup: boolean; forStop: boolean; stops: boolean; geometry: boolean; }"
+        },
+        "stationBoards?": {
+          "signature": "boolean | undefined"
         },
         "stops": {
           "signature": "{ lookup: boolean; nearby: boolean; bbox: boolean; search: boolean; infrastructure: boolean; platforms: boolean; timetable: boolean; }"

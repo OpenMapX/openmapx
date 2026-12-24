@@ -1,5 +1,6 @@
 import {
   normalizeSearchTerm,
+  type Place,
   type SearchSuggestionProviderResult,
   type SearchSuggestionQuery,
 } from "@openmapx/core";
@@ -92,9 +93,10 @@ export function setup(ctx: HostIntegrationContext): void {
   const placeTransit = createPlaceTransit(ctx, orchestrator, {
     // The OSM place resolver, which the geocoding integration registers with the
     // operator's Nominatim; without it, places link by their shown name.
-    lookupLocalName: async (osmRef) => {
-      const resolve = getPlaceResolver<{ localName?: string }>("osm");
-      return resolve ? ((await resolve(osmRef, {}))?.localName ?? undefined) : undefined;
+    lookupLocalNames: async (osmRef) => {
+      const resolve = getPlaceResolver<Pick<Place, "localName" | "localAliases">>("osm");
+      const place = await resolve?.(osmRef, {});
+      return place?.localName ? [place.localName, ...(place.localAliases ?? [])] : [];
     },
   });
   const refreshSession = createRefreshSession(ctx, orchestrator, sessionSecret());
