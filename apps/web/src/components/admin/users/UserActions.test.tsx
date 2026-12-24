@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AdminDraftProvider } from "@/components/admin/AdminDraftProvider";
+import { adminReauthStorageKey } from "@/lib/admin/adminReauthentication";
 import { useAdminDraft } from "@/lib/admin/useAdminDraft";
 import { act, cleanup, createTestQueryClient, fireEvent, render, screen, waitFor } from "@/test";
 import { adminTestHistory } from "@/test/adminNavigation";
@@ -52,6 +53,7 @@ vi.mock("@openmapx/core/api-admin-sdk", async () => ({
   )),
   createAdminAccount: mocks.create,
   changeAdminAccountRole: mocks.role,
+  completeAdminReauthentication: vi.fn(async () => ({ status: 200, data: { completed: true } })),
   getAdminAccountDelivery: vi.fn(async () => ({ status: 200, data: { latest: null } })),
 }));
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
@@ -78,6 +80,7 @@ function mount(child: React.ReactNode) {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  sessionStorage.clear();
   for (const key of [
     "sessions",
     "revoke",
@@ -234,20 +237,56 @@ it("shows failed sessions as unavailable instead of empty", async () => {
   await screen.findByText("Could not load sessions.");
   expect(screen.queryByText("No active sessions")).not.toBeInTheDocument();
 });
+const CHALLENGE = "11111111-1111-4111-8111-111111111111";
+/** The state the browser holds when the administrator returns from the new sign-in. */
+function returnFromSignIn() {
+  sessionStorage.setItem(
+    adminReauthStorageKey("http://admin-a.test"),
+    JSON.stringify({
+      phase: "completed",
+      requests: [{ purpose: "user.role.change", targetId: subject.id }],
+      challengeIds: [CHALLENGE],
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      returnPath: "/admin/users",
+    }),
+  );
+}
+function chooseRole(name: "Admin" | "User") {
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Role" }));
+  fireEvent.click(screen.getByRole("option", { name }));
+}
 it.each(["list", "detail"])(
-  "uses a scalar canonical expected-role mutation from %s",
+  "asks for a new sign-in before changing a role from %s",
   async (view) => {
     goodList();
     mount(view === "list" ? <UserList /> : <UserDetail userId={subject.id} />);
     await screen.findByText(subject.email);
-    fireEvent.mouseDown(screen.getByRole("combobox", { name: "Role" }));
-    fireEvent.click(screen.getByRole("option", { name: "Admin" }));
+    chooseRole("Admin");
     if (view === "detail") fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    expect(
+      await screen.findByText("Make Synthetic account (subject@example.test) an administrator"),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Prepare sign-in" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(mocks.role).not.toHaveBeenCalled();
+  },
+);
+it.each(["list", "detail"])(
+  "changes the role from %s with the confirmed sign-in and the expected role",
+  async (view) => {
+    goodList();
+    returnFromSignIn();
+    mount(view === "list" ? <UserList /> : <UserDetail userId={subject.id} />);
+    await screen.findByText(subject.email);
+    chooseRole("Admin");
+    if (view === "detail") fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue with verified sign-in" }));
     await waitFor(() => expect(mocks.role).toHaveBeenCalledTimes(1));
     expect(mocks.role).toHaveBeenCalledWith(
       subject.id,
       { role: "admin", expectedRole: "user" },
-      { "idempotency-key": expect.any(String) },
+      { "idempotency-key": expect.any(String), "x-openmapx-reauth-challenge": CHALLENGE },
       expect.objectContaining({ client: expect.any(Object) }),
     );
     expect(mocks.update).not.toHaveBeenCalled();
@@ -256,6 +295,18 @@ it.each(["list", "detail"])(
     else await screen.findByText("You do not have permission to perform this account action.");
   },
 );
+it("saves a new name before asking to confirm a role change", async () => {
+  goodList();
+  mocks.update.mockResolvedValue({ data: { ...subject, name: "Renamed" }, error: null });
+  mount(<UserDetail userId={subject.id} />);
+  await screen.findByText(subject.email);
+  fireEvent.change(screen.getByLabelText("Full Name"), { target: { value: "Renamed" } });
+  chooseRole("Admin");
+  fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+  await screen.findByRole("button", { name: "Prepare sign-in" });
+  expect(mocks.update).toHaveBeenCalledTimes(1);
+  expect(mocks.role).not.toHaveBeenCalled();
+});
 it("a closed and reopened create dialog keeps new inputs when the old request completes", async () => {
   let resolve!: (value: unknown) => void;
   mocks.create.mockReturnValue(
@@ -299,21 +350,27 @@ it("a closed and reopened create dialog keeps new inputs when the old request co
   expect(mocks.toast).not.toHaveBeenCalled();
 });
 
-it("demotes an existing administrator through the same canonical writer", async () => {
+it("removes administrator access through the same confirmed action", async () => {
   mocks.list.mockResolvedValue({
     data: { users: [{ ...subject, role: "admin" }], total: 2 },
     error: null,
   });
+  returnFromSignIn();
   mount(<UserDetail userId={subject.id} />);
   await screen.findByText(subject.email);
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Role" }));
-  fireEvent.click(screen.getByRole("option", { name: "User" }));
+  chooseRole("User");
   fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+  expect(
+    await screen.findByText(
+      "Remove administrator access from Synthetic account (subject@example.test)",
+    ),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Continue with verified sign-in" }));
   await waitFor(() => expect(mocks.role).toHaveBeenCalledTimes(1));
   expect(mocks.role).toHaveBeenCalledWith(
     subject.id,
     { role: "user", expectedRole: "admin" },
-    { "idempotency-key": expect.any(String) },
+    { "idempotency-key": expect.any(String), "x-openmapx-reauth-challenge": CHALLENGE },
     expect.objectContaining({ client: expect.any(Object) }),
   );
   expect(mocks.update).not.toHaveBeenCalled();

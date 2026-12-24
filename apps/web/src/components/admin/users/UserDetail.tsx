@@ -43,6 +43,7 @@ import { ErrorState } from "../shared/ErrorState";
 import { useClientPagination } from "../shared/tableHooks";
 import { AccountRecoveryActions } from "./AccountRecoveryActions";
 import { BanUserDialog } from "./BanUserDialog";
+import { useRoleChange } from "./useRoleChange";
 
 interface AdminUser {
   id: string;
@@ -77,11 +78,20 @@ function ProfileTab({
   const [banOpen, setBanOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
-  const dirty = name !== user.name || email !== user.email || role !== (user.role ?? "user");
+  const nameChanged = name !== user.name;
+  const roleChanged = role !== (user.role ?? "user");
 
-  const updateUser = useAccountAction(user.id);
+  const roleChange = useRoleChange(user);
+  // The name is saved first: confirming a role change leaves this page to sign in.
+  const updateUser = useAccountAction(user.id, {
+    onSuccess: () => {
+      if (roleChanged) roleChange.request(role);
+    },
+  });
   const unban = useAccountAction(user.id);
   const deleteUser = useAccountAction(user.id, { onSuccess: () => router.push("/admin/users") });
+  const actionError =
+    updateUser.error || roleChange.error || impersonate.error || unban.error || deleteUser.error;
 
   return (
     <Stack
@@ -91,11 +101,7 @@ function ProfileTab({
         overflowWrap: "anywhere",
       }}
     >
-      {(updateUser.error || impersonate.error || unban.error || deleteUser.error) && (
-        <Alert severity="error">
-          {errorText(updateUser.error || impersonate.error || unban.error || deleteUser.error)}
-        </Alert>
-      )}
+      {actionError && <Alert severity="error">{errorText(actionError)}</Alert>}
       <Stack
         sx={{
           gap: 2,
@@ -124,29 +130,28 @@ function ProfileTab({
             value={role}
             label={t("role")}
             onChange={(e) => setRole(e.target.value)}
-            disabled={isSelf || updateUser.isPending}
+            disabled={isSelf || updateUser.isPending || roleChange.isPending}
           >
             <MenuItem value="user">{t("user")}</MenuItem>
             <MenuItem value="admin">{t("admin")}</MenuItem>
           </Select>
         </FormControl>
-        {dirty && (
+        {(nameChanged || roleChanged) && (
           <Button
             variant="contained"
             size="small"
             sx={{ alignSelf: "flex-start" }}
             onClick={() =>
-              updateUser.mutate(async (client) => {
-                if (name !== user.name) await client.updateName(user.id, name);
-                if (role !== (user.role ?? "user"))
-                  await client.changeRole(user.id, role, user.role ?? "user");
-              })
+              nameChanged
+                ? updateUser.mutate((client) => client.updateName(user.id, name))
+                : roleChange.request(role)
             }
-            disabled={updateUser.isPending}
+            disabled={updateUser.isPending || roleChange.isPending}
           >
             {t("saveChanges")}
           </Button>
         )}
+        {roleChange.confirmation}
       </Stack>
       <Divider />
       <Box>

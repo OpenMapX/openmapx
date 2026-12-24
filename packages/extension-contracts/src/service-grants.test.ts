@@ -48,6 +48,10 @@ describe("service grants", () => {
         privileged: true,
         logging: { driver: "syslog" },
       },
+      consumes: [
+        { type: "osm-pbf", mountAt: "/osm", readOnly: true },
+        { type: "osm-pbf", instance: "europe", mountAt: "/europe" },
+      ],
       requests: {
         hostPaths: [
           { source: "/srv/media", target: "/media", readOnly: true },
@@ -69,6 +73,7 @@ describe("service grants", () => {
       ["host-path:/srv/out:rw", "host"],
       ["logging", "elevated"],
       ["peer-services", "elevated"],
+      ["platform-data:osm-pbf", "elevated"],
       ["platform-service:postgis", "elevated"],
       ["privileged", "host"],
       ["reachable-by-platform", "elevated"],

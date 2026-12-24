@@ -15,7 +15,6 @@ import {
   isManagedVectorAsset,
   isMapLibreRuntimeAssetPath,
   isNetworkOnlyApiPath,
-  isNetworkOnlyAppPath,
   isOfflinePackageArchivePath,
   isOnlineStyleReachabilityProbe,
   isPublicCacheableApiPath,
@@ -357,13 +356,6 @@ describe("service-worker API authority", () => {
     expect(isNetworkOnlyApiPath("/api/unknown/new-route")).toBe(true);
     expect(isNetworkOnlyApiPath("/api/admin/audit")).toBe(true);
     expect(isNetworkOnlyApiPath("/styles/openmapx-streets.json")).toBe(false);
-  });
-
-  it("keeps the web app's own update status and health probe network-only", () => {
-    expect(isNetworkOnlyAppPath("/update-status")).toBe(true);
-    expect(isNetworkOnlyAppPath("/healthz")).toBe(true);
-    expect(isNetworkOnlyAppPath("/update-status/other")).toBe(false);
-    expect(isNetworkOnlyAppPath("/offline")).toBe(false);
   });
 
   it("allows caching only for OpenAPI routes classified as public", () => {

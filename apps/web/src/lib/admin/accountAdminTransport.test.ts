@@ -59,7 +59,6 @@ it("uses the actual generated create transport with the selected invitation valu
       name: "Subject",
       email: "subject@example.test",
       password: "synthetic-password",
-      role: "user",
       sendInvitation: false,
     },
     "test-idempotency-key-0002",

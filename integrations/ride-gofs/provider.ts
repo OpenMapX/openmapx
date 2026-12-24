@@ -9,6 +9,7 @@ import type {
   RideQuote,
   RideQuoteRequest,
 } from "@openmapx/integration-framework";
+import { cssHexColor } from "@openmapx/mobility-core/hex-color";
 import {
   type GofsBookingDetail,
   type GofsBookingRule,
@@ -54,18 +55,6 @@ export function wallClockToEpochSeconds(
 }
 
 /**
- * GOFS brand colours are hex with no leading `#` in the live Freebee feed
- * ("042553"), and with one in the prose reference. Normalise so the UI can
- * drop the value straight into a CSS colour.
- */
-function toCssColor(value: string | undefined): string | undefined {
-  if (!value) return undefined;
-  const trimmed = value.trim();
-  if (!trimmed) return undefined;
-  return trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
-}
-
-/**
  * The largest capacity and the best accessibility among the vehicle types a
  * rule allows: a brand is bookable if *any* of its vehicles fits, so taking the
  * maximum is what a rider needs to know.
@@ -95,8 +84,10 @@ function toProduct(
     name: brand.brand_name,
     seats: vehicles.seats,
     wheelchairAccessible: vehicles.wheelchairAccessible,
-    color: toCssColor(brand.brand_color),
-    textColor: toCssColor(brand.brand_text_color),
+    // Hex without a leading `#` in the live Freebee feed ("042553"), and with
+    // one in the prose reference.
+    color: cssHexColor(brand.brand_color),
+    textColor: cssHexColor(brand.brand_text_color),
   };
 }
 

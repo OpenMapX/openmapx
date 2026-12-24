@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { getBrandByQid, suggestBrands, warmBrandIndex } from "@openmapx/brands";
 import {
+  type BoundingBox,
   type BrandKind,
   type BrandSummary,
   bboxCacheKey,
@@ -19,6 +20,7 @@ import { currentOpeningHoursInfo } from "@openmapx/core/server";
 import {
   contributorsForField,
   type HostIntegrationContext,
+  normalizeViewportBoundingBox,
   type RouteHandler,
   scalarQueries,
   snapshotContributors,
@@ -48,6 +50,18 @@ function sendOverpassFailure(reply: Parameters<RouteHandler>[1], err: unknown): 
     return true;
   }
   return false;
+}
+
+/**
+ * The viewport of a search as one ordered box; null when an edge is missing or
+ * the box is empty. A map copy or an antimeridian crossing reaches the
+ * providers as valid coordinates, never as a box that spans the globe.
+ */
+function searchArea(edges: Partial<Record<keyof BoundingBox, unknown>>): BoundingBox | null {
+  const viewport = normalizeViewportBoundingBox(edges);
+  if (!viewport) return null;
+  const [west, south, east, north] = viewport;
+  return { south, west, north, east };
 }
 
 /** Re-evaluate the final fused schedule after reading the stable-result cache. */
@@ -108,27 +122,12 @@ export function setup(ctx: HostIntegrationContext): void {
   });
 
   ctx.registerRoute("GET", "/search", async (req, reply) => {
-    const {
-      category,
-      south = "",
-      west = "",
-      north = "",
-      east = "",
-      lang,
-    } = scalarQueries(req.query);
+    const { category, lang, ...edges } = scalarQueries(req.query);
 
-    const bbox = {
-      south: Number.parseFloat(south),
-      west: Number.parseFloat(west),
-      north: Number.parseFloat(north),
-      east: Number.parseFloat(east),
-    };
-
-    for (const [key, val] of Object.entries(bbox)) {
-      if (!Number.isFinite(val)) {
-        reply.status(400).send({ error: `Invalid bbox parameter: ${key}` });
-        return;
-      }
+    const bbox = searchArea(edges);
+    if (!bbox) {
+      reply.status(400).send({ error: "Invalid bbox coordinates" });
+      return;
     }
 
     const cacheKey = `category:${category}:${lang ?? "en"}:${bboxCacheKey(bbox)}:${providerOrderKey()}`;
@@ -155,24 +154,17 @@ export function setup(ctx: HostIntegrationContext): void {
   });
 
   ctx.registerRoute("GET", "/text", async (req, reply) => {
-    const { q, south = "", west = "", north = "", east = "", lang } = scalarQueries(req.query);
+    const { q, lang, ...edges } = scalarQueries(req.query);
 
     if (!q || q.trim().length < 2) {
       reply.send({ results: [], partial: false, truncated: false, total: 0 });
       return;
     }
 
-    const bbox = {
-      south: Number.parseFloat(south),
-      west: Number.parseFloat(west),
-      north: Number.parseFloat(north),
-      east: Number.parseFloat(east),
-    };
-    for (const [key, val] of Object.entries(bbox)) {
-      if (!Number.isFinite(val)) {
-        reply.status(400).send({ error: `Invalid bbox parameter: ${key}` });
-        return;
-      }
+    const bbox = searchArea(edges);
+    if (!bbox) {
+      reply.status(400).send({ error: "Invalid bbox coordinates" });
+      return;
     }
 
     const cacheKey = `text:${q.trim().toLowerCase()}:${lang ?? "en"}:${bboxCacheKey(bbox)}:${providerOrderKey()}`;
@@ -199,15 +191,10 @@ export function setup(ctx: HostIntegrationContext): void {
   });
 
   ctx.registerRoute("GET", "/filtered", async (req, reply) => {
-    const { category, tags, south, west, north, east, lang } = scalarQueries(req.query) as {
-      category?: string;
-      tags?: string;
-      south?: string;
-      west?: string;
-      north?: string;
-      east?: string;
-      lang?: string;
-    };
+    const { category, tags, lang, ...edges } = scalarQueries(req.query) as Record<
+      string,
+      string | undefined
+    >;
 
     if (!category) {
       reply.status(400).send({ error: "Missing category parameter" });
@@ -236,17 +223,10 @@ export function setup(ctx: HostIntegrationContext): void {
       attributes = parsed as Record<string, string>;
     }
 
-    const bbox = {
-      south: Number.parseFloat(south ?? ""),
-      west: Number.parseFloat(west ?? ""),
-      north: Number.parseFloat(north ?? ""),
-      east: Number.parseFloat(east ?? ""),
-    };
-    for (const [key, val] of Object.entries(bbox)) {
-      if (!Number.isFinite(val)) {
-        reply.status(400).send({ error: `Invalid bbox parameter: ${key}` });
-        return;
-      }
+    const bbox = searchArea(edges);
+    if (!bbox) {
+      reply.status(400).send({ error: "Invalid bbox coordinates" });
+      return;
     }
 
     const sortedTagKey = Object.keys(attributes)
@@ -442,18 +422,8 @@ export function setup(ctx: HostIntegrationContext): void {
     reply.send(result);
   });
 
-  ctx.registerRoute("POST", "/filter", async (req, reply) => {
-    const body = req.body as
-      | {
-          filter?: unknown;
-          south?: number | string;
-          north?: number | string;
-          west?: number | string;
-          east?: number | string;
-          lang?: string;
-        }
-      | null
-      | undefined;
+  const filterSearch: RouteHandler = async (req, reply) => {
+    const body = req.body as Record<string, unknown> | null | undefined;
 
     const v = validateOverpassFilter(body?.filter);
     if (!v.ok) {
@@ -461,17 +431,10 @@ export function setup(ctx: HostIntegrationContext): void {
       return;
     }
 
-    const bbox = {
-      south: Number(body?.south),
-      west: Number(body?.west),
-      north: Number(body?.north),
-      east: Number(body?.east),
-    };
-    for (const [key, val] of Object.entries(bbox)) {
-      if (!Number.isFinite(val)) {
-        reply.status(400).send({ error: `Invalid bbox parameter: ${key}` });
-        return;
-      }
+    const bbox = searchArea(body ?? {});
+    if (!bbox) {
+      reply.status(400).send({ error: "Invalid bbox coordinates" });
+      return;
     }
 
     const lang = typeof body?.lang === "string" ? body.lang : undefined;
@@ -501,5 +464,7 @@ export function setup(ctx: HostIntegrationContext): void {
       }
       throw err;
     }
-  });
+  };
+  // A filter at every limit of `validateOverpassFilter` stays well below this.
+  ctx.registerRoute("POST", "/filter", filterSearch, { bodyLimit: 32 * 1024 });
 }

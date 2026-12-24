@@ -28,6 +28,7 @@ export type GrantKind =
   | "privileged"
   | "logging"
   | "platform-service"
+  | "platform-data"
   | "reachable-by-platform"
   | "peer-services"
   | "database-role";
@@ -130,6 +131,16 @@ function grantsOf(manifest: ServiceManifest): Grant[] {
       id: `platform-service:${service}`,
       kind: "platform-service",
       subject: service,
+      risk: "elevated",
+    });
+  }
+  // Only a built-in service produces data, so whatever a community service
+  // consumes is the platform's.
+  for (const consumed of manifest.consumes ?? []) {
+    grants.push({
+      id: `platform-data:${consumed.type}`,
+      kind: "platform-data",
+      subject: consumed.type,
       risk: "elevated",
     });
   }

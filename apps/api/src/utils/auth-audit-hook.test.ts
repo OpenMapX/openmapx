@@ -9,7 +9,7 @@ const write = vi.mocked(writeAuditLog);
 
 function makeCtx(overrides: Partial<AdminAuditCtx>): AdminAuditCtx {
   return {
-    path: "/admin/set-role",
+    path: "/admin/unban-user",
     body: {},
     request: undefined,
     context: { returned: {}, session: { user: { id: "admin-1" } } },
@@ -22,11 +22,11 @@ afterEach(() => {
 });
 
 describe("handleAdminAuditEvent", () => {
-  it("audits a state-changing set-role operation", async () => {
+  it("audits a state-changing operation", async () => {
     await handleAdminAuditEvent(
       makeCtx({
-        path: "/admin/set-role",
-        body: { userId: "u-2", role: "admin" },
+        path: "/admin/revoke-user-sessions",
+        body: { userId: "u-2" },
         context: { returned: {}, session: { user: { id: "admin-1" } } },
       }),
     );
@@ -35,8 +35,8 @@ describe("handleAdminAuditEvent", () => {
       expect.objectContaining({
         actorId: "admin-1",
         targetId: "u-2",
-        action: "user.role.change",
-        details: { role: "admin" },
+        action: "user.session.revoke_all",
+        details: null,
       }),
     );
   });
@@ -51,6 +51,58 @@ describe("handleAdminAuditEvent", () => {
       makeCtx({ path: "/admin/ban-user", context: { returned: new Error("boom"), session: null } }),
     );
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it("records which OAuth client changed and where it sends sign-ins", async () => {
+    const redirectUris = ["https://timeline.example.test/callback"];
+    const client = { client_name: "Timeline", redirect_uris: redirectUris };
+    await handleAdminAuditEvent(
+      makeCtx({
+        path: "/oauth2/create-client",
+        body: client,
+        context: {
+          returned: { ...client, client_id: "client-1", client_secret: "issued-once" },
+          session: { user: { id: "admin-1" } },
+        },
+      }),
+    );
+    await handleAdminAuditEvent(
+      makeCtx({
+        path: "/oauth2/update-client",
+        body: { client_id: "client-1", update: { redirect_uris: redirectUris } },
+      }),
+    );
+    await handleAdminAuditEvent(
+      makeCtx({
+        path: "/oauth2/client/rotate-secret",
+        body: { client_id: "client-1" },
+        context: {
+          returned: { client_id: "client-1", client_secret: "issued-once" },
+          session: { user: { id: "admin-1" } },
+        },
+      }),
+    );
+    await handleAdminAuditEvent(
+      makeCtx({
+        path: "/oauth2/delete-client",
+        body: { client_id: "client-1" },
+        context: { returned: undefined, session: { user: { id: "admin-1" } } },
+      }),
+    );
+    const entry = { actorId: "admin-1", targetId: "client-1", request: undefined };
+    const recipients = [
+      { host: "timeline.example.test", digest: expect.stringMatching(/^[a-f0-9]{32}$/) },
+    ];
+    expect(write.mock.calls.map(([call]) => call)).toEqual([
+      {
+        ...entry,
+        action: "oauth_client.create",
+        details: { name: "Timeline", redirectUris: recipients },
+      },
+      { ...entry, action: "oauth_client.update", details: { redirectUris: recipients } },
+      { ...entry, action: "oauth_client.secret.rotate", details: null },
+      { ...entry, action: "oauth_client.delete", details: null },
+    ]);
   });
 
   it("records ban reason and expiry details", async () => {

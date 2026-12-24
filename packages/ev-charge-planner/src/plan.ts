@@ -50,6 +50,9 @@ const NETWORK_PREFERENCE_BONUS_SEC = 10 * 60; // worth ~10 min detour to use my 
 const NETWORK_AVOID_PENALTY_SEC = 10 * 60; // symmetric de-prioritisation
 const VALUE_OF_TIME_PER_HOUR = 20; // currency units/hour (money↔time conversion)
 const MAX_COST_PENALTY_SEC = 6 * 60; // cap: price is a tiebreaker, below the occupancy and network caps
+const MAX_ROUTED_SITES = 100; // sites per stop whose road distances are requested
+const STRAIGHT_LINE_KMH = 80; // speed assumed when choosing those sites
+const MAX_FULL_CHARGE_SEC = 7 * 24 * 3600; // a site slower than this is no charging stop
 
 type Day = NonNullable<EnergyTariffRestrictions["days"]>[number];
 type TariffElement = EnergyTariff["elements"][number];
@@ -194,6 +197,17 @@ function powerCaps(pick: EvsePick, vehicle: PlanInput["vehicle"]) {
   const vehicleMaxKw =
     currentOf(pick.connector, pick.standard) === "dc" ? vehicle.maxDcKw : vehicle.maxAcKw;
   return { chargerPowerKw: pick.powerKw, vehicleMaxKw };
+}
+
+/**
+ * Whether a full charge ends within `MAX_FULL_CHARGE_SEC`. A vehicle or a
+ * source can state a power so low that a charge lasts years, and its price is
+ * worked out for every day it lasts.
+ */
+function chargesInTime(pick: EvsePick, vehicle: PlanInput["vehicle"]): boolean {
+  const { batteryKwh, vehicleTaperSocPct: taperSocPct } = vehicle;
+  const full = { fromSocKwh: 0, toSocKwh: batteryKwh, batteryKwh, taperSocPct };
+  return chargeSecondsFor({ ...full, ...powerCaps(pick, vehicle) }) <= MAX_FULL_CHARGE_SEC;
 }
 
 /** The station's wall clock at an instant: the site's own zone, else the zone at its location. */
@@ -592,6 +606,107 @@ function reachOffset(
   return last;
 }
 
+/** A charging site and the charge point the vehicle would use there. */
+interface Candidate {
+  s: ChargingSite;
+  pick: EvsePick;
+}
+
+/** The way from the route to a site, and from the site on to the destination. */
+interface DetourLegs {
+  approach: MatrixCell;
+  onward: MatrixCell;
+}
+
+interface RankedSite {
+  candidate: Candidate;
+  approach: MatrixCell;
+  reachKwh: number;
+  score: number;
+}
+
+/**
+ * The sites the vehicle can reach, best first. A site's score is its detour
+ * and charging time in seconds plus the soft factors: occupancy, network
+ * preference and price. The price penalty is relative to the cheapest site
+ * priced in the same currency, so all sites are costed before any is scored.
+ */
+function rankSites(
+  candidates: readonly Candidate[],
+  legs: (i: number) => DetourLegs | null,
+  at: {
+    input: PlanInput;
+    socAtDivert: number;
+    arrivalAt: (site: ChargingSite, approachSeconds: number) => LocalArrival;
+    /** Seconds from now until the vehicle leaves the route. */
+    secondsFromNow: number;
+  },
+): RankedSite[] {
+  const { input } = at;
+  const { vehicle } = input;
+  const costWeight = input.costWeight ?? 1;
+  const toSoc = Math.min(input.socTargetKwh, vehicle.batteryKwh);
+  const reachable = candidates.flatMap((candidate, i) => {
+    const detour = legs(i);
+    if (!detour) return [];
+    const { approach, onward } = detour;
+    const reachKwh = at.socAtDivert - (approach.km * vehicle.baseWhPerKm * DETOUR_UPLIFT) / 1000;
+    if (reachKwh < 0) return []; // can't reach this charger
+    const { s, pick } = candidate;
+    const caps = powerCaps(pick, vehicle);
+    const approxCharge = chargeSecondsFor({
+      fromSocKwh: reachKwh,
+      toSocKwh: toSoc,
+      batteryKwh: vehicle.batteryKwh,
+      ...caps,
+      taperSocPct: vehicle.vehicleTaperSocPct,
+    });
+    const cost =
+      costWeight > 0
+        ? estimateSessionCost(s, pick, {
+            powerKw: Math.min(caps.chargerPowerKw, caps.vehicleMaxKw),
+            arrivalLocal: at.arrivalAt(s, approach.seconds),
+            addedKwh: Math.max(0, toSoc - reachKwh),
+            chargeSeconds: approxCharge,
+          })
+        : null;
+    const seconds = approach.seconds + onward.seconds + approxCharge;
+    return [{ candidate, approach, reachKwh, cost, seconds }];
+  });
+
+  const cheapest = new Map<string, number>();
+  for (const { cost } of reachable) {
+    if (!cost) continue;
+    cheapest.set(
+      cost.currency,
+      Math.min(cost.amount, cheapest.get(cost.currency) ?? Number.POSITIVE_INFINITY),
+    );
+  }
+  const costPenaltySec = (cost: SessionCost | null) => {
+    if (!cost) return 0;
+    const above = cost.amount - (cheapest.get(cost.currency) ?? cost.amount);
+    return Math.min(above * (3600 / VALUE_OF_TIME_PER_HOUR) * costWeight, MAX_COST_PENALTY_SEC);
+  };
+  const networkBiasSec = (site: ChargingSite) => {
+    const operator = normalizeOperator(site.operator?.name);
+    if (matchesAnyOperator(operator, input.preferredNetworkKeys))
+      return -NETWORK_PREFERENCE_BONUS_SEC;
+    return matchesAnyOperator(operator, input.avoidedNetworkKeys) ? NETWORK_AVOID_PENALTY_SEC : 0;
+  };
+  return reachable
+    .map(({ candidate, approach, reachKwh, cost, seconds }) => ({
+      candidate,
+      approach,
+      reachKwh,
+      score:
+        seconds +
+        availabilityPenaltySec(candidate.s, at.secondsFromNow + approach.seconds) +
+        networkBiasSec(candidate.s) +
+        costPenaltySec(cost),
+    }))
+    .sort((a, b) => a.score - b.score);
+}
+
 export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<ChargePlan> {
   const { route, vehicle } = input;
   const stops: PlannedStop[] = [];
@@ -673,7 +788,7 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
 
     const connCompatible = candidates
       .map((s) => ({ s, pick: pickEvse(s, vehicle) }))
-      .filter((x): x is { s: ChargingSite; pick: EvsePick } => x.pick !== null);
+      .filter((x): x is Candidate => x.pick !== null && chargesInTime(x.pick, vehicle));
     if (connCompatible.length === 0) {
       warnings.push({ kind: "unreachable", afterStopIndex: stops.length - 1 });
       break;
@@ -692,110 +807,50 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
       break;
     }
 
-    const sources: LngLat[] = [divertPoint, ...compatible.map((c) => c.s.coordinates)];
-    const targets: LngLat[] = [...compatible.map((c) => c.s.coordinates), onwardTarget];
-    let matrix: (MatrixCell | null)[][];
+    const rank = (sites: Candidate[], legs: (i: number) => DetourLegs | null) =>
+      rankSites(sites, legs, {
+        input,
+        socAtDivert,
+        arrivalAt,
+        secondsFromNow: startsInSec + etaBaseSec,
+      });
+    let routed = compatible;
+    if (compatible.length > MAX_ROUTED_SITES) {
+      const straightLine = (from: LngLat, to: LngLat): MatrixCell => {
+        const km = haversineM(from, to) / 1000;
+        return { km, seconds: (km / STRAIGHT_LINE_KMH) * 3600 };
+      };
+      routed = rank(compatible, (i) => {
+        const { coordinates } = itemAt(compatible, i, "charging site").s;
+        return {
+          approach: straightLine(divertPoint, coordinates),
+          onward: straightLine(coordinates, onwardTarget),
+        };
+      })
+        .slice(0, MAX_ROUTED_SITES)
+        .map((ranked) => ranked.candidate);
+    }
+
+    // Only the ways to and from each site matter, never those between sites.
+    const siteCoordinates = routed.map((c) => c.s.coordinates);
+    let approach: (MatrixCell | null)[][];
+    let onward: (MatrixCell | null)[][];
     try {
-      matrix = await cb.requestMatrix(sources, targets);
+      [approach, onward] = await Promise.all([
+        cb.requestMatrix([divertPoint], siteCoordinates),
+        cb.requestMatrix(siteCoordinates, [onwardTarget]),
+      ]);
     } catch {
       warnings.push({ kind: "unreachable", afterStopIndex: stops.length - 1 });
       break;
     }
 
-    // Two-pass ranking. Pass 1 evaluates each reachable candidate (incl. an
-    // estimated session cost). Pass 2 adds the soft factors — the price
-    // penalty is relative to the cheapest COMPARABLE candidate, so it needs the
-    // whole set from pass 1 first.
-    const costWeight = input.costWeight ?? 1;
-    interface Scored {
-      i: number;
-      candidate: { s: ChargingSite; pick: EvsePick };
-      toSeconds: number;
-      detourSec: number;
-      reachKwh: number;
-      approxCharge: number;
-      cost: SessionCost | null;
-    }
-    const scored: Scored[] = [];
-    for (const [i, candidate] of compatible.entries()) {
-      const toCand = matrix[0]?.[i]; // divertPoint -> candidate i
-      const fromCand = matrix[i + 1]?.[compatible.length]; // candidate i -> onwardTarget
-      if (!toCand || !fromCand) continue;
-      const divertEnergy = (toCand.km * vehicle.baseWhPerKm * DETOUR_UPLIFT) / 1000;
-      const reachKwh = socAtDivert - divertEnergy;
-      if (reachKwh < 0) continue; // can't reach this charger
-      const { s, pick } = candidate;
-      const caps = powerCaps(pick, vehicle);
-      const toSoc = Math.min(input.socTargetKwh, vehicle.batteryKwh);
-      const approxCharge = chargeSecondsFor({
-        fromSocKwh: Math.max(0, reachKwh),
-        toSocKwh: toSoc,
-        batteryKwh: vehicle.batteryKwh,
-        ...caps,
-        taperSocPct: vehicle.vehicleTaperSocPct,
-      });
-      const cost =
-        costWeight > 0
-          ? estimateSessionCost(s, pick, {
-              powerKw: Math.min(caps.chargerPowerKw, caps.vehicleMaxKw),
-              arrivalLocal: arrivalAt(s, toCand.seconds),
-              addedKwh: Math.max(0, toSoc - Math.max(0, reachKwh)),
-              chargeSeconds: approxCharge,
-            })
-          : null;
-      scored.push({
-        i,
-        candidate,
-        toSeconds: toCand.seconds,
-        detourSec: toCand.seconds + fromCand.seconds,
-        reachKwh,
-        approxCharge,
-        cost,
-      });
-    }
-    if (scored.length === 0) {
-      warnings.push({ kind: "unreachable", afterStopIndex: stops.length - 1 });
-      break;
-    }
-    // Cheapest comparable session cost per currency, for the relative price nudge.
-    const minCostByCcy = new Map<string, number>();
-    for (const s of scored) {
-      if (!s.cost) continue;
-      const cur = minCostByCcy.get(s.cost.currency);
-      if (cur === undefined || s.cost.amount < cur)
-        minCostByCcy.set(s.cost.currency, s.cost.amount);
-    }
-    let best: {
-      idx: number;
-      candidate: Scored["candidate"];
-      score: number;
-      reachKwh: number;
-      toSeconds: number;
-    } | null = null;
-    for (const s of scored) {
-      const cand = s.candidate;
-      const availPenalty = availabilityPenaltySec(cand.s, startsInSec + etaBaseSec + s.toSeconds);
-      const opKey = normalizeOperator(cand.s.operator?.name);
-      const networkBias = matchesAnyOperator(opKey, input.preferredNetworkKeys)
-        ? -NETWORK_PREFERENCE_BONUS_SEC
-        : matchesAnyOperator(opKey, input.avoidedNetworkKeys)
-          ? NETWORK_AVOID_PENALTY_SEC
-          : 0;
-      let costPenalty = 0;
-      if (s.cost && costWeight > 0) {
-        const minCost = minCostByCcy.get(s.cost.currency); // same-currency cheapest
-        if (minCost !== undefined) {
-          const secPerUnit = (3600 / VALUE_OF_TIME_PER_HOUR) * costWeight;
-          costPenalty = Math.min((s.cost.amount - minCost) * secPerUnit, MAX_COST_PENALTY_SEC);
-        }
-      }
-      const score = s.detourSec + s.approxCharge + availPenalty + networkBias + costPenalty;
-      if (!best || score < best.score)
-        best = { idx: s.i, candidate: cand, score, reachKwh: s.reachKwh, toSeconds: s.toSeconds };
-    }
-
+    const [best] = rank(routed, (i) => {
+      const toSite = approach[0]?.[i];
+      const fromSite = onward[i]?.[0];
+      return toSite && fromSite ? { approach: toSite, onward: fromSite } : null;
+    });
     if (!best) {
-      // every scored candidate is reachable, but keep the type honest + safe
       warnings.push({ kind: "unreachable", afterStopIndex: stops.length - 1 });
       break;
     }
@@ -831,16 +886,13 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
     const estimatedCost =
       estimateSessionCost(chosen.s, chosen.pick, {
         powerKw: Math.min(caps.chargerPowerKw, caps.vehicleMaxKw),
-        arrivalLocal: arrivalAt(chosen.s, best.toSeconds),
+        arrivalLocal: arrivalAt(chosen.s, best.approach.seconds),
         addedKwh,
         chargeSeconds,
       }) ?? undefined;
     // The approach cell supplies arrival SOC and arrival time. Earlier selected
     // approaches also affect the later tariff's wall-clock arrival time.
-    matrixContributors = snapshotContributors(
-      matrixContributors,
-      matrix[0]?.[best.idx]?.contributors ?? [],
-    );
+    matrixContributors = snapshotContributors(matrixContributors, best.approach.contributors ?? []);
     stops.push({
       matrixContributors: snapshotContributors(matrixContributors),
       site: chosen.s,
@@ -857,7 +909,7 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
     });
     soc = departKwh;
     startIdx = divertIdx;
-    elapsedSec = etaBaseSec + best.toSeconds + chargeSeconds; // arrival at charger + time spent charging
+    elapsedSec = etaBaseSec + best.approach.seconds + chargeSeconds; // arrival at charger + time spent charging
   }
 
   if (

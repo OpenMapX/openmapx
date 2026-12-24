@@ -178,13 +178,15 @@ it.each(["create", "update"])(
   },
 );
 it("consumes a full garage of maximum-size normalized EV records within the default SDK budget", async () => {
+  // As many digits as an accepted figure can take.
+  const longest = 99.99999999999999;
   const ev = {
-    batteryKwh: Number.MAX_VALUE,
-    baseWhPerKm: Number.MAX_VALUE,
-    massTonnes: Number.MAX_VALUE,
-    maxDcKw: Number.MAX_VALUE,
-    maxAcKw: Number.MAX_VALUE,
-    vehicleTaperSocPct: Number.MAX_VALUE,
+    batteryKwh: longest,
+    baseWhPerKm: longest,
+    massTonnes: longest,
+    maxDcKw: longest,
+    maxAcKw: longest,
+    vehicleTaperSocPct: longest,
     connectors: [...CONNECTOR_STANDARDS],
   };
   const normalized = normalizeVehicleDraft({
