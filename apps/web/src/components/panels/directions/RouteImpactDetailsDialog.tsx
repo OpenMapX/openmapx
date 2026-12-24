@@ -248,6 +248,7 @@ export function RouteImpactDetailsDialog({
                           dist: formatMeasurementDistance(
                             impact.comparison.reason.distanceMeters,
                             units,
+                            locale,
                           ),
                         })
                       : impact.comparison.reason.kind === "less_climbing"

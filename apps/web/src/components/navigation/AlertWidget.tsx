@@ -66,7 +66,7 @@ export function AlertWidget({ alert }: { alert: ActiveAlert }) {
       ? `+${formatDuration(incident.delaySeconds, locale)}`
       : null;
   const label = delayText ? `${baseLabel} · ${delayText}` : baseLabel;
-  const distanceText = formatMeasurementDistance(alert.distanceMeters, units);
+  const distanceText = formatMeasurementDistance(alert.distanceMeters, units, locale);
   const announceText = incident ? formatIncidentAnnouncement(incident, distanceText, t) : label;
 
   useEffect(() => {

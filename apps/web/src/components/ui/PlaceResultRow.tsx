@@ -275,7 +275,7 @@ export function PlaceResultRow({
               >
                 {distanceMetres !== null && (
                   <Typography variant="caption" sx={{ color: "text.secondary", fontWeight: 600 }}>
-                    {formatMeasurementDistance(distanceMetres, units)}
+                    {formatMeasurementDistance(distanceMetres, units, locale)}
                   </Typography>
                 )}
                 {attributes.map((attribute) => (

@@ -289,7 +289,7 @@ export function RidePanel({ route }: { route?: RideQuoteRequest["route"] }) {
       {route && (
         <Typography variant="caption" sx={{ color: BRAND, fontWeight: 600 }}>
           {t("rideTripSummary", {
-            distance: formatOverviewDistance(route.distanceMeters, units),
+            distance: formatOverviewDistance(route.distanceMeters, units, locale),
             duration: formatDuration(route.durationSeconds, locale),
           })}
         </Typography>

@@ -95,6 +95,7 @@ import {
 } from "@/integration-api/runtime/useIntegrationStorage";
 import { useIntegrationTranslations } from "@/integration-api/runtime/useIntegrationTranslations";
 import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
+import { appLocale } from "@/lib/appLocale";
 import { createInstalledOverlayStore } from "./installedOverlayStores";
 import { usePanel } from "./integrationPanels";
 import { registerInstalledMapClickMode } from "./mapClickModeScope";
@@ -159,8 +160,9 @@ export const webSdkHost = Object.freeze({
   useDateTimeFormat,
   formatDuration,
   formatRelativeTime,
-  formatArea,
-  formatMeasurementDistance,
+  formatArea: (squareMetres, system = "metric") => formatArea(squareMetres, system, appLocale()),
+  formatMeasurementDistance: (metres, system = "metric") =>
+    formatMeasurementDistance(metres, system, appLocale()),
   localizedTextFor,
   useUnits,
 

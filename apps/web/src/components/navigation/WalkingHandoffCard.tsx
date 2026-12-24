@@ -58,7 +58,8 @@ export function WalkingHandoffCard({ route, isLoading, onStartWalking, disabled 
           {t("walkToDestination")}
         </Typography>
         <Typography variant="caption" sx={{ color: "text.secondary" }}>
-          {formatDuration(route.duration, locale)} · {formatOverviewDistance(route.distance, units)}
+          {formatDuration(route.duration, locale)} ·{" "}
+          {formatOverviewDistance(route.distance, units, locale)}
         </Typography>
       </Box>
       <Button

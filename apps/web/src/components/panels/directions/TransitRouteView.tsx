@@ -339,7 +339,9 @@ export function TransitItineraryCard({
   if (itinerary.transfers > 0) metaBits.push(t("transfers", { count: itinerary.transfers }));
   if (itinerary.walkDistance > 0) {
     metaBits.push(
-      t("walkDistance", { distance: formatOverviewDistance(itinerary.walkDistance, units) }),
+      t("walkDistance", {
+        distance: formatOverviewDistance(itinerary.walkDistance, units, locale),
+      }),
     );
   }
 

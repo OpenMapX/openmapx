@@ -9,7 +9,7 @@ import {
   type ManeuverSign,
   signHeadline,
 } from "@openmapx/core";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { bannerInstruction, emphasizeRoadNames } from "@/lib/navigation/emphasizeRoadNames";
 import { type Maneuver, maneuverIconFor } from "@/lib/navigation/maneuverIcon";
 import { LaneGuidance } from "./LaneGuidance";
@@ -89,6 +89,7 @@ export function ManeuverBanner({
   roadNames,
 }: ManeuverBannerProps) {
   const t = useTranslations("navigation");
+  const locale = useLocale();
   const Icon = maneuverIconFor(maneuver).component;
   const NextIcon = nextInstruction ? maneuverIconFor(nextManeuver).component : null;
   const hasLanes = !!lanes && lanes.length > 0;
@@ -154,9 +155,11 @@ export function ManeuverBanner({
           <Icon sx={{ fontSize: 44 }} />
           <Typography
             sx={{ fontSize: 18, fontWeight: 600, lineHeight: 1.2, whiteSpace: "nowrap" }}
-            aria-label={t("in", { distance: formatMeasurementDistance(distanceToManeuver, units) })}
+            aria-label={t("in", {
+              distance: formatMeasurementDistance(distanceToManeuver, units, locale),
+            })}
           >
-            {formatMeasurementDistance(distanceToManeuver, units)}
+            {formatMeasurementDistance(distanceToManeuver, units, locale)}
           </Typography>
         </Box>
       }

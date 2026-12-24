@@ -5,6 +5,7 @@ import {
   parseLicensing,
 } from "@openmapx/mobility-core/licensing";
 import type { PopupCardRow, PopupCardSpec } from "@openmapx/web-sdk";
+import { appLocale } from "@/lib/appLocale";
 
 export type { PopupCardRow, PopupCardSpec };
 
@@ -56,11 +57,11 @@ function formatValue(raw: unknown, format?: PopupCardRow["format"]): string {
   if (raw == null || typeof raw === "object") return "";
   if (format === "number") {
     const n = Number(raw);
-    return Number.isFinite(n) ? n.toLocaleString() : String(raw);
+    return Number.isFinite(n) ? n.toLocaleString(appLocale()) : String(raw);
   }
   if (format === "date") {
     const d = new Date(String(raw));
-    return Number.isNaN(d.getTime()) ? String(raw) : d.toLocaleDateString();
+    return Number.isNaN(d.getTime()) ? String(raw) : d.toLocaleDateString(appLocale());
   }
   if (format === "label") return humanize(String(raw));
   return String(raw);
