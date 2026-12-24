@@ -122,7 +122,7 @@ describe("FasterRouteBanner", () => {
     renderBanner();
     const banner = screen.getByTestId("faster-route-banner");
     expect(banner.textContent).toContain("12 min");
-    expect(banner.textContent).toContain("A61");
+    expect(banner.textContent).toMatch(/min[^·]*via A61 ·/);
     act(() => {
       screen.getByTestId("faster-route-accept").click();
     });

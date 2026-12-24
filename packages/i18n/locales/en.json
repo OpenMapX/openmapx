@@ -34,7 +34,6 @@
     "rerouting": "Rerouting…",
     "fasterRouteTitle": "Faster route",
     "fasterRouteSaving": "saves {saving}",
-    "fasterRouteVia": "via {road}",
     "fasterRouteAccept": "Switch",
     "fasterRouteDismiss": "Keep current",
     "fasterRouteCountdown": "Switching in {seconds}s",
