@@ -37,6 +37,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import Dialog from "@/components/ui/Dialog";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import type { ImportPlace } from "@/lib/savedPlacesImport/types";
 import { waitForRetry } from "@/lib/savedPlacesImport/waitForRetry";
 import { type SavedWriteError, savedWriteError } from "@/lib/savedWriteError";
@@ -218,7 +219,8 @@ export function ImportPlacesDialog({
   return (
     <Dialog
       open
-      onClose={phase === "importing" ? undefined : phase === "done" ? finish : onClose}
+      onClose={phase === "done" ? finish : onClose}
+      busy={phase === "importing"}
       fullScreen={fullScreen}
       fullWidth
       maxWidth="sm"
@@ -281,7 +283,7 @@ export function ImportPlacesDialog({
               return (
                 <Box
                   key={list.id}
-                  sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 2, mb: 2 }}
+                  sx={{ border: 1, borderColor: "divider", borderRadius: RADIUS.card, p: 2, mb: 2 }}
                 >
                   <FormControlLabel
                     control={

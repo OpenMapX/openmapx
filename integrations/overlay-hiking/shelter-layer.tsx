@@ -1,6 +1,6 @@
 "use client";
 
-import { escapeHtml, useDebouncedCallback } from "@openmapx/core";
+import { useDebouncedCallback } from "@openmapx/core";
 import { readCapturedContributors } from "@openmapx/integration-framework";
 import * as maplibregl from "maplibre-gl";
 import { useTranslations } from "next-intl";
@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { labelPaint, useDarkMap } from "@/integration-api/map/labelPaint";
 import { useMap } from "@/integration-api/map/MapContext";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
+import { buildPopup } from "@/integration-api/map/popup";
 import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -165,21 +166,15 @@ export function MountainShelterLayer() {
       if (!f) return;
       const props = f.properties as Record<string, string | number>;
       const coords = (f.geometry as { coordinates: number[] }).coordinates as [number, number];
-      const name = escapeHtml(String(props.name || t("unnamedShelter")));
+      const name = String(props.name || t("unnamedShelter"));
       const type = String(props.type || "");
       const typeLabel = shelterLabelsRef.current[type] || type;
       const altitude = props.altitude ? t("elevation", { metres: Number(props.altitude) }) : "";
       const beds = props.capacity ? t("beds", { count: Number(props.capacity) }) : "";
 
-      const details = [typeLabel, altitude, beds]
-        .filter(Boolean)
-        .map((part) => escapeHtml(part))
-        .join(" · ");
+      const details = [typeLabel, altitude, beds].filter(Boolean).join(" · ");
 
-      const html = `<div style="min-width:180px;padding-right:18px">
-        <div style="font-size:14px;font-weight:600;margin-bottom:4px">${name}</div>
-        <div style="font-size:12px;color:var(--omx-overlay-text-secondary);margin-bottom:2px">${details}</div>
-      </div>`;
+      const html = buildPopup({ title: name, subtitle: details });
 
       popup.show(
         new maplibregl.Popup({

@@ -225,7 +225,13 @@ export const PhotoAttribution = memo(function PhotoAttribution({
       <Box
         component="span"
         data-thumbnail-credit-control
-        sx={{ color, display: "inline-flex", alignItems: "center", minHeight: 24, fontSize: 14 }}
+        sx={{
+          color,
+          display: "inline-flex",
+          alignItems: "center",
+          minHeight: 24,
+          typography: "body2",
+        }}
       >
         <AttributionDetails entries={details} label={t("credits")} iconOnly />
       </Box>

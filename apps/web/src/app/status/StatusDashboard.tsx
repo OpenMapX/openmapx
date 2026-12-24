@@ -12,6 +12,7 @@ import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import { useInterval } from "@/hooks/useTimers";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { clientLog } from "@/lib/clientLog";
 
@@ -62,7 +63,7 @@ function deriveCategoryOrder(services: ServiceStatus[]): string[] {
 const STATUS_COLORS: Record<string, string> = {
   up: "success.main",
   down: "error.main",
-  unconfigured: "text.disabled",
+  unconfigured: "text.secondary",
 };
 
 export default function StatusDashboard() {
@@ -130,7 +131,7 @@ export default function StatusDashboard() {
           mb: 1,
         }}
       >
-        <Typography component="h1" sx={{ fontSize: 24, lineHeight: "32px", fontWeight: 700 }}>
+        <Typography component="h1" variant="h5">
           {t("title")}
         </Typography>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
@@ -146,7 +147,7 @@ export default function StatusDashboard() {
             sx={{
               mr: 0,
               color: "text.secondary",
-              "& .MuiFormControlLabel-label": { fontSize: 14 },
+              "& .MuiFormControlLabel-label": { typography: "body2" },
             }}
           />
           <Button variant="outlined" size="small" onClick={fetchStatus} disabled={loading}>
@@ -163,7 +164,7 @@ export default function StatusDashboard() {
             columnGap: 2,
             rowGap: 0.5,
             mb: 3,
-            fontSize: 14,
+            typography: "body2",
           }}
         >
           <Box component="span" sx={{ color: "success.main", fontWeight: 500 }}>
@@ -175,11 +176,11 @@ export default function StatusDashboard() {
             </Box>
           )}
           {unconfiguredCount > 0 && (
-            <Box component="span" sx={{ color: "text.disabled" }}>
+            <Box component="span" sx={{ color: "text.secondary" }}>
               {t("unconfiguredCount", { count: unconfiguredCount })}
             </Box>
           )}
-          <Box component="span" sx={{ color: "text.disabled", ml: "auto" }}>
+          <Box component="span" sx={{ color: "text.secondary", ml: "auto" }}>
             {dates.dateTime(data.timestamp)}
           </Box>
         </Box>
@@ -215,12 +216,12 @@ export default function StatusDashboard() {
           <Box key={category} sx={{ mb: 3 }}>
             <Typography
               component="h2"
+              variant="caption"
               sx={{
                 mb: 1,
-                fontSize: 12,
                 fontWeight: 600,
                 color: "text.secondary",
-                textTransform: "uppercase",
+
                 letterSpacing: "0.05em",
               }}
             >
@@ -231,7 +232,7 @@ export default function StatusDashboard() {
               sx={{ "& > :not(:last-child)": { borderBottom: 1, borderColor: "divider" } }}
             >
               {services.map((s) => {
-                const color = STATUS_COLORS[s.status] ?? "text.disabled";
+                const color = STATUS_COLORS[s.status] ?? "text.secondary";
                 return (
                   <Box
                     key={s.id}
@@ -244,7 +245,7 @@ export default function StatusDashboard() {
                         flexShrink: 0,
                         width: 10,
                         height: 10,
-                        borderRadius: "50%",
+                        borderRadius: RADIUS.full,
                         bgcolor: color,
                       }}
                     />
@@ -252,16 +253,21 @@ export default function StatusDashboard() {
                       <Box
                         sx={{ display: "flex", alignItems: "baseline", flexWrap: "wrap", gap: 1 }}
                       >
-                        <Typography component="span" sx={{ fontSize: 14, fontWeight: 500 }}>
+                        <Typography component="span" variant="body2" sx={{ fontWeight: 500 }}>
                           {s.name}
                         </Typography>
-                        <Typography component="span" sx={{ fontSize: 12, fontWeight: 500, color }}>
+                        <Typography
+                          component="span"
+                          variant="caption"
+                          sx={{ fontWeight: 500, color }}
+                        >
                           {t(`status.${s.status}`)}
                         </Typography>
                         {s.responseTime != null && (
                           <Typography
                             component="span"
-                            sx={{ fontSize: 12, color: "text.disabled" }}
+                            variant="caption"
+                            sx={{ color: "text.secondary" }}
                           >
                             {t("responseTime", { ms: s.responseTime })}
                           </Typography>
@@ -271,9 +277,10 @@ export default function StatusDashboard() {
                         <Typography
                           noWrap
                           title={s.url}
+                          component="p"
+                          variant="caption"
                           sx={{
                             mt: 0.25,
-                            fontSize: 12,
                             fontFamily: "monospace",
                             color: "text.secondary",
                           }}
@@ -282,7 +289,11 @@ export default function StatusDashboard() {
                         </Typography>
                       )}
                       {s.error && (
-                        <Typography sx={{ mt: 0.25, fontSize: 12, color: "error.main" }}>
+                        <Typography
+                          component="p"
+                          variant="caption"
+                          sx={{ mt: 0.25, color: "error.main" }}
+                        >
                           {s.error}
                         </Typography>
                       )}

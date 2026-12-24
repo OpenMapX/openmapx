@@ -28,7 +28,7 @@ import {
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useRef } from "react";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, ICON_SIZE, RADIUS } from "@/integration-api/runtime/theme";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import { BrandLogo } from "./BrandLogo";
 import { PresetIcon } from "./PresetIcon";
@@ -79,22 +79,22 @@ function HighlightedLabel({ label, query }: { label: string; query?: string }) {
 }
 
 const labeledPlaceIcon: Record<string, React.ReactNode> = {
-  home: <HomeIcon sx={{ fontSize: 20, color: BRAND }} />,
-  work: <WorkIcon sx={{ fontSize: 20, color: BRAND }} />,
+  home: <HomeIcon fontSize="small" sx={{ color: BRAND }} />,
+  work: <WorkIcon fontSize="small" sx={{ color: BRAND }} />,
 };
 
 const iconByType: Record<AutocompleteResult["type"], React.ReactNode> = {
-  address: <LocationOnIcon sx={{ fontSize: 20, color: "text.secondary" }} />,
-  poi: <SearchIcon sx={{ fontSize: 20, color: "text.secondary" }} />,
-  street: <LocationOnIcon sx={{ fontSize: 20, color: "text.secondary" }} />,
-  region: <LocationOnIcon sx={{ fontSize: 20, color: "text.secondary" }} />,
-  category: <CategoryIcon sx={{ fontSize: 20, color: BRAND }} />,
-  transit_stop: <DirectionsTransitIcon sx={{ fontSize: 20, color: BRAND }} />,
-  labeled_place: <FlagIcon sx={{ fontSize: 20, color: BRAND }} />,
-  nlp_search: <AutoAwesomeIcon sx={{ fontSize: 20, color: BRAND }} />,
-  brand: <CategoryIcon sx={{ fontSize: 20, color: BRAND }} />,
-  recent_search: <HistoryIcon sx={{ fontSize: 20, color: "text.secondary" }} />,
-  text_search: <SearchIcon sx={{ fontSize: 20, color: BRAND }} />,
+  address: <LocationOnIcon fontSize="small" sx={{ color: "text.secondary" }} />,
+  poi: <SearchIcon fontSize="small" sx={{ color: "text.secondary" }} />,
+  street: <LocationOnIcon fontSize="small" sx={{ color: "text.secondary" }} />,
+  region: <LocationOnIcon fontSize="small" sx={{ color: "text.secondary" }} />,
+  category: <CategoryIcon fontSize="small" sx={{ color: BRAND }} />,
+  transit_stop: <DirectionsTransitIcon fontSize="small" sx={{ color: BRAND }} />,
+  labeled_place: <FlagIcon fontSize="small" sx={{ color: BRAND }} />,
+  nlp_search: <AutoAwesomeIcon fontSize="small" sx={{ color: BRAND }} />,
+  brand: <CategoryIcon fontSize="small" sx={{ color: BRAND }} />,
+  recent_search: <HistoryIcon fontSize="small" sx={{ color: "text.secondary" }} />,
+  text_search: <SearchIcon fontSize="small" sx={{ color: BRAND }} />,
 };
 
 function CategorySvgIcon({ path }: { path: string }) {
@@ -126,7 +126,7 @@ function getResultIcon(s: AutocompleteResult): React.ReactNode {
   // false-fired on POIs whose names merely contain "Airport", "Bahnhof",
   // "Station" etc. (e.g. "Frankfurt Airport Center I" is an office building).
   if (s.type === "transit_stop" || (s.rawCategory && isTransitRawCategory(s.rawCategory))) {
-    return <DirectionsTransitIcon sx={{ fontSize: 20, color: BRAND }} />;
+    return <DirectionsTransitIcon fontSize="small" sx={{ color: BRAND }} />;
   }
 
   return iconByType[s.type];
@@ -182,9 +182,9 @@ function resultDescription(s: AutocompleteResult, t: (key: string) => string): s
 }
 
 /** Diameter of the circle behind each suggestion's icon. */
-const ICON_SIZE = 36;
+const ICON_BOX = 36;
 /** Where suggestion text starts: the row's 16px padding, the icon and its 12px gap. */
-const TEXT_INSET = 16 + ICON_SIZE + 12;
+const TEXT_INSET = 16 + ICON_BOX + 12;
 
 export function AutocompleteDropdown({
   suggestions,
@@ -250,8 +250,8 @@ export function AutocompleteDropdown({
             >
               <ListItemIcon
                 sx={{
-                  width: ICON_SIZE,
-                  minWidth: ICON_SIZE,
+                  width: ICON_BOX,
+                  minWidth: ICON_BOX,
                   mr: 1.5,
                   display: "flex",
                   flexDirection: "column",
@@ -261,14 +261,14 @@ export function AutocompleteDropdown({
               >
                 <Box
                   sx={{
-                    width: ICON_SIZE,
-                    height: ICON_SIZE,
-                    borderRadius: "50%",
+                    width: ICON_BOX,
+                    height: ICON_BOX,
+                    borderRadius: RADIUS.full,
                     bgcolor: "var(--omx-hover-bg)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    "& svg": { fontSize: 20 },
+                    "& svg": { fontSize: ICON_SIZE.row },
                   }}
                 >
                   {mark}
@@ -278,14 +278,13 @@ export function AutocompleteDropdown({
                     component="span"
                     // Read after the name instead (below); here it only shows.
                     aria-hidden
+                    variant="caption"
                     sx={{
-                      fontSize: 11,
-                      lineHeight: 1.2,
                       color: "text.secondary",
                       whiteSpace: "nowrap",
                       // Centred under the circle; a long reading spills into the
                       // gap instead of widening the column and shifting the text.
-                      width: ICON_SIZE + 12,
+                      width: ICON_BOX + 12,
                       textAlign: "center",
                     }}
                   >
@@ -311,7 +310,6 @@ export function AutocompleteDropdown({
                         variant="outlined"
                         sx={{
                           height: 20,
-                          fontSize: 11,
                           flexShrink: 0,
                           "& .MuiChip-label": { px: 0.75 },
                         }}
@@ -332,13 +330,13 @@ export function AutocompleteDropdown({
                   </>
                 }
                 slotProps={{
-                  primary: { sx: { fontSize: 14, fontWeight: 400 } },
-                  secondary: { sx: { fontSize: 12 } },
+                  primary: { sx: { typography: "body2" } },
+                  secondary: { sx: { typography: "caption" } },
                 }}
               />
             </ListItemButton>
             {credits && (
-              <Box sx={{ px: 2, pb: 1, color: "text.secondary", fontSize: "0.65rem" }}>
+              <Box sx={{ px: 2, pb: 1, color: "text.secondary", typography: "caption" }}>
                 {credits}
               </Box>
             )}

@@ -10,6 +10,7 @@ import {
   visibleToward,
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { RouteShield } from "./RouteShield";
 import { signPalette } from "./signPalette";
 
@@ -56,7 +57,7 @@ export function ExitSignStrip({ sign, country, size = "banner", hideHeadline = f
           sx={{
             bgcolor: palette.exitBadge.bg,
             color: palette.exitBadge.fg,
-            borderRadius: 1,
+            borderRadius: RADIUS.field,
             px: 0.75,
             py: 0.25,
             fontWeight: 700,

@@ -30,7 +30,7 @@ interface ServiceConfigFormProps {
 const OSM_GRANT_KEYS = ["OVERPASS_URL", "OVERPASS_URLS", "OPENMAPX_OSM_QUERY_ENGINE"];
 
 const code = (chunks: ReactNode) => (
-  <Box component="code" sx={{ fontFamily: "monospace", fontSize: "0.8rem", fontWeight: 600 }}>
+  <Box component="code" sx={{ fontFamily: "monospace", typography: "subtitle2" }}>
     {chunks}
   </Box>
 );
@@ -96,7 +96,7 @@ export function ServiceConfigForm({
                   label={label}
                   size="small"
                   variant="outlined"
-                  sx={{ fontFamily: "monospace", fontSize: "0.7rem" }}
+                  sx={{ fontFamily: "monospace" }}
                 />
               </Stack>
               <Box component="dd" sx={{ m: 0, display: "grid", gap: 0.25 }}>

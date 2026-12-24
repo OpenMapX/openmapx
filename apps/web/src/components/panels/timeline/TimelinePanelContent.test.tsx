@@ -6,10 +6,24 @@ import {
   useSidebarStore,
 } from "@openmapx/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { appTheme } from "@/lib/appTheme";
 import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
 import { act, render, screen, userEvent, waitFor } from "@/test";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
+
+function expectRetryTouchTarget() {
+  const retry = screen.getByRole("button", { name: "common.retry" });
+  expect(retry).toHaveClass("MuiButton-sizeSmall");
+  // The theme widens the touch area of a 32 px button to 44 px.
+  expect(appTheme.components?.MuiButton?.styleOverrides?.sizeSmall).toMatchObject({
+    minHeight: 32,
+    "@media (pointer: coarse)": {
+      "&::after": { insetBlock: "min(0px, (100% - 44px) / 2)", insetInline: 0 },
+    },
+  });
+  expect(Number.parseFloat(getComputedStyle(retry).minWidth)).toBeGreaterThanOrEqual(44);
+}
 
 const session = {
   current: {
@@ -229,10 +243,7 @@ describe("TimelinePanelContent", () => {
     render(<TimelinePanelContent />);
 
     expect(screen.getByRole("alert")).toHaveTextContent("timeline.errors.unknown");
-    expect(screen.getByRole("button", { name: "common.retry" })).toHaveStyle({
-      minHeight: "44px",
-      minWidth: "44px",
-    });
+    expectRetryTouchTarget();
   });
 
   it("maps an unknown connection error code to safe fallback copy", () => {
@@ -241,10 +252,7 @@ describe("TimelinePanelContent", () => {
     render(<TimelinePanelContent />);
 
     expect(screen.getByRole("alert")).toHaveTextContent("timeline.errors.unknown");
-    expect(screen.getByRole("button", { name: "common.retry" })).toHaveStyle({
-      minHeight: "44px",
-      minWidth: "44px",
-    });
+    expectRetryTouchTarget();
   });
 
   it.each([

@@ -20,11 +20,12 @@ import {
   type AlongRoutePoi,
   type BrandSummary,
   type CategoryPlace,
-  formatDecimal,
+  formatMeasurementDistance,
   geoJsonBBox,
   useBrandSuggest,
   useDebounce,
   useNavigationStore,
+  useSettingsStore,
 } from "@openmapx/core";
 import {
   contributorsForRecordFields,
@@ -37,7 +38,7 @@ import { useDataSourceI18nResolver } from "@/components/panels/place/useDataSour
 import { BrandLogo } from "@/components/search/BrandLogo";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { useMapOptional } from "@/integration-api/map/MapContext";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { FUEL_SOURCE_ID } from "@/lib/fuel/fuelGrades";
 import { NAV_CHROME_INSET, NAV_CHROME_TOP } from "@/lib/layout";
 import { useRouteSearchStore } from "@/lib/navigation/routeSearchStore";
@@ -64,6 +65,7 @@ import { routeStopFuelPriceCredits, routeStopFuelPriceText } from "./routeStopFu
 export function RouteSearchControl() {
   const t = useTranslations("navigation");
   const locale = useLocale();
+  const units = useSettingsStore((s) => s.units);
   const mapCtx = useMapOptional();
   const open = useRouteSearchStore((s) => s.open);
   const categoryKey = useRouteSearchStore((s) => s.categoryKey);
@@ -238,11 +240,11 @@ export function RouteSearchControl() {
             sx={{
               width: 40,
               height: 40,
-              borderRadius: "50%",
+              borderRadius: RADIUS.full,
               bgcolor: brand ? "background.paper" : BRAND,
               border: brand ? "1px solid" : "none",
               borderColor: "divider",
-              color: "#fff",
+              color: brand ? "text.primary" : "primary.contrastText",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -261,7 +263,7 @@ export function RouteSearchControl() {
             {selected.detour?.kind === "network" && (
               <Typography variant="body2" sx={{ color: "text.secondary" }}>
                 {t("rsDetourDistance", {
-                  kilometers: formatDecimal(selected.detour.meters / 1000, 1, locale),
+                  distance: formatMeasurementDistance(selected.detour.meters, units, locale),
                 })}
               </Typography>
             )}
@@ -273,7 +275,7 @@ export function RouteSearchControl() {
           </Box>
         </Box>
         {credits && (
-          <Box sx={{ mb: 1.5, color: "text.secondary", fontSize: "0.65rem" }}>{credits}</Box>
+          <Box sx={{ mb: 1.5, color: "text.secondary", typography: "caption" }}>{credits}</Box>
         )}
       </>
     );
@@ -303,7 +305,7 @@ export function RouteSearchControl() {
             transform: "translateX(-50%)",
             top: NAV_CHROME_TOP,
             width: { xs: `calc(100% - ${2 * NAV_CHROME_INSET}px)`, sm: 480 },
-            borderRadius: 3,
+            borderRadius: RADIUS.surface,
             zIndex: 1350,
             p: 2,
           }}
@@ -335,7 +337,7 @@ export function RouteSearchControl() {
                   border: "1px solid",
                   borderColor: "divider",
                   bgcolor: "background.paper",
-                  borderRadius: 2,
+                  borderRadius: RADIUS.surface,
                   py: 1.5,
                   display: "flex",
                   flexDirection: "column",
@@ -373,12 +375,15 @@ export function RouteSearchControl() {
                   size={20}
                   render={({ mark, credits }) => (
                     <>
-                      <ListItemButton onClick={() => handleSelectBrand(b)} sx={{ borderRadius: 1 }}>
+                      <ListItemButton
+                        onClick={() => handleSelectBrand(b)}
+                        sx={{ borderRadius: RADIUS.field }}
+                      >
                         <ListItemIcon sx={{ minWidth: 32 }}>{mark}</ListItemIcon>
                         <ListItemText primary={b.name} secondary={b.description} />
                       </ListItemButton>
                       {credits && (
-                        <Box sx={{ px: 2, pb: 1, color: "text.secondary", fontSize: "0.65rem" }}>
+                        <Box sx={{ px: 2, pb: 1, color: "text.secondary", typography: "caption" }}>
                           {credits}
                         </Box>
                       )}
@@ -410,7 +415,7 @@ export function RouteSearchControl() {
             color="inherit"
             startIcon={isLoading ? <CircularProgress size={16} /> : <MyLocationIcon />}
             onClick={handleCenter}
-            sx={{ bgcolor: "background.paper", borderRadius: 99, color: BRAND }}
+            sx={{ bgcolor: "background.paper", color: BRAND }}
           >
             {t("rsCenter")}
           </Button>
@@ -419,7 +424,7 @@ export function RouteSearchControl() {
             color="inherit"
             startIcon={<CloseIcon />}
             onClick={reset}
-            sx={{ bgcolor: "background.paper", borderRadius: 99, color: "text.primary" }}
+            sx={{ bgcolor: "background.paper", color: "text.primary" }}
           >
             {t("rsClear")}
           </Button>
@@ -437,7 +442,7 @@ export function RouteSearchControl() {
             transform: "translateX(-50%)",
             bottom: `calc(var(--omx-safe-bottom) + ${NAV_CHROME_INSET}px)`,
             width: { xs: `calc(100% - ${2 * NAV_CHROME_INSET}px)`, sm: 420 },
-            borderRadius: 3,
+            borderRadius: RADIUS.surface,
             zIndex: 1350,
             p: 2,
           }}

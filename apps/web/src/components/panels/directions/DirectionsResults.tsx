@@ -106,6 +106,10 @@ export function DirectionsResults({
             <TransitChainView
               replanOptions={transit.replanOptions}
               plan={chain.data}
+              onSegmentDetails={(index) => {
+                const itinerary = chain.data?.segments[index]?.itinerary;
+                if (itinerary) details.openTransit({ identity: transit.queryIdentity, itinerary });
+              }}
               waypointLabels={waypoints.map((wp) => wp.label)}
             />
           </>

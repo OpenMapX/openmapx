@@ -31,7 +31,7 @@ const currentUser = { id: "owner", authorityId: "session", nickname: "  Alex Sam
 const photo = "https://files.mangrove.reviews/new";
 const oldPhoto = "https://files.mangrove.reviews/old";
 
-async function openComposer() {
+async function openComposer(onClose = vi.fn()) {
   const keys = await generateKeypair();
   const pem = await publicKeyToPem(keys.publicKey);
   const { publicJwk, privateJwk } = await keypairToJwk(keys);
@@ -73,7 +73,7 @@ async function openComposer() {
         currentUser={currentUser}
         signerStorageKeys={MANGROVE_SIGNER_STORAGE_KEYS}
       >
-        <WriteReviewDialog open onClose={() => undefined} subject={subject} />
+        <WriteReviewDialog open onClose={onClose} subject={subject} />
       </MangroveProvider>
     </QueryClientProvider>,
   );
@@ -89,6 +89,19 @@ afterEach(() => {
 });
 
 describe("public review contributions", () => {
+  it("keeps the review on Escape until discard is confirmed", async () => {
+    const close = vi.fn();
+    await openComposer(close);
+    await userEvent.type(screen.getByRole("textbox"), "Worth a visit");
+    await userEvent.keyboard("{Escape}");
+    expect(close).not.toHaveBeenCalled();
+    await userEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    expect(await screen.findByRole("textbox")).toHaveValue("Worth a visit");
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it("keeps each selection local until confirmed and uses a generic name for the re-encoded photo", async () => {
     vi.stubGlobal("createImageBitmap", async () => ({ width: 1, height: 1 }));
     vi.stubGlobal(
@@ -128,7 +141,7 @@ describe("public review contributions", () => {
     const permission = screen.getByRole("checkbox", { name: /publish.*Alex Sample/i });
     await userEvent.click(permission);
     expect(publish).toBeEnabled();
-    await userEvent.click(screen.getByRole("button", { name: "CC-BY-SA-4.0" }));
+    await userEvent.click(screen.getByRole("radio", { name: "CC-BY-SA-4.0" }));
     expect(permission).not.toBeChecked();
     expect(publish).toBeDisabled();
     await userEvent.click(permission);

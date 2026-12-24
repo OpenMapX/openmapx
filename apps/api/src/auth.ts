@@ -11,6 +11,7 @@ import { eq } from "drizzle-orm";
 import { recordAccountMutationFailure } from "./account/account-context";
 import {
   capturedAccountPasswordLink,
+  capturedMailLocale,
   enqueueCapturedAccountMail,
   isAccountSetupInvitation,
 } from "./account/account-mail-capture";
@@ -24,6 +25,7 @@ import { type AuthDatabase, currentAuthDatabase } from "./account/auth-database"
 import { createAuthRuntime } from "./account/auth-runtime";
 import {
   type EmailChangeNoticeCtx,
+  mailLocale,
   notifyPreviousAddressOfEmailChange,
   refuseSecondProviderIdentity,
 } from "./account/credential-change-policy";
@@ -235,11 +237,12 @@ function createPolicyAuth(
             details: { channel: "email" },
           });
       },
-      async sendResetPassword({ user, url, token }) {
+      async sendResetPassword({ user, url, token }, request) {
+        const locale = capturedMailLocale() ?? mailLocale(request?.headers);
         const link = capturedAccountPasswordLink(token) ?? url;
         const mail = isAccountSetupInvitation()
-          ? setupPasswordEmail(link)
-          : resetPasswordEmail(link);
+          ? setupPasswordEmail(link, locale)
+          : resetPasswordEmail(link, locale);
         const message = {
           to: user.email,
           ...mail,
@@ -251,8 +254,8 @@ function createPolicyAuth(
     emailVerification: {
       sendOnSignUp: true,
       autoSignInAfterVerification: true,
-      async sendVerificationEmail({ user, url }) {
-        const mail = verifyEmailEmail(url);
+      async sendVerificationEmail({ user, url }, request) {
+        const mail = verifyEmailEmail(url, capturedMailLocale() ?? mailLocale(request?.headers));
         const message = {
           to: user.email,
           ...mail,
@@ -447,8 +450,8 @@ function createPolicyAuth(
       twoFactor({ issuer: "OpenMapX" }),
       emailOTP({
         ...emailCodeOptions(secret),
-        async sendVerificationOTP({ email, otp, type }) {
-          const mail = emailOtpEmail(otp, type);
+        async sendVerificationOTP({ email, otp, type }, ctx) {
+          const mail = emailOtpEmail(otp, type, mailLocale(ctx?.headers ?? ctx?.request?.headers));
           // Email OTP can be sent during account changes before a user row is
           // available in this callback; only record it when Better Auth gives us
           // an exact subject identifier through the typed context.

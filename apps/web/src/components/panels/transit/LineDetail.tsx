@@ -21,7 +21,8 @@ import { useTranslations } from "next-intl";
 import { useMemo } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { ClickableRow } from "@/components/ui/ClickableRow";
-import { PRIMARY_BLUE } from "@/integration-api/runtime/theme";
+import { ResultNotice } from "@/components/ui/ResultNotice";
+import { PRIMARY_BLUE, RADIUS } from "@/integration-api/runtime/theme";
 import { PanelDetailHeader } from "../shared/PanelDetailHeader";
 import { AlertsBanner } from "./AlertsBanner";
 import { RouteBadge } from "./RouteBadge";
@@ -73,7 +74,7 @@ export function LineDetail({
   }, [linkedStops, providersList, routeHint?.hintStopId]);
 
   const stopsQuery = useRouteStops(routeId, hintStopId);
-  const { data: stops, isLoading: stopsLoading } = stopsQuery;
+  const { data: stops } = stopsQuery;
   const alertsQuery = useRouteAlerts(routeId);
   const { data: alerts } = alertsQuery;
   // Attribute only the line's displayed data (route, stop sequence, alerts).
@@ -149,12 +150,22 @@ export function LineDetail({
         <Typography variant="subtitle2" gutterBottom>
           {t("stops")}
         </Typography>
-        {stopsLoading ? (
-          Array.from({ length: 6 }).map((_, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: static placeholder list
-            <Skeleton key={i} height={36} />
-          ))
-        ) : stops && stops.length > 0 ? (
+        {(stopsQuery.isError || stopsQuery.freshness?.isPartial) && (
+          <ResultNotice
+            tone={stops?.length ? "info" : "error"}
+            pending={stopsQuery.isFetching}
+            action={{ kind: "retry", label: tc("retry"), onClick: () => void stopsQuery.refetch() }}
+          >
+            {stopsQuery.isError ? t("couldNotLoadStops") : t("partialStops")}
+          </ResultNotice>
+        )}
+        {stopsQuery.isLoading && !stops ? (
+          <Box role="status" aria-label={tc("loading")}>
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <Skeleton key={i} height={36} />
+            ))}
+          </Box>
+        ) : stops?.length ? (
           <Box sx={{ position: "relative", pl: 2.5 }}>
             {/* Vertical connecting line */}
             <Box
@@ -165,7 +176,7 @@ export function LineDetail({
                 bottom: 8,
                 width: 3,
                 bgcolor: lineColor,
-                borderRadius: 1,
+                borderRadius: RADIUS.field,
               }}
             />
             {stops.map((s, idx) => {
@@ -215,7 +226,7 @@ export function LineDetail({
                     cursor: selectable ? "pointer" : "default",
                     position: "relative",
                     ...(selectable ? { "&:hover": { bgcolor: "action.hover" } } : {}),
-                    borderRadius: 1,
+                    borderRadius: RADIUS.field,
                   }}
                 >
                   {/* Stop dot; an unplaced stop gets a grey ring instead of the line colour. */}
@@ -225,7 +236,7 @@ export function LineDetail({
                       left: -16,
                       width: isCurrent ? 14 : 10,
                       height: isCurrent ? 14 : 10,
-                      borderRadius: "50%",
+                      borderRadius: RADIUS.full,
                       bgcolor: isCurrent ? lineColor : "background.paper",
                       border: "3px solid",
                       borderColor: placed ? lineColor : "action.disabled",
@@ -266,16 +277,11 @@ export function LineDetail({
               );
             })}
           </Box>
-        ) : (
-          <Typography
-            variant="body2"
-            sx={{
-              color: "text.secondary",
-            }}
-          >
-            {t("stopDataNotAvailable")}
+        ) : !stopsQuery.isError && !stopsQuery.freshness?.isPartial ? (
+          <Typography variant="body2" color="textSecondary">
+            {t("stopSequenceNotAvailable")}
           </Typography>
-        )}
+        ) : null}
       </Box>
       {/* Attribution */}
       <AttributionStrip

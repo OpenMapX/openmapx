@@ -119,15 +119,6 @@ vi.mock("@/integration-api/map/MapContext", () => ({
   useMap: () => ({ flyTo: vi.fn() }),
 }));
 
-vi.mock("@/integration-api/runtime/theme", () => ({
-  BRAND: "#0f9d58",
-}));
-
-vi.mock("@/lib/transitOccupancy", () => ({
-  OCCUPANCY_COLOR: {},
-  OCCUPANCY_KEY: {},
-}));
-
 const ATTR_DELFI: Attribution = { sourceId: "de_DELFI", name: "DELFI" };
 const ATTR_SBB: Attribution = { sourceId: "ch_SBB", name: "SBB" };
 

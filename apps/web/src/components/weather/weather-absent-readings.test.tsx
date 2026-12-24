@@ -1,4 +1,4 @@
-import type { CurrentWeather } from "@openmapx/core";
+import { type CurrentWeather, useSettingsStore } from "@openmapx/core";
 import { beforeEach, expect, it, vi } from "vitest";
 import { createFakeMap, type FakeMap, render } from "@/test";
 
@@ -29,6 +29,7 @@ const SPARSE: CurrentWeather = {
 let current: CurrentWeather = FULL;
 
 vi.mock("next-intl", () => ({
+  useLocale: () => "en",
   useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
 }));
 vi.mock("@openmapx/core", async (original) => ({
@@ -112,6 +113,16 @@ it("widget shows only the humidity and wind it has", () => {
   expect(container).toHaveTextContent("humidity: 60%windSpeed: 14 km/h E");
 });
 
+it("converts metric readings for imperial settings", () => {
+  useSettingsStore.setState({ units: "imperial" });
+  try {
+    const { container } = render(<WeatherWidget />);
+    expect(container).toHaveTextContent("68°F");
+    expect(container).toHaveTextContent("9 mph");
+  } finally {
+    useSettingsStore.setState({ units: "metric" });
+  }
+});
 it("widget omits humidity and wind the provider did not report", () => {
   current = { ...SPARSE, windSpeed: 9, windDirection: 180 };
   const { container, unmount } = render(<WeatherWidget />);

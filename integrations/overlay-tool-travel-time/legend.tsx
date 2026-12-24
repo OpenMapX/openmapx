@@ -8,7 +8,6 @@ import DirectionsWalkIcon from "@mui/icons-material/DirectionsWalk";
 import MyLocationIcon from "@mui/icons-material/MyLocation";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
 import Divider from "@mui/material/Divider";
 import FormControlLabel from "@mui/material/FormControlLabel";
@@ -30,6 +29,8 @@ import {
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useMemo } from "react";
+import { FilterChip } from "@/integration-api/components/FilterChip";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { exportTransitIsochrone, transitIsochroneFilename } from "./export-geojson";
 import {
   resolveTravelTimeBackend,
@@ -140,7 +141,7 @@ function TravelTimeControls() {
       sx={{
         px: 1.5,
         py: 1,
-        borderRadius: "12px",
+        borderRadius: RADIUS.card,
         display: "flex",
         flexDirection: "column",
         gap: 1,
@@ -148,8 +149,9 @@ function TravelTimeControls() {
       }}
     >
       {/* Top row: mode + my location + status + close */}
-      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
         <ToggleButtonGroup
+          sx={{ flexWrap: "wrap", maxWidth: "100%" }}
           value={mode}
           exclusive
           size="small"
@@ -158,33 +160,32 @@ function TravelTimeControls() {
             setMode(v);
             setShowWholeArea(true);
           }}
-          sx={{ "& .MuiToggleButton-root": { px: 1, py: 0.5 } }}
         >
           <ToggleButton value="driving" aria-label={t("driving")}>
             <Tooltip title={t("driving")}>
-              <DirectionsCarIcon sx={{ fontSize: 20 }} />
+              <DirectionsCarIcon fontSize="small" />
             </Tooltip>
           </ToggleButton>
           <ToggleButton value="walking" aria-label={t("walking")}>
             <Tooltip title={t("walking")}>
-              <DirectionsWalkIcon sx={{ fontSize: 20 }} />
+              <DirectionsWalkIcon fontSize="small" />
             </Tooltip>
           </ToggleButton>
           <ToggleButton value="cycling" aria-label={t("cycling")}>
             <Tooltip title={t("cycling")}>
-              <DirectionsBikeIcon sx={{ fontSize: 20 }} />
+              <DirectionsBikeIcon fontSize="small" />
             </Tooltip>
           </ToggleButton>
           <ToggleButton value="transit" aria-label={t("transit")}>
             <Tooltip title={t("transit")}>
-              <DirectionsTransitIcon sx={{ fontSize: 20 }} />
+              <DirectionsTransitIcon fontSize="small" />
             </Tooltip>
           </ToggleButton>
         </ToggleButtonGroup>
 
         <Tooltip title={t("myLocation")}>
           <IconButton size="small" onClick={handleMyLocation} aria-label={t("myLocation")}>
-            <MyLocationIcon sx={{ fontSize: 20 }} />
+            <MyLocationIcon fontSize="small" />
           </IconButton>
         </Tooltip>
 
@@ -192,7 +193,11 @@ function TravelTimeControls() {
           {isFetching ? (
             <CircularProgress size={16} />
           ) : (
-            <Typography sx={{ fontSize: 12, color: "text.secondary", textAlign: "center" }}>
+            <Typography
+              component="p"
+              variant="caption"
+              sx={{ color: "text.secondary", textAlign: "center" }}
+            >
               {origin ? t("dragToMove") : t("clickToPlace")}
             </Typography>
           )}
@@ -200,7 +205,7 @@ function TravelTimeControls() {
 
         <Tooltip title={t("close")}>
           <IconButton size="small" onClick={deactivate} aria-label={t("close")}>
-            <CloseIcon sx={{ fontSize: 20 }} />
+            <CloseIcon fontSize="small" />
           </IconButton>
         </Tooltip>
       </Box>
@@ -212,19 +217,14 @@ function TravelTimeControls() {
         {presets.map((minutes) => {
           const selected = selectedMinutes.includes(minutes);
           return (
-            <Chip
+            <FilterChip
               key={minutes}
               label={formatPresetLabel(minutes)}
               size="small"
-              variant={selected ? "filled" : "outlined"}
-              color={selected ? "primary" : "default"}
+              selected={selected}
               onClick={() => {
                 toggleMinutes(minutes);
                 setShowWholeArea(true);
-              }}
-              sx={{
-                fontWeight: selected ? 600 : 400,
-                fontSize: 12,
               }}
             />
           );
@@ -233,14 +233,19 @@ function TravelTimeControls() {
 
       {isTransit && (
         <>
-          <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
+          <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
             {t("estimatedSurface", {
               speed: TRANSIT_WALK_PROFILE.speedMetresPerSecond,
               minutes: TRANSIT_WALK_PROFILE.egressSeconds / 60,
             })}
           </Typography>
           {transitFieldUnsupported && !showPolygons && (
-            <Typography role="status" sx={{ fontSize: 11, color: "warning.main" }}>
+            <Typography
+              role="status"
+              component="p"
+              variant="caption"
+              sx={{ color: "warning.main" }}
+            >
               {t("fieldFallback")}
             </Typography>
           )}
@@ -254,19 +259,15 @@ function TravelTimeControls() {
                 onChange={(_, v: TransitSurfaceKind | null) => {
                   if (v) setTransitSurfaceKind(v);
                 }}
-                sx={{ alignSelf: "flex-start", "& .MuiToggleButton-root": { px: 1, py: 0.25 } }}
+                sx={{ alignSelf: "flex-start", flexWrap: "wrap" }}
               >
-                <ToggleButton value="estimated" sx={{ fontSize: 11, textTransform: "none" }}>
-                  {t("surfaceKindEstimated")}
-                </ToggleButton>
-                <ToggleButton value="polygons" sx={{ fontSize: 11, textTransform: "none" }}>
-                  {t("surfaceKindPolygons")}
-                </ToggleButton>
+                <ToggleButton value="estimated">{t("surfaceKindEstimated")}</ToggleButton>
+                <ToggleButton value="polygons">{t("surfaceKindPolygons")}</ToggleButton>
               </ToggleButtonGroup>
 
               {showPolygons && (
                 <>
-                  <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
+                  <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
                     {t("polygonAccuracy")}
                   </Typography>
                   <Box sx={{ display: "flex", gap: 1, alignItems: "center", flexWrap: "wrap" }}>
@@ -275,7 +276,6 @@ function TravelTimeControls() {
                       variant="outlined"
                       disabled={isochroneSampling || !origin}
                       onClick={requestTransitPolygons}
-                      sx={{ fontSize: 11, textTransform: "none" }}
                     >
                       {isochroneSampling ? t("generatingPolygons") : t("generatePolygons")}
                     </Button>
@@ -289,13 +289,17 @@ function TravelTimeControls() {
                             transitIsochroneFilename(transitIsochrone.queryTime),
                           )
                         }
-                        sx={{ fontSize: 11, textTransform: "none" }}
                       >
                         {t("downloadGeoJson")}
                       </Button>
                     )}
                   </Box>
-                  <Typography aria-live="polite" sx={{ fontSize: 11, color: "text.secondary" }}>
+                  <Typography
+                    aria-live="polite"
+                    component="p"
+                    variant="caption"
+                    sx={{ color: "text.secondary" }}
+                  >
                     {isochroneSampling
                       ? t("polygonStatusSampling")
                       : isochroneError
@@ -308,7 +312,7 @@ function TravelTimeControls() {
                           : t("polygonStatusIdle")}
                   </Typography>
                   {transitIsochrone?.sampling.clippedToBbox && (
-                    <Typography sx={{ fontSize: 11, color: "warning.main" }}>
+                    <Typography component="p" variant="caption" sx={{ color: "warning.main" }}>
                       {t("polygonClipped")}
                     </Typography>
                   )}
@@ -324,7 +328,11 @@ function TravelTimeControls() {
                 onChange={(e) => setShowTransitStops(e.target.checked)}
               />
             }
-            label={<Typography sx={{ fontSize: 12 }}>{t("showTransitStops")}</Typography>}
+            label={
+              <Typography component="p" variant="caption">
+                {t("showTransitStops")}
+              </Typography>
+            }
             sx={{ m: 0, alignSelf: "flex-start" }}
           />
         </>
@@ -346,16 +354,25 @@ function TravelTimeControls() {
                 onChange={(e) => setOnlyWithinReach(e.target.checked)}
               />
             }
-            label={<Typography sx={{ fontSize: 12 }}>{t("onlyWithinReach")}</Typography>}
+            label={
+              <Typography component="p" variant="caption">
+                {t("onlyWithinReach")}
+              </Typography>
+            }
             sx={{ m: 0, alignSelf: "flex-start" }}
           />
           {isTransit && transitSurface && !transitSurface.capabilities.exactPointChecks && (
-            <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
+            <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
               {t("exactFilterUnavailable")}
             </Typography>
           )}
           {isTransit && onlyWithinReach && (
-            <Typography aria-live="polite" sx={{ fontSize: 11, color: "text.secondary" }}>
+            <Typography
+              aria-live="polite"
+              component="p"
+              variant="caption"
+              sx={{ color: "text.secondary" }}
+            >
               {t(`filterState.${transitFilterState}`)}
             </Typography>
           )}

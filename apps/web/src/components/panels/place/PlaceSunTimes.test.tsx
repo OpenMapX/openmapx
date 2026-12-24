@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const timeZoneAt = vi.fn();
@@ -67,6 +67,20 @@ describe("PlaceSunTimes", () => {
   beforeEach(() => {
     timeZoneAt.mockReset();
     sunTimes.mockReset();
+  });
+
+  it("offers a retry on failure and retains the last sun times on refresh failure", () => {
+    const refetch = vi.fn();
+    sunTimes.mockReturnValue({ isError: true, refetch });
+    const view = <PlaceSunTimes lat={0} lng={0} />;
+    const { rerender } = render(view);
+    expect(screen.getByText("noData")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "retry" }));
+    expect(refetch).toHaveBeenCalledOnce();
+    sunTimes.mockReturnValue({ isError: true, data: DATA, refetch });
+    rerender(<PlaceSunTimes lat={0} lng={0} />);
+    expect(screen.getByText("refreshFailed")).toBeVisible();
+    expect(screen.getByText("sunrise")).toBeVisible();
   });
 
   it("renders in UTC with a caption instead of throwing for an unknown zone", () => {

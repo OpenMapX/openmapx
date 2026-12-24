@@ -2,6 +2,7 @@
 
 import Box from "@mui/material/Box";
 import { refKind } from "@openmapx/core";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { type SignColors, signPalette } from "./signPalette";
 
 interface Props {
@@ -35,7 +36,7 @@ export function RouteShield({ roadRef, country, size = "banner" }: Props) {
       aria-label={roadRef}
       sx={{
         display: "inline-block",
-        borderRadius: 1,
+        borderRadius: RADIUS.field,
         px: 0.75,
         py: 0.25,
         bgcolor: colors.bg,

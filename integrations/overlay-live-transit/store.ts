@@ -52,6 +52,7 @@ function toggleExcludedValue<T extends string>(
 export const useLiveTransitStore = createOverlayStore({
   overlayId: "live-transit",
   extra: {
+    status: null as "zoom" | "unavailable" | null,
     loading: false,
     totalVehicleCount: 0,
     visibleVehicleCount: 0,
@@ -101,6 +102,7 @@ export const useLiveTransitStore = createOverlayStore({
       })),
     resetSnapshotMeta: () =>
       set({
+        status: null,
         loading: false,
         totalVehicleCount: 0,
         visibleVehicleCount: 0,
@@ -112,6 +114,7 @@ export const useLiveTransitStore = createOverlayStore({
     selectVehicle: (id: string | null) => set({ selectedVehicleId: id }),
   }),
   onClose: () => ({
+    status: null,
     loading: false,
     totalVehicleCount: 0,
     visibleVehicleCount: 0,

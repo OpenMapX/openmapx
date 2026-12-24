@@ -40,31 +40,32 @@ describe("canonical air-quality legend", () => {
     expect(scale).not.toHaveTextContent("AQI");
   });
 
-  it("offers keyboard-native mode and pollutant controls without enabling the future raster", async () => {
+  it("offers keyboard-accessible mode and pollutant controls without enabling the future raster", async () => {
     render(<AirQualityLegend />);
     const mode = screen.getByRole("combobox", { name: "airQualityMap.mode.label" });
     const pollutant = screen.getByRole("combobox", {
       name: "airQualityMap.pollutant.label",
     });
 
-    expect(mode).toHaveValue("monitors");
-    expect(
-      within(mode).getByRole("option", { name: "airQualityMap.mode.eeaRaster" }),
-    ).toBeDisabled();
-    expect(pollutant).toHaveValue("pm25");
-    await userEvent.selectOptions(pollutant, "o3");
+    expect(mode).toHaveTextContent("airQualityMap.mode.monitors");
+    await userEvent.click(mode);
+    expect(screen.getByRole("option", { name: "airQualityMap.mode.eeaRaster" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await userEvent.keyboard("{Escape}");
+    expect(pollutant).toHaveTextContent("airQualityMap.pollutant.pm25");
+    await userEvent.click(pollutant);
+    await userEvent.click(screen.getByRole("option", { name: "airQualityMap.pollutant.o3" }));
     expect(useAirQualityStore.getState().mode).toEqual({ kind: "monitors", pollutant: "o3" });
   });
 
   it.each([
     [{ error: "quota", hasData: false }, "airQualityMap.status.quota"],
-    [{ error: "unavailable", hasData: false }, "airQualityMap.status.unavailable"],
+    [{ error: "unavailable", hasData: false }, "map.legendStatus.unavailable"],
     [{ error: "unavailable", hasData: true }, "airQualityMap.status.refreshFailedRetained"],
-    [{ error: null, hasData: true, warnings: ["stale_evidence"] }, "airQualityMap.status.stale"],
-    [
-      { error: null, hasData: true, warnings: ["partial_providers"] },
-      "airQualityMap.status.partial",
-    ],
+    [{ error: null, hasData: true, warnings: ["stale_evidence"] }, "map.legendStatus.stale"],
+    [{ error: null, hasData: true, warnings: ["partial_providers"] }, "map.legendStatus.partial"],
     [
       { error: null, hasData: true, warnings: ["quota_truncated"], truncated: true },
       "airQualityMap.status.truncated",
@@ -79,10 +80,10 @@ describe("canonical air-quality legend", () => {
     useAirQualityStore.setState({ loading: true });
     const view = render(<AirQualityLegend />);
     expect(screen.getByRole("progressbar")).toBeVisible();
-    expect(screen.getByRole("status")).toHaveTextContent("airQualityMap.status.loading");
+    expect(screen.getByRole("status")).toHaveTextContent("map.legendStatus.loading");
 
     act(() => useAirQualityStore.setState({ loading: false, hasData: true, stationCount: 0 }));
-    expect(screen.getByRole("status")).toHaveTextContent("airQualityMap.status.empty");
+    expect(screen.getByRole("status")).toHaveTextContent("map.legendStatus.empty");
 
     act(() => useAirQualityStore.setState({ stationCount: 12 }));
     expect(screen.getByRole("status")).toHaveTextContent("airQualityMap.status.stationCount");

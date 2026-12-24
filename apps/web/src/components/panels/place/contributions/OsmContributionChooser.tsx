@@ -19,6 +19,7 @@ import type {
 } from "@openmapx/core";
 import { safeHref } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 const DISABLED_REASON_KEY: Record<OsmFieldDisabledReason, string> = {
   ALIAS_CONFLICT: "disabledAliasConflict",
@@ -82,7 +83,7 @@ export function OsmContributionChooser({ context, selected, onToggleField, onOpe
               disabled={!field.enabled}
               selected={selected.includes(field.field)}
               onClick={() => onToggleField(field.field)}
-              sx={{ minHeight: 44, borderRadius: 1 }}
+              sx={{ minHeight: 44, borderRadius: RADIUS.field }}
             >
               <ListItemIcon sx={{ minWidth: 40 }}>
                 <EditOutlinedIcon fontSize="small" />
@@ -117,7 +118,7 @@ export function OsmContributionChooser({ context, selected, onToggleField, onOpe
           <ListItemButton
             key={action.key}
             onClick={onOpenNote}
-            sx={{ minHeight: 44, borderRadius: 1 }}
+            sx={{ minHeight: 44, borderRadius: RADIUS.field }}
           >
             <ListItemIcon sx={{ minWidth: 40 }}>{action.icon}</ListItemIcon>
             <ListItemText primary={t(action.key)} secondary={t("actionNote")} />
@@ -128,7 +129,7 @@ export function OsmContributionChooser({ context, selected, onToggleField, onOpe
           href={safeHref(context.advancedEditorUrl)}
           target="_blank"
           rel="noopener noreferrer"
-          sx={{ minHeight: 44, borderRadius: 1 }}
+          sx={{ minHeight: 44, borderRadius: RADIUS.field }}
         >
           <ListItemIcon sx={{ minWidth: 40 }}>
             <OpenInNewIcon fontSize="small" />

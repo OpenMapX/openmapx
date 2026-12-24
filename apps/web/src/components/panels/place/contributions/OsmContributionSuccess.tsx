@@ -45,7 +45,6 @@ export function OsmContributionSuccess({ result }: Props) {
           target="_blank"
           rel="noopener noreferrer"
           endIcon={<OpenInNewIcon />}
-          sx={{ minHeight: 44 }}
         >
           {t("successNote")}
         </Button>
@@ -57,7 +56,6 @@ export function OsmContributionSuccess({ result }: Props) {
             target="_blank"
             rel="noopener noreferrer"
             endIcon={<OpenInNewIcon />}
-            sx={{ minHeight: 44 }}
           >
             {t("successChangeset")}
           </Button>
@@ -67,7 +65,6 @@ export function OsmContributionSuccess({ result }: Props) {
             target="_blank"
             rel="noopener noreferrer"
             endIcon={<OpenInNewIcon />}
-            sx={{ minHeight: 44 }}
           >
             {t("successElement")}
           </Button>

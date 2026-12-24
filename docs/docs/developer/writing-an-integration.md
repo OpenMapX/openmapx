@@ -78,6 +78,8 @@ A domain label groups integrations. To supply data to the existing interface, re
 
 For a map layer, declare its [overlay and credits](./integration-system.md#map-overlays). Keep host imports within `@/integration-api/...`. For persistent personal data, follow the [storage and deletion requirements](./integration-system.md#personal-data-storage-declarations).
 
+For interactive legends, import `OverlayLegend` from `@/integration-api/overlay/OverlayLegend` and its controls and keys from `@/integration-api/overlay/legendKit`. Build popup HTML with `buildPopup` from `@/integration-api/map/popup` or render `PopupCard` from `@/integration-api/components/PopupCard`. Follow the [legend and popup examples](./building-an-external-extension.md#show-a-legend-and-feature-details) with these in-tree imports. Check long labels at 320 px, keyboard selection and both color schemes.
+
 ## Verify a change
 
 Run the integration's tests. Refresh the directory after changing manifests or English source descriptions and generate the API description if you added or changed a route. Inspect the new path and authentication classification.

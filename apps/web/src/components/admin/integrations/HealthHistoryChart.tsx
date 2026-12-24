@@ -4,6 +4,7 @@ import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
+import { useTheme } from "@mui/material/styles";
 import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
@@ -19,6 +20,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { type AdminFormatters, useAdminFormat } from "@/lib/admin/adminFormat";
 import { useIntegrationAdmin } from "@/lib/admin/integrationAdmin";
 
@@ -56,10 +58,10 @@ function HealthTooltip({
         bgcolor: "background.paper",
         border: "1px solid",
         borderColor: "divider",
-        borderRadius: "6px",
+        borderRadius: RADIUS.field,
         px: 1.25,
         py: 0.75,
-        boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
+        boxShadow: 2,
       }}
     >
       <Typography variant="caption" sx={{ fontWeight: 600, display: "block" }}>
@@ -85,6 +87,7 @@ interface HealthHistoryChartProps {
 export function HealthHistoryChart({ integrationId }: HealthHistoryChartProps) {
   const t = useTranslations("adminIntegrations");
   const format = useAdminFormat();
+  const theme = useTheme();
   const admin = useIntegrationAdmin();
   const [hours, setHours] = useState<HoursWindow>(24);
 
@@ -129,11 +132,19 @@ export function HealthHistoryChart({ integrationId }: HealthHistoryChartProps) {
         <Box sx={{ width: "100%", height: 220, minWidth: 0 }}>
           <ResponsiveContainer width="100%" height={220}>
             <LineChart data={buckets} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
-              <CartesianGrid horizontal vertical={false} strokeDasharray="3 3" stroke="#E0E0E0" />
+              <CartesianGrid
+                horizontal
+                vertical={false}
+                strokeDasharray="3 3"
+                stroke="var(--mui-palette-divider)"
+              />
               <XAxis
                 dataKey="hour"
                 tickFormatter={(value: string) => formatBucketLabel(value, hours, format)}
-                tick={{ fontSize: 10, fill: "#999" }}
+                tick={{
+                  fontSize: theme.typography.overline.fontSize,
+                  fill: "var(--mui-palette-text-secondary)",
+                }}
                 axisLine={false}
                 tickLine={false}
                 minTickGap={24}
@@ -141,7 +152,10 @@ export function HealthHistoryChart({ integrationId }: HealthHistoryChartProps) {
               <YAxis
                 domain={[0, 100]}
                 tickFormatter={(value: number) => `${value}`}
-                tick={{ fontSize: 10, fill: "#999" }}
+                tick={{
+                  fontSize: theme.typography.overline.fontSize,
+                  fill: "var(--mui-palette-text-secondary)",
+                }}
                 axisLine={false}
                 tickLine={false}
                 width={36}
@@ -149,18 +163,18 @@ export function HealthHistoryChart({ integrationId }: HealthHistoryChartProps) {
               />
               <Tooltip
                 content={<HealthTooltip hours={hours} />}
-                cursor={{ stroke: "#999", strokeDasharray: "3 3" }}
+                cursor={{ stroke: "var(--mui-palette-text-secondary)", strokeDasharray: "3 3" }}
               />
               <Line
                 type="monotone"
                 dataKey="uptimePercent"
-                stroke="var(--omx-brand, #1A73E8)"
+                stroke="var(--mui-palette-primary-main)"
                 strokeWidth={2}
                 dot={false}
                 activeDot={{
                   r: 4,
-                  fill: "var(--omx-brand, #1A73E8)",
-                  stroke: "#fff",
+                  fill: "var(--mui-palette-primary-main)",
+                  stroke: "var(--mui-palette-background-paper)",
                   strokeWidth: 2,
                 }}
                 isAnimationActive={false}

@@ -2,7 +2,11 @@
 
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
+import { RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 
+const SIGN_WHITE = "#fff";
+const SIGN_BLACK = "#000";
+const SIGN_RED = "#d32f2f";
 interface Props {
   speedLimit: number | null; // km/h
   units: "metric" | "imperial";
@@ -21,17 +25,21 @@ export function SpeedLimitBadge({ speedLimit, units, over = false, size = 56 }: 
       sx={{
         width: size,
         height: size,
-        borderRadius: "50%",
-        bgcolor: over ? "#d32f2f" : "#fff",
-        border: `${Math.round(size / 11)}px solid #d32f2f`,
+        borderRadius: RADIUS.full,
+        bgcolor: over ? SIGN_RED : SIGN_WHITE,
+        border: `${Math.round(size / 11)}px solid ${SIGN_RED}`,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        transition: "background-color 150ms ease",
+        transition: transitionFor("background-color"),
       }}
     >
       <Typography
-        sx={{ color: over ? "#fff" : "#000", fontWeight: 700, fontSize: Math.round(size * 0.36) }}
+        sx={{
+          color: over ? SIGN_WHITE : SIGN_BLACK,
+          fontWeight: 700,
+          fontSize: Math.round(size * 0.36),
+        }}
       >
         {value}
       </Typography>

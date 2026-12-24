@@ -1,14 +1,15 @@
 "use client";
 
 import Box from "@mui/material/Box";
-import Chip from "@mui/material/Chip";
 import Slider from "@mui/material/Slider";
 import TextField from "@mui/material/TextField";
-import Typography from "@mui/material/Typography";
 import { useOverlayVisibilitySetter } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { FilterChip } from "@/integration-api/components/FilterChip";
+import { LegendChoice, LegendSection } from "@/integration-api/overlay/legendKit";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { GIBS_LAYERS, today, useSatelliteStore, yesterday } from "./store";
 
 export function SatelliteLegend() {
@@ -39,59 +40,29 @@ export function SatelliteLegend() {
       loading={false}
       setLayerVisible={setLayerVisible}
       toggleAriaLabel={t("toggleOverlay")}
-      paperSx={{ maxWidth: { xs: "90vw", sm: 420 }, minWidth: 260 }}
-      headerSx={{ mb: 1 }}
     >
-      {/* Layer picker */}
-      <Box sx={{ mb: 1.5 }}>
-        <Typography sx={{ fontSize: 11, color: "text.secondary", mb: 0.5 }}>
-          {t("layer")}
-        </Typography>
-        <Box
-          sx={{
-            display: "flex",
-            gap: 0.75,
-            flexWrap: { xs: "nowrap", sm: "wrap" },
-            overflowX: { xs: "auto", sm: "visible" },
-            pb: 0.5,
-            "&::-webkit-scrollbar": { height: 0 },
-          }}
-        >
-          {GIBS_LAYERS.map((layer) => (
-            <Chip
-              key={layer.id}
-              label={t(layer.labelKey)}
-              size="small"
-              variant={activeLayer === layer.id ? "filled" : "outlined"}
-              color={activeLayer === layer.id ? "primary" : "default"}
-              onClick={() => setActiveLayer(layer.id)}
-              sx={{ fontSize: 11 }}
-            />
-          ))}
-        </Box>
-      </Box>
-      {/* Date controls */}
-      <Box sx={{ mb: 1.5 }}>
-        <Typography sx={{ fontSize: 11, color: "text.secondary", mb: 0.5 }}>{t("date")}</Typography>
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+      <LegendChoice
+        label={t("layer")}
+        value={activeLayer}
+        onChange={setActiveLayer}
+        options={GIBS_LAYERS.map(({ id, labelKey }) => ({ value: id, label: t(labelKey) }))}
+      />
+      <LegendSection label={t("date")}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap", mb: 1 }}>
           {todayAvailable && (
-            <Chip
+            <FilterChip
               label={t("today")}
               size="small"
-              variant={date === today() ? "filled" : "outlined"}
-              color={date === today() ? "primary" : "default"}
+              selected={date === today()}
               onClick={() => setDate(today())}
-              sx={{ fontSize: 11 }}
             />
           )}
           {yesterdayInRange && (
-            <Chip
+            <FilterChip
               label={t("yesterday")}
               size="small"
-              variant={date === yesterday() ? "filled" : "outlined"}
-              color={date === yesterday() ? "primary" : "default"}
+              selected={date === yesterday()}
               onClick={() => setDate(yesterday())}
-              sx={{ fontSize: 11 }}
             />
           )}
           <TextField
@@ -102,13 +73,12 @@ export function SatelliteLegend() {
               if (e.target.value) setDate(e.target.value);
             }}
             slotProps={{
-              input: { sx: { fontSize: 12, py: 0.25 } },
-              htmlInput: { max: maxDate, min: minDate },
+              htmlInput: { max: maxDate, min: minDate, "aria-label": t("date") },
             }}
             sx={{ flex: 1, minWidth: 120 }}
           />
         </Box>
-      </Box>
+      </LegendSection>
       {/* Colorbar legend (data layers only) */}
       {layerCap?.legend && (
         <Box sx={{ mb: 1.5 }}>
@@ -116,15 +86,12 @@ export function SatelliteLegend() {
             component="img"
             src={`${env.apiUrl}/api/integrations/overlay-satellite/legends/${layerCap.legend}`}
             alt={t(GIBS_LAYERS.find((l) => l.id === activeLayer)?.labelKey ?? "layer")}
-            sx={{ width: "100%", height: "auto", borderRadius: "4px" }}
+            sx={{ width: "100%", height: "auto", borderRadius: RADIUS.small }}
           />
         </Box>
       )}
       {/* Opacity slider */}
-      <Box sx={{ mb: 1 }}>
-        <Typography sx={{ fontSize: 11, color: "text.secondary", mb: 0.25 }}>
-          {t("opacity")} {Math.round(opacity * 100)}%
-        </Typography>
+      <LegendSection label={`${t("opacity")} ${Math.round(opacity * 100)}%`}>
         <Slider
           size="small"
           min={0}
@@ -132,9 +99,9 @@ export function SatelliteLegend() {
           step={0.05}
           value={opacity}
           onChange={(_, v) => setOpacity(v as number)}
-          sx={{ py: 0.5 }}
+          aria-label={t("opacity")}
         />
-      </Box>
+      </LegendSection>
     </OverlayLegend>
   );
 }

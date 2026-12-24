@@ -1,9 +1,9 @@
 "use client";
 
 import Alert from "@mui/material/Alert";
-import Snackbar from "@mui/material/Snackbar";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
+import { BottomNotice } from "@/components/ui/BottomNotice";
 
 export function OfflineNotice() {
   const t = useTranslations("offline");
@@ -35,28 +35,18 @@ export function OfflineNotice() {
   return (
     <>
       {/* Persistent offline notice — no auto-hide */}
-      <Snackbar
-        open={isOffline}
-        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
-        sx={{ zIndex: 1400, mb: "var(--omx-safe-bottom)" }}
-      >
+      <BottomNotice persistent open={isOffline}>
         <Alert severity="warning" variant="filled" sx={{ width: "100%" }}>
           {t("youreOffline")}
         </Alert>
-      </Snackbar>
+      </BottomNotice>
 
       {/* Transient back-online notice — auto-hides after 3s */}
-      <Snackbar
-        open={showOnline}
-        autoHideDuration={3000}
-        onClose={() => setShowOnline(false)}
-        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
-        sx={{ zIndex: 1400, mb: "var(--omx-safe-bottom)" }}
-      >
+      <BottomNotice open={showOnline} autoHideDuration={3000} onClose={() => setShowOnline(false)}>
         <Alert severity="success" variant="filled" sx={{ width: "100%" }}>
           {t("backOnline")}
         </Alert>
-      </Snackbar>
+      </BottomNotice>
     </>
   );
 }

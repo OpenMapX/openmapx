@@ -6,6 +6,7 @@ import Typography from "@mui/material/Typography";
 import { timeZoneAt, tzOffsetMinutes, useSunTimes } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useMemo } from "react";
+import { QueryState } from "@/components/ui/QueryState";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 
@@ -41,67 +42,87 @@ function formatDayLength(seconds: number): string {
 export function PlaceSunTimes({ lat, lng }: Props) {
   const t = useTranslations("sunTimes");
   const dtf = useDateTimeFormat();
-  const { data, isLoading } = useSunTimes(lat, lng);
-  const zone = useMemo(() => sunTimesZone(data?.timezone, lat, lng), [data?.timezone, lat, lng]);
-
-  if (isLoading)
-    return (
-      <Box sx={{ py: 1 }}>
-        <Skeleton variant="text" width="70%" />
-        <Skeleton variant="text" width="50%" />
-      </Box>
-    );
-
-  if (!data) return null;
-
-  const fmt = (iso: string) => dtf.time(iso, { timeZone: zone.timeZone });
+  const query = useSunTimes(lat, lng);
+  const zone = useMemo(
+    () => sunTimesZone(query.data?.timezone, lat, lng),
+    [query.data?.timezone, lat, lng],
+  );
 
   return (
-    <Box sx={{ py: 1 }}>
-      <Box sx={{ display: "flex", gap: 3 }}>
-        <Box>
-          <Typography sx={{ fontSize: 12, color: "text.secondary" }}>{t("sunrise")}</Typography>
-          <Typography sx={{ fontWeight: 600, fontSize: 16 }}>{fmt(data.sunrise)}</Typography>
+    <QueryState
+      query={query}
+      errorMessage={t("noData")}
+      loading={
+        <Box sx={{ py: 1 }}>
+          <Skeleton variant="text" width="70%" />
+          <Skeleton variant="text" width="50%" />
         </Box>
-        <Box>
-          <Typography sx={{ fontSize: 12, color: "text.secondary" }}>{t("sunset")}</Typography>
-          <Typography sx={{ fontWeight: 600, fontSize: 16 }}>{fmt(data.sunset)}</Typography>
-        </Box>
-        <Box>
-          <Typography sx={{ fontSize: 12, color: "text.secondary" }}>{t("dayLength")}</Typography>
-          <Typography sx={{ fontWeight: 600, fontSize: 16 }}>
-            {formatDayLength(data.dayLength)}
-          </Typography>
-        </Box>
-      </Box>
+      }
+    >
+      {(data) => {
+        if (!data) return <Typography variant="body2">{t("noData")}</Typography>;
 
-      <Box sx={{ display: "flex", gap: 2, mt: 0.75 }}>
-        <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
-          {t("solarNoon")}: {fmt(data.solarNoon)}
-        </Typography>
-      </Box>
+        const fmt = (iso: string) => dtf.time(iso, { timeZone: zone.timeZone });
 
-      <Box sx={{ mt: 0.5 }}>
-        <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
-          {t("civilTwilight")}: {fmt(data.civilTwilightBegin)} – {fmt(data.civilTwilightEnd)}
-        </Typography>
-        <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
-          {t("nauticalTwilight")}: {fmt(data.nauticalTwilightBegin)} –{" "}
-          {fmt(data.nauticalTwilightEnd)}
-        </Typography>
-        <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
-          {t("astronomicalTwilight")}: {fmt(data.astronomicalTwilightBegin)} –{" "}
-          {fmt(data.astronomicalTwilightEnd)}
-        </Typography>
-      </Box>
+        return (
+          <Box sx={{ py: 1 }}>
+            <Box sx={{ display: "flex", gap: 3 }}>
+              <Box>
+                <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
+                  {t("sunrise")}
+                </Typography>
+                <Typography component="p" variant="subtitle1">
+                  {fmt(data.sunrise)}
+                </Typography>
+              </Box>
+              <Box>
+                <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
+                  {t("sunset")}
+                </Typography>
+                <Typography component="p" variant="subtitle1">
+                  {fmt(data.sunset)}
+                </Typography>
+              </Box>
+              <Box>
+                <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
+                  {t("dayLength")}
+                </Typography>
+                <Typography component="p" variant="subtitle1">
+                  {formatDayLength(data.dayLength)}
+                </Typography>
+              </Box>
+            </Box>
 
-      {zone.labelled && (
-        <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 0.5 }}>
-          {t("timesInUtc")}
-        </Typography>
-      )}
+            <Box sx={{ display: "flex", gap: 2, mt: 0.75 }}>
+              <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
+                {t("solarNoon")}: {fmt(data.solarNoon)}
+              </Typography>
+            </Box>
 
-      <SectionAttribution attributions={data.contributors ?? []} />
-    </Box>
+            <Box sx={{ mt: 0.5 }}>
+              <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
+                {t("civilTwilight")}: {fmt(data.civilTwilightBegin)} – {fmt(data.civilTwilightEnd)}
+              </Typography>
+              <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
+                {t("nauticalTwilight")}: {fmt(data.nauticalTwilightBegin)} –{" "}
+                {fmt(data.nauticalTwilightEnd)}
+              </Typography>
+              <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
+                {t("astronomicalTwilight")}: {fmt(data.astronomicalTwilightBegin)} –{" "}
+                {fmt(data.astronomicalTwilightEnd)}
+              </Typography>
+            </Box>
+
+            {zone.labelled && (
+              <Typography component="p" variant="caption" sx={{ color: "text.secondary", mt: 0.5 }}>
+                {t("timesInUtc")}
+              </Typography>
+            )}
+
+            <SectionAttribution attributions={data.contributors ?? []} />
+          </Box>
+        );
+      }}
+    </QueryState>
   );
 }

@@ -38,7 +38,7 @@ export default async function DeleteAccountPage() {
 
   return (
     <LegalPageShell sections={sections}>
-      <Typography variant="h4" sx={{ mb: 2 }}>
+      <Typography component="h1" variant="h4" sx={{ fontWeight: 700, mb: 2 }}>
         {t("deleteAccountTitle")}
       </Typography>
       <Typography sx={{ mb: 4 }}>{t("deleteAccountIntro")}</Typography>

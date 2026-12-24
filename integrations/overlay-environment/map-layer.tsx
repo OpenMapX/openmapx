@@ -1,6 +1,6 @@
 "use client";
 
-import { escapeHtml, useDebouncedCallback, useOverlayExclusion } from "@openmapx/core";
+import { useDebouncedCallback, useOverlayExclusion } from "@openmapx/core";
 import {
   type ContributingRecord,
   readCapturedContributors,
@@ -11,6 +11,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
+import { buildPopup } from "@/integration-api/map/popup";
 import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -236,7 +237,13 @@ export function EnvironmentLayer() {
 
   const fetchStations = useCallback(async () => {
     const map = mapRef.current;
-    if (!map || map.getZoom() < minZoom) return;
+    if (!map) return;
+    const request = beginRequest();
+    if (map.getZoom() < minZoom) {
+      setLoading(false);
+      useEnvironmentStore.setState({ status: "zoom", stationCount: 0 });
+      return;
+    }
 
     const bounds = map.getBounds();
     const url =
@@ -245,32 +252,29 @@ export function EnvironmentLayer() {
       `&north=${bounds.getNorth()}&east=${bounds.getEast()}` +
       `&sensor=${sensorType}`;
 
-    const request = beginRequest();
     setLoading(true);
     try {
       const res = await fetch(url, { signal: request.signal });
-      if (!request.isCurrent() || !res.ok) return;
+      if (!request.isCurrent()) return;
+      if (!res.ok) {
+        useEnvironmentStore.setState({ status: "unavailable" });
+        return;
+      }
       const stations = (await res.json()) as EnvStation[];
       if (!request.isCurrent()) return;
-      setStationCount(stations.length);
+      useEnvironmentStore.setState({
+        status: stations.length === 0 ? "empty" : null,
+        stationCount: stations.length,
+      });
 
       const geojson = buildGeoJson(stations);
       publishGeoJson([{ sourceId: ENV_SOURCE_ID, data: geojson }]);
     } catch {
-      // silent
+      if (request.isCurrent()) useEnvironmentStore.setState({ status: "unavailable" });
     } finally {
       if (request.isLatest()) setLoading(false);
     }
-  }, [
-    beginRequest,
-    env.apiUrl,
-    mapRef,
-    sensorType,
-    publishGeoJson,
-    setLoading,
-    setStationCount,
-    minZoom,
-  ]);
+  }, [beginRequest, env.apiUrl, mapRef, sensorType, publishGeoJson, setLoading, minZoom]);
 
   useMapLayerGroup(
     useMemo(
@@ -282,9 +286,11 @@ export function EnvironmentLayer() {
   // Showing the overlay or switching sensor fetches the viewport immediately.
   useEffect(() => {
     if (!mapReady) return;
+    // Readings of the previous sensor mean nothing on the new one's scale.
+    setStationCount(0);
+    publishGeoJson([{ sourceId: ENV_SOURCE_ID, data: EMPTY_FEATURE_COLLECTION }]);
     if (layerVisible) void fetchStations();
-    else setStationCount(0);
-  }, [mapReady, layerVisible, fetchStations, setStationCount]);
+  }, [mapReady, layerVisible, fetchStations, setStationCount, publishGeoJson]);
 
   const debouncedFetch = useDebouncedCallback(() => {
     void fetchStations();
@@ -313,9 +319,9 @@ export function EnvironmentLayer() {
       const p = f.properties as Record<string, string | number>;
       const coords = (f.geometry as { coordinates: number[] }).coordinates as [number, number];
 
-      const name = escapeHtml(String(p.name || t("unnamedStation")));
-      const model = escapeHtml(String(p.model || ""));
-      const lastUp = p.lastUpdated ? escapeHtml(dates.dateTime(String(p.lastUpdated))) : "";
+      const name = String(p.name || t("unnamedStation"));
+      const model = String(p.model || "");
+      const lastUp = p.lastUpdated ? dates.dateTime(String(p.lastUpdated)) : "";
 
       const number = new Intl.NumberFormat(locale, {
         minimumFractionDigits: 1,
@@ -337,29 +343,21 @@ export function EnvironmentLayer() {
         ];
       }
 
-      const sensorsHtml = allSensors
-        .map(
-          (s) =>
-            `<div style="display:flex;justify-content:space-between;gap:8px;padding:1px 0">` +
-            `<span style="color:var(--omx-overlay-text-secondary)">${escapeHtml(s.sensorType ? t(s.sensorType) : s.title)}</span>` +
-            `<span style="font-weight:500">${escapeHtml(`${number.format(s.value)} ${s.unit}`)}</span>` +
-            `</div>`,
-        )
-        .join("");
-
-      const html = `
-        <div style="min-width:200px">
-          <div style="font-size:14px;font-weight:600;margin-bottom:2px">${name}</div>
-          ${model ? `<div style="font-size:11px;color:var(--omx-overlay-text-secondary);margin-bottom:6px">${model}</div>` : ""}
-          <div style="font-size:12px;margin-bottom:4px">${sensorsHtml}</div>
-          ${lastUp ? `<div style="font-size:11px;color:var(--omx-overlay-text-secondary);margin-bottom:4px">${lastUp}</div>` : ""}
-          <div style="font-size:12px;color:var(--omx-overlay-text);border-top:1px solid var(--omx-border-light);padding-top:4px">
-            ${buildPopupCreditsHtml(readCapturedContributors(p._mapAttributions) ?? [], {
-              ...creditOptionsRef.current,
-              dark: document.documentElement.classList.contains("dark"),
-            })}
-          </div>
-        </div>`;
+      const html = buildPopup(
+        {
+          title: name,
+          subtitle: model,
+          rows: allSensors.map((s) => ({
+            label: s.sensorType ? t(s.sensorType) : s.title,
+            value: `${number.format(s.value)} ${s.unit}`,
+          })),
+          notes: [lastUp],
+        },
+        buildPopupCreditsHtml(readCapturedContributors(p._mapAttributions) ?? [], {
+          ...creditOptionsRef.current,
+          dark: document.documentElement.classList.contains("dark"),
+        }),
+      );
 
       popup.show(
         new maplibregl.Popup({

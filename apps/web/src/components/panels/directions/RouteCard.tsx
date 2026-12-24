@@ -27,12 +27,13 @@ import {
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { useId, useMemo, useState } from "react";
+import { formatElevation } from "@/components/elevation/ElevationStats";
 import { RouteImpactBadge } from "@/components/panels/directions/RouteImpactBadge";
 import {
   type RouteImpactAssumptions,
   RouteImpactDetailsDialog,
 } from "@/components/panels/directions/RouteImpactDetailsDialog";
-import { BRAND, TRAFFIC_TEXT_COLOR } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS, TRAFFIC_TEXT_COLOR } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { formatCo2Emission } from "@/lib/formatCo2";
 import { useNow } from "@/lib/useNow";
@@ -81,7 +82,7 @@ function RouteArrivalCaption({
       data-testid="route-arrival"
       sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.25, color: "text.secondary" }}
     >
-      <ScheduleIcon aria-hidden sx={{ fontSize: 14 }} />
+      <ScheduleIcon aria-hidden fontSize="inline" />
       <Typography variant="caption" sx={{ fontVariantNumeric: "tabular-nums" }}>
         {t(resolved.isDeadline ? "arrivalDeadline" : "estimatedArrival", { time })}
         {showOffset ? ` · ${destinationOffset}` : ""}
@@ -178,21 +179,18 @@ export function RouteCard({
     ascentMeters === null
       ? null
       : t("routeAscent", {
-          height:
-            units === "imperial"
-              ? `${Math.round(ascentMeters * 3.28084)} ft`
-              : `${Math.round(ascentMeters)} m`,
+          height: formatElevation(ascentMeters, units),
         });
 
   const modeIcon =
     route.mode === "driving" ? (
-      <DirectionsCarIcon sx={{ fontSize: 22, color: active ? BRAND : "text.disabled" }} />
+      <DirectionsCarIcon sx={{ color: active ? BRAND : "text.disabled" }} />
     ) : route.mode === "walking" ? (
-      <DirectionsWalkIcon sx={{ fontSize: 22, color: active ? BRAND : "text.disabled" }} />
+      <DirectionsWalkIcon sx={{ color: active ? BRAND : "text.disabled" }} />
     ) : route.mode === "motorcycle" ? (
-      <TwoWheelerIcon sx={{ fontSize: 22, color: active ? BRAND : "text.disabled" }} />
+      <TwoWheelerIcon sx={{ color: active ? BRAND : "text.disabled" }} />
     ) : (
-      <DirectionsBikeIcon sx={{ fontSize: 22, color: active ? BRAND : "text.disabled" }} />
+      <DirectionsBikeIcon sx={{ color: active ? BRAND : "text.disabled" }} />
     );
 
   const selectionLabel = `${route.summary ?? t("bestRoute")}, ${formatDuration(route.duration, locale)}, ${dist}${ascentLabel ? `, ${ascentLabel}` : ""}`;
@@ -293,7 +291,7 @@ export function RouteCard({
     font: "inherit",
     textAlign: "left" as const,
     cursor: "pointer",
-    borderRadius: 1,
+    borderRadius: RADIUS.field,
     "&:focus-visible, &:focus-within": {
       outline: "2px solid",
       outlineColor: "primary.main",

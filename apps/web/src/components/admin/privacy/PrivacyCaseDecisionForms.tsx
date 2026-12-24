@@ -1,21 +1,12 @@
 "use client";
-import {
-  Button,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  MenuItem,
-  Stack,
-  TextField,
-  Typography,
-} from "@mui/material";
+import { Button, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { zonedWallClockToInstant } from "@openmapx/core";
 import * as sdk from "@openmapx/core/api-admin-sdk";
 import type { PrivacyAdminDetail } from "@openmapx/core/api-contracts";
 import { REQUEST_TRANSITIONS } from "@openmapx/core/privacy";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import Dialog from "@/components/ui/Dialog";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { type PrivacyCaseClient, privacyResult } from "@/lib/admin/privacyAdmin";
 
@@ -50,7 +41,6 @@ export function PrivacyCaseDecisionForms({
   const extendedAt = extended ? zonedWallClockToInstant(timeZone, extended) : null;
   const notifiedAt = notified ? zonedWallClockToInstant(timeZone, notified) : null;
   const decide = async () => {
-    setConfirm(false);
     await client.execute("case-decision", (c, h) =>
       privacyResult(
         sdk.decidePrivacyAdminCase(
@@ -61,6 +51,7 @@ export function PrivacyCaseDecisionForms({
         ),
       ),
     );
+    setConfirm(false);
   };
   return (
     <Stack spacing={2}>
@@ -162,16 +153,17 @@ export function PrivacyCaseDecisionForms({
       >
         {w("recordCaseDecision")}
       </Button>
-      <Dialog open={confirm} onClose={() => setConfirm(false)}>
-        <DialogTitle>{w("confirmRefusal")}</DialogTitle>
-        <DialogContent>{w("refusalHelp")}</DialogContent>
-        <DialogActions>
-          <Button onClick={() => setConfirm(false)}>{w("cancel")}</Button>
-          <Button color="error" onClick={() => void decide()}>
-            {w("confirmRefusal")}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <ConfirmDialog
+        open={confirm}
+        title={w("confirmRefusal")}
+        message={w("refusalHelp")}
+        confirmLabel={w("confirmRefusal")}
+        cancelLabel={w("cancel")}
+        confirmColor="error"
+        loading={client.pending}
+        onCancel={() => setConfirm(false)}
+        onConfirm={() => void decide()}
+      />
     </Stack>
   );
 }

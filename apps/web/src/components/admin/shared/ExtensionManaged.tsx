@@ -17,14 +17,7 @@ export function isExtensionManaged(
 
 export function ExtensionManagedChip() {
   const t = useTranslations("adminShared");
-  return (
-    <Chip
-      label={t("extensionSettingChip")}
-      size="small"
-      color="secondary"
-      sx={{ fontSize: "0.7rem" }}
-    />
-  );
+  return <Chip label={t("extensionSettingChip")} size="small" color="secondary" />;
 }
 
 export function ExtensionManagedNote({ variant = "caption" }: { variant?: "caption" | "body2" }) {

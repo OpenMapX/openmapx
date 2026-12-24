@@ -1,4 +1,8 @@
-import { type NavigationSessionSnapshot, useNavigationStore } from "@openmapx/core";
+import {
+  type NavigationSessionSnapshot,
+  useNavigationStore,
+  useSettingsStore,
+} from "@openmapx/core";
 import { en } from "@openmapx/i18n";
 import { render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -83,4 +87,15 @@ describe("NavigationSessionResumeDialog", () => {
     expect(onResume).toHaveBeenCalledTimes(1);
     expect(onDiscard).toHaveBeenCalledTimes(1);
   });
+});
+
+it("uses the preferred units in the resume prompt", () => {
+  const previous = useSettingsStore.getState().units;
+  useSettingsStore.setState({ units: "imperial" });
+  try {
+    renderDialog();
+    expect(screen.getByTestId("navigation-session-resume-dialog")).toHaveTextContent("3281 ft");
+  } finally {
+    useSettingsStore.setState({ units: previous });
+  }
 });

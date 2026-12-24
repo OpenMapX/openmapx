@@ -138,7 +138,7 @@ export function ConfigurationMigrationPanel() {
     <Stack sx={{ gap: 3, minWidth: 0, overflowWrap: "anywhere" }}>
       {failure && <Alert severity="error">{t(failure)}</Alert>}
       <Stack component="section" sx={{ gap: 1, alignItems: "start" }}>
-        <Typography variant="h6" component="h2">
+        <Typography component="h2" variant="subtitle1">
           {t("exportTitle")}
         </Typography>
         <Typography variant="body2">{t("scope")}</Typography>
@@ -188,7 +188,7 @@ export function ConfigurationMigrationPanel() {
         component="section"
         sx={{ gap: 1, alignItems: "start", borderTop: 1, borderColor: "divider", pt: 2 }}
       >
-        <Typography variant="h6" component="h2">
+        <Typography component="h2" variant="subtitle1">
           {t("reviewTitle")}
         </Typography>
         <Typography variant="body2">{t("approval")}</Typography>
@@ -291,7 +291,7 @@ export function ConfigurationMigrationPanel() {
         component="section"
         sx={{ gap: 1, alignItems: "start", borderTop: 1, borderColor: "divider", pt: 2 }}
       >
-        <Typography variant="h6" component="h2">
+        <Typography component="h2" variant="subtitle1">
           {t("credentialTitle")}
         </Typography>
         <Typography variant="body2">{t("credentialHelp")}</Typography>

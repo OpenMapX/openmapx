@@ -14,6 +14,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LAYER_SELECTOR_OPEN_EVENT, SEARCH_INPUT_ID } from "@/components/command-palette/constants";
 import Popover, { type PopoverActions } from "@/components/ui/Popover";
 import { useManagedTimeout } from "@/hooks/useTimers";
+import { RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { isPanelShiftActive, PANEL_WIDTH, shouldHideLayerSelector } from "@/lib/layout";
 import { MAP_FOOTER_OBSTRUCTION_ID } from "@/lib/mapFooterCenter";
 import { useMapObstructionExtent } from "@/lib/mapObstructions";
@@ -22,8 +23,8 @@ import { LayerDetailsPanel } from "./LayerDetailsPanel";
 import { BASE_LAYER_OPTIONS } from "./layerSelectorConfig";
 import { PhoneLayerSelector } from "./PhoneLayerSelector";
 
-const PANEL_SHIFT_TRANSITION = "left 0.25s ease";
-const PANEL_POPOVER_TRANSITION = `${PANEL_SHIFT_TRANSITION}, opacity 0.18s ease, transform 0.16s ease !important`;
+const PANEL_SHIFT_TRANSITION = transitionFor("left", "panel");
+const PANEL_POPOVER_TRANSITION = `${transitionFor(["left", "opacity", "transform"], "panel")} !important`;
 
 type LayerPopoverAnchor = {
   nodeType: 1;
@@ -104,6 +105,7 @@ export function LayerSelector() {
 
   const scheduleDesktopClose = () => {
     closeTimer.schedule(() => {
+      if (desktopAnchorRef.current?.querySelector(":focus-visible")) return;
       setDesktopExpanded(false);
     }, 130);
   };
@@ -172,7 +174,7 @@ export function LayerSelector() {
             position: "absolute",
             bottom: Math.max(26, footerExtent + 8),
             left: 12,
-            transition: "opacity 0.18s ease",
+            transition: transitionFor("opacity"),
             zIndex: 10,
           },
           hiddenByFloatingCard
@@ -200,7 +202,7 @@ export function LayerSelector() {
                   transform: desktopExpanded
                     ? "translateY(6px) scale(0.98)"
                     : "translateY(0) scale(1)",
-                  transition: "opacity 0.12s ease, transform 0.16s ease",
+                  transition: transitionFor(["opacity", "transform"]),
                   pointerEvents: desktopExpanded ? "none" : "auto",
                 }}
               >
@@ -213,14 +215,14 @@ export function LayerSelector() {
                   onClick={openDesktopSelector}
                   aria-label={t("openLayers")}
                   aria-expanded={desktopExpanded ? "true" : "false"}
-                  sx={{ borderRadius: "14px", display: "block" }}
+                  sx={{ borderRadius: RADIUS.card, display: "block" }}
                 >
                   <Paper
                     elevation={4}
                     sx={{
                       width: 64,
                       height: 64,
-                      borderRadius: "12px",
+                      borderRadius: RADIUS.card,
                       overflow: "hidden",
                       position: "relative",
                       border: "2px solid var(--omx-overlay-bg)",
@@ -241,10 +243,11 @@ export function LayerSelector() {
                         background: "linear-gradient(transparent, var(--omx-overlay-bg) 30%)",
                       }}
                     >
-                      <LayersIcon sx={{ fontSize: 14, color: "text.secondary" }} />
+                      <LayersIcon fontSize="inline" sx={{ color: "text.secondary" }} />
                       <Typography
+                        component="p"
+                        variant="caption"
                         sx={{
-                          fontSize: 11,
                           lineHeight: 1,
                           fontWeight: 600,
                           color: "text.secondary",
@@ -259,6 +262,7 @@ export function LayerSelector() {
 
               <Box
                 id="map-layer-quick-selector"
+                inert={!desktopExpanded}
                 onMouseEnter={openDesktopSelector}
                 onMouseLeave={scheduleDesktopClose}
                 onFocusCapture={openDesktopSelector}
@@ -271,8 +275,14 @@ export function LayerSelector() {
                   transform: desktopExpanded
                     ? "translateY(0) scale(1)"
                     : "translateY(6px) scale(0.98)",
+                  "div:has(> button:focus-visible) + &": {
+                    outline: "2px solid",
+                    outlineColor: "primary.main",
+                    outlineOffset: 2,
+                    borderRadius: RADIUS.card,
+                  },
                   transformOrigin: "left bottom",
-                  transition: "opacity 0.12s ease, transform 0.16s ease",
+                  transition: transitionFor(["opacity", "transform"]),
                   pointerEvents: desktopExpanded ? "auto" : "none",
                 }}
               >
@@ -310,7 +320,8 @@ export function LayerSelector() {
               // Grow writes an inline transition on the paper; keep the
               // synchronized horizontal transition from being replaced.
               transition: PANEL_POPOVER_TRANSITION,
-              borderRadius: "22px",
+              "@media (prefers-reduced-motion: reduce)": { transition: "none !important" },
+              borderRadius: RADIUS.surface,
               width: 336,
               minWidth: 0,
               maxWidth: "calc(100vw - 24px)",

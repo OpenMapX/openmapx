@@ -80,7 +80,7 @@ export function DirectionsPanelHeader({
           onClick={() => useMenuStore.getState().open()}
           sx={{ width: 44, height: 44, flexShrink: 0 }}
         >
-          <MenuIcon sx={{ fontSize: 22 }} />
+          <MenuIcon />
         </IconButton>
         <Typography variant="subtitle2" sx={{ ml: 1, flex: 1, fontWeight: 600 }}>
           {t("routes")}
@@ -100,7 +100,7 @@ export function DirectionsPanelHeader({
                 color: optionsOpen ? "primary.main" : undefined,
               }}
             >
-              <TuneIcon sx={{ fontSize: 22 }} />
+              <TuneIcon />
             </IconButton>
           </Tooltip>
         )}
@@ -117,7 +117,7 @@ export function DirectionsPanelHeader({
                   else onNotify(ts("saveFailed"));
                 }}
               >
-                <BookmarkAddOutlinedIcon sx={{ fontSize: 22 }} />
+                <BookmarkAddOutlinedIcon />
               </IconButton>
             </span>
           </Tooltip>
@@ -137,7 +137,7 @@ export function DirectionsPanelHeader({
               onClick={handleShare}
               sx={{ width: 44, height: 44, flexShrink: 0 }}
             >
-              <ShareIcon sx={{ fontSize: 22 }} />
+              <ShareIcon />
             </IconButton>
           </Tooltip>
         )}
@@ -147,7 +147,7 @@ export function DirectionsPanelHeader({
           sx={{ width: 44, height: 44, flexShrink: 0 }}
           aria-label={t("close")}
         >
-          <CloseIcon sx={{ fontSize: 22 }} />
+          <CloseIcon />
         </IconButton>
       </Box>
       <Menu

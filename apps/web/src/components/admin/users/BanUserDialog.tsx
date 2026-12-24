@@ -1,5 +1,6 @@
 "use client";
 
+import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
@@ -30,7 +31,6 @@ export function BanUserDialog({ user, onClose }: BanUserDialogProps) {
       showToast(t("nameHasBeenBanned", { name: user.name }));
       onClose();
     },
-    onError: (error) => showToast(errorText(error), "error"),
   });
   const close = () => {
     ban.invalidateOwner();
@@ -38,7 +38,7 @@ export function BanUserDialog({ user, onClose }: BanUserDialogProps) {
   };
 
   return (
-    <Dialog open onClose={close} maxWidth="xs" fullWidth>
+    <Dialog open onClose={close} busy={ban.isPending} maxWidth="xs" fullWidth>
       <DialogTitle>{t("banName", { name: user.name })}</DialogTitle>
       <DialogContent>
         <DialogContentText
@@ -59,13 +59,13 @@ export function BanUserDialog({ user, onClose }: BanUserDialogProps) {
           rows={2}
         />
         {ban.error && (
-          <span style={{ color: "red", fontSize: 13, display: "block", marginTop: 8 }}>
+          <Alert severity="error" sx={{ mt: 1 }}>
             {errorText(ban.error)}
-          </span>
+          </Alert>
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={close} disabled={ban.isPending}>
+        <Button autoFocus onClick={close} disabled={ban.isPending}>
           {tCommon("cancel")}
         </Button>
         <Button

@@ -1,15 +1,12 @@
 "use client";
 
-import CloseIcon from "@mui/icons-material/Close";
 import EnergySavingsLeafIcon from "@mui/icons-material/EnergySavingsLeaf";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Chip from "@mui/material/Chip";
 import DialogContent from "@mui/material/DialogContent";
-import DialogTitle from "@mui/material/DialogTitle";
 import Divider from "@mui/material/Divider";
 import FormControl from "@mui/material/FormControl";
-import IconButton from "@mui/material/IconButton";
 import InputLabel from "@mui/material/InputLabel";
 import MenuItem from "@mui/material/MenuItem";
 import Select from "@mui/material/Select";
@@ -20,8 +17,11 @@ import Typography from "@mui/material/Typography";
 import { formatMeasurementDistance, type RouteImpact, useSettingsStore } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
+import { formatElevation } from "@/components/elevation/ElevationStats";
 import Dialog from "@/components/ui/Dialog";
+import { DialogHeader } from "@/components/ui/DialogHeader";
 import { NumberField } from "@/components/ui/NumberField";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { formatCo2Emission } from "@/lib/formatCo2";
 import { RouteImpactProvenance } from "./RouteImpactProvenance";
 
@@ -74,7 +74,7 @@ export function RouteImpactDetailsDialog({
   onUpdateAssumptions,
 }: RouteImpactDetailsDialogProps) {
   const t = useTranslations("directions");
-  const tc = useTranslations("common");
+
   const tv = useTranslations("vehicles");
   const locale = useLocale();
   const units = useSettingsStore((state) => state.units);
@@ -160,47 +160,26 @@ export function RouteImpactDetailsDialog({
       onClose={onClose}
       fullWidth
       maxWidth="sm"
-      aria-labelledby="route-impact-dialog-title"
       data-testid="route-impact-details-dialog"
     >
-      <DialogTitle
-        id="route-impact-dialog-title"
-        sx={{
-          m: 0,
-          p: 2,
-          pr: 6,
-          display: "flex",
-          flexDirection: "column",
-          gap: 0.5,
-        }}
-      >
-        <Typography variant="h6" component="div" sx={{ fontWeight: 600 }}>
-          {t("impactDetailsTitle")}
-        </Typography>
-        {impact.vehicleName && (
-          <Typography
-            variant="body2"
-            sx={{ color: "text.secondary" }}
-            data-testid="dialog-vehicle-name"
-          >
-            {impact.vehicleName}
-          </Typography>
-        )}
-        <IconButton
-          aria-label={tc("close")}
-          onClick={onClose}
-          data-testid="dialog-close-button"
-          sx={{
-            position: "absolute",
-            right: 8,
-            top: 8,
-            color: (theme) => theme.palette.grey[500],
-          }}
-        >
-          <CloseIcon />
-        </IconButton>
-      </DialogTitle>
-
+      <DialogHeader
+        onClose={onClose}
+        title={
+          <>
+            {t("impactDetailsTitle")}
+            {impact.vehicleName && (
+              <Typography
+                component="span"
+                variant="body2"
+                sx={{ display: "block", color: "text.secondary" }}
+                data-testid="dialog-vehicle-name"
+              >
+                {impact.vehicleName}
+              </Typography>
+            )}
+          </>
+        }
+      />
       <Tabs
         value={tab}
         onChange={(_, newValue) => setTab(newValue)}
@@ -212,7 +191,7 @@ export function RouteImpactDetailsDialog({
         <Tab label={t("tabProvenance")} data-testid="tab-provenance" />
       </Tabs>
 
-      <DialogContent sx={{ p: 2.5 }}>
+      <DialogContent>
         {tab === 0 && (
           <Box
             sx={{ display: "flex", flexDirection: "column" }}
@@ -223,25 +202,17 @@ export function RouteImpactDetailsDialog({
                 {impact.comparison.isLowestEmissions && (
                   <Chip
                     size="small"
-                    icon={<EnergySavingsLeafIcon sx={{ fontSize: "14px !important" }} />}
+                    icon={<EnergySavingsLeafIcon fontSize="inline" />}
                     label={t("ecoChoice")}
                     color="success"
                     data-testid="dialog-eco-choice-chip"
-                    sx={{
-                      height: 24,
-                      fontSize: "0.75rem",
-                      fontWeight: 700,
-                      mb: 1,
-                      "& .MuiChip-label": { px: 0.75 },
-                      "& .MuiChip-icon": { ml: 0.5, mr: -0.25 },
-                    }}
+                    sx={{ mb: 1 }}
                   />
                 )}
                 {impact.comparison.reason && (
                   <Alert
                     severity={impact.comparison.isLowestEmissions ? "success" : "info"}
                     data-testid="comparison-explanation-banner"
-                    sx={{ py: 0.5 }}
                   >
                     {impact.comparison.reason.kind === "shorter"
                       ? t("savesDistance", {
@@ -253,7 +224,7 @@ export function RouteImpactDetailsDialog({
                         })
                       : impact.comparison.reason.kind === "less_climbing"
                         ? t("avoidsClimb", {
-                            climb: `${Math.round(impact.comparison.reason.climbMeters)} m`,
+                            climb: formatElevation(impact.comparison.reason.climbMeters, units),
                           })
                         : impact.comparison.reason.kind === "electric_efficiency"
                           ? t("electricEfficiency")
@@ -273,11 +244,8 @@ export function RouteImpactDetailsDialog({
                   flexDirection: "column",
                   gap: 1,
                   p: 1.5,
-                  borderRadius: 1.5,
-                  bgcolor: (theme) =>
-                    theme.palette.mode === "dark"
-                      ? "rgba(255, 255, 255, 0.05)"
-                      : "rgba(0, 0, 0, 0.03)",
+                  borderRadius: RADIUS.card,
+                  bgcolor: "action.hover",
                 }}
               >
                 <Box
@@ -335,11 +303,8 @@ export function RouteImpactDetailsDialog({
               <Box
                 sx={{
                   p: 1.5,
-                  borderRadius: 1.5,
-                  bgcolor: (theme) =>
-                    theme.palette.mode === "dark"
-                      ? "rgba(255, 255, 255, 0.05)"
-                      : "rgba(0, 0, 0, 0.03)",
+                  borderRadius: RADIUS.card,
+                  bgcolor: "action.hover",
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
@@ -375,11 +340,8 @@ export function RouteImpactDetailsDialog({
                   flexDirection: "column",
                   gap: 1,
                   p: 1.5,
-                  borderRadius: 1.5,
-                  bgcolor: (theme) =>
-                    theme.palette.mode === "dark"
-                      ? "rgba(255, 255, 255, 0.05)"
-                      : "rgba(0, 0, 0, 0.03)",
+                  borderRadius: RADIUS.card,
+                  bgcolor: "action.hover",
                 }}
               >
                 {impact.cost.costType === "road" && (
@@ -482,11 +444,8 @@ export function RouteImpactDetailsDialog({
                 <Box
                   sx={{
                     p: 1.5,
-                    borderRadius: 1.5,
-                    bgcolor: (theme) =>
-                      theme.palette.mode === "dark"
-                        ? "rgba(255, 255, 255, 0.05)"
-                        : "rgba(0, 0, 0, 0.03)",
+                    borderRadius: RADIUS.card,
+                    bgcolor: "action.hover",
                     display: "flex",
                     justifyContent: "space-between",
                   }}

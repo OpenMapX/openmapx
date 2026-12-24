@@ -1,4 +1,5 @@
 "use client";
+
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -7,6 +8,7 @@ import Typography from "@mui/material/Typography";
 import { useMangroveSigner } from "@openmapx/mangrove-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
+import { PageFrame } from "@/components/ui/PageFrame";
 import { useSettledSessionAuthority } from "@/providers/SessionAuthorityBoundary";
 export default function MangroveCallbackPage() {
   const t = useTranslations("account");
@@ -36,8 +38,8 @@ export default function MangroveCallbackPage() {
     };
   }, [signer.controller, isPending]);
   return (
-    <Box sx={{ maxWidth: 560, mx: "auto", p: 3, mt: 6 }}>
-      <Typography variant="h5" sx={{ mb: 2 }}>
+    <PageFrame maxWidth={560}>
+      <Typography component="h1" variant="h5" sx={{ mb: 2 }}>
         {t("mangroveConnectTitle")}
       </Typography>
       {failed ? (
@@ -55,6 +57,6 @@ export default function MangroveCallbackPage() {
           <Typography>{t("mangroveCallbackPending")}</Typography>
         </Box>
       )}
-    </Box>
+    </PageFrame>
   );
 }

@@ -1,0 +1,9 @@
+language js
+
+// `${BRAND}18` adds an alpha to a hex colour, but the brand constants are CSS
+// variables: `var(--omx-brand)18` is not a colour and the browser drops it.
+// Use a `soft` colour of the theme or `color-mix()`.
+JsTemplateExpression() as $template where {
+  $template <: r"`(?s:.*)\$\{(?:BRAND|BRAND_LIGHT|PRIMARY_BLUE)\}[0-9a-fA-F]{2}(?s:.*)`",
+  register_diagnostic(span=$template, message="A CSS variable takes no hex alpha. Use a soft theme colour, such as primary.soft, or color-mix().")
+}

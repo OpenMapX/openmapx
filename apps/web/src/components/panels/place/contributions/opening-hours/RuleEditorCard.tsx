@@ -6,7 +6,6 @@ import AccordionSummary from "@mui/material/AccordionSummary";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
-import Chip from "@mui/material/Chip";
 import Divider from "@mui/material/Divider";
 import FormControl from "@mui/material/FormControl";
 import FormControlLabel from "@mui/material/FormControlLabel";
@@ -31,6 +30,8 @@ import {
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { FilterChip } from "@/components/ui/FilterChip";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { AdvancedRuleConstraints } from "./AdvancedRuleConstraints";
 import { WEEKDAY_LABEL_KEY, withPosition } from "./helpers";
 import { TimeSelectorRow } from "./TimeSelectorRow";
@@ -176,23 +177,17 @@ export function RuleEditorCard({
 
           <Stack direction="row" spacing={0.5}>
             {totalRules > 1 && ruleIndex > 0 && (
-              <Button size="small" onClick={onMoveUp} disabled={disabled} sx={{ minHeight: 36 }}>
+              <Button size="small" onClick={onMoveUp} disabled={disabled}>
                 ↑
               </Button>
             )}
             {totalRules > 1 && ruleIndex < totalRules - 1 && (
-              <Button size="small" onClick={onMoveDown} disabled={disabled} sx={{ minHeight: 36 }}>
+              <Button size="small" onClick={onMoveDown} disabled={disabled}>
                 ↓
               </Button>
             )}
             {totalRules > 1 && (
-              <Button
-                size="small"
-                color="error"
-                onClick={onRemove}
-                disabled={disabled}
-                sx={{ minHeight: 36 }}
-              >
+              <Button size="small" color="error" onClick={onRemove} disabled={disabled}>
                 {t("ohRemoveRule")}
               </Button>
             )}
@@ -233,15 +228,12 @@ export function RuleEditorCard({
                     {OSM_WEEKDAYS.map((day) => {
                       const active = simpleSelection.weekdays.includes(day);
                       return (
-                        <Chip
+                        <FilterChip
                           key={day}
                           label={t(WEEKDAY_LABEL_KEY[day])}
-                          color={active ? "primary" : "default"}
-                          variant={active ? "filled" : "outlined"}
+                          selected={active}
                           disabled={disabled}
-                          aria-pressed={active}
                           onClick={() => toggleWeekday(day)}
-                          sx={{ minHeight: 36 }}
                         />
                       );
                     })}
@@ -252,23 +244,17 @@ export function RuleEditorCard({
                     spacing={1}
                     sx={{ flexWrap: "wrap", rowGap: 0.75, alignItems: "center" }}
                   >
-                    <Chip
+                    <FilterChip
                       label={t("ohHolidayPH")}
-                      color={simpleSelection.includePH ? "primary" : "default"}
-                      variant={simpleSelection.includePH ? "filled" : "outlined"}
+                      selected={simpleSelection.includePH}
                       disabled={disabled}
-                      aria-pressed={simpleSelection.includePH}
                       onClick={() => toggleHoliday("PH")}
-                      sx={{ minHeight: 32 }}
                     />
-                    <Chip
+                    <FilterChip
                       label={t("ohHolidaySH")}
-                      color={simpleSelection.includeSH ? "primary" : "default"}
-                      variant={simpleSelection.includeSH ? "filled" : "outlined"}
+                      selected={simpleSelection.includeSH}
                       disabled={disabled}
-                      aria-pressed={simpleSelection.includeSH}
                       onClick={() => toggleHoliday("SH")}
-                      sx={{ minHeight: 32 }}
                     />
                     {simpleSelection.includeSH && simpleSelection.weekdays.length > 0 && (
                       <FormControlLabel
@@ -299,12 +285,7 @@ export function RuleEditorCard({
                 <Typography variant="caption" sx={{ color: "text.secondary" }}>
                   {t("ohTimeSpans")}
                 </Typography>
-                <Button
-                  size="small"
-                  onClick={addTimeSelector}
-                  disabled={disabled}
-                  sx={{ minHeight: 36 }}
-                >
+                <Button size="small" onClick={addTimeSelector} disabled={disabled}>
                   + {t("ohAddTimeSpan")}
                 </Button>
               </Stack>
@@ -386,7 +367,7 @@ export function RuleEditorCard({
             sx={{
               border: 1,
               borderColor: "divider",
-              borderRadius: 1,
+              borderRadius: RADIUS.field,
               "&::before": { display: "none" },
             }}
           >

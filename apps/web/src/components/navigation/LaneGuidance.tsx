@@ -3,6 +3,7 @@
 import Box from "@mui/material/Box";
 import type { LaneDestinations, ManeuverLane, ManeuverSign } from "@openmapx/core";
 import { presentGuidanceLanes } from "@openmapx/core/navigation";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { guidanceIconComponent, type Maneuver } from "@/lib/navigation/maneuverIcon";
 
 /**
@@ -52,7 +53,9 @@ export function LaneGuidance({
         display: "flex",
         gap: 0.5,
         justifyContent: "center",
-        ...(banner ? { flex: 1 } : { p: 1, bgcolor: "background.paper", borderRadius: 2 }),
+        ...(banner
+          ? { flex: 1 }
+          : { p: 1, bgcolor: "background.paper", borderRadius: RADIUS.card }),
       }}
     >
       {cells.map((lane, i) => {
@@ -67,7 +70,7 @@ export function LaneGuidance({
               position: "relative",
               width: cell,
               height: cell,
-              borderRadius: 1,
+              borderRadius: RADIUS.field,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -84,7 +87,7 @@ export function LaneGuidance({
                 sx={{
                   width: 12,
                   height: 2,
-                  borderRadius: 1,
+                  borderRadius: RADIUS.full,
                   bgcolor: banner ? "rgba(255, 255, 255, 0.5)" : "text.disabled",
                 }}
               />

@@ -691,9 +691,15 @@ describe("HotspotLayer", () => {
 
     const popup = controller.open.mock.calls[0]?.[1] as { html?: string } | undefined;
     expect(popup?.html).toContain(">12.0 MW</span>");
-    expect(popup?.html).toContain("Brightness: 301.0 K");
-    expect(popup?.html).toContain("Confidence: Nominal");
-    expect(popup?.html).toMatch(/Detected: 1 minute ago \(12\/23\/2026, 0?9:04 AM UTC\)/);
+    expect(popup?.html).toContain(
+      'Brightness</span><span class="omx-overlay-popup__value">301.0 K',
+    );
+    expect(popup?.html).toContain(
+      'Confidence</span><span class="omx-overlay-popup__value">Nominal',
+    );
+    expect(popup?.html).toMatch(
+      /Detected<\/span><span class="omx-overlay-popup__value">1 minute ago \(12\/23\/2026, 0?9:04 AM UTC\)/,
+    );
   });
 
   it("shows a density cell's count and fire power in its popup", () => {
@@ -710,8 +716,12 @@ describe("HotspotLayer", () => {
 
     const popup = controller.open.mock.calls[0]?.[1] as { html?: string } | undefined;
     expect(popup?.html).toContain(">3</span>");
-    expect(popup?.html).toContain("Strongest fire: 12.1 MW");
-    expect(popup?.html).toContain("Total fire power: 21.5 MW");
+    expect(popup?.html).toContain(
+      'Strongest fire</span><span class="omx-overlay-popup__value">12.1 MW',
+    );
+    expect(popup?.html).toContain(
+      'Total fire power</span><span class="omx-overlay-popup__value">21.5 MW',
+    );
   });
 });
 

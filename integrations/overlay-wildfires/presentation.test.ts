@@ -15,6 +15,10 @@ import {
   type WildfirePopupValue,
 } from "./presentation.js";
 
+const dateTime = (value: string | number | Date, options?: { timeZone?: string }) =>
+  new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", ...options }).format(
+    new Date(value),
+  );
 const JA_UNITS = {
   acres: "エーカー",
   hectares: "ヘクタール",
@@ -40,11 +44,11 @@ describe("wildfire presentation", () => {
   });
 
   it("formats valid dates in the requested locale and omits invalid dates", () => {
-    expect(formatWildfireDate("2026-01-02T15:04:00.000Z", "en-GB")).toBe("2 Jan 2026, 15:04");
-    expect(formatWildfireDate("not-a-date", "en-GB")).toBeNull();
+    expect(formatWildfireDate("2026-01-02T15:04:00.000Z", dateTime)).toBe("2 Jan 2026, 15:04");
+    expect(formatWildfireDate("not-a-date", dateTime)).toBeNull();
   });
 
-  it("builds a safe NIFC popup and converts its reported area", () => {
+  it("builds a plain-text NIFC popup and converts its reported area", () => {
     expect(
       buildNifcPopupModel(
         {
@@ -59,11 +63,12 @@ describe("wildfire presentation", () => {
           cause: "Lightning",
         },
         "en-GB",
+        dateTime,
       ),
     ).toEqual({
       title: {
-        kind: "escaped",
-        value: "&lt;img src=x onerror=&quot;alert(1)&quot;&gt; Pine Fire",
+        kind: "text",
+        value: '<img src=x onerror="alert(1)"> Pine Fire',
       },
       fields: [
         {
@@ -78,7 +83,7 @@ describe("wildfire presentation", () => {
         },
         { key: "containment", value: "25%" },
         { key: "updated", value: "2 Jan 2026, 15:04" },
-        { key: "region", value: "US-CA &amp; NV" },
+        { key: "region", value: "US-CA & NV" },
         { key: "cause", value: "Lightning" },
       ],
       caveatKeys: [],
@@ -96,6 +101,7 @@ describe("wildfire presentation", () => {
         containmentPercent: Number.POSITIVE_INFINITY,
       },
       "en-US",
+      dateTime,
     );
 
     expect(model.fields).toEqual([]);
@@ -116,6 +122,7 @@ describe("wildfire presentation", () => {
           sourceClass: "MODIS & VIIRS",
         },
         "en-GB",
+        dateTime,
       ),
     ).toEqual({
       title: { kind: "message", key: "satelliteDerivedBurnedArea" },
@@ -129,9 +136,9 @@ describe("wildfire presentation", () => {
         },
         { key: "detected", value: "2 Jan 2026, 15:04" },
         { key: "region", value: "Norte" },
-        { key: "locality", value: "Vila &lt;Nova&gt;" },
+        { key: "locality", value: "Vila <Nova>" },
         { key: "country", value: "PT" },
-        { key: "sourceClass", value: "MODIS &amp; VIIRS" },
+        { key: "sourceClass", value: "MODIS & VIIRS" },
       ],
       caveatKeys: ["effisBurnedAreaCaveat"],
     });
@@ -149,13 +156,13 @@ describe("wildfire presentation", () => {
           startedAt: "2026-01-02T15:04:00.000Z",
           endedAt: "2026-01-02T17:04:00.000Z",
         },
-        "en-GB",
+        dateTime,
       ),
     ).toEqual({
       title: { kind: "message", key: "observedSmoke" },
       fields: [
         { key: "density", value: { kind: "density", value: "heavy" } },
-        { key: "satellite", value: "GOES-18 &lt;West&gt;" },
+        { key: "satellite", value: "GOES-18 <West>" },
         { key: "started", value: "2 Jan 2026, 15:04" },
         { key: "ended", value: "2 Jan 2026, 17:04" },
       ],
@@ -173,6 +180,7 @@ describe("wildfire presentation", () => {
         areaAcres: 100,
       },
       "ja-JP",
+      dateTime,
     );
     const effis = buildEffisPopupModel(
       {
@@ -182,6 +190,7 @@ describe("wildfire presentation", () => {
         areaHectares: 1234.56,
       },
       "ja-JP",
+      dateTime,
     );
     const noaa = buildNoaaSmokePopupModel(
       {
@@ -190,7 +199,7 @@ describe("wildfire presentation", () => {
         provider: "noaa-hms",
         density: "heavy",
       },
-      "ja-JP",
+      dateTime,
     );
 
     expect(renderJapaneseValue(nth(nifc.fields, 0).value)).toBe("100 エーカー / 40.5 ヘクタール");
@@ -234,11 +243,15 @@ describe("wildfire presentation", () => {
         areaHectares: 12.5,
       },
       "en-GB",
+      dateTime,
     );
     const translate = (key: string, values?: { value?: string }) =>
       values?.value === undefined ? `[${key}]` : `[${key}:${values.value}]`;
 
+    model.fields.push({ key: "region", value: "<img> & Pine" });
     const html = renderWildfirePopupModel(model, translate);
+    expect(html).toContain("&lt;img&gt; &amp; Pine");
+    expect(html).not.toContain("<img>");
 
     expect(html).toContain("[satelliteDerivedBurnedArea]");
     expect(html).toContain("[area]");

@@ -587,6 +587,20 @@ class FileAnalysis {
       if (local?.some((binding) => binding.kind === "function")) {
         return this.unsafeLocalCall(local, call);
       }
+      // The shared popup escapes the content. The optional credit footer is already HTML.
+      if (
+        local?.length &&
+        local.every(
+          (binding) =>
+            binding.kind === "imported" &&
+            binding.name === "buildPopup" &&
+            binding.specifier === "@/integration-api/map/popup",
+        )
+      ) {
+        if (call.arguments.some(ts.isSpreadElement)) return call;
+        const credits = call.arguments[1];
+        return credits ? this.unsafeNode(credits) : null;
+      }
       if (TRANSLATION_CALLS.has(callee.text)) return call.arguments.length > 1 ? call : null;
       return this.isTrustedName(callee) ? null : call;
     }

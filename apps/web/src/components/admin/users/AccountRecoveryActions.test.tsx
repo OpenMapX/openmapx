@@ -29,6 +29,26 @@ vi.mock("@openmapx/core/api-admin-sdk", async () => ({
     "@openmapx/core/api-admin-sdk",
   )),
   createAdminAccount: mocks.provision,
+  getAdminAuthPolicy: vi.fn(async () => ({
+    status: 200,
+    data: {
+      active: {
+        emailVerificationRequired: true,
+        sessionDurationHours: 24,
+        twoFaEnabled: true,
+        passwordMinLength: 12,
+        activationVersion: 1,
+        revision: "a".repeat(64),
+      },
+      pending: {},
+      ownership: {
+        emailVerificationRequired: "default",
+        sessionDurationHours: "default",
+        twoFaEnabled: "default",
+        passwordMinLength: "database",
+      },
+    },
+  })),
   getAdminAccountDelivery: mocks.delivery,
   verifyAdminAccount: mocks.verify,
   sendAdminAccountPasswordReset: mocks.reset,
@@ -86,7 +106,7 @@ afterEach(() => {
   for (const cache of caches.splice(0)) cache.clear();
 });
 function fill() {
-  fireEvent.change(screen.getByLabelText("Full Name"), { target: { value: "Synthetic subject" } });
+  fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Synthetic subject" } });
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: "synthetic@example.test" } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: "synthetic-password" } });
 }
@@ -118,7 +138,7 @@ it("accepts no initial password and requests an actual setup invitation", async 
     },
   });
   mount(<CreateUserDialog open onClose={vi.fn()} />);
-  fireEvent.change(screen.getByLabelText("Full Name"), { target: { value: "Synthetic subject" } });
+  fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Synthetic subject" } });
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: "synthetic@example.test" } });
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
   await waitFor(() => expect(mocks.provision).toHaveBeenCalledTimes(1));
@@ -329,7 +349,7 @@ it("retries a rejected create with the same key until its intent is edited", asy
     await waitFor(() => expect(mocks.provision).toHaveBeenCalledTimes(2));
     expect(mocks.provision.mock.calls[1]?.[1]).toEqual({ "idempotency-key": first });
     await waitFor(() => expect(screen.getByRole("button", { name: "Create" })).not.toBeDisabled());
-    fireEvent.change(screen.getByLabelText("Full Name"), {
+    fireEvent.change(screen.getByLabelText("Full name"), {
       target: { value: "Edited synthetic subject" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));

@@ -59,9 +59,7 @@ export function AttributionNotices({
         sx={{
           whiteSpace: "normal",
           overflowWrap: "anywhere",
-          ...(notice.prominence === "normal"
-            ? { fontSize: "1rem", lineHeight: 1.4, fontWeight: 400, color: "text.primary" }
-            : {}),
+          ...(notice.prominence === "normal" ? { typography: "body1", color: "text.primary" } : {}),
         }}
       >
         {index > 0 && separator}

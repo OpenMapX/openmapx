@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 
-import { type AlongRoutePoi, type CategoryPlace, useNavigationStore } from "@openmapx/core";
+import {
+  type AlongRoutePoi,
+  type CategoryPlace,
+  useNavigationStore,
+  useSettingsStore,
+} from "@openmapx/core";
 import en from "@openmapx/i18n/locales/en.json";
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -227,6 +232,14 @@ describe("route stop confidence", () => {
     rerender(view());
     expect(screen.getByText("+10 min by road")).toBeTruthy();
     expect(screen.getByText("+4.0 km")).toBeTruthy();
+    const previous = useSettingsStore.getState().units;
+    try {
+      act(() => useSettingsStore.setState({ units: "imperial" }));
+      expect(screen.getByText("+2.49 mi")).toBeInTheDocument();
+    } finally {
+      act(() => useSettingsStore.setState({ units: previous }));
+    }
+
     expect(screen.getByText("Routing to known entrance")).toBeTruthy();
     fixture.results = [
       {

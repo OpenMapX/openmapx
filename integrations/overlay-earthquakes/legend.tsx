@@ -1,13 +1,14 @@
 "use client";
 
-import Box from "@mui/material/Box";
-import FormControlLabel from "@mui/material/FormControlLabel";
-import Switch from "@mui/material/Switch";
-import ToggleButton from "@mui/material/ToggleButton";
-import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
-import Typography from "@mui/material/Typography";
 import { useOverlayVisibilitySetter } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import {
+  LegendChoice,
+  LegendKey,
+  LegendScale,
+  LegendStatus,
+  LegendSwitch,
+} from "@/integration-api/overlay/legendKit";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { useEarthquakeStore } from "./store";
@@ -44,7 +45,6 @@ const MAG_SIZES = [
 
 export function EarthquakeLegend() {
   const t = useTranslations("earthquakes");
-  const dates = useDateTimeFormat();
   const panelOpen = useEarthquakeStore((s) => s.panelOpen);
   const layerVisible = useEarthquakeStore((s) => s.layerVisible);
   const loading = useEarthquakeStore((s) => s.loading);
@@ -68,194 +68,46 @@ export function EarthquakeLegend() {
       loading={loading}
       setLayerVisible={setLayerVisible}
       toggleAriaLabel={t("toggleOverlay")}
-      paperSx={{ maxWidth: "calc(100vw - 24px)" }}
-      headerSx={{ mb: 0.75 }}
     >
-      <Box sx={{ display: "flex", gap: 1.5, alignItems: "flex-start", flexWrap: "wrap" }}>
-        <Box>
-          <Typography sx={{ fontSize: 10.5, color: "text.secondary", mb: 0.3 }}>
-            {t("timeRange")}
-          </Typography>
-          <ToggleButtonGroup
-            value={timeRange}
-            exclusive
-            onChange={(_, val) => val && setTimeRange(val)}
-            size="small"
-            sx={{ height: 26 }}
-          >
-            {TIME_RANGES.map((r) => (
-              <ToggleButton
-                key={r}
-                value={r}
-                sx={{ fontSize: 10.5, px: 1, py: 0, textTransform: "none", minWidth: 0 }}
-              >
-                {t(r)}
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
-        </Box>
-
-        <Box>
-          <Typography sx={{ fontSize: 10.5, color: "text.secondary", mb: 0.3 }}>
-            {t("magnitude")}
-          </Typography>
-          <ToggleButtonGroup
-            value={minMagnitude}
-            exclusive
-            onChange={(_, val) => val !== null && setMinMagnitude(val)}
-            size="small"
-            sx={{ height: 26 }}
-          >
-            {MAG_PRESETS.map((p) => (
-              <ToggleButton
-                key={p.value}
-                value={p.value}
-                sx={{ fontSize: 10.5, px: 1, py: 0, textTransform: "none", minWidth: 0 }}
-              >
-                {p.label === "All" ? t("all") : p.label}
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
-        </Box>
-
-        <Box>
-          <Typography sx={{ fontSize: 10.5, color: "text.secondary", mb: 0.3 }}>
-            {t("colorBy")}
-          </Typography>
-          <ToggleButtonGroup
-            value={colorMode}
-            exclusive
-            onChange={(_, val) => val && setColorMode(val)}
-            size="small"
-            sx={{ height: 26 }}
-          >
-            <ToggleButton
-              value="depth"
-              sx={{ fontSize: 10.5, px: 1, py: 0, textTransform: "none", minWidth: 0 }}
-            >
-              {t("depth")}
-            </ToggleButton>
-            <ToggleButton
-              value="recency"
-              sx={{ fontSize: 10.5, px: 1, py: 0, textTransform: "none", minWidth: 0 }}
-            >
-              {t("recency")}
-            </ToggleButton>
-          </ToggleButtonGroup>
-        </Box>
-
-        <Box sx={{ display: "flex", alignItems: "center", pt: 1.5 }}>
-          <FormControlLabel
-            label={<Typography sx={{ fontSize: 10.5 }}>{t("heatmap")}</Typography>}
-            control={
-              <Switch
-                size="small"
-                checked={showHeatmap}
-                onChange={(e) => setShowHeatmap(e.target.checked)}
-                sx={{ mr: 0.5 }}
-              />
-            }
-            sx={{ m: 0 }}
-          />
-        </Box>
-      </Box>
-      <Box sx={{ display: "flex", gap: 2, mt: 0.75, alignItems: "flex-start" }}>
-        <Box>
-          <Typography sx={{ fontSize: 10, color: "text.secondary", mb: 0.3 }}>
-            {colorMode === "depth" ? t("depthScale") : t("recencyScale")}
-          </Typography>
-          <Box sx={{ display: "flex", gap: 0.75 }}>
-            {colorMode === "depth"
-              ? DEPTH_LEGEND.map((d) => (
-                  <Box
-                    key={d.label}
-                    sx={{
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      gap: 0.25,
-                    }}
-                  >
-                    <Box
-                      sx={{
-                        width: 20,
-                        height: 10,
-                        borderRadius: "2px",
-                        bgcolor: d.color,
-                      }}
-                    />
-                    <Typography sx={{ fontSize: 9, lineHeight: 1.2 }}>{d.label}</Typography>
-                  </Box>
-                ))
-              : RECENCY_LEGEND.map((r) => (
-                  <Box
-                    key={r.labelKey}
-                    sx={{
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      gap: 0.25,
-                    }}
-                  >
-                    <Box
-                      sx={{
-                        width: 20,
-                        height: 10,
-                        borderRadius: "2px",
-                        bgcolor: r.color,
-                      }}
-                    />
-                    <Typography sx={{ fontSize: 9, lineHeight: 1.2, whiteSpace: "nowrap" }}>
-                      {t(r.labelKey)}
-                    </Typography>
-                  </Box>
-                ))}
-          </Box>
-        </Box>
-
-        <Box>
-          <Typography sx={{ fontSize: 10, color: "text.secondary", mb: 0.3 }}>
-            {t("magnitudeSize")}
-          </Typography>
-          <Box sx={{ display: "flex", gap: 1, alignItems: "flex-end" }}>
-            {MAG_SIZES.map((m) => (
-              <Box
-                key={m.label}
-                sx={{
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  gap: 0.25,
-                }}
-              >
-                <Box
-                  sx={{
-                    width: m.size,
-                    height: m.size,
-                    borderRadius: "50%",
-                    bgcolor: "#ef4444",
-                    border: "1.5px solid var(--omx-overlay-bg)",
-                    boxShadow: "0 0 0 0.5px var(--omx-shadow-soft)",
-                  }}
-                />
-                <Typography sx={{ fontSize: 9, lineHeight: 1.2 }}>{m.label}</Typography>
-              </Box>
-            ))}
-          </Box>
-        </Box>
-      </Box>
-      {/* No answer from a hazards source is not "no earthquakes". */}
-      {unavailable && !loading && (
-        <Typography sx={{ fontSize: 11, color: "error.main", mt: 0.75 }}>
-          {t("unavailable")}
-        </Typography>
-      )}
-      <Typography sx={{ fontSize: 10.5, color: "text.secondary", mt: 0.75 }}>
-        {lastUpdated &&
-          t("lastUpdated", {
-            time: dates.time(lastUpdated),
-          })}
-      </Typography>
+      <LegendChoice
+        label={t("timeRange")}
+        value={timeRange}
+        options={TIME_RANGES.map((value) => ({ value, label: t(value) }))}
+        onChange={setTimeRange}
+      />
+      <LegendChoice
+        label={t("magnitude")}
+        value={minMagnitude}
+        options={MAG_PRESETS.map(({ label, value }) => ({
+          value,
+          label: value === 0 ? t("all") : label,
+        }))}
+        onChange={setMinMagnitude}
+      />
+      <LegendChoice
+        label={t("colorBy")}
+        value={colorMode}
+        options={[
+          { value: "depth", label: t("depth") },
+          { value: "recency", label: t("recency") },
+        ]}
+        onChange={setColorMode}
+      />
+      <LegendSwitch label={t("heatmap")} checked={showHeatmap} onChange={setShowHeatmap} />
+      <LegendScale
+        label={colorMode === "depth" ? t("depthScale") : t("recencyScale")}
+        stops={
+          colorMode === "depth"
+            ? DEPTH_LEGEND
+            : RECENCY_LEGEND.map(({ color, labelKey }) => ({ color, label: t(labelKey) }))
+        }
+      />
+      <LegendKey
+        label={t("magnitudeSize")}
+        items={MAG_SIZES.map((item) => ({ ...item, color: RECENCY_LEGEND[0].color }))}
+      />
+      {unavailable && !loading && <LegendStatus state="unavailable" />}
+      <LegendStatus state="updated" at={lastUpdated} />
     </OverlayLegend>
   );
 }

@@ -23,6 +23,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminDraftAuthority } from "@/lib/admin/adminDraftContext";
 import type { AdminNavigationAccess } from "@/lib/admin/adminNavigation";
@@ -189,7 +190,7 @@ export function AdminSearch({
             ml: "auto",
             border: 1,
             borderColor: "divider",
-            borderRadius: 0.5,
+            borderRadius: RADIUS.small,
             px: 0.75,
             bgcolor: "background.paper",
             "&::after": { content: "attr(data-shortcut)" },
@@ -278,7 +279,7 @@ export function AdminSearch({
                 id={`admin-search-${index}`}
                 key={entry.id}
                 component="li"
-                sx={{ borderRadius: 1, overflowWrap: "anywhere", py: 0.5, px: 1.5 }}
+                sx={{ borderRadius: RADIUS.card, overflowWrap: "anywhere", py: 0.5, px: 1.5 }}
                 role="option"
                 tabIndex={-1}
                 aria-selected={index === selected}

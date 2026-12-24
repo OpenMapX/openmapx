@@ -48,7 +48,6 @@ export function LegAlerts({ routeId, legAlerts }: LegAlertsProps) {
               alignSelf: "flex-start",
               typography: "caption",
               color: "text.secondary",
-              fontSize: "0.65rem",
               pl: 0.75,
               "&:hover": { textDecoration: "underline" },
             }}

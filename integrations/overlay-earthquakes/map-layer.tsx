@@ -1,6 +1,6 @@
 "use client";
 
-import { escapeHtml, sanitizeUrl, useOverlayExclusion } from "@openmapx/core";
+import { useOverlayExclusion } from "@openmapx/core";
 import { captureHazardFeatures, readCapturedContributors } from "@openmapx/integration-framework";
 import * as maplibregl from "maplibre-gl";
 import { useLocale, useTranslations } from "next-intl";
@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo } from "react";
 import { createHeatmapPaint } from "@/integration-api/map/heatmapLayer";
 import { useMap } from "@/integration-api/map/MapContext";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
+import { buildPopup } from "@/integration-api/map/popup";
 import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -148,42 +149,48 @@ export function buildEarthquakePopupHtml(
   const [, severity, color] = magnitudeBand(mag);
   const age = Number(p.ageMs ?? 0);
   const time = Number(p.time ?? 0);
-  const place = escapeHtml(String(p.place || t("unknownLocation")));
-  const felt = p.felt ? escapeHtml(String(p.felt)) : null;
+  const place = String(p.place || t("unknownLocation"));
+  const felt = p.felt ? String(p.felt) : null;
   const alert = p.alert && p.alert !== "null" ? String(p.alert) : null;
   const tsunami = Number(p.tsunami ?? 0);
-  const url = sanitizeUrl(String(p.url || ""));
-  const dateStr = time ? escapeHtml(dates.dateTime(time)) : "";
+  const url = String(p.url || "");
+  const dateStr = time ? dates.dateTime(time) : "";
 
-  const alertBadge = alert
-    ? `<span style="display:inline-block;background:${alert === "red" ? "#dc2626" : alert === "orange" ? "#f97316" : alert === "yellow" ? "#eab308" : "#22c55e"};color:${alert === "yellow" || alert === "green" ? "#000" : "#fff"};font-size:11px;padding:1px 6px;border-radius:3px;font-weight:600">${escapeHtml(ALERT_LEVELS.includes(alert) ? t(`alertLevel.${alert}`) : alert)}</span>`
-    : "";
-
-  const details = [
-    `<div style="font-size:12px;color:var(--omx-overlay-text-secondary)">${t("depth")}: ${escapeHtml(t("depthValue", { depth, depthClass: t(`depthClass.${depthClass(depth)}`) }))}</div>`,
-    `<div style="font-size:12px;color:var(--omx-overlay-text-secondary)">${t("time")}: ${escapeHtml(dates.relative(time || Date.now() - age))}${dateStr ? ` (${dateStr})` : ""}</div>`,
-    felt
-      ? `<div style="font-size:12px;color:var(--omx-overlay-text-secondary)">${t("felt")}: ${felt} ${t("reports")}</div>`
-      : "",
-    alertBadge
-      ? `<div style="font-size:12px;color:var(--omx-overlay-text-secondary);margin-top:2px">${t("alert")}: ${alertBadge}</div>`
-      : "",
-    tsunami ? `<div style="font-size:12px;font-weight:600">${t("tsunamiFlag")}</div>` : "",
-  ]
-    .filter(Boolean)
-    .join("");
-
-  return `<div style="min-width:220px;padding-right:18px">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
-          <span style="display:inline-flex;align-items:center;justify-content:center;background:${escapeHtml(color)};color:#fff;font-weight:700;font-size:18px;border-radius:6px;min-width:48px;height:36px;padding:0 8px">${escapeHtml(t("magnitudeValue", { magnitude: mag }))}</span>
-          <div>
-            <div style="font-size:12px;color:var(--omx-overlay-text-secondary)">${escapeHtml(t(`severity.${severity}`))}</div>
-          </div>
-        </div>
-        <div style="font-size:13px;font-weight:600;margin-bottom:6px">${place}</div>
-        ${details}
-        ${url ? `<div style="margin-top:6px;font-size:12px"><a href="${url}" target="_blank" rel="noreferrer" style="color:var(--omx-primary-blue);text-decoration:none">${t("viewEventPage")} →</a></div>` : ""}
-      </div>`;
+  return buildPopup({
+    title: place,
+    figure: { text: t("magnitudeValue", { magnitude: mag }), color },
+    subtitle: t(`severity.${severity}`),
+    tags: [
+      {
+        text: alert
+          ? `${t("alert")}: ${ALERT_LEVELS.includes(alert) ? t(`alertLevel.${alert}`) : alert}`
+          : "",
+        tone:
+          alert === "red"
+            ? "critical"
+            : alert === "orange"
+              ? "major"
+              : alert === "yellow"
+                ? "minor"
+                : alert === "green"
+                  ? "success"
+                  : "neutral",
+      },
+      { text: tsunami ? t("tsunamiFlag") : "", tone: "warning" },
+    ],
+    rows: [
+      {
+        label: t("depth"),
+        value: t("depthValue", { depth, depthClass: t(`depthClass.${depthClass(depth)}`) }),
+      },
+      {
+        label: t("time"),
+        value: `${dates.relative(time || Date.now() - age)}${dateStr ? ` (${dateStr})` : ""}`,
+      },
+      { label: t("felt"), value: felt ? `${felt} ${t("reports")}` : "" },
+    ],
+    links: [{ label: t("viewEventPage"), href: url }],
+  });
 }
 
 function earthquakesGroup(colorMode: "depth" | "recency", showHeatmap: boolean): MapLayerGroup {

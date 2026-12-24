@@ -8,6 +8,7 @@ import IconButton from "@mui/material/IconButton";
 import Typography from "@mui/material/Typography";
 import { isDisplayablePhoto, type PlacePhoto, proxyImageUrl } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { OVER_PHOTO, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { useSearchBarClearance } from "../searchBarClearance";
 import { PhotoAttribution } from "./PhotoAttribution";
 
@@ -91,17 +92,17 @@ export function PlacePhotoHero({ photos, placeName, onClose, onViewPhotos, onPho
             display: "flex",
             alignItems: "center",
             gap: 0.75,
-            color: "#fff",
-            bgcolor: "rgba(0,0,0,0.72)",
-            borderRadius: 2,
+            color: OVER_PHOTO.text,
+            bgcolor: OVER_PHOTO.scrim,
+            borderRadius: RADIUS.card,
             px: 1.5,
             py: 0.75,
             opacity: 0,
-            transition: "opacity 0.2s ease",
+            transition: transitionFor("opacity"),
             pointerEvents: "none",
           }}
         >
-          <CollectionsIcon sx={{ fontSize: 18, flexShrink: 0 }} />
+          <CollectionsIcon fontSize="small" sx={{ flexShrink: 0 }} />
           <Typography
             variant="body2"
             noWrap
@@ -124,18 +125,17 @@ export function PlacePhotoHero({ photos, placeName, onClose, onViewPhotos, onPho
           justifySelf: "end",
           zIndex: 1,
           m: 0.75,
-          bgcolor: "rgba(0,0,0,0.6)",
-          borderRadius: 0.5,
+          bgcolor: OVER_PHOTO.scrim,
+          borderRadius: RADIUS.small,
           px: 0.5,
           py: 0.125,
           maxWidth: "calc(100% - 12px)",
-          fontSize: "0.625rem",
-          color: "#fff",
-          lineHeight: 1.3,
+          typography: "caption",
+          color: OVER_PHOTO.text,
           "& a": { fontSize: "inherit" },
         }}
       >
-        <PhotoAttribution key={photo.url} photo={photo} color="#fff" compact />
+        <PhotoAttribution key={photo.url} photo={photo} color={OVER_PHOTO.text} compact />
       </Box>
       {/* Close button */}
       {onClose && (
@@ -150,15 +150,13 @@ export function PlacePhotoHero({ photos, placeName, onClose, onViewPhotos, onPho
             top: 8,
             right: 8,
             bgcolor: "background.paper",
-            borderRadius: "50%",
             boxShadow: 2,
-            p: 0.75,
             // `action.hover` is translucent and would let the photo behind
             // show through. Use the opaque theme-aware chip hover.
             "&:hover": { bgcolor: "var(--omx-chip-hover)" },
           }}
         >
-          <CloseIcon sx={{ fontSize: 24, color: "text.primary" }} />
+          <CloseIcon sx={{ color: "text.primary" }} />
         </IconButton>
       )}
     </Box>

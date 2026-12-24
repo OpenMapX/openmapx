@@ -244,7 +244,7 @@ export function CoveragePage() {
             }
             alwaysVisible={
               <FormControlLabel
-                sx={{ m: 0, "& .MuiFormControlLabel-label": { fontSize: "0.875rem" } }}
+                sx={{ m: 0, "& .MuiFormControlLabel-label": { typography: "body2" } }}
                 control={
                   <Switch
                     checked={attention}

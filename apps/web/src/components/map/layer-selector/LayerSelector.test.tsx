@@ -155,6 +155,17 @@ describe("LayerSelector desktop dock", () => {
     expect(await screen.findByText("phone-sheet")).toBeDefined();
   });
 
+  it("keeps the dock reachable from its trigger and excludes hidden tiles", async () => {
+    const user = userEvent.setup();
+    render(<LayerSelector />);
+    const dock = document.getElementById("map-layer-quick-selector");
+    expect(dock).toHaveAttribute("inert");
+    await user.tab();
+    expect(quickSelectorToggle()).toHaveFocus();
+    expect(dock).not.toHaveAttribute("inert");
+    await user.tab();
+    expect(screen.getByText("more")).toHaveFocus();
+  });
   it("collapses the quick selector when the full map-details panel opens", async () => {
     const user = userEvent.setup();
     render(<LayerSelector />);

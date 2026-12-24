@@ -1,7 +1,6 @@
 "use client";
 
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import DeleteIcon from "@mui/icons-material/Delete";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import KeyIcon from "@mui/icons-material/Key";
 import Accordion from "@mui/material/Accordion";
@@ -24,19 +23,18 @@ import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import NextLink from "next/link";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
-import { adminErrorText } from "@/lib/admin/adminRequestError";
-import { hasVaultCredential, useIntegrationAdmin } from "@/lib/admin/integrationAdmin";
-import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
+import { useIntegrationAdmin } from "@/lib/admin/integrationAdmin";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { useAdminToast } from "../shared/AdminToast";
-import { useConfigSourceLabel } from "../shared/configSourceLabel";
 import { extractConfigFields } from "../shared/SchemaConfigForm";
 import { ConfigSchemaForm, integrationConfigEditors } from "./ConfigSchemaForm";
+import { CredentialActions, CredentialSource } from "./CredentialActions";
 import { CredentialSetupGuide } from "./CredentialSetupGuide";
 import { isSwitchedOn } from "./IntegrationStatusDot";
 import { LoadStateChip } from "./LoadStateChip";
@@ -164,8 +162,8 @@ function IntegrationAccordion({ entry }: { entry: IntegrationListEntry }) {
       slotProps={{ transition: { timeout: 0 } }}
       sx={{
         "&.MuiAccordion-rounded": {
-          borderRadius: 1,
-          "&:first-of-type, &:last-of-type": { borderRadius: 1 },
+          borderRadius: RADIUS.card,
+          "&:first-of-type, &:last-of-type": { borderRadius: RADIUS.card },
         },
       }}
       variant="outlined"
@@ -307,38 +305,8 @@ function CredentialsTable({
   credentials: CredentialStatus[];
 }) {
   const t = useTranslations("adminIntegrations");
-  const sourceLabel = useConfigSourceLabel();
   const format = useAdminFormat();
-  const admin = useIntegrationAdmin();
-  const showToast = useAdminToast();
   const [dialogField, setDialogField] = useState<CredentialStatus | null>(null);
-
-  const owner = useAdminMutationOwner(admin.client, integrationId);
-  const deleteMutation = useMutation({
-    mutationKey: ["integration-credential-delete", admin.apiUrl, integrationId],
-    retry: false,
-    mutationFn: async (key: string) => {
-      try {
-        const applied = await admin.deleteCredential(
-          integrationId,
-          key,
-          configurationRevision ?? "",
-        );
-        void admin.refresh();
-        if (owner.active)
-          showToast(
-            applied.runtime === "applied"
-              ? t("credentialDeletedAndActive")
-              : t("credentialRemovalSavedProviderActivation"),
-            applied.runtime === "applied" ? "success" : "info",
-          );
-      } catch (err) {
-        if (owner.active) showToast(adminErrorText(err, t("deleteFailed")), "error");
-        throw err;
-      }
-    },
-  });
-
   return (
     <>
       {!secretsConfigured && (
@@ -398,19 +366,7 @@ function CredentialsTable({
                   )}
                 </TableCell>
                 <TableCell>
-                  <Chip
-                    label={sourceLabel(cred.source)}
-                    size="small"
-                    color={
-                      cred.source === "missing"
-                        ? "error"
-                        : cred.source === "env"
-                          ? "success"
-                          : "info"
-                    }
-                    variant="outlined"
-                    sx={{ fontSize: "0.7rem" }}
-                  />
+                  <CredentialSource cred={cred} />
                   {cred.updatedAt && (
                     <Typography variant="caption" sx={{ display: "block" }}>
                       {cred.updatedBy
@@ -425,44 +381,14 @@ function CredentialsTable({
                   )}
                 </TableCell>
                 <TableCell align="right">
-                  <Stack
-                    direction="row"
-                    sx={{
-                      justifyContent: "flex-end",
-                      gap: 0.5,
-                    }}
-                  >
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      onClick={() => setDialogField(cred)}
-                      disabled={
-                        !secretsConfigured ||
-                        !configurationRevision ||
-                        cred.ownership?.writable === false ||
-                        ["env", "config.json"].includes(cred.source)
-                      }
-                    >
-                      {hasVaultCredential(cred) ? t("rotate") : t("set")}
-                    </Button>
-                    {hasVaultCredential(cred) && (
-                      <Tooltip title={t("deleteFromVault")}>
-                        <IconButton
-                          size="small"
-                          color="error"
-                          onClick={() => deleteMutation.mutate(cred.key)}
-                          disabled={
-                            deleteMutation.isPending ||
-                            !configurationRevision ||
-                            cred.ownership?.writable === false ||
-                            ["env", "config.json"].includes(cred.source)
-                          }
-                        >
-                          <DeleteIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                    )}
-                  </Stack>
+                  <CredentialActions
+                    key={JSON.stringify([integrationId, cred.key, configurationRevision])}
+                    cred={cred}
+                    integrationId={integrationId}
+                    revision={configurationRevision}
+                    configured={!!secretsConfigured}
+                    onEdit={() => setDialogField(cred)}
+                  />
                 </TableCell>
               </TableRow>
             ))}
@@ -496,6 +422,7 @@ function EnvVarReferenceSection({
 }) {
   const t = useTranslations("adminIntegrations");
   const showToast = useAdminToast();
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   const allBlock = useMemo(() => buildEnvBlock(integrations, () => true), [integrations]);
   const configBlock = useMemo(() => buildEnvBlock(integrations, (v) => !v.secret), [integrations]);
@@ -507,29 +434,32 @@ function EnvVarReferenceSection({
   const hasCredentialVars = credentialBlock.length > 0;
 
   async function copy(text: string, label: string) {
+    setCopyError(null);
     if (!text) {
-      showToast(t("nothingToCopyLabel", { label }), "error");
+      setCopyError(t("nothingToCopyLabel", { label }));
       return;
     }
     try {
       await navigator.clipboard.writeText(text);
       showToast(t("copiedLabel", { label }));
     } catch {
-      showToast(t("copyFailedSelectAndCopy"), "error");
+      setCopyError(t("copyFailedSelectAndCopy"));
     }
   }
 
   async function copyOne(line: string) {
+    setCopyError(null);
     try {
       await navigator.clipboard.writeText(line);
       showToast(t("copied"));
     } catch {
-      showToast(t("copyFailed"), "error");
+      setCopyError(t("copyFailed"));
     }
   }
 
   return (
     <Paper variant="outlined" sx={{ p: 3 }}>
+      {copyError && <Alert severity="error">{copyError}</Alert>}
       <Stack
         direction="row"
         sx={{
@@ -635,9 +565,9 @@ function EnvVarReferenceSection({
                   m: 0,
                   p: 1.25,
                   fontFamily: "monospace",
-                  fontSize: "0.8rem",
+                  typography: "body2",
                   bgcolor: "action.hover",
-                  borderRadius: 1,
+                  borderRadius: RADIUS.card,
                   overflowX: "auto",
                 }}
               >

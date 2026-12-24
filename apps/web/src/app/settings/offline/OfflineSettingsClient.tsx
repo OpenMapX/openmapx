@@ -42,6 +42,7 @@ import { SwitchRow } from "@/components/settings/settingsPrimitives";
 import Dialog from "@/components/ui/Dialog";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import type { ClientEnv } from "@/integration-api/runtime/env";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { haptics } from "@/lib/haptics";
 import { loadOpenMapXStyle } from "@/lib/map";
 import {
@@ -334,7 +335,7 @@ function RecentDataOfflineToggle() {
     }
   };
   return (
-    <Paper variant="outlined" sx={{ borderRadius: 2, overflow: "hidden" }}>
+    <Paper variant="outlined" sx={{ borderRadius: RADIUS.card, overflow: "hidden" }}>
       <SwitchRow
         label={t("rememberRecentMapData")}
         description={t("rememberRecentMapDataDescription")}
@@ -362,7 +363,7 @@ function PackageList({
   const [viewing, setViewing] = useState<OfflinePackageRecord | null>(null);
   if (records.length === 0)
     return (
-      <Paper variant="outlined" sx={{ p: 3, textAlign: "center", borderRadius: 2 }}>
+      <Paper variant="outlined" sx={{ p: 3, textAlign: "center", borderRadius: RADIUS.card }}>
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
           {t("noAreas")}
         </Typography>
@@ -370,7 +371,7 @@ function PackageList({
     );
   return (
     <>
-      <Paper variant="outlined" sx={{ borderRadius: 2 }}>
+      <Paper variant="outlined" sx={{ borderRadius: RADIUS.card }}>
         <List disablePadding>
           {records.map((record, index) => (
             <ListItem
@@ -787,7 +788,7 @@ function DownloadAreaDialog({
           {error ? <Alert severity="error">{error}</Alert> : null}
           {submitted ? (
             <>
-              <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+              <Paper variant="outlined" sx={{ p: 2, borderRadius: RADIUS.card }}>
                 <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
                   {submitted.name}
                 </Typography>

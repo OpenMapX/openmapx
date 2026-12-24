@@ -8,6 +8,7 @@ import { formatDuration, useNavigationStore, useSettingsStore } from "@openmapx/
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { useInterval } from "@/hooks/useTimers";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { haptics } from "@/lib/haptics";
 import { useNavigationVoice } from "@/lib/navigation/useNavigationVoice";
 
@@ -87,7 +88,7 @@ export function FasterRouteBanner() {
       sx={{
         alignSelf: "flex-start",
         bgcolor: "background.paper",
-        borderRadius: 2,
+        borderRadius: RADIUS.card,
         px: 1.5,
         py: 1,
         display: "flex",

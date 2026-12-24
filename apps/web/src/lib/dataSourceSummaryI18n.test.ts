@@ -32,7 +32,9 @@ describe("translateDataSourceLabel", () => {
       "Available now",
     ];
 
-    expect(labels.map((l) => translateDataSourceLabel(l, translator(en)))).toEqual(labels);
+    expect(labels.map((l) => translateDataSourceLabel(l, translator(en)))).toEqual(
+      labels.map((label) => (label === "Charging Speed" ? "Charging speed" : label)),
+    );
     expect(labels.map((l) => translateDataSourceLabel(l, translator(de)))).toEqual([
       "Anschluss",
       "Typ 1",

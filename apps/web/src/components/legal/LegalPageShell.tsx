@@ -3,6 +3,7 @@
 import Box from "@mui/material/Box";
 import Link from "@mui/material/Link";
 import { useCallback, useRef } from "react";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useLegalSectionScroll } from "./useLegalSectionScroll";
 
 export interface LegalSection {
@@ -53,12 +54,11 @@ export function LegalPageShell({ sections, children }: Props) {
               display: "block",
               py: 0.6,
               px: 1,
-              fontSize: "13px",
-              lineHeight: 1.4,
+              typography: "body2",
               color: activeId === s.id ? "primary.main" : "text.primary",
               fontWeight: activeId === s.id ? 600 : 400,
               textDecoration: "none",
-              borderRadius: 1,
+              borderRadius: RADIUS.field,
               "&:hover": { bgcolor: "action.hover" },
             }}
           >

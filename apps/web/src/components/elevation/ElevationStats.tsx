@@ -15,7 +15,7 @@ interface ElevationStatsProps {
   compact?: boolean;
 }
 
-function formatElevation(metres: number, units: "metric" | "imperial"): string {
+export function formatElevation(metres: number, units: "metric" | "imperial"): string {
   if (units === "imperial") return `${Math.round(metres * 3.28084)} ft`;
   return `${Math.round(metres)} m`;
 }
@@ -29,7 +29,9 @@ interface StatItemProps {
 function StatItem({ icon, value, color }: StatItemProps) {
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-      <Box sx={{ display: "flex", color: color ?? "text.secondary", fontSize: 14 }}>{icon}</Box>
+      <Box sx={{ display: "flex", color: color ?? "text.secondary", typography: "body2" }}>
+        {icon}
+      </Box>
       <Typography
         variant="caption"
         sx={{
@@ -48,19 +50,19 @@ export function ElevationStats({ stats, units, compact = false }: ElevationStats
   return (
     <Box sx={{ display: "flex", gap: compact ? 1.5 : 2, flexWrap: "wrap", alignItems: "center" }}>
       <StatItem
-        icon={<ArrowUpwardIcon sx={{ fontSize: 14 }} />}
+        icon={<ArrowUpwardIcon fontSize="inline" />}
         value={`+${formatElevation(stats.totalAscent, units)}`}
-        color="#4CAF50"
+        color="success.main"
       />
       <StatItem
-        icon={<ArrowDownwardIcon sx={{ fontSize: 14 }} />}
+        icon={<ArrowDownwardIcon fontSize="inline" />}
         value={`-${formatElevation(stats.totalDescent, units)}`}
-        color="#F44336"
+        color="error.main"
       />
       {!compact && (
         <>
           <StatItem
-            icon={<LandscapeIcon sx={{ fontSize: 14 }} />}
+            icon={<LandscapeIcon fontSize="inline" />}
             value={`${formatElevation(stats.maxElevation, units)}`}
           />
           <StatItem
@@ -69,7 +71,6 @@ export function ElevationStats({ stats, units, compact = false }: ElevationStats
                 variant="caption"
                 sx={{
                   color: "text.secondary",
-                  fontSize: 10,
                   fontWeight: 700,
                 }}
               >

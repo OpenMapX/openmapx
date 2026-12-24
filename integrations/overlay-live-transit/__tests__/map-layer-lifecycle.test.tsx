@@ -129,6 +129,21 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("distinguishes an unavailable snapshot from an empty successful refresh", async () => {
+  vi.mocked(fetch)
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ vehicles: [], alerts: [] }));
+  render(<LiveTransitLayer />);
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  expect(useLiveTransitStore.getState().status).toBe("unavailable");
+  act(() => fake.emit("moveend"));
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(useLiveTransitStore.getState()).toMatchObject({
+    status: null,
+    totalVehicleCount: 0,
+    lastUpdated: expect.any(Number),
+  });
+});
 it("suspends map snapshot polls and queued move refreshes while hidden and resumes on return", async () => {
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
   const view = render(<LiveTransitLayer />);

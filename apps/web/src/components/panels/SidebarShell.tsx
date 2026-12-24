@@ -8,6 +8,7 @@ import { useSidebarStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { lazy, type ReactNode, Suspense, useId, useState } from "react";
 import { SidebarCollapseToggle } from "@/components/ui/SidebarCollapseToggle";
+import { transitionFor } from "@/integration-api/runtime/theme";
 import { PANEL_WIDTH, SEARCH_BAR_CLEARANCE } from "@/lib/layout";
 import { useMapObstruction } from "@/lib/mapObstructions";
 import { useMobilePanelHeightTracker } from "@/lib/mobilePanelHeight";
@@ -126,7 +127,7 @@ function DesktopSidebar({
           boxShadow: "4px 0 12px var(--omx-shadow-soft)",
           zIndex: 9,
           transform: collapsed ? "translateX(-100%)" : "translateX(0)",
-          transition: "transform 0.25s ease",
+          transition: transitionFor("transform", "panel"),
         })}
       >
         {searchBarClearance !== "none" && <SearchBarFade visible={scrolled} />}
@@ -178,7 +179,7 @@ function SearchBarFade({ visible }: { visible: boolean }) {
           background: fade((theme.vars ?? theme).palette.background.default),
         }),
         opacity: visible ? 1 : 0,
-        transition: "opacity 0.15s",
+        transition: transitionFor("opacity"),
         pointerEvents: "none",
       })}
     />

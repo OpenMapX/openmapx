@@ -26,6 +26,34 @@ describe("advanced local review choice", () => {
   beforeEach(() => {
     auth.signedIn = true;
   });
+  it("offers retry on failure and only reports an empty list after success", async () => {
+    auth.signedIn = false;
+    const transport = {
+      signer: { getConfig: async () => ({ configured: false }) },
+      getKeypairEnvelope: async () => ({ state: "uninitialized" }),
+      fetchPlaceReviews: vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue([]),
+      fetchPlaceReviewAggregate: async () => ({ count: 0, stars: 0 }),
+    } as unknown as MangroveTransport;
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <MangroveProvider
+          transport={transport}
+          currentUser={null}
+          signerStorageKeys={MANGROVE_SIGNER_STORAGE_KEYS}
+        >
+          <PlaceReviewsTab
+            place={{ id: "osm:node/1", name: "Cafe", coordinates: [6, 50], ids: {} } as never}
+          />
+        </MangroveProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("place.reviewsUnavailable")).toBeVisible();
+    expect(screen.queryByText("place.noReviewsYet")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    expect(await screen.findByText("place.noReviewsYet")).toBeVisible();
+  });
   it("lets signed-out users open sign-in through the real signing identity hook", async () => {
     auth.signedIn = false;
     const transport = {

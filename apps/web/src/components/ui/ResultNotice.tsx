@@ -10,6 +10,7 @@ import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type { ReactNode } from "react";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 /** A notice above a result list: an error, or a note that the results are incomplete. */
 export function ResultNotice({
@@ -37,35 +38,21 @@ export function ResultNotice({
         minWidth: 0,
         px: 1.5,
         py: 0.5,
-        borderRadius: "24px",
-        bgcolor: `color-mix(in srgb, var(--mui-palette-${tone}-main) 11%, var(--mui-palette-background-paper))`,
+        borderRadius: RADIUS.card,
+        bgcolor: `${tone}.soft`,
       }}
     >
       {pending ? (
-        <CircularProgress size={19} color="info" aria-hidden="true" sx={{ flexShrink: 0 }} />
+        <CircularProgress size={20} color="info" aria-hidden="true" sx={{ flexShrink: 0 }} />
       ) : (
-        <Icon aria-hidden="true" sx={{ fontSize: 19, color: `${tone}.main`, flexShrink: 0 }} />
+        <Icon aria-hidden="true" fontSize="small" sx={{ color: `${tone}.main`, flexShrink: 0 }} />
       )}
       <Typography variant="body2" sx={{ minWidth: 0, flex: 1, overflowWrap: "anywhere" }}>
         {children}
       </Typography>
       {action && (
         <Tooltip title={action.label}>
-          <IconButton
-            color={tone}
-            aria-label={action.label}
-            onClick={action.onClick}
-            sx={{
-              flex: "0 0 44px",
-              width: 44,
-              height: 44,
-              "&.Mui-focusVisible": {
-                outline: "2px solid",
-                outlineColor: `${tone}.main`,
-                outlineOffset: 2,
-              },
-            }}
-          >
+          <IconButton color={tone} aria-label={action.label} onClick={action.onClick}>
             <ActionIcon aria-hidden="true" fontSize="small" />
           </IconButton>
         </Tooltip>

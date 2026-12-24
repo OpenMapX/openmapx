@@ -60,7 +60,7 @@ export function OsmNoteForm({ context, note, onChange, onSubmit }: Props) {
         />
       )}
 
-      <Button variant="contained" disabled={!canSubmit} onClick={onSubmit} sx={{ minHeight: 44 }}>
+      <Button variant="contained" disabled={!canSubmit} onClick={onSubmit}>
         {note.submitting ? t("noteSubmitting") : t("noteSubmit")}
       </Button>
 
@@ -69,7 +69,6 @@ export function OsmNoteForm({ context, note, onChange, onSubmit }: Props) {
         href={safeHref(context.advancedEditorUrl)}
         target="_blank"
         rel="noopener noreferrer"
-        sx={{ minHeight: 44 }}
       >
         {t("actionAdvanced")}
       </Button>

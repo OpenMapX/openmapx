@@ -24,8 +24,8 @@ export function LegalTabBar({ pages }: LegalTabBarProps) {
         "& .MuiTab-root": {
           minHeight: 42,
           textTransform: "none",
+          typography: "body2",
           fontWeight: 500,
-          fontSize: 14,
           px: 2,
         },
       }}

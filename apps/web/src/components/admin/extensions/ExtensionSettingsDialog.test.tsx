@@ -53,7 +53,7 @@ const SETTINGS: AdminExtensionSetting[] = [
 ];
 
 let calls: { url: URL; init: RequestInit }[] = [];
-let respond: (url: URL, init: RequestInit) => Response | undefined;
+let respond: (url: URL, init: RequestInit) => Response | Promise<Response> | undefined;
 const puts = () => calls.filter((call) => call.init.method === "PUT");
 
 beforeEach(() => {
@@ -122,6 +122,23 @@ describe("the settings of an installed extension", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(String(puts()[0]?.init.body)).not.toContain("mixedToken");
+  });
+  it("keeps the editor open while a save is pending", async () => {
+    let finish!: (value: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    respond = (_, init) => (init.method === "PUT" ? pending : undefined);
+    const close = mount();
+    const instance = await screen.findByLabelText(/instanceId/);
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await userEvent.type(instance, "x");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    expect(close).not.toHaveBeenCalled();
+    finish(Response.json({ jobIds: ["job-apply-1"] }, { status: 202 }));
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
   });
   it("loads the settings, saves only the changed value and closes", async () => {
     const onClose = mount();

@@ -113,16 +113,12 @@ export function CategoryResultsHeader({
                 aria-expanded={Boolean(sortAnchor)}
                 aria-controls={sortAnchor ? "category-results-sort-menu" : undefined}
                 onClick={(event) => setSortAnchor(event.currentTarget)}
-                startIcon={<SortIcon sx={{ fontSize: 17 }} />}
-                endIcon={<ArrowDropDownIcon sx={{ fontSize: 18 }} />}
+                startIcon={<SortIcon fontSize="inline" />}
+                endIcon={<ArrowDropDownIcon fontSize="small" />}
                 sx={{
                   minWidth: 0,
                   flexShrink: 0,
-                  px: 0.5,
-                  textTransform: "none",
-                  fontWeight: 500,
                   color: "text.secondary",
-                  "@media (pointer: coarse)": { minHeight: 48 },
                 }}
               >
                 {sort === "distance" ? ts("sortDistance") : ts("sortRelevance")}
@@ -173,7 +169,7 @@ export function CategoryResultsHeader({
             minWidth: 0,
           }}
         >
-          <PlaceOutlinedIcon sx={{ fontSize: 15, mt: "2px", flexShrink: 0 }} />
+          <PlaceOutlinedIcon fontSize="inline" sx={{ mt: "2px", flexShrink: 0 }} />
           <Typography variant="caption" sx={{ overflowWrap: "anywhere" }}>
             {distanceReference.kind === "user_location"
               ? ts("distanceFromUserLocation")

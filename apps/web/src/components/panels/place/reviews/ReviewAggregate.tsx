@@ -7,6 +7,7 @@ import Typography from "@mui/material/Typography";
 import type { Review, ReviewAggregate as ReviewAggregateType } from "@openmapx/core";
 import { formatDecimal } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { StarDisplay } from "./StarDisplay";
 
 interface Props {
@@ -37,8 +38,13 @@ export function ReviewAggregate({ aggregate, reviews, isLoading }: Props) {
   if (isLoading) {
     return (
       <Box sx={{ display: "flex", gap: 3, mb: 2 }}>
-        <Skeleton variant="rectangular" height={100} sx={{ flex: 1, borderRadius: 1 }} />
-        <Skeleton variant="rectangular" width={92} height={100} sx={{ borderRadius: 1 }} />
+        <Skeleton variant="rectangular" height={100} sx={{ flex: 1, borderRadius: RADIUS.field }} />
+        <Skeleton
+          variant="rectangular"
+          width={92}
+          height={100}
+          sx={{ borderRadius: RADIUS.field }}
+        />
       </Box>
     );
   }
@@ -76,9 +82,9 @@ export function ReviewAggregate({ aggregate, reviews, isLoading }: Props) {
                 sx={{
                   flex: 1,
                   height: 8,
-                  borderRadius: 4,
+                  borderRadius: RADIUS.full,
                   bgcolor: "action.hover",
-                  "& .MuiLinearProgress-bar": { bgcolor: "#FBBC04" },
+                  "& .MuiLinearProgress-bar": { bgcolor: "warning.main" },
                 }}
               />
               <Typography
@@ -106,7 +112,7 @@ export function ReviewAggregate({ aggregate, reviews, isLoading }: Props) {
           {formatDecimal(stars, 1, locale)}
         </Typography>
         <Box sx={{ my: 0.5 }}>
-          <StarDisplay value={stars} size={20} />
+          <StarDisplay value={stars} size="small" />
         </Box>
         <Typography
           variant="caption"

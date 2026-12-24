@@ -14,6 +14,7 @@ import {
 import type { DetentConfig } from "@/components/panels/sheet/detents";
 import { MobileBottomSheet } from "@/components/panels/sheet/MobileBottomSheet";
 import { DetailChromeContext } from "@/components/panels/sheet/mobileSheetShared";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useWindowHeight } from "@/lib/mobilePanelHeight";
 
 // Cap the expanded sheet so the maneuver banner up top stays visible.
@@ -163,11 +164,13 @@ export function NavSwipeSheet({
               outline: "2px solid",
               outlineColor: "primary.main",
               outlineOffset: -2,
-              borderRadius: 2,
+              borderRadius: RADIUS.card,
             },
           }}
         >
-          <Box sx={{ width: 36, height: 4, borderRadius: 2, bgcolor: "action.disabled" }} />
+          <Box
+            sx={{ width: 36, height: 4, borderRadius: RADIUS.full, bgcolor: "action.disabled" }}
+          />
         </Box>
         {header}
       </Box>

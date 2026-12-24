@@ -1961,7 +1961,7 @@ it("credits displayed transit fields with full notices, native empty rows and ne
       {
         id: "stop:empty",
         name: "Empty station",
-        modes: ["bus"],
+        modes: ["subway", "ferry", "subway"],
         coordinates: { lat: 51, lng: 6 },
         provider: "test",
         contributors: [],
@@ -1984,6 +1984,9 @@ it("credits displayed transit fields with full notices, native empty rows and ne
   renderPanel(vi.fn());
   await screen.findByText("Displayed station");
   expect(screen.getByText("Empty station")).toBeInTheDocument();
+  expect(screen.getAllByTitle("transit.subway")).toHaveLength(1);
+  expect(screen.getByTitle("transit.ferries")).toBeInTheDocument();
+  expect(screen.getAllByTitle("transit.trains")).toHaveLength(1);
   expect(screen.getByText("Name supplier required notice")).toBeInTheDocument();
   expect(screen.getByText("Mode supplier required notice")).toBeInTheDocument();
   expect(screen.queryByText(/Hidden supplier/)).toBeNull();

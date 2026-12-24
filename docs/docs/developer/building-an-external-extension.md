@@ -236,6 +236,20 @@ The single-component `@mui/material/<Name>` paths listed in `SHARED_MUI_SUBPATHS
 
 The [shared module definitions](https://github.com/OpenMapX/openmapx/tree/main/packages/web-sdk/src) list the supported MUI subpaths. Prefix global styles with your integration ID or use scoped `*.module.css` classes.
 
+### Show a legend and feature details
+
+Import the [shared UI parts](./ui-guide.md) from `@openmapx/web-sdk`. Use `OverlayLegend` for the layer switch and the host’s **Hide legend** action. Inside it, use `LegendSwitch` for a sublayer, `LegendChoice` for one value and `LegendFilters` for any number of values. Choices with more than four options open a menu. Set `menu` for shorter lists with long labels. Use `LegendScale` for ordered values and `LegendKey` for separate symbols.
+
+For example, the overlay scaffold uses the same color for the point and its key. In the legend slot, call `const t = useTranslations()` and place this key inside `OverlayLegend`.
+
+```tsx
+<LegendKey items={[{ color: PRIMARY_BLUE_HEX, label: t("legendItem") }]} />
+```
+
+Show `LegendStatus` with `state="unavailable"` after a failed request. Reserve `state="empty"` for a successful request with no results. Keep [map credits](./integration-system.md#crediting-an-overlays-sources) visible when the legend is hidden.
+
+Use `PopupCard` for React content or pass `buildPopup({ title })` to MapLibre’s `setHTML`. Both accept translated plain text, escape it and omit links outside HTTP and HTTPS. Use `figure` for a short value, `rows` for labeled facts and `notes` for caveats. Pass only the output of `buildPopupCreditsHtml` as the optional second argument to `buildPopup`. In React, put `AttributionStrip` inside `PopupCard`. Existing overlays using `buildPopupCard` for a declarative popup can keep that helper.
+
 ### Map, messages and lifecycle
 
 Use `useMapIds()` to prefix every source, layer and image with `ext:<id>:`; MapLibre ids occupy a shared namespace. Register attribution through SDK hooks for the records actually drawn, preserving captured receipts on cached data. Ship UI strings in `messages/<locale>.json`; `useTranslations()` resolves them under `integrations.<id>`, with English fallback. `labelKey` resolves there first, including for built-ins. Manifest metadata uses `strings/`. Ship source logos under `assets/` and reference them with `dataSources[].logoAsset`.

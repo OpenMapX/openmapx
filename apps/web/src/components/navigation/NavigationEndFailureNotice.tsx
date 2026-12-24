@@ -1,7 +1,7 @@
 "use client";
 
-import Snackbar from "@mui/material/Snackbar";
 import { useTranslations } from "next-intl";
+import { BottomNotice } from "@/components/ui/BottomNotice";
 import { useNativeEndFailure } from "@/lib/mobile/nativeEndFailure";
 
 /**
@@ -14,7 +14,7 @@ export function NavigationEndFailureNotice() {
   const failure = useNativeEndFailure((state) => state.failure);
   const dismiss = useNativeEndFailure((state) => state.dismiss);
   return (
-    <Snackbar
+    <BottomNotice
       key={failure?.id ?? 0}
       open={failure !== null}
       message={failure?.kind === "unconfirmed" ? t("endUnconfirmed") : t("endFailed")}

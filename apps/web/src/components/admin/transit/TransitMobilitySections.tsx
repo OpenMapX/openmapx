@@ -40,12 +40,7 @@ export function MotisTransitousSection({ status }: { status: MotisTransitousStat
         }}
       >
         <StorageIcon color="primary" />
-        <Typography
-          variant="h6"
-          sx={{
-            fontWeight: 600,
-          }}
-        >
+        <Typography component="h2" variant="subtitle1">
           {t("motisTransitousParity")}
         </Typography>
       </Stack>
@@ -181,7 +176,7 @@ export function SharedMobilitySourcesSection({ apiUrl }: { apiUrl: string }) {
 
   return (
     <Paper variant="outlined" sx={{ p: 2.5 }}>
-      <Typography variant="h6" sx={{ fontWeight: 600, mb: 1 }}>
+      <Typography component="h2" variant="subtitle1" sx={{ mb: 1 }}>
         {t("sharedMobilitySources")}
       </Typography>
       <Typography variant="body2" sx={{ color: "text.secondary", mb: 2 }}>

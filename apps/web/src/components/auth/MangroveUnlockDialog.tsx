@@ -80,7 +80,6 @@ export function MangroveUnlockDialog({ open, onClose, onUnlocked, rpId }: Props)
             <Button
               fullWidth
               variant="contained"
-              size="large"
               startIcon={unlock.isPending ? <CircularProgress size={16} /> : <FingerprintIcon />}
               onClick={handleUnlockPasskey}
               disabled={unlock.isPending}

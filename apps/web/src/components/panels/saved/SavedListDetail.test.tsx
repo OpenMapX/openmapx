@@ -363,3 +363,16 @@ describe("saved note editor ownership", () => {
     expect(open).not.toHaveBeenCalled();
   });
 });
+
+it("names the list and keeps the confirmation open until deletion succeeds", async () => {
+  renderDetail();
+  fireEvent.click(screen.getByRole("button", { name: /\$trip/ }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: en.saved.deleteList }));
+  const dialog = await screen.findByRole("dialog", { name: /\$trip/ });
+  fireEvent.click(screen.getByRole("button", { name: en.saved.delete }));
+  expect(state.remove).toHaveBeenCalledWith("list-1", expect.any(Object));
+  expect(dialog).toBeVisible();
+  expect(useSavedPlacesStore.getState().selectedListId).toBe("list-1");
+  act(() => nth(state.remove.mock.calls, 0)[1].onSuccess());
+  expect(useSavedPlacesStore.getState().selectedListId).toBeNull();
+});

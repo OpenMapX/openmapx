@@ -46,7 +46,6 @@ export function ServiceDriftChip({
         color="warning"
         variant="outlined"
         data-drift={drift}
-        sx={{ fontSize: "0.7rem" }}
         label={
           <>
             <span>{t("drift", { drift })}</span>

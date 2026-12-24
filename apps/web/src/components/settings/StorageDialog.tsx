@@ -1,11 +1,8 @@
 "use client";
 
-import CloseIcon from "@mui/icons-material/Close";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import DialogContent from "@mui/material/DialogContent";
-import DialogTitle from "@mui/material/DialogTitle";
-import IconButton from "@mui/material/IconButton";
 import LinearProgress from "@mui/material/LinearProgress";
 import Typography from "@mui/material/Typography";
 import { CACHE_STORAGE_NAMES } from "@openmapx/core";
@@ -13,6 +10,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { DialogHeader } from "@/components/ui/DialogHeader";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
@@ -145,7 +144,6 @@ async function inspectStorage(t: (key: string) => string): Promise<StorageInfo> 
 
 export function StorageDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const t = useTranslations("settings");
-  const tc = useTranslations("common");
   const locale = useLocale();
   const fullScreen = useFullScreenOnMobile();
   const queryClient = useQueryClient();
@@ -216,12 +214,7 @@ export function StorageDialog({ open, onClose }: { open: boolean; onClose: () =>
       fullScreen={fullScreen}
       slotProps={{ paper: { sx: mobileFullScreenDialogPaperSx } }}
     >
-      <DialogTitle sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        {t("storageTitle")}
-        <IconButton onClick={onClose} aria-label={tc("close")} edge="end">
-          <CloseIcon />
-        </IconButton>
-      </DialogTitle>
+      <DialogHeader title={t("storageTitle")} onClose={onClose} />
       <DialogContent dividers sx={{ px: 0, pt: 0 }} aria-busy={busy}>
         <Typography variant="body2" sx={{ px: 3, pt: 2, color: "text.secondary" }}>
           {t("storageDescription")}
@@ -241,7 +234,7 @@ export function StorageDialog({ open, onClose }: { open: boolean; onClose: () =>
                 <LinearProgress
                   variant="determinate"
                   value={info.total.percent}
-                  sx={{ height: 6, borderRadius: 3 }}
+                  sx={{ height: 6, borderRadius: RADIUS.full }}
                 />
               </Box>
             )}

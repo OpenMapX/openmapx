@@ -1,7 +1,7 @@
-import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
+import { PageFrame } from "@/components/ui/PageFrame";
 import { type AuthPurpose, MobileAuthClient } from "./MobileAuthClient";
 
 /**
@@ -20,15 +20,6 @@ const PURPOSES: ReadonlySet<string> = new Set<AuthPurpose>([
 ]);
 
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
-
-const MAIN_SX = {
-  display: "flex",
-  minHeight: "100dvh",
-  alignItems: "center",
-  justifyContent: "center",
-  px: 3,
-  py: 5,
-} as const;
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("mobileAuth");
@@ -74,17 +65,22 @@ export default async function MobileAuthPage({
 
   if (!state || !codeChallenge || method !== "S256") {
     return (
-      <Box component="main" sx={MAIN_SX}>
-        <Typography role="alert" sx={{ maxWidth: 384, textAlign: "center" }}>
+      <PageFrame card>
+        <Typography
+          component="h1"
+          variant="h5"
+          role="alert"
+          sx={{ maxWidth: 384, textAlign: "center" }}
+        >
           {t("invalidRequest")}
         </Typography>
-      </Box>
+      </PageFrame>
     );
   }
 
   return (
-    <Box component="main" sx={MAIN_SX}>
+    <PageFrame card>
       <MobileAuthClient purpose={purpose} state={state} codeChallenge={codeChallenge} />
-    </Box>
+    </PageFrame>
   );
 }

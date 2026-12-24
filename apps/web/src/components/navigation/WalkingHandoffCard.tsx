@@ -12,6 +12,7 @@ import {
   useSettingsStore,
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 interface Props {
   route: Route | null;
@@ -28,13 +29,18 @@ export function WalkingHandoffCard({ route, isLoading, onStartWalking, disabled 
   if (isLoading) {
     return (
       <Box
-        sx={{ width: "100%", p: 1.5, bgcolor: "action.hover", borderRadius: 2 }}
+        sx={{ width: "100%", p: 1.5, bgcolor: "action.hover", borderRadius: RADIUS.card }}
         role="status"
         aria-busy="true"
         aria-label={t("walkToDestination")}
       >
         <Skeleton variant="text" width="60%" height={24} />
-        <Skeleton variant="rectangular" width="100%" height={40} sx={{ mt: 1, borderRadius: 1 }} />
+        <Skeleton
+          variant="rectangular"
+          width="100%"
+          height={40}
+          sx={{ mt: 1, borderRadius: RADIUS.field }}
+        />
       </Box>
     );
   }
@@ -50,7 +56,7 @@ export function WalkingHandoffCard({ route, isLoading, onStartWalking, disabled 
         gap: 1,
         p: 2,
         bgcolor: "action.hover",
-        borderRadius: 2,
+        borderRadius: RADIUS.card,
       }}
     >
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>

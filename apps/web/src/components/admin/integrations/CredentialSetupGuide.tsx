@@ -15,6 +15,7 @@ import { safeHref } from "@openmapx/core";
 import type { CredentialSetup } from "@openmapx/integration-framework";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 
 interface CredentialSetupGuideProps {
   setup: CredentialSetup;
@@ -61,7 +62,7 @@ export function CredentialSetupGuide({
       sx={{
         mt: 0.75,
         p: 1,
-        borderRadius: 1,
+        borderRadius: RADIUS.card,
         border: 1,
         borderColor: "divider",
         bgcolor: "action.hover",
@@ -85,7 +86,6 @@ export function CredentialSetupGuide({
             target="_blank"
             rel="noopener noreferrer"
             startIcon={<OpenInNewIcon />}
-            sx={{ textTransform: "none" }}
           >
             {setup.urlLabel ?? t("getApiKey")}
           </Button>
@@ -97,7 +97,6 @@ export function CredentialSetupGuide({
             component={Link}
             href={buildMailto(setup.email)}
             startIcon={<EmailIcon />}
-            sx={{ textTransform: "none" }}
           >
             {t("emailRequest")}
           </Button>
@@ -112,12 +111,11 @@ export function CredentialSetupGuide({
             endIcon={
               <ExpandMoreIcon
                 sx={{
-                  transition: "transform 150ms",
+                  transition: transitionFor("transform"),
                   transform: open ? "rotate(180deg)" : "none",
                 }}
               />
             }
-            sx={{ textTransform: "none" }}
           >
             {t("howToGetThisKey")}
           </Button>

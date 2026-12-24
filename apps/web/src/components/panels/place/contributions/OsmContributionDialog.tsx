@@ -30,7 +30,9 @@ import {
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useReducer } from "react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import Dialog from "@/components/ui/Dialog";
+import { DialogHeader } from "@/components/ui/DialogHeader";
 import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
@@ -277,21 +279,13 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
     <Dialog
       open={open}
       onClose={requestClose}
+      asking={state.step === "edit" && state.confirmingDiscard}
       fullWidth
       maxWidth="sm"
       fullScreen={fullScreen}
       slotProps={{ paper: { sx: mobileFullScreenDialogPaperSx } }}
-      aria-labelledby="osm-contribution-title"
     >
-      <DialogTitle
-        id="osm-contribution-title"
-        sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", pr: 1 }}
-      >
-        <Box component="span">{title}</Box>
-        <IconButton onClick={requestClose} aria-label={t("close")} size="small">
-          <CloseIcon />
-        </IconButton>
-      </DialogTitle>
+      <DialogHeader title={title} onClose={requestClose} />
 
       <DialogContent dividers sx={hasActions ? undefined : { borderBottom: "none" }}>
         {activeError && <ErrorNotice error={activeError} />}
@@ -379,7 +373,6 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
               variant="contained"
               disabled={selectedChanges(state.draft).length === 0 || hasDraftErrors(state.draft)}
               onClick={() => void runPreview()}
-              sx={{ minHeight: 44 }}
             >
               {t("reviewAction")}
             </Button>
@@ -387,14 +380,11 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
 
           {(state.step === "review" || state.step === "publishing") && (
             <>
-              <Button onClick={() => dispatch({ type: "backToEdit" })} sx={{ minHeight: 44 }}>
-                {t("back")}
-              </Button>
+              <Button onClick={() => dispatch({ type: "backToEdit" })}>{t("back")}</Button>
               <Button
                 variant="contained"
                 disabled={state.step === "publishing" || !isDraftComplete(state.draft)}
                 onClick={() => void runPublish()}
-                sx={{ minHeight: 44 }}
               >
                 {state.step === "publishing" ? t("publishing") : t("publish")}
               </Button>
@@ -402,35 +392,29 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
           )}
 
           {state.step === "conflict" && (
-            <Button variant="contained" onClick={() => void adoptLatest()} sx={{ minHeight: 44 }}>
+            <Button variant="contained" onClick={() => void adoptLatest()}>
               {t("conflictAdopt")}
             </Button>
           )}
 
           {state.step === "success" && (
-            <Button variant="contained" onClick={close} sx={{ minHeight: 44 }}>
+            <Button variant="contained" onClick={close}>
               {t("successDone")}
             </Button>
           )}
         </DialogActions>
       )}
 
-      <Dialog
+      <ConfirmDialog
         open={state.step === "edit" && state.confirmingDiscard}
-        onClose={() => dispatch({ type: "cancelDiscard" })}
-        aria-labelledby="osm-contribution-discard-title"
-      >
-        <DialogTitle id="osm-contribution-discard-title">{t("discardTitle")}</DialogTitle>
-        <DialogContent>
-          <DialogContentText>{t("discardBody")}</DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => dispatch({ type: "cancelDiscard" })}>{t("discardKeep")}</Button>
-          <Button color="warning" onClick={close}>
-            {t("discardConfirm")}
-          </Button>
-        </DialogActions>
-      </Dialog>
+        title={t("discardTitle")}
+        message={t("discardBody")}
+        cancelLabel={t("discardKeep")}
+        confirmLabel={t("discardConfirm")}
+        confirmColor="error"
+        onCancel={() => dispatch({ type: "cancelDiscard" })}
+        onConfirm={close}
+      />
     </Dialog>
   );
 }

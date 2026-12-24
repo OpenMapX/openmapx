@@ -163,7 +163,6 @@ export function DataOperationLauncher({
                     setLastJob({ id, operation: operation.id });
                     toast(t("queuedTitleId", { title: operation.title, id }));
                   }}
-                  onError={(message) => toast(message, "error")}
                 />
               </Box>
             )}

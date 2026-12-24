@@ -10,6 +10,7 @@ import { createGeoJsonSourceDataBridge } from "@/integration-api/map/layerStyleU
 import { EMPTY_FEATURE_COLLECTION } from "@/integration-api/map/mapLayerGroup";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { baseMapVectorCredits } from "@/lib/map";
 import type { OfflinePackageBbox } from "@/lib/offlineAreas";
 import { fitPackageBbox } from "./fitPackageBbox";
@@ -150,7 +151,7 @@ export function AreaPickerMap({ initialCenter, initialZoom, onChange, fitBbox, b
         position: "relative",
         width: "100%",
         height: 320,
-        borderRadius: 2,
+        borderRadius: RADIUS.card,
         overflow: "hidden",
         border: 1,
         borderColor: "divider",
@@ -170,8 +171,8 @@ export function AreaPickerMap({ initialCenter, initialZoom, onChange, fitBbox, b
             content: '""',
             position: "absolute",
             inset: 12,
-            border: "2px dashed rgba(0,0,0,0.45)",
-            borderRadius: 1,
+            border: "2px dashed var(--omx-overlay-text)",
+            borderRadius: RADIUS.field,
           },
         }}
       />

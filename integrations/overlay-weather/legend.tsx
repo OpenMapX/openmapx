@@ -1,7 +1,6 @@
 "use client";
 
 import Box from "@mui/material/Box";
-import Chip from "@mui/material/Chip";
 import IconButton from "@mui/material/IconButton";
 import Slider from "@mui/material/Slider";
 import { useTheme } from "@mui/material/styles";
@@ -13,6 +12,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
 import { useWeatherCondition } from "@/integration-api/components/useWeatherCondition";
 import { WeatherIcon } from "@/integration-api/components/WeatherIcon";
+import { LegendChoice, LegendStatus } from "@/integration-api/overlay/legendKit";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
 import { effectiveWeatherSubLayer, useWeatherStore, WEATHER_SUB_LAYERS } from "./store";
 
@@ -58,6 +58,7 @@ export function WeatherLegend() {
   const radarPastFrames = useWeatherStore((s) => s.radarPastFrames);
   const radarNowcastFrames = useWeatherStore((s) => s.radarNowcastFrames);
   const currentWeather = useWeatherStore((s) => s.currentWeather);
+  const weatherFailed = useWeatherStore((s) => s.currentWeatherFailed);
   const currentWeatherLocation = useWeatherStore((s) => s.currentWeatherLocation);
   const locationName = useWeatherStore((s) => s.locationName);
   const weatherContributors = useWeatherStore((s) => s.currentWeatherContributors);
@@ -96,8 +97,6 @@ export function WeatherLegend() {
       loading={loading || radarLoading}
       setLayerVisible={setLayerVisible}
       toggleAriaLabel={t("toggleOverlay")}
-      paperSx={{ maxWidth: { xs: "90vw", sm: 440 }, minWidth: 280 }}
-      headerSx={{ mb: 1 }}
       // The title interpolates a place name, so it has to truncate.
       titleSx={{
         overflow: "hidden",
@@ -118,33 +117,40 @@ export function WeatherLegend() {
           />
           <Box sx={{ minWidth: 0 }}>
             <Box sx={{ display: "flex", alignItems: "baseline", gap: 0.75 }}>
-              <Typography sx={{ fontWeight: 600, fontSize: 18, lineHeight: 1 }}>
+              <Typography component="p" variant="h6" sx={{ lineHeight: 1 }}>
                 {Math.round(currentWeather.temperature)}°C
               </Typography>
-              <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
                 {condition(currentWeather.weatherCode)}
               </Typography>
             </Box>
             {/* Detail lines — hidden on mobile for compact mode */}
             <Box sx={{ display: { xs: "none", sm: "block" } }}>
               {currentWeather.feelsLike != null && (
-                <Typography sx={{ fontSize: 11.5, color: "text.secondary", mt: 0.25 }}>
+                <Typography
+                  component="p"
+                  variant="caption"
+                  sx={{ color: "text.secondary", mt: 0.25 }}
+                >
                   {t("feelsLike")} {Math.round(currentWeather.feelsLike)}°C
                 </Typography>
               )}
               {detailLines.map((line) => (
-                <Typography key={line} sx={{ fontSize: 11.5, color: "text.secondary" }}>
+                <Typography
+                  key={line}
+                  component="p"
+                  variant="caption"
+                  sx={{ color: "text.secondary" }}
+                >
                   {line}
                 </Typography>
               ))}
             </Box>
           </Box>
         </Box>
-      ) : !loading ? (
-        <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1.5 }}>
-          {t("noData")}
-        </Typography>
-      ) : null}
+      ) : (
+        layerVisible && <LegendStatus state={weatherFailed ? "unavailable" : "loading"} />
+      )}
       <AttributionStrip
         keepVisibleWithContent
         variant="plain"
@@ -153,31 +159,13 @@ export function WeatherLegend() {
           locationName ? locationContributors : [],
         )}
       />
-      {/* Sub-layer chips — hidden when only one option available */}
       {availableSubLayers.length > 1 && (
-        <Box
-          sx={{
-            display: "flex",
-            gap: 0.75,
-            flexWrap: { xs: "nowrap", sm: "wrap" },
-            overflowX: { xs: "auto", sm: "visible" },
-            mb: 1.5,
-            pb: 0.5,
-            "&::-webkit-scrollbar": { height: 0 },
-          }}
-        >
-          {availableSubLayers.map(({ key }) => (
-            <Chip
-              key={key}
-              label={t(key)}
-              size="small"
-              variant={activeSubLayer === key ? "filled" : "outlined"}
-              color={activeSubLayer === key ? "primary" : "default"}
-              onClick={() => setActiveSubLayer(key)}
-              sx={{ fontSize: 12 }}
-            />
-          ))}
-        </Box>
+        <LegendChoice
+          label={t("layer")}
+          value={activeSubLayer}
+          options={availableSubLayers.map(({ key }) => ({ value: key, label: t(key) }))}
+          onChange={setActiveSubLayer}
+        />
       )}
       {/* Radar time slider + play button */}
       {showRadarControls && (
@@ -188,7 +176,6 @@ export function WeatherLegend() {
               size="small"
               onClick={() => setRadarPlaying(!radarPlaying)}
               aria-label={radarPlaying ? t("radarPause") : t("radarPlay")}
-              sx={{ minWidth: 44, minHeight: 44 }}
             >
               <svg
                 width="20"
@@ -214,12 +201,15 @@ export function WeatherLegend() {
               setRadarPlaying(false);
               setRadarFrameIndex(v as number);
             }}
+            aria-label={t("radar")}
             valueLabelDisplay="auto"
             valueLabelFormat={(v) => frameLabel(v)}
             sx={{ flex: 1 }}
           />
           <Typography
-            sx={{ fontSize: 11, color: "text.secondary", minWidth: 36, textAlign: "right" }}
+            component="p"
+            variant="caption"
+            sx={{ color: "text.secondary", minWidth: 36, textAlign: "right" }}
           >
             {allFrames[radarFrameIndex] ? frameLabel(radarFrameIndex) : ""}
           </Typography>
@@ -227,9 +217,7 @@ export function WeatherLegend() {
       )}
       {/* Radar unavailable message */}
       {activeSubLayer === "radar" && radarUnavailable && (
-        <Typography sx={{ fontSize: 12, color: "error.main", mb: 0.75 }}>
-          {t("radarUnavailable")}
-        </Typography>
+        <LegendStatus state="unavailable">{t("radarUnavailable")}</LegendStatus>
       )}
     </OverlayLegend>
   );

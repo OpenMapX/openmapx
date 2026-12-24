@@ -20,7 +20,7 @@ import { safeHref } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { useTranslations } from "next-intl";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { PanelSectionTitle } from "../shared/PanelSectionTitle";
 import { SectionLabel } from "../shared/SectionLabel";
 
@@ -106,11 +106,11 @@ export function PlaceAirportInfo({ airport, attributions }: Props) {
           }}
         >
           {airport.homeLink && (
-            <LinkRow icon={<LanguageIcon sx={{ fontSize: 16 }} />} href={airport.homeLink}>
+            <LinkRow icon={<LanguageIcon fontSize="inline" />} href={airport.homeLink}>
               {t("officialSite")}
             </LinkRow>
           )}
-          <LinkRow icon={<OpenInNewIcon sx={{ fontSize: 16 }} />} href={ourAirportsUrl}>
+          <LinkRow icon={<OpenInNewIcon fontSize="inline" />} href={ourAirportsUrl}>
             {t("ourAirportsPage")}
           </LinkRow>
         </Box>
@@ -188,7 +188,7 @@ export function PlaceAirportInfo({ airport, attributions }: Props) {
           color: "text.secondary",
         }}
       >
-        <InfoOutlinedIcon sx={{ fontSize: 14 }} />
+        <InfoOutlinedIcon fontSize="inline" />
         <Typography variant="caption">{t("informationalDisclaimer")}</Typography>
       </Box>
       {/* Attribution — rendered via the shared builder (SectionAttribution). */}
@@ -220,18 +220,12 @@ function CodeChip({
     <Chip
       size="small"
       sx={{
-        height: 26,
         fontFamily:
           "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
-        fontWeight: 700,
         letterSpacing: 0.5,
-        borderRadius: 1,
-        bgcolor: tone === "primary" ? "rgba(0, 128, 128, 0.12)" : "action.hover",
-        color: tone === "primary" ? BRAND : "text.primary",
-        border: 1,
-        borderColor: tone === "primary" ? "rgba(0, 128, 128, 0.35)" : "divider",
+        bgcolor: tone === "primary" ? "primary.soft" : "action.hover",
+        color: tone === "primary" ? "primary.onSoft" : "text.primary",
         "& .MuiChip-label": {
-          px: 0.75,
           display: "flex",
           alignItems: "baseline",
           gap: 0.5,
@@ -242,7 +236,7 @@ function CodeChip({
           <Box
             component="span"
             sx={{
-              fontSize: 9.5,
+              typography: "caption",
               fontWeight: 600,
               opacity: 0.7,
               letterSpacing: 0.6,
@@ -250,7 +244,7 @@ function CodeChip({
           >
             {label}
           </Box>
-          <Box component="span" sx={{ fontSize: 12.5 }}>
+          <Box component="span" sx={{ typography: "caption" }}>
             {value}
           </Box>
         </>
@@ -335,8 +329,8 @@ function RunwayRow({
         sx={{
           fontFamily:
             "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
+          typography: "subtitle2",
           fontWeight: 700,
-          fontSize: 13.5,
           color: "text.primary",
           letterSpacing: 0.3,
         }}
@@ -381,8 +375,8 @@ function FrequencyRow({ freq, typeLabel }: { freq: AirportFrequencyInfo; typeLab
       <Box
         component="span"
         sx={{
+          typography: "caption",
           fontWeight: 600,
-          fontSize: 12,
           color: "text.primary",
           textTransform: "uppercase",
           letterSpacing: 0.3,
@@ -408,8 +402,8 @@ function FrequencyRow({ freq, typeLabel }: { freq: AirportFrequencyInfo; typeLab
           fontFamily:
             "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
           fontVariantNumeric: "tabular-nums",
+          typography: "caption",
           fontWeight: 600,
-          fontSize: 12.5,
           color: "text.primary",
         }}
       >
@@ -435,8 +429,8 @@ function NavaidRow({
         sx={{
           fontFamily:
             "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
+          typography: "caption",
           fontWeight: 700,
-          fontSize: 12.5,
           color: "text.primary",
         }}
       >
@@ -459,7 +453,7 @@ function NavaidRow({
           fontFamily:
             "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
           fontVariantNumeric: "tabular-nums",
-          fontSize: 12,
+          typography: "caption",
           color: "text.secondary",
         }}
       >
@@ -474,13 +468,13 @@ function StatusChip({ text, tone }: { text: string; tone: "info" | "warn" }) {
     <Box
       component="span"
       sx={{
-        fontSize: 10.5,
+        typography: "caption",
         fontWeight: 600,
         letterSpacing: 0.3,
         textTransform: "uppercase",
         py: 0.25,
         px: 0.75,
-        borderRadius: 0.75,
+        borderRadius: RADIUS.field,
         bgcolor: tone === "warn" ? "warning.softBg" : "action.hover",
         color: tone === "warn" ? "warning.main" : "text.secondary",
         border: 1,

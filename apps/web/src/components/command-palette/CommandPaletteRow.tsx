@@ -11,6 +11,7 @@ import { type Command, formatShortcut, getPlatform } from "@openmapx/command-pal
 import { useIntegrationOverlayActive } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import type { SyntheticEvent } from "react";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { isMapTool, useActiveMapTools } from "@/lib/mapTools";
 import { commandIcon } from "./commandIcons";
 
@@ -42,7 +43,7 @@ export function CommandPaletteRow({ command, selected, onRun, showGroupChip = fa
       selected={selected}
       tabIndex={-1}
       onClick={(e) => onRun(command, e)}
-      sx={{ borderRadius: 1, mx: 1, my: 0.25, minHeight: 44 }}
+      sx={{ borderRadius: RADIUS.field, mx: 1, my: 0.25, minHeight: 44 }}
     >
       <ListItemIcon sx={{ minWidth: 36 }}>
         {command.iconPath ? (
@@ -66,8 +67,8 @@ export function CommandPaletteRow({ command, selected, onRun, showGroupChip = fa
         primary={command.label}
         secondary={command.sublabel}
         slotProps={{
-          primary: { sx: { fontSize: 14, fontWeight: 500 } },
-          secondary: { sx: { fontSize: 12 } },
+          primary: { sx: { typography: "body2", fontWeight: 500 } },
+          secondary: { sx: { typography: "caption" } },
         }}
       />
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, ml: 1 }}>
@@ -80,23 +81,18 @@ export function CommandPaletteRow({ command, selected, onRun, showGroupChip = fa
           />
         )}
         {showGroupChip && (
-          <Chip
-            label={t(groupKey as never)}
-            size="small"
-            variant="outlined"
-            sx={{ height: 20, fontSize: 11 }}
-          />
+          <Chip label={t(groupKey as never)} size="small" variant="outlined" sx={{ height: 20 }} />
         )}
         {shortcutText && (
           <Typography
             component="kbd"
+            variant="caption"
             sx={(theme) => ({
               fontFamily: "monospace",
-              fontSize: 12,
               px: 0.75,
               py: 0.25,
               border: `1px solid ${theme.palette.divider}`,
-              borderRadius: 0.5,
+              borderRadius: RADIUS.small,
               color: "text.secondary",
               minWidth: 24,
               textAlign: "center",

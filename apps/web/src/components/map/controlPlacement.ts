@@ -1,3 +1,5 @@
+export const MAP_TOUCH_SIZE = 44;
+
 /** The highest bottom offset at which the two-column grid stays below top chrome. */
 export function gridCeiling(
   viewportHeight: number,

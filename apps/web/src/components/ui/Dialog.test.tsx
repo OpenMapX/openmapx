@@ -82,4 +82,56 @@ describe("Dialog", () => {
     );
     expect(depth()).toBe(0);
   });
+
+  it("lets nothing through while it is busy, and closes on Back afterwards", async () => {
+    const onClose = vi.fn();
+    const view = (busy: boolean) => (
+      <Dialog open onClose={onClose} busy={busy}>
+        <p>content</p>
+      </Dialog>
+    );
+    const { rerender } = render(view(true));
+    for (let press = 0; press < 2; press += 1) {
+      await act(async () => {
+        window.history.back();
+      });
+      await settled();
+      expect(onClose).not.toHaveBeenCalled();
+      // The entry is back, so the next Back does not reach what is underneath.
+      expect(depth()).toBe(1);
+    }
+    rerender(view(false));
+    await act(async () => {
+      window.history.back();
+    });
+    await settled();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("asks again on every Back when the answer is to keep going", async () => {
+    function Editor() {
+      const [asking, setAsking] = useState(false);
+      return (
+        <Dialog open onClose={() => setAsking(true)} asking={asking}>
+          <p>draft</p>
+          <Dialog open={asking} onClose={() => setAsking(false)}>
+            <button type="button" onClick={() => setAsking(false)}>
+              keep editing
+            </button>
+          </Dialog>
+        </Dialog>
+      );
+    }
+    const view = render(<Editor />);
+    for (let round = 0; round < 2; round += 1) {
+      await act(async () => {
+        window.history.back();
+      });
+      await settled();
+      act(() => view.getByText("keep editing").click());
+      await waitFor(() => expect(view.queryByText("keep editing")).toBeNull());
+      await settled();
+      expect(view.getByText("draft")).toBeInTheDocument();
+    }
+  });
 });

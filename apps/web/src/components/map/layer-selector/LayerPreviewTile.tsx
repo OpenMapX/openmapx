@@ -4,7 +4,7 @@ import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Typography from "@mui/material/Typography";
 import type { MouseEvent, ReactNode } from "react";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 
 interface LayerPreviewTileProps {
   preview: ReactNode;
@@ -45,7 +45,7 @@ export function LayerPreviewTile({
         sx={{
           width: size,
           height: size,
-          borderRadius: `${Math.round(size * 0.22)}px`,
+          borderRadius: RADIUS.card,
           overflow: "hidden",
           border: selected ? `2px solid ${BRAND}` : "1px solid var(--omx-border-light)",
           "& > svg, & > img": {
@@ -62,7 +62,7 @@ export function LayerPreviewTile({
         sx={{
           mt: 0.5,
           width: labelWidth,
-          fontSize: size >= 48 ? 12 : 11,
+          typography: size >= 48 ? "caption" : "overline",
           lineHeight: 1.25,
           fontWeight: selected ? 600 : 500,
           color: selected ? BRAND : "text.secondary",
@@ -88,7 +88,9 @@ export function LayerPreviewTile({
       sx={{
         // Tiles in a row line up by their previews, whatever their label length.
         alignItems: "flex-start",
-        borderRadius: `${Math.round(size * 0.22)}px`,
+        borderRadius: RADIUS.card,
+        "&.Mui-focusVisible": { outlineOffset: 2 },
+        "&:hover": { bgcolor: "action.hover" },
         cursor: disabled ? "not-allowed" : "pointer",
       }}
     >

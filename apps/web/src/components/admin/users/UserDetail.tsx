@@ -17,11 +17,7 @@ import Paper from "@mui/material/Paper";
 import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
 import Tab from "@mui/material/Tab";
-import Table from "@mui/material/Table";
-import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
-import TableContainer from "@mui/material/TableContainer";
-import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Tabs from "@mui/material/Tabs";
 import TextField from "@mui/material/TextField";
@@ -31,6 +27,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useAccountAction, useAccountAdmin } from "@/lib/admin/accountAdmin";
 import { useAdminDraftExit } from "@/lib/admin/adminDraftContext";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
@@ -38,8 +35,8 @@ import { useAccountErrorText } from "@/lib/admin/useAccountErrorText";
 import { useAdminTab } from "@/lib/admin/useAdminQueryState";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
-import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { ErrorState } from "../shared/ErrorState";
+import { InventoryTable } from "../shared/InventoryTable";
 import { useClientPagination } from "../shared/tableHooks";
 import { AccountRecoveryActions } from "./AccountRecoveryActions";
 import { BanUserDialog } from "./BanUserDialog";
@@ -60,10 +57,12 @@ interface AdminUser {
 }
 
 function ProfileTab({
+  active,
   user,
   isSelf,
   impersonate,
 }: {
+  active: boolean;
   user: AdminUser;
   isSelf: boolean;
   impersonate: { mutate: () => void; isPending: boolean; error: Error | null };
@@ -90,8 +89,8 @@ function ProfileTab({
   });
   const unban = useAccountAction(user.id);
   const deleteUser = useAccountAction(user.id, { onSuccess: () => router.push("/admin/users") });
-  const actionError =
-    updateUser.error || roleChange.error || impersonate.error || unban.error || deleteUser.error;
+  // A failed deletion is shown in its own dialog.
+  const actionError = updateUser.error || roleChange.error || impersonate.error || unban.error;
 
   return (
     <Stack
@@ -202,7 +201,7 @@ function ProfileTab({
         </Stack>
       </Box>
       <Divider />
-      <AccountRecoveryActions user={user} />
+      {active && <AccountRecoveryActions user={user} />}
       <Divider />
       <Typography component="h2" variant="subtitle1">
         {t("accountAccess")}
@@ -269,8 +268,12 @@ function ProfileTab({
         confirmLabel={t("delete")}
         confirmColor="error"
         loading={deleteUser.isPending}
+        error={deleteUser.error ? errorText(deleteUser.error) : null}
         onConfirm={() => deleteUser.mutate((client) => client.remove(user.id))}
-        onCancel={() => setDeleteOpen(false)}
+        onCancel={() => {
+          deleteUser.invalidateOwner();
+          setDeleteOpen(false);
+        }}
       />
     </Stack>
   );
@@ -330,67 +333,57 @@ function SessionsTab({ userId }: { userId: string }) {
         </Button>
       </Stack>
       <Paper variant="outlined">
-        <TableContainer>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell>{t("ipAddress")}</TableCell>
-                <TableCell>{t("userAgent")}</TableCell>
-                <TableCell>{t("created")}</TableCell>
-                <TableCell>{t("expires")}</TableCell>
-                <TableCell />
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {(data ?? []).length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={5} align="center">
-                    <Typography
-                      variant="body2"
-                      sx={{
-                        color: "text.secondary",
-                        py: 2,
-                      }}
-                    >
-                      {error ? t("unableToLoadSessions") : t("noActiveSessions")}
+        <InventoryTable
+          label={t("sessions")}
+          columns={[t("ipAddress"), t("userAgent"), t("created"), t("expires"), t("revoke")]}
+        >
+          {(data ?? []).length === 0 ? (
+            <TableRow>
+              <TableCell colSpan={5} align="center">
+                <Typography
+                  variant="body2"
+                  sx={{
+                    color: "text.secondary",
+                    py: 2,
+                  }}
+                >
+                  {error ? t("unableToLoadSessions") : t("noActiveSessions")}
+                </Typography>
+              </TableCell>
+            </TableRow>
+          ) : (
+            paged.map((s) => (
+              <TableRow key={s.id} hover>
+                <TableCell data-label={t("ipAddress")}>
+                  <Typography variant="body2">{s.ipAddress ?? "—"}</Typography>
+                </TableCell>
+                <TableCell data-label={t("userAgent")}>
+                  <Tooltip title={s.userAgent ?? ""}>
+                    <Typography variant="body2" noWrap sx={{ maxWidth: 200 }}>
+                      {s.userAgent ?? "—"}
                     </Typography>
-                  </TableCell>
-                </TableRow>
-              ) : (
-                paged.map((s) => (
-                  <TableRow key={s.id} hover>
-                    <TableCell>
-                      <Typography variant="body2">{s.ipAddress ?? "—"}</Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Tooltip title={s.userAgent ?? ""}>
-                        <Typography variant="body2" noWrap sx={{ maxWidth: 200 }}>
-                          {s.userAgent ?? "—"}
-                        </Typography>
-                      </Tooltip>
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2">{format.dateTime(s.createdAt)}</Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2">{format.dateTime(s.expiresAt)}</Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Button
-                        size="small"
-                        color="error"
-                        onClick={() => revoke.mutate((client) => client.revoke(s.token))}
-                        disabled={revoke.isPending}
-                      >
-                        {t("revoke")}
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </TableContainer>
+                  </Tooltip>
+                </TableCell>
+                <TableCell data-label={t("created")}>
+                  <Typography variant="body2">{format.dateTime(s.createdAt)}</Typography>
+                </TableCell>
+                <TableCell data-label={t("expires")}>
+                  <Typography variant="body2">{format.dateTime(s.expiresAt)}</Typography>
+                </TableCell>
+                <TableCell align="right">
+                  <Button
+                    size="small"
+                    color="error"
+                    onClick={() => revoke.mutate((client) => client.revoke(s.token))}
+                    disabled={revoke.isPending}
+                  >
+                    {t("revoke")}
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))
+          )}
+        </InventoryTable>
         <AdminTablePagination {...paginationProps} />
       </Paper>
     </Stack>
@@ -487,39 +480,36 @@ export function UserDetail({ userId }: { userId: string }) {
         backLabel={t("backToUsersLabel")}
       />
       <Box>
-        <Tabs
-          variant="scrollable"
-          scrollButtons="auto"
-          value={tab}
-          onChange={(_, v) => setTab(v)}
-          aria-label={t("userDetailSections")}
-        >
+        <Tabs value={tab} onChange={(_, v) => setTab(v)} aria-label={t("userDetailSections")}>
           <Tab id="user-tab-0" aria-controls="user-panel-0" label={t("profile")} />
           <Tab id="user-tab-1" aria-controls="user-panel-1" label={t("sessions")} />
           <Tab id="user-tab-2" aria-controls="user-panel-2" label={t("accounts")} />
         </Tabs>
       </Box>
       <Box>
-        <div role="tabpanel" id={`user-panel-${tab}`} aria-labelledby={`user-tab-${tab}`}>
-          {tab === 0 && (
-            <ProfileTab
-              key={`${account.apiUrl}:${account.actorId}:${userData.id}`}
-              user={userData}
-              isSelf={isSelf}
-              impersonate={{
-                ...impersonate,
-                mutate: async () => {
-                  if (await requestExit(t("impersonationChangesTheActiveAccount")))
-                    impersonate.mutate((client) => client.impersonate(userId));
-                },
-              }}
-            />
-          )}
-          {tab === 1 && (
-            <SessionsTab key={`${account.apiUrl}:${account.actorId}:${userId}`} userId={userId} />
-          )}
-          {tab === 2 && <AccountsTab />}
+        <div role="tabpanel" id="user-panel-0" aria-labelledby="user-tab-0" hidden={tab !== 0}>
+          <ProfileTab
+            active={tab === 0}
+            key={`${account.apiUrl}:${account.actorId}:${userData.id}`}
+            user={userData}
+            isSelf={isSelf}
+            impersonate={{
+              ...impersonate,
+              mutate: async () => {
+                if (await requestExit(t("impersonationChangesTheActiveAccount")))
+                  impersonate.mutate((client) => client.impersonate(userId));
+              },
+            }}
+          />
         </div>
+        {tab !== 0 && (
+          <div role="tabpanel" id={`user-panel-${tab}`} aria-labelledby={`user-tab-${tab}`}>
+            {tab === 1 && (
+              <SessionsTab key={`${account.apiUrl}:${account.actorId}:${userId}`} userId={userId} />
+            )}
+            {tab === 2 && <AccountsTab />}
+          </div>
+        )}
       </Box>
     </Stack>
   );

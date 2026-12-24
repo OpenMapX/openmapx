@@ -1,6 +1,7 @@
-import { useDirectionsStore } from "@openmapx/core";
+import { useDirectionsStore, useSettingsStore } from "@openmapx/core";
 import { en } from "@openmapx/i18n";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, expect, it } from "vitest";
 import { RouteOptions } from "./RouteOptions";
@@ -74,7 +75,6 @@ it("applies surface preference and optional pace and restores automatic", () => 
 });
 
 it("displays a shared non-preset cruising speed in imperial units without changing its value", async () => {
-  const { useSettingsStore } = await import("@openmapx/core");
   const previous = useSettingsStore.getState().units;
   useSettingsStore.setState({ units: "imperial" });
   useDirectionsStore.setState({ mode: "cycling", bikeSpeedKmh: 19.5 });
@@ -84,4 +84,22 @@ it("displays a shared non-preset cruising speed in imperial units without changi
   );
   expect(useDirectionsStore.getState().bikeSpeedKmh).toBe(19.5);
   useSettingsStore.setState({ units: previous });
+});
+
+it("applies distance units immediately with arrow keys in a native radio group", async () => {
+  const previous = useSettingsStore.getState().units;
+  useSettingsStore.setState({ units: "metric" });
+  try {
+    draw();
+    const metric = screen.getByRole("radio", { name: "Kilometres" });
+    const imperial = screen.getByRole("radio", { name: "Miles" });
+    expect(metric).toBeChecked();
+    metric.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(imperial).toHaveFocus();
+    expect(imperial).toBeChecked();
+    expect(useSettingsStore.getState().units).toBe("imperial");
+  } finally {
+    useSettingsStore.setState({ units: previous });
+  }
 });

@@ -9,15 +9,17 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { LAYER_SELECTOR_OPEN_EVENT } from "@/components/command-palette/constants";
 import { CHIP_ROW_END } from "@/components/search/floatingChipSx";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { SEARCH_BAR_INSET, topInset } from "@/lib/layout";
 import { useMapObstructionInsets } from "@/lib/mapObstructions";
 import { useBackDismiss } from "@/lib/useBackDismiss";
+import { MAP_TOUCH_SIZE } from "../controlPlacement";
 import { LayerDetailsPanel } from "./LayerDetailsPanel";
 
 const SHEET_ID = "map-layer-sheet";
 
 /**
- * The phone's layer control: a round button at the top right, under the chip
+ * The phone's layer control: a map button at the top right, under the chip
  * row and clear of every bottom sheet, opening map type, details and tools in
  * a bottom sheet.
  */
@@ -48,7 +50,7 @@ export function PhoneLayerSelector({ hidden }: { hidden: boolean }) {
             top: `max(${topInset(SEARCH_BAR_INSET, CHIP_ROW_END.xs + 12)}, ${coveredTop + 12}px)`,
             right: "calc(12px + var(--omx-safe-right))",
             bottom: coveredBottom + 4,
-            width: 40,
+            width: MAP_TOUCH_SIZE,
             zIndex: 10,
             pointerEvents: "none",
             containerType: "size",
@@ -57,9 +59,10 @@ export function PhoneLayerSelector({ hidden }: { hidden: boolean }) {
           <Paper
             elevation={2}
             sx={{
-              borderRadius: "50%",
+              borderRadius: RADIUS.card,
+              outline: "1px solid var(--omx-chip-border)",
               pointerEvents: "auto",
-              "@container (height < 40px)": { display: "none" },
+              [`@container (height < ${MAP_TOUCH_SIZE}px)`]: { display: "none" },
             }}
           >
             <IconButton
@@ -68,9 +71,14 @@ export function PhoneLayerSelector({ hidden }: { hidden: boolean }) {
               aria-haspopup="dialog"
               aria-expanded={open}
               aria-controls={open ? SHEET_ID : undefined}
-              sx={{ width: 40, height: 40, borderRadius: "50%", color: "text.primary" }}
+              sx={{
+                width: MAP_TOUCH_SIZE,
+                height: MAP_TOUCH_SIZE,
+                borderRadius: RADIUS.card,
+                color: "text.primary",
+              }}
             >
-              <LayersOutlinedIcon sx={{ fontSize: 22 }} />
+              <LayersOutlinedIcon />
             </IconButton>
           </Paper>
         </Box>
@@ -84,8 +92,8 @@ export function PhoneLayerSelector({ hidden }: { hidden: boolean }) {
             id: SHEET_ID,
             "aria-label": t("layers"),
             sx: (theme) => ({
-              borderTopLeftRadius: 16,
-              borderTopRightRadius: 16,
+              borderTopLeftRadius: RADIUS.surface,
+              borderTopRightRadius: RADIUS.surface,
               maxHeight: "85dvh",
               // The same surface as the other bottom sheets.
               ...theme.applyStyles("dark", { bgcolor: "background.default" }),

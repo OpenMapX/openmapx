@@ -5,16 +5,16 @@ import { earliestCheckOut, useHotelSearchStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { Stepper } from "@/components/ui/Stepper";
 import { useDateInput } from "@/components/ui/useDateInput";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { useEnsureHotelSearchDefaults } from "./useEnsureHotelSearchDefaults";
 
 const inputSx = {
   border: "1px solid",
   borderColor: "divider",
-  borderRadius: 1.5,
+  borderRadius: RADIUS.card,
   bgcolor: "background.paper",
   color: "text.primary",
-  fontSize: 14,
+  typography: "body2",
   px: 1.25,
   py: 1,
   width: "100%",

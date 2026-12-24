@@ -1,9 +1,6 @@
 "use client";
 
 import { useTravelTimeStore } from "@integrations/overlay-tool-travel-time/store";
-import DirectionsBusIcon from "@mui/icons-material/DirectionsBus";
-import TrainIcon from "@mui/icons-material/Train";
-import TramIcon from "@mui/icons-material/Tram";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
@@ -29,7 +26,7 @@ import {
   contributorsForRecordFields,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
-import type { TransitStop, TransportMode } from "@openmapx/mobility-core/transit";
+import type { TransitStop } from "@openmapx/mobility-core/transit";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useRef, useState } from "react";
 import { distinctBrandQids } from "@/components/map/CategoryResultMarkers";
@@ -47,19 +44,13 @@ import { usePlaceEnrichment } from "@/hooks/usePlaceEnrichment";
 import { useTimeout } from "@/hooks/useTimers";
 import { useMap } from "@/integration-api/map/MapContext";
 import { useExploreReachResults } from "@/lib/useExploreReachResults";
+import { transportMode } from "../transit/transportMode";
 import { BrandHeaderCard } from "./BrandHeaderCard";
 import { CategoryResultsHeader } from "./CategoryResultsHeader";
-
 import { cachedSummary, useCardEnrichment } from "./useCardEnrichment";
 import { useCategoryMapSync } from "./useCategoryMapSync";
 
 const SLOW_SEARCH_NOTICE_MS = 8_000;
-
-const TRANSIT_MODE_ICONS: Partial<Record<TransportMode, typeof TrainIcon>> = {
-  rail: TrainIcon,
-  tram: TramIcon,
-  bus: DirectionsBusIcon,
-};
 
 function SearchLoading({ waitingForResponse }: { waitingForResponse: boolean }) {
   const ts = useTranslations("search");
@@ -103,13 +94,21 @@ function TransitStopCard({
   stop: TransitStop;
   onSelect: (stop: TransitStop) => void;
 }) {
+  const t = useTranslations("transit");
   return (
-    <ResultListItem onClick={() => onSelect(stop)} hoverBg="rgba(0,0,0,0.06)">
+    <ResultListItem onClick={() => onSelect(stop)} hoverBg="action.hover">
       <ResultItemName>{stop.name}</ResultItemName>
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
         {Array.from(new Set(stop.modes)).map((m) => {
-          const Icon = TRANSIT_MODE_ICONS[m] ?? DirectionsBusIcon;
-          return <Icon key={m} sx={{ fontSize: 16, color: "text.secondary" }} />;
+          const { Icon, labelKey } = transportMode(m);
+          return (
+            <Icon
+              titleAccess={t(labelKey)}
+              key={m}
+              fontSize="inline"
+              sx={{ color: "text.secondary" }}
+            />
+          );
         })}
       </Box>
     </ResultListItem>

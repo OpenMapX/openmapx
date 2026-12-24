@@ -176,12 +176,12 @@ export function TransitDetailsView({
           {startTime} – {endTime}{" "}
         </Typography>
         {startDay && (
-          <Typography component="span" sx={{ fontSize: 11, color: "text.secondary", mx: 0.5 }}>
+          <Typography component="span" variant="caption" sx={{ color: "text.secondary", mx: 0.5 }}>
             {startDay}
           </Typography>
         )}
         {destinationOffsetLabel && (
-          <Typography component="span" sx={{ fontSize: 11, color: "text.secondary", ml: 0.5 }}>
+          <Typography component="span" variant="caption" sx={{ color: "text.secondary", ml: 0.5 }}>
             {destinationOffsetLabel}
           </Typography>
         )}
@@ -195,7 +195,11 @@ export function TransitDetailsView({
           ({formatDuration(itinerary.duration, locale)})
         </Typography>
         {destinationOffsetLabel && (
-          <Typography sx={{ fontSize: 11, color: "text.secondary", mt: 0.5, display: "block" }}>
+          <Typography
+            component="p"
+            variant="caption"
+            sx={{ color: "text.secondary", mt: 0.5, display: "block" }}
+          >
             {t("arrivalInDestinationTime")}
           </Typography>
         )}
@@ -255,7 +259,7 @@ export function TransitDetailsView({
             <Divider />
             <Box sx={{ px: 2, py: 1.5 }}>
               <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                <ConfirmationNumberOutlinedIcon sx={{ fontSize: 18, color: "text.secondary" }} />
+                <ConfirmationNumberOutlinedIcon fontSize="small" sx={{ color: "text.secondary" }} />
                 <Typography
                   variant="body2"
                   sx={{

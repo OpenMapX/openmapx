@@ -148,24 +148,16 @@ describe("WildfireLegend source semantics and status", () => {
     render(<WildfireLegend />);
 
     expect(
-      within(screen.getByTestId("wildfire-source-nifc")).getByText(
-        "wildfires.zoomInToLoadPolygons",
-      ),
+      within(screen.getByTestId("wildfire-source-nifc")).getByText("map.legendStatus.zoom"),
     ).toBeTruthy();
     expect(
-      within(screen.getByTestId("wildfire-source-effis")).getByText(
-        "wildfires.zoomInToLoadPolygons",
-      ),
+      within(screen.getByTestId("wildfire-source-effis")).getByText("map.legendStatus.zoom"),
     ).toBeTruthy();
     expect(
-      within(screen.getByTestId("wildfire-source-firms")).queryByText(
-        "wildfires.zoomInToLoadPolygons",
-      ),
+      within(screen.getByTestId("wildfire-source-firms")).queryByText("map.legendStatus.zoom"),
     ).toBeNull();
     expect(
-      within(screen.getByTestId("wildfire-source-noaa-hms")).queryByText(
-        "wildfires.zoomInToLoadPolygons",
-      ),
+      within(screen.getByTestId("wildfire-source-noaa-hms")).queryByText("map.legendStatus.zoom"),
     ).toBeNull();
   });
 
@@ -188,17 +180,17 @@ describe("WildfireLegend source semantics and status", () => {
     render(<WildfireLegend />);
 
     expect(
-      within(screen.getByTestId("wildfire-source-firms")).getByText("wildfires.loading"),
+      within(screen.getByTestId("wildfire-source-firms")).getByText("map.legendStatus.loading"),
     ).toBeTruthy();
     const nifc = within(screen.getByTestId("wildfire-source-nifc"));
     expect(nifc.getByText("wildfires.featureCount")).toBeTruthy();
-    expect(nifc.getByText("wildfires.updatedTime")).toBeTruthy();
+    expect(nifc.getByText("map.legendStatus.updated")).toBeTruthy();
     const effis = within(screen.getByTestId("wildfire-source-effis"));
-    expect(effis.getByText("wildfires.noFeaturesInView")).toBeTruthy();
-    expect(effis.getByText("wildfires.updatedTime")).toBeTruthy();
+    expect(effis.getByText("map.legendStatus.empty")).toBeTruthy();
+    expect(effis.getByText("map.legendStatus.updated")).toBeTruthy();
     const noaa = within(screen.getByTestId("wildfire-source-noaa-hms"));
     expect(noaa.getByText("wildfires.featureCount")).toBeTruthy();
-    expect(noaa.getByText("wildfires.staleTime")).toBeTruthy();
+    expect(noaa.getByText("map.legendStatus.staleSince")).toBeTruthy();
   });
 
   it("keeps unavailable and truncated feedback on the affected source row", () => {
@@ -210,10 +202,12 @@ describe("WildfireLegend source semantics and status", () => {
     render(<WildfireLegend />);
 
     expect(
-      within(screen.getByTestId("wildfire-source-effis")).getByText("wildfires.sourceUnavailable"),
+      within(screen.getByTestId("wildfire-source-effis")).getByText("map.legendStatus.unavailable"),
     ).toBeTruthy();
     expect(
-      within(screen.getByTestId("wildfire-source-nifc")).queryByText("wildfires.sourceUnavailable"),
+      within(screen.getByTestId("wildfire-source-nifc")).queryByText(
+        "map.legendStatus.unavailable",
+      ),
     ).toBeNull();
 
     act(() => {
@@ -232,8 +226,8 @@ describe("WildfireLegend source semantics and status", () => {
     render(<WildfireLegend />);
 
     const effis = within(screen.getByTestId("wildfire-source-effis"));
-    expect(effis.getByText("wildfires.staleData")).toBeTruthy();
-    expect(effis.queryByText("wildfires.staleTime")).toBeNull();
+    expect(effis.getByText("map.legendStatus.stale")).toBeTruthy();
+    expect(effis.queryByText("map.legendStatus.staleSince")).toBeNull();
     expect(effis.getByText("wildfires.featureCount")).toBeTruthy();
   });
 
@@ -246,9 +240,9 @@ describe("WildfireLegend source semantics and status", () => {
     render(<WildfireLegend />);
 
     const nifc = within(screen.getByTestId("wildfire-source-nifc"));
-    expect(nifc.getByText("wildfires.sourceUnavailable")).toBeTruthy();
+    expect(nifc.getByText("map.legendStatus.unavailable")).toBeTruthy();
     expect(nifc.getByText("wildfires.featureCount")).toBeTruthy();
-    expect(nifc.getByText("wildfires.updatedTime")).toBeTruthy();
+    expect(nifc.getByText("map.legendStatus.updated")).toBeTruthy();
   });
 
   it("hides source status while that source row is disabled", () => {
@@ -265,13 +259,13 @@ describe("WildfireLegend source semantics and status", () => {
     const effis = within(screen.getByTestId("wildfire-source-effis"));
     expect(effis.queryByRole("status")).toBeNull();
     for (const key of [
-      "loading",
-      "sourceUnavailable",
-      "staleData",
-      "truncatedForView",
-      "featureCount",
+      "map.legendStatus.loading",
+      "map.legendStatus.unavailable",
+      "map.legendStatus.stale",
+      "wildfires.truncatedForView",
+      "wildfires.featureCount",
     ]) {
-      expect(effis.queryByText(`wildfires.${key}`)).toBeNull();
+      expect(effis.queryByText(key)).toBeNull();
     }
   });
 
@@ -284,7 +278,7 @@ describe("WildfireLegend source semantics and status", () => {
     expect(() => render(<WildfireLegend />)).not.toThrow();
     const nifc = within(screen.getByTestId("wildfire-source-nifc"));
     expect(nifc.getByText("wildfires.featureCount")).toBeTruthy();
-    expect(nifc.queryByText("wildfires.updatedTime")).toBeNull();
+    expect(nifc.queryByText("map.legendStatus.updated")).toBeNull();
   });
 
   it("keeps fetched times source-local without an aggregate timestamp", () => {
@@ -299,10 +293,10 @@ describe("WildfireLegend source semantics and status", () => {
     render(<WildfireLegend />);
 
     expect(
-      within(screen.getByTestId("wildfire-source-firms")).getByText("wildfires.updatedTime"),
+      within(screen.getByTestId("wildfire-source-firms")).getByText("map.legendStatus.updated"),
     ).toBeTruthy();
     expect(
-      within(screen.getByTestId("wildfire-source-nifc")).getByText("wildfires.updatedTime"),
+      within(screen.getByTestId("wildfire-source-nifc")).getByText("map.legendStatus.updated"),
     ).toBeTruthy();
     expect(document.querySelector("[data-last-updated]")).toBeNull();
     expect(screen.queryByText("wildfires.lastUpdated")).toBeNull();
@@ -405,7 +399,7 @@ describe("WildfireLegend source semantics and status", () => {
       coverageUnitedStates: "United States",
       coverageEffisRegion: "Europe, the Middle East and North Africa",
       coverageNorthAmerica: "North America",
-      zoomInToLoadPolygons: "Zoom in to load polygons",
+
       qualitativeDensity: "Qualitative density",
     });
     expect(de.wildfires).toMatchObject({

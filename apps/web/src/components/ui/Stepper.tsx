@@ -4,13 +4,13 @@ import AddIcon from "@mui/icons-material/Add";
 import RemoveIcon from "@mui/icons-material/Remove";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 
 const buttonSx = {
   border: "1px solid",
   borderColor: "divider",
   bgcolor: "background.paper",
-  borderRadius: "50%",
+  borderRadius: RADIUS.full,
   width: 26,
   height: 26,
   display: "flex",
@@ -67,7 +67,7 @@ export function Stepper({
           onClick={() => onChange(Math.max(min, value - 1))}
           sx={buttonSx}
         >
-          <RemoveIcon sx={{ fontSize: 16 }} />
+          <RemoveIcon fontSize="inline" />
         </Box>
         <Typography
           variant="body2"
@@ -84,7 +84,7 @@ export function Stepper({
           onClick={() => onChange(Math.min(max, value + 1))}
           sx={buttonSx}
         >
-          <AddIcon sx={{ fontSize: 16 }} />
+          <AddIcon fontSize="inline" />
         </Box>
       </Box>
     </Box>

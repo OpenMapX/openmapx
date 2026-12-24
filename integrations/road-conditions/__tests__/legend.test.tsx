@@ -82,7 +82,8 @@ describe("RoadConditionsLegend time-horizon control", () => {
     ).toBe("true");
     expect(screen.getByText("roadConditions.reset")).toBeTruthy();
 
-    await userEvent.click(screen.getByRole("button", { name: /roadConditions\.sev\.major/ }));
+    await userEvent.click(screen.getByRole("combobox", { name: "roadConditions.severity" }));
+    await userEvent.click(screen.getByRole("option", { name: /roadConditions\.sev\.major/ }));
     expect(useRoadConditionsStore.getState().minSeverity).toBe("major");
   });
 
@@ -109,7 +110,9 @@ describe("RoadConditionsLegend time-horizon control", () => {
     for (const status of ["loading", "stale", "error"] as const) {
       useRoadConditionsStore.setState({ viewportFetchStatus: status, routeFetchStatus: "idle" });
       const { unmount } = render(<RoadConditionsLegend />);
-      expect(screen.getByRole("status")).toHaveTextContent(`roadConditions.status.${status}`);
+      expect(screen.getByRole("status")).toHaveTextContent(
+        `map.legendStatus.${status === "error" ? "unavailable" : status}`,
+      );
       expect(screen.getByRole("button", { name: "roadConditions.horizon.active" })).toBeTruthy();
       unmount();
     }
@@ -166,7 +169,7 @@ describe("RoadConditionsLegend layers", () => {
     });
     render(<RoadConditionsLegend />);
 
-    expect(screen.getByRole("status")).toHaveTextContent("roadConditions.source.empty");
+    expect(screen.getByRole("status")).toHaveTextContent("map.legendStatus.empty");
   });
 
   it("hides the incident filters while the incidents are switched off", async () => {

@@ -4,10 +4,10 @@ import LocalParkingIcon from "@mui/icons-material/LocalParking";
 import PlaceIcon from "@mui/icons-material/Place";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Snackbar from "@mui/material/Snackbar";
 import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { BottomNotice } from "@/components/ui/BottomNotice";
 import { ArrivalParkingMarkers } from "./ArrivalParkingMarkers";
 import { NearbyParkingCarousel } from "./NearbyParkingCarousel";
 import { useArrivalHandoff } from "./useArrivalHandoff";
@@ -72,7 +72,7 @@ export function ArrivalCard({ onClose, destinationName }: ArrivalCardProps) {
             {t("arrived")}
           </Typography>
           {resolvedDestinationName && (
-            <Typography component="h2" sx={{ fontSize: 22, fontWeight: 500, lineHeight: 1.3 }}>
+            <Typography component="h2" variant="h6" sx={{ fontWeight: 500 }}>
               {resolvedDestinationName}
             </Typography>
           )}
@@ -133,7 +133,7 @@ export function ArrivalCard({ onClose, destinationName }: ArrivalCardProps) {
         </>
       )}
 
-      <Snackbar
+      <BottomNotice
         open={toast !== null}
         message={toast}
         autoHideDuration={3000}

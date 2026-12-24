@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/integration-api/map/MapContext", () => ({ useMap: () => ({}) }));
@@ -39,8 +40,12 @@ const PROPERTIES = {
 describe("buildAlertPopupHtml", () => {
   it("shows the issuer, the issue time, the notice and the source name", () => {
     const html = buildAlertPopupHtml(PROPERTIES, LABELS, SOURCE, DATES);
-    expect(html).toContain("Issued by: AEMET &lt;Spain&gt;");
-    expect(html).toContain("Issued: at 2026-10-09T06:00:00Z");
+    expect(html).toContain(
+      'Issued by</span><span class="omx-overlay-popup__value">AEMET &lt;Spain&gt;',
+    );
+    expect(html).toContain(
+      'Issued</span><span class="omx-overlay-popup__value">at 2026-10-09T06:00:00Z',
+    );
     expect(html).toContain("at 2026-10-09T08:00:00Z — at 2026-10-09T20:00:00Z");
     expect(html).toContain("Provided as issued by the national services.");
     expect(html).toContain(">MeteoAlarm</a>");
@@ -48,9 +53,9 @@ describe("buildAlertPopupHtml", () => {
 
   it("links the source name to the data source's own site, the alert's page separately", () => {
     const html = buildAlertPopupHtml(PROPERTIES, LABELS, SOURCE, DATES);
-    expect(html).toMatch(/<a href="https:\/\/www\.meteoalarm\.org\/"[^>]*>MeteoAlarm<\/a>/);
+    expect(html).toMatch(/<a [^>]*href="https:\/\/www\.meteoalarm\.org\/"[^>]*>MeteoAlarm<\/a>/);
     expect(html).toMatch(
-      /<a href="https:\/\/www\.aemet\.es\/en\/eltiempo\/prediccion\/avisos"[^>]*>More information<\/a>/,
+      /<a [^>]*href="https:\/\/www\.aemet\.es\/en\/eltiempo\/prediccion\/avisos"[^>]*>More information<\/a>/,
     );
   });
 
@@ -70,7 +75,11 @@ describe("buildAlertPopupHtml", () => {
     expect(html).toContain(LONG_TEXT);
     expect(html).not.toContain("...");
     expect(html).toContain("Avoid &lt;underpasses&gt;.");
-    expect(html).toContain("overflow-y:auto");
+    expect(html).toContain(
+      `<p class="omx-overlay-popup__text">${LONG_TEXT}\n\nAvoid &lt;underpasses&gt;.</p>`,
+    );
+    const css = readFileSync("apps/web/src/app/globals.css", "utf8");
+    expect(css).toMatch(/\.omx-overlay-popup__text\s*\{[^}]*max-height:[^}]*overflow-y:\s*auto/);
   });
 
   it("omits the issue line and the notices when the alert has none", () => {

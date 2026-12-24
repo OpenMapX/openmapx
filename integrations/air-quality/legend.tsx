@@ -5,8 +5,8 @@ import Typography from "@mui/material/Typography";
 import type { Pollutant } from "@openmapx/air-quality";
 import { useOverlayVisibilitySetter } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { LegendChoice, LegendScale, LegendStatus } from "@/integration-api/overlay/legendKit";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
-
 import { useAirQualityStore } from "./store";
 
 export const CONCENTRATION_LEVELS = [
@@ -31,19 +31,6 @@ const POLLUTANT_KEYS: Record<Pollutant, string> = {
   no: "pollutant.no",
 };
 
-function controlSx() {
-  return {
-    width: "100%",
-    minHeight: 36,
-    borderRadius: 1,
-    borderColor: "divider",
-    bgcolor: "background.paper",
-    color: "text.primary",
-    px: 1,
-    "@media (prefers-reduced-motion: reduce)": { transition: "none" },
-  } as const;
-}
-
 export function AirQualityLegend() {
   const t = useTranslations("airQualityMap");
   const panelOpen = useAirQualityStore((state) => state.panelOpen);
@@ -59,20 +46,31 @@ export function AirQualityLegend() {
   const setMonitorPollutant = useAirQualityStore((state) => state.setMonitorPollutant);
   const setLayerVisible = useOverlayVisibilitySetter("air-quality");
 
-  let statusKey: string | null = null;
-  if (loading) statusKey = "status.loading";
-  else if (error === "quota") statusKey = "status.quota";
-  else if (error === "unavailable" && hasData) statusKey = "status.refreshFailedRetained";
-  else if (error === "unavailable") statusKey = "status.unavailable";
-  else if (warnings.some((warning) => warning === "stale_cache" || warning === "stale_evidence"))
-    statusKey = "status.stale";
-  else if (truncated || warnings.includes("quota_truncated")) statusKey = "status.truncated";
-  else if (
-    warnings.some((warning) => warning === "partial_providers" || warning === "policy_excluded")
-  )
-    statusKey = "status.partial";
-  else if (hasData && stationCount === 0) statusKey = "status.empty";
-  else if (hasData) statusKey = "status.stationCount";
+  let status = null;
+  if (loading) status = <LegendStatus state="loading" />;
+  else if (error === "quota")
+    status = <LegendStatus state="unavailable">{t("status.quota")}</LegendStatus>;
+  else if (error === "unavailable")
+    status = (
+      <LegendStatus state="unavailable">
+        {hasData ? t("status.refreshFailedRetained") : undefined}
+      </LegendStatus>
+    );
+  else if (warnings.some((w) => w === "stale_cache" || w === "stale_evidence"))
+    status = <LegendStatus state="stale" />;
+  else if (truncated || warnings.includes("quota_truncated"))
+    status = <LegendStatus state="partial">{t("status.truncated")}</LegendStatus>;
+  else if (warnings.some((w) => w === "partial_providers" || w === "policy_excluded"))
+    status = <LegendStatus state="partial" />;
+  else if (hasData)
+    status =
+      stationCount === 0 ? (
+        <LegendStatus state="empty" />
+      ) : (
+        <Typography variant="caption" role="status">
+          {t("status.stationCount", { count: stationCount })}
+        </Typography>
+      );
 
   const pollutant = mode.kind === "monitors" ? mode.pollutant : "pm25";
 
@@ -84,73 +82,33 @@ export function AirQualityLegend() {
       loading={loading}
       setLayerVisible={setLayerVisible}
       toggleAriaLabel={t("toggleOverlay")}
-      paperSx={{ maxWidth: { xs: "92vw", sm: 460 }, minWidth: 280 }}
-      headerSx={{ mb: 1 }}
     >
-      <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1, mb: 1.25 }}>
-        <Box component="label">
-          <Typography component="span" sx={{ display: "block", fontSize: 10, mb: 0.25 }}>
-            {t("mode.label")}
-          </Typography>
-          <Box
-            component="select"
-            aria-label={t("mode.label")}
-            value={mode.kind}
-            onChange={(event) => setMode(event.target.value as "monitors" | "eea-raster")}
-            sx={controlSx()}
-          >
-            <option value="monitors">{t("mode.monitors")}</option>
-            <option value="eea-raster" disabled>
-              {t("mode.eeaRaster")}
-            </option>
-          </Box>
-        </Box>
-        <Box component="label">
-          <Typography component="span" sx={{ display: "block", fontSize: 10, mb: 0.25 }}>
-            {t("pollutant.label")}
-          </Typography>
-          <Box
-            component="select"
-            aria-label={t("pollutant.label")}
-            value={pollutant}
-            disabled={mode.kind !== "monitors"}
-            onChange={(event) => setMonitorPollutant(event.target.value as Pollutant)}
-            sx={controlSx()}
-          >
-            {POLLUTANTS.map((item) => (
-              <option key={item} value={item}>
-                {t(POLLUTANT_KEYS[item])}
-              </option>
-            ))}
-          </Box>
-        </Box>
-      </Box>
-
+      <LegendChoice
+        menu
+        label={t("mode.label")}
+        value={mode.kind}
+        onChange={setMode}
+        options={[
+          { value: "monitors", label: t("mode.monitors") },
+          { value: "eea-raster", label: t("mode.eeaRaster"), disabled: true },
+        ]}
+      />
+      <LegendChoice
+        label={t("pollutant.label")}
+        value={pollutant}
+        disabled={mode.kind !== "monitors"}
+        onChange={setMonitorPollutant}
+        options={POLLUTANTS.map((value) => ({ value, label: t(POLLUTANT_KEYS[value]) }))}
+      />
       <Box data-testid="air-quality-concentration-scale">
-        <Box sx={{ display: "flex", gap: 0.75, justifyContent: "space-between" }}>
-          {CONCENTRATION_LEVELS.map((level) => (
-            <Box key={level.label} sx={{ textAlign: "center", minWidth: 32 }}>
-              <Box
-                data-testid={`air-quality-level-${level.label}`}
-                data-color={level.color}
-                aria-hidden="true"
-                sx={{ height: 14, borderRadius: 0.75, bgcolor: level.color }}
-              />
-              <Typography sx={{ fontSize: 10 }}>{level.label}</Typography>
-            </Box>
-          ))}
-        </Box>
-        <Typography sx={{ fontSize: 10, color: "text.secondary" }}>{t("unit.ugm3")}</Typography>
+        <LegendScale
+          testIdPrefix="air-quality-level"
+          label={t("unit.ugm3")}
+          stops={CONCENTRATION_LEVELS}
+        />
       </Box>
-
-      {statusKey && (
-        <Typography role="status" sx={{ fontSize: 11, mt: 0.75, color: "text.secondary" }}>
-          {statusKey === "status.stationCount"
-            ? t(statusKey, { count: stationCount })
-            : t(statusKey)}
-        </Typography>
-      )}
-      <Typography sx={{ fontSize: 10, mt: 0.5, color: "text.secondary" }}>
+      {status}
+      <Typography component="p" variant="caption" sx={{ mt: 0.5, color: "text.secondary" }}>
         {t("rawConcentrationNotice")}
       </Typography>
     </OverlayLegend>

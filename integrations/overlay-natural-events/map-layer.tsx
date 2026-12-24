@@ -1,6 +1,6 @@
 "use client";
 
-import { escapeHtml, sanitizeUrl, useOverlayExclusion } from "@openmapx/core";
+import { sanitizeUrl, useOverlayExclusion } from "@openmapx/core";
 import { captureHazardFeatures, readCapturedContributors } from "@openmapx/integration-framework";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import * as maplibregl from "maplibre-gl";
@@ -8,6 +8,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
+import { buildPopup } from "@/integration-api/map/popup";
 import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -235,44 +236,38 @@ export function NaturalEventLayer() {
       const coords = (f.geometry as { coordinates: number[] }).coordinates as [number, number];
 
       const catId = String(p.categoryId || "");
-      const catTitle = escapeHtml(
-        (ALL_CATEGORIES as readonly string[]).includes(catId)
-          ? t(catId)
-          : String(p.categoryTitle || catId),
-      );
-      const title = p.title ? escapeHtml(String(p.title)) : catTitle;
+      const catTitle = (ALL_CATEGORIES as readonly string[]).includes(catId)
+        ? t(catId)
+        : String(p.categoryTitle || catId);
+      const title = p.title ? String(p.title) : catTitle;
       const catColor = CATEGORY_COLORS[catId] || "#78909c";
-      const date = p.date ? escapeHtml(dates.date(String(p.date))) : "";
-      const magLabel = p.magnitudeLabel ? escapeHtml(String(p.magnitudeLabel)) : null;
-      const sourceUrl = sanitizeUrl(String(p.sourceUrl ?? ""));
-      const link = sanitizeUrl(String(p.link ?? ""));
+      const date = p.date ? dates.date(String(p.date)) : "";
+      const sourceUrl = String(p.sourceUrl ?? "");
+      const link = String(p.link ?? "");
+      const magLabel = p.magnitudeLabel ? String(p.magnitudeLabel) : "";
       const alertLevel = p.alertLevel ? String(p.alertLevel) : null;
       const sourceId = String(p.source ?? "");
-      const dataSource = escapeHtml(registry.findDataSource(sourceId)?.name ?? sourceId);
-
-      const alertBadge =
-        alertLevel && alertLevel !== "green"
-          ? `<span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:500;color:#fff;background:${alertLevel === "red" ? "#d50000" : "#ff6d00"};margin-left:4px">${alertLevel === "red" ? t("alertRed") : t("alertOrange")}</span>`
-          : "";
-
-      const html = `
-        <div style="min-width:200px;max-width:280px">
-          <div style="font-size:14px;font-weight:600;margin-bottom:4px">${title}</div>
-          <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:6px">
-            <span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:500;color:#fff;background:${catColor}">
-              ${catTitle}
-            </span>
-            ${alertBadge}
-          </div>
-          ${date ? `<div style="font-size:12px;color:var(--omx-overlay-text-secondary);margin-bottom:4px">${date}</div>` : ""}
-          ${magLabel ? `<div style="font-size:12px;margin-bottom:4px"><span style="color:var(--omx-overlay-text-secondary)">${t("magnitude")}:</span> <strong>${magLabel}</strong></div>` : ""}
-          <div style="font-size:12px;color:var(--omx-overlay-text);border-top:1px solid var(--omx-border-light);padding-top:4px;margin-top:4px">
-            ${sourceUrl ? `<a href="${sourceUrl}" target="_blank" rel="noreferrer" style="color:inherit;text-decoration:underline">${t("viewSource")}</a>` : ""}
-            ${sourceUrl && link ? " · " : ""}
-            ${link ? `<a href="${link}" target="_blank" rel="noreferrer" style="color:inherit;text-decoration:underline">${dataSource}</a>` : ""}
-            ${!link && !sourceUrl ? dataSource : ""}
-          </div>
-        </div>`;
+      const dataSource = registry.findDataSource(sourceId)?.name ?? sourceId;
+      const html = buildPopup({
+        title,
+        subtitle: date,
+        tags: [
+          { text: catTitle, color: catColor },
+          {
+            text:
+              alertLevel && alertLevel !== "green"
+                ? t(alertLevel === "red" ? "alertRed" : "alertOrange")
+                : "",
+            tone: alertLevel === "red" ? "critical" : "moderate",
+          },
+        ],
+        rows: [{ label: t("magnitude"), value: magLabel }],
+        links: [
+          { label: t("viewSource"), href: sourceUrl },
+          { label: dataSource, href: link },
+        ],
+        notes: [!sanitizeUrl(link) && !sanitizeUrl(sourceUrl) ? dataSource : ""],
+      });
 
       popup.show(
         new maplibregl.Popup({

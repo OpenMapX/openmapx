@@ -15,6 +15,7 @@ import { useTranslations } from "next-intl";
 import { useCallback, useMemo, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useAnimationFrame } from "@/hooks/useTimers";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { clientLog } from "@/lib/clientLog";
 import { CommandPaletteFooter } from "./CommandPaletteFooter";
 import { CommandPaletteInput } from "./CommandPaletteInput";
@@ -186,15 +187,12 @@ export function CommandPalette({ commands }: Props) {
             position: (isXs ? undefined : "absolute") as "absolute" | undefined,
             top: isXs ? undefined : 80,
             m: isXs ? 0 : 2,
-            borderRadius: isXs ? 0 : 2,
+            borderRadius: isXs ? 0 : RADIUS.surface,
             maxHeight: isXs ? "100dvh" : "70dvh",
             display: "flex",
             flexDirection: "column",
             overflow: "hidden",
           },
-        },
-        backdrop: {
-          sx: { backgroundColor: "rgba(0,0,0,0.32)" },
         },
       }}
     >
@@ -208,7 +206,7 @@ export function CommandPalette({ commands }: Props) {
       />
       <div style={{ overflowY: "auto", flex: 1 }}>
         {noRealMatches && (
-          <Typography sx={{ px: 2, py: 1.5, color: "text.secondary", fontSize: 14 }}>
+          <Typography variant="body2" sx={{ px: 2, py: 1.5, color: "text.secondary" }}>
             {t("noResults")}
           </Typography>
         )}

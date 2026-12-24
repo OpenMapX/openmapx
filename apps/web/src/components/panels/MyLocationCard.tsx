@@ -4,7 +4,6 @@ import DirectionsIcon from "@mui/icons-material/Directions";
 import LocalParkingIcon from "@mui/icons-material/LocalParking";
 import MyLocationIcon from "@mui/icons-material/MyLocation";
 import ShareIcon from "@mui/icons-material/Share";
-import Snackbar from "@mui/material/Snackbar";
 import Typography from "@mui/material/Typography";
 import type { LngLat } from "@openmapx/core";
 import { useReverseGeocoding } from "@openmapx/core";
@@ -16,6 +15,7 @@ import {
   mapLocationPlace,
 } from "@/components/map/mapLocation";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
+import { BottomNotice } from "@/components/ui/BottomNotice";
 import { routeFromOrTo, shareLocationLink } from "@/lib/locationActions";
 import { LocationCard, LocationCardAction } from "./locationCard";
 import { useSaveParking } from "./parking/useSaveParking";
@@ -68,7 +68,7 @@ export function MyLocationCard({ coords, onClose }: { coords: LngLat; onClose: (
         onClose={onClose}
         heading={
           <>
-            <Typography sx={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4 }}>
+            <Typography component="p" variant="subtitle1">
               {t("yourLocation")}
             </Typography>
             <Typography variant="body2" sx={{ color: "text.secondary", wordBreak: "break-word" }}>
@@ -98,7 +98,7 @@ export function MyLocationCard({ coords, onClose }: { coords: LngLat; onClose: (
           </>
         }
       />
-      <Snackbar
+      <BottomNotice
         open={toast !== null}
         message={toast}
         autoHideDuration={3000}

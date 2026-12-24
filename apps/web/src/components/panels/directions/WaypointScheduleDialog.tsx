@@ -11,12 +11,12 @@ import Radio from "@mui/material/Radio";
 import RadioGroup from "@mui/material/RadioGroup";
 import Typography from "@mui/material/Typography";
 import type { LngLat, WaypointSchedule } from "@openmapx/core";
-import { timeZoneAt, tzOffsetLabel } from "@openmapx/core";
+import { timeZoneAt, tzOffsetLabel, zonedWallClockToInstant } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { DateTimeField } from "@/components/ui/DateTimeField";
 import Dialog from "@/components/ui/Dialog";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 
 /** Matches the wall-clock shape the routing API accepts. */
 const WALL_CLOCK = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
@@ -96,8 +96,9 @@ export function WaypointScheduleDialog({
   }
 
   const timeZone = timeZoneAt(coords[1], coords[0]) ?? "UTC";
-  const offset = tzOffsetLabel(new Date(), timeZone) ?? "UTC";
-  const zoneHint = t("scheduleTimeZone", { zone: timeZone, offset });
+  const instant = kind === "none" ? null : zonedWallClockToInstant(timeZone, wallClock);
+  const offset = instant && tzOffsetLabel(instant, timeZone);
+  const zoneHint = offset ? t("scheduleTimeZone", { zone: timeZone, offset }) : timeZone;
 
   const handleSave = () => {
     const minutes = dwellMinutes.trim() === "" ? 0 : Number(dwellMinutes);
@@ -123,10 +124,10 @@ export function WaypointScheduleDialog({
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle sx={{ pb: 1 }}>{waypointLabel || t("scheduleStop")}</DialogTitle>
+      <DialogTitle>{waypointLabel || t("scheduleStop")}</DialogTitle>
       <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
         <Box>
-          <FormLabel id="schedule-kind-label" sx={{ fontSize: "0.8125rem" }}>
+          <FormLabel id="schedule-kind-label" sx={{ typography: "body2" }}>
             {t("scheduleStop")}
           </FormLabel>
           <RadioGroup
@@ -178,7 +179,7 @@ export function WaypointScheduleDialog({
         )}
 
         <Box>
-          <FormLabel htmlFor="schedule-dwell" sx={{ fontSize: "0.8125rem" }}>
+          <FormLabel htmlFor="schedule-dwell" sx={{ typography: "body2" }}>
             {t("scheduleDwell")}
           </FormLabel>
           <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.5 }}>
@@ -198,10 +199,10 @@ export function WaypointScheduleDialog({
               sx={{
                 border: "1px solid",
                 borderColor: dwellError ? "error.main" : "divider",
-                borderRadius: "8px",
+                borderRadius: RADIUS.field,
                 px: 1.5,
                 py: 0.75,
-                fontSize: "0.875rem",
+                typography: "body2",
                 fontFamily: "inherit",
                 color: "text.primary",
                 bgcolor: "background.paper",

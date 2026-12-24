@@ -1,4 +1,5 @@
 import Box from "@mui/material/Box";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 /**
  * One fixed host command, wrapped to the panel's width. A flag such as
@@ -14,9 +15,9 @@ export function HostCommand({ command }: { command: string }) {
       sx={{
         m: 0,
         p: 1.25,
-        fontSize: "0.8rem",
+        typography: "body2",
         bgcolor: "action.hover",
-        borderRadius: 1,
+        borderRadius: RADIUS.card,
         whiteSpace: "pre-wrap",
         overflowWrap: "anywhere",
       }}

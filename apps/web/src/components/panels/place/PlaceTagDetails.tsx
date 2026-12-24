@@ -138,55 +138,55 @@ const SOCIAL_PLATFORMS: Array<{
   {
     tagKey: "contact:facebook",
     label: "Facebook",
-    icon: <FacebookIcon sx={{ fontSize: 20 }} />,
+    icon: <FacebookIcon fontSize="small" />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://www.facebook.com/${v}`),
   },
   {
     tagKey: "contact:instagram",
     label: "Instagram",
-    icon: <InstagramIcon sx={{ fontSize: 20 }} />,
+    icon: <InstagramIcon fontSize="small" />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://www.instagram.com/${v.replace(/^@/, "")}`),
   },
   {
     tagKey: "contact:twitter",
     label: "X",
-    icon: <XIcon sx={{ fontSize: 18 }} />,
+    icon: <XIcon fontSize="small" />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://x.com/${v.replace(/^@/, "")}`),
   },
   {
     tagKey: "contact:youtube",
     label: "YouTube",
-    icon: <YouTubeIcon sx={{ fontSize: 20 }} />,
+    icon: <YouTubeIcon fontSize="small" />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://www.youtube.com/${v}`),
   },
   {
     tagKey: "contact:linkedin",
     label: "LinkedIn",
-    icon: <LinkedInIcon sx={{ fontSize: 20 }} />,
+    icon: <LinkedInIcon fontSize="small" />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://www.linkedin.com/company/${v}`),
   },
   {
     tagKey: "contact:telegram",
     label: "Telegram",
-    icon: <TelegramIcon sx={{ fontSize: 20 }} />,
+    icon: <TelegramIcon fontSize="small" />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://t.me/${v.replace(/^@/, "")}`),
   },
   {
     tagKey: "contact:whatsapp",
     label: "WhatsApp",
-    icon: <WhatsAppIcon sx={{ fontSize: 20 }} />,
+    icon: <WhatsAppIcon fontSize="small" />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://wa.me/${v.replace(/[^0-9]/g, "")}`),
   },
   {
     tagKey: "contact:pinterest",
     label: "Pinterest",
-    icon: <PinterestIcon sx={{ fontSize: 20 }} />,
+    icon: <PinterestIcon fontSize="small" />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://www.pinterest.com/${v}`),
   },
   {
     tagKey: "contact:reddit",
     label: "Reddit",
-    icon: <RedditIcon sx={{ fontSize: 20 }} />,
+    icon: <RedditIcon fontSize="small" />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://www.reddit.com/r/${v}`),
   },
   {
@@ -425,7 +425,7 @@ function DetailItem({ icon, children }: { icon: ReactNode; children: ReactNode }
           display: "flex",
           justifyContent: "center",
           width: 22,
-          fontSize: 20,
+          typography: "h6",
         }}
       >
         {icon}
@@ -459,7 +459,7 @@ interface TagSpec {
   render: (tags: Record<string, string>, t: Translate, representedEmail?: string) => TagRow | null;
 }
 
-const ICON = { fontSize: 20 } as const;
+const ICON = { typography: "h6" } as const;
 
 function text(value: ReactNode, color = "text.primary", noWrap = false) {
   return (
@@ -1113,7 +1113,7 @@ export function PlaceTagDetails({
                 mt: "2px",
               }}
             >
-              <NotesIcon sx={{ fontSize: 20 }} />
+              <NotesIcon fontSize="small" />
             </Box>
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Typography
@@ -1138,10 +1138,7 @@ export function PlaceTagDetails({
               )}
               {entry.translations.map(({ lang, flag, value }) => (
                 <Box key={lang} sx={{ display: "flex", alignItems: "flex-start", gap: 1, mt: 0.5 }}>
-                  <Typography
-                    component="span"
-                    sx={{ fontSize: 16, lineHeight: 1.4, flexShrink: 0 }}
-                  >
+                  <Typography component="span" variant="body1" sx={{ flexShrink: 0 }}>
                     {flag}
                   </Typography>
                   <Typography

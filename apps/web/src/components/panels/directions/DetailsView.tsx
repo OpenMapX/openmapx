@@ -26,6 +26,7 @@ import { DirectionsDetailHeader } from "@/components/panels/directions/Direction
 import { StepRow } from "@/components/panels/directions/StepRow";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
+import { transitionFor } from "@/integration-api/runtime/theme";
 import type { StartFailure } from "@/lib/mobile/useStartNavigation";
 import { stepManeuver } from "@/lib/navigation/maneuverIcon";
 import { RouteStartButton, RouteStartError } from "./routeCardChrome";
@@ -161,7 +162,7 @@ export function DetailsView({
           }}
         >
           <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography variant="h6" component="span" sx={{ fontSize: 22, fontWeight: 500 }}>
+            <Typography variant="h6" component="span" sx={{ fontWeight: 500 }}>
               {formatDuration(route.duration, locale)}{" "}
             </Typography>
             <Typography
@@ -299,16 +300,16 @@ function LegByLegView({
                 py: 1.25,
                 bgcolor: "action.hover",
                 "&:hover": { bgcolor: "action.selected" },
-                transition: "background-color 0.15s",
+                transition: transitionFor("background-color"),
                 borderTop: "1px solid",
                 borderColor: "divider",
               }}
             >
               <ExpandMoreIcon
+                fontSize="small"
                 sx={{
-                  fontSize: 20,
                   transform: isExpanded ? "rotate(0deg)" : "rotate(-90deg)",
-                  transition: "transform 0.2s",
+                  transition: transitionFor("transform"),
                   color: "text.secondary",
                   flexShrink: 0,
                 }}

@@ -53,7 +53,7 @@ describe("buildEarthquakePopupHtml", () => {
     expect(html).toContain("Ereignisseite");
     expect(html).toContain("M 7,1");
     expect(html).toContain("Groß");
-    expect(html).toContain("Tiefe: 12,0 km (flach)");
+    expect(html).toContain('Tiefe</span><span class="omx-overlay-popup__value">12,0 km (flach)');
   });
 
   it("shows no tsunami line and no link when the event has neither", () => {

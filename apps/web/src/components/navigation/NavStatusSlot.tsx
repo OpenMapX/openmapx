@@ -4,6 +4,7 @@ import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import { useNavigationStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 /**
  * The coasting / weak-GPS / awaiting-first-fix notice. `awaitingFix` depends
@@ -32,7 +33,7 @@ export function NavStatusSlot() {
       sx={{
         alignSelf: "flex-start",
         bgcolor: "background.paper",
-        borderRadius: 2,
+        borderRadius: RADIUS.card,
         px: 1.5,
         py: 0.5,
       }}

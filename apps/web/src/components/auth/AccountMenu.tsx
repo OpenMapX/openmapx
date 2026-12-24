@@ -15,6 +15,7 @@ import { getInitials, proxyImageUrl } from "@openmapx/core";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import Menu from "@/components/ui/Menu";
+
 import { useSignOut } from "./useSignOut";
 
 interface AccountMenuProps {
@@ -55,9 +56,7 @@ export function AccountMenu({ anchorEl, onClose, user, onOpenSettings }: Account
         paper: {
           sx: {
             width: 320,
-            borderRadius: "12px",
             mt: 1,
-            boxShadow: "0 4px 8px 3px rgba(0,0,0,.15), 0 1px 3px rgba(0,0,0,.3)",
             overflow: "hidden",
             "& .MuiList-root": { py: 0 },
             "& .MuiDivider-root": { my: 0 },
@@ -73,7 +72,8 @@ export function AccountMenu({ anchorEl, onClose, user, onOpenSettings }: Account
             width: 40,
             height: 40,
             bgcolor: "primary.main",
-            fontSize: 16,
+            color: "primary.contrastText",
+            typography: "body1",
             fontWeight: 600,
           }}
         >

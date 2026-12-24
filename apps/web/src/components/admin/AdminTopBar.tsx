@@ -14,6 +14,7 @@ import { getInitials, proxyImageUrl } from "@openmapx/core";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { transitionFor } from "@/integration-api/runtime/theme";
 import {
   type AdminNavigationAccess,
   adminDestinationForPath,
@@ -75,8 +76,7 @@ export function AdminTopBar({ user, selfHosted, sidebarOpen, onToggleSidebar }: 
           width: sidebarOpen ? `calc(100% - ${SIDEBAR_WIDTH}px)` : "100%",
           ml: sidebarOpen ? `${SIDEBAR_WIDTH}px` : 0,
         },
-        transition:
-          "width 225ms cubic-bezier(0.4, 0, 0.6, 1) 0ms, margin 225ms cubic-bezier(0.4, 0, 0.6, 1) 0ms",
+        transition: transitionFor(["width", "margin"], "panel"),
         zIndex: (theme) => theme.zIndex.drawer - 1,
       }}
     >
@@ -99,7 +99,7 @@ export function AdminTopBar({ user, selfHosted, sidebarOpen, onToggleSidebar }: 
 
         <Breadcrumbs
           aria-label={ta("breadcrumb")}
-          separator={<ChevronRightIcon sx={{ fontSize: 16 }} />}
+          separator={<ChevronRightIcon fontSize="inline" />}
           sx={{
             flex: 1,
             minWidth: 0,
@@ -178,7 +178,7 @@ export function AdminTopBar({ user, selfHosted, sidebarOpen, onToggleSidebar }: 
               display: { xs: "none", sm: "flex" },
               width: 32,
               height: 32,
-              fontSize: 13,
+              typography: "caption",
               fontWeight: 500,
               bgcolor: "primary.main",
             }}

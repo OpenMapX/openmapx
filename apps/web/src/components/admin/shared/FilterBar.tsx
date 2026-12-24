@@ -36,7 +36,7 @@ export function FilterBar({
           "& .MuiSelect-select.MuiOutlinedInput-input": {
             height: "auto",
             minHeight: "1.4375rem",
-            fontSize: "0.875rem",
+            typography: "body2",
             whiteSpace: "normal",
             overflowWrap: "anywhere",
           },
@@ -77,7 +77,7 @@ export function FilterBar({
         {!open && labels.length > 0 && (
           <Box
             sx={{
-              fontSize: "0.8125rem",
+              typography: "body2",
               color: "text.secondary",
               overflowWrap: "anywhere",
               "@container (min-width: 46rem)": { display: "none" },

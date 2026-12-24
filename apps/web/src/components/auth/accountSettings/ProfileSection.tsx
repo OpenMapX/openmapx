@@ -6,6 +6,7 @@ import type { User } from "@openmapx/core";
 import { authClient, getInitials, proxyImageUrl } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+
 import { AccountSectionTitle, type SetAccountMessage } from "./shared";
 
 export function ProfileSection({
@@ -42,7 +43,13 @@ export function ProfileSection({
       <Box sx={{ display: "flex", alignItems: "center", gap: 2, mb: 2 }}>
         <Avatar
           src={user.image ? proxyImageUrl(user.image) : undefined}
-          sx={{ width: 56, height: 56, bgcolor: "primary.main", fontSize: 22 }}
+          sx={{
+            width: 56,
+            height: 56,
+            bgcolor: "primary.main",
+            color: "primary.contrastText",
+            typography: "h6",
+          }}
         >
           {getInitials(user.name, user.email)}
         </Avatar>

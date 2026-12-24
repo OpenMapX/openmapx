@@ -37,25 +37,15 @@ import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { useMap } from "@/integration-api/map/MapContext";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
+import { PanelSectionTitle } from "../shared/PanelSectionTitle";
 import { type StructuredSection, StructuredSections } from "../shared/StructuredSections";
+import { transportMode } from "./transportMode";
 
 interface StopInfrastructureSectionProps {
   place: Place;
   onOpenStopBoard: (stopId: string, title: string) => void;
 }
-
-const MODE_LABEL_KEYS: Partial<Record<TransportMode, string>> = {
-  rail: "trains",
-  subway: "subway",
-  tram: "trams",
-  bus: "buses",
-  ferry: "ferries",
-  gondola: "gondola",
-  funicular: "funicular",
-  cable_car: "cableCar",
-  monorail: "monorail",
-};
 
 function formatEnum(value: string | undefined): string | undefined {
   if (!value) return undefined;
@@ -65,9 +55,13 @@ function formatEnum(value: string | undefined): string | undefined {
     .replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
-function platformTitle(platform: TransitPlatformDetail, parentName?: string): string {
+function platformTitle(
+  label: string,
+  platform: TransitPlatformDetail,
+  parentName?: string,
+): string {
   if (platform.publicCode)
-    return `${parentName ?? platform.name} · Platform ${platform.publicCode}`;
+    return `${parentName ?? platform.name} · ${label} ${platform.publicCode}`;
   if (platform.privateCode) return `${parentName ?? platform.name} · ${platform.privateCode}`;
   return parentName ?? platform.name;
 }
@@ -298,7 +292,7 @@ function StopAreaRow({
         size="small"
         startIcon={<ScheduleIcon />}
         onClick={() => onOpenBoard(stop.id, stop.name)}
-        sx={{ textTransform: "none", color: BRAND, flexShrink: 0 }}
+        sx={{ flexShrink: 0 }}
       >
         {boardLabel}
       </Button>
@@ -390,10 +384,7 @@ export function StopInfrastructureSection({
 
   if (!resolvedStopId && !isLoading) return null;
 
-  const modeLabel = (mode: TransportMode) => {
-    const key = MODE_LABEL_KEYS[mode];
-    return key ? t(key) : mode;
-  };
+  const modeLabel = (mode: TransportMode) => t(transportMode(mode).labelKey);
 
   if (isLoading) {
     return (
@@ -472,18 +463,9 @@ export function StopInfrastructureSection({
           pb: 0.5,
         }}
       >
-        <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, minWidth: 0 }}>
-          <TrainIcon sx={{ fontSize: 20, color: BRAND }} />
-          <Typography
-            variant="subtitle2"
-            sx={{
-              fontWeight: 600,
-              color: "text.primary",
-            }}
-          >
-            {t("stationDetails")}
-          </Typography>
-        </Box>
+        <PanelSectionTitle gutterBottom={false} icon={<TrainIcon />}>
+          {t("stationDetails")}
+        </PanelSectionTitle>
         {stopAreaGeometry && (
           <Button
             size="small"
@@ -494,7 +476,7 @@ export function StopInfrastructureSection({
                 { reveal: true },
               )
             }
-            sx={{ textTransform: "none", color: BRAND, flexShrink: 0 }}
+            sx={{ flexShrink: 0 }}
           >
             {t("revealOnMap")}
           </Button>
@@ -506,9 +488,10 @@ export function StopInfrastructureSection({
             sx={{
               px: 1.5,
               py: 1.25,
-              borderRadius: 2,
-              bgcolor: "rgba(15, 157, 88, 0.08)",
-              border: "1px solid rgba(15, 157, 88, 0.16)",
+              borderRadius: RADIUS.card,
+              bgcolor: "primary.soft",
+              border: "1px solid",
+              borderColor: "primary.main",
             }}
           >
             <Typography
@@ -585,10 +568,10 @@ export function StopInfrastructureSection({
                         py: 1,
                         mt: 0.5,
                         px: 1,
-                        borderRadius: 1.5,
-                        bgcolor: isFocused ? "rgba(15, 157, 88, 0.08)" : "transparent",
+                        borderRadius: RADIUS.card,
+                        bgcolor: isFocused ? "primary.soft" : "transparent",
                         border: "1px solid",
-                        borderColor: isFocused ? "rgba(15, 157, 88, 0.25)" : "divider",
+                        borderColor: isFocused ? "primary.main" : "divider",
                       }}
                     >
                       <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -643,10 +626,6 @@ export function StopInfrastructureSection({
                           }
                           sx={{
                             mt: 0.5,
-                            px: 0,
-                            minWidth: 0,
-                            textTransform: "none",
-                            color: BRAND,
                           }}
                         >
                           {t("showOnMap")}
@@ -656,9 +635,12 @@ export function StopInfrastructureSection({
                         size="small"
                         startIcon={<ScheduleIcon />}
                         onClick={() =>
-                          onOpenStopBoard(platform.id, platformTitle(platform, parentStop?.name))
+                          onOpenStopBoard(
+                            platform.id,
+                            platformTitle(t("platform"), platform, parentStop?.name),
+                          )
                         }
-                        sx={{ textTransform: "none", color: BRAND, flexShrink: 0 }}
+                        sx={{ flexShrink: 0 }}
                       >
                         {t("openBoard")}
                       </Button>
@@ -695,10 +677,10 @@ export function StopInfrastructureSection({
                   py: 1,
                   px: 1,
                   mt: 0.5,
-                  borderRadius: 1.5,
-                  bgcolor: isFocused ? "rgba(15, 157, 88, 0.08)" : "transparent",
+                  borderRadius: RADIUS.card,
+                  bgcolor: isFocused ? "primary.soft" : "transparent",
                   border: "1px solid",
-                  borderColor: isFocused ? "rgba(15, 157, 88, 0.25)" : "divider",
+                  borderColor: isFocused ? "primary.main" : "divider",
                 }}
               >
                 <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -743,14 +725,7 @@ export function StopInfrastructureSection({
                     onClick={() =>
                       focusTransitMapFeature({ kind: "parking", id: parking.id }, { reveal: true })
                     }
-                    sx={{
-                      textTransform: "none",
-                      color: isFocused ? "#FFFFFF" : BRAND,
-                      bgcolor: isFocused ? BRAND : undefined,
-                      "&:hover": isFocused
-                        ? { bgcolor: "var(--omx-brand-hover)" }
-                        : { bgcolor: "var(--omx-hover-bg)" },
-                    }}
+                    sx={{ flexShrink: 0 }}
                   >
                     {t("showOnMap")}
                   </Button>
@@ -758,7 +733,7 @@ export function StopInfrastructureSection({
                     size="small"
                     startIcon={<OpenInNewIcon />}
                     onClick={() => openParkingDetail(parking)}
-                    sx={{ textTransform: "none", color: BRAND }}
+                    sx={{ color: BRAND }}
                   >
                     {t("parkingDetails")}
                   </Button>
@@ -776,9 +751,10 @@ export function StopInfrastructureSection({
                 px: 1,
                 py: 0.75,
                 mb: 0.5,
-                borderRadius: 1.5,
-                bgcolor: "rgba(217, 119, 6, 0.08)",
-                border: "1px solid rgba(217, 119, 6, 0.16)",
+                borderRadius: RADIUS.card,
+                bgcolor: "warning.soft",
+                border: "1px solid",
+                borderColor: "warning.main",
               }}
             >
               <Typography
@@ -855,15 +831,7 @@ export function StopInfrastructureSection({
                     onClick={() =>
                       focusTransitMapFeature({ kind: "fare-zone", id: zone.id }, { reveal: true })
                     }
-                    sx={{
-                      textTransform: "none",
-                      color: isFocused ? "#FFFFFF" : BRAND,
-                      bgcolor: isFocused ? BRAND : undefined,
-                      flexShrink: 0,
-                      "&:hover": isFocused
-                        ? { bgcolor: "var(--omx-brand-hover)" }
-                        : { bgcolor: "var(--omx-hover-bg)" },
-                    }}
+                    sx={{ flexShrink: 0 }}
                   >
                     {t("showOnMap")}
                   </Button>

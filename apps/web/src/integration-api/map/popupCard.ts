@@ -25,16 +25,8 @@ export interface PopupCardStackItem {
   details?: PopupCardDetails;
 }
 
-/** Severity → badge colors, matching the marker severity ramp. */
-const UNKNOWN_SEVERITY_STYLE = { bg: "#8a8a8a", fg: "#ffffff" };
-const SEVERITY_STYLE: Record<string, { bg: string; fg: string }> = {
-  critical: { bg: "#7e0023", fg: "#ffffff" },
-  major: { bg: "#cc0033", fg: "#ffffff" },
-  moderate: { bg: "#ff9933", fg: "#3a2a00" },
-  minor: { bg: "#ffde33", fg: "#3a2a00" },
-  none: { bg: "#1a7a63", fg: "#ffffff" },
-  unknown: UNKNOWN_SEVERITY_STYLE,
-};
+/** The severities a badge has colours for; any other keeps a neutral one. */
+const BADGE_SEVERITIES = new Set(["critical", "major", "moderate", "minor", "none"]);
 
 /** Humanize an enum-ish token: "road_closure" → "Road closure". */
 function humanize(raw: string): string {
@@ -82,7 +74,7 @@ function attributionText(raw: unknown): string {
 }
 
 /**
- * Renders the card body — header (title), a meta line (colored severity badge +
+ * Renders the card body — header (title), a meta line (severity badge +
  * chips), label/value rows, full-width text blocks, and a muted attribution
  * footer — as an HTML string with EVERY value and label escaped. Rows whose
  * field is absent/empty (or holds an object) are omitted. Returned WITHOUT the
@@ -103,13 +95,14 @@ function renderCardBody(
     // Mobilithek roadworks feed) send `severity=unknown`, and a meaningless
     // "UNKNOWN" pill is just noise. The marker still carries the unknown color.
     if (sevRaw != null && sevRaw !== "" && String(sevRaw).toLowerCase() !== "unknown") {
-      const style = SEVERITY_STYLE[String(sevRaw).toLowerCase()] ?? UNKNOWN_SEVERITY_STYLE;
+      const severity = String(sevRaw).toLowerCase();
+      const tone = BADGE_SEVERITIES.has(severity) ? ` omx-overlay-popup__badge--${severity}` : "";
       const labelRaw = spec.severityLabelField ? properties[spec.severityLabelField] : undefined;
       const label =
         labelRaw == null || String(labelRaw).trim() === ""
           ? humanize(String(sevRaw))
           : String(labelRaw);
-      badge = `<span class="omx-overlay-popup__badge" style="background:${style.bg};color:${style.fg}">${escapeHtml(label)}</span>`;
+      badge = `<span class="omx-overlay-popup__badge${tone}">${escapeHtml(label)}</span>`;
     }
   }
   const header = `<div class="omx-overlay-popup__header"><span class="omx-overlay-popup__title">${title}</span></div>`;

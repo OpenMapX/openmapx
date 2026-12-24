@@ -7,6 +7,7 @@ import type { ServiceAlert, TripItinerary } from "@openmapx/mobility-core/transi
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect } from "react";
 import { AlertCard } from "@/components/panels/transit/AlertCard";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { useNavigationVoice } from "@/lib/navigation/useNavigationVoice";
 
@@ -98,7 +99,7 @@ export function TransitAlertBanner({
         display: "flex",
         flexDirection: "column",
         gap: 0.5,
-        borderRadius: 2,
+        borderRadius: RADIUS.card,
         overflow: "hidden",
       }}
     >

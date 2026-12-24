@@ -8,11 +8,11 @@ import Box from "@mui/material/Box";
 interface Props {
   /** 0..5 rating. */
   value: number;
-  size?: number;
+  size?: "inline" | "small";
 }
 
 /** Render a 5-star row with halves. */
-export function StarDisplay({ value, size = 18 }: Props) {
+export function StarDisplay({ value, size = "small" }: Props) {
   const clamped = Math.max(0, Math.min(5, value));
   const stars: ("full" | "half" | "empty")[] = [];
   for (let i = 1; i <= 5; i++) {
@@ -24,10 +24,10 @@ export function StarDisplay({ value, size = 18 }: Props) {
     <Box sx={{ display: "inline-flex", gap: 0.25, lineHeight: 0 }}>
       {stars.map((s, i) => {
         const key = `${i}-${s}`;
-        const sx = { fontSize: size, color: s === "empty" ? "action.disabled" : "#FBBC04" };
-        if (s === "full") return <StarIcon key={key} sx={sx} />;
-        if (s === "half") return <StarHalfIcon key={key} sx={sx} />;
-        return <StarOutlineIcon key={key} sx={sx} />;
+        const sx = { color: s === "empty" ? "action.disabled" : "warning.main" };
+        if (s === "full") return <StarIcon key={key} fontSize={size} sx={sx} />;
+        if (s === "half") return <StarHalfIcon key={key} fontSize={size} sx={sx} />;
+        return <StarOutlineIcon key={key} fontSize={size} sx={sx} />;
       })}
     </Box>
   );

@@ -136,12 +136,8 @@ export function OpeningHoursControl({
           }}
           disabled={disabled}
         >
-          <ToggleButton value="visual" sx={{ minHeight: 36, px: 1.5 }}>
-            {t("ohModeVisual")}
-          </ToggleButton>
-          <ToggleButton value="raw" sx={{ minHeight: 36, px: 1.5 }}>
-            {t("ohModeRaw")}
-          </ToggleButton>
+          <ToggleButton value="visual">{t("ohModeVisual")}</ToggleButton>
+          <ToggleButton value="raw">{t("ohModeRaw")}</ToggleButton>
         </ToggleButtonGroup>
       </Stack>
 
@@ -176,7 +172,6 @@ export function OpeningHoursControl({
               variant="outlined"
               onClick={() => setMode("raw")}
               disabled={disabled}
-              sx={{ minHeight: 40 }}
             >
               {t("ohModeRaw")}
             </Button>
@@ -184,7 +179,6 @@ export function OpeningHoursControl({
               size="small"
               onClick={() => applyPreset("Mo-Fr 09:00-17:00")}
               disabled={disabled}
-              sx={{ minHeight: 40 }}
             >
               {t("ohPresetWeekdays9To17")}
             </Button>
@@ -200,7 +194,6 @@ export function OpeningHoursControl({
               disabled={disabled}
               variant={effectiveString.trim() === "24/7" ? "filled" : "outlined"}
               color={effectiveString.trim() === "24/7" ? "primary" : "default"}
-              sx={{ minHeight: 32 }}
             />
             <Chip
               label={t("ohPresetWeekdays9To17")}
@@ -208,7 +201,6 @@ export function OpeningHoursControl({
               disabled={disabled}
               variant={effectiveString.trim() === "Mo-Fr 09:00-17:00" ? "filled" : "outlined"}
               color={effectiveString.trim() === "Mo-Fr 09:00-17:00" ? "primary" : "default"}
-              sx={{ minHeight: 32 }}
             />
             <Chip
               label={t("ohPresetMonSat")}
@@ -224,7 +216,6 @@ export function OpeningHoursControl({
                   ? "primary"
                   : "default"
               }
-              sx={{ minHeight: 32 }}
             />
             <Chip
               label={t("ohPresetDaily")}
@@ -232,7 +223,6 @@ export function OpeningHoursControl({
               disabled={disabled}
               variant={effectiveString.trim() === "Mo-Su 09:00-22:00" ? "filled" : "outlined"}
               color={effectiveString.trim() === "Mo-Su 09:00-22:00" ? "primary" : "default"}
-              sx={{ minHeight: 32 }}
             />
           </Stack>
 
@@ -260,7 +250,6 @@ export function OpeningHoursControl({
               variant="outlined"
               disabled={disabled}
               onClick={() => addRule(createDefaultOpeningHoursRule(";"))}
-              sx={{ minHeight: 40 }}
             >
               {t("ohAddRule")}
             </Button>
@@ -280,7 +269,6 @@ export function OpeningHoursControl({
                   modifier: "off",
                 })
               }
-              sx={{ minHeight: 40 }}
             >
               {t("ohAddHolidayRule")}
             </Button>
@@ -289,7 +277,6 @@ export function OpeningHoursControl({
               variant="outlined"
               disabled={disabled}
               onClick={() => addRule(createDefaultOpeningHoursRule("||"))}
-              sx={{ minHeight: 40 }}
             >
               {t("ohAddFallbackRule")}
             </Button>

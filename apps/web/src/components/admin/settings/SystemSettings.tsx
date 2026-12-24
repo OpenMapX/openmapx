@@ -24,7 +24,6 @@ import Radio from "@mui/material/Radio";
 import RadioGroup from "@mui/material/RadioGroup";
 import Select from "@mui/material/Select";
 import Skeleton from "@mui/material/Skeleton";
-import Snackbar from "@mui/material/Snackbar";
 import Stack from "@mui/material/Stack";
 import Switch from "@mui/material/Switch";
 import TextField from "@mui/material/TextField";
@@ -41,11 +40,13 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Fragment, type ReactNode, useMemo, useState } from "react";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useActivityClient } from "@/lib/admin/activityQueries";
 import { adminSettingHref } from "@/lib/admin/adminSearch";
 import { useAdminDraft } from "@/lib/admin/useAdminDraft";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
+import { useAdminToast } from "../shared/AdminToast";
 import { ErrorState } from "../shared/ErrorState";
 import { AuthPolicySettings } from "./AuthPolicySettings";
 import { ConfigurationMigrationPanel } from "./ConfigurationMigrationPanel";
@@ -467,7 +468,6 @@ function SettingField({
                   <Button
                     size="small"
                     sx={{
-                      fontSize: 12,
                       flexShrink: 0,
                       minWidth: "auto",
                       px: 1,
@@ -1067,9 +1067,9 @@ function SettingsGroupPanel({
       disableGutters
       sx={{
         "&.MuiAccordion-rounded": {
-          borderRadius: 2,
+          borderRadius: RADIUS.card,
           overflow: "hidden",
-          "&:first-of-type, &:last-of-type": { borderRadius: 2 },
+          "&:first-of-type, &:last-of-type": { borderRadius: RADIUS.card },
         },
       }}
     >
@@ -1099,7 +1099,7 @@ function SettingsGroupPanel({
               size="small"
               color="warning"
               variant="outlined"
-              sx={{ height: 20, fontSize: 11 }}
+              sx={{ height: 20 }}
             />
           )}
         </Stack>
@@ -1274,7 +1274,7 @@ export function SystemSettings({
   const defaultText = useDefaultEditorText();
   const text = textProp ?? defaultText;
   const { query, accessChanged } = useAdminSettings();
-  const [toast, setToast] = useState<{ msg: string; sev: "success" | "error" } | null>(null);
+  const showToast = useAdminToast();
 
   const { data, isLoading, refetch } = query;
 
@@ -1297,7 +1297,6 @@ export function SystemSettings({
     ready: !!data,
   });
 
-  const showToast = (msg: string, sev: "success" | "error" = "success") => setToast({ msg, sev });
   const handleSaved = (msg: string) => {
     showToast(msg);
     void onSettingsSaved?.();
@@ -1431,21 +1430,6 @@ export function SystemSettings({
         </Fragment>
       ))}
       {showTransfer && <ConfigurationMigrationPanel />}
-      <Snackbar
-        open={!!toast}
-        autoHideDuration={4000}
-        onClose={() => setToast(null)}
-        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
-      >
-        <Alert
-          severity={toast?.sev ?? "success"}
-          onClose={() => setToast(null)}
-          variant="filled"
-          sx={{ width: "100%" }}
-        >
-          {toast?.msg}
-        </Alert>
-      </Snackbar>
     </Stack>
   );
 }

@@ -76,6 +76,13 @@ describe("WaypointScheduleDialog", () => {
     expect(screen.getByText(/Europe\/Berlin/)).toBeTruthy();
   });
 
+  it.each([
+    ["2026-01-15T12:00", "UTC+1"],
+    ["2026-07-15T12:00", "UTC+2"],
+  ])("uses the stop offset for %s", (fixedAt, offset) => {
+    renderDialog({ schedule: { fixedAt } });
+    expect(screen.getByText(/Europe\/Berlin/)).toHaveTextContent(offset);
+  });
   it("saves the chosen kind and dwell with the resolved zone", async () => {
     const { onSave } = renderDialog();
     expect(screen.queryByTestId("schedule-time-input")).toBeNull();

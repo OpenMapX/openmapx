@@ -2,16 +2,13 @@
 
 import CheckIcon from "@mui/icons-material/Check";
 import CloseIcon from "@mui/icons-material/Close";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
-import IconButton from "@mui/material/IconButton";
 import Link from "@mui/material/Link";
 import Skeleton from "@mui/material/Skeleton";
-import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type { Place } from "@openmapx/core";
 import { formatPaymentMethodLabel, safeHref } from "@openmapx/core";
@@ -23,10 +20,10 @@ import {
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
-import { useTransientFlag } from "@/hooks/useTimers";
 import { humanizeOsmTagValue } from "@/lib/humanizeOsmTagValue";
 import { PanelSectionTitle } from "../shared/PanelSectionTitle";
 import { buildExternalRefs, type ExternalRef } from "./externalIdLinks";
+import { copyActionSx, PlaceCopyButton } from "./PlaceCopyButton";
 import { getOverviewConsumedKeys } from "./PlaceTagDetails";
 import { usePlaceFactLabel } from "./usePlaceFactLabel";
 
@@ -121,11 +118,11 @@ function TagItem({ tagKey, value }: { tagKey: string; value: string }) {
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 0.5 }}>
       {isYes ? (
-        <CheckIcon sx={{ fontSize: 16, color: "success.main", flexShrink: 0 }} />
+        <CheckIcon fontSize="inline" sx={{ color: "success.main", flexShrink: 0 }} />
       ) : isNo ? (
-        <CloseIcon sx={{ fontSize: 16, color: "text.disabled", flexShrink: 0 }} />
+        <CloseIcon fontSize="inline" sx={{ color: "text.disabled", flexShrink: 0 }} />
       ) : (
-        <CheckIcon sx={{ fontSize: 16, color: "text.disabled", flexShrink: 0 }} />
+        <CheckIcon fontSize="inline" sx={{ color: "text.disabled", flexShrink: 0 }} />
       )}
       <Typography
         variant="body2"
@@ -187,17 +184,7 @@ function buildGroups(osmTags: Record<string, string>): RenderedGroup[] {
 }
 
 function ExternalRefRow({ ref }: { ref: ExternalRef }) {
-  const tc = useTranslations("common");
   const t = useTranslations("place");
-  const [copied, markCopied] = useTransientFlag(2000);
-
-  const handleCopy = () => {
-    navigator.clipboard.writeText(ref.value).then(
-      () => markCopied(),
-      () => {},
-    );
-  };
-
   return (
     <Box
       sx={{
@@ -206,8 +193,7 @@ function ExternalRefRow({ ref }: { ref: ExternalRef }) {
         gap: 1,
         py: 0.5,
         minWidth: 0,
-        "& .copy-btn": { opacity: 0 },
-        "&:hover .copy-btn": { opacity: 1 },
+        ...copyActionSx,
       }}
     >
       <Typography
@@ -239,7 +225,7 @@ function ExternalRefRow({ ref }: { ref: ExternalRef }) {
               }}
             >
               {t("openExternalReference", { platform: ref.label })}
-              <OpenInNewIcon sx={{ fontSize: 14, color: "text.secondary" }} />
+              <OpenInNewIcon fontSize="inline" sx={{ color: "text.secondary" }} />
             </Link>
             <Typography
               variant="caption"
@@ -258,16 +244,7 @@ function ExternalRefRow({ ref }: { ref: ExternalRef }) {
           </Typography>
         )}
       </Box>
-      <Tooltip title={copied ? tc("copied") : tc("copy")}>
-        <IconButton
-          className="copy-btn"
-          size="small"
-          onClick={handleCopy}
-          sx={{ color: "text.secondary", flexShrink: 0, p: 0.25, transition: "opacity 0.15s" }}
-        >
-          {copied ? <CheckIcon sx={{ fontSize: 16 }} /> : <ContentCopyIcon sx={{ fontSize: 16 }} />}
-        </IconButton>
-      </Tooltip>
+      <PlaceCopyButton value={ref.value} />
     </Box>
   );
 }
@@ -466,8 +443,8 @@ export function PlaceInfoTab({ place, isLoading }: Props) {
               {t("allOpenStreetMapTags")}
             </Typography>
             <ExpandMoreIcon
+              fontSize="small"
               sx={{
-                fontSize: 20,
                 color: "text.secondary",
                 transform: rawTagsExpanded ? "rotate(180deg)" : "none",
               }}

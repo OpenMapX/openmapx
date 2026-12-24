@@ -4,6 +4,7 @@ import type { Theme } from "@mui/material/styles";
 import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import type { SystemStyleObject } from "@mui/system/styleFunctionSx";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 /**
  * Returns `true` below the `sm` breakpoint. Spread into MUI Dialog props for
@@ -26,7 +27,7 @@ export function useFullScreenOnMobile(): boolean {
 }
 
 export const mobileFullScreenDialogPaperSx: SystemStyleObject<Theme> = {
-  borderRadius: { xs: 0, sm: "12px" },
+  borderRadius: { xs: 0, sm: RADIUS.card },
   "& .MuiDialogContent-root": {
     display: { xs: "flex", sm: "block" },
     flexDirection: "column",

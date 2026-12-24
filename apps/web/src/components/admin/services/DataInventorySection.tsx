@@ -39,7 +39,7 @@ export function DataInventorySection({
   return (
     <Stack spacing={2}>
       <Box component="section" sx={{ pt: 2, borderTop: 1, borderColor: "divider" }}>
-        <Typography component="h2" variant="h6">
+        <Typography component="h2" variant="subtitle1">
           {t("osmExtracts")}
         </Typography>
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
@@ -125,7 +125,7 @@ export function DataInventorySection({
         )}
       </Box>
       <Box component="section" sx={{ pt: 2, borderTop: 1, borderColor: "divider" }}>
-        <Typography component="h2" variant="h6">
+        <Typography component="h2" variant="subtitle1">
           {t("preparedServiceData")}
         </Typography>
         <Typography variant="body2" sx={{ color: "text.secondary" }}>

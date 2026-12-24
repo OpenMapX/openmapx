@@ -35,6 +35,22 @@ function service(id: string, overrides: Record<string, unknown> = {}) {
   };
 }
 
+it("keeps last known rows on refresh failure and retries an initial failure", async () => {
+  const failed = async () => Response.json({ error: "offline" }, { status: 503 });
+  vi.stubGlobal("fetch", failed);
+  mount();
+  expect(await screen.findByText(/Failed to load services/)).toBeVisible();
+  expect(screen.queryByText(/No services registered/)).toBeNull();
+  serve([service("example")]);
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("Service example")).toBeVisible();
+  vi.stubGlobal("fetch", failed);
+  await act(async () => {
+    await caches[0]?.invalidateQueries();
+  });
+  expect(await screen.findByText(/This may be out of date/)).toBeVisible();
+  expect(screen.getByText("Service example")).toBeVisible();
+});
 function serve(services: ReturnType<typeof service>[]) {
   const listRequests: string[] = [];
   vi.stubGlobal("fetch", async (input: string) => {

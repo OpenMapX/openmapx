@@ -112,7 +112,7 @@ export function OsmContributionGate({
       <Panel title={t("gateLinkTitle")} body={t("gateLinkBody")}>
         {refusalNotice}
         {hasUnsentInput && <Alert severity="warning">{t("gateDiscardWarning")}</Alert>}
-        <Button variant="contained" onClick={authorize} sx={{ minHeight: 44 }}>
+        <Button variant="contained" onClick={authorize}>
           {t("gateLinkAction")}
         </Button>
       </Panel>
@@ -134,7 +134,7 @@ export function OsmContributionGate({
       <Panel title={t("gateScopeTitle")} body={t("gateScopeBody")}>
         {refusalNotice}
         {hasUnsentInput && <Alert severity="warning">{t("gateDiscardWarning")}</Alert>}
-        <Button variant="contained" onClick={authorize} sx={{ minHeight: 44 }}>
+        <Button variant="contained" onClick={authorize}>
           {t("gateScopeAction")}
         </Button>
       </Panel>
@@ -146,13 +146,7 @@ export function OsmContributionGate({
     return (
       <Panel title={t("gateBlockedTitle")} body={t("gateBlockedBody")}>
         {messagesHref && (
-          <Button
-            variant="contained"
-            href={messagesHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            sx={{ minHeight: 44 }}
-          >
+          <Button variant="contained" href={messagesHref} target="_blank" rel="noopener noreferrer">
             {t("gateBlockedAction")}
           </Button>
         )}
@@ -165,13 +159,7 @@ export function OsmContributionGate({
     return (
       <Panel title={t("gateTermsTitle")} body={t("gateTermsBody")}>
         {termsHref && (
-          <Button
-            variant="contained"
-            href={termsHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            sx={{ minHeight: 44 }}
-          >
+          <Button variant="contained" href={termsHref} target="_blank" rel="noopener noreferrer">
             {t("gateTermsAction")}
           </Button>
         )}
@@ -188,7 +176,7 @@ export function OsmContributionGate({
       >
         {refusalNotice}
         {hasUnsentInput && <Alert severity="warning">{t("gateDiscardWarning")}</Alert>}
-        <Button variant="contained" onClick={authorize} sx={{ minHeight: 44 }}>
+        <Button variant="contained" onClick={authorize}>
           {t("gateScopeAction")}
         </Button>
       </Panel>

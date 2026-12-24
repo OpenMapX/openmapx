@@ -9,6 +9,7 @@ import type { AlertSeverity, ServiceAlert } from "@openmapx/mobility-core/transi
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { ClickableRow } from "@/components/ui/ClickableRow";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 const SEVERITY_CONFIG: Record<
   AlertSeverity,
@@ -22,30 +23,30 @@ const SEVERITY_CONFIG: Record<
 > = {
   info: {
     icon: InfoOutlinedIcon,
-    bg: "var(--mui-palette-Alert-infoStandardBg, #E8F4FD)",
-    border: "var(--mui-palette-info-main, #90CAF9)",
-    color: "var(--mui-palette-Alert-infoColor, #1565C0)",
+    bg: "info.soft",
+    border: "info.main",
+    color: "info.onSoft",
     labelKey: "alertInfo",
   },
   warning: {
     icon: ReportProblemOutlinedIcon,
-    bg: "var(--mui-palette-Alert-warningStandardBg, #FFF8E1)",
-    border: "var(--mui-palette-warning-main, #FFE082)",
-    color: "var(--mui-palette-Alert-warningColor, #E65100)",
+    bg: "warning.soft",
+    border: "warning.main",
+    color: "warning.onSoft",
     labelKey: "alertWarning",
   },
   severe: {
     icon: ErrorOutlineIcon,
-    bg: "var(--mui-palette-Alert-errorStandardBg, #FBE9E7)",
-    border: "var(--mui-palette-error-main, #FFAB91)",
-    color: "var(--mui-palette-Alert-errorColor, #BF360C)",
+    bg: "error.soft",
+    border: "error.main",
+    color: "error.onSoft",
     labelKey: "alertSevere",
   },
   critical: {
     icon: ErrorOutlineIcon,
-    bg: "var(--mui-palette-Alert-errorStandardBg, #FFEBEE)",
-    border: "var(--mui-palette-error-main, #EF9A9A)",
-    color: "var(--mui-palette-Alert-errorColor, #B71C1C)",
+    bg: "error.soft",
+    border: "error.main",
+    color: "error.onSoft",
     labelKey: "alertCritical",
   },
 };
@@ -58,6 +59,18 @@ export const SEVERITY_PRIORITY: Record<AlertSeverity, number> = {
   warning: 2,
   info: 1,
 };
+
+/** Board rows flag only the strongest severe or critical alert for a line. */
+export function boardAlertSeverities(alerts: readonly ServiceAlert[] = []) {
+  const byRoute = new Map<string, AlertSeverity>();
+  for (const { severity, affectedRouteIds } of alerts) {
+    if (severity !== "severe" && severity !== "critical") continue;
+    for (const id of affectedRouteIds) {
+      if (byRoute.get(id) !== "critical") byRoute.set(id, severity);
+    }
+  }
+  return byRoute;
+}
 
 interface AlertCardProps {
   alert: ServiceAlert;
@@ -81,8 +94,9 @@ export function AlertCard({ alert, compact = false, expandable = true }: AlertCa
         gap: compact ? 0.75 : 1,
         p: compact ? 0.75 : 1.25,
         bgcolor: config.bg,
-        borderLeft: `3px solid ${config.border}`,
-        borderRadius: "0 6px 6px 0",
+        borderLeft: "3px solid",
+        borderColor: config.border,
+        borderRadius: `0 ${RADIUS.field} ${RADIUS.field} 0`,
       }}
     >
       <Icon

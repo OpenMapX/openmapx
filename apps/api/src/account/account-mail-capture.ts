@@ -12,6 +12,7 @@ const capture = new AsyncLocalStorage<{
   userId: string;
   kind: AccountMailKind;
   database: AuthDatabase;
+  locale?: string;
   delivery?: "invitation" | "reset";
   count: number;
 }>();
@@ -21,6 +22,7 @@ export async function captureAccountMail<T>(
     userId: string;
     kind: AccountMailKind;
     database: AuthDatabase;
+    locale?: string;
     delivery?: "invitation" | "reset";
   },
   run: () => Promise<T>,
@@ -58,6 +60,9 @@ export function capturedAccountPasswordLink(token: string): string | undefined {
   return capture.getStore()?.kind === "password_setup"
     ? `${configuredTrustedWebOrigins()[0]}/auth/password#token=${encodeURIComponent(token)}`
     : undefined;
+}
+export function capturedMailLocale() {
+  return capture.getStore()?.locale;
 }
 export function isAccountSetupInvitation() {
   return capture.getStore()?.delivery === "invitation";

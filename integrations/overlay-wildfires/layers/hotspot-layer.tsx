@@ -1,6 +1,5 @@
 "use client";
 
-import { escapeHtml } from "@openmapx/core";
 import { captureHazardFeatures, readCapturedContributors } from "@openmapx/integration-framework";
 import * as maplibregl from "maplibre-gl";
 import { useTranslations } from "next-intl";
@@ -12,6 +11,7 @@ import {
   type MapLayerGroup,
   type SlottedLayer,
 } from "@/integration-api/map/mapLayerGroup";
+import { buildPopup } from "@/integration-api/map/popup";
 import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -218,10 +218,6 @@ function confidenceLabel(conf: string, t: (key: string) => string): string | nul
   return conf || null;
 }
 
-function popupLine(label: string, value: string): string {
-  return `<div style="font-size:12px;color:var(--omx-overlay-text-secondary)">${escapeHtml(label)}: ${escapeHtml(value)}</div>`;
-}
-
 function frpColor(frp: number): string {
   return frp >= 500 ? "#dc2626" : frp >= 100 ? "#f97316" : frp >= 10 ? "#eab308" : "#94a3b8";
 }
@@ -244,24 +240,27 @@ export function buildHotspotPopupHtml(
   const acquired =
     dates.dateTime(`${acqDate}T${clock}:00Z`, { timeZone: "UTC" }) || `${acqDate} ${clock}`;
 
-  const lines = [
-    brightness !== null && Number.isFinite(brightness)
-      ? popupLine(t("brightness"), t("kelvin", { value: brightness }))
-      : "",
-    confidence ? popupLine(t("confidence"), confidence) : "",
-    satellite ? popupLine(t("satellite"), satellite) : "",
-    popupLine(t("detected"), `${dates.relative(Date.now() - ageMs)} (${acquired} UTC)`),
-    dayNight ? popupLine(t("observation"), dayNight === "D" ? t("daytime") : t("nighttime")) : "",
-    popupLine(t("coordinates"), `${coords[1].toFixed(4)}, ${coords[0].toFixed(4)}`),
-  ].join("");
-
-  return `<div style="min-width:200px;padding-right:18px">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
-          <span style="display:inline-flex;align-items:center;justify-content:center;background:${frpColor(frp)};color:#fff;font-weight:700;font-size:13px;border-radius:6px;min-width:48px;height:32px;padding:0 8px;white-space:nowrap">${escapeHtml(t("megawatts", { value: frp }))}</span>
-          <div style="font-size:12px;color:var(--omx-overlay-text-secondary)">${t("fireRadiativePower")}</div>
-        </div>
-        ${lines}
-      </div>`;
+  return buildPopup({
+    title: t("fireRadiativePower"),
+    figure: { text: t("megawatts", { value: frp }), color: frpColor(frp) },
+    rows: [
+      {
+        label: t("brightness"),
+        value:
+          brightness !== null && Number.isFinite(brightness)
+            ? t("kelvin", { value: brightness })
+            : "",
+      },
+      { label: t("confidence"), value: confidence ?? "" },
+      { label: t("satellite"), value: satellite ?? "" },
+      { label: t("detected"), value: `${dates.relative(Date.now() - ageMs)} (${acquired} UTC)` },
+      {
+        label: t("observation"),
+        value: dayNight ? t(dayNight === "D" ? "daytime" : "nighttime") : "",
+      },
+      { label: t("coordinates"), value: `${coords[1].toFixed(4)}, ${coords[0].toFixed(4)}` },
+    ],
+  });
 }
 
 export function buildDensityPopupHtml(
@@ -271,15 +270,15 @@ export function buildDensityPopupHtml(
   const count = Number(p.count ?? 0);
   const frpMax = Number(p.frpMax ?? 0);
   const frpSum = Number(p.frpSum ?? 0);
-  return `<div style="min-width:200px;padding-right:18px">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
-          <span style="display:inline-flex;align-items:center;justify-content:center;background:${frpColor(frpMax)};color:#fff;font-weight:700;font-size:13px;border-radius:6px;min-width:48px;height:32px;padding:0 8px;white-space:nowrap">${count}</span>
-          <div style="font-size:12px;color:var(--omx-overlay-text-secondary)">${t("detections")}</div>
-        </div>
-        ${popupLine(t("maxFirePower"), t("megawatts", { value: frpMax }))}
-        ${popupLine(t("totalFirePower"), t("megawatts", { value: frpSum }))}
-        <div style="font-size:11px;color:var(--omx-overlay-text-secondary);margin-top:6px">${t("zoomInForHotspots")}</div>
-      </div>`;
+  return buildPopup({
+    title: t("detections"),
+    figure: { text: String(count), color: frpColor(frpMax) },
+    rows: [
+      { label: t("maxFirePower"), value: t("megawatts", { value: frpMax }) },
+      { label: t("totalFirePower"), value: t("megawatts", { value: frpSum }) },
+    ],
+    notes: [t("zoomInForHotspots")],
+  });
 }
 
 export function HotspotLayer({ active, popupController }: HotspotLayerProps) {

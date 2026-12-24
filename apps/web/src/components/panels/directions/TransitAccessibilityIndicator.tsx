@@ -46,7 +46,7 @@ export function TransitAccessibilityIndicator({ itinerary }: { itinerary: TripIt
           }}
           sx={{ color: restricted > 0 ? "error.main" : "warning.dark", p: 0.5 }}
         >
-          <Icon sx={{ fontSize: 18 }} />
+          <Icon fontSize="small" />
         </IconButton>
       </Tooltip>
     </ClickAwayListener>

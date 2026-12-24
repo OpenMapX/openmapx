@@ -75,11 +75,35 @@ describe("UserLocationMarker", () => {
     useMapStore.setState({ userLocation: [13.4, 52.5] });
     render(<UserLocationMarker />);
     await waitFor(() => expect(mapContainer.children).toHaveLength(1));
+    const halo = mapContainer.querySelector<HTMLElement>(".omx-location-halo");
+    expect(halo?.style.animation).toBe("");
+    expect(document.getElementById("loc-pulse-style")?.textContent).toContain(
+      "@media (prefers-reduced-motion: no-preference)",
+    );
     useParkingStore.getState().setPicking(true);
     fireEvent.click(mapContainer.firstElementChild as HTMLElement);
     expect(screen.queryByText("my-location-card")).toBeNull();
     fireEvent.keyDown(mapContainer.firstElementChild as HTMLElement, { key: " " });
     expect(screen.getByText("my-location-card")).toBeInTheDocument();
+  });
+
+  it("hides an open legend while the location card is shown", async () => {
+    const mapContainer = document.createElement("div");
+    mapContextTest.mapRef.current = { container: mapContainer };
+    mapContextTest.mapReady = true;
+    useMapStore.setState({ userLocation: [13.4, 52.5] });
+    render(
+      <>
+        <UserLocationMarker />
+        <div data-legend-anchor="">Legend</div>
+      </>,
+    );
+    await waitFor(() => expect(mapContainer.children).toHaveLength(1));
+    expect(screen.getByText("Legend")).toBeVisible();
+    fireEvent.click(mapContainer.firstElementChild as HTMLElement);
+    expect(screen.getByText("Legend")).not.toBeVisible();
+    fireEvent.click(screen.getByText("my-location-card"));
+    expect(screen.getByText("Legend")).toBeVisible();
   });
 
   it("adds a location published before map readiness when the map becomes ready", async () => {

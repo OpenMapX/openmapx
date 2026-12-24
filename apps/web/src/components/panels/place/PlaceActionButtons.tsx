@@ -7,7 +7,6 @@ import SearchIcon from "@mui/icons-material/Search";
 import ShareIcon from "@mui/icons-material/Share";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Snackbar from "@mui/material/Snackbar";
 import Typography from "@mui/material/Typography";
 import type { Place } from "@openmapx/core";
 import {
@@ -26,7 +25,14 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import { AuthDialog } from "@/components/auth/AuthDialog";
 import { SavePlaceDialog } from "@/components/panels/saved/SavePlaceDialog";
-import { BRAND, BRAND_LIGHT } from "@/integration-api/runtime/theme";
+import { BottomNotice } from "@/components/ui/BottomNotice";
+import {
+  BRAND,
+  BRAND_LIGHT,
+  ICON_SIZE,
+  RADIUS,
+  transitionFor,
+} from "@/integration-api/runtime/theme";
 import { shareCurrentUrl } from "@/lib/deepLink";
 
 interface ActionButtonProps {
@@ -56,7 +62,7 @@ function ActionButton({ icon, label, filled = false, onClick }: ActionButtonProp
           outline: "2px solid",
           outlineColor: "primary.main",
           outlineOffset: 3,
-          borderRadius: 1,
+          borderRadius: RADIUS.field,
         },
       }}
       onClick={onClick}
@@ -65,14 +71,14 @@ function ActionButton({ icon, label, filled = false, onClick }: ActionButtonProp
         sx={{
           width: 40,
           height: 40,
-          borderRadius: "50%",
+          borderRadius: RADIUS.full,
           bgcolor: filled ? BRAND : BRAND_LIGHT,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          transition: "filter 0.15s",
+          transition: transitionFor("filter"),
           "&:hover": { filter: "brightness(0.93)" },
-          "& svg": { fontSize: 20, color: filled ? "#fff" : BRAND },
+          "& svg": { fontSize: ICON_SIZE.row, color: filled ? "primary.contrastText" : BRAND },
         }}
       >
         {icon}
@@ -182,7 +188,7 @@ export function PlaceActionButtons({ place, layout = "circles" }: Props) {
               variant={action.filled ? "contained" : "tonal"}
               startIcon={action.icon}
               onClick={action.onClick}
-              sx={{ flexShrink: 0, height: 36, whiteSpace: "nowrap" }}
+              sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
             >
               {action.label}
             </Button>
@@ -202,12 +208,11 @@ export function PlaceActionButtons({ place, layout = "circles" }: Props) {
         </Box>
       )}
 
-      <Snackbar
+      <BottomNotice
         open={snackbar !== null}
         autoHideDuration={2500}
         onClose={() => setSnackbar(null)}
         message={snackbar}
-        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
       />
       <SavePlaceDialog open={saveOpen} onClose={() => setSaveOpen(false)} place={place} />
       <AuthDialog open={authOpen} onClose={() => setAuthOpen(false)} />

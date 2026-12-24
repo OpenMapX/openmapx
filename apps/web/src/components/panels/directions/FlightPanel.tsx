@@ -1,11 +1,15 @@
 "use client";
 
-import CheckBoxIcon from "@mui/icons-material/CheckBox";
-import CheckBoxOutlineBlankIcon from "@mui/icons-material/CheckBoxOutlineBlank";
 import EditIcon from "@mui/icons-material/Edit";
 import FlightTakeoffIcon from "@mui/icons-material/FlightTakeoff";
+import Autocomplete from "@mui/material/Autocomplete";
 import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
+import Checkbox from "@mui/material/Checkbox";
 import CircularProgress from "@mui/material/CircularProgress";
+import FormControlLabel from "@mui/material/FormControlLabel";
+import IconButton from "@mui/material/IconButton";
+import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import type {
   AirportSearchHit,
@@ -27,11 +31,12 @@ import {
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { type ChangeEvent, type ReactNode, useId, useMemo, useState } from "react";
-import { ClickableRow } from "@/components/ui/ClickableRow";
+import { FilterChip } from "@/components/ui/FilterChip";
 import { Stepper } from "@/components/ui/Stepper";
 import { useDateInput } from "@/components/ui/useDateInput";
 import { useManagedTimeout } from "@/hooks/useTimers";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
+import { SectionLabel } from "../shared/SectionLabel";
 import { useFlightEndpointsSync } from "./useFlightEndpointsSync";
 
 type T = ReturnType<typeof useTranslations>;
@@ -68,10 +73,10 @@ function hitToEndpoint(hit: AirportSearchHit): FlightEndpoint | null {
 const inputSx = {
   border: "1px solid",
   borderColor: "divider",
-  borderRadius: "8px",
+  borderRadius: RADIUS.field,
   px: 1.5,
   py: 0.75,
-  fontSize: "0.875rem",
+  typography: "body2",
   fontFamily: "inherit",
   color: "text.primary",
   bgcolor: "background.paper",
@@ -100,7 +105,7 @@ function AirportField({
 }) {
   const [editing, setEditing] = useState(false);
   const [query, setQuery] = useState("");
-  const blurTimer = useManagedTimeout();
+
   const debounced = useDebounce(query, 250);
   const { data } = useAirportSearch(debounced);
   const matches = (data?.matches ?? []).filter((m) => m.iata);
@@ -112,17 +117,36 @@ function AirportField({
       <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
         <Box sx={{ color: "text.secondary", display: "flex" }}>{icon}</Box>
         {showInput ? (
-          <Box
-            component="input"
-            // Only after the user asked to change the airport: when the nearest
-            // lookup finds nothing, the field appears without taking focus.
-            autoFocus={editing}
-            aria-label={label}
-            placeholder={`${label} — ${t("searchAirport")}`}
-            value={query}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
-            onBlur={() => blurTimer.schedule(() => setEditing(false), 150)}
-            sx={inputSx}
+          <Autocomplete
+            fullWidth
+            freeSolo
+            forcePopupIcon={false}
+            inputValue={query}
+            options={query === debounced ? matches.slice(0, 6) : []}
+            filterOptions={(options) => options}
+            getOptionKey={(option) => (typeof option === "string" ? option : option.id)}
+            getOptionLabel={(option) =>
+              typeof option === "string"
+                ? option
+                : [option.iata, option.name, option.municipality].filter(Boolean).join(" · ")
+            }
+            onInputChange={(_, text) => setQuery(text)}
+            onBlur={() => setEditing(false)}
+            onChange={(_, hit) => {
+              if (!hit || typeof hit === "string") return;
+              const endpoint = hitToEndpoint(hit);
+              if (endpoint) onChange(endpoint);
+              setEditing(false);
+              setQuery("");
+            }}
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                autoFocus={editing}
+                label={label}
+                placeholder={t("searchAirport")}
+              />
+            )}
           />
         ) : loading ? (
           <Box sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.75 }}>
@@ -159,28 +183,17 @@ function AirportField({
                 {value.name}
               </Typography>
             </Box>
-            <Box
-              component="button"
-              type="button"
+            <IconButton
+              size="small"
+              color="primary"
               aria-label={t("changeAirport")}
               onClick={() => {
-                blurTimer.cancel();
                 setQuery("");
                 setEditing(true);
               }}
-              sx={{
-                border: "none",
-                bgcolor: "transparent",
-                color: BRAND,
-                cursor: "pointer",
-                display: "flex",
-                p: 0.5,
-                borderRadius: 1,
-                "&:hover": { bgcolor: `${BRAND}18` },
-              }}
             >
-              <EditIcon sx={{ fontSize: 16 }} />
-            </Box>
+              <EditIcon fontSize="inline" />
+            </IconButton>
           </Box>
         ) : (
           <Typography variant="body2" sx={{ color: "text.secondary", py: 0.75 }}>
@@ -188,78 +201,7 @@ function AirportField({
           </Typography>
         )}
       </Box>
-
-      {showInput && matches.length > 0 && (
-        <Box
-          sx={{
-            position: "absolute",
-            top: "100%",
-            left: 0,
-            right: 0,
-            mt: 0.5,
-            zIndex: 5,
-            bgcolor: "background.paper",
-            borderRadius: "8px",
-            boxShadow: "0 4px 12px var(--omx-shadow-soft)",
-            overflow: "hidden",
-          }}
-        >
-          {matches.slice(0, 6).map((m) => (
-            <Box
-              key={m.id}
-              onMouseDown={() => {
-                blurTimer.cancel();
-                const ep = hitToEndpoint(m);
-                if (ep) onChange(ep);
-                setEditing(false);
-                setQuery("");
-              }}
-              sx={{
-                px: 1.5,
-                py: 1,
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "baseline",
-                gap: 1,
-                "&:hover": { bgcolor: "action.hover" },
-              }}
-            >
-              <Typography variant="body2" sx={{ fontWeight: 600, minWidth: 34 }}>
-                {m.iata}
-              </Typography>
-              <Typography
-                variant="caption"
-                sx={{
-                  color: "text.secondary",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {m.name}
-                {m.municipality ? ` · ${m.municipality}` : ""}
-              </Typography>
-            </Box>
-          ))}
-        </Box>
-      )}
     </Box>
-  );
-}
-
-function SectionLabel({ children }: { children: ReactNode }) {
-  return (
-    <Typography
-      variant="caption"
-      sx={{
-        fontWeight: 600,
-        color: "text.secondary",
-        textTransform: "uppercase",
-        letterSpacing: 0.5,
-      }}
-    >
-      {children}
-    </Typography>
   );
 }
 
@@ -404,7 +346,7 @@ export function FlightPanel() {
       {/* Airports */}
       <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>
         <AirportField
-          icon={<FlightTakeoffIcon sx={{ fontSize: 18 }} />}
+          icon={<FlightTakeoffIcon fontSize="small" />}
           label={t("flightFrom")}
           value={fromAirport}
           loading={nearestFrom.isLoading && !fromAirport}
@@ -412,7 +354,7 @@ export function FlightPanel() {
           t={t}
         />
         <AirportField
-          icon={<FlightTakeoffIcon sx={{ fontSize: 18, transform: "scaleX(-1)" }} />}
+          icon={<FlightTakeoffIcon fontSize="small" sx={{ transform: "scaleX(-1)" }} />}
           label={t("flightTo")}
           value={toAirport}
           loading={nearestTo.isLoading && !toAirport}
@@ -435,31 +377,12 @@ export function FlightPanel() {
             ["oneWay", false],
           ] as const
         ).map(([key, val]) => (
-          <ClickableRow
+          <FilterChip
             key={key}
-            aria-pressed={roundTrip === val}
+            selected={roundTrip === val}
             onClick={() => handleRoundTripChange(val)}
-            sx={{
-              width: "auto",
-              px: 1.5,
-              py: 0.5,
-              borderRadius: 99,
-              display: "inline-flex",
-              justifyContent: "center",
-              border: "1px solid",
-              borderColor: roundTrip === val ? BRAND : "divider",
-              bgcolor: roundTrip === val ? `${BRAND}18` : "background.paper",
-              "&:hover": { borderColor: BRAND },
-              transition: "border-color 0.15s",
-            }}
-          >
-            <Typography
-              variant="caption"
-              sx={{ color: roundTrip === val ? BRAND : "text.primary", fontWeight: 500 }}
-            >
-              {t(key)}
-            </Typography>
-          </ClickableRow>
+            label={t(key)}
+          />
         ))}
       </Box>
 
@@ -545,23 +468,13 @@ export function FlightPanel() {
       </Box>
 
       {/* Direct only */}
-      <ClickableRow
-        role="checkbox"
-        aria-checked={directOnly}
-        onClick={() => setDirectOnly((v) => !v)}
-        sx={{
-          gap: 1,
-          opacity: supports("directOnly") ? 1 : 0.5,
-          "&:hover": { color: BRAND },
-        }}
-      >
-        {directOnly ? (
-          <CheckBoxIcon sx={{ fontSize: 20, color: BRAND }} />
-        ) : (
-          <CheckBoxOutlineBlankIcon sx={{ fontSize: 20, color: "text.secondary" }} />
-        )}
-        <Typography variant="body2">{t("directOnly")}</Typography>
-      </ClickableRow>
+      <FormControlLabel
+        sx={{ opacity: supports("directOnly") ? 1 : 0.5 }}
+        control={
+          <Checkbox checked={directOnly} onChange={(_, checked) => setDirectOnly(checked)} />
+        }
+        label={<Typography variant="body2">{t("directOnly")}</Typography>}
+      />
 
       {/* Provider selector */}
       <Box sx={{ display: "flex", flexDirection: "column", gap: 0.75 }}>
@@ -570,31 +483,12 @@ export function FlightPanel() {
           {providers.map((p) => {
             const selected = p.id === providerId;
             return (
-              <ClickableRow
+              <FilterChip
                 key={p.id}
-                aria-pressed={selected}
+                selected={selected}
                 onClick={() => setProviderId(p.id)}
-                sx={{
-                  width: "auto",
-                  px: 1.5,
-                  py: 0.5,
-                  borderRadius: 99,
-                  display: "inline-flex",
-                  justifyContent: "center",
-                  border: "1px solid",
-                  borderColor: selected ? BRAND : "divider",
-                  bgcolor: selected ? `${BRAND}18` : "background.paper",
-                  "&:hover": { borderColor: BRAND },
-                  transition: "border-color 0.15s",
-                }}
-              >
-                <Typography
-                  variant="caption"
-                  sx={{ color: selected ? BRAND : "text.primary", fontWeight: 500 }}
-                >
-                  {p.name}
-                </Typography>
-              </ClickableRow>
+                label={p.name}
+              />
             );
           })}
         </Box>
@@ -609,35 +503,15 @@ export function FlightPanel() {
       </Box>
 
       {/* Search */}
-      <Box
-        component="button"
-        type="button"
+      <Button
+        variant="contained"
+        fullWidth
         disabled={!canSearch}
         onClick={handleSearch}
-        sx={{
-          mt: 0.5,
-          width: "100%",
-          border: "none",
-          borderRadius: "10px",
-          py: 1.25,
-          bgcolor: BRAND,
-          color: "#fff",
-          fontSize: "0.9rem",
-          fontWeight: 600,
-          fontFamily: "inherit",
-          cursor: "pointer",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 1,
-          transition: "opacity 0.15s",
-          "&:hover": { opacity: 0.9 },
-          "&:disabled": { opacity: 0.4, cursor: "default" },
-        }}
+        startIcon={<FlightTakeoffIcon />}
       >
-        <FlightTakeoffIcon sx={{ fontSize: 18 }} />
         {t("searchFlights")}
-      </Box>
+      </Button>
     </Box>
   );
 }

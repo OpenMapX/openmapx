@@ -17,7 +17,7 @@ export function ListSharingStatus({ listId, placeCount }: { listId: string; plac
   const shared = sharedListIds(shares)?.has(listId);
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-      {shared === false && <LockIcon sx={{ fontSize: 14, color: "text.secondary" }} />}
+      {shared === false && <LockIcon fontSize="inline" sx={{ color: "text.secondary" }} />}
       <Typography variant="caption" sx={{ color: "text.secondary" }}>
         {shared === undefined ? "" : `${shared ? t("shared") : t("private")} · `}
         {t("places", { count: placeCount })}

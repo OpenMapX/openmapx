@@ -92,16 +92,6 @@ vi.mock("@/lib/fareUtils", () => ({
   formatFare: () => "",
 }));
 
-vi.mock("@/integration-api/runtime/theme", () => ({
-  BRAND: "#0f9d58",
-  BRAND_HEX: "#0f9d58",
-}));
-
-vi.mock("@/lib/transitOccupancy", () => ({
-  OCCUPANCY_COLOR: { low: "#0f9d58", medium: "#fbbc04", high: "#f57c00", overcrowded: "#d93025" },
-  OCCUPANCY_KEY: { low: "low", medium: "medium", high: "high", overcrowded: "overcrowded" },
-}));
-
 const startTransit = vi.fn().mockResolvedValue({ ok: true });
 vi.mock("@/lib/mobile/useStartNavigation", () => ({
   useStartNavigation: () => ({ startTransit }),
@@ -162,7 +152,7 @@ describe("TransitItineraryCard", () => {
           {
             ...railLeg,
             startTime: "2026-04-21T22:15:00+02:00",
-            from: { ...railLeg.from, platformCode: "4" },
+            from: { ...railLeg.from, platformCode: "4", scheduledPlatformCode: "3" },
             headsign: "Drammen",
           },
         ])}
@@ -173,7 +163,7 @@ describe("TransitItineraryCard", () => {
     );
 
     expect(markup).toContain("2026-04-21T22:15:00+02:00");
-    expect(markup).toContain("Pl. 4");
+    expect(markup).toContain("Pl. 3 → 4");
     expect(markup).toContain("towards Drammen");
     expect(markup).not.toContain("Pl. undefined");
   });

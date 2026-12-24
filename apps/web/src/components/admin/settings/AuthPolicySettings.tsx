@@ -25,6 +25,7 @@ const POLICY_KEYS = [
 ] as const;
 
 export function AuthPolicySettings({ focusKey }: { focusKey?: string } = {}) {
+  const tCommon = useTranslations("common");
   const t = useTranslations("adminSettings.auth");
   const scope = useAccountAdmin(),
     query = useQuery({
@@ -36,11 +37,13 @@ export function AuthPolicySettings({ focusKey }: { focusKey?: string } = {}) {
   useSettingFocus(focusKey, !!query.data);
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
-      <Typography variant="h6">{t("title")}</Typography>
+      <Typography component="h2" variant="subtitle1">
+        {t("title")}
+      </Typography>
       {query.isError && (
         <Alert
           severity="error"
-          action={<Button onClick={() => void query.refetch()}>{t("reload")}</Button>}
+          action={<Button onClick={() => void query.refetch()}>{tCommon("retry")}</Button>}
         >
           {t("refreshFailed")}
         </Alert>

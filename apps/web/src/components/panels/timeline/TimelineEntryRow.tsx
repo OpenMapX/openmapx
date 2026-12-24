@@ -19,7 +19,8 @@ import type { PersonalTimelineDayV1 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import type { Ref } from "react";
 import { type RailSegment, TimelineRow } from "@/components/ui/TimelineRail";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 
 export type TimelineEntry = PersonalTimelineDayV1["entries"][number];
 
@@ -74,9 +75,9 @@ export function TimelineEntryRow({
 }: TimelineEntryRowProps) {
   const t = useTranslations("timeline");
   const locale = useLocale();
-  const clock = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", timeZone });
-  const start = clock.format(new Date(entry.startedAt));
-  const end = clock.format(new Date(entry.endedAt));
+  const { time } = useDateTimeFormat();
+  const start = time(entry.startedAt, { timeZone });
+  const end = time(entry.endedAt, { timeZone });
   const minutes = new Intl.NumberFormat(locale, {
     style: "unit",
     unit: "minute",
@@ -97,14 +98,14 @@ export function TimelineEntryRow({
             sx={{
               display: "flex",
               p: 0.5,
-              borderRadius: "50%",
+              borderRadius: RADIUS.full,
               bgcolor: BRAND,
-              color: "#fff",
+              color: "primary.contrastText",
               border: "2px solid",
               borderColor: "background.paper",
             }}
           >
-            <PlaceIcon sx={{ fontSize: 18 }} />
+            <PlaceIcon fontSize="small" />
           </Box>
         }
       >
@@ -137,8 +138,15 @@ export function TimelineEntryRow({
         through={journeySegment(entry)}
         divider={divider}
         node={
-          <Box sx={{ display: "flex", p: 0.25, borderRadius: "50%", bgcolor: "background.paper" }}>
-            <Icon sx={{ fontSize: 20, color: "text.secondary" }} />
+          <Box
+            sx={{
+              display: "flex",
+              p: 0.25,
+              borderRadius: RADIUS.full,
+              bgcolor: "background.paper",
+            }}
+          >
+            <Icon fontSize="small" sx={{ color: "text.secondary" }} />
           </Box>
         }
       >
@@ -160,9 +168,9 @@ export function TimelineEntryRow({
         display: "block",
         width: "100%",
         textAlign: "start",
-        borderRadius: 2,
+        borderRadius: RADIUS.card,
         bgcolor: selected ? "action.selected" : "transparent",
-        transition: "background-color 180ms ease",
+        transition: transitionFor("background-color"),
         "@media (prefers-reduced-motion: reduce)": { transition: "none" },
         "&:hover": { bgcolor: selected ? "action.selected" : "action.hover" },
         "&.Mui-focusVisible": {

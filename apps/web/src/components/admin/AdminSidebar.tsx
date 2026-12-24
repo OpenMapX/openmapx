@@ -22,6 +22,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
+import { RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import {
   type AdminWorkspace,
   adminDestinationForPath,
@@ -52,10 +53,10 @@ interface AdminSidebarProps {
 const row = {
   gap: 1.5,
   minHeight: 44,
-  borderRadius: 1,
+  borderRadius: RADIUS.card,
   px: 1.5,
   py: 0.75,
-  fontSize: "0.875rem",
+  typography: "body2",
   fontWeight: 550,
   overflowWrap: "anywhere",
   "&.Mui-selected": { color: "primary.main", fontWeight: 700 },
@@ -89,7 +90,7 @@ export function AdminSidebar({
       sx={{
         width: desktop && open ? SIDEBAR_WIDTH : 0,
         flexShrink: 0,
-        transition: "width 225ms cubic-bezier(0.4, 0, 0.6, 1)",
+        transition: transitionFor("width", "panel"),
       }}
     >
       <Drawer
@@ -103,8 +104,6 @@ export function AdminSidebar({
             boxSizing: "border-box",
             bgcolor: "background.paper",
             borderColor: "divider",
-            pt: "var(--omx-safe-top)",
-            pb: "var(--omx-safe-bottom)",
           },
         }}
       >
@@ -126,7 +125,7 @@ export function AdminSidebar({
             width={32}
             height={32}
             alt=""
-            sx={{ borderRadius: 1 }}
+            sx={{ borderRadius: RADIUS.card }}
           />
           <Box sx={{ flex: 1 }}>
             <Typography variant="subtitle1" sx={{ fontWeight: 750 }}>
@@ -267,7 +266,7 @@ function AdminMenu({
                       onClick={onNavigate}
                       selected={active?.id === entry.id}
                       aria-current={active?.id === entry.id ? "page" : undefined}
-                      sx={{ ...row, minHeight: 36, fontSize: "0.8125rem", fontWeight: 500 }}
+                      sx={{ ...row, minHeight: 36, typography: "body2", fontWeight: 500 }}
                     >
                       {entry.id === "data"
                         ? t("dataDirectory")

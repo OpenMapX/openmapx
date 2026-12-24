@@ -162,13 +162,7 @@ export function WeekdayItemEditor({ item, disabled, onChange, onRemove }: Weekda
           </>
         )}
 
-        <Button
-          size="small"
-          color="error"
-          onClick={onRemove}
-          disabled={disabled}
-          sx={{ minHeight: 36 }}
-        >
+        <Button size="small" color="error" onClick={onRemove} disabled={disabled}>
           {t("ohRemoveWeekdayItem")}
         </Button>
       </Stack>

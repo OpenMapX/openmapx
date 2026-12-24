@@ -1,6 +1,6 @@
 "use client";
 
-import { escapeHtml, useDebouncedCallback, useOverlayExclusion } from "@openmapx/core";
+import { useDebouncedCallback, useOverlayExclusion } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import {
   readCapturedContributors,
@@ -11,6 +11,7 @@ import { useTranslations } from "next-intl";
 import { useCallback, useRef, useState } from "react";
 import { addLayerInSlot, removeSlottedLayers } from "@/integration-api/map/layerStack";
 import { useMap } from "@/integration-api/map/MapContext";
+import { buildPopup } from "@/integration-api/map/popup";
 import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
@@ -76,11 +77,11 @@ export function pistePopupHtml(
   props: Record<string, string | number | boolean>,
   t: WinterSportsTranslator,
 ): string {
-  const name = escapeHtml(String(props.name || t("unnamedPiste")));
+  const name = String(props.name || t("unnamedPiste"));
   const difficulty = String(props.difficulty || "");
   const difficultyColor = PISTE_DIFFICULTY_COLORS[difficulty];
-  const difficultyLabel = escapeHtml(difficultyColor ? t(difficulty) : difficulty);
-  const typeLabel = escapeHtml(osmLabel(t, "pisteType", String(props.pisteType || "")));
+  const difficultyLabel = difficultyColor ? t(difficulty) : difficulty;
+  const typeLabel = osmLabel(t, "pisteType", String(props.pisteType || ""));
 
   const details = [
     props.ref && t("ref", { ref: String(props.ref) }),
@@ -89,39 +90,31 @@ export function pistePopupHtml(
     (props.snowmaking === true || props.snowmaking === "true") && t("snowmaking"),
   ]
     .filter(Boolean)
-    .map((detail) => escapeHtml(String(detail)))
     .join(" · ");
 
-  return `<div style="min-width:200px;padding-right:18px">
-    <div style="font-size:14px;font-weight:600;margin-bottom:6px">${name}</div>
-    <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
-      ${difficulty ? `<span style="background:${difficultyColor || "#888"};color:${difficulty === "freeride" ? "#333" : "#fff"};font-size:11px;padding:2px 8px;border-radius:10px">${difficultyLabel}</span>` : ""}
-      ${typeLabel ? `<span style="font-size:12px;color:var(--omx-overlay-text-secondary)">${typeLabel}</span>` : ""}
-    </div>
-    ${details ? `<div style="font-size:12px;color:var(--omx-overlay-text-secondary);margin-top:4px">${details}</div>` : ""}
-  </div>`;
+  return buildPopup({
+    title: name,
+    subtitle: typeLabel,
+    tags: [{ text: difficultyLabel, color: difficultyColor }],
+    facts: [details],
+  });
 }
 
 export function liftPopupHtml(
   props: Record<string, string | number | boolean>,
   t: WinterSportsTranslator,
 ): string {
-  const name = escapeHtml(String(props.name || t("unnamedLift")));
-  const typeLabel = escapeHtml(osmLabel(t, "aerialway", String(props.aerialway || "")));
+  const name = String(props.name || t("unnamedLift"));
+  const typeLabel = osmLabel(t, "aerialway", String(props.aerialway || ""));
   const details = [
     props.capacity && t("capacity", { count: Number(props.capacity) }),
     props.duration && t("duration", { minutes: Number(props.duration) }),
     props.occupancy && t("occupancy", { count: Number(props.occupancy) }),
   ]
     .filter(Boolean)
-    .map((detail) => escapeHtml(String(detail)))
     .join(" · ");
 
-  return `<div style="min-width:200px;padding-right:18px">
-    <div style="font-size:14px;font-weight:600;margin-bottom:4px">${name}</div>
-    <div style="font-size:12px;color:var(--omx-overlay-text-secondary);margin-bottom:4px">${typeLabel}</div>
-    ${details ? `<div style="font-size:12px;color:var(--omx-overlay-text-secondary)">${details}</div>` : ""}
-  </div>`;
+  return buildPopup({ title: name, subtitle: typeLabel, facts: [details] });
 }
 
 export function WinterSportsLayer() {

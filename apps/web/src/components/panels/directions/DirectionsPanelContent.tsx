@@ -2,7 +2,6 @@
 
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
-import Snackbar from "@mui/material/Snackbar";
 import type { TravelMode } from "@openmapx/core";
 import { useDirectionsStore } from "@openmapx/core";
 import { snapshotContributors } from "@openmapx/mobility-core/contributors";
@@ -17,6 +16,7 @@ import { WaypointScheduleDialog } from "@/components/panels/directions/WaypointS
 import { useExpandOnBackgroundTap, useMobileSheet } from "@/components/panels/sheet/sheetState";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
+import { BottomNotice } from "@/components/ui/BottomNotice";
 import { DirectionsPanelHeader } from "./DirectionsPanelHeader";
 import { DirectionsResults } from "./DirectionsResults";
 import { isTimedGroundMode } from "./directionsRequests";
@@ -243,7 +243,7 @@ export function DirectionsPanelContent() {
           />
         )}
       </Box>
-      <Snackbar
+      <BottomNotice
         open={snackbar !== null}
         autoHideDuration={3000}
         onClose={() => setSnackbar(null)}

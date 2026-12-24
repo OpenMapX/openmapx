@@ -1,14 +1,11 @@
 "use client";
 
-import CloseIcon from "@mui/icons-material/Close";
 import Alert from "@mui/material/Alert";
 import Autocomplete from "@mui/material/Autocomplete";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import CircularProgress from "@mui/material/CircularProgress";
 import DialogContent from "@mui/material/DialogContent";
-import DialogTitle from "@mui/material/DialogTitle";
-import IconButton from "@mui/material/IconButton";
 import MenuItem from "@mui/material/MenuItem";
 import Radio from "@mui/material/Radio";
 import Select from "@mui/material/Select";
@@ -38,7 +35,9 @@ import { garageConflictSchema } from "@openmapx/core/garage-sdk";
 import { getVehiclePreset, listVehicles } from "@openmapx/ev-charge-planner";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import Dialog from "@/components/ui/Dialog";
+import { DialogHeader } from "@/components/ui/DialogHeader";
 import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
@@ -150,7 +149,6 @@ function isNameTaken(error: unknown): boolean {
 
 export function VehiclesDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const t = useTranslations("vehicles");
-  const tc = useTranslations("common");
   // Connector labels already exist under the EV namespace; charge planning
   // filters on these, so the garage has to be able to set them.
   const tEv = useTranslations("directions.ev");
@@ -220,6 +218,7 @@ export function VehiclesDialog({ open, onClose }: { open: boolean; onClose: () =
     if (editorSession.current() === session) openEditor(null);
   };
 
+  const deleting = rows.find((vehicle) => vehicle.id === confirmingDelete);
   return (
     <Dialog
       open={open}
@@ -229,12 +228,7 @@ export function VehiclesDialog({ open, onClose }: { open: boolean; onClose: () =
       fullScreen={fullScreen}
       slotProps={{ paper: { sx: mobileFullScreenDialogPaperSx } }}
     >
-      <DialogTitle sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        {t("title")}
-        <IconButton onClick={onClose} aria-label={tc("close")} edge="end">
-          <CloseIcon />
-        </IconButton>
-      </DialogTitle>
+      <DialogHeader title={t("title")} onClose={onClose} />
       <DialogContent dividers>
         {remove.data?.parkingCleanupFailed && (
           <Alert severity="warning" onClose={() => remove.reset()}>
@@ -288,30 +282,20 @@ export function VehiclesDialog({ open, onClose }: { open: boolean; onClose: () =
           </Box>
         ))}
 
-        {confirmingDelete && (
-          <Box sx={{ mt: 1 }}>
-            <Typography variant="body2" color="error">
-              {t("deleteWarning")}
-            </Typography>
-            <Box sx={{ display: "flex", gap: 1, mt: 1 }}>
-              <Button
-                size="small"
-                color="error"
-                variant="contained"
-                onClick={() => {
-                  remove.mutate(confirmingDelete);
-                  setConfirmingDelete(null);
-                }}
-              >
-                {t("delete")}
-              </Button>
-              <Button size="small" onClick={() => setConfirmingDelete(null)}>
-                {t("cancel")}
-              </Button>
-            </Box>
-          </Box>
+        {deleting && (
+          <ConfirmDialog
+            open={open}
+            title={t("deleteTitle", { name: deleting.name })}
+            message={t("deleteWarning")}
+            confirmColor="error"
+            confirmLabel={t("delete")}
+            loading={remove.isPending}
+            onCancel={() => setConfirmingDelete(null)}
+            onConfirm={() =>
+              remove.mutate(deleting.id, { onSettled: () => setConfirmingDelete(null) })
+            }
+          />
         )}
-
         {atCap ? (
           <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mt: 1 }}>
             {t("limitReached", { count: MAX_VEHICLES_PER_USER })}

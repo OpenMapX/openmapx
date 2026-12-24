@@ -20,6 +20,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useTransientFlag } from "@/hooks/useTimers";
+import { RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
@@ -102,7 +103,7 @@ export function MangroveExportDialog({ open, onClose }: Props) {
                 position: "relative",
                 border: "1px solid",
                 borderColor: "divider",
-                borderRadius: 1,
+                borderRadius: RADIUS.field,
                 bgcolor: "action.hover",
                 minHeight: 120,
                 overflow: "hidden",
@@ -114,14 +115,14 @@ export function MangroveExportDialog({ open, onClose }: Props) {
               <Box
                 sx={{
                   fontFamily: "monospace",
-                  fontSize: 12,
+                  typography: "caption",
                   p: 1.5,
                   pr: 5,
                   whiteSpace: "pre-wrap",
                   overflowWrap: "anywhere",
                   userSelect: revealed ? "text" : "none",
                   filter: revealed ? "none" : "blur(5px)",
-                  transition: "filter 120ms",
+                  transition: transitionFor("filter"),
                 }}
               >
                 {jwkDisplay}

@@ -4,6 +4,7 @@ import TuneIcon from "@mui/icons-material/Tune";
 import List from "@mui/material/List";
 import Paper from "@mui/material/Paper";
 import { getTranslations } from "next-intl/server";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { SettingsPageLink } from "./SettingsLinks";
 import { SettingsPageBody, SettingsPageHeader } from "./SettingsPageHeader";
 
@@ -14,7 +15,7 @@ export default async function SettingsHomePage() {
     <>
       <SettingsPageHeader title={t("title")} />
       <SettingsPageBody>
-        <Paper variant="outlined" sx={{ borderRadius: 2 }}>
+        <Paper variant="outlined" sx={{ borderRadius: RADIUS.card }}>
           <List component="div" disablePadding>
             <SettingsPageLink
               href="/settings/offline"

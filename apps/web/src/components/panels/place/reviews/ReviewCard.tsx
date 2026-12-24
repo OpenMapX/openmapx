@@ -20,6 +20,7 @@ import { fingerprintPem } from "@openmapx/mangrove-client";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import Menu from "@/components/ui/Menu";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { proxiedThumbnailUrl } from "./reviewThumbnail";
 import { StarDisplay } from "./StarDisplay";
 
@@ -64,7 +65,14 @@ export function ReviewCard({ review, currentUserPem, onEdit, onDelete, onReport 
       }}
     >
       <Box sx={{ display: "flex", gap: 1.5, alignItems: "flex-start", mb: 1 }}>
-        <Avatar sx={{ bgcolor: colorFromFingerprint(fp), width: 36, height: 36, fontSize: 14 }}>
+        <Avatar
+          sx={{
+            bgcolor: colorFromFingerprint(fp),
+            width: 36,
+            height: 36,
+            typography: "body2",
+          }}
+        >
           {displayName.slice(0, 2).toUpperCase()}
         </Avatar>
         <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -80,17 +88,16 @@ export function ReviewCard({ review, currentUserPem, onEdit, onDelete, onReport 
             </Typography>
             {isOwn && (
               <Chip
-                icon={<VerifiedIcon sx={{ fontSize: 14 }} />}
+                icon={<VerifiedIcon fontSize="inline" />}
                 label={t("youReviewed")}
                 size="small"
                 color="primary"
                 variant="outlined"
-                sx={{ height: 20, "& .MuiChip-label": { px: 0.75, fontSize: 11 } }}
               />
             )}
           </Box>
           <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.25 }}>
-            {review.stars !== undefined && <StarDisplay value={review.stars} size={14} />}
+            {review.stars !== undefined && <StarDisplay value={review.stars} size="inline" />}
             <Typography
               variant="caption"
               sx={{
@@ -106,7 +113,7 @@ export function ReviewCard({ review, currentUserPem, onEdit, onDelete, onReport 
           aria-label={t("more")}
           onClick={(e) => setMenuAnchor(e.currentTarget)}
         >
-          <MoreVertIcon sx={{ fontSize: 18 }} />
+          <MoreVertIcon fontSize="small" />
         </IconButton>
       </Box>
       {review.opinion && (
@@ -135,7 +142,7 @@ export function ReviewCard({ review, currentUserPem, onEdit, onDelete, onReport 
                 rel="noopener noreferrer"
                 sx={{
                   aspectRatio: "1 / 1",
-                  borderRadius: 1,
+                  borderRadius: RADIUS.field,
                   backgroundImage: `url("${thumbnailSrc}")`,
                   backgroundSize: "cover",
                   backgroundPosition: "center",

@@ -1,9 +1,9 @@
 "use client";
 
-import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import { TRAFFIC_BAND_COLORS, type TrafficBand, useOverlayVisibilitySetter } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { LegendKey, LegendScale, LegendStatus } from "@/integration-api/overlay/legendKit";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
 import { TrafficOverlayContext } from "@/integration-api/overlay/TrafficOverlayContext";
 import { useTrafficFlowStore } from "./store";
@@ -30,58 +30,27 @@ export function TrafficFlowLegend() {
       loading={false}
       setLayerVisible={setLayerVisible}
       toggleAriaLabel={t("toggleOverlay")}
-      paperSx={{ maxWidth: { xs: "90vw", sm: 340 }, minWidth: 240 }}
     >
-      {/* Roads without color from missing tiles are not free-flowing traffic. */}
-      {unavailable && layerVisible ? (
-        <Typography role="status" sx={{ fontSize: 11, color: "error.main", mb: 0.75 }}>
-          {t("unavailable")}
-        </Typography>
-      ) : null}
-      <Box sx={{ mb: 1 }}>
-        <Box sx={{ display: "flex", borderRadius: "4px", overflow: "hidden", height: 10 }}>
-          {BANDS.map((band) => (
-            <Box key={band.key} sx={{ flex: 1, bgcolor: band.color }} />
-          ))}
-        </Box>
-        <Box sx={{ display: "flex", justifyContent: "space-between", mt: 0.4 }}>
-          <Typography variant="caption" sx={{ color: "text.secondary" }}>
-            {ts("fast")}
-          </Typography>
-          <Typography variant="caption" sx={{ color: "text.secondary" }}>
-            {ts("slow")}
-          </Typography>
-        </Box>
-        <Typography sx={{ fontSize: 10.5, color: "text.secondary", mt: 0.5 }}>
-          {t("dataOnly")}
-        </Typography>
-      </Box>
-
+      {unavailable && layerVisible && <LegendStatus state="unavailable" />}
+      <LegendScale
+        stops={BANDS.map(({ color }, i) => ({
+          color,
+          label: i === 0 ? ts("fast") : i === BANDS.length - 1 ? ts("slow") : "",
+        }))}
+      />
+      <Typography component="p" variant="caption" sx={{ color: "text.secondary", mt: 0.5 }}>
+        {t("dataOnly")}
+      </Typography>
       <TrafficOverlayContext hosted={false} visible={layerVisible}>
-        <Box sx={{ mt: 1 }}>
-          <Typography sx={{ fontSize: 10.5, color: "text.secondary", mb: 0.4 }}>
-            {t("confidence.label")}
-          </Typography>
-          <Box sx={{ display: "flex", gap: 1 }}>
-            {TRAFFIC_FLOW_CONFIDENCE_STEPS.map((step) => (
-              <Box key={step.key} sx={{ display: "flex", alignItems: "center", gap: 0.4 }}>
-                <Box
-                  data-testid={`traffic-flow-confidence-${step.key}`}
-                  sx={{
-                    width: 9,
-                    height: 9,
-                    borderRadius: "2px",
-                    bgcolor: TRAFFIC_BAND_COLORS.freeFlow,
-                    opacity: step.opacity,
-                  }}
-                />
-                <Typography sx={{ fontSize: 10.5, color: "text.secondary" }}>
-                  {t(`confidence.${step.key}`)}
-                </Typography>
-              </Box>
-            ))}
-          </Box>
-        </Box>
+        <LegendKey
+          label={t("confidence.label")}
+          items={TRAFFIC_FLOW_CONFIDENCE_STEPS.map(({ key, opacity }) => ({
+            testId: `traffic-flow-confidence-${key}`,
+            label: t(`confidence.${key}`),
+            color: TRAFFIC_BAND_COLORS.freeFlow,
+            opacity,
+          }))}
+        />
       </TrafficOverlayContext>
     </OverlayLegend>
   );

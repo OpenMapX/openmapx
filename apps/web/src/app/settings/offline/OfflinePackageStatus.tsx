@@ -5,6 +5,7 @@ import LinearProgress from "@mui/material/LinearProgress";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useLocale, useTranslations } from "next-intl";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import type { OfflinePackageDownloadProgress, OfflinePackageRecord } from "@/lib/offlineAreas";
 import { formatBytes } from "@/lib/storageFormat";
 
@@ -82,7 +83,7 @@ export function OfflinePackageStatus({ record, progress }: Props) {
             variant={percentage === undefined ? "indeterminate" : "determinate"}
             value={percentage}
             aria-label={statusText(status, t)}
-            sx={{ height: 8, borderRadius: 1 }}
+            sx={{ height: 8, borderRadius: RADIUS.full }}
           />
         </Box>
       )}

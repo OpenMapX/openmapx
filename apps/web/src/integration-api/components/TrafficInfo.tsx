@@ -29,7 +29,7 @@ export function TrafficInfo({ children }: { children: ReactNode }) {
           setAnchor(event.currentTarget);
         }}
       >
-        <InfoOutlinedIcon sx={{ fontSize: 18 }} />
+        <InfoOutlinedIcon fontSize="small" />
       </IconButton>
       <Popover
         open={Boolean(anchor)}

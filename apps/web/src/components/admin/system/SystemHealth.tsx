@@ -188,7 +188,7 @@ function HealthContent() {
           direction={{ xs: "column", sm: "row" }}
           sx={{ gap: 1, justifyContent: "space-between", alignItems: { sm: "center" }, mb: 2 }}
         >
-          <Typography component="h2" variant="h6">
+          <Typography component="h2" variant="subtitle1">
             {t("report")}
           </Typography>
           <Button variant="contained" disabled={disabled} onClick={() => create.mutate()}>

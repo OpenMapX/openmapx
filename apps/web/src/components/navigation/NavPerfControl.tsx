@@ -8,6 +8,7 @@ import { useNavigationStore } from "@openmapx/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useInterval } from "@/hooks/useTimers";
 import { useMapOptional } from "@/integration-api/map/MapContext";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import {
   createNavigationPerfMonitor,
   NAV_PERF_SCENARIOS,
@@ -172,7 +173,7 @@ export function NavPerfControl() {
         p: 1,
         bgcolor: "rgba(0,0,0,0.78)",
         color: "#fff",
-        borderRadius: 2,
+        borderRadius: RADIUS.card,
         maxWidth: 220,
       }}
     >
@@ -237,7 +238,7 @@ export function NavPerfControl() {
               onChange={(e) => applyMetadata({ ...metadata, [field.key]: e.target.value })}
               slotProps={{
                 inputLabel: { sx: { color: "rgba(255,255,255,0.7)" } },
-                input: { sx: { color: "#fff", fontSize: 12 } },
+                input: { sx: { color: "#fff", typography: "caption" } },
               }}
             />
           ))}

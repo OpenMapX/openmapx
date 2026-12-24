@@ -2,6 +2,7 @@
 
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
+import CircularProgress from "@mui/material/CircularProgress";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogContentText from "@mui/material/DialogContentText";
@@ -27,21 +28,27 @@ export function ReportAbuseDialog({ open, onClose, review }: Props) {
   const { canSign, isLoading: keypairLoading } = useReviewIdentity();
   const [reason, setReason] = useState("");
 
-  async function handleConfirm() {
+  function handleConfirm() {
     if (!canSign) return;
-    await submit.mutateAsync({
-      subject: review.subject,
-      action: "report_abuse",
-      editTargetId: review.id,
-      opinion: reason.trim() || undefined,
-      stars: undefined,
-    });
-    setReason("");
-    onClose();
+    submit.mutate(
+      {
+        subject: review.subject,
+        action: "report_abuse",
+        editTargetId: review.id,
+        opinion: reason.trim() || undefined,
+        stars: undefined,
+      },
+      {
+        onSuccess: () => {
+          setReason("");
+          onClose();
+        },
+      },
+    );
   }
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
+    <Dialog open={open} onClose={onClose} busy={submit.isPending} fullWidth maxWidth="xs">
       <DialogTitle>{t("reportReview")}</DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ mb: 2 }}>
@@ -49,6 +56,7 @@ export function ReportAbuseDialog({ open, onClose, review }: Props) {
         </DialogContentText>
         <TextField
           label={t("reportReason")}
+          disabled={submit.isPending}
           value={reason}
           onChange={(e) => setReason(e.target.value.slice(0, 280))}
           multiline
@@ -57,21 +65,22 @@ export function ReportAbuseDialog({ open, onClose, review }: Props) {
         />
         {submit.isError && (
           <Alert severity="error" sx={{ mt: 2 }}>
-            {submit.error instanceof Error ? submit.error.message : "Report failed"}
+            {t("reportReviewFailed")}
           </Alert>
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} color="inherit">
+        <Button disabled={submit.isPending} onClick={onClose}>
           {tc("cancel")}
         </Button>
         <Button
+          startIcon={submit.isPending ? <CircularProgress color="inherit" size={16} /> : undefined}
           onClick={handleConfirm}
           disabled={submit.isPending || !canSign || keypairLoading}
           color="error"
           variant="contained"
         >
-          {tc("confirm")}
+          {t("reportReview")}
         </Button>
       </DialogActions>
     </Dialog>

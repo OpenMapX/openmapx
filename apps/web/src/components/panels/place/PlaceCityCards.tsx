@@ -4,7 +4,8 @@ import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Typography from "@mui/material/Typography";
 import type { ReactNode } from "react";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
+import { PanelSectionTitle } from "../shared/PanelSectionTitle";
 
 const CARD_WIDTH = 168;
 const CARD_IMAGE_HEIGHT = 112;
@@ -25,9 +26,7 @@ export function CityCardRow({
 }) {
   return (
     <Box sx={{ mt: 2 }}>
-      <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1.25 }}>
-        {title}
-      </Typography>
+      <PanelSectionTitle>{title}</PanelSectionTitle>
       <Box
         sx={{
           display: "flex",
@@ -47,7 +46,14 @@ export function CityCardRow({
         <Box sx={{ display: "flex", justifyContent: "center", mt: 1.5 }}>
           <ButtonBase
             onClick={action.onClick}
-            sx={{ color: BRAND, fontWeight: 500, fontSize: 14, py: 0.5, px: 1, borderRadius: 1 }}
+            sx={{
+              color: BRAND,
+              typography: "body2",
+              fontWeight: 500,
+              py: 0.5,
+              px: 1,
+              borderRadius: RADIUS.field,
+            }}
           >
             {action.label}
           </ButtonBase>
@@ -86,7 +92,7 @@ export function CityCard({
           flexShrink: 0,
           display: "block",
           textAlign: "left",
-          borderRadius: 2,
+          borderRadius: RADIUS.card,
           overflow: "hidden",
           border: "1px solid var(--omx-border-light)",
           bgcolor: "background.paper",
@@ -147,7 +153,10 @@ export function CityCard({
         </Box>
       </ButtonBase>
       {imageUrl && imageAttribution && (
-        <Box component="span" sx={{ display: "block", px: 1, fontSize: 10, textAlign: "left" }}>
+        <Box
+          component="span"
+          sx={{ display: "block", px: 1, typography: "caption", textAlign: "left" }}
+        >
           {imageAttribution}
         </Box>
       )}

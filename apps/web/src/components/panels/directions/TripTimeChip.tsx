@@ -5,7 +5,7 @@ import ScheduleIcon from "@mui/icons-material/Schedule";
 import Typography from "@mui/material/Typography";
 import { useLocale, useTranslations } from "next-intl";
 import { ClickableRow } from "@/components/ui/ClickableRow";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { otherDayText } from "@/lib/transitTime";
 import type { TimeMode } from "./TimeModePicker";
@@ -38,13 +38,13 @@ export function TripTimeChip({ mode, value, open, onToggle }: TripTimeChipProps)
         gap: 0.75,
         px: 1.75,
         py: 0.75,
-        borderRadius: "12px",
-        bgcolor: timed ? `${BRAND}18` : "action.hover",
-        "&:hover": { bgcolor: timed ? `${BRAND}28` : "action.selected" },
-        transition: "background-color 0.15s",
+        borderRadius: RADIUS.card,
+        bgcolor: timed ? "primary.soft" : "action.hover",
+        "&:hover": { bgcolor: timed ? "primary.soft" : "action.selected" },
+        transition: transitionFor("background-color"),
       }}
     >
-      <ScheduleIcon sx={{ fontSize: 18, color: timed ? BRAND : "text.primary" }} />
+      <ScheduleIcon fontSize="small" sx={{ color: timed ? BRAND : "text.primary" }} />
       <Typography variant="body2" sx={{ color: timed ? BRAND : "text.primary", fontWeight: 500 }}>
         {label}
         {day && (
@@ -53,7 +53,7 @@ export function TripTimeChip({ mode, value, open, onToggle }: TripTimeChipProps)
           </Typography>
         )}
       </Typography>
-      <ExpandMoreIcon sx={{ fontSize: 18, color: timed ? BRAND : "text.primary" }} />
+      <ExpandMoreIcon fontSize="small" sx={{ color: timed ? BRAND : "text.primary" }} />
     </ClickableRow>
   );
 }

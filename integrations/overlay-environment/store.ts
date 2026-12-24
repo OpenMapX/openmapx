@@ -6,6 +6,7 @@ export type EnvironmentSensorType =
 export const useEnvironmentStore = createOverlayStore({
   overlayId: "environment",
   extra: {
+    status: null as "empty" | "zoom" | "unavailable" | null,
     sensorType: "temperature" as EnvironmentSensorType,
     loading: false,
     stationCount: 0,
@@ -17,5 +18,6 @@ export const useEnvironmentStore = createOverlayStore({
   }),
   onClose: () => ({
     stationCount: 0,
+    status: null,
   }),
 });

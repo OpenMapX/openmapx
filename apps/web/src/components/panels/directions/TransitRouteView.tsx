@@ -29,7 +29,7 @@ import { OccupancyIndicator } from "@/components/panels/transit/OccupancyIndicat
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import { RemarkChip } from "@/components/panels/transit/RemarkChip";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
-import { BRAND, BRAND_HEX } from "@/integration-api/runtime/theme";
+import { BRAND, BRAND_HEX, RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { extractFareSummary, formatFare } from "@/lib/fareUtils";
 import { type StartFailure, useStartNavigation } from "@/lib/mobile/useStartNavigation";
@@ -103,7 +103,13 @@ function BoardingSummary({ leg }: { leg: TripLeg }) {
           .filter(Boolean)
           .join(" · ")}
       </Typography>
-      {platform && <PlatformBadge code={platform} changed={!!changedFromPlatform(leg.from)} />}
+      {platform && (
+        <PlatformBadge
+          code={platform}
+          scheduledCode={leg.from.scheduledPlatformCode}
+          changed={!!changedFromPlatform(leg.from)}
+        />
+      )}
     </Box>
   );
 }
@@ -135,7 +141,7 @@ function TransitLiveBadge({ tripId }: { tripId: string }) {
         gap: 0.4,
         px: 0.75,
         py: 0.25,
-        borderRadius: 99,
+        borderRadius: RADIUS.full,
         bgcolor: `${BRAND_HEX}1a`,
       }}
     >
@@ -145,13 +151,20 @@ function TransitLiveBadge({ tripId }: { tripId: string }) {
         )}
         variant="inline"
       />
-      <Box sx={{ width: 5, height: 5, borderRadius: "50%", bgcolor: "#4caf50", flexShrink: 0 }} />
+      <Box
+        sx={{
+          width: 5,
+          height: 5,
+          borderRadius: RADIUS.full,
+          bgcolor: "success.main",
+          flexShrink: 0,
+        }}
+      />
       <Typography
         variant="caption"
         sx={{
           fontWeight: 600,
           color: BRAND,
-          fontSize: 10,
         }}
       >
         {tc("live")}
@@ -220,17 +233,17 @@ function TransitEmissionsBadge({
         gap: 0.5,
         px: 0.75,
         py: 0.35,
-        borderRadius: 99,
-        bgcolor: isLowest ? "rgba(15, 157, 88, 0.12)" : "action.hover",
+        borderRadius: RADIUS.full,
+        bgcolor: isLowest ? "success.soft" : "action.hover",
         border: "1px solid",
-        borderColor: isLowest ? "rgba(15, 157, 88, 0.24)" : "divider",
+        borderColor: isLowest ? "success.main" : "divider",
       }}
     >
       <Box
         sx={{
           width: 8,
           height: 8,
-          borderRadius: "50%",
+          borderRadius: RADIUS.full,
           bgcolor: isLowest ? BRAND : "text.secondary",
           flexShrink: 0,
         }}
@@ -240,7 +253,6 @@ function TransitEmissionsBadge({
         sx={{
           fontWeight: 600,
           color: isLowest ? BRAND : "text.secondary",
-          fontSize: 10.5,
         }}
       >
         {isLowest ? t("lowestCo2") : t("co2Emissions")}
@@ -249,7 +261,6 @@ function TransitEmissionsBadge({
         variant="caption"
         sx={{
           fontWeight: 600,
-          fontSize: 10.5,
         }}
       >
         {emission}
@@ -415,7 +426,10 @@ export function TransitItineraryCard({
       )}
       <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-          <DirectionsTransitIcon sx={{ fontSize: 18, color: active ? BRAND : "text.disabled" }} />
+          <DirectionsTransitIcon
+            fontSize="small"
+            sx={{ color: active ? BRAND : "text.disabled" }}
+          />
           <Typography
             variant="body2"
             sx={{
@@ -425,12 +439,20 @@ export function TransitItineraryCard({
             {startTime} – {endTime}
           </Typography>
           {startDay && (
-            <Typography component="span" sx={{ fontSize: 11, color: "text.secondary", ml: 0.5 }}>
+            <Typography
+              component="span"
+              variant="caption"
+              sx={{ color: "text.secondary", ml: 0.5 }}
+            >
               {startDay}
             </Typography>
           )}
           {destinationOffsetLabel && (
-            <Typography component="span" sx={{ fontSize: 11, color: "text.secondary", ml: 0.5 }}>
+            <Typography
+              component="span"
+              variant="caption"
+              sx={{ color: "text.secondary", ml: 0.5 }}
+            >
               {destinationOffsetLabel}
             </Typography>
           )}
@@ -461,9 +483,7 @@ export function TransitItineraryCard({
               bgcolor: "action.hover",
               px: 0.75,
               py: 0.125,
-              borderRadius: 0.75,
-              fontSize: "0.7rem",
-              lineHeight: 1.4,
+              borderRadius: RADIUS.field,
               flexShrink: 0,
               ml: 1,
             }}
@@ -504,7 +524,7 @@ export function TransitItineraryCard({
             sx={{
               px: 0.75,
               py: 0.25,
-              borderRadius: 99,
+              borderRadius: RADIUS.full,
               bgcolor: "error.main",
               color: "error.contrastText",
               fontWeight: 600,
@@ -523,13 +543,13 @@ export function TransitItineraryCard({
             mt: 0.75,
             px: 0.75,
             py: 0.25,
-            borderRadius: 99,
+            borderRadius: RADIUS.full,
             bgcolor: "warning.main",
             color: "warning.contrastText",
           }}
         >
-          <DirectionsRunIcon sx={{ fontSize: 14 }} />
-          <Typography variant="caption" sx={{ fontWeight: 600, fontSize: 10.5 }}>
+          <DirectionsRunIcon fontSize="inline" />
+          <Typography variant="caption" sx={{ fontWeight: 600 }}>
             {tNav("tightTransfer")}
           </Typography>
         </Box>

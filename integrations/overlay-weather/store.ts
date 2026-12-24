@@ -48,6 +48,8 @@ export const useWeatherStore = createOverlayStore({
     radarUpdatedAt: null as number | null,
 
     currentWeather: null as CurrentWeather | null,
+    /** The last request for the current weather failed. */
+    currentWeatherFailed: false,
     currentWeatherLocation: undefined as LngLat | undefined,
     locationName: "",
     currentWeatherContributors: [] as NonNullable<ContributingRecord["contributors"]>,
@@ -96,6 +98,7 @@ export const useWeatherStore = createOverlayStore({
     radarPlaying: false,
     radarFrameIndex: 0,
     currentWeather: null,
+    currentWeatherFailed: false,
     currentWeatherLocation: undefined,
     currentWeatherContributors: [],
     locationNameContributors: [],

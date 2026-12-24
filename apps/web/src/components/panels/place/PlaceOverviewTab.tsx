@@ -4,9 +4,7 @@ import AccessTimeIcon from "@mui/icons-material/AccessTime";
 import AirIcon from "@mui/icons-material/Air";
 import AppsIcon from "@mui/icons-material/Apps";
 import ArticleIcon from "@mui/icons-material/Article";
-import CheckIcon from "@mui/icons-material/Check";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import EmailOutlinedIcon from "@mui/icons-material/EmailOutlined";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
@@ -23,7 +21,6 @@ import WbTwilightIcon from "@mui/icons-material/WbTwilight";
 import WorkIcon from "@mui/icons-material/Work";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Chip from "@mui/material/Chip";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
@@ -32,7 +29,6 @@ import IconButton from "@mui/material/IconButton";
 import Link from "@mui/material/Link";
 import Skeleton from "@mui/material/Skeleton";
 import TextField from "@mui/material/TextField";
-import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type { Place } from "@openmapx/core";
 import {
@@ -70,13 +66,14 @@ import { useState } from "react";
 import { AuthDialog } from "@/components/auth/AuthDialog";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import Dialog from "@/components/ui/Dialog";
+import { FilterChip } from "@/components/ui/FilterChip";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import { SectionErrorBoundary } from "@/components/ui/SectionErrorBoundary";
-import { useTransientFlag } from "@/hooks/useTimers";
 import { BRAND } from "@/integration-api/runtime/theme";
 import { resolveListIcon } from "@/lib/listIcon";
 import { openingHoursTone } from "@/lib/openingHoursTone";
 import { useOpeningHoursText } from "@/lib/useOpeningHoursText";
+import { DisclosureHeader } from "../shared/DisclosureHeader";
 import { PanelSectionTitle } from "../shared/PanelSectionTitle";
 import { useMobileSheet } from "../sheet/sheetState";
 import { PlaceTransitSection } from "../transit/PlaceTransitSection";
@@ -86,6 +83,7 @@ import { PlaceActionButtons } from "./PlaceActionButtons";
 import { PlaceAirportInfo } from "./PlaceAirportInfo";
 import { PlaceAirQuality } from "./PlaceAirQuality";
 import { PlaceCitySections } from "./PlaceCitySections";
+import { copyActionSx, PlaceCopyButton } from "./PlaceCopyButton";
 import { PlaceFoodActions } from "./PlaceFoodActions";
 import { PlaceHarborFacilities } from "./PlaceHarborFacilities";
 import { PlaceHotelActions } from "./PlaceHotelActions";
@@ -157,17 +155,6 @@ function DetailRow({
   copyValue?: string;
   copyLabel?: string;
 }) {
-  const tc = useTranslations("common");
-  const [copied, markCopied] = useTransientFlag(2000);
-
-  const handleCopy = () => {
-    if (!copyValue) return;
-    navigator.clipboard.writeText(copyValue).then(
-      () => markCopied(),
-      () => {},
-    );
-  };
-
   return (
     <Box
       sx={{
@@ -180,39 +167,14 @@ function DetailRow({
               mx: -2,
               px: 2,
               "&:hover": { bgcolor: "action.hover" },
-              "& .copy-btn": { opacity: 0 },
-              "&:hover .copy-btn, &:focus-within .copy-btn": { opacity: 1 },
-              "& .copy-btn:focus-visible": {
-                opacity: 1,
-                outline: "2px solid",
-                outlineColor: "primary.main",
-                outlineOffset: 2,
-              },
-              "@media (hover: none), (pointer: coarse)": {
-                "& .copy-btn": { opacity: 1 },
-              },
+              ...copyActionSx,
             }
           : {}),
       }}
     >
       <Box sx={{ color: BRAND, flexShrink: 0, display: "flex" }}>{icon}</Box>
       <Box sx={{ flex: 1, minWidth: 0 }}>{children}</Box>
-      {copyValue && (
-        <Tooltip title={copied ? tc("copied") : (copyLabel ?? tc("copy"))}>
-          <IconButton
-            className="copy-btn"
-            size="small"
-            onClick={handleCopy}
-            sx={{ color: "text.secondary", flexShrink: 0, p: 0.5, transition: "opacity 0.15s" }}
-          >
-            {copied ? (
-              <CheckIcon sx={{ fontSize: 18 }} />
-            ) : (
-              <ContentCopyIcon sx={{ fontSize: 18 }} />
-            )}
-          </IconButton>
-        </Tooltip>
-      )}
+      {copyValue && <PlaceCopyButton value={copyValue} label={copyLabel} />}
     </Box>
   );
 }
@@ -239,43 +201,15 @@ function ExpandableSection({
         mx: -2,
       }}
     >
-      <Box
-        component="button"
-        type="button"
-        aria-expanded={expanded}
+      <DisclosureHeader
+        icon={icon}
+        expanded={expanded}
         onClick={() => setExpanded((value) => !value)}
-        sx={{
-          width: "100%",
-          boxSizing: "border-box",
-          display: "flex",
-          gap: 2,
-          alignItems: "center",
-          py: 1.25,
-          px: 2,
-          border: 0,
-          bgcolor: "transparent",
-          color: "inherit",
-          font: "inherit",
-          textAlign: "left",
-          cursor: "pointer",
-          "&:hover": { bgcolor: "action.hover" },
-          "&:focus-visible": {
-            outline: "2px solid",
-            outlineColor: "primary.main",
-            outlineOffset: -2,
-          },
-        }}
       >
-        <Box sx={{ color: BRAND, flexShrink: 0, display: "flex" }}>{icon}</Box>
-        <Box sx={{ flex: 1, minWidth: 0 }}>{label}</Box>
-        {expanded ? (
-          <ExpandLessIcon sx={{ fontSize: 18, color: "text.secondary", flexShrink: 0 }} />
-        ) : (
-          <ExpandMoreIcon sx={{ fontSize: 18, color: "text.secondary", flexShrink: 0 }} />
-        )}
-      </Box>
+        {label}
+      </DisclosureHeader>
       {expanded && (
-        <Box sx={{ pl: contentInset ? "54px" : 3, pr: 2 }}>
+        <Box sx={{ pl: contentInset ? 7 : 3, pr: 2 }}>
           <SectionErrorBoundary>{children}</SectionErrorBoundary>
         </Box>
       )}
@@ -295,7 +229,7 @@ function WaterConditions({ place }: { place: Place }) {
       {/* Tides (expandable) — hidden when no tide station is within range. */}
       {tidesData && (
         <ExpandableSection
-          icon={<WavesIcon sx={{ fontSize: 22 }} />}
+          icon={<WavesIcon />}
           label={
             <Typography
               variant="body2"
@@ -315,7 +249,7 @@ function WaterConditions({ place }: { place: Place }) {
         so it doesn't repeat the waves of the Tides row above it. */}
       {marineData && (
         <ExpandableSection
-          icon={<SailingOutlinedIcon sx={{ fontSize: 22 }} />}
+          icon={<SailingOutlinedIcon />}
           label={
             <Typography
               variant="body2"
@@ -479,19 +413,10 @@ export function PlaceOverviewTab({
   // Quick facts section already surfaces the same text.
   const descriptionRow =
     place.description && !isCity ? (
-      <Box
-        role="button"
-        tabIndex={0}
+      <ClickableRow
         onClick={onNavigateToInfo}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            onNavigateToInfo();
-          }
-        }}
         sx={{
-          display: "flex",
-          alignItems: "center",
+          width: "calc(100% + 32px)",
           gap: 1,
           cursor: "pointer",
           py: 1.5,
@@ -503,8 +428,8 @@ export function PlaceOverviewTab({
         <Typography variant="body2" sx={{ flex: 1, color: "text.primary" }}>
           {place.description}
         </Typography>
-        <ChevronRightIcon sx={{ fontSize: 20, color: "text.disabled", flexShrink: 0 }} />
-      </Box>
+        <ChevronRightIcon fontSize="small" sx={{ color: "text.disabled", flexShrink: 0 }} />
+      </ClickableRow>
     ) : null;
 
   const overviewFacts = !isCity
@@ -541,7 +466,7 @@ export function PlaceOverviewTab({
     <>
       {/* Weather (expandable). A cloud, not the sun of the Conditions row that groups it. */}
       <ExpandableSection
-        icon={<WbCloudyOutlinedIcon sx={{ fontSize: 22 }} />}
+        icon={<WbCloudyOutlinedIcon />}
         label={
           <Typography
             variant="body2"
@@ -558,7 +483,7 @@ export function PlaceOverviewTab({
 
       {/* Canonical air quality (expandable, lazy). */}
       <ExpandableSection
-        icon={<AirIcon sx={{ fontSize: 22 }} />}
+        icon={<AirIcon />}
         label={
           <Typography
             variant="body2"
@@ -580,7 +505,7 @@ export function PlaceOverviewTab({
 
       {/* Sunrise & sunset (expandable) */}
       <ExpandableSection
-        icon={<WbTwilightIcon sx={{ fontSize: 22 }} />}
+        icon={<WbTwilightIcon />}
         label={
           <Typography
             variant="body2"
@@ -660,7 +585,7 @@ export function PlaceOverviewTab({
                       onClick={() => setSavedExpanded(false)}
                       sx={{ flexShrink: 0 }}
                     >
-                      <ExpandLessIcon sx={{ fontSize: 20, color: "text.secondary" }} />
+                      <ExpandLessIcon fontSize="small" sx={{ color: "text.secondary" }} />
                     </IconButton>
                   )}
                 </Box>
@@ -689,7 +614,7 @@ export function PlaceOverviewTab({
                         count: savedInLists.length - 1,
                       })}
                 </Typography>
-                <ExpandMoreIcon sx={{ fontSize: 20, color: "text.secondary", flexShrink: 0 }} />
+                <ExpandMoreIcon fontSize="small" sx={{ color: "text.secondary", flexShrink: 0 }} />
               </ClickableRow>
             )}
           </>
@@ -711,11 +636,7 @@ export function PlaceOverviewTab({
         <Box sx={{ px: 0 }}>
           {/* Address */}
           {place.address?.trim() && (
-            <DetailRow
-              icon={<PlaceIcon sx={{ fontSize: 22 }} />}
-              copyValue={place.address}
-              copyLabel={t("copyAddress")}
-            >
+            <DetailRow icon={<PlaceIcon />} copyValue={place.address} copyLabel={t("copyAddress")}>
               <Typography variant="body2" sx={{ color: "text.primary" }}>
                 {place.address}
               </Typography>
@@ -724,7 +645,7 @@ export function PlaceOverviewTab({
 
           {/* Opening hours */}
           {isLoading && !place.openingHours ? (
-            <DetailRow icon={<AccessTimeIcon sx={{ fontSize: 22 }} />}>
+            <DetailRow icon={<AccessTimeIcon />}>
               <Skeleton variant="text" width="60%" />
             </DetailRow>
           ) : (
@@ -732,7 +653,7 @@ export function PlaceOverviewTab({
             (hours.isUnknown ? (
               place.openingHours || hours.text || hours.comment ? (
                 <ExpandableSection
-                  icon={<AccessTimeIcon sx={{ fontSize: 22 }} />}
+                  icon={<AccessTimeIcon />}
                   label={
                     <Typography variant="body2" sx={{ color: "text.secondary", fontWeight: 500 }}>
                       {ohText.state(hours)}
@@ -750,7 +671,7 @@ export function PlaceOverviewTab({
                   </Box>
                 </ExpandableSection>
               ) : (
-                <DetailRow icon={<AccessTimeIcon sx={{ fontSize: 22 }} />}>
+                <DetailRow icon={<AccessTimeIcon />}>
                   <Typography variant="body2" sx={{ color: "text.secondary" }}>
                     {ohText.state(hours)}
                   </Typography>
@@ -758,7 +679,7 @@ export function PlaceOverviewTab({
               )
             ) : hours.weekSchedule ? (
               <ExpandableSection
-                icon={<AccessTimeIcon sx={{ fontSize: 22 }} />}
+                icon={<AccessTimeIcon />}
                 label={
                   <>
                     <Typography
@@ -815,7 +736,7 @@ export function PlaceOverviewTab({
                 {hoursSourceContext}
               </ExpandableSection>
             ) : (
-              <DetailRow icon={<AccessTimeIcon sx={{ fontSize: 22 }} />}>
+              <DetailRow icon={<AccessTimeIcon />}>
                 <Typography
                   variant="body2"
                   component="span"
@@ -849,16 +770,12 @@ export function PlaceOverviewTab({
 
           {/* Phone */}
           {isLoading && !place.phone ? (
-            <DetailRow icon={<PhoneIcon sx={{ fontSize: 22 }} />}>
+            <DetailRow icon={<PhoneIcon />}>
               <Skeleton variant="text" width="45%" />
             </DetailRow>
           ) : (
             place.phone && (
-              <DetailRow
-                icon={<PhoneIcon sx={{ fontSize: 22 }} />}
-                copyValue={place.phone}
-                copyLabel={t("copyPhone")}
-              >
+              <DetailRow icon={<PhoneIcon />} copyValue={place.phone} copyLabel={t("copyPhone")}>
                 <Link
                   href={`tel:${place.phone}`}
                   variant="body2"
@@ -873,13 +790,13 @@ export function PlaceOverviewTab({
 
           {/* Website */}
           {isLoading && !place.website ? (
-            <DetailRow icon={<LanguageIcon sx={{ fontSize: 22 }} />}>
+            <DetailRow icon={<LanguageIcon />}>
               <Skeleton variant="text" width="55%" />
             </DetailRow>
           ) : (
             place.website && (
               <DetailRow
-                icon={<LanguageIcon sx={{ fontSize: 22 }} />}
+                icon={<LanguageIcon />}
                 copyValue={place.website}
                 copyLabel={t("copyWebsite")}
               >
@@ -906,7 +823,7 @@ export function PlaceOverviewTab({
           {/* Email */}
           {place.email && (
             <DetailRow
-              icon={<EmailOutlinedIcon sx={{ fontSize: 22 }} />}
+              icon={<EmailOutlinedIcon />}
               copyValue={place.email}
               copyLabel={t("copyEmail")}
             >
@@ -939,7 +856,7 @@ export function PlaceOverviewTab({
 
           {/* Wikipedia */}
           {place.wikipediaUrl && (
-            <DetailRow icon={<ArticleIcon sx={{ fontSize: 22 }} />}>
+            <DetailRow icon={<ArticleIcon />}>
               <Link
                 href={safeHref(place.wikipediaUrl)}
                 target="_blank"
@@ -967,7 +884,7 @@ export function PlaceOverviewTab({
             }}
           >
             <Box sx={{ color: BRAND, flexShrink: 0, display: "flex" }}>
-              <FlagOutlinedIcon sx={{ fontSize: 22 }} />
+              <FlagOutlinedIcon />
             </Box>
             {existingLabel ? (
               <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
@@ -1002,7 +919,7 @@ export function PlaceOverviewTab({
 
           {showGroupedConditions ? (
             <ExpandableSection
-              icon={<WbSunnyOutlinedIcon sx={{ fontSize: 22 }} />}
+              icon={<WbSunnyOutlinedIcon />}
               label={
                 <Typography component="span" variant="body2">
                   {t("conditions")}
@@ -1018,11 +935,7 @@ export function PlaceOverviewTab({
 
           {/* Location detail remains available below the visit and environment rows. */}
           <PlaceLocalTime lat={place.coordinates[1]} lng={place.coordinates[0]} />
-          <DetailRow
-            icon={<AppsIcon sx={{ fontSize: 22 }} />}
-            copyValue={plusCode}
-            copyLabel={t("copyPlusCode")}
-          >
+          <DetailRow icon={<AppsIcon />} copyValue={plusCode} copyLabel={t("copyPlusCode")}>
             <Link
               href={plusCodeUrl(plusCode)}
               target="_blank"
@@ -1045,27 +958,17 @@ export function PlaceOverviewTab({
         <DialogTitle>{tSaved(isEditingLabel ? "editLabel" : "addLabel")}</DialogTitle>
         <DialogContent>
           <Box sx={{ display: "flex", gap: 1, mb: 2, mt: 0.5 }}>
-            <Chip
-              icon={<HomeIcon sx={{ fontSize: 18 }} />}
+            <FilterChip
+              icon={<HomeIcon fontSize="small" />}
               label={tSaved("home")}
-              variant={existingLabel?.label === "home" ? "filled" : "outlined"}
+              selected={existingLabel?.label === "home"}
               onClick={() => toggleLabel("home")}
-              sx={
-                existingLabel?.label === "home"
-                  ? { bgcolor: BRAND, color: "#fff", "& .MuiChip-icon": { color: "#fff" } }
-                  : { borderColor: BRAND, color: BRAND, "& .MuiChip-icon": { color: BRAND } }
-              }
             />
-            <Chip
-              icon={<WorkIcon sx={{ fontSize: 18 }} />}
+            <FilterChip
+              icon={<WorkIcon fontSize="small" />}
               label={tSaved("work")}
-              variant={existingLabel?.label === "work" ? "filled" : "outlined"}
+              selected={existingLabel?.label === "work"}
               onClick={() => toggleLabel("work")}
-              sx={
-                existingLabel?.label === "work"
-                  ? { bgcolor: BRAND, color: "#fff", "& .MuiChip-icon": { color: "#fff" } }
-                  : { borderColor: BRAND, color: BRAND, "& .MuiChip-icon": { color: BRAND } }
-              }
             />
           </Box>
           <TextField

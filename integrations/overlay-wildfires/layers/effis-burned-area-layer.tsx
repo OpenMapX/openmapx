@@ -9,6 +9,7 @@ import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSour
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import type { WildfirePopupController } from "../popup-controller";
 import {
   buildEffisPopupModel,
@@ -42,6 +43,7 @@ export interface EffisBurnedAreaLayerProps {
 export function EffisBurnedAreaLayer({ active, popupController }: EffisBurnedAreaLayerProps) {
   const mapContext = useMap();
   const env = useEnv();
+  const { dateTime } = useDateTimeFormat();
   const locale = useLocale();
   const translate = useTranslations("wildfires") as WildfirePopupTranslate;
   const resolveContributors = useContributorResolver();
@@ -71,9 +73,9 @@ export function EffisBurnedAreaLayer({ active, popupController }: EffisBurnedAre
   const popupModel = useCallback(
     (properties: Record<string, unknown>) =>
       properties.kind === "satellite-burned-area"
-        ? buildEffisPopupModel(properties as unknown as EffisProperties, locale)
+        ? buildEffisPopupModel(properties as unknown as EffisProperties, locale, dateTime)
         : null,
-    [locale],
+    [locale, dateTime],
   );
 
   const aboveMinZoom = useViewportWildfireSource({

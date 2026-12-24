@@ -1,10 +1,9 @@
 "use client";
 
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import Box from "@mui/material/Box";
-import IconButton from "@mui/material/IconButton";
 import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
+import { PanelDetailHeader } from "../shared/PanelDetailHeader";
 
 export function DirectionsDetailHeader({
   originLabel,
@@ -18,21 +17,13 @@ export function DirectionsDetailHeader({
   onBack: () => void;
 }) {
   const t = useTranslations("directions");
-  const tc = useTranslations("common");
+
   const intermediateLabels = viaLabels.filter(Boolean);
   const via =
     intermediateLabels.length > 0 ? t("via", { stops: intermediateLabels.join(", ") }) : null;
 
   return (
-    <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, px: 1.5, pt: 2, pb: 1 }}>
-      <IconButton
-        size="small"
-        onClick={onBack}
-        aria-label={tc("back")}
-        sx={{ mt: 0.25, flexShrink: 0 }}
-      >
-        <ArrowBackIcon sx={{ fontSize: 20 }} />
-      </IconButton>
+    <PanelDetailHeader onBack={onBack}>
       <Box>
         <Typography variant="caption" sx={{ color: "text.secondary" }}>
           {t("from")}{" "}
@@ -56,6 +47,6 @@ export function DirectionsDetailHeader({
           </>
         )}
       </Box>
-    </Box>
+    </PanelDetailHeader>
   );
 }

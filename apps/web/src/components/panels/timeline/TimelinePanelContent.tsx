@@ -68,13 +68,10 @@ function RecoveryActions({ ownerId }: { ownerId: string }) {
       <Button
         onClick={() => void testMutation.mutateAsync().catch(() => undefined)}
         disabled={testMutation.isPending}
-        sx={{ minHeight: 44 }}
       >
         {testMutation.isPending ? t("testingConnection") : t("testConnection")}
       </Button>
-      <Button onClick={() => showSettings("timeline")} sx={{ minHeight: 44 }}>
-        {t("replaceConnection")}
-      </Button>
+      <Button onClick={() => showSettings("timeline")}>{t("replaceConnection")}</Button>
     </Stack>
   );
 }
@@ -130,12 +127,7 @@ function ConnectedTimeline({
           <Alert
             severity="error"
             action={
-              <Button
-                color="inherit"
-                size="small"
-                onClick={() => void dayQuery.refetch()}
-                sx={{ minHeight: 44, minWidth: 44 }}
-              >
+              <Button color="inherit" size="small" onClick={() => void dayQuery.refetch()}>
                 {tc("retry")}
               </Button>
             }
@@ -190,12 +182,7 @@ function AuthenticatedTimeline({ ownerId }: { ownerId: string }) {
       <Alert
         severity="error"
         action={
-          <Button
-            color="inherit"
-            size="small"
-            onClick={() => void connectionQuery.refetch()}
-            sx={{ minHeight: 44, minWidth: 44 }}
-          >
+          <Button color="inherit" size="small" onClick={() => void connectionQuery.refetch()}>
             {tc("retry")}
           </Button>
         }
@@ -217,7 +204,7 @@ function AuthenticatedTimeline({ ownerId }: { ownerId: string }) {
         >
           {t("onboardingReadOnly")}
         </Typography>
-        <Button variant="contained" onClick={() => showSettings("timeline")} sx={{ minHeight: 44 }}>
+        <Button variant="contained" onClick={() => showSettings("timeline")}>
           {t("openSettings")}
         </Button>
       </Box>

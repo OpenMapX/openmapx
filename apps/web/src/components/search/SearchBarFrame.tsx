@@ -4,7 +4,8 @@ import Box from "@mui/material/Box";
 import Paper from "@mui/material/Paper";
 import { useActiveSidePanel, useSidebarStore } from "@openmapx/core";
 import { type FocusEventHandler, type ReactNode, useState } from "react";
-import { SEARCH_BAR_INSET, SEARCH_BAR_TOP } from "@/lib/layout";
+import { RADIUS, transitionFor } from "@/integration-api/runtime/theme";
+import { SEARCH_BAR_HEIGHT, SEARCH_BAR_INSET, SEARCH_BAR_TOP } from "@/lib/layout";
 import { useMeasuredMapObstruction } from "@/lib/mapObstructions";
 
 interface SearchBarFrameProps {
@@ -43,6 +44,7 @@ export function SearchBarFrame({
   // framing against that would leave nothing to aim at. The street-level viewer
   // covers it just as completely, so the bar riding on it registers nothing.
   useMeasuredMapObstruction(obstructionId, "top", onMap && isMobile && !fullScreen ? barEl : null);
+  const roundEnd = `${SEARCH_BAR_HEIGHT / 2}px`;
   const raised = focused ? 4 : 2;
   return (
     <Box
@@ -76,9 +78,12 @@ export function SearchBarFrame({
           // instead of a shadow, which would float it above its own surface.
           outline: docked ? "1px solid var(--omx-border-light)" : "none",
           outlineOffset: -1,
-          borderRadius: !fullScreen && openBelow ? "24px 24px 16px 16px" : "24px",
+          borderRadius:
+            !fullScreen && openBelow
+              ? [roundEnd, roundEnd, RADIUS.surface, RADIUS.surface].join(" ")
+              : RADIUS.full,
           overflow: "hidden",
-          transition: "box-shadow 0.2s, border-radius 0.15s, background-color 0.15s",
+          transition: transitionFor(["box-shadow", "border-radius", "background-color"]),
           // Bar turns into a light grey pill while focused,
           // signalling the active state without changing
           // its size or position.

@@ -15,7 +15,6 @@ import ListItemText from "@mui/material/ListItemText";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Skeleton from "@mui/material/Skeleton";
-import Snackbar from "@mui/material/Snackbar";
 import { useTheme } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
@@ -40,10 +39,11 @@ import {
 import { findStylePoiAtPoint, getStylePoiLayerIds } from "@/components/map/mapStylePoiTarget";
 import { useSaveParking } from "@/components/panels/parking/useSaveParking";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
+import { BottomNotice } from "@/components/ui/BottomNotice";
 import Menu from "@/components/ui/Menu";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import { useMap } from "@/integration-api/map/MapContext";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { measureFrom, routeFromOrTo, shareLocationLink } from "@/lib/locationActions";
 import { useBackDismiss } from "@/lib/useBackDismiss";
 import { LocationCard, LocationCardAction } from "./locationCard";
@@ -105,7 +105,7 @@ export function MapClickFloatingCard() {
   );
 
   const feedbackToast = (
-    <Snackbar
+    <BottomNotice
       open={feedback !== null}
       autoHideDuration={3000}
       message={feedback ?? ""}
@@ -215,8 +215,8 @@ export function MapClickFloatingCard() {
                   onClick={handleCoordClick}
                   sx={{
                     color: BRAND,
+                    typography: "body2",
                     fontWeight: 500,
-                    fontSize: 13,
                     border: "none",
                     background: "none",
                     p: 0,
@@ -315,14 +315,14 @@ export function MapClickFloatingCard() {
           zIndex: { xs: 11, sm: 10 },
           width: { xs: "calc(100% - 32px)", sm: 320 },
           maxWidth: 320,
-          borderRadius: 2,
+          borderRadius: RADIUS.card,
           overflow: "visible",
         }}
       >
         <Box sx={{ px: 1.5, pt: 1.25, pb: 1.25 }}>
           {/* Header row: icon + name + close */}
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
-            <LocationOnIcon sx={{ color: "text.secondary", fontSize: 18, flexShrink: 0 }} />
+            <LocationOnIcon fontSize="small" sx={{ color: "text.secondary", flexShrink: 0 }} />
             <Box sx={{ flex: 1, minWidth: 0 }}>
               {title}
               {address}
@@ -333,7 +333,7 @@ export function MapClickFloatingCard() {
               aria-label={tc("close")}
               sx={{ mr: -0.5 }}
             >
-              <CloseIcon sx={{ fontSize: 16 }} />
+              <CloseIcon fontSize="inline" />
             </IconButton>
           </Box>
 
@@ -348,8 +348,8 @@ export function MapClickFloatingCard() {
               onClick={handleCoordClick}
               sx={{
                 color: BRAND,
+                typography: "caption",
                 fontWeight: 500,
-                fontSize: 12,
                 cursor: "pointer",
                 border: "none",
                 background: "none",
@@ -366,14 +366,13 @@ export function MapClickFloatingCard() {
               aria-label={tp("directions")}
               sx={{
                 bgcolor: BRAND,
-                color: "white",
+                color: "primary.contrastText",
                 width: 32,
                 height: 32,
-                borderRadius: "50%",
                 "&:hover": { bgcolor: "var(--omx-brand-hover)" },
               }}
             >
-              <DirectionsIcon sx={{ fontSize: 18 }} />
+              <DirectionsIcon fontSize="small" />
             </IconButton>
           </Box>
         </Box>

@@ -2,9 +2,10 @@
 
 import LocalTaxiIcon from "@mui/icons-material/LocalTaxi";
 import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
 import CircularProgress from "@mui/material/CircularProgress";
 import Typography from "@mui/material/Typography";
-import type { RideProviderInfo, RideQuote, RideQuoteRequest } from "@openmapx/core";
+import type { RideQuote, RideQuoteRequest } from "@openmapx/core";
 import {
   buildRideOpenUrl,
   formatDuration,
@@ -24,11 +25,12 @@ import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useMemo, useState } from "react";
 import { RideQuoteList } from "@/components/panels/directions/RideQuoteList";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
-import { ClickableRow } from "@/components/ui/ClickableRow";
 import { DateTimeField } from "@/components/ui/DateTimeField";
+import { FilterChip } from "@/components/ui/FilterChip";
 import { Stepper } from "@/components/ui/Stepper";
 import { useInterval } from "@/hooks/useTimers";
 import { BRAND } from "@/integration-api/runtime/theme";
+import { SectionLabel } from "../shared/SectionLabel";
 import {
   useAutoRefreshExpiredQuotes,
   useDocumentVisible,
@@ -65,60 +67,6 @@ function compareRanks(a: ReturnType<typeof quoteRank>, b: ReturnType<typeof quot
   const fareDifference = (a.amount ?? Infinity) - (b.amount ?? Infinity);
   if (fareDifference && !Number.isNaN(fareDifference)) return fareDifference;
   return a.eta === b.eta ? 0 : a.eta - b.eta;
-}
-
-function SectionLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <Typography
-      variant="caption"
-      sx={{
-        fontWeight: 600,
-        color: "text.secondary",
-        textTransform: "uppercase",
-        letterSpacing: 0.5,
-      }}
-    >
-      {children}
-    </Typography>
-  );
-}
-
-function ProviderChip({
-  provider,
-  selected,
-  onSelect,
-}: {
-  provider: RideProviderInfo;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <ClickableRow
-      aria-pressed={selected}
-      onClick={onSelect}
-      sx={{
-        width: "auto",
-        px: 1.5,
-        py: 0.5,
-        borderRadius: 99,
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        border: "1px solid",
-        borderColor: selected ? BRAND : "divider",
-        bgcolor: selected ? `${BRAND}18` : "background.paper",
-        "&:hover": { borderColor: BRAND },
-        transition: "border-color 0.15s",
-      }}
-    >
-      <Typography
-        variant="caption"
-        sx={{ color: selected ? BRAND : "text.primary", fontWeight: 500 }}
-      >
-        {provider.name}
-      </Typography>
-    </ClickableRow>
-  );
 }
 
 /**
@@ -334,11 +282,11 @@ export function RidePanel({ route }: { route?: RideQuoteRequest["route"] }) {
           <SectionLabel>{t("rideProvider")}</SectionLabel>
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
             {chipProviders.map((p) => (
-              <ProviderChip
+              <FilterChip
                 key={p.id}
-                provider={p}
+                label={p.name}
                 selected={p.id === selected?.id}
-                onSelect={() => {
+                onClick={() => {
                   touch();
                   setProvider(p.id);
                 }}
@@ -422,60 +370,29 @@ export function RidePanel({ route }: { route?: RideQuoteRequest["route"] }) {
               )}
             </>
           ) : (
-            <Box
-              component="button"
-              type="button"
+            <Button
+              variant="contained"
+              fullWidth
               onClick={() => openProvider(detailProvider.id)}
-              sx={{
-                mt: 0.5,
-                width: "100%",
-                border: "none",
-                borderRadius: "10px",
-                py: 1.25,
-                bgcolor: BRAND,
-                color: "#fff",
-                fontSize: "0.9rem",
-                fontWeight: 600,
-                fontFamily: "inherit",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 1,
-                transition: "opacity 0.15s",
-                "&:hover": { opacity: 0.9 },
-              }}
+              startIcon={<LocalTaxiIcon />}
             >
-              <LocalTaxiIcon sx={{ fontSize: 18 }} />
               {t("rideOpenIn", { provider: detailProvider.name })}
-            </Box>
+            </Button>
           )}
         </>
       )}
 
       {expiresAt !== null &&
         (expired ? (
-          <Box
-            component="button"
-            type="button"
+          <Button
+            sx={{ alignSelf: "flex-start" }}
             onClick={() => {
               touch();
               void refetch();
             }}
-            sx={{
-              alignSelf: "flex-start",
-              border: 0,
-              bgcolor: "transparent",
-              color: BRAND,
-              cursor: "pointer",
-              fontFamily: "inherit",
-              fontSize: "0.8rem",
-              fontWeight: 600,
-              px: 0,
-            }}
           >
             {t("rideRefreshQuotes")}
-          </Box>
+          </Button>
         ) : (
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
             {t("rideQuoteExpiresIn", { seconds: secondsLeft ?? 0 })}

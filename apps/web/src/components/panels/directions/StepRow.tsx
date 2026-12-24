@@ -55,7 +55,7 @@ export function StepRow({
         }}
       >
         <Box sx={{ flexShrink: 0, display: "flex", color: "text.primary" }}>
-          <ManeuverIcon aria-hidden sx={{ fontSize: 22 }} />
+          <ManeuverIcon aria-hidden />
         </Box>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           {sign && <ExitSignStrip sign={sign} country={country} size="compact" />}

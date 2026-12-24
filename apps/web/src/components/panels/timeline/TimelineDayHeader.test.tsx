@@ -1,3 +1,4 @@
+import { useSettingsStore } from "@openmapx/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, userEvent } from "@/test";
 
@@ -105,4 +106,23 @@ describe("TimelineDayHeader", () => {
     await user.click(today);
     expect(onDateChange).toHaveBeenCalledWith("2026-03-29");
   });
+});
+
+it("formats the selected calendar day without changing it in a different zone", () => {
+  const previous = useSettingsStore.getState().dateFormat;
+  try {
+    useSettingsStore.setState({ dateFormat: "dmy" });
+    render(
+      <TimelineDayHeader
+        date="2026-03-29"
+        today="2026-03-29"
+        timeZone="Pacific/Kiritimati"
+        browserTimeZone="UTC"
+        onDateChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("heading")).toHaveTextContent("29.03.2026");
+  } finally {
+    useSettingsStore.setState({ dateFormat: previous });
+  }
 });
