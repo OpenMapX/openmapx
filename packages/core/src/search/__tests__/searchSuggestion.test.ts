@@ -1,6 +1,7 @@
 import { assert, describe, expect, it } from "vitest";
 import type { AutocompleteResult } from "../../types/geocoding";
 import {
+  CONFIDENT_TEXT_SCORE,
   compareSearchSuggestions,
   editDistance,
   isUppercaseAcronymIntent,
@@ -341,6 +342,29 @@ describe("search suggestion primitives", () => {
     // The name, then where it is.
     expect(textMatchScore(row("10115", "10115, Berlin, Germany"), "10115 berlin")).toBe(1);
     expect(textMatchScore(row("Einstein", "Unter den Linden, Berlin"), "einstein linden")).toBe(1);
+  });
+
+  it("allows a slip in a name followed by where it is", () => {
+    const address = {
+      id: "osm:node/1",
+      label: "Schwedter Straße 26",
+      sublabel: "Schwedter Straße 26, Prenzlauer Berg, 10119 Berlin, Deutschland",
+      type: "address",
+    } as const;
+    const score = (query: string) => textMatchScore(address, query);
+    expect(score("schwedtre straße 26 berlin")).toBe(CONFIDENT_TEXT_SCORE);
+    expect(score("schwedtre straße 26 10119 berlin")).toBe(CONFIDENT_TEXT_SCORE);
+    // Another town, or only the start of this one, is not where it is.
+    expect(score("schwedtre straße 26 potsdam")).toBeLessThan(CONFIDENT_TEXT_SCORE);
+    expect(score("schwedtre straße 26 ber")).toBeLessThan(CONFIDENT_TEXT_SCORE);
+    // A house number has to be the one typed.
+    const main = { ...address, label: "Main Street 1234", sublabel: "Springfield" };
+    expect(textMatchScore(main, "main stret 1234 springfield")).toBe(CONFIDENT_TEXT_SCORE);
+    expect(textMatchScore(main, "main street 1235 springfield")).toBeLessThan(CONFIDENT_TEXT_SCORE);
+    expect(textMatchScore(main, "main street 1235")).toBeLessThan(CONFIDENT_TEXT_SCORE);
+    // Only the whole name, first: "schwedtre berlin" could be anywhere along it.
+    expect(score("schwedtre berlin")).toBeLessThan(CONFIDENT_TEXT_SCORE);
+    expect(score("berlin schwedtre straße 26")).toBeLessThan(CONFIDENT_TEXT_SCORE);
   });
 
   it("allows one slip in a longer word but not in a short one", () => {
