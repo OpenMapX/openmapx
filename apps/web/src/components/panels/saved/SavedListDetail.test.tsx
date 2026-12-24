@@ -230,6 +230,7 @@ it("ends a note edit with Escape without passing the key on to the panel", () =>
   const passedOn = fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Escape" });
   expect(passedOn).toBe(false);
   expect(screen.queryByPlaceholderText("Note")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add note" })).toHaveFocus();
 });
 
 describe("saved note editor ownership", () => {

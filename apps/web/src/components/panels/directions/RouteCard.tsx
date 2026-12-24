@@ -41,7 +41,7 @@ import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import { RouteTrafficStatus } from "./RouteTrafficStatus";
 import { type RouteArrivalContext, resolveRouteArrival } from "./routeArrival";
 import {
-  isInteractiveCardTarget,
+  onRouteCardClick,
   RouteCardActions,
   RouteCardRadio,
   RouteStartError,
@@ -306,9 +306,7 @@ export function RouteCard({
     // which is the keyboard path.
     // biome-ignore lint/plugin/noClickableLayoutElement: pointer shortcut for the selection control
     <Box
-      onClick={(event) => {
-        if (!isInteractiveCardTarget(event.target)) onSelect();
-      }}
+      onClick={onRouteCardClick(onSelect)}
       sx={{ ...routeCardFrameSx(active), display: "flex", gap: 1.5 }}
     >
       <Box

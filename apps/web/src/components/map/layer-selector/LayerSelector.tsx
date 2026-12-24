@@ -37,6 +37,7 @@ export function LayerSelector() {
   const [anchorEl, setAnchorEl] = useState<LayerPopoverAnchor | null>(null);
   const [desktopExpanded, setDesktopExpanded] = useState(false);
   const desktopAnchorRef = useRef<HTMLDivElement | null>(null);
+  const openButtonRef = useRef<HTMLButtonElement | null>(null);
   const popoverActionRef = useRef<PopoverActions | null>(null);
   const closeTimer = useManagedTimeout();
   const activeSidebarId = useSidebarStore((s) => s.activeSidebarId);
@@ -204,6 +205,7 @@ export function LayerSelector() {
                 }}
               >
                 <ButtonBase
+                  ref={openButtonRef}
                   onMouseEnter={openDesktopSelector}
                   onMouseLeave={scheduleDesktopClose}
                   onFocus={openDesktopSelector}
@@ -286,7 +288,12 @@ export function LayerSelector() {
         open={open}
         anchorEl={open ? desktopPopoverAnchor : null}
         action={popoverActionRef}
-        onClose={handleClose}
+        onClose={(_event, reason) => {
+          handleClose();
+          // Only the keyboard is led back: focusing the button after a click
+          // would leave its focus ring behind.
+          if (reason === "escapeKeyDown") openButtonRef.current?.focus();
+        }}
         disableScrollLock
         // Focus moves in, so Escape closes this panel and not the one beside it,
         // but stays free to return to the map.

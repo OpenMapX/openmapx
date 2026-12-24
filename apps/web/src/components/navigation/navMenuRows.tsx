@@ -59,7 +59,14 @@ export function ToggleRow({
         <ListItemIcon sx={ICON_SX}>{icon}</ListItemIcon>
         <ListItemText primary={label} />
         {/* Decorative: the row is the control. */}
-        <Switch edge="end" checked={checked} tabIndex={-1} disableRipple aria-hidden />
+        <Switch
+          edge="end"
+          checked={checked}
+          tabIndex={-1}
+          disableRipple
+          aria-hidden
+          sx={{ pointerEvents: "none" }}
+        />
       </ListItemButton>
     </ListItem>
   );

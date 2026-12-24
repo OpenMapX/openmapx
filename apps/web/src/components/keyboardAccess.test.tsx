@@ -66,7 +66,15 @@ describe("ClickableRow", () => {
 });
 
 describe("keyboard-only flows", () => {
-  function Stops({ onAdd, onReverse }: { onAdd: () => void; onReverse: () => void }) {
+  function Stops({
+    onAdd,
+    onReverse,
+    inputValues = ["Berlin", "Munich"],
+  }: {
+    onAdd: () => void;
+    onReverse: () => void;
+    inputValues?: string[];
+  }) {
     const t = useTranslations("directions");
     const waypoints: Waypoint[] = [
       { id: "a", coords: [13.4, 52.5], label: "Berlin", type: "origin" },
@@ -75,7 +83,7 @@ describe("keyboard-only flows", () => {
     return (
       <WaypointList
         waypoints={waypoints}
-        inputValues={["Berlin", "Munich"]}
+        inputValues={inputValues}
         onInputChange={() => {}}
         onFocus={() => {}}
         onBlur={() => {}}
@@ -116,6 +124,12 @@ describe("keyboard-only flows", () => {
     await user.keyboard(" ");
     // jsdom lays nothing out, so which place it reports is not meaningful here.
     expect(await screen.findByText(/^Munich, position \d of 2$/)).toBeInTheDocument();
+  });
+
+  it("names an empty stop by its place in the route", () => {
+    render(withIntl(<Stops onAdd={() => {}} onReverse={() => {}} inputValues={["", ""]} />));
+    expect(screen.getByRole("button", { name: "Move Origin" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move Destination" })).toBeInTheDocument();
   });
 
   it("opens a saved list from the keyboard, with its options next in the tab order", async () => {

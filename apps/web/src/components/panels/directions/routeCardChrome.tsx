@@ -126,6 +126,20 @@ export function isInteractiveCardTarget(target: EventTarget | null): boolean {
   );
 }
 
+/**
+ * Click handler for a route card, the larger pointer target for its own
+ * control. A click on a control inside belongs to that control. The card's own
+ * clicks end here: a collapsed phone sheet would take them for a tap on its
+ * background and open up again.
+ */
+export function onRouteCardClick(onSelect: () => void) {
+  return (event: MouseEvent) => {
+    if (isInteractiveCardTarget(event.target)) return;
+    event.stopPropagation();
+    onSelect();
+  };
+}
+
 function RouteActionButtons({
   onDetails,
   onStart,

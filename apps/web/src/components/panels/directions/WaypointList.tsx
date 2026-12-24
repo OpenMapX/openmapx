@@ -91,8 +91,11 @@ export function WaypointList({
     }
   };
 
-  const stopName = (index: number) =>
-    inputValues[index] || waypointPlaceholder(t, index, waypoints.length);
+  const stopName = (index: number) => {
+    if (inputValues[index]) return inputValues[index];
+    if (index === 0) return t("origin");
+    return index === waypoints.length - 1 ? t("destination") : t("stopNumber", { number: index });
+  };
   /** The dragged stop and the place it would take, or already has. */
   const announcePosition = (active: Active, over: Over | null = null) => {
     const from = waypoints.findIndex((w) => w.id === active.id);

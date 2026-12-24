@@ -1152,6 +1152,7 @@
     "removeStop": "Remove stop",
     "moveStop": "Move {stop}",
     "moveStopInstructions": "Press Space to pick up a stop, move it with the arrow keys and press Space again to drop it. Escape cancels.",
+    "stopNumber": "Stop {number}",
     "stopPosition": "{stop}, position {position} of {total}",
     "optimizeStopOrder": "Optimize stop order",
     "optimizing": "Optimizing...",

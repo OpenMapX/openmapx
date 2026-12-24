@@ -1,3 +1,4 @@
+import Box from "@mui/material/Box";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import {
   cleanup,
@@ -420,6 +421,22 @@ it("lets the keyboard reach and choose another connection", async () => {
   await user.keyboard("{ArrowDown}");
   expect(screen.getByRole("radio", { name: /4200s/ })).toHaveFocus();
   expect(onSelect).toHaveBeenCalledTimes(1);
+});
+
+it("keeps its own click from reopening the phone sheet it collapses", () => {
+  const onBackgroundTap = vi.fn();
+  const view = render(
+    <Box onClick={onBackgroundTap}>
+      <TransitItineraryCard
+        itinerary={SAMPLE_TRANSIT_ITINERARY}
+        active={false}
+        onSelect={() => {}}
+        onDetails={() => {}}
+      />
+    </Box>,
+  );
+  fireEvent.click(view.getByText("164s"));
+  expect(onBackgroundTap).not.toHaveBeenCalled();
 });
 
 it("offers no choice where the connection is the only one", () => {

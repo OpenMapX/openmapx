@@ -44,7 +44,7 @@ import {
 } from "@/lib/transitTime";
 import { formatCo2Emission } from "../../../lib/formatCo2";
 import {
-  isInteractiveCardTarget,
+  onRouteCardClick,
   RouteCardActions,
   RouteCardRadio,
   RouteStartError,
@@ -388,9 +388,7 @@ export function TransitItineraryCard({
     // The whole card is a pointer target for its radio, which is the keyboard path.
     // biome-ignore lint/plugin/noClickableLayoutElement: pointer shortcut for the selection control
     <Box
-      onClick={(event) => {
-        if (!isInteractiveCardTarget(event.target)) onSelect?.();
-      }}
+      onClick={onSelect && onRouteCardClick(onSelect)}
       sx={{
         ...routeCardFrameSx(active),
         ...(!onSelect && { cursor: "default" }),

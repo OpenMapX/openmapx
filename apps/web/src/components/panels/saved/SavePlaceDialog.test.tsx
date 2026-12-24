@@ -190,6 +190,9 @@ it("leaves the new list's name with Escape and keeps the dialog open", async () 
   await userEvent.type(name, "Trip{Escape}");
   expect(name).not.toBeInTheDocument();
   expect(onClose).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "saved.createNewList" })).toHaveFocus(),
+  );
 });
 
 describe("saved-place membership intent", () => {

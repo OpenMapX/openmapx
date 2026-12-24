@@ -39,6 +39,7 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
   const [newName, setNewName] = useState("");
   const [writeError, setWriteError] = useState<SavedWriteError | null>(null);
   const createInputRef = useRef<HTMLInputElement>(null);
+  const createButtonRef = useRef<HTMLButtonElement>(null);
   const focusTimer = useManagedTimeout();
 
   const { checkedLists, setMembership, handleToggle } = usePlaceListMembership(
@@ -79,6 +80,7 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
       // Leaves the name field only; the dialog stays open.
       e.stopPropagation();
       setCreating(false);
+      focusTimer.schedule(() => createButtonRef.current?.focus(), 50);
     }
   };
 
@@ -149,6 +151,7 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
               />
             ) : (
               <Button
+                ref={createButtonRef}
                 fullWidth
                 startIcon={<AddIcon />}
                 onClick={handleCreateStart}
