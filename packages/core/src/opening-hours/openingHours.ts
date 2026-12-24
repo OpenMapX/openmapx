@@ -120,18 +120,9 @@ interface Schedule {
 // A parsed schedule holds about 30 KB.
 const schedules = new LRUCache<string, Schedule>({ max: 500 });
 
-/** Rules that follow the sun are the only ones that read a place's coordinates. */
-const SUN_EVENT = /sunrise|sunset|dawn|dusk/i;
-
 function scheduleFor(raw: string, location: LocationContext | undefined): Schedule {
   const timeZone = timeZoneOf(location);
-  const key = JSON.stringify([
-    raw,
-    timeZone,
-    location?.countryCode,
-    location?.state,
-    ...(location && SUN_EVENT.test(raw) ? [location.lat, location.lon] : []),
-  ]);
+  const key = JSON.stringify([raw, timeZone, location?.countryCode, location?.state]);
   let schedule = schedules.get(key);
   if (!schedule) {
     let hours: opening_hours | undefined;
