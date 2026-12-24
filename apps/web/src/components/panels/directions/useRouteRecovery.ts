@@ -1,5 +1,10 @@
 import type { TravelMode } from "@openmapx/core";
-import { useDirectionsStore, useSettingsStore } from "@openmapx/core";
+import {
+  useCapabilities,
+  useDirectionsStore,
+  useSettingsStore,
+  useTransitPlanningCapabilities,
+} from "@openmapx/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -134,6 +139,8 @@ export function useRouteRecovery({
       setRoutingProvider: s.setRoutingProvider,
     })),
   );
+  const { offers } = useCapabilities();
+  const { data: planners } = useTransitPlanningCapabilities(mode === "transit");
   const stopWindows = waypoints.some((wp) => wp.schedule !== undefined);
   const options = routeRecoveryOptions({
     mode,
@@ -145,6 +152,7 @@ export function useRouteRecovery({
     engines,
   });
   return {
+    offered: mode === "transit" ? planners?.providers.length !== 0 : offers("routing"),
     onEditOrigin: () => focusWaypoint(0),
     onEditDestination: () => focusWaypoint(waypoints.length - 1),
     modes: options.modes,
