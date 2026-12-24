@@ -1649,6 +1649,7 @@
     "minAge": "Mindestalter {age}",
     "source": "Quelle",
     "dataSources": "Datenquellen",
+    "reviewPhoto": "Foto zur Bewertung",
     "removeReviewPhoto": "Foto entfernen",
     "directionsTo": "Route zu {name}",
     "call": "Anrufen",

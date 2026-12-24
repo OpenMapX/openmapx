@@ -12,9 +12,9 @@ import {
   type OsmNthValue,
   type OsmWeekday,
 } from "@openmapx/core";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { NumberField } from "@/components/ui/NumberField";
-import { isYear, VALID_NTH_VALUES, WEEKDAY_LABEL_KEY, wholeNumber } from "./helpers";
+import { isYear, monthLabel, VALID_NTH_VALUES, WEEKDAY_LABEL_KEY, wholeNumber } from "./helpers";
 
 interface DateEndpointEditorProps {
   endpoint: OsmDateEndpoint;
@@ -30,6 +30,7 @@ export function DateEndpointEditor({
   onChange,
 }: DateEndpointEditorProps) {
   const t = useTranslations("osmContributions");
+  const locale = useLocale();
 
   return (
     <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
@@ -80,7 +81,7 @@ export function DateEndpointEditor({
         >
           {OSM_MONTHS.map((m) => (
             <MenuItem key={m} value={m}>
-              {m}
+              {monthLabel(m, locale)}
             </MenuItem>
           ))}
         </TextField>

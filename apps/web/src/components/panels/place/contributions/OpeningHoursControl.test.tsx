@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { useReducer } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { OsmContributionForm } from "./OsmContributionForm";
+import { monthLabel } from "./opening-hours/helpers";
 import {
   initialOsmContributionState,
   osmContributionReducer,
@@ -179,6 +180,14 @@ describe("OpeningHoursControl", () => {
     expect(
       screen.getByRole("combobox", { name: /^osmContributions.ohStartTime/ }),
     ).toHaveTextContent("osmContributions.ohPointTypeSolar");
+  });
+
+  it("shows months in the reader's language", () => {
+    expect(["Mar", "May", "Oct"].map((month) => monthLabel(month as "Mar", "de"))).toEqual([
+      "Mär",
+      "Mai",
+      "Okt",
+    ]);
   });
 
   it.each(["Mo-Fr 09:00-17:00", "Fr 18:00-02:00"])("offers no next day (+24h) for %s", (value) => {

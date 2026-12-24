@@ -9,10 +9,10 @@ import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { OSM_MONTHS, type OsmMonth, type OsmMonthdayRange } from "@openmapx/core";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { NumberField } from "@/components/ui/NumberField";
 import { DateEndpointEditor } from "./DateEndpointEditor";
-import { isYear } from "./helpers";
+import { isYear, monthLabel } from "./helpers";
 
 interface MonthdayRangeEditorProps {
   range: OsmMonthdayRange;
@@ -28,6 +28,7 @@ export function MonthdayRangeEditor({
   onRemove,
 }: MonthdayRangeEditorProps) {
   const t = useTranslations("osmContributions");
+  const locale = useLocale();
 
   if (range.kind === "months") {
     return (
@@ -59,7 +60,7 @@ export function MonthdayRangeEditor({
           >
             {OSM_MONTHS.map((m) => (
               <MenuItem key={m} value={m}>
-                {m}
+                {monthLabel(m, locale)}
               </MenuItem>
             ))}
           </TextField>
@@ -79,7 +80,7 @@ export function MonthdayRangeEditor({
             <MenuItem value="">{t("ohWeekdayNone")}</MenuItem>
             {OSM_MONTHS.map((m) => (
               <MenuItem key={m} value={m}>
-                {m}
+                {monthLabel(m, locale)}
               </MenuItem>
             ))}
           </TextField>

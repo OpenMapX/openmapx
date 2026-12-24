@@ -120,7 +120,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [addFailed, setAddFailed] = useState(false);
   const [scrollRequest, setScrollRequest] = useState(0);
-  const selectedRowRef = useRef<HTMLDivElement | null>(null);
+  const selectedRowRef = useRef<HTMLLIElement | null>(null);
 
   const intent = chainOpen && route.geometry.length >= 2 ? plannedStopIntent(brandQuery) : null;
   const suggestion = intent && ROUTE_SEARCH_CATEGORIES.find((c) => c.key === intent.category);

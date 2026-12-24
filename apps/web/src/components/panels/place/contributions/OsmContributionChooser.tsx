@@ -83,6 +83,7 @@ export function OsmContributionChooser({ context, selected, onToggleField, onOpe
               <ListItemButton
                 disabled={!field.enabled}
                 selected={selected.includes(field.field)}
+                aria-pressed={selected.includes(field.field)}
                 onClick={() => onToggleField(field.field)}
                 sx={{ minHeight: 44, borderRadius: RADIUS.field }}
               >

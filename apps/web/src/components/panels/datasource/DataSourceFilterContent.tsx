@@ -31,7 +31,7 @@ import {
 } from "@openmapx/core";
 import { isI18nToken } from "@openmapx/integration-framework/strings";
 import { useTranslations } from "next-intl";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import { useDataSourceI18nResolver } from "@/components/panels/place/useDataSourceI18nResolver";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { FilterChip } from "@/components/ui/FilterChip";
@@ -322,6 +322,9 @@ export function DataSourceFilterContent() {
                 value={activeSortKey ?? ""}
                 displayEmpty
                 inputProps={{ "aria-label": ts("sortShownResults") }}
+                MenuProps={{
+                  slotProps: { list: { "aria-label": ts("sortShownResults") } },
+                }}
                 onChange={(e) => setActiveSortKey(e.target.value || null)}
                 // The same quiet look as the sort control of the category results.
                 variant="standard"
@@ -643,11 +646,17 @@ function OperatorSection({
   onChangeOperators: (operators: string[]) => void;
 }) {
   const t = useTranslations("dataSources");
+  const id = useId();
   return (
     <Box sx={{ mb: 2 }}>
+      {/* The field and its suggestions take their name from this element. */}
       <Typography
+        component="label"
+        id={`${id}-label`}
+        htmlFor={id}
         variant="body2"
         sx={{
+          display: "block",
           fontWeight: 600,
           mb: 1,
         }}
@@ -655,6 +664,7 @@ function OperatorSection({
         {t("operator")}
       </Typography>
       <Autocomplete
+        id={id}
         multiple
         size="small"
         options={operatorOptions}
@@ -668,10 +678,6 @@ function OperatorSection({
             placeholder={selectedOperators.length === 0 ? t("searchOperators") : ""}
             variant="outlined"
             size="small"
-            slotProps={{
-              ...params.slotProps,
-              htmlInput: { ...params.slotProps.htmlInput, "aria-label": t("operator") },
-            }}
           />
         )}
         renderValue={(value: string[], getItemProps: AutocompleteRenderValueGetItemProps<true>) =>
