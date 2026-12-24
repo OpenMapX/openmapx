@@ -89,7 +89,8 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
                 fontSize: "0.8125rem",
                 lineHeight: 1.45,
                 fontWeight: 600,
-                overflowWrap: "anywhere",
+                // Unlike "anywhere", this keeps a button in a row as wide as its words.
+                overflowWrap: "break-word",
                 "&:not(.MuiButton-fullWidth)": { width: "fit-content" },
                 "&.MuiButton-text": { paddingInline: 7 },
                 "&.MuiButton-colorWarning:not(.MuiButton-contained, .Mui-disabled)": {

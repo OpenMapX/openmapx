@@ -4,6 +4,8 @@ import { aggregateCacheNamespaces, resolveCachePattern } from "./cache-namespace
 describe("resolveCachePattern", () => {
   it.each([
     ["geocoding", "int:geocoding:*"],
+    ["int:geocoding", "int:geocoding:*"],
+    ["cache:winter-sports", "cache:winter-sports:*"],
     ["all", "int:all:*"],
     ["", "int::*"],
     ["int:geocoding:*", "int:geocoding:*"],
@@ -14,22 +16,27 @@ describe("resolveCachePattern", () => {
 });
 
 describe("aggregateCacheNamespaces", () => {
-  it("groups by the final key segment and sorts by count then name", () => {
+  it("groups by whose data it is and sorts by count then name", () => {
     expect(
       aggregateCacheNamespaces([
         "int:transit:journeys:a",
         "int:geocoding:forward:a",
         "int:transit:journeys:b",
         "int:geocoding:reverse:a",
+        // Revisions and queries put separators anywhere in a key.
+        'int:weather:c85e0e61:current:52.50,13.40:metric:["dwd"]',
+        "cache:winter-sports:features-v2:47,11,47.1,11.1c85e0e61:",
+        "cache:winter-sports:features-v2:52.5,13.4,52.6,13.5c85e0e61:",
         "int:geocoding:forward:b",
         "standalone",
         "int::value",
       ]),
     ).toEqual([
-      { namespace: "int:geocoding:forward", count: 2 },
-      { namespace: "int:transit:journeys", count: 2 },
+      { namespace: "int:geocoding", count: 3 },
+      { namespace: "cache:winter-sports", count: 2 },
+      { namespace: "int:transit", count: 2 },
       { namespace: "int:", count: 1 },
-      { namespace: "int:geocoding:reverse", count: 1 },
+      { namespace: "int:weather", count: 1 },
       { namespace: "standalone", count: 1 },
     ]);
   });
