@@ -188,7 +188,10 @@ vi.mock("../../services/integration-credential-status", async (original) => {
   return {
     ...(await original<typeof import("../../services/integration-credential-status")>()),
     inspectIntegrationCredentialView: view,
-    computeCredentialStatus: async () => (await view()).credentials,
+    listIntegrationCredentials: async (integrations: Array<{ id: string }>) => {
+      const { credentials } = await view();
+      return new Map(integrations.map(({ id }) => [id, { credentials, storedSecrets: 0 }]));
+    },
     latestIntegrationApplication: async () => null,
   };
 });
@@ -220,7 +223,6 @@ vi.mock("../../services/health-history.js", () => ({
 // Secrets
 const mockIsSecretsConfigured = vi.fn().mockReturnValue(true);
 const mockListAllSecrets = vi.fn().mockResolvedValue([]);
-const mockListSecrets = vi.fn().mockResolvedValue([]);
 
 // Which integration keys an extension setting manages; none unless a test says so.
 const managedKeys = new Map<string, { extensionId: string; key: string }>();
@@ -240,7 +242,6 @@ vi.mock("../../services/secrets.js", () => ({
   isSecretsConfigured: (...args: unknown[]) => mockIsSecretsConfigured(...args),
   secretsKeyProblem: () => (mockIsSecretsConfigured() ? null : "Synthetic secrets key reason"),
   listAllSecrets: (...args: unknown[]) => mockListAllSecrets(...args),
-  listSecrets: (...args: unknown[]) => mockListSecrets(...args),
 }));
 
 // Docker compose

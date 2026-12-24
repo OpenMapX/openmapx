@@ -391,6 +391,88 @@ describe("getGatedIntegrationIds", () => {
   });
 });
 
+describe("reusing a derived policy", () => {
+  const grey = { sourceId: "grey", commercialUse: "unknown" };
+  const denied = { sourceId: "denied", commercialUse: "no" };
+
+  it("closes a source whose approval is withdrawn", async () => {
+    getAllIntegrationsMock.mockReturnValue([{ id: "a", manifest: { dataSources: [grey] } }]);
+    vi.stubEnv("DATA_USE_ALLOW_GREY_AREA", "true");
+    vi.stubEnv("DATA_USE_APPROVED_SOURCES", providerSettingsPreview({}).choices[0]?.code);
+    expect(await getGatedSourceIds()).toEqual(new Set());
+    vi.stubEnv("DATA_USE_APPROVED_SOURCES", "");
+    await refreshDataUsePolicy();
+    expect(await getGatedSourceIds()).toEqual(new Set(["grey"]));
+  });
+
+  it("keeps the derived sets while a refresh reads the same settings and registry", async () => {
+    getAllIntegrationsMock.mockReturnValue([{ id: "a", manifest: { dataSources: [grey] } }]);
+    const first = await getGatedSourceIds();
+    dbRowsMock.mockClear();
+    dbRowsMock.mockReturnValue([{ key: "dataUse.allowGreyArea", value: false }]);
+    await refreshDataUsePolicy();
+    expect(dbRowsMock).toHaveBeenCalled();
+    expect(await getGatedSourceIds()).toBe(first);
+  });
+
+  it.each([
+    [
+      "a stored setting",
+      () => dbRowsMock.mockReturnValue([{ key: "dataUse.allowGreyArea", value: true }]),
+      [],
+    ],
+    ["an environment pin", () => vi.stubEnv("DATA_USE_ALLOW_GREY_AREA", "true"), []],
+    [
+      "a published source list",
+      (owner: FakeIntegration) => (owner.manifest.dataSources = [grey, denied]),
+      ["grey", "denied"],
+    ],
+    [
+      "a replaced manifest",
+      (owner: FakeIntegration) => (owner.manifest = { dataSources: [denied] }),
+      ["denied"],
+    ],
+    [
+      "a new integration",
+      (owner: FakeIntegration) =>
+        getAllIntegrationsMock.mockReturnValue([
+          owner,
+          { id: "b", manifest: { dataSources: [denied] } },
+        ]),
+      ["grey", "denied"],
+    ],
+    ["a removed integration", () => getAllIntegrationsMock.mockReturnValue([]), []],
+  ])("derives the sets again after %s", async (_change, apply, expected) => {
+    const owner: FakeIntegration = { id: "a", manifest: { dataSources: [grey] } };
+    getAllIntegrationsMock.mockReturnValue([owner]);
+    vi.stubEnv("DATA_USE_APPROVED_SOURCES", providerSettingsPreview({}).choices[0]?.code);
+    expect(await getGatedSourceIds()).toEqual(new Set(["grey"]));
+    apply(owner);
+    await refreshDataUsePolicy();
+    expect(await getGatedSourceIds()).toEqual(new Set(expected));
+  });
+
+  it("closes a reused policy when the registry is no longer current", async () => {
+    const { bindProviderAccess } = await import("../data-use-policy.js");
+    const { providerPolicyReady } = await import("../provider-access.js");
+    let registryCurrent = true;
+    const dispose = bindProviderAccess(async () => registryCurrent);
+    try {
+      await refreshDataUsePolicy();
+      await refreshDataUsePolicy();
+      expect(providerPolicyReady()).toBe(true);
+      registryCurrent = false;
+      await refreshDataUsePolicy();
+      expect(providerPolicyReady()).toBe(false);
+      registryCurrent = true;
+      await refreshDataUsePolicy();
+      expect(providerPolicyReady()).toBe(true);
+    } finally {
+      dispose();
+    }
+  });
+});
+
 describe("synchronous gated getters (preSerialization hook path)", () => {
   beforeEach(() => {
     getAllIntegrationsMock.mockReturnValue([
@@ -501,6 +583,16 @@ describe("filterGatedSources", () => {
       features: [{ type: "Feature", properties: { source: "ocm" } }],
     };
     expect(filterGatedSources(v, gated)).toBe(v);
+  });
+
+  it("keeps clean subtrees by reference and the order of what remains", () => {
+    const clean = { id: 1, source: "ocm", detail: { tags: ["a"] } };
+    const last = { id: 4, nested: [{ source: "ocm" }] };
+    const items = [clean, { id: 2, source: "gdacs" }, { id: 3, live: { source: "gdacs" } }, last];
+    const out = filterGatedSources(items, gated);
+    expect(out).toEqual([clean, { id: 3, live: null }, last]);
+    expect(out[0]).toBe(clean);
+    expect(out[2]).toBe(last);
   });
 
   it("does not mutate the original payload when filtering", () => {

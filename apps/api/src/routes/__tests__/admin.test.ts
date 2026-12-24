@@ -163,13 +163,12 @@ vi.mock("../../services/integration-health.js", () => ({
 // Secrets
 const mockIsSecretsConfigured = vi.fn().mockReturnValue(true);
 const mockListAllSecrets = vi.fn().mockResolvedValue([]);
-const mockListSecrets = vi.fn().mockResolvedValue([]);
+const mockStoredSecretRows = vi.fn().mockResolvedValue([]);
 
 vi.mock("../../services/secrets.js", () => ({
   isSecretsConfigured: (...args: unknown[]) => mockIsSecretsConfigured(...args),
   secretsKeyProblem: () => (mockIsSecretsConfigured() ? null : "Synthetic secrets key reason"),
   listAllSecrets: (...args: unknown[]) => mockListAllSecrets(...args),
-  listSecrets: (...args: unknown[]) => mockListSecrets(...args),
 }));
 
 // Route-only captured-read collaborator. Real credential projection and scope
@@ -187,7 +186,7 @@ vi.mock("../../services/administrative-configuration-writer-owner", async () => 
     ) => {
       const integrations = mockGetAllIntegrations();
       const resolved = await mockResolveConfigWithSources();
-      const secrets = await mockListSecrets();
+      const secrets = await mockStoredSecretRows();
       const read = openAdministrativeConfigurationRead({
         services: [],
         integrations: integrations as never,
@@ -1052,9 +1051,40 @@ describe("integration contract tightening", () => {
       ).statusCode,
     ).toBe(400);
   });
+  it("lists every integration with secrets from one configuration snapshot", async () => {
+    mockGetSecretFields.mockReturnValue([{ key: "key", title: "Key" }]);
+    mockGetAllIntegrations.mockReturnValue([
+      MOCK_INTEGRATION,
+      {
+        ...MOCK_INTEGRATION,
+        id: "second",
+        manifest: { ...MOCK_INTEGRATION.manifest, id: "second" },
+      },
+    ]);
+    mockStoredSecretRows.mockClear();
+    mockStoredSecretRows.mockResolvedValueOnce([
+      { key: "key", updatedAt: new Date("2026-10-20T00:00:00Z"), updatedByUserId: "actor" },
+    ]);
+    const response = await app.inject("/admin/credentials");
+    mockGetSecretFields.mockReturnValue([]);
+    mockGetAllIntegrations.mockReturnValue([MOCK_INTEGRATION]);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(
+      response
+        .json()
+        .credentials.map((row: { integrationId: string; vaultStored: number }) => [
+          row.integrationId,
+          row.vaultStored,
+        ]),
+    ).toEqual([
+      ["geocoding-maptiler", 1],
+      ["second", 0],
+    ]);
+    expect(mockStoredSecretRows).toHaveBeenCalledTimes(1);
+  });
   it("reports the resolved winning source independently of stored vault audit", async () => {
     mockGetSecretFields.mockReturnValueOnce([{ key: "key", title: "Key" }]);
-    mockListSecrets.mockResolvedValueOnce([
+    mockStoredSecretRows.mockResolvedValueOnce([
       { key: "key", updatedAt: new Date("2026-10-20T00:00:00Z"), updatedByUserId: "actor" },
     ]);
     mockResolveConfigWithSources.mockResolvedValueOnce({

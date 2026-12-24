@@ -1,9 +1,13 @@
 import { mapConfigSchema } from "@openmapx/core/map-config";
 import { serverApiUrl } from "@openmapx/core/server-api";
+import { cache } from "react";
 import { buildClientEnv, type ClientEnv } from "@/integration-api/runtime/env";
 
-/** Resolve admin settings per page request, without forwarding user cookies or exposing keys. */
-export async function loadClientEnv(): Promise<ClientEnv> {
+/**
+ * Resolve admin settings per page request, without forwarding user cookies or exposing keys.
+ * Everything rendered for one request shares the answer.
+ */
+export const loadClientEnv = cache(async (): Promise<ClientEnv> => {
   try {
     const response = await fetch(`${serverApiUrl()}/api/map-config`, {
       cache: "no-store",
@@ -17,4 +21,4 @@ export async function loadClientEnv(): Promise<ClientEnv> {
     // Availability is unknown: never silently send a self-hosted installation to a third party.
   }
   return buildClientEnv();
-}
+});

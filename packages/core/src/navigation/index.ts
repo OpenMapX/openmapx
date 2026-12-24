@@ -243,6 +243,7 @@ export {
   mobileNavigationSessionSchema,
   mobileTerminalAckSchema,
   parseMobileSession,
+  parseMobileSessionState,
   type RedactedSession,
   redactSessionForDiagnostics,
   type SessionParseResult,

@@ -1,7 +1,9 @@
 import type { Database } from "./database";
 import { LATEST_SCHEMA_VERSION, migrateSessionSchema, SESSION_MIGRATIONS } from "./migrations";
-import { RELEASE_TABLES } from "./sql";
+import { SessionRepository } from "./SessionRepository";
+import { CREATE_SCHEMA_MIGRATIONS, INSERT_APPLIED_MIGRATION, RELEASE_TABLES } from "./sql";
 import { openTestDatabase } from "./testing/nodeSqliteDatabase";
+import { groundSessionFixture } from "./testing/sessionFixture";
 
 /**
  * These run against a real in-memory SQLite engine rather than a mock: a mock
@@ -28,12 +30,15 @@ describe("migrateSessionSchema", () => {
     const database = openTestDatabase();
     const applied = await migrateSessionSchema(database, 1_000);
 
-    expect(applied).toEqual([1]);
+    expect(applied).toEqual([1, 2]);
     expect(
       await database.getAllAsync(
         "SELECT version, applied_at_ms FROM schema_migrations ORDER BY version",
       ),
-    ).toEqual([{ version: 1, applied_at_ms: 1_000 }]);
+    ).toEqual([
+      { version: 1, applied_at_ms: 1_000 },
+      { version: 2, applied_at_ms: 1_000 },
+    ]);
     const tables = await database.getAllAsync<{ name: string }>(
       "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
     );
@@ -99,6 +104,50 @@ describe("migrateSessionSchema", () => {
     );
     expect(created).toBeNull();
     await database.closeAsync();
+  });
+
+  describe("a trip that version 1 stored", () => {
+    async function upgradeWith(sessionJson: string): Promise<Database> {
+      const database = openTestDatabase();
+      const [first] = SESSION_MIGRATIONS;
+      for (const statement of first?.statements ?? []) await database.execAsync(statement);
+      await database.execAsync(CREATE_SCHEMA_MIGRATIONS);
+      await database.runAsync(INSERT_APPLIED_MIGRATION, [1, 1_000]);
+      await database.runAsync(
+        `INSERT INTO active_navigation (
+           id, session_id, revision, kind, status, started_at_ms, updated_at_ms, expires_at_ms, session_json, instance
+         ) VALUES (1, 'session-1', 1, 'ground', 'active', 1, 1, 2, ?, 'https://custom.example')`,
+        [sessionJson],
+      );
+      expect(await migrateSessionSchema(database, 2_000)).toEqual([2]);
+      return database;
+    }
+
+    it("continues with its route kept apart", async () => {
+      const session = groundSessionFixture({ status: "active", revision: 7 });
+      const database = await upgradeWith(JSON.stringify(session));
+
+      expect(
+        await database.getAllAsync(
+          "SELECT p.package_json FROM active_navigation a JOIN start_packages p ON p.id = a.start_package_id",
+        ),
+      ).toEqual([{ package_json: JSON.stringify(session.payload.startPackage) }]);
+      const repository = new SessionRepository(database, "https://custom.example");
+      expect(await repository.loadActive(2_000)).toEqual(session);
+      await database.closeAsync();
+    });
+
+    it.each(["{not json", "{}", "[]", "null", '{"payload":{"startPackage":null}}'])(
+      "is quarantined, not carried over, when it holds %s",
+      async (sessionJson) => {
+        const database = await upgradeWith(sessionJson);
+        const repository = new SessionRepository(database, "https://custom.example");
+
+        expect(await repository.inspectActive(2_000)).toEqual({ kind: "quarantined" });
+        expect(await database.getAllAsync("SELECT * FROM start_packages")).toEqual([]);
+        await database.closeAsync();
+      },
+    );
   });
 
   it("constrains the singleton active session row", async () => {

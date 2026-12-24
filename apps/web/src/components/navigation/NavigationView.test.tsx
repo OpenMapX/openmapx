@@ -7,7 +7,7 @@ import {
 } from "@openmapx/integration-framework/react";
 import type { Route } from "@openmapx/provider-kit/routing";
 import { act, render } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryWrapper } from "@/test";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
@@ -54,7 +54,12 @@ vi.mock("@/components/settings/NavigationSettingsDialog", () => ({
   NavigationSettingsDialog: () => null,
 }));
 
+// Fetched on demand. Transforming it with the test file keeps that out of the test timeouts.
+import "./GroundNavigation";
 import { NavigationView } from "./NavigationView";
+import { groundNavigationView } from "./navigationViews";
+
+beforeAll(() => groundNavigationView.load().then(() => {}));
 
 const INCIDENT_RESOURCE: NavIncidentResource = {
   incidents: [],

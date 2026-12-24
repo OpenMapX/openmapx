@@ -52,8 +52,13 @@ interface OvertureRow {
   phones: string[] | null;
   brand: OvertureBrand | null;
   sources: OvertureSourceItem[] | null;
-  sources_catalogue: Attribution[];
   release: string;
+}
+
+/** Places of the published release, with the source catalogue it was ingested with. */
+interface OverturePlaces {
+  rows: OvertureRow[];
+  catalogue: Attribution[];
 }
 
 interface OvertureNames {
@@ -118,6 +123,7 @@ interface SelectedOvertureFields {
 
 function overtureRowToPoiSearchResult(
   row: OvertureRow,
+  catalogue: readonly Attribution[],
   requestedCategory?: CategoryId,
   lang?: string,
 ): PoiSearchResult {
@@ -162,7 +168,7 @@ function overtureRowToPoiSearchResult(
     provenance: normalizeOvertureProvenance(row.sources, row.release),
     osmTags: Object.keys(osmTags).length > 0 ? osmTags : undefined,
   };
-  return captureRowContributors(result, row, {
+  return captureRowContributors(result, row, catalogue, {
     namePointer: localized.property,
     brandNamePointer: brandSelection?.namePointer,
     phonePointer: phone?.pointer,
@@ -176,9 +182,9 @@ function overtureRowToPoiSearchResult(
 function captureRowContributors<T extends PoiSearchResult | ReturnType<typeof createPlace>>(
   record: T,
   row: OvertureRow,
+  catalogue: readonly Attribution[],
   selected: SelectedOvertureFields,
 ): T {
-  const catalogue = parseContributors(row.sources_catalogue) ?? [];
   const pointers: Record<string, string[]> = {
     coordinates: ["/geometry"],
     name: [selected.namePointer],
@@ -270,18 +276,7 @@ async function hasOvertureSchema(db: DatabaseClient, signal?: AbortSignal): Prom
   return schema.present;
 }
 
-async function queryOverturePlaces(
-  db: DatabaseClient,
-  opts: { bbox: BoundingBox; concepts: string[]; signal?: AbortSignal; minConfidence: number },
-): Promise<OvertureRow[]> {
-  if (!(await hasOvertureSchema(db, opts.signal))) {
-    // The orchestrator keeps other providers' partial results, or returns
-    // unavailable when this is the only provider. Never cache a false zero.
-    throw httpError(503, "Overture Places has not been published");
-  }
-  const { bbox, concepts, minConfidence } = opts;
-  const sql = `
-    SELECT
+const OVERTURE_PLACE_COLUMNS = `
       (SELECT 'osm:' || link.osm_type || '/' || link.osm_id::TEXT
        FROM overture_places.poi_conflation_link link
        WHERE link.gers_id = places.gers_id AND link.release = places.release) AS canonical_id,
@@ -301,83 +296,86 @@ async function queryOverturePlaces(
       phones,
       brand,
       sources,
-      state.sources_catalogue,
-      places.release
-    FROM overture_places.places
-    JOIN overture_places.conflation_state AS state
-      ON state.singleton = 1 AND state.release = places.release AND state.schema_version = $7
-    WHERE geom && ST_MakeEnvelope($1, $2, $3, $4, 4326)
-      AND (operating_status IS NULL OR operating_status = 'open')
-      AND (confidence IS NULL OR confidence >= $6)
-      AND (
-        basic_category = ANY($5::TEXT[])
-        OR taxonomy_primary = ANY($5::TEXT[])
-        OR taxonomy_hierarchy && $5::TEXT[]
-        OR taxonomy_alternates && $5::TEXT[]
-      )
-    ORDER BY
-      geom <-> ST_SetSRID(ST_MakePoint(($1 + $3) / 2, ($2 + $4) / 2), 4326),
-      confidence DESC NULLS LAST,
-      ((NULLIF(BTRIM(COALESCE(addresses->0->>'freeform', '')), '') IS NOT NULL)::INT +
-       (EXISTS (SELECT 1 FROM unnest(websites) AS v WHERE BTRIM(v) <> ''))::INT +
-       (EXISTS (SELECT 1 FROM unnest(phones) AS v WHERE BTRIM(v) <> ''))::INT +
-       (EXISTS (SELECT 1 FROM unnest(emails) AS v WHERE BTRIM(v) <> ''))::INT) DESC,
-      gers_id
-    LIMIT ${OVERTURE_FETCH_LIMIT + 1}
-  `;
-  const params: unknown[] = [
-    bbox.west,
-    bbox.south,
-    bbox.east,
-    bbox.north,
-    concepts,
-    minConfidence,
-    OVERTURE_PLACES_SCHEMA_VERSION,
-  ];
-  return db.execute<OvertureRow[]>(sql, params, { signal: opts.signal });
-}
+      places.release`;
 
-async function fetchOverturePlaceByGers(
+/**
+ * Selects places of the published release, `state`, whose layout is `$1`. The
+ * source catalogue is larger than a place and the same for all of them, so it
+ * is read once, and in the same statement, so both are of one publication.
+ */
+async function readOverturePlaces(
   db: DatabaseClient,
-  gers: string,
-  _lang?: string,
-): Promise<OvertureRow | null> {
-  if (!(await hasOvertureSchema(db))) return null;
-
-  const rows = await db.execute<OvertureRow[]>(
-    `SELECT
-       (SELECT 'osm:' || link.osm_type || '/' || link.osm_id::TEXT
-        FROM overture_places.poi_conflation_link link
-        WHERE link.gers_id = places.gers_id AND link.release = places.release) AS canonical_id,
-       gers_id,
-       name,
-       ST_X(geom) AS longitude,
-       ST_Y(geom) AS latitude,
-       basic_category,
-       taxonomy_primary,
-       taxonomy_hierarchy,
-       taxonomy_alternates,
-       names,
-       addresses,
-       websites,
-       socials,
-       emails,
-       phones,
-       brand,
-       sources,
-       state.sources_catalogue,
-       places.release
-     FROM overture_places.places
-     JOIN overture_places.conflation_state AS state
-       ON state.singleton = 1 AND state.release = places.release AND state.schema_version = $2
-     WHERE gers_id = $1
-     LIMIT 1`,
-    [gers, OVERTURE_PLACES_SCHEMA_VERSION],
+  selection: string,
+  params: unknown[],
+  signal?: AbortSignal,
+): Promise<OverturePlaces> {
+  const [result] = await db.execute<{ places: OvertureRow[]; sources_catalogue: unknown }[]>(
+    `
+    WITH state AS (
+      SELECT release, sources_catalogue
+      FROM overture_places.conflation_state
+      WHERE singleton = 1 AND schema_version = $1
+    )
+    SELECT
+      (SELECT sources_catalogue FROM state) AS sources_catalogue,
+      (SELECT COALESCE(JSON_AGG(place), '[]'::JSON) FROM (
+        SELECT ${OVERTURE_PLACE_COLUMNS}
+        FROM overture_places.places
+        JOIN state ON state.release = places.release
+        ${selection}
+      ) AS place) AS places
+  `,
+    [OVERTURE_PLACES_SCHEMA_VERSION, ...params],
+    { signal },
   );
-  return rows[0] ?? null;
+  return {
+    rows: result?.places ?? [],
+    catalogue: parseContributors(result?.sources_catalogue) ?? [],
+  };
 }
 
-function overtureRowToPlace(row: OvertureRow, lang?: string) {
+async function queryOverturePlaces(
+  db: DatabaseClient,
+  opts: { bbox: BoundingBox; concepts: string[]; signal?: AbortSignal; minConfidence: number },
+): Promise<OverturePlaces> {
+  if (!(await hasOvertureSchema(db, opts.signal))) {
+    // The orchestrator keeps other providers' partial results, or returns
+    // unavailable when this is the only provider. Never cache a false zero.
+    throw httpError(503, "Overture Places has not been published");
+  }
+  const { bbox, concepts, minConfidence } = opts;
+  return readOverturePlaces(
+    db,
+    `
+        WHERE geom && ST_MakeEnvelope($2, $3, $4, $5, 4326)
+          AND (operating_status IS NULL OR operating_status = 'open')
+          AND (confidence IS NULL OR confidence >= $7)
+          AND (
+            basic_category = ANY($6::TEXT[])
+            OR taxonomy_primary = ANY($6::TEXT[])
+            OR taxonomy_hierarchy && $6::TEXT[]
+            OR taxonomy_alternates && $6::TEXT[]
+          )
+        ORDER BY
+          geom <-> ST_SetSRID(ST_MakePoint(($2 + $4) / 2, ($3 + $5) / 2), 4326),
+          confidence DESC NULLS LAST,
+          ((NULLIF(BTRIM(COALESCE(addresses->0->>'freeform', '')), '') IS NOT NULL)::INT +
+           (EXISTS (SELECT 1 FROM unnest(websites) AS v WHERE BTRIM(v) <> ''))::INT +
+           (EXISTS (SELECT 1 FROM unnest(phones) AS v WHERE BTRIM(v) <> ''))::INT +
+           (EXISTS (SELECT 1 FROM unnest(emails) AS v WHERE BTRIM(v) <> ''))::INT) DESC,
+          gers_id
+        LIMIT ${OVERTURE_FETCH_LIMIT + 1}`,
+    [bbox.west, bbox.south, bbox.east, bbox.north, concepts, minConfidence],
+    opts.signal,
+  );
+}
+
+async function fetchOverturePlaceByGers(db: DatabaseClient, gers: string): Promise<OverturePlaces> {
+  if (!(await hasOvertureSchema(db))) return { rows: [], catalogue: [] };
+  return readOverturePlaces(db, "WHERE gers_id = $2 LIMIT 1", [gers]);
+}
+
+function overtureRowToPlace(row: OvertureRow, catalogue: readonly Attribution[], lang?: string) {
   const localized = selectOvertureName(
     row.names,
     cleanOvertureString(row.name) ?? row.gers_id,
@@ -422,7 +420,7 @@ function overtureRowToPlace(row: OvertureRow, lang?: string) {
     provenance: normalizeOvertureProvenance(row.sources, row.release),
     osmTags: Object.keys(osmTags).length > 0 ? osmTags : undefined,
   });
-  return captureRowContributors(place, row, {
+  return captureRowContributors(place, row, catalogue, {
     namePointer: localized.property,
     brandNamePointer: brandSelection?.namePointer,
     phonePointer: phone?.pointer,
@@ -448,7 +446,7 @@ export const overtureProvider: PoiSearchProvider = {
     const concepts = openMapXCategoryToOvertureConcepts(category);
     if (!concepts.length) return { results: [], truncated: false };
     if (!boundDb) return { results: [], truncated: false };
-    const rows = await queryOverturePlaces(boundDb, {
+    const { rows, catalogue } = await queryOverturePlaces(boundDb, {
       bbox,
       concepts,
       signal: options?.signal,
@@ -461,7 +459,7 @@ export const overtureProvider: PoiSearchProvider = {
     const kept = truncated ? rows.slice(0, OVERTURE_FETCH_LIMIT) : rows;
     return {
       results: kept.map((row) =>
-        overtureRowToPoiSearchResult(row, category as CategoryId, options?.lang),
+        overtureRowToPoiSearchResult(row, catalogue, category as CategoryId, options?.lang),
       ),
       truncated,
     };
@@ -531,8 +529,7 @@ export function setup(ctx: IntegrationContext): void {
   ctx.registerPoiSearchProvider(overtureProvider);
 
   registerPlaceResolver("overture", async (gers, rctx) => {
-    const row = await fetchOverturePlaceByGers(db, gers, rctx.lang);
-    if (!row) return null;
-    return overtureRowToPlace(row, rctx.lang);
+    const { rows, catalogue } = await fetchOverturePlaceByGers(db, gers);
+    return rows[0] ? overtureRowToPlace(rows[0], catalogue, rctx.lang) : null;
   });
 }

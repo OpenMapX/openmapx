@@ -39,10 +39,6 @@ vi.mock("@openmapx/core", async (original) => ({
     isLoading: false,
   }),
 }));
-vi.mock("@iconify/react/offline", () => ({
-  addCollection: vi.fn(),
-  Icon: ({ icon }: { icon: string }) => <svg data-icon={icon} />,
-}));
 vi.mock("@/integration-api/map/MapContext", () => ({
   useMap: () => ({ mapRef: MAP_REF, mapReady: true }),
 }));
@@ -69,9 +65,9 @@ it.each([
 ])("place weather uses its coordinates for the icon at %s", (time, variant) => {
   current = { ...SPARSE, time };
   const { container } = render(<PlaceWeather lat={51} lng={6} />);
-  expect(container.querySelector("[data-icon]")).toHaveAttribute(
-    "data-icon",
-    `meteocons:clear-${variant}-fill`,
+  expect(container.querySelector("img")).toHaveAttribute(
+    "src",
+    `/icons/meteocons/clear-${variant}-fill.svg`,
   );
 });
 
@@ -82,9 +78,9 @@ it.each([
   fake = createFakeMap({ center: { lng: 6, lat: 51 }, zoom: 10 });
   current = { ...SPARSE, time };
   const { container } = render(<WeatherWidget />);
-  expect(container.querySelector("[data-icon]")).toHaveAttribute(
-    "data-icon",
-    `meteocons:clear-${variant}-fill`,
+  expect(container.querySelector("img")).toHaveAttribute(
+    "src",
+    `/icons/meteocons/clear-${variant}-fill.svg`,
   );
 });
 
@@ -92,9 +88,9 @@ it("widget keeps the weather request location when the map has moved elsewhere",
   fake = createFakeMap({ center: { lng: 51, lat: 6 }, zoom: 10 });
   current = { ...SPARSE, time: "2026-03-10T04:00:00Z" };
   const { container } = render(<WeatherWidget />);
-  expect(container.querySelector("[data-icon]")).toHaveAttribute(
-    "data-icon",
-    "meteocons:clear-night-fill",
+  expect(container.querySelector("img")).toHaveAttribute(
+    "src",
+    "/icons/meteocons/clear-night-fill.svg",
   );
 });
 
@@ -105,7 +101,7 @@ it("place weather omits readings the provider did not report", () => {
     expect(sparse).not.toHaveTextContent(label);
   }
   expect(sparse).toHaveTextContent("20°C");
-  expect(sparse.querySelector("svg")).not.toBeNull();
+  expect(sparse.querySelector("img")).not.toBeNull();
 });
 
 it("widget shows only the humidity and wind it has", () => {

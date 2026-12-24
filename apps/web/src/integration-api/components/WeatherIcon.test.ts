@@ -1,14 +1,14 @@
 // @vitest-environment node
+import meteocons from "@iconify-json/meteocons/icons.json";
 import { weatherCodeToIcon } from "@openmapx/core";
 import { expect, it } from "vitest";
 import { brightSkyWeatherCode } from "../../../../../integrations/weather-bright-sky";
 import { parseMetSymbol } from "../../../../../integrations/weather-met-norway";
-import weatherMeteocons from "./meteocons.json";
 import { WeatherIcon } from "./WeatherIcon";
 
 it("uses the day variant when coordinates are unavailable", () => {
-  expect(WeatherIcon({ code: 0, time: "2026-03-10T00:00:00Z" })?.props.icon).toBe(
-    "meteocons:clear-day-fill",
+  expect(WeatherIcon({ code: 0, time: "2026-03-10T00:00:00Z" })?.props.src).toBe(
+    "/icons/meteocons/clear-day-fill.svg",
   );
 });
 
@@ -26,16 +26,16 @@ it.each(["cloudy", "rain", "snow", "fog"])(
         ["2026-03-10T12:00:00Z", true],
         ["2026-03-10T00:00:00Z", false],
       ] as const) {
-        expect(WeatherIcon({ code, time, location: [13.4, 52.5] })?.props.icon).toBe(
-          `meteocons:${weatherCodeToIcon(code, isDay)}`,
+        expect(WeatherIcon({ code, time, location: [13.4, 52.5] })?.props.src).toBe(
+          `/icons/meteocons/${weatherCodeToIcon(code, isDay)}.svg`,
         );
       }
     }
   },
 );
 
-it("bundles every meteocon the WMO code table can name", () => {
-  const icons = weatherMeteocons.icons as Record<string, unknown>;
+it("names only icons the Meteocons package has", () => {
+  const { icons }: { icons: Record<string, unknown> } = meteocons;
   const missing = new Set<string>();
   for (let code = 0; code <= 99; code++) {
     for (const isDay of [true, false]) {

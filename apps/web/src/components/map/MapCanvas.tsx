@@ -17,7 +17,7 @@ import {
 import { MAP_LINK_PARAMS } from "@openmapx/core/map-link-params";
 import type * as maplibregl from "maplibre-gl";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import {
@@ -26,13 +26,15 @@ import {
 } from "@/integration-api/overlay/nativeBasemap";
 import { attributedRasterRequestTransform } from "@/integration-api/overlay/rasterResponseProtocol";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
-import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import type { BasemapEnv } from "@/integration-api/runtime/env";
 import { RADIUS } from "@/integration-api/runtime/theme";
+import { useBasemapEnv } from "@/integration-api/runtime/useBasemapEnv";
 import { createBasemapFallback } from "@/lib/basemapFallback";
 import { clientLog } from "@/lib/clientLog";
-import { loadMaptilerStyle, loadOpenMapXStyle, type MapStyleVariant } from "@/lib/map";
+import { loadMaptilerStyle, loadOpenMapXStyle } from "@/lib/map";
 import { initializeMapClickModes } from "@/lib/mapClickModes";
 import { loadMapLibreRuntime, type MapLibreRuntime } from "@/lib/maplibreRuntime";
+import type { MapStyleVariant } from "@/lib/mapStyleAssets";
 import { useForegroundLocation } from "@/lib/mobile/useForegroundLocation";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { captureNativeBasemapRequest } from "@/lib/nativeBasemapAcquisition";
@@ -55,13 +57,21 @@ function withoutNativeBuildingExtrusions(style: Record<string, unknown>): Record
   return layers.length === style.layers.length ? style : { ...style, layers };
 }
 
+type BasemapFallback = ReturnType<typeof createBasemapFallback>;
+
+/** What the operator's configuration and the viewer's colour scheme ask the map to draw. */
+interface BasemapSelection {
+  basemap: BasemapEnv;
+  fallback: BasemapFallback;
+  mapStyle: string;
+  variant: MapStyleVariant;
+}
+
 async function loadStyleForViewport(
-  acquisition: ReturnType<typeof captureNativeBasemapRequest>,
-  variant: MapStyleVariant,
-  mapStyle: string,
+  { basemap, fallback, mapStyle, variant }: BasemapSelection,
   maplibre: MapLibreRuntime,
-  fallback: ReturnType<typeof createBasemapFallback>,
 ): Promise<NativeBasemapCandidate> {
+  const acquisition = captureNativeBasemapRequest(basemap);
   const { env } = acquisition;
   if (env.styleProvider !== "openmapx") {
     return acquisition.bind(
@@ -103,10 +113,13 @@ export function MapCanvas({
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { mapRef, mapReady, notifyMapReady, notifyStyleReload } = useMap();
-  const env = useEnv();
-  const fallback = useMemo(() => createBasemapFallback(env), [env]);
-  useRenderedMapAttributions("basemap-fallback", [], Boolean(fallback), {
-    resolveTileCoverageContributors: () => fallback?.contributors(mapRef.current) ?? [],
+  const basemap = useBasemapEnv();
+  const fallback = useMemo(() => createBasemapFallback(basemap), [basemap]);
+  // Credits follow the tiles on the map, which can still be those of the
+  // previous configuration while the style for a new one loads.
+  const [installedFallback, setInstalledFallback] = useState<BasemapFallback>();
+  useRenderedMapAttributions("basemap-fallback", [], Boolean(installedFallback), {
+    resolveTileCoverageContributors: () => installedFallback?.contributors(mapRef.current) ?? [],
   });
   const locale = useLocale();
   const showLocalScript = useSettingsStore((s) => s.showLocalScript);
@@ -126,9 +139,17 @@ export function MapCanvas({
   const resolvedMode = mode === "system" ? systemMode : mode;
   const mapStyle = resolvedMode === "dark" ? "streets-v2-dark" : "bright-v2";
   const variant: MapStyleVariant = resolvedMode === "dark" ? "dark" : "light";
-  const currentStyleRef = useRef({ mapStyle, variant });
-  currentStyleRef.current = { mapStyle, variant };
+  const selection = useMemo<BasemapSelection>(
+    () => ({ basemap, fallback, mapStyle, variant }),
+    [basemap, fallback, mapStyle, variant],
+  );
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  // The selection the latest style request was made for.
+  const requestedSelectionRef = useRef(selection);
   const styleRequestRef = useRef(0);
+  // Loads the current selection into the map. Only a ready map has one.
+  const applySelectionRef = useRef<(() => void) | null>(null);
   const { setCenter, setZoom, setBearing, setPitch, setUserLocation } = useMapStore();
   const requestFix = useForegroundLocation();
   const { browserAuthority, permission: nativePermission } = useMobileRuntime();
@@ -151,12 +172,35 @@ export function MapCanvas({
     let destroyed = false;
     let attemptFailed = false;
     let activeMap: maplibregl.Map | undefined;
-    let cleanupBasemap: (() => void) | undefined;
+    let activeFallback: { fallback?: BasemapFallback; unregister?: () => void } = {};
     let cleanupConnectivity: (() => void) | undefined;
     let cleanupContextLost: (() => void) | undefined;
     const isActive = () => !destroyed && attempt === attemptRef.current;
+    // A style's tiles need its fallback from before the style is installed
+    // until the style that replaces it is.
+    const installWithFallback = <T,>(
+      next: BasemapFallback,
+      maplibre: MapLibreRuntime,
+      install: () => T,
+    ): T => {
+      const previous = activeFallback;
+      if (next === previous.fallback) return install();
+      const unregister = next?.register(maplibre);
+      let result: T;
+      try {
+        result = install();
+      } catch (error) {
+        unregister?.();
+        throw error;
+      }
+      activeFallback = { fallback: next, unregister };
+      setInstalledFallback(next);
+      previous.unregister?.();
+      return result;
+    };
     const dispose = () => {
       styleRequestRef.current++;
+      applySelectionRef.current = null;
       cleanupConnectivity?.();
       cleanupConnectivity = undefined;
       // Before remove(): MapLibre loses the WebGL context itself while tearing down,
@@ -168,10 +212,12 @@ export function MapCanvas({
         activeMap.remove();
         activeMap = undefined;
       }
-      cleanupBasemap?.();
-      cleanupBasemap = undefined;
+      activeFallback.unregister?.();
+      activeFallback = {};
+      setInstalledFallback(undefined);
       setOfflinePackageActive(false);
     };
+    requestedSelectionRef.current = selectionRef.current;
     setStatus("loading");
 
     const initMap = async (initialCenter: LngLat, initialZoom: number) => {
@@ -180,20 +226,15 @@ export function MapCanvas({
       // Keep the dynamically loaded module as a namespace: MapLibre 6 no longer
       // exposes a synthetic default export.
       const request = ++styleRequestRef.current;
-      const acquisition = captureNativeBasemapRequest(env);
       const maplibreRuntime = await loadMapLibreRuntime();
       if (!isActive() || !containerRef.current) return;
-      const currentStyle = currentStyleRef.current;
-      const viewportStyle = await loadStyleForViewport(
-        acquisition,
-        currentStyle.variant,
-        currentStyle.mapStyle,
-        maplibreRuntime as MapLibreRuntime,
-        fallback,
-      );
+      const initial = selectionRef.current;
+      requestedSelectionRef.current = initial;
+      const viewportStyle = await loadStyleForViewport(initial, maplibreRuntime);
       const maplibregl = maplibreRuntime as unknown as typeof import("maplibre-gl");
 
-      if (!isActive() || !containerRef.current) return;
+      const container = containerRef.current;
+      if (!isActive() || !container) return;
       if (request !== styleRequestRef.current) return;
 
       // MapLibre's built-in AttributionControl is disabled: it collapses to a
@@ -203,34 +244,35 @@ export function MapCanvas({
       // popup/custom owners through integration-api/overlay/mapAttributionStore.
       // Every style we load has its source-level `attribution` stripped (see
       // lib/map.ts), so no credit is lost by turning the control off.
-      cleanupBasemap = fallback?.register(maplibregl);
-      const map = new maplibregl.Map({
-        container: containerRef.current,
-        style: viewportStyle.style,
-        center: initialCenter,
-        zoom: initialZoom,
-        bearing,
-        pitch,
-        attributionControl: false,
-        transformRequest: attributedRasterRequestTransform(),
-        canvasContextAttributes: { antialias: true },
-      });
+      const map = installWithFallback(
+        initial.fallback,
+        maplibregl,
+        () =>
+          new maplibregl.Map({
+            container,
+            style: viewportStyle.style,
+            center: initialCenter,
+            zoom: initialZoom,
+            bearing,
+            pitch,
+            attributionControl: false,
+            transformRequest: attributedRasterRequestTransform(),
+            canvasContextAttributes: { antialias: true },
+          }),
+      );
       activeMap = map;
       installedNativeBasemap(map).install(viewportStyle, setOfflinePackageActive, true);
 
       const applyStyleForViewport = (reason: string) => {
         const request = ++styleRequestRef.current;
-        const currentStyle = currentStyleRef.current;
-        void loadStyleForViewport(
-          captureNativeBasemapRequest(env),
-          currentStyle.variant,
-          currentStyle.mapStyle,
-          maplibregl,
-          fallback,
-        )
+        const requested = selectionRef.current;
+        requestedSelectionRef.current = requested;
+        void loadStyleForViewport(requested, maplibregl)
           .then((next) => {
             if (!isActive() || request !== styleRequestRef.current) return;
-            installedNativeBasemap(map).install(next, setOfflinePackageActive);
+            installWithFallback(requested.fallback, maplibregl, () =>
+              installedNativeBasemap(map).install(next, setOfflinePackageActive),
+            );
           })
           .catch((err) => {
             if (!isActive() || request !== styleRequestRef.current) return;
@@ -332,8 +374,11 @@ export function MapCanvas({
       const markReady = () => {
         if (!isActive() || initialStyleFailed || mapRef.current !== map) return;
         map.off("error", handleInitialStyleError);
+        applySelectionRef.current = () => applyStyleForViewport("a new selection");
         notifyMapReady();
         setStatus("ready");
+        // The selection can have changed while the first style was loading.
+        if (requestedSelectionRef.current !== selectionRef.current) applySelectionRef.current();
       };
       // Parsed styles are usable while tiles are pending; style.load may
       // already have fired when a cached style finished during construction.
@@ -379,8 +424,6 @@ export function MapCanvas({
       dispose();
     };
   }, [
-    env,
-    fallback,
     carSurface,
     onSurfaceError,
     mapRef,
@@ -447,38 +490,20 @@ export function MapCanvas({
     setUserLocation,
   ]);
 
-  const retry = () => {
+  const retry = useCallback(() => {
     attemptRef.current++;
     setStatus("loading");
     setRetryKey((key) => key + 1);
-  };
+  }, []);
 
-  // Swap map tile style when dark/light mode changes
-  const initialStyleRef = useRef(mapStyle);
+  // A new colour scheme or basemap configuration restyles the map in place.
+  // Rebuilding it would drop its tiles and detach everything bound to it. A
+  // map that could not start may be able to now.
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-    // Skip on first render — the map was already created with this style
-    if (mapStyle === initialStyleRef.current) return;
-    initialStyleRef.current = mapStyle;
-
-    const request = ++styleRequestRef.current;
-    const acquisition = captureNativeBasemapRequest(env);
-    loadMapLibreRuntime()
-      .then((module) =>
-        loadStyleForViewport(acquisition, variant, mapStyle, module as MapLibreRuntime, fallback),
-      )
-      .then((s) => {
-        if (request !== styleRequestRef.current || mapRef.current !== map) return;
-        // The persistent `style.load` listener registered at map creation bumps
-        // styleVersion once the new style lands.
-        installedNativeBasemap(map).install(s, setOfflinePackageActive);
-      })
-      .catch((err) => {
-        if (request !== styleRequestRef.current) return;
-        clientLog.error("Failed to swap map style", err);
-      });
-  }, [env, fallback, mapStyle, variant, mapRef, mapReady]);
+    if (requestedSelectionRef.current === selection) return;
+    if (applySelectionRef.current) applySelectionRef.current();
+    else if (status === "error") retry();
+  }, [retry, selection, status]);
 
   // Update map label language and local-script display when locale or settings change
   useEffect(() => {

@@ -441,7 +441,7 @@ self.addEventListener("install", (event) => {
         MAPLIBRE_RUNTIME_ASSETS.map(async (url) => {
           const [responsePromise, donePromise] = maplibreRuntimeStrategy.handleAll({
             event,
-            request: new Request(url, { cache: "reload" }),
+            request: new Request(url),
           });
           const response = await responsePromise;
           await donePromise;

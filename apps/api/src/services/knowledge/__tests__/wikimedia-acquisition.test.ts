@@ -184,17 +184,22 @@ type Enrichment = {
   hero: Awaited<ReturnType<typeof searchHeroPhotos>>;
 };
 
-/** The two lookups enrichPlace starts together, optionally sharing one scope. */
+/** The two lookups enrichPlace starts together, optionally sharing one scope and its signal. */
 async function enrichmentLookups(
   target: Place,
   scope?: ReturnType<typeof createRequestJsonScope>,
 ): Promise<Enrichment> {
+  const signal = scope?.signal;
   const [knowledge, hero] = await Promise.all([
-    knowledgeModule.getPlaceKnowledge(target, "en", scope ? { jsonScope: scope } : undefined),
+    knowledgeModule.getPlaceKnowledge(
+      target,
+      "en",
+      scope ? { jsonScope: scope, signal } : undefined,
+    ),
     searchHeroPhotos(
       target.osmTags as Record<string, string>,
       [wikimediaProvider],
-      scope ? { getJson: scope.getJson } : undefined,
+      scope ? { getJson: scope.getJson, signal } : undefined,
     ),
   ]);
   return { knowledge, hero };
@@ -234,7 +239,8 @@ describe("Wikimedia acquisition sharing within one enrichment", () => {
     const baseline = await enrichmentLookups(place());
     requests = [];
 
-    const shared = await enrichmentLookups(place(), createRequestJsonScope());
+    const { signal } = new AbortController();
+    const shared = await enrichmentLookups(place(), createRequestJsonScope({ signal }));
 
     expect(counts()).toEqual({ entity: 1, summary: 1, commons: 1 });
     expect(shared).toEqual(baseline);

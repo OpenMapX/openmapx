@@ -31,6 +31,8 @@ Larger `POSTGIS_MAX_WAL_SIZE` and `POSTGIS_CHECKPOINT_TIMEOUT` can reduce repeat
 
 The service ID is `redis`. Valkey stores cached results, rate limits, coordination and duplicate-request protection in `openmapx-redisdata`. **Volume backups exclude it.** Avoid flushing the database during normal operation. Use **Admin → System → Cache** to inspect individual namespaces.
 
+Valkey keeps its data within three quarters of the container's memory limit, 512 MiB by default. When that is full, it drops the results that were used least recently, so a small limit causes more provider requests but no errors. To keep more results, raise `SERVICE_REDIS_OPENMAPX_MEMORY_MIB` as described under [resource limits](../install/managing-services.md) and run `openmapx services update redis --no-deps`.
+
 `openmapx compose render` creates `infra/docker/secrets/redis-password` and `redis-acl.conf`. Even connections on `127.0.0.1:6379` require authentication. The CLI's `openmapx cache` commands can report `NOAUTH` because they do not load this file. Keep authentication enabled. To check for `PONG` without printing the password, run the container's health probe on the host.
 
 ```bash

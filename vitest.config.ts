@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config";
+import { TimedTestSequencer } from "./scripts/timed-test-sequencer";
 import { createRepoVitestAliases } from "./vitest.aliases";
 
 // Single source of truth for the whole repo's test run. Two projects split the
@@ -34,6 +35,7 @@ const shared = {
 
 export default defineConfig({
   test: {
+    sequence: { sequencer: TimedTestSequencer },
     // Collected non-gating in CI for now (no thresholds) to establish an honest
     // repo-wide baseline; gate later. `include` spans real source only.
     coverage: {
@@ -91,6 +93,7 @@ export default defineConfig({
             "services/data-manager/**/*.test.ts",
             "services/motis/**/*.test.ts",
             "services/motis-feed-proxy/**/*.test.ts",
+            "services/redis/**/*.test.ts",
             "services/valhalla/**/*.test.ts",
             "services/brouter/**/*.test.ts",
           ],

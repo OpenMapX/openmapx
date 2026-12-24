@@ -78,8 +78,12 @@ async function dispatch(event: WorkerEvent) {
 }
 
 /** Requests a path through the worker and returns the caches that now hold it. */
-async function cachesHolding(path: string, headers: Record<string, string> = {}) {
-  const request = new Request(new URL(path, location.origin), { headers });
+async function cachesHolding(
+  path: string,
+  headers: Record<string, string> = {},
+  cache: RequestCache = "default",
+) {
+  const request = new Request(new URL(path, location.origin), { headers, cache });
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => new Response("body", { headers: { "Cache-Control": "public" } })),
@@ -98,6 +102,7 @@ it.each([
   ["the update status", "/update-status", {}],
   ["an unknown JSON file", "/anything.json", {}],
   ["an unknown image", "/uploads/photo.png", {}],
+  ["the packaged time zone outlines", "/api/integrations/overlay-sun-time/timezones", {}],
 ] as [string, string, Record<string, string>][])(
   "leaves %s to the browser",
   async (_name, path, headers) => {
@@ -114,6 +119,44 @@ it.each([
   ["/osm-logo.svg", CACHE_STORAGE_NAMES.publicAssets],
 ])("keeps the public file %s in %s", async (path, name) => {
   expect(await cachesHolding(path)).toEqual({ handled: true, names: [name] });
+});
+
+it("asks for any other API answer without storing it", async () => {
+  const path = "/api/integrations/overlay-sun-time/other";
+  expect(await cachesHolding(path)).toEqual({ handled: true, names: [] });
+  expect(fetch).toHaveBeenCalledWith(expect.any(Request), { cache: "no-store" });
+});
+
+async function rememberRecentMapData(enabled: boolean) {
+  await dispatch(
+    Object.assign(new WorkerEvent("message"), {
+      data: { type: "SET_RECENT_MAP_DATA_CACHE_ENABLED", enabled },
+      ports: [{ postMessage: vi.fn() }],
+    }),
+  );
+}
+
+it.each([
+  ["cells", "cells/2074/1409?r=1", CACHE_STORAGE_NAMES.apiLandmarkCells],
+  ["models", `models/provider/${"a".repeat(64)}.glb`, CACHE_STORAGE_NAMES.apiLandmarkModels],
+])("keeps viewed landmark %s only while the setting is on", async (_kind, path, name) => {
+  const view = () => cachesHolding(`/api/integrations/landmark-models/${path}`, {}, "no-store");
+  // The browser's own cache, which the setting cannot clear, never gets a copy.
+  const askedWithoutStoring = () =>
+    vi.mocked(fetch).mock.calls.every(([request]) => (request as Request).cache === "no-store");
+
+  expect(await view()).toEqual({ handled: true, names: [] });
+  expect(askedWithoutStoring()).toBe(true);
+
+  await rememberRecentMapData(true);
+  expect(await view()).toEqual({ handled: true, names: [name] });
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(askedWithoutStoring()).toBe(true);
+  await view();
+  expect(fetch).not.toHaveBeenCalled();
+
+  await rememberRecentMapData(false);
+  expect(stored.has(name)).toBe(false);
 });
 
 it("removes what earlier workers stored through the default rules", async () => {

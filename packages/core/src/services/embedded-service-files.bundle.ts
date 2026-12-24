@@ -105,6 +105,12 @@ export function embeddedBuiltInServiceFiles(): EmbeddedServiceFiles | null {
         url: new URL("../../../../services/postgis/scripts/sync-password.sh", import.meta.url),
       },
       {
+        serviceId: "redis",
+        path: "scripts/openmapx-entrypoint.sh",
+        executable: true,
+        url: new URL("../../../../services/redis/scripts/openmapx-entrypoint.sh", import.meta.url),
+      },
+      {
         serviceId: "tileserver",
         path: "config/config.json",
         executable: false,

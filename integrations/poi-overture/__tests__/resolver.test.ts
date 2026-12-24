@@ -25,12 +25,16 @@ const FIXTURE_ROW = {
   emails: ["cafe@example.test"],
 };
 
-function makeFakeDb(row: unknown, schema = { present: true }) {
+function makeFakeDb(
+  row: ({ sources_catalogue?: unknown } & Record<string, unknown>) | Error | null,
+  schema = { present: true },
+) {
   return fakeDatabaseClient(async (query) => {
     if (query.includes("to_regnamespace('overture_places')")) return [schema];
     if (!schema.present) throw new Error('relation "overture_places.places" does not exist');
     if (row instanceof Error) throw row;
-    return row ? [row] : [];
+    const { sources_catalogue = null, ...place } = row ?? {};
+    return [{ places: row ? [place] : [], sources_catalogue }];
   });
 }
 

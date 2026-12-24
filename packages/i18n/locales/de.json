@@ -219,6 +219,7 @@
     "startFailed": "Die Navigation konnte nicht gestartet werden. Bitte versuche es erneut.",
     "endFailed": "Die Navigation konnte nicht beendet werden und läuft weiter. Bitte versuche es erneut.",
     "endUnconfirmed": "OpenMapX konnte nicht bestätigen, dass die Navigation beendet wurde. Prüfe die Fahrt und beende sie erneut, falls sie noch läuft.",
+    "viewLoadFailed": "Die Navigationsansicht konnte nicht geladen werden.",
     "startUpdateRequired": "Aktualisiere die App oder den Server, um zu navigieren.",
     "startUpdateApp": "Aktualisiere die App, um zu navigieren.",
     "startUpdateServer": "Dieser Server braucht ein Update. Wende dich an den Betreiber.",

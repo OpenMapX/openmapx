@@ -107,10 +107,8 @@ export async function orchestrateSharedMobility(
   bbox: BoundingBox,
   config: SharedMobilityOrchestratorConfig,
 ): Promise<SharedMobilityOrchestratorResult> {
-  let snapshot: MotisRentalSnapshot | null = null;
-  let local: SharedMobilitySourceDecision["local"] = "error";
-  try {
-    snapshot = await boundFetch(
+  const fetchSnapshot = async () =>
+    boundFetch(
       config.fetchMotis(
         [bbox.west, bbox.south, bbox.east, bbox.north],
         config.motisFormFactors,
@@ -118,21 +116,20 @@ export async function orchestrateSharedMobility(
       ),
       MOTIS_FETCH_TIMEOUT_MS,
     );
-    local =
-      snapshot?.completeness?.stations && snapshot?.completeness?.vehicles
-        ? "healthy"
-        : snapshot
-          ? "partial"
-          : "error";
-  } catch {
-    snapshot = null;
-  }
-
-  const settled = await Promise.allSettled(
-    config.adapters.map(async (adapter) =>
-      boundFetch(adapter.fetch(bbox), ADAPTER_FETCH_TIMEOUT_MS),
+  // Every source is always asked, whatever MOTIS answers, so none waits for another.
+  const [snapshot, settled] = await Promise.all([
+    fetchSnapshot().catch(() => null),
+    Promise.allSettled(
+      config.adapters.map(async (adapter) =>
+        boundFetch(adapter.fetch(bbox), ADAPTER_FETCH_TIMEOUT_MS),
+      ),
     ),
-  );
+  ]);
+  let local: SharedMobilitySourceDecision["local"] = "error";
+  if (snapshot) {
+    const { stations, vehicles } = snapshot.completeness ?? {};
+    local = stations && vehicles ? "healthy" : "partial";
+  }
   const supplements = settled.flatMap((result) =>
     result.status === "fulfilled" ? [result.value] : [],
   );

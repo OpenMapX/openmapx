@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildClientEnv } from "./env";
+import { buildClientEnv, withdrawHostedSources } from "./env";
 
 const online = {
   hostedBasemapProvider: "openfreemap",
@@ -92,6 +92,63 @@ describe("independent map grants", () => {
     expect(
       buildClientEnv(local, { NEXT_PUBLIC_TILES_URL: "/other.json" }).basemapFallback,
     ).toBeUndefined();
+  });
+  it("withdraws exactly what a configuration without hosted access would omit", () => {
+    const imagery = {
+      available: true,
+      revision: "a".repeat(24),
+      id: "aerial",
+      credit: "Survey",
+      bounds: [6, 50, 8, 52] as [number, number, number, number],
+      tileSize: 256,
+      maxZoom: 19,
+    } as const;
+    const fallback = {
+      fallbackCoverage: [
+        {
+          outer: [
+            [
+              [0, 0],
+              [1, 0],
+              [1, 1],
+              [0, 0],
+            ],
+          ],
+          exclusions: [],
+        },
+      ],
+      fallbackRevision: "b".repeat(64),
+      fallbackExpiresAt: Date.now() + 60_000,
+    } as const;
+    const local = { ...online, selfHostedTilesUrl: "/tiles/data/openmapx.json" } as const;
+    const configs = [
+      online,
+      { ...local, ...fallback },
+      { ...local, onlineVectors: false, imagery: { ...imagery, endpoint: "operator" } },
+      { ...online, imagery: { ...imagery, endpoint: "maptiler" } },
+      {
+        ...online,
+        selfHostedTilesUrl: "/tiles/data/world.json",
+        streetDetailTilesUrl: "/tiles/data/street_detail.json",
+      },
+    ] as const;
+    for (const config of configs) {
+      const { fallbackCoverage, fallbackRevision, fallbackExpiresAt, ...rest } = {
+        fallbackCoverage: undefined,
+        fallbackRevision: undefined,
+        fallbackExpiresAt: undefined,
+        ...config,
+      };
+      const withdrawn = withdrawHostedSources(buildClientEnv(config, {}));
+      expect(JSON.parse(JSON.stringify(withdrawn))).toEqual(
+        JSON.parse(
+          JSON.stringify(
+            buildClientEnv({ ...rest, onlineVectors: false, localQueriesOnly: true }, {}),
+          ),
+        ),
+      );
+      expect(withdrawHostedSources(withdrawn)).toEqual(withdrawn);
+    }
   });
   it("keeps street detail and glyphs on the web origin with a separate API", () => {
     const env = buildClientEnv(

@@ -3,6 +3,7 @@ import {
   groundStartPackageSchema,
   lngLatSchema,
   localeSchema,
+  type NavigationStartPackage,
   transitStartPackageSchema,
   unitsSchema,
 } from "./mobileProtocol";
@@ -244,6 +245,16 @@ export const mobileNavigationSessionSchema = z.union([
   transitSessionSchema.refine(hasCoherentLifetime, LIFETIME_MESSAGE),
 ]);
 
+const withoutStartPackage = { startPackage: true } as const;
+
+const groundSessionStateSchema = groundSessionSchema
+  .extend({ payload: groundPayloadSchema.omit(withoutStartPackage) })
+  .refine(hasCoherentLifetime, LIFETIME_MESSAGE);
+
+const transitSessionStateSchema = transitSessionSchema
+  .extend({ payload: transitPayloadSchema.omit(withoutStartPackage) })
+  .refine(hasCoherentLifetime, LIFETIME_MESSAGE);
+
 export type GroundMobileSession = z.infer<typeof groundSessionSchema>;
 export type TransitMobileSession = z.infer<typeof transitSessionSchema>;
 export type MobileNavigationSession = GroundMobileSession | TransitMobileSession;
@@ -267,8 +278,12 @@ export const mobileTerminalAckSchema = z
 export type MobileTerminalAck = z.infer<typeof mobileTerminalAckSchema>;
 
 export type SessionParseResult =
-  | { ok: true; session: MobileNavigationSession }
-  | { ok: false; code: "unsupported-schema" | "invalid-session" };
+  { ok: true; session: MobileNavigationSession } | SessionParseFailure;
+
+interface SessionParseFailure {
+  ok: false;
+  code: "unsupported-schema" | "invalid-session";
+}
 
 /**
  * Parses persisted JSON. Never mutates the input, and always returns a
@@ -276,17 +291,46 @@ export type SessionParseResult =
  */
 export function parseMobileSession(value: unknown): SessionParseResult {
   const decoded = typeof value === "string" ? safeJsonParse(value) : value;
-  if (decoded === undefined) return { ok: false, code: "invalid-session" };
-
-  const version = (decoded as { schemaVersion?: unknown } | null)?.schemaVersion;
-  if (typeof version !== "number") return { ok: false, code: "invalid-session" };
-  if (version !== MOBILE_NAVIGATION_SESSION_SCHEMA_VERSION) {
-    return { ok: false, code: "unsupported-schema" };
-  }
+  const unusable = unusableSchemaVersion(decoded);
+  if (unusable) return unusable;
 
   const parsed = mobileNavigationSessionSchema.safeParse(decoded);
   if (!parsed.success) return { ok: false, code: "invalid-session" };
   return { ok: true, session: structuredClone(parsed.data) as MobileNavigationSession };
+}
+
+/**
+ * Parses the persisted JSON of a session whose start package is kept elsewhere.
+ *
+ * The package holds the whole route and stays the same from one fix to the next,
+ * while the rest of the session is small and changes with every fix. `startPackage`
+ * must come from a session that already parsed: it is not validated again, and the
+ * returned session refers to that same object instead of to a copy.
+ */
+export function parseMobileSessionState(
+  text: string,
+  startPackage: NavigationStartPackage,
+): SessionParseResult {
+  const decoded = safeJsonParse(text);
+  const unusable = unusableSchemaVersion(decoded);
+  if (unusable) return unusable;
+
+  if (startPackage.kind === "ground") {
+    const { data } = groundSessionStateSchema.safeParse(decoded);
+    if (data) return { ok: true, session: { ...data, payload: { ...data.payload, startPackage } } };
+  } else {
+    const { data } = transitSessionStateSchema.safeParse(decoded);
+    if (data) return { ok: true, session: { ...data, payload: { ...data.payload, startPackage } } };
+  }
+  return { ok: false, code: "invalid-session" };
+}
+
+function unusableSchemaVersion(decoded: unknown): SessionParseFailure | null {
+  const version = (decoded as { schemaVersion?: unknown } | null | undefined)?.schemaVersion;
+  if (typeof version !== "number") return { ok: false, code: "invalid-session" };
+  return version === MOBILE_NAVIGATION_SESSION_SCHEMA_VERSION
+    ? null
+    : { ok: false, code: "unsupported-schema" };
 }
 
 function safeJsonParse(raw: string): unknown {

@@ -210,9 +210,10 @@ jobs:
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Vitest assigns each whole test file to one shard by a hash of its
-    # repository path, so the shards are disjoint and together run the full
-    # node project. The gate's `needs` sees one result for the whole matrix.
+    # scripts/timed-test-sequencer.ts assigns each whole test file to one shard
+    # by its recorded time, so the shards are disjoint, take about equally long
+    # and together run the full node project. The gate's `needs` sees one result
+    # for the whole matrix.
     strategy:
       fail-fast: false
       matrix:

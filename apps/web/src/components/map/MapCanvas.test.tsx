@@ -29,15 +29,16 @@ vi.mock("next-intl", async (importOriginal) => ({
     )[`${namespace}.${key}`],
 }));
 
-vi.mock("@/integration-api/runtime/EnvProvider", () => {
-  const env = {
+const configuration = vi.hoisted(() => {
+  const initial: Record<string, unknown> = {
     apiUrl: "",
     mapStyleUrl: "",
     styleProvider: "openmapx",
     tilesUrl: "",
   };
-  return { useEnv: () => env };
+  return { initial, env: initial };
 });
+vi.mock("@/integration-api/runtime/EnvProvider", () => ({ useEnv: () => configuration.env }));
 
 vi.mock("@/integration-api/map/MapContext", () => {
   const mapRef = { current: null as unknown };
@@ -258,6 +259,8 @@ vi.mock("maplibre-gl", () => {
         initialStyleDefinitionLoaded = true;
       },
     },
+    addProtocol: vi.fn(),
+    removeProtocol: vi.fn(),
     getVersion: () => "6.1.0",
     getWorkerUrl: () => workerUrl,
     Map: FakeMap,
@@ -337,6 +340,7 @@ const mapContextTest = (
 ).__test;
 
 afterEach(() => {
+  configuration.env = configuration.initial;
   useMeasurementStore.getState().deactivate();
   console.error = originalConsoleError;
   vi.unstubAllGlobals();
@@ -914,6 +918,137 @@ it("keeps the installed generation during pending or rejected reloads and ignore
   expect(nth(maplibreTest.options, 0).style).toBe(latest);
   reset();
   view.unmount();
+});
+
+describe("a configuration refresh", () => {
+  const coverage = [
+    {
+      outer: [
+        [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 0],
+        ],
+      ],
+      exclusions: [],
+    },
+  ];
+  const withFallback = (revision: string) => ({
+    ...configuration.initial,
+    tilesUrl: "/tiles/data/openmapx.json",
+    basemapFallback: { provider: "openfreemap", coverage, revision },
+  });
+
+  async function start(env: Record<string, unknown>) {
+    maplibreTest.reset();
+    mapStyleTest.reset();
+    configuration.env = env;
+    vi.stubGlobal("navigator", { ...navigator, geolocation: undefined, permissions: undefined });
+    const view = render(<MapCanvas />);
+    await waitFor(() => expect(maplibreTest.instances).toHaveLength(1));
+    const map = nth(maplibreTest.instances, 0);
+    act(() => map.emitStyleLoad());
+    const refresh = async (next: Record<string, unknown>) => {
+      configuration.env = next;
+      view.rerender(<MapCanvas />);
+      await act(async () => {
+        await new Promise((done) => setTimeout(done, 0));
+      });
+    };
+    return { map, refresh, view };
+  }
+
+  it("leaves the map alone when nothing the basemap uses changed", async () => {
+    const { map, refresh } = await start(withFallback("a"));
+    await refresh({ ...withFallback("a"), localQueriesOnly: true, trafficTileUrlTemplate: "" });
+    expect(map.setStyle).not.toHaveBeenCalled();
+    expect(map.remove).not.toHaveBeenCalled();
+    expect(maplibreTest.instances).toHaveLength(1);
+  });
+
+  it("restyles the same map and retires the previous fallback only after the new style", async () => {
+    const { map, refresh, view } = await start(withFallback("a"));
+    const addProtocol = vi.mocked(maplibre.addProtocol);
+    const removeProtocol = vi.mocked(maplibre.removeProtocol);
+    const first = nth(addProtocol.mock.calls, 0)[0];
+
+    await refresh(withFallback("b"));
+    expect(maplibreTest.instances).toHaveLength(1);
+    expect(map.remove).not.toHaveBeenCalled();
+    expect(map.setStyle).toHaveBeenCalledTimes(1);
+    const second = nth(addProtocol.mock.calls, 1)[0];
+    expect(second).not.toBe(first);
+    expect(removeProtocol.mock.calls).toEqual([[first]]);
+    const [added, styled, removed] = [
+      nth(addProtocol.mock.invocationCallOrder, 1),
+      nth(map.setStyle.mock.invocationCallOrder, 0),
+      nth(removeProtocol.mock.invocationCallOrder, 0),
+    ];
+    expect(added).toBeLessThan(styled);
+    expect(styled).toBeLessThan(removed);
+
+    // Losing hosted access altogether leaves no fallback registered.
+    await refresh({ ...configuration.initial, tilesUrl: "/tiles/data/openmapx.json" });
+    expect(map.setStyle).toHaveBeenCalledTimes(2);
+    expect(removeProtocol.mock.calls).toEqual([[first], [second]]);
+    view.unmount();
+    expect(removeProtocol).toHaveBeenCalledTimes(2);
+    expect(map.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the installed fallback when the style for a new configuration cannot load", async () => {
+    const { map, refresh } = await start(withFallback("a"));
+    const allowStyle = mapStyleTest.failStyleOnce(new Error("offline"));
+    console.error = vi.fn();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await refresh(withFallback("b"));
+    expect(map.setStyle).not.toHaveBeenCalled();
+    expect(maplibre.addProtocol).toHaveBeenCalledTimes(1);
+    expect(maplibre.removeProtocol).not.toHaveBeenCalled();
+
+    allowStyle();
+    await refresh(withFallback("c"));
+    expect(map.setStyle).toHaveBeenCalledTimes(1);
+    expect(maplibre.removeProtocol).toHaveBeenCalledTimes(1);
+    expect(map.remove).not.toHaveBeenCalled();
+  });
+
+  it("applies a change that arrives while the first style is loading", async () => {
+    maplibreTest.reset();
+    configuration.env = withFallback("a");
+    const resolveStyle = mapStyleTest.deferStyle();
+    vi.stubGlobal("navigator", { ...navigator, geolocation: undefined, permissions: undefined });
+    const view = render(<MapCanvas />);
+    await waitFor(() => expect(mapStyle.loadOpenMapXStyle).toHaveBeenCalled());
+    configuration.env = withFallback("b");
+    view.rerender(<MapCanvas />);
+    await act(async () => resolveStyle());
+    await waitFor(() => expect(maplibreTest.instances).toHaveLength(1));
+    const map = nth(maplibreTest.instances, 0);
+    await waitFor(() => expect(map.setStyle).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(mapStyle.loadOpenMapXStyle).mock.lastCall?.[0]).toMatchObject({
+      basemapFallback: { revision: "b" },
+    });
+  });
+
+  it("starts a map that could not load once the configuration changes", async () => {
+    maplibreTest.reset();
+    mapStyleTest.reset();
+    configuration.env = withFallback("a");
+    const allowStyle = mapStyleTest.failStyleOnce(new Error("Style unavailable"));
+    console.error = vi.fn();
+    vi.stubGlobal("navigator", { ...navigator, geolocation: undefined, permissions: undefined });
+    const view = render(<MapCanvas />);
+    await screen.findByRole("alert");
+    expect(mapStyle.loadOpenMapXStyle).toHaveBeenCalledTimes(1);
+
+    allowStyle();
+    configuration.env = withFallback("b");
+    view.rerender(<MapCanvas />);
+    await waitFor(() => expect(maplibreTest.instances).toHaveLength(1));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });
 
 it("applies bilingual labels on the main map, reacts to showLocalScript, and disables them on the car surface", async () => {

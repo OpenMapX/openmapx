@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { useCallback, useEffect } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
+import { repeatInForeground } from "@/integration-api/overlay/repeatInForeground";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
@@ -179,9 +180,9 @@ export function NoaaSmokeLayer({ active, popupController }: NoaaSmokeLayerProps)
       return;
     }
     void fetchSmoke();
-    const refresh = setInterval(() => void fetchSmoke(), REFRESH_MS);
+    const stopRefreshing = repeatInForeground(() => void fetchSmoke(), REFRESH_MS);
     return () => {
-      clearInterval(refresh);
+      stopRefreshing();
       resetSourceStatus("noaa-hms");
     };
   }, [active, fetchSmoke, resetSourceStatus]);

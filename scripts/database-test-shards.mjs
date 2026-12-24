@@ -41,12 +41,13 @@ const unique = (items) =>
  * @param {string[]} names
  * @param {number} total
  * @param {Record<string, number>} [weights] Seconds per scenario name.
+ * @param {number} [fallback] Seconds for a name without a recorded weight.
  * @returns {string[][]}
  */
-export function partitionScenarios(names, total, weights = timings) {
+export function partitionScenarios(names, total, weights = timings, fallback = 30) {
   if (!unique(names) || !Number.isInteger(total) || total < 1 || total > names.length)
     throw new Error("Invalid or duplicate database file inventory");
-  const duration = (name) => weights[name] ?? 30;
+  const duration = (name) => weights[name] ?? fallback;
   const buckets = Array.from({ length: total }, () => ({ seconds: 0, names: [] }));
   for (const name of [...names].sort((a, b) => duration(b) - duration(a) || lexical(a, b))) {
     const bucket = buckets.reduce((best, current) =>

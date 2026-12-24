@@ -1,6 +1,6 @@
 import { createFatalProcessHandler } from "@openmapx/core/server";
 import { createApp } from "./app";
-import { extensionSql, integrationSql, sql } from "./db/index";
+import { ambientTileSql, extensionSql, integrationSql, sql } from "./db/index";
 import type { MigrationRun } from "./db/migration-runner";
 import { cancelRunningExtensionMigrations } from "./extension-migrations";
 import {
@@ -57,7 +57,7 @@ await app.start();
 const stopGracefully = createGracefulStopHandler({
   stop: () => app.stop(),
   disconnect: async () => redis?.disconnect(),
-  pools: [sql, integrationSql, extensionSql],
+  pools: [sql, integrationSql, extensionSql, ambientTileSql],
   exit: (code) => process.exit(code),
 });
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

@@ -1,8 +1,11 @@
 import tzLookup from "@photostructure/tz-lookup";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import opening_hours from "opening_hours";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildOpeningHoursInfo, isAlwaysOpen, isOpenNow, parseOpeningHours } from "./openingHours";
+import { isOpenAtBitmap } from "./openingHoursClient";
 
 vi.mock("@photostructure/tz-lookup", { spy: true });
+vi.mock("opening_hours", { spy: true });
 
 // Berlin (CEST = UTC+2 in May). The schedule is evaluated against the place's
 // local wall-clock, not the server's (which is UTC in production).
@@ -253,5 +256,53 @@ describe("isOpenNow", () => {
     expect(isOpenNow("Mo-Su unknown", BERLIN)).toBeUndefined();
     expect(isOpenNow('"by appointment"', BERLIN)).toBeUndefined();
     expect(isOpenNow("off", BERLIN)).toBe(false);
+  });
+});
+
+describe("buildOpeningHoursInfo — one evaluation per schedule, place and clock reading", () => {
+  const SCHEDULE = "Mo-Fr 07:15-18:30";
+  const VIENNA = { lat: 48.2082, lon: 16.3738, countryCode: "at" };
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("follows the place's clock from one minute to the next", () => {
+    vi.setSystemTime(new Date("2026-05-28T16:29:59Z")); // Thursday 18:29:59 in Berlin
+    const before = buildOpeningHoursInfo(SCHEDULE, BERLIN);
+    expect(before?.status).toMatchObject({ isOpen: true, nextChange: { at: "18:30" } });
+    vi.setSystemTime(new Date("2026-05-28T16:30:00Z"));
+    const after = buildOpeningHoursInfo(SCHEDULE, BERLIN);
+    expect(after?.status).toMatchObject({ isOpen: false, nextChange: { at: "07:15" } });
+  });
+
+  it("rolls the forward week on as hours pass", () => {
+    const raw = "2026 May 28 12:00-14:00";
+    vi.setSystemTime(new Date("2026-05-28T09:59:00Z")); // 11:59 in Berlin
+    const slot = (info: ReturnType<typeof buildOpeningHoursInfo>) =>
+      isOpenAtBitmap(info?.weekBitmap, 4, 12);
+    expect(slot(buildOpeningHoursInfo(raw, BERLIN))).toBe(true);
+    vi.setSystemTime(new Date("2026-05-28T10:01:00Z")); // Thursday 12:00 is next week's now
+    expect(slot(buildOpeningHoursInfo(raw, BERLIN))).toBe(false);
+  });
+
+  it("does not share a verdict between countries with different holidays", () => {
+    vi.setSystemTime(new Date("2026-10-26T10:00:00Z")); // a holiday in Austria only
+    const raw = "Mo-Su 09:00-18:00; PH off";
+    expect(buildOpeningHoursInfo(raw, BERLIN)?.status?.isOpen).toBe(true);
+    expect(buildOpeningHoursInfo(raw, VIENNA)?.status?.isOpen).toBe(false);
+  });
+
+  it("parses a schedule once for all places in the same country and time zone", () => {
+    vi.setSystemTime(new Date("2026-05-28T10:00:00Z"));
+    const raw = "Mo-Fr 07:20-18:40";
+    const parsed = vi.mocked(opening_hours).mock;
+    const before = parsed.calls.length;
+    const hamburg = { lat: 53.55, lon: 9.99, countryCode: "de" };
+    expect(buildOpeningHoursInfo(raw, BERLIN)).toEqual(buildOpeningHoursInfo(raw, hamburg));
+    vi.advanceTimersByTime(3_600_000);
+    buildOpeningHoursInfo(raw, hamburg);
+    expect(parsed.calls.length).toBe(before + 1);
+    buildOpeningHoursInfo(raw, VIENNA);
+    expect(parsed.calls.length).toBe(before + 2);
   });
 });

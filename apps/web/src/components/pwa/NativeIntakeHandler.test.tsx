@@ -6,6 +6,8 @@ import { IntakeTransferError } from "@/lib/mobile/nativeIntake";
 import { createQueryWrapper, createTestQueryClient, nth } from "@/test";
 import { transitPlanQueryKey } from "../../../../../packages/core/src/api/transit";
 import { providerPlanSelection } from "../../../../../packages/core/src/travel-plans/__fixtures__/providerPlan";
+// Fetched on demand. Transforming it with the test file keeps that out of the test timeouts.
+import "./NativeIntake";
 import { NativeIntakeHandler } from "./NativeIntakeHandler";
 
 const f = vi.hoisted(() => ({

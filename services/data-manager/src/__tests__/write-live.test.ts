@@ -5,6 +5,7 @@ import {
   readFileSync,
   readSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -732,6 +733,43 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic overrides %s", (m
     expect(cleared.writeId).not.toBe(committed.writeId);
     expect(cleared.engineBootId).toBeNull();
     expect(cleared.routingGraphGeneration).toBeNull();
+    expect(readRecordBytes(tarPath, forwardRecordOffset())).toEqual(encodeTrafficSpeed(null));
+  });
+
+  it("reads an unchanged journal once while its lease holds, and a replaced one again", async () => {
+    const { expireLiveTraffic } = await import("../jobs/traffic/write-live.js");
+    const journalPath = `${statePath}.journal.json`;
+    const write = async (validUntil: number) => {
+      await writeLiveTraffic({
+        tarPath,
+        statePath,
+        csv: EMPTY_CSV,
+        waysToEdges: new Map(),
+        validUntil: new Date(validUntil).toISOString(),
+        overrides: overrideMap({ closed: true, observationId: "leased", edge: FORWARD_EDGE }),
+      });
+      const settled = new Date(Date.now() - 5_000);
+      utimesSync(journalPath, settled, settled);
+    };
+    const parse = vi.spyOn(JSON, "parse");
+    const journalReads = () =>
+      parse.mock.calls.filter(([text]) => text.includes('"validUntil"')).length;
+    try {
+      await write(Date.now() + 60_000);
+      parse.mockClear();
+      for (let check = 0; check < 3; check++)
+        expect(await expireLiveTraffic({ tarPath, statePath })).toBe(false);
+      expect(journalReads()).toBe(1);
+
+      await write(Date.now() + 120_000);
+      parse.mockClear();
+      expect(await expireLiveTraffic({ tarPath, statePath, now: Date.now() + 90_000 })).toBe(false);
+      expect(journalReads()).toBe(1);
+    } finally {
+      parse.mockRestore();
+    }
+
+    expect(await expireLiveTraffic({ tarPath, statePath, now: Date.now() + 130_000 })).toBe(true);
     expect(readRecordBytes(tarPath, forwardRecordOffset())).toEqual(encodeTrafficSpeed(null));
   });
 

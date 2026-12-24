@@ -332,6 +332,13 @@ describe("service-worker API authority", () => {
       expect(isPublicCacheableApiPath(path)).toBe(true);
   });
 
+  it("allows only the exact time zone outlines path", () => {
+    const outlines = "/api/integrations/overlay-sun-time/timezones";
+    expect(isPublicCacheableApiPath(outlines)).toBe(true);
+    for (const path of [`${outlines}/other`, "/api/integrations/overlay-sun-time/other"])
+      expect(isPublicCacheableApiPath(path)).toBe(false);
+  });
+
   it("a landmark model path with a short hash is not", () => {
     expect(isPublicCacheableApiPath("/api/integrations/landmark-models/models/p/abc.glb")).toBe(
       false,

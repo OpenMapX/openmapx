@@ -19,10 +19,9 @@ const FETCH_TIMEOUT_MS = 10_000;
 // The global feed was 28.6 MB in August 2026. Keep this bulk-only ceiling
 // separate from the ordinary 8 MiB API limit and leave bounded growth room.
 const MAX_RESPONSE_BYTES = 40 * 1024 * 1024;
-const CACHE_KEY = "shared-mobility:nextbike:all:contributors-v1";
+const CACHE_KEY = "shared-mobility:nextbike:stations-v1";
 
-interface NextbikeCountry extends ContributingRecord {
-  country: string;
+interface NextbikeCountry {
   country_name: string;
   cities: NextbikeCity[];
 }
@@ -30,10 +29,6 @@ interface NextbikeCountry extends ContributingRecord {
 interface NextbikeCity {
   uid: number;
   name: string;
-  alias: string;
-  lat: number;
-  lng: number;
-  available_bikes: number;
   places: NextbikePlace[];
 }
 
@@ -45,14 +40,34 @@ interface NextbikePlace {
   bikes: number;
   bike_racks: number;
   free_racks: number;
-  spot: boolean; // true = docking station, false = free-floating
-  bike_list?: NextbikeBike[];
 }
 
-interface NextbikeBike {
-  number: string;
-  bike_type: number;
-  active: boolean;
+/**
+ * What a search needs of the feed. The full answer, about 25 MB, is mostly the
+ * description of every single bike and too large to parse for each viewport.
+ */
+interface NextbikeStations extends ContributingRecord {
+  cities: { uid: number; operator: string; places: NextbikePlace[] }[];
+}
+
+function stationsOf(countries: NextbikeCountry[]): NextbikeStations {
+  return {
+    cities: countries.flatMap((country) =>
+      country.cities.map((city) => ({
+        uid: city.uid,
+        operator: city.name || country.country_name,
+        places: city.places.map(({ uid, name, lat, lng, bikes, bike_racks, free_racks }) => ({
+          uid,
+          name,
+          lat,
+          lng,
+          bikes,
+          bike_racks,
+          free_racks,
+        })),
+      })),
+    ),
+  };
 }
 
 /**
@@ -63,60 +78,39 @@ export async function searchNextbike(
   cache: CacheClient,
   contributors?: readonly Attribution[],
 ): Promise<SharedMobilityStation[]> {
-  const allData = await withCache<NextbikeCountry[]>(
+  const feed = await withCache<NextbikeStations>(
     cache,
     CACHE_KEY,
     TTL.sharedMobility.stations,
     async () => {
-      const json = await fetchJson<{ countries: NextbikeCountry[] }>(NEXTBIKE_URL, {
+      const { countries } = await fetchJson<{ countries: NextbikeCountry[] }>(NEXTBIKE_URL, {
         timeoutMs: FETCH_TIMEOUT_MS,
         maxBytes: MAX_RESPONSE_BYTES,
         errorMessage: ({ status }) => `Nextbike API error: ${status}`,
       });
-      return json.countries.map((country) =>
-        contributors === undefined ? country : withContributors(country, contributors),
-      );
+      const stations = stationsOf(countries);
+      return contributors === undefined ? stations : withContributors(stations, contributors);
     },
   );
+  const credit = feed.contributors && snapshotContributors(feed.contributors);
 
-  const stations: SharedMobilityStation[] = [];
-
-  for (const country of allData) {
-    for (const city of country.cities) {
-      // Quick city-level check: skip if city center is far from bbox
-      // (rough heuristic — cities span ~0.5° typically)
-      if (
-        city.lat < bbox.south - 0.5 ||
-        city.lat > bbox.north + 0.5 ||
-        city.lng < bbox.west - 0.5 ||
-        city.lng > bbox.east + 0.5
-      ) {
-        continue;
-      }
-
-      const operator = city.name || country.country_name;
-
-      for (const place of city.places) {
-        if (!bboxContains(bbox, place.lat, place.lng)) continue;
-
-        stations.push({
+  return feed.cities.flatMap((city) =>
+    city.places
+      .filter((place) => bboxContains(bbox, place.lat, place.lng))
+      .map(
+        (place): SharedMobilityStation => ({
           id: `nextbike/${city.uid}/${place.uid}`,
           name: place.name,
           coordinates: [place.lng, place.lat] as LngLat,
           availableVehicles: place.bikes,
           emptySlots: place.free_racks > 0 ? place.free_racks : undefined,
           capacity: place.bike_racks > 0 ? place.bike_racks : undefined,
-          operator,
+          operator: city.operator,
           vehicleTypes: ["bicycle"],
           isActive: place.bikes > 0 || place.free_racks > 0,
           sources: [`nextbike/${city.uid}`],
-          ...(country.contributors === undefined
-            ? {}
-            : { contributors: snapshotContributors(country.contributors) }),
-        });
-      }
-    }
-  }
-
-  return stations;
+          ...(credit ? { contributors: snapshotContributors(credit) } : {}),
+        }),
+      ),
+  );
 }

@@ -483,13 +483,16 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     return coolingDown ? "unavailable" : null;
   }
 
-  /** Returns the priority for a provider name (lower = better). Useful for dedup. */
-  function getProviderPriority(providerName: string): number {
-    for (const p of collectProviders()) {
-      if (p.id === providerName || providerName.startsWith(p.prefix.replace(":", "")))
-        return p.priority;
-    }
-    return 100; // unknown providers get low priority
+  /**
+   * The priority of a provider name (lower = better) among the providers loaded
+   * now, for one deduplication. Unknown providers get a low priority.
+   */
+  function providerPriorities(): (providerName: string) => number {
+    const providers = collectProviders();
+    return (providerName) =>
+      providers.find(
+        (p) => p.id === providerName || providerName.startsWith(p.prefix.replace(":", "")),
+      )?.priority ?? 100;
   }
 
   /**
@@ -613,7 +616,7 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     });
     const deduped = deduplicateStops(
       results.flatMap((r) => r.data),
-      getProviderPriority,
+      providerPriorities(),
     );
     const filtered = modes?.length
       ? deduped.filter((stop) => stop.modes.some((mode) => modes.includes(mode)))
@@ -713,10 +716,7 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     context?: ProviderCallContext,
   ): Promise<MobilityResult<TransitStop[]>> {
     const raw = await searchByNameRaw(query, limit, undefined, context);
-    const deduped = deduplicateStops(raw.data, (provider) => getProviderPriority(provider)).slice(
-      0,
-      limit,
-    );
+    const deduped = deduplicateStops(raw.data, providerPriorities()).slice(0, limit);
     return {
       data: deduped,
       attributions: contributorsForRecords(deduped),
@@ -1546,7 +1546,6 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
         base,
       ),
     resolveByPrefix,
-    getProviderPriority,
     getProvidersForBbox,
     getStopsInBbox,
     getDepartures,

@@ -262,6 +262,53 @@ class TrafficWatchdogTest(unittest.TestCase):
             path.unlink()
             self.assertEqual(watchdog.lease_state(path, 1000), "invalid")
 
+    def test_an_unchanged_journal_is_parsed_once_for_every_reader(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = pathlib.Path(root) / "journal.json"
+            now = 1_000_000
+            value = {
+                "schemaVersion": 1,
+                "graphGeneration": "g",
+                "phase": "committed",
+                "uncertain": False,
+                "writeId": str(uuid.uuid4()),
+                "engineBootId": str(uuid.uuid4()),
+                "routingGraphGeneration": "b" * 64,
+                "validUntil": now + 100_000,
+                "identities": [{"level": 2, "tile": 1, "index": i} for i in range(3)],
+            }
+
+            def publish(age_seconds):
+                replacement = path.with_suffix(".tmp")
+                replacement.write_text(json.dumps(value))
+                written = time.time() - age_seconds
+                os.utime(replacement, (written, written))
+                replacement.replace(path)
+
+            publish(age_seconds=10)
+            with patch.object(watchdog.json, "loads", wraps=json.loads) as loads:
+                for _ in range(3):
+                    self.assertEqual(watchdog.lease_state(path, now), "serve")
+                    self.assertEqual(
+                        watchdog.proof_journal(path, now)["writeId"], value["writeId"]
+                    )
+                self.assertEqual(loads.call_count, 1)
+                self.assertEqual(watchdog.lease_state(path, now + 200_000), "expired")
+                self.assertEqual(loads.call_count, 1)
+
+                value["writeId"] = str(uuid.uuid4())
+                publish(age_seconds=5)
+                self.assertEqual(
+                    watchdog.proof_journal(path, now)["writeId"], value["writeId"]
+                )
+                self.assertEqual(loads.call_count, 2)
+
+                # Two writes this close together can carry the same timestamp.
+                publish(age_seconds=0)
+                watchdog.lease_state(path, now)
+                watchdog.lease_state(path, now)
+                self.assertEqual(loads.call_count, 4)
+
     def test_a_lapsed_lease_is_cleared_in_place_while_the_engine_serves(self):
         with tempfile.TemporaryDirectory() as root:
             root = pathlib.Path(root)

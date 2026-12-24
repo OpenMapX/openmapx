@@ -186,7 +186,7 @@ it("keeps brand-enriched data on unrelated events, reloads logos after a style r
       "NSI logo selection",
       "Logo Commons credit",
     ]);
-    nth(loadedReceipts, 0).name = "Mutated consumer";
+    loadedReceipts.length = 0;
     expect(nth(loadedBrandMarkerContributors(fake.map, "Q1"), 0).name).toBe("NSI logo selection");
 
     reach.filtered = [

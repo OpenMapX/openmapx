@@ -13,7 +13,25 @@ const STRING_FIELDS = ["url", "attributionText", "retrievedAt", "notes"] as cons
 
 const creditUrl = (value: string) => (isSafeAttributionUrl(value) ? value : undefined);
 
-/** Validate and copy a portable receipt. Do not carry unrelated provider fields. */
+/**
+ * Receipts validated here, each with its union key once that was needed. One
+ * receipt credits many records and is handed on many times. It is frozen, so
+ * all of them can share it instead of validating and copying it each time.
+ */
+const validated = new WeakMap<object, { key?: string }>();
+
+function freeze(value: object): void {
+  for (const child of Object.values(value)) {
+    if (typeof child === "object" && child !== null) freeze(child);
+  }
+  Object.freeze(value);
+}
+
+/**
+ * Validate a portable receipt and copy it into one that never changes. Do not
+ * carry unrelated provider fields. The returned array is the caller's own; the
+ * receipts in it are frozen, so spread one to derive another.
+ */
 export function parseContributors(value: unknown): Attribution[] | undefined {
   if (typeof value === "string") {
     try {
@@ -25,6 +43,10 @@ export function parseContributors(value: unknown): Attribution[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const receipts: Attribution[] = [];
   for (const raw of value) {
+    if (validated.has(raw)) {
+      receipts.push(raw);
+      continue;
+    }
     if (
       !raw ||
       typeof raw !== "object" ||
@@ -70,6 +92,8 @@ export function parseContributors(value: unknown): Attribution[] | undefined {
           : {}),
       };
     }
+    freeze(receipt);
+    validated.set(receipt, {});
     receipts.push(receipt);
   }
   return receipts;
@@ -82,7 +106,9 @@ export function readCapturedContributors(value: unknown): Attribution[] | undefi
 
 /** Distinct required wording from the same source must not disappear in a union. */
 export function contributorKey(receipt: Attribution): string {
-  return JSON.stringify([
+  const known = validated.get(receipt);
+  if (known?.key !== undefined) return known.key;
+  const key = JSON.stringify([
     receipt.sourceId,
     receipt.name,
     receipt.url,
@@ -93,6 +119,8 @@ export function contributorKey(receipt: Attribution): string {
     receipt.notes,
     receipt.modified,
   ]);
+  if (known) known.key = key;
+  return key;
 }
 
 function unionContributors(groups: Iterable<readonly Attribution[]>): Attribution[] {

@@ -156,6 +156,18 @@ describe("LandmarkCatalogue", () => {
     ]);
   });
 
+  it("keeps the viewed cells, but not the shared coverage, out of the browser's own cache", async () => {
+    const fetchImpl = fakeFetch(
+      new Map<string, () => unknown>([
+        [COVERAGE_URL, () => coverage("rev1")],
+        [`${API}/api/integrations/landmark-models/cells/2074/1409`, () => cell("rev1", [])],
+      ]),
+    );
+    const catalogue = new LandmarkCatalogue({ apiUrl: API, fetch: fetchImpl as never });
+    await catalogue.candidates(PARIS, 16, new AbortController().signal);
+    expect(fetchImpl.mock.calls.map(([, init]) => init?.cache)).toEqual([undefined, "no-store"]);
+  });
+
   it("filters candidates by minZoom and orders by distance", async () => {
     const near = asset("near", [2.295, 48.86]);
     const far = asset("far", [2.305, 48.866]);

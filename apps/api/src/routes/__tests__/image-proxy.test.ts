@@ -2,6 +2,7 @@ import { get } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Writable } from "node:stream";
 import { proxyImageUrl, withPhotoContributors } from "@openmapx/core";
+import { HttpDestinationError } from "@openmapx/core/http/safe-fetch-error";
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import Fastify, { type FastifyInstance } from "fastify";
 import pino from "pino";
@@ -781,6 +782,25 @@ describe("image-proxy route", () => {
     expect(typeof opts.resolveConnectionAddresses).toBe("function");
     expect(typeof opts.pinnedFetchImplementation).toBe("function");
     expect(typeof opts.releaseResponse).toBe("function");
+  });
+
+  it("checks the address again when it opens a connection for later requests to share", async () => {
+    mockFetchWithRedirects.mockResolvedValue({ ok: false, status: 404, headers: new Headers() });
+    await inject({ referer: ALLOWED_REFERER });
+    await inject({ referer: ALLOWED_REFERER });
+    type Options = {
+      pinnedFetchImplementation: (url: string, a: unknown[], init: object) => Promise<Response>;
+      releaseResponse: unknown;
+    };
+    const first = callArg(mockFetchWithRedirects, 0, 1) as Options;
+    const second = callArg(mockFetchWithRedirects, 1, 1) as Options;
+    expect(second.releaseResponse).toBe(first.releaseResponse);
+
+    // The host answered with a public address before, and rebinds now.
+    mockLookup.mockResolvedValue([{ address: "127.0.0.1", family: 4 }]);
+    const checked = [{ address: "93.184.216.34", family: 4 }];
+    const refused = second.pinnedFetchImplementation(ALLOWED, checked, {});
+    await expect(refused).rejects.toMatchObject({ cause: new HttpDestinationError() });
   });
 
   it("re-checks redirect targets against the allowlist", async () => {

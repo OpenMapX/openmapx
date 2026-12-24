@@ -11,6 +11,7 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { RateLimitTiers } from "./server-wiring";
 import { policyChanged, providerPolicyInstalled } from "./services/provider-access";
+import { browserMayCache } from "./services/provider-policy";
 import { requestNetworkKey } from "./utils/rate-limit";
 import { requireAuth } from "./utils/require-auth";
 
@@ -388,13 +389,17 @@ export function registerIntegrationRouteDispatcher(
     if (!admission) return reply.status(404).send({ error: "Not found" });
     const { integrationId: id, route, routePath, userId } = admission;
     const routeParams = decodeParams(admission.params);
+    const owner = integrations.get(id);
+    const cacheable = owner !== undefined && browserMayCache(owner, route.path);
 
     let didSend = false;
     function send(data: unknown, code?: number) {
       didSend = true;
       // Buffers and streams skip Fastify preSerialization.
-      if (providerPolicyInstalled()) reply.header("Cache-Control", "private, no-store");
-      if (policyChanged()) {
+      const stale = policyChanged();
+      if (providerPolicyInstalled() && (stale || !cacheable || !reply.hasHeader("Cache-Control")))
+        reply.header("Cache-Control", "private, no-store");
+      if (stale) {
         if (data instanceof Readable) data.destroy();
         for (const header of [
           "content-length",

@@ -7,7 +7,7 @@ import { getAllIntegrations } from "../integration-host";
 import { listActivityJobs } from "../services/activity-jobs";
 import { listAttention } from "../services/attention";
 import { isSelfHostedDeployment } from "../services/deployment-mode";
-import { computeCredentialStatus } from "../services/integration-credential-status";
+import { listIntegrationCredentials } from "../services/integration-credential-status";
 import { getCachedHealthStatus } from "../services/integration-health";
 import { readServiceInventory } from "../services/service-inventory";
 import { adminAuditEntry } from "../utils/admin-audit-entry";
@@ -57,12 +57,10 @@ export async function adminOverviewRoute(app: FastifyInstance): Promise<void> {
       i.loadState !== "disabled" && i.config?.enabled !== false;
     const totalIntegrations = integrations.length;
     const enabledIntegrations = integrations.filter(switchedOn).length;
-    const credentialStatuses = await Promise.all(
-      integrations
-        .filter((i) => i.enabled)
-        .map(async (i) => requiredCredentials(i, await computeCredentialStatus(i))),
-    );
-    const unconfiguredIntegrations = credentialStatuses.filter((statuses) => {
+    const running = integrations.filter((i) => i.enabled);
+    const credentials = await listIntegrationCredentials(running);
+    const unconfiguredIntegrations = running.filter((i) => {
+      const statuses = requiredCredentials(i, credentials.get(i.id)?.credentials ?? []);
       return statuses.length > 0 && statuses.every((s) => s.source === "missing");
     }).length;
     const unhealthyIntegrations = integrations.filter((i) => {

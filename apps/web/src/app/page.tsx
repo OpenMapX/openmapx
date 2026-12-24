@@ -40,6 +40,7 @@ import { MapControls } from "@/components/map/MapControls";
 import { MapFooter } from "@/components/map/MapFooter";
 import { MapLayerHost } from "@/components/map/MapLayerHost";
 import { MapPaddingSync } from "@/components/map/MapPaddingSync";
+import { MapResourceHints } from "@/components/map/MapResourceHints";
 import { MapScaleBar } from "@/components/map/MapScaleBar";
 import { MapStylePoiClickHandler } from "@/components/map/MapStylePoiClickHandler";
 import { Navigation3dController } from "@/components/map/Navigation3dController";
@@ -57,6 +58,7 @@ import { NavIncidentsProvider } from "@/components/navigation/NavIncidentsProvid
 import { NavigationBackHandler } from "@/components/navigation/NavigationBackHandler";
 import { NavigationEndFailureNotice } from "@/components/navigation/NavigationEndFailureNotice";
 import { NavigationView } from "@/components/navigation/NavigationView";
+import { NavigationViewLoadersProvider } from "@/components/navigation/navigationViews";
 import { TransitNavigationView } from "@/components/navigation/TransitNavigationView";
 import { MapClickFloatingCard } from "@/components/panels/MapClickFloatingCard";
 import { PanelHost } from "@/components/panels/PanelHost";
@@ -70,6 +72,7 @@ import { MapProvider } from "@/integration-api/map/MapContext";
 export default function HomePage() {
   return (
     <MapProvider>
+      <MapResourceHints />
       <GlobalKeybindings />
       <ElevationHoverProvider>
         <Box sx={{ position: "relative", width: "100%", height: "100dvh", overflow: "hidden" }}>
@@ -132,7 +135,9 @@ export default function HomePage() {
             </HideDuringNavigation>
             <SearchInAreaChip />
             <ImportedGeometryBanner />
-            <PanelHost />
+            <NavigationViewLoadersProvider>
+              <PanelHost />
+            </NavigationViewLoadersProvider>
             <MapClickFloatingCard />
             <HideDuringNavigation>
               <TopRightControls />
