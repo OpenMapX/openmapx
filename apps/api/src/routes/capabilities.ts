@@ -89,6 +89,7 @@ export const capabilitiesRoute: FastifyPluginAsync = async (fastify) => {
             (!providerPolicyInstalled() || !integrationBlocked(integration.id)) &&
             (healthy || !integration.manifest.healthCheck || !!account),
           domains: meta.domains,
+          ...(integration.providers.size > 0 && { provides: [...integration.providers.keys()] }),
           ...routingCapability(integration.providers.get("routing")),
         };
       }

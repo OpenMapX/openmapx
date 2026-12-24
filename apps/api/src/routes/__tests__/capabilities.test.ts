@@ -118,6 +118,7 @@ describe("GET /api/capabilities", () => {
       healthy: true,
       available: true,
       domains: ["routing"],
+      provides: ["routing"],
       modes: ["driving", "walking"],
       trafficProof: true,
       timeAware: true,

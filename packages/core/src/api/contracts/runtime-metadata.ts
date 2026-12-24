@@ -15,6 +15,8 @@ export const serviceCapabilitySchema = z.strictObject({
   healthy: z.boolean(),
   available: z.boolean(),
   domains: z.array(z.string()),
+  /** The kinds of answers the integration supplies, such as `poi-search`; absent if none. */
+  provides: z.array(z.string()).optional(),
   /**
    * Present only on an integration that registers a routing engine: the travel
    * modes it plans, and whether it carries traffic proofs, honours a departure

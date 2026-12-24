@@ -119,6 +119,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
     useVehicleJourney: () => ({ data: transitCollection.journey }),
     useRouteAlerts: () => ({ data: transitCollection.alerts }),
     useCapabilities: () => ({
+      offers: () => true,
       services: capabilityServices,
       data: { services: capabilityServices, features: { osmContributions: false } },
       isError: false,
@@ -346,7 +347,7 @@ describe("DirectionsPanelContent", () => {
         useDirectionsStore.getState().setWaypointSchedule(1, { dwellSeconds: 1800 });
       },
     ],
-  ] as const)("shows an unavailable %s planning response", (_name, hook, configure) => {
+  ] as const)("shows an unavailable %s planning response", async (name, hook, configure) => {
     seedOriginDestination();
     act(configure);
     hook.mockReturnValue({
@@ -358,8 +359,12 @@ describe("DirectionsPanelContent", () => {
     });
 
     renderPanel();
-    screen.getByText("directions.routeServiceUnavailable");
-    screen.getByRole("button", { name: "common.retry" });
+    // The server of these tests has routing engines, but nothing that plans transit.
+    const offered = !name.endsWith("transit");
+    await screen.findByText(
+      offered ? "directions.routeServiceUnavailable" : "directions.notOffered",
+    );
+    expect(screen.queryAllByRole("button", { name: "common.retry" })).toHaveLength(offered ? 1 : 0);
   });
 
   it("requests a fresh location when opened and fills the origin", async () => {
