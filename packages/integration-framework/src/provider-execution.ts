@@ -272,7 +272,14 @@ export async function runWithProviderHealth<T>(
   health: ProviderHealthHandle | undefined,
   id: string,
   call: () => Promise<T>,
-  admit?: () => Promise<void>,
+  {
+    admit,
+    signal,
+  }: {
+    admit?: () => Promise<void>;
+    /** The caller's budget, when it can be shorter than the provider's own limit. */
+    signal?: AbortSignal;
+  } = {},
 ): Promise<T> {
   if (!health) {
     if (admit) await admit();
@@ -295,8 +302,10 @@ export async function runWithProviderHealth<T>(
     } else {
       // The classifier also uses "connection" for arbitrary adapter errors
       // and request-specific 4xx responses. Fast-trip only for clear outages.
+      // A caller's budget, such as the second that search suggestions share, can
+      // run out while the provider is merely slow: that is an ordinary failure.
       const outage =
-        outcome === "timeout" ||
+        (outcome === "timeout" && !signal?.aborted) ||
         outcome === "upstream_5xx" ||
         (outcome === "connection" && isNetworkError(error));
       await health.recordFailure(id, performance.now() - start, outcome, undefined, outage);
