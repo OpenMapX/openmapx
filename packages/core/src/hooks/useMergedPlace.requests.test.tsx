@@ -34,7 +34,9 @@ afterEach(() => {
 it("makes only the detail request for a resolved fixed data-source place", async () => {
   const get = vi.spyOn(apiClient, "get").mockResolvedValue(selected as never);
   const client = createTestQueryClient();
-  const view = renderHook(() => useMergedPlace(selected), { wrapper: createQueryWrapper(client) });
+  const view = renderHook(() => useMergedPlace(selected, "en"), {
+    wrapper: createQueryWrapper(client),
+  });
   await waitFor(() => expect(view.result.current.isLoading).toBe(false));
   expect(get).toHaveBeenCalledTimes(1);
   expect(get.mock.calls[0]?.[0]).toBe(`${API_ENDPOINTS.places}/fuel%3A1`);
@@ -55,6 +57,7 @@ it("makes no requests when cached details already resolve the missing address", 
     id: incomplete.id,
     coordinates: incomplete.coordinates,
     name: incomplete.name,
+    lang: "en",
     hasAddress: false,
   });
   client.setQueryData(["place", request.identity, 3], {
@@ -70,7 +73,7 @@ it("makes no requests when cached details already resolve the missing address", 
     },
   });
   const get = vi.spyOn(apiClient, "get").mockResolvedValue(null as never);
-  const view = renderHook(() => useMergedPlace(incomplete), {
+  const view = renderHook(() => useMergedPlace(incomplete, "en"), {
     wrapper: createQueryWrapper(client),
   });
   expect(get).not.toHaveBeenCalled();
@@ -94,7 +97,9 @@ it("still reverse-geocodes coordinate selections once", async () => {
     city: undefined,
     addressEvidence: undefined,
   };
-  const view = renderHook(() => useMergedPlace(point), { wrapper: createQueryWrapper(client) });
+  const view = renderHook(() => useMergedPlace(point, "en"), {
+    wrapper: createQueryWrapper(client),
+  });
   await waitFor(() => expect(view.result.current.place?.address).toBe("Main St"));
   expect(get).toHaveBeenCalledTimes(1);
   expect(get.mock.calls[0]?.[0]).toBe(API_ENDPOINTS.geocodeReverse);
@@ -114,6 +119,7 @@ it("reuses a complete cached reverse address for a fixed data-source place", () 
     id: incomplete.id,
     coordinates: incomplete.coordinates,
     name: incomplete.name,
+    lang: "en",
     hasAddress: false,
   });
   client.setQueryData(["place", request.identity, 3], {
@@ -126,7 +132,7 @@ it("reuses a complete cached reverse address for a fixed data-source place", () 
     },
   });
   const get = vi.spyOn(apiClient, "get").mockResolvedValue(null as never);
-  const view = renderHook(() => useMergedPlace(incomplete), {
+  const view = renderHook(() => useMergedPlace(incomplete, "en"), {
     wrapper: createQueryWrapper(client),
   });
   try {
@@ -154,7 +160,9 @@ it("does not snap elsewhere when the directly referenced OSM object is unavailab
       osmRef: "way/1",
     },
   };
-  const view = renderHook(() => useMergedPlace(maptiler), { wrapper: createQueryWrapper(client) });
+  const view = renderHook(() => useMergedPlace(maptiler, "en"), {
+    wrapper: createQueryWrapper(client),
+  });
   await waitFor(() => expect(view.result.current.isLoading).toBe(false));
   expect(get).toHaveBeenCalledTimes(1);
   expect(get.mock.calls[0]?.[0]).toBe(`${API_ENDPOINTS.places}/osm%3Away%2F1`);
@@ -182,7 +190,7 @@ it.each(["overture", "fuel"])(
     };
     const get = vi.spyOn(apiClient, "get").mockRejectedValue(new Error("No matching record"));
     const client = createTestQueryClient();
-    const view = renderHook(() => useMergedPlace(snapshot), {
+    const view = renderHook(() => useMergedPlace(snapshot, "en"), {
       wrapper: createQueryWrapper(client),
     });
     await waitFor(() => expect(view.result.current.place?.liveDetailsUnavailable).toBe(true));
@@ -193,3 +201,40 @@ it.each(["overture", "fuel"])(
     client.clear();
   },
 );
+
+it("asks for the place in the app's language and shows the label of the winning category", async () => {
+  useDataSourceStore.getState().clearSelection();
+  const gate: Place = {
+    id: "osm:way/518071791",
+    primaryScheme: "osm",
+    ids: { osm: "way/518071791" },
+    name: "Brandenburg Gate",
+    address: "",
+    coordinates: [13.3777, 52.51627],
+    category: "poi",
+  };
+  const get = vi.spyOn(apiClient, "get").mockResolvedValue({
+    ...gate,
+    name: "Brandenburger Tor",
+    category: "Tourist Attraction",
+    categoryLabel: "Sehenswürdigkeit",
+  } as never);
+  const client = createTestQueryClient();
+  const view = renderHook(({ place }) => useMergedPlace(place, "de"), {
+    wrapper: createQueryWrapper(client),
+    initialProps: { place: gate },
+  });
+  await waitFor(() => expect(view.result.current.place?.name).toBe("Brandenburger Tor"));
+  expect(get.mock.calls[0]?.[1]).toMatchObject({ lang: "de" });
+  expect(view.result.current.place).toMatchObject({
+    category: "Tourist Attraction",
+    categoryLabel: "Sehenswürdigkeit",
+  });
+
+  // An address keeps its own category, so the label of the building goes.
+  view.rerender({ place: { ...gate, category: "address" } });
+  await waitFor(() => expect(view.result.current.place?.category).toBe("Address"));
+  expect(view.result.current.place?.categoryLabel).toBeUndefined();
+  view.unmount();
+  client.clear();
+});

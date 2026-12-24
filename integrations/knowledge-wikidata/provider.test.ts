@@ -110,6 +110,30 @@ describe("Wikidata knowledge provider", () => {
       status: 503,
     });
   });
+  it("uses the requested language and fills its gaps with English", async () => {
+    const body = entityBody();
+    routes = {
+      "props=claims": body,
+      "de.wikipedia.org": { extract: "Der Eiffelturm ist ein Turm in Paris." },
+      "en.wikipedia.org": { extract: "The Eiffel Tower is a tower in Paris." },
+      "props=labels": { entities: { Q92608: { labels: { mul: { value: "Gustave Eiffel" } } } } },
+    };
+    const english = await wikidataSource.lookup({ wikidata: "Q243" }, "de");
+    expect(english).toMatchObject({
+      description: "Iron lattice tower in Paris, France",
+      wikipediaUrl: "https://en.wikipedia.org/wiki/Eiffel_Tower",
+      wikipediaExtract: "The Eiffel Tower is a tower in Paris.",
+    });
+    expect(english?.facts).toContainEqual({ label: "Architect", value: "Gustave Eiffel" });
+
+    Object.assign(body.entities.Q243.descriptions, { de: { value: "Turm in Paris" } });
+    Object.assign(body.entities.Q243.sitelinks, { dewiki: { title: "Eiffelturm" } });
+    expect(await wikidataSource.lookup({ wikidata: "Q243" }, "de")).toMatchObject({
+      description: "Turm in Paris",
+      wikipediaUrl: "https://de.wikipedia.org/wiki/Eiffelturm",
+      wikipediaExtract: "Der Eiffelturm ist ein Turm in Paris.",
+    });
+  });
   it("starts all independent enrichment requests before waiting and retains partial results", async () => {
     const pending = new Map<string, ReturnType<typeof Promise.withResolvers<Response>>>();
     mockFetch.mockImplementation(async (input: unknown) => {

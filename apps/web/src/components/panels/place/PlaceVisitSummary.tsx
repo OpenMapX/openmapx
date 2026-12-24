@@ -3,10 +3,14 @@
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import type { Place } from "@openmapx/core";
+import { useTranslations } from "next-intl";
 import { openingHoursTone } from "@/lib/openingHoursTone";
 import { useOpeningHoursText } from "@/lib/useOpeningHoursText";
 
-type SummaryPlace = Pick<Place, "category" | "openingHoursInfo">;
+type SummaryPlace = Pick<Place, "category" | "categoryLabel" | "openingHoursInfo">;
+
+/** What a search result is when no source names a category. */
+const PLACE_KINDS = ["address", "poi", "region", "station", "street"] as const;
 
 export function PlaceVisitSummary({
   place,
@@ -15,12 +19,14 @@ export function PlaceVisitSummary({
   place: SummaryPlace;
   compact?: boolean;
 }) {
+  const t = useTranslations("place.kinds");
   const hoursText = useOpeningHoursText();
   const status = place.openingHoursInfo?.status;
 
   if (!place.category && !status) return null;
 
-  const category = place.category?.toLowerCase() === "poi" ? "POI" : place.category;
+  const kind = PLACE_KINDS.find((candidate) => candidate === place.category?.toLowerCase());
+  const category = place.categoryLabel ?? (kind ? t(kind) : place.category);
   const detail = status ? hoursText.detail(status) : "";
   // One line: category · hours state · detail. The compact (peek) form keeps it
   // to a single line and truncates; the full form wraps.

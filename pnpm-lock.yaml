@@ -1048,12 +1048,12 @@ importers:
       '@openmapx/place-ids':
         specifier: workspace:^
         version: link:../../packages/place-ids
+      '@openmapx/presets':
+        specifier: workspace:^
+        version: link:../../packages/presets
       '@openmapx/provider-kit':
         specifier: workspace:^
         version: link:../../packages/provider-kit
-      '@openstreetmap/id-tagging-schema':
-        specifier: ^7.4.0
-        version: 7.4.0
       lru-cache:
         specifier: 11.6.0
         version: 11.6.0
@@ -2221,6 +2221,9 @@ importers:
       '@openmapx/place-ids':
         specifier: workspace:^
         version: link:../../packages/place-ids
+      '@openmapx/presets':
+        specifier: workspace:^
+        version: link:../../packages/presets
       '@openmapx/provider-kit':
         specifier: workspace:^
         version: link:../../packages/provider-kit
@@ -3679,6 +3682,9 @@ importers:
       '@openmapx/core':
         specifier: workspace:^
         version: link:../core
+      '@openmapx/mobility-core':
+        specifier: workspace:^
+        version: link:../mobility-core
       '@openstreetmap/id-tagging-schema':
         specifier: ^7.4.0
         version: 7.4.0

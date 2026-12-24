@@ -39,8 +39,8 @@ import {
   sanitizeAddressComponents,
   USER_AGENT,
 } from "@openmapx/core";
+import { getTagLabel } from "@openmapx/presets";
 import { formatAddress, formatStreetLine } from "@openmapx/provider-kit/geocoding";
-import { resolveOsmLabel } from "./osm-label.js";
 
 function normalizeIdValue(s: string | undefined): string {
   return s?.trim().toLowerCase() ?? "";
@@ -264,6 +264,7 @@ function toPlace(
   r: NominatimDetailResult,
   id: string,
   geors: boolean,
+  lang: string | undefined,
   method: "provider-address" | "reverse" = "provider-address",
 ): Place {
   const {
@@ -312,6 +313,8 @@ function toPlace(
     components.municipality ??
     components.county;
 
+  const category = osmClass ? getTagLabel(osmClass, r.type) : r.type;
+  const categoryLabel = osmClass ? getTagLabel(osmClass, r.type, lang) : category;
   const aliases = localAliases(r.namedetails ?? {});
 
   const place = createPlace({
@@ -324,7 +327,8 @@ function toPlace(
     city,
     countryCode: components.country_code ?? undefined,
     coordinates: [Number.parseFloat(r.lon), Number.parseFloat(r.lat)],
-    category: osmClass ? resolveOsmLabel(osmClass, r.type) : r.type,
+    category,
+    ...(categoryLabel !== category && { categoryLabel }),
     phone: phone ?? contactPhone,
     website: website ?? contactWebsite,
     openingHours: opening_hours,
@@ -389,7 +393,7 @@ export async function lookupByOsmRef(
       (data[0].interpolated || data[0].osm_type !== osmType || String(data[0].osm_id) !== osmId))
   )
     throw new Error(`Nominatim found no result for ${prefix}${osmId}`);
-  return toPlace(data[0], originalId, url.origin === GEORS_URL);
+  return toPlace(data[0], originalId, url.origin === GEORS_URL, lang);
 }
 
 interface NominatimBoundaryResult {
@@ -497,7 +501,7 @@ export async function lookupByCoords(
   try {
     const result = await fetchNominatim<NominatimDetailResult>(url, lang);
     if (!result?.osm_id) return null;
-    return toPlace(result, originalId, url.origin === GEORS_URL, "reverse");
+    return toPlace(result, originalId, url.origin === GEORS_URL, lang, "reverse");
   } catch {
     return null;
   }
@@ -676,7 +680,7 @@ export async function lookupByNameAndCoords(
 
   if (!best || best.dist > MAX_DISTANCE_M) return null;
 
-  return toPlace(best.r, originalId, url.origin === GEORS_URL);
+  return toPlace(best.r, originalId, url.origin === GEORS_URL, lang);
 }
 
 /**
@@ -687,6 +691,7 @@ export async function lookupByNameAndCoords(
 export async function lookupAddressByCoords(
   lat: number,
   lng: number,
+  lang?: string,
 ): Promise<{
   address: string;
   city?: string;
@@ -703,7 +708,7 @@ export async function lookupAddressByCoords(
   url.searchParams.set("zoom", "18");
 
   try {
-    const result = await fetchNominatim<NominatimDetailResult>(url);
+    const result = await fetchNominatim<NominatimDetailResult>(url, lang);
     return reverseAddress(result, url.origin === GEORS_URL);
   } catch {
     return null;
@@ -728,14 +733,14 @@ function reverseAddress(result: NominatimDetailResult | undefined, geors: boolea
 
 const OVERPASS_MAX_DISTANCE_M = 150;
 
-async function nearby(lat: number, lng: number, filters: OsmFilter[]) {
+async function nearby(lat: number, lng: number, filters: OsmFilter[], lang?: string) {
   const endpoint = lookupUrl();
   if (!endpoint) throw new Error("Local place lookup unavailable");
   const url = new URL(`${endpoint}/nearby`);
   url.searchParams.set("lat", String(lat));
   url.searchParams.set("lon", String(lng));
   url.searchParams.set("filters", JSON.stringify(filters.map(({ key, value }) => [key, value])));
-  return fetchNominatim<OverpassResponse & { reverse?: NominatimDetailResult }>(url);
+  return fetchNominatim<OverpassResponse & { reverse?: NominatimDetailResult }>(url, lang);
 }
 
 /**
@@ -760,6 +765,7 @@ export async function lookupByOsmFilters(
   originalId: string,
   identity?: OsmIdentity,
   needAddress = false,
+  lang?: string,
 ): Promise<Place | null> {
   const hasIdentity =
     identity !== undefined &&
@@ -768,7 +774,7 @@ export async function lookupByOsmFilters(
   try {
     const local = isGeorsActive();
     const data: OverpassResponse & { reverse?: NominatimDetailResult } = local
-      ? await nearby(lat, lng, filters)
+      ? await nearby(lat, lng, filters, lang)
       : await overpassQuery(buildOsmFilterLookupQuery(lat, lng, filters), { area: [lng, lat] });
     if (!data.elements.length) return null;
 
@@ -806,7 +812,7 @@ export async function lookupByOsmFilters(
     if (!place.address && needAddress) {
       const fallback = local
         ? reverseAddress(data.reverse, true)
-        : await lookupAddressByCoords(lat, lng);
+        : await lookupAddressByCoords(lat, lng, lang);
       if (fallback) Object.assign(place, { ...fallback, city: fallback.city ?? place.city });
     }
     return withContributors(place, data.contributors ?? [OPENSTREETMAP_ATTRIBUTION]);

@@ -1574,7 +1574,34 @@
     "removeReviewPhoto": "Foto entfernen",
     "directionsTo": "Route zu {name}",
     "call": "Anrufen",
-    "website": "Website"
+    "website": "Website",
+    "facts": {
+      "founded": "Gegründet",
+      "dissolved": "Aufgelöst",
+      "opened": "Eröffnet",
+      "population": "Einwohner",
+      "capacity": "Kapazität",
+      "employees": "Beschäftigte",
+      "students": "Studierende",
+      "beds": "Betten",
+      "area": "Fläche",
+      "elevation": "Höhe ü. M.",
+      "height": "Höhe",
+      "length": "Länge",
+      "architect": "Architekt:in",
+      "founder": "Gründer:in",
+      "architecturalStyle": "Baustil",
+      "heritageDesignation": "Denkmalschutz",
+      "namedAfter": "Benannt nach",
+      "occupant": "Genutzt von"
+    },
+    "kinds": {
+      "address": "Adresse",
+      "poi": "POI",
+      "region": "Region",
+      "station": "Haltestelle",
+      "street": "Straße"
+    }
   },
   "airportsOverlay": {
     "title": "Flughäfen",

@@ -18,6 +18,7 @@ import { useHiddenStylePoi } from "./useHiddenStylePoi";
 
 const merged = vi.hoisted(() => ({ place: null as Place | null }));
 
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 vi.mock("@/hooks/usePinMarker", () => ({ usePinMarker: vi.fn() }));
 vi.mock("./useHiddenStylePoi", () => ({ useHiddenStylePoi: vi.fn() }));
 vi.mock("@openmapx/core", async (importOriginal) => ({

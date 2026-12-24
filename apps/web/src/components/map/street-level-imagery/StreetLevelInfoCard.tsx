@@ -79,7 +79,7 @@ export function StreetLevelInfoCard({
     return () => timer.cancel();
   }, [lng, lat]);
 
-  const { data: result } = useReverseGeocoding(debouncedLngLat);
+  const { data: result } = useReverseGeocoding(debouncedLngLat, locale);
   const reverseGeo = debouncedLngLat?.[0] === lng && debouncedLngLat[1] === lat ? result : null;
   const visible = (image.contributors ?? [])
     .map((receipt) => buildAttributionPresentation(receipt, "image").visibleHtml)

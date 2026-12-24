@@ -1574,7 +1574,34 @@
     "removeReviewPhoto": "Remove photo",
     "directionsTo": "Directions to {name}",
     "call": "Call",
-    "website": "Website"
+    "website": "Website",
+    "facts": {
+      "founded": "Founded",
+      "dissolved": "Dissolved",
+      "opened": "Opened",
+      "population": "Population",
+      "capacity": "Capacity",
+      "employees": "Employees",
+      "students": "Students enrolled",
+      "beds": "Beds",
+      "area": "Area",
+      "elevation": "Elevation",
+      "height": "Height",
+      "length": "Length",
+      "architect": "Architect",
+      "founder": "Founder",
+      "architecturalStyle": "Architectural style",
+      "heritageDesignation": "Heritage designation",
+      "namedAfter": "Named after",
+      "occupant": "Occupant"
+    },
+    "kinds": {
+      "address": "Address",
+      "poi": "POI",
+      "region": "Region",
+      "station": "Station",
+      "street": "Street"
+    }
   },
   "airportsOverlay": {
     "title": "Airports",

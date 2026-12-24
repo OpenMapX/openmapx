@@ -6,6 +6,7 @@ import {
   contributorsForRecordFields,
   withFeatureContributors,
 } from "@openmapx/mobility-core/contributors";
+import { useLocale } from "next-intl";
 import { useEffect, useMemo, useRef } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import {
@@ -42,6 +43,7 @@ function bboxFromGeometry(geometry: AreaGeometry): BBox | null {
  */
 export function PlaceBoundaryLayer() {
   const { fitBounds, flyTo } = useMap();
+  const locale = useLocale();
   const selectedPlace = usePlaceStore((s) => s.selectedPlace);
 
   // SearchBar suppresses its fixed-zoom fly for area results (`type: "region"`,
@@ -57,7 +59,7 @@ export function PlaceBoundaryLayer() {
     placeDetailsId,
     selectedPlace?.coordinates,
     selectedPlace?.name,
-    undefined,
+    locale,
     Boolean(selectedPlace?.address),
     selectedPlace?.savedReference,
   );

@@ -26,6 +26,7 @@ import {
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import { registerPlaceResolver } from "@openmapx/place-ids";
+import { getCategoryLabel } from "@openmapx/presets";
 import type {
   CategoryId,
   PoiSearchOutcome,
@@ -411,6 +412,7 @@ function overtureRowToPlace(row: OvertureRow, lang?: string) {
     countryCode: address.countryCode,
     coordinates: [row.longitude, row.latitude],
     category: category ?? undefined,
+    categoryLabel: category ? getCategoryLabel(category, undefined, lang) : undefined,
     phone: phone?.value,
     email: email?.value,
     website: website?.value,

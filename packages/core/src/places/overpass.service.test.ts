@@ -107,6 +107,7 @@ describe("searchByOsmTags", () => {
 
     const result = await searchByOsmTags({ amenity: "parking_space" }, bbox);
     expect(result.results[0]?.osmTags).toEqual({
+      amenity: "parking_space",
       access: "private",
       fee: "no",
       parking_space: "disabled",

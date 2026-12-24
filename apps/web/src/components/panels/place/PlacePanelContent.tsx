@@ -1,11 +1,13 @@
 "use client";
 
 import { useMergedPlace, usePlaceStore } from "@openmapx/core";
+import { useLocale } from "next-intl";
 import { PlaceDetailContent } from "./PlaceDetailContent";
 
 export function PlacePanelContent() {
   const selectedPlace = usePlaceStore((s) => s.selectedPlace);
-  const { place, isLoading } = useMergedPlace(selectedPlace);
+  const locale = useLocale();
+  const { place, isLoading } = useMergedPlace(selectedPlace, locale);
 
   if (!place) return null;
 

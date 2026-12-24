@@ -416,10 +416,10 @@ describe("visit order", () => {
       ],
     } as unknown as Place);
 
-    expect(screen.getByText("Opened")).toBeVisible();
+    expect(screen.getByText("opened")).toBeVisible();
     expect(screen.getByText("1969")).toBeVisible();
-    expect(screen.getByText("Height")).toBeVisible();
-    expect(screen.queryByText("Architect")).not.toBeInTheDocument();
+    expect(screen.getByText("height")).toBeVisible();
+    expect(screen.queryByText("architect")).not.toBeInTheDocument();
 
     const plusCode = computePlusCode(ENRICHED.coordinates);
     const link = container.querySelector('a[href^="https://plus.codes/"]');

@@ -71,9 +71,16 @@ describe("reverse address lookup", () => {
         freshness: { fetchedAt: "2026-10-13T00:00:00Z", hasRealtimeData: false, isStale: false },
       }),
     } satisfies MobilityDataSourceProvider;
-    const place = await createAddressOnlyResolver(provider)("camera-1", { lat: 52.52, lng: 13.41 });
+    const place = await createAddressOnlyResolver(provider)("camera-1", {
+      lat: 52.52,
+      lng: 13.41,
+      lang: "de",
+    });
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/reverse"), expect.anything());
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/reverse"),
+      expect.objectContaining({ headers: expect.objectContaining({ "Accept-Language": "de" }) }),
+    );
     expect(place).toMatchObject({
       address: "Alexanderstraße 1, Germany",
       countryCode: "de",
@@ -253,6 +260,19 @@ describe("local name", () => {
     const place = await lookupByOsmRef("node", "1", "osm:node/1", "en");
     expect(place.localName).toBe(namedetails.name);
     expect(place.localAliases).toEqual(aliases);
+  });
+});
+
+describe("category", () => {
+  it("stays the same in every language and comes with a label to show", async () => {
+    stubResponse([detail({ country_code: "de" })]);
+    const german = await lookupByOsmRef("way", "42", "osm:way/42", "de");
+    expect(german).toMatchObject({ category: "Supermarket", categoryLabel: "Supermarkt" });
+
+    stubResponse([detail({ country_code: "de" })]);
+    const english = await lookupByOsmRef("way", "42", "osm:way/42", "en");
+    expect(english).toMatchObject({ category: "Supermarket" });
+    expect(english).not.toHaveProperty("categoryLabel");
   });
 });
 
