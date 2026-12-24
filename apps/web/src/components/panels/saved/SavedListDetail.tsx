@@ -61,7 +61,7 @@ const ListIconPicker = lazy<ComponentType<ComponentProps<typeof ListIconPickerCo
 /** The picker's own size, so the popover is placed right before it has loaded. */
 const ICON_PICKER_SIZE = { width: 352, height: 435 };
 
-const iconTileSx = {
+export const iconTileSx = {
   mt: 0.5,
   width: 40,
   height: 40,

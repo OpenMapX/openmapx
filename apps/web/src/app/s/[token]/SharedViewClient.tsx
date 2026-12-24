@@ -5,7 +5,13 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Divider from "@mui/material/Divider";
 import Typography from "@mui/material/Typography";
-import type { LngLat, PublicShare, PublicSharePlace, Route } from "@openmapx/core";
+import type {
+  LngLat,
+  PublicListShare,
+  PublicRouteShare,
+  PublicSharePlace,
+  Route,
+} from "@openmapx/core";
 import {
   coordinateId,
   decodeJourneyIntent,
@@ -59,7 +65,13 @@ function placeAppUrl(place: PublicSharePlace, token: string): string {
   );
 }
 
-export function SharedViewClient({ share, token }: { share: PublicShare | null; token: string }) {
+export function SharedViewClient({
+  share,
+  token,
+}: {
+  share: PublicListShare | PublicRouteShare | null;
+  token: string;
+}) {
   const t = useTranslations("share");
   const tSaved = useTranslations("saved");
   const locale = useLocale();
@@ -202,7 +214,7 @@ function SharedRouteContent({
   provider,
   isError,
 }: {
-  share: Extract<PublicShare, { type: "route" }>;
+  share: PublicRouteShare;
   activeRoute: Route | null;
   provider: string | undefined;
   isError: boolean;

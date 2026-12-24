@@ -14,15 +14,24 @@ import TextField from "@mui/material/TextField";
 import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
-import { CALLER_SHOWS_ERRORS, useCreateShare, useShares } from "@openmapx/core";
+import {
+  CALLER_SHOWS_ERRORS,
+  type ListGrant,
+  type OwnerShare,
+  useCreateShare,
+  useListGrants,
+  useShares,
+} from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { ShareLinkCreated } from "@/components/share/ShareLinkCreated";
+import { SHARE_MODES } from "@/components/share/shareModes";
 import { useShareLinkActions } from "@/components/share/useShareLinkActions";
 import Dialog from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { QueryState } from "@/components/ui/QueryState";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
+import { RemoveAccessDialog } from "./RemoveAccessDialog";
 
 const EXPIRY_OPTIONS = [
   { value: 0, key: "expiryNever" },
@@ -42,19 +51,28 @@ export function ShareListDialog({ open, listId, listName, onClose }: Props) {
   const t = useTranslations("share");
   const tCommon = useTranslations("common");
   const dates = useDateTimeFormat();
-  const [mode, setMode] = useState<"live" | "snapshot">("live");
+  const [mode, setMode] = useState<OwnerShare["mode"]>("live");
   const [expiresInDays, setExpiresInDays] = useState(0);
-  /** The link just made; its address is shown only once. */
+  /** The link just made; its address is shown only once, below the type that describes it. */
   const [minted, setMinted] = useState<{ id: string; token: string } | null>(null);
   const [error, setError] = useState(false);
+  const [removing, setRemoving] = useState<ListGrant | null>(null);
 
   const shares = useShares(open);
+  const grants = useListGrants(open);
   const createShare = useCreateShare(CALLER_SHOWS_ERRORS);
-  const { ask, dialog } = useShareLinkActions((id, token) =>
-    setMinted((shown) => (token ? { id, token } : shown?.id === id ? null : shown)),
-  );
+  const showMinted = (share: Pick<OwnerShare, "id" | "mode">, token: string) => {
+    setMode(share.mode);
+    setMinted({ id: share.id, token });
+  };
+  const { ask, dialog } = useShareLinkActions((id, token) => {
+    const share = shares.data?.find((row) => row.id === id);
+    if (token && share) showMinted(share, token);
+    else setMinted((shown) => (shown?.id === id ? null : shown));
+  });
 
   const listShares = shares.data?.filter((s) => s.targetId === listId);
+  const listGrants = grants.data?.filter((grant) => grant.listId === listId) ?? [];
 
   const handleCreate = () => {
     setError(false);
@@ -66,7 +84,7 @@ export function ShareListDialog({ open, listId, listName, onClose }: Props) {
         ...(expiresInDays > 0 ? { expiresInDays } : {}),
       },
       {
-        onSuccess: (result) => setMinted({ id: result.id, token: result.token }),
+        onSuccess: (result) => showMinted(result.share, result.token),
         onError: () => setError(true),
       },
     );
@@ -93,14 +111,21 @@ export function ShareListDialog({ open, listId, listName, onClose }: Props) {
           size="small"
           aria-label={t("linkMode")}
           value={mode}
-          onChange={(_e, value) => value && setMode(value)}
-          sx={{ mb: 0.5 }}
+          onChange={(_e, value) => {
+            if (!value) return;
+            setMode(value);
+            setMinted(null);
+          }}
+          sx={{ mb: 0.5, "& .MuiToggleButton-root": { px: 0.5 } }}
         >
-          <ToggleButton value="live">{t("modeLive")}</ToggleButton>
-          <ToggleButton value="snapshot">{t("modeSnapshot")}</ToggleButton>
+          {Object.entries(SHARE_MODES).map(([value, { label }]) => (
+            <ToggleButton key={value} value={value}>
+              {t(label)}
+            </ToggleButton>
+          ))}
         </ToggleButtonGroup>
         <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mb: 1.5 }}>
-          {mode === "live" ? t("modeLiveHint") : t("modeSnapshotHint")}
+          {t(SHARE_MODES[mode].hint)}
         </Typography>
         <TextField
           select
@@ -152,7 +177,7 @@ export function ShareListDialog({ open, listId, listName, onClose }: Props) {
                 >
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Typography variant="body2" noWrap>
-                      {shareRow.mode === "live" ? t("modeLive") : t("modeSnapshot")}
+                      {t(SHARE_MODES[shareRow.mode].label)}
                       {expired && ` · ${t("expiredBadge")}`}
                     </Typography>
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>
@@ -178,11 +203,46 @@ export function ShareListDialog({ open, listId, listName, onClose }: Props) {
             })
           }
         </QueryState>
+        {listGrants.length > 0 && (
+          <>
+            <Typography variant="subtitle2" sx={{ mt: 2 }}>
+              {t("peopleWithAccess")}
+            </Typography>
+            {listGrants.map((grant) => (
+              <Box key={grant.id} sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Typography variant="body2" noWrap>
+                    {grant.recipientName}
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                    {dates.date(grant.createdAt)}
+                  </Typography>
+                </Box>
+                <IconButton
+                  size="small"
+                  aria-label={t("removeAccessOf", { name: grant.recipientName })}
+                  onClick={() => setRemoving(grant)}
+                >
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
+              </Box>
+            ))}
+          </>
+        )}
       </DialogContent>
       <DialogActions>
         <Button onClick={handleClose}>{tCommon("close")}</Button>
       </DialogActions>
       {dialog}
+      {removing && (
+        <RemoveAccessDialog
+          grantId={removing.id}
+          title={t("removeAccessTitle", { name: removing.recipientName })}
+          message={t("removeAccessWarning")}
+          confirmLabel={t("removeAccess")}
+          onClose={() => setRemoving(null)}
+        />
+      )}
     </Dialog>
   );
 }
