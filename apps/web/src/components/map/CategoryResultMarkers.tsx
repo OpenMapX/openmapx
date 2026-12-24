@@ -35,6 +35,7 @@ import type { ExpressionSpecification, FilterSpecification, Map as MaplibreMap }
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePinMarker } from "@/hooks/usePinMarker";
 import { usePlaceEnrichment } from "@/hooks/usePlaceEnrichment";
+import { labelPaint, useDarkMap } from "@/integration-api/map/labelPaint";
 import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup, SlottedLayer } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -514,6 +515,7 @@ export function CategoryResultMarkers() {
   const transitGeojson = useMemo(() => buildTransitGeoJson(transitStops ?? []), [transitStops]);
 
   const hasContext = mode === "text" ? Boolean(textQuery) : Boolean(activeCategory);
+  const dark = useDarkMap();
 
   // Brand logos load after the category icons, so a slow or empty logo fetch
   // never holds markers back. Each finished load re-renders, and the matching
@@ -636,11 +638,7 @@ export function CategoryResultMarkers() {
               "text-anchor": "top",
               "text-max-width": 8,
             },
-            paint: {
-              "text-color": "#333333",
-              "text-halo-color": "#FFFFFF",
-              "text-halo-width": 1.5,
-            },
+            paint: labelPaint(dark),
             slot: "route-markers",
             order: 9,
           },
@@ -666,17 +664,20 @@ export function CategoryResultMarkers() {
     // result keeps its marker under the hover pin while only its name fades:
     // opacity rather than a filter keeps the symbol placed, so it still answers
     // hover queries and the neighbouring labels do not reshuffle.
-    const layers: SlottedLayer[] = resultMarkerLayers(SOURCE_ID, LAYER_ID, LABEL_LAYER_ID).map(
-      (layer, index) => ({
-        ...layer,
-        slot: "route-markers",
-        order: 6 + index,
-        filter: focusFilter,
-        ...(layer.id === LABEL_LAYER_ID
-          ? { paint: { ...layer.paint, "text-opacity": hoverLabelOpacity } }
-          : {}),
-      }),
-    );
+    const layers: SlottedLayer[] = resultMarkerLayers(
+      SOURCE_ID,
+      LAYER_ID,
+      LABEL_LAYER_ID,
+      dark,
+    ).map((layer, index) => ({
+      ...layer,
+      slot: "route-markers",
+      order: 6 + index,
+      filter: focusFilter,
+      ...(layer.id === LABEL_LAYER_ID
+        ? { paint: { ...layer.paint, "text-opacity": hoverLabelOpacity } }
+        : {}),
+    }));
     return {
       sources: { [SOURCE_ID]: { type: "geojson", generateId: true, data: categoryData } },
       images,
@@ -695,6 +696,7 @@ export function CategoryResultMarkers() {
     hoverLabelOpacity,
     categoryData,
     wantsImage,
+    dark,
   ]);
   useEffect(() => {
     wantedImages.current = new Set(Object.keys(group?.images ?? {}));

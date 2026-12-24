@@ -1,14 +1,15 @@
 import { createHash } from "node:crypto";
 import { APIError } from "better-auth/api";
-import { and, eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import z from "zod/v4";
-import { adminAuditLog, session, user } from "../db/schema";
+import { adminAuditLog, user } from "../db/schema";
 import { actorUserIdOrNull } from "../utils/actor";
 import {
   type AccountMutationContext,
   currentAccountMutation,
   withAccountMutationContext,
 } from "./account-context";
+import { endAccountSessions } from "./account-sessions";
 import { assertAdminCapacity, lockAdminGuard, mapAccountConstraint } from "./admin-invariant";
 import {
   type AuthDatabase,
@@ -84,7 +85,6 @@ export async function withAccountMutation<T>(
           targetId: intent.targetId,
           action: intent.action,
           mutationKey: intent.mutationKey,
-          roleAudit: false,
           afterCommit,
           failures,
         },
@@ -123,92 +123,53 @@ export async function withAccountMutation<T>(
     return mapAccountConstraint(error);
   }
 }
-interface RoleChange {
-  actorId: string;
-  userId: string;
-  role: AccountRole;
-  expectedRole?: AccountRole;
-  idempotencyKey: string;
-}
-async function roleChange<T>(input: RoleChange, tx: AuthDatabase, write: () => Promise<T>) {
-  const role = accountRoleSchema.parse(input.role),
-    target = await assertAdminCapacity(tx, input.userId, { role });
-  if (input.expectedRole !== undefined && (target.role ?? "user") !== input.expectedRole)
-    throw new APIError("CONFLICT", {
-      code: "ROLE_VERSION_CONFLICT",
-      message: "Account role changed; reload before retrying",
-    });
-  const previousRole = target.role ?? "user",
-    changed = previousRole !== role,
-    context = currentAccountMutation();
-  if (
-    !context ||
-    context.actorId !== input.actorId ||
-    context.targetId !== input.userId ||
-    context.action !== "role"
-  )
-    throw Error("Role transaction required");
-  context.roleAudit = true;
-  const value = await assertAccountMutationOutcome(await write());
-  const [updated] = await tx.select().from(user).where(eq(user.id, input.userId));
-  if (updated?.role !== role) throw Error("Role mutation did not commit its requested state");
-  if (changed) {
-    await tx.delete(session).where(eq(session.userId, input.userId));
-    await tx.insert(adminAuditLog).values({
-      actorUserId: input.actorId,
-      targetId: input.userId,
-      targetType: "user",
-      targetUserId: actorUserIdOrNull(input.userId),
-      action: "user.role.change",
-      details: {
-        previousRole,
-        role,
-        mutationDigest: createHash("sha256").update(input.idempotencyKey).digest("hex"),
-      },
-    });
-  }
-  return { value, change: { userId: input.userId, role, changed } };
-}
-/** Both native role updates and Better Auth's authorized writer share this policy/audit transaction. */
+/** The only writer of an account's role. It ends the account's sessions and records the change. */
 export async function changeAccountRole(
-  input: RoleChange,
+  input: {
+    actorId: string;
+    userId: string;
+    role: AccountRole;
+    expectedRole: AccountRole;
+    idempotencyKey: string;
+  },
   database: AuthDatabase = currentAuthDatabase(),
 ) {
+  const role = accountRoleSchema.parse(input.role);
   return withAccountMutation(
     {
       actorId: input.actorId,
       targetId: input.userId,
       action: "role",
       mutationKey: input.idempotencyKey,
-      role: input.role,
+      role,
     },
-    async (tx) =>
-      (
-        await roleChange(input, tx, () =>
-          tx
-            .update(user)
-            .set({ role: input.role, updatedAt: new Date() })
-            .where(eq(user.id, input.userId))
-            .returning(),
-        )
-      ).change,
-    database,
-  );
-}
-export async function writeAuthAccountRole<T>(
-  input: RoleChange,
-  write: () => Promise<T>,
-  database: AuthDatabase = currentAuthDatabase(),
-) {
-  return withAccountMutation(
-    {
-      actorId: input.actorId,
-      targetId: input.userId,
-      action: "role",
-      mutationKey: input.idempotencyKey,
-      role: input.role,
+    async (tx) => {
+      const target = await assertAdminCapacity(tx, input.userId, { role }),
+        previousRole = target.role ?? "user",
+        changed = previousRole !== role;
+      if (previousRole !== input.expectedRole)
+        throw new APIError("CONFLICT", {
+          code: "ROLE_VERSION_CONFLICT",
+          message: "Account role changed; reload before retrying",
+        });
+      if (changed) {
+        await tx.update(user).set({ role, updatedAt: new Date() }).where(eq(user.id, input.userId));
+        await endAccountSessions(tx, input.userId);
+        await tx.insert(adminAuditLog).values({
+          actorUserId: input.actorId,
+          targetId: input.userId,
+          targetType: "user",
+          targetUserId: actorUserIdOrNull(input.userId),
+          action: "user.role.change",
+          details: {
+            previousRole,
+            role,
+            mutationDigest: createHash("sha256").update(input.idempotencyKey).digest("hex"),
+          },
+        });
+      }
+      return { userId: input.userId, role, changed };
     },
-    async (tx) => (await roleChange(input, tx, write)).value,
     database,
   );
 }

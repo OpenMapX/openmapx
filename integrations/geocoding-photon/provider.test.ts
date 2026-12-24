@@ -120,6 +120,42 @@ describe("Photon geocoding provider", () => {
     expect(String(mockFetch.mock.calls[0]?.[0])).toContain("/api");
   });
 
+  it("keeps a named building apart from the address of an unnamed one", async () => {
+    const building = (osm_id: number, name?: string) => ({
+      geometry: { coordinates: [13.3777, 52.51627] },
+      properties: {
+        osm_id,
+        osm_type: "W",
+        osm_key: "building",
+        osm_value: "gate",
+        name,
+        street: "Pariser Platz",
+        housenumber: "1",
+        city: "Berlin",
+      },
+    });
+    mockFetch.mockResolvedValueOnce(
+      mockOk({ features: [building(1, "Brandenburger Tor"), building(2)] }),
+    );
+    const results = await photonService.geocode("Pariser Platz 1", "de");
+    expect(results.map(({ type, label }) => [type, label])).toEqual([
+      ["poi", "Brandenburger Tor, Pariser Platz 1, Berlin"],
+      ["address", "Pariser Platz 1, Berlin"],
+    ]);
+  });
+
+  it("keeps stops and service areas apart from streets", async () => {
+    const highway = (osm_id: number, osm_value: string) => ({
+      geometry: { coordinates: [13.4, 52.52] },
+      properties: { osm_id, osm_type: "N", osm_key: "highway", osm_value, name: osm_value },
+    });
+    mockFetch.mockResolvedValueOnce(
+      mockOk({ features: [highway(1, "bus_stop"), highway(2, "services"), highway(3, "primary")] }),
+    );
+    const results = await photonService.geocode("stop", "en");
+    expect(results.map(({ type }) => type)).toEqual(["poi", "poi", "street"]);
+  });
+
   it("builds a label with house number after street and falls back when empty", async () => {
     mockFetch.mockResolvedValueOnce(
       mockOk({

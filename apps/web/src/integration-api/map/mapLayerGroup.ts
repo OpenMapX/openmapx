@@ -1,7 +1,13 @@
 "use client";
 
 import type * as maplibregl from "maplibre-gl";
-import { addLayerInSlot, layerRank, type MapLayerSlot, unregisterLayerSlot } from "./layerStack";
+import {
+  addLayerInSlot,
+  layerRank,
+  type MapLayerSlot,
+  unregisterLayerSlot,
+  withLabelFont,
+} from "./layerStack";
 
 /**
  * The empty GeoJSON payload, with one identity. A group compares source data by
@@ -230,7 +236,7 @@ export function applyGroup(
 
   for (const layer of ordered) {
     const { spec, slot, order } = splitLayer(layer);
-    const state = appliedLayer(layer);
+    const state = appliedLayer(withLabelFont(layer));
     if (map.getLayer(layer.id) && !updateLayer(map, applied.layerSpecs.get(layer.id), state)) {
       removeLayer(map, layer.id);
     }

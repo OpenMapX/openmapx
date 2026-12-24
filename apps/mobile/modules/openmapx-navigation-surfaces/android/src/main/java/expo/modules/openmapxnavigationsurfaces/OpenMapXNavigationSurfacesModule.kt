@@ -132,8 +132,8 @@ internal fun postSurface(context: Context, raw: String, scheme: String): Boolean
     // API24/25 have no system notification timeout. Never leave a precise turn
     // or ETA visible there after the process can no longer refresh it.
     if (Build.VERSION.SDK_INT < 26) builder.setContentTitle("OpenMapX").setContentText(if (de) "Navigation aktiv — App öffnen" else "Navigation active — open app").setStyle(null)
-    // AndroidX uses this public compatibility extra; the framework setter is
-    // only in SDK36.1, while this project deliberately compiles against36.
+    // AndroidX uses this public compatibility extra; the framework setter
+    // exists only from API 36.1, while this branch also covers API 36.0.
     if (Build.VERSION.SDK_INT >= 36 && data.optString("status") != "arrived") builder.addExtras(Bundle().apply { putBoolean("android.requestPromotedOngoing", true) }).setShortCriticalText(SurfacePolicy.boundedText(data.getString("compactText"), 7))
     NavigationSurfaceHooks.decorate?.invoke(context, data, builder)
     manager.notify(SurfacePolicy.TAG, SurfacePolicy.ID, builder.build())

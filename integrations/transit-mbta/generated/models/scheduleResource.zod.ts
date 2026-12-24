@@ -3,9 +3,11 @@
 // Upstream contract: MIT; see integrations/transit-mbta/schema/NOTICE.md.
 import * as zod from "zod";
 
+export const scheduleResourceIdMin = 1;
+
 export const ScheduleResource = zod.object({
   type: zod.enum(["schedule"]),
-  id: zod.string().min(1),
+  id: zod.string().min(scheduleResourceIdMin),
   attributes: zod
     .object({
       arrival_time: zod.iso.datetime({ offset: true }).nullish(),

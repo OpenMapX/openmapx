@@ -174,8 +174,11 @@ export function getGeocodingProvider(
 
         try {
           const catalogue = captureIntegrationContributorCatalogue(ctx, "geocoding");
-          const results = await runWithProviderHealth(ctx.providerHealth, integrationId, () =>
-            provider.autocomplete(query, lang, bias, context),
+          const results = await runWithProviderHealth(
+            ctx.providerHealth,
+            integrationId,
+            () => provider.autocomplete(query, lang, bias, context),
+            { signal: context?.signal },
           );
           context?.signal.throwIfAborted();
           if (results.length > 0) return tagProvider(catalogue, results, integrationId);

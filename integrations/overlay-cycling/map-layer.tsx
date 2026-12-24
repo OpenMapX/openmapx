@@ -10,6 +10,7 @@ import {
   CYCLING_POI_SOURCE_LAYER,
   CYCLING_SOURCE_LAYER,
 } from "@/integration-api/map/cyclingConfig";
+import { labelPaint, useDarkMap } from "@/integration-api/map/labelPaint";
 import { addLayerInSlot } from "@/integration-api/map/layerStack";
 import { setLayerVisibility } from "@/integration-api/map/layerStyleUtils";
 import { useMap } from "@/integration-api/map/MapContext";
@@ -144,7 +145,7 @@ function routeLayers(source: string): SlottedLayer[] {
 }
 
 /** Bike parking, shops and their labels drawn from the basemap's POI layer. */
-function poiLayers(source: string): SlottedLayer[] {
+function poiLayers(source: string, dark: boolean): SlottedLayer[] {
   return [
     // Bike parking
     {
@@ -216,11 +217,7 @@ function poiLayers(source: string): SlottedLayer[] {
         "text-optional": true,
         "text-max-width": 8,
       },
-      paint: {
-        "text-color": "#333333",
-        "text-halo-color": "#ffffff",
-        "text-halo-width": 1.5,
-      },
+      paint: labelPaint(dark),
       slot: "overlay-markers",
       order: 2,
     },
@@ -266,6 +263,9 @@ const CYCLING_AUTOMATION_ORIGIN = { kind: "automation", owner: "cycling" } as co
 
 export function CyclingLayer() {
   const { mapRef, mapReady } = useMap();
+  // Read when a replaced style adds the layers again, from an effect that need not rerun.
+  const darkRef = useRef(false);
+  darkRef.current = useDarkMap();
   // The basemap owns the sources these layers read from.
   useSlottedLayersCleanup(mapRef, () => ({ layerIds: [...POI_LAYER_IDS, ...ROUTE_LAYER_IDS] }));
   const layerVisible = useCyclingStore((s) => s.layerVisible);
@@ -318,7 +318,9 @@ export function CyclingLayer() {
 
     return subscribeStyleLoaded(map, () => {
       addMissingLayers(map, ROUTE_LAYER_IDS, CYCLING_SOURCE_LAYER, routeLayers);
-      addMissingLayers(map, POI_LAYER_IDS, CYCLING_POI_SOURCE_LAYER, poiLayers);
+      addMissingLayers(map, POI_LAYER_IDS, CYCLING_POI_SOURCE_LAYER, (source) =>
+        poiLayers(source, darkRef.current),
+      );
     });
   }, [mapReady, mapRef, layerVisible]);
 

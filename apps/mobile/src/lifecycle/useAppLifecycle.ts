@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AppState, type AppStateStatus } from "react-native";
+import { AppState } from "react-native";
 export type AppVisibility = "active" | "inactive" | "background";
 
 /**
@@ -10,7 +10,7 @@ export type AppVisibility = "active" | "inactive" | "background";
  * session must stop for both — treating `inactive` as "still visible" would let
  * tracking continue in exactly the moments the user thinks they left the app.
  */
-function toVisibility(status: AppStateStatus): AppVisibility {
+function toVisibility(status: string | null | undefined): AppVisibility {
   if (status === "active") return "active";
   if (status === "background") return "background";
   return "inactive";

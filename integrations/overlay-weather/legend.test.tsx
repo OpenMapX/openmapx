@@ -6,7 +6,9 @@ import manifest from "../weather-open-meteo/manifest.json";
 import { WeatherLegend } from "./legend";
 import { useWeatherStore } from "./store";
 
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", () => ({
+  useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
+}));
 vi.mock("@/integration-api/components/WeatherIcon", () => ({ WeatherIcon: () => null }));
 
 const BASE: CurrentWeather = {

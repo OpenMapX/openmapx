@@ -5,7 +5,7 @@ import com.facebook.react.HeadlessJsTaskService
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.jstasks.HeadlessJsTaskConfig
 
-/** RN 0.86's base class starts the application's ReactHost in bridgeless mode. */
+/** React Native's base class starts the application's ReactHost in bridgeless mode. */
 class CarRuntimeService : HeadlessJsTaskService() {
   override fun onDestroy() {
     CarState.command("detach")

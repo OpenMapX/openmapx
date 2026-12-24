@@ -8,7 +8,9 @@ const labelsRef: { current: unknown[] | undefined } = { current: undefined };
 const flyTo = vi.fn();
 vi.mock("@/integration-api/map/MapContext", () => ({ useMap: () => ({ flyTo }) }));
 const integrationsRef: {
-  current: Array<{ frontend: { searchCategory: { id: string; showInChipBar?: boolean } } }>;
+  current: Array<{
+    frontend: { searchCategory: { id: string; label?: string; showInChipBar?: boolean } };
+  }>;
 } = { current: [] };
 vi.mock("@openmapx/integration-framework/react", () => ({
   useIntegrationRegistry: () => ({ getAll: () => integrationsRef.current }),
@@ -182,7 +184,8 @@ describe("CategoryChips discovery order", () => {
       "Gas Stations",
     ];
     const transportStart = labels.indexOf("Bike Sharing");
-    for (const label of ["Restaurants", "Hotels", "Transit", "Activities"]) {
+    for (const id of ["restaurants", "hotels", "transit", "activities"]) {
+      const label = `category.names.${id}`;
       expect(labels.indexOf(label)).toBeGreaterThanOrEqual(0);
       expect(labels.indexOf(label)).toBeLessThan(transportStart);
     }
@@ -197,8 +200,8 @@ describe("CategoryChips discovery order", () => {
       { id: "car-sharing", categoryChipLabel: "Car Sharing" },
     ];
     integrationsRef.current = [
-      { frontend: { searchCategory: { id: "webcam", showInChipBar: true } } },
-      { frontend: { searchCategory: { id: "car-sharing" } } },
+      { frontend: { searchCategory: { id: "webcam", label: "Webcams", showInChipBar: true } } },
+      { frontend: { searchCategory: { id: "car-sharing", label: "Car Sharing" } } },
       { frontend: { searchCategory: { id: "road-weather", showInChipBar: false } } },
     ];
 
@@ -226,7 +229,7 @@ describe("CategoryChips discovery order", () => {
     unmount();
     useDataSourceStore.setState({ activeSource: null });
     render(<CategoryChips />);
-    fireEvent.click(screen.getByRole("button", { name: "Transit" }));
+    fireEvent.click(screen.getByRole("button", { name: "category.names.transit" }));
     expect(useCategorySearchStore.getState().activeCategory).toBe("transit");
   });
 });
@@ -246,7 +249,7 @@ describe("CategoryChips scroll arrows", () => {
 
   /** jsdom lays nothing out, so the row is given a scroll extent and a scrollTo that moves it. */
   function scrollableRow(clientWidth: number, scrollWidth: number): HTMLElement {
-    const row = screen.getByRole("button", { name: "Restaurants" }).parentElement
+    const row = screen.getByRole("button", { name: "category.names.restaurants" }).parentElement
       ?.parentElement as HTMLElement;
     let scrollLeft = 0;
     Object.defineProperties(row, {

@@ -244,7 +244,7 @@ describe.each([
         "react-jsx",
       );
       expect(pkg.devDependencies["@openmapx/web-sdk"]).toBe("^1.0.0");
-      expect(pkg.devDependencies["@types/react"]).toBe("^19.3.0");
+      expect(pkg.devDependencies["@types/react"]).toBe("^19.3.4");
     }
 
     if (shape !== "overlay") {

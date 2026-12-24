@@ -5,13 +5,10 @@ import Checkbox from "@mui/material/Checkbox";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
-import FormControl from "@mui/material/FormControl";
 import FormControlLabel from "@mui/material/FormControlLabel";
-import InputLabel from "@mui/material/InputLabel";
-import MenuItem from "@mui/material/MenuItem";
-import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
+import Typography from "@mui/material/Typography";
 import type { AccountProvisioningResult } from "@openmapx/core/api-contracts";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -40,7 +37,6 @@ function CreateUserForm({ open, onClose }: Props) {
     [name, setName] = useState(""),
     [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
-    [role, setRole] = useState<"user" | "admin">("user"),
     [sendInvitation, setSendInvitation] = useState(true),
     [created, setCreated] = useState<AccountProvisioningResult | null>(null),
     key = useRef<string | null>(null),
@@ -110,18 +106,6 @@ function CreateUserForm({ open, onClose }: Props) {
               slotProps={{ htmlInput: { maxLength: 128 } }}
               helperText={t("optionalLeaveEmptyToSend")}
             />
-            <FormControl size="small" fullWidth>
-              <InputLabel>{t("role")}</InputLabel>
-              <Select
-                disabled={create.isPending}
-                value={role}
-                label={t("role")}
-                onChange={(e) => edit(() => setRole(e.target.value as typeof role))}
-              >
-                <MenuItem value="user">{t("user")}</MenuItem>
-                <MenuItem value="admin">{t("admin")}</MenuItem>
-              </Select>
-            </FormControl>
             <FormControlLabel
               control={
                 <Checkbox
@@ -133,6 +117,9 @@ function CreateUserForm({ open, onClose }: Props) {
               }
               label={t("sendWelcomeEmail")}
             />
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              {t("newAccountsStartAsUsers")}
+            </Typography>
             {!password && <Alert severity="info">{t("withoutAnInitialPasswordA")}</Alert>}
             {create.error && <Alert severity="error">{errorText(create.error)}</Alert>}
           </Stack>
@@ -149,7 +136,7 @@ function CreateUserForm({ open, onClose }: Props) {
               const requestKey = key.current;
               create.mutate((client) =>
                 client.create(
-                  { name, email, role, sendInvitation, ...(password ? { password } : {}) },
+                  { name, email, sendInvitation, ...(password ? { password } : {}) },
                   requestKey,
                 ),
               );

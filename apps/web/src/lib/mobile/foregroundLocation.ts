@@ -26,8 +26,7 @@ export interface ForegroundFix {
 export type ForegroundLocationStatus = "ok" | "denied" | "unavailable" | "timeout";
 
 export type ForegroundLocationResult =
-  | { status: "ok"; fix: ForegroundFix }
-  | { status: Exclude<ForegroundLocationStatus, "ok"> };
+  { status: "ok"; fix: ForegroundFix } | { status: Exclude<ForegroundLocationStatus, "ok"> };
 
 export interface ForegroundLocationOptions {
   accuracy?: "balanced" | "precise";

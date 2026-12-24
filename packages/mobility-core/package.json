@@ -113,6 +113,10 @@
       "types": "./src/types/geometry.ts",
       "default": "./src/types/geometry.ts"
     },
+    "./hex-color": {
+      "types": "./src/hex-color.ts",
+      "default": "./src/hex-color.ts"
+    },
     "./identified": {
       "types": "./src/types/identified.ts",
       "default": "./src/types/identified.ts"
@@ -248,15 +252,15 @@
     "@openmapx/extension-contracts": "workspace:^",
     "@openmapx/mobility-formats": "workspace:^",
     "@openmapx/transitous-core": "workspace:^",
-    "lru-cache": "11.5.3",
-    "p-map": "7.1.1",
+    "lru-cache": "11.6.0",
+    "p-map": "7.1.2",
     "spdx-expression-parse": "5.0.0"
   },
   "devDependencies": {
     "@types/geojson": "^7946.0.16",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "@types/spdx-expression-parse": "4.0.0",
     "typescript": "^6.0.3",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   }
 }

@@ -17,6 +17,7 @@ import {
   beforeFirst,
   coordinateId,
   type LngLat,
+  osmHighwayResultType,
   type PlaceAddressComponents,
   type ReverseGeocodingResult,
   resolvePoiIconPath,
@@ -61,7 +62,7 @@ function mapType(record: NominatimResult): SearchResult["type"] {
     const { road, house_number } = sanitizeAddressComponents(record.address);
     if (road && house_number) return "address";
   }
-  if (cls === "highway") return "street";
+  if (cls === "highway") return osmHighwayResultType(type);
   if (cls === "place" && (type === "house" || type === "building")) return "address";
   if (cls === "amenity" || cls === "shop" || cls === "tourism" || cls === "leisure") return "poi";
   return "region";

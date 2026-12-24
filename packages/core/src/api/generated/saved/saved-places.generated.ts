@@ -227,11 +227,78 @@ type UnionToIntersection<U> = (U extends any ? (k: U) => void : never) extends (
 type DistributeReadOnlyOverUnions<T> = T extends any ? NonReadonly<T> : never;
 
 type Writable<T> = Pick<T, WritableKeys<T>>;
-type NonReadonly<T> = [T] extends [UnionToIntersection<T>]
-  ? {
-      [P in keyof Writable<T>]: T[P] extends object ? NonReadonly<NonNullable<T[P]>> : T[P];
+type NonReadonly<T> = T extends string | number | boolean | bigint | symbol | null | undefined
+  ? T
+  : T extends (...args: never[]) => unknown
+    ? T
+    : T extends Blob
+      ? T
+      : T extends readonly unknown[]
+        ? number extends T["length"]
+          ? "0" extends keyof T
+            ? { [P in keyof T]: NonReadonly<T[P]> }
+            : T extends readonly [...unknown[], unknown]
+              ? { [P in keyof T]: NonReadonly<T[P]> }
+              : T extends unknown[]
+                ? Array<NonReadonly<T[number]>>
+                : ReadonlyArray<NonReadonly<T[number]>>
+          : { [P in keyof T]: NonReadonly<T[P]> }
+        : T extends object
+          ? [T] extends [UnionToIntersection<T>]
+            ? {
+                [P in keyof Writable<T>]: T[P] extends Blob
+                  ? T[P]
+                  : T[P] extends object
+                    ? NonReadonly<NonNullable<T[P]>>
+                    : T[P];
+              }
+            : DistributeReadOnlyOverUnions<T>
+          : T;
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<string, string | number | boolean | bigint | readonly string[] | undefined>
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(
+              source,
+            );
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
     }
-  : DistributeReadOnlyOverUnions<T>;
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
+
+const jsonRequestOptions = <Method extends string>(
+  method: Method,
+  body: unknown,
+  headers: globalThis.Parameters<typeof getHeaders>[number],
+) => ({
+  method,
+  headers: getHeaders({ "Content-Type": "application/json" }, headers),
+  body: JSON.stringify(body),
+});
 
 export type checkSavedPlaceResponse200 = {
   data: CheckSavedPlace200;
@@ -384,8 +451,7 @@ export type listSavedJourneysResponseError = (
 };
 
 export type listSavedJourneysResponse =
-  | listSavedJourneysResponseSuccess
-  | listSavedJourneysResponseError;
+  listSavedJourneysResponseSuccess | listSavedJourneysResponseError;
 
 export const getListSavedJourneysUrl = () => {
   return `/api/saved/journeys`;
@@ -474,8 +540,7 @@ export type createSavedJourneyResponseError = (
 };
 
 export type createSavedJourneyResponse =
-  | createSavedJourneyResponseSuccess
-  | createSavedJourneyResponseError;
+  createSavedJourneyResponseSuccess | createSavedJourneyResponseError;
 
 export const getCreateSavedJourneyUrl = () => {
   return `/api/saved/journeys`;
@@ -485,30 +550,9 @@ export const createSavedJourney = async (
   createSavedJourneyBody: CreateSavedJourneyBody,
   options?: Parameters<typeof createSavedJourneyRequest>[1],
 ): Promise<createSavedJourneyResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return createSavedJourneyRequest<createSavedJourneyResponse>(getCreateSavedJourneyUrl(), {
     ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(createSavedJourneyBody),
+    ...jsonRequestOptions("POST", createSavedJourneyBody, options?.headers),
   });
 };
 
@@ -580,8 +624,7 @@ export type deleteSavedJourneyResponseError = (
 };
 
 export type deleteSavedJourneyResponse =
-  | deleteSavedJourneyResponseSuccess
-  | deleteSavedJourneyResponseError;
+  deleteSavedJourneyResponseSuccess | deleteSavedJourneyResponseError;
 
 export const getDeleteSavedJourneyUrl = (id: string) => {
   return `/api/saved/journeys/${encodeURIComponent(String(id))}`;
@@ -665,8 +708,7 @@ export type renameSavedJourneyResponseError = (
 };
 
 export type renameSavedJourneyResponse =
-  | renameSavedJourneyResponseSuccess
-  | renameSavedJourneyResponseError;
+  renameSavedJourneyResponseSuccess | renameSavedJourneyResponseError;
 
 export const getRenameSavedJourneyUrl = (id: string) => {
   return `/api/saved/journeys/${encodeURIComponent(String(id))}`;
@@ -677,30 +719,9 @@ export const renameSavedJourney = async (
   renameSavedJourneyBody: RenameSavedJourneyBody,
   options?: Parameters<typeof renameSavedJourneyRequest>[1],
 ): Promise<renameSavedJourneyResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return renameSavedJourneyRequest<renameSavedJourneyResponse>(getRenameSavedJourneyUrl(id), {
     ...options,
-    method: "PATCH",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(renameSavedJourneyBody),
+    ...jsonRequestOptions("PATCH", renameSavedJourneyBody, options?.headers),
   });
 };
 
@@ -773,8 +794,7 @@ export type deleteUnavailableSavedJourneyResponseError = (
 };
 
 export type deleteUnavailableSavedJourneyResponse =
-  | deleteUnavailableSavedJourneyResponseSuccess
-  | deleteUnavailableSavedJourneyResponseError;
+  deleteUnavailableSavedJourneyResponseSuccess | deleteUnavailableSavedJourneyResponseError;
 
 export const getDeleteUnavailableSavedJourneyUrl = (
   id: string,
@@ -945,30 +965,9 @@ export const writeSavedLabel = async (
   writeSavedLabelBody: NonReadonly<WriteSavedLabelBody>,
   options?: Parameters<typeof writeSavedLabelRequest>[1],
 ): Promise<writeSavedLabelResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return writeSavedLabelRequest<writeSavedLabelResponse>(getWriteSavedLabelUrl(label), {
     ...options,
-    method: "PUT",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(writeSavedLabelBody),
+    ...jsonRequestOptions("PUT", writeSavedLabelBody, options?.headers),
   });
 };
 
@@ -1034,8 +1033,7 @@ export type deleteSavedLabelResponseError = (
 };
 
 export type deleteSavedLabelResponse =
-  | deleteSavedLabelResponseSuccess
-  | deleteSavedLabelResponseError;
+  deleteSavedLabelResponseSuccess | deleteSavedLabelResponseError;
 
 export const getDeleteSavedLabelUrl = (label: string) => {
   return `/api/saved/labels/${encodeURIComponent(String(label))}`;
@@ -1204,30 +1202,9 @@ export const createSavedList = async (
   createSavedListBody: CreateSavedListBody,
   options?: Parameters<typeof createSavedListRequest>[1],
 ): Promise<createSavedListResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return createSavedListRequest<createSavedListResponse>(getCreateSavedListUrl(), {
     ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(createSavedListBody),
+    ...jsonRequestOptions("POST", createSavedListBody, options?.headers),
   });
 };
 
@@ -1299,8 +1276,7 @@ export type importSavedPlacesResponseError = (
 };
 
 export type importSavedPlacesResponse =
-  | importSavedPlacesResponseSuccess
-  | importSavedPlacesResponseError;
+  importSavedPlacesResponseSuccess | importSavedPlacesResponseError;
 
 export const getImportSavedPlacesUrl = () => {
   return `/api/saved/lists/import`;
@@ -1310,30 +1286,9 @@ export const importSavedPlaces = async (
   importSavedPlacesBody: NonReadonly<ImportSavedPlacesBody>,
   options?: Parameters<typeof importSavedPlacesRequest>[1],
 ): Promise<importSavedPlacesResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return importSavedPlacesRequest<importSavedPlacesResponse>(getImportSavedPlacesUrl(), {
     ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(importSavedPlacesBody),
+    ...jsonRequestOptions("POST", importSavedPlacesBody, options?.headers),
   });
 };
 
@@ -1492,30 +1447,9 @@ export const updateSavedList = async (
   updateSavedListBody: UpdateSavedListBody,
   options?: Parameters<typeof updateSavedListRequest>[1],
 ): Promise<updateSavedListResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return updateSavedListRequest<updateSavedListResponse>(getUpdateSavedListUrl(id), {
     ...options,
-    method: "PATCH",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(updateSavedListBody),
+    ...jsonRequestOptions("PATCH", updateSavedListBody, options?.headers),
   });
 };
 
@@ -1685,8 +1619,7 @@ export type listSavedListPlacesResponseError = (
 };
 
 export type listSavedListPlacesResponse =
-  | listSavedListPlacesResponseSuccess
-  | listSavedListPlacesResponseError;
+  listSavedListPlacesResponseSuccess | listSavedListPlacesResponseError;
 
 export const getListSavedListPlacesUrl = (id: string) => {
   return `/api/saved/lists/${encodeURIComponent(String(id))}/places`;
@@ -1770,8 +1703,7 @@ export type createSavedPlaceResponseError = (
 };
 
 export type createSavedPlaceResponse =
-  | createSavedPlaceResponseSuccess
-  | createSavedPlaceResponseError;
+  createSavedPlaceResponseSuccess | createSavedPlaceResponseError;
 
 export const getCreateSavedPlaceUrl = (id: string) => {
   return `/api/saved/lists/${encodeURIComponent(String(id))}/places`;
@@ -1782,30 +1714,9 @@ export const createSavedPlace = async (
   createSavedPlaceBody: NonReadonly<CreateSavedPlaceBody>,
   options?: Parameters<typeof createSavedPlaceRequest>[1],
 ): Promise<createSavedPlaceResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return createSavedPlaceRequest<createSavedPlaceResponse>(getCreateSavedPlaceUrl(id), {
     ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(createSavedPlaceBody),
+    ...jsonRequestOptions("POST", createSavedPlaceBody, options?.headers),
   });
 };
 
@@ -1871,8 +1782,7 @@ export type deleteSavedPlaceResponseError = (
 };
 
 export type deleteSavedPlaceResponse =
-  | deleteSavedPlaceResponseSuccess
-  | deleteSavedPlaceResponseError;
+  deleteSavedPlaceResponseSuccess | deleteSavedPlaceResponseError;
 
 export const getDeleteSavedPlaceUrl = (id: string) => {
   return `/api/saved/places/${encodeURIComponent(String(id))}`;
@@ -1950,8 +1860,7 @@ export type updateSavedPlaceResponseError = (
 };
 
 export type updateSavedPlaceResponse =
-  | updateSavedPlaceResponseSuccess
-  | updateSavedPlaceResponseError;
+  updateSavedPlaceResponseSuccess | updateSavedPlaceResponseError;
 
 export const getUpdateSavedPlaceUrl = (id: string) => {
   return `/api/saved/places/${encodeURIComponent(String(id))}`;
@@ -1962,29 +1871,8 @@ export const updateSavedPlace = async (
   updateSavedPlaceBody: UpdateSavedPlaceBody,
   options?: Parameters<typeof updateSavedPlaceRequest>[1],
 ): Promise<updateSavedPlaceResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return updateSavedPlaceRequest<updateSavedPlaceResponse>(getUpdateSavedPlaceUrl(id), {
     ...options,
-    method: "PATCH",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(updateSavedPlaceBody),
+    ...jsonRequestOptions("PATCH", updateSavedPlaceBody, options?.headers),
   });
 };

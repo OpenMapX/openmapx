@@ -10,6 +10,7 @@ import {
   useBrandLogoAttribution,
 } from "@openmapx/core";
 import { contributorsForRecordFields } from "@openmapx/mobility-core/contributors";
+import { cssHexColor } from "@openmapx/mobility-core/hex-color";
 import { type ReactNode, useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { PhotoAttribution } from "../place/PhotoAttribution";
@@ -66,6 +67,7 @@ function ResolvedBrandMark({
       ? proxyImageUrl(rawImageUrl)
       : null;
   const radius = size <= 24 ? 1.25 : 1.5;
+  const brandColor = cssHexColor(branding?.color);
 
   const selectedName =
     branding?.name !== undefined
@@ -75,7 +77,7 @@ function ResolvedBrandMark({
         : undefined;
   const credits = contributorsForRecordFields(branding ?? {}, [
     ...(selectedName ? [selectedName] : []),
-    ...(branding?.color ? ["color"] : []),
+    ...(brandColor ? ["color"] : []),
     ...(imageUrl
       ? photo
         ? ["catalogueLogo.qid", "catalogueLogo.file"]
@@ -115,8 +117,8 @@ function ResolvedBrandMark({
             borderRadius: radius,
             border: "1px solid",
             borderColor: "divider",
-            bgcolor: branding?.color ? `${branding.color}22` : "action.hover",
-            color: branding?.color ?? "text.primary",
+            bgcolor: brandColor ? `${brandColor}22` : "action.hover",
+            color: brandColor ?? "text.primary",
           }}
         >
           <Typography

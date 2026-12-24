@@ -18,6 +18,7 @@ import {
 import type { Map as MaplibreMap } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePinMarker } from "@/hooks/usePinMarker";
+import { useDarkMap } from "@/integration-api/map/labelPaint";
 import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -88,6 +89,7 @@ function projectSavedPlaces(places: readonly SavedPlace[], imageId: string) {
 
 export function SavedPlacesLayer() {
   const { mapRef, flyTo } = useMap();
+  const dark = useDarkMap();
   const isPanelOpen = useSidebarStore((s) => s.activeSidebarId === PANEL.SAVED);
   const selectedListId = useSavedPlacesStore((s) => s.selectedListId);
   const selectedPlace = usePlaceStore((s) => s.selectedPlace);
@@ -158,7 +160,7 @@ export function SavedPlacesLayer() {
           );
         },
       },
-      layers: resultMarkerLayers(SOURCE_ID, LAYER_ID, LABEL_LAYER_ID).map((layer, i) => ({
+      layers: resultMarkerLayers(SOURCE_ID, LAYER_ID, LABEL_LAYER_ID, dark).map((layer, i) => ({
         ...layer,
         slot: "route-markers",
         order: 5 + i,
@@ -173,7 +175,7 @@ export function SavedPlacesLayer() {
           : {}),
       })),
     };
-  }, [projected, imageId, icon, mapRef, selectedId, hoverPlace?.id]);
+  }, [projected, imageId, icon, mapRef, selectedId, hoverPlace?.id, dark]);
   useMapLayerGroup(group);
 
   // Saved places sit with the route pins, above results and ambient overlays.

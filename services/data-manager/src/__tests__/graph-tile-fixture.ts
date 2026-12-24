@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { type GraphIdParts, tileSuffix } from "../jobs/traffic/graph-tiles.js";
 
 /**
- * Writes graph tiles in the byte layout of Valhalla 3.9.1 from the structure
+ * Writes graph tiles in the byte layout of Valhalla 3.9.3 from the structure
  * definitions in its headers (`graphtileheader.h`, `nodeinfo.h`,
  * `directededge.h`), independently of the reader under test: every field is
  * placed with BigInt shifts at the bit position the C++ bitfield gives it.
@@ -101,7 +101,7 @@ export function encodeGraphTile(tile: FixtureTile): Buffer {
     graphId({ level: tile.level, tile: tile.tile, index: 0 }) | (0xfn << 46n),
     0,
   );
-  header.write(tile.version ?? "3.9.1", 16, "latin1");
+  header.write(tile.version ?? "3.9.3", 16, "latin1");
   // nodecount 21, directededgecount 21 (bit 21), predictedspeeds_count 21 (bit 42).
   header.writeBigUInt64LE(
     BigInt(tile.nodes.length) | (BigInt(edges.length) << 21n) | (0x1fffffn << 42n),

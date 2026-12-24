@@ -95,11 +95,7 @@ export interface EditablePresetSummary {
 }
 
 export type EditablePresetUnsupportedReason =
-  | "WILDCARD_ONLY"
-  | "DEPRECATED"
-  | "LIFECYCLE"
-  | "GEOMETRY"
-  | "NO_MATCH";
+  "WILDCARD_ONLY" | "DEPRECATED" | "LIFECYCLE" | "GEOMETRY" | "NO_MATCH";
 
 /**
  * Ambiguity is never collapsed to the first candidate: a tie disables the
@@ -112,14 +108,7 @@ export type EditablePresetMatch =
 
 /** Semantic field names shared with the API contract. */
 export type EditableFieldName =
-  | "name"
-  | "category"
-  | "address"
-  | "openingHours"
-  | "phone"
-  | "email"
-  | "website"
-  | "wheelchair";
+  "name" | "category" | "address" | "openingHours" | "phone" | "email" | "website" | "wheelchair";
 
 export type EditableFieldDisabledReason =
   | "ALIAS_CONFLICT"
@@ -187,10 +176,7 @@ export interface EditableAddressField extends EditableFieldBase {
 }
 
 export type EditableFieldDescriptor =
-  | EditableTextField
-  | EditableChoiceField
-  | EditableCategoryField
-  | EditableAddressField;
+  EditableTextField | EditableChoiceField | EditableCategoryField | EditableAddressField;
 
 export interface EditableFieldModel {
   geometry: OsmEditorGeometry | "unknown";

@@ -30,8 +30,7 @@ export function credentialRefusal(error: unknown): CredentialRefusal | null {
 
 /** A status line in the account UI; a refused change can ask for a new sign-in instead. */
 export type AccountMessage =
-  | { type: "success" | "error"; text: string }
-  | { type: "fresh-sign-in"; returnPath: string };
+  { type: "success" | "error"; text: string } | { type: "fresh-sign-in"; returnPath: string };
 
 /**
  * The message for an account-security refusal, or null for any other error,
@@ -69,7 +68,9 @@ export function safeReturnPath(value: string | null | undefined): string {
     return "/";
   try {
     const url = new URL(value, RETURN_BASE);
-    if (url.origin !== RETURN_BASE) return "/";
+    // Resolving drops dot segments, which can leave a path that starts with
+    // `//` and so names another host.
+    if (url.origin !== RETURN_BASE || url.pathname.startsWith("//")) return "/";
     return `${url.pathname}${url.search}`;
   } catch {
     return "/";

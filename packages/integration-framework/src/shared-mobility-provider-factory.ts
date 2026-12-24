@@ -62,6 +62,8 @@ export interface SharedMobilityProviderConfig {
   cache: CacheClient;
   dataSources: IntegrationDataSource[];
   runtime: SharedMobilityRuntime;
+  /** Whether any source could supply these vehicles now; without it the provider is always offered. */
+  canSupply?(formFactors: ReadonlySet<VehicleFormFactor>): Promise<boolean>;
   loadInventory(
     bbox: BoundingBox,
   ): Promise<SharedMobilityInventory & { decision?: SharedMobilitySourceDecision }>;
@@ -96,6 +98,7 @@ export function createSharedMobilityProvider(
       item.contributors ?? attribution.forResults([item], (record) => record.sources),
     );
 
+  let available = true;
   const provider: MobilityDataSourceProvider = {
     id: config.id,
     meta: config.meta,
@@ -104,6 +107,10 @@ export function createSharedMobilityProvider(
     mapContextCacheTtl: config.mapContextCacheTtl,
     get attribution() {
       return attribution.all();
+    },
+    isAvailable: () => available,
+    async refreshAvailability() {
+      available = (await config.canSupply?.(config.formFactors)) ?? true;
     },
     async getFilters() {
       return [];

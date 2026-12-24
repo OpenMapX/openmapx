@@ -72,15 +72,7 @@ interface MapContextTarget extends MapLocation {
 }
 
 type ActionId =
-  | "from"
-  | "to"
-  | "coords"
-  | "copy"
-  | "details"
-  | "nearby"
-  | "measure"
-  | "parking"
-  | "share";
+  "from" | "to" | "coords" | "copy" | "details" | "nearby" | "measure" | "parking" | "share";
 const ALL_ACTIONS: ActionId[] = [
   "from",
   "to",

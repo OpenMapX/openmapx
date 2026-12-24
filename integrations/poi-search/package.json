@@ -16,6 +16,7 @@
     "@openmapx/brands": "workspace:^",
     "@openmapx/core": "workspace:^",
     "@openmapx/integration-framework": "workspace:^",
+    "@openmapx/integration-photos": "workspace:^",
     "@openmapx/presets": "workspace:^",
     "@openmapx/provider-kit": "workspace:^"
   },

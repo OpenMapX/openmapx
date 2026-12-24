@@ -28,6 +28,7 @@ import {
   applyDataProtection,
   applyLocationServiceType,
   applyUrlSchemes,
+  buildDataExtractionRulesXml,
   buildNetworkSecurityConfigXml,
   FORBIDDEN_IOS_ENTITLEMENTS,
   FORBIDDEN_IOS_SHARING_KEYS,
@@ -182,11 +183,17 @@ export const withOpenMapXNativeConfig: ConfigPlugin = (config) => {
         writeFileSync(target, buildNetworkSecurityConfigXml(input, variant), "utf8");
       }
 
+      const resourcesRoot = join(danger.modRequest.platformProjectRoot, "app/src/main/res");
+      writeFileSync(
+        join(resourcesRoot, "xml/data_extraction_rules.xml"),
+        buildDataExtractionRulesXml(),
+        "utf8",
+      );
+
       // Expo's `locales` field is platform-agnostic and writes the iOS usage
       // descriptions into Android string resources too, which fails
       // `lintVitalRelease` with `ExtraTranslation`. Remove them here, after that
       // writer has run.
-      const resourcesRoot = join(danger.modRequest.platformProjectRoot, "app/src/main/res");
       if (existsSync(resourcesRoot)) {
         for (const entry of readdirSync(resourcesRoot)) {
           if (!entry.startsWith("values-")) continue;

@@ -6,6 +6,7 @@ import Typography from "@mui/material/Typography";
 import { authClient } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { type Ref, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { normalizeEmailCode } from "@/lib/emailCode";
 import { type AccountMessage, useCredentialRefusalMessage } from "../freshSignIn";
 import { AccountSectionTitle, type SetAccountMessage } from "./shared";
 
@@ -178,7 +179,7 @@ export function EmailSection({
               fullWidth
               label={t("verificationCode")}
               value={emailOtp}
-              onChange={(e) => setEmailOtp(e.target.value)}
+              onChange={(e) => setEmailOtp(normalizeEmailCode(e.target.value))}
               disabled={emailPending === "confirm"}
               size="small"
               sx={{ mb: 1.5 }}

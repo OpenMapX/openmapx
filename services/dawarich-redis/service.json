@@ -1,7 +1,7 @@
 {
   "id": "dawarich-redis",
   "name": "Dawarich Redis",
-  "version": "8.10",
+  "version": "8.12",
   "description": "Dedicated transient job queue and cache for the managed Dawarich timeline.",
   "license": "RSALv2 OR SSPL-1.0 OR AGPL-3.0",
   "quality": "built-in",
@@ -16,8 +16,8 @@
   },
   "container": {
     "image": "redis",
-    "tag": "8.10-alpine",
-    "digest": "sha256:21090af93f8324db2f0f0f4f38a7c60369d47d917e000c3423d89d2ae2883537",
+    "tag": "8.12-alpine",
+    "digest": "sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2",
     "expose": [6379],
     "command": ["redis-server", "--save", "900", "1", "--save", "300", "10", "--appendonly", "no"],
     "memory": "512m",

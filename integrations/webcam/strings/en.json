@@ -1,6 +1,7 @@
 {
   "name": "Webcams",
   "description": "Live stills and streams from traffic and scenic cameras",
+  "searchCategory": "Webcams",
   "fallbackName": "Webcam",
   "literal": "{value}",
   "summary": {

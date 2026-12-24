@@ -27,7 +27,7 @@ import { representableTrafficSpeed } from "./traffic-speed.js";
  * shortcut carried no jam and no closure. With this index the live writer
  * fills the shortcut records from the edges they replace.
  *
- * Recovery follows `shortcut_recovery_t::recover_shortcut` of Valhalla 3.9.1
+ * Recovery follows `shortcut_recovery_t::recover_shortcut` of Valhalla 3.9.3
  * (`src/baldr/shortcut_recovery.h`, MIT licence), the routine the engine
  * itself uses to unpack a shortcut into a path. Like there, a small share of
  * shortcuts cannot be recovered; their records stay empty.

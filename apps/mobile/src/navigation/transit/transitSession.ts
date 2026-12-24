@@ -18,10 +18,7 @@ import type { LocationProfileKind } from "../../location/profiles";
  */
 
 export type TransitPackageError =
-  | "invalid-package"
-  | "no-destination"
-  | "no-transit-leg"
-  | "capture-leg-mismatch";
+  "invalid-package" | "no-destination" | "no-transit-leg" | "capture-leg-mismatch";
 
 export type TransitPackageResult =
   | { ok: true; startPackage: TransitNavigationStartPackage }

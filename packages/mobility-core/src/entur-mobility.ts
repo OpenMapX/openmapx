@@ -14,6 +14,7 @@ import {
   type GbfsCatalogClient,
   normalizeFormFactor,
 } from "./gbfs-catalog.js";
+import { cssHexColor } from "./hex-color";
 import type { MobilityHttpTransport } from "./json-transport.js";
 import {
   applicableMobilityRules,
@@ -380,7 +381,7 @@ function mapBranding(system: EnturSystem): SharedMobilityBranding | undefined {
   const legalName = pickTranslatedString(system.operator?.name);
   const logoUrl = system.brandAssets?.brandImageUrl ?? undefined;
   const logoUrlDark = system.brandAssets?.brandImageUrlDark ?? undefined;
-  const color = system.brandAssets?.color ?? undefined;
+  const color = cssHexColor(system.brandAssets?.color);
 
   if (!name && !legalName && !logoUrl && !logoUrlDark && !color) return undefined;
 

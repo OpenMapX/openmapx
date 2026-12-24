@@ -1,10 +1,12 @@
 import type { SymbolLayerSpecification } from "maplibre-gl";
+import { labelPaint } from "@/integration-api/map/labelPaint";
 
 /** Shared search and saved-list symbols, including zoom scaling and collision placement. */
 export function resultMarkerLayers(
   source: string,
   markerId: string,
   labelId: string,
+  dark: boolean,
 ): [SymbolLayerSpecification, SymbolLayerSpecification] {
   return [
     {
@@ -32,11 +34,7 @@ export function resultMarkerLayers(
         "text-allow-overlap": false,
         "text-ignore-placement": false,
       },
-      paint: {
-        "text-color": "#B3261E",
-        "text-halo-color": "#FFFFFF",
-        "text-halo-width": 2,
-      },
+      paint: labelPaint(dark, "result"),
     },
   ];
 }

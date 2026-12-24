@@ -1,6 +1,7 @@
 {
   "name": "Grenzübergänge",
   "description": "Grenzübergänge an Landgrenzen und wie lang ihre Warteschlangen in jeder Richtung sind",
+  "searchCategory": "Grenzübergänge",
   "fallbackName": "Grenzübergang",
   "summary": {
     "two": "{first} · {second}",

@@ -101,6 +101,19 @@ dbDescribe("atomic last administrator protection", () => {
     cookie,
     "idempotency-key": randomUUID(),
   });
+  const changeRole = async (
+    actorId: string,
+    userId: string,
+    role: "admin" | "user",
+    expectedRole: "admin" | "user",
+  ) =>
+    (await import("./account-mutations")).changeAccountRole({
+      actorId,
+      userId,
+      role,
+      expectedRole,
+      idempotencyKey: randomUUID(),
+    });
   const active = () =>
     fixture.db
       .select()
@@ -119,17 +132,10 @@ dbDescribe("atomic last administrator protection", () => {
     const a = await actor("a"),
       b = await actor("b");
     await fixture.db.update(user).set({ role: "user" }).where(eq(user.id, anchorId));
-    const results = await Promise.all(
-      [a, b].map((person) =>
-        app.inject({
-          method: "POST",
-          url: "/api/auth/admin/set-role",
-          headers: headers(person.cookie),
-          payload: { userId: person.id, role: "user" },
-        }),
-      ),
+    const results = await Promise.allSettled(
+      [a, b].map((person) => changeRole(person.id, person.id, "user", "admin")),
     );
-    expect(results.filter((r) => r.statusCode === 200)).toHaveLength(1);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(await active()).toHaveLength(1);
   });
   it("rejects last-admin deletion before any journal request or cleanup", async () => {
@@ -201,15 +207,22 @@ dbDescribe("atomic last administrator protection", () => {
     const a = await actor("cross-a"),
       b = await actor("cross-b");
     await fixture.db.update(user).set({ role: "user" }).where(eq(user.id, anchorId));
-    const run = (who: typeof a, target: string, action: "ban" | "delete" | "role") =>
-      app.inject({
-        method: "POST",
-        url: `/api/auth/admin/${action === "ban" ? "ban-user" : action === "delete" ? "remove-user" : "set-role"}`,
-        headers: headers(who.cookie),
-        payload: { userId: target, ...(action === "role" ? { role: "user" } : {}) },
-      });
+    const run = async (who: typeof a, target: string, action: "ban" | "delete" | "role") =>
+      action === "role"
+        ? changeRole(who.id, target, "user", "admin").then(
+            () => true,
+            () => false,
+          )
+        : (
+            await app.inject({
+              method: "POST",
+              url: `/api/auth/admin/${action === "ban" ? "ban-user" : "remove-user"}`,
+              headers: headers(who.cookie),
+              payload: { userId: target },
+            })
+          ).statusCode === 200;
     const results = await Promise.all([run(a, b.id, first), run(b, a.id, second)]);
-    expect(results.filter((r) => r.statusCode === 200)).toHaveLength(1);
+    expect(results.filter(Boolean)).toHaveLength(1);
     expect(await active()).toHaveLength(1);
     expect((await fixture.db.select().from(accountAdminGuard))[0]?.activeCount).toBe(1);
   });
@@ -221,13 +234,7 @@ dbDescribe("atomic last administrator protection", () => {
       sql`ALTER TABLE admin_audit_log ADD CONSTRAINT synthetic_role_audit_failure CHECK (action <> 'user.role.change') NOT VALID`,
     );
     try {
-      const result = await app.inject({
-        method: "POST",
-        url: "/api/auth/admin/set-role",
-        headers: headers(admin.cookie),
-        payload: { userId: target.id, role: "user" },
-      });
-      expect(result.statusCode).toBe(500);
+      await expect(changeRole(admin.id, target.id, "user", "admin")).rejects.toThrow();
       expect((await fixture.db.select().from(user).where(eq(user.id, target.id)))[0]?.role).toBe(
         "admin",
       );
@@ -356,15 +363,14 @@ dbDescribe("atomic last administrator protection", () => {
       )[0]?.actorUserId,
     ).toBeNull();
   });
-  it("shares one role audit and version check across server API and the legacy privacy route", async () => {
+  it("audits a role change once and refuses one based on an outdated role", async () => {
     const admin = await actor("role-admin"),
       target = await actor("role-target", "user");
-    const requestHeaders = new Headers(headers(admin.cookie));
-    requestHeaders.set("x-openmapx-expected-role", "user");
-    await auth.api.setRole({ headers: requestHeaders, body: { userId: target.id, role: "admin" } });
-    await expect(
-      auth.api.setRole({ headers: requestHeaders, body: { userId: target.id, role: "user" } }),
-    ).rejects.toMatchObject({ statusCode: 409, body: { code: "ROLE_VERSION_CONFLICT" } });
+    await changeRole(admin.id, target.id, "admin", "user");
+    await expect(changeRole(admin.id, target.id, "user", "user")).rejects.toMatchObject({
+      statusCode: 409,
+      body: { code: "ROLE_VERSION_CONFLICT" },
+    });
     const own = await fixture.db
       .select()
       .from(adminAuditLog)

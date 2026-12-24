@@ -25,7 +25,7 @@ import {
   CONNECTOR_STANDARDS,
   isApiClientError,
   MAX_VEHICLES_PER_USER,
-  normalizeEvSpec,
+  plannableEvSpec,
   useCreateVehicle,
   useDeleteVehicle,
   useUpdateVehicle,
@@ -102,9 +102,9 @@ function draftToVehicle(draft: Draft): VehicleDraft | null {
   if (name === "") return null;
 
   if (isElectric(draft.powertrain)) {
-    // Same validator the server and the local store run, so the Save button is
-    // disabled for exactly the specs a write would have rejected.
-    const ev = normalizeEvSpec({
+    // The validator of the charge planner, so the Save button is disabled for
+    // exactly the vehicles a trip with charging stops would refuse.
+    const ev = plannableEvSpec({
       batteryKwh: Number(draft.battery),
       baseWhPerKm: Number(draft.consumption),
       massTonnes: draft.massTonnes,

@@ -61,6 +61,33 @@ describe("collectToolchainPinViolations", () => {
     expect(violations[0]).toContain("does not match .nvmrc");
   });
 
+  it("rejects an image that installs another Corepack than CI, or none", () => {
+    const rel = "docs/Dockerfile";
+    const install = /npm install --global corepack@[\d.]+/;
+    expect(
+      violationsFor(
+        rel,
+        withChange(rel, (text) => text.replace(install, "npm install --global corepack@0.0.1")),
+      ),
+    ).toEqual([expect.stringMatching(/^docs\/Dockerfile: Corepack "0\.0\.1" != "[\d.]+" from/)]);
+    expect(
+      violationsFor(
+        rel,
+        withChange(rel, (text) => text.replace(install, "npm --version")),
+      ),
+    ).toEqual([expect.stringMatching(/^docs\/Dockerfile: Corepack "undefined" != /)]);
+  });
+
+  it("rejects a CI job that installs Corepack without an exact version", () => {
+    const rel = ".github/workflows/ci.yml";
+    expect(
+      violationsFor(
+        rel,
+        withChange(rel, (text) => text.replace(/corepack@[\d.]+/, "corepack@latest")),
+      ),
+    ).toContain(`${rel}: Corepack must be installed at an exact version`);
+  });
+
   it("rejects an operations agent image whose Compose version is not pinned", () => {
     const rel = "packages/cli/Dockerfile";
     expect(

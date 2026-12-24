@@ -1,6 +1,5 @@
 "use client";
 
-import { useColorScheme } from "@mui/material/styles";
 import type { DataSourceResult, LngLat } from "@openmapx/core";
 import {
   applyClientSideFilters,
@@ -39,6 +38,7 @@ import {
   dataSourceTrackPaint,
 } from "@/integration-api/map/dataSourceFeatures";
 import { openDataSourceItem } from "@/integration-api/map/dataSourceOverlay";
+import { labelPaint, useDarkMap } from "@/integration-api/map/labelPaint";
 import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup, SlottedLayer } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -132,8 +132,7 @@ export function DataSourceLayer() {
   const filters = useDataSourceStore((s) => s.filters);
   const selectItem = useDataSourceStore((s) => s.selectItem);
   const searchBbox = useDataSourceStore((s) => s.searchBbox);
-  const { mode, systemMode } = useColorScheme();
-  const isDark = (mode === "system" ? systemMode : mode) === "dark";
+  const isDark = useDarkMap();
   const viewportZoom = useDataSourceStore((s) => s.viewportZoom);
   const setViewport = useDataSourceStore((s) => s.setViewport);
   const setSearchBbox = useDataSourceStore((s) => s.setSearchBbox);
@@ -621,11 +620,7 @@ export function DataSourceLayer() {
             "text-max-width": 8,
             "text-optional": true,
           },
-          paint: {
-            "text-color": "#333333",
-            "text-halo-color": "#FFFFFF",
-            "text-halo-width": 1.5,
-          },
+          paint: labelPaint(isDark),
           slot: "overlay-markers",
           order: 12,
         },
