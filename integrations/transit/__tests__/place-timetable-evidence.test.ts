@@ -1,4 +1,4 @@
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { IntegrationContext, TransitProvider } from "@openmapx/integration-framework";
 import type { MobilityResult } from "@openmapx/mobility-core/result";
 import type { Departure, TransitStop } from "@openmapx/mobility-core/transit";
 import { describe, expect, it, vi } from "vitest";
@@ -26,7 +26,11 @@ const departure: Departure = {
   headsign: "Düren",
   scheduledAt: "2026-10-07T08:10:00Z",
 };
-function resolver(fetch: (id: string) => Promise<MobilityResult<Departure[]>>, discovered = stops) {
+function resolver(
+  fetch: (id: string) => Promise<MobilityResult<Departure[]>>,
+  discovered = stops,
+  providers: Partial<TransitProvider>[] = [],
+) {
   const ctx = {
     cache: {
       get: async () => null,
@@ -36,6 +40,8 @@ function resolver(fetch: (id: string) => Promise<MobilityResult<Departure[]>>, d
   } as unknown as IntegrationContext;
   const orchestrator = {
     searchByNameRaw: vi.fn(async () => result(discovered)),
+    getStopsNearbyRaw: async () => result([]),
+    collectProviders: () => providers,
     getDepartures: fetch,
     getArrivals: fetch,
   } as unknown as TransitOrchestrator;
@@ -72,6 +78,70 @@ describe.each(["getMergedDepartures", "getMergedArrivals"] as const)(
     );
   },
 );
+
+describe("the stops asked for a board", () => {
+  const platform = (id: string, meters: number, name = "Aachen Central"): TransitStop => ({
+    id,
+    provider: id.replace(/:.*/, ""),
+    name,
+    lat: 50.775 + meters / 111_000,
+    lng: 6.084,
+    modes: ["bus"],
+  });
+
+  const source = (prefix: string, stationBoards: boolean, arrivals = true) =>
+    ({
+      prefix,
+      capabilities: { stationBoards },
+      getDepartures: vi.fn(),
+      ...(arrivals ? { getArrivals: vi.fn() } : {}),
+    }) as unknown as TransitProvider;
+
+  it("leaves out sources without arrivals instead of calling the board incomplete", async () => {
+    const fetch = vi.fn(async (_id: string) => result([departure]));
+    const linked = [platform("mo:1", 0), platform("mbta:1", 0)];
+    const sources = [source("mo:", true), source("mbta:", false, false)];
+    const place = { lat: 50.775, lng: 6.084, name: "Aachen Central" };
+    await resolver(fetch, linked, sources).getMergedArrivals(place, 60);
+    expect(fetch.mock.calls.map(([id]) => id)).toEqual(["mo:1"]);
+    await resolver(fetch, linked, sources).getMergedDepartures(place, 60);
+    expect(fetch.mock.calls.map(([id]) => id)).toEqual(["mo:1", "mo:1", "mbta:1"]);
+  });
+
+  it("leaves out a street's other stations that a station's board brings back", async () => {
+    const at = (lat: number) => ({ stopPosition: { lat, lng: -73.9929 } });
+    const board = [
+      { ...departure, tripId: "mo:f", ...at(40.743) },
+      { ...departure, tripId: "mo:r", headsign: "Astoria", ...at(40.7461) },
+      { ...departure, tripId: "mo:x", headsign: "Jamaica" },
+    ];
+    const linked = [{ ...platform("mo:1", 0, "23 St"), lat: 40.7429, lng: -73.9929 }];
+    const place = { lat: 40.7429, lng: -73.9929, name: "23rd Street" };
+    const merged = await resolver(async () => result(board), linked).getMergedDepartures(place, 60);
+    expect(merged.data.map((row) => [row.tripId, row.stopPosition])).toEqual([
+      ["mo:f", undefined],
+      ["mo:x", undefined],
+    ]);
+  });
+
+  it.each(["getMergedDepartures", "getMergedArrivals"] as const)(
+    "%s asks a source whose stops share a station's board once per station",
+    async (method) => {
+      const fetch = vi.fn(async (_id: string) => result([departure]));
+      const linked = [
+        platform("mo:1", 0),
+        platform("mo:2", 200),
+        platform("mo:3", 450),
+        platform("mo:4", 10, "Aachen Central station"),
+        platform("ms:1", 0),
+        platform("ms:2", 200),
+      ];
+      const place = { lat: 50.775, lng: 6.084, name: "Aachen Central" };
+      await resolver(fetch, linked, [source("mo:", true), source("ms:", false)])[method](place, 60);
+      expect(fetch.mock.calls.map(([id]) => id)).toEqual(["mo:1", "mo:3", "mo:4", "ms:1", "ms:2"]);
+    },
+  );
+});
 
 describe("linked timetable source failures", () => {
   it.each(["getMergedDepartures", "getMergedArrivals"] as const)(
@@ -132,6 +202,8 @@ describe("linked stop discovery failures", () => {
     const fetch = vi.fn(async () => result([departure]));
     const orchestrator = {
       searchByNameRaw: search,
+      getStopsNearbyRaw: async () => result([]),
+      collectProviders: () => [],
       getDepartures: fetch,
       getArrivals: fetch,
     } as unknown as TransitOrchestrator;
@@ -198,6 +270,7 @@ describe("linked stop line, alert and facility failures", () => {
     } as unknown as IntegrationContext;
     const orchestrator = {
       searchByNameRaw: vi.fn(async () => result(stops)),
+      getStopsNearbyRaw: async () => result([]),
       collectProviders: () => [],
       getRoutesForStop: lookup,
       getStopAlerts: lookup,

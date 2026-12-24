@@ -1,14 +1,24 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { releaseDataAdmission, restoreInterruptedPostgis } from "../src/lib/release-data-admission";
 
 const mocks = vi.hoisted(() => ({
   inventory: vi.fn(),
   current: vi.fn(),
   docker: vi.fn(),
+  prepare: vi.fn(),
+  whileWaiting: vi.fn(),
+}));
+// Waiting moves the clock instead of taking the time.
+vi.mock("node:timers/promises", () => ({
+  setTimeout: async (ms: number, _value: unknown, { signal }: { signal: AbortSignal }) => {
+    mocks.whileWaiting();
+    signal.throwIfAborted();
+    vi.setSystemTime(Date.now() + ms);
+  },
 }));
 vi.mock("../src/release-helper/plan", () => ({ stackContainers: mocks.inventory }));
 vi.mock("../src/release-helper/render", () => ({ helperDocker: mocks.docker }));
-vi.mock("../src/lib/host-release-fence", () => ({ hostReleaseFence: {} }));
+vi.mock("../src/lib/host-release-fence", () => ({ hostReleaseFence: { prepare: mocks.prepare } }));
 vi.mock("../src/lib/host-apply-staging", () => ({}));
 vi.mock("@openmapx/core/server", () => ({
   services: {
@@ -124,4 +134,68 @@ describe("interrupted PostGIS replacement", () => {
       expect(mocks.docker.mock.calls[0]?.[0]).toContain("inspect");
     },
   );
+});
+
+describe("fencing data jobs off", () => {
+  const busy = Object.assign(
+    new Error("configuration_maintenance_busy: a data job is unfinished"),
+    {
+      statusCode: 409,
+    },
+  );
+  const prepare = (deadlineInMs = 3_600_000, signal?: AbortSignal) =>
+    releaseDataAdmission.prepare(
+      {
+        rootDir: "/instance",
+        owner: { deadlineAt: Date.now() + deadlineInMs },
+      } as Parameters<typeof releaseDataAdmission.prepare>[0],
+      signal,
+    );
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    mocks.inventory.mockResolvedValue([{ serviceId: "postgis" }]);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("waits for a running job and says so once", async () => {
+    mocks.prepare.mockRejectedValueOnce(busy).mockRejectedValueOnce(busy);
+    await expect(prepare()).resolves.toBeUndefined();
+    expect(mocks.prepare).toHaveBeenCalledTimes(3);
+    expect(console.log).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["a minute", 3_600_000, 60_000],
+    ["its lease lasts", 10_000, 10_000],
+  ])("gives up on a long job after %s", async (_limit, leaseMs, waitMs) => {
+    mocks.prepare.mockRejectedValue(busy);
+    await expect(prepare(leaseMs)).rejects.toBe(busy);
+    expect(mocks.prepare).toHaveBeenCalledTimes(waitMs / 2_000);
+  });
+
+  it("asks no more once its time passed during a wait", async () => {
+    mocks.prepare.mockRejectedValue(busy);
+    mocks.whileWaiting.mockImplementation(() => vi.setSystemTime(Date.now() + 60_000));
+    await expect(prepare()).rejects.toBe(busy);
+    expect(mocks.prepare).toHaveBeenCalledOnce();
+  });
+
+  it("stops waiting when the command is cancelled", async () => {
+    mocks.prepare.mockRejectedValue(busy);
+    const command = new AbortController();
+    const interrupted = new Error("interrupted");
+    mocks.whileWaiting.mockImplementation(() => command.abort(interrupted));
+    await expect(prepare(undefined, command.signal)).rejects.toBe(interrupted);
+    expect(mocks.prepare).toHaveBeenCalledOnce();
+  });
+
+  it("repeats nothing after any other failure", async () => {
+    mocks.prepare.mockRejectedValue(new Error("postgis must be running"));
+    await expect(prepare()).rejects.toThrow("postgis must be running");
+    expect(mocks.prepare).toHaveBeenCalledOnce();
+  });
 });

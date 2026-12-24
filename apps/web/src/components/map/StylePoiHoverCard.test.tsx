@@ -62,6 +62,12 @@ describe("StylePoiHoverCard", () => {
     expect(screen.getByRole("region")).toHaveTextContent(/openingHours\.open|Open/i);
   });
 
+  it("shows the category in the app's language", () => {
+    renderCard({ details: details({ categoryLabel: "Schnellimbiss" }) });
+    expect(screen.getByText("Schnellimbiss")).toBeInTheDocument();
+    expect(screen.queryByText("Fast Food")).toBeNull();
+  });
+
   it("shows a rating with its review count and a photo when the place has them", () => {
     renderCard({
       details: details({

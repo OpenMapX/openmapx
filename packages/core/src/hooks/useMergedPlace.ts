@@ -1,4 +1,5 @@
 import type { Attribution } from "@openmapx/mobility-core/attribution";
+import { capitalizeWords } from "@openmapx/mobility-core/capitalize-words";
 import {
   type ContributingRecord,
   captureFieldContributors,
@@ -39,7 +40,7 @@ export interface MergedPlace extends PlaceSelection {
  * "fuel" → "Fuel", "charging_station" → "Charging Station", "fast_food" → "Fast Food"
  */
 function prettifyCategory(raw: string): string {
-  return raw.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  return capitalizeWords(raw.replace(/_/g, " "));
 }
 
 /**
@@ -78,6 +79,10 @@ function mergePlaceFields(
     !isDataSourcePlace &&
     selected.category?.toLowerCase() === "address" &&
     Boolean(selected.name.trim());
+  const categoryOwner =
+    nom && (isDataSourcePlace || keepsAddressIdentity ? !selected.category : Boolean(nom.category))
+      ? nom
+      : selected;
   const base: MergedPlace = nom
     ? {
         ...nom,
@@ -95,10 +100,8 @@ function mergePlaceFields(
           isDataSourcePlace || keepsAddressIdentity
             ? selected.name || nom.name
             : nom.name || selected.name,
-        category:
-          isDataSourcePlace || keepsAddressIdentity
-            ? prettifyCategory(selected.category ?? "") || nom.category
-            : nom.category || prettifyCategory(selected.category ?? ""),
+        category: categoryOwner === nom ? nom.category : prettifyCategory(selected.category ?? ""),
+        categoryLabel: categoryOwner.categoryLabel,
         rawCategory: selected.rawCategory || nom.rawCategory,
         transitStop: selected.transitStop,
       }
@@ -146,12 +149,8 @@ function mergePlaceFields(
       ? nom
       : selected,
   );
-  transfer(
-    "category",
-    nom && (isDataSourcePlace || keepsAddressIdentity ? !selected.category : Boolean(nom.category))
-      ? nom
-      : selected,
-  );
+  transfer("category", categoryOwner);
+  transfer("categoryLabel", categoryOwner);
   transfer("rawCategory", selected.rawCategory ? selected : (nom ?? selected));
   for (const key of Object.keys(base.ids ?? {})) {
     transfer(`ids.${key}`, selected.ids?.[key] !== undefined ? selected : (nom ?? selected));
@@ -288,8 +287,13 @@ function mergePlaceFields(
  *
  * Used by both PlacePanelContent and PlaceDetailCard to guarantee
  * consistent data regardless of how the place was accessed.
+ *
+ * @param lang The language the app is shown in; names and texts come in it.
  */
-export function useMergedPlace(selectedPlace: PlaceSelection | null): {
+export function useMergedPlace(
+  selectedPlace: PlaceSelection | null,
+  lang: string,
+): {
   place: MergedPlace | null;
   isLoading: boolean;
 } {
@@ -320,7 +324,7 @@ export function useMergedPlace(selectedPlace: PlaceSelection | null): {
     placeDetailsId,
     selectedPlace?.coordinates,
     selectedPlace?.name,
-    undefined,
+    lang,
     // Skip the server's Nominatim/Overpass address fallback when the client
     // already has one (data-source bridges populate address from the provider).
     Boolean(selectedPlace?.address),
@@ -345,6 +349,7 @@ export function useMergedPlace(selectedPlace: PlaceSelection | null): {
           !cityForReverse?.trim())));
   const { data: reverseGeo } = useReverseGeocoding(
     needsReverseGeo ? (selectedPlace?.coordinates ?? null) : null,
+    lang,
   );
 
   // Build an intermediate place that includes Nominatim-resolved osmTags/category

@@ -152,6 +152,8 @@ const mockExecuteIntegrationHealthCheck = vi.fn().mockResolvedValue([]);
 const mockExecuteAllIntegrationHealthChecks = vi.fn().mockResolvedValue([]);
 
 vi.mock("../../services/integration-health.js", () => ({
+  isIntegrationProbed: (integration: { manifest: { healthCheck?: unknown } }) =>
+    !!integration.manifest.healthCheck,
   getCachedHealthStatus: (...args: unknown[]) => mockGetCachedHealthStatus(...args),
   executeIntegrationHealthCheck: (...args: unknown[]) => mockExecuteIntegrationHealthCheck(...args),
   executeAllIntegrationHealthChecks: (...args: unknown[]) =>

@@ -3,6 +3,7 @@
 import { greatCircleArc, useDirectionsStore, useFlightStore } from "@openmapx/core";
 import type * as maplibregl from "maplibre-gl";
 import { useEffect, useMemo } from "react";
+import { labelPaint, useDarkMap } from "@/integration-api/map/labelPaint";
 import { useMap } from "@/integration-api/map/MapContext";
 import {
   EMPTY_FEATURE_COLLECTION,
@@ -33,6 +34,7 @@ function withSlot(
  */
 export function FlightArcLayer() {
   const { fitBounds } = useMap();
+  const dark = useDarkMap();
   const mode = useDirectionsStore((s) => s.mode);
   const from = useFlightStore((s) => s.from);
   const to = useFlightStore((s) => s.to);
@@ -112,18 +114,14 @@ export function FlightArcLayer() {
               "text-anchor": "bottom",
               "text-allow-overlap": true,
             },
-            paint: {
-              "text-color": PRIMARY_BLUE_HEX,
-              "text-halo-color": "#ffffff",
-              "text-halo-width": 1.5,
-            },
+            paint: labelPaint(dark, "route"),
           },
           "overlay-markers",
           15,
         ),
       ] satisfies SlottedLayer[],
     }),
-    [arcFeatures],
+    [arcFeatures, dark],
   );
   useMapLayerGroup(group);
 

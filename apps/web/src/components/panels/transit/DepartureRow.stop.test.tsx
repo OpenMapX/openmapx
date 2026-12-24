@@ -48,3 +48,26 @@ it("shows exactly +60 seconds from timestamps and only one cancellation label", 
   expect(screen.queryByText("navigation.delayMinutes")).toBeNull();
   expect(screen.getAllByText("transit.canceled")).toHaveLength(1);
 });
+
+it("says which day a departure is on once it is not today's at the stop", () => {
+  const now = Date.parse("2026-10-30T23:30:00Z");
+  const cologne = { lat: 50.943, lng: 6.959 };
+  const { rerender } = render(<DepartureRow departure={bus} now={now} location={cologne} />);
+  // Half past midnight in Cologne, on the day the bus runs.
+  expect(screen.queryByText("tomorrow")).toBeNull();
+  rerender(<DepartureRow departure={bus} now={now - 3_600_000 * 2} location={cologne} />);
+  expect(screen.getByText("tomorrow")).toBeInTheDocument();
+  // The day belongs to the time that counts: a bus of 23:55 now expected at 00:15.
+  const late = { scheduledAt: "2026-10-31T22:55:00Z", expectedAt: "2026-10-31T23:15:00Z" };
+  const evening = Date.parse("2026-10-31T22:50:00Z");
+  rerender(<DepartureRow departure={{ ...bus, ...late }} now={evening} location={cologne} />);
+  expect(screen.getByText("tomorrow")).toBeInTheDocument();
+  rerender(
+    <DepartureRow
+      departure={{ ...bus, ...late, canceled: true }}
+      now={evening}
+      location={cologne}
+    />,
+  );
+  expect(screen.queryByText("tomorrow")).toBeNull();
+});

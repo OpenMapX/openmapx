@@ -25,6 +25,7 @@ export {
 export type {
   MetReadings,
   NoaaStation,
+  NoaaStationCatalog,
   NoaaStationType,
   TideEvent,
   WaterLevelReading,

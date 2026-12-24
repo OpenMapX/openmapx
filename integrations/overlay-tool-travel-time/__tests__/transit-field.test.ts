@@ -4,6 +4,7 @@ import {
   normalizeTransitBands,
   prepareTransitFieldInstances,
   seedRadiusMetres,
+  transitFieldExtent,
 } from "../transit-field";
 
 describe("estimated transit field math", () => {
@@ -32,4 +33,24 @@ describe("estimated transit field math", () => {
   it("compensates Mercator metre scale at high latitudes", () => {
     expect(metresToMercatorWorld(1_000, 70)).toBeGreaterThan(metresToMercatorWorld(1_000, 0));
   });
+});
+
+it("measures the coloured area with the walk from the start and from each stop", () => {
+  const start = { lng: 13.4, lat: 52.5, arrivalSeconds: 0 };
+  const alone = transitFieldExtent([start], 900);
+  // 15 minutes on foot at 1.2 m/s are 1080 m to every side.
+  expect(((alone?.[3] ?? 0) - (alone?.[1] ?? 0)) * 111_320).toBeCloseTo(2160, 0);
+
+  const [west, , east] = transitFieldExtent(
+    [
+      start,
+      { ...start, lng: 13.6, arrivalSeconds: 600 },
+      { ...start, lng: 15, arrivalSeconds: 901 },
+    ],
+    900,
+  ) as number[];
+  expect(west).toBeCloseTo(alone?.[0] ?? 0);
+  expect(east).toBeGreaterThan(13.6);
+  expect(east).toBeLessThan(13.61);
+  expect(transitFieldExtent([], 900)).toBeNull();
 });

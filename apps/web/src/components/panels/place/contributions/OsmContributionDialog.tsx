@@ -43,6 +43,7 @@ import { OsmContributionSuccess } from "./OsmContributionSuccess";
 import { OsmNoteForm } from "./OsmNoteForm";
 import type { OsmDraft } from "./osmContributionDraft";
 import {
+  hasDraftErrors,
   initialOsmContributionState,
   isDraftComplete,
   isDraftDirty,
@@ -376,10 +377,7 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
           {state.step === "edit" && (
             <Button
               variant="contained"
-              disabled={
-                selectedChanges(state.draft).length === 0 ||
-                Object.keys(state.draft.errors).length > 0
-              }
+              disabled={selectedChanges(state.draft).length === 0 || hasDraftErrors(state.draft)}
               onClick={() => void runPreview()}
               sx={{ minHeight: 44 }}
             >

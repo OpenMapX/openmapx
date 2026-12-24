@@ -71,9 +71,16 @@ describe("reverse address lookup", () => {
         freshness: { fetchedAt: "2026-10-13T00:00:00Z", hasRealtimeData: false, isStale: false },
       }),
     } satisfies MobilityDataSourceProvider;
-    const place = await createAddressOnlyResolver(provider)("camera-1", { lat: 52.52, lng: 13.41 });
+    const place = await createAddressOnlyResolver(provider)("camera-1", {
+      lat: 52.52,
+      lng: 13.41,
+      lang: "de",
+    });
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/reverse"), expect.anything());
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/reverse"),
+      expect.objectContaining({ headers: expect.objectContaining({ "Accept-Language": "de" }) }),
+    );
     expect(place).toMatchObject({
       address: "Alexanderstraße 1, Germany",
       countryCode: "de",
@@ -219,6 +226,53 @@ describe("local name", () => {
     const place = await lookupByOsmRef("node", "2470201868", "osm:node/2470201868", "en");
     expect(place.name).toBe("Munich Central Station");
     expect(place.localName).toBe("München Hauptbahnhof");
+    expect(place.localAliases).toBeUndefined();
+  });
+
+  it.each([
+    [
+      "each language's part of a bilingual name",
+      {
+        name: "Arts-Loi - Kunst-Wet",
+        "name:fr": "Arts-Loi",
+        "name:nl": "Kunst-Wet",
+        "name:en": "Arts-Loi - Kunst-Wet",
+      },
+      ["Arts-Loi", "Kunst-Wet"],
+    ],
+    [
+      "short, official and alternative names",
+      {
+        name: "Københavns Hovedbanegård",
+        short_name: "København H",
+        alt_name: "Hovedbanegården; København H",
+        "name:de": "Kopenhagen Hauptbahnhof",
+      },
+      ["København H", "Hovedbanegården"],
+    ],
+    [
+      "no part of a name in one language",
+      { name: "Köln Messe/Deutz", "name:de": "Köln Messe/Deutz" },
+      undefined,
+    ],
+  ])("lists %s", async (_what, namedetails, aliases) => {
+    stubResponse([{ ...detail({ country_code: "xx" }), namedetails }]);
+    const place = await lookupByOsmRef("node", "1", "osm:node/1", "en");
+    expect(place.localName).toBe(namedetails.name);
+    expect(place.localAliases).toEqual(aliases);
+  });
+});
+
+describe("category", () => {
+  it("stays the same in every language and comes with a label to show", async () => {
+    stubResponse([detail({ country_code: "de" })]);
+    const german = await lookupByOsmRef("way", "42", "osm:way/42", "de");
+    expect(german).toMatchObject({ category: "Supermarket", categoryLabel: "Supermarkt" });
+
+    stubResponse([detail({ country_code: "de" })]);
+    const english = await lookupByOsmRef("way", "42", "osm:way/42", "en");
+    expect(english).toMatchObject({ category: "Supermarket" });
+    expect(english).not.toHaveProperty("categoryLabel");
   });
 });
 

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { BBox, LngLat } from "@openmapx/core";
+import { type BBox, bboxAroundPoint, type LngLat } from "@openmapx/core";
 import { type CoverageAnswer, relateCoverage, relateRouteCoverage } from "@openmapx/core/coverage";
 import {
   captureTransitContributors,
@@ -725,48 +725,42 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
   }
 
   /**
-   * Raw stop-name search without deduplication/truncation.
-   * Used by place-linked lookups that need full candidate sets before local
-   * distance/name filtering is applied.
+   * Stops from every candidate, without deduplication, for place-linked lookups
+   * that match names and distances themselves.
    *
    * A provider that fails or is in health cooldown makes the answer partial.
    * With `place`, only one whose home area holds the place does: ÖBB failing
    * doesn't leave gaps in Köln, where it only adds trains other sources list.
-   * When providers should have answered and none did, the search rejects, so an
-   * outage is never reported as "no stop by that name".
+   * When providers should have answered and none did, the lookup rejects, so an
+   * outage is never reported as "no such stop".
    */
-  async function searchByNameRaw(
-    query: string,
-    limit: number,
-    bbox?: BBox,
-    context?: ProviderCallContext,
+  async function rawStops(
+    method: "searchStopsByName" | "getStopsNearby",
+    candidates: TransitProvider[],
+    ask: (provider: TransitProvider) => Promise<MobilityResult<TransitStop[]>> | undefined,
     place?: { lat: number; lng: number },
+    signal?: AbortSignal,
   ): Promise<MobilityResult<TransitStop[]>> {
-    const candidates = (bbox ? providersOverlapping(bbox) : collectProviders()).filter(
-      (p) => p.searchStopsByName,
-    );
     const { healthy, coolingDown } = await partitionByHealth(candidates);
 
     const results = await pMapSettled(
       healthy,
       async (p) => {
-        context?.signal.throwIfAborted();
-        if (!p.searchStopsByName) return null;
-        const fn = p.searchStopsByName.bind(p);
+        signal?.throwIfAborted();
         const outcome = await timed(
           providerHealth,
           metricsRecorder,
           p.id,
-          "searchStopsByName",
-          () => fn(query, limit, context),
-          { signal: context?.signal },
+          method,
+          async () => ask(p),
+          { signal },
         );
         return outcome.ok ? outcome.value : null;
       },
-      { concurrency: 4, signal: context?.signal },
+      { concurrency: 4, signal },
     );
     // A cancelled caller must see its cancellation, not a provider outage.
-    context?.signal.throwIfAborted();
+    signal?.throwIfAborted();
 
     const answers = results.map((r) => (r.status === "fulfilled" ? r.value : null));
     const ok = answers.filter((v): v is MobilityResult<TransitStop[]> => v != null);
@@ -783,6 +777,40 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
       attributions: contributorsForRecords(ok.flatMap((r) => r.data)),
       freshness: gaps ? { ...freshness, isPartial: true } : freshness,
     };
+  }
+
+  /** Stops found by name (see {@link rawStops}). */
+  async function searchByNameRaw(
+    query: string,
+    limit: number,
+    bbox?: BBox,
+    context?: ProviderCallContext,
+    place?: { lat: number; lng: number },
+  ): Promise<MobilityResult<TransitStop[]>> {
+    return rawStops(
+      "searchStopsByName",
+      (bbox ? providersOverlapping(bbox) : collectProviders()).filter((p) => p.searchStopsByName),
+      (p) => p.searchStopsByName?.(query, limit, context),
+      place,
+      context?.signal,
+    );
+  }
+
+  /** Stops around a place from the providers that have boards (see {@link rawStops}). */
+  async function getStopsNearbyRaw(
+    place: { lat: number; lng: number },
+    radiusMeters: number,
+  ): Promise<MobilityResult<TransitStop[]>> {
+    const { lat, lng } = place;
+    const { west, south, east, north } = bboxAroundPoint([lng, lat], radiusMeters);
+    return rawStops(
+      "getStopsNearby",
+      providersOverlapping([west, south, east, north]).filter(
+        (p) => p.getStopsNearby && p.getDepartures,
+      ),
+      (p) => p.getStopsNearby?.(lat, lng, radiusMeters),
+      place,
+    );
   }
 
   /**
@@ -1525,6 +1553,7 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     getStop,
     searchByName,
     searchByNameRaw,
+    getStopsNearbyRaw,
     planTrip,
     resolveTrip,
     refreshTrip,

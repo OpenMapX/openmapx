@@ -57,7 +57,7 @@ export function useExploreResults(lang?: string) {
     });
   }, [anchor, currentNlpIntent, searchBbox, userLocation]);
 
-  const category = useFilteredCategoryResults();
+  const category = useFilteredCategoryResults(lang);
   const text = useTextSearchResults(lang);
 
   const base =

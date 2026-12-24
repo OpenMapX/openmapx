@@ -46,6 +46,8 @@ vi.mock("../../services/integration-health.js", () => ({
   executeAllIntegrationHealthChecks: async () => [],
   executeIntegrationHealthCheck: async () => [],
   getCachedHealthStatus: () => null,
+  isIntegrationProbed: (integration: { manifest: { healthCheck?: unknown } }) =>
+    !!integration.manifest.healthCheck,
   getCachedIntegrationHealthSnapshot: () => ({ updatedAt: null, results: [] }),
 }));
 vi.mock("../../services/provider-health/registry.js", () => ({

@@ -143,6 +143,13 @@ export function isCameraHost(url: URL): boolean {
   return !isStaticImageHost(url.hostname) && matchesAdmittedCameraSource(url);
 }
 
+/** The approval an integration's Commons files need where it is not the general one. */
+const COMMONS_APPROVAL: Readonly<Record<string, string>> = {
+  "photos-wikimedia": "wikimedia",
+  // Brand logos, approved apart from photos of a place.
+  "poi-search": "wikimedia-commons-logos",
+};
+
 // Only trusted integrations can issue a photo reference. The host checks both
 // its real owner and the specific product, including on shared CDNs.
 function photoSource(owner: string, url: URL): string | null {
@@ -160,12 +167,10 @@ function photoSource(owner: string, url: URL): string | null {
     case "photos-wikimedia":
     case "knowledge-wikipedia":
     case "knowledge-wikidata":
+    case "poi-search":
       return (host === "upload.wikimedia.org" || host === "thumb.wikimedia.org") &&
         url.pathname.startsWith("/wikipedia/commons/") &&
-        hostedSourceAllowed(
-          owner === "photos-wikimedia" ? "wikimedia" : "wikimedia-commons",
-          true,
-        ) &&
+        hostedSourceAllowed(COMMONS_APPROVAL[owner] ?? "wikimedia-commons", true) &&
         hostedSourceAllowed("wikimedia-commons")
         ? "wikimedia-commons"
         : null;

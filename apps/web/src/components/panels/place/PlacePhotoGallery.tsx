@@ -79,13 +79,16 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
     setSelectedIdx((i) => (i > 0 ? i - 1 : i));
   }, []);
 
-  usePhotoGalleryKeyboard({ open, onNext: goNext, onPrev: goPrev, onClose });
+  usePhotoGalleryKeyboard({ open, onNext: goNext, onPrev: goPrev });
 
   const minimapCoords = selectedPhoto?.coordinates;
 
   return (
-    <Modal open={open} onClose={onClose} disableAutoFocus>
+    <Modal open={open} onClose={onClose}>
       <Box
+        role="dialog"
+        aria-modal="true"
+        aria-label={placeName}
         sx={{
           position: "fixed",
           inset: 0,
@@ -94,6 +97,7 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
           flexDirection: "column",
           zIndex: 1400,
           boxSizing: "border-box",
+          outline: 0,
           ...SAFE_AREA_PADDING,
         }}
       >

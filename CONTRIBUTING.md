@@ -116,7 +116,7 @@ pnpm test:coverage                   # V8 coverage report (written to coverage/)
 
 The normal suite skips database tests. `test:database` enables them explicitly, including restore replay for `export-restore` and the all-groups command. Each CI group owns a separate runner and PostGIS service with the full production Drizzle migrations. Suites stay serial within a group because some fixtures mutate shared state. The launcher stops at the first failing test so native recovery failures report promptly; successful groups run every selected test. Missing databases, schemas or Docker fail the run.
 
-For a local run, use an owned disposable PostgreSQL 18 / PostGIS 3.7 database, export its `DATABASE_URL`, and apply production migrations first. API/privacy, export/restore and all-groups runs require that variable explicitly:
+For a local run, use an owned disposable PostgreSQL 19 / PostGIS 3.7 database, export its `DATABASE_URL`, and apply production migrations first. API/privacy, export/restore and all-groups runs require that variable explicitly:
 
 ```bash
 pnpm --filter @openmapx/api exec drizzle-kit migrate

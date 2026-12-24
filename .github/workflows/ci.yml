@@ -439,7 +439,7 @@ jobs:
       postgis:
         # Match the production PostGIS line and pin the reviewed multi-arch
         # manifest rather than trusting a mutable registry tag.
-        image: ghcr.io/baosystems/postgis:18-3.7@sha256:33dc892c3ec28845dd63e562cdfaef69c8b1aaa99abbde08faab3eee2b768974
+        image: ghcr.io/baosystems/postgis:19-3.7@sha256:3b2dd2f3245f62658591f8e8ca18fc39c3c4d0421d2b48cdcb3dc545a284e731
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

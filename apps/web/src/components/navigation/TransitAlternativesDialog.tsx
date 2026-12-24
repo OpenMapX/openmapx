@@ -251,7 +251,7 @@ export function TransitAlternativesDialog({
                   <Typography variant="caption" sx={{ color: "text.secondary" }}>
                     ·{" "}
                     {td("walkDistance", {
-                      distance: formatOverviewDistance(trip.walkDistance, units),
+                      distance: formatOverviewDistance(trip.walkDistance, units, locale),
                     })}
                   </Typography>
                 )}

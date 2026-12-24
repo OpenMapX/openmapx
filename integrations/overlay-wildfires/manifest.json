@@ -33,5 +33,9 @@
       }
     }
   },
+  "healthCheck": {
+    "name": "Hazard sources",
+    "type": "custom"
+  },
   "quality": "built-in"
 }

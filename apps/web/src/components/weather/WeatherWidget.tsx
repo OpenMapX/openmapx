@@ -1,20 +1,52 @@
 "use client";
 
+import AirIcon from "@mui/icons-material/Air";
+import WaterDropOutlinedIcon from "@mui/icons-material/WaterDropOutlined";
 import Box from "@mui/material/Box";
 import Paper from "@mui/material/Paper";
 import { useTheme } from "@mui/material/styles";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import { compassPoint, parseAttributionHtml, weatherCodeToInfo } from "@openmapx/core";
+import { parseAttributionHtml } from "@openmapx/core";
+import { useTranslations } from "next-intl";
+import type { ReactNode } from "react";
 import { CHIP_ROW_END } from "@/components/search/floatingChipSx";
 import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
+import { useWeatherCondition } from "@/integration-api/components/useWeatherCondition";
 import { WeatherIcon } from "@/integration-api/components/WeatherIcon";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { SEARCH_BAR_INSET, topInset } from "@/lib/layout";
+import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import { useMapCenterWeather } from "./useMapCenterWeather";
+import { useWindDirection } from "./useWindDirection";
+
+/** One reading: the icon says what it is to the eye, the label to a screen reader. */
+function Reading({
+  icon,
+  label,
+  children,
+}: {
+  icon: ReactNode;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <Box
+      component="span"
+      sx={{ display: "inline-flex", alignItems: "center", gap: 0.25, "& svg": { fontSize: 14 } }}
+    >
+      {icon}
+      <Box component="span" sx={VISUALLY_HIDDEN}>{`${label}: `}</Box>
+      {children}
+    </Box>
+  );
+}
 
 export function WeatherWidget() {
+  const condition = useWeatherCondition();
+  const windDirection = useWindDirection();
+  const t = useTranslations("weather");
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   // Disabled on mobile, so nothing is fetched there.
@@ -32,15 +64,7 @@ export function WeatherWidget() {
     .join(" · ");
 
   const { current } = data;
-  const info = weatherCodeToInfo(current.weatherCode, current.isDay);
-  const readings: string[] = [];
-  if (current.humidity != null) readings.push(`H:${current.humidity}%`);
-  if (current.windSpeed != null) {
-    readings.push(`W:${Math.round(current.windSpeed)}km/h`);
-    const direction =
-      current.windDirection == null ? undefined : compassPoint(current.windDirection);
-    if (direction) readings.push(direction);
-  }
+  const direction = windDirection(current.windDirection);
 
   return (
     <Box
@@ -68,7 +92,7 @@ export function WeatherWidget() {
           transition: "opacity 0.3s",
         }}
       >
-        <Tooltip title={attrText} placement="bottom-start">
+        <Tooltip title={attrText} placement="bottom-start" describeChild>
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
             <WeatherIcon
               code={current.weatherCode}
@@ -90,20 +114,29 @@ export function WeatherWidget() {
                 minWidth: 0,
               }}
             >
-              {info.description}
+              {condition(current.weatherCode)}
             </Typography>
             <Typography
               sx={{
                 fontSize: 12,
                 color: "text.secondary",
                 lineHeight: 1,
-                display: { xs: "none", sm: "inline" },
+                display: { xs: "none", sm: "inline-flex" },
+                gap: 1,
                 ml: "auto",
-                textAlign: "right",
                 whiteSpace: "nowrap",
               }}
             >
-              {readings.join(" ")}
+              {current.humidity != null && (
+                <Reading icon={<WaterDropOutlinedIcon />} label={t("humidity")}>
+                  {current.humidity}%
+                </Reading>
+              )}
+              {current.windSpeed != null && (
+                <Reading icon={<AirIcon />} label={t("windSpeed")}>
+                  {Math.round(current.windSpeed)} km/h{direction && ` ${direction}`}
+                </Reading>
+              )}
             </Typography>
           </Box>
         </Tooltip>

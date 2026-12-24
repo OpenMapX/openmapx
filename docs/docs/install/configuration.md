@@ -154,7 +154,7 @@ Save the fields together, then choose **Test saved settings** to send a message 
 
 ### Redirect URLs
 
-Register the exact public callback for each provider, replacing `maps.example.org`. Set the corresponding ID and secret together.
+Register the exact public callback for each provider, replacing `maps.example.org`. Set the corresponding ID and secret together. OpenMapX offers a provider for sign-in only when both are set.
 
 | Provider                                                           | Callback and credentials                                                                                     |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |

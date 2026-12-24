@@ -54,9 +54,12 @@ export function normalizeName(name: string): string {
 
 // Route short-name normalisation
 
-/** Standalone mode/service-type words that some providers prefix to route short names. */
+/**
+ * Vehicle words that some providers write before a line, alone or after what
+ * runs it: "Bus 73", "Stadtbus 69A", "X Bus 912X", "Länstrafik tunnelbana 17".
+ */
 const SHORT_NAME_MODE_PREFIX_RE =
-  /^(bus|tram|ferry|fähre|straßenbahn|u-bahn|s-bahn|metro|subway|sneltrein|sprinter)\s+/i;
+  /^(?:[\p{L}-]+\s+){0,2}(?:[\p{L}-]*bus|buss|tram|str|straßenbahn|spårvagn|letbane|u-bahn|s-bahn|metro|subway|tunnelbana|tåg|sneltrein|sprinter|ferry|fähre|färja)\s+/iu;
 
 /**
  * A railway operator's code before a line designation: the "DB" in ÖBB's
@@ -84,7 +87,7 @@ function withoutTrailingBracket(name: string): string {
  * Comparison key for a route short name, equal for the ways sources write one
  * line: "RE1", "RE 1", "RE1 (26826)", "RE 1 (RR" (cut off), "RE1RRX" and
  * "RE1 (RRX)" share a key, as do "DB S11 (Zug-Nr. 33192)" and "S11", and
- * "Bus 73" and "73". Not for display.
+ * "Stadtbus 73" and "73". Not for display.
  */
 export function normalizeShortName(name: string): string {
   let n = withoutTrailingBracket(name.trim()); // drop "(...)" at the end, closed or cut off

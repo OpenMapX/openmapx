@@ -277,9 +277,9 @@ describe("fetchSwissSharedMobilityData", () => {
 describe("GBFS station pricing summary", () => {
   const bbox = { south: 46.9, west: 7.3, north: 47.0, east: 7.5 };
 
-  function mockStationWithPlans(bike: GbfsVehicleType, plans: GbfsPricingPlan[]) {
+  function mockStationWithPlans(bike: GbfsVehicleType, plans: GbfsPricingPlan[], name = "Bikes") {
     vi.mocked(fetchGbfsSystem).mockResolvedValue({
-      systemInfo: { systemId: "sharedmobility.ch", name: "Bikes", timezone: "Europe/Zurich" },
+      systemInfo: { systemId: "sharedmobility.ch", name, timezone: "Europe/Zurich" },
       stations: [{ stationId: "s1", name: "Bahnhof", lat: 46.95, lon: 7.44 }],
       stationStatuses: new Map([
         [
@@ -299,6 +299,18 @@ describe("GBFS station pricing summary", () => {
       pricingPlans: new Map(plans.map((plan) => [plan.planId, plan])),
     });
   }
+
+  it("capitalises an operator name without breaking its accented letters", async () => {
+    mockStationWithPlans(
+      { vehicleTypeId: "bike", formFactor: "bicycle", propulsionType: "human" },
+      [],
+      "vélo'v métropole",
+    );
+
+    const result = await fetchSwissSharedMobilityData(bbox, new Set(["bicycle"]), dependencies());
+
+    expect(result.stations[0]?.operator).toBe("Vélo'v Métropole");
+  });
 
   it.each([
     ["EUR", "3.00 € + 0.25 €/km + 30.00 €/h"],
@@ -334,14 +346,51 @@ describe("GBFS station pricing summary", () => {
     expect(result.stations[0]?.pricingSummary).toBe(expected);
   });
 
-  it("keeps the cheapest amount's own plan currency on a mixed-currency station", async () => {
+  it("shows the default plan, not a cheaper one the rider would have to buy into", async () => {
     mockStationWithPlans(
       {
         vehicleTypeId: "bike",
         formFactor: "bicycle",
         propulsionType: "human",
         defaultPricingPlanId: "plan",
-        pricingPlanIds: ["plan2"],
+        pricingPlanIds: ["member"],
+      },
+      [
+        {
+          planId: "plan",
+          name: "Pay per ride",
+          currency: "EUR",
+          price: 1,
+          isTaxable: false,
+          perMinPricing: [{ start: 0, rate: 0.25, interval: 1 }],
+        },
+        {
+          planId: "member",
+          name: "Member",
+          currency: "EUR",
+          price: 0.5,
+          isTaxable: false,
+          perMinPricing: [{ start: 0, rate: 0.05, interval: 1 }],
+        },
+      ],
+    );
+
+    const result = await fetchSwissSharedMobilityData(bbox, new Set(["bicycle"]), dependencies());
+
+    expect(result.stations[0]?.pricingSummary).toBe("1.00 € + 15.00 €/h");
+    expect(result.stations[0]?.pricingDetails?.map((plan) => plan.name)).toEqual([
+      "Pay per ride",
+      "Member",
+    ]);
+  });
+
+  it("keeps the cheapest amount's own plan currency on a mixed-currency station", async () => {
+    mockStationWithPlans(
+      {
+        vehicleTypeId: "bike",
+        formFactor: "bicycle",
+        propulsionType: "human",
+        pricingPlanIds: ["plan", "plan2"],
       },
       [
         { planId: "plan", name: "Euro", currency: "EUR", price: 3, isTaxable: false },

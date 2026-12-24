@@ -7,12 +7,12 @@ import InputLabel from "@mui/material/InputLabel";
 import MenuItem from "@mui/material/MenuItem";
 import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { OSM_SOLAR_EVENTS, type OsmSolarEvent, type OsmTimePoint } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { ClockTimeField } from "@/components/ui/ClockTimeField";
-import { SOLAR_LABEL_KEY } from "./helpers";
+import { NumberField } from "@/components/ui/NumberField";
+import { isSolarOffset, SOLAR_LABEL_KEY } from "./helpers";
 
 interface TimePointEditorProps {
   label: string;
@@ -103,24 +103,15 @@ export function TimePointEditor({
               </Select>
             </FormControl>
 
-            <TextField
-              size="small"
-              type="number"
+            <NumberField
               label={t("ohSolarOffsetMinutes")}
-              value={point.offsetMinutes ?? ""}
+              value={point.offsetMinutes}
+              accepts={isSolarOffset}
               disabled={disabled}
               sx={{ maxWidth: 150 }}
-              onChange={(e) => {
-                const raw = e.target.value.trim();
+              onChange={(offsetMinutes) => {
                 const { offsetMinutes: _dropped, ...rest } = point;
-                if (!raw || raw === "0") {
-                  onChange(rest);
-                  return;
-                }
-                const num = Number.parseInt(raw, 10);
-                if (Number.isFinite(num)) {
-                  onChange({ ...rest, offsetMinutes: num });
-                }
+                onChange(offsetMinutes ? { ...rest, offsetMinutes } : rest);
               }}
             />
           </>

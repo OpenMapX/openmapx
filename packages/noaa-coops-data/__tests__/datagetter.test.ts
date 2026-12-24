@@ -282,9 +282,21 @@ describe("fetchTideCurve", () => {
     expect(url.searchParams.get("range")).toBe("48");
   });
 
-  it("returns null (no warn) on an error-shaped response", async () => {
+  it("tells a station without a curve from a failed request", async () => {
+    mockFetch.mockResolvedValue(
+      okJson({
+        error: {
+          message: "No Predictions data was found. Please make sure the Datum input is valid.",
+        },
+      }),
+    );
+
+    expect(await fetchTideCurve(http, "TWC0419", makeLogger())).toEqual([]);
+  });
+
+  it("returns null (no warn) on another error-shaped response", async () => {
     const log = makeLogger();
-    mockFetch.mockResolvedValue(okJson({ error: { message: "No data" } }));
+    mockFetch.mockResolvedValue(okJson({ error: { message: "Internal error" } }));
 
     const result = await fetchTideCurve(http, "9410230", log);
 

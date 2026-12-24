@@ -15,6 +15,7 @@ import {
 const { fake, drawn } = createRouteLayerFixture();
 const activateRoute = vi.hoisted(() => vi.fn());
 const openCharger = vi.hoisted(() => vi.fn());
+const fitBounds = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/openChargerPlace", () => ({
   EV_CHARGING_SOURCE_ID: "ev-charging",
   openChargerPlace: openCharger,
@@ -25,7 +26,7 @@ vi.mock("@/integration-api/map/MapContext", () => ({
     mapRef: { current: fake.map },
     mapReady: true,
     styleVersion: 0,
-    fitBounds: vi.fn(),
+    fitBounds,
   }),
 }));
 vi.mock("@/integration-api/map/useDrawnDirectionsRoutes", () => ({
@@ -115,6 +116,56 @@ it("publishes each alternate route's captured suppliers into its geometry", () =
     { route: 1, credits: [{ sourceId: "b", name: "B", attributionText: "B notice" }] },
   ]);
   view.unmount();
+});
+
+it("connects a place to a route that ends away from it, credits that and frames both", () => {
+  // The only waypoint is where the active route starts, 2.2 km from its end.
+  const gaps = () =>
+    (fake.state.sources.get("route-gaps-source")?.data as GeoJSON.FeatureCollection).features;
+  fitBounds.mockClear();
+  const view = render(<RouteLayer />);
+  expect(gaps()).toEqual([
+    expect.objectContaining({
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [8, 50.02],
+          [8, 50],
+        ],
+      },
+    }),
+  ]);
+  expect(JSON.parse(nth(gaps(), 0).properties?._mapAttributions)).toEqual([
+    { sourceId: "a", name: "A", attributionText: "A notice" },
+  ]);
+  view.unmount();
+
+  const route = nth(drawn.routes, 0);
+  const { geometry } = route;
+  const { mode } = drawn;
+  try {
+    route.geometry = [
+      [8, 49.9],
+      [8, 49.98],
+    ];
+    const short = render(<RouteLayer />);
+    expect(gaps()).toHaveLength(2);
+    expect(fitBounds).toHaveBeenLastCalledWith(
+      [
+        [8, 49.9],
+        [8, 50],
+      ],
+      80,
+    );
+    short.unmount();
+    drawn.mode = "ride";
+    const ride = render(<RouteLayer />);
+    expect(gaps()).toEqual([]);
+    ride.unmount();
+  } finally {
+    route.geometry = geometry;
+    drawn.mode = mode;
+  }
 });
 
 it("credits a rendered alternate independently of the active route and retains owner isolation", () => {

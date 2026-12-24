@@ -25,7 +25,8 @@ import {
   scalarQueries,
   snapshotContributors,
 } from "@openmapx/integration-framework";
-import { getChipTranslations, suggestPresets } from "@openmapx/presets";
+import { projectPhotos } from "@openmapx/integration-photos/media";
+import { getCategoryLabel, getChipTranslations, suggestPresets } from "@openmapx/presets";
 import { createPoiSearchOrchestrator, type PoiSearchResponse } from "./orchestrator.js";
 
 const BRAND_KINDS: readonly BrandKind[] = ["brand", "operator", "network"];
@@ -64,13 +65,19 @@ function searchArea(edges: Partial<Record<keyof BoundingBox, unknown>>): Boundin
   return { south, west, north, east };
 }
 
-/** Re-evaluate the final fused schedule after reading the stable-result cache. */
-async function withCurrentHours(result: PoiSearchResponse): Promise<PoiSearchResponse> {
+/** Re-evaluate the final fused schedule after reading the stable-result cache, and name categories. */
+async function forDisplay(
+  result: PoiSearchResponse,
+  lang: string | undefined,
+): Promise<PoiSearchResponse> {
   return {
     ...result,
     results: await Promise.all(
       result.results.map(async (place) => ({
         ...place,
+        categoryLabel:
+          place.categoryLabel ??
+          (place.category && getCategoryLabel(place.category, place.osmTags, lang)),
         openingHoursInfo: await currentOpeningHoursInfo(place.openingHours, {
           lat: place.coordinates[1],
           lon: place.coordinates[0],
@@ -141,7 +148,7 @@ export function setup(ctx: HostIntegrationContext): void {
       );
       req.signal?.throwIfAborted();
       reply.header("Cache-Control", "no-store");
-      reply.send(await withCurrentHours(result));
+      reply.send(await forDisplay(result, lang));
     } catch (err) {
       if (sendOverpassFailure(reply, err)) return;
       const e = err as { statusCode?: number; message: string };
@@ -178,7 +185,7 @@ export function setup(ctx: HostIntegrationContext): void {
       );
       req.signal?.throwIfAborted();
       reply.header("Cache-Control", "no-store");
-      reply.send(await withCurrentHours(result));
+      reply.send(await forDisplay(result, lang));
     } catch (err) {
       if (sendOverpassFailure(reply, err)) return;
       const e = err as { statusCode?: number; message: string };
@@ -244,7 +251,7 @@ export function setup(ctx: HostIntegrationContext): void {
       );
       req.signal?.throwIfAborted();
       reply.header("Cache-Control", "no-store");
-      reply.send(await withCurrentHours(result));
+      reply.send(await forDisplay(result, lang));
     } catch (err) {
       if (sendOverpassFailure(reply, err)) return;
       const e = err as { statusCode?: number; message: string };
@@ -404,8 +411,11 @@ export function setup(ctx: HostIntegrationContext): void {
         (value) => isDisplayablePhoto(value),
       );
       if (!isDisplayablePhoto(result as PlacePhoto)) throw new Error("Incomplete cached logo");
-      reply.header("Cache-Control", "public, max-age=86400");
-      reply.send(result);
+      // The image proxy serves a logo only through a short-lived reference.
+      const [logo] = projectPhotos([result as PlacePhoto], "poi-search");
+      if (!logo) throw new Error("Logo display not permitted");
+      reply.header("Cache-Control", "private, no-store");
+      reply.send(logo);
     } catch {
       reply.header("Cache-Control", "no-store");
       reply.status(503).send({ error: "Logo metadata unavailable" });
@@ -454,7 +464,7 @@ export function setup(ctx: HostIntegrationContext): void {
       );
       req.signal?.throwIfAborted();
       reply.header("Cache-Control", "no-store");
-      reply.send(await withCurrentHours(result));
+      reply.send(await forDisplay(result, lang));
     } catch (err) {
       if (sendOverpassFailure(reply, err)) return;
       const e = err as { statusCode?: number; message: string };

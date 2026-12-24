@@ -19,7 +19,7 @@ import { useOpeningHoursClock } from "./useOpeningHoursClock";
  * the opening-hours filter is applied client-side — tag/facet narrowing was
  * already done server-side in the Overpass QL.
  */
-export function useFilteredCategoryResults() {
+export function useFilteredCategoryResults(lang?: string) {
   const activeCategory = useCategorySearchStore((s) => s.activeCategory);
   const searchBbox = useCategorySearchStore((s) => s.searchBbox);
   const adHocFilter = useCategorySearchStore((s) => s.adHocFilter);
@@ -36,7 +36,7 @@ export function useFilteredCategoryResults() {
   } = useCategorySearch(
     isAdHoc || isTransitCategory ? null : activeCategory,
     searchBbox,
-    undefined,
+    lang,
     "explore",
   );
 
@@ -46,7 +46,7 @@ export function useFilteredCategoryResults() {
     isError: filterIsError,
     error: filterError,
     refetch: refetchFilter,
-  } = useFilterSearch(isAdHoc ? adHocFilter : null, searchBbox, undefined, "explore");
+  } = useFilterSearch(isAdHoc ? adHocFilter : null, searchBbox, lang, "explore");
 
   const openingHoursFilter = useOpeningHoursStore((s) => s.openingHoursFilter);
   const openAtDay = useOpeningHoursStore((s) => s.openAtDay);

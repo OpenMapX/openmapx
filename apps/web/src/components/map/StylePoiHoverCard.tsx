@@ -12,7 +12,12 @@ import Skeleton from "@mui/material/Skeleton";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type { Place } from "@openmapx/core";
-import { presentOpeningHoursInfo, proxyImageUrl, useOpeningHoursClock } from "@openmapx/core";
+import {
+  formatDecimal,
+  presentOpeningHoursInfo,
+  proxyImageUrl,
+  useOpeningHoursClock,
+} from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { BRAND, BRAND_LIGHT } from "@/integration-api/runtime/theme";
@@ -104,7 +109,9 @@ export function StylePoiHoverCard({
   const status = hours?.status;
   const hoursDetail = status ? hoursText.detail(status) : "";
   const wheelchair = details?.osmTags?.wheelchair;
-  const category = details?.category?.toLowerCase() === "poi" ? undefined : details?.category;
+  const category =
+    details?.categoryLabel ??
+    (details?.category?.toLowerCase() === "poi" ? undefined : details?.category);
 
   return (
     // Shown only while a pointer hovers a map icon: a click opens the place the
@@ -190,7 +197,7 @@ export function StylePoiHoverCard({
               {details?.rating ? (
                 <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.25 }}>
                   <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                    {details.rating.toFixed(1)}
+                    {formatDecimal(details.rating, 1, locale)}
                   </Typography>
                   <Rating
                     value={details.rating}

@@ -159,10 +159,15 @@ export function MapClickFloatingCard() {
     if (outcome === "saved") setClickedLngLat(null);
   };
 
+  const showsAddress = !isLoading && text.address !== placeName && text.address !== coordLabel;
   const credits = isLoading ? null : (
     <AttributionStrip
       inset
-      attributions={locationCredits(location?.poi ?? null, reverseGeo, ["title"])}
+      attributions={locationCredits(
+        location?.poi ?? null,
+        reverseGeo,
+        showsAddress ? ["title", "address"] : ["title"],
+      )}
     />
   );
   const title = isLoading ? (
@@ -177,6 +182,14 @@ export function MapClickFloatingCard() {
       }}
     >
       {placeName}
+    </Typography>
+  );
+  const address = showsAddress && (
+    <Typography
+      variant="body2"
+      sx={{ color: "text.secondary", lineHeight: 1.3, wordBreak: "break-word" }}
+    >
+      {text.address}
     </Typography>
   );
 
@@ -194,6 +207,7 @@ export function MapClickFloatingCard() {
           heading={
             <>
               {title}
+              {address}
               {placeName !== coordLabel && (
                 <Box
                   component="button"
@@ -309,7 +323,10 @@ export function MapClickFloatingCard() {
           {/* Header row: icon + name + close */}
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
             <LocationOnIcon sx={{ color: "text.secondary", fontSize: 18, flexShrink: 0 }} />
-            <Box sx={{ flex: 1, minWidth: 0 }}>{title}</Box>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              {title}
+              {address}
+            </Box>
             <IconButton
               size="small"
               onClick={() => setClickedLngLat(null)}

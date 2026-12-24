@@ -341,7 +341,7 @@ function facilitySection(site: ParkingSite, areaFacility: Row[]): DataSourceDeta
   if (layout) rows.push([token("row.layout"), layout]);
   if (site.capacity) rows.push([sharedT.row.capacity, `${site.capacity}`]);
   if (site.heightLimitCm) {
-    rows.push([token("row.maxHeight"), `${(site.heightLimitCm / 100).toFixed(2)} m`]);
+    rows.push([token("row.maxHeight"), token("value.metres", { value: site.heightLimitCm / 100 })]);
   }
   if (site.maxStayMin) rows.push([token("row.maxStay"), durationToken(site.maxStayMin)]);
   rows.push(...areaFacility);

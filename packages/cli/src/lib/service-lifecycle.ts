@@ -498,22 +498,11 @@ export async function runCliServiceLifecycle(options: {
       const revisionId = committedRevisionId();
       const conflict = "Lifecycle generation changed before recreation";
       const dependencies = await assertNativeCreation();
-      // Before the migration stops the API: a missing image changes nothing.
+      // Before the migration stops the API: a missing image or a dependency
+      // that does not start leaves the running API and its database as they
+      // are, and starting them never starts the old API on the migrated schema.
       await ensureStartImages(dependencies, selected, signal);
-      if (selected.includes(API_SERVICE_ID)) {
-        await beforeDockerEffect(revisionId, conflict, signal);
-        const migrationCode = await migrateBeforeApiUpdate({ deps: !noDeps });
-        if (migrationCode !== 0)
-          throw new ServiceLifecycleCommandError(
-            migrationCode,
-            "Database migration failed; services were not replaced",
-          );
-      }
       await beforeDockerEffect(revisionId, conflict, signal);
-      // The API the migration stopped is not among the dependencies, so its
-      // old container never starts against the migrated schema. Without
-      // `--no-deps` the migration's one-off container has already started the
-      // API's dependencies itself, by Compose's own rules.
       await startDependencies(
         dependencies,
         revisionId,
@@ -521,6 +510,15 @@ export async function runCliServiceLifecycle(options: {
         "Service recreation failed",
         signal,
       );
+      if (selected.includes(API_SERVICE_ID)) {
+        const migrationCode = await migrateBeforeApiUpdate({ deps: !noDeps });
+        if (migrationCode !== 0)
+          throw new ServiceLifecycleCommandError(
+            migrationCode,
+            "Database migration failed; services were not replaced",
+          );
+        await beforeDockerEffect(revisionId, conflict, signal);
+      }
       const code = await dockerComposeStream([
         "up",
         "-d",

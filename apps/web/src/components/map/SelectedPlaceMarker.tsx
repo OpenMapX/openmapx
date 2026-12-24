@@ -6,6 +6,7 @@ import {
   contributorsForRecordFields,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
+import { useLocale } from "next-intl";
 import { usePinMarker } from "@/hooks/usePinMarker";
 import { useHiddenStylePoi } from "./useHiddenStylePoi";
 
@@ -13,7 +14,8 @@ export function SelectedPlaceMarker() {
   const selectedPlace = usePlaceStore((s) => s.selectedPlace);
   // The pin carries the same name as the place panel's title, which is the
   // merged name, not necessarily the one the place was selected under.
-  const { place } = useMergedPlace(selectedPlace);
+  const locale = useLocale();
+  const { place } = useMergedPlace(selectedPlace, locale);
   const name = place?.name || selectedPlace?.name || "";
   const coordinatesContributors = selectedPlace
     ? contributorsForRecordFields(selectedPlace, ["coordinates.0", "coordinates.1"])

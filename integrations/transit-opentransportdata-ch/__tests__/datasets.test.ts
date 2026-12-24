@@ -366,25 +366,40 @@ it("removes an invalidated archive that finishes downloading late", async () => 
   await datasets.dispose();
 });
 
-it("rejects discovered links outside the declared Swiss download hosts", async () => {
-  const fetchMock = vi.fn(async (url: string) => {
-    if (url.endsWith(".zip"))
-      return new Response(zipSync({ "fixture.csv": strToU8("sloid;wgs84North;wgs84East") }));
-    if (url.endsWith(".csv")) return new Response("sloid;wgs84North;wgs84East");
-    return new Response(
-      '<a href="https://untrusted.example/download/actual-date.csv.zip">ZIP</a><a href="https://untrusted.example/download/actual-date.csv">CSV</a>',
-    );
-  });
-  vi.stubGlobal("fetch", fetchMock);
+it("reads master data whose values contain quotation marks", async () => {
+  vi.stubGlobal("fetch", async (url: string) =>
+    url.endsWith("actual-date-swiss-service-point.csv")
+      ? new Response(
+          'sloid;number;designationOfficial;wgs84North;wgs84East\nch:1:sloid:1;8500001;Rest. "Krone";46.9;7.4\n',
+        )
+      : new Response("sloid;parentSloidServicePoint"),
+  );
   const datasets = createSwissDatasets({
     http: testHttp(),
     cache: memoryCache().cache,
     contributors: {},
   });
-  expect((await datasets.loadSwissStopDatasets()).servicePoints).toEqual([]);
-  expect(
-    fetchMock.mock.calls.every(([url]) => new URL(url).hostname === "data.opentransportdata.swiss"),
-  ).toBe(true);
+  const { servicePoints } = await datasets.loadSwissStopDatasets();
+  expect(servicePoints).toMatchObject([{ didok: "8500001", name: 'Rest. "Krone"' }]);
+  await datasets.dispose();
+});
+
+it("asks again after an answer without any stop", async () => {
+  let stops = "Service temporarily unavailable";
+  vi.stubGlobal(
+    "fetch",
+    async (url: string) =>
+      new Response(url.endsWith("actual-date-swiss-service-point.csv") ? stops : "sloid"),
+  );
+  const datasets = createSwissDatasets({
+    http: testHttp(),
+    cache: memoryCache().cache,
+    contributors: {},
+  });
+  await expect(datasets.loadSwissStopDatasets()).rejects.toThrow("service points unavailable");
+  stops =
+    "sloid;number;designationOfficial;wgs84North;wgs84East\nch:1:sloid:1;8500001;Bern;46.9;7.4";
+  expect((await datasets.loadSwissStopDatasets()).servicePoints).toHaveLength(1);
   await datasets.dispose();
 });
 

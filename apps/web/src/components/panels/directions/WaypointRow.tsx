@@ -26,6 +26,7 @@ interface WaypointRowProps {
   onRemove: () => void;
   onUseMyLocation?: () => void;
   onEditSchedule?: () => void;
+  moveLabel: string;
   removeLabel: string;
   useMyLocationLabel?: string;
   scheduleLabel?: string;
@@ -46,6 +47,7 @@ export function WaypointRow({
   onRemove,
   onUseMyLocation,
   onEditSchedule,
+  moveLabel,
   removeLabel,
   useMyLocationLabel,
   scheduleLabel,
@@ -157,6 +159,14 @@ export function WaypointRow({
       <Box
         {...attributes}
         {...listeners}
+        onKeyDown={(event) => {
+          // Escape puts a held stop back; it must not close the panel as well.
+          if (isDragging && event.key === "Escape") event.preventDefault();
+          listeners?.onKeyDown?.(event);
+        }}
+        aria-label={moveLabel}
+        // The library's own word for it is English only; the label says it.
+        aria-roledescription={undefined}
         className="waypoint-handle"
         sx={{
           display: "flex",

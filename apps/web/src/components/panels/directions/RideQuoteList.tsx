@@ -4,7 +4,7 @@ import Box from "@mui/material/Box";
 import { type Theme, useTheme } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
 import type { RideQuote } from "@openmapx/core";
-import { formatDuration } from "@openmapx/core";
+import { formatDecimal, formatDuration } from "@openmapx/core";
 import { cssHexColor } from "@openmapx/mobility-core/hex-color";
 import { useTranslations } from "next-intl";
 import { BRAND } from "@/integration-api/runtime/theme";
@@ -15,7 +15,7 @@ function formatFare(amount: number, currency: string, locale: string): string {
   } catch {
     // A feed can publish a currency code Intl does not know; showing the raw
     // number beats showing nothing.
-    return `${amount.toFixed(2)} ${currency}`;
+    return `${formatDecimal(amount, 2, locale)} ${currency}`;
   }
 }
 

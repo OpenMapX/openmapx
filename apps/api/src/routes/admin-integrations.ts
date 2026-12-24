@@ -27,6 +27,8 @@ import {
   executeAllIntegrationHealthChecks,
   executeIntegrationHealthCheck,
   getCachedHealthStatus,
+  isIntegrationProbed,
+  UNPROBED_MESSAGE,
 } from "../services/integration-health";
 import {
   INTEGRATION_SETTINGS_NOT_ACTIVE,
@@ -58,7 +60,7 @@ import { registerIntegrationAdminRoute } from "./admin-integration-contract";
  * load state is checked before `enabled`.
  */
 function integrationStatus(
-  integration: Pick<LoadedIntegration, "enabled" | "loadState" | "manifest" | "config">,
+  integration: Pick<LoadedIntegration, "id" | "enabled" | "loadState" | "manifest" | "config">,
   configured: boolean,
   health: { status: "up" | "down" | "unconfigured" } | null,
 ): AdminIntegrationSummary["status"] {
@@ -70,7 +72,7 @@ function integrationStatus(
   if (!integration.enabled) return "disabled";
   if (health?.status === "down") return "unhealthy";
   if (health?.status === "unconfigured" || !configured) return "unconfigured";
-  if (integration.manifest.healthCheck && !health) return "unconfigured";
+  if (isIntegrationProbed(integration) && !health) return "unconfigured";
   return "healthy";
 }
 
@@ -141,7 +143,7 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
         status: integrationStatus(integration, configured, health),
         enabled: integration.enabled,
         configured,
-        hasHealthCheck: !!integration.manifest.healthCheck,
+        hasHealthCheck: isIntegrationProbed(integration),
         health,
         dependencies: integration.manifest.dependencies ?? [],
         requires: integration.manifest.requires ?? [],
@@ -236,7 +238,7 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
       status: integrationStatus(integration, configured, health),
       enabled: integration.enabled,
       configured,
-      hasHealthCheck: !!integration.manifest.healthCheck,
+      hasHealthCheck: isIntegrationProbed(integration),
       health,
       dependencies: integration.manifest.dependencies ?? [],
       requires: integration.manifest.requires ?? [],
@@ -265,7 +267,7 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
     const results = await executeIntegrationHealthCheck(integration);
     return results.length > 0
       ? results
-      : [{ id: integration.id, status: "unconfigured", error: "No health check defined" }];
+      : [{ id: integration.id, status: "unconfigured", error: UNPROBED_MESSAGE }];
   });
 
   registerIntegrationAdminRoute(

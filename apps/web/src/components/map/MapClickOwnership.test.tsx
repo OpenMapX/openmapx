@@ -17,6 +17,7 @@ const context = vi.hoisted(() => ({
   mapReady: true,
   styleVersion: 0,
 }));
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 vi.mock("@/integration-api/map/MapContext", () => ({ useMap: () => context }));
 vi.mock("@/integration-api/map/useGeoJsonSourceDataBridge", () => ({
   useGeoJsonSourceDataBridge: () => ({ publish: () => undefined }),

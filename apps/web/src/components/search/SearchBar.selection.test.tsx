@@ -300,10 +300,10 @@ const CASES: SelectionCase[] = [
   {
     branch: "category",
     typed: "restaurant",
-    row: /^Restaurants/,
+    row: /^category\.names\.restaurants/,
     expected: {
       ...nothingDone,
-      query: "Restaurants",
+      query: "category.names.restaurants",
       panel: PANEL.CATEGORY,
       activeCategory: "restaurants",
     },

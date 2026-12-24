@@ -1,11 +1,11 @@
 "use client";
 
-import { useColorScheme } from "@mui/material/styles";
 import { lerpHex, useLayerStore, useNavigationStore } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import type * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useInterval } from "@/hooks/useTimers";
+import { useDarkMap } from "@/integration-api/map/labelPaint";
 import { addLayerInSlot, unregisterLayerSlot } from "@/integration-api/map/layerStack";
 import { useMap } from "@/integration-api/map/MapContext";
 import { type SceneLight, useSceneLight } from "@/integration-api/map/sceneLight";
@@ -179,8 +179,7 @@ export function GlobeProjection({ mountainous = false }: { mountainous?: boolean
   const globeCameraBehavior = useLayerStore((s) => s.globeCameraBehavior);
   const globeLighting = useGlobeLightingActive();
   const activeLayer = useLayerStore((s) => s.activeLayer);
-  const { mode, systemMode } = useColorScheme();
-  const isDark = (mode === "system" ? systemMode : mode) === "dark";
+  const isDark = useDarkMap();
   // Initialise to false so the zoom-out animation also triggers on page
   // reload when globeView was persisted — otherwise the map would start at
   // a high zoom (e.g. geolocation zoom 14) where the globe preset already

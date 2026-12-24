@@ -1045,12 +1045,12 @@ importers:
       '@openmapx/place-ids':
         specifier: workspace:^
         version: link:../../packages/place-ids
+      '@openmapx/presets':
+        specifier: workspace:^
+        version: link:../../packages/presets
       '@openmapx/provider-kit':
         specifier: workspace:^
         version: link:../../packages/provider-kit
-      '@openstreetmap/id-tagging-schema':
-        specifier: ^7.4.0
-        version: 7.4.0
       lru-cache:
         specifier: 11.6.0
         version: 11.6.0
@@ -1930,6 +1930,9 @@ importers:
       '@openmapx/core':
         specifier: workspace:^
         version: link:../../packages/core
+      '@openmapx/integration-framework':
+        specifier: workspace:^
+        version: link:../../packages/integration-framework
       '@openmapx/mobility-core':
         specifier: workspace:^
         version: link:../../packages/mobility-core
@@ -2215,6 +2218,9 @@ importers:
       '@openmapx/place-ids':
         specifier: workspace:^
         version: link:../../packages/place-ids
+      '@openmapx/presets':
+        specifier: workspace:^
+        version: link:../../packages/presets
       '@openmapx/provider-kit':
         specifier: workspace:^
         version: link:../../packages/provider-kit
@@ -2230,6 +2236,9 @@ importers:
       '@openmapx/integration-framework':
         specifier: workspace:^
         version: link:../../packages/integration-framework
+      '@openmapx/integration-photos':
+        specifier: workspace:^
+        version: link:../photos
       '@openmapx/presets':
         specifier: workspace:^
         version: link:../../packages/presets
@@ -2696,6 +2705,10 @@ importers:
       fflate:
         specifier: ^0.8.4
         version: 0.8.4
+    devDependencies:
+      pbf:
+        specifier: ^5.2.1
+        version: 5.2.1
 
   integrations/transit-otp:
     dependencies:
@@ -3495,6 +3508,9 @@ importers:
       gtfs-realtime-bindings-transit:
         specifier: ^1.11.0
         version: 1.11.0
+      pbf:
+        specifier: ^5.2.1
+        version: 5.2.1
     devDependencies:
       '@graphql-typed-document-node/core':
         specifier: 3.3.0
@@ -3666,6 +3682,9 @@ importers:
       '@openmapx/core':
         specifier: workspace:^
         version: link:../core
+      '@openmapx/mobility-core':
+        specifier: workspace:^
+        version: link:../mobility-core
       '@openstreetmap/id-tagging-schema':
         specifier: ^7.4.0
         version: 7.4.0

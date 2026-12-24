@@ -95,6 +95,7 @@ import { PlaceSunTimes } from "./PlaceSunTimes";
 import { PlaceTagDetails } from "./PlaceTagDetails";
 import { PlaceTidesContent } from "./PlaceTides";
 import { PlaceWeather } from "./PlaceWeather";
+import { usePlaceFactLabel } from "./usePlaceFactLabel";
 
 interface Props {
   place: Place;
@@ -343,6 +344,7 @@ export function PlaceOverviewTab({
   onOpenTripDetail,
 }: Props) {
   const t = useTranslations("place");
+  const factLabel = usePlaceFactLabel();
   const tc = useTranslations("common");
   const tHours = useTranslations("openingHours");
   const locale = useLocale();
@@ -609,7 +611,7 @@ export function PlaceOverviewTab({
             {overviewFacts.map(({ label, value }) => (
               <Box key={label} sx={{ minWidth: 0 }}>
                 <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
-                  {label}
+                  {factLabel(label)}
                 </Typography>
                 <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
                   {value}

@@ -171,8 +171,12 @@ const FILTERABLE_TAG_KEYS = [
   "wikipedia",
 ] as const;
 
-function pickFilterableTags(tags: Record<string, string>): Record<string, string> | undefined {
-  const picked: Record<string, string> = {};
+/** The tag a category comes from travels along: "kitchen" alone is an amenity and a shop. */
+function pickFilterableTags(
+  tags: Record<string, string>,
+  category: CategoryTag | undefined,
+): Record<string, string> | undefined {
+  const picked: Record<string, string> = category ? { [category.key]: category.value } : {};
   for (const key of FILTERABLE_TAG_KEYS) {
     const value = tags[key];
     if (value) picked[key] = value;
@@ -188,23 +192,31 @@ function formatAddress(tags: Record<string, string>): string | undefined {
   return undefined;
 }
 
-function getCategoryValue(tags: Record<string, string>): string | undefined {
-  return (
-    tags.amenity ??
-    tags.tourism ??
-    tags.leisure ??
-    tags.railway ??
-    tags.highway ??
-    tags.public_transport ??
-    tags.emergency ??
-    tags.shop ??
-    tags.sport ??
-    tags.building ??
-    tags.natural ??
-    tags.aeroway ??
-    tags.healthcare ??
-    undefined
-  );
+/** The keys a result's category comes from, most telling first. */
+export const POI_CATEGORY_KEYS = [
+  "amenity",
+  "tourism",
+  "leisure",
+  "railway",
+  "highway",
+  "public_transport",
+  "emergency",
+  "shop",
+  "sport",
+  "building",
+  "natural",
+  "aeroway",
+  "healthcare",
+] as const;
+
+type CategoryTag = { key: string; value: string };
+
+function getCategoryTag(tags: Record<string, string>): CategoryTag | undefined {
+  for (const key of POI_CATEGORY_KEYS) {
+    const value = tags[key];
+    if (value !== undefined) return { key, value };
+  }
+  return undefined;
 }
 
 /**
@@ -261,11 +273,12 @@ export function mapOverpassElements(
       continue;
     }
 
+    const category = getCategoryTag(tags);
     results.push({
       id: `osm:${el.type}/${el.id}`,
       name,
       coordinates: [lon, lat],
-      category: getCategoryValue(tags),
+      category: category?.value,
       address: formatAddress(tags),
       phone: tags.phone ?? tags["contact:phone"] ?? undefined,
       website: tags.website ?? tags["contact:website"] ?? undefined,
@@ -274,7 +287,7 @@ export function mapOverpassElements(
         ? openingHoursSourceFromOsm(`osm:${el.type}/${el.id}`, tags)
         : undefined,
       countryCode: tags["addr:country"] ?? undefined,
-      osmTags: pickFilterableTags(tags),
+      osmTags: pickFilterableTags(tags, category),
       provenance: provenance(),
     });
   }

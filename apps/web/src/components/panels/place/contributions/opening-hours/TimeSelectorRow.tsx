@@ -9,10 +9,11 @@ import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import type { OsmTimeSelector } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { NumberField } from "@/components/ui/NumberField";
+import { wholeNumber } from "./helpers";
 import { TimePointEditor } from "./TimePointEditor";
 
 interface TimeSelectorRowProps {
@@ -138,24 +139,15 @@ export function TimeSelectorRow({ selector, disabled, onChange, onRemove }: Time
             />
 
             {!selector.openEnd && (
-              <TextField
-                size="small"
-                type="number"
+              <NumberField
                 label={t("ohIntervalMinutes")}
-                value={selector.intervalMinutes ?? ""}
+                value={selector.intervalMinutes}
+                accepts={wholeNumber(1)}
                 disabled={disabled}
                 sx={{ maxWidth: 180 }}
-                onChange={(e) => {
-                  const raw = e.target.value.trim();
+                onChange={(intervalMinutes) => {
                   const { intervalMinutes: _dropped, ...rest } = selector;
-                  if (!raw) {
-                    onChange(rest);
-                    return;
-                  }
-                  const num = Number.parseInt(raw, 10);
-                  if (Number.isFinite(num) && num >= 1) {
-                    onChange({ ...rest, intervalMinutes: num });
-                  }
+                  onChange(intervalMinutes === null ? rest : { ...rest, intervalMinutes });
                 }}
               />
             )}

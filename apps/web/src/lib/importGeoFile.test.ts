@@ -65,3 +65,22 @@ it("keeps duplicate waypoint receipts matched independently in GPX", () => {
     [name],
   ]);
 });
+
+it.each([
+  [" Viewpoint ", "Viewpoint"],
+  [12, "12"],
+  ["a".repeat(5000), "a".repeat(200)],
+  [{ de: "Aussicht" }, ""],
+  [null, ""],
+  [undefined, ""],
+])("keeps only a short plain name of a feature (%#)", (given, kept) => {
+  const parsed = parseGeoFile(
+    "names.geojson",
+    JSON.stringify({
+      type: "Feature",
+      properties: { name: given },
+      geometry: { type: "Point", coordinates: [8, 50] },
+    }),
+  );
+  expect(parsed?.features[0]?.properties?.name).toBe(kept);
+});

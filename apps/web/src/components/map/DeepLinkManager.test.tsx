@@ -59,6 +59,14 @@ const session = vi.hoisted(() => ({
   error: null as unknown,
   isPending: false,
 }));
+vi.mock("../../../../../packages/core/src/hooks/useCapabilities", () => ({
+  useCapabilities: () => ({
+    isPending: false,
+    services: {},
+    isAvailable: () => true,
+    offers: () => true,
+  }),
+}));
 vi.mock("../../../../../packages/core/src/auth/useSession", () => ({
   useSession: () => ({ data: session.data, isPending: session.isPending, error: session.error }),
 }));
@@ -815,9 +823,16 @@ describe("session map state", () => {
         await waitFor(() =>
           expect(usePlaceStore.getState().selectedPlace?.address).toBe(place.address),
         );
-        const view = renderHook(() => useMergedPlace(usePlaceStore((s) => s.selectedPlace)), {
-          wrapper: createQueryWrapper(client),
-        });
+        const view = renderHook(
+          () =>
+            useMergedPlace(
+              usePlaceStore((s) => s.selectedPlace),
+              "en",
+            ),
+          {
+            wrapper: createQueryWrapper(client),
+          },
+        );
         await waitFor(() => expect(view.result.current.place?.liveDetailsUnavailable).toBe(true));
         expect(get.mock.calls[0]?.[1]).toMatchObject({ savedReference: "1" });
         expect(new URL(requestDeepLinkUpdate()).hash).toBe("");

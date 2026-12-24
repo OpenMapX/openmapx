@@ -110,6 +110,30 @@ describe("Wikidata knowledge provider", () => {
       status: 503,
     });
   });
+  it("uses the requested language and fills its gaps with English", async () => {
+    const body = entityBody();
+    routes = {
+      "props=claims": body,
+      "de.wikipedia.org": { extract: "Der Eiffelturm ist ein Turm in Paris." },
+      "en.wikipedia.org": { extract: "The Eiffel Tower is a tower in Paris." },
+      "props=labels": { entities: { Q92608: { labels: { mul: { value: "Gustave Eiffel" } } } } },
+    };
+    const english = await wikidataSource.lookup({ wikidata: "Q243" }, "de");
+    expect(english).toMatchObject({
+      description: "Iron lattice tower in Paris, France",
+      wikipediaUrl: "https://en.wikipedia.org/wiki/Eiffel_Tower",
+      wikipediaExtract: "The Eiffel Tower is a tower in Paris.",
+    });
+    expect(english?.facts).toContainEqual({ label: "Architect", value: "Gustave Eiffel" });
+
+    Object.assign(body.entities.Q243.descriptions, { de: { value: "Turm in Paris" } });
+    Object.assign(body.entities.Q243.sitelinks, { dewiki: { title: "Eiffelturm" } });
+    expect(await wikidataSource.lookup({ wikidata: "Q243" }, "de")).toMatchObject({
+      description: "Turm in Paris",
+      wikipediaUrl: "https://de.wikipedia.org/wiki/Eiffelturm",
+      wikipediaExtract: "Der Eiffelturm ist ein Turm in Paris.",
+    });
+  });
   it("starts all independent enrichment requests before waiting and retains partial results", async () => {
     const pending = new Map<string, ReturnType<typeof Promise.withResolvers<Response>>>();
     mockFetch.mockImplementation(async (input: unknown) => {
@@ -222,5 +246,82 @@ describe("Wikidata knowledge provider", () => {
     routes = { "props=claims": { entities: {} } };
 
     expect(await wikidataSource.lookup({ wikidata: "Q243" })).toBeNull();
+  });
+
+  it("tells an unknown entity from an error, which both arrive with HTTP 200", async () => {
+    routes = { "props=claims": { error: { code: "no-such-entity" } } };
+    expect(await wikidataSource.lookup({ wikidata: "Q1;Q2" })).toBeNull();
+
+    routes = { "props=claims": { error: { code: "maxlag" } } };
+    await expect(wikidataSource.lookup({ wikidata: "Q243" })).rejects.toThrow("maxlag");
+  });
+});
+
+describe("Wikidata facts", () => {
+  const claim = (type: string, value: unknown) => [
+    { rank: "normal", mainsnak: { snaktype: "value", datavalue: { type, value } } },
+  ];
+  const quantity = (amount: string, unit = "1") =>
+    claim("quantity", {
+      amount,
+      unit: unit === "1" ? unit : `http://www.wikidata.org/entity/${unit}`,
+    });
+
+  async function facts(claims: Record<string, unknown>, lang?: string) {
+    routes = { "props=claims": { entities: { Q243: { claims } } } };
+    return (await wikidataSource.lookup({ wikidata: "Q243" }, lang))?.facts;
+  }
+
+  it.each([
+    ["+0.44", "Q712226", "0.44 km²"],
+    ["+0.00443", "Q712226", "0.00443 km²"],
+    ["+8848.86", "Q11573", "8,848.86 m"],
+    ["+12.3456789", "Q35852", "12.35 ha"],
+    ["+2.35", "Q81292", "2.35 ac"],
+    ["-430.5", "Q11573", "-430.5 m"],
+    ["+185", "Q174728", "185 cm"],
+  ])("keeps the decimals and the unit of %s %s", async (amount, unit, value) => {
+    expect(await facts({ P2046: quantity(amount, unit) })).toEqual([{ label: "Area", value }]);
+  });
+
+  it("formats decimals for the caller's language", async () => {
+    expect(await facts({ P2048: quantity("+8848.86", "Q11573") }, "de")).toEqual([
+      { label: "Height", value: "8.848,86 m" },
+    ]);
+  });
+
+  it("leaves out a measurement whose unit it cannot name", async () => {
+    expect(
+      await facts({ P2046: quantity("+12", "Q216795"), P2048: quantity("+330") }),
+    ).toBeUndefined();
+  });
+
+  it("shows a count whatever it counts", async () => {
+    expect(await facts({ P1083: quantity("+81365", "Q63443976") })).toEqual([
+      { label: "Capacity", value: "81,365" },
+    ]);
+  });
+
+  it.each([
+    ["+1889-03-31T00:00:00Z", 11, "1889"],
+    ["+1889-00-00T00:00:00Z", 9, "1889"],
+    ["+1870-00-00T00:00:00Z", 8, "1870–1879"],
+    ["+1250-00-00T00:00:00Z", 7, "1201–1300"],
+    ["+1300-00-00T00:00:00Z", 7, "1201–1300"],
+    ["+1500-00-00T00:00:00Z", 6, "1001–2000"],
+    ["-0356-07-20T00:00:00Z", 11, "356 BCE"],
+    ["-0350-00-00T00:00:00Z", 8, "359–350 BCE"],
+    ["-0450-00-00T00:00:00Z", 7, "500–401 BCE"],
+    ["-10000-00-00T00:00:00Z", 9, "10000 BCE"],
+  ])("shows %s with precision %i as %s", async (time, precision, value) => {
+    expect(await facts({ P571: claim("time", { time, precision }) })).toEqual([
+      { label: "Founded", value },
+    ]);
+  });
+
+  it("leaves out a date known only to ten thousand years or worse", async () => {
+    expect(
+      await facts({ P571: claim("time", { time: "-50000-00-00T00:00:00Z", precision: 5 }) }),
+    ).toBeUndefined();
   });
 });

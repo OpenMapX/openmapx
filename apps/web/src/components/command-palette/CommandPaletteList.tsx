@@ -1,5 +1,6 @@
 "use client";
 
+import Box from "@mui/material/Box";
 import List from "@mui/material/List";
 import ListSubheader from "@mui/material/ListSubheader";
 import type { Command, CommandGroup } from "@openmapx/command-palette";
@@ -73,7 +74,13 @@ export function CommandPaletteList({
   if (rankedOverride) {
     // Filtered flat list
     return (
-      <List id={listboxId} role="listbox" aria-label={t("inputAriaLabel")} sx={{ py: 0 }}>
+      <List
+        component="div"
+        id={listboxId}
+        role="listbox"
+        aria-label={t("inputAriaLabel")}
+        sx={{ py: 0 }}
+      >
         {rankedOverride.map((cmd) => (
           <CommandPaletteRow
             key={cmd.id}
@@ -89,38 +96,45 @@ export function CommandPaletteList({
 
   // Grouped, no query
   return (
-    <List id={listboxId} role="listbox" aria-label={t("inputAriaLabel")} sx={{ py: 0 }}>
+    <List
+      component="div"
+      id={listboxId}
+      role="listbox"
+      aria-label={t("inputAriaLabel")}
+      sx={{ py: 0 }}
+    >
       {GROUP_ORDER.map((group) => {
         const groupCommands = defaultRows.filter((c) => c.group === group);
         if (groupCommands.length === 0) return null;
         const groupKey = `group${group.charAt(0).toUpperCase()}${group.slice(1)}`;
         return (
-          <li key={group}>
-            <ul style={{ padding: 0, margin: 0, listStyle: "none" }}>
-              <ListSubheader
-                disableSticky
-                sx={{
-                  bgcolor: "transparent",
-                  fontSize: 11,
-                  fontWeight: 700,
-                  letterSpacing: 0.6,
-                  textTransform: "uppercase",
-                  lineHeight: 2.5,
-                  pl: 2,
-                }}
-              >
-                {t(groupKey as never)}
-              </ListSubheader>
-              {groupCommands.map((cmd) => (
-                <CommandPaletteRow
-                  key={cmd.id}
-                  command={cmd}
-                  selected={cmd.id === selectedId}
-                  onRun={onRun}
-                />
-              ))}
-            </ul>
-          </li>
+          <Box key={group} role="group" aria-labelledby={`command-group-${group}`}>
+            <ListSubheader
+              component="div"
+              id={`command-group-${group}`}
+              role="presentation"
+              disableSticky
+              sx={{
+                bgcolor: "transparent",
+                fontSize: 11,
+                fontWeight: 700,
+                letterSpacing: 0.6,
+                textTransform: "uppercase",
+                lineHeight: 2.5,
+                pl: 2,
+              }}
+            >
+              {t(groupKey as never)}
+            </ListSubheader>
+            {groupCommands.map((cmd) => (
+              <CommandPaletteRow
+                key={cmd.id}
+                command={cmd}
+                selected={cmd.id === selectedId}
+                onRun={onRun}
+              />
+            ))}
+          </Box>
         );
       })}
     </List>

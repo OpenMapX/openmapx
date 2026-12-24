@@ -68,5 +68,6 @@ export async function loadIwlsStations(
       timeSeries,
     });
   }
+  if (stations.length === 0) throw new Error("IWLS station list is empty");
   return stations;
 }

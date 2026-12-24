@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  type BBox,
+  geoJsonBBox,
   type LngLat,
   TRANSIT_WALK_PROFILE,
   type TransitIsochroneRequest,
@@ -14,7 +16,7 @@ import {
   parseContributors,
   withFeatureContributors,
 } from "@openmapx/mobility-core/contributors";
-import type { MapMouseEvent } from "maplibre-gl";
+import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import { useEffect, useMemo, useRef } from "react";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import { addLayerInSlot, removeSlottedLayers } from "@/integration-api/map/layerStack";
@@ -26,6 +28,7 @@ import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { resolveTravelTimeBackend, type TravelTimeMode, useTravelTimeStore } from "./store";
+import { transitFieldExtent } from "./transit-field";
 import { TransitFieldLayer } from "./transit-field-layer";
 
 const SOURCE_ID = "travel-time-source";
@@ -46,6 +49,17 @@ const MODE_COLORS: Record<TravelTimeMode, string> = {
   cycling: "#F9AB00",
   transit: "#6F42C1",
 };
+
+/** Whether all four corners are on screen, also where the map is turned or tilted. */
+function fitsScreen(map: MapLibreMap, [west, south, east, north]: BBox): boolean {
+  const { clientWidth, clientHeight } = map.getCanvas();
+  return [west, east].every((lng) =>
+    [south, north].every((lat) => {
+      const { x, y } = map.project([lng, lat]);
+      return x >= 0 && y >= 0 && x <= clientWidth && y <= clientHeight;
+    }),
+  );
+}
 
 /** Smallest selected band (ascending) a reach time falls into, or -1 if beyond all. */
 function bandIndex(reachMinutes: number, sortedAsc: number[]): number {
@@ -149,7 +163,7 @@ function travelTimeGroup(
 
 export function TravelTimeLayer() {
   const mapContext = useMap();
-  const { mapRef, mapReady } = mapContext;
+  const { mapRef, mapReady, fitBounds } = mapContext;
   const currentMap = mapRef.current;
   const isActive = useTravelTimeStore((s) => s.isActive);
   const origin = useTravelTimeStore((s) => s.origin);
@@ -161,6 +175,7 @@ export function TravelTimeLayer() {
   const transitFieldUnsupported = useTravelTimeStore((s) => s.transitFieldUnsupported);
   const transitSurfaceKind = useTravelTimeStore((s) => s.transitSurfaceKind);
   const transitPolygonBbox = useTravelTimeStore((s) => s.transitPolygonBbox);
+  const showWholeArea = useTravelTimeStore((s) => s.showWholeArea);
 
   const draggingRef = useRef(false);
   const transitFieldLayerRef = useRef<TransitFieldLayer | null>(null);
@@ -168,7 +183,7 @@ export function TravelTimeLayer() {
   const backend = resolveTravelTimeBackend(mode);
   const isTransit = backend.kind === "transit-reachability";
 
-  const { data: isochroneData } = useIsochrone({
+  const { data: isochroneData, isFetching: isochroneLoading } = useIsochrone({
     origin,
     mode: backend.kind === "street-isochrone" ? backend.mode : "walking",
     contourMinutes: selectedMinutes,
@@ -187,7 +202,11 @@ export function TravelTimeLayer() {
       walkProfileId: TRANSIT_WALK_PROFILE.id,
     };
   }, [isTransit, origin, queryTime, selectedMinutes]);
-  const { data: transitSurface } = useTransitReachability(transitRequest, isActive && isTransit);
+  const { data: transitSurface, isFetching: surfaceLoading } = useTransitReachability(
+    transitRequest,
+    isActive && isTransit,
+  );
+  const loading = isTransit ? surfaceLoading : isochroneLoading;
 
   const showPolygons = isTransit && transitSurfaceKind === "polygons";
 
@@ -337,6 +356,43 @@ export function TravelTimeLayer() {
     return { type: "FeatureCollection", features };
   }, [isTransit, isochroneData, showPolygons, transitIsochrone]);
 
+  // Where the chosen times reach, once their result is there. Sampled polygons
+  // cover the visible area by themselves, and around a searched place the
+  // results own the camera.
+  const extent = useMemo((): BBox | null => {
+    if (!isActive || anchored || showPolygons) return null;
+    if (!isTransit) return geoJsonBBox(contours);
+    if (!origin || !transitSurface) return null;
+    return transitFieldExtent(
+      [{ lng: origin[0], lat: origin[1], arrivalSeconds: 0 }, ...transitSurface.seeds],
+      Math.max(...selectedMinutes) * 60,
+    );
+  }, [
+    isActive,
+    anchored,
+    showPolygons,
+    isTransit,
+    contours,
+    origin,
+    selectedMinutes,
+    transitSurface,
+  ]);
+
+  // An area reaching past the screen only tints the map, so show its edge. A
+  // request without a result is over as well, or a later one would move the map.
+  useEffect(() => {
+    if (!showWholeArea || loading) return;
+    useTravelTimeStore.getState().setShowWholeArea(false);
+    if (!currentMap || !extent) return;
+    const [west, south, east, north] = extent;
+    // Across the date line the extent spans the globe; that view helps nobody.
+    if (east - west > 180 || fitsScreen(currentMap, extent)) return;
+    fitBounds([
+      [west, south],
+      [east, north],
+    ]);
+  }, [showWholeArea, loading, extent, currentMap, fitBounds]);
+
   // Transit reachability dots (one-to-all). Each reachable stop is coloured by
   // the transit mode and faded by which selected time band it falls into
   // (nearest band most opaque). Empty whenever transit isn't selected.
@@ -408,6 +464,7 @@ export function TravelTimeLayer() {
       if (!claimMapClick(e, "travel-time")) return;
       const lngLat: LngLat = [e.lngLat.lng, e.lngLat.lat];
       useTravelTimeStore.getState().setOrigin(lngLat);
+      useTravelTimeStore.getState().setShowWholeArea(true);
     };
 
     map.on("click", onClick);
@@ -426,6 +483,7 @@ export function TravelTimeLayer() {
       if (features.length === 0) return;
 
       draggingRef.current = true;
+      useTravelTimeStore.getState().setShowWholeArea(false);
       map.getCanvas().style.cursor = "grabbing";
       map.dragPan.disable();
       e.preventDefault();
@@ -445,6 +503,7 @@ export function TravelTimeLayer() {
     const onMouseUp = () => {
       if (!draggingRef.current) return;
       draggingRef.current = false;
+      useTravelTimeStore.getState().setShowWholeArea(true);
       map.getCanvas().style.cursor = anchored ? "" : "crosshair";
       map.dragPan.enable();
     };

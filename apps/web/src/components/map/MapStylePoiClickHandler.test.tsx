@@ -376,7 +376,7 @@ describe("MapStylePoiClickHandler", () => {
         "style-poi:42",
         [-77.02573, 38.88859],
         POI.name,
-        undefined,
+        "en",
         true,
       );
     });

@@ -145,6 +145,8 @@ export interface Place extends Identified, ContributingRecord {
   coordinates: LngLat;
   routingEntrance?: LngLat;
   category?: string;
+  /** `category` in the requested language, for display only; absent when it reads the same. */
+  categoryLabel?: string;
   /** Raw category string from the geocoding provider (e.g. "railway/station", "highway/bus_stop"). */
   rawCategory?: string;
   phone?: string;
@@ -201,4 +203,10 @@ export interface Place extends Identified, ContributingRecord {
    * Central Station". Transit sources name stops locally.
    */
   localName?: string;
+  /**
+   * Other local names of the same place in OSM: each language's part of a
+   * bilingual `localName` ("Arts-Loi" of "Arts-Loi - Kunst-Wet") and its short,
+   * official and alternative names, such as "København H".
+   */
+  localAliases?: string[];
 }

@@ -20,6 +20,7 @@ declare module "hafas-client" {
     }>;
     trip?: boolean;
     radar?: boolean;
+    formatStation?: (id: string) => { type: string; lid: string };
   }
 
   export interface HafasLocationInput {

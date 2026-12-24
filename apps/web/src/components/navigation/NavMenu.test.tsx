@@ -4,11 +4,15 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("next-intl", () => ({
   useTranslations: () => (k: string) => k,
 }));
-const overlays = vi.hoisted(() => ({ registry: [] as { id: string }[] }));
+const overlays = vi.hoisted(() => ({
+  registry: [] as { id: string; serviceId?: string }[],
+  unavailable: "",
+}));
 vi.mock("@openmapx/core", () => ({
   get OVERLAY_REGISTRY() {
     return overlays.registry;
   },
+  useCapabilities: () => ({ isAvailable: (id?: string) => id !== overlays.unavailable }),
   useNavigationStore: (sel: (s: unknown) => unknown) =>
     sel({ keepScreenOn: false, toggleKeepScreenOn: () => {} }),
   useLayerStore: (sel: (s: unknown) => unknown) =>
@@ -33,6 +37,18 @@ describe("NavMenu", () => {
     const html = renderToStaticMarkup(<NavMenu {...baseProps} />);
     expect(html).not.toContain("menu.showTraffic");
     expect(html).not.toContain("menu.threeDView");
+  });
+
+  it("offers traffic only where its integration can be used", () => {
+    overlays.registry = [{ id: "traffic", serviceId: "overlay-traffic-tomtom" }];
+    try {
+      expect(renderToStaticMarkup(<NavMenu {...baseProps} />)).toContain("menu.showTraffic");
+      overlays.unavailable = "overlay-traffic-tomtom";
+      expect(renderToStaticMarkup(<NavMenu {...baseProps} />)).not.toContain("menu.showTraffic");
+    } finally {
+      overlays.registry = [];
+      overlays.unavailable = "";
+    }
   });
 
   it("NavMenu shows the 3D view row under menu.threeDView", () => {

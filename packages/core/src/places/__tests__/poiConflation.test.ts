@@ -480,6 +480,23 @@ describe("fusePoiResults", () => {
     expect(filled.openingHours).toBe("24/7");
     expect(filled.openingHoursSource).toEqual(overture.openingHoursSource);
   });
+  it("takes a category's label from the provider that supplied the category", () => {
+    const osm = makePoi("osm:node/1", "Backhaus", 52.52, 13.4, { category: "bakery" });
+    const other = makePoi("acme:1", "Backhaus", 52.52, 13.4, {
+      gersId: "gers-1",
+      category: "bakeries",
+      categoryLabel: "Backstube",
+    });
+    const link = new Map([["node/1", "gers-1"]]);
+    const fuse = (first: PoiSearchResult) =>
+      itemAt(fusePoiResults([first], [other], DEFAULT_CONFLATION_THRESHOLDS, link), 0);
+    expect(fuse(osm)).toMatchObject({ category: "bakery" });
+    expect(fuse(osm).categoryLabel).toBeUndefined();
+    expect(fuse({ ...osm, category: undefined })).toMatchObject({
+      category: "bakeries",
+      categoryLabel: "Backstube",
+    });
+  });
   it("returns OSM array deep-equal unchanged when overture is empty (optionality invariant)", () => {
     const osm: PoiSearchResult[] = [
       makePoi("osm:node/1", "Starbucks", 52.52, 13.4, { category: "cafes" }),

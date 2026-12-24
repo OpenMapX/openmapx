@@ -59,6 +59,11 @@ export interface TravelTimeState {
    * panning afterwards cannot silently re-sample under the user.
    */
   transitPolygonBbox: TransitPolygonBbox | null;
+  /**
+   * Whether the map shows the next result whole. Only what the user does in the
+   * tool asks for it: a shared link or a background refresh leaves the view alone.
+   */
+  showWholeArea: boolean;
 
   activate: () => void;
   activateAnchored: (origin: LngLat) => void;
@@ -75,6 +80,7 @@ export interface TravelTimeState {
   setTransitSurfaceKind: (kind: TransitSurfaceKind) => void;
   setTransitPolygonViewport: (bbox: TransitPolygonBbox | null) => void;
   requestTransitPolygons: () => void;
+  setShowWholeArea: (showWholeArea: boolean) => void;
 }
 
 export function normalizedDepartureMinute(time: string | Date | number = Date.now()): string {
@@ -98,6 +104,7 @@ export const useTravelTimeStore = create<TravelTimeState>((set) => ({
   transitSurfaceKind: "estimated",
   transitPolygonViewport: null,
   transitPolygonBbox: null,
+  showWholeArea: false,
 
   activate: () =>
     set({
@@ -140,6 +147,7 @@ export const useTravelTimeStore = create<TravelTimeState>((set) => ({
       transitSurfaceKind: "estimated",
       transitPolygonViewport: null,
       transitPolygonBbox: null,
+      showWholeArea: false,
     }),
 
   setOrigin: (origin) =>
@@ -167,6 +175,7 @@ export const useTravelTimeStore = create<TravelTimeState>((set) => ({
     })),
   setTransitPolygonViewport: (transitPolygonViewport) => set({ transitPolygonViewport }),
   requestTransitPolygons: () => set((s) => ({ transitPolygonBbox: s.transitPolygonViewport })),
+  setShowWholeArea: (showWholeArea) => set({ showWholeArea }),
 
   setMode: (mode) =>
     set((s) => {

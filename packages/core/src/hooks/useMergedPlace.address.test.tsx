@@ -34,8 +34,8 @@ beforeEach(() => {
 
 describe("address request and ownership behavior", () => {
   it("skips reverse for a resolved fixed provider address and city", () => {
-    renderHook(() => useMergedPlace(place));
-    expect(mocks.reverse).toHaveBeenCalledWith(null);
+    renderHook(() => useMergedPlace(place, "en"));
+    expect(mocks.reverse).toHaveBeenCalledWith(null, "en");
     expect(mocks.details.mock.calls[0]?.[4]).toBe(true);
   });
   it("reuses cached resolver address and city before starting another reverse lookup", () => {
@@ -55,8 +55,8 @@ describe("address request and ownership behavior", () => {
       },
       isLoading: false,
     });
-    renderHook(() => useMergedPlace(selected));
-    expect(mocks.reverse).toHaveBeenCalledWith(null);
+    renderHook(() => useMergedPlace(selected, "en"));
+    expect(mocks.reverse).toHaveBeenCalledWith(null, "en");
   });
   it("keeps reverse for missing fields, locality-only records, coordinates and vehicles", () => {
     for (const selected of [
@@ -76,7 +76,7 @@ describe("address request and ownership behavior", () => {
         },
       },
     ]) {
-      renderHook(() => useMergedPlace(selected));
+      renderHook(() => useMergedPlace(selected, "en"));
       expect(mocks.reverse.mock.lastCall?.[0]).toEqual(place.coordinates);
     }
   });
@@ -106,14 +106,14 @@ describe("address request and ownership behavior", () => {
         },
       },
     });
-    const { result } = renderHook(() => useMergedPlace(selected));
+    const { result } = renderHook(() => useMergedPlace(selected, "en"));
     expect(result.current.place?.address).toBe("Main St");
     expect(result.current.place?.addressEvidence?.method).toBe("reverse");
     mocks.details.mockReturnValue({
       data: { ...selected, name: "", address: "" },
       isLoading: false,
     });
-    const second = renderHook(() => useMergedPlace(selected));
+    const second = renderHook(() => useMergedPlace(selected, "en"));
     expect(second.result.current.place?.address).toBe("Main St");
   });
   it("lets reverse context fill a provider's locality-only display string", () => {
@@ -134,7 +134,7 @@ describe("address request and ownership behavior", () => {
         },
       },
     });
-    const { result } = renderHook(() => useMergedPlace(selected));
+    const { result } = renderHook(() => useMergedPlace(selected, "en"));
     expect(result.current.place?.address).toBe("Main St, Town");
     expect(result.current.place?.addressEvidence?.method).toBe("reverse");
   });
@@ -172,7 +172,7 @@ describe("address request and ownership behavior", () => {
         contributors: [{ sourceId: "reverse", name: "Reverse" }],
       },
     });
-    const { result } = renderHook(() => useMergedPlace(selected));
+    const { result } = renderHook(() => useMergedPlace(selected, "en"));
     expect(result.current.place?.address).toBe("Right St, RightTown");
     expect(result.current.place?.city).toBe("RightTown");
     expect(result.current.place?.fieldContributors?.city).toEqual([
@@ -208,7 +208,7 @@ describe("address request and ownership behavior", () => {
       },
       isLoading: false,
     });
-    const { result } = renderHook(() => useMergedPlace(selected));
+    const { result } = renderHook(() => useMergedPlace(selected, "en"));
     expect(result.current.place?.address).toBe("Grunerstraße 20");
     expect(result.current.place?.addressEvidence).toEqual(selected.addressEvidence);
     expect(result.current.place?.fieldContributors?.address).toEqual(
@@ -232,7 +232,7 @@ describe("address request and ownership behavior", () => {
       data: { ...place, id: "osm:way/1", primaryScheme: "osm", ids: { osm: "way/1" } },
       isLoading: false,
     });
-    const { result } = renderHook(() => useMergedPlace(selected));
+    const { result } = renderHook(() => useMergedPlace(selected, "en"));
     expect(mocks.details.mock.calls[0]?.[0]).toBe("osm:way/1");
     expect(result.current.place?.id).toBe("maptiler:poi.1");
     expect(result.current.place?.ids).toEqual(selected.ids);
@@ -264,7 +264,9 @@ describe("selected address display identity", () => {
   it.each(["address", "Address"])(
     "keeps the numbered title, %s classification and their receipts after sparse details load",
     (category) => {
-      const { result, rerender } = renderHook(() => useMergedPlace({ ...selected, category }));
+      const { result, rerender } = renderHook(() =>
+        useMergedPlace({ ...selected, category }, "en"),
+      );
       expect(result.current.place?.addressLocality).toBe("52064 Aachen");
       mocks.details.mockReturnValue({
         data: {
@@ -310,7 +312,7 @@ describe("selected address display identity", () => {
       },
       isLoading: false,
     });
-    const { result } = renderHook(() => useMergedPlace(selected));
+    const { result } = renderHook(() => useMergedPlace(selected, "en"));
     expect(result.current.place?.addressLocality).toBe("Other town");
     expect(result.current.place?.fieldContributors?.addressLocality).toEqual([
       { sourceId: "osm", name: "OSM" },
@@ -329,7 +331,7 @@ describe("selected address display identity", () => {
       },
       isLoading: false,
     });
-    const { result } = renderHook(() => useMergedPlace(selected));
+    const { result } = renderHook(() => useMergedPlace(selected, "en"));
     // Address ownership rejects conflicting details and keeps the selected whole candidate.
     expect(result.current.place?.addressLocality).toBe("52064 Aachen");
   });
@@ -339,11 +341,11 @@ describe("selected address display identity", () => {
       isLoading: false,
     });
     expect(
-      renderHook(() => useMergedPlace({ ...selected, name: selected.address })).result.current.place
-        ?.name,
+      renderHook(() => useMergedPlace({ ...selected, name: selected.address }, "en")).result.current
+        .place?.name,
     ).toBe(selected.address);
-    const poi = renderHook(() => useMergedPlace({ ...selected, category: "poi" })).result.current
-      .place;
+    const poi = renderHook(() => useMergedPlace({ ...selected, category: "poi" }, "en")).result
+      .current.place;
     expect(poi?.name).toBe("Resolved");
     expect(poi?.category).toBe("Cafe");
     expect(poi?.addressLocality).toBeUndefined();

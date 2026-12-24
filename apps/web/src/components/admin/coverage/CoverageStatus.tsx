@@ -136,7 +136,7 @@ export function CoverageStatus({
         fontWeight: COLOR_BY_STATUS[status] === "success" ? 500 : 600,
         fontSize: size === "small" ? "0.8125rem" : "0.875rem",
         lineHeight: 1.4,
-        overflowWrap: "anywhere",
+        overflowWrap: "break-word",
         color:
           COLOR_BY_STATUS[status] === "default" || COLOR_BY_STATUS[status] === "success"
             ? "text.secondary"

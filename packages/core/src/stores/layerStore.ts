@@ -22,7 +22,10 @@ interface LayerState {
   globeView: boolean;
   /** Transient camera intent; explicit deep-link cameras must not be replaced by a reveal. */
   globeCameraBehavior: "reveal" | "preserve";
-  setGlobeView: (enabled: boolean, cameraBehavior?: "reveal" | "preserve") => void;
+  /** The viewer's own choice, kept for the next visit. */
+  setGlobeView: (enabled: boolean) => void;
+  /** The view a link asks for; the viewer's stored choice stays as it is. */
+  applyLinkedGlobeView: (enabled: boolean, cameraBehavior: "reveal" | "preserve") => void;
   /** Real-time day and night, city lights and the Sun on the zoomed-out globe. */
   globeLighting: boolean;
   setGlobeLighting: (enabled: boolean) => void;
@@ -33,10 +36,11 @@ export const useLayerStore = create<LayerState>((set) => ({
   setActiveLayer: (activeLayer) => set({ activeLayer }),
   globeView: readGlobePreference(),
   globeCameraBehavior: "reveal",
-  setGlobeView: (globeView, globeCameraBehavior = "reveal") => {
+  setGlobeView: (globeView) => {
     getStorage().setString(GLOBE_STORAGE_KEY, String(globeView));
-    set({ globeView, globeCameraBehavior });
+    set({ globeView, globeCameraBehavior: "reveal" });
   },
+  applyLinkedGlobeView: (globeView, globeCameraBehavior) => set({ globeView, globeCameraBehavior }),
   globeLighting: readGlobeLightingPreference(),
   setGlobeLighting: (globeLighting) => {
     getStorage().setString(GLOBE_LIGHTING_STORAGE_KEY, String(globeLighting));

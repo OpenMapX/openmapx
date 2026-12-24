@@ -12,7 +12,7 @@ On macOS, or any machine without those prerequisites, run it in a disposable pri
 docker network create crash-net
 docker run -d --rm --name crash-pg --network crash-net \
   -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=openmapx_test \
-  ghcr.io/baosystems/postgis:18-3.7@sha256:33dc892c3ec28845dd63e562cdfaef69c8b1aaa99abbde08faab3eee2b768974
+  ghcr.io/baosystems/postgis:19-3.7@sha256:3b2dd2f3245f62658591f8e8ca18fc39c3c4d0421d2b48cdcb3dc545a284e731
 docker run -d --init --privileged --name crash-dev --network crash-net node:26.15.1-bookworm sleep infinity
 docker exec crash-dev sh -c 'apt-get update -qq && apt-get install -y -qq sudo curl \
   && arch=$(uname -m) \

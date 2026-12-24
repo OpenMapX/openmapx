@@ -1,5 +1,6 @@
 import { INDEXED_DB_DATABASES, validateOfflineMapPackageManifest } from "@openmapx/core";
 import { archivePackageRecordSchema } from "@openmapx/core/navigation";
+import { sharedDatabase } from "../idbConnection";
 import { isInstalledShell } from "../mobile/mobileShellEnvironment";
 import { NativeOfflinePackageStorage } from "./nativeArchiveStorage";
 import type {
@@ -41,31 +42,16 @@ function opfsAvailable(): boolean {
   return typeof navigator !== "undefined" && typeof navigator.storage?.getDirectory === "function";
 }
 
-let databasePromise: Promise<IDBDatabase> | undefined;
-
-function openDatabase(): Promise<IDBDatabase> {
-  if (databasePromise) return databasePromise;
-  databasePromise = new Promise((resolve, reject) => {
-    if (!idbAvailable()) {
-      reject(new Error("IndexedDB unavailable"));
-      return;
+const connectDatabase = () =>
+  sharedDatabase(DB_NAME, DB_VERSION, (database) => {
+    if (!database.objectStoreNames.contains(PACKAGE_STORE)) {
+      database.createObjectStore(PACKAGE_STORE, { keyPath: "id" });
     }
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onupgradeneeded = () => {
-      const database = request.result;
-      if (!database.objectStoreNames.contains(PACKAGE_STORE)) {
-        database.createObjectStore(PACKAGE_STORE, { keyPath: "id" });
-      }
-      if (!database.objectStoreNames.contains(ARCHIVE_STORE)) {
-        database.createObjectStore(ARCHIVE_STORE, { keyPath: "key" });
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("offline database open failed"));
-    request.onblocked = () => reject(new Error("offline database upgrade is blocked"));
+    if (!database.objectStoreNames.contains(ARCHIVE_STORE)) {
+      database.createObjectStore(ARCHIVE_STORE, { keyPath: "key" });
+    }
   });
-  return databasePromise;
-}
+let openDatabase = connectDatabase();
 
 async function idbRequest<T>(
   storeName: string,
@@ -689,5 +675,5 @@ export function createOfflinePackageStorage(): OfflinePackageStorage {
 
 export function resetOfflinePackageStorageForTests(): void {
   defaultStorage = undefined;
-  databasePromise = undefined;
+  openDatabase = connectDatabase();
 }

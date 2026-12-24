@@ -10,6 +10,7 @@ import {
   coordinateId,
   FetchJsonHttpError,
   normalizeSearchTerm,
+  osmHighwayResultType,
   parseEngineJson,
   resolvePoiIconPath,
 } from "@openmapx/core";
@@ -74,12 +75,14 @@ interface PhotonResponse {
 }
 
 function mapType(
-  { osm_key: key, osm_value }: PhotonProperties,
+  { osm_key: key, osm_value, name }: PhotonProperties,
   endpoint: PhotonEndpoint,
 ): SearchResult["type"] {
   if (endpoint.sourceId === "tachyon" && key === "place" && osm_value === "house") return "address";
-  if (key === "highway") return "street";
-  if (key === "addr" || key === "building") return "address";
+  if (key === "highway") return osmHighwayResultType(osm_value);
+  // Landmarks such as the Brandenburg Gate are known by their building tag. Only
+  // a building without a name of its own stands for its address.
+  if (key === "addr" || (key === "building" && !name)) return "address";
   if (key === "boundary" || key === "place" || key === "natural" || key === "landuse")
     return "region";
   return "poi";
@@ -115,13 +118,10 @@ function usable(features: readonly PhotonFeature[]) {
 }
 
 function buildLabel(p: PhotonProperties): string {
-  const parts: string[] = [];
-  if (p.name) parts.push(p.name);
-  if (p.housenumber && p.street) parts.push(`${p.street} ${p.housenumber}`);
-  else if (p.street) parts.push(p.street);
-  if (p.city) parts.push(p.city);
-  if (p.country) parts.push(p.country);
-  return parts.join(", ") || "Unknown location";
+  const street = p.housenumber && p.street ? `${p.street} ${p.housenumber}` : p.street;
+  // A square or a station entrance is often named after the street it is in.
+  const parts = [p.name, street !== p.name && street, p.city, p.country];
+  return parts.filter(Boolean).join(", ") || "Unknown location";
 }
 
 async function fetchPhoton(

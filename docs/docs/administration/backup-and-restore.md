@@ -270,7 +270,7 @@ Before restarting Data Manager, check the [notable places schedule](../install/c
 :::
 
 1. Check **Activity** and `openmapx control status` for running operations. Wait for updates and configuration changes to finish. List and verify the backup. Check that service IDs, volume names and the schema match the intended deployment. An older release can refuse a newer migration. Use the original release for unsupported backup formats.
-2. Confirm you have the **current** erasure journal and its matching key, as well as the original secrets key. Keep PostgreSQL running. Start `postgis` first on an empty volume. Reinstall any missing extension whose role owns data in the dump. Allow space for a second database and at least three times the dump size above the disk reserve.
+2. Confirm you have the **current** erasure journal and its matching key, as well as the original secrets key. Keep PostgreSQL running. Start `postgis` first on an empty volume. Reinstall any missing extension whose role owns data in the dump. Allow space for a second database and at least three times the dump size above the disk reserve. An archived volume also needs room for its unpacked contents beside the current ones.
 3. In **System → Backups**, choose **Restore instructions** on the verified row to review the services, any targets that must be restored together and what the backup leaves out. Opening the preview makes no changes.
 4. From the instance directory on the host, run the command below **only when ready to overwrite all targets in `weekly`**. Replace `weekly` with the verified backup name. Add `--services postgis` to limit the restore to the OpenMapX database.
 
@@ -278,7 +278,7 @@ Before restarting Data Manager, check the [notable places schedule](../install/c
 openmapx backup restore weekly --stop-running --yes
 ```
 
-`--yes` confirms replacement. Omit it to confirm at a terminal. `--stop-running` stops active volume targets and database clients, including the API, Data Manager and Martin. The restore loads a scratch database before replacing the live one. Targets recover independently. Check each service after a failure. This command leaves the existing host configuration and installed extension files in place.
+`--yes` confirms replacement. Omit it to confirm at a terminal. `--stop-running` stops active volume targets and database clients, including the API, Data Manager and Martin. The restore loads a scratch database before replacing the live one, and unpacks all archived volumes of a service before replacing any of them. Targets recover independently. Check each service after a failure. If replacing a volume was interrupted, its service stays stopped until you run the restore again, and backups that include the volume fail until then. This command leaves the existing host configuration and installed extension files in place.
 
 Before the API restarts, OpenMapX replays later account erasures and closes unfinished jobs from the snapshot. Check **Restored from backup** for extension differences. Verify sign-in, a known saved place and affected services. The replaced database remains as `openmapx__previous`. Restrict access and have the database administrator drop it once you have verified recovery and no longer need it. Its objects can block removal of extension roles.
 

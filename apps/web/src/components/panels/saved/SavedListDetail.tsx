@@ -1,7 +1,5 @@
 "use client";
 
-import data from "@emoji-mart/data";
-import Picker from "@emoji-mart/react";
 import DeleteIcon from "@mui/icons-material/Delete";
 import DownloadIcon from "@mui/icons-material/Download";
 import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
@@ -28,6 +26,7 @@ import type { SavedPlace } from "@openmapx/core";
 import {
   CALLER_SHOWS_ERRORS,
   isSystemSavedList,
+  MAX_SAVED_NAME_LENGTH,
   useDeleteList,
   useSavedListPlaces,
   useSavedLists,
@@ -37,7 +36,7 @@ import {
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import type React from "react";
-import { useRef, useState } from "react";
+import { type ComponentProps, type ComponentType, lazy, Suspense, useRef, useState } from "react";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import Dialog from "@/components/ui/Dialog";
@@ -50,10 +49,21 @@ import { resolveListIcon } from "@/lib/listIcon";
 import { openSavedPlace } from "@/lib/openSavedPlace";
 import { savedWriteError } from "@/lib/savedWriteError";
 import { ImportPlacesPicker } from "./ImportPlacesPicker";
+import type { ListIconPicker as ListIconPickerComponent } from "./ListIconPicker";
 import { ListSharingStatus } from "./ListSharingStatus";
 import { SavedListRows } from "./SavedListRows";
 import { ShareListDialog } from "./ShareListDialog";
 import { useSavedListName } from "./useSavedListName";
+
+// A chunk that fails to load renders nothing instead of taking the panel down.
+const ListIconPicker = lazy<ComponentType<ComponentProps<typeof ListIconPickerComponent>>>(() =>
+  import("./ListIconPicker").then(
+    (m) => ({ default: m.ListIconPicker }),
+    () => ({ default: () => null }),
+  ),
+);
+/** The picker's own size, so the popover is placed right before it has loaded. */
+const ICON_PICKER_SIZE = { width: 352, height: 435 };
 
 const iconTileSx = {
   mt: 0.5,
@@ -95,6 +105,8 @@ export function SavedListDetail() {
   const [iconAnchor, setIconAnchor] = useState<HTMLElement | null>(null);
   // Each open or edit creates a new snapshot; a save may close only the snapshot it submitted.
   const [noteEdit, setNoteEdit] = useState<{ placeId: string; value: string } | null>(null);
+  // The place whose note edit was left with Escape: its button takes the focus back.
+  const [noteLeftId, setNoteLeftId] = useState<string | null>(null);
   const [snackbarOpen, setSnackbarOpen] = useState(false);
   const [snackbarMessage, setSnackbarMessage] = useState(tCommon("copied"));
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
@@ -106,8 +118,6 @@ export function SavedListDetail() {
   const handleMenuClose = () => {
     setMenuAnchor(null);
   };
-
-  const NAME_MAX = 40;
 
   const handleNameFocus = () => {
     setNameValue(list ? resolveListName(list.name) : "");
@@ -156,6 +166,7 @@ export function SavedListDetail() {
   const handleAddNoteClick = (e: React.MouseEvent, place: SavedPlace) => {
     e.stopPropagation();
     setNoteEdit({ placeId: place.id, value: place.note ?? "" });
+    setNoteLeftId(null);
   };
 
   const handleNoteSubmit = () => {
@@ -172,7 +183,10 @@ export function SavedListDetail() {
     if (e.key === "Enter") {
       handleNoteSubmit();
     } else if (e.key === "Escape") {
+      // Ends the edit only; the panel stays open.
+      e.preventDefault();
       setNoteEdit(null);
+      setNoteLeftId(noteEdit?.placeId ?? null);
     }
   };
 
@@ -244,13 +258,12 @@ export function SavedListDetail() {
                   fullWidth
                   variant="standard"
                   value={editingName ? nameValue : resolveListName(list.name)}
-                  onChange={(e) => {
-                    if (e.target.value.length <= NAME_MAX) setNameValue(e.target.value);
-                  }}
+                  onChange={(e) => setNameValue(e.target.value)}
                   onFocus={handleNameFocus}
                   onBlur={handleNameBlur}
                   onKeyDown={handleNameKeyDown}
                   slotProps={{
+                    htmlInput: { maxLength: MAX_SAVED_NAME_LENGTH },
                     input: {
                       disableUnderline: true,
                       sx: {
@@ -276,7 +289,7 @@ export function SavedListDetail() {
                       textAlign: "right",
                     }}
                   >
-                    {nameValue.length}/{NAME_MAX}
+                    {nameValue.length}/{MAX_SAVED_NAME_LENGTH}
                   </Typography>
                 )}
               </>
@@ -371,6 +384,7 @@ export function SavedListDetail() {
                   <IconButton
                     size="small"
                     aria-label={t("editNote")}
+                    autoFocus={noteLeftId === place.id}
                     onClick={(e) => handleAddNoteClick(e, place)}
                     sx={{ p: 0.25, mr: -0.25 }}
                   >
@@ -381,6 +395,7 @@ export function SavedListDetail() {
                 <Button
                   size="small"
                   startIcon={<EditNoteOutlinedIcon />}
+                  autoFocus={noteLeftId === place.id}
                   onClick={(e) => handleAddNoteClick(e, place)}
                   sx={{ ml: -1, px: 1 }}
                 >
@@ -451,18 +466,12 @@ export function SavedListDetail() {
         onClose={() => setIconAnchor(null)}
         anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
         transformOrigin={{ vertical: "top", horizontal: "left" }}
-        disableAutoFocus
         disableEnforceFocus
-        disableRestoreFocus
         slotProps={{ paper: { sx: { borderRadius: 3, overflow: "hidden" } } }}
       >
-        <Picker
-          data={data}
-          onEmojiSelect={(emoji: { native: string }) => handleIconSelect(emoji.native)}
-          theme="light"
-          previewPosition="none"
-          skinTonePosition="search"
-        />
+        <Suspense fallback={<Box sx={ICON_PICKER_SIZE} />}>
+          <ListIconPicker onSelect={handleIconSelect} />
+        </Suspense>
       </Popover>
       <Dialog open={deleteDialogOpen} onClose={() => setDeleteDialogOpen(false)}>
         <DialogTitle>{t("delete")}</DialogTitle>

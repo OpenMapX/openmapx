@@ -4,11 +4,18 @@ import { beforeEach, expect, it, vi } from "vitest";
 import messages from "../../../../../packages/i18n/locales/en.json";
 import { SearchCoverage } from "./SearchCoverage";
 
-const fixture = vi.hoisted(() => ({ get: vi.fn(), info: {} as Record<string, unknown> }));
+const fixture = vi.hoisted(() => ({
+  get: vi.fn(),
+  info: {} as Record<string, unknown>,
+  offered: true,
+}));
 vi.mock("@openmapx/core", async (original) => ({
   ...(await original<Record<string, unknown>>()),
   apiClient: { get: fixture.get },
-  useCapabilities: () => ({ data: { features: { search: fixture.info } } }),
+  useCapabilities: () => ({
+    data: { features: { search: fixture.info } },
+    offers: () => fixture.offered,
+  }),
 }));
 vi.mock("@openmapx/integration-framework/react", () => ({
   useIntegrationRegistry: () => new Map(),
@@ -24,6 +31,7 @@ function component(query: string) {
 }
 beforeEach(() => {
   fixture.info = { tachyon: true, countries: ["DE"], towns: true, online: "overpass.ch" };
+  fixture.offered = true;
   fixture.get.mockReset();
   select.mockReset();
 });
@@ -77,3 +85,15 @@ it.each(["Tokyo", "Eiffelturm"])(
     expect(fixture.get).not.toHaveBeenCalled();
   },
 );
+
+it("says that the server has no address search, unless it can search online", () => {
+  fixture.offered = false;
+  fixture.info = { tachyon: true, countries: ["DE"] };
+  const view = render(component("Paris"));
+  expect(screen.getByText("This server currently offers no address search.")).toBeVisible();
+
+  fixture.info = { tachyon: true, countries: ["DE"], online: "overpass.ch" };
+  view.rerender(component("Rome"));
+  expect(screen.queryByText("This server currently offers no address search.")).toBeNull();
+  expect(screen.getByRole("button", { name: /Search online once/ })).toBeVisible();
+});

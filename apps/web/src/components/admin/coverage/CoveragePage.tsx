@@ -33,6 +33,7 @@ import { RegionCapabilities } from "./RegionCapabilities";
 import { RegionCoverageMatrix } from "./RegionCoverageMatrix";
 import { SourceEvidenceDrawer } from "./SourceEvidenceDrawer";
 import { useCoveragePageEffects } from "./useCoveragePageEffects";
+import { useRegionLabel } from "./useRegionLabel";
 
 const DOMAINS: readonly CoverageDomain[] = [
   "addresses",
@@ -59,6 +60,7 @@ function numberParam(value: string | null, fallback: number): number {
 
 export function CoveragePage() {
   const t = useTranslations("adminCoverage");
+  const regionLabel = useRegionLabel();
   const format = useAdminFormat();
   const transitSourceLabel = useTranslations("adminNavigation")("transitSourceOwner");
   const router = useRouter();
@@ -229,12 +231,12 @@ export function CoveragePage() {
                       (row) => row.region.key === selectedRegionId,
                     ) && (
                       <MenuItem value={selectedRegionId}>
-                        {reportQuery.data?.region.label ?? selectedRegionId}
+                        {reportQuery.data ? regionLabel(reportQuery.data.region) : selectedRegionId}
                       </MenuItem>
                     )}
                   {regionsQuery.data?.regions.map((row) => (
                     <MenuItem key={row.region.key} value={row.region.key}>
-                      {row.region.label}
+                      {regionLabel(row.region)}
                     </MenuItem>
                   ))}
                 </Select>

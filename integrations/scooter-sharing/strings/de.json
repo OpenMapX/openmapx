@@ -1,6 +1,7 @@
 {
   "name": "Roller-Sharing",
   "description": "E-Scooter- und Moped-Sharing von GBFS-Feeds, Felyx und Link",
+  "searchCategory": "E-Scooter",
   "section": {
     "transit": "ÖPNV in der Nähe",
     "vehicleDetails": "Fahrzeugdetails",
@@ -90,11 +91,11 @@
     "available": "{count, plural, =0 {Keine Roller verfügbar} one {1 Roller verfügbar} other {# Roller verfügbar}}",
     "capacity": "{count, plural, =0 {Keine Roller angegeben} one {Station für 1 Roller} other {Station für # Roller}}",
     "slots": "{count, plural, =0 {Keine freien Stellplätze} one {1 freier Stellplatz} other {# freie Stellplätze}}",
-    "batteryRange": "{battery} % · {km} km"
+    "batteryRange": "{battery} % · {km, number, ::.0} km"
   },
   "format": {
     "batteryPercent": "{value} %",
-    "distanceKm": "{value} km",
+    "distanceKm": "{value, number, ::.0} km",
     "co2PerKm": "{value} g/km",
     "accessMethod": "Zugang: {method}"
   },

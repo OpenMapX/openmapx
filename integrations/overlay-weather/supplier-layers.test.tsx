@@ -34,7 +34,9 @@ vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   }),
 }));
 
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", () => ({
+  useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
+}));
 
 import { HikingTrailsLayer } from "../overlay-hiking/map-layer";
 import { MountainShelterLayer } from "../overlay-hiking/shelter-layer";

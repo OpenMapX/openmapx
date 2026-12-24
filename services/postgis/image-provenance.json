@@ -1,20 +1,20 @@
 {
   "image": "ghcr.io/baosystems/postgis",
-  "tag": "18-3.7",
-  "verifiedAt": "2026-12-23",
-  "indexDigest": "sha256:33dc892c3ec28845dd63e562cdfaef69c8b1aaa99abbde08faab3eee2b768974",
+  "tag": "19-3.7",
+  "verifiedAt": "2026-12-24",
+  "indexDigest": "sha256:3b2dd2f3245f62658591f8e8ca18fc39c3c4d0421d2b48cdcb3dc545a284e731",
   "architectures": {
-    "linux/amd64": "sha256:7160ca7ad8b567e8f71c43e1c1db113a96c3a1d24e1a0efbf0c7ca543320cfef",
-    "linux/arm64": "sha256:a1311ae50b393b14238e7ab31a5981d7b6fdb6bc52c51d4a3ac0a21af62f43f1"
+    "linux/amd64": "sha256:d00be25b5fb260cb033063e38ffa2d664a955119a943d29f4771ac4c9db0c7cb",
+    "linux/arm64": "sha256:3c7063961be3da9cdedbb96847a84e42161d8fd1722b3f2ca09d7518d524bb97"
   },
-  "ociCreated": "2026-12-22T05:19:38.025569054Z",
+  "ociCreated": "2026-12-22T05:19:39.703865422Z",
   "source": "https://github.com/baosystems/docker-postgis",
   "sourceRevision": "20178ec341fe4da3bdad2708597757fe4814e0c3",
-  "baseImage": "docker.io/postgis/postgis:18-3.7",
-  "postgresVersion": "18.7",
+  "baseImage": "docker.io/postgis/postgis:19-3.7",
+  "postgresVersion": "19.0",
   "postgisVersion": "3.7.0",
   "volume": "/var/lib/postgresql",
-  "pgData": "/var/lib/postgresql/18/docker",
+  "pgData": "/var/lib/postgresql/19/docker",
   "rebuildCadence": "weekly",
   "support": "none",
   "mutableTagPolicy": "stop-release-and-review-on-digest-drift"

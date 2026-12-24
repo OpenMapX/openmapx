@@ -9,6 +9,7 @@ import {
   type StatusSnapshotRead,
   type StatusSnapshotStore,
 } from "../services/status-snapshot.js";
+import { mailServer } from "../utils/email.js";
 import { requireAdmin } from "../utils/require-admin.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
 import { toPublicStatus } from "./public-service-status.js";
@@ -108,56 +109,48 @@ async function checkRedis(): Promise<ServiceStatus> {
   }
 }
 
+const MAIL_PROVIDER_NAMES = { emaillabs: "EmailLabs", lettermint: "Lettermint" } as const;
+
 async function checkSmtp(): Promise<ServiceStatus> {
-  const host = env("SMTP_HOST");
-  const port = Number(env("SMTP_PORT") ?? "587");
-  if (!host)
+  const service = { id: "smtp", name: "SMTP", category: "External" };
+  const start = Date.now();
+  let server: Awaited<ReturnType<typeof mailServer>>;
+  try {
+    server = await mailServer();
+  } catch (err) {
     return {
-      id: "smtp",
-      name: "SMTP",
-      category: "External",
-      url: "SMTP_HOST not set",
+      ...service,
+      url: "Mail settings unavailable",
+      status: "down",
+      responseTime: Date.now() - start,
+      error: errMsg(err),
+    };
+  }
+  const { provider, host, port } = server;
+  if (provider !== "smtp") {
+    return {
+      ...service,
+      url: `Not used, mail goes through ${MAIL_PROVIDER_NAMES[provider]}`,
       status: "unconfigured",
     };
-  const url = `${host}:${port}`;
-  const start = Date.now();
+  }
+  if (!host) return { ...service, url: "No SMTP server set", status: "unconfigured" };
+
+  const connectStart = Date.now();
   return new Promise<ServiceStatus>((resolve) => {
     const socket = createConnection({ host, port, timeout: TIMEOUT });
-    socket.on("connect", () => {
+    const settle = (outcome: Pick<ServiceStatus, "status" | "error">) => {
       socket.destroy();
       resolve({
-        id: "smtp",
-        name: "SMTP",
-        category: "External",
-        url,
-        status: "up",
-        responseTime: Date.now() - start,
+        ...service,
+        url: `${host}:${port}`,
+        responseTime: Date.now() - connectStart,
+        ...outcome,
       });
-    });
-    socket.on("error", (err) => {
-      socket.destroy();
-      resolve({
-        id: "smtp",
-        name: "SMTP",
-        category: "External",
-        url,
-        status: "down",
-        responseTime: Date.now() - start,
-        error: errMsg(err),
-      });
-    });
-    socket.on("timeout", () => {
-      socket.destroy();
-      resolve({
-        id: "smtp",
-        name: "SMTP",
-        category: "External",
-        url,
-        status: "down",
-        responseTime: Date.now() - start,
-        error: "Timeout",
-      });
-    });
+    };
+    socket.on("connect", () => settle({ status: "up" }));
+    socket.on("error", (err) => settle({ status: "down", error: errMsg(err) }));
+    socket.on("timeout", () => settle({ status: "down", error: "Timeout" }));
   });
 }
 

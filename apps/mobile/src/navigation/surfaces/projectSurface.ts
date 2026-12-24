@@ -1,6 +1,6 @@
 import {
+  formatMeasurementDistance,
   type MobileNavigationSession,
-  measurementDistanceParts,
   REROUTE_UPDATE_REQUIRED,
   upcomingManeuverIndex,
 } from "@openmapx/core/navigation";
@@ -11,17 +11,11 @@ const record = (v: unknown): Record<string, unknown> =>
 const finite = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
 const index = (v: unknown): number => (Number.isSafeInteger(v) && Number(v) >= 0 ? Number(v) : -1);
-/** The phone banner's rounding (`measurementDistanceParts`), in the trip's language. */
+/** The distance as the phone banner shows it, in the trip's language. */
 function distance(v: unknown, imperial: boolean, locale: "en" | "de"): string {
   const n = finite(v);
   if (n === null) return "";
-  const { value, unit, decimals } = measurementDistanceParts(n, imperial ? "imperial" : "metric");
-  const number = value.toLocaleString(locale, {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-    useGrouping: false,
-  });
-  return `${number} ${unit}`;
+  return formatMeasurementDistance(n, imperial ? "imperial" : "metric", locale);
 }
 /** Read only the fields the OS surface needs from the committed durable session. */
 export function projectSurface(

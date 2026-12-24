@@ -930,6 +930,44 @@ describe("image-proxy route", () => {
     }
   });
 
+  it("serves a brand logo only under the logo approval", async () => {
+    const approved = new Set(["wikimedia-commons"]);
+    const dispose = installProviderAccess(() => ({
+      revision: "v1",
+      ready: true,
+      localOnly: false,
+      denied: new Set<string>(),
+      blocked: new Set<string>(),
+      approved,
+      enabled: new Set(["poi-search"]),
+    }));
+    const logo = withPhotoContributors(
+      {
+        url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c1/Logo.svg/960px-Logo.svg.png",
+        source: "wikimedia-commons",
+        pageUrl: "https://commons.wikimedia.org/wiki/File:Logo.svg",
+        author: "Logo creator",
+        licensing: licensingFromDeclaration(
+          "CC BY 4.0",
+          "https://creativecommons.org/licenses/by/4.0/",
+        ),
+      },
+      "Wikimedia Commons",
+    );
+    try {
+      expect(projectPhoto(logo, "poi-search")).toBeNull();
+      approved.add("wikimedia-commons-logos");
+      const projected = projectPhoto(logo, "poi-search");
+      if (!projected) throw new Error("Missing signed logo");
+      mockFetchWithRedirects.mockResolvedValueOnce(imageResponse(20));
+      expect((await inject({ referer: ALLOWED_REFERER, url: projected.url })).statusCode).toBe(200);
+      approved.delete("wikimedia-commons-logos");
+      expect((await inject({ referer: ALLOWED_REFERER, url: projected.url })).statusCode).toBe(403);
+    } finally {
+      dispose();
+    }
+  });
+
   it("proxies only the approved Mangrove attachment and drops its reference upstream", async () => {
     const snapshot = {
       revision: "v1",

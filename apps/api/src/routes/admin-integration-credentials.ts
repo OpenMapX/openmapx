@@ -17,7 +17,7 @@ import {
   latestIntegrationApplication,
   listIntegrationCredentials,
 } from "../services/integration-credential-status";
-import { executeIntegrationHealthCheck } from "../services/integration-health";
+import { executeIntegrationHealthCheck, UNPROBED_MESSAGE } from "../services/integration-health";
 import { INTEGRATION_SETTINGS_NOT_APPLIED } from "../services/integration-settings-result";
 import { jobRunner } from "../services/job-runner";
 import { isSecretsConfigured, secretsKeyProblem } from "../services/secrets";
@@ -171,7 +171,7 @@ export async function adminIntegrationCredentialsRoute(app: FastifyInstance): Pr
     const results = await executeIntegrationHealthCheck(integration);
     const [primary] = results;
     if (primary === undefined) {
-      return reply.status(500).send({ error: "Health check returned no result" });
+      return reply.status(400).send({ error: UNPROBED_MESSAGE });
     }
 
     const passed = results.every((r) => r.status === "up");

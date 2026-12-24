@@ -25,6 +25,7 @@ import type {
 import { drivingSideIn } from "./driving-side.js";
 import { requestValhallaIsochrone } from "./isochrone.js";
 import { type CoverageTraceResponse, traceRouteCoverage } from "./live-coverage.js";
+import { viaSummaries } from "./route-names.js";
 import { readTrafficProof } from "./traffic-proof.js";
 import {
   sanitizeValhallaExclusions,
@@ -33,7 +34,6 @@ import {
 import {
   composeWalkingSteps,
   type LocatedEdge,
-  longestStreet,
   type NameLookup,
   nameLookups,
   nameStretches,
@@ -164,6 +164,8 @@ function costingFor(mode: TravelMode): string {
 const MANEUVER_PENALTY_SECONDS = 10;
 
 const ELEVATION_INTERVAL = 30; // metres between elevation samples
+/** Height in metres Valhalla reports for roads its graph has no elevation for. */
+const NO_ELEVATION_DATA = -500;
 /** Valhalla's production service limit is two alternates (three routes total). */
 const REQUESTED_ALTERNATES = 2;
 
@@ -288,14 +290,16 @@ async function refineWalkingRoutes(
       lookups.flatMap((lookup, i) => (lookup.p === p ? [{ ...lookup, name: names[i] }] : [])),
     );
     leg.steps = composeWalkingSteps(plan, lang);
-    const street = longestStreet(leg.steps);
-    if (street) leg.summary = `via ${street}`;
+    [leg.summary] = viaSummaries([leg]);
   });
-  for (const route of routes) {
-    route.steps = route.legs.flatMap((leg) => leg.steps);
-    const street = longestStreet(route.steps);
-    if (street) route.summary = `via ${street}`;
-  }
+  for (const route of routes) route.steps = route.legs.flatMap((leg) => leg.steps);
+}
+
+function summarizeRoutes(routes: Route[]): void {
+  const summaries = viaSummaries(routes);
+  routes.forEach((route, i) => {
+    route.summary = summaries[i];
+  });
 }
 
 interface ValhallaLaneRaw {
@@ -624,15 +628,12 @@ function transformLeg(leg: ValhallaLeg, distanceMetresPerUnit: number): RouteLeg
     drivingSide: sides[i],
   }));
 
-  const firstNamed = leg.maneuvers.find((m) => m.street_names && m.street_names.length > 0);
-  const summary = firstNamed?.street_names?.[0] ? `via ${firstNamed.street_names[0]}` : undefined;
-
   return {
     distance: leg.summary.length * distanceMetresPerUnit,
     duration: leg.summary.time,
     geometry: coords,
     steps,
-    summary,
+    summary: viaSummaries([{ steps }])[0],
   };
 }
 
@@ -656,19 +657,14 @@ export function transformTrip(
   const allCoords = legs.flatMap((leg) => leg.geometry);
   const steps: RouteStep[] = legs.flatMap((leg) => leg.steps);
 
-  // Build "via [primary road]" from first leg's first named maneuver
-  const firstNamed = trip.legs[0]?.maneuvers.find(
-    (m) => m.street_names && m.street_names.length > 0,
+  const samples = trip.legs.flatMap((leg) =>
+    (leg.elevation ?? []).map((value) => value * elevationMetresPerUnit),
   );
-  const summary = firstNamed?.street_names?.[0] ? `via ${firstNamed.street_names[0]}` : undefined;
-
-  // Concatenate elevation arrays from all legs (if present)
-  const hasElevation = trip.legs.some((leg) => leg.elevation && leg.elevation.length > 0);
-  const elevation = hasElevation
-    ? trip.legs.flatMap((leg) =>
-        (leg.elevation ?? []).map((value) => value * elevationMetresPerUnit),
-      )
-    : undefined;
+  // A gap anywhere would read as a cliff, so such a route has no profile.
+  const elevation =
+    samples.length > 0 && samples.every((value) => Math.round(value) > NO_ELEVATION_DATA)
+      ? samples
+      : undefined;
   // The request interval is metres, but Valhalla echoes it in feet for miles.
   const returnedInterval = trip.legs.find((leg) => leg.elevation?.length)?.elevation_interval;
   const elevationInterval =
@@ -691,7 +687,6 @@ export function transformTrip(
     legs,
     steps,
     mode,
-    summary,
     ...(typeof trip.summary.has_toll === "boolean" && { hasTolls: trip.summary.has_toll }),
     ...(elevation && { elevation, elevationInterval }),
   };
@@ -1211,6 +1206,7 @@ export function createValhallaService(
       const routes: Route[] = trips.map((trip) => transformTrip(trip, travelMode, options.units));
       if (!hosted && mode === "walking")
         await refineWalkingRoutes(client, routes, trips, options.lang);
+      summarizeRoutes(routes);
 
       for (const route of routes) {
         route.sourceIds = sourceIds;
@@ -1283,6 +1279,7 @@ export function createValhallaService(
 
       const routes: Route[] = [transformTrip(data.trip, travelMode, options.units)];
       if (mode === "walking") await refineWalkingRoutes(client, routes, [data.trip], options.lang);
+      summarizeRoutes(routes);
 
       // Extract optimized order from trip.locations[].original_index
       const optimizedOrder =

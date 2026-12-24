@@ -3,9 +3,11 @@
 import Box from "@mui/material/Box";
 import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
-import { compassPoint, useCurrentWeather, weatherCodeToInfo } from "@openmapx/core";
+import { useCurrentWeather } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { useWindDirection } from "@/components/weather/useWindDirection";
 import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
+import { useWeatherCondition } from "@/integration-api/components/useWeatherCondition";
 import { WeatherIcon } from "@/integration-api/components/WeatherIcon";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 
@@ -15,6 +17,8 @@ interface Props {
 }
 
 export function PlaceWeather({ lat, lng }: Props) {
+  const condition = useWeatherCondition();
+  const windDirection = useWindDirection();
   const t = useTranslations("weather");
   const { data, isLoading } = useCurrentWeather(lat, lng);
   const resolve = useContributorResolver();
@@ -30,9 +34,7 @@ export function PlaceWeather({ lat, lng }: Props) {
   if (!data) return null;
 
   const { current } = data;
-  const info = weatherCodeToInfo(current.weatherCode, current.isDay);
-  const windDirection =
-    current.windDirection == null ? undefined : compassPoint(current.windDirection);
+  const direction = windDirection(current.windDirection);
 
   return (
     <Box sx={{ py: 1 }}>
@@ -47,7 +49,9 @@ export function PlaceWeather({ lat, lng }: Props) {
         <Typography sx={{ fontWeight: 600, fontSize: 18 }}>
           {Math.round(current.temperature)}°C
         </Typography>
-        <Typography sx={{ color: "text.secondary", fontSize: 14 }}>{info.description}</Typography>
+        <Typography sx={{ color: "text.secondary", fontSize: 14 }}>
+          {condition(current.weatherCode)}
+        </Typography>
       </Box>
       <Box sx={{ display: "flex", gap: 2, mt: 0.5 }}>
         {current.feelsLike != null && (
@@ -58,7 +62,7 @@ export function PlaceWeather({ lat, lng }: Props) {
         {current.windSpeed != null && (
           <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
             {t("windSpeed")}: {Math.round(current.windSpeed)} km/h
-            {windDirection && ` ${windDirection}`}
+            {direction && ` ${direction}`}
           </Typography>
         )}
       </Box>

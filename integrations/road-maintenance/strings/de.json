@@ -1,6 +1,7 @@
 {
   "name": "Straßendienst",
   "description": "Wo Fahrzeuge des Straßendiensts wie Räum- und Streufahrzeuge unterwegs sind und was sie tun",
+  "searchCategory": "Straßendienst",
   "vehicle": {
     "plowing": "Räumfahrzeug",
     "spreading": "Streufahrzeug",

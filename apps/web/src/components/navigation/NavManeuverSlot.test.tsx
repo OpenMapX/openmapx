@@ -181,8 +181,10 @@ describe("NavManeuverSlot", () => {
     useNavigationStore.setState({ progress: null });
     useSettingsStore.setState({ units: "metric" });
     const view = mount();
-    expect(view.container.textContent).toContain(formatMeasurementDistance(1000, "metric"));
-    expect(view.container.textContent).not.toContain(formatMeasurementDistance(400, "metric"));
+    expect(view.container.textContent).toContain(formatMeasurementDistance(1000, "metric", "en"));
+    expect(view.container.textContent).not.toContain(
+      formatMeasurementDistance(400, "metric", "en"),
+    );
   });
 
   it("passes the upcoming step's sign to the banner", () => {

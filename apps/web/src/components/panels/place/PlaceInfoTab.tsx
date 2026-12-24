@@ -28,6 +28,7 @@ import { humanizeOsmTagValue } from "@/lib/humanizeOsmTagValue";
 import { PanelSectionTitle } from "../shared/PanelSectionTitle";
 import { buildExternalRefs, type ExternalRef } from "./externalIdLinks";
 import { getOverviewConsumedKeys } from "./PlaceTagDetails";
+import { usePlaceFactLabel } from "./usePlaceFactLabel";
 
 interface Props {
   place: Place;
@@ -273,6 +274,7 @@ function ExternalRefRow({ ref }: { ref: ExternalRef }) {
 
 export function PlaceInfoTab({ place, isLoading }: Props) {
   const t = useTranslations("place");
+  const factLabel = usePlaceFactLabel();
   const [rawTagsExpanded, setRawTagsExpanded] = useState(false);
   const infoDescription = place.wikipediaExtract ?? place.description;
   const hasDescription = Boolean(infoDescription);
@@ -379,7 +381,7 @@ export function PlaceInfoTab({ place, isLoading }: Props) {
                       color: "text.secondary",
                     }}
                   >
-                    {label}
+                    {factLabel(label)}
                   </Typography>
                   <Typography variant="body2" sx={{ wordBreak: "break-word" }}>
                     {value}

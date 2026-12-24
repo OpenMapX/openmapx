@@ -41,10 +41,18 @@ export function createDataSourceResolver(
 ): PlaceResolver<Place> {
   const filters = provider.meta.osmFilters;
   if (!filters) return createAddressOnlyResolver(provider);
-  return placeResolver(provider.id, async (value, lat, lng, needAddress) => {
+  return placeResolver(provider.id, async (value, lat, lng, needAddress, lang) => {
     // Match identity locally, after fetching nearby OSM candidates.
     const identity = await fetchIdentity(provider, value);
-    return lookupByOsmFilters(lat, lng, filters, `${provider.id}:${value}`, identity, needAddress);
+    return lookupByOsmFilters(
+      lat,
+      lng,
+      filters,
+      `${provider.id}:${value}`,
+      identity,
+      needAddress,
+      lang,
+    );
   });
 }
 
@@ -57,17 +65,23 @@ export function createAddressOnlyResolver(
 
 function placeResolver(
   scheme: string,
-  match?: (value: string, lat: number, lng: number, needAddress: boolean) => Promise<Place | null>,
+  match?: (
+    value: string,
+    lat: number,
+    lng: number,
+    needAddress: boolean,
+    lang?: string,
+  ) => Promise<Place | null>,
 ): PlaceResolver<Place> {
   return async (value, ctx) => {
     // Resolver needs coordinates to run — the client always has them on
     // hand (the marker it clicked came with lat/lng in its feature props).
-    const { lat, lng, hasAddress } = ctx;
+    const { lat, lng, hasAddress, lang } = ctx;
     if (lat === undefined || lng === undefined) return null;
 
     const isVehicle = value.startsWith(VEHICLE_ID_PREFIX);
 
-    let place = match && !isVehicle ? await match(value, lat, lng, !hasAddress) : null;
+    let place = match && !isVehicle ? await match(value, lat, lng, !hasAddress, lang) : null;
 
     // Skip the reverse-geocode fallback when the caller already has an
     // address — data-source items supply their own, and the client merge
@@ -76,7 +90,7 @@ function placeResolver(
     // exception: their preview `address` is the marker label ("Dott
     // E-Scooter"), not a real street address, so always pull one.
     if (!place && (isVehicle || !hasAddress)) {
-      const addrOnly = await lookupAddressByCoords(lat, lng);
+      const addrOnly = await lookupAddressByCoords(lat, lng, lang);
       if (addrOnly) {
         place = createPlace({
           primaryScheme: scheme,

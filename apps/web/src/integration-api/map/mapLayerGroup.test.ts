@@ -84,6 +84,20 @@ describe("applyGroup", () => {
     expect(fake.state.counts.addLayer.get("g-layer")).toBe(2);
   });
 
+  it.each([
+    ["drops its own font", { "text-field": "A", "text-font": ["Noto Sans Bold"] }],
+    ["gains text", { "icon-image": "pin" }],
+  ])("keeps a served font on a live layer that %s", (_change, before) => {
+    const label = (layout: Record<string, unknown>): MapLayerGroup => ({
+      sources: { "g-src": { type: "geojson", data: EMPTY_FC } },
+      layers: [{ id: "g-layer", type: "symbol", source: "g-src", slot: "overlay-markers", layout }],
+    });
+    const fake = createFakeMap({ styleLoaded: true });
+    const applied = applyGroup(fake.map, label(before), emptyApplied());
+    applyGroup(fake.map, label({ "text-field": "A" }), applied);
+    expect(fake.state.layout.get("g-layer")).toMatchObject({ "text-font": ["Noto Sans Regular"] });
+  });
+
   it("updates paint, layout, filter and zoom range on the live layer", () => {
     const fake = createFakeMap({ styleLoaded: true });
     const applied = applyGroup(

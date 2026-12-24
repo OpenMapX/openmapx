@@ -53,8 +53,9 @@ export interface HostReleaseFence {
    * `statusCode` 409. A repeat with the identical owner and payload succeeds
    * again. A prepare that throws otherwise may still have prepared the fence:
    * repeat it, or settle the update as `unused` with the same identity.
+   * `signal` ends a wait between repeats, not a request to the database.
    */
-  prepare(input: HostReleaseFenceIdentity): Promise<void>;
+  prepare(input: HostReleaseFenceIdentity, signal?: AbortSignal): Promise<void>;
   /** Succeeds only while the update's own fence is prepared for this release manifest. */
   verify(input: { rootDir?: string; updateId: string; manifestDigest: string }): Promise<void>;
   /**

@@ -845,14 +845,21 @@ describe("crash-point engine migrations, backups and probes", () => {
     "label=org.openmapx.migration=api",
   ];
 
+  /** The running migration containers, once there are any. */
+  async function startedMigrations(invoke: (args: string[]) => Promise<Answer>) {
+    return vi.waitUntil(
+      async () => {
+        const ids = ((await invoke(migrations)).stdout ?? "").split(/\s+/).filter(Boolean);
+        return ids.length > 0 && ids;
+      },
+      { timeout: 10_000, interval: 20 },
+    );
+  }
+
   it("runs a migration as a labelled one-off container that docker stop ends and --rm removes", async () => {
     await withEngine(async ({ invoke, oneOff }) => {
       const run = invoke(migration);
-      let ids: string[] = [];
-      for (let poll = 0; poll < 100 && ids.length === 0; poll++) {
-        ids = ((await invoke(migrations)).stdout ?? "").split(/\s+/).filter(Boolean);
-        if (ids.length === 0) await new Promise((resolveWait) => setTimeout(resolveWait, 20));
-      }
+      const ids = await startedMigrations(invoke);
       expect(ids).toHaveLength(1);
       // A one-off container is no service container of the project.
       expect((await invoke([...stack, "ps", "--format", "json"])).stdout).not.toContain(
@@ -865,7 +872,7 @@ describe("crash-point engine migrations, backups and probes", () => {
     });
     await withEngine(async ({ invoke, oneOff }) => {
       const run = invoke(migration);
-      await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+      await startedMigrations(invoke);
       oneOff.end(0);
       expect((await run).code).toBe(0);
     });

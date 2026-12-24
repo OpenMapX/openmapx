@@ -4,6 +4,14 @@ import type { PresetIndexEntry, RawPreset, RawTranslation } from "./types";
 
 const require = createRequire(import.meta.url);
 
+/** Languages whose translations we ship in the API. Extend when adding UI locales. */
+export const ENABLED_LANGS = ["en", "de"] as const;
+export type EnabledLang = (typeof ENABLED_LANGS)[number];
+
+export function resolveLang(lang: string | undefined): EnabledLang {
+  return lang && (ENABLED_LANGS as readonly string[]).includes(lang) ? (lang as EnabledLang) : "en";
+}
+
 function readJson<T>(specifier: string): T {
   const path = require.resolve(specifier);
   return JSON.parse(readFileSync(path, "utf8")) as T;
@@ -42,7 +50,11 @@ function getRawPresets(): Record<string, RawPreset> {
 }
 
 const cachedTranslations = new Map<string, Record<string, RawTranslation>>();
-function getTranslations(lang: string): Record<string, RawTranslation> {
+/**
+ * The schema's names, aliases and terms by preset id; empty for a language it
+ * lacks. The language becomes part of a path: resolve a caller's first.
+ */
+export function getTranslations(lang: string): Record<string, RawTranslation> {
   const cached = cachedTranslations.get(lang);
   if (cached) return cached;
   try {

@@ -1,6 +1,6 @@
 import type { CurrentWeather } from "@openmapx/core";
 import { beforeEach, expect, it, vi } from "vitest";
-import { createFakeMap, type FakeMap, render, screen } from "@/test";
+import { createFakeMap, type FakeMap, render } from "@/test";
 
 let fake: FakeMap;
 const MAP_REF = {
@@ -28,7 +28,9 @@ const SPARSE: CurrentWeather = {
 };
 let current: CurrentWeather = FULL;
 
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", () => ({
+  useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
+}));
 vi.mock("@openmapx/core", async (original) => ({
   ...(await original<typeof import("@openmapx/core")>()),
   useCurrentWeather: () => ({
@@ -102,20 +104,20 @@ it("place weather omits readings the provider did not report", () => {
 });
 
 it("widget shows only the humidity and wind it has", () => {
-  render(<WeatherWidget />);
-  expect(screen.getByText(/H:60% W:14km\/h E/)).toBeInTheDocument();
+  const { container } = render(<WeatherWidget />);
+  expect(container).toHaveTextContent("humidity: 60%windSpeed: 14 km/h E");
 });
 
 it("widget omits humidity and wind the provider did not report", () => {
   current = { ...SPARSE, windSpeed: 9, windDirection: 180 };
   const { container, unmount } = render(<WeatherWidget />);
-  expect(container).not.toHaveTextContent("H:");
-  expect(container).toHaveTextContent("W:9km/h S");
+  expect(container).not.toHaveTextContent("humidity");
+  expect(container).toHaveTextContent("windSpeed: 9 km/h S");
   unmount();
 
   current = SPARSE;
   const { container: sparse } = render(<WeatherWidget />);
-  expect(sparse).not.toHaveTextContent("H:");
-  expect(sparse).not.toHaveTextContent("W:");
+  expect(sparse).not.toHaveTextContent("humidity");
+  expect(sparse).not.toHaveTextContent("windSpeed");
   expect(sparse).toHaveTextContent("20°C");
 });

@@ -1,5 +1,5 @@
 import { setOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
-import { nth } from "@openmapx/integration-framework/testing";
+import { createMockIntegrationContext, nth } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let mockFetch: ReturnType<typeof vi.fn>;
@@ -18,6 +18,7 @@ afterEach(() => {
   setOsmQueryEngineState(null);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 /** A real response, which the client reads as text before parsing it as JSON. */
@@ -173,4 +174,25 @@ it("preserves the actual Overpass response supplier on converted transit stops",
   const { getStops } = await loadModule();
   const stops = await getStops([7, 49, 9, 51]);
   expect(nth(stops, 0).contributors?.map((receipt) => receipt.sourceId)).toEqual(["openstreetmap"]);
+});
+
+it("asks for exactly the map area, and for the radius on every side of a point", async () => {
+  vi.stubEnv("OPENMAPX_OVERPASS_TRANSIT_FALLBACK", "true");
+  const { setup } = await import("@integrations/transit-overpass/index.js");
+  const ctx = createMockIntegrationContext({ id: "transit-overpass" });
+  setup(ctx);
+  const provider = nth(ctx.registered.transit, 0);
+  mockFetch.mockImplementation(async () => mockOk({ elements: [] }));
+  await provider.getStopsInBbox?.([13.3, 52.5, 13.5, 52.55]);
+  // At 60° north a degree of longitude is half as long as one of latitude.
+  await provider.getStopsNearby?.(60, 10, 1113.2);
+  const boxes = mockFetch.mock.calls.map(([, init]) =>
+    (decodeURIComponent(String(init?.body)).match(/\(([-\d.,]+)\)/)?.[1] ?? "")
+      .split(",")
+      .map((edge) => Number(Number(edge).toFixed(4))),
+  );
+  expect(boxes).toEqual([
+    [52.5, 13.3, 52.55, 13.5],
+    [59.99, 9.98, 60.01, 10.02],
+  ]);
 });

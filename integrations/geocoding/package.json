@@ -21,8 +21,8 @@
     "@openmapx/integration-framework": "workspace:^",
     "@openmapx/mobility-core": "workspace:^",
     "@openmapx/place-ids": "workspace:^",
+    "@openmapx/presets": "workspace:^",
     "@openmapx/provider-kit": "workspace:^",
-    "@openstreetmap/id-tagging-schema": "^7.4.0",
     "lru-cache": "11.6.0"
   }
 }

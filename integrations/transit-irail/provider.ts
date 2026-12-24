@@ -359,6 +359,22 @@ function walkMeters(lat1: number, lng1: number, lat2: number, lng2: number): num
   return Math.sqrt(dLat * dLat + dLng * dLng);
 }
 
+const MINUTE_MS = 60_000;
+/** A station this close is where the rider already is. */
+const WALK_THRESHOLD_METERS = 100;
+const WALK_METERS_PER_MINUTE = 80;
+
+/** The walk between a point and a station; no minutes when it is not worth a leg. */
+function stationWalk(
+  point: { lat: number; lng: number },
+  station: IrailStation,
+): { meters: number; minutes: number } {
+  const meters = walkMeters(point.lat, point.lng, station.lat, station.lng);
+  return meters > WALK_THRESHOLD_METERS
+    ? { meters, minutes: Math.ceil(meters / WALK_METERS_PER_MINUTE) }
+    : { meters: 0, minutes: 0 };
+}
+
 function lineName(part: z.infer<typeof connectionVehicleSchema>): TripLeg["route"] {
   return {
     shortName: part.vehicleinfo?.shortname ?? part.vehicle?.split(".").pop() ?? "",
@@ -397,8 +413,8 @@ function connectionToItinerary(
   origin: { lat: number; lng: number },
   destination: { lat: number; lng: number },
 ): TripItinerary {
-  const startTime = epochIso(conn.departure.time);
-  const endTime = epochIso(conn.arrival.time);
+  const departureTime = epochIso(conn.departure.time);
+  const arrivalTime = epochIso(conn.arrival.time);
   const vias = conn.vias?.via ?? [];
   const transfers = conn.vias?.number ?? vias.length;
 
@@ -430,11 +446,11 @@ function connectionToItinerary(
   const firstVia = vias[0];
   const lastVia = vias[vias.length - 1];
   if (!firstVia || !lastVia) {
-    legs.push(railLeg(startTime, endTime, fromStop, toStop, lineName(conn.departure)));
+    legs.push(railLeg(departureTime, arrivalTime, fromStop, toStop, lineName(conn.departure)));
   } else {
     legs.push(
       railLeg(
-        startTime,
+        departureTime,
         epochIso(firstVia.arrival.time),
         fromStop,
         viaStop(firstVia),
@@ -457,7 +473,7 @@ function connectionToItinerary(
     legs.push(
       railLeg(
         epochIso(lastVia.departure.time),
-        endTime,
+        arrivalTime,
         viaStop(lastVia),
         toStop,
         lineName(lastVia.departure),
@@ -466,16 +482,16 @@ function connectionToItinerary(
   }
 
   // Add walking legs from the origin to the departure station and from the arrival station
-  const originMeters = walkMeters(origin.lat, origin.lng, fromStation.lat, fromStation.lng);
-  const destMeters = walkMeters(toStation.lat, toStation.lng, destination.lat, destination.lng);
+  const access = stationWalk(origin, fromStation);
+  const egress = stationWalk(destination, toStation);
+  const startTime = epochIso(conn.departure.time - access.minutes * 60);
+  const endTime = epochIso(conn.arrival.time + egress.minutes * 60);
 
-  if (originMeters > 100) {
-    const walkMin = Math.ceil(originMeters / 80); // ~80m/min walking speed
-    const walkStartMs = Date.parse(startTime) - walkMin * 60_000;
+  if (access.minutes > 0) {
     legs.unshift({
       mode: "walking",
-      startTime: new Date(walkStartMs).toISOString(),
-      endTime: startTime,
+      startTime,
+      endTime: departureTime,
       from: { name: "Start", ...origin },
       to: fromStop,
       geometry: {
@@ -488,13 +504,11 @@ function connectionToItinerary(
     });
   }
 
-  if (destMeters > 100) {
-    const walkMin = Math.ceil(destMeters / 80);
-    const walkEndMs = Date.parse(endTime) + walkMin * 60_000;
+  if (egress.minutes > 0) {
     legs.push({
       mode: "walking",
-      startTime: endTime,
-      endTime: new Date(walkEndMs).toISOString(),
+      startTime: arrivalTime,
+      endTime,
       from: toStop,
       to: { name: "End", ...destination },
       geometry: {
@@ -507,14 +521,20 @@ function connectionToItinerary(
     });
   }
 
-  const walkDistance = Math.round(
-    (originMeters > 100 ? originMeters : 0) + (destMeters > 100 ? destMeters : 0),
-  );
-  return { duration: conn.duration, startTime, endTime, transfers, walkDistance, legs };
+  return {
+    duration: conn.duration + (access.minutes + egress.minutes) * 60,
+    startTime,
+    endTime,
+    transfers,
+    walkDistance: Math.round(access.meters + egress.meters),
+    legs,
+  };
 }
 
 /**
- * Plan between the stations nearest to two points. Null means iRail cannot
+ * Plan between the stations nearest to two points, leaving at `when` or, with
+ * `arriveBy`, reaching the destination by then. iRail plans between stations, so
+ * the walks to and from them are taken off the time it is asked for. Null means iRail cannot
  * serve the trip (outside Belgium, no nearby station, no connection); upstream
  * failures and malformed answers throw.
  */
@@ -523,8 +543,7 @@ export async function planConnections(
   fromLng: number,
   toLat: number,
   toLng: number,
-  date: string,
-  time: string,
+  when: Date,
   arriveBy?: boolean,
   numItineraries?: number,
 ): Promise<TripPlan | null> {
@@ -558,6 +577,18 @@ export async function planConnections(
   const toStation = nearestStation(toLat, toLng);
   if (!fromStation || !toStation) return null;
 
+  const origin = { lat: fromLat, lng: fromLng };
+  const destination = { lat: toLat, lng: toLng };
+  // iRail takes whole minutes, so round to the side that is still in time.
+  const { date, time } = brusselsWallClock(
+    new Date(
+      arriveBy
+        ? Math.floor(when.getTime() / MINUTE_MS) * MINUTE_MS -
+            stationWalk(destination, toStation).minutes * MINUTE_MS
+        : Math.ceil(when.getTime() / MINUTE_MS) * MINUTE_MS +
+            stationWalk(origin, fromStation).minutes * MINUTE_MS,
+    ),
+  );
   // Format date: YYYY-MM-DD → DDMMYY
   const [year = "", month = "", day = ""] = date.split("-");
   const dateFormatted = `${day}${month}${year.slice(2)}`;
@@ -590,8 +621,6 @@ export async function planConnections(
   const connections = parseProviderRecords(connectionSchema, connection, "iRail connections");
   if (connections.length === 0) return null;
 
-  const origin = { lat: fromLat, lng: fromLng };
-  const destination = { lat: toLat, lng: toLng };
   return {
     from: { name: fromStation.name, ...origin },
     to: { name: toStation.name, ...destination },

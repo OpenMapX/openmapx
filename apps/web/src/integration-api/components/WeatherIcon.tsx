@@ -2,6 +2,9 @@
 
 import { type LngLat, weatherCodeToIcon, weatherIconIsDay } from "@openmapx/core";
 
+/** The clouds are almost white; on a light surface only an outline shows them. */
+const OUTLINE = "drop-shadow(0 0 0.5px rgb(60 72 100 / 0.7))";
+
 interface Props {
   code: number;
   isDay?: boolean;
@@ -25,6 +28,7 @@ export function WeatherIcon({ code, isDay, time, location, size = 24 }: Props) {
       aria-hidden="true"
       width={size}
       height={size}
+      style={{ filter: OUTLINE }}
     />
   );
 }

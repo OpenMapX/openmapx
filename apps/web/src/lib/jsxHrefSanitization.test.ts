@@ -15,6 +15,8 @@ const ALLOWED: Record<string, string[]> = {
   "app/(legal)/terms/content.en.tsx": ["row.url", "row.licenseUrl"],
   "app/(legal)/terms/content.de.tsx": ["row.url", "row.licenseUrl"],
   "app/(legal)/licenses/page.tsx": ["notice.licenseUrl", "notice.projectUrl"],
+  // Its type admits only paths below /settings/.
+  "app/settings/SettingsLinks.tsx": ["href"],
   // A relative place link with the percent-encoded share token in the fragment.
   "app/s/[token]/SharedViewClient.tsx": ["placeAppUrl(place, token)"],
   // Draft targets are built by adminSettingHref, the auth policy page and ConfigSchemaForm.

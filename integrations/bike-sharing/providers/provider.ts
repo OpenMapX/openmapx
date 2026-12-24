@@ -9,6 +9,7 @@ import type { IntegrationDataSource } from "@openmapx/integration-framework";
 import {
   createSharedMobilityContributorResolver,
   createSharedMobilityProvider,
+  type SharedMobilityProviderConfig,
 } from "@openmapx/integration-framework/shared-mobility-provider";
 import type { VehicleFormFactor } from "@openmapx/mobility-core/shared-mobility";
 import type { SharedMobilityRuntime } from "@openmapx/mobility-core/shared-mobility-runtime";
@@ -42,6 +43,7 @@ const META: DataSourceMeta = {
 
 export interface BikeSharingProviderOptions {
   runtime: SharedMobilityRuntime;
+  canSupply?: SharedMobilityProviderConfig["canSupply"];
   dataSources: IntegrationDataSource[];
   searchCityBikes: typeof searchCityBikes;
   searchDbBikes: ReturnType<typeof createDbBikeClient>;
@@ -113,6 +115,7 @@ export function createBikeSharingProvider(options: BikeSharingProviderOptions) {
     cache: options.runtime.cache,
     dataSources: options.dataSources,
     runtime: options.runtime,
+    canSupply: options.canSupply,
     loadInventory: loadBikeInventory,
   });
 }

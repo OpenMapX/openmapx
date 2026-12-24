@@ -8,8 +8,9 @@ import {
   toIntegrationMeta,
 } from "@openmapx/integration-framework";
 import type { FastifyPluginAsync } from "fastify";
+import { configuredSignInProviders } from "../account/sign-in-providers.js";
 import { getAllIntegrations, getProviderOrder } from "../integration-host.js";
-import { isIntegrationHealthy } from "../services/integration-health.js";
+import { hasUnprobedChecks, isIntegrationHealthy } from "../services/integration-health.js";
 import {
   hostedSourceAllowed,
   integrationBlocked,
@@ -20,6 +21,9 @@ import { osmContributionsPubliclyEnabled } from "../utils/osm-config.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
 import { valhallaEndpoint } from "../utils/valhalla-endpoint.js";
 import { runtimeMetadataJsonSchema } from "./runtime-metadata-schemas";
+
+/** The kinds of answers a client asks for and has to explain when nothing supplies them. */
+const OFFERED_KINDS = ["geocoding", "poi-search", "routing", "transit"];
 
 /**
  * What a client needs to decide, without knowing engine ids, which routing
@@ -81,14 +85,16 @@ export const capabilitiesRoute: FastifyPluginAsync = async (fastify) => {
           integration.config.overpassChPlan === "paid-approved" &&
           !!integration.config.overpassChKey &&
           hostedSourceAllowed(hostedSource);
+        const provides = OFFERED_KINDS.filter((kind) => integration.providers.has(kind));
         services[integration.id] = {
           enabled: meta.enabled,
           healthy,
           available:
             meta.enabled &&
             (!providerPolicyInstalled() || !integrationBlocked(integration.id)) &&
-            (healthy || !integration.manifest.healthCheck || !!account),
+            (healthy || hasUnprobedChecks(integration) || !!account),
           domains: meta.domains,
+          ...(provides.length > 0 && { provides }),
           ...routingCapability(integration.providers.get("routing")),
         };
       }
@@ -101,6 +107,7 @@ export const capabilitiesRoute: FastifyPluginAsync = async (fastify) => {
           ...(search && { search }),
           osmContributions: osmContributionsPubliclyEnabled(),
           elevationSampling: valhallaEndpoint("/height") !== null,
+          signInProviders: configuredSignInProviders(),
         },
       });
       if (!parsed.success) throw new Error("Invalid capability metadata");

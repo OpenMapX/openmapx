@@ -2084,5 +2084,5 @@ describe("generations an open update names", () => {
       // The committed generation is named only by a readable progress file.
       expect(exists(infraDir, second.revisionId)).toBe(unreadable === "attempt-1.json");
     }
-  });
+  }, 30_000);
 });

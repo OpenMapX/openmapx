@@ -325,6 +325,52 @@ describe("stop-name search coverage", () => {
     });
   });
 
+  describe("around a place", () => {
+    const place = { lat: 50, lng: 7 };
+    /** A provider that looks stops up around a point, with or without boards. */
+    const locating = (id: string, boards = true, extra: Partial<TransitProvider> = {}) => {
+      const entry = searching(id, undefined);
+      const getStopsNearby = vi.fn(async () => withAttribution([stop(id)], ATTR, freshnessNow()));
+      const getDepartures = async () => withAttribution([], ATTR, freshnessNow());
+      Object.assign(entry.provider, { getStopsNearby }, boards ? { getDepartures } : {}, extra);
+      return { ...entry, getStopsNearby };
+    };
+
+    it("asks the providers there that have boards", async () => {
+      const [near, mapOnly, elsewhere] = [
+        locating("near"),
+        locating("map", false),
+        locating("far", true, { coverage: { bbox: [-10, 35, 0, 45] } }),
+      ];
+      const { transit } = orchestrator([near, mapOnly, elsewhere, answering("search")]);
+
+      const result = await transit.getStopsNearbyRaw(place, 500);
+
+      expect(result.data.map((s) => s.id)).toEqual(["near:central"]);
+      expect(near.getStopsNearby).toHaveBeenCalledWith(50, 7, 500);
+      expect(mapOnly.getStopsNearby).not.toHaveBeenCalled();
+      expect(elsewhere.getStopsNearby).not.toHaveBeenCalled();
+    });
+
+    it("is partial when one of them fails and rejects when all do", async () => {
+      const down = locating("down", true, {
+        getStopsNearby: async () => {
+          throw new Error("upstream down");
+        },
+      });
+
+      const some = orchestrator([locating("near"), down]);
+      const result = await some.transit.getStopsNearbyRaw(place, 500);
+      expect(result.data.map((s) => s.id)).toEqual(["near:central"]);
+      expect(result.freshness.isPartial).toBe(true);
+      expect(some.recordFailure).toHaveBeenCalled();
+
+      await expect(orchestrator([down]).transit.getStopsNearbyRaw(place, 500)).rejects.toThrow(
+        "Transit stop sources unavailable",
+      );
+    });
+  });
+
   it("passes partial coverage through the deduplicated search", async () => {
     const { transit } = orchestrator([answering("a"), failing("b")]);
 
