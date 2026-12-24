@@ -48,7 +48,7 @@ import { RouteSearchResultsLayer } from "./RouteSearchResultsLayer";
 import {
   RouteSearchGlyph as Glyph,
   PLACE_ICON_PATH,
-  ROUTE_SEARCH_CATEGORIES,
+  routeSearchCategories,
 } from "./routeSearchCategories";
 import { routeStopFuelPriceCredits, routeStopFuelPriceText } from "./routeStopFuelPrice";
 
@@ -75,6 +75,7 @@ export function RouteSearchControl() {
   const setBrand = useRouteSearchStore((s) => s.setBrand);
   const resetStore = useRouteSearchStore((s) => s.reset);
   const setCameraMode = useNavigationStore((s) => s.setCameraMode);
+  const categories = routeSearchCategories(useNavigationStore((s) => s.mode));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [addFailed, setAddFailed] = useState(false);
@@ -84,7 +85,7 @@ export function RouteSearchControl() {
   const { data: brandSuggestData } = useBrandSuggest(debouncedBrandQuery);
   const brandMatches = brandSuggestData?.matches ?? [];
 
-  const category = ROUTE_SEARCH_CATEGORIES.find((c) => c.key === categoryKey) ?? null;
+  const category = categories.find((c) => c.key === categoryKey) ?? null;
   // A stable identity for whichever selection is active, used to gate the
   // result layer and the center/clear/card chrome below; `brand:<qid>` keeps
   // the pin-image cache in RouteSearchResultsLayer keyed per chain.
@@ -128,6 +129,8 @@ export function RouteSearchControl() {
     setAddFailed(false);
     cancelAddStop();
   }, [activeKey, route, session, cancelAddStop]);
+  // The search belongs to this navigation; the next one starts without it.
+  useEffect(() => resetStore, [resetStore]);
   const selectedTarget = selected?.place.routingEntrance ?? selected?.place.coordinates;
   const targetLng = selectedTarget?.[0];
   const targetLat = selectedTarget?.[1];
@@ -326,7 +329,7 @@ export function RouteSearchControl() {
             </Typography>
           </Box>
           <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1 }}>
-            {ROUTE_SEARCH_CATEGORIES.map((c) => (
+            {categories.map((c) => (
               <Box
                 key={c.key}
                 component="button"

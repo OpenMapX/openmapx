@@ -22,7 +22,7 @@ As you type, the map asks providers for suggestions and cancels outdated request
 | A station, stop code or airport code | Matches from available transit and airport sources. Check the full name as codes can overlap.  |
 | **Home**, **Work** or a custom label | Your [labeled places](./saved-places.md) when signed in.                                       |
 
-You can type a complete category name such as `farmacia`, `apteka`, `φαρμακείο`, `supermercato` or `カフェ`. Choose the category in your interface language to search the visible area. To find a stop on a planned drive, use [Stops along the route](./directions.md#find-stops-before-you-start).
+You can type a complete category name such as `farmacia`, `apteka`, `φαρμακείο`, `supermercato` or `カフェ`. Choose the category in your interface language to search the visible area. To find a stop on a planned route, use [Stops along the route](./directions.md#find-stops-before-you-start).
 
 To search somewhere else, type a kind of place and a town, district, station or landmark, in either order: `pharmacy Cologne`, `Köln Apotheke` or `restaurants near Alexanderplatz`. English and German words work in both languages. Choose the first suggestion or press Enter, and the map moves there and searches the visible area. If a business has exactly the name you typed, such as Hotel Berlin, it stays first. The suggestion only appears if the place is found, and states or countries are too large for it. This works with AI search turned off.
 

@@ -1918,17 +1918,22 @@ describe("stops along the route", () => {
     isError: false,
   });
 
-  it.each(["driving", "motorcycle"] as const)("is offered under %s routes before Start", (mode) => {
-    seedOriginDestination();
-    act(() => useDirectionsStore.getState().setMode(mode));
-    useDirectionsMock.mockReturnValue(routesResult(mode));
-    renderPanel();
-    const section = screen.getByTestId("route-stop-search");
-    expect(section).toHaveAttribute("data-mode", mode);
-    expect(section).toHaveAttribute("data-provider", "valhalla");
-    const routes = screen.getByRole("radiogroup", { name: "directions.routes" });
-    expect(routes.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
+  it.each(["driving", "motorcycle", "walking", "cycling"] as const)(
+    "is offered under %s routes before Start",
+    (mode) => {
+      seedOriginDestination();
+      act(() => useDirectionsStore.getState().setMode(mode));
+      useDirectionsMock.mockReturnValue(routesResult(mode));
+      renderPanel();
+      const section = screen.getByTestId("route-stop-search");
+      expect(section).toHaveAttribute("data-mode", mode);
+      expect(section).toHaveAttribute("data-provider", "valhalla");
+      const routes = screen.getByRole("radiogroup", { name: "directions.routes" });
+      expect(
+        routes.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    },
+  );
 
   it("stays available after a stop was added, so a second stop can be found", () => {
     seedOriginDestination();
@@ -1957,10 +1962,10 @@ describe("stops along the route", () => {
     expect(screen.getByTestId("route-stop-search")).toHaveAttribute("data-mode", "driving");
   });
 
-  it.each(["walking", "cycling", "transit"] as const)("is not offered for %s", (mode) => {
+  it("is not offered for transit", () => {
     seedOriginDestination();
-    act(() => useDirectionsStore.getState().setMode(mode));
-    useDirectionsMock.mockReturnValue(routesResult(mode));
+    act(() => useDirectionsStore.getState().setMode("transit"));
+    useDirectionsMock.mockReturnValue(routesResult("transit"));
     renderPanel();
     expect(screen.queryByTestId("route-stop-search")).toBeNull();
   });

@@ -10,6 +10,7 @@ import {
   ROUTE_SEARCH_CORRIDOR_METERS,
   routeAheadBounds,
   routeSearchChunks,
+  routeSearchReach,
 } from "../searchAlongRoute";
 
 // Due-east route; 0.001° ≈ 111 m at the equator.
@@ -44,6 +45,24 @@ describe("poiAlongRoute", () => {
   it("drops POIs outside the corridor", () => {
     const places = [poi("far-off", 0.0015, 0.05)]; // ~5.5 km north of the line
     expect(poiAlongRoute(places, geometry, 0, { corridorMeters: 1200 })).toEqual([]);
+  });
+
+  it("looks less far off the route on foot and estimates the detour at the mode's own speed", () => {
+    const places = [poi("close", 0.0015, 0.004), poi("far", 0.0025, 0.009)]; // ~445 m and ~1 km off
+    const found = (mode: "walking" | "cycling" | "driving") =>
+      poiAlongRoute(places, geometry, 0, routeSearchReach(mode)).map((poi) => [
+        poi.place.id,
+        Math.round(poi.detourSeconds / 60),
+      ]);
+    expect(found("walking")).toEqual([["close", 11]]);
+    expect(found("cycling")).toEqual([
+      ["close", 3],
+      ["far", 7],
+    ]);
+    expect(found("driving")).toEqual([
+      ["close", 1],
+      ["far", 2],
+    ]);
   });
 
   it("respects the look-ahead window", () => {
