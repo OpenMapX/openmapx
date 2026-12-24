@@ -4,9 +4,11 @@
 import * as zod from "zod";
 import { FacilityProperty } from "./facilityProperty.zod";
 
+export const facilityResourceIdMin = 1;
+
 export const FacilityResource = zod.object({
   type: zod.enum(["facility"]),
-  id: zod.string().min(1),
+  id: zod.string().min(facilityResourceIdMin),
   attributes: zod
     .object({
       type: zod

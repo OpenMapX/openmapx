@@ -7,9 +7,10 @@ import { searchFelyx } from "./providers/felyx-client.js";
 import { createScooterSharingProvider } from "./providers/provider.js";
 
 export function setup(ctx: HostIntegrationContext): void {
-  const { runtime, dataSources, resolveContributors } = createBuiltInSharingRuntime(ctx);
+  const { runtime, dataSources, resolveContributors, canSupply } = createBuiltInSharingRuntime(ctx);
   const scooterSharingProvider = createScooterSharingProvider({
     runtime,
+    canSupply,
     dataSources,
     searchDeNwMobidromScooter: createDeNwMobidromScooterClient({
       clientId: ctx.config.deNwMobidromScooterClientId as string | undefined,

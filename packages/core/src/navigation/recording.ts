@@ -86,13 +86,7 @@ export function replayRecording(recording: NavRecording): ReplayStep[] {
 }
 
 export type TimelineEventType =
-  | "start"
-  | "step"
-  | "reroute"
-  | "offRoute"
-  | "onRoute"
-  | "arrived"
-  | "signalLost";
+  "start" | "step" | "reroute" | "offRoute" | "onRoute" | "arrived" | "signalLost";
 
 export interface TimelineEvent {
   type: TimelineEventType;

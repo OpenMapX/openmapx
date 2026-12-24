@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { normalizeParkedDraft, normalizeVehicleDraft } from "./validate";
+import {
+  normalizeEvSpec,
+  normalizeParkedDraft,
+  normalizeVehicleDraft,
+  plannableEvSpec,
+} from "./validate";
 
 const EV = {
   batteryKwh: 64,
@@ -37,6 +42,47 @@ function parked(patch: Record<string, unknown> = {}) {
     ...patch,
   };
 }
+
+describe("plannableEvSpec", () => {
+  it.each([
+    ["an electric bicycle", { batteryKwh: 0.4, baseWhPerKm: 8, maxDcKw: 0.1 }],
+    ["an electric truck", { batteryKwh: 900, baseWhPerKm: 1_300, maxDcKw: 3_750 }],
+  ])("accepts %s", (_name, figures) => {
+    expect(plannableEvSpec({ ...EV, ...figures })).toEqual({ ...EV, ...figures });
+  });
+
+  it.each([
+    ["batteryKwh", 1e-322],
+    ["batteryKwh", 1e300],
+    ["batteryKwh", Number.NaN],
+    ["batteryKwh", "64"],
+    ["baseWhPerKm", 1e-300],
+    ["maxDcKw", Number.POSITIVE_INFINITY],
+  ])("refuses %s of %s", (field, value) => {
+    expect(plannableEvSpec({ ...EV, [field]: value })).toBeNull();
+  });
+});
+
+describe("normalizeEvSpec", () => {
+  it("keeps a saved vehicle the planner would refuse", () => {
+    const typo = { ...EV, batteryKwh: 64_000 };
+    expect(normalizeEvSpec(typo)).toEqual(typo);
+    expect(plannableEvSpec(typo)).toBeNull();
+  });
+
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY, "64"])(
+    "refuses a battery of %s",
+    (value) => {
+      expect(normalizeEvSpec({ ...EV, batteryKwh: value })).toBeNull();
+    },
+  );
+
+  it("keeps each known connector once and drops the rest", () => {
+    const listed = [...Array.from({ length: 10_000 }, () => "type2"), "ccs2", "plug", 7];
+    expect(normalizeEvSpec({ ...EV, connectors: listed })?.connectors).toEqual(["type2", "ccs2"]);
+    expect(normalizeEvSpec({ ...EV, connectors: ["plug"] })).toBeNull();
+  });
+});
 
 describe("normalizeVehicleDraft", () => {
   it("accepts a combustion car and trims the name", () => {

@@ -2,11 +2,7 @@ import type { ContributingRecord } from "../contributors.js";
 import type { Attribution } from "./attribution.js";
 
 export type ParkingSiteType =
-  | "off_street"
-  | "on_street"
-  | "park_and_ride"
-  | "truck_parking"
-  | "rest_area_parking";
+  "off_street" | "on_street" | "park_and_ride" | "truck_parking" | "rest_area_parking";
 
 export type ParkingLayout =
   | "single_level"
@@ -20,13 +16,7 @@ export type ParkingLayout =
   | "unknown";
 
 export type ParkingStatus =
-  | "open"
-  | "closed"
-  | "full"
-  | "almost_full"
-  | "spaces_available"
-  | "closed_abnormally"
-  | "unknown";
+  "open" | "closed" | "full" | "almost_full" | "spaces_available" | "closed_abnormally" | "unknown";
 
 export type ParkingTrend = "filling" | "clearing" | "steady";
 

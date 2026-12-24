@@ -43,8 +43,7 @@ export interface OfflinePackageArtifactAccess {
 }
 
 export type OfflinePackageRemoval =
-  | { status: "removed" | "absent" | "retained" }
-  | { status: "failed"; message: string };
+  { status: "removed" | "absent" | "retained" } | { status: "failed"; message: string };
 
 /** The caller holds its accounting lock until deletion and reconciliation finish. */
 export async function removeOfflineArtifact(

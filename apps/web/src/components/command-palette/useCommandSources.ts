@@ -40,6 +40,7 @@ import { shareCurrentUrl } from "@/lib/deepLink";
 import { layerAvailable } from "@/lib/layerAvailable";
 import { setLocaleAndReload } from "@/lib/setLocale";
 import { useAlignToStreets } from "@/lib/useAlignToStreets";
+import { useCategoryName } from "@/lib/useCategoryNames";
 import { LAYER_SELECTOR_OPEN_EVENT } from "./constants";
 import { useMyLocation } from "./useMyLocation";
 
@@ -67,6 +68,7 @@ export function useCommandSources({
 }: UseCommandSourcesOptions): Command[] {
   const t = useTranslations("commandPalette");
   const tm = useTranslations("mapContextMenu");
+  const categoryName = useCategoryName();
   const locale = useLocale();
   const { setMode, mode } = useColorScheme();
   const myLocation = useMyLocation();
@@ -263,17 +265,17 @@ export function useCommandSources({
       out.push({
         id: `categories.${cat.id}`,
         group: "categories",
-        label: t("cmdSearchCategory", { category: cat.label }),
+        label: t("cmdSearchCategory", { category: categoryName(cat.id) }),
         iconKey: "category",
         iconPath: cat.iconPath,
-        keywords: [cat.id],
+        keywords: [cat.id, cat.label],
         run: () => {
           // Clear any active data source, set the active category,
           // populate the search bar, and open the category sidebar
           // panel so results actually render.
           useDataSourceStore.getState().setActiveSource(null);
           useCategorySearchStore.getState().setActiveCategory(cat.id);
-          useSearchStore.getState().setQuery(cat.label);
+          useSearchStore.getState().setQuery(categoryName(cat.id));
           useSidebarStore.getState().openSidebar(PANEL.CATEGORY);
         },
       });
@@ -384,6 +386,7 @@ export function useCommandSources({
   }, [
     t,
     tm,
+    categoryName,
     locale,
     activeLayer,
     env,

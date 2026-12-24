@@ -238,6 +238,15 @@ describe("isOpenNow", () => {
     expect(isOpenNow(HOURS, BERLIN)).toBe(true);
   });
 
+  it("reads sunrise and sunset in the place's local time", () => {
+    const tokyo = { lat: 35.68, lon: 139.76, countryCode: "jp" };
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-10T03:00:00Z")); // 12:00 in Tokyo
+    expect(isOpenNow("Mo-Su sunrise-sunset", tokyo)).toBe(true);
+    vi.setSystemTime(new Date("2026-06-10T14:00:00Z")); // 23:00 in Tokyo
+    expect(isOpenNow("Mo-Su sunrise-sunset", tokyo)).toBe(false);
+  });
+
   it("states no verdict without hours or for hours it cannot evaluate now", () => {
     expect(isOpenNow(undefined, BERLIN)).toBeUndefined();
     expect(isOpenNow("not a schedule", BERLIN)).toBeUndefined();

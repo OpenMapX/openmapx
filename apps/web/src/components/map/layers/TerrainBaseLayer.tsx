@@ -1,9 +1,9 @@
 "use client";
 
-import { useColorScheme } from "@mui/material/styles";
 import { useLayerStore } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { useEffect, useMemo } from "react";
+import { useDarkMap } from "@/integration-api/map/labelPaint";
 import { useMap } from "@/integration-api/map/MapContext";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
@@ -31,8 +31,7 @@ export function TerrainBaseLayer({ mountainous = false }: { mountainous?: boolea
   const env = useEnv();
   const activeLayer = useLayerStore((state) => state.activeLayer);
   const offlinePackageActive = useOfflinePackageActive();
-  const { mode, systemMode } = useColorScheme();
-  const dark = (mode === "system" ? systemMode : mode) === "dark";
+  const dark = useDarkMap();
   const relief: TerrainRelief =
     !env.terrainDemTilejsonUrl || offlinePackageActive
       ? "off"

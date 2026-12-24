@@ -369,6 +369,42 @@ import type {
   UpdateAdminSettings500,
   UpdateAdminSettingsBody,
 } from "./service-models";
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<string, string | number | boolean | bigint | readonly string[] | undefined>
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(
+              source,
+            );
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
+
 export type listAdminAuditLogResponse200 = {
   data: ListAdminAuditLog200;
   status: 200;
@@ -425,8 +461,7 @@ export type listAdminAuditLogResponseError = (
 };
 
 export type listAdminAuditLogResponse =
-  | listAdminAuditLogResponseSuccess
-  | listAdminAuditLogResponseError;
+  listAdminAuditLogResponseSuccess | listAdminAuditLogResponseError;
 
 export const getListAdminAuditLogUrl = (params?: ListAdminAuditLogParams) => {
   const normalizedParams = new URLSearchParams();
@@ -518,8 +553,7 @@ export type exportAdminAuditLogResponseError = (
 };
 
 export type exportAdminAuditLogResponse =
-  | exportAdminAuditLogResponseSuccess
-  | exportAdminAuditLogResponseError;
+  exportAdminAuditLogResponseSuccess | exportAdminAuditLogResponseError;
 
 export const getExportAdminAuditLogUrl = (params?: ExportAdminAuditLogParams) => {
   const normalizedParams = new URLSearchParams();
@@ -606,8 +640,7 @@ export type listAdminCacheNamespacesResponseError = (
 };
 
 export type listAdminCacheNamespacesResponse =
-  | listAdminCacheNamespacesResponseSuccess
-  | listAdminCacheNamespacesResponseError;
+  listAdminCacheNamespacesResponseSuccess | listAdminCacheNamespacesResponseError;
 
 export const getListAdminCacheNamespacesUrl = () => {
   return `/api/admin/cache`;
@@ -690,29 +723,10 @@ export const clearAdminCache = async (
   clearAdminCacheBody?: ClearAdminCacheBody,
   options?: Parameters<typeof clearAdminCacheRequest>[1],
 ): Promise<clearAdminCacheResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return clearAdminCacheRequest<clearAdminCacheResponse>(getClearAdminCacheUrl(), {
     ...options,
     method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(clearAdminCacheBody),
   });
 };
@@ -791,8 +805,7 @@ export type getAdminCoverageReportResponseError = (
 };
 
 export type getAdminCoverageReportResponse =
-  | getAdminCoverageReportResponseSuccess
-  | getAdminCoverageReportResponseError;
+  getAdminCoverageReportResponseSuccess | getAdminCoverageReportResponseError;
 
 export const getGetAdminCoverageReportUrl = (params: GetAdminCoverageReportParams) => {
   const normalizedParams = new URLSearchParams();
@@ -897,8 +910,7 @@ export type listAdminCoverageRegionsResponseError = (
 };
 
 export type listAdminCoverageRegionsResponse =
-  | listAdminCoverageRegionsResponseSuccess
-  | listAdminCoverageRegionsResponseError;
+  listAdminCoverageRegionsResponseSuccess | listAdminCoverageRegionsResponseError;
 
 export const getListAdminCoverageRegionsUrl = (params?: ListAdminCoverageRegionsParams) => {
   const normalizedParams = new URLSearchParams();
@@ -1003,8 +1015,7 @@ export type getAdminCoverageSourceResponseError = (
 };
 
 export type getAdminCoverageSourceResponse =
-  | getAdminCoverageSourceResponseSuccess
-  | getAdminCoverageSourceResponseError;
+  getAdminCoverageSourceResponseSuccess | getAdminCoverageSourceResponseError;
 
 export const getGetAdminCoverageSourceUrl = (params: GetAdminCoverageSourceParams) => {
   const normalizedParams = new URLSearchParams();
@@ -1091,8 +1102,7 @@ export type getAdminDeploymentResponseError = (
 };
 
 export type getAdminDeploymentResponse =
-  | getAdminDeploymentResponseSuccess
-  | getAdminDeploymentResponseError;
+  getAdminDeploymentResponseSuccess | getAdminDeploymentResponseError;
 
 export const getGetAdminDeploymentUrl = () => {
   return `/api/admin/deployment`;
@@ -1244,8 +1254,7 @@ export type listAdminOperationsResponseError = (
 };
 
 export type listAdminOperationsResponse =
-  | listAdminOperationsResponseSuccess
-  | listAdminOperationsResponseError;
+  listAdminOperationsResponseSuccess | listAdminOperationsResponseError;
 
 export const getListAdminOperationsUrl = () => {
   return `/api/admin/operations`;
@@ -1328,8 +1337,7 @@ export type previewAdminOperationResponseError = (
 };
 
 export type previewAdminOperationResponse =
-  | previewAdminOperationResponseSuccess
-  | previewAdminOperationResponseError;
+  previewAdminOperationResponseSuccess | previewAdminOperationResponseError;
 
 export const getPreviewAdminOperationUrl = (id: string) => {
   return `/api/admin/operations/${encodeURIComponent(String(id))}/preview`;
@@ -1340,31 +1348,12 @@ export const previewAdminOperation = async (
   previewAdminOperationBody?: PreviewAdminOperationBody,
   options?: Parameters<typeof previewAdminOperationRequest>[1],
 ): Promise<previewAdminOperationResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return previewAdminOperationRequest<previewAdminOperationResponse>(
     getPreviewAdminOperationUrl(id),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
       body: JSON.stringify(previewAdminOperationBody),
     },
   );
@@ -1438,8 +1427,7 @@ export type runAdminOperationResponseError = (
 };
 
 export type runAdminOperationResponse =
-  | runAdminOperationResponseSuccess
-  | runAdminOperationResponseError;
+  runAdminOperationResponseSuccess | runAdminOperationResponseError;
 
 export const getRunAdminOperationUrl = (id: string) => {
   return `/api/admin/operations/${encodeURIComponent(String(id))}/run`;
@@ -1450,29 +1438,10 @@ export const runAdminOperation = async (
   runAdminOperationBody?: RunAdminOperationBody,
   options?: Parameters<typeof runAdminOperationRequest>[1],
 ): Promise<runAdminOperationResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return runAdminOperationRequest<runAdminOperationResponse>(getRunAdminOperationUrl(id), {
     ...options,
     method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(runAdminOperationBody),
   });
 };
@@ -1540,8 +1509,7 @@ export type getAdminPlatformConfigurationResponseError = (
 };
 
 export type getAdminPlatformConfigurationResponse =
-  | getAdminPlatformConfigurationResponseSuccess
-  | getAdminPlatformConfigurationResponseError;
+  getAdminPlatformConfigurationResponseSuccess | getAdminPlatformConfigurationResponseError;
 
 export const getGetAdminPlatformConfigurationUrl = () => {
   return `/api/admin/platform/configuration`;
@@ -1615,8 +1583,7 @@ export type listAdminProviderHealthResponseError = (
 };
 
 export type listAdminProviderHealthResponse =
-  | listAdminProviderHealthResponseSuccess
-  | listAdminProviderHealthResponseError;
+  listAdminProviderHealthResponseSuccess | listAdminProviderHealthResponseError;
 
 export const getListAdminProviderHealthUrl = () => {
   return `/api/admin/providers`;
@@ -1696,8 +1663,7 @@ export type getAdminProviderHealthResponseError = (
 };
 
 export type getAdminProviderHealthResponse =
-  | getAdminProviderHealthResponseSuccess
-  | getAdminProviderHealthResponseError;
+  getAdminProviderHealthResponseSuccess | getAdminProviderHealthResponseError;
 
 export const getGetAdminProviderHealthUrl = (id: string) => {
   return `/api/admin/providers/${encodeURIComponent(String(id))}`;
@@ -1778,8 +1744,7 @@ export type resetAdminProviderHealthResponseError = (
 };
 
 export type resetAdminProviderHealthResponse =
-  | resetAdminProviderHealthResponseSuccess
-  | resetAdminProviderHealthResponseError;
+  resetAdminProviderHealthResponseSuccess | resetAdminProviderHealthResponseError;
 
 export const getResetAdminProviderHealthUrl = (id: string) => {
   return `/api/admin/providers/${encodeURIComponent(String(id))}/reset`;
@@ -1854,8 +1819,7 @@ export type listAdminServicesResponseError = (
 };
 
 export type listAdminServicesResponse =
-  | listAdminServicesResponseSuccess
-  | listAdminServicesResponseError;
+  listAdminServicesResponseSuccess | listAdminServicesResponseError;
 
 export const getListAdminServicesUrl = () => {
   return `/api/admin/services`;
@@ -1926,8 +1890,7 @@ export type listAdminServiceBackupsResponseError = (
 };
 
 export type listAdminServiceBackupsResponse =
-  | listAdminServiceBackupsResponseSuccess
-  | listAdminServiceBackupsResponseError;
+  listAdminServiceBackupsResponseSuccess | listAdminServiceBackupsResponseError;
 
 export const getListAdminServiceBackupsUrl = () => {
   return `/api/admin/services/backups`;
@@ -2007,8 +1970,7 @@ export type getAdminBackupStatusResponseError = (
 };
 
 export type getAdminBackupStatusResponse =
-  | getAdminBackupStatusResponseSuccess
-  | getAdminBackupStatusResponseError;
+  getAdminBackupStatusResponseSuccess | getAdminBackupStatusResponseError;
 
 export const getGetAdminBackupStatusUrl = () => {
   return `/api/admin/services/backups/status`;
@@ -2091,8 +2053,7 @@ export type copyAdminServiceBackupResponseError = (
 };
 
 export type copyAdminServiceBackupResponse =
-  | copyAdminServiceBackupResponseSuccess
-  | copyAdminServiceBackupResponseError;
+  copyAdminServiceBackupResponseSuccess | copyAdminServiceBackupResponseError;
 
 export const getCopyAdminServiceBackupUrl = (name: string) => {
   return `/api/admin/services/backups/${encodeURIComponent(String(name))}/copy`;
@@ -2104,31 +2065,12 @@ export const copyAdminServiceBackup = async (
   copyAdminServiceBackupBody?: CopyAdminServiceBackupBody,
   options?: Parameters<typeof copyAdminServiceBackupRequest>[1],
 ): Promise<copyAdminServiceBackupResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return copyAdminServiceBackupRequest<copyAdminServiceBackupResponse>(
     getCopyAdminServiceBackupUrl(name),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(copyAdminServiceBackupBody),
     },
   );
@@ -2203,8 +2145,7 @@ export type deleteAdminServiceBackupCopyResponseError = (
 };
 
 export type deleteAdminServiceBackupCopyResponse =
-  | deleteAdminServiceBackupCopyResponseSuccess
-  | deleteAdminServiceBackupCopyResponseError;
+  deleteAdminServiceBackupCopyResponseSuccess | deleteAdminServiceBackupCopyResponseError;
 
 export const getDeleteAdminServiceBackupCopyUrl = (name: string) => {
   return `/api/admin/services/backups/${encodeURIComponent(String(name))}/copy`;
@@ -2303,8 +2244,7 @@ export type downloadAdminServiceBackupResponseError = (
 };
 
 export type downloadAdminServiceBackupResponse =
-  | downloadAdminServiceBackupResponseSuccess
-  | downloadAdminServiceBackupResponseError;
+  downloadAdminServiceBackupResponseSuccess | downloadAdminServiceBackupResponseError;
 
 const downloadAdminServiceBackupClient = (() => {
   const getDownloadAdminServiceBackupUrl = (name: string) => {
@@ -2401,8 +2341,7 @@ export type getAdminServiceDataResponseError = (
 };
 
 export type getAdminServiceDataResponse =
-  | getAdminServiceDataResponseSuccess
-  | getAdminServiceDataResponseError;
+  getAdminServiceDataResponseSuccess | getAdminServiceDataResponseError;
 
 export const getGetAdminServiceDataUrl = (params?: GetAdminServiceDataParams) => {
   const normalizedParams = new URLSearchParams();
@@ -2495,8 +2434,7 @@ export type getAdminServiceSelectionResponseError = (
 };
 
 export type getAdminServiceSelectionResponse =
-  | getAdminServiceSelectionResponseSuccess
-  | getAdminServiceSelectionResponseError;
+  getAdminServiceSelectionResponseSuccess | getAdminServiceSelectionResponseError;
 
 export const getGetAdminServiceSelectionUrl = () => {
   return `/api/admin/services/selection`;
@@ -2659,8 +2597,7 @@ export type getAdminServiceConfigResponseError = (
 };
 
 export type getAdminServiceConfigResponse =
-  | getAdminServiceConfigResponseSuccess
-  | getAdminServiceConfigResponseError;
+  getAdminServiceConfigResponseSuccess | getAdminServiceConfigResponseError;
 
 export const getGetAdminServiceConfigUrl = (id: string) => {
   return `/api/admin/services/${encodeURIComponent(String(id))}/config`;
@@ -2741,8 +2678,7 @@ export type getAdminServiceCredentialsResponseError = (
 };
 
 export type getAdminServiceCredentialsResponse =
-  | getAdminServiceCredentialsResponseSuccess
-  | getAdminServiceCredentialsResponseError;
+  getAdminServiceCredentialsResponseSuccess | getAdminServiceCredentialsResponseError;
 
 export const getGetAdminServiceCredentialsUrl = (id: string) => {
   return `/api/admin/services/${encodeURIComponent(String(id))}/credentials`;
@@ -2817,8 +2753,7 @@ export type getAdminSettingsResponseError = (
 };
 
 export type getAdminSettingsResponse =
-  | getAdminSettingsResponseSuccess
-  | getAdminSettingsResponseError;
+  getAdminSettingsResponseSuccess | getAdminSettingsResponseError;
 
 export const getGetAdminSettingsUrl = () => {
   return `/api/admin/settings`;
@@ -2889,8 +2824,7 @@ export type updateAdminSettingsResponseError = (
 };
 
 export type updateAdminSettingsResponse =
-  | updateAdminSettingsResponseSuccess
-  | updateAdminSettingsResponseError;
+  updateAdminSettingsResponseSuccess | updateAdminSettingsResponseError;
 
 export const getUpdateAdminSettingsUrl = () => {
   return `/api/admin/settings`;
@@ -2900,29 +2834,10 @@ export const updateAdminSettings = async (
   updateAdminSettingsBody: UpdateAdminSettingsBody,
   options?: Parameters<typeof updateAdminSettingsRequest>[1],
 ): Promise<updateAdminSettingsResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return updateAdminSettingsRequest<updateAdminSettingsResponse>(getUpdateAdminSettingsUrl(), {
     ...options,
     method: "PATCH",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(updateAdminSettingsBody),
   });
 };
@@ -2983,8 +2898,7 @@ export type sendAdminTestEmailResponseError = (
 };
 
 export type sendAdminTestEmailResponse =
-  | sendAdminTestEmailResponseSuccess
-  | sendAdminTestEmailResponseError;
+  sendAdminTestEmailResponseSuccess | sendAdminTestEmailResponseError;
 
 export const getSendAdminTestEmailUrl = () => {
   return `/api/admin/settings/test-email`;
@@ -3055,8 +2969,7 @@ export type getAdminSharedMobilityResponseError = (
 };
 
 export type getAdminSharedMobilityResponse =
-  | getAdminSharedMobilityResponseSuccess
-  | getAdminSharedMobilityResponseError;
+  getAdminSharedMobilityResponseSuccess | getAdminSharedMobilityResponseError;
 
 export const getGetAdminSharedMobilityUrl = () => {
   return `/api/admin/shared-mobility`;
@@ -3130,8 +3043,7 @@ export type getAdminSystemStatusResponseError = (
 };
 
 export type getAdminSystemStatusResponse =
-  | getAdminSystemStatusResponseSuccess
-  | getAdminSystemStatusResponseError;
+  getAdminSystemStatusResponseSuccess | getAdminSystemStatusResponseError;
 
 export const getGetAdminSystemStatusUrl = () => {
   return `/api/admin/system`;
@@ -3208,8 +3120,7 @@ export type runAdminSystemDiagnosticsResponseError = (
 };
 
 export type runAdminSystemDiagnosticsResponse =
-  | runAdminSystemDiagnosticsResponseSuccess
-  | runAdminSystemDiagnosticsResponseError;
+  runAdminSystemDiagnosticsResponseSuccess | runAdminSystemDiagnosticsResponseError;
 
 export const getRunAdminSystemDiagnosticsUrl = () => {
   return `/api/admin/system/diagnostics`;
@@ -3219,31 +3130,12 @@ export const runAdminSystemDiagnostics = async (
   runAdminSystemDiagnosticsBody: RunAdminSystemDiagnosticsBody,
   options?: Parameters<typeof runAdminSystemDiagnosticsRequest>[1],
 ): Promise<runAdminSystemDiagnosticsResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return runAdminSystemDiagnosticsRequest<runAdminSystemDiagnosticsResponse>(
     getRunAdminSystemDiagnosticsUrl(),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
       body: JSON.stringify(runAdminSystemDiagnosticsBody),
     },
   );
@@ -3312,8 +3204,7 @@ export type downloadAdminDiagnosticsReportResponseError = (
 };
 
 export type downloadAdminDiagnosticsReportResponse =
-  | downloadAdminDiagnosticsReportResponseSuccess
-  | downloadAdminDiagnosticsReportResponseError;
+  downloadAdminDiagnosticsReportResponseSuccess | downloadAdminDiagnosticsReportResponseError;
 
 const downloadAdminDiagnosticsReportClient = (() => {
   const getDownloadAdminDiagnosticsReportUrl = (jobId: string) => {
@@ -3416,8 +3307,7 @@ export type getAdminSystemStorageResponseError = (
 };
 
 export type getAdminSystemStorageResponse =
-  | getAdminSystemStorageResponseSuccess
-  | getAdminSystemStorageResponseError;
+  getAdminSystemStorageResponseSuccess | getAdminSystemStorageResponseError;
 
 export const getGetAdminSystemStorageUrl = () => {
   return `/api/admin/system/storage`;

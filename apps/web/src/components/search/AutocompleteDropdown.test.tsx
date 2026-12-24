@@ -70,6 +70,25 @@ describe("AutocompleteDropdown", () => {
     screen.getByText("Aachen, Germany");
   });
 
+  it("tags a category with the word that found it only where its name does not match", () => {
+    const category = (label: string, value: string) =>
+      makeResult({
+        id: label,
+        label,
+        type: "category",
+        searchMatch: { kind: "explicit_alias", value, normalized: value.toLowerCase() },
+      });
+    render(
+      <AutocompleteDropdown
+        query="bank"
+        suggestions={[category("Banken", "Banks"), category("Geldautomaten", "Bankomat")]}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Bankomat")).toBeInTheDocument();
+    expect(screen.queryByText("Banks")).not.toBeInTheDocument();
+  });
+
   it("keeps different localities visible for places with the same name", () => {
     render(
       <AutocompleteDropdown

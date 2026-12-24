@@ -932,7 +932,7 @@ describe("discoverBackupableServices", () => {
     expect(targets).toEqual([
       {
         id: "dawarich-app",
-        version: "1.19.0",
+        version: "1.25.0",
         volumes: [
           {
             serviceId: "dawarich-app",
@@ -953,7 +953,7 @@ describe("discoverBackupableServices", () => {
       },
       {
         id: "dawarich-postgis",
-        version: "18-3.6",
+        version: "18-3.7",
         postgresUser: "postgres",
         postgresDb: "dawarich_production",
         volumes: [

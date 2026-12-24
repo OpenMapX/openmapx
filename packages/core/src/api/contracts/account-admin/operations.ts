@@ -76,7 +76,7 @@ export const accountProvisioningOperations = {
     method: "PATCH",
     path: "/api/admin/accounts/:userId/role",
     auth: "admin",
-    request: { params, body: accountRoleChangeSchema, headers },
+    request: { params, body: accountRoleChangeSchema, headers: sensitiveHeaders },
     responses: {
       ...responses,
       200: adminJson(

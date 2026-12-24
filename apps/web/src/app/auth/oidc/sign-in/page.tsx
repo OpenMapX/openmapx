@@ -9,14 +9,22 @@ import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
 import { authClient } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { useEffect, useState } from "react";
 import { AuthDialog } from "@/components/auth/AuthDialog";
 
 export default function OidcSignInPage() {
   const t = useTranslations("auth.oidcProvider");
   const tc = useTranslations("common");
   const session = authClient.useSession();
+  // better-auth checks the session again after a sign-up and before a
+  // two-factor code. Only the first check hides the dialog, which would
+  // otherwise lose its message and mode.
+  const [sessionChecked, setSessionChecked] = useState(!session.isPending);
+  useEffect(() => {
+    if (!session.isPending) setSessionChecked(true);
+  }, [session.isPending]);
 
-  if (session.isPending) {
+  if (!sessionChecked) {
     return (
       <Box
         sx={{

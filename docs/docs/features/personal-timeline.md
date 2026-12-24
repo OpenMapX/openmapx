@@ -29,7 +29,7 @@ If the OpenMapX operator installed, provisioned, enabled, and health-checked the
 The two credentials have different jobs:
 
 - Better Auth OIDC provides browser single sign-on to the Dawarich website. It sends the managed instance your stable account identifier (`sub`), name, and email. Dawarich maintains a separate browser session; signing out of OpenMapX is not single logout.
-- The personal Dawarich API key authorizes OpenMapX's server-side, read-only API calls. Dawarich 1.19.0 does not let the OIDC browser session or Better Auth token replace this key.
+- The personal Dawarich API key authorizes OpenMapX's server-side, read-only API calls. Dawarich 1.25.0 does not let the OIDC browser session or Better Auth token replace this key.
 
 If a pre-existing Dawarich account has the same email, Dawarich requires its explicit account-linking challenge. OpenMapX never silently links it. Keep a verified local Dawarich administrator as a recovery login until SSO and linking have been tested.
 

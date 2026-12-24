@@ -15,8 +15,8 @@
   },
   "container": {
     "image": "eclipse-temurin",
-    "tag": "17-jdk-jammy",
-    "digest": "sha256:81336a07f69ac361c7f278183b195e32037ebdb532684996806265a3b47ef516",
+    "tag": "21-jdk-jammy",
+    "digest": "sha256:22f88be5b263ffcbe2e2d70eeea13478a6010736146194f0bfb7f68d91d5bbf1",
     "expose": [17777],
     "entrypoint": ["bash", "/opt/openmapx/brouter/run.sh"],
     "memory": "${BROUTER_MEMORY:-2g}",

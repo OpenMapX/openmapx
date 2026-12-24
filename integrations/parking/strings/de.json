@@ -1,6 +1,7 @@
 {
   "name": "Parkeinrichtungen",
   "description": "Parkhäuser und Parkplätze mit ihren Stellplätzen, Live-Belegung und Tarifen, von allen aktivierten Parkplatz-Anbietern",
+  "searchCategory": "Parken",
   "siteFallbackName": "Parkplatz",
   "literal": "{value}",
   "section": {

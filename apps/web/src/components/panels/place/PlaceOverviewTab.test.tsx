@@ -44,6 +44,7 @@ vi.mock("./PlaceAirQuality", () => ({
 
 /** Captures exactly what the overview hands the contribution entry. */
 const entryProps = vi.fn();
+vi.mock("@/components/auth/AuthDialog", () => ({ AuthDialog: () => null }));
 vi.mock("./contributions/OsmContributionEntry", () => ({
   OsmContributionEntry: (props: Record<string, unknown>) => {
     entryProps(props);

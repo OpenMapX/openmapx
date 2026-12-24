@@ -67,6 +67,32 @@ describe("localGarage", () => {
     expect(storage.map.get(LOCAL_PARKED_KEY)).toBe(raw);
   });
 
+  it("keeps a vehicle the charge planner would refuse correctable", () => {
+    const ev = {
+      batteryKwh: 64_000,
+      baseWhPerKm: 170,
+      massTonnes: 2.1,
+      maxDcKw: 150,
+      maxAcKw: 11,
+      vehicleTaperSocPct: 80,
+      connectors: ["ccs2" as const],
+    };
+    const typo = {
+      ...VEHICLE,
+      id: "v2",
+      name: "Electric",
+      powertrain: "electric" as const,
+      fuelConsumptionLPer100Km: null,
+      isDefault: false,
+      ev,
+    };
+    writeLocalVehicles([VEHICLE, typo]);
+    expect(readLocalVehicles().map((v) => v.ev?.batteryKwh)).toEqual([undefined, 64_000]);
+    const corrected = writeLocalVehicles([VEHICLE, { ...typo, ev: { ...ev, batteryKwh: 64 } }]);
+    expect(corrected[1]?.ev?.batteryKwh).toBe(64);
+    expect(writeLocalVehicles([VEHICLE])).toHaveLength(1);
+  });
+
   it("starts empty when nothing has been stored", () => {
     expect(readLocalVehicles()).toEqual([]);
   });

@@ -101,6 +101,15 @@ describe("user mutation commands", () => {
     expect(lastSql()).toContain("role = 'user'");
   });
 
+  it("ends the demoted user's sessions and the ones they impersonate, and no others", async () => {
+    await demoteUserFromAdmin("a@b.test", tmp);
+    expect(lastSql()).toContain(
+      "DELETE FROM session WHERE user_id IN (SELECT id FROM updated) OR impersonated_by IN (SELECT id FROM updated)",
+    );
+    await promoteUserToAdmin("a@b.test", tmp);
+    expect(lastSql()).not.toContain("DELETE");
+  });
+
   it("marks email verified", async () => {
     await markEmailVerified("a@b.test", tmp);
     expect(lastSql()).toContain("email_verified = true");

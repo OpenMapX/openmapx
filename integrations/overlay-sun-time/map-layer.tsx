@@ -187,7 +187,7 @@ function timeZoneGroup(zones: GeoJSON.FeatureCollection): MapLayerGroup {
         order: TZ_LABEL_ORDER,
         layout: {
           "text-field": ["get", "offsetLabel"],
-          "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+          "text-font": ["Noto Sans Bold"],
           "text-size": 11,
         },
         paint: {

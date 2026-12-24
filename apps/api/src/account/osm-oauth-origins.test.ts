@@ -22,6 +22,8 @@ const DEV = "https://master.apis.dev.openstreetmap.org";
 describe("OpenStreetMap sign-in provider", () => {
   let provider: Record<string, unknown>;
   beforeAll(async () => {
+    vi.stubEnv("OSM_CLIENT_ID", "client");
+    vi.stubEnv("OSM_CLIENT_SECRET", "secret");
     vi.stubEnv("OSM_API_URL", DEV);
     vi.stubEnv("OSM_WEB_URL", DEV);
     vi.stubEnv("OSM_DISCOVERY_URL", `${DEV}/.well-known/openid-configuration`);

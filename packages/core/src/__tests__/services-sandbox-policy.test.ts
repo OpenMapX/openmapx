@@ -231,6 +231,29 @@ describe("third-party static sandbox policy", () => {
     expect(validateFirstParty(manifest(false, "built-in")).valid).toBe(true);
   });
 
+  it("keeps the feed proxy's configuration and the data root from third-party services", () => {
+    const manifest = (quality: string, data: Record<string, unknown>) => ({
+      id: "reader",
+      name: "Reader",
+      version: "1.0.0",
+      platform: "1.0",
+      quality,
+      container: { image: "alpine", tag: "latest", memory: "256m" },
+      ...data,
+    });
+    const credentials = { consumes: [{ type: "motis-feed-proxy-config", mountAt: "/conf" }] };
+    const producer = { produces: [{ type: "acme/feeds", sourceDir: "data/motis-feed-proxy" }] };
+
+    expect(validateExternal(manifest("community", credentials)).errors).toEqual([
+      'platform_only_data_type: consumes: "motis-feed-proxy-config" is not available to community services',
+    ]);
+    expect(validateExternal(manifest("community", producer)).errors).toEqual([
+      expect.stringMatching(/^community_produces_forbidden: /),
+    ]);
+    expect(validateFirstParty(manifest("built-in", credentials)).valid).toBe(true);
+    expect(validateFirstParty(manifest("built-in", producer)).valid).toBe(true);
+  });
+
   it("accepts only an IP address as a host-port bind address", () => {
     const manifest = (bindAddress: string) => ({
       id: "listener",

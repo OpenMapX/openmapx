@@ -142,6 +142,12 @@
               "elevationSampling": {
                 "type": "boolean"
               },
+              "signInProviders": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "search": {
                 "type": "object",
                 "properties": {
@@ -13284,14 +13290,6 @@
                     "format": "email",
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                   },
-                  "role": {
-                    "default": "user",
-                    "type": "string",
-                    "enum": [
-                      "user",
-                      "admin"
-                    ]
-                  },
                   "password": {
                     "type": "string",
                     "minLength": 8,
@@ -20778,6 +20776,16 @@
             },
             "in": "header",
             "name": "idempotency-key",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "header",
+            "name": "x-openmapx-reauth-challenge",
             "required": true
           }
         ],
@@ -32607,6 +32615,10 @@
                 "integration.reload",
                 "integration.reload_all",
                 "job.cancel",
+                "oauth_client.create",
+                "oauth_client.delete",
+                "oauth_client.secret.rotate",
+                "oauth_client.update",
                 "provider.reset",
                 "setting.test_email.send",
                 "setting.update",
@@ -32620,6 +32632,7 @@
                 "transit.catalog.propose",
                 "transit.catalog.validate",
                 "transit.lock.bump",
+                "transit.motis.restart",
                 "transit.source.add",
                 "transit.source.disable",
                 "transit.source.enable",
@@ -32659,6 +32672,7 @@
                 "extension",
                 "integration",
                 "job",
+                "oauth_client",
                 "personal_timeline_connection",
                 "provider",
                 "setting",
@@ -32753,6 +32767,7 @@
                                   "extension",
                                   "integration",
                                   "job",
+                                  "oauth_client",
                                   "personal_timeline_connection",
                                   "provider",
                                   "setting",
@@ -32811,6 +32826,10 @@
                               "integration.reload",
                               "integration.reload_all",
                               "job.cancel",
+                              "oauth_client.create",
+                              "oauth_client.delete",
+                              "oauth_client.secret.rotate",
+                              "oauth_client.update",
                               "provider.reset",
                               "setting.test_email.send",
                               "setting.update",
@@ -32824,6 +32843,7 @@
                               "transit.catalog.propose",
                               "transit.catalog.validate",
                               "transit.lock.bump",
+                              "transit.motis.restart",
                               "transit.source.add",
                               "transit.source.disable",
                               "transit.source.enable",
@@ -33662,6 +33682,10 @@
                 "integration.reload",
                 "integration.reload_all",
                 "job.cancel",
+                "oauth_client.create",
+                "oauth_client.delete",
+                "oauth_client.secret.rotate",
+                "oauth_client.update",
                 "provider.reset",
                 "setting.test_email.send",
                 "setting.update",
@@ -33675,6 +33699,7 @@
                 "transit.catalog.propose",
                 "transit.catalog.validate",
                 "transit.lock.bump",
+                "transit.motis.restart",
                 "transit.source.add",
                 "transit.source.disable",
                 "transit.source.enable",
@@ -33714,6 +33739,7 @@
                 "extension",
                 "integration",
                 "job",
+                "oauth_client",
                 "personal_timeline_connection",
                 "provider",
                 "setting",
@@ -97813,6 +97839,7 @@
                     "enum": [
                       "user.email.verify",
                       "user.password.set",
+                      "user.role.change",
                       "user.password_reset.send",
                       "user.invitation.send",
                       "credential.export",

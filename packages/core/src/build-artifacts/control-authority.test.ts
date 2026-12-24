@@ -177,7 +177,7 @@ it("binds one same-slot identity across actual filesystem processes", async () =
       bundle: true,
       platform: "node",
       format: "esm",
-      target: "node24",
+      target: "node26",
       outfile: bundle,
     });
     const run = async () => {

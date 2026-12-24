@@ -21,19 +21,19 @@
     "eval:semantic-residency": "tsx --tsconfig ../../tsconfig.base.json eval/measure-residency.ts"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.91",
-    "@ai-sdk/google": "^4.0.107",
-    "@ai-sdk/openai": "^4.0.104",
-    "@ai-sdk/openai-compatible": "^3.0.80",
+    "@ai-sdk/anthropic": "^4.0.122",
+    "@ai-sdk/google": "^4.0.142",
+    "@ai-sdk/openai": "^4.0.137",
+    "@ai-sdk/openai-compatible": "^3.0.107",
     "@openmapx/brands": "workspace:^",
     "@openmapx/core": "workspace:^",
     "@openmapx/integration-framework": "workspace:^",
     "@openmapx/presets": "workspace:^",
     "@openrouter/ai-sdk-provider": "^3.1.0",
-    "ai": "^7.0.156",
+    "ai": "^7.1.8",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "tsx": "4.23.15"
+    "tsx": "4.23.16"
   }
 }

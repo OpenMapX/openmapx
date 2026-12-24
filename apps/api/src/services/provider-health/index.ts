@@ -56,10 +56,7 @@ export interface ProviderHealthOptions {
 }
 
 export type ProviderHealthPeekStatus =
-  | "observed"
-  | "unobserved"
-  | "invalid-record"
-  | "store-unavailable";
+  "observed" | "unobserved" | "invalid-record" | "store-unavailable";
 
 export interface ProviderHealthPeek {
   providerId: string;

@@ -1,9 +1,5 @@
 export type DataManagerStartupPhase =
-  | "database-schema"
-  | "offline-storage"
-  | "job-reconciliation"
-  | "cron-schedulers"
-  | "complete";
+  "database-schema" | "offline-storage" | "job-reconciliation" | "cron-schedulers" | "complete";
 
 export interface DataManagerReadinessSnapshot {
   status: "starting" | "ready" | "failed";

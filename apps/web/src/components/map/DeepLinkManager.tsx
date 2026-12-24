@@ -32,7 +32,6 @@ import { useWinterSportsStore } from "@integrations/overlay-winter-sports/store"
 import type { WeatherSubLayer } from "@openmapx/core";
 import {
   type BoundingBox,
-  CATEGORY_DEFINITIONS,
   type CategoryId,
   createPlace,
   formatStreetLevelRef,
@@ -99,6 +98,7 @@ import {
 } from "@/lib/deepLink";
 import { restoreSavedPlace } from "@/lib/openSavedPlace";
 import { createManagedTimeout } from "@/lib/timers";
+import { useCategoryName } from "@/lib/useCategoryNames";
 
 type SubscribableStore = {
   subscribe: (listener: () => void) => () => void;
@@ -475,14 +475,15 @@ function applyDirections(parsed: ParsedDeepLink["directions"]): void {
   useSidebarStore.getState().openSidebar(PANEL.DIRECTIONS);
 }
 
-function applyCategory(parsed: ParsedDeepLink["category"]): void {
+type CategoryName = ReturnType<typeof useCategoryName>;
+
+function applyCategory(parsed: ParsedDeepLink["category"], categoryName: CategoryName): void {
   if (!parsed) return;
   const store = useCategorySearchStore.getState();
   store.setActiveCategory(parsed.id as CategoryId);
   if (parsed.bbox) store.setSearchBbox(parsed.bbox);
   store.setMapMoved(false);
-  const category = CATEGORY_DEFINITIONS.find((item) => item.id === parsed.id);
-  useSearchStore.getState().setQuery(category?.label ?? parsed.id);
+  useSearchStore.getState().setQuery(categoryName(parsed.id));
   useSidebarStore.getState().openSidebar(PANEL.CATEGORY);
 }
 
@@ -561,7 +562,7 @@ function applyOverlayDeepLink(parsed: ParsedDeepLink): void {
 function applyDeepLink(
   parsed: ParsedDeepLink,
   map: maplibregl.Map | null,
-  options: { overlays: boolean },
+  options: { overlays: boolean; categoryName: CategoryName },
 ): void {
   if (!parsed.hasDeepLinkParams) return;
 
@@ -601,13 +602,18 @@ function applyDeepLink(
     fitBbox(map, parsed.dataSource.bbox);
   }
 
-  applyPanels(parsed, map);
+  applyPanels(parsed, map, options.categoryName);
 }
 
 /** The open surfaces of a link: panels, the selected place and the map tools. */
-function applyPanels(parsed: ParsedDeepLink, map: maplibregl.Map | null): void {
+function applyPanels(
+  parsed: ParsedDeepLink,
+  map: maplibregl.Map | null,
+  categoryName: CategoryName,
+): void {
   if (parsed.directions || parsed.panel === PANEL.DIRECTIONS) applyDirections(parsed.directions);
-  if (parsed.category || parsed.panel === PANEL.CATEGORY) applyCategory(parsed.category);
+  if (parsed.category || parsed.panel === PANEL.CATEGORY)
+    applyCategory(parsed.category, categoryName);
   applyTextSearch(parsed.textSearch, map);
   if (parsed.dataSource || parsed.panel === PANEL.DATASOURCE) applyDataSource(parsed.dataSource);
   if (parsed.saved || parsed.panel === PANEL.SAVED) applySaved(parsed.saved);
@@ -656,7 +662,7 @@ function currentNavigationPath(map: maplibregl.Map | null): string[] {
  *
  * Returns whether anything had to change.
  */
-function restoreNavigation(map: maplibregl.Map | null): boolean {
+function restoreNavigation(map: maplibregl.Map | null, categoryName: CategoryName): boolean {
   const target = navigationPath(window.location.search);
   const current = currentNavigationPath(map);
   if (samePath(target, current)) return false;
@@ -667,7 +673,7 @@ function restoreNavigation(map: maplibregl.Map | null): boolean {
   }
 
   clearPanelState();
-  applyPanels(parseDeepLinkSearch(window.location.search), map);
+  applyPanels(parseDeepLinkSearch(window.location.search), map, categoryName);
   return true;
 }
 
@@ -888,6 +894,9 @@ export function DeepLinkManager() {
   const overlaysReady = useOverlayRegistryReady();
   const overlaysReadyRef = useRef(overlaysReady);
   overlaysReadyRef.current = overlaysReady;
+  const categoryName = useCategoryName();
+  const categoryNameRef = useRef(categoryName);
+  categoryNameRef.current = categoryName;
   const applyingRef = useRef(false);
   /** A parsed link whose overlay part is still waiting for the registry. */
   const pendingOverlaysRef = useRef<ParsedDeepLink | null>(null);
@@ -937,7 +946,10 @@ export function DeepLinkManager() {
       pendingOverlaysRef.current = overlaysNow ? null : parsed;
       applyingRef.current = true;
       try {
-        applyDeepLink(parsed, mapRef.current, { overlays: overlaysNow });
+        applyDeepLink(parsed, mapRef.current, {
+          overlays: overlaysNow,
+          categoryName: categoryNameRef.current,
+        });
       } finally {
         applyingRef.current = false;
       }
@@ -949,7 +961,7 @@ export function DeepLinkManager() {
       applyingRef.current = true;
       let changed: boolean;
       try {
-        changed = restoreNavigation(mapRef.current);
+        changed = restoreNavigation(mapRef.current, categoryNameRef.current);
       } finally {
         applyingRef.current = false;
       }

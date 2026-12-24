@@ -3,15 +3,7 @@ type ObjectStyle = "form" | "deepObject";
 type QuerySerializer = (query: Record<string, unknown>) => string;
 type BodySerializer = (body: unknown) => BodyInit | null | undefined;
 type HttpMethod =
-  | "CONNECT"
-  | "DELETE"
-  | "GET"
-  | "HEAD"
-  | "OPTIONS"
-  | "PATCH"
-  | "POST"
-  | "PUT"
-  | "TRACE";
+  "CONNECT" | "DELETE" | "GET" | "HEAD" | "OPTIONS" | "PATCH" | "POST" | "PUT" | "TRACE";
 
 export interface SerializerOptions<T> {
   explode: boolean;
