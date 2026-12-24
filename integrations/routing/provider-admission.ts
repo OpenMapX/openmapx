@@ -118,7 +118,7 @@ export function createRoutingProviderAdmission(
     if (!runtime && !ctx.providerHealth) return provider;
     const admit = admitFor(integrationId, provider);
     const run = <T>(call: () => Promise<T>) =>
-      runWithProviderHealth(ctx.providerHealth, integrationId, call, admit);
+      runWithProviderHealth(ctx.providerHealth, integrationId, call, { admit });
     const wrapped = Object.create(provider) as {
       -readonly [K in keyof RoutingProvider]: RoutingProvider[K];
     };

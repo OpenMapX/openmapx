@@ -11,7 +11,7 @@
       "description": "Review managed Dawarich database migrations and background jobs before changing versions",
       "matchManagers": ["custom.regex"],
       "matchPackageNames": ["freikin/dawarich"],
-      "allowedVersions": "1.19.0"
+      "allowedVersions": "1.25.0"
     },
     {
       "description": "Pelias is validated against the Elasticsearch 8.19 compatibility line",

@@ -2,6 +2,7 @@ import type { BBox } from "@openmapx/core";
 import {
   createHazardsOrchestrator,
   type HostIntegrationContext,
+  providerHealth,
   scalarQueries,
   snapshotContributors,
 } from "@openmapx/integration-framework";
@@ -98,6 +99,7 @@ function parseLang(raw: string | undefined): "en" | "de" {
 
 export function setup(ctx: HostIntegrationContext): void {
   const hazards = createHazardsOrchestrator(ctx);
+  ctx.registerHealthCheck(async () => providerHealth(ctx, "hazards"));
 
   ctx.registerRoute("GET", "/events", async (req, reply) => {
     const lang = parseLang(scalarQueries(req.query).lang);

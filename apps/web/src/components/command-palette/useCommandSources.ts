@@ -11,6 +11,7 @@ import {
   overlayIdOf,
   PANEL,
   toggleOverlay,
+  useCapabilities,
   useCategorySearchStore,
   useDataSourceStore,
   useDirectionsStore,
@@ -38,8 +39,10 @@ import { useOverlayLayerVisible } from "@/integration-api/overlay/useOverlayStor
 import { useOptionalEnv } from "@/integration-api/runtime/EnvProvider";
 import { shareCurrentUrl } from "@/lib/deepLink";
 import { layerAvailable } from "@/lib/layerAvailable";
+import { isMapTool, isMapToolActive, toggleMapTool } from "@/lib/mapTools";
 import { setLocaleAndReload } from "@/lib/setLocale";
 import { useAlignToStreets } from "@/lib/useAlignToStreets";
+import { useCategoryName } from "@/lib/useCategoryNames";
 import { LAYER_SELECTOR_OPEN_EVENT } from "./constants";
 import { useMyLocation } from "./useMyLocation";
 
@@ -61,6 +64,7 @@ interface UseCommandSourcesOptions {
 
 export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOptions): Command[] {
   const t = useTranslations("commandPalette");
+  const categoryName = useCategoryName();
   const locale = useLocale();
   const { setMode, mode } = useColorScheme();
   const myLocation = useMyLocation();
@@ -79,6 +83,8 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
   const globeView = useLayerStore((s) => s.globeView);
   const globeLighting = useGlobeLightingActive();
   const threeDActive = useOverlayLayerVisible("3d-buildings");
+
+  const { data: capabilities } = useCapabilities();
 
   return useMemo<Command[]>(() => {
     const out: Command[] = [];
@@ -140,6 +146,7 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
     // Overlays
     for (const integration of integrations.getEnabled()) {
       if (!integration.frontend?.overlay || ignoredOverlayOwners.has(integration.id)) continue;
+      if (capabilities?.services[integration.id]?.available === false) continue;
       const overlayId = overlayIdOf(integration);
       const enStrings = integration.strings?.en as { name?: string } | undefined;
       const localeStrings = integration.strings?.[locale] as { name?: string } | undefined;
@@ -159,8 +166,11 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
         label: t("cmdToggleOverlay", { name: overlayLabel }),
         iconKey: "overlay",
         keywords,
-        isActive: () => isOverlayActive(overlayId),
+        isActive: () =>
+          isMapTool(overlayId) ? isMapToolActive(overlayId) : isOverlayActive(overlayId),
         run: () => {
+          // A started tool is used on the map, so the palette makes way for it.
+          if (isMapTool(overlayId)) return toggleMapTool(overlayId) ? undefined : false;
           toggleOverlay(overlayId, { kind: "user" });
           return false;
         },
@@ -257,17 +267,17 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
       out.push({
         id: `categories.${cat.id}`,
         group: "categories",
-        label: t("cmdSearchCategory", { category: cat.label }),
+        label: t("cmdSearchCategory", { category: categoryName(cat.id) }),
         iconKey: "category",
         iconPath: cat.iconPath,
-        keywords: [cat.id],
+        keywords: [cat.id, cat.label],
         run: () => {
           // Clear any active data source, set the active category,
           // populate the search bar, and open the category sidebar
           // panel so results actually render.
           useDataSourceStore.getState().setActiveSource(null);
           useCategorySearchStore.getState().setActiveCategory(cat.id);
-          useSearchStore.getState().setQuery(cat.label);
+          useSearchStore.getState().setQuery(categoryName(cat.id));
           useSidebarStore.getState().openSidebar(PANEL.CATEGORY);
         },
       });
@@ -373,7 +383,9 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
 
     return out;
   }, [
+    capabilities,
     t,
+    categoryName,
     locale,
     activeLayer,
     env,

@@ -66,6 +66,12 @@ export interface MobilityDataSourceProvider {
   isAvailable?(): boolean;
 
   /**
+   * Called before `isAvailable` on each of these lists, for a source that has
+   * to look something up first. It keeps a slow answer itself.
+   */
+  refreshAvailability?(): Promise<void>;
+
+  /**
    * The filters the panel offers, read on every data-source list request; a
    * provider that fetches them caches them itself.
    */

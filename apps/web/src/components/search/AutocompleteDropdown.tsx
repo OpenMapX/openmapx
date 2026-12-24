@@ -212,9 +212,14 @@ export function AutocompleteDropdown({
     >
       {suggestions.map((s, i) => {
         const matchedValue = s.searchMatch?.value.trim();
+        const label = normalizeSearchTerm(s.label);
+        // A category whose name starts with the typed text needs no explanation.
+        const namedByQuery =
+          s.type === "category" && query && label.startsWith(normalizeSearchTerm(query));
         const showMatchedValue =
           Boolean(matchedValue) &&
-          normalizeSearchTerm(matchedValue ?? "") !== normalizeSearchTerm(s.label);
+          normalizeSearchTerm(matchedValue ?? "") !== label &&
+          !namedByQuery;
         const description = resultDescription(s, t);
         const distance = resultDistanceMetres(distanceReference ?? null, s.coordinates);
         const showDistance =

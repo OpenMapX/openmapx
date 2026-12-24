@@ -12,6 +12,7 @@ import { initOverlayRegistry, isOverlayActive } from "@openmapx/core";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 vi.mock("@/integration-api/map/MapContext", () => ({
   useMap: () => ({ mapRef: { current: null }, mapReady: true }),
 }));

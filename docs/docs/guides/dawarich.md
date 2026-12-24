@@ -34,7 +34,7 @@ For a new installation, save this request as `client.json` and register it once.
   "client_name": "OpenMapX Managed Dawarich",
   "client_uri": "https://timeline.example.org",
   "software_id": "openmapx-managed-dawarich",
-  "software_version": "1.19.0",
+  "software_version": "1.25.0",
   "redirect_uris": ["https://timeline.example.org/users/auth/openid_connect/callback"],
   "token_endpoint_auth_method": "client_secret_basic",
   "grant_types": ["authorization_code"],

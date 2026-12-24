@@ -54,6 +54,7 @@ const credentials = vi.hoisted(() => ({
   deleteUser: vi.fn(),
   clearDeviceData: vi.fn(),
   generateBackupCodes: vi.fn(),
+  signInProviders: vi.fn(),
 }));
 vi.mock("@/lib/accountDeletionCleanup", () => ({
   clearPrivateDeviceData: credentials.clearDeviceData,
@@ -80,6 +81,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
     },
     getInitials: () => "AT",
     oauthProviders: [{ providerId: "openstreetmap", name: "OpenStreetMap", icon: "/osm-logo.svg" }],
+    useCapabilities: () => ({ signInProviders: credentials.signInProviders() }),
     proxyImageUrl: (url: string) => url,
   };
 });
@@ -88,6 +90,7 @@ const emailOk = { data: { success: true }, error: null };
 
 beforeEach(() => {
   for (const mock of Object.values(credentials)) mock.mockReset();
+  credentials.signInProviders.mockReturnValue(["openstreetmap"]);
   credentials.listPasskeys.mockResolvedValue({ data: [] });
   credentials.listAccounts.mockResolvedValue({ data: [] });
   credentials.add.mockResolvedValue({ data: { id: "new-key", name: "New passkey" }, error: null });
@@ -513,6 +516,18 @@ describe("AccountSettingsDialog credential actions", () => {
     expect(screen.queryByText("account.accountUnlinked")).not.toBeInTheDocument();
   });
 
+  it("offers no account this server has no client for, but lets a connected one go", async () => {
+    credentials.signInProviders.mockReturnValue([]);
+    const view = renderAccount();
+    await waitFor(() => expect(credentials.listAccounts).toHaveBeenCalled());
+    expect(screen.queryByText("account.connectedAccounts")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "account.connect" })).not.toBeInTheDocument();
+    view.unmount();
+    await seedCredentials();
+    await unlinkProvider();
+    await waitFor(() => expect(credentials.unlink).toHaveBeenCalledTimes(1));
+  });
+
   it("starts the owned OAuth redirect only after a successful link response", async () => {
     credentials.link.mockResolvedValue({
       data: { url: `${window.location.origin}/#oauth-current`, redirect: false },
@@ -765,11 +780,12 @@ describe("AccountSettingsDialog email change", () => {
     await requestCode("new@example.test");
     expect(await screen.findByText("account.verificationCodeSent")).toBeInTheDocument();
     expect(emailCalls(credentials.requestEmail)).toEqual([{ newEmail: "new@example.test" }]);
-    await enterCode("123456");
+    // As grouped in the mail.
+    await enterCode("1234 5678 9012");
     await userEvent.click(confirmButton());
     expect(await screen.findByText("account.emailUpdated")).toBeInTheDocument();
     expect(emailCalls(credentials.changeEmail)).toEqual([
-      { newEmail: "new@example.test", otp: "123456" },
+      { newEmail: "new@example.test", otp: "123456789012" },
     ]);
     expect(addressField()).not.toBeInTheDocument();
     expect(screen.getByText(user.email)).toBeInTheDocument();

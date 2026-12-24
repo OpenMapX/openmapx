@@ -113,8 +113,10 @@ export function useGlobalKeybindings(opts: Options) {
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      // 1. Esc — handle from anywhere, even inputs
+      // 1. Esc — handle from anywhere, even inputs, unless a control under
+      // the focus already used it
       if (event.key === "Escape") {
+        if (event.defaultPrevented) return;
         const handled = handleEsc();
         if (handled) event.preventDefault();
         clearBuffer();

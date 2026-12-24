@@ -62,8 +62,9 @@ function AvailableElevationProfile({ route, units }: ElevationProfileProps) {
   // Sync points to hover context whenever profile changes
   useSyncElevationHoverPoints(profile?.points);
 
-  // If no elevation data is available and not loading, hide entirely
-  if (!isLoading && !profile && expanded) return null;
+  // If no elevation data is available and not loading, hide entirely. A driving
+  // profile is only requested once the row is opened.
+  if (!isLoading && !profile && (expanded || shouldAutoExpand)) return null;
 
   const hasData = profile && profile.points.length >= 2;
 

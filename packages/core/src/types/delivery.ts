@@ -7,11 +7,7 @@
 export type DeliveryAvailability = "confirmed" | "unknown" | "unavailable";
 export type DeliveryLinkKind = "exact" | "search" | "browse";
 export type DeliveryEvidence =
-  | "provider-url"
-  | "delivery-partner"
-  | "delivery-no"
-  | "resolver"
-  | "fallback";
+  "provider-url" | "delivery-partner" | "delivery-no" | "resolver" | "fallback";
 
 export interface DeliveryProviderInfo {
   id: string;

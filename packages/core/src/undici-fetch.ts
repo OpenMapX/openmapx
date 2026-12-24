@@ -6,10 +6,9 @@ import {
   fetch as undiciFetch,
 } from "undici";
 
-// Node 24's bundled Undici can terminate the process when an upstream closes a
-// socket while its HTTP/1 parser is paused. Keep fetch and the related classes
-// on the fixed standalone implementation because Requests from the bundled and
-// standalone implementations are not interchangeable.
+// Node's bundled Undici only gets fixes with a Node release. Keep fetch on the
+// standalone implementation, which is updated on its own, and the related
+// classes with it, because Requests from the two are not interchangeable.
 globalThis.fetch = undiciFetch as unknown as typeof globalThis.fetch;
 globalThis.FormData = UndiciFormData as unknown as typeof globalThis.FormData;
 globalThis.Headers = UndiciHeaders as unknown as typeof globalThis.Headers;

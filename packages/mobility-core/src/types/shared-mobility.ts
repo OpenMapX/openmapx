@@ -256,13 +256,7 @@ export interface SharedMobilityVehicle extends ContributingRecord {
 }
 
 export type VehicleFormFactor =
-  | "bicycle"
-  | "cargo_bicycle"
-  | "scooter_standing"
-  | "scooter_seated"
-  | "car"
-  | "moped"
-  | "other";
+  "bicycle" | "cargo_bicycle" | "scooter_standing" | "scooter_seated" | "car" | "moped" | "other";
 
 export type VehiclePropulsion =
   | "human"

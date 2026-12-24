@@ -5,9 +5,11 @@ import * as zod from "zod";
 
 export const apiWebFacilityControllerIndexParamsPageOffsetMin = 0;
 
+export const apiWebFacilityControllerIndexParamsPageLimitMin = 1;
+
 export const ApiWebFacilityControllerIndexParams = zod.object({
   "page[offset]": zod.int().min(apiWebFacilityControllerIndexParamsPageOffsetMin).optional(),
-  "page[limit]": zod.int().min(1).optional(),
+  "page[limit]": zod.int().min(apiWebFacilityControllerIndexParamsPageLimitMin).optional(),
   sort: zod
     .enum([
       "latitude",

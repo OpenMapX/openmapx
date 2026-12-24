@@ -4,7 +4,6 @@ import {
   type AccountMutationIntent,
   accountRoleSchema,
   withAccountMutation,
-  writeAuthAccountRole,
 } from "./account-mutations";
 import { assertAccountRecoveryProof } from "./account-recovery-context";
 
@@ -31,6 +30,12 @@ const paths: Record<
   "/api/auth/delete-user": { action: "delete", selfService: true },
   "/api/auth/delete-user/callback": { action: "delete", callback: true, selfService: true },
 };
+/** A role is granted and removed only by the account action that confirms a new sign-in. */
+const roleChangeRefused = () =>
+  new APIError("FORBIDDEN", {
+    code: "USE_ACCOUNT_ACTION",
+    message: "Use the dedicated reauthenticated account action",
+  });
 export async function accountAuthEntry<T>(
   input: { entry: string; body: unknown; headers?: HeadersInit; internal: boolean },
   readSession: () => Promise<unknown>,
@@ -54,8 +59,8 @@ export async function accountAuthEntry<T>(
         message: "Use the dedicated account action for protected account fields",
       });
   }
-  let role: import("./account-mutations").AccountRole | undefined;
-  if (descriptor.action === "role" || descriptor.action === "create") {
+  if (descriptor.action === "role") throw roleChangeRefused();
+  if (descriptor.action === "create") {
     const nested =
       body.data && typeof body.data === "object"
         ? (body.data as Record<string, unknown>).role
@@ -70,7 +75,8 @@ export async function accountAuthEntry<T>(
         code: "INVALID_ROLE",
         message: "Select one supported account role",
       });
-    role = parsed.data;
+    // Trusted server code may create an administrator; a request may not.
+    if (parsed.data === "admin" && !input.internal) throw roleChangeRefused();
   }
   const raw = await readSession(),
     actor =
@@ -80,26 +86,6 @@ export async function accountAuthEntry<T>(
     typeof body.userId === "string" ? body.userId : descriptor.action === "delete" ? actorId : null;
   if (descriptor.action === "password")
     assertAccountRecoveryProof(actorId, targetId, "user.password.set");
-  if (descriptor.action === "role") {
-    if (!actorId || !targetId || !role)
-      throw new APIError("UNAUTHORIZED", {
-        code: "UNAUTHORIZED",
-        message: "Authentication required",
-      });
-    const expected = headers.get("x-openmapx-expected-role");
-    if (expected !== null && !accountRoleSchema.safeParse(expected).success)
-      throw new APIError("BAD_REQUEST", { code: "INVALID_ROLE", message: "Invalid expected role" });
-    return writeAuthAccountRole(
-      {
-        actorId,
-        userId: targetId,
-        role,
-        idempotencyKey: mutationKey,
-        ...(expected ? { expectedRole: accountRoleSchema.parse(expected) } : {}),
-      },
-      run,
-    );
-  }
   return withAccountMutation(
     {
       actorId,

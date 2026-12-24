@@ -1,11 +1,12 @@
 import Box from "@mui/material/Box";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 import StatusDashboard from "./StatusDashboard";
 
-export const metadata: Metadata = {
-  title: "System Status — OpenMapX",
-  robots: "noindex",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("systemStatus");
+  return { title: `${t("title")} — OpenMapX`, robots: "noindex" };
+}
 
 export default function StatusPage() {
   return (

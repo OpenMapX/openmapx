@@ -1525,6 +1525,41 @@ export type ResolvePrivacyAdminTask503 =
       code?: string;
     };
 
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<string, string | number | boolean | bigint | readonly string[] | undefined>
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(
+              source,
+            );
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
+
 export type listPrivacyAdminQueueResponse200 = {
   data: ListPrivacyAdminQueue200;
   status: 200;
@@ -1581,8 +1616,7 @@ export type listPrivacyAdminQueueResponseError = (
 };
 
 export type listPrivacyAdminQueueResponse =
-  | listPrivacyAdminQueueResponseSuccess
-  | listPrivacyAdminQueueResponseError;
+  listPrivacyAdminQueueResponseSuccess | listPrivacyAdminQueueResponseError;
 
 export const getListPrivacyAdminQueueUrl = () => {
   return `/api/privacy/admin/queue`;
@@ -1656,8 +1690,7 @@ export type createPrivacyAdminCaseResponseError = (
 };
 
 export type createPrivacyAdminCaseResponse =
-  | createPrivacyAdminCaseResponseSuccess
-  | createPrivacyAdminCaseResponseError;
+  createPrivacyAdminCaseResponseSuccess | createPrivacyAdminCaseResponseError;
 
 export const getCreatePrivacyAdminCaseUrl = () => {
   return `/api/privacy/admin/requests`;
@@ -1668,31 +1701,12 @@ export const createPrivacyAdminCase = async (
   headers: CreatePrivacyAdminCaseHeaders,
   options?: Parameters<typeof createPrivacyAdminCaseRequest>[1],
 ): Promise<createPrivacyAdminCaseResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return createPrivacyAdminCaseRequest<createPrivacyAdminCaseResponse>(
     getCreatePrivacyAdminCaseUrl(),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(createPrivacyAdminCaseBody),
     },
   );
@@ -1754,8 +1768,7 @@ export type getPrivacyAdminCaseResponseError = (
 };
 
 export type getPrivacyAdminCaseResponse =
-  | getPrivacyAdminCaseResponseSuccess
-  | getPrivacyAdminCaseResponseError;
+  getPrivacyAdminCaseResponseSuccess | getPrivacyAdminCaseResponseError;
 
 export const getGetPrivacyAdminCaseUrl = (requestId: string) => {
   return `/api/privacy/admin/requests/${encodeURIComponent(String(requestId))}`;
@@ -1830,8 +1843,7 @@ export type decidePrivacyAdminCaseResponseError = (
 };
 
 export type decidePrivacyAdminCaseResponse =
-  | decidePrivacyAdminCaseResponseSuccess
-  | decidePrivacyAdminCaseResponseError;
+  decidePrivacyAdminCaseResponseSuccess | decidePrivacyAdminCaseResponseError;
 
 export const getDecidePrivacyAdminCaseUrl = (requestId: string) => {
   return `/api/privacy/admin/requests/${encodeURIComponent(String(requestId))}/decision`;
@@ -1843,31 +1855,12 @@ export const decidePrivacyAdminCase = async (
   headers: DecidePrivacyAdminCaseHeaders,
   options?: Parameters<typeof decidePrivacyAdminCaseRequest>[1],
 ): Promise<decidePrivacyAdminCaseResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return decidePrivacyAdminCaseRequest<decidePrivacyAdminCaseResponse>(
     getDecidePrivacyAdminCaseUrl(requestId),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(decidePrivacyAdminCaseBody),
     },
   );
@@ -1929,8 +1922,7 @@ export type exportPrivacyAdminCaseResponseError = (
 };
 
 export type exportPrivacyAdminCaseResponse =
-  | exportPrivacyAdminCaseResponseSuccess
-  | exportPrivacyAdminCaseResponseError;
+  exportPrivacyAdminCaseResponseSuccess | exportPrivacyAdminCaseResponseError;
 
 export const getExportPrivacyAdminCaseUrl = (requestId: string) => {
   return `/api/privacy/admin/requests/${encodeURIComponent(String(requestId))}/export`;
@@ -1942,31 +1934,12 @@ export const exportPrivacyAdminCase = async (
   headers: ExportPrivacyAdminCaseHeaders,
   options?: Parameters<typeof exportPrivacyAdminCaseRequest>[1],
 ): Promise<exportPrivacyAdminCaseResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return exportPrivacyAdminCaseRequest<exportPrivacyAdminCaseResponse>(
     getExportPrivacyAdminCaseUrl(requestId),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(exportPrivacyAdminCaseBody),
     },
   );
@@ -2028,8 +2001,7 @@ export type extendPrivacyAdminCaseResponseError = (
 };
 
 export type extendPrivacyAdminCaseResponse =
-  | extendPrivacyAdminCaseResponseSuccess
-  | extendPrivacyAdminCaseResponseError;
+  extendPrivacyAdminCaseResponseSuccess | extendPrivacyAdminCaseResponseError;
 
 export const getExtendPrivacyAdminCaseUrl = (requestId: string) => {
   return `/api/privacy/admin/requests/${encodeURIComponent(String(requestId))}/extension`;
@@ -2041,31 +2013,12 @@ export const extendPrivacyAdminCase = async (
   headers: ExtendPrivacyAdminCaseHeaders,
   options?: Parameters<typeof extendPrivacyAdminCaseRequest>[1],
 ): Promise<extendPrivacyAdminCaseResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return extendPrivacyAdminCaseRequest<extendPrivacyAdminCaseResponse>(
     getExtendPrivacyAdminCaseUrl(requestId),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(extendPrivacyAdminCaseBody),
     },
   );
@@ -2127,8 +2080,7 @@ export type verifyPrivacyAdminIdentityResponseError = (
 };
 
 export type verifyPrivacyAdminIdentityResponse =
-  | verifyPrivacyAdminIdentityResponseSuccess
-  | verifyPrivacyAdminIdentityResponseError;
+  verifyPrivacyAdminIdentityResponseSuccess | verifyPrivacyAdminIdentityResponseError;
 
 export const getVerifyPrivacyAdminIdentityUrl = (requestId: string) => {
   return `/api/privacy/admin/requests/${encodeURIComponent(String(requestId))}/identity`;
@@ -2140,31 +2092,12 @@ export const verifyPrivacyAdminIdentity = async (
   headers: VerifyPrivacyAdminIdentityHeaders,
   options?: Parameters<typeof verifyPrivacyAdminIdentityRequest>[1],
 ): Promise<verifyPrivacyAdminIdentityResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return verifyPrivacyAdminIdentityRequest<verifyPrivacyAdminIdentityResponse>(
     getVerifyPrivacyAdminIdentityUrl(requestId),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(verifyPrivacyAdminIdentityBody),
     },
   );
@@ -2226,8 +2159,7 @@ export type resolvePrivacyAdminTaskResponseError = (
 };
 
 export type resolvePrivacyAdminTaskResponse =
-  | resolvePrivacyAdminTaskResponseSuccess
-  | resolvePrivacyAdminTaskResponseError;
+  resolvePrivacyAdminTaskResponseSuccess | resolvePrivacyAdminTaskResponseError;
 
 export const getResolvePrivacyAdminTaskUrl = (requestId: string, taskId: string) => {
   return `/api/privacy/admin/requests/${encodeURIComponent(String(requestId))}/tasks/${encodeURIComponent(String(taskId))}/resolution`;
@@ -2240,31 +2172,12 @@ export const resolvePrivacyAdminTask = async (
   headers: ResolvePrivacyAdminTaskHeaders,
   options?: Parameters<typeof resolvePrivacyAdminTaskRequest>[1],
 ): Promise<resolvePrivacyAdminTaskResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return resolvePrivacyAdminTaskRequest<resolvePrivacyAdminTaskResponse>(
     getResolvePrivacyAdminTaskUrl(requestId, taskId),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(resolvePrivacyAdminTaskBody),
     },
   );

@@ -17,11 +17,7 @@ import {
 
 /** OSM categories the server returns; `place_of_worship` is narrowed by `religion`. */
 export type LandmarkCandidateCategory =
-  | "fuel"
-  | "place_of_worship"
-  | "pharmacy"
-  | "supermarket"
-  | "fast_food";
+  "fuel" | "place_of_worship" | "pharmacy" | "supermarket" | "fast_food";
 
 export interface LandmarkCandidate {
   category: LandmarkCandidateCategory;

@@ -1,6 +1,7 @@
 {
   "name": "Scooter Sharing",
   "description": "E-scooter and moped sharing locations and availability",
+  "searchCategory": "E-Scooters",
   "section": {
     "transit": "Public Transit",
     "vehicleDetails": "Vehicle Details",

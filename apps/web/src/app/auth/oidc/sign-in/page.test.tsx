@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@/test";
+import { render, screen, userEvent } from "@/test";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 vi.mock("@/integration-api/runtime/useFullScreenOnMobile", () => ({
@@ -22,6 +22,7 @@ vi.mock("@openmapx/core", () => ({
     emailOtp: { requestPasswordReset: vi.fn(), resetPassword: vi.fn() },
   },
   oauthProviders: [],
+  useCapabilities: () => ({ signInProviders: [] }),
 }));
 
 beforeEach(() => {
@@ -39,6 +40,17 @@ describe("OIDC sign-in continuation page", () => {
 
     expect(screen.getByRole("progressbar")).not.toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps the dialog as it is while the session is checked again", async () => {
+    const { default: Page } = await import("./page");
+    const { rerender } = render(<Page />);
+    await userEvent.type(screen.getByRole("textbox", { name: /auth\.email/ }), "ada@example.com");
+
+    sessionState.current = { data: null, isPending: true, error: null };
+    rerender(<Page />);
+
+    expect(screen.getByRole("textbox", { name: /auth\.email/ })).toHaveValue("ada@example.com");
   });
 
   it("uses the existing non-dismissible auth dialog while signed out", async () => {

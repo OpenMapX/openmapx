@@ -255,4 +255,43 @@ describe("POI result caches", () => {
     const reordered = await readAll();
     for (const [index, key] of reordered.entries()) expect(key).not.toBe(first[index]);
   });
+
+  it("search one ordered box, whichever map copy or order the edges come in", async () => {
+    const boxes: unknown[] = [];
+    const record = async (...args: unknown[]) => {
+      boxes.push(args.find((arg) => typeof arg === "object" && arg !== null && "south" in arg));
+      return [];
+    };
+    const provider = poiProvider("overpass", [], {
+      fusionRole: "base",
+      search: record,
+      searchText: record,
+      searchFiltered: record,
+      searchByFilter: record,
+    });
+    const ctx = hostLike([integration("poi-overpass", provider)]);
+    setup(ctx);
+    const call = async (area: Record<string, string>) => {
+      for (const [method, path, request] of requests) {
+        const route = ctx.registered.routes.find(
+          (entry) => entry.method === method && entry.path === path,
+        );
+        await route?.handler(
+          routeRequest({
+            query: { ...request.query, ...(method === "GET" ? area : {}) },
+            body: request.body && { ...request.body, ...area },
+          }),
+          reply,
+        );
+      }
+      return boxes.splice(0);
+    };
+    expect(await call({ south: "10", west: "360", north: "11", east: "361" })).toEqual(
+      requests.map(() => ({ south: 10, west: 0, north: 11, east: 1 })),
+    );
+    expect(await call({ south: "11", west: "179.5", north: "10", east: "-179.8" })).toEqual(
+      requests.map(() => ({ south: 10, west: 179.5, north: 11, east: 180 })),
+    );
+    expect(await call({ south: "10", west: "5", north: "11", east: "east" })).toEqual([]);
+  });
 });

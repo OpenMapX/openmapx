@@ -40,11 +40,7 @@ import { lockShellViewport } from "./shellViewport";
  * shell states, not a licence to fall back.
  */
 export type MobileRuntimeState =
-  | "browser"
-  | "negotiating"
-  | "native-compatible"
-  | "native-incompatible"
-  | "native-error";
+  "browser" | "negotiating" | "native-compatible" | "native-incompatible" | "native-error";
 
 export interface MobileRuntime {
   state: MobileRuntimeState;

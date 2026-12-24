@@ -55,6 +55,19 @@ describe("RideQuoteList", () => {
     expect(getComputedStyle(chip).color).toBe("rgb(255, 255, 255)");
   });
 
+  it("shows a plain product name when a feed's colour is not a hex colour", () => {
+    const injected = "#042553;background-image:url(https://feed.example/)";
+    renderList({
+      quotes: [
+        { ...quoted, product: { ...quoted.product, color: injected } },
+        { ...estimated, product: { ...estimated.product, color: "#042553", textColor: injected } },
+      ],
+    });
+    expect(getComputedStyle(screen.getByText("Regular Ride")).display).not.toBe("inline-block");
+    expect(getComputedStyle(screen.getByText("Large Ride")).color).toBe("rgb(255, 255, 255)");
+    expect(document.head.textContent).not.toContain("feed.example");
+  });
+
   it("renders one row per quote with its fare", () => {
     renderList();
     expect(screen.getByText("Regular Ride").textContent).toBe("Regular Ride");

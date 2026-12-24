@@ -17,7 +17,7 @@ import InputAdornment from "@mui/material/InputAdornment";
 import Link from "@mui/material/Link";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import { authClient, oauthProviders } from "@openmapx/core";
+import { authClient, oauthProviders, useCapabilities } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import Dialog from "@/components/ui/Dialog";
@@ -26,6 +26,7 @@ import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
+import { normalizeEmailCode } from "@/lib/emailCode";
 import { useSystemAuth } from "@/lib/mobile/useSystemAuth";
 
 type AuthMode = "sign-in" | "sign-up" | "2fa" | "forgot-password" | "reset-password";
@@ -53,9 +54,12 @@ export function AuthDialog({
   const t = useTranslations("auth");
   const tMobile = useTranslations("mobileAuth");
   const systemAuth = useSystemAuth();
+  const { signInProviders } = useCapabilities();
   // Hidden rather than disabled: a control that cannot lead anywhere is worse
   // than one that is not there.
-  const visibleOAuthProviders = systemAuth.thirdPartyPrimarySignIn ? oauthProviders : [];
+  const visibleOAuthProviders = systemAuth.thirdPartyPrimarySignIn
+    ? oauthProviders.filter(({ providerId }) => signInProviders.includes(providerId))
+    : [];
   const tc = useTranslations("common");
   const fullScreen = useFullScreenOnMobile();
   const [mode, setMode] = useState<AuthMode>("sign-in");
@@ -129,6 +133,7 @@ export function AuthDialog({
     }
     setLoading(true);
     setError(null);
+    setSuccessMessage(null);
 
     try {
       if (mode === "sign-up") {
@@ -144,23 +149,23 @@ export function AuthDialog({
           setError(signUpError.message ?? t("signUpFailed"));
           return;
         }
-        setSuccessMessage(t("checkYourEmail"));
-        setLoading(false);
+        // The server answers the same for an address that already has an
+        // account, and only the sign-in tells whether it must be confirmed.
+        setMode("sign-in");
+        setSuccessMessage(t("signUpDone"));
         return;
-      } else {
-        const { data, error: signInError } = await authClient.signIn.email({
-          email,
-          password,
-        });
-        if (signInError) {
-          setError(signInError.message ?? t("signInFailed"));
-          return;
-        }
-        if (data && "twoFactorRedirect" in data && data.twoFactorRedirect) {
-          setMode("2fa");
-          setLoading(false);
-          return;
-        }
+      }
+      const { data, error: signInError } = await authClient.signIn.email({
+        email,
+        password,
+      });
+      if (signInError) {
+        setError(signInError.message ?? t("signInFailed"));
+        return;
+      }
+      if (data && "twoFactorRedirect" in data && data.twoFactorRedirect) {
+        setMode("2fa");
+        return;
       }
       handleAuthenticated();
     } catch {
@@ -443,7 +448,7 @@ export function AuthDialog({
               fullWidth
               label={t("verificationCode")}
               value={resetOtp}
-              onChange={(e) => setResetOtp(e.target.value)}
+              onChange={(e) => setResetOtp(normalizeEmailCode(e.target.value))}
               required
               size="small"
               sx={{ mb: 2 }}
@@ -662,16 +667,18 @@ export function AuthDialog({
               </Button>
             </Box>
 
-            <Divider sx={{ my: 2 }}>
-              <Typography
-                variant="body2"
-                sx={{
-                  color: "text.secondary",
-                }}
-              >
-                {tc("or")}
-              </Typography>
-            </Divider>
+            {(mode === "sign-in" || visibleOAuthProviders.length > 0) && (
+              <Divider sx={{ my: 2 }}>
+                <Typography
+                  variant="body2"
+                  sx={{
+                    color: "text.secondary",
+                  }}
+                >
+                  {tc("or")}
+                </Typography>
+              </Divider>
+            )}
 
             {/* Passkey sign-in */}
             {mode === "sign-in" && (

@@ -15,6 +15,7 @@ export type GrantId =
   | "privileged"
   | "logging"
   | `platform-service:${string}`
+  | `platform-data:${string}`
   | "reachable-by-platform"
   | "peer-services"
   | `database-role:${string}`;
@@ -29,6 +30,8 @@ export const HOST_PATH_MAX_LENGTH = 255;
 export const DEVICE_PATH_PATTERN = /^\/dev\/[A-Za-z0-9_\-/]+$/;
 const DEVICE_PATH_MAX_LENGTH = 255;
 const CAPABILITY_NAME_PATTERN = /^[A-Z_]+$/;
+/** A well-known data type, or one namespaced as `<vendor>/<name>`. */
+const DATA_TYPE_PATTERN = /^[a-z0-9][a-z0-9-]*(?:\/[a-z0-9][a-z0-9-]*)?$/;
 /** A PostgreSQL role name that needs no quoting and fits the 63-byte identifier limit. */
 export const DATABASE_ROLE_NAME_PATTERN = /^[a-z][a-z0-9_]{2,62}$/;
 /** A PostgreSQL schema name that needs no quoting and fits the 63-byte identifier limit. */
@@ -107,6 +110,8 @@ export function isGrantId(value: unknown): value is GrantId {
       return CAPABILITY_NAME_PATTERN.test(subject);
     case "platform-service":
       return isComponentId(subject);
+    case "platform-data":
+      return DATA_TYPE_PATTERN.test(subject);
     case "database-role":
       return DATABASE_ROLE_NAME_PATTERN.test(subject);
     default:

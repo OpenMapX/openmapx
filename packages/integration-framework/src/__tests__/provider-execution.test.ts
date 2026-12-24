@@ -71,6 +71,8 @@ describe("runWithProviderHealth", () => {
     [{ status: 400 }, "connection", false],
     [{ status: 503 }, "upstream_5xx", true],
     [new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } }), "connection", true],
+    [new DOMException("The provider's own limit", "TimeoutError"), "timeout", true],
+    [new ProviderTimeoutError(), "timeout", true],
   ] as const)("records %j as %s with immediate cooldown %s", async (error, outcome, immediate) => {
     const tracker = health();
     await expect(
@@ -84,6 +86,34 @@ describe("runWithProviderHealth", () => {
       outcome,
       undefined,
       immediate,
+    );
+  });
+
+  it("does not take a caller's short budget for an outage of the provider", async () => {
+    const tracker = health();
+    await expect(
+      runWithProviderDeadline(
+        ({ signal }) =>
+          runWithProviderHealth(
+            tracker,
+            "a",
+            () =>
+              new Promise<never>((_resolve, reject) => {
+                signal.addEventListener("abort", () => reject(signal.reason));
+              }),
+            { signal },
+          ),
+        { timeoutMs: 1 },
+      ),
+    ).rejects.toBeInstanceOf(ProviderTimeoutError);
+    await vi.waitFor(() =>
+      expect(tracker.recordFailure).toHaveBeenCalledWith(
+        "a",
+        expect.any(Number),
+        "timeout",
+        undefined,
+        false,
+      ),
     );
   });
 });

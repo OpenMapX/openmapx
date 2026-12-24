@@ -156,9 +156,9 @@ export function RouteLayer() {
           filter: ["==", ["get", "type"], "alt"],
           layout: { "line-join": "round", "line-cap": "round" },
           paint: {
-            "line-color": ROUTE_COLORS.casing,
+            "line-color": ROUTE_COLORS.altCasing,
             "line-width": ROUTE_WIDTHS.planning.altCasing,
-            "line-opacity": casingOpacity ?? 0.6,
+            "line-opacity": casingOpacity ?? ROUTE_ALT_OPACITY,
           },
           slot: "route-alt",
           order: 0,

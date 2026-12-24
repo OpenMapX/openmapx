@@ -33,6 +33,8 @@ export const capabilitiesResponseSchema = z.strictObject({
     osmContributions: z.boolean(),
     // Older servers omit this. Inline route heights need no sampling endpoint.
     elevationSampling: z.boolean().optional(),
+    // Older servers omit this. Ids of the external accounts people can sign in with.
+    signInProviders: z.array(z.string()).optional(),
     search: z
       .strictObject({
         tachyon: z.boolean(),

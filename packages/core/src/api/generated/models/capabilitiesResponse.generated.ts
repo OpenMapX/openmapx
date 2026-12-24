@@ -20,6 +20,7 @@ export const CapabilitiesResponse = zod.strictObject({
   features: zod.strictObject({
     osmContributions: zod.boolean(),
     elevationSampling: zod.boolean().optional(),
+    signInProviders: zod.array(zod.string()).optional(),
     search: zod
       .strictObject({
         tachyon: zod.boolean(),

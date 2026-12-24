@@ -5,9 +5,11 @@ import * as zod from "zod";
 
 export const apiWebStopControllerIndexParamsPageOffsetMin = 0;
 
+export const apiWebStopControllerIndexParamsPageLimitMin = 1;
+
 export const ApiWebStopControllerIndexParams = zod.object({
   "page[offset]": zod.int().min(apiWebStopControllerIndexParamsPageOffsetMin).optional(),
-  "page[limit]": zod.int().min(1).optional(),
+  "page[limit]": zod.int().min(apiWebStopControllerIndexParamsPageLimitMin).optional(),
   sort: zod
     .enum([
       "address",

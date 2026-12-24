@@ -5,12 +5,14 @@ import * as zod from "zod";
 import { ActivePeriod } from "./activePeriod.zod";
 import { InformedEntity } from "./informedEntity.zod";
 
+export const alertResourceIdMin = 1;
+
 export const alertResourceAttributesSeverityMin = 0;
 export const alertResourceAttributesSeverityMax = 10;
 
 export const AlertResource = zod.object({
   type: zod.enum(["alert"]),
-  id: zod.string().min(1),
+  id: zod.string().min(alertResourceIdMin),
   attributes: zod
     .object({
       severity: zod

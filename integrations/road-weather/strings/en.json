@@ -1,6 +1,7 @@
 {
   "name": "Road weather",
   "description": "Road weather stations and what they measure: the state and temperature of the road surface and the weather above it",
+  "searchCategory": "Road weather",
   "fallbackName": "Road weather station",
   "summary": {
     "two": "{first} · {second}",

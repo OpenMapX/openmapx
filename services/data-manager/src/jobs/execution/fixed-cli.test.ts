@@ -77,7 +77,7 @@ it.skipIf(
       bundle: true,
       platform: "node",
       format: "esm",
-      target: "node24",
+      target: "node26",
       tsconfig: resolve("packages/cli/tsconfig.json"),
       banner: {
         js: `import {createRequire as fixtureCreateRequire} from 'node:module';const require=fixtureCreateRequire(${JSON.stringify(resolve("packages/cli/package.json"))});`,

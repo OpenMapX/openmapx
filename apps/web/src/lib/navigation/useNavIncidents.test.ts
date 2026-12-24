@@ -96,6 +96,25 @@ describe("useNavIncidents — fetch-gate matrix", () => {
   });
 });
 
+describe("useNavIncidents — an instance without a source", () => {
+  afterEach(() => useNavigationStore.getState().stopNavigation());
+
+  it("reports no failure of live data, unlike a source that did not answer", async () => {
+    useSettingsStore.setState({ incidentAlerts: true, avoidIncidents: false });
+    const liveDataUnavailable = async (answer: object) => {
+      fetchRoadConditionsWithStatus.mockReset().mockResolvedValue(answer);
+      startNav();
+      const { result, unmount } = renderHook(() => useNavIncidents());
+      await flush();
+      expect(result.current.status).not.toBe("fresh");
+      unmount();
+      return useNavigationStore.getState().liveDataUnavailable;
+    };
+    expect(await liveDataUnavailable({ ok: false, events: [], noSource: true })).toBe(false);
+    expect(await liveDataUnavailable({ ok: false, events: [] })).toBe(true);
+  });
+});
+
 describe("useNavIncidents — truthful status", () => {
   beforeEach(() => {
     fetchRoadConditionsWithStatus.mockReset();

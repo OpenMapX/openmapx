@@ -188,3 +188,16 @@ it("resolves one credited file per distinct catalogue brand and clears image-onl
     client.clear();
   }
 });
+
+it("tints the initial with a hex brand colour and ignores any other text", () => {
+  render(
+    <NextIntlClientProvider locale="en" messages={en}>
+      <BrandMark branding={{ name: "Hex", color: "#0055AA" }} />
+      <BrandMark
+        branding={{ name: "Other", color: "red;background-image:url(https://feed.example/)" }}
+      />
+    </NextIntlClientProvider>,
+  );
+  expect(getComputedStyle(screen.getByText("H")).color).toBe("rgb(0, 85, 170)");
+  expect(document.head.textContent).not.toContain("feed.example");
+});

@@ -116,6 +116,7 @@ it("uses the installed terrain manager's cached parent covering the currently re
   // underscore cache fields. This fixture places the successful parent offscreen.
   const manager = new TerrainTileManager({
     _source: source,
+    on: () => ({ unsubscribe() {} }),
     getTileByID: () => undefined,
     _outOfViewCache: { getByKey: (key: string) => (key === parentId.key ? parent : undefined) },
   });
