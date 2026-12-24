@@ -17,6 +17,7 @@ import {
   findBuildingRoofColor,
   findBuildingSourceReference,
   SKYLINE_OPACITY,
+  WALL_SHADE,
 } from "../building-style";
 import manifest from "../manifest.json";
 import { useBuildingsStore } from "../store";
@@ -168,6 +169,28 @@ describe("BuildingExtrusionLayer", () => {
     expect(visible()).toBe("none");
     act(() => useNavigationStore.setState({ status: "idle" }));
     expect(visible()).toBe("visible");
+  });
+
+  it("shades walls towards the ground only while the view has detail to spare", () => {
+    const shade = (id: string) =>
+      fake.map.getPaintProperty(id, "fill-extrusion-ambient-occlusion-wall-intensity");
+    const { rerender } = render(<BuildingExtrusionLayer />);
+    expect(shade(LAYER_ID)).toBe(WALL_SHADE);
+    expect(shade(SKYLINE)).toBe(WALL_SHADE);
+    expect(shade(CRUISE)).toBe(0);
+    reduced = true;
+    rerender(<BuildingExtrusionLayer />);
+    expect(shade(LAYER_ID)).toBe(0);
+    reduced = false;
+    rerender(<BuildingExtrusionLayer />);
+    expect(shade(LAYER_ID)).toBe(WALL_SHADE);
+    act(() => useNavigationStore.setState({ status: "navigating" }));
+    expect(shade(LAYER_ID)).toBe(0);
+    fake.state.layers.delete(LAYER_ID);
+    act(() => fake.emit("style.load"));
+    expect(shade(LAYER_ID)).toBe(0);
+    act(() => useNavigationStore.setState({ status: "idle" }));
+    expect(shade(LAYER_ID)).toBe(WALL_SHADE);
   });
 
   it("does not serialize the entire style again for unrelated style events", () => {
@@ -406,7 +429,7 @@ describe("BuildingExtrusionLayer", () => {
     });
     expect(fake.state.layers.get(SKYLINE)?.maxzoom).toBeUndefined();
     expect(fake.state.paint.get(SKYLINE)?.["fill-extrusion-opacity"]).toEqual(SKYLINE_OPACITY);
-    expect(manifest.frontend.overlay.minZoom).toBe(15.5);
+    expect(manifest.frontend.overlay.minZoom).toBe(14);
     expect(layer?.source).toBe("city");
     expect(layer?.["source-layer"]).toBe("building");
     expect(layer?.type).toBe("fill-extrusion");

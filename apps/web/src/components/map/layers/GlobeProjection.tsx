@@ -80,17 +80,22 @@ const FALLBACK_SATELLITE_ATMOSPHERE: SkySpecification["atmosphere-blend"] = [
   0,
 ];
 
+// MapLibre draws its fog after every flat layer once the camera tilts past 60°,
+// so it would wash out the far end of the route in 3D navigation. 1 turns it
+// off. MercatorHorizon draws the haze beneath the route instead.
+const NO_GROUND_FOG = 1;
+
 // Vector bases take their sky colours from the scene light; the blends stay per theme.
 const LIGHT_SKY_BLEND: SkySpecification = {
   "sky-horizon-blend": 0.5,
   "horizon-fog-blend": 0.4,
-  "fog-ground-blend": 0.1,
+  "fog-ground-blend": NO_GROUND_FOG,
 };
 
 const DARK_SKY_BLEND: SkySpecification = {
   "sky-horizon-blend": 0.6,
   "horizon-fog-blend": 0.4,
-  "fog-ground-blend": 0.1,
+  "fog-ground-blend": NO_GROUND_FOG,
 };
 
 const SATELLITE_SKY: SkySpecification = {
@@ -99,7 +104,7 @@ const SATELLITE_SKY: SkySpecification = {
   "fog-color": "#000000",
   "sky-horizon-blend": 0.7,
   "horizon-fog-blend": 0.3,
-  "fog-ground-blend": 0,
+  "fog-ground-blend": NO_GROUND_FOG,
   "atmosphere-blend": SATELLITE_ATMOSPHERE,
 };
 

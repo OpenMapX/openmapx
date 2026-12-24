@@ -15,10 +15,15 @@ import {
   findBuildingSourceReference,
   SKYLINE_FILTER,
   SKYLINE_OPACITY,
+  WALL_SHADE,
+  wallShadePaint,
 } from "../building-style";
 
 const requireFromMapLibre = createRequire(import.meta.resolve("maplibre-gl/package.json"));
-const { createExpression } = requireFromMapLibre("@maplibre/maplibre-gl-style-spec") as {
+const { createExpression, validateStyleMin } = requireFromMapLibre(
+  "@maplibre/maplibre-gl-style-spec",
+) as {
+  validateStyleMin: (style: unknown) => unknown[];
   createExpression: (
     input: unknown,
     spec: unknown,
@@ -313,6 +318,28 @@ describe("3D building contact shadow", () => {
     expect(paint?.["line-width"]).toEqual(ramp);
     expect(paint?.["line-blur"]).toEqual(ramp);
     expect(paint?.["line-color"]).toBe("#000000");
+  });
+});
+
+describe("wall shade", () => {
+  // MapLibre may rename these experimental properties, and it refuses a whole
+  // layer over one unknown property.
+  it.each([0, WALL_SHADE])("is accepted by the installed MapLibre at %d", (intensity) => {
+    expect(
+      validateStyleMin({
+        version: 8,
+        sources: { city: { type: "vector", tiles: [] } },
+        layers: [
+          {
+            id: "buildings",
+            type: "fill-extrusion",
+            source: "city",
+            "source-layer": "building",
+            paint: wallShadePaint(intensity),
+          },
+        ],
+      }),
+    ).toEqual([]);
   });
 });
 

@@ -14,14 +14,14 @@
     "three": "0.187.0"
   },
   "peerDependencies": {
-    "maplibre-gl": "^6.22.0",
+    "maplibre-gl": "^6.23.1",
     "react": ">=19"
   },
   "devDependencies": {
     "@maplibre/maplibre-gl-style-spec": "27.4.0",
     "@types/react": "^19.3.4",
     "@types/three": "0.187.0",
-    "maplibre-gl": "^6.22.0",
+    "maplibre-gl": "^6.23.1",
     "react": "19.3.1"
   }
 }

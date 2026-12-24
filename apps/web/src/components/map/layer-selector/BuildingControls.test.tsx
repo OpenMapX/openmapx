@@ -83,15 +83,15 @@ describe.each(["desktop", "mobile", "quick"] as const)("%s building controls", (
   }
 
   it.each([
-    [15.49, true],
-    [15.5, false],
+    [13.99, true],
+    [14, false],
     [16.49, false],
     [16.5, false],
   ] as const)("gates selection at the declared minimum zoom %s", (zoom, gated) => {
     useMapStore.getState().setZoom(zoom);
     const control = mount();
     expect(control.hasAttribute("disabled")).toBe(gated);
-    expect(Boolean(screen.queryByText("Zoom 15.5+"))).toBe(gated);
+    expect(Boolean(screen.queryByText("Zoom 14+"))).toBe(gated);
     const skyline = fake.state.layers.get("openmapx-3d-skyline");
     expect(skyline?.minzoom).toBe(manifest.frontend.overlay.minZoom);
     expect(fake.state.layers.get("openmapx-3d-buildings")?.minzoom).toBe(16.5);
@@ -107,7 +107,7 @@ describe.each(["desktop", "mobile", "quick"] as const)("%s building controls", (
     act(() => useMapStore.getState().setZoom(13.9));
     expect(control.hasAttribute("disabled")).toBe(false);
     expect(control.getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByText("Zoom 15.5+")).toBeTruthy();
+    expect(screen.getByText("Zoom 14+")).toBeTruthy();
     fireEvent.click(control);
     expect(useBuildingsStore.getState().layerVisible).toBe(false);
     expect(fake.map.getPitch()).toBe(45);

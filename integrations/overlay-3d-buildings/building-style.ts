@@ -120,6 +120,22 @@ export const SKYLINE_OPACITY: maplibregl.ExpressionSpecification = [
 export const CRUISE_OPACITY: maplibregl.ExpressionSpecification = ["step", ["zoom"], 1, 17, 0];
 export const CLOSE_OPACITY: maplibregl.ExpressionSpecification = ["step", ["zoom"], 0, 17, 1];
 
+/** How much of the ambient light a wall loses where it meets the ground. */
+export const WALL_SHADE = 0.45;
+
+/**
+ * Walls darken over their lowest 10 m, about three storeys, so a building
+ * reads as standing on the street. MapLibre skips the extra shading work at 0.
+ */
+export function wallShadePaint(
+  intensity: number,
+): NonNullable<maplibregl.FillExtrusionLayerSpecification["paint"]> {
+  return {
+    "fill-extrusion-ambient-occlusion-wall-intensity": intensity,
+    "fill-extrusion-ambient-occlusion-wall-radius": 10,
+  };
+}
+
 const RGBA_CHANNELS = [0, 1, 2] as const;
 
 /**
