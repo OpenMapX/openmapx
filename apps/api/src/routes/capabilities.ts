@@ -21,6 +21,9 @@ import { declareRouteAuth } from "../utils/route-auth.js";
 import { valhallaEndpoint } from "../utils/valhalla-endpoint.js";
 import { runtimeMetadataJsonSchema } from "./runtime-metadata-schemas";
 
+/** The kinds of answers a client asks for and has to explain when nothing supplies them. */
+const OFFERED_KINDS = ["geocoding", "poi-search", "routing", "transit"];
+
 /**
  * What a client needs to decide, without knowing engine ids, which routing
  * integration can serve a request and whose traffic proofs it may verify.
@@ -81,6 +84,7 @@ export const capabilitiesRoute: FastifyPluginAsync = async (fastify) => {
           integration.config.overpassChPlan === "paid-approved" &&
           !!integration.config.overpassChKey &&
           hostedSourceAllowed(hostedSource);
+        const provides = OFFERED_KINDS.filter((kind) => integration.providers.has(kind));
         services[integration.id] = {
           enabled: meta.enabled,
           healthy,
@@ -89,7 +93,7 @@ export const capabilitiesRoute: FastifyPluginAsync = async (fastify) => {
             (!providerPolicyInstalled() || !integrationBlocked(integration.id)) &&
             (healthy || !integration.manifest.healthCheck || !!account),
           domains: meta.domains,
-          ...(integration.providers.size > 0 && { provides: [...integration.providers.keys()] }),
+          ...(provides.length > 0 && { provides }),
           ...routingCapability(integration.providers.get("routing")),
         };
       }
