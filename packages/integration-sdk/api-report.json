@@ -1779,6 +1779,9 @@
             ],
             "signature": "DataSourceMeta"
           },
+          "refreshAvailability?": {
+            "signature": "(() => Promise<void>) | undefined"
+          },
           "search": {
             "signature": "(bbox: BoundingBox, filters?: Record<string, unknown> | undefined) => Promise<DataSourceSearchResult>"
           },

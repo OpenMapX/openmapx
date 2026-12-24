@@ -1,10 +1,13 @@
-# syntax=docker/dockerfile:1.20
+# syntax=docker/dockerfile:1.29
 
-FROM node:24.22.2-alpine@sha256:a34ab6d7f6f4813f4d0c5469d74685604b962fbdbf5793a7bc7b4998ecb867c8 AS base
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS base
 # Read the pnpm version directly from the repo root package.json to ensure
 # lockfile resolution stays reproducible across local and CI Docker builds.
 COPY package.json /tmp/package.json
-RUN corepack enable && \
+# Node images no longer bundle Corepack, which checks the pnpm tarball against
+# the hash in packageManager.
+RUN npm install --global corepack@0.37.0 && \
+    corepack enable && \
     corepack prepare "$(node -e "console.log(require('/tmp/package.json').packageManager)")" --activate && \
     pnpm --version
 
@@ -111,7 +114,7 @@ WORKDIR /app/apps/api
 RUN --network=none pnpm --config.verify-deps-before-run=false build
 
 # Production image
-FROM node:24.22.2-alpine@sha256:a34ab6d7f6f4813f4d0c5469d74685604b962fbdbf5793a7bc7b4998ecb867c8 AS runner
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runner
 WORKDIR /app
 
 # curl is required by the container healthcheck (generated from
@@ -130,31 +133,29 @@ WORKDIR /app
 # is the only component that holds the Docker socket. Shipping the CLI here
 # would hand a compromised API the tooling for host control the moment any
 # socket became reachable.
-# The pinned base predates Alpine's OpenSSL fix for CVE-2026-14456. git
-# 2.54.1-r0 fixes CVE-2026-105437, CVE-2026-111760 and CVE-2026-114466, and git
-# pulls in libexpat; 2.10.0-r0 fixes CVE-2026-117610 and CVE-2026-118370.
-# curl pulls in brotli-libs; 1.2.1-r0 fixes CVE-2026-111497. curl and libcurl
-# 8.23.0-r0 fix CVE-2026-92392. The base's BusyBox (busybox, busybox-binsh,
-# ssl_client) 1.37.0-r32 fixes CVE-2026-140044, 1.37.0-r33 fixes CVE-2026-38754 and 1.37.0-r35 fixes CVE-2026-124747. `apk add` alone is not enough: a release build
-# can restore this layer from the registry build cache with the packages it
-# held then. The version floors checked after the upgrade change this
-# instruction, which keeps such a layer from being reused; they also fail the
-# build on a mirror that doesn't have the fixes yet.
+# The base's BusyBox (busybox, busybox-binsh, ssl_client) 1.38.0-r13 fixes
+# CVE-2026-38754 and CVE-2026-124747. git 2.56.1-r0 pulls in libexpat, whose
+# 2.11.0-r0 fixes CVE-2026-124317, CVE-2026-128241 and CVE-2026-134703. curl
+# pulls in brotli-libs; 1.2.1-r0 fixes CVE-2026-111497. `apk add` alone is not
+# enough: a release build can restore this layer from the registry build cache
+# with the packages it held then. The version floors checked after the upgrade
+# change this instruction, which keeps such a layer from being reused; they
+# also fail the build on a mirror that doesn't have the fixes yet.
 #
 # tini runs as PID 1 and forwards signals to Node. The event-loop watchdog ends
 # a frozen API with SIGKILL from a worker thread, and the kernel ignores a
 # SIGKILL a PID namespace's init sends itself.
 RUN apk add --no-cache curl ca-certificates git tini && \
-    apk upgrade --no-cache libcrypto3 libssl3 libexpat brotli-libs curl libcurl git git-init-template \
+    apk upgrade --no-cache libexpat brotli-libs curl libcurl git git-init-template \
       busybox busybox-binsh ssl_client && \
     busybox="$(apk query --fields version busybox)" && busybox="${busybox#Version: }" && \
-    test -n "$busybox" && test "$(apk version -t "$busybox" 1.37.0-r35)" != "<" && \
+    test -n "$busybox" && test "$(apk version -t "$busybox" 1.38.0-r13)" != "<" && \
     libcurl="$(apk query --fields version libcurl)" && libcurl="${libcurl#Version: }" && \
-    test -n "$libcurl" && test "$(apk version -t "$libcurl" 8.23.0-r0)" != "<" && \
+    test -n "$libcurl" && test "$(apk version -t "$libcurl" 8.24.0-r0)" != "<" && \
     libexpat="$(apk query --fields version libexpat)" && libexpat="${libexpat#Version: }" && \
-    test -n "$libexpat" && test "$(apk version -t "$libexpat" 2.10.0-r0)" != "<" && \
+    test -n "$libexpat" && test "$(apk version -t "$libexpat" 2.11.0-r0)" != "<" && \
     git="$(apk query --fields version git)" && git="${git#Version: }" && \
-    test -n "$git" && test "$(apk version -t "$git" 2.54.1-r0)" != "<" && \
+    test -n "$git" && test "$(apk version -t "$git" 2.56.1-r0)" != "<" && \
     rm -rf /usr/local/lib/node_modules/npm && \
     rm -f /usr/local/bin/npm /usr/local/bin/npx
 

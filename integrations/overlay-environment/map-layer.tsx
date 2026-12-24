@@ -189,7 +189,7 @@ function environmentGroup(scale: ColorScale, minZoom: number): MapLayerGroup {
         order: 3,
         layout: {
           "text-field": ["get", "label"],
-          "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+          "text-font": ["Noto Sans Bold"],
           "text-size": ["interpolate", ["linear"], ["zoom"], 10, 10, 14, 13],
           "text-allow-overlap": true,
           "text-ignore-placement": true,

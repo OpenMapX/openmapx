@@ -14,7 +14,7 @@
     "bench:live-writer": "tsx scripts/bench-live-writer.ts"
   },
   "dependencies": {
-    "@fastify/rate-limit": "11.2.2",
+    "@fastify/rate-limit": "11.3.0",
     "@mapbox/glyph-pbf-composite": "0.0.3",
     "@motis-project/motis-client": "2.11.4",
     "@openmapx/cli": "workspace:*",
@@ -23,27 +23,27 @@
     "@openmapx/hardlinks": "workspace:*",
     "@openmapx/motis-feed-proxy-config": "workspace:^",
     "@openmapx/transitous-core": "workspace:^",
-    "croner": "^11.0.0",
+    "croner": "^11.1.0",
     "drizzle-orm": "^0.45.4",
     "execa": "^10.2.1",
-    "fastify": "^5.12.7",
+    "fastify": "^5.12.10",
     "h3-js": "^4.5.0",
-    "p-map": "7.1.1",
+    "p-map": "7.1.2",
     "pino": "^10.4.0",
-    "postgres": "^4.1.1",
-    "undici": "^8.12.3",
+    "postgres": "^4.3.0",
+    "undici": "^8.14.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@fastify/swagger": "9.9.3",
+    "@fastify/swagger": "9.10.0",
     "@mapbox/vector-tile": "3.0.0",
     "@openmapx/integration-framework": "workspace:^",
     "@openmapx/mobility-core": "workspace:^",
-    "@testcontainers/postgresql": "^12.2.1",
-    "@types/node": "^26.6.6",
-    "pbf": "5.1.2",
-    "tsx": "4.23.15",
+    "@testcontainers/postgresql": "^12.2.3",
+    "@types/node": "^26.6.12",
+    "pbf": "5.2.1",
+    "tsx": "4.23.16",
     "typescript": "^6.0.3",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   }
 }

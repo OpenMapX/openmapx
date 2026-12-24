@@ -34,7 +34,7 @@ type Scenario = (typeof scenarios)[number];
 const root = resolve(import.meta.dirname, "..");
 const images = {
   "16": "postgis/postgis:16-3.4",
-  "18": "ghcr.io/baosystems/postgis:18-3.6@sha256:4117c8beae9081e76a23a1577c64d05260a61fb0a3c212f37596054ef4c190d8",
+  "18": "ghcr.io/baosystems/postgis:18-3.7@sha256:33dc892c3ec28845dd63e562cdfaef69c8b1aaa99abbde08faab3eee2b768974",
 };
 export function parseArgs(args: string[], env: NodeJS.ProcessEnv) {
   if (
@@ -538,7 +538,7 @@ async function replay(
               );
               if (
                 Math.floor(Number(version.major) / 10000) !== Number(major) ||
-                !version.postgis.startsWith(major === "16" ? "3.4" : "3.6")
+                !version.postgis.startsWith(major === "16" ? "3.4" : "3.7")
               )
                 throw new Error("Disposable server version mismatch");
               phase = `PostgreSQL ${major} ${scenario} fixture`;

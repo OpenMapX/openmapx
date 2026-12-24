@@ -8,8 +8,7 @@ import { useManagedTimeout } from "@/hooks/useTimers";
 const NOTE_COMMIT_DEBOUNCE_MS = 600;
 
 type UpdateParkedInput =
-  | { id: string; note: string | null }
-  | { id: string; lat: number; lng: number; address: null };
+  { id: string; note: string | null } | { id: string; lat: number; lng: number; address: null };
 
 /**
  * Manages the debounced parking note draft: preserves in-progress edits across

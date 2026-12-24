@@ -154,10 +154,7 @@ export type GroundProgressSnapshot = z.infer<typeof groundProgressSnapshotSchema
 export type TransitFullSnapshot = z.infer<typeof transitFullSnapshotSchema>;
 export type TransitProgressSnapshot = z.infer<typeof transitProgressSnapshotSchema>;
 export type NativeSnapshot =
-  | GroundFullSnapshot
-  | GroundProgressSnapshot
-  | TransitFullSnapshot
-  | TransitProgressSnapshot;
+  GroundFullSnapshot | GroundProgressSnapshot | TransitFullSnapshot | TransitProgressSnapshot;
 
 const IDENTITY_FIELDS = new Set([
   "version",

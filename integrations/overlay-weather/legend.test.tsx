@@ -8,7 +8,7 @@ import { useWeatherStore } from "./store";
 
 vi.mock("next-intl", () => ({
   useLocale: () => "en",
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
 }));
 vi.mock("@/integration-api/components/WeatherIcon", () => ({ WeatherIcon: () => null }));
 

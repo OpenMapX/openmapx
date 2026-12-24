@@ -56,7 +56,7 @@ function hasColorReliefAlpha(dem: Dem, expression: unknown): boolean {
 }
 
 /**
- * Host-only MapLibre 6.13 adapter. Hillshade samples a prepared FBO; color
+ * Host-only MapLibre 6.22 adapter. Hillshade samples a prepared FBO; color
  * relief samples a prepared DEM texture; terrain samples source DEMs covering
  * its current renderable mesh, including loaded parents in the out-of-view cache.
  * Source maxzoom is an acquisition limit, not a layer disappearance rule.

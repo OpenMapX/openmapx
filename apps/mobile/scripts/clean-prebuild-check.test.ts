@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AndroidManifestLike } from "../plugins/nativeConfigTransforms";
+import { buildDataExtractionRulesXml } from "../plugins/nativeConfigTransforms";
 import type { GeneratedNativeSurface } from "./generatedNativeChecks";
 import { hashNormalizedSurface, normalizeGeneratedNativeSurface } from "./normalizeGeneratedNative";
 
@@ -23,6 +24,7 @@ function androidManifest(): AndroidManifestLike {
             "android:name": ".MainApplication",
             "android:usesCleartextTraffic": "false",
             "android:allowBackup": "false",
+            "android:dataExtractionRules": "@xml/data_extraction_rules",
             "android:networkSecurityConfig": "@xml/network_security_config",
             "android:theme": "@style/AppTheme",
           },
@@ -55,8 +57,9 @@ function surface(): GeneratedNativeSurface {
     podfileProperties: { "ios.deploymentTarget": "16.4" },
     androidManifest: androidManifest(),
     networkSecurityConfig: '<base-config cleartextTrafficPermitted="false">',
+    dataExtractionRules: buildDataExtractionRulesXml(),
     gradleProperties:
-      "android.minSdkVersion=24\nandroid.compileSdkVersion=36\nandroid.targetSdkVersion=36",
+      "android.minSdkVersion=24\nandroid.compileSdkVersion=37\nandroid.targetSdkVersion=36",
     locationServiceForegroundType: "location",
   };
 }
@@ -231,6 +234,15 @@ describe("normalizeGeneratedNativeSurface sensitivity", () => {
       (value: GeneratedNativeSurface) => {
         const application = value.androidManifest.manifest.application?.[0];
         if (application) application.$["android:allowBackup"] = "true";
+      },
+    ],
+    [
+      "app storage being included in a device transfer",
+      (value: GeneratedNativeSurface) => {
+        value.dataExtractionRules = value.dataExtractionRules.replace(
+          '<exclude domain="database" path="." />',
+          "",
+        );
       },
     ],
     [

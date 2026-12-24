@@ -1,9 +1,9 @@
 "use client";
 
-import { useColorScheme } from "@mui/material/styles";
 import type { MapGeoJSONFeature, MapMovementEvent, MapSourceDataEvent } from "maplibre-gl";
 import { useLocale } from "next-intl";
 import { useMemo, useState } from "react";
+import { useDarkMap } from "@/integration-api/map/labelPaint";
 import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -46,8 +46,7 @@ function isStop(poiClass: unknown, subclass: unknown) {
 export function TransitStopLabels() {
   const mapContext = useMap();
   const locale = useLocale();
-  const { mode, systemMode } = useColorScheme();
-  const dark = (mode === "system" ? systemMode : mode) === "dark";
+  const dark = useDarkMap();
   const [features, setFeatures] = useState<StopLabelFeature[]>([]);
 
   useMapStyleEffect(

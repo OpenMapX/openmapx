@@ -6,15 +6,17 @@ import { useTheme } from "@mui/material/styles";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import { compassPoint, parseAttributionHtml, weatherCodeToInfo } from "@openmapx/core";
+import { compassPoint, parseAttributionHtml } from "@openmapx/core";
 import { CHIP_ROW_END } from "@/components/search/floatingChipSx";
 import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
+import { useWeatherCondition } from "@/integration-api/components/useWeatherCondition";
 import { WeatherIcon } from "@/integration-api/components/WeatherIcon";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { SEARCH_BAR_INSET, topInset } from "@/lib/layout";
 import { useMapCenterWeather } from "./useMapCenterWeather";
 
 export function WeatherWidget() {
+  const condition = useWeatherCondition();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   // Disabled on mobile, so nothing is fetched there.
@@ -32,7 +34,6 @@ export function WeatherWidget() {
     .join(" · ");
 
   const { current } = data;
-  const info = weatherCodeToInfo(current.weatherCode, current.isDay);
   const readings: string[] = [];
   if (current.humidity != null) readings.push(`H:${current.humidity}%`);
   if (current.windSpeed != null) {
@@ -90,7 +91,7 @@ export function WeatherWidget() {
                 minWidth: 0,
               }}
             >
-              {info.description}
+              {condition(current.weatherCode)}
             </Typography>
             <Typography
               sx={{

@@ -1,6 +1,7 @@
 {
   "name": "Car Sharing",
   "description": "Car sharing station locations and vehicle availability",
+  "searchCategory": "Car Sharing",
   "section": {
     "transit": "Public Transit",
     "vehicleDetails": "Vehicle Details",

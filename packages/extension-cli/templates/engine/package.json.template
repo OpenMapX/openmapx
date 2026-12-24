@@ -16,8 +16,8 @@
   "devDependencies": {
     "@openmapx/extension-cli": "__CLI_VERSION__",
     "@openmapx/integration-sdk": "__SDK_RANGE__",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "typescript": "^6.0.3",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   }
 }

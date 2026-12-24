@@ -36,6 +36,7 @@ The service rating (1–8) describes declared access. Read the factors even for 
 
 - Check all host ports, including IPv6 addresses. Treat host networking, privileged execution, host directories, devices, GPUs, extra Linux capabilities and logging drivers as sensitive. Host networking can also make a service appear to come from a trusted proxy.
 - Review database roles, schemas and network peers. Services with `reachable-by-platform` share a network with the API, data-manager and other granted services. A `platform-service` grant can put several extensions on the same network. Require authentication between them.
+- Review each `platform-data` grant. It gives the service a read-only copy of data your instance prepared, such as the OpenStreetMap extract or timetables. Confirm that the licenses of private feeds permit this use.
 - Check requested memory and available network addresses. Community containers drop Linux capabilities by default, require a memory limit and have a 512-process/thread limit. These limits cannot guarantee the host has enough capacity. See [grants and networks](../developer/service-manifest.md#grants-and-networks).
 
 ### What happens on install

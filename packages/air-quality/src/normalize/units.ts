@@ -1,10 +1,7 @@
 import type { AirQualityUnit, PollutantSample } from "../types";
 
 export type InvalidSampleReason =
-  | "non_finite"
-  | "negative"
-  | "invalid_interval"
-  | "unsupported_unit";
+  "non_finite" | "negative" | "invalid_interval" | "unsupported_unit";
 
 export interface NormalizedPollutantSample extends PollutantSample {
   originalValue: number;

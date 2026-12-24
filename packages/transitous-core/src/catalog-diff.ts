@@ -9,12 +9,7 @@ import {
 } from "./gbfs-catalog";
 
 export type CatalogChangeField =
-  | "endpoint"
-  | "origin"
-  | "license"
-  | "attribution"
-  | "eligibility"
-  | "metadata";
+  "endpoint" | "origin" | "license" | "attribution" | "eligibility" | "metadata";
 export interface CatalogSourceChange {
   id: string;
   region: string;

@@ -98,6 +98,8 @@ interface UpdateUserOptions {
   setClause: string;
   /** Verb shown in the not-found / multiple-matches error/warning text. */
   actionVerb: string;
+  /** Sign the user out everywhere, including accounts they are impersonating. */
+  endSessions?: boolean;
   rootDir?: string;
 }
 
@@ -117,7 +119,10 @@ async function updateUserByEmail(opts: UpdateUserOptions): Promise<string[]> {
   // protocol-level command tag (`UPDATE <n>`) on stdout, even under `-A -t`,
   // so the naive split-by-newline used to falsely report N+1 matches. The
   // CTE turns the final result into a SELECT, which `-t` does strip cleanly.
-  const sql = `WITH updated AS (UPDATE "user" SET ${opts.setClause} WHERE email = ${quoteSqlLiteral(opts.email)} RETURNING id) SELECT id FROM updated;`;
+  const endSessions = opts.endSessions
+    ? ", ended AS (DELETE FROM session WHERE user_id IN (SELECT id FROM updated) OR impersonated_by IN (SELECT id FROM updated))"
+    : "";
+  const sql = `WITH updated AS (UPDATE "user" SET ${opts.setClause} WHERE email = ${quoteSqlLiteral(opts.email)} RETURNING id)${endSessions} SELECT id FROM updated;`;
   const stdout = await execPsql(target, sql, opts.rootDir);
   const ids = stdout
     .split("\n")
@@ -164,6 +169,7 @@ export async function demoteUserFromAdmin(email: string, rootDir?: string): Prom
     email,
     setClause: "role = 'user'",
     actionVerb: "demoted",
+    endSessions: true,
     rootDir,
   });
 }
@@ -239,7 +245,7 @@ export function registerUsersCommands(program: Command): void {
 
   users
     .command("demote <email>")
-    .description("Remove admin role from a user (sets role back to user)")
+    .description("Remove admin role from a user (sets role back to user) and sign them out")
     .action(async (email: string) => {
       try {
         await demoteUserFromAdmin(email);

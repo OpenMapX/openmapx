@@ -33,8 +33,7 @@ export interface ProcessorMutation {
 }
 
 export type ProcessorPreparation =
-  | { ok: true; session: MobileNavigationSession }
-  | { ok: false; code: string };
+  { ok: true; session: MobileNavigationSession } | { ok: false; code: string };
 
 export interface NavigationProcessor<K extends "ground" | "transit"> {
   readonly kind: K;

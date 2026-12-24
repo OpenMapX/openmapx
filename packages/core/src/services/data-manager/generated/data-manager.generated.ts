@@ -573,6 +573,52 @@ import {
   startDataExecutionRequest,
   syncTransitRequest,
 } from "./operation-bindings.generated";
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<string, string | number | boolean | bigint | readonly string[] | undefined>
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(
+              source,
+            );
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
+
+const jsonRequestOptions = <Method extends string>(
+  method: Method,
+  body: unknown,
+  headers: globalThis.Parameters<typeof getHeaders>[number],
+) => ({
+  method,
+  headers: getHeaders({ "Content-Type": "application/json" }, headers),
+  body: JSON.stringify(body),
+});
+
 export type startDataExecutionResponse202 = {
   data: StartDataExecution202;
   status: 202;
@@ -647,8 +693,7 @@ export type startDataExecutionResponseError = (
 };
 
 export type startDataExecutionResponse =
-  | startDataExecutionResponseSuccess
-  | startDataExecutionResponseError;
+  startDataExecutionResponseSuccess | startDataExecutionResponseError;
 
 export const getStartDataExecutionUrl = () => {
   return `/executions`;
@@ -658,30 +703,9 @@ export const startDataExecution = async (
   startDataExecutionBody: StartDataExecutionBody,
   options?: Parameters<typeof startDataExecutionRequest>[1],
 ): Promise<startDataExecutionResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return startDataExecutionRequest<startDataExecutionResponse>(getStartDataExecutionUrl(), {
     ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(startDataExecutionBody),
+    ...jsonRequestOptions("POST", startDataExecutionBody, options?.headers),
   });
 };
 
@@ -767,30 +791,9 @@ export const link = async (
   linkBody: LinkBody,
   options?: Parameters<typeof linkRequest>[1],
 ): Promise<linkResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return linkRequest<linkResponse>(getLinkUrl(), {
     ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(linkBody),
+    ...jsonRequestOptions("POST", linkBody, options?.headers),
   });
 };
 
@@ -863,8 +866,7 @@ export type inspectDataConfigurationFenceResponseError = (
 };
 
 export type inspectDataConfigurationFenceResponse =
-  | inspectDataConfigurationFenceResponseSuccess
-  | inspectDataConfigurationFenceResponseError;
+  inspectDataConfigurationFenceResponseSuccess | inspectDataConfigurationFenceResponseError;
 
 export const getInspectDataConfigurationFenceUrl = (
   maintenanceId: string,
@@ -974,8 +976,7 @@ export type settleDataConfigurationFenceResponseError = (
 };
 
 export type settleDataConfigurationFenceResponse =
-  | settleDataConfigurationFenceResponseSuccess
-  | settleDataConfigurationFenceResponseError;
+  settleDataConfigurationFenceResponseSuccess | settleDataConfigurationFenceResponseError;
 
 export const getSettleDataConfigurationFenceUrl = (maintenanceId: string) => {
   return `/executions/configuration-maintenance/${encodeURIComponent(String(maintenanceId))}/settle`;
@@ -986,32 +987,11 @@ export const settleDataConfigurationFence = async (
   settleDataConfigurationFenceBody: SettleDataConfigurationFenceBody,
   options?: Parameters<typeof settleDataConfigurationFenceRequest>[1],
 ): Promise<settleDataConfigurationFenceResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return settleDataConfigurationFenceRequest<settleDataConfigurationFenceResponse>(
     getSettleDataConfigurationFenceUrl(maintenanceId),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(settleDataConfigurationFenceBody),
+      ...jsonRequestOptions("POST", settleDataConfigurationFenceBody, options?.headers),
     },
   );
 };
@@ -1090,8 +1070,7 @@ export type lookupDataExecutionResponseError = (
 };
 
 export type lookupDataExecutionResponse =
-  | lookupDataExecutionResponseSuccess
-  | lookupDataExecutionResponseError;
+  lookupDataExecutionResponseSuccess | lookupDataExecutionResponseError;
 
 export const getLookupDataExecutionUrl = (operationKey: string) => {
   return `/executions/by-key/${encodeURIComponent(String(operationKey))}`;
@@ -1184,8 +1163,7 @@ export type getDataExecutionResponseError = (
 };
 
 export type getDataExecutionResponse =
-  | getDataExecutionResponseSuccess
-  | getDataExecutionResponseError;
+  getDataExecutionResponseSuccess | getDataExecutionResponseError;
 
 export const getGetDataExecutionUrl = (id: string) => {
   return `/executions/${encodeURIComponent(String(id))}`;
@@ -1275,8 +1253,7 @@ export type cancelDataExecutionResponseError = (
 };
 
 export type cancelDataExecutionResponse =
-  | cancelDataExecutionResponseSuccess
-  | cancelDataExecutionResponseError;
+  cancelDataExecutionResponseSuccess | cancelDataExecutionResponseError;
 
 export const getCancelDataExecutionUrl = (id: string) => {
   return `/executions/${encodeURIComponent(String(id))}/cancel`;
@@ -1287,30 +1264,9 @@ export const cancelDataExecution = async (
   cancelDataExecutionBody: CancelDataExecutionBody,
   options?: Parameters<typeof cancelDataExecutionRequest>[1],
 ): Promise<cancelDataExecutionResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return cancelDataExecutionRequest<cancelDataExecutionResponse>(getCancelDataExecutionUrl(id), {
     ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(cancelDataExecutionBody),
+    ...jsonRequestOptions("POST", cancelDataExecutionBody, options?.headers),
   });
 };
 
@@ -1370,8 +1326,7 @@ export type getAmbientPlacesStatusResponseError = (
 };
 
 export type getAmbientPlacesStatusResponse =
-  | getAmbientPlacesStatusResponseSuccess
-  | getAmbientPlacesStatusResponseError;
+  getAmbientPlacesStatusResponseSuccess | getAmbientPlacesStatusResponseError;
 
 export const getGetAmbientPlacesStatusUrl = () => {
   return `/ambient-places/status`;
@@ -1457,8 +1412,7 @@ export type buildAmbientPlacesResponseError = (
 };
 
 export type buildAmbientPlacesResponse =
-  | buildAmbientPlacesResponseSuccess
-  | buildAmbientPlacesResponseError;
+  buildAmbientPlacesResponseSuccess | buildAmbientPlacesResponseError;
 
 export const getBuildAmbientPlacesUrl = () => {
   return `/ambient-places/build`;
@@ -1468,30 +1422,9 @@ export const buildAmbientPlaces = async (
   buildAmbientPlacesBody: BuildAmbientPlacesBody,
   options?: Parameters<typeof buildAmbientPlacesRequest>[1],
 ): Promise<buildAmbientPlacesResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return buildAmbientPlacesRequest<buildAmbientPlacesResponse>(getBuildAmbientPlacesUrl(), {
     ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(buildAmbientPlacesBody),
+    ...jsonRequestOptions("POST", buildAmbientPlacesBody, options?.headers),
   });
 };
 
@@ -1563,8 +1496,7 @@ export type resumeAmbientPlacesResponseError = (
 };
 
 export type resumeAmbientPlacesResponse =
-  | resumeAmbientPlacesResponseSuccess
-  | resumeAmbientPlacesResponseError;
+  resumeAmbientPlacesResponseSuccess | resumeAmbientPlacesResponseError;
 
 export const getResumeAmbientPlacesUrl = () => {
   return `/ambient-places/resume`;
@@ -1574,30 +1506,9 @@ export const resumeAmbientPlaces = async (
   resumeAmbientPlacesBody: ResumeAmbientPlacesBody,
   options?: Parameters<typeof resumeAmbientPlacesRequest>[1],
 ): Promise<resumeAmbientPlacesResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return resumeAmbientPlacesRequest<resumeAmbientPlacesResponse>(getResumeAmbientPlacesUrl(), {
     ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(resumeAmbientPlacesBody),
+    ...jsonRequestOptions("POST", resumeAmbientPlacesBody, options?.headers),
   });
 };
 
@@ -1669,8 +1580,7 @@ export type discardAmbientPlacesResponseError = (
 };
 
 export type discardAmbientPlacesResponse =
-  | discardAmbientPlacesResponseSuccess
-  | discardAmbientPlacesResponseError;
+  discardAmbientPlacesResponseSuccess | discardAmbientPlacesResponseError;
 
 export const getDiscardAmbientPlacesUrl = () => {
   return `/ambient-places/discard`;
@@ -1680,30 +1590,9 @@ export const discardAmbientPlaces = async (
   discardAmbientPlacesBody: DiscardAmbientPlacesBody,
   options?: Parameters<typeof discardAmbientPlacesRequest>[1],
 ): Promise<discardAmbientPlacesResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return discardAmbientPlacesRequest<discardAmbientPlacesResponse>(getDiscardAmbientPlacesUrl(), {
     ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(discardAmbientPlacesBody),
+    ...jsonRequestOptions("POST", discardAmbientPlacesBody, options?.headers),
   });
 };
 
@@ -1775,8 +1664,7 @@ export type setAmbientPlacesEnabledResponseError = (
 };
 
 export type setAmbientPlacesEnabledResponse =
-  | setAmbientPlacesEnabledResponseSuccess
-  | setAmbientPlacesEnabledResponseError;
+  setAmbientPlacesEnabledResponseSuccess | setAmbientPlacesEnabledResponseError;
 
 export const getSetAmbientPlacesEnabledUrl = () => {
   return `/ambient-places/enabled`;
@@ -1786,32 +1674,11 @@ export const setAmbientPlacesEnabled = async (
   setAmbientPlacesEnabledBody: SetAmbientPlacesEnabledBody,
   options?: Parameters<typeof setAmbientPlacesEnabledRequest>[1],
 ): Promise<setAmbientPlacesEnabledResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return setAmbientPlacesEnabledRequest<setAmbientPlacesEnabledResponse>(
     getSetAmbientPlacesEnabledUrl(),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(setAmbientPlacesEnabledBody),
+      ...jsonRequestOptions("POST", setAmbientPlacesEnabledBody, options?.headers),
     },
   );
 };
@@ -1884,8 +1751,7 @@ export type rollbackAmbientPlacesResponseError = (
 };
 
 export type rollbackAmbientPlacesResponse =
-  | rollbackAmbientPlacesResponseSuccess
-  | rollbackAmbientPlacesResponseError;
+  rollbackAmbientPlacesResponseSuccess | rollbackAmbientPlacesResponseError;
 
 export const getRollbackAmbientPlacesUrl = () => {
   return `/ambient-places/rollback`;
@@ -1971,8 +1837,7 @@ export type getCoverageEvidenceResponseError = (
 };
 
 export type getCoverageEvidenceResponse =
-  | getCoverageEvidenceResponseSuccess
-  | getCoverageEvidenceResponseError;
+  getCoverageEvidenceResponseSuccess | getCoverageEvidenceResponseError;
 
 export const getGetCoverageEvidenceUrl = (params?: GetCoverageEvidenceParams) => {
   const normalizedParams = new URLSearchParams();
@@ -2059,8 +1924,7 @@ export type getOfflinePackageCapabilityResponseError = (
 };
 
 export type getOfflinePackageCapabilityResponse =
-  | getOfflinePackageCapabilityResponseSuccess
-  | getOfflinePackageCapabilityResponseError;
+  getOfflinePackageCapabilityResponseSuccess | getOfflinePackageCapabilityResponseError;
 
 export const getGetOfflinePackageCapabilityUrl = () => {
   return `/offline/packages/capability`;
@@ -2160,8 +2024,7 @@ export type prepareOfflinePackageResponseError = (
 };
 
 export type prepareOfflinePackageResponse =
-  | prepareOfflinePackageResponseSuccess
-  | prepareOfflinePackageResponseError;
+  prepareOfflinePackageResponseSuccess | prepareOfflinePackageResponseError;
 
 export const getPrepareOfflinePackageUrl = () => {
   return `/offline/packages/prepare`;
@@ -2172,31 +2035,12 @@ export const prepareOfflinePackage = async (
   headers: PrepareOfflinePackageHeaders,
   options?: Parameters<typeof prepareOfflinePackageRequest>[1],
 ): Promise<prepareOfflinePackageResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return prepareOfflinePackageRequest<prepareOfflinePackageResponse>(
     getPrepareOfflinePackageUrl(),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(prepareOfflinePackageBody),
     },
   );
@@ -2276,8 +2120,7 @@ export type getOfflinePackageJobResponseError = (
 };
 
 export type getOfflinePackageJobResponse =
-  | getOfflinePackageJobResponseSuccess
-  | getOfflinePackageJobResponseError;
+  getOfflinePackageJobResponseSuccess | getOfflinePackageJobResponseError;
 
 export const getGetOfflinePackageJobUrl = (jobId: string) => {
   return `/offline/packages/jobs/${encodeURIComponent(String(jobId))}`;
@@ -2288,31 +2131,12 @@ export const getOfflinePackageJob = async (
   headers: GetOfflinePackageJobHeaders,
   options?: Parameters<typeof getOfflinePackageJobRequest>[1],
 ): Promise<getOfflinePackageJobResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return getOfflinePackageJobRequest<getOfflinePackageJobResponse>(
     getGetOfflinePackageJobUrl(jobId),
     {
       ...options,
       method: "GET",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -2391,8 +2215,7 @@ export type getOfflinePackageManifestResponseError = (
 };
 
 export type getOfflinePackageManifestResponse =
-  | getOfflinePackageManifestResponseSuccess
-  | getOfflinePackageManifestResponseError;
+  getOfflinePackageManifestResponseSuccess | getOfflinePackageManifestResponseError;
 
 export const getGetOfflinePackageManifestUrl = (packageId: string) => {
   return `/offline/packages/${encodeURIComponent(String(packageId))}/manifest`;
@@ -2485,8 +2308,7 @@ export type getOfflineGlyphCatalogResponseError = (
 };
 
 export type getOfflineGlyphCatalogResponse =
-  | getOfflineGlyphCatalogResponseSuccess
-  | getOfflineGlyphCatalogResponseError;
+  getOfflineGlyphCatalogResponseSuccess | getOfflineGlyphCatalogResponseError;
 
 export const getGetOfflineGlyphCatalogUrl = (version: string) => {
   return `/offline/packages/glyphs/${encodeURIComponent(String(version))}/catalog.json`;
@@ -2555,8 +2377,7 @@ export type headOfflineGlyphResponseError = (
 };
 
 export type headOfflineGlyphResponse =
-  | headOfflineGlyphResponseSuccess
-  | headOfflineGlyphResponseError;
+  headOfflineGlyphResponseSuccess | headOfflineGlyphResponseError;
 
 export const getHeadOfflineGlyphUrl = (version: string, fontstack: string, range: string) => {
   return `/offline/packages/glyphs/${encodeURIComponent(String(version))}/${encodeURIComponent(String(fontstack))}/${encodeURIComponent(String(range))}.pbf`;
@@ -2735,8 +2556,7 @@ export type headOfflinePackageArchiveResponseError = (
 };
 
 export type headOfflinePackageArchiveResponse =
-  | headOfflinePackageArchiveResponseSuccess
-  | headOfflinePackageArchiveResponseError;
+  headOfflinePackageArchiveResponseSuccess | headOfflinePackageArchiveResponseError;
 
 export const getHeadOfflinePackageArchiveUrl = (packageId: string) => {
   return `/offline/packages/${encodeURIComponent(String(packageId))}/archive`;
@@ -2747,31 +2567,12 @@ export const headOfflinePackageArchive = async (
   headers?: HeadOfflinePackageArchiveHeaders,
   options?: Parameters<typeof headOfflinePackageArchiveRequest>[1],
 ): Promise<headOfflinePackageArchiveResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return headOfflinePackageArchiveRequest<headOfflinePackageArchiveResponse>(
     getHeadOfflinePackageArchiveUrl(packageId),
     {
       ...options,
       method: "HEAD",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -2864,8 +2665,7 @@ export type getOfflinePackageArchiveResponseError = (
 };
 
 export type getOfflinePackageArchiveResponse =
-  | getOfflinePackageArchiveResponseSuccess
-  | getOfflinePackageArchiveResponseError;
+  getOfflinePackageArchiveResponseSuccess | getOfflinePackageArchiveResponseError;
 
 export const getGetOfflinePackageArchiveUrl = (packageId: string) => {
   return `/offline/packages/${encodeURIComponent(String(packageId))}/archive`;
@@ -2876,31 +2676,12 @@ export const getOfflinePackageArchive = async (
   headers?: GetOfflinePackageArchiveHeaders,
   options?: Parameters<typeof getOfflinePackageArchiveRequest>[1],
 ): Promise<getOfflinePackageArchiveResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return getOfflinePackageArchiveRequest<getOfflinePackageArchiveResponse>(
     getGetOfflinePackageArchiveUrl(packageId),
     {
       ...options,
       method: "GET",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -3010,8 +2791,7 @@ export type getTransitOperatorFeedResponseError = (
 };
 
 export type getTransitOperatorFeedResponse =
-  | getTransitOperatorFeedResponseSuccess
-  | getTransitOperatorFeedResponseError;
+  getTransitOperatorFeedResponseSuccess | getTransitOperatorFeedResponseError;
 
 export const getGetTransitOperatorFeedUrl = (handle: string) => {
   return `/internal/transit/operator-feed/${encodeURIComponent(String(handle))}`;
@@ -3132,8 +2912,7 @@ export type inspectDataInventoryResponseError = (
 };
 
 export type inspectDataInventoryResponse =
-  | inspectDataInventoryResponseSuccess
-  | inspectDataInventoryResponseError;
+  inspectDataInventoryResponseSuccess | inspectDataInventoryResponseError;
 
 export const getInspectDataInventoryUrl = (params?: InspectDataInventoryParams) => {
   const normalizedParams = new URLSearchParams();
@@ -3220,8 +2999,7 @@ export type getDataUpdateFactsResponseError = (
 };
 
 export type getDataUpdateFactsResponse =
-  | getDataUpdateFactsResponseSuccess
-  | getDataUpdateFactsResponseError;
+  getDataUpdateFactsResponseSuccess | getDataUpdateFactsResponseError;
 
 export const getGetDataUpdateFactsUrl = () => {
   return `/datasets/update-facts`;
@@ -3292,8 +3070,7 @@ export type getDataOperationDefaultsResponseError = (
 };
 
 export type getDataOperationDefaultsResponse =
-  | getDataOperationDefaultsResponseSuccess
-  | getDataOperationDefaultsResponseError;
+  getDataOperationDefaultsResponseSuccess | getDataOperationDefaultsResponseError;
 
 export const getGetDataOperationDefaultsUrl = () => {
   return `/datasets/defaults`;
@@ -3437,8 +3214,7 @@ export type getTransitProfileResponseError = (
 };
 
 export type getTransitProfileResponse =
-  | getTransitProfileResponseSuccess
-  | getTransitProfileResponseError;
+  getTransitProfileResponseSuccess | getTransitProfileResponseError;
 
 export const getGetTransitProfileUrl = () => {
   return `/transit/profile`;
@@ -3521,8 +3297,7 @@ export type getTransitSourcesResponseError = (
 };
 
 export type getTransitSourcesResponse =
-  | getTransitSourcesResponseSuccess
-  | getTransitSourcesResponseError;
+  getTransitSourcesResponseSuccess | getTransitSourcesResponseError;
 
 export const getGetTransitSourcesUrl = (params?: GetTransitSourcesParams) => {
   const normalizedParams = new URLSearchParams();
@@ -3624,8 +3399,7 @@ export type addTransitSourceResponseError = (
 };
 
 export type addTransitSourceResponse =
-  | addTransitSourceResponseSuccess
-  | addTransitSourceResponseError;
+  addTransitSourceResponseSuccess | addTransitSourceResponseError;
 
 export const getAddTransitSourceUrl = () => {
   return `/transit/sources`;
@@ -3635,30 +3409,9 @@ export const addTransitSource = async (
   addTransitSourceBody: AddTransitSourceBody,
   options?: Parameters<typeof addTransitSourceRequest>[1],
 ): Promise<addTransitSourceResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return addTransitSourceRequest<addTransitSourceResponse>(getAddTransitSourceUrl(), {
     ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(addTransitSourceBody),
+    ...jsonRequestOptions("POST", addTransitSourceBody, options?.headers),
   });
 };
 
@@ -3730,8 +3483,7 @@ export type getTransitCatalogResponseError = (
 };
 
 export type getTransitCatalogResponse =
-  | getTransitCatalogResponseSuccess
-  | getTransitCatalogResponseError;
+  getTransitCatalogResponseSuccess | getTransitCatalogResponseError;
 
 export const getGetTransitCatalogUrl = () => {
   return `/transit/catalog`;
@@ -3820,8 +3572,7 @@ export type removeTransitSourceResponseError = (
 };
 
 export type removeTransitSourceResponse =
-  | removeTransitSourceResponseSuccess
-  | removeTransitSourceResponseError;
+  removeTransitSourceResponseSuccess | removeTransitSourceResponseError;
 
 export const getRemoveTransitSourceUrl = (sourceId: string) => {
   return `/transit/sources/${encodeURIComponent(String(sourceId))}`;
@@ -3832,32 +3583,11 @@ export const removeTransitSource = async (
   removeTransitSourceBody: RemoveTransitSourceBody,
   options?: Parameters<typeof removeTransitSourceRequest>[1],
 ): Promise<removeTransitSourceResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return removeTransitSourceRequest<removeTransitSourceResponse>(
     getRemoveTransitSourceUrl(sourceId),
     {
       ...options,
-      method: "DELETE",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(removeTransitSourceBody),
+      ...jsonRequestOptions("DELETE", removeTransitSourceBody, options?.headers),
     },
   );
 };
@@ -3936,8 +3666,7 @@ export type enableTransitSourceResponseError = (
 };
 
 export type enableTransitSourceResponse =
-  | enableTransitSourceResponseSuccess
-  | enableTransitSourceResponseError;
+  enableTransitSourceResponseSuccess | enableTransitSourceResponseError;
 
 export const getEnableTransitSourceUrl = (sourceId: string) => {
   return `/transit/sources/${encodeURIComponent(String(sourceId))}/enable`;
@@ -3948,32 +3677,11 @@ export const enableTransitSource = async (
   enableTransitSourceBody: EnableTransitSourceBody,
   options?: Parameters<typeof enableTransitSourceRequest>[1],
 ): Promise<enableTransitSourceResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return enableTransitSourceRequest<enableTransitSourceResponse>(
     getEnableTransitSourceUrl(sourceId),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(enableTransitSourceBody),
+      ...jsonRequestOptions("POST", enableTransitSourceBody, options?.headers),
     },
   );
 };
@@ -4052,8 +3760,7 @@ export type disableTransitSourceResponseError = (
 };
 
 export type disableTransitSourceResponse =
-  | disableTransitSourceResponseSuccess
-  | disableTransitSourceResponseError;
+  disableTransitSourceResponseSuccess | disableTransitSourceResponseError;
 
 export const getDisableTransitSourceUrl = (sourceId: string) => {
   return `/transit/sources/${encodeURIComponent(String(sourceId))}/disable`;
@@ -4064,32 +3771,11 @@ export const disableTransitSource = async (
   disableTransitSourceBody: DisableTransitSourceBody,
   options?: Parameters<typeof disableTransitSourceRequest>[1],
 ): Promise<disableTransitSourceResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return disableTransitSourceRequest<disableTransitSourceResponse>(
     getDisableTransitSourceUrl(sourceId),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(disableTransitSourceBody),
+      ...jsonRequestOptions("POST", disableTransitSourceBody, options?.headers),
     },
   );
 };
@@ -4168,8 +3854,7 @@ export type preflightTransitResponseError = (
 };
 
 export type preflightTransitResponse =
-  | preflightTransitResponseSuccess
-  | preflightTransitResponseError;
+  preflightTransitResponseSuccess | preflightTransitResponseError;
 
 export const getPreflightTransitUrl = () => {
   return `/transit/preflight`;
@@ -4179,30 +3864,9 @@ export const preflightTransit = async (
   preflightTransitBody: PreflightTransitBody,
   options?: Parameters<typeof preflightTransitRequest>[1],
 ): Promise<preflightTransitResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return preflightTransitRequest<preflightTransitResponse>(getPreflightTransitUrl(), {
     ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(preflightTransitBody),
+    ...jsonRequestOptions("POST", preflightTransitBody, options?.headers),
   });
 };
 
@@ -4362,8 +4026,7 @@ export type bakePredictedTrafficResponseError = (
 };
 
 export type bakePredictedTrafficResponse =
-  | bakePredictedTrafficResponseSuccess
-  | bakePredictedTrafficResponseError;
+  bakePredictedTrafficResponseSuccess | bakePredictedTrafficResponseError;
 
 export const getBakePredictedTrafficUrl = () => {
   return `/traffic/predicted/bake`;
@@ -4440,8 +4103,7 @@ export type getAppliedTrafficConditionsResponseError = (
 };
 
 export type getAppliedTrafficConditionsResponse =
-  | getAppliedTrafficConditionsResponseSuccess
-  | getAppliedTrafficConditionsResponseError;
+  getAppliedTrafficConditionsResponseSuccess | getAppliedTrafficConditionsResponseError;
 
 export const getGetAppliedTrafficConditionsUrl = () => {
   return `/traffic/conditions/applied`;
@@ -4527,8 +4189,7 @@ export type getPlannedTrafficClosuresResponseError = (
 };
 
 export type getPlannedTrafficClosuresResponse =
-  | getPlannedTrafficClosuresResponseSuccess
-  | getPlannedTrafficClosuresResponseError;
+  getPlannedTrafficClosuresResponseSuccess | getPlannedTrafficClosuresResponseError;
 
 export const getGetPlannedTrafficClosuresUrl = (params: GetPlannedTrafficClosuresParams) => {
   const normalizedParams = new URLSearchParams();
@@ -4621,8 +4282,7 @@ export type getSearchIndexStatusResponseError = (
 };
 
 export type getSearchIndexStatusResponse =
-  | getSearchIndexStatusResponseSuccess
-  | getSearchIndexStatusResponseError;
+  getSearchIndexStatusResponseSuccess | getSearchIndexStatusResponseError;
 
 export const getGetSearchIndexStatusUrl = () => {
   return `/search-index/status`;
@@ -4699,8 +4359,7 @@ export type getNotablePlacesStatusResponseError = (
 };
 
 export type getNotablePlacesStatusResponse =
-  | getNotablePlacesStatusResponseSuccess
-  | getNotablePlacesStatusResponseError;
+  getNotablePlacesStatusResponseSuccess | getNotablePlacesStatusResponseError;
 
 export const getGetNotablePlacesStatusUrl = () => {
   return `/notable-places/status`;
@@ -4780,8 +4439,7 @@ export type getOvertureRecoveryResponseError = (
 };
 
 export type getOvertureRecoveryResponse =
-  | getOvertureRecoveryResponseSuccess
-  | getOvertureRecoveryResponseError;
+  getOvertureRecoveryResponseSuccess | getOvertureRecoveryResponseError;
 
 export const getGetOvertureRecoveryUrl = (params: GetOvertureRecoveryParams) => {
   const normalizedParams = new URLSearchParams();
@@ -4874,8 +4532,7 @@ export type getOvertureStatusResponseError = (
 };
 
 export type getOvertureStatusResponse =
-  | getOvertureStatusResponseSuccess
-  | getOvertureStatusResponseError;
+  getOvertureStatusResponseSuccess | getOvertureStatusResponseError;
 
 export const getGetOvertureStatusUrl = () => {
   return `/overture/status`;
@@ -4964,8 +4621,7 @@ export type inspectTransitSyncPreflightResponseError = (
 };
 
 export type inspectTransitSyncPreflightResponse =
-  | inspectTransitSyncPreflightResponseSuccess
-  | inspectTransitSyncPreflightResponseError;
+  inspectTransitSyncPreflightResponseSuccess | inspectTransitSyncPreflightResponseError;
 
 export const getInspectTransitSyncPreflightUrl = () => {
   return `/transit/sync/preflight`;
@@ -4975,32 +4631,11 @@ export const inspectTransitSyncPreflight = async (
   inspectTransitSyncPreflightBody: InspectTransitSyncPreflightBody,
   options?: Parameters<typeof inspectTransitSyncPreflightRequest>[1],
 ): Promise<inspectTransitSyncPreflightResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return inspectTransitSyncPreflightRequest<inspectTransitSyncPreflightResponse>(
     getInspectTransitSyncPreflightUrl(),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(inspectTransitSyncPreflightBody),
+      ...jsonRequestOptions("POST", inspectTransitSyncPreflightBody, options?.headers),
     },
   );
 };
@@ -5088,30 +4723,9 @@ export const syncTransit = async (
   syncTransitBody: SyncTransitBody,
   options?: Parameters<typeof syncTransitRequest>[1],
 ): Promise<syncTransitResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return syncTransitRequest<syncTransitResponse>(getSyncTransitUrl(), {
     ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(syncTransitBody),
+    ...jsonRequestOptions("POST", syncTransitBody, options?.headers),
   });
 };
 
@@ -5265,8 +4879,7 @@ export type inspectCatalogReviewResponseError = (
 };
 
 export type inspectCatalogReviewResponse =
-  | inspectCatalogReviewResponseSuccess
-  | inspectCatalogReviewResponseError;
+  inspectCatalogReviewResponseSuccess | inspectCatalogReviewResponseError;
 
 export const getInspectCatalogReviewUrl = (params?: InspectCatalogReviewParams) => {
   const normalizedParams = new URLSearchParams();
@@ -5369,8 +4982,7 @@ export type proposeTransitBumpResponseError = (
 };
 
 export type proposeTransitBumpResponse =
-  | proposeTransitBumpResponseSuccess
-  | proposeTransitBumpResponseError;
+  proposeTransitBumpResponseSuccess | proposeTransitBumpResponseError;
 
 export const getProposeTransitBumpUrl = () => {
   return `/transit/bump`;
@@ -5380,30 +4992,9 @@ export const proposeTransitBump = async (
   proposeTransitBumpBody: ProposeTransitBumpBody,
   options?: Parameters<typeof proposeTransitBumpRequest>[1],
 ): Promise<proposeTransitBumpResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return proposeTransitBumpRequest<proposeTransitBumpResponse>(getProposeTransitBumpUrl(), {
     ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(proposeTransitBumpBody),
+    ...jsonRequestOptions("POST", proposeTransitBumpBody, options?.headers),
   });
 };
 
@@ -5481,8 +5072,7 @@ export type approveTransitBumpResponseError = (
 };
 
 export type approveTransitBumpResponse =
-  | approveTransitBumpResponseSuccess
-  | approveTransitBumpResponseError;
+  approveTransitBumpResponseSuccess | approveTransitBumpResponseError;
 
 export const getApproveTransitBumpUrl = () => {
   return `/transit/bump/approve`;
@@ -5492,29 +5082,8 @@ export const approveTransitBump = async (
   approveTransitBumpBody: ApproveTransitBumpBody,
   options?: Parameters<typeof approveTransitBumpRequest>[1],
 ): Promise<approveTransitBumpResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return approveTransitBumpRequest<approveTransitBumpResponse>(getApproveTransitBumpUrl(), {
     ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-    body: JSON.stringify(approveTransitBumpBody),
+    ...jsonRequestOptions("POST", approveTransitBumpBody, options?.headers),
   });
 };

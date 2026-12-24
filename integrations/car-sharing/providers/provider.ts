@@ -9,6 +9,7 @@ import type { IntegrationDataSource } from "@openmapx/integration-framework";
 import {
   createSharedMobilityContributorResolver,
   createSharedMobilityProvider,
+  type SharedMobilityProviderConfig,
 } from "@openmapx/integration-framework/shared-mobility-provider";
 import type {
   SharedMobilityStation,
@@ -42,6 +43,7 @@ const CAR_FORM_FACTORS = new Set<VehicleFormFactor>(["car"]);
 
 export function createCarSharingProvider(options: {
   runtime: SharedMobilityRuntime;
+  canSupply?: SharedMobilityProviderConfig["canSupply"];
   dataSources: IntegrationDataSource[];
   searchRegionalClients(bbox: BoundingBox): Promise<SharedMobilityStation[]>;
 }) {
@@ -82,6 +84,7 @@ export function createCarSharingProvider(options: {
     cache: options.runtime.cache,
     dataSources: options.dataSources,
     runtime: options.runtime,
+    canSupply: options.canSupply,
     loadInventory: loadCarInventory,
   });
 }

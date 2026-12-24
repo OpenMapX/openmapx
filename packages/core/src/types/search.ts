@@ -7,9 +7,7 @@ export type SpatialConstraint =
   | { type: "current_view" };
 
 export type TimeConstraint =
-  | { type: "open_now" }
-  | { type: "open_at"; day: string; time: string }
-  | { type: "open_24h" };
+  { type: "open_now" } | { type: "open_at"; day: string; time: string } | { type: "open_24h" };
 
 export interface SearchIntent {
   filter: OverpassFilter;

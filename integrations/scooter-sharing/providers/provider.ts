@@ -9,6 +9,7 @@ import type { IntegrationDataSource } from "@openmapx/integration-framework";
 import {
   createSharedMobilityContributorResolver,
   createSharedMobilityProvider,
+  type SharedMobilityProviderConfig,
 } from "@openmapx/integration-framework/shared-mobility-provider";
 import type { VehicleFormFactor } from "@openmapx/mobility-core/shared-mobility";
 import type { SharedMobilityRuntime } from "@openmapx/mobility-core/shared-mobility-runtime";
@@ -48,6 +49,7 @@ const SCOOTER_FORM_FACTORS = new Set<VehicleFormFactor>([
 
 export function createScooterSharingProvider(options: {
   runtime: SharedMobilityRuntime;
+  canSupply?: SharedMobilityProviderConfig["canSupply"];
   dataSources: IntegrationDataSource[];
   searchDeNwMobidromScooter: ReturnType<typeof createDeNwMobidromScooterClient>;
   searchFelyx: typeof searchFelyx;
@@ -97,6 +99,7 @@ export function createScooterSharingProvider(options: {
     cache: options.runtime.cache,
     dataSources: options.dataSources,
     runtime: options.runtime,
+    canSupply: options.canSupply,
     loadInventory: loadScooterInventory,
   });
 }

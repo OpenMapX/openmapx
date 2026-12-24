@@ -7,10 +7,11 @@ import Slider from "@mui/material/Slider";
 import { useTheme } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import { useOverlayVisibilitySetter, weatherCodeToInfo } from "@openmapx/core";
+import { useOverlayVisibilitySetter } from "@openmapx/core";
 import { snapshotContributors } from "@openmapx/integration-framework";
 import { useLocale, useTranslations } from "next-intl";
 import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
+import { useWeatherCondition } from "@/integration-api/components/useWeatherCondition";
 import { WeatherIcon } from "@/integration-api/components/WeatherIcon";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
 import { effectiveWeatherSubLayer, useWeatherStore, WEATHER_SUB_LAYERS } from "./store";
@@ -37,6 +38,7 @@ function formatFrameOffset(
 export function WeatherLegend() {
   const t = useTranslations("weather");
   const locale = useLocale();
+  const condition = useWeatherCondition();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const panelOpen = useWeatherStore((s) => s.panelOpen);
@@ -120,7 +122,7 @@ export function WeatherLegend() {
                 {Math.round(currentWeather.temperature)}°C
               </Typography>
               <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
-                {weatherCodeToInfo(currentWeather.weatherCode, currentWeather.isDay).description}
+                {condition(currentWeather.weatherCode)}
               </Typography>
             </Box>
             {/* Detail lines — hidden on mobile for compact mode */}

@@ -6,22 +6,22 @@
   "type": "module",
   "dependencies": {
     "@mapbox/vector-tile": "^3.0.0",
-    "@maplibre/vt-pbf": "^4.3.3",
+    "@maplibre/vt-pbf": "^4.3.5",
     "@openmapx/core": "workspace:^",
     "@openmapx/integration-framework": "workspace:^",
     "@openmapx/mobility-core": "workspace:^",
-    "pbf": "^5.1.2",
-    "three": "0.185.1"
+    "pbf": "^5.2.1",
+    "three": "0.187.0"
   },
   "peerDependencies": {
-    "maplibre-gl": "^6.16.0",
+    "maplibre-gl": "^6.22.0",
     "react": ">=19"
   },
   "devDependencies": {
-    "@maplibre/maplibre-gl-style-spec": "26.9.0",
-    "@types/react": "^19.3.0",
-    "@types/three": "0.185.4",
-    "maplibre-gl": "^6.16.0",
+    "@maplibre/maplibre-gl-style-spec": "27.4.0",
+    "@types/react": "^19.3.4",
+    "@types/three": "0.187.0",
+    "maplibre-gl": "^6.22.0",
     "react": "19.3.1"
   }
 }

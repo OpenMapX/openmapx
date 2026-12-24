@@ -5,6 +5,7 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogContentText from "@mui/material/DialogContentText";
 import DialogTitle from "@mui/material/DialogTitle";
+import Typography from "@mui/material/Typography";
 import type { AdminReauthProofRef } from "@openmapx/core/api-contracts";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -26,6 +27,8 @@ type Props = {
   purpose: AdminReauthIntent["purpose"];
   targetId: string;
   intentFingerprint?: string;
+  /** The action being confirmed, for one started without a dialog of its own. */
+  summary?: string;
 } & { onCompleted: (proofs: AdminReauthProofRef[]) => void; onClose: () => void };
 export function AdminReauthenticationDialog(props: Props) {
   const t = useTranslations("adminUsers");
@@ -76,6 +79,7 @@ export function AdminReauthenticationDialog(props: Props) {
     <Dialog open onClose={close} maxWidth="xs" fullWidth>
       <DialogTitle>{t("confirmYourAdministratorSignIn")}</DialogTitle>
       <DialogContent>
+        {props.summary && <Typography gutterBottom>{props.summary}</Typography>}
         <DialogContentText>{t("signInAgainToAuthorize")}</DialogContentText>
         {(start.error || confirm.error) && (
           <Alert severity="error">{t("couldNotConfirmAdministratorSign")}</Alert>

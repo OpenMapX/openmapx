@@ -47,6 +47,10 @@ export function createDataSourceOrchestrator(ctx: HostIntegrationContext) {
 
       for (const p of domainProviders) {
         // An unavailable source would answer every search empty; no chip offers it.
+        // One source that cannot tell must not take the others with it.
+        await p
+          .refreshAvailability?.()
+          .catch((error: unknown) => ctx.log.warn(`${id}: availability unknown`, error));
         if (p.isAvailable?.() === false) continue;
         // Read on every list, never from the shared cache: a cached set would
         // outlive an upgrade that changed the filters.

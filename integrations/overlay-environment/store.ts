@@ -1,13 +1,7 @@
 import { createOverlayStore } from "@openmapx/core";
 
 export type EnvironmentSensorType =
-  | "temperature"
-  | "humidity"
-  | "pm25"
-  | "pm10"
-  | "pressure"
-  | "uv"
-  | "noise";
+  "temperature" | "humidity" | "pm25" | "pm10" | "pressure" | "uv" | "noise";
 
 export const useEnvironmentStore = createOverlayStore({
   overlayId: "environment",

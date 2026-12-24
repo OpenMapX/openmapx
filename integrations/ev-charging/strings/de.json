@@ -1,6 +1,7 @@
 {
   "name": "E-Ladestationen",
   "description": "Ladestationen mit ihren Ladepunkten, Live-Status und Tarifen, von jedem aktivierten Lade-Anbieter",
+  "searchCategory": "Ladestationen",
   "siteFallbackName": "Ladestation",
   "literal": "{value}",
   "join": "{head}, {tail}",

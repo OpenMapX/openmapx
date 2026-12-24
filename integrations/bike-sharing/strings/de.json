@@ -1,6 +1,7 @@
 {
   "name": "Bikesharing",
   "description": "Bikesharing-Stationen und Verfügbarkeit",
+  "searchCategory": "Bikesharing",
   "section": {
     "transit": "ÖPNV in der Nähe",
     "vehicleDetails": "Fahrzeugdetails",

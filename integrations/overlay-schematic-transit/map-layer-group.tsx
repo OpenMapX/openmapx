@@ -1,4 +1,5 @@
 import type { ExpressionSpecification } from "maplibre-gl";
+import { labelPaint } from "@/integration-api/map/labelPaint";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import type { SchematicLayout, SchematicNetwork } from "./store";
 
@@ -24,6 +25,7 @@ export function buildSchematicGroup(
   apiUrl: string,
   network: SchematicNetwork,
   layout: SchematicLayout,
+  dark: boolean,
 ): MapLayerGroup {
   return {
     sources: {
@@ -95,11 +97,7 @@ export function buildSchematicGroup(
           "text-offset": [0, 0.4],
           "text-optional": true,
         },
-        paint: {
-          "text-color": "#222222",
-          "text-halo-color": "#ffffff",
-          "text-halo-width": 1.2,
-        },
+        paint: labelPaint(dark),
       },
     ],
   };

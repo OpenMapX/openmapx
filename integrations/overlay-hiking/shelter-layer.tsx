@@ -4,7 +4,8 @@ import { escapeHtml, useDebouncedCallback } from "@openmapx/core";
 import { readCapturedContributors } from "@openmapx/integration-framework";
 import * as maplibregl from "maplibre-gl";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import { labelPaint, useDarkMap } from "@/integration-api/map/labelPaint";
 import { useMap } from "@/integration-api/map/MapContext";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
@@ -41,7 +42,7 @@ const SHELTER_TYPE_KEYS: Record<string, string> = {
   pt_passage: "mountainPass",
 };
 
-const SHELTER_GROUP: MapLayerGroup = {
+const shelterGroup = (dark: boolean): MapLayerGroup => ({
   sources: { [SOURCE_ID]: { type: "geojson", data: EMPTY_FEATURE_COLLECTION } },
   layers: [
     {
@@ -88,14 +89,10 @@ const SHELTER_GROUP: MapLayerGroup = {
         "text-optional": true,
         "text-max-width": 8,
       },
-      paint: {
-        "text-color": "#333333",
-        "text-halo-color": "#ffffff",
-        "text-halo-width": 1.5,
-      },
+      paint: labelPaint(dark),
     },
   ],
-};
+});
 
 export function MountainShelterLayer() {
   const { mapRef, mapReady, styleVersion } = useMap();
@@ -135,7 +132,8 @@ export function MountainShelterLayer() {
     }
   }, [beginRequest, env, mapRef, publishGeoJson]);
 
-  useMapLayerGroup(layerVisible ? SHELTER_GROUP : null);
+  const dark = useDarkMap();
+  useMapLayerGroup(useMemo(() => (layerVisible ? shelterGroup(dark) : null), [layerVisible, dark]));
 
   // Showing the overlay fetches the view immediately.
   useEffect(() => {

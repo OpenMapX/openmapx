@@ -208,6 +208,16 @@ describe("GET /api/capabilities", () => {
     expect(response.json().features.osmContributions).toBe(true);
   });
 
+  it("lists only the sign-in providers with both credentials", async () => {
+    const response = await capabilities({
+      OSM_CLIENT_ID: "id",
+      OSM_CLIENT_SECRET: "secret",
+      MAPILLARY_CLIENT_ID: "id",
+      MAPILLARY_CLIENT_SECRET: " ",
+    });
+    expect(response.json().features.signInProviders).toEqual(["openstreetmap"]);
+  });
+
   it("never exposes the direct-write kill switch or any account state", async () => {
     const response = await capabilities({
       OSM_CONTRIBUTIONS_ENABLED: "true",
@@ -216,7 +226,11 @@ describe("GET /api/capabilities", () => {
       OSM_CLIENT_SECRET: "secret",
     });
     const body = response.json();
-    expect(Object.keys(body.features).sort()).toEqual(["elevationSampling", "osmContributions"]);
+    expect(Object.keys(body.features).sort()).toEqual([
+      "elevationSampling",
+      "osmContributions",
+      "signInProviders",
+    ]);
     expect(response.body).not.toContain("directEditing");
     expect(response.body).not.toContain("linked");
     expect(response.body).not.toContain("secret");

@@ -1,8 +1,5 @@
 export type DeploymentSecretIssue =
-  | "missing"
-  | "known-placeholder"
-  | "too-short"
-  | "matches-username";
+  "missing" | "known-placeholder" | "too-short" | "matches-username";
 
 export const POSTGRES_DEPLOYMENT_SECRET_MIN_LENGTH = 24;
 export const APPLICATION_DEPLOYMENT_SECRET_MIN_LENGTH = 32;

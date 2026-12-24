@@ -1,3 +1,4 @@
+import { PLATFORM_ONLY_DATA_TYPES } from "./capabilities";
 import { databaseRequestProblems } from "./database-requests";
 import { hostPathProblems } from "./service-grants";
 import type { ManifestProvenance, ServiceManifest } from "./service-types";
@@ -171,6 +172,11 @@ export function checkManifestSandbox(m: ServiceManifest, provenance: ManifestPro
     // Consumed data is shared with the platform's data pipeline through
     // hardlinks, so a community service may read it but never write to it.
     for (const consumed of m.consumes ?? []) {
+      if (PLATFORM_ONLY_DATA_TYPES.has(consumed.type)) {
+        errors.push(
+          `platform_only_data_type: consumes: "${consumed.type}" is not available to community services`,
+        );
+      }
       if (consumed.readOnly === false) {
         errors.push(
           `consumes: "${consumed.type}" cannot set readOnly: false for a community service; its data mounts are always read-only`,
@@ -188,6 +194,15 @@ export function checkManifestSandbox(m: ServiceManifest, provenance: ManifestPro
     if (m.bindMounts?.length) {
       errors.push(
         "community_bind_mount_forbidden: bindMounts are not allowed for community services; request host directories with requests.hostPaths",
+      );
+    }
+
+    // `sourceDir` names a directory of the platform's data root. A community
+    // service has no mount to write one through, so an entry could only pass on
+    // data that belongs to the platform, under a type of its own choosing.
+    if (m.produces?.length) {
+      errors.push(
+        "community_produces_forbidden: produces is not allowed for community services; keep the service's own data in volumes and offer it over a network",
       );
     }
 
