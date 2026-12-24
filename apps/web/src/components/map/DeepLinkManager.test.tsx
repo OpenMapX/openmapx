@@ -60,7 +60,12 @@ const session = vi.hoisted(() => ({
   isPending: false,
 }));
 vi.mock("../../../../../packages/core/src/hooks/useCapabilities", () => ({
-  useCapabilities: () => ({ isPending: false, services: {}, isAvailable: () => true }),
+  useCapabilities: () => ({
+    isPending: false,
+    services: {},
+    isAvailable: () => true,
+    offers: () => true,
+  }),
 }));
 vi.mock("../../../../../packages/core/src/auth/useSession", () => ({
   useSession: () => ({ data: session.data, isPending: session.isPending, error: session.error }),
