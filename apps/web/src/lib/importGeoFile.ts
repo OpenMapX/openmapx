@@ -35,8 +35,17 @@ function toFeatureCollection(data: unknown): GeoJSON.FeatureCollection | null {
   return null;
 }
 
+/** Longest name shown beside a point; files may hold anything under `name`. */
+const MAX_NAME_LENGTH = 200;
+
+function importedName(name: unknown): string {
+  return typeof name === "string" || typeof name === "number"
+    ? String(name).trim().slice(0, MAX_NAME_LENGTH)
+    : "";
+}
+
 /** Imported display receipts are projected from the closed saved-field contract only.
- * Names/addresses are not rendered by this overlay. Ignore arbitrary serialized map owners.
+ * The overlay adds the owner of a name where it shows one. Ignore arbitrary serialized map owners.
  */
 function importedFeature(feature: GeoJSON.Feature): GeoJSON.Feature {
   const {
@@ -45,6 +54,7 @@ function importedFeature(feature: GeoJSON.Feature): GeoJSON.Feature {
     description: _description,
     icon: _icon,
     styleUrl: _styleUrl,
+    name,
     ...properties
   } = feature.properties ?? {};
   const captured = parseSavedPlaceContributors(raw);
@@ -52,6 +62,7 @@ function importedFeature(feature: GeoJSON.Feature): GeoJSON.Feature {
     ...feature,
     properties: {
       ...properties,
+      name: importedName(name),
       ...(captured === undefined ? {} : { fieldContributors: captured }),
     },
   };
