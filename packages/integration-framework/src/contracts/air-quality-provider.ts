@@ -3,12 +3,7 @@ import type { AirQualityStandardId, Pollutant, ProviderEvidence } from "@openmap
 import type { ProviderCallContext } from "../provider-execution.js";
 
 export type AirQualityCapability =
-  | "current"
-  | "forecast"
-  | "stations"
-  | "raster"
-  | "published-index"
-  | "pollutants";
+  "current" | "forecast" | "stations" | "raster" | "published-index" | "pollutants";
 
 export interface PointAirQualityQuery {
   latitude: number;

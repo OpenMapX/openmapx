@@ -228,6 +228,28 @@ describe("HAFAS client ownership", () => {
   });
 });
 
+describe("HAFAS protocol version", () => {
+  it.each([
+    ["the catalogue's version", "at/vvt-hafas-mgate", { ver: "1.77" }, "1.77"],
+    ["a known version where VVT's entry states none", "at/vvt-hafas-mgate", {}, "1.45"],
+    ["no version for an entry without a known one", "de/other-hafas-mgate", {}, undefined],
+  ])("sends %s", async (_label, id, options, expected) => {
+    client.nearby.mockResolvedValue([]);
+    const base = entry();
+    createClient.mockClear();
+
+    await createHafasMgateAdapter().getStopsNearby(
+      { ...base, id, options: { ...base.options, ...options } } as RegistryEntry,
+      47.26,
+      11.4,
+      100,
+    );
+
+    const [[profile]] = createClient.mock.calls as unknown as [[{ ver?: string }]];
+    expect(profile.ver).toBe(expected);
+  });
+});
+
 describe("HAFAS journeys and trips without coordinates", () => {
   const stop = (id: string, latitude?: number) => ({
     id,

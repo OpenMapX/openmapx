@@ -62,10 +62,7 @@ function isRateLimited(error: unknown): error is ApiClientError {
 
 /** The client-wide `retry` default a query would otherwise use. */
 type FallbackRetry =
-  | boolean
-  | number
-  | ((failureCount: number, error: Error) => boolean)
-  | undefined;
+  boolean | number | ((failureCount: number, error: Error) => boolean) | undefined;
 
 /** TanStack Query's own default when a client sets no `retry`. */
 const TANSTACK_DEFAULT_RETRIES = 3;

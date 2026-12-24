@@ -1,13 +1,7 @@
 import type { BBox } from "@openmapx/core";
 
 export type ProtocolType =
-  | "hafasMgate"
-  | "hafasQuery"
-  | "otpGraphQl"
-  | "otpRest"
-  | "efa"
-  | "trias"
-  | "motis";
+  "hafasMgate" | "hafasQuery" | "otpGraphQl" | "otpRest" | "efa" | "trias" | "motis";
 
 export interface CoverageTier {
   level: "realtimeCoverage" | "regularCoverage" | "anyCoverage";

@@ -1,14 +1,7 @@
 import type { Licensing } from "@openmapx/mobility-core/licensing";
 /** The eight operational domains shown by the coverage report. */
 export type CoverageDomain =
-  | "addresses"
-  | "pois"
-  | "transit"
-  | "ev"
-  | "parking"
-  | "fuel"
-  | "cameras"
-  | "traffic";
+  "addresses" | "pois" | "transit" | "ev" | "parking" | "fuel" | "cameras" | "traffic";
 
 export type CoveragePermission = "yes" | "no" | "conditional" | "unknown";
 
@@ -21,34 +14,21 @@ export type RegionRelation = "exact" | "contains" | "intersects" | "disjoint" | 
 export type FreshnessStatus = "current" | "stale" | "expired" | "unknown" | "not-applicable";
 
 export type AttemptOutcome =
-  | "running"
-  | "succeeded"
-  | "unchanged"
-  | "partial"
-  | "failed"
-  | "skipped"
-  | "unknown";
+  "running" | "succeeded" | "unchanged" | "partial" | "failed" | "skipped" | "unknown";
 
 export type RuntimeStatus = "up" | "degraded" | "down" | "unconfigured" | "unknown";
 
 export type CapabilityStatus = "operational" | "limited" | "unavailable" | "unknown";
 
 export type RightsAssessmentStatus =
-  | "permitted"
-  | "conditions-apply"
-  | "not-permitted"
-  | "review-required"
-  | "not-applicable";
+  "permitted" | "conditions-apply" | "not-permitted" | "review-required" | "not-applicable";
 
 export type CollectionStatus = "complete" | "partial" | "unavailable";
 
 export type AuthorityStatus = "available" | "partial" | "unavailable";
 
 export type UsageAssessment =
-  | "operational"
-  | "commercial"
-  | "redistribute-source-data"
-  | "redistribute-derived-data";
+  "operational" | "commercial" | "redistribute-source-data" | "redistribute-derived-data";
 
 export type CoverageReasonCode =
   | "not_configured"

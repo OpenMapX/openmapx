@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.19
+# syntax=docker/dockerfile:1.29
 #
 # IMPORTANT: build context MUST be the repo root. This Dockerfile reaches
 # outside its own directory to pick up:
@@ -15,12 +15,15 @@
 # The GitHub Actions workflow at .github/workflows/docker.yml builds this
 # image with `context: .` for the same reason.
 
-FROM node:24.22.2-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d AS base
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS base
 
 # Read the pnpm version directly from the repo root package.json to ensure
 # lockfile resolution stays reproducible across local and CI Docker builds.
 COPY package.json /tmp/package.json
-RUN corepack enable && \
+# Node images no longer bundle Corepack, which checks the pnpm tarball against
+# the hash in packageManager.
+RUN npm install --global corepack@0.37.0 && \
+    corepack enable && \
     corepack prepare "$(node -e "console.log(require('/tmp/package.json').packageManager)")" --activate && \
     pnpm --version
 
@@ -87,59 +90,37 @@ COPY scripts/copy-runtime-packages.mjs scripts/
 COPY --from=bundle /app/services/data-manager/dist/runtime-packages.json /tmp/runtime-packages.json
 RUN node scripts/copy-runtime-packages.mjs /tmp/runtime-packages.json /app /runtime
 
-FROM node:24.22.2-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d AS runner
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS runner
 WORKDIR /app
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# Explicitly upgrade libraries already satisfied by the pinned base image:
-# Expat 2.9.0-1~deb13u1 fixes CVE-2026-77214 (DSA-6566-1); Debian may replace
-# older revisions in its repositories. Trixie's libpcre2-8-0 10.46-1~deb13u2
-# point release already fixes CVE-2026-86145, CVE-2026-89157 and
-# CVE-2026-89161, so it needs no floor. libbrotli1 1.1.0-2+deb13u1 fixes
-# CVE-2026-111497 (DSA-6582-1). libssl3t64 and openssl 3.5.7-1~deb13u3 fix
-# CVE-2026-84782 (DSA-6531-1); curl, git and ca-certificates pull them in, and
-# a release build can restore this layer from the registry build cache
-# with the versions it held then. Raising a version check here changes the
-# instruction, so that layer is not reused.
-# apt and libapt-pkg7.0 3.0.4 fix CVE-2026-109518 (Debian DSA-6607-1).
-# zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1 fixes CVE-2026-76844 and CVE-2026-85091.
-# libzstd1 1.5.7+dfsg-1+deb13u1 fixes CVE-2026-124851; drop it here once the
-# pinned base image ships that version.
-# libssl3t64, openssl and openssl-provider-legacy 3.5.10-1~deb13u1 fix
-# CVE-2026-107494 and CVE-2026-124709.
-# libc6 and libc-bin 2.41-12+deb13u6 fix CVE-2026-136270.
-# login.defs and passwd 1:4.17.5-0+deb13u1 fix CVE-2026-150246.
+# The packages below pull in Expat, Brotli and OpenSSL's command. libexpat1
+# 2.9.0-1~deb13u1 fixes CVE-2026-77214 (DSA-6566-1), libbrotli1
+# 1.1.0-2+deb13u1 fixes CVE-2026-111497 (DSA-6582-1) and openssl
+# 3.5.10-1~deb13u1 fixes CVE-2026-107494 and CVE-2026-124709. A release build
+# can restore this layer from the registry build cache with the versions it
+# held then. Raising a version check here changes the instruction, so that
+# layer is not reused.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
       osmium-tool curl unzip bzip2 lbzip2 ca-certificates git \
-      apt libapt-pkg7.0 libexpat1 libpcre2-8-0 libbrotli1 libssl3t64 openssl openssl-provider-legacy zlib1g libzstd1 \
-      libc6 libc-bin login.defs passwd \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' apt)" ge '3.0.4' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libapt-pkg7.0)" ge '3.0.4' \
+      libexpat1 libbrotli1 openssl \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libexpat1)" ge '2.9.0-1~deb13u1' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libbrotli1)" ge '1.1.0-2+deb13u1' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libssl3t64)" ge '3.5.10-1~deb13u1' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' openssl)" ge '3.5.10-1~deb13u1' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' openssl-provider-legacy)" ge '3.5.10-1~deb13u1' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' zlib1g)" ge '1:1.3.dfsg+really1.3.1-1+deb13u1' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libzstd1)" ge '1.5.7+dfsg-1+deb13u1' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge '2.41-12+deb13u6' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-bin)" ge '2.41-12+deb13u6' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' login.defs)" ge '1:4.17.5-0+deb13u1' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge '1:4.17.5-0+deb13u1' \
     && rm -rf /var/lib/apt/lists/*
 
-ARG DUCKDB_VERSION=2.0.0
-ARG DUCKDB_SHA256_AMD64=c6507206baf7793c6013dbd82368469a45f20dc0e17a6f92f204602f652ed2bc
-ARG DUCKDB_SHA256_ARM64=859e1875d2a9515fbb4bf8871061437a14af82320da68c753f094c4b776348fe
-ARG DUCKDB_EXT_HTTPFS_SHA256_AMD64=ee6c7d7e60a5da1b6f6bf6156b4298b55ddce0496a5bfe628bd6ab6d47eb8e3e
-ARG DUCKDB_EXT_HTTPFS_SHA256_ARM64=f524888fc7d74cc0c6c4a8f7ed5beedac5b12e71cb426503f882c72ce6afbd43
-ARG DUCKDB_EXT_SPATIAL_SHA256_AMD64=8d4bf1ab198806f123821d52ff5131745baaa19d5e91bd6b9772db922d31a228
-ARG DUCKDB_EXT_SPATIAL_SHA256_ARM64=f0bf8e87876af932f529ce0c57015e3ee39954de9c9eb5bc05f5eb9c212f4744
-ARG DUCKDB_EXT_POSTGRES_SCANNER_SHA256_AMD64=54b3d751cafc9ffa439886b1607d0ee758dab4dc070f0171e779b95f2f3e554f
-ARG DUCKDB_EXT_POSTGRES_SCANNER_SHA256_ARM64=afe7f2bd798b61e4c2e1f96deedaa70a21d15eebc8cd9470beb923951d0ce58a
-ARG DUCKDB_EXT_H3_SHA256_AMD64=7514dc2834ca9c0af0962b796470a54c706ec69c82df4fb3cde1666045f41c2b
-ARG DUCKDB_EXT_H3_SHA256_ARM64=ec3e8124984b60c258131589ef22aaaa1877b2b2033a05a3a5901be32d01d7f4
+ARG DUCKDB_VERSION=2.0.1
+ARG DUCKDB_SHA256_AMD64=b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca
+ARG DUCKDB_SHA256_ARM64=84e37891fcc45c887e30220f51a4914995cd8174139e87f8efd311ac83c956a7
+ARG DUCKDB_EXT_HTTPFS_SHA256_AMD64=c88a9686336b93d2cde3ef574ad7101f1c7be5396a2af8a6eb53c9cad1db2dc2
+ARG DUCKDB_EXT_HTTPFS_SHA256_ARM64=8ec5abca653685519743ebb6bc480b693b14860c49bf1bca9603108ae837aadd
+ARG DUCKDB_EXT_SPATIAL_SHA256_AMD64=c2f678919317fdbd1ed9e4b2c069542a1867cc7c200d3120da531ebe7261ef47
+ARG DUCKDB_EXT_SPATIAL_SHA256_ARM64=a01a719379cc11c92d52012254ea408ef9262ed88e7b626b58994a33698ab415
+ARG DUCKDB_EXT_POSTGRES_SCANNER_SHA256_AMD64=e8ebe5b4ea5c0cda59a58bf2cf7109d0cb1ead256b29df6e4832a79ae5456dbc
+ARG DUCKDB_EXT_POSTGRES_SCANNER_SHA256_ARM64=b828af91e9e0e7b32b43a3bbc8e7f17abec015dac3061d82ed8465903e99ff93
+ARG DUCKDB_EXT_H3_SHA256_AMD64=f82348fd443d4a9284a2b2fdc6129484a568426727ee7115be5d1dac698bd9f8
+ARG DUCKDB_EXT_H3_SHA256_ARM64=38f583c2c58fd4ebdbbd2e07749d27c9eebacbfa586d30e3bca47604ede31853
 RUN set -eux; \
     arch="$(uname -m)"; \
     case "$arch" in \

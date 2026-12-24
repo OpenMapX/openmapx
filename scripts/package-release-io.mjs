@@ -248,8 +248,8 @@ export function readPackageCandidate({ directory, expectedHash, context, run = c
   assert(
     receipt.schemaVersion === 1 &&
       receipt.qualification === "strict-ts-and-cli-consumer" &&
-      receipt.tools.changesets === "3.0.3" &&
-      receipt.batch.toolVersion === "3.0.3",
+      receipt.tools.changesets === "3.2.0" &&
+      receipt.batch.toolVersion === "3.2.0",
     "Unsupported candidate/tool identity",
   );
   assert(
@@ -582,7 +582,7 @@ export function createPackageReleasePorts(options = {}) {
         };
       }
       const toolVersion = createRequire(import.meta.url)("@changesets/cli/package.json").version;
-      assert(toolVersion === "3.0.3", "Experimental native plan requires Changesets 3.0.3");
+      assert(toolVersion === "3.2.0", "Experimental native plan requires Changesets 3.2.0");
       // Fail source authority before the registry-facing native command or packing.
       const { planPackageRelease } = await import("./package-release-plan.mjs");
       const validatedBatch = planPackageRelease({

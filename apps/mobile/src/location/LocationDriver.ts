@@ -12,11 +12,7 @@
  */
 
 export type LocationPermissionState =
-  | "not-determined"
-  | "foreground"
-  | "background"
-  | "denied"
-  | "limited";
+  "not-determined" | "foreground" | "background" | "denied" | "limited";
 
 export interface LocationProfile {
   accuracy: "high" | "navigation";

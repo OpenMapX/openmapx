@@ -1,7 +1,7 @@
 {
   "id": "dawarich-app",
   "name": "Dawarich Timeline",
-  "version": "1.19.0",
+  "version": "1.25.0",
   "description": "Managed multi-user Dawarich web application with OpenMapX OIDC sign-in.",
   "license": "AGPL-3.0",
   "quality": "built-in",
@@ -17,8 +17,8 @@
   },
   "container": {
     "image": "freikin/dawarich",
-    "tag": "1.19.0",
-    "digest": "sha256:d9385242202ae385a5d8064f41a59a0b58218399e60e7e499d2a6afb449bc304",
+    "tag": "1.25.0",
+    "digest": "sha256:fdab10079b4cb8f2eacbcf1f929e0b5070d7a2ee9f8e03c1e1465fcc4be2dd85",
     "expose": [3000],
     "entrypoint": ["/usr/local/bin/openmapx-entrypoint.sh"],
     "command": ["bin/rails", "server", "-p", "3000", "-b", "::"],
@@ -165,6 +165,18 @@
         "type": "string",
         "title": "Maximum JSON log file count",
         "default": "5"
+      },
+      "SKIP_POINT_DIMENSION_BACKFILL": {
+        "type": "string",
+        "title": "Defer point backfills",
+        "enum": ["1"],
+        "description": "Set to 1 before an update to keep its migrations from queueing long background jobs over all points."
+      },
+      "SKIP_VISITS_FLEET_REDETECT": {
+        "type": "string",
+        "title": "Defer visit detection",
+        "enum": ["1"],
+        "description": "Set to 1 before an update to keep its migrations from detecting visits again across every user's history."
       },
       "DATABASE_PASSWORD": {
         "type": "string",

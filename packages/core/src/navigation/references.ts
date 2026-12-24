@@ -10,13 +10,7 @@ import type { RouteStep } from "../types/routing";
  * both, so a drift fails to compile there.
  */
 export type SpokenLandmarkCategory =
-  | "fuel"
-  | "church"
-  | "mosque"
-  | "synagogue"
-  | "pharmacy"
-  | "supermarket"
-  | "fast_food";
+  "fuel" | "church" | "mosque" | "synagogue" | "pharmacy" | "supermarket" | "fast_food";
 
 export type CueReference =
   | { kind: "traffic-light"; ordinal: 1 | 2 | 3 }

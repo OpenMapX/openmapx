@@ -56,12 +56,12 @@
     {
       "name": "JSDelivr Registry",
       "type": "http",
-      "url": "https://data.jsdelivr.com/v1/packages/gh/public-transport/transport-apis@587514aae841a773b07eddb5de7296f07688507f"
+      "url": "https://data.jsdelivr.com/v1/packages/gh/public-transport/transport-apis@ad1bba0be4718558aa6a1d82fec1269cb0736e80"
     },
     {
       "name": "GitHub Registry",
       "type": "http",
-      "url": "https://raw.githubusercontent.com/public-transport/transport-apis/587514aae841a773b07eddb5de7296f07688507f/readme.md"
+      "url": "https://raw.githubusercontent.com/public-transport/transport-apis/ad1bba0be4718558aa6a1d82fec1269cb0736e80/readme.md"
     }
   ],
   "healthCheckIntervalMs": 1800000,

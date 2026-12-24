@@ -6,8 +6,7 @@ import { expect, it } from "vitest";
 
 // getDisallowedSourceIds is also public, but only the host sees other integrations' sources.
 type Privilege =
-  | Exclude<keyof HostIntegrationContext, keyof IntegrationContext>
-  | "getDisallowedSourceIds";
+  Exclude<keyof HostIntegrationContext, keyof IntegrationContext> | "getDisallowedSourceIds";
 const ordered = {
   getIntegrationsByDomain: "Find the providers in this generation",
   getProviderOrder: "Select providers in the operator's order",

@@ -365,22 +365,13 @@ export interface SecretsClient {
  * window failure rate live in the host implementation.
  */
 export type ProviderHealthCountedOutcome =
-  | "timeout"
-  | "connection"
-  | "upstream_5xx"
-  | "auth"
-  | "invalid_payload";
+  "timeout" | "connection" | "upstream_5xx" | "auth" | "invalid_payload";
 
 export type ProviderHealthNonCountedOutcome =
-  | "valid_empty"
-  | "policy"
-  | "input"
-  | "quota"
-  | "caller_cancelled";
+  "valid_empty" | "policy" | "input" | "quota" | "caller_cancelled";
 
 export type ProviderHealthFailureOutcome =
-  | ProviderHealthCountedOutcome
-  | ProviderHealthNonCountedOutcome;
+  ProviderHealthCountedOutcome | ProviderHealthNonCountedOutcome;
 
 export interface ProviderHealthSnapshot {
   state: "healthy" | "degraded" | "open" | "half-open";

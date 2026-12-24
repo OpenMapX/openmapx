@@ -3,9 +3,11 @@
 // Upstream contract: MIT; see integrations/transit-mbta/schema/NOTICE.md.
 import * as zod from "zod";
 
+export const routeResourceIdMin = 1;
+
 export const RouteResource = zod.object({
   type: zod.enum(["route"]),
-  id: zod.string().min(1),
+  id: zod.string().min(routeResourceIdMin),
   attributes: zod
     .object({
       type: zod.int().optional(),

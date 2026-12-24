@@ -30,8 +30,7 @@ export function credentialRefusal(error: unknown): CredentialRefusal | null {
 
 /** A status line in the account UI; a refused change can ask for a new sign-in instead. */
 export type AccountMessage =
-  | { type: "success" | "error"; text: string }
-  | { type: "fresh-sign-in"; returnPath: string };
+  { type: "success" | "error"; text: string } | { type: "fresh-sign-in"; returnPath: string };
 
 /**
  * The message for an account-security refusal, or null for any other error,

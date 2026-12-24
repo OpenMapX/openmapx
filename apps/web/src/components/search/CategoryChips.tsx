@@ -43,8 +43,7 @@ const PAGE_FRACTION = 0.8;
 
 type SourceChip = { id: string; categoryChipLabel: string };
 type DiscoveryChip =
-  | { kind: "category"; category: CategoryDefinition }
-  | { kind: "source"; source: SourceChip };
+  { kind: "category"; category: CategoryDefinition } | { kind: "source"; source: SourceChip };
 
 const FIRST_CATEGORY_IDS = ["restaurants", "hotels", "transit", "activities"] as const;
 const TRANSPORT_SOURCE_IDS = [
