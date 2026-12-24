@@ -2236,6 +2236,9 @@ importers:
       '@openmapx/integration-framework':
         specifier: workspace:^
         version: link:../../packages/integration-framework
+      '@openmapx/integration-photos':
+        specifier: workspace:^
+        version: link:../photos
       '@openmapx/presets':
         specifier: workspace:^
         version: link:../../packages/presets

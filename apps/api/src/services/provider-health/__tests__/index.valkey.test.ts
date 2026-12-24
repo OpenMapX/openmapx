@@ -41,14 +41,11 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       now += 300_000;
       // Admission refused the trial. A real request can still take it immediately.
       await expect(
-        runWithProviderHealth(
-          health,
-          id,
-          async () => [],
-          async () => {
+        runWithProviderHealth(health, id, async () => [], {
+          admit: async () => {
             throw new Error("quota");
           },
-        ),
+        }),
       ).rejects.toThrow("quota");
       await runWithProviderHealth(health, id, async () => {
         expect(await health.isHealthy(id)).toBe(false);

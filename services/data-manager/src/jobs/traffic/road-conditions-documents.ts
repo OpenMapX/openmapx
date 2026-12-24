@@ -23,16 +23,18 @@ export const ROAD_CONDITIONS_CAPABILITY = "road-conditions-feed";
  * names cost far more: each new name gives V8 another hidden class and
  * descriptor array (a quarter of a million objects of eight new names each
  * took 461 to 830 MiB). The text is checked before it is parsed instead: the
- * row count, the fields a conditions snapshot may have, and in the whole
- * document the number of objects and arrays, of object fields, for a snapshot
- * of distinct field names and, for profiles, of array values. A contract row
- * holds about 30 objects and arrays and at most 111 fields, a geometry point
- * one array per 20 bytes, so 1,000,000 and 2,000,000 leave room for every
- * legitimate snapshot; the field names come from the contract's fixed
- * vocabulary, 103 across its fixtures, so 4,096 names is forty times that. A
- * profile holds exactly two objects or arrays, five fields and 168 hourly
- * speeds. What a parse can then cost is bounded by those counts and the byte
- * limit. Measured on Node 24, the costliest documents that pass the text check
+ * row count and, in the whole document, the number of objects and arrays, of
+ * object fields, for a snapshot of distinct field names and, for profiles, of
+ * array values. Fields the reader does not use pass within those counts, so a
+ * publisher can add one. A contract row holds about 30 objects and arrays and
+ * at most 111 fields, a geometry point one array per 20 bytes, so 1,000,000 and
+ * 2,000,000 leave room for every legitimate snapshot; the field names come from
+ * the contract's fixed vocabulary, 103 across its fixtures, so 4,096 names is
+ * forty times that. A profile holds exactly two objects or arrays, five fields
+ * and 168 hourly speeds. What a parse can then cost is bounded by those counts
+ * and the byte limit.
+ *
+ * Measured on Node 24, the costliest documents that pass the text check
  * grow the heap by 196 MiB (a snapshot of a million objects of two fields drawn
  * from 4,096 names, accepted), 178 MiB (a million empty objects and 15 million
  * numbers, accepted), 173 MiB (profiles of 1,000 hours of `null` and `0.5` up
@@ -54,9 +56,6 @@ export const PROFILES_MAX_MEMBERS = 5 * PROFILES_MAX_ROWS;
 /** Each profile in the list, and its 168 hourly speeds. */
 export const PROFILES_MAX_ARRAY_VALUES = PROFILES_MAX_ROWS * (1 + 168);
 export const FEED_READ_MAX_HEAP_BYTES = 384 * 1024 * 1024;
-
-/** The fields of a conditions snapshot; the text is refused with any other. */
-const CONDITIONS_FIELDS = ["schema_version", "complete", "resolver_version", "conditions"];
 
 /**
  * Per-row bounds `parseConditionsDocument` enforces. A span is one directed
@@ -106,8 +105,6 @@ interface DocumentShape {
   maxArrayValues?: number;
   /** Distinct field names in the whole document; unlimited when absent. */
   maxFieldNames?: number;
-  /** The fields a top-level object may have; any other is refused. */
-  fields?: readonly string[];
 }
 
 /**
@@ -177,11 +174,7 @@ export function documentShapeProblem(text: string, shape: DocumentShape): string
         if (fieldNames.size > (shape.maxFieldNames as number))
           return `has more than ${shape.maxFieldNames} distinct field names`;
       }
-      if (depth === 1 && topIsObject) {
-        currentField = lastString;
-        if (shape.fields && (currentField === null || !shape.fields.includes(currentField)))
-          return `has an unknown field ${JSON.stringify((currentField ?? "").slice(0, 64))}`;
-      }
+      if (depth === 1 && topIsObject) currentField = lastString;
       continue;
     }
     if (counting && depth === rowDepth && rows === 0 && code !== 0x5d) rows = 1;
@@ -363,7 +356,6 @@ export async function readConditionsDocument({
           maxContainers: CONDITIONS_MAX_CONTAINERS,
           maxMembers: CONDITIONS_MAX_MEMBERS,
           maxFieldNames: CONDITIONS_MAX_FIELD_NAMES,
-          fields: CONDITIONS_FIELDS,
         }),
       schema: conditionsDocumentSchema,
     }),
