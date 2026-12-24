@@ -161,3 +161,18 @@ it("updates the full selected-photo caption when a clean thumbnail is selected",
   expect(screen.getByTestId("gallery-information")).toHaveTextContent("Two artist");
   expect(screen.getByTestId("gallery-information")).not.toHaveTextContent("One artist");
 });
+
+it("takes the focus, so Escape closes the gallery and not the panel behind it", async () => {
+  const onPanelKeyDown = vi.fn();
+  const onClose = vi.fn();
+  document.addEventListener("keydown", onPanelKeyDown);
+  try {
+    open(onClose);
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "Place" })).toHaveFocus());
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onPanelKeyDown).not.toHaveBeenCalled();
+  } finally {
+    document.removeEventListener("keydown", onPanelKeyDown);
+  }
+});
