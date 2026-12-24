@@ -9,8 +9,6 @@ import {
 } from "../osmOpeningHoursAst";
 
 const SYNTAX_NOMINATIM = {
-  lat: 48.137,
-  lon: 11.576,
   address: { country_code: "de", state: "Bayern" },
 };
 

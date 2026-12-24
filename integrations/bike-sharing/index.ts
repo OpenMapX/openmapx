@@ -9,9 +9,10 @@ import { searchNextbike } from "./providers/nextbike-client.js";
 import { createBikeSharingProvider } from "./providers/provider.js";
 
 export function setup(ctx: HostIntegrationContext): void {
-  const { runtime, dataSources, resolveContributors } = createBuiltInSharingRuntime(ctx);
+  const { runtime, dataSources, resolveContributors, canSupply } = createBuiltInSharingRuntime(ctx);
   const bikeSharingProvider = createBikeSharingProvider({
     runtime,
+    canSupply,
     dataSources,
     searchCityBikes,
     searchDbBikes: createDbBikeClient({

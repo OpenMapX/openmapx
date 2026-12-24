@@ -140,6 +140,33 @@ describe("buildFilterQuery", () => {
   });
 });
 
+describe("query size", () => {
+  const pred = (i: number, op: "=" | "~" = "=") => ({ key: `key${i}`, op, value: "x".repeat(60) });
+
+  it("compiles each element type once however often it is listed", () => {
+    const result = validateOverpassFilter({
+      selectors: [{ tags: [{ key: "amenity", value: "cafe" }] }],
+      elementTypes: Array.from({ length: 10_000 }, (_, i) => (i % 2 ? "node" : "way")),
+    });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.filter.elementTypes).toEqual(["way", "node"]);
+  });
+
+  it("refuses a filter whose shared predicates multiply past the query limit", () => {
+    const shared = Array.from({ length: 8 }, (_, i) => pred(i));
+    const selectors = Array.from({ length: 12 }, (_, i) => ({ tags: [pred(i)] }));
+    expect(
+      validateOverpassFilter({
+        selectors,
+        require: shared,
+        exclude: shared,
+        elementTypes: ["node", "way", "relation"],
+      }),
+    ).toEqual({ ok: false, error: "filter is too complex" });
+    expect(validateOverpassFilter({ selectors, elementTypes: ["node", "way"] }).ok).toBe(true);
+  });
+});
+
 describe("categoriesToFilter", () => {
   it("maps known categories to OR'd selectors and attributes to require", () => {
     const f = categoriesToFilter(["cafes", "bakeries"], { "diet:vegan": "yes" });

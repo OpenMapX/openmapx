@@ -152,7 +152,7 @@ describe("the host CLI and data-manager contending for one store", () => {
       write: false,
       platform: "node",
       format: "esm",
-      target: "node24",
+      target: "node26",
     });
     const output = result.outputFiles[0];
     if (!output) throw Error("Missing contention fixture bundle");

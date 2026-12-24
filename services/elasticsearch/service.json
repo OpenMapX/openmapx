@@ -13,8 +13,8 @@
   },
   "container": {
     "image": "elasticsearch",
-    "tag": "8.19.23",
-    "digest": "sha256:ef5cafd961d7e273f13fed8def82e63c5ae0491106b5eecb5a69aa12d64f089b",
+    "tag": "8.19.26",
+    "digest": "sha256:7c241dfffb830f9603c8734dbc8d93e6e010e28bd75fececdf609736c7daeefe",
     "expose": [9200],
     "environment": {
       "discovery.type": "single-node",

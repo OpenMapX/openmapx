@@ -1,8 +1,5 @@
 export type OpaqueCursorErrorCode =
-  | "CURSOR_INVALID"
-  | "CURSOR_EXPIRED"
-  | "CURSOR_PURPOSE_MISMATCH"
-  | "CURSOR_TOO_LARGE";
+  "CURSOR_INVALID" | "CURSOR_EXPIRED" | "CURSOR_PURPOSE_MISMATCH" | "CURSOR_TOO_LARGE";
 
 export class OpaqueCursorError extends Error {
   constructor(

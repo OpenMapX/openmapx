@@ -68,13 +68,7 @@ const styles = StyleSheet.create({
  * same appearance by default. Its icons have to contrast with that.
  */
 function ShellStatusBar({ palette }: { palette: NativePalette }): ReactElement {
-  return (
-    <StatusBar
-      barStyle={palette.scheme === "dark" ? "light-content" : "dark-content"}
-      backgroundColor="transparent"
-      translucent
-    />
-  );
+  return <StatusBar barStyle={palette.scheme === "dark" ? "light-content" : "dark-content"} />;
 }
 
 function ProductShell({
@@ -591,7 +585,7 @@ function ProductShell({
         testID="product-shell"
       >
         {!detached && rendererLosses <= MAX_RENDERER_RESTARTS && (
-          <WebView
+          <WebView<object>
             key={loadAttempt}
             ref={webViewRef}
             source={webSource}

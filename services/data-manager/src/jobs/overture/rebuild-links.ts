@@ -18,11 +18,7 @@ import { assertValidRegion } from "./pull.js";
 import { assertValidOvertureSchema } from "./schema.js";
 
 export type ConflationStateStatus =
-  | "pending"
-  | "running"
-  | "completed"
-  | "failed"
-  | "waiting_for_osm";
+  "pending" | "running" | "completed" | "failed" | "waiting_for_osm";
 
 export type ConflationPhase = "extract" | "score" | "assign" | "publish" | "complete";
 

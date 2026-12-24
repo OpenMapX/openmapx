@@ -12,7 +12,7 @@ import { createCarSharingProvider } from "./providers/provider.js";
 import { createRegionalCarSharingRegistry } from "./providers/registry.js";
 
 export function setup(ctx: HostIntegrationContext): void {
-  const { runtime, dataSources, resolveContributors } = createBuiltInSharingRuntime(ctx);
+  const { runtime, dataSources, resolveContributors, canSupply } = createBuiltInSharingRuntime(ctx);
   const searchRegionalClients = createRegionalCarSharingRegistry({
     cache: runtime.cache,
     http: ctx.http,
@@ -31,6 +31,7 @@ export function setup(ctx: HostIntegrationContext): void {
   });
   const carSharingProvider = createCarSharingProvider({
     runtime,
+    canSupply,
     dataSources,
     searchRegionalClients,
   });

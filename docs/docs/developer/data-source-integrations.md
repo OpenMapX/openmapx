@@ -40,6 +40,7 @@ export interface MobilityDataSourceProvider {
   readonly coverage?: { countries?: string[]; bbox?: [number, number, number, number] };
 
   isAvailable?(): boolean;
+  refreshAvailability?(): Promise<void>;
   getFilters(): Promise<DataSourceFilterDef[]>;
   search(bbox: BoundingBox, filters?: Record<string, unknown>): Promise<DataSourceSearchResult>;
   getDetail(itemId: string): Promise<MobilityResult<DataSourceDetail | null>>;
@@ -58,7 +59,7 @@ interface DataSourceSearchResult extends MobilityResult<DataSourceResult[]> {
 
 Observe these constraints:
 
-- `isAvailable()` is asked every time the sources are listed. A source that answers `false` is left out of the list, so the web app offers no chip or search category for it; absent means always available. The `fuel` source uses it to stay hidden while no `fuel-stations` provider is registered.
+- `isAvailable()` is asked every time the sources are listed. A source that answers `false` is left out of the list, so the web app offers no chip or search category for it; absent means always available. The `fuel` source uses it to stay hidden while no `fuel-stations` provider is registered. If the answer needs a lookup, do it in `refreshAvailability()`, which runs first, and remember a slow result. The sharing sources use it to stay hidden while no permitted source and no rentals in the local MOTIS can supply vehicles.
 - A search answer with `partial` set may lack results, and says why:
   - `"area"`: a source fetched only part of the view (it covered only some of its cells, ran out of time or requests, or the answer was cut at a cap). A narrower view or a later read holds more.
   - `"unavailable"`: a source did not answer, or is not ready yet. Zooming in does not help.

@@ -83,8 +83,8 @@ export function planPackageRelease(input) {
   validateContext(context);
   assert(["qualify", "publish"].includes(operation), "Invalid package operation");
   assert(
-    input.toolVersion === "3.0.3",
-    "Experimental native plan requires installed Changesets 3.0.3",
+    input.toolVersion === "3.2.0",
+    "Experimental native plan requires installed Changesets 3.2.0",
   );
   assert(
     Array.isArray(packages) &&

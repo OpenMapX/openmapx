@@ -20,6 +20,7 @@ export const autocompleteParamsBboxRegExp = new RegExp(
   "^\\s*-?\\d+(\\.\\d+)?(\\s*,\\s*-?\\d+(\\.\\d+)?){3}\\s*$",
 );
 export const autocompleteParamsLimitDefault = 10;
+export const autocompleteParamsLimitMin = 1;
 export const autocompleteParamsLimitMax = 100;
 
 export const autocompleteParamsLangDefault = `no`;
@@ -35,7 +36,11 @@ export const AutocompleteParams = zod.object({
     .max(autocompleteParamsWeightMax)
     .default(autocompleteParamsWeightDefault),
   bbox: zod.string().regex(autocompleteParamsBboxRegExp).optional(),
-  limit: zod.int().min(1).max(autocompleteParamsLimitMax).default(autocompleteParamsLimitDefault),
+  limit: zod
+    .int()
+    .min(autocompleteParamsLimitMin)
+    .max(autocompleteParamsLimitMax)
+    .default(autocompleteParamsLimitDefault),
   lang: zod.string().default(autocompleteParamsLangDefault),
   layers: zod
     .array(zod.enum(["address", "street", "stopPlace", "groupOfStopPlaces", "poi", "place"]))

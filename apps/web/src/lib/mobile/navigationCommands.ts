@@ -26,11 +26,7 @@ export interface StartedSession {
 }
 
 export type CommandFailure =
-  | "unavailable"
-  | "incompatible"
-  | "permission-denied"
-  | "rejected"
-  | "timeout";
+  "unavailable" | "incompatible" | "permission-denied" | "rejected" | "timeout";
 
 export class CommandError extends Error {
   readonly code: CommandFailure;

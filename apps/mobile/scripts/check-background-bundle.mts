@@ -12,7 +12,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { analyzeBackgroundBundle } from "./backgroundBundlePolicy.ts";
+import { analyzeBackgroundBundle, sourceMapSources } from "./backgroundBundlePolicy.ts";
 
 const mobileRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ENTRY = "src/background/defineNavigationTask.ts";
@@ -42,9 +42,8 @@ function main(): number {
       { cwd: mobileRoot, stdio: "inherit" },
     );
 
-    const sourceMap = JSON.parse(readFileSync(sourcemapPath, "utf8")) as { sources: string[] };
     const report = analyzeBackgroundBundle({
-      sources: sourceMap.sources,
+      sources: sourceMapSources(JSON.parse(readFileSync(sourcemapPath, "utf8"))),
       code: readFileSync(bundlePath, "utf8"),
       byteLength: statSync(bundlePath).size,
     });

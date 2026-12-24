@@ -149,9 +149,19 @@ export function activityClient(clients) {
           // Last-Event-ID, so its target factory exposes no explicit header argument.
           headers: undefined,
           props: verb.props.filter((prop) => prop.type !== "header"),
+          // The transport resolves to a connection target, not to the stream. Without
+          // the event-stream media type Orval doesn't generate its own stream reader.
           response: {
             ...verb.response,
+            originalSchema: undefined,
             definition: { ...verb.response.definition, success: "AdminEventStreamTarget" },
+            types: {
+              ...verb.response.types,
+              success: verb.response.types.success.map((response) => ({
+                ...response,
+                contentType: "application/json",
+              })),
+            },
           },
           override: {
             ...verb.override,

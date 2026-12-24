@@ -13,6 +13,10 @@ import type {
  * is used purely as a wrapper around the platforms' local alarm APIs.
  */
 
+// Alerts are for a phone in a pocket. Without this, `expo-notifications` also
+// shows a banner and plays a sound while the app is open.
+Notifications.setNotificationHandler(null);
+
 export const ANDROID_NAVIGATION_CHANNEL = "openmapx-navigation-alerts";
 
 export class ExpoNotificationScheduler implements NotificationScheduler {

@@ -203,7 +203,10 @@ describe("renderServiceSnippet", () => {
       consumes: [{ type: "osm-pbf", mountAt: path, readOnly: true }],
       exposure: { hostPorts: [{ container: 80, host: 8080, bindAddress: marker }] },
     } as never);
-    return { ...service, extension: { id: "probe", approvedGrants: ["gpu"] } };
+    return {
+      ...service,
+      extension: { id: "probe", approvedGrants: ["gpu", "platform-data:osm-pbf"] },
+    };
   }
 
   it("leaves no single $ in any string or key of a community snippet", () => {
@@ -304,13 +307,38 @@ describe("renderServiceSnippet", () => {
 
   it("mounts every community consumes entry read-only, including one that omits readOnly", () => {
     const snippet = renderServiceSnippet(
-      communitySvc("probe", {
-        consumes: [{ type: "osm-pbf", mountAt: "/custom_files" }],
-      }),
+      {
+        ...communitySvc("probe", {
+          consumes: [{ type: "osm-pbf", mountAt: "/custom_files" }],
+        }),
+        extension: { id: "probe-ext", approvedGrants: ["platform-data:osm-pbf"] },
+      },
       { consumesPaths: new Map([["osm-pbf", "./data/probe"]]) },
     );
 
     expect(snippet.volumes).toEqual(["./data/probe:/custom_files:ro"]);
+  });
+
+  it("refuses to render platform data its installation did not approve", () => {
+    const service = {
+      ...communitySvc("probe", {
+        consumes: [
+          { type: "osm-pbf", mountAt: "/osm", required: true },
+          { type: "gtfs", mountAt: "/gtfs", required: true },
+        ],
+      }),
+      extension: { id: "probe-ext", approvedGrants: ["platform-data:osm-pbf" as const] },
+    };
+    const producer = svc("data-manager", {
+      produces: [
+        { type: "osm-pbf", sourceDir: "data/osm" },
+        { type: "gtfs", sourceDir: "data/gtfs" },
+      ],
+    });
+
+    expect(() => renderCompose([producer, service], { domain: "example.com" })).toThrow(
+      /did not approve: platform-data:gtfs$/,
+    );
   });
 
   it("rejects a hand-built community service that asks for a writable consumes mount or an unapproved logging driver", () => {
@@ -1153,9 +1181,12 @@ describe("renderCompose", () => {
       svc("valhalla", {
         consumes: [{ type: "osm-data", mountAt: "/custom_files", required: true }],
       }),
-      communitySvc("probe", {
-        consumes: [{ type: "osm-data", mountAt: "/custom_files" }],
-      }),
+      {
+        ...communitySvc("probe", {
+          consumes: [{ type: "osm-data", mountAt: "/custom_files" }],
+        }),
+        extension: { id: "probe-ext", approvedGrants: ["platform-data:osm-data" as const] },
+      },
       svc("data-manager", {
         provides: ["osm-data"],
         produces: [{ type: "osm-data", sourceDir: "data/osm" }],

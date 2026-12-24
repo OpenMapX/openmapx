@@ -15,6 +15,7 @@ import {
   loadBrandMarkerImage,
   loadedBrandMarkerContributors,
 } from "@/components/map/CategoryResultMarkers";
+import { labelPaint, useDarkMap } from "@/integration-api/map/labelPaint";
 import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -69,6 +70,7 @@ export function RouteSearchResultsLayer({
   onSelect: (poi: AlongRoutePoi<CategoryPlace>) => void;
 }) {
   const mapContext = useMap();
+  const dark = useDarkMap();
   const { mapRef, styleVersion } = mapContext;
   const t = useTranslations("navigation");
   useRenderedMapAttributions("route-search", [LAYER, LABEL_LAYER], true, {
@@ -207,13 +209,13 @@ export function RouteSearchResultsLayer({
             "text-anchor": "top",
             "text-optional": true,
           },
-          paint: { "text-color": "#202124", "text-halo-color": "#ffffff", "text-halo-width": 1.4 },
+          paint: labelPaint(dark),
           slot: "route-markers",
           order: 24,
         },
       ],
     }),
-    [data, fallbackImageId, iconPath, brandQid, mapRef],
+    [data, fallbackImageId, iconPath, brandQid, mapRef, dark],
   );
   useMapLayerGroup(group);
 

@@ -47,6 +47,7 @@ jest.mock("expo-notifications", () => ({
   scheduleNotificationAsync: jest.fn(),
   getAllScheduledNotificationsAsync: jest.fn(),
   cancelScheduledNotificationAsync: jest.fn(),
+  setNotificationHandler: jest.fn(),
 }));
 
 const schedule = jest.mocked(Notifications.scheduleNotificationAsync);
@@ -437,6 +438,7 @@ describe("alighting alerts through the Expo scheduler", () => {
             subtitle: null,
             body: "Soon",
             categoryIdentifier: null,
+            threadIdentifier: null,
             sound: null,
           },
           trigger: null,

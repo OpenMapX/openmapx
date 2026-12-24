@@ -19,14 +19,6 @@ export type CreateAdminAccountHeaders = {
   "idempotency-key": string;
 };
 
-export type CreateAdminAccountBodyRole =
-  (typeof CreateAdminAccountBodyRole)[keyof typeof CreateAdminAccountBodyRole];
-
-export const CreateAdminAccountBodyRole = {
-  user: "user",
-  admin: "admin",
-} as const;
-
 export type CreateAdminAccountBody = {
   /**
    * @minLength 1
@@ -38,7 +30,6 @@ export type CreateAdminAccountBody = {
    * @pattern ^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$
    */
   email: string;
-  role?: CreateAdminAccountBodyRole;
   /**
    * @minLength 8
    * @maxLength 128
@@ -2746,6 +2737,8 @@ export type SendAdminAccountPasswordReset503 =
 export type ChangeAdminAccountRoleHeaders = {
   /** @pattern ^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$ */
   "idempotency-key": string;
+  /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
+  "x-openmapx-reauth-challenge": string;
 };
 
 export type ChangeAdminAccountRoleBodyRole =
@@ -4277,6 +4270,7 @@ export type StartAdminReauthenticationBodyPurpose =
 export const StartAdminReauthenticationBodyPurpose = {
   useremailverify: "user.email.verify",
   userpasswordset: "user.password.set",
+  userrolechange: "user.role.change",
   userpassword_resetsend: "user.password_reset.send",
   userinvitationsend: "user.invitation.send",
   credentialexport: "credential.export",
@@ -4626,6 +4620,41 @@ export type StartAdminReauthentication503 =
       code?: string;
     };
 
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<string, string | number | boolean | bigint | readonly string[] | undefined>
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(
+              source,
+            );
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
+
 export type createAdminAccountResponse200 = {
   data: CreateAdminAccount200;
   status: 200;
@@ -4700,8 +4729,7 @@ export type createAdminAccountResponseError = (
 };
 
 export type createAdminAccountResponse =
-  | createAdminAccountResponseSuccess
-  | createAdminAccountResponseError;
+  createAdminAccountResponseSuccess | createAdminAccountResponseError;
 
 export const getCreateAdminAccountUrl = () => {
   return `/api/admin/accounts`;
@@ -4712,29 +4740,10 @@ export const createAdminAccount = async (
   headers: CreateAdminAccountHeaders,
   options?: Parameters<typeof createAdminAccountRequest>[1],
 ): Promise<createAdminAccountResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return createAdminAccountRequest<createAdminAccountResponse>(getCreateAdminAccountUrl(), {
     ...options,
     method: "POST",
-    headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
     body: JSON.stringify(createAdminAccountBody),
   });
 };
@@ -4801,8 +4810,7 @@ export type getAdminAuthPolicyResponseError = (
 };
 
 export type getAdminAuthPolicyResponse =
-  | getAdminAuthPolicyResponseSuccess
-  | getAdminAuthPolicyResponseError;
+  getAdminAuthPolicyResponseSuccess | getAdminAuthPolicyResponseError;
 
 export const getGetAdminAuthPolicyUrl = () => {
   return `/api/admin/accounts/policy`;
@@ -4885,8 +4893,7 @@ export type applyAdminAuthPolicyResponseError = (
 };
 
 export type applyAdminAuthPolicyResponse =
-  | applyAdminAuthPolicyResponseSuccess
-  | applyAdminAuthPolicyResponseError;
+  applyAdminAuthPolicyResponseSuccess | applyAdminAuthPolicyResponseError;
 
 export const getApplyAdminAuthPolicyUrl = () => {
   return `/api/admin/accounts/policy/apply`;
@@ -4896,29 +4903,10 @@ export const applyAdminAuthPolicy = async (
   applyAdminAuthPolicyBody: ApplyAdminAuthPolicyBody,
   options?: Parameters<typeof applyAdminAuthPolicyRequest>[1],
 ): Promise<applyAdminAuthPolicyResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return applyAdminAuthPolicyRequest<applyAdminAuthPolicyResponse>(getApplyAdminAuthPolicyUrl(), {
     ...options,
     method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(applyAdminAuthPolicyBody),
   });
 };
@@ -4997,8 +4985,7 @@ export type getAdminAccountDeliveryResponseError = (
 };
 
 export type getAdminAccountDeliveryResponse =
-  | getAdminAccountDeliveryResponseSuccess
-  | getAdminAccountDeliveryResponseError;
+  getAdminAccountDeliveryResponseSuccess | getAdminAccountDeliveryResponseError;
 
 export const getGetAdminAccountDeliveryUrl = (userId: string) => {
   return `/api/admin/accounts/${encodeURIComponent(String(userId))}/delivery`;
@@ -5091,8 +5078,7 @@ export type inviteAdminAccountResponseError = (
 };
 
 export type inviteAdminAccountResponse =
-  | inviteAdminAccountResponseSuccess
-  | inviteAdminAccountResponseError;
+  inviteAdminAccountResponseSuccess | inviteAdminAccountResponseError;
 
 export const getInviteAdminAccountUrl = (userId: string) => {
   return `/api/admin/accounts/${encodeURIComponent(String(userId))}/invitation`;
@@ -5104,29 +5090,10 @@ export const inviteAdminAccount = async (
   headers: InviteAdminAccountHeaders,
   options?: Parameters<typeof inviteAdminAccountRequest>[1],
 ): Promise<inviteAdminAccountResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return inviteAdminAccountRequest<inviteAdminAccountResponse>(getInviteAdminAccountUrl(userId), {
     ...options,
     method: "POST",
-    headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
     body: JSON.stringify(inviteAdminAccountBody),
   });
 };
@@ -5205,8 +5172,7 @@ export type setAdminAccountPasswordResponseError = (
 };
 
 export type setAdminAccountPasswordResponse =
-  | setAdminAccountPasswordResponseSuccess
-  | setAdminAccountPasswordResponseError;
+  setAdminAccountPasswordResponseSuccess | setAdminAccountPasswordResponseError;
 
 export const getSetAdminAccountPasswordUrl = (userId: string) => {
   return `/api/admin/accounts/${encodeURIComponent(String(userId))}/password`;
@@ -5218,31 +5184,12 @@ export const setAdminAccountPassword = async (
   headers: SetAdminAccountPasswordHeaders,
   options?: Parameters<typeof setAdminAccountPasswordRequest>[1],
 ): Promise<setAdminAccountPasswordResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return setAdminAccountPasswordRequest<setAdminAccountPasswordResponse>(
     getSetAdminAccountPasswordUrl(userId),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(setAdminAccountPasswordBody),
     },
   );
@@ -5323,8 +5270,7 @@ export type sendAdminAccountPasswordResetResponseError = (
 };
 
 export type sendAdminAccountPasswordResetResponse =
-  | sendAdminAccountPasswordResetResponseSuccess
-  | sendAdminAccountPasswordResetResponseError;
+  sendAdminAccountPasswordResetResponseSuccess | sendAdminAccountPasswordResetResponseError;
 
 export const getSendAdminAccountPasswordResetUrl = (userId: string) => {
   return `/api/admin/accounts/${encodeURIComponent(String(userId))}/reset-password`;
@@ -5336,31 +5282,12 @@ export const sendAdminAccountPasswordReset = async (
   headers: SendAdminAccountPasswordResetHeaders,
   options?: Parameters<typeof sendAdminAccountPasswordResetRequest>[1],
 ): Promise<sendAdminAccountPasswordResetResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return sendAdminAccountPasswordResetRequest<sendAdminAccountPasswordResetResponse>(
     getSendAdminAccountPasswordResetUrl(userId),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(sendAdminAccountPasswordResetBody),
     },
   );
@@ -5440,8 +5367,7 @@ export type changeAdminAccountRoleResponseError = (
 };
 
 export type changeAdminAccountRoleResponse =
-  | changeAdminAccountRoleResponseSuccess
-  | changeAdminAccountRoleResponseError;
+  changeAdminAccountRoleResponseSuccess | changeAdminAccountRoleResponseError;
 
 export const getChangeAdminAccountRoleUrl = (userId: string) => {
   return `/api/admin/accounts/${encodeURIComponent(String(userId))}/role`;
@@ -5453,31 +5379,12 @@ export const changeAdminAccountRole = async (
   headers: ChangeAdminAccountRoleHeaders,
   options?: Parameters<typeof changeAdminAccountRoleRequest>[1],
 ): Promise<changeAdminAccountRoleResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return changeAdminAccountRoleRequest<changeAdminAccountRoleResponse>(
     getChangeAdminAccountRoleUrl(userId),
     {
       ...options,
       method: "PATCH",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(changeAdminAccountRoleBody),
     },
   );
@@ -5558,8 +5465,7 @@ export type sendAdminAccountVerificationEmailResponseError = (
 };
 
 export type sendAdminAccountVerificationEmailResponse =
-  | sendAdminAccountVerificationEmailResponseSuccess
-  | sendAdminAccountVerificationEmailResponseError;
+  sendAdminAccountVerificationEmailResponseSuccess | sendAdminAccountVerificationEmailResponseError;
 
 export const getSendAdminAccountVerificationEmailUrl = (userId: string) => {
   return `/api/admin/accounts/${encodeURIComponent(String(userId))}/verification-email`;
@@ -5571,31 +5477,12 @@ export const sendAdminAccountVerificationEmail = async (
   headers: SendAdminAccountVerificationEmailHeaders,
   options?: Parameters<typeof sendAdminAccountVerificationEmailRequest>[1],
 ): Promise<sendAdminAccountVerificationEmailResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return sendAdminAccountVerificationEmailRequest<sendAdminAccountVerificationEmailResponse>(
     getSendAdminAccountVerificationEmailUrl(userId),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(sendAdminAccountVerificationEmailBody),
     },
   );
@@ -5675,8 +5562,7 @@ export type verifyAdminAccountResponseError = (
 };
 
 export type verifyAdminAccountResponse =
-  | verifyAdminAccountResponseSuccess
-  | verifyAdminAccountResponseError;
+  verifyAdminAccountResponseSuccess | verifyAdminAccountResponseError;
 
 export const getVerifyAdminAccountUrl = (userId: string) => {
   return `/api/admin/accounts/${encodeURIComponent(String(userId))}/verify`;
@@ -5688,29 +5574,10 @@ export const verifyAdminAccount = async (
   headers: VerifyAdminAccountHeaders,
   options?: Parameters<typeof verifyAdminAccountRequest>[1],
 ): Promise<verifyAdminAccountResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return verifyAdminAccountRequest<verifyAdminAccountResponse>(getVerifyAdminAccountUrl(userId), {
     ...options,
     method: "POST",
-    headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
     body: JSON.stringify(verifyAdminAccountBody),
   });
 };
@@ -5784,8 +5651,7 @@ export type completeAdminReauthenticationResponseError = (
 };
 
 export type completeAdminReauthenticationResponse =
-  | completeAdminReauthenticationResponseSuccess
-  | completeAdminReauthenticationResponseError;
+  completeAdminReauthenticationResponseSuccess | completeAdminReauthenticationResponseError;
 
 export const getCompleteAdminReauthenticationUrl = () => {
   return `/api/admin/reauth/complete`;
@@ -5796,31 +5662,12 @@ export const completeAdminReauthentication = async (
   headers: CompleteAdminReauthenticationHeaders,
   options?: Parameters<typeof completeAdminReauthenticationRequest>[1],
 ): Promise<completeAdminReauthenticationResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return completeAdminReauthenticationRequest<completeAdminReauthenticationResponse>(
     getCompleteAdminReauthenticationUrl(),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(completeAdminReauthenticationBody),
     },
   );
@@ -5894,8 +5741,7 @@ export type startAdminReauthenticationResponseError = (
 };
 
 export type startAdminReauthenticationResponse =
-  | startAdminReauthenticationResponseSuccess
-  | startAdminReauthenticationResponseError;
+  startAdminReauthenticationResponseSuccess | startAdminReauthenticationResponseError;
 
 export const getStartAdminReauthenticationUrl = () => {
   return `/api/admin/reauth/start`;
@@ -5906,31 +5752,12 @@ export const startAdminReauthentication = async (
   headers: StartAdminReauthenticationHeaders,
   options?: Parameters<typeof startAdminReauthenticationRequest>[1],
 ): Promise<startAdminReauthenticationResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return startAdminReauthenticationRequest<startAdminReauthenticationResponse>(
     getStartAdminReauthenticationUrl(),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(startAdminReauthenticationBody),
     },
   );

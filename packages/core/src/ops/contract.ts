@@ -725,12 +725,7 @@ export function parseBoundedOpsResult<K extends OpsOperationKind>(
 }
 
 export type OpsJobState =
-  | "queued"
-  | "running"
-  | "succeeded"
-  | "failed"
-  | "termination_pending"
-  | "timed_out";
+  "queued" | "running" | "succeeded" | "failed" | "termination_pending" | "timed_out";
 const jobState = z.enum([
   "queued",
   "running",

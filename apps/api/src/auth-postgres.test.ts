@@ -9,11 +9,12 @@ import {
 } from "@openmapx/core/erasure-journal";
 import { en } from "@openmapx/i18n";
 import { symmetricDecrypt } from "better-auth/crypto";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   account,
+  adminAuditLog,
   jwks,
   oauthAccessToken,
   oauthClient,
@@ -351,7 +352,7 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
 
   function mailedCode(to: string) {
     const message = mail.findLast((candidate) => candidate.to === to);
-    const code = message?.text.match(/Your code is: (\d+)/)?.[1];
+    const code = message?.text.match(/Your code is: ([\d ]+)/)?.[1]?.replaceAll(" ", "");
     if (!code) throw new Error(`Missing one-time code in captured mail to ${to}`);
     return code;
   }
@@ -383,6 +384,19 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     }
     await expect(auth.api.signInEmailOTP({ body: { email, otp: signInCode } })).rejects.toThrow();
     expect(await sessions(userId)).toHaveLength(0);
+
+    // Neither unused code route tells a guesser whether a code is right.
+    const resetCode = await auth.api.createVerificationOTP({
+      body: { email, type: "forget-password" },
+    });
+    for (const [path, body] of [
+      [
+        "/api/auth/email-otp/check-verification-otp",
+        { email, type: "forget-password", otp: resetCode },
+      ],
+      ["/api/auth/forget-password/email-otp", { email }],
+    ] as const)
+      expect((await request(path, body)).statusCode, path).toBe(404);
 
     const verificationCode = await auth.api.createVerificationOTP({
       body: { email, type: "email-verification" },
@@ -671,6 +685,131 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     ).toMatchObject({ email: targetEmail });
   });
 
+  it("ends an account's other sessions when its password changes, and keeps the current one", async () => {
+    const email = "password-change@example.test";
+    const { userId, cookie } = await verifiedUser(email);
+    const other = await request("/api/auth/sign-in/email", { email, password: PASSWORD });
+    expect(await sessions(userId)).toHaveLength(2);
+    const newPassword = "changed-password-1234";
+
+    const refused = await request(
+      "/api/auth/change-password",
+      { currentPassword: "not-the-password", newPassword },
+      cookie,
+    );
+    expect(refused.statusCode, refused.body).toBe(400);
+    expect(await sessions(userId)).toHaveLength(2);
+
+    // Without its sessions ended, the password must not change either.
+    await fixture.sql.unsafe(`
+      CREATE FUNCTION refuse_session_delete() RETURNS trigger LANGUAGE plpgsql
+        AS $$ BEGIN RAISE EXCEPTION 'refused by fixture'; END $$;
+      CREATE TRIGGER refuse_session_delete BEFORE DELETE ON session
+        FOR EACH ROW EXECUTE FUNCTION refuse_session_delete();`);
+    try {
+      const failed = await request(
+        "/api/auth/change-password",
+        { currentPassword: PASSWORD, newPassword },
+        cookie,
+      );
+      expect(failed.statusCode, failed.body).toBe(500);
+    } finally {
+      await fixture.sql.unsafe("DROP FUNCTION refuse_session_delete() CASCADE");
+    }
+    expect(await sessions(userId)).toHaveLength(2);
+
+    const changed = await request(
+      "/api/auth/change-password",
+      { currentPassword: PASSWORD, newPassword },
+      cookie,
+    );
+    expect(changed.statusCode, changed.body).toBe(200);
+    const [remaining, ...others] = await sessions(userId);
+    expect(others).toEqual([]);
+    expect(cookie).toContain(encodeURIComponent(remaining?.token ?? "missing"));
+    expect((await assurances(userId)).map((row) => row.sessionId)).toContain(remaining?.id);
+    const ended = await request("/api/auth/get-session", undefined, cookies(other));
+    expect(ended.json()).toBeNull();
+
+    // A caller that asks Better Auth to rotate its session keeps the new one.
+    const rotated = await request(
+      "/api/auth/change-password",
+      { currentPassword: newPassword, newPassword: PASSWORD, revokeOtherSessions: true },
+      cookie,
+    );
+    expect(rotated.statusCode, rotated.body).toBe(200);
+    const current = await request("/api/auth/get-session", undefined, cookies(rotated));
+    expect(current.json()).toMatchObject({ user: { id: userId } });
+    expect(await sessions(userId)).toHaveLength(1);
+  });
+
+  it("ends the sessions an administrator impersonates when that administrator loses access", async () => {
+    const operator = await verifiedUser("impersonation-operator@example.test");
+    const support = await verifiedUser("impersonation-support@example.test");
+    const target = await verifiedUser("impersonation-subject@example.test");
+    await fixture.db.update(user).set({ role: "admin" }).where(eq(user.id, operator.userId));
+    const ownSessions = (await sessions(target.userId)).length;
+
+    const { changeAccountRole } = await import("./account/account-mutations");
+    const succeeds = async (...input: Parameters<typeof request>) => {
+      const response = await request(...input);
+      expect(response.statusCode, `${input[0]}: ${response.body}`).toBe(200);
+    };
+    const endings: Record<string, () => Promise<unknown>> = {
+      ban: () => succeeds("/api/auth/admin/ban-user", { userId: support.userId }, operator.cookie),
+      "role change": () =>
+        changeAccountRole({
+          actorId: operator.userId,
+          userId: support.userId,
+          role: "user",
+          expectedRole: "admin",
+          idempotencyKey: "impersonation-role-change",
+        }),
+      "revoked sessions": () =>
+        succeeds(
+          "/api/auth/admin/revoke-user-sessions",
+          { userId: support.userId },
+          operator.cookie,
+        ),
+      "password reset": async () => {
+        await succeeds("/api/auth/request-password-reset", {
+          email: "impersonation-support@example.test",
+          redirectTo: "http://localhost:3000/reset",
+        });
+        const token = mail
+          .findLast((message) => message.to === "impersonation-support@example.test")
+          ?.text.match(/reset-password\/([^?\s]+)/)?.[1];
+        await succeeds("/api/auth/reset-password", { token, newPassword: PASSWORD });
+      },
+    };
+    for (const [ending, end] of Object.entries(endings)) {
+      await fixture.db
+        .update(user)
+        .set({ role: "admin", banned: false })
+        .where(eq(user.id, support.userId));
+      const signin = await request("/api/auth/sign-in/email", {
+        email: "impersonation-support@example.test",
+        password: PASSWORD,
+      });
+      const impersonated = await request(
+        "/api/auth/admin/impersonate-user",
+        { userId: target.userId },
+        cookies(signin),
+      );
+      expect(impersonated.statusCode, `${ending}: ${impersonated.body}`).toBe(200);
+      expect(await sessions(target.userId), ending).toHaveLength(ownSessions + 1);
+
+      await end();
+      expect(await sessions(support.userId), ending).toEqual([]);
+      const remaining = await sessions(target.userId);
+      expect(remaining, ending).toHaveLength(ownSessions);
+      expect(
+        remaining.every((row) => row.impersonatedBy === null),
+        ending,
+      ).toBe(true);
+    }
+  });
+
   it("mints one-time tokens only from server calls", async () => {
     const { cookie } = await verifiedUser("one-time-token@example.test");
 
@@ -783,6 +922,57 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     );
     expect(upgraded.statusCode, upgraded.body).toBe(200);
     expect(upgraded.json()).toMatchObject({ url: expect.any(String) });
+  });
+
+  it("lets an impersonated session last no longer than the administrator's own", async () => {
+    const operator = await verifiedUser("impersonation-expiry@example.test");
+    const target = await verifiedUser("impersonation-expiry-subject@example.test");
+    await fixture.db.update(user).set({ role: "admin" }).where(eq(user.id, operator.userId));
+    const impersonate = async () => {
+      const response = await request(
+        "/api/auth/admin/impersonate-user",
+        { userId: target.userId },
+        operator.cookie,
+      );
+      expect(response.statusCode, response.body).toBe(200);
+      return new Date(response.json().session.expiresAt).getTime();
+    };
+    const hour = 60 * 60_000;
+    expect(Math.abs((await impersonate()) - Date.now() - hour)).toBeLessThan(60_000);
+
+    const expiresAt = new Date(Date.now() + hour / 6);
+    await fixture.db.update(session).set({ expiresAt }).where(eq(session.userId, operator.userId));
+    expect(await impersonate()).toBe(expiresAt.getTime());
+    const stored = await sessions(target.userId);
+    expect(stored.map((row) => row.expiresAt.getTime())).toContain(expiresAt.getTime());
+  });
+
+  it("keeps provider and session tokens on the server", async () => {
+    const { userId, cookie } = await osmSignIn();
+    const [linked] = await auth.api.listUserAccounts({ headers: new Headers({ cookie }) });
+    assert.isDefined(linked);
+    const body = { accountId: linked.id };
+
+    for (const [path, payload] of [
+      ["/api/auth/get-access-token", body],
+      ["/api/auth/get-access-token/", body],
+      ["/api/auth//get-access-token", body],
+      ["/api/auth/Get-Access-Token", body],
+      ["/api/auth/get%2Daccess%2Dtoken", body],
+      ["/api/auth/refresh-token", body],
+      [`/api/auth/account-info?accountId=${linked.id}`, undefined],
+      ["/api/auth/token", undefined],
+    ] as const) {
+      const response = await request(path, payload, cookie);
+      expect(response.statusCode, `${path}: ${response.body}`).toBe(404);
+      expect(response.body, path).not.toContain("fixture-osm-access-token");
+    }
+    const current = await request("/api/auth/get-session", undefined, cookie);
+    expect(current.json()).toMatchObject({ user: { id: userId } });
+    expect(current.headers).not.toHaveProperty("set-auth-jwt");
+
+    for (const call of [{ body, headers: new Headers({ cookie }) }, { body: { ...body, userId } }])
+      expect((await auth.api.getAccessToken(call)).accessToken).toBe("fixture-osm-access-token");
   });
 
   /** Whether restoring an older backup would erase `userId` again. */
@@ -1007,7 +1197,7 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
         client_name: "OpenMapX Managed Dawarich",
         client_uri: publicOrigin,
         software_id: "openmapx-managed-dawarich",
-        software_version: "1.19.0",
+        software_version: "1.25.0",
         redirect_uris: [`${publicOrigin}/users/auth/openid_connect/callback`],
         token_endpoint_auth_method: "client_secret_basic",
         grant_types: ["authorization_code"],
@@ -1035,6 +1225,12 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     );
     expect(rotated.statusCode).toBe(200);
     expect(rotated.json().client_secret).toEqual(expect.any(String));
+    const updated = await request(
+      "/api/auth/oauth2/update-client",
+      { client_id: client.client_id, update: { redirect_uris: client.redirect_uris } },
+      cookie,
+    );
+    expect(updated.statusCode, updated.body).toBe(200);
     expect(rotated.json().client_secret).not.toBe(client.client_secret);
     const [persisted] = await fixture.db
       .select()
@@ -1043,6 +1239,24 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     expect(persisted?.clientSecret).toBe(
       createHash("sha256").update(rotated.json().client_secret).digest("base64url"),
     );
+    const audited = await fixture.db
+      .select()
+      .from(adminAuditLog)
+      .where(eq(adminAuditLog.targetId, client.client_id))
+      .orderBy(asc(adminAuditLog.createdAt));
+    expect(audited.map(({ action, actorUserId }) => [action, actorUserId])).toEqual([
+      ["oauth_client.create", userId],
+      ["oauth_client.secret.rotate", userId],
+      ["oauth_client.update", userId],
+    ]);
+    const redirectUris = [{ host: "timeline.example.test", digest: expect.any(String) }];
+    expect(audited.map(({ details }) => details)).toEqual([
+      { name: "OpenMapX Managed Dawarich", redirectUris },
+      null,
+      { redirectUris },
+    ]);
+    expect(JSON.stringify(audited)).not.toContain(client.client_secret);
+    expect(JSON.stringify(audited)).not.toContain(rotated.json().client_secret);
     const query = new URLSearchParams({
       response_type: "code",
       client_id: client.client_id,
@@ -1204,11 +1418,13 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
       nonce: "fixture-nonce",
     });
     expect(claims.exp).toBeGreaterThan(Math.floor(Date.now() / 1000));
-    const userInfo = await server.inject({
-      method: "GET",
-      url: "/api/auth/oauth2/userinfo",
-      headers: { host: "localhost:3001", authorization: `Bearer ${tokens.access_token}` },
-    });
+    const userInfoFor = (accessToken: string) =>
+      server.inject({
+        method: "GET",
+        url: "/api/auth/oauth2/userinfo",
+        headers: { host: "localhost:3001", authorization: `Bearer ${accessToken}` },
+      });
+    const userInfo = await userInfoFor(tokens.access_token);
     expect(userInfo.statusCode, userInfo.body).toBe(200);
     expect(userInfo.json()).toMatchObject({
       sub: userId,
@@ -1222,6 +1438,21 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     const unknown = await exchange("invalid-authorization-code", verifier);
     expect(unknown.statusCode, unknown.body).toBeGreaterThanOrEqual(400);
     expect(unknown.json()).toHaveProperty("error");
+
+    // A new password ends the session a token came from, and the token with it.
+    const renewed = await request(`/api/auth/oauth2/authorize?${query}`, undefined, cookie);
+    const nextCode = new URL(String(renewed.headers.location)).searchParams.get("code");
+    const { access_token: accessToken } = (await exchange(nextCode ?? "", verifier)).json();
+    expect((await userInfoFor(accessToken)).statusCode).toBe(200);
+    const signin = await request("/api/auth/sign-in/email", { email, password: PASSWORD });
+    const changed = await request(
+      "/api/auth/change-password",
+      { currentPassword: PASSWORD, newPassword: "changed-password-1234" },
+      cookies(signin),
+    );
+    expect(changed.statusCode, changed.body).toBe(200);
+    const afterwards = await userInfoFor(accessToken);
+    expect(afterwards.statusCode, afterwards.body).toBe(401);
   });
 
   // A backup leaves the signing keys out, and a cookie sign-in never reads

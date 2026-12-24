@@ -704,6 +704,41 @@ describe("transformTrip baseline duration", () => {
   });
 });
 
+describe("transformTrip elevation", () => {
+  const trip = (units: "kilometers" | "miles", ...legElevations: number[][]) => ({
+    units,
+    summary: { length: 1, time: 600 },
+    legs: legElevations.map((elevation) => ({
+      shape: "_p~iF~ps|U",
+      summary: { length: 1, time: 600 },
+      maneuvers: [],
+      elevation,
+      elevation_interval: units === "miles" ? 98.4 : 30,
+    })),
+  });
+
+  it("joins the samples of every leg, including land below sea level", () => {
+    const route = transformTrip(trip("kilometers", [12, 14.5], [14.5, -430]), "walking");
+    expect(route.elevation).toEqual([12, 14.5, 14.5, -430]);
+    expect(route.elevationInterval).toBe(30);
+  });
+
+  // Answers of Valhalla 3.9.1 with a graph built without elevation.
+  it.each([
+    ["kilometers", -500],
+    ["miles", -1640.4],
+  ] as const)("carries no profile when the graph has no elevation, in %s", (units, noData) => {
+    const route = transformTrip(trip(units, [noData, noData]), "walking");
+    expect(route).not.toHaveProperty("elevation");
+    expect(route).not.toHaveProperty("elevationInterval");
+  });
+
+  it("carries no profile when elevation is missing along part of the route", () => {
+    const route = transformTrip(trip("kilometers", [12, 14], [-500, 15]), "walking");
+    expect(route).not.toHaveProperty("elevation");
+  });
+});
+
 describe("buildTrafficRequestExtras", () => {
   const live = { useLiveTraffic: true } as RoutingOptions;
   const costingOptions = { maneuver_penalty: 10 };

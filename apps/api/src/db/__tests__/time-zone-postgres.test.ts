@@ -26,7 +26,7 @@ let api: typeof import("../index");
 integration("timestamps on a database whose default time zone is not UTC", () => {
   beforeAll(async () => {
     container = await new PostgreSqlContainer(
-      "ghcr.io/baosystems/postgis:18-3.6@sha256:dd7515b7d8b8b8bac3516a9c3e12584df5890b0864c29295c1b934ecd1db81a7",
+      "ghcr.io/baosystems/postgis:18-3.7@sha256:33dc892c3ec28845dd63e562cdfaef69c8b1aaa99abbde08faab3eee2b768974",
     )
       .withStartupTimeout(60_000)
       .start();

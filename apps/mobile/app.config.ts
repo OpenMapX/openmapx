@@ -150,13 +150,15 @@ const config: ExpoConfig = {
     [
       "expo-build-properties",
       {
-        // SDK 57 opt-in: Xcode/iOS 27 builds cannot launch the legacy lifecycle.
-        ios: { deploymentTarget: "16.4", enableSceneSupport: true },
+        ios: { deploymentTarget: "16.4" },
         android: {
           minSdkVersion: 24,
-          compileSdkVersion: 36,
+          compileSdkVersion: 37,
           targetSdkVersion: 36,
-          buildToolsVersion: "36.0.0",
+          buildToolsVersion: "37.0.0",
+          // R8 would rename classes that the Android Auto module reaches by
+          // reflection. Turn it on only with keep rules and a device test.
+          enableMinifyInReleaseBuilds: false,
         },
       },
     ],

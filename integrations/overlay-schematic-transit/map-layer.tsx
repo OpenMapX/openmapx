@@ -6,6 +6,7 @@ import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import { useMemo, useRef } from "react";
+import { useDarkMap } from "@/integration-api/map/labelPaint";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
@@ -14,6 +15,7 @@ import { useSchematicTransitStore } from "./store";
 
 export function SchematicTransitLayer() {
   const { apiUrl } = useEnv();
+  const dark = useDarkMap();
   const layerVisible = useSchematicTransitStore((s) => s.layerVisible);
   const network = useSchematicTransitStore((s) => s.network);
   const layout = useSchematicTransitStore((s) => s.layout);
@@ -32,8 +34,8 @@ export function SchematicTransitLayer() {
   const contributors = snapshots.current.get(key) ?? [];
 
   const group = useMemo(
-    () => (layerVisible ? buildSchematicGroup(apiUrl, network, layout) : null),
-    [apiUrl, layerVisible, network, layout],
+    () => (layerVisible ? buildSchematicGroup(apiUrl, network, layout, dark) : null),
+    [apiUrl, layerVisible, network, layout, dark],
   );
   useMapLayerGroup(group);
   useRenderedMapAttributions(

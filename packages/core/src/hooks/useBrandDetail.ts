@@ -90,7 +90,8 @@ export function useBrandLogoAttribution(qid: string | null, logoFile: string | u
         { signal },
       ),
     enabled: Boolean(qid && /^Q\d{1,12}$/.test(qid) && logoFile),
-    staleTime: 24 * 60 * 60 * 1000,
+    // The image reference in the answer expires after 15 minutes, as a place photo's does.
+    staleTime: 600_000,
     retry: 1,
     select: (photo) =>
       photo.logoFile === logoFile && isDisplayablePhoto(photo) ? photo : undefined,

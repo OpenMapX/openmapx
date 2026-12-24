@@ -56,6 +56,14 @@ const VALID_BODY = {
   socStartPct: 80,
 };
 
+const VALID_VEHICLE = {
+  batteryKwh: 77,
+  baseWhPerKm: 170,
+  maxDcKw: 150,
+  maxAcKw: 11,
+  connectors: ["ccs2", "type2"],
+};
+
 async function invokeEvRoute(body: Record<string, unknown>) {
   const environment = createEvRoutingEnvironment();
   const reply = createRoutingTestReply();
@@ -74,9 +82,25 @@ describe("POST /directions/ev — input hardening", () => {
       "the inline vehicle spec is malformed",
       { ...VALID_BODY, vehicleId: undefined, vehicle: { batteryKwh: 0 } },
     ],
+    [
+      "a vehicle figure is far outside any real vehicle",
+      { ...VALID_BODY, vehicle: { ...VALID_VEHICLE, batteryKwh: 1e-322 } },
+    ],
+    ["a network name is not text", { ...VALID_BODY, preferredNetworks: [{}] }],
+    ["too many networks are listed", { ...VALID_BODY, avoidedNetworks: Array(101).fill("Ionity") }],
   ])("400s when %s", async (_caseName, body) => {
     const reply = await invokeEvRoute(body);
     expect(reply.code).toBe(400);
+  });
+
+  it("plans for a caller's own vehicle and networks", async () => {
+    const reply = await invokeEvRoute({
+      ...VALID_BODY,
+      vehicleId: undefined,
+      vehicle: VALID_VEHICLE,
+      preferredNetworks: ["Ionity"],
+    });
+    expect(reply.code).toBeLessThan(400);
   });
 
   it("does not 400 on a valid body", async () => {

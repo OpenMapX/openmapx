@@ -7,7 +7,7 @@ import { join } from "node:path";
  * directed edges. Everything after them (edge info, names, signs, bins) is
  * variable-sized and never read here.
  *
- * Layout from Valhalla 3.9.1, the version `services/valhalla/service.json`
+ * Layout from Valhalla 3.9.3, the version `services/valhalla/service.json`
  * pins (`valhalla/baldr/graphtileheader.h`, `nodeinfo.h`, `nodetransition.h`,
  * `directededge.h`, `src/baldr/graphtile.cc`), checked against tiles that
  * release built:

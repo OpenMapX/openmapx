@@ -19,13 +19,7 @@ import { startsWithReferenceStarter } from "./navigationReferenceStarters";
 
 /** Landmark kinds a voice prompt may name. */
 export type NavigationLandmarkCategory =
-  | "fuel"
-  | "church"
-  | "mosque"
-  | "synagogue"
-  | "pharmacy"
-  | "supermarket"
-  | "fast_food";
+  "fuel" | "church" | "mosque" | "synagogue" | "pharmacy" | "supermarket" | "fast_food";
 
 const LANDMARK_CATEGORIES: ReadonlySet<string> = new Set<NavigationLandmarkCategory>([
   "fuel",

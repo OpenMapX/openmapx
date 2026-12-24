@@ -32,12 +32,7 @@ import { validateGroundStartPackage } from "./groundSession";
  */
 
 export type RerouteFailureCode =
-  | "timeout"
-  | "aborted"
-  | "network"
-  | "invalid-response"
-  | "no-route"
-  | "update-required";
+  "timeout" | "aborted" | "network" | "invalid-response" | "no-route" | "update-required";
 
 export type RerouteOutcome =
   | { ok: true; requestId: string; sessionId: string; baseRevision: number; route: unknown }

@@ -70,7 +70,7 @@ vi.mock("execa", async (original) => ({
     if (name !== "docker") throw Error("Unexpected external process");
     docker.calls().push({ args, env: { ...options?.env } });
     const hashAt = args.indexOf("--hash");
-    if (args.join(" ") === "compose version --short") return { stdout: "v5.7.2" };
+    if (args.join(" ") === "compose version --short") return { stdout: "v5.8.1" };
     if (args[0] === "compose" && hashAt > 0) {
       const file = args[args.indexOf("-f") + 1] ?? "";
       const ids = (args[hashAt + 1] ?? "").split(",");
@@ -158,7 +158,7 @@ async function installed(): Promise<void> {
       serviceId,
       image: recordedIds[serviceId] ?? imageIdOf(serviceId),
       hash: serviceHash(file, serviceId),
-      version: "5.7.2",
+      version: "5.8.1",
       file,
       workingDir,
     }),
@@ -227,7 +227,7 @@ it("keeps a host plan in memory without writing the agent's shared preview", asy
 
 it("writes the images and the services the update will recreate, and commits nothing", async () => {
   const before = coreServices.currentConfigurationGeneration(infraDir);
-  const postgisImage = `ghcr.io/baosystems/postgis:18-3.6@sha256:${"6".repeat(64)}`;
+  const postgisImage = `ghcr.io/baosystems/postgis:18-3.7@sha256:${"6".repeat(64)}`;
   editService(rootDir, "postgis", (manifest) => {
     manifest.container.digest = `sha256:${"6".repeat(64)}`;
   });
@@ -268,9 +268,9 @@ function currentPostgis(): string {
  * before its images are pulled.
  */
 function nextPostgisMajor(listing: string, { pulled = false } = {}): string {
-  const candidatePostgis = `ghcr.io/baosystems/postgis:19-3.6@sha256:${"6".repeat(64)}`;
+  const candidatePostgis = `ghcr.io/baosystems/postgis:19-3.7@sha256:${"6".repeat(64)}`;
   editService(rootDir, "postgis", (manifest) => {
-    manifest.container.tag = "19-3.6";
+    manifest.container.tag = "19-3.7";
     manifest.container.digest = `sha256:${"6".repeat(64)}`;
   });
   docker.engines = {
@@ -284,7 +284,7 @@ function nextPostgisMajor(listing: string, { pulled = false } = {}): string {
 it("renders a held service with the current pin", async () => {
   const currentPostgisImage = currentPostgis();
   editService(rootDir, "postgis", (manifest) => {
-    manifest.container.tag = "19-3.6";
+    manifest.container.tag = "19-3.7";
   });
   const render = await renderCandidate({
     rootDir,

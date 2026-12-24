@@ -22,11 +22,7 @@ export type AirQualityBasis = "ground" | "model" | "hybrid";
 export type AirQualityAuthority = "official-agency" | "data-owner" | "aggregator";
 export type AirQualityIndexAuthority = AirQualityAuthority | "openmapx";
 export type AirQualityQualityStatus =
-  | "regulatory-certified"
-  | "quality-assured"
-  | "preliminary"
-  | "estimated"
-  | "unknown";
+  "regulatory-certified" | "quality-assured" | "preliminary" | "estimated" | "unknown";
 
 export interface PollutantSample {
   startAt: string;

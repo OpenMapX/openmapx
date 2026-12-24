@@ -15,6 +15,7 @@ import type { GeoJSONFeatureDiff, GeoJSONSourceDiff } from "maplibre-gl";
 import * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { labelPaint, useDarkMap } from "@/integration-api/map/labelPaint";
 import { useMap } from "@/integration-api/map/MapContext";
 import type { MapOverlayInteractionEvent } from "@/integration-api/map/mapInteractionArbiter";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
@@ -343,7 +344,11 @@ function buildSourceDiff(
   };
 }
 
-function liveTransitGroup(minZoom: number, activeTripIds: readonly string[]): MapLayerGroup {
+function liveTransitGroup(
+  minZoom: number,
+  activeTripIds: readonly string[],
+  dark: boolean,
+): MapLayerGroup {
   return {
     sources: {
       [SOURCE_ID]: { type: "geojson", data: EMPTY_FEATURE_COLLECTION, promoteId: "id" },
@@ -413,11 +418,7 @@ function liveTransitGroup(minZoom: number, activeTripIds: readonly string[]): Ma
           "text-allow-overlap": true,
           "text-ignore-placement": true,
         },
-        paint: {
-          "text-color": "#1f2937",
-          "text-halo-color": "#ffffff",
-          "text-halo-width": 1.5,
-        },
+        paint: labelPaint(dark),
       },
     ],
   };
@@ -449,6 +450,7 @@ function vehicleMatchesFilters(
 
 export function LiveTransitLayer() {
   const { mapRef, mapReady, styleVersion } = useMap();
+  const dark = useDarkMap();
   // Declared in this integration's manifest, the same gate the layer selector
   // applies: below it we stop polling and clear the vehicles, so a
   // country-sized viewport can't accumulate thousands of markers.
@@ -655,8 +657,8 @@ export function LiveTransitLayer() {
 
   useMapLayerGroup(
     useMemo(
-      () => (layerVisible ? liveTransitGroup(minFetchZoom, activeTripIds) : null),
-      [activeTripIds, layerVisible, minFetchZoom],
+      () => (layerVisible ? liveTransitGroup(minFetchZoom, activeTripIds, dark) : null),
+      [activeTripIds, dark, layerVisible, minFetchZoom],
     ),
   );
 
