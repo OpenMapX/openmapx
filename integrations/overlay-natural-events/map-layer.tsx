@@ -18,6 +18,7 @@ import {
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
 import { ALL_CATEGORIES, useNaturalEventStore } from "./store";
 
@@ -126,6 +127,7 @@ export function NaturalEventLayer() {
   const { mapRef, mapReady, styleVersion } = useMap();
   const env = useEnv();
   const locale = useLocale();
+  const dates = useDateTimeFormat();
   const registry = useIntegrationRegistry();
   const t = useTranslations("naturalEvents");
   const layerVisible = useNaturalEventStore((s) => s.layerVisible);
@@ -232,21 +234,15 @@ export function NaturalEventLayer() {
       const p = f.properties as Record<string, string | number | null>;
       const coords = (f.geometry as { coordinates: number[] }).coordinates as [number, number];
 
-      const title = escapeHtml(String(p.title || "Unknown Event"));
       const catId = String(p.categoryId || "");
       const catTitle = escapeHtml(
         (ALL_CATEGORIES as readonly string[]).includes(catId)
           ? t(catId)
           : String(p.categoryTitle || catId),
       );
+      const title = p.title ? escapeHtml(String(p.title)) : catTitle;
       const catColor = CATEGORY_COLORS[catId] || "#78909c";
-      const date = p.date
-        ? new Date(String(p.date)).toLocaleDateString(undefined, {
-            year: "numeric",
-            month: "short",
-            day: "numeric",
-          })
-        : "";
+      const date = p.date ? escapeHtml(dates.date(String(p.date))) : "";
       const magLabel = p.magnitudeLabel ? escapeHtml(String(p.magnitudeLabel)) : null;
       const sourceUrl = sanitizeUrl(String(p.sourceUrl ?? ""));
       const link = sanitizeUrl(String(p.link ?? ""));
@@ -260,7 +256,7 @@ export function NaturalEventLayer() {
           : "";
 
       const html = `
-        <div style="font-family:'Plus Jakarta Sans',Arial,sans-serif;min-width:200px;max-width:280px">
+        <div style="min-width:200px;max-width:280px">
           <div style="font-size:14px;font-weight:600;margin-bottom:4px">${title}</div>
           <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:6px">
             <span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:500;color:#fff;background:${catColor}">
@@ -268,8 +264,8 @@ export function NaturalEventLayer() {
             </span>
             ${alertBadge}
           </div>
-          ${date ? `<div style="font-size:12px;color:#666;margin-bottom:4px">${date}</div>` : ""}
-          ${magLabel ? `<div style="font-size:12px;margin-bottom:4px"><span style="color:#666">${t("magnitude")}:</span> <strong>${magLabel}</strong></div>` : ""}
+          ${date ? `<div style="font-size:12px;color:var(--omx-overlay-text-secondary);margin-bottom:4px">${date}</div>` : ""}
+          ${magLabel ? `<div style="font-size:12px;margin-bottom:4px"><span style="color:var(--omx-overlay-text-secondary)">${t("magnitude")}:</span> <strong>${magLabel}</strong></div>` : ""}
           <div style="font-size:12px;color:var(--omx-overlay-text);border-top:1px solid var(--omx-border-light);padding-top:4px;margin-top:4px">
             ${sourceUrl ? `<a href="${sourceUrl}" target="_blank" rel="noreferrer" style="color:inherit;text-decoration:underline">${t("viewSource")}</a>` : ""}
             ${sourceUrl && link ? " · " : ""}

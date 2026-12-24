@@ -19,6 +19,7 @@
   --omx-shadow-soft: rgba(0, 0, 0, 0.15);
   --omx-overlay-bg: #fff;
   --omx-overlay-text: #000;
+  --omx-overlay-text-secondary: #555;
   /* Map footer (legal links + credits). Deliberately opaque — a translucent
    * bar over map imagery is much harder to read at 10px. */
   --omx-footer-bg: #f2f2f2;
@@ -92,6 +93,7 @@ button.omx-route-map-pill:focus-visible {
   --omx-shadow-soft: rgba(0, 0, 0, 0.4);
   --omx-overlay-bg: #2D2D2D;
   --omx-overlay-text: #E8EAED;
+  --omx-overlay-text-secondary: #B4B8BD;
   --omx-footer-bg: #2D2D2D;
   --omx-footer-text: #E8EAED;
   /* Lifted for the #2D2D2D overlay surface: 9.69, 5.90, 4.52 and 4.52. The two
@@ -148,6 +150,7 @@ main {
     box-shadow: 0 4px 20px var(--omx-shadow-soft) !important;
     background: var(--omx-overlay-bg) !important;
     color: var(--omx-overlay-text) !important;
+    font-family: var(--font-sans), sans-serif !important;
   }
 
   .omx-popup.maplibregl-popup .maplibregl-popup-close-button {

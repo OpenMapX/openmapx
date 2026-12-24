@@ -9,6 +9,7 @@ import Typography from "@mui/material/Typography";
 import { useOverlayVisibilitySetter } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { useEarthquakeStore } from "./store";
 
 const TIME_RANGES = ["hour", "day", "week", "month"] as const;
@@ -43,6 +44,7 @@ const MAG_SIZES = [
 
 export function EarthquakeLegend() {
   const t = useTranslations("earthquakes");
+  const dates = useDateTimeFormat();
   const panelOpen = useEarthquakeStore((s) => s.panelOpen);
   const layerVisible = useEarthquakeStore((s) => s.layerVisible);
   const loading = useEarthquakeStore((s) => s.loading);
@@ -251,10 +253,7 @@ export function EarthquakeLegend() {
       <Typography sx={{ fontSize: 10.5, color: "text.secondary", mt: 0.75 }}>
         {lastUpdated &&
           t("lastUpdated", {
-            time: new Date(lastUpdated).toLocaleTimeString(undefined, {
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
+            time: dates.time(lastUpdated),
           })}
       </Typography>
     </OverlayLegend>

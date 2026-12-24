@@ -75,16 +75,16 @@ export function renderWildfirePopupModel(
   const fields = model.fields
     .map(
       ({ key, value }) =>
-        `<div style="display:grid;grid-template-columns:auto 1fr;gap:8px;font-size:12px"><span style="color:#666">${escapeHtml(translate(key))}</span><span>${renderPopupValue(value, translate)}</span></div>`,
+        `<div style="display:grid;grid-template-columns:auto 1fr;gap:8px;font-size:12px"><span style="color:var(--omx-overlay-text-secondary)">${escapeHtml(translate(key))}</span><span>${renderPopupValue(value, translate)}</span></div>`,
     )
     .join("");
   const caveats = model.caveatKeys
     .map(
       (key) =>
-        `<p style="margin:8px 0 0;font-size:11px;line-height:1.35;color:#666">${escapeHtml(translate(key))}</p>`,
+        `<p style="margin:8px 0 0;font-size:11px;line-height:1.35;color:var(--omx-overlay-text-secondary)">${escapeHtml(translate(key))}</p>`,
     )
     .join("");
-  return `<div style="font-family:'Plus Jakarta Sans',Arial,sans-serif;min-width:220px;max-width:300px;padding-right:18px"><div style="font-weight:700;margin-bottom:6px">${title}</div><div style="display:grid;gap:4px">${fields}</div>${caveats}</div>`;
+  return `<div style="min-width:220px;max-width:300px;padding-right:18px"><div style="font-weight:700;margin-bottom:6px">${title}</div><div style="display:grid;gap:4px">${fields}</div>${caveats}</div>`;
 }
 
 export function acresToHectares(acres: number): number {
