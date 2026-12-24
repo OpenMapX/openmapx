@@ -348,11 +348,20 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
         }
         const e = err as CacheableError;
         const statusCode = e.statusCode ?? 500;
-        if (statusCode >= 500) fastify.log.error({ err }, "places: details could not be read");
+        // Without a lookup service, as in a new installation, this is no fault to report.
+        const unavailable = statusCode === 503;
+        if (statusCode >= 500 && !unavailable)
+          fastify.log.error({ err }, "places: details could not be read");
         return reply
           .header("Cache-Control", "no-store")
           .status(statusCode)
-          .send({ error: statusCode >= 500 ? "Internal server error" : e.message });
+          .send({
+            error: unavailable
+              ? "Place details are unavailable"
+              : statusCode >= 500
+                ? "Internal server error"
+                : e.message,
+          });
       } finally {
         disconnect.dispose();
       }

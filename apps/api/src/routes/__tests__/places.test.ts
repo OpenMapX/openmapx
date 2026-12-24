@@ -1814,6 +1814,22 @@ describe("GET /places/:id", () => {
     expect(res.headers["cache-control"]).toBe("no-store");
   });
 
+  it("answers 503 without reporting a fault when the server has no lookup service", async () => {
+    mockLookupByOsmRef.mockRejectedValue(
+      Object.assign(new Error("Place lookup service unavailable"), { statusCode: 503 }),
+    );
+    const logged = vi.spyOn(app.log, "error");
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/places/${encodeURIComponent("osm:node/12345")}`,
+    });
+
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: "Place details are unavailable" });
+    expect(logged).not.toHaveBeenCalled();
+  });
+
   it("returns 500 with generic message on unexpected error", async () => {
     mockLookupByOsmRef.mockRejectedValue(new Error("Unexpected failure"));
     const logged = vi.spyOn(app.log, "error");

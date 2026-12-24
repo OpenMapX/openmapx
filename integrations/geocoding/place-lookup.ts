@@ -4,6 +4,7 @@ import {
   getGeocoderJson,
   getGeorsJson,
   type HttpClient,
+  httpError,
   isGeorsActive,
 } from "@openmapx/integration-framework";
 import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
@@ -350,7 +351,7 @@ export async function lookupByOsmRef(
   if (!prefix) throw new Error(`Unknown OSM type: ${osmType}`);
 
   const endpoint = lookupUrl();
-  if (!endpoint) throw new Error("Place lookup service unavailable");
+  if (!endpoint) throw httpError(503, "Place lookup service unavailable");
   const url = new URL(`${endpoint}/lookup`);
   url.searchParams.set("osm_ids", `${prefix}${osmId}`);
   url.searchParams.set("format", "jsonv2");

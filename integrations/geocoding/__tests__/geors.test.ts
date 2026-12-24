@@ -214,3 +214,14 @@ it.each([undefined, "https://operator.test"])(
     expect(http.calls).toHaveLength(0);
   },
 );
+
+it("says that there is no lookup service rather than that the place is unknown", async () => {
+  setPlaceLookupNominatimUrl(
+    undefined,
+    fakeHttpClient(() => []),
+  );
+
+  await expect(lookupByOsmRef("node", "1", "osm:node/1")).rejects.toMatchObject({
+    statusCode: 503,
+  });
+});
