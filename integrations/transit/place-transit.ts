@@ -801,9 +801,9 @@ export function createPlaceTransit(
    *   headsign: normalizedHeadsign + bucket (+ platform when known)
    * A key only proposes candidates. All scheduled times in a row must be
    * within 90 seconds of each other. Rows from one source merge only for the
-   * same trip or a repeated listing. A line match also needs a compatible
-   * headsign so the two directions stay apart, and a headsign match needs a
-   * compatible line. Of several candidates, the one closest in time wins,
+   * same trip or a repeated listing. A line match also needs the same train
+   * number or a compatible headsign so the two directions stay apart, and a
+   * headsign match needs a compatible line. Of several candidates, the one closest in time wins,
    * so a frequent line keeps one row per departure.
    *
    * Each row names the stop it leaves from, and is marked when that is not the
@@ -859,9 +859,14 @@ export function createPlaceTransit(
         // list a train twice under two trip ids (RMV's "RE1" and "RE 1 (RR").
         return fromSameSource.some((part) => repeats(part, dep));
       }
-      return matchedBy === "line"
-        ? headsignsCompatible(row.headsign, dep.headsign)
-        : lineNamesCompatible(row.route.shortName, dep.route.shortName);
+      if (matchedBy === "headsign")
+        return lineNamesCompatible(row.route.shortName, dep.route.shortName);
+      // One train can have its destination in two languages: "Kortrijk" and "Courtrai".
+      const trainNumber = dep.serviceInfo?.trainNumber;
+      return (
+        (trainNumber !== undefined && trainNumber === row.serviceInfo?.trainNumber) ||
+        headsignsCompatible(row.headsign, dep.headsign)
+      );
     }
 
     function mergeInto(

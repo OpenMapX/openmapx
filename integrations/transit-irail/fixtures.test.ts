@@ -24,10 +24,10 @@ beforeEach(() => {
   fetchMock = vi.fn(async (input: string | URL) => {
     const url = new URL(String(input));
     requests.push(url);
-    if (url.pathname.startsWith("/stations")) return Response.json(STATIONS);
-    if (url.pathname.startsWith("/liveboard")) return Response.json(liveboardFixture);
-    if (url.pathname.startsWith("/vehicle")) return Response.json(vehicleFixture);
-    if (url.pathname.startsWith("/connections")) return Response.json(connectionsFixture);
+    if (url.pathname === "/v1/stations") return Response.json(STATIONS);
+    if (url.pathname === "/v1/liveboard") return Response.json(liveboardFixture);
+    if (url.pathname === "/v1/vehicle") return Response.json(vehicleFixture);
+    if (url.pathname === "/v1/connections") return Response.json(connectionsFixture);
     return new Response("unexpected", { status: 500 });
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -48,15 +48,15 @@ describe("iRail documented responses", () => {
 
     expect(departures).toEqual([
       expect.objectContaining({
-        tripId: "BE.NMBS.IC3033",
-        route: expect.objectContaining({ shortName: "IC3033", longName: "IC3033" }),
-        headsign: "Antwerp-Central",
+        tripId: "ir:BE.NMBS.IC3033@1489575600",
+        route: expect.objectContaining({ shortName: "IC3033" }),
+        headsign: "Antwerpen-Centraal",
         scheduledAt: "2017-03-15T11:00:00.000Z",
         platform: "4",
         canceled: false,
       }),
     ]);
-    const url = requests.find((request) => request.pathname.startsWith("/liveboard"));
+    const url = requests.find((request) => request.pathname === "/v1/liveboard");
     expect(url?.searchParams.get("id")).toBe("BE.NMBS.008892007");
     expect(url?.searchParams.get("arrdep")).toBe("departure");
   });
@@ -66,9 +66,10 @@ describe("iRail documented responses", () => {
 
     const journey = await getVehicleJourney("ir:BE.NMBS.IC3033");
 
-    expect(journey).toMatchObject({ id: "ir:BE.NMBS.IC3033", name: "BE.NMBS.IC3033" });
+    expect(journey).toMatchObject({ id: "ir:BE.NMBS.IC3033", name: "IC3033" });
     expect(journey?.stops[0]).toMatchObject({
       stopId: "ir:BE.NMBS.008821006",
+      name: "Antwerpen-Centraal",
       lat: 51.2172,
       lng: 4.421101,
       platform: "4",
@@ -79,12 +80,18 @@ describe("iRail documented responses", () => {
   it("maps a documented connection with a transfer", async () => {
     const { planConnections } = await import("./provider.js");
 
-    const plan = await planConnections(51.2172, 4.4211, 51.0176, 4.4828, "2017-06-18", "11:00");
+    const plan = await planConnections(
+      51.2172,
+      4.4211,
+      51.0176,
+      4.4828,
+      new Date("2017-06-18T09:00:00Z"),
+    );
 
     const itinerary = plan?.itineraries[0];
     expect(itinerary).toMatchObject({ duration: 3240, transfers: 1 });
     expect(itinerary?.legs.filter((leg) => leg.mode === "rail")).toHaveLength(2);
-    const url = requests.find((request) => request.pathname.startsWith("/connections"));
+    const url = requests.find((request) => request.pathname === "/v1/connections");
     expect(url?.searchParams.get("from")).toBe("BE.NMBS.008821006");
     expect(url?.searchParams.get("to")).toBe("BE.NMBS.008822004");
     expect(url?.searchParams.get("date")).toBe("180617");

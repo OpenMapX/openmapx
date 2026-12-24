@@ -334,7 +334,7 @@ it.each([
     "open-landmarks",
     "https://open-landmarks.benmaps.fr/api/v1/preview.json",
   ],
-  ["transit-irail", "irail", "https://api.irail.be/stations/?format=json&lang=en"],
+  ["transit-irail", "irail", "https://api.irail.be/v1/stations?format=json&lang=en"],
   ["transit-mbta", "mbta", "https://api-v3.mbta.com/predictions?filter[stop]=place-sstat"],
   ["transit-transitland", "transitland", "https://transit.land/api/v2/rest/stops"],
   [
