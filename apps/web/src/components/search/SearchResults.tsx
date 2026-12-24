@@ -165,6 +165,9 @@ interface InlineSearchResultsProps {
   list: SuggestionListProps;
 }
 
+/** Six or seven of the up to ten rows; on a low window the map stays in view. */
+const INLINE_LIST_MAX_HEIGHT = "min(480px, 60dvh)";
+
 /** Results attached inside the bar's own card, below the input. */
 export function InlineSearchResults({
   showEmpty,
@@ -178,7 +181,7 @@ export function InlineSearchResults({
       {showEmpty && (
         <>
           <Divider />
-          <Box sx={{ maxHeight: 320, overflowY: "auto" }}>
+          <Box sx={{ maxHeight: INLINE_LIST_MAX_HEIGHT, overflowY: "auto" }}>
             <SearchEmptyState {...empty} />
           </Box>
         </>
@@ -186,7 +189,14 @@ export function InlineSearchResults({
       {showSuggestions && (
         <>
           <Divider />
-          <Box sx={{ maxHeight: 320, flex: "none", minHeight: 0, overflowY: "auto" }}>
+          <Box
+            sx={{
+              maxHeight: INLINE_LIST_MAX_HEIGHT,
+              flex: "none",
+              minHeight: 0,
+              overflowY: "auto",
+            }}
+          >
             <SuggestionList {...list} creditsPy={0.5} />
           </Box>
         </>
