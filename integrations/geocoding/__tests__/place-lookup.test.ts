@@ -291,17 +291,20 @@ describe("a place without a name", () => {
     ["a numbered pier", { type: "ferry_terminal", ref: "F3" }, "F3"],
     ["a numbered stop", { category: "highway", type: "bus_stop", ref: "12" }, "12"],
     ["a building", { category: "building", type: "yes" }, "Gormannstraße 14"],
-  ])("goes by what people call it: %s", async (_what, { ref, ...tags }, name) => {
-    stubResponse([
-      {
-        ...unnamed,
-        ...tags,
-        ...(ref ? { name: ref, namedetails: { ref } } : { namedetails: null }),
-      },
-    ]);
-    const place = await lookupByOsmRef("node", "1", "osm:node/1", "de");
-    expect(place?.name).toBe(name);
-  });
+  ])(
+    "goes by what people call it: %s",
+    async (_what, { ref, ...tags }: { type: string; ref?: string }, name) => {
+      stubResponse([
+        {
+          ...unnamed,
+          ...tags,
+          ...(ref ? { name: ref, namedetails: { ref } } : { namedetails: null }),
+        },
+      ]);
+      const place = await lookupByOsmRef("node", "1", "osm:node/1", "de");
+      expect(place?.name).toBe(name);
+    },
+  );
 
   it("knows a reference that the local lookup lists among the tags", async () => {
     stubResponse([
