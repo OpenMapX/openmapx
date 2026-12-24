@@ -16,6 +16,9 @@ vi.mock("@/integration-api/map/MapContext", () => ({ useMapOptional: () => mapCt
 const alignState = vi.hoisted(() => ({ available: true, align: vi.fn() }));
 vi.mock("@/lib/useAlignToStreets", () => ({ useAlignToStreets: () => alignState }));
 
+const capabilities = vi.hoisted(() => ({
+  data: { services: {} as Record<string, { available: boolean }> },
+}));
 const toggleOverlayMock = vi.fn();
 vi.mock("@openmapx/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@openmapx/core")>();
@@ -26,6 +29,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
       return (actual.toggleOverlay as (...a: [string, unknown]) => unknown)(...args);
     },
     useSession: () => ({ data: null }),
+    useCapabilities: () => capabilities,
     // The Parking command is gated on a stored record; this suite covers the
     // overlay commands, so the garage stays empty.
     useParkedLocations: () => ({ data: [] }),
@@ -93,6 +97,18 @@ describe("useCommandSources overlay commands", () => {
 
     expect(toggleOverlayMock).toHaveBeenCalledWith("traffic-flow", { kind: "user" });
     expect(isOverlayActive("traffic-flow")).toBe(true);
+  });
+
+  it("offers no command for an overlay without a source on this instance", () => {
+    capabilities.data = { services: { "overlay-traffic-flow": { available: false } } };
+    try {
+      const { result } = renderHook(() => useCommandSources({ openShortcutsDialog: () => {} }), {
+        wrapper,
+      });
+      expect(result.current.map((c) => c.id)).not.toContain("overlays.traffic-flow");
+    } finally {
+      capabilities.data = { services: {} };
+    }
   });
 
   it("offers no command for an integration that lost its overlay id", () => {

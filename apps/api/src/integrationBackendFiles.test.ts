@@ -57,6 +57,7 @@ const inventory = {
   },
   "overlay-live-transit": ordered,
   "overlay-tool-travel-time": ordered,
+  "overlay-traffic-flow": ordered,
   "overlay-weather": policy,
   photos: { ...ordered, ...cache, ...policy, ...gated },
   "poi-search": { ...ordered, ...cache, ...policy },

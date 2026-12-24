@@ -423,6 +423,7 @@ export {
   raceCallerAbort,
   runWithProviderDeadline,
 } from "./provider-execution";
+export { providerHealth } from "./provider-health";
 export {
   collectOrderedProviders,
   compareAirQualityProviders,

@@ -11,6 +11,7 @@ import {
   overlayIdOf,
   PANEL,
   toggleOverlay,
+  useCapabilities,
   useCategorySearchStore,
   useDataSourceStore,
   useDirectionsStore,
@@ -80,6 +81,8 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
   const globeLighting = useGlobeLightingActive();
   const threeDActive = useOverlayLayerVisible("3d-buildings");
 
+  const { data: capabilities } = useCapabilities();
+
   return useMemo<Command[]>(() => {
     const out: Command[] = [];
 
@@ -140,6 +143,7 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
     // Overlays
     for (const integration of integrations.getEnabled()) {
       if (!integration.frontend?.overlay || ignoredOverlayOwners.has(integration.id)) continue;
+      if (capabilities?.services[integration.id]?.available === false) continue;
       const overlayId = overlayIdOf(integration);
       const enStrings = integration.strings?.en as { name?: string } | undefined;
       const localeStrings = integration.strings?.[locale] as { name?: string } | undefined;
@@ -373,6 +377,7 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
 
     return out;
   }, [
+    capabilities,
     t,
     locale,
     activeLayer,

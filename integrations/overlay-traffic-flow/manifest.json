@@ -19,6 +19,16 @@
       "excludes": ["traffic"]
     }
   },
+  "healthCheck": {
+    "name": "Traffic flow source",
+    "type": "custom"
+  },
+  "requires": [
+    {
+      "service": "martin",
+      "optional": true
+    }
+  ],
   "backend": {
     "routes": false
   }

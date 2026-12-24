@@ -19,7 +19,7 @@ Zoom in to see more businesses and destinations. Labels compete for space. [Sear
 
 ## Transportation
 
-**Traffic** uses TomTom. **Traffic flow** uses a compatible installed provider. Either layer switches the other off. Open **About traffic** in the legend for the source and limits. Opacity distinguishes measured, estimated and typical speeds. An uncolored road may lack data. A stationary queue and a closed road require different information. Check **Road conditions** for closures and [the route card](./directions.md#reading-traffic-information) for delays included in travel time.
+**Traffic** uses TomTom. **Traffic flow** and **Road conditions** need a provider such as [OpenConditions](../administration/community-extensions.md#example-openconditions) and are listed only while the instance has one. **Traffic** and **Traffic flow** switch each other off. Open **About traffic** in the legend for the source and limits. Opacity distinguishes measured, estimated and typical speeds. An uncolored road may lack data. A stationary queue and a closed road require different information. Check **Road conditions** for closures and [the route card](./directions.md#reading-traffic-information) for delays included in travel time.
 
 Filter **Road conditions** by incident type and severity. Select a marker or line to read the affected direction, restrictions, schedule and source update time. Choose **Show on map** to add available [message signs, road weather, maintenance vehicles and border crossings](./mobility-data.md). The browser remembers these choices.
 
@@ -31,7 +31,7 @@ Driving and motorcycle trips can switch on road conditions and traffic flow auto
 
 Use **Weather** for radar and available weather maps. Choosing [Air quality](./air-quality.md) switches that layer off and shows monitoring stations. **Environment** shows readings from community sensors.
 
-**Weather alerts**, **Earthquakes**, **Wildfires** and **Natural events** need a provider such as [OpenConditions](../administration/community-extensions.md#example-openconditions). Inspect the source, issue time and affected area. The map clears weather warnings four minutes after the last successful refresh. Check the issuing agency directly if updates fail.
+**Weather alerts**, **Earthquakes**, **Wildfires** and **Natural events** need such a provider as well and are listed only with one. Inspect the source, issue time and affected area. The map clears weather warnings four minutes after the last successful refresh. Check the issuing agency directly if updates fail.
 
 Zoom to level 7 to see individual fire detections. At wider scales the layer shows density. Select the sensor in the legend. Low-confidence detections are hidden unless you turn them on. A detected hotspot alone gives no fire perimeter.
 
