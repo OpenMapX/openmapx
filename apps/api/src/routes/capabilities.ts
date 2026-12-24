@@ -8,6 +8,7 @@ import {
   toIntegrationMeta,
 } from "@openmapx/integration-framework";
 import type { FastifyPluginAsync } from "fastify";
+import { configuredSignInProviders } from "../account/sign-in-providers.js";
 import { getAllIntegrations, getProviderOrder } from "../integration-host.js";
 import { isIntegrationHealthy } from "../services/integration-health.js";
 import {
@@ -101,6 +102,7 @@ export const capabilitiesRoute: FastifyPluginAsync = async (fastify) => {
           ...(search && { search }),
           osmContributions: osmContributionsPubliclyEnabled(),
           elevationSampling: valhallaEndpoint("/height") !== null,
+          signInProviders: configuredSignInProviders(),
         },
       });
       if (!parsed.success) throw new Error("Invalid capability metadata");

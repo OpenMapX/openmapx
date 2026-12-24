@@ -2409,7 +2409,7 @@
     "passkeyAuthFailed": "Passkey authentication failed",
     "oauthSignInFailed": "{provider} sign-in failed",
     "togglePasswordVisibility": "Toggle password visibility",
-    "checkYourEmail": "Check your email to verify your account before signing in.",
+    "signUpDone": "You can sign in now. If your email address has to be confirmed first, you’ll find a message in your inbox.",
     "invalidResetLink": "This password reset link is invalid or has expired. Please request a new one.",
     "oidcProvider": {
       "checkingSession": "Checking your OpenMapX session",

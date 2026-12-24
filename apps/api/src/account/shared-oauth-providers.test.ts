@@ -83,4 +83,14 @@ describe("shared generic OAuth providers", () => {
     expect(built.context.socialProviders.map((p) => p.id)).toEqual(["fixture"]);
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it.each(["clientId", "clientSecret"])("leaves out a provider without a %s", async (missing) => {
+    const fetch = vi.fn(async () => answer());
+    vi.stubGlobal("fetch", fetch);
+    const plugin = shareGenericOAuthProviders({
+      config: [{ ...endpoints, discoveryUrl, [missing]: "" }],
+    });
+    expect((await plugin.init(context())).context.socialProviders).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });

@@ -164,6 +164,8 @@ function costingFor(mode: TravelMode): string {
 const MANEUVER_PENALTY_SECONDS = 10;
 
 const ELEVATION_INTERVAL = 30; // metres between elevation samples
+/** Height in metres Valhalla reports for roads its graph has no elevation for. */
+const NO_ELEVATION_DATA = -500;
 /** Valhalla's production service limit is two alternates (three routes total). */
 const REQUESTED_ALTERNATES = 2;
 
@@ -662,13 +664,14 @@ export function transformTrip(
   );
   const summary = firstNamed?.street_names?.[0] ? `via ${firstNamed.street_names[0]}` : undefined;
 
-  // Concatenate elevation arrays from all legs (if present)
-  const hasElevation = trip.legs.some((leg) => leg.elevation && leg.elevation.length > 0);
-  const elevation = hasElevation
-    ? trip.legs.flatMap((leg) =>
-        (leg.elevation ?? []).map((value) => value * elevationMetresPerUnit),
-      )
-    : undefined;
+  const samples = trip.legs.flatMap((leg) =>
+    (leg.elevation ?? []).map((value) => value * elevationMetresPerUnit),
+  );
+  // A gap anywhere would read as a cliff, so such a route has no profile.
+  const elevation =
+    samples.length > 0 && samples.every((value) => Math.round(value) > NO_ELEVATION_DATA)
+      ? samples
+      : undefined;
   // The request interval is metres, but Valhalla echoes it in feet for miles.
   const returnedInterval = trip.legs.find((leg) => leg.elevation?.length)?.elevation_interval;
   const elevationInterval =
