@@ -38,8 +38,8 @@ Changes to credentials, provider order, configuration and the enabled switch tak
 
 If a change fails, check [Activity](./monitoring.md) before trying again.
 
-- **Not applied** means nothing was saved. Correct the settings and save again.
-- **Saved but not active** means the previous settings are still in use. Fix the reload problem and choose **Reload**. This job can affect other integrations.
+- If nothing was saved, correct the settings and save again.
+- If the change was saved but the reload failed, the previous settings are still in use. Fix the problem and choose **Reload**. This job can affect other integrations.
 - If the configuration changed while you were editing or retrying, refresh the page and check the current values before making another change.
 
 ### Provider order

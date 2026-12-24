@@ -46,7 +46,7 @@ The archive excludes passwords and private signing keys. [Back up a local review
 
 **Download browser data** is a separate local export. It covers the supported data held by this browser, not every device, the server database, or arbitrary browser storage. Keep downloaded archives private: they can contain personal locations and account information.
 
-If the privacy team supplies a case reference for an assisted request, use **Link an assisted request** and complete the requested account sign-in. Contact the operator through the instance's privacy details if the request needs help.
+If you asked the operator for your data in another way and they recorded the request for your account, you can still choose **Download my data**. The fresh sign-in proves your identity and the download counts for that request. Contact the operator through the instance's privacy details if the request needs help.
 
 ## Delete your account
 

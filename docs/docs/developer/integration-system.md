@@ -52,7 +52,7 @@ Call `ctx.resolvePlatformEndpoint(id)` for a backend that may be local, operator
 
 The built-in `geocoding-photon` provider uses `resolvePhotonEndpoints` for [Photon and Tachyon](../guides/geocoders.md#choosing-between-photon-and-tachyon). The health probe checks the first endpoint. Only the provider retries the lookup on an error or empty result. Include the resolved order in the cache identity and credit the engine that supplied the result.
 
-For Overpass, disclose both public hosts if your feature can use them. Respect **Allow public Overpass API** even for manually configured URLs. Add new callers to `scripts/overpass-disclosure.test.ts`. See [OSM query engines](../guides/osm-data-queries.md) for provider order and failure handling.
+If your feature queries Overpass, add it to `scripts/overpass-disclosure.test.ts`. Unless it uses only local engines, declare both Overpass sources in its manifest. Public servers stay disabled, even for manually configured URLs. See [OSM query engines](../guides/osm-data-queries.md) for provider order and failure handling.
 
 ## Data sources
 
