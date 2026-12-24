@@ -3093,6 +3093,48 @@
     "reload": "Seite neu laden",
     "sectionFailed": "Dieser Abschnitt konnte nicht angezeigt werden."
   },
+  "notFound": {
+    "title": "Seite nicht gefunden",
+    "body": "Unter dieser Adresse gibt es keine Seite. Der Link ist möglicherweise unvollständig oder veraltet.",
+    "shareTitle": "Dieser Link funktioniert nicht",
+    "shareBody": "Er ist abgelaufen, wurde zurückgezogen oder ist unvollständig. Bitte die Person, die ihn geschickt hat, um einen neuen.",
+    "openMap": "Karte öffnen"
+  },
+  "systemStatus": {
+    "title": "Systemstatus",
+    "autoRefresh": "Automatisch aktualisieren",
+    "refresh": "Aktualisieren",
+    "checking": "Wird geprüft …",
+    "upCount": "{count, number} in Betrieb",
+    "downCount": "{count, number} gestört",
+    "unconfiguredCount": "{count, number} nicht eingerichtet",
+    "loadFailed": "Der Status konnte nicht geladen werden.",
+    "refreshFailed": "Der Status konnte nicht aktualisiert werden. Dies ist das letzte bekannte Ergebnis.",
+    "responseTime": "{ms, number} ms",
+    "status": {
+      "up": "In Betrieb",
+      "down": "Gestört",
+      "unconfigured": "Nicht eingerichtet"
+    },
+    "category": {
+      "Infrastructure": "Infrastruktur",
+      "External": "Externe Dienste",
+      "data-source": "Fahrzeugverleih und Orte",
+      "geocoding": "Adresssuche",
+      "gtfs-catalog": "Fahrplankatalog",
+      "knowledge": "Ortsinformationen",
+      "landmark-models": "3D-Wahrzeichen",
+      "live-transit": "Echtzeit-Nahverkehr",
+      "map-overlay": "Kartenebenen",
+      "photos": "Fotos",
+      "poi-search": "Ortssuche",
+      "reviews": "Bewertungen",
+      "routing": "Routenplanung",
+      "street-level-imagery": "Straßenansichten",
+      "transit": "Öffentlicher Verkehr",
+      "weather": "Wetter"
+    }
+  },
   "sunTimes": {
     "sunriseSunset": "Sonnenauf- & -untergang",
     "sunrise": "Sonnenaufgang",
