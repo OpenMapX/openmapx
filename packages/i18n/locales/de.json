@@ -34,7 +34,6 @@
     "rerouting": "Route wird neu berechnet…",
     "fasterRouteTitle": "Schnellere Route",
     "fasterRouteSaving": "spart {saving}",
-    "fasterRouteVia": "über {road}",
     "fasterRouteAccept": "Wechseln",
     "fasterRouteDismiss": "Beibehalten",
     "fasterRouteCountdown": "Wechsel in {seconds}s",
