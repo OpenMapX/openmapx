@@ -309,14 +309,15 @@ describe("/hiking/shelters route", () => {
     });
   });
 
-  it("rejects an over-large bounding box with 400", async () => {
-    const handler = getRoute("/hiking/shelters");
+  it.each([
+    ["/hiking/shelters", { south: "40", west: "0", north: "45", east: "10" }],
+    ["/hiking/shelters", { south: "40", west: "10.1", north: "40.1", east: "10" }],
+    ["/hiking/area", { south: "40", west: "10.1", north: "40.1", east: "10" }],
+  ])("%s rejects an over-large bounding box with 400", async (path, query) => {
     const { reply, result } = makeReply();
-    await handler(
-      routeRequest({ query: { south: "40", west: "0", north: "45", east: "10" } }),
-      reply,
-    );
+    await getRoute(path)(routeRequest({ query }), reply);
     expect(result.status).toBe(400);
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 });
 

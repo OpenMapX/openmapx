@@ -3,8 +3,8 @@ import { afterEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   integration: vi.fn(),
-  neighborhoods: vi.fn(async () => ({ neighborhoods: [] })),
-  winter: vi.fn(async () => ({ type: "FeatureCollection", features: [] })),
+  neighborhoods: vi.fn(async (..._bbox: unknown[]) => ({ neighborhoods: [] })),
+  winter: vi.fn(async (..._bbox: unknown[]) => ({ type: "FeatureCollection", features: [] })),
   cache: vi.fn(async (_key: string, _ttl: number, load: () => Promise<unknown>) => ({
     data: await load(),
     status: "MISS",
@@ -57,6 +57,25 @@ it.each(routes)(
       integration = { enabled: true };
       expect((await request()).statusCode).toBe(200);
       expect(acquire).toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  },
+);
+
+it.each(routes)(
+  "%s measures a box with reversed edges by the area it covers",
+  async (owner, path, plugin, acquire) => {
+    const app = Fastify();
+    await app.register(plugin);
+    mocks.integration.mockImplementation((id: string) =>
+      id === owner ? { enabled: true } : undefined,
+    );
+    try {
+      await app.inject(`${path}?south=51.2&north=51.3&west=6.7&east=6.6`);
+      expect(acquire).not.toHaveBeenCalled();
+      await app.inject(`${path}?south=51.3&north=51.2&west=6.6&east=6.7`);
+      expect(acquire.mock.calls[0]?.slice(0, 4)).toEqual([51.2, 6.6, 51.3, 6.7]);
     } finally {
       await app.close();
     }

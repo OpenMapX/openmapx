@@ -42,6 +42,7 @@ import {
   type FieldContributors,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
+import { cssHexColor } from "@openmapx/mobility-core/hex-color";
 import type { TransportMode, TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
 import { composeTransitAlternative } from "@openmapx/mobility-core/transit-alternative";
 import { useLocale, useTranslations } from "next-intl";
@@ -435,13 +436,13 @@ export function TransitLegTimeline({
                         flexWrap: "wrap",
                       }}
                     >
-                      {leg.rental.color && (
+                      {cssHexColor(leg.rental.color) && (
                         <Box
                           sx={{
                             width: 10,
                             height: 10,
                             borderRadius: "2px",
-                            bgcolor: `#${leg.rental.color}`,
+                            bgcolor: cssHexColor(leg.rental.color),
                             flexShrink: 0,
                           }}
                         />

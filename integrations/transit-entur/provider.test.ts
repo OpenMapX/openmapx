@@ -23,7 +23,6 @@ import {
   encodeServiceJourneyId,
   isQuayId,
   motisModesToEntur,
-  normalizeColor,
   normalizeLine,
   normalizeStopPlace,
   pickLocalizedText,
@@ -257,20 +256,6 @@ describe("nsrTextValue", () => {
     [undefined, undefined],
   ])("nsrTextValue(%j) -> %j", (input, expected) => {
     expect(nsrTextValue(input)).toBe(expected);
-  });
-});
-
-describe("normalizeColor", () => {
-  it.each([
-    ["#FF0000", "FF0000"],
-    ["00FF00", "00FF00"],
-    ["#abc", "abc"],
-    ["", undefined],
-    ["   ", undefined],
-    [null, undefined],
-    [undefined, undefined],
-  ])("normalizeColor(%j) -> %j", (input, expected) => {
-    expect(normalizeColor(input)).toBe(expected);
   });
 });
 

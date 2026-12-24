@@ -365,7 +365,7 @@ describe.skipIf(skipDatabase)("user erasure as the API role", () => {
     // address under `change-email-otp-${userId}:${newEmail}` (routes.mjs:642).
     // auth-postgres.test.ts creates the same rows through Better Auth itself.
     const verificationRows: [string, string, string][] = [
-      ["v-value", "reset-password:token", userId],
+      ["v-value", "password-link-sha256:hash", userId],
       ["v-email", email.toUpperCase(), "code"],
       ["v-change", `change-email:${userId}:${email}`, "code"],
       ...["sign-in", "email-verification", "forget-password", "change-email"].map(

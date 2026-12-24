@@ -9,6 +9,20 @@ import {
   withAuthDatabase,
 } from "./auth-database";
 import { AuthPolicyError, loadAuthPolicy, unactivatedAuthPolicy } from "./auth-policy";
+
+/**
+ * Entries that change a password and end sessions, by server call and by path.
+ * Either both happen or neither. A reset by emailed code still commits the
+ * attempt a wrong code uses up.
+ */
+const ATOMIC_PASSWORD_ENTRIES: Readonly<Record<string, "all" | "keep-attempt">> = {
+  changePassword: "all",
+  "/api/auth/change-password": "all",
+  resetPassword: "all",
+  "/api/auth/reset-password": "all",
+  resetPasswordEmailOTP: "keep-attempt",
+  "/api/auth/email-otp/reset-password": "keep-attempt",
+};
 /** The facade never returns a raw mutable runtime. Nested calls keep their original snapshot/transaction. */
 export function createAuthRuntime<
   T extends {
@@ -38,9 +52,9 @@ export function createAuthRuntime<
     }
     return local.run({ instance, policy, database }, () => run(instance));
   }
-  class ResetResponseRollback extends Error {
+  class PasswordResponseRollback extends Error {
     constructor(readonly response: Response) {
-      super("Password reset did not commit");
+      super("Password change did not commit");
     }
   }
   // In installed Better Auth 1.7.7 these exact errors are emitted only by
@@ -53,8 +67,9 @@ export function createAuthRuntime<
       (status === 403 && code === "TOO_MANY_ATTEMPTS")
     );
   };
-  async function entry<R>(reset: false | "otp" | "link", run: () => Promise<R>): Promise<R> {
-    if (!reset || isTransactionalAuthDatabase()) return run();
+  async function entry<R>(name: string, run: () => Promise<R>): Promise<R> {
+    const atomic = Object.hasOwn(ATOMIC_PASSWORD_ENTRIES, name) && ATOMIC_PASSWORD_ENTRIES[name];
+    if (!atomic || isTransactionalAuthDatabase()) return run();
     try {
       const outcome = await currentAuthDatabase().transaction((tx) =>
         withAuthDatabase(tx, async () => {
@@ -65,12 +80,16 @@ export function createAuthRuntime<
                 .clone()
                 .json()
                 .catch(() => null);
-              if (reset !== "otp" || !otpRefusal(body, value.status))
-                throw new ResetResponseRollback(value);
+              if (atomic !== "keep-attempt" || !otpRefusal(body, value.status))
+                throw new PasswordResponseRollback(value);
             }
             return { kind: "value" as const, value };
           } catch (error) {
-            if (reset === "otp" && isAPIError(error) && otpRefusal(error.body, error.statusCode))
+            if (
+              atomic === "keep-attempt" &&
+              isAPIError(error) &&
+              otpRefusal(error.body, error.statusCode)
+            )
               return { kind: "error" as const, error };
             throw error;
           }
@@ -79,7 +98,7 @@ export function createAuthRuntime<
       if (outcome.kind === "error") throw outcome.error;
       return outcome.value;
     } catch (error) {
-      if (error instanceof ResetResponseRollback) return error.response as R;
+      if (error instanceof PasswordResponseRollback) return error.response as R;
       throw error;
     }
   }
@@ -115,16 +134,10 @@ export function createAuthRuntime<
                       ]),
                     ),
                   () =>
-                    entry(
-                      key === "resetPasswordEmailOTP"
-                        ? "otp"
-                        : key === "resetPassword"
-                          ? "link"
-                          : false,
-                      () =>
-                        withAuthOperation(async (instance) =>
-                          Reflect.apply(Reflect.get(instance.api, key), instance.api, args),
-                        ),
+                    entry(String(key), () =>
+                      withAuthOperation(async (instance) =>
+                        Reflect.apply(Reflect.get(instance.api, key), instance.api, args),
+                      ),
                     ),
                 ),
               );
@@ -164,15 +177,7 @@ export function createAuthRuntime<
                       },
                     ]),
                   ),
-                () =>
-                  entry(
-                    path === "/api/auth/email-otp/reset-password"
-                      ? "otp"
-                      : path === "/api/auth/reset-password"
-                        ? "link"
-                        : false,
-                    () => withAuthOperation((instance) => instance.handler(request)),
-                  ),
+                () => entry(path, () => withAuthOperation((instance) => instance.handler(request))),
               ),
             );
           } catch (error) {

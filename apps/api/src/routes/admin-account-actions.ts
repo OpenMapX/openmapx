@@ -26,6 +26,11 @@ function actor(request: FastifyRequest) {
     headers: fromNodeHeaders(request.headers),
   };
 }
+/** The confirmed sign-in a sensitive action consumes, when the browser holds one. */
+function reauthentication(request: FastifyRequest, challengeId: string) {
+  const nonce = adminReauthNonce(request.headers.cookie);
+  return nonce ? { proof: { challengeId, nonce } } : {};
+}
 function failure(error: unknown, reply: FastifyReply) {
   if (error instanceof AdminReauthenticationError)
     return reply.code(409).send({ error: "Reauthentication failed", code: error.code });
@@ -89,21 +94,13 @@ export async function registerAccountActions(app: FastifyInstance) {
   for (const [operation, action] of Object.entries(actions))
     register(app, operation as keyof typeof actions, async (request, reply) => {
       try {
-        const nonce = adminReauthNonce(request.headers.cookie);
         return await assistedAccountAction({
           action,
           userId: request.params.userId,
           body: request.body,
           actor: actor(request),
           idempotencyKey: request.headers["idempotency-key"],
-          ...(nonce
-            ? {
-                proof: {
-                  challengeId: request.headers["x-openmapx-reauth-challenge"],
-                  nonce,
-                },
-              }
-            : {}),
+          ...reauthentication(request, request.headers["x-openmapx-reauth-challenge"]),
         });
       } catch (error) {
         return failure(error, reply);
@@ -116,6 +113,7 @@ export async function registerAccountActions(app: FastifyInstance) {
         body: request.body,
         actor: actor(request),
         idempotencyKey: request.headers["idempotency-key"],
+        ...reauthentication(request, request.headers["x-openmapx-reauth-challenge"]),
       });
     } catch (error) {
       return failure(error, reply);

@@ -8,7 +8,7 @@
     "@openmapx/core": "workspace:^",
     "@openmapx/integration-framework": "workspace:^",
     "@openmapx/mobility-formats": "workspace:^",
-    "fast-xml-parser": "^5.11.2"
+    "fast-xml-parser": "^5.12.1"
   },
   "peerDependencies": {
     "@mui/material": "^9.5.0",

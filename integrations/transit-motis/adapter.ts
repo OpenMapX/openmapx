@@ -1,4 +1,5 @@
 import { coreLog } from "@openmapx/core";
+import { hexColorDigits } from "@openmapx/mobility-core/hex-color";
 /**
  * Unified MOTIS adapter. All functions take a MotisInstance as first param,
  * replacing both the Transitous provider and the self-hosted MOTIS provider.
@@ -196,8 +197,8 @@ export function mapMotisRoute(
     shortName: info?.shortName ?? "",
     longName: info?.longName ?? "",
     mode: motisMode(route.mode),
-    color: info?.color ? info.color.replace(/^#/, "") : undefined,
-    textColor: info?.textColor ? info.textColor.replace(/^#/, "") : undefined,
+    color: hexColorDigits(info?.color),
+    textColor: hexColorDigits(info?.textColor),
     operatorName: "",
     geometry:
       lines.length === 1 && lines[0]
@@ -389,8 +390,8 @@ export function normalizeStoptime(
       shortName: lineName.name,
       longName: st.routeLongName ?? "",
       mode: motisMode(st.mode),
-      color: st.routeColor?.replace(/^#/, "") ?? undefined,
-      textColor: st.routeTextColor?.replace(/^#/, "") ?? undefined,
+      color: hexColorDigits(st.routeColor),
+      textColor: hexColorDigits(st.routeTextColor),
     },
     headsign: st.headsign ?? "",
     scheduledAt,
@@ -806,7 +807,7 @@ function mapRental(rental: Rental): TransitRentalInfo {
     systemName: rental.systemName ?? undefined,
     providerName: rental.systemName ?? undefined,
     // Stored hash-stripped, matching route/leg colours; consumers prepend `#`.
-    color: rental.color ? rental.color.replace(/^#/, "") : undefined,
+    color: hexColorDigits(rental.color),
     formFactor: rental.formFactor ?? undefined,
     propulsionType: rental.propulsionType ?? undefined,
     providerId: rental.providerId,
@@ -959,8 +960,8 @@ function mapLeg(instance: MotisInstance, leg: Leg, datasetEpoch?: string): TripL
       ? {
           shortName: motisLineName(leg).name,
           longName: leg.routeLongName ?? "",
-          color: leg.routeColor?.replace(/^#/, "") ?? undefined,
-          textColor: leg.routeTextColor?.replace(/^#/, "") ?? undefined,
+          color: hexColorDigits(leg.routeColor),
+          textColor: hexColorDigits(leg.routeTextColor),
         }
       : undefined,
     headsign: isTransit ? (leg.headsign ?? undefined) : undefined,
