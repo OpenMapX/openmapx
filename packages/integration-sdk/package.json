@@ -273,7 +273,7 @@
     "spdx-expression-parse": "5.0.0",
     "tsup": "9.0.0",
     "typescript": "^6.0.3",
-    "undici": "8.12.4",
+    "undici": "8.14.1",
     "vitest": "^5.0.5"
   },
   "repository": {

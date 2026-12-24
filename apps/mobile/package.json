@@ -25,7 +25,7 @@
     "@openmapx/core": "workspace:^",
     "@openmapx/i18n": "workspace:^",
     "@openmapx/mobility-core": "workspace:^",
-    "@react-native-community/netinfo": "12.0.1",
+    "@react-native-community/netinfo": "12.1.2",
     "babel-preset-expo": "~57.0.13",
     "expo": "~57.0.26",
     "expo-application": "~57.0.3",
@@ -47,7 +47,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@expo/plist": "^0.10.1",
+    "@expo/plist": "^0.11.0",
     "@react-native/jest-preset": "0.86.3",
     "@testing-library/react-native": "^14.1.0",
     "@types/jest": "^30.0.0",
