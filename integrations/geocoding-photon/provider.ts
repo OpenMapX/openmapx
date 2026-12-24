@@ -115,13 +115,14 @@ function usable(features: readonly PhotonFeature[]) {
 }
 
 function buildLabel(p: PhotonProperties): string {
-  const parts: string[] = [];
-  if (p.name) parts.push(p.name);
-  if (p.housenumber && p.street) parts.push(`${p.street} ${p.housenumber}`);
-  else if (p.street) parts.push(p.street);
-  if (p.city) parts.push(p.city);
-  if (p.country) parts.push(p.country);
-  return parts.join(", ") || "Unknown location";
+  const parts = [
+    p.name,
+    p.housenumber && p.street ? `${p.street} ${p.housenumber}` : p.street,
+    p.city,
+    p.country,
+  ].filter(Boolean);
+  // A square or a station entrance is often named after the street it is in.
+  return parts.filter((part, i) => part !== parts[i - 1]).join(", ") || "Unknown location";
 }
 
 async function fetchPhoton(
