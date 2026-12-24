@@ -1195,6 +1195,7 @@
     "evMode": "EV",
     "ev": {
       "vehicle": "Vehicle",
+      "vehicleHint": "Choose a vehicle to plan the route.",
       "batteryStart": "Current battery",
       "socTarget": "Charge to",
       "socArrivalMin": "Arrival reserve",

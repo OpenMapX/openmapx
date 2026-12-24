@@ -48,6 +48,7 @@ export function DirectionsPanelHeader({
   const t = useTranslations("directions");
   const tp = useTranslations("place");
   const ts = useTranslations("saved");
+  const tm = useTranslations("mapContextMenu");
   const [trip, setTrip] = useState<{ owner: string; intent: JourneyIntent } | null>(null);
   const tShare = useTranslations("share");
   const [shareMenuAnchor, setShareMenuAnchor] = useState<HTMLElement | null>(null);
@@ -57,7 +58,8 @@ export function DirectionsPanelHeader({
   const handleCopyCurrentView = async () => {
     setShareMenuAnchor(null);
     const result = await shareCurrentUrl();
-    if (result === "copied") onNotify(tp("linkCopied"));
+    if (result === "unavailable") onNotify(tm("shareFailed"));
+    else if (result === "copied") onNotify(tp("linkCopied"));
   };
 
   const handleShare = (event: React.MouseEvent<HTMLElement>) => {
