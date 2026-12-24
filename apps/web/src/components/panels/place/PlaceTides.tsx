@@ -6,7 +6,6 @@ import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import {
-  compassPoint,
   type MetObservation,
   numberAt,
   type TideCurvePoint,
@@ -18,6 +17,7 @@ import {
 import { contributorsForRecordFields } from "@openmapx/mobility-core/contributors";
 import { useTranslations } from "next-intl";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
+import { useWindDirection } from "@/components/weather/useWindDirection";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { SectionLabel } from "../shared/SectionLabel";
 
@@ -315,10 +315,11 @@ function CurrentLevelBlock({
 }
 
 function MetBlock({ met, t }: { met: MetObservation; t: ReturnType<typeof useTranslations> }) {
+  const windDirection = useWindDirection();
   const parts: string[] = [];
   if (met.windKnots !== undefined) {
     // The message reads without a direction when there is none to name.
-    const dir = (met.windDirDeg === undefined ? undefined : compassPoint(met.windDirDeg)) ?? "";
+    const dir = windDirection(met.windDirDeg) ?? "";
     parts.push(
       met.windGustKnots !== undefined
         ? t("windWithGust", { speed: met.windKnots, gust: met.windGustKnots, dir })

@@ -3,8 +3,9 @@
 import Box from "@mui/material/Box";
 import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
-import { compassPoint, useCurrentWeather } from "@openmapx/core";
+import { useCurrentWeather } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { useWindDirection } from "@/components/weather/useWindDirection";
 import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
 import { useWeatherCondition } from "@/integration-api/components/useWeatherCondition";
 import { WeatherIcon } from "@/integration-api/components/WeatherIcon";
@@ -17,6 +18,7 @@ interface Props {
 
 export function PlaceWeather({ lat, lng }: Props) {
   const condition = useWeatherCondition();
+  const windDirection = useWindDirection();
   const t = useTranslations("weather");
   const { data, isLoading } = useCurrentWeather(lat, lng);
   const resolve = useContributorResolver();
@@ -32,8 +34,7 @@ export function PlaceWeather({ lat, lng }: Props) {
   if (!data) return null;
 
   const { current } = data;
-  const windDirection =
-    current.windDirection == null ? undefined : compassPoint(current.windDirection);
+  const direction = windDirection(current.windDirection);
 
   return (
     <Box sx={{ py: 1 }}>
@@ -61,7 +62,7 @@ export function PlaceWeather({ lat, lng }: Props) {
         {current.windSpeed != null && (
           <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
             {t("windSpeed")}: {Math.round(current.windSpeed)} km/h
-            {windDirection && ` ${windDirection}`}
+            {direction && ` ${direction}`}
           </Typography>
         )}
       </Box>

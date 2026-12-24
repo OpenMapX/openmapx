@@ -3135,6 +3135,16 @@
     "feelsLike": "Feels like",
     "humidity": "Humidity",
     "windSpeed": "Wind",
+    "compass": {
+      "N": "N",
+      "NE": "NE",
+      "E": "E",
+      "SE": "SE",
+      "S": "S",
+      "SW": "SW",
+      "W": "W",
+      "NW": "NW"
+    },
     "cloudCover": "Cloud cover",
     "noData": "No weather data available",
     "radarPlay": "Play animation",
