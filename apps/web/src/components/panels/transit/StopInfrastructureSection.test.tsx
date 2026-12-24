@@ -89,10 +89,6 @@ vi.mock("next-intl", () => ({
   },
 }));
 
-vi.mock("@/integration-api/runtime/theme", () => ({
-  BRAND: "#0f9d58",
-}));
-
 const parentInfrastructure: TransitStopInfrastructure = {
   stopId: "entur:NSR:StopPlace:59872",
   provider: "entur",

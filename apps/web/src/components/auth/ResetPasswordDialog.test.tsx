@@ -33,6 +33,26 @@ describe("ResetPasswordDialog", () => {
     vi.useRealTimers();
   });
 
+  it("keeps the form after a temporary failure and ends it for an invalid token", async () => {
+    mocks.search = "token=retry";
+    mocks.resetPassword
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ error: { code: "INVALID_TOKEN" } });
+    render(<ResetPasswordDialog />);
+    const input = screen.getByLabelText(/New password/i);
+    fireEvent.change(input, { target: { value: "another-password" } });
+    const submit = () => fireEvent.click(screen.getByRole("button", { name: /reset password/i }));
+    await act(async () => {
+      submit();
+    });
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(input).toHaveValue("another-password");
+    await act(async () => {
+      submit();
+    });
+    expect(input).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /back to sign in/i })).toBeInTheDocument();
+  });
   it("isolates state, async completions, and close timers across reset tokens", async () => {
     let resolveTokenA!: (result: { error: null }) => void;
     mocks.resetPassword.mockImplementationOnce(

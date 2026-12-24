@@ -103,7 +103,8 @@ describe("CategoryChips map obstruction", () => {
 
   it("registers nothing while the row is faded out at low zoom", () => {
     useMapStore.setState({ zoom: 4 });
-    render(<CategoryChips />);
+    const { container } = render(<CategoryChips />);
+    expect(container.querySelector("[inert]")).not.toBeNull();
     expect(getMapObstructionInsets().top).toBe(0);
   });
 

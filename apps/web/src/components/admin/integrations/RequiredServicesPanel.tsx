@@ -4,6 +4,7 @@ import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Card from "@mui/material/Card";
 import CardContent from "@mui/material/CardContent";
+import Chip from "@mui/material/Chip";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { AdminServiceSummary } from "@openmapx/core/api-contracts";
@@ -12,11 +13,12 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useRef } from "react";
+import { QueryState } from "@/components/ui/QueryState";
 import { useServicesList } from "@/hooks/useServices";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { useIntegrationAdmin } from "@/lib/admin/integrationAdmin";
 import { bindingOrCredentialRefused } from "@/lib/admin/integrationErrors";
-import { useServiceStatusLabel } from "../shared/ServiceStatusChip";
+import { statusColor, useServiceStatusLabel } from "../shared/ServiceStatusChip";
 import { CapabilityBindingPicker } from "./CapabilityBindingPicker";
 
 type RequireEntry =
@@ -35,7 +37,7 @@ function ServiceRequireRow({
 
   return (
     <Stack
-      direction="row"
+      direction={{ xs: "column", md: "row" }}
       spacing={2}
       sx={{
         alignItems: "center",
@@ -63,15 +65,17 @@ function ServiceRequireRow({
         )}
       </Typography>
       {installed ? (
-        <Alert severity="success" sx={{ flex: 1, py: 0 }}>
-          {t("installedStatus", { statusLabel: statusLabel(installed.status) })}
-        </Alert>
+        <Chip
+          variant="outlined"
+          color={statusColor(installed.status)}
+          label={t("installedStatus", { statusLabel: statusLabel(installed.status) })}
+        />
       ) : req.optional ? (
-        <Alert severity="info" sx={{ flex: 1, py: 0 }}>
+        <Alert severity="info" sx={{ flex: 1 }}>
           {t("notInstalledUsingPublicFallback")}
         </Alert>
       ) : (
-        <Alert severity="warning" sx={{ flex: 1, py: 0 }}>
+        <Alert severity="warning" sx={{ flex: 1 }}>
           {t("requiredButNotInstalled")}
         </Alert>
       )}
@@ -127,7 +131,7 @@ function CapabilityRequireRow({
         )}
       </Typography>
       {isPlatformOrderedCapability(req.capability) ? (
-        <Alert severity="info" sx={{ flex: 1, py: 0 }}>
+        <Alert severity="info" sx={{ flex: 1 }}>
           <Stack sx={{ alignItems: "flex-start" }}>
             <span>{t("platformOrderedCapability")}</span>
             <Button
@@ -160,7 +164,7 @@ function CapabilityRequireRow({
             </Button>
           </Stack>
           {providers.length === 0 && (
-            <Alert severity="info" sx={{ flex: 1, py: 0 }}>
+            <Alert severity="info" sx={{ flex: 1 }}>
               {t("noInstalledServicesProvideThis")}
             </Alert>
           )}
@@ -179,7 +183,7 @@ export function RequiredServicesPanel({
 }) {
   const t = useTranslations("adminIntegrations");
   const admin = useIntegrationAdmin();
-  const { data: servicesData } = useServicesList();
+  const query = useServicesList();
   const { data: bindingsData, error: bindingsError } = useQuery(
     admin.queries.bindings(integrationId),
   );
@@ -251,7 +255,6 @@ export function RequiredServicesPanel({
 
   if (requires.length === 0) return null;
 
-  const services = servicesData?.services ?? [];
   const bindings = new Map((bindingsData?.bindings ?? []).map((b) => [b.capability, b.serviceId]));
 
   return (
@@ -295,7 +298,7 @@ export function RequiredServicesPanel({
                     : t("bindingStatusRequiresReconciliationReview")}
             </Alert>
           )}
-          {!bindingsData?.runtime && (
+          {bindingsData && !bindingsData.runtime && (
             <Typography variant="caption">
               {t("runtimeUnavailableOrIntegrationDisabled")}
             </Typography>
@@ -303,33 +306,37 @@ export function RequiredServicesPanel({
           <Button size="small" onClick={() => void admin.refresh()}>
             {t("refreshBindingStatus")}
           </Button>
-          {requires.map((r, idx) => {
-            const key = r.service ?? r.capability ?? `req-${idx}`;
-            if (r.service) {
-              return (
-                <ServiceRequireRow
-                  key={key}
-                  req={r as RequireEntry & { service: string }}
-                  services={services}
-                />
-              );
+          <QueryState query={query}>
+            {({ services }) =>
+              requires.map((r, idx) => {
+                const key = r.service ?? r.capability ?? `req-${idx}`;
+                if (r.service) {
+                  return (
+                    <ServiceRequireRow
+                      key={key}
+                      req={r as RequireEntry & { service: string }}
+                      services={services}
+                    />
+                  );
+                }
+                if (r.capability) {
+                  const capability = r.capability;
+                  return (
+                    <CapabilityRequireRow
+                      key={key}
+                      req={r as RequireEntry & { capability: string }}
+                      services={services}
+                      currentBinding={bindings.get(capability) ?? null}
+                      onBind={(serviceId) => bind(capability, serviceId)}
+                      disabled={query.isError || busy || !bindingsData?.revision || !!bindingsError}
+                      activeServiceId={bindingsData?.runtime?.bindings[capability] ?? null}
+                    />
+                  );
+                }
+                return null;
+              })
             }
-            if (r.capability) {
-              const capability = r.capability;
-              return (
-                <CapabilityRequireRow
-                  key={key}
-                  req={r as RequireEntry & { capability: string }}
-                  services={services}
-                  currentBinding={bindings.get(capability) ?? null}
-                  onBind={(serviceId) => bind(capability, serviceId)}
-                  disabled={busy || !bindingsData?.revision || !!bindingsError}
-                  activeServiceId={bindingsData?.runtime?.bindings[capability] ?? null}
-                />
-              );
-            }
-            return null;
-          })}
+          </QueryState>
         </Stack>
       </CardContent>
     </Card>

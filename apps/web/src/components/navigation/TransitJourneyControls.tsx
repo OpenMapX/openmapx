@@ -178,7 +178,7 @@ export function TransitJourneyControls({
           sx={{ display: "flex", gap: 0.75, alignItems: "flex-start", color: "text.secondary" }}
           role="status"
         >
-          <GpsNotFixedIcon sx={{ fontSize: 18, flexShrink: 0, mt: 0.15 }} />
+          <GpsNotFixedIcon fontSize="small" sx={{ flexShrink: 0, mt: 0.15 }} />
           <Typography variant="caption">
             {t(
               p?.confidence === "stale"
@@ -205,7 +205,7 @@ export function TransitJourneyControls({
           sx={{ display: "flex", gap: 0.75, alignItems: "flex-start", color: "text.secondary" }}
           role="status"
         >
-          <UpdateDisabledIcon sx={{ fontSize: 18, flexShrink: 0, mt: 0.15 }} />
+          <UpdateDisabledIcon fontSize="small" sx={{ flexShrink: 0, mt: 0.15 }} />
           <Typography variant="caption">{t("transitLiveUpdatesUnavailable")}</Typography>
         </Box>
       )}

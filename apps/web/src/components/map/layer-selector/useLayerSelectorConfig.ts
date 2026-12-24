@@ -75,8 +75,8 @@ export function useLayerSelectorConfig() {
               })
             : genericPreview,
         icon: iconName
-          ? createElement(Icon, { sx: { fontSize: 14 } }, iconName)
-          : createElement(Icon, { sx: { fontSize: 14 } }, "layers"),
+          ? createElement(Icon, { sx: { typography: "body2" } }, iconName)
+          : createElement(Icon, { sx: { typography: "body2" } }, "layers"),
       };
 
       if (ls.group === "map-details") {

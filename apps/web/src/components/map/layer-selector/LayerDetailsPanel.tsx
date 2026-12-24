@@ -63,7 +63,7 @@ function OverlayDetailTile({
       }
     >
       {belowMinZoom ? (
-        <Typography sx={{ mt: 0.2, fontSize: 9, color: "text.secondary" }}>
+        <Typography component="p" variant="caption" sx={{ mt: 0.2, color: "text.secondary" }}>
           {t("zoomInHint", { minZoom })}
         </Typography>
       ) : null}
@@ -73,9 +73,7 @@ function OverlayDetailTile({
 
 function SectionTitle({ children }: { children: ReactNode }) {
   return (
-    <Typography
-      sx={{ fontSize: 16, fontWeight: 600, color: "text.primary", lineHeight: 1.5, mb: 0.5 }}
-    >
+    <Typography component="p" variant="subtitle1" sx={{ color: "text.primary", mb: 0.5 }}>
       {children}
     </Typography>
   );
@@ -146,7 +144,7 @@ export function LayerDetailsPanel({ onClose, variant = "popover" }: LayerDetails
     if (entries.length === 0) return null;
     return (
       <Box key={group.id} sx={{ mb: 1 }}>
-        <Typography sx={{ fontSize: 13, fontWeight: 600, color: "text.secondary", mb: 0.5 }}>
+        <Typography component="p" variant="subtitle2" sx={{ color: "text.secondary", mb: 0.5 }}>
           {t(group.id)}
         </Typography>
         <TileGrid columns={columns}>

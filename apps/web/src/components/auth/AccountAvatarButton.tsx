@@ -90,11 +90,7 @@ export function AccountAvatarButton({
 
   const trigger =
     labelledSignIn && !user ? (
-      <Button
-        variant="contained"
-        onClick={handleAvatarClick}
-        sx={{ height: size, borderRadius: size / 2, px: 2.5, opacity: pending ? 0.5 : 1 }}
-      >
+      <Button variant="contained" onClick={handleAvatarClick} sx={{ opacity: pending ? 0.5 : 1 }}>
         {t("signIn")}
       </Button>
     ) : (
@@ -110,8 +106,9 @@ export function AccountAvatarButton({
             {
               width: size,
               height: size,
-              bgcolor: user ? "primary.main" : "grey.400",
-              fontSize: Math.round(size * 0.42),
+              bgcolor: user ? "primary.main" : "action.selected",
+              color: user ? "primary.contrastText" : "text.secondary",
+              typography: size >= 40 ? "body1" : "body2",
               fontWeight: 500,
               cursor: "pointer",
               border: "none",
@@ -121,7 +118,7 @@ export function AccountAvatarButton({
             ...(Array.isArray(sx) ? sx : sx ? [sx] : []),
           ]}
         >
-          {initials ?? <PersonIcon sx={{ fontSize: Math.round(size * 0.55) }} />}
+          {initials ?? <PersonIcon fontSize={size >= 40 ? "medium" : "small"} />}
         </Avatar>
       </Tooltip>
     );

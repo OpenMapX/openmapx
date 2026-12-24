@@ -60,9 +60,8 @@ describe("buildPopupCard", () => {
       { titleField: "h", severityField: "severity", rows: [] },
       { h: "T", severity: "major" },
     );
-    expect(html).toContain("omx-overlay-popup__badge");
+    expect(html).toContain("omx-overlay-popup__badge--major");
     expect(html).toContain("Major");
-    expect(html).toContain("#cc0033"); // major severity color, inlined
   });
 
   it("uses a configured localized label for the severity badge", () => {
@@ -73,7 +72,7 @@ describe("buildPopupCard", () => {
 
     expect(html).toContain("Mittel");
     expect(html).not.toContain(">Moderate<");
-    expect(html).toContain("#ff9933"); // moderate severity color still uses the raw value
+    expect(html).toContain("omx-overlay-popup__badge--moderate"); // the colour follows the raw value
   });
 
   it("badges a declared no-impact severity in its own colour, apart from unknown", () => {
@@ -83,8 +82,7 @@ describe("buildPopupCard", () => {
     );
 
     expect(html).toContain("No impact");
-    expect(html).toContain("#1a7a63");
-    expect(html).not.toContain("#8a8a8a");
+    expect(html).toContain("omx-overlay-popup__badge--none");
   });
 
   it("omits the severity badge when severity is unknown or empty", () => {

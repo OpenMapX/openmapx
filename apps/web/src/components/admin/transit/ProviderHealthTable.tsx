@@ -1,6 +1,7 @@
 "use client";
 
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
+import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
@@ -89,8 +90,6 @@ export function ProviderHealthTable() {
   const onReset = (providerId: string) => {
     resetMutation.mutate(providerId, {
       onSuccess: () => showToast(t("providerReset", { providerId }), "success"),
-      onError: (err) =>
-        showToast(adminErrorText(err, t("providerResetFailed", { providerId })), "error"),
     });
   };
 
@@ -100,6 +99,14 @@ export function ProviderHealthTable() {
       description={t("slidingWindowFailureRateEma")}
       pagination={<AdminTablePagination {...paginationProps} />}
     >
+      {resetMutation.error && (
+        <Alert severity="error">
+          {adminErrorText(
+            resetMutation.error,
+            t("providerResetFailed", { providerId: resetMutation.variables }),
+          )}
+        </Alert>
+      )}
       {isLoading ? (
         <Box
           sx={{

@@ -34,9 +34,10 @@ import { useTranslations } from "next-intl";
 import { useCallback, useMemo, useState } from "react";
 import { useDataSourceI18nResolver } from "@/components/panels/place/useDataSourceI18nResolver";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
+import { FilterChip } from "@/components/ui/FilterChip";
 import { ResultItemName, ResultList, ResultListItem } from "@/components/ui/ResultListItem";
 import { useMap } from "@/integration-api/map/MapContext";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { translateDataSourceLabel, translateDataSourceSummary } from "@/lib/dataSourceSummaryI18n";
 import { FUEL_SOURCE_ID, fuelComparisonGrade, selectedFuelGrades } from "@/lib/fuel/fuelGrades";
 import { BrandMark } from "../shared/BrandMark";
@@ -241,7 +242,6 @@ export function DataSourceFilterContent() {
               size="small"
               onDelete={clearFilters}
               deleteIcon={<CancelIcon />}
-              sx={{ fontSize: 12 }}
             />
           </Box>
         )}
@@ -321,24 +321,15 @@ export function DataSourceFilterContent() {
                 value={activeSortKey ?? ""}
                 displayEmpty
                 onChange={(e) => setActiveSortKey(e.target.value || null)}
-                IconComponent={() => null}
-                startAdornment={
-                  <SortIcon sx={{ fontSize: 14, mr: 0.5, color: "text.secondary" }} />
-                }
-                sx={{
-                  fontSize: 12,
-                  height: 28,
-                  "& .MuiSelect-select": { py: 0, pl: 0.5, pr: "8px !important" },
-                  "& .MuiOutlinedInput-notchedOutline": { borderColor: BRAND },
-                  "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: BRAND },
-                  "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: BRAND },
-                }}
+                // The same quiet look as the sort control of the category results.
+                variant="standard"
+                disableUnderline
+                startAdornment={<SortIcon fontSize="inline" sx={{ mr: 1 }} />}
+                sx={{ typography: "body2", fontWeight: 500, color: "text.secondary" }}
               >
-                <MenuItem value="" sx={{ fontSize: 12 }}>
-                  {tc("none")}
-                </MenuItem>
+                <MenuItem value="">{tc("none")}</MenuItem>
                 {sortOptions.map((opt) => (
-                  <MenuItem key={opt.key} value={opt.key} sx={{ fontSize: 12 }}>
+                  <MenuItem key={opt.key} value={opt.key}>
                     {t(opt.labelKey)}
                   </MenuItem>
                 ))}
@@ -348,12 +339,11 @@ export function DataSourceFilterContent() {
                   size="small"
                   onClick={() => setSortAsc((v) => !v)}
                   title={sortAsc ? t("lowToHigh") : t("highToLow")}
-                  sx={{ p: 0.25 }}
                 >
                   {sortAsc ? (
-                    <ArrowUpwardIcon sx={{ fontSize: 16 }} />
+                    <ArrowUpwardIcon fontSize="inline" />
                   ) : (
-                    <ArrowDownwardIcon sx={{ fontSize: 16 }} />
+                    <ArrowDownwardIcon fontSize="inline" />
                   )}
                 </IconButton>
               )}
@@ -389,7 +379,7 @@ export function DataSourceFilterContent() {
                           onMouseEnter={() => setHoveredItemId(result.id)}
                           onMouseLeave={onHoverEnd}
                           selected={hoveredItemId === result.id}
-                          hoverBg="var(--omx-hover-bg)"
+                          hoverBg="action.hover"
                         >
                           {content}
                         </ResultListItem>
@@ -531,36 +521,6 @@ export function DataSourceFilterContent() {
   );
 }
 
-function FilterOptionChip({
-  label,
-  selected,
-  icon,
-  onClick,
-}: {
-  label: string;
-  selected: boolean;
-  icon?: React.ReactElement;
-  onClick: () => void;
-}) {
-  return (
-    <Chip
-      label={label}
-      size="small"
-      variant={selected ? "filled" : "outlined"}
-      {...(icon ? { icon } : {})}
-      onClick={onClick}
-      sx={{
-        fontSize: 12,
-        ...(selected && {
-          bgcolor: BRAND,
-          color: "#fff",
-          "&:hover": { bgcolor: "var(--omx-brand-hover)" },
-        }),
-      }}
-    />
-  );
-}
-
 /** Generic Chip Filter Section -- used for every multi-select filter */
 
 const SPEED_COLORS: Record<string, string> = {
@@ -601,7 +561,8 @@ function ChipFilterSection({
           const isSelected = selected.includes(opt.id);
           const icon = renderIcon?.(opt.id);
           return (
-            <FilterOptionChip
+            <FilterChip
+              size="small"
               key={String(opt.id)}
               label={translateDataSourceLabel(opt.label, t)}
               selected={isSelected}
@@ -628,8 +589,8 @@ function SpeedFilterSection(props: {
           sx={{
             width: 8,
             height: 8,
-            borderRadius: "50%",
-            bgcolor: SPEED_COLORS[String(optionId)] ?? "#9E9E9E",
+            borderRadius: RADIUS.full,
+            bgcolor: SPEED_COLORS[String(optionId)] ?? "text.disabled",
             flexShrink: 0,
             ml: "8px !important",
             mr: "-2px !important",
@@ -710,23 +671,7 @@ function OperatorSection({
         renderValue={(value: string[], getItemProps: AutocompleteRenderValueGetItemProps<true>) =>
           value.map((option, index) => {
             const { key, ...rest } = getItemProps({ index });
-            return (
-              <Chip
-                key={key}
-                label={option}
-                size="small"
-                {...rest}
-                sx={{
-                  fontSize: 11,
-                  bgcolor: BRAND,
-                  color: "#fff",
-                  "& .MuiChip-deleteIcon": {
-                    color: "rgba(255,255,255,0.7)",
-                    "&:hover": { color: "#fff" },
-                  },
-                }}
-              />
-            );
+            return <Chip key={key} label={option} size="small" {...rest} color="primary" />;
           })
         }
         slotProps={{
@@ -741,7 +686,7 @@ function OperatorSection({
         }}
         sx={{
           "& .MuiOutlinedInput-root": {
-            fontSize: 13,
+            typography: "body2",
           },
         }}
       />

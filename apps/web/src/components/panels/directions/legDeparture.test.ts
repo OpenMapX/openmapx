@@ -19,7 +19,7 @@ const leg = {
   headsign: "Köln Hbf",
   tripId: "ms:trip",
   routeId: "ms:ln:re1",
-  route: { shortName: "RE1", longName: "Rhein-Express" },
+  route: { shortName: "RE1", longName: "Rhein-Express", textColor: "FAF5EF" },
   occupancy: "high",
 } as unknown as TripLeg;
 
@@ -32,6 +32,7 @@ describe("legToMergedDeparture", () => {
       expectedAt: "2026-10-31T10:04:00Z",
       delaySeconds: 240,
       platform: "7",
+      route: { textColor: "FAF5EF" },
       scheduledPlatform: "6",
       occupancy: "high",
       providers: ["ms"],

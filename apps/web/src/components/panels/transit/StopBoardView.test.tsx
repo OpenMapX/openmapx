@@ -92,11 +92,11 @@ vi.mock("@/components/ui/AttributionStrip", () => ({
 vi.mock("./DepartureRow", () => ({
   DepartureRow: ({
     departure,
-    hasAlert,
+    alertSeverity,
   }: {
     departure: { headsign: string; route: { id: string } };
-    hasAlert?: boolean;
-  }) => <div>{`${departure.headsign}:${hasAlert ? "alert" : "ok"}`}</div>,
+    alertSeverity?: string;
+  }) => <div>{`${departure.headsign}:${alertSeverity === "severe" ? "alert" : "ok"}`}</div>,
 }));
 
 vi.mock("./AlertsBanner", () => ({

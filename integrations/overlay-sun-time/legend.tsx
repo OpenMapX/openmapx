@@ -3,11 +3,11 @@
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Slider from "@mui/material/Slider";
-import Switch from "@mui/material/Switch";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { useOverlayVisibilitySetter } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { LegendScale, LegendStatus, LegendSwitch } from "@/integration-api/overlay/legendKit";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
 import { BAND_COLOR, BAND_OPACITY } from "./map-layer";
 import { useSunTimeStore } from "./store";
@@ -90,54 +90,13 @@ export default function SunTimeLegend() {
       loading={tzLoading}
       setLayerVisible={setLayerVisible}
       toggleAriaLabel={t("toggleOverlay")}
-      paperSx={{ maxWidth: { xs: "90vw", sm: 360 }, minWidth: 260 }}
-      headerSx={{ mb: 1 }}
     >
-      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <Typography sx={{ fontSize: 13 }}>{t("dayNight")}</Typography>
-        <Switch
-          size="small"
-          checked={showTerminator}
-          onChange={(e) => setShowTerminator(e.target.checked)}
-          slotProps={{ input: { "aria-label": t("dayNight") } }}
-        />
-      </Box>
-
-      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <Typography sx={{ fontSize: 13 }}>{t("timeZones")}</Typography>
-        <Switch
-          size="small"
-          checked={showTimeZones}
-          onChange={(e) => setShowTimeZones(e.target.checked)}
-          slotProps={{ input: { "aria-label": t("timeZones") } }}
-        />
-      </Box>
-      {showTimeZones && (
-        <Typography sx={{ fontSize: 11, color: "text.secondary", mt: 0.25 }}>
-          {t("timeZonesZoomHint")}
-        </Typography>
-      )}
-
-      <Box sx={{ display: "flex", gap: 0.25, mt: 1.5, mb: 0.5 }}>
-        {BAND_STOPS.map((stop) => (
-          <Box key={stop.key} sx={{ flex: 1 }}>
-            <Box
-              sx={{
-                height: 8,
-                borderRadius: 0.5,
-                bgcolor: stop.color,
-                border: "1px solid",
-                borderColor: "divider",
-              }}
-            />
-            <Typography sx={{ fontSize: 10, color: "text.secondary", mt: 0.25 }}>
-              {t(stop.key)}
-            </Typography>
-          </Box>
-        ))}
-      </Box>
-
-      <Box sx={{ display: "flex", gap: 1, alignItems: "center", mt: 1.5 }}>
+      <LegendSwitch label={t("dayNight")} checked={showTerminator} onChange={setShowTerminator} />
+      <LegendSwitch label={t("timeZones")} checked={showTimeZones} onChange={setShowTimeZones}>
+        <LegendStatus state="zoom">{t("timeZonesZoomHint")}</LegendStatus>
+      </LegendSwitch>
+      <LegendScale stops={BAND_STOPS.map(({ key, color }) => ({ color, label: t(key) }))} />
+      <Box sx={{ display: "flex", gap: 1, alignItems: "center", mt: 1.5, flexWrap: "wrap" }}>
         <TextField
           size="small"
           type="date"
@@ -153,7 +112,7 @@ export default function SunTimeLegend() {
       </Box>
 
       <Box sx={{ mt: 1 }}>
-        <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
+        <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
           {t("time")}: {String(shown.getHours()).padStart(2, "0")}:
           {String(shown.getMinutes()).padStart(2, "0")}
         </Typography>

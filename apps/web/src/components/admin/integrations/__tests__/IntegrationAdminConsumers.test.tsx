@@ -10,6 +10,7 @@ import {
   screen,
   userEvent,
   waitFor,
+  within,
 } from "@/test";
 import { job } from "../../activity/__tests__/fixtures";
 import { AdminOverview } from "../../overview/AdminOverview";
@@ -126,7 +127,7 @@ describe("integration administration browser behavior", () => {
       const { client, rerender, unmount } = mount(<SetCredentialDialog {...props} />);
       const invalidation = vi.spyOn(client, "invalidateQueries");
       fireEvent.change(screen.getByLabelText("Token"), { target: { value: "old-input" } });
-      await userEvent.click(screen.getByRole("button", { name: "Save Credential" }));
+      await userEvent.click(screen.getByRole("button", { name: "Save credential" }));
       await waitFor(() => expect(calls).toHaveLength(1));
       if (replacement === "unmount") unmount();
       else {
@@ -297,6 +298,12 @@ describe("integration administration browser behavior", () => {
         await userEvent.click(await screen.findByRole("button", { name: /Demo demo/ }));
       else await userEvent.click(await screen.findByRole("tab", { name: /Credentials/ }));
       await userEvent.click(await screen.findByRole("button", { name: "Delete from vault" }));
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog).toHaveTextContent("demo");
+      expect(dialog).toHaveTextContent("token");
+      expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
+      expect(calls.filter(({ init }) => init.method === "DELETE")).toHaveLength(0);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Delete from vault" }));
     } else if (scenario === "list-toggle") await userEvent.click(await screen.findByRole("switch"));
     else if (scenario === "list-reload") {
       await userEvent.click(
@@ -384,7 +391,7 @@ describe("integration administration browser behavior", () => {
       const { client, rerender, unmount } = mount(<SetCredentialDialog {...props} />);
       const invalidation = vi.spyOn(client, "invalidateQueries");
       fireEvent.change(screen.getByLabelText("Token"), { target: { value: "first" } });
-      await userEvent.click(screen.getByRole("button", { name: "Save Credential" }));
+      await userEvent.click(screen.getByRole("button", { name: "Save credential" }));
       await waitFor(() => expect(calls).toHaveLength(1));
       if (replacement === "unmount") unmount();
       else {
@@ -856,7 +863,7 @@ describe("integration administration browser behavior", () => {
     });
     mount(<IntegrationDetail id="demo" />, true);
     await userEvent.click(await screen.findByRole("tab", { name: "Health" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Run Check" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Run check" }));
     expect(await screen.findByText("Health check failed")).toBeInTheDocument();
     expect(
       requests.filter(({ url }) => url.pathname === "/api/admin/integrations/demo/health"),
@@ -897,7 +904,7 @@ describe("integration administration browser behavior", () => {
       const mounted = mount(<IntegrationDetail id="demo" />);
       const invalidate = vi.spyOn(mounted.client, "invalidateQueries");
       await userEvent.click(await screen.findByRole("tab", { name: "Health" }));
-      await userEvent.click(screen.getByRole("button", { name: "Run Check" }));
+      await userEvent.click(screen.getByRole("button", { name: "Run check" }));
       expect(await screen.findByText("Health check completed")).toBeInTheDocument();
       expect(invalidate).toHaveBeenCalled();
       await userEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -906,7 +913,7 @@ describe("integration administration browser behavior", () => {
       );
       invalidate.mockClear();
 
-      await userEvent.click(screen.getByRole("button", { name: "Run Check" }));
+      await userEvent.click(screen.getByRole("button", { name: "Run check" }));
       await waitFor(() => expect(healthSignal).toBeInstanceOf(AbortSignal));
       if (interruption === "tab exit") {
         await userEvent.click(screen.getByRole("tab", { name: "Overview" }));
@@ -937,7 +944,7 @@ describe("integration administration browser behavior", () => {
 
       if (interruption === "tab exit")
         await userEvent.click(screen.getByRole("tab", { name: "Health" }));
-      await userEvent.click(await screen.findByRole("button", { name: "Run Check" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Run check" }));
       expect(await screen.findByText("Health check completed")).toBeInTheDocument();
       expect(healthReads).toBe(3);
       expect(invalidate).toHaveBeenCalledWith({
@@ -994,11 +1001,11 @@ describe("integration administration browser behavior", () => {
     fireEvent.change(screen.getByLabelText("Token"), {
       target: { value: "synthetic-new-private" },
     });
-    await userEvent.click(screen.getByRole("button", { name: "Save Credential" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save credential" }));
     expect(await screen.findByText(/Credential saved. Provider reload failed/)).toBeInTheDocument();
     expect(close).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Token")).toHaveValue("");
-    expect(screen.getByRole("button", { name: "Save Credential" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save credential" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(close).toHaveBeenCalledTimes(1);
   });
@@ -1024,7 +1031,7 @@ describe("integration administration browser behavior", () => {
       };
       const { client, rerender } = mount(<SetCredentialDialog {...props} />);
       fireEvent.change(screen.getByLabelText("Token"), { target: { value: "synthetic-private" } });
-      await userEvent.click(screen.getByRole("button", { name: "Save Credential" }));
+      await userEvent.click(screen.getByRole("button", { name: "Save credential" }));
       await screen.findByText(/Save unavailable/);
       rerender(
         <QueryClientProvider client={client}>
@@ -1033,7 +1040,7 @@ describe("integration administration browser behavior", () => {
           </AdminToastProvider>
         </QueryClientProvider>,
       );
-      await userEvent.click(screen.getByRole("button", { name: "Save Credential" }));
+      await userEvent.click(screen.getByRole("button", { name: "Save credential" }));
       await waitFor(() => expect(calls).toHaveLength(2));
       const [first, second] = [nth(calls, 0), nth(calls, 1)];
       expect(JSON.parse(first.init.body as string).expectedRevision).toBe("a".repeat(64));
@@ -1067,7 +1074,7 @@ describe("integration administration browser behavior", () => {
       />,
     );
     fireEvent.change(screen.getByLabelText("Token"), { target: { value: "synthetic-test-value" } });
-    await userEvent.click(screen.getByRole("button", { name: "Save Credential" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save credential" }));
     expect(
       await screen.findByText(/Vault unavailable.*Configure the credential vault first/),
     ).toBeInTheDocument();

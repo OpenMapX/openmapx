@@ -325,6 +325,28 @@
       "plugins": ["./scripts/biome-plugins/noRawUiTimers.grit"]
     },
     {
+      "includes": [
+        "apps/web/src/**",
+        "integrations/**",
+        "!apps/web/src/app/car/**",
+        "!apps/web/src/lib/appTheme.ts",
+        "!apps/web/src/components/admin/shared/AdminThemeProvider.tsx",
+        "!apps/web/src/components/navigation/NavPerfControl.tsx",
+        "!apps/web/src/components/navigation/NavSimControl.tsx",
+        "!**/*.test.ts",
+        "!**/*.test.tsx",
+        "!**/__tests__/**",
+        "!**/*.test-support.ts",
+        "!**/*.test-support.tsx"
+      ],
+      "plugins": [
+        "./scripts/biome-plugins/noRawFontSize.grit",
+        "./scripts/biome-plugins/noRawRadius.grit",
+        "./scripts/biome-plugins/noRawColor.grit",
+        "./scripts/biome-plugins/noGluedColorVariable.grit"
+      ]
+    },
+    {
       "includes": ["apps/web/src/**", "integrations/**", "!**/*.test.tsx"],
       "plugins": [
         "./scripts/biome-plugins/noClickableLayoutElement.grit",

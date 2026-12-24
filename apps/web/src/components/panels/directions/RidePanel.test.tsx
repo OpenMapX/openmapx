@@ -235,7 +235,7 @@ describe("RidePanel", () => {
     expect(book).toBeDisabled();
     const open = vi.spyOn(window, "open").mockImplementation(() => null);
     try {
-      await userEvent.click(book);
+      book.click();
       expect(open).not.toHaveBeenCalled();
     } finally {
       open.mockRestore();

@@ -58,7 +58,6 @@ export function OsmContributionForm({ context, draft, locale, dispatch }: Props)
             key={field}
             label={context.fields.find((candidate) => candidate.field === field)?.label ?? field}
             onDelete={() => dispatch({ type: "deselectField", field })}
-            sx={{ minHeight: 32 }}
           />
         ))}
       </Stack>
@@ -268,7 +267,7 @@ function RemoveToggle({
     return (
       <Stack direction="row" spacing={1} sx={{ mt: 1, alignItems: "center" }}>
         <Chip color="warning" size="small" label={t("willBeRemoved")} />
-        <Button size="small" onClick={onUndo} sx={{ minHeight: 44 }}>
+        <Button size="small" onClick={onUndo}>
           {t("undoRemove")}
         </Button>
       </Stack>
@@ -276,7 +275,7 @@ function RemoveToggle({
   }
   return (
     <Box sx={{ mt: 1 }}>
-      <Button size="small" color="warning" onClick={onRemove} sx={{ minHeight: 44 }}>
+      <Button size="small" color="warning" onClick={onRemove}>
         {t("removeValue")}
       </Button>
       <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>

@@ -8,6 +8,7 @@ import type { ServiceAlert } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { ClickableRow } from "@/components/ui/ClickableRow";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { AlertCard, SEVERITY_PRIORITY } from "./AlertCard";
 
 interface AlertsBannerProps {
@@ -41,15 +42,11 @@ export function AlertsBanner({ alerts }: AlertsBannerProps) {
             justifyContent: "center",
             gap: 0.5,
             py: 0.5,
-            borderRadius: 1,
+            borderRadius: RADIUS.field,
             "&:hover": { bgcolor: "action.hover" },
           }}
         >
-          {expanded ? (
-            <ExpandLessIcon sx={{ fontSize: 16 }} />
-          ) : (
-            <ExpandMoreIcon sx={{ fontSize: 16 }} />
-          )}
+          {expanded ? <ExpandLessIcon fontSize="inline" /> : <ExpandMoreIcon fontSize="inline" />}
           <Typography
             variant="caption"
             sx={{

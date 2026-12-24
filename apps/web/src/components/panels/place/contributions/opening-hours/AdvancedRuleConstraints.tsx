@@ -166,7 +166,7 @@ export function AdvancedRuleConstraints({
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
             {t("ohYearsTitle")}
           </Typography>
-          <Button size="small" onClick={addYear} disabled={disabled} sx={{ minHeight: 36 }}>
+          <Button size="small" onClick={addYear} disabled={disabled}>
             + {t("ohAddYearRange")}
           </Button>
         </Stack>
@@ -233,7 +233,6 @@ export function AdvancedRuleConstraints({
                 color="error"
                 onClick={() => removeYear(yrIdx)}
                 disabled={disabled}
-                sx={{ minHeight: 36 }}
               >
                 {t("ohRemoveYearRange")}
               </Button>
@@ -260,10 +259,10 @@ export function AdvancedRuleConstraints({
             {t("ohMonthsTitle")}
           </Typography>
           <Stack direction="row" spacing={1}>
-            <Button size="small" onClick={addMonthRange} disabled={disabled} sx={{ minHeight: 36 }}>
+            <Button size="small" onClick={addMonthRange} disabled={disabled}>
               + {t("ohAddMonthRange")}
             </Button>
-            <Button size="small" onClick={addDateRange} disabled={disabled} sx={{ minHeight: 36 }}>
+            <Button size="small" onClick={addDateRange} disabled={disabled}>
               + {t("ohAddDateRange")}
             </Button>
           </Stack>
@@ -293,7 +292,7 @@ export function AdvancedRuleConstraints({
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
             {t("ohWeeksTitle")}
           </Typography>
-          <Button size="small" onClick={addWeek} disabled={disabled} sx={{ minHeight: 36 }}>
+          <Button size="small" onClick={addWeek} disabled={disabled}>
             + {t("ohAddWeekRange")}
           </Button>
         </Stack>
@@ -343,7 +342,6 @@ export function AdvancedRuleConstraints({
                 color="error"
                 onClick={() => removeWeek(wkIdx)}
                 disabled={disabled}
-                sx={{ minHeight: 36 }}
               >
                 {t("ohRemoveWeekRange")}
               </Button>
@@ -363,7 +361,7 @@ export function AdvancedRuleConstraints({
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
             {t("ohDaysAndHolidays")}
           </Typography>
-          <Button size="small" onClick={addWeekdayItem} disabled={disabled} sx={{ minHeight: 36 }}>
+          <Button size="small" onClick={addWeekdayItem} disabled={disabled}>
             + {t("ohAddWeekdayItem")}
           </Button>
         </Stack>

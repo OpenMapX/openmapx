@@ -5,20 +5,8 @@ import Divider from "@mui/material/Divider";
 import Link from "@mui/material/Link";
 import Typography from "@mui/material/Typography";
 import { type ImpactAssumption, type RouteImpact, safeHref } from "@openmapx/core";
-import { useLocale, useTranslations } from "next-intl";
-
-function formatProvenanceDate(timestamp: string, locale: string): string {
-  const parsed = Date.parse(timestamp);
-  if (Number.isNaN(parsed)) return timestamp;
-  try {
-    return new Intl.DateTimeFormat(locale, {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(new Date(parsed));
-  } catch {
-    return timestamp;
-  }
-}
+import { useTranslations } from "next-intl";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 
 function assumptionKey(assumption: ImpactAssumption): string {
   return JSON.stringify(assumption);
@@ -26,7 +14,8 @@ function assumptionKey(assumption: ImpactAssumption): string {
 
 export function RouteImpactProvenance({ impact }: { impact: RouteImpact }) {
   const t = useTranslations("directions");
-  const locale = useLocale();
+  const { dateTime } = useDateTimeFormat();
+  const formatProvenanceDate = (timestamp: string) => dateTime(timestamp) || timestamp;
   const usesElectricity =
     impact.energy.electricityKwh !== null && impact.energy.fuelLiters === null;
 
@@ -121,7 +110,7 @@ export function RouteImpactProvenance({ impact }: { impact: RouteImpact }) {
             sx={{ color: "text.secondary", display: "block" }}
             data-testid="fuel-provenance-timestamp"
           >
-            {formatProvenanceDate(impact.cost.energyCostProvenance.timestamp, locale)}
+            {formatProvenanceDate(impact.cost.energyCostProvenance.timestamp)}
           </Typography>
         )}
         {assumptions(impact.cost.energyCostProvenance.assumptions)}
@@ -146,7 +135,7 @@ export function RouteImpactProvenance({ impact }: { impact: RouteImpact }) {
             sx={{ color: "text.secondary", display: "block" }}
             data-testid="emissions-provenance-timestamp"
           >
-            {formatProvenanceDate(impact.emissions.provenance.timestamp, locale)}
+            {formatProvenanceDate(impact.emissions.provenance.timestamp)}
           </Typography>
         )}
         {assumptions(impact.emissions.provenance.assumptions)}

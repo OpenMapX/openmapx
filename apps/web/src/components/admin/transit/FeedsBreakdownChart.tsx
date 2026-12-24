@@ -6,6 +6,7 @@ import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import type { TransitStateSummary } from "@/lib/admin/transitHooks";
 
 /**
@@ -16,20 +17,20 @@ import type { TransitStateSummary } from "@/lib/admin/transitHooks";
  */
 
 const STATUS_COLORS: Record<string, string> = {
-  ok: "#16a34a",
-  success: "#16a34a",
-  stale: "#eab308",
-  partial: "#eab308",
-  warning: "#eab308",
-  error: "#dc2626",
-  failed: "#dc2626",
-  running: "#3b82f6",
+  ok: "success.main",
+  success: "success.main",
+  stale: "warning.main",
+  partial: "warning.main",
+  warning: "warning.main",
+  error: "error.main",
+  failed: "error.main",
+  running: "info.main",
 };
 
 const MAX_REGION_BARS = 10;
 
 function colorFor(status: string): string {
-  return STATUS_COLORS[status.toLowerCase()] ?? "#94a3b8";
+  return STATUS_COLORS[status.toLowerCase()] ?? "text.disabled";
 }
 
 function Bar({
@@ -66,13 +67,13 @@ function Bar({
       >
         {label}
       </Typography>
-      <Box sx={{ flex: 1, bgcolor: "action.hover", height: 10, borderRadius: 0.5 }}>
+      <Box sx={{ flex: 1, bgcolor: "action.hover", height: 10, borderRadius: RADIUS.small }}>
         <Box
           sx={{
             width: `${pct}%`,
             height: "100%",
             bgcolor: color,
-            borderRadius: 0.5,
+            borderRadius: RADIUS.small,
           }}
         />
       </Box>
@@ -110,12 +111,7 @@ export function FeedsBreakdownChart({ state }: { state: TransitStateSummary }) {
           mb: 1.5,
         }}
       >
-        <Typography
-          variant="subtitle1"
-          sx={{
-            fontWeight: 700,
-          }}
-        >
+        <Typography component="h2" variant="subtitle1">
           {t("feedsBreakdown")}
         </Typography>
         <Box sx={{ flex: 1 }} />
@@ -145,7 +141,13 @@ export function FeedsBreakdownChart({ state }: { state: TransitStateSummary }) {
           ) : (
             <Stack spacing={0.5}>
               {visibleRegionEntries.map(([region, count]) => (
-                <Bar key={region} label={region} value={count} max={maxRegion} color="#6366f1" />
+                <Bar
+                  key={region}
+                  label={region}
+                  value={count}
+                  max={maxRegion}
+                  color="primary.main"
+                />
               ))}
             </Stack>
           )}

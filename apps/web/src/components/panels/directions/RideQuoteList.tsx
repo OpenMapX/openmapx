@@ -1,13 +1,14 @@
 "use client";
 
 import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
 import { type Theme, useTheme } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
 import type { RideQuote } from "@openmapx/core";
 import { formatDecimal, formatDuration } from "@openmapx/core";
 import { cssHexColor } from "@openmapx/mobility-core/hex-color";
 import { useTranslations } from "next-intl";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 function formatFare(amount: number, currency: string, locale: string): string {
   try {
@@ -27,7 +28,7 @@ function productPill(product: RideQuote["product"], theme: Theme) {
       display: "inline-block",
       bgcolor: color,
       color: cssHexColor(product.textColor) ?? theme.palette.getContrastText(color),
-      borderRadius: 99,
+      borderRadius: RADIUS.full,
       px: 1,
       py: 0.5,
     }
@@ -83,7 +84,7 @@ export function RideQuoteList({
             py: 1,
             border: "1px solid",
             borderColor: "divider",
-            borderRadius: "10px",
+            borderRadius: RADIUS.card,
             opacity: expired ? 0.5 : 1,
           }}
         >
@@ -124,28 +125,14 @@ export function RideQuoteList({
                     : "")}
               </Typography>
             )}
-            <Box
-              component="button"
-              type="button"
+            <Button
+              variant="contained"
+              size="small"
               disabled={expired}
               onClick={() => onBook(quote.productId)}
-              sx={{
-                border: "none",
-                borderRadius: "8px",
-                px: 1.5,
-                py: 0.75,
-                bgcolor: BRAND,
-                color: "#fff",
-                fontSize: "0.8rem",
-                fontWeight: 600,
-                fontFamily: "inherit",
-                cursor: "pointer",
-                "&:hover": { opacity: 0.9 },
-                "&:disabled": { opacity: 0.4, cursor: "default" },
-              }}
             >
               {t("rideBook")}
-            </Box>
+            </Button>
           </Box>
         </Box>
       ))}

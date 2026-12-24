@@ -1,59 +1,11 @@
 import LockIcon from "@mui/icons-material/Lock";
-import Visibility from "@mui/icons-material/Visibility";
-import VisibilityOff from "@mui/icons-material/VisibilityOff";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import IconButton from "@mui/material/IconButton";
-import InputAdornment from "@mui/material/InputAdornment";
-import TextField from "@mui/material/TextField";
 import { authClient } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { PasswordField } from "@/components/auth/PasswordField";
 import { AccountSectionTitle, type SetAccountMessage } from "./shared";
-
-function PasswordField({
-  label,
-  toggleLabel,
-  value,
-  onChange,
-  autoComplete,
-}: {
-  label: string;
-  toggleLabel: string;
-  value: string;
-  onChange: (value: string) => void;
-  autoComplete: string;
-}) {
-  const [shown, setShown] = useState(false);
-  return (
-    <TextField
-      fullWidth
-      label={label}
-      type={shown ? "text" : "password"}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      size="small"
-      sx={{ mb: 1.5 }}
-      autoComplete={autoComplete}
-      slotProps={{
-        input: {
-          endAdornment: (
-            <InputAdornment position="end">
-              <IconButton
-                aria-label={toggleLabel}
-                onClick={() => setShown(!shown)}
-                edge="end"
-                size="small"
-              >
-                {shown ? <VisibilityOff /> : <Visibility />}
-              </IconButton>
-            </InputAdornment>
-          ),
-        },
-      }}
-    />
-  );
-}
 
 export function PasswordSection({ setMessage }: { setMessage: SetAccountMessage }) {
   const t = useTranslations("account");

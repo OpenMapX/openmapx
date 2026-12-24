@@ -20,7 +20,6 @@ import {
   ListItemText,
   MenuItem,
   MenuList,
-  Snackbar,
   Typography,
 } from "@mui/material";
 import {
@@ -45,11 +44,13 @@ import {
 } from "react";
 import { useSaveParking } from "@/components/panels/parking/useSaveParking";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
+import { BottomNotice } from "@/components/ui/BottomNotice";
 import Popover from "@/components/ui/Popover";
 import { useAnimationFrame } from "@/hooks/useTimers";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import { useMap } from "@/integration-api/map/MapContext";
 import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import {
   measureFrom,
   openLocationDetails,
@@ -382,6 +383,10 @@ export function MapContextMenu(): React.ReactNode {
     actionRefs.current[action] = node;
     if (action === "copy") copyRowRef.current = node;
   };
+  // Match the route actions at the top, retaining larger targets on touch screens.
+  const rowSx = {
+    "& .MuiMenuItem-root": { minHeight: 44, "@media (pointer: coarse)": { minHeight: 48 } },
+  };
   const commonActionProps = (action: ActionId) => ({
     role: "menuitem",
     tabIndex: activeAction === action ? 0 : -1,
@@ -413,7 +418,7 @@ export function MapContextMenu(): React.ReactNode {
                 sx: {
                   width: 304,
                   maxWidth: "calc(100vw - 16px)",
-                  borderRadius: "12px",
+                  borderRadius: RADIUS.card,
                   overflow: "visible",
                   pointerEvents: "auto",
                 },
@@ -474,7 +479,7 @@ export function MapContextMenu(): React.ReactNode {
                       onClick={() => chooseRouteEndpoint("origin")}
                       sx={(theme) => ({
                         minHeight: 44,
-                        borderRadius: 999,
+                        borderRadius: RADIUS.full,
                         bgcolor: "action.hover",
                         gap: 1,
                         px: 1.5,
@@ -495,7 +500,7 @@ export function MapContextMenu(): React.ReactNode {
                       onClick={() => chooseRouteEndpoint("destination")}
                       sx={(theme) => ({
                         minHeight: 44,
-                        borderRadius: 999,
+                        borderRadius: RADIUS.full,
                         bgcolor: "primary.main",
                         color: "primary.contrastText",
                         gap: 1,
@@ -513,7 +518,7 @@ export function MapContextMenu(): React.ReactNode {
                     </ButtonBase>
                   </Box>
                   <Divider />
-                  <MenuList component="div" role="presentation" disablePadding>
+                  <MenuList sx={rowSx} component="div" role="presentation" disablePadding>
                     {/* The coordinates, copied in one tap; the most asked-for value.
                       An unnamed spot already shows them as its title. */}
                     {showCoordinates && (
@@ -521,7 +526,6 @@ export function MapContextMenu(): React.ReactNode {
                         {...commonActionProps("coords")}
                         aria-label={`${t("copyCoordinates")}: ${formatMapCoordinates(target.coordinates)}`}
                         onClick={() => void copyValue(formatMapCoordinates(target.coordinates))}
-                        sx={{ minHeight: "44px !important" }}
                       >
                         <ListItemIcon>
                           <PinDropOutlinedIcon fontSize="small" />
@@ -540,7 +544,6 @@ export function MapContextMenu(): React.ReactNode {
                       aria-expanded={copyOpen}
                       onClick={openCopyMenu}
                       onMouseEnter={openCopyMenu}
-                      sx={{ minHeight: "44px !important" }}
                     >
                       <ListItemIcon>
                         <CopyAllIcon fontSize="small" />
@@ -548,31 +551,19 @@ export function MapContextMenu(): React.ReactNode {
                       <ListItemText>{t("copyLocation")}</ListItemText>
                       <ChevronRightIcon fontSize="small" />
                     </MenuItem>
-                    <MenuItem
-                      {...commonActionProps("details")}
-                      onClick={openPlaceDetails}
-                      sx={{ minHeight: "44px !important" }}
-                    >
+                    <MenuItem {...commonActionProps("details")} onClick={openPlaceDetails}>
                       <ListItemIcon>
                         <PlaceIcon fontSize="small" />
                       </ListItemIcon>
                       <ListItemText>{t("openPlaceDetails")}</ListItemText>
                     </MenuItem>
-                    <MenuItem
-                      {...commonActionProps("nearby")}
-                      onClick={searchNearby}
-                      sx={{ minHeight: "44px !important" }}
-                    >
+                    <MenuItem {...commonActionProps("nearby")} onClick={searchNearby}>
                       <ListItemIcon>
                         <SearchIcon fontSize="small" />
                       </ListItemIcon>
                       <ListItemText>{t("searchNearby")}</ListItemText>
                     </MenuItem>
-                    <MenuItem
-                      {...commonActionProps("measure")}
-                      onClick={measureFromHere}
-                      sx={{ minHeight: "44px !important" }}
-                    >
+                    <MenuItem {...commonActionProps("measure")} onClick={measureFromHere}>
                       <ListItemIcon>
                         <StraightenIcon fontSize="small" />
                       </ListItemIcon>
@@ -581,18 +572,13 @@ export function MapContextMenu(): React.ReactNode {
                     <MenuItem
                       {...commonActionProps("parking")}
                       onClick={() => void saveParkingHere()}
-                      sx={{ minHeight: "44px !important" }}
                     >
                       <ListItemIcon>
                         <LocalParkingIcon fontSize="small" />
                       </ListItemIcon>
                       <ListItemText>{tParking("saveHere")}</ListItemText>
                     </MenuItem>
-                    <MenuItem
-                      {...commonActionProps("share")}
-                      onClick={() => void shareLocation()}
-                      sx={{ minHeight: "44px !important" }}
-                    >
+                    <MenuItem {...commonActionProps("share")} onClick={() => void shareLocation()}>
                       <ListItemIcon>
                         <ShareIcon fontSize="small" />
                       </ListItemIcon>
@@ -634,13 +620,9 @@ export function MapContextMenu(): React.ReactNode {
               }
             }}
           >
-            <MenuList autoFocusItem={copyOpen} variant="menu">
+            <MenuList sx={rowSx} autoFocusItem={copyOpen} variant="menu">
               {copyRows.map((row) => (
-                <MenuItem
-                  key={row.value}
-                  onClick={() => void copyValue(row.value)}
-                  sx={{ minHeight: "44px !important" }}
-                >
+                <MenuItem key={row.value} onClick={() => void copyValue(row.value)}>
                   <ListItemText primary={row.label} secondary={row.value} />
                 </MenuItem>
               ))}
@@ -652,7 +634,7 @@ export function MapContextMenu(): React.ReactNode {
           </Popover>
         </Box>
       </ClickAwayListener>
-      <Snackbar
+      <BottomNotice
         open={feedback !== null}
         message={feedback}
         autoHideDuration={3000}

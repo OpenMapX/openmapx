@@ -6,6 +6,7 @@ import ReportProblemOutlinedIcon from "@mui/icons-material/ReportProblemOutlined
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import type { TripRemark } from "@openmapx/mobility-core/transit";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 const REMARK_CONFIG: Record<
   TripRemark["type"],
@@ -19,15 +20,15 @@ const REMARK_CONFIG: Record<
   },
   warning: {
     icon: ReportProblemOutlinedIcon,
-    bg: "var(--mui-palette-warning-light, #FFF8E1)",
-    border: "var(--mui-palette-warning-main, #FFE082)",
-    color: "var(--mui-palette-warning-dark, #E65100)",
+    bg: "warning.soft",
+    border: "warning.main",
+    color: "warning.main",
   },
   cancellation: {
     icon: CancelOutlinedIcon,
-    bg: "var(--mui-palette-error-light, #FFEBEE)",
-    border: "var(--mui-palette-error-main, #EF9A9A)",
-    color: "var(--mui-palette-error-dark, #B71C1C)",
+    bg: "error.soft",
+    border: "error.main",
+    color: "error.main",
   },
 };
 
@@ -53,11 +54,8 @@ export function RemarkChip({ remark, inline = false }: RemarkChipProps) {
   if (inline) {
     return (
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 0.5 }}>
-        <Icon sx={{ fontSize: 12, color: config.color, mt: "1px", flexShrink: 0 }} />
-        <Typography
-          variant="caption"
-          sx={{ color: config.color, fontSize: "0.68rem", lineHeight: 1.4 }}
-        >
+        <Icon fontSize="inline" sx={{ color: config.color, mt: "1px", flexShrink: 0 }} />
+        <Typography variant="caption" sx={{ color: config.color }}>
           {text}
         </Typography>
       </Box>
@@ -73,11 +71,12 @@ export function RemarkChip({ remark, inline = false }: RemarkChipProps) {
         px: 1,
         py: 0.5,
         bgcolor: config.bg,
-        borderLeft: `3px solid ${config.border}`,
-        borderRadius: "0 6px 6px 0",
+        borderLeft: "3px solid",
+        borderColor: config.border,
+        borderRadius: `0 ${RADIUS.field} ${RADIUS.field} 0`,
       }}
     >
-      <Icon sx={{ fontSize: 15, color: config.color, mt: 0.1, flexShrink: 0 }} />
+      <Icon fontSize="inline" sx={{ color: config.color, mt: 0.1, flexShrink: 0 }} />
       <Typography variant="caption" sx={{ color: config.color, lineHeight: 1.4 }}>
         {text}
       </Typography>

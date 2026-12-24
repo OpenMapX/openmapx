@@ -99,7 +99,7 @@ function Workspace({ binding }: { binding: PrivacyAdminBinding }) {
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, md: 4 }} sx={{ display: { xs: "none", md: "block" } }}>
           <Paper variant="outlined" sx={{ p: 1 }}>
-            <Typography variant="h6" sx={{ px: 1 }}>
+            <Typography component="h2" variant="subtitle1" sx={{ px: 1 }}>
               {t("queue", { count: queue.data?.requests.length ?? 0 })}
             </Typography>
             {queue.isLoading && <CircularProgress size={24} />}
@@ -166,6 +166,7 @@ function Case({
   section: import("@/lib/admin/adminNavigationState").PrivacyCaseSection;
   onSectionChange: (value: import("@/lib/admin/adminNavigationState").PrivacyCaseSection) => void;
 }) {
+  const tCommon = useTranslations("common");
   const t = useTranslations("privacyAdmin");
   const query = useQuery(binding.queries.detail(requestId));
   return (
@@ -173,7 +174,7 @@ function Case({
       {query.isError && (
         <Alert
           severity="error"
-          action={<Button onClick={() => void query.refetch()}>{t("refresh")}</Button>}
+          action={<Button onClick={() => void query.refetch()}>{tCommon("retry")}</Button>}
         >
           {t("caseFailed")}
         </Alert>

@@ -1,12 +1,13 @@
 "use client";
 
-import { escapeHtml, useOverlayExclusion } from "@openmapx/core";
+import { useOverlayExclusion } from "@openmapx/core";
 import { readCapturedContributors } from "@openmapx/integration-framework";
 import * as maplibregl from "maplibre-gl";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useEffectEvent, useMemo } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
+import { buildPopup } from "@/integration-api/map/popup";
 import {
   buildPopupCreditsHtml,
   type PopupCreditsOptions,
@@ -17,6 +18,10 @@ import {
   useMapOverlayPopup,
 } from "@/integration-api/map/useMapOverlayInteraction";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
+import {
+  type DateTimeFormatters,
+  useDateTimeFormat,
+} from "@/integration-api/runtime/useDateTimeFormat";
 import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
 
 import { useAirQualityStore } from "./store";
@@ -132,24 +137,11 @@ function knownValue<T extends string>(value: unknown, values: Record<T, string>,
   return typeof value === "string" && value in values ? values[value as T] : fallback;
 }
 
-function formatInstant(value: unknown, locale: string, fallback: string): string {
-  if (typeof value !== "string") return fallback;
-  const instant = new Date(value);
-  if (Number.isNaN(instant.getTime())) return fallback;
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(instant);
-}
-
-function row(label: string, value: string): string {
-  return `<div style="font-size:12px;color:inherit;margin-top:3px"><strong>${escapeHtml(label)}:</strong> ${escapeHtml(value)}</div>`;
-}
-
 export function buildMonitorPopupHtml(
   properties: Record<string, unknown>,
   labels: MonitorPopupLabels,
   locale: string,
+  dateTime: DateTimeFormatters["dateTime"],
   options: PopupCreditsOptions = {},
 ): string {
   const numericValue = Number(properties.value);
@@ -164,37 +156,54 @@ export function buildMonitorPopupHtml(
   const receipts =
     readCapturedContributors(properties._mapAttributions) ??
     readCapturedContributors(properties.contributors);
-  const credits =
-    receipts === undefined
-      ? row(labels.sources, sourceIds(properties.sourceIds).join(", ") || labels.unknown)
-      : buildPopupCreditsHtml(receipts, options);
   const stationClass = knownValue(
     properties.stationClass,
     labels.stationClassValues,
     labels.unknown,
   );
   const mobile = booleanValue(properties.mobile) ? labels.mobile : labels.fixed;
-  const interval = `${formatInstant(properties.intervalStart, locale, labels.unknown)} – ${formatInstant(
-    properties.intervalEnd,
-    locale,
-    labels.unknown,
-  )}`;
+  const formatInstant = (value: unknown) =>
+    typeof value === "string" ? dateTime(value) || labels.unknown : labels.unknown;
+  const interval = `${formatInstant(properties.intervalStart)} – ${formatInstant(properties.intervalEnd)}`;
 
-  return `<div style="font-family:'Plus Jakarta Sans',Arial,sans-serif;min-width:220px;max-width:280px">
-    <div style="font-size:14px;font-weight:700;margin-bottom:6px">${escapeHtml(stringValue(properties.name) || labels.unknown)}</div>
-    <div style="font-size:20px;font-weight:700">${escapeHtml(value)} ${escapeHtml(unitText(stringValue(properties.unit)))}</div>
-    <div style="font-size:12px;color:inherit">${escapeHtml(pollutantSymbol(stringValue(properties.pollutant)))} · ${escapeHtml(labels.concentration)}</div>
-    ${row(labels.observed, formatInstant(properties.observedAt, locale, labels.unknown))}
-    ${row(labels.interval, interval)}
-    ${row(labels.freshness, knownValue(properties.freshness, labels.freshnessValues, labels.unknown))}
-    ${row(labels.quality, knownValue(properties.qualityStatus, labels.qualityValues, labels.unknown))}
-    ${row(labels.stationClass, `${stationClass} · ${mobile}`)}
-    ${row(labels.completeness, Number.isFinite(completeness) ? `${completeness}%` : labels.unknown)}
-    ${evidenceFlags.length > 0 ? row(labels.quality, evidenceFlags.join(" · ")) : ""}
-    ${row(labels.provider, stringValue(properties.providerId) || labels.unknown)}
-    ${row(labels.owner, stringValue(properties.owner) || labels.unknown)}
-    ${credits}
-  </div>`;
+  return buildPopup(
+    {
+      title: stringValue(properties.name) || labels.unknown,
+      figure: { text: `${value} ${unitText(stringValue(properties.unit))}` },
+      subtitle: `${pollutantSymbol(stringValue(properties.pollutant))} · ${labels.concentration}`,
+      rows: [
+        {
+          label: labels.observed,
+          value: formatInstant(properties.observedAt),
+        },
+        { label: labels.interval, value: interval },
+        {
+          label: labels.freshness,
+          value: knownValue(properties.freshness, labels.freshnessValues, labels.unknown),
+        },
+        {
+          label: labels.quality,
+          value: knownValue(properties.qualityStatus, labels.qualityValues, labels.unknown),
+        },
+        { label: labels.stationClass, value: `${stationClass} · ${mobile}` },
+        {
+          label: labels.completeness,
+          value: Number.isFinite(completeness) ? `${completeness}%` : labels.unknown,
+        },
+        { label: labels.quality, value: evidenceFlags.join(" · ") },
+        { label: labels.provider, value: stringValue(properties.providerId) || labels.unknown },
+        { label: labels.owner, value: stringValue(properties.owner) || labels.unknown },
+        {
+          label: labels.sources,
+          value:
+            receipts === undefined
+              ? sourceIds(properties.sourceIds).join(", ") || labels.unknown
+              : "",
+        },
+      ],
+    },
+    receipts === undefined ? "" : buildPopupCreditsHtml(receipts, options),
+  );
 }
 
 function popupLabels(t: ReturnType<typeof useTranslations>): MonitorPopupLabels {
@@ -243,6 +252,7 @@ export function AirQualityLayer() {
   const { mapRef, mapReady } = useMap();
   const t = useTranslations("airQualityMap");
   const locale = useLocale();
+  const { dateTime } = useDateTimeFormat();
   const layerVisible = useAirQualityStore((state) => state.layerVisible);
   const mode = useAirQualityStore((state) => state.mode);
   const monitorsActive = layerVisible && mode.kind === "monitors";
@@ -323,10 +333,16 @@ export function AirQualityLayer() {
       new maplibregl.Popup({ closeButton: true, maxWidth: "300px", className: "omx-popup" })
         .setLngLat(feature.geometry.coordinates as [number, number])
         .setHTML(
-          buildMonitorPopupHtml(feature.properties as Record<string, unknown>, labels, locale, {
-            ...creditOptions,
-            dark: document.documentElement.classList.contains("dark"),
-          }),
+          buildMonitorPopupHtml(
+            feature.properties as Record<string, unknown>,
+            labels,
+            locale,
+            dateTime,
+            {
+              ...creditOptions,
+              dark: document.documentElement.classList.contains("dark"),
+            },
+          ),
         ),
     );
   };

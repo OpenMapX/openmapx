@@ -272,7 +272,7 @@ describe("service administration visible behavior with the generated SDK", () =>
         screen.queryByText("No installed services provide this capability"),
       ).not.toBeInTheDocument(),
     );
-    fireEvent.mouseDown(screen.getByRole("combobox"));
+    fireEvent.mouseDown(await screen.findByRole("combobox"));
     fireEvent.click(await screen.findByRole("option", { name: "Demo (demo)" }));
     await waitFor(() => expect(bound).toBe(true));
     expect(JSON.parse(String(requests.find((r) => r.init.method === "POST")?.init.body))).toEqual({

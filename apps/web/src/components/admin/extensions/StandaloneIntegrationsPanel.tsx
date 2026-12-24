@@ -40,7 +40,9 @@ function LocalInstallations() {
   return (
     <Stack spacing={2}>
       <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 1 }}>
-        <Typography variant="h6">{t("localIntegrations")}</Typography>
+        <Typography component="h2" variant="subtitle1">
+          {t("localIntegrations")}
+        </Typography>
         <Button onClick={() => void inventory.refetch()}>{t("refreshLocalInventory")}</Button>
       </Stack>
       <Typography variant="body2">{t("localIntegrationsIntro")}</Typography>

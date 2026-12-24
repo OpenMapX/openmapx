@@ -8,6 +8,7 @@ vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
 }));
 
+const query = vi.hoisted(() => ({ isError: false, refetch: vi.fn() }));
 const stops = vi.hoisted(() => [
   { id: "otdch:bern", name: "Bern", lat: 46.949, lng: 7.439, sequence: 1 },
   { id: "otdch:thun", name: "Thun", sequence: 2 },
@@ -17,7 +18,7 @@ vi.mock("@openmapx/core", () => ({
   routeColor: () => "#0055aa",
   useLinkedTransitStops: () => ({ data: undefined }),
   useRouteAlerts: () => ({ data: [] }),
-  useRouteStops: () => ({ data: stops, isLoading: false }),
+  useRouteStops: () => ({ data: stops, isLoading: false, ...query }),
   useTransitRoute: () => ({
     data: { id: "otdch:ic6", shortName: "IC6", longName: "Spiez", mode: "rail" },
     isLoading: false,
@@ -75,4 +76,17 @@ describe("LineDetail stop list", () => {
       expect.objectContaining({ id: "otdch:spiez", lat: 46.686, lng: 7.68 }),
     );
   });
+});
+
+it("keeps known stops while offering a retry after a failed refresh", () => {
+  query.isError = true;
+  try {
+    render(<LineDetail routeId="otdch:ic6" onBack={() => {}} />);
+    expect(screen.getByText("Bern")).toBeInTheDocument();
+    expect(screen.getByText("couldNotLoadStops")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "retry" }));
+    expect(query.refetch).toHaveBeenCalledOnce();
+  } finally {
+    query.isError = false;
+  }
 });

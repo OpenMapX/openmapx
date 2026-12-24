@@ -32,7 +32,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import Menu from "@/components/ui/Menu";
+
 import { useAccountAction, useAccountAdmin } from "@/lib/admin/accountAdmin";
 import { useAdminDraftExit } from "@/lib/admin/adminDraftContext";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
@@ -42,7 +44,6 @@ import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { useAdminToast } from "../shared/AdminToast";
-import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { TableEmptyState } from "../shared/TableEmptyState";
 import { TableSearchField, TableToolbar } from "../shared/TableToolbar";
 import { useServerPagination } from "../shared/tableHooks";
@@ -84,7 +85,7 @@ function UserRoleSelect({ user, isSelf }: { user: AdminUser; isSelf: boolean }) 
         onChange={(e) => roleChange.request(e.target.value)}
         variant="standard"
         disableUnderline
-        sx={{ fontSize: 13 }}
+        sx={{ typography: "body2" }}
       >
         <MenuItem value="user">{t("user")}</MenuItem>
         <MenuItem value="admin">{t("admin")}</MenuItem>
@@ -120,7 +121,7 @@ function ActionsMenu({
       setAnchor(null);
       showToast(t("nameUnbanned", { name: user.name }));
     },
-    onError: (error) => showToast(errorText(error), "error"),
+    onError: () => setAnchor(null),
   });
   const deleteUser = useAccountAction(user.id, {
     onSuccess: () => {
@@ -128,11 +129,11 @@ function ActionsMenu({
       setAnchor(null);
       showToast(t("nameDeleted", { name: user.name }));
     },
-    onError: (error) => showToast(errorText(error), "error"),
   });
 
   return (
     <>
+      {unban.error && <Alert severity="error">{errorText(unban.error)}</Alert>}
       <IconButton
         size="small"
         aria-label={t("userActions")}
@@ -224,8 +225,12 @@ function ActionsMenu({
         confirmLabel={t("delete")}
         confirmColor="error"
         loading={deleteUser.isPending}
+        error={deleteUser.error ? errorText(deleteUser.error) : null}
         onConfirm={() => deleteUser.mutate((client) => client.remove(user.id))}
-        onCancel={() => setConfirmDelete(false)}
+        onCancel={() => {
+          deleteUser.invalidateOwner();
+          setConfirmDelete(false);
+        }}
       />
     </>
   );
@@ -240,6 +245,7 @@ export function UserList() {
   const [sortField, setSortField] = useState<SortField>("createdAt");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [createOpen, setCreateOpen] = useState(false);
+  const [impersonationError, setImpersonationError] = useState<string | null>(null);
   const [impersonationTarget, setImpersonationTarget] = useState("");
   const [banTarget, setBanTarget] = useState<AdminUser | null>(null);
 
@@ -341,6 +347,11 @@ export function UserList() {
           </Button>
         }
       />
+      {impersonationError && (
+        <Alert severity="error" onClose={() => setImpersonationError(null)}>
+          {impersonationError}
+        </Alert>
+      )}
       {readError && (
         <Alert
           severity="error"
@@ -430,7 +441,7 @@ export function UserList() {
                       sx={{
                         width: 28,
                         height: 28,
-                        fontSize: 11,
+                        typography: "overline",
                         bgcolor: "action.selected",
                         color: "text.primary",
                       }}
@@ -453,11 +464,7 @@ export function UserList() {
                       >
                         {user.name || user.email}
                         {isSelf && (
-                          <Chip
-                            label={t("you")}
-                            size="small"
-                            sx={{ ml: 0.5, height: 16, fontSize: 10 }}
-                          />
+                          <Chip label={t("you")} size="small" sx={{ ml: 0.5, height: 16 }} />
                         )}
                       </Typography>
                       <Stack
@@ -477,7 +484,7 @@ export function UserList() {
                         )}
                         {user.emailVerified && (
                           <Tooltip title={t("emailVerifiedTooltip")}>
-                            <VerifiedIcon sx={{ fontSize: 14, color: "success.main" }} />
+                            <VerifiedIcon fontSize="inline" sx={{ color: "success.main" }} />
                           </Tooltip>
                         )}
                       </Stack>
@@ -498,7 +505,8 @@ export function UserList() {
                         <Tooltip title={t("twoFactorEnabled")}>
                           <SecurityIcon
                             titleAccess={t("twoFactorEnabled")}
-                            sx={{ fontSize: 16, color: "primary.main" }}
+                            fontSize="inline"
+                            sx={{ color: "primary.main" }}
                           />
                         </Tooltip>
                       )}
@@ -521,7 +529,10 @@ export function UserList() {
                       isSelf={isSelf}
                       isLastAdmin={isLastAdmin}
                       onBan={setBanTarget}
-                      impersonate={setImpersonationTarget}
+                      impersonate={(id) => {
+                        setImpersonationError(null);
+                        setImpersonationTarget(id);
+                      }}
                       impersonating={Boolean(impersonationTarget)}
                     />
                   }
@@ -535,6 +546,7 @@ export function UserList() {
         <ImpersonationAction
           key={impersonationTarget}
           targetId={impersonationTarget}
+          onFailure={setImpersonationError}
           onDone={() => setImpersonationTarget("")}
         />
       )}
@@ -554,11 +566,18 @@ export function UserList() {
   );
 }
 
-function ImpersonationAction({ targetId, onDone }: { targetId: string; onDone: () => void }) {
+function ImpersonationAction({
+  targetId,
+  onDone,
+  onFailure,
+}: {
+  targetId: string;
+  onDone: () => void;
+  onFailure: (message: string) => void;
+}) {
   const t = useTranslations("adminUsers");
   const requestExit = useAdminDraftExit();
   const router = useRouter();
-  const showToast = useAdminToast();
   const errorText = useAccountErrorText();
   const action = useAccountAction(targetId, {
     impersonation: true,
@@ -568,7 +587,7 @@ function ImpersonationAction({ targetId, onDone }: { targetId: string; onDone: (
       onDone();
     },
     onError: (error) => {
-      showToast(errorText(error), "error");
+      onFailure(errorText(error));
       onDone();
     },
   });

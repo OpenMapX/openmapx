@@ -1,9 +1,8 @@
 "use client";
 
-import { escapeHtml, formatRelativeTime } from "@openmapx/core";
 import { captureHazardFeatures, readCapturedContributors } from "@openmapx/integration-framework";
 import * as maplibregl from "maplibre-gl";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { createHeatmapPaint } from "@/integration-api/map/heatmapLayer";
 import { useMap } from "@/integration-api/map/MapContext";
@@ -12,6 +11,7 @@ import {
   type MapLayerGroup,
   type SlottedLayer,
 } from "@/integration-api/map/mapLayerGroup";
+import { buildPopup } from "@/integration-api/map/popup";
 import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -19,6 +19,10 @@ import { useMapOverlayInteraction } from "@/integration-api/map/useMapOverlayInt
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import {
+  type DateTimeFormatters,
+  useDateTimeFormat,
+} from "@/integration-api/runtime/useDateTimeFormat";
 import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
 import { HOTSPOT_POINTS_MIN_ZOOM } from "../bounds";
 import {
@@ -205,17 +209,13 @@ export interface HotspotLayerProps {
   popupController: WildfirePopupController;
 }
 
-function confidenceLabel(conf: string): string | null {
-  if (conf === "high") return "High";
-  if (conf === "nominal") return "Nominal";
-  if (conf === "low") return "Low";
+function confidenceLabel(conf: string, t: (key: string) => string): string | null {
+  if (conf === "high") return t("confidenceHigh");
+  if (conf === "nominal") return t("confidenceNominal");
+  if (conf === "low") return t("confidenceLow");
   const num = Number.parseInt(conf, 10);
   if (!Number.isNaN(num)) return `${num}%`;
   return conf || null;
-}
-
-function popupLine(label: string, value: string): string {
-  return `<div style="font-size:12px;color:#666">${escapeHtml(label)}: ${escapeHtml(value)}</div>`;
 }
 
 function frpColor(frp: number): string {
@@ -225,58 +225,60 @@ function frpColor(frp: number): string {
 export function buildHotspotPopupHtml(
   p: Record<string, unknown>,
   coords: [number, number],
-  t: (key: string) => string,
-  locale: string,
+  t: (key: string, values?: Record<string, string | number>) => string,
+  dates: Pick<DateTimeFormatters, "dateTime" | "relative">,
 ): string {
   const frp = Number(p.frp ?? 0);
   const brightness = p.brightness == null ? null : Number(p.brightness);
-  const confidence = p.confidence == null ? null : confidenceLabel(String(p.confidence));
+  const confidence = p.confidence == null ? null : confidenceLabel(String(p.confidence), t);
   const satellite = p.satellite == null ? null : String(p.satellite);
   const ageMs = Number(p.ageMs ?? 0);
   const dayNight = p.dayNight == null ? null : String(p.dayNight);
   const acqDate = String(p.acqDate ?? "");
   const timeStr = String(p.acqTime ?? "").padStart(4, "0");
-  const formattedTime = `${timeStr.slice(0, 2)}:${timeStr.slice(2, 4)} UTC`;
+  const clock = `${timeStr.slice(0, 2)}:${timeStr.slice(2, 4)}`;
+  const acquired =
+    dates.dateTime(`${acqDate}T${clock}:00Z`, { timeZone: "UTC" }) || `${acqDate} ${clock}`;
 
-  const lines = [
-    brightness !== null && Number.isFinite(brightness)
-      ? popupLine(t("brightness"), `${brightness.toFixed(1)} K`)
-      : "",
-    confidence ? popupLine(t("confidence"), confidence) : "",
-    satellite ? popupLine(t("satellite"), satellite) : "",
-    popupLine(
-      t("detected"),
-      `${formatRelativeTime(Date.now() - ageMs, { locale })} (${acqDate} ${formattedTime})`,
-    ),
-    dayNight ? popupLine(t("observation"), dayNight === "D" ? t("daytime") : t("nighttime")) : "",
-    popupLine(t("coordinates"), `${coords[1].toFixed(4)}, ${coords[0].toFixed(4)}`),
-  ].join("");
-
-  return `<div style="font-family:'Plus Jakarta Sans',Arial,sans-serif;min-width:200px;padding-right:18px">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
-          <span style="display:inline-flex;align-items:center;justify-content:center;background:${frpColor(frp)};color:#fff;font-weight:700;font-size:13px;border-radius:6px;min-width:48px;height:32px;padding:0 8px;white-space:nowrap">${frp.toFixed(1)} MW</span>
-          <div style="font-size:12px;color:#666">${t("fireRadiativePower")}</div>
-        </div>
-        ${lines}
-      </div>`;
+  return buildPopup({
+    title: t("fireRadiativePower"),
+    figure: { text: t("megawatts", { value: frp }), color: frpColor(frp) },
+    rows: [
+      {
+        label: t("brightness"),
+        value:
+          brightness !== null && Number.isFinite(brightness)
+            ? t("kelvin", { value: brightness })
+            : "",
+      },
+      { label: t("confidence"), value: confidence ?? "" },
+      { label: t("satellite"), value: satellite ?? "" },
+      { label: t("detected"), value: `${dates.relative(Date.now() - ageMs)} (${acquired} UTC)` },
+      {
+        label: t("observation"),
+        value: dayNight ? t(dayNight === "D" ? "daytime" : "nighttime") : "",
+      },
+      { label: t("coordinates"), value: `${coords[1].toFixed(4)}, ${coords[0].toFixed(4)}` },
+    ],
+  });
 }
 
 export function buildDensityPopupHtml(
   p: Record<string, unknown>,
-  t: (key: string) => string,
+  t: (key: string, values?: Record<string, string | number>) => string,
 ): string {
   const count = Number(p.count ?? 0);
   const frpMax = Number(p.frpMax ?? 0);
   const frpSum = Number(p.frpSum ?? 0);
-  return `<div style="font-family:'Plus Jakarta Sans',Arial,sans-serif;min-width:200px;padding-right:18px">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
-          <span style="display:inline-flex;align-items:center;justify-content:center;background:${frpColor(frpMax)};color:#fff;font-weight:700;font-size:13px;border-radius:6px;min-width:48px;height:32px;padding:0 8px;white-space:nowrap">${count}</span>
-          <div style="font-size:12px;color:#666">${t("detections")}</div>
-        </div>
-        ${popupLine(t("maxFirePower"), `${frpMax.toFixed(1)} MW`)}
-        ${popupLine(t("totalFirePower"), `${frpSum.toFixed(1)} MW`)}
-        <div style="font-size:11px;color:#666;margin-top:6px">${t("zoomInForHotspots")}</div>
-      </div>`;
+  return buildPopup({
+    title: t("detections"),
+    figure: { text: String(count), color: frpColor(frpMax) },
+    rows: [
+      { label: t("maxFirePower"), value: t("megawatts", { value: frpMax }) },
+      { label: t("totalFirePower"), value: t("megawatts", { value: frpSum }) },
+    ],
+    notes: [t("zoomInForHotspots")],
+  });
 }
 
 export function HotspotLayer({ active, popupController }: HotspotLayerProps) {
@@ -287,7 +289,7 @@ export function HotspotLayer({ active, popupController }: HotspotLayerProps) {
   const showHeatmap = useWildfireStore((s) => s.showHeatmap);
   const showLowConfidence = useWildfireStore((s) => s.showLowConfidence);
   const t = useTranslations("wildfires");
-  const locale = useLocale();
+  const dates = useDateTimeFormat();
   const popupLease = useRef<WildfirePopupLease>({});
   const resolveContributors = useContributorResolver();
   useRenderedMapAttributions(
@@ -411,7 +413,7 @@ export function HotspotLayer({ active, popupController }: HotspotLayerProps) {
       const html =
         f.layer.id === DENSITY_LAYER_ID
           ? buildDensityPopupHtml(properties, t)
-          : buildHotspotPopupHtml(properties, coords, t, locale);
+          : buildHotspotPopupHtml(properties, coords, t, dates);
       popupController.open(
         popupLease.current,
         new maplibregl.Popup({

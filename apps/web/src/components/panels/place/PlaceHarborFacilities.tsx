@@ -177,22 +177,28 @@ export function PlaceHarborFacilities({ harbourId, lat, lng, name, category }: P
       <Divider sx={{ mx: 2, my: 1 }} />
       <Box sx={{ px: 2, py: 1 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 1 }}>
-          <AnchorIcon sx={{ fontSize: 20, color: "primary.main" }} />
-          <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{typeLabel}</Typography>
+          <AnchorIcon fontSize="small" sx={{ color: "primary.main" }} />
+          <Typography component="p" variant="subtitle2">
+            {typeLabel}
+          </Typography>
         </Box>
 
-        <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1, letterSpacing: 0.4 }}>
+        <Typography component="p" variant="caption" sx={{ color: "text.secondary", mb: 1 }}>
           {t("harborFacilitiesTitle")}
         </Typography>
 
         {loading && (
-          <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
+          <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
             {/* Loading state — facilities lookup runs against Overpass and may take a moment. */}…
           </Typography>
         )}
 
         {!loading && facilityRows.length === 0 && (
-          <Typography sx={{ fontSize: 12, color: "text.secondary", fontStyle: "italic" }}>
+          <Typography
+            component="p"
+            variant="caption"
+            sx={{ color: "text.secondary", fontStyle: "italic" }}
+          >
             {t("facilityNone")}
           </Typography>
         )}
@@ -209,7 +215,9 @@ export function PlaceHarborFacilities({ harbourId, lat, lng, name, category }: P
             {facilityRows.map((row) => (
               <Box key={row.key} sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
                 <Box sx={{ color: "text.secondary", display: "flex" }}>{row.icon}</Box>
-                <Typography sx={{ fontSize: 12.5, color: "text.primary" }}>{row.label}</Typography>
+                <Typography component="p" variant="caption" sx={{ color: "text.primary" }}>
+                  {row.label}
+                </Typography>
               </Box>
             ))}
           </Box>

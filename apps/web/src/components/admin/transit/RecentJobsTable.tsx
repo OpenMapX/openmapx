@@ -2,8 +2,8 @@
 
 import CloseIcon from "@mui/icons-material/Close";
 import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
-import CircularProgress from "@mui/material/CircularProgress";
 import Drawer from "@mui/material/Drawer";
 import IconButton from "@mui/material/IconButton";
 import Stack from "@mui/material/Stack";
@@ -20,8 +20,10 @@ import { AdminJobLink } from "@/components/admin/activity/AdminJobLink";
 import { AdminTableSurface } from "@/components/admin/shared/AdminTableSurface";
 import { DataManagerJobStages } from "@/components/admin/shared/DataManagerJobStages";
 import { JobStatusChip } from "@/components/admin/shared/JobStatusChip";
+import { QueryState } from "@/components/ui/QueryState";
 import { type AdminFormatters, useAdminFormat } from "@/lib/admin/adminFormat";
 import { useTransitJobDetail, useTransitJobs } from "@/lib/admin/transitHooks";
+import { useBackDismiss } from "@/lib/useBackDismiss";
 
 function durationLabel(
   startedAt: string,
@@ -38,14 +40,22 @@ function durationLabel(
 function JobDetailDrawer({ jobId, onClose }: { jobId: string; onClose: () => void }) {
   const t = useTranslations("adminTransit");
   const format = useAdminFormat();
-  const { data, isLoading, isError } = useTransitJobDetail(jobId);
+  const detail = useTransitJobDetail(jobId);
+  const tCommon = useTranslations("common");
+  useBackDismiss(true, onClose);
 
   return (
     <Drawer
       anchor="right"
       open
       onClose={onClose}
-      slotProps={{ paper: { sx: { width: { xs: "100%", sm: 480 } } } }}
+      slotProps={{
+        paper: {
+          role: "dialog",
+          "aria-label": t("jobDetail"),
+          sx: { width: { xs: "100%", sm: 480 } },
+        },
+      }}
     >
       <Box sx={{ p: 2 }}>
         <Stack
@@ -65,7 +75,7 @@ function JobDetailDrawer({ jobId, onClose }: { jobId: string; onClose: () => voi
           >
             {t("jobDetail")}
           </Typography>
-          <IconButton size="small" onClick={onClose}>
+          <IconButton aria-label={tCommon("close")} onClick={onClose}>
             <CloseIcon fontSize="small" />
           </IconButton>
         </Stack>
@@ -82,61 +92,47 @@ function JobDetailDrawer({ jobId, onClose }: { jobId: string; onClose: () => voi
           <AdminJobLink id={jobId} source="data-manager" />
         </Typography>
 
-        {isLoading && (
-          <Box
-            sx={{
-              display: "flex",
-              justifyContent: "center",
-              py: 4,
-            }}
-          >
-            <CircularProgress size={24} />
-          </Box>
-        )}
-        {isError && (
-          <Typography variant="body2" color="error">
-            {t("failedToLoadJobDetail")}
-          </Typography>
-        )}
-        {data && (
-          <Stack spacing={2}>
-            <Stack
-              direction="row"
-              spacing={2}
-              useFlexGap
-              sx={{
-                flexWrap: "wrap",
-              }}
-            >
-              <JobStatusChip status={data.status} />
-              <Chip
-                size="small"
-                label={t("triggeredByActor", {
-                  actor: t("jobTrigger", { trigger: data.trigger }),
-                })}
-                variant="outlined"
-              />
-              <Chip
-                size="small"
-                label={t("startedAt", {
-                  startedAt: format.timestamp(data.startedAt),
-                })}
-                variant="outlined"
-              />
-              {data.finishedAt && (
+        <QueryState query={detail} errorMessage={t("failedToLoadJobDetail")}>
+          {(data) => (
+            <Stack spacing={2}>
+              <Stack
+                direction="row"
+                spacing={2}
+                useFlexGap
+                sx={{
+                  flexWrap: "wrap",
+                }}
+              >
+                <JobStatusChip status={data.status} />
                 <Chip
                   size="small"
-                  label={t("durationValue", {
-                    duration: durationLabel(data.startedAt, data.finishedAt, format),
+                  label={t("triggeredByActor", {
+                    actor: t("jobTrigger", { trigger: data.trigger }),
                   })}
                   variant="outlined"
                 />
-              )}
-            </Stack>
+                <Chip
+                  size="small"
+                  label={t("startedAt", {
+                    startedAt: format.timestamp(data.startedAt),
+                  })}
+                  variant="outlined"
+                />
+                {data.finishedAt && (
+                  <Chip
+                    size="small"
+                    label={t("durationValue", {
+                      duration: durationLabel(data.startedAt, data.finishedAt, format),
+                    })}
+                    variant="outlined"
+                  />
+                )}
+              </Stack>
 
-            <DataManagerJobStages stages={data.stages} emptyMessage={t("noStageRecordsYet")} />
-          </Stack>
-        )}
+              <DataManagerJobStages stages={data.stages} emptyMessage={t("noStageRecordsYet")} />
+            </Stack>
+          )}
+        </QueryState>
       </Box>
     </Drawer>
   );
@@ -145,90 +141,83 @@ function JobDetailDrawer({ jobId, onClose }: { jobId: string; onClose: () => voi
 export function RecentJobsTable() {
   const t = useTranslations("adminTransit");
   const format = useAdminFormat();
-  const { data, isLoading, isError } = useTransitJobs(20);
+  const jobs = useTransitJobs(20);
   const [openJobId, setOpenJobId] = useState<string | null>(null);
 
   return (
     <AdminTableSurface title={t("recentJobs")} description={t("showingUpTo20Most")}>
-      {isLoading ? (
-        <Box
-          sx={{
-            display: "flex",
-            justifyContent: "center",
-            py: 3,
-          }}
-        >
-          <CircularProgress size={22} />
-        </Box>
-      ) : isError ? (
-        <Typography variant="body2" color="error" sx={{ p: 2 }}>
-          {t("failedToLoadJobs")}
-        </Typography>
-      ) : data && data.jobs.length === 0 ? (
-        <Typography
-          variant="body2"
-          sx={{
-            color: "text.secondary",
-            p: 2,
-          }}
-        >
-          {t("noJobsRecordedYet")}
-        </Typography>
-      ) : (
-        <TableContainer>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell>{t("jobId")}</TableCell>
-                <TableCell>{t("started")}</TableCell>
-                <TableCell>{t("finished")}</TableCell>
-                <TableCell>{t("status")}</TableCell>
-                <TableCell>{t("triggeredBy")}</TableCell>
-                <TableCell align="right">{t("duration")}</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {data?.jobs.map((job) => (
-                <TableRow
-                  key={job.id}
-                  hover
-                  sx={{ cursor: "pointer" }}
-                  onClick={() => setOpenJobId(job.id)}
-                >
-                  <TableCell>
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        fontFamily: "monospace",
+      <QueryState query={jobs} errorMessage={t("failedToLoadJobs")}>
+        {(data) =>
+          data.jobs.length === 0 ? (
+            <Typography
+              variant="body2"
+              sx={{
+                color: "text.secondary",
+                p: 2,
+              }}
+            >
+              {t("noJobsRecordedYet")}
+            </Typography>
+          ) : (
+            <TableContainer>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>{t("jobId")}</TableCell>
+                    <TableCell>{t("started")}</TableCell>
+                    <TableCell>{t("finished")}</TableCell>
+                    <TableCell>{t("status")}</TableCell>
+                    <TableCell>{t("triggeredBy")}</TableCell>
+                    <TableCell align="right">{t("duration")}</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {data.jobs.map((job) => (
+                    <TableRow
+                      key={job.id}
+                      hover
+                      sx={{ cursor: "pointer" }}
+                      onClick={(event) => {
+                        event.currentTarget.querySelector("button")?.focus();
+                        setOpenJobId(job.id);
                       }}
                     >
-                      {job.id.slice(0, 8)}…
-                    </Typography>
-                  </TableCell>
-                  <TableCell>{format.timestamp(job.startedAt)}</TableCell>
-                  <TableCell>{format.timestamp(job.finishedAt)}</TableCell>
-                  <TableCell>
-                    <JobStatusChip status={job.status} />
-                  </TableCell>
-                  <TableCell>
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        color: "text.secondary",
-                      }}
-                    >
-                      {t("jobTrigger", { trigger: job.trigger })}
-                    </Typography>
-                  </TableCell>
-                  <TableCell align="right">
-                    {durationLabel(job.startedAt, job.finishedAt, format)}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      )}
+                      <TableCell>
+                        <Button
+                          aria-haspopup="dialog"
+                          aria-expanded={openJobId === job.id}
+                          aria-label={t("jobDetail") + " " + job.id}
+                          sx={{ fontFamily: "monospace" }}
+                        >
+                          {job.id.slice(0, 8)}…
+                        </Button>
+                      </TableCell>
+                      <TableCell>{format.timestamp(job.startedAt)}</TableCell>
+                      <TableCell>{format.timestamp(job.finishedAt)}</TableCell>
+                      <TableCell>
+                        <JobStatusChip status={job.status} />
+                      </TableCell>
+                      <TableCell>
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            color: "text.secondary",
+                          }}
+                        >
+                          {t("jobTrigger", { trigger: job.trigger })}
+                        </Typography>
+                      </TableCell>
+                      <TableCell align="right">
+                        {durationLabel(job.startedAt, job.finishedAt, format)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )
+        }
+      </QueryState>
       {openJobId && <JobDetailDrawer jobId={openJobId} onClose={() => setOpenJobId(null)} />}
     </AdminTableSurface>
   );

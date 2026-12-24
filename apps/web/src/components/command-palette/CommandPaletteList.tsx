@@ -116,10 +116,8 @@ export function CommandPaletteList({
               disableSticky
               sx={{
                 bgcolor: "transparent",
-                fontSize: 11,
-                fontWeight: 700,
-                letterSpacing: 0.6,
-                textTransform: "uppercase",
+                typography: "caption",
+                fontWeight: 600,
                 lineHeight: 2.5,
                 pl: 2,
               }}

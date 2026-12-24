@@ -2,6 +2,7 @@ import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
+import { PageFrame } from "@/components/ui/PageFrame";
 import { ForgetCallbackQuery } from "./ForgetCallbackQuery";
 
 /**
@@ -25,24 +26,14 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function MobileAuthCallbackPage() {
   const t = await getTranslations("mobileAuth");
   return (
-    <Box
-      component="main"
-      sx={{
-        display: "flex",
-        minHeight: "100dvh",
-        alignItems: "center",
-        justifyContent: "center",
-        px: 3,
-        py: 5,
-      }}
-    >
+    <PageFrame centered>
       <ForgetCallbackQuery />
       <Box sx={{ maxWidth: 420, textAlign: "center" }}>
-        <Typography variant="h6" component="h1" sx={{ mb: 1 }}>
+        <Typography variant="h5" component="h1" sx={{ mb: 1 }}>
           {t("callbackTitle")}
         </Typography>
         <Typography sx={{ color: "text.secondary" }}>{t("callbackBody")}</Typography>
       </Box>
-    </Box>
+    </PageFrame>
   );
 }

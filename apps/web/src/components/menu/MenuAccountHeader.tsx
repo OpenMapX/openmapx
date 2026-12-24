@@ -43,12 +43,19 @@ export function MenuAccountHeader({
           <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
             <Avatar
               src={user.image ? proxyImageUrl(user.image) : undefined}
-              sx={{ width: 48, height: 48, bgcolor: "primary.main", fontSize: 18, fontWeight: 600 }}
+              sx={{
+                width: 48,
+                height: 48,
+                bgcolor: "primary.main",
+                color: "primary.contrastText",
+                typography: "subtitle1",
+                fontWeight: 600,
+              }}
             >
               {getInitials(user.name, user.email)}
             </Avatar>
             <Box sx={{ minWidth: 0, flex: 1 }}>
-              <Typography sx={{ fontSize: 18, fontWeight: 600 }} noWrap>
+              <Typography component="p" variant="h6" noWrap>
                 {user.name}
               </Typography>
               <Typography variant="body2" sx={{ color: "text.secondary" }} noWrap>

@@ -138,7 +138,7 @@ function ResolvedBrandMark({
     credits.length > 0 || (photo && imageUrl) ? (
       <>
         {photo && imageUrl && (
-          <Box sx={{ color: "text.secondary", fontSize: "0.6875rem", minWidth: 0 }}>
+          <Box sx={{ color: "text.secondary", typography: "caption", minWidth: 0 }}>
             <PhotoAttribution photo={photo} compact color="inherit" />
           </Box>
         )}

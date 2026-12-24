@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 import { AttributionDetails } from "@/components/ui/AttributionDetails";
 import { AttributionRow } from "@/components/ui/AttributionRow";
 import { useMapAttributionPresentation } from "@/integration-api/overlay/mapAttributionStore";
+import { RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { isPanelShiftActive, PANEL_WIDTH } from "@/lib/layout";
 import { coversFooterCenter, publishMapFooterCenterCovered } from "@/lib/mapFooterCenter";
 import { planSheetFollow, sheetFollowSx, useSheetFollowTrack } from "@/lib/sheetFollow";
@@ -152,7 +153,7 @@ export function MapFooter() {
         // stays a draggable part of the map.
         pointerEvents: "none",
         ...creditsTypography,
-        transition: "left 0.25s ease",
+        transition: transitionFor("left", "panel"),
         "@media (prefers-reduced-motion: reduce)": { transition: "none" },
         '[data-map-footer-surface="sheet"] > &': {
           position: "relative",
@@ -203,11 +204,11 @@ export function MapFooter() {
               marginRight: "auto",
               maxWidth: "calc(100% - 16px)",
               bgcolor: "background.paper",
-              borderRadius: "10px",
+              borderRadius: RADIUS.card,
               pl: "8px",
               pr: "2px",
               my: "4px",
-              boxShadow: "0 1px 3px rgba(0,0,0,0.16)",
+              boxShadow: 1,
               '[data-map-footer-surface="sheet"] &': { bgcolor: "transparent", boxShadow: "none" },
             }),
             textAlign: mobile ? "center" : "right",

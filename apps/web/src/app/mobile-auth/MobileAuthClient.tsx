@@ -111,8 +111,8 @@ export function MobileAuthClient({ purpose, state, codeChallenge }: MobileAuthCl
   }, []);
 
   return (
-    <Box sx={{ maxWidth: 420, mx: "auto", px: 3, py: 6, textAlign: "center" }}>
-      <Typography variant="h6" sx={{ mb: 1 }}>
+    <Box sx={{ textAlign: "center" }}>
+      <Typography component="h1" variant="h5" sx={{ mb: 1 }}>
         {t("title")}
       </Typography>
       <Typography sx={{ mb: 3, color: "text.secondary" }}>{purposeText}</Typography>

@@ -7,7 +7,6 @@ import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
-import CircularProgress from "@mui/material/CircularProgress";
 import LinearProgress from "@mui/material/LinearProgress";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
@@ -21,6 +20,7 @@ import { TransitSyncDialog } from "@/components/admin/services/TransitSyncDialog
 import { useAdminToast } from "@/components/admin/shared/AdminToast";
 import { JobStatusChip } from "@/components/admin/shared/JobStatusChip";
 import { useJobStageLabel } from "@/components/admin/shared/jobStageLabel";
+import { QueryState } from "@/components/ui/QueryState";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
@@ -51,60 +51,48 @@ function RunningJobDetail({ jobId }: { jobId: string }) {
   const t = useTranslations("adminTransit");
   const tShared = useTranslations("adminShared");
   const stageLabel = useJobStageLabel();
-  const { data, isLoading } = useTransitJobDetail(jobId);
-
-  if (isLoading) {
-    return (
-      <Box
-        sx={{
-          display: "flex",
-          justifyContent: "center",
-          py: 1.5,
-        }}
-      >
-        <CircularProgress size={20} />
-      </Box>
-    );
-  }
-
-  const stages = data?.stages ?? [];
-  const latest = stages[stages.length - 1];
-
+  const query = useTransitJobDetail(jobId);
+  const stages = query.data?.stages ?? [];
+  const latest = stages.at(-1);
   return (
-    <Stack spacing={1.25}>
-      <AdminJobLink id={jobId} source="data-manager" />
-      <LinearProgress />
-      <Stack
-        direction="row"
-        spacing={2}
-        useFlexGap
-        sx={{
-          flexWrap: "wrap",
-        }}
-      >
-        <Chip
-          label={t("jobLabel", { jobId: jobId.slice(0, 8) })}
-          size="small"
-          variant="outlined"
-          sx={{ fontFamily: "monospace" }}
-        />
-        <Chip
-          label={t("stagesRecorded", { count: stages.length })}
-          size="small"
-          variant="outlined"
-        />
-        {latest && (
-          <JobStatusChip
-            status={latest.status}
-            label={t("latestStage", {
-              stageLabel: stageLabel(latest.stage),
-              statusLabel: tShared("jobStatusLabel", { status: latest.status }),
-            })}
-            variant="filled"
-          />
-        )}
-      </Stack>
-    </Stack>
+    <QueryState query={query} errorMessage={t("failedToLoadJobDetail")}>
+      {() => (
+        <Stack spacing={1.25}>
+          <AdminJobLink id={jobId} source="data-manager" />
+          <LinearProgress />
+          <Stack
+            direction="row"
+            spacing={2}
+            useFlexGap
+            sx={{
+              flexWrap: "wrap",
+            }}
+          >
+            <Chip
+              label={t("jobLabel", { jobId: jobId.slice(0, 8) })}
+              size="small"
+              variant="outlined"
+              sx={{ fontFamily: "monospace" }}
+            />
+            <Chip
+              label={t("stagesRecorded", { count: stages.length })}
+              size="small"
+              variant="outlined"
+            />
+            {latest && (
+              <JobStatusChip
+                status={latest.status}
+                label={t("latestStage", {
+                  stageLabel: stageLabel(latest.stage),
+                  statusLabel: tShared("jobStatusLabel", { status: latest.status }),
+                })}
+                stage
+              />
+            )}
+          </Stack>
+        </Stack>
+      )}
+    </QueryState>
   );
 }
 
@@ -125,7 +113,6 @@ export function CurrentJobCard({ state }: { state: TransitStateSummary }) {
   const onRestart = () => {
     restartMutation.mutate(undefined, {
       onSuccess: () => showToast(t("motisRestartTriggered"), "success"),
-      onError: (err) => showToast(adminErrorText(err, t("failedToRestartMotis")), "error"),
     });
   };
 
@@ -157,12 +144,7 @@ export function CurrentJobCard({ state }: { state: TransitStateSummary }) {
         ) : (
           <PlayArrowIcon color="action" fontSize="small" />
         )}
-        <Typography
-          variant="subtitle1"
-          sx={{
-            fontWeight: 700,
-          }}
-        >
+        <Typography component="h2" variant="subtitle1">
           {inflight ? t("syncInProgress") : t("pipelineIdle")}
         </Typography>
         <Box sx={{ flex: 1 }} />
@@ -189,6 +171,11 @@ export function CurrentJobCard({ state }: { state: TransitStateSummary }) {
           </Stack>
         )}
       </Stack>
+      {restartMutation.error && (
+        <Alert severity="error">
+          {adminErrorText(restartMutation.error, t("failedToRestartMotis"))}
+        </Alert>
+      )}
       {inflight ? (
         <Stack spacing={1}>
           <Typography

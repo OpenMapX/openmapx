@@ -218,7 +218,6 @@ export function BackupTargetSection({
         if (execution.active) {
           const message = adminErrorText(error, t("backupsPage.target.deleteFailed"));
           setDeleteError(t("backupsPage.target.deletedPartly", { count: deleted, error: message }));
-          showToast(message, "error");
         }
         throw error;
       } finally {
@@ -372,7 +371,13 @@ export function BackupTargetSection({
           </>
         )}
       </Stack>
-      <Dialog open={doomed !== null} onClose={() => setDoomed(null)} maxWidth="xs" fullWidth>
+      <Dialog
+        open={doomed !== null}
+        onClose={() => setDoomed(null)}
+        busy={deleteMutation.isPending}
+        maxWidth="xs"
+        fullWidth
+      >
         <DialogTitle>{t("backupsPage.target.deleteTitle")}</DialogTitle>
         <DialogContent>
           <Alert severity="error" variant="outlined" sx={{ mb: 1.5 }}>
@@ -397,7 +402,7 @@ export function BackupTargetSection({
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDoomed(null)} disabled={deleteMutation.isPending}>
+          <Button autoFocus onClick={() => setDoomed(null)} disabled={deleteMutation.isPending}>
             {tCommon("cancel")}
           </Button>
           <Button

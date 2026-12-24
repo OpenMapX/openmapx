@@ -1,14 +1,11 @@
 "use client";
 
-import CheckIcon from "@mui/icons-material/Check";
-import CloseIcon from "@mui/icons-material/Close";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import DeliveryDiningOutlinedIcon from "@mui/icons-material/DeliveryDiningOutlined";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import RestaurantMenuIcon from "@mui/icons-material/RestaurantMenu";
 import Box from "@mui/material/Box";
-import IconButton from "@mui/material/IconButton";
-import Tooltip from "@mui/material/Tooltip";
+import ButtonBase from "@mui/material/ButtonBase";
+import DialogContent from "@mui/material/DialogContent";
 import Typography from "@mui/material/Typography";
 import type { Place } from "@openmapx/core";
 import {
@@ -20,95 +17,80 @@ import {
   isFoodPlace,
   resolveOsmMenuUrl,
   resolveOsmOrderUrl,
+  safeHref,
   useCountryFromCoordinates,
   useDeliveryProviderCatalog,
   useDeliveryProviders,
   useRestaurantLinks,
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { type MouseEvent, type ReactNode, useId, useState } from "react";
+import { type ReactNode, useState } from "react";
+import { ClickableRow } from "@/components/ui/ClickableRow";
 import Dialog from "@/components/ui/Dialog";
-import { useTransientFlag } from "@/hooks/useTimers";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { DialogHeader } from "@/components/ui/DialogHeader";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { BrandMark } from "../shared/BrandMark";
+import { copyActionSx, PlaceCopyButton } from "./PlaceCopyButton";
 
-/**
- * A clickable detail row matching PlaceOverviewTab's DetailRow styling. Kept
- * separate from DetailRow on purpose: this whole row is a button (onClick +
- * keyboard), carries primary/secondary text plus arbitrary trailing actions,
- * and underlines on hover — folding that interaction model into DetailRow would
- * complicate its many static, non-clickable uses.
- */
 function FoodRow({
   icon,
   primary,
   secondary,
   onClick,
+  href,
   trailing,
   underlineOnHover,
 }: {
   icon: ReactNode;
   primary: ReactNode;
   secondary?: ReactNode;
-  onClick: () => void;
+  onClick?: () => void;
+  href?: string;
   trailing?: ReactNode;
   underlineOnHover?: boolean;
 }) {
   return (
     <Box
-      role="button"
-      tabIndex={0}
-      onClick={onClick}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onClick();
-        }
-      }}
       sx={{
         display: "flex",
         gap: 2,
         alignItems: "center",
-        py: 1.25,
-        cursor: "pointer",
         mx: -2,
         px: 2,
         "&:hover": { bgcolor: "action.hover" },
-        "& .row-trailing": { opacity: 0 },
-        "&:hover .row-trailing": { opacity: 1 },
+        ...copyActionSx,
         ...(underlineOnHover && {
           "&:hover .food-primary": { textDecoration: "underline" },
         }),
       }}
     >
-      <Box sx={{ color: BRAND, flexShrink: 0, display: "flex" }}>{icon}</Box>
-      <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Typography className="food-primary" variant="body2" sx={{ color: "text.primary" }}>
-          {primary}
-        </Typography>
-        {secondary && (
-          <Typography
-            variant="caption"
-            sx={{
-              color: "text.secondary",
-              display: "block",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {secondary}
+      <ButtonBase
+        {...(href ? { href, target: "_blank", rel: "noopener noreferrer" } : { onClick })}
+        sx={{ flex: 1, minWidth: 0, gap: 2, py: 1.25, textAlign: "left" }}
+      >
+        <Box sx={{ color: BRAND, flexShrink: 0, display: "flex" }}>{icon}</Box>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography className="food-primary" variant="body2" sx={{ color: "text.primary" }}>
+            {primary}
           </Typography>
-        )}
-      </Box>
-      {trailing && (
-        <Box
-          className="row-trailing"
-          sx={{ flexShrink: 0, display: "flex", transition: "opacity 0.15s" }}
-        >
-          {trailing}
+          {secondary && (
+            <Typography
+              variant="caption"
+              sx={{
+                color: "text.secondary",
+                display: "block",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {secondary}
+            </Typography>
+          )}
         </Box>
-      )}
+        {href && <OpenInNewIcon fontSize="small" sx={{ color: "text.secondary" }} />}
+      </ButtonBase>
+      {trailing}
     </Box>
   );
 }
@@ -122,7 +104,7 @@ function FoodRow({
  */
 export function PlaceFoodActions({ place }: { place: Place }) {
   const t = useTranslations("place");
-  const tc = useTranslations("common");
+
   const food = isFoodPlace(place);
   const osmMenuUrl = resolveOsmMenuUrl(place);
 
@@ -141,8 +123,6 @@ export function PlaceFoodActions({ place }: { place: Place }) {
   const countryCode = place.countryCode ?? resolvedCountry ?? undefined;
 
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [copied, markCopied] = useTransientFlag(2000);
-  const dialogTitleId = useId();
 
   const [lng, lat] = place.coordinates;
   const deliveryParams = {
@@ -167,21 +147,6 @@ export function PlaceFoodActions({ place }: { place: Place }) {
     crawledLinks?.providerOrderUrls,
   );
 
-  const openMenu = (e?: MouseEvent) => {
-    // The whole row and the open-in-new icon both call this. Stop the icon
-    // click from *also* bubbling to the row's onClick, which would open the
-    // menu twice — Firefox then blocks the second window as a pop-up.
-    e?.stopPropagation();
-    if (menuUrl) window.open(menuUrl, "_blank", "noopener,noreferrer");
-  };
-  const copyMenu = (e: MouseEvent) => {
-    e.stopPropagation();
-    if (!menuUrl) return;
-    navigator.clipboard.writeText(menuUrl).then(
-      () => markCopied(),
-      () => {},
-    );
-  };
   const openProvider = (provider: DeliveryProviderInfo) => {
     const url = provider.url ?? buildDeliveryOpenUrl(provider.id, deliveryParams);
     window.open(url, "_blank", "noopener,noreferrer");
@@ -198,93 +163,46 @@ export function PlaceFoodActions({ place }: { place: Place }) {
     <>
       {menuUrl && (
         <FoodRow
-          icon={<RestaurantMenuIcon sx={{ fontSize: 22 }} />}
+          icon={<RestaurantMenuIcon />}
           primary={t("menu")}
           secondary={bareDomain(menuUrl)}
-          onClick={openMenu}
+          href={safeHref(menuUrl)}
           underlineOnHover
-          trailing={
-            <>
-              <Tooltip title={t("openMenuLink")}>
-                <IconButton
-                  size="small"
-                  onClick={openMenu}
-                  sx={{ color: "text.secondary", p: 0.5 }}
-                >
-                  <OpenInNewIcon sx={{ fontSize: 18 }} />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title={copied ? tc("copied") : tc("copy")}>
-                <IconButton
-                  size="small"
-                  onClick={copyMenu}
-                  sx={{ color: "text.secondary", p: 0.5 }}
-                >
-                  {copied ? (
-                    <CheckIcon sx={{ fontSize: 18 }} />
-                  ) : (
-                    <ContentCopyIcon sx={{ fontSize: 18 }} />
-                  )}
-                </IconButton>
-              </Tooltip>
-            </>
-          }
+          trailing={<PlaceCopyButton value={menuUrl} />}
         />
       )}
       {directOrderUrl && (
         <FoodRow
-          icon={<DeliveryDiningOutlinedIcon sx={{ fontSize: 22 }} />}
+          icon={<DeliveryDiningOutlinedIcon />}
           primary={t("orderDirect")}
           secondary={bareDomain(directOrderUrl)}
           onClick={openDirectOrder}
           underlineOnHover
-          trailing={<OpenInNewIcon sx={{ fontSize: 18, color: "text.secondary" }} />}
+          trailing={<OpenInNewIcon fontSize="small" sx={{ color: "text.secondary" }} />}
         />
       )}
       {providers.length > 0 && (
         <FoodRow
-          icon={<DeliveryDiningOutlinedIcon sx={{ fontSize: 22 }} />}
+          icon={<DeliveryDiningOutlinedIcon />}
           primary={t("orderDelivery")}
           onClick={() => setDialogOpen(true)}
         />
       )}
 
-      <Dialog
-        open={dialogOpen}
-        onClose={() => setDialogOpen(false)}
-        maxWidth="xs"
-        fullWidth
-        aria-labelledby={dialogTitleId}
-      >
-        <Box sx={{ p: 2 }}>
-          <Box sx={{ display: "flex", alignItems: "center", mb: 1.5 }}>
-            <Typography id={dialogTitleId} variant="h6" sx={{ flex: 1, fontWeight: 600 }}>
-              {t("deliveryDialogTitle")}
-            </Typography>
-            <IconButton size="small" onClick={() => setDialogOpen(false)} aria-label={tc("close")}>
-              <CloseIcon sx={{ fontSize: 20 }} />
-            </IconButton>
-          </Box>
+      <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} maxWidth="xs" fullWidth>
+        <DialogHeader title={t("deliveryDialogTitle")} onClose={() => setDialogOpen(false)} />
+        <DialogContent>
           {providers.map((provider) => (
-            <Box
+            <ClickableRow
               key={provider.id}
-              role="button"
-              tabIndex={0}
               onClick={() => openProvider(provider)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  openProvider(provider);
-                }
-              }}
               sx={{
-                display: "flex",
-                alignItems: "center",
+                width: "calc(100% + 16px)",
                 gap: 1.5,
                 py: 1.25,
                 px: 1,
                 mx: -1,
-                borderRadius: 1.5,
+                borderRadius: RADIUS.card,
                 cursor: "pointer",
                 "&:hover": { bgcolor: "action.hover" },
               }}
@@ -310,13 +228,13 @@ export function PlaceFoodActions({ place }: { place: Place }) {
                       : t("deliveryUnconfirmed")}
                 </Typography>
               </Box>
-              <OpenInNewIcon sx={{ fontSize: 16, color: "text.disabled", flexShrink: 0 }} />
-            </Box>
+              <OpenInNewIcon fontSize="inline" sx={{ color: "text.disabled", flexShrink: 0 }} />
+            </ClickableRow>
           ))}
           <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mt: 1.5 }}>
             {t("deliveryNote")}
           </Typography>
-        </Box>
+        </DialogContent>
       </Dialog>
     </>
   );

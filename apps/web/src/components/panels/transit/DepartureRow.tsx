@@ -7,11 +7,18 @@ import ButtonBase from "@mui/material/ButtonBase";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type { Freshness } from "@openmapx/mobility-core/freshness";
-import type { Departure, MergedDeparture, TripRemark } from "@openmapx/mobility-core/transit";
+import type {
+  AlertSeverity,
+  Departure,
+  MergedDeparture,
+  TripRemark,
+} from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
+import { transitionFor } from "@/integration-api/runtime/theme";
 import { departureRealtimeEvidence } from "@/lib/transit-data-status";
 import type { TransitClockLocation } from "@/lib/transitTime";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
+import { SEVERITY_CONFIG } from "./AlertCard";
 import { DepartureTime } from "./DepartureTime";
 import { OccupancyIndicator } from "./OccupancyIndicator";
 import { PlatformBadge } from "./PlatformBadge";
@@ -28,7 +35,7 @@ interface DepartureRowProps {
   now?: number;
   onClick?: (dep: Departure) => void;
   /** Show a warning indicator when the route has an active severe/critical alert. */
-  hasAlert?: boolean;
+  alertSeverity?: AlertSeverity;
   /** Where the board is: its times read in that place's local clock. */
   location?: TransitClockLocation | null;
 }
@@ -41,7 +48,7 @@ export function DepartureRow({
   departure,
   showPlatform = true,
   onClick,
-  hasAlert = false,
+  alertSeverity,
   freshness,
   queryFailed,
   now = Date.now(),
@@ -72,6 +79,7 @@ export function DepartureRow({
             <RouteBadge
               shortName={departure.route.shortName}
               color={departure.route.color}
+              textColor={departure.route.textColor}
               mode={departure.route.mode}
             />
             {showPlatform && departure.platform && (
@@ -92,7 +100,7 @@ export function DepartureRow({
                   minWidth: 0,
                 }}
               >
-                <PlaceOutlinedIcon aria-hidden sx={{ fontSize: 14, flexShrink: 0 }} />
+                <PlaceOutlinedIcon aria-hidden fontSize="inline" sx={{ flexShrink: 0 }} />
                 <Box component="span" sx={VISUALLY_HIDDEN}>
                   {t("rowStop")}:{" "}
                 </Box>
@@ -104,9 +112,12 @@ export function DepartureRow({
                 </Box>
               </Typography>
             )}
-            {hasAlert && (
+            {alertSeverity && (
               <Tooltip title={t("activeServiceAlert")} placement="top" arrow>
-                <WarningAmberIcon sx={{ fontSize: 14, color: "#E65100" }} />
+                <WarningAmberIcon
+                  fontSize="inline"
+                  sx={{ color: SEVERITY_CONFIG[alertSeverity]?.border ?? "warning.main" }}
+                />
               </Tooltip>
             )}
           </Box>
@@ -173,7 +184,7 @@ export function DepartureRow({
           borderBottom: "1px solid",
           borderColor: "divider",
           "&:hover": { bgcolor: "action.hover" },
-          transition: "background-color 0.12s",
+          transition: transitionFor("background-color"),
         }}
       >
         {inner}

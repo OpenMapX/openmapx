@@ -16,6 +16,7 @@ import { useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { stopTransitTime } from "@/lib/transitTime";
+import { SEVERITY_CONFIG } from "./AlertCard";
 import { DepartureTime } from "./DepartureTime";
 
 interface TransitLegStopsProps {
@@ -99,11 +100,7 @@ export function TransitLegStops({
           "&:hover": { color: "text.primary" },
         }}
       >
-        {expanded ? (
-          <ExpandLessIcon sx={{ fontSize: 14 }} />
-        ) : (
-          <ExpandMoreIcon sx={{ fontSize: 14 }} />
-        )}
+        {expanded ? <ExpandLessIcon fontSize="inline" /> : <ExpandMoreIcon fontSize="inline" />}
         <Typography variant="caption">{label}</Typography>
       </ClickableRow>
       <AttributionStrip attributions={stopCredits} variant="inline" />
@@ -116,7 +113,9 @@ export function TransitLegStops({
                 key={i}
                 sx={{ display: "flex", alignItems: "center", gap: 0.75, py: 0.2 }}
               >
-                <Box sx={{ width: "5.5em", fontSize: ".75rem", textAlign: "right", flexShrink: 0 }}>
+                <Box
+                  sx={{ width: "5.5em", typography: "caption", textAlign: "right", flexShrink: 0 }}
+                >
                   <DepartureTime
                     {...stopTransitTime(stop)}
                     variant="caption"
@@ -138,15 +137,19 @@ export function TransitLegStops({
                     </Typography>
                     {stop.alerts?.[0] && (
                       <Tooltip title={stop.alerts[0].title} placement="top" arrow>
-                        <WarningAmberIcon sx={{ fontSize: 13, color: "#E65100", flexShrink: 0 }} />
+                        <WarningAmberIcon
+                          fontSize="inline"
+                          sx={{
+                            color:
+                              SEVERITY_CONFIG[stop.alerts[0].severity]?.border ?? "warning.main",
+                            flexShrink: 0,
+                          }}
+                        />
                       </Tooltip>
                     )}
                   </Box>
                   {stop.canceled && (
-                    <Typography
-                      variant="caption"
-                      sx={{ color: "error.main", fontWeight: 600, fontSize: "0.6rem" }}
-                    >
+                    <Typography variant="caption" sx={{ color: "error.main", fontWeight: 600 }}>
                       {tNav("stopSkipped")}
                     </Typography>
                   )}

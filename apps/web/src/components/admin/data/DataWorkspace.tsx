@@ -206,7 +206,7 @@ function OsmWorkspace() {
       {query.isLoading && <Typography>{ta("loadingInventory")}</Typography>}
       {selected && (
         <Stack sx={{ gap: 0.5 }}>
-          <Typography variant="h6" component="h2">
+          <Typography component="h2" variant="subtitle1">
             {selected.region ?? serviceText("regionNotRecorded")}
           </Typography>
           <Typography variant="body2">

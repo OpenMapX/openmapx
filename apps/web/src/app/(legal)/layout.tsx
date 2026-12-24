@@ -25,9 +25,10 @@ export default async function LegalLayout({ children }: { children: React.ReactN
           <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
             <NextLink href="/" style={{ textDecoration: "none" }}>
               <Typography
+                component="p"
+                variant="h6"
                 sx={{
                   fontWeight: 700,
-                  fontSize: 22,
                   color: "primary.main",
                   "&:hover": { textDecoration: "underline" },
                 }}
@@ -35,7 +36,9 @@ export default async function LegalLayout({ children }: { children: React.ReactN
                 OpenMapX
               </Typography>
             </NextLink>
-            <Typography sx={{ fontSize: 16, color: "text.secondary" }}>{t("legal")}</Typography>
+            <Typography variant="body1" sx={{ color: "text.secondary" }}>
+              {t("legal")}
+            </Typography>
           </Box>
         </Box>
 

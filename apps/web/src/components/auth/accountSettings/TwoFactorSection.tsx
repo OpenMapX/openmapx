@@ -10,6 +10,7 @@ import { authClient } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import QRCode from "qrcode";
 import { type ReactNode, useRef, useState } from "react";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { AccountSectionTitle, type SetAccountMessage } from "./shared";
 
 function BackupCodesList({ codes }: { codes: string[] }) {
@@ -17,10 +18,10 @@ function BackupCodesList({ codes }: { codes: string[] }) {
     <Box
       sx={{
         bgcolor: "action.hover",
-        borderRadius: 1,
+        borderRadius: RADIUS.field,
         p: 2,
         fontFamily: "monospace",
-        fontSize: 13,
+        typography: "body2",
         mb: 1,
       }}
     >
@@ -363,7 +364,7 @@ function TwoFactorSetup({
             component="img"
             src={qrDataUrl}
             alt={t("totpQRCodeAlt")}
-            sx={{ width: 200, height: 200, borderRadius: 1 }}
+            sx={{ width: 200, height: 200, borderRadius: RADIUS.field }}
           />
         )}
       </Box>

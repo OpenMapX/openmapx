@@ -20,8 +20,8 @@ import type {
 import { airQualityCredits, safeHref, useAirQuality, useAirQualityForecast } from "@openmapx/core";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
-
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import {
   categoryPresentation,
@@ -245,7 +245,7 @@ function EvidenceCard({
   return (
     <Box
       data-testid={`air-quality-evidence-${evidence.basis}`}
-      sx={{ border: 1, borderColor: "divider", borderRadius: 1.5, p: 1.25 }}
+      sx={{ border: 1, borderColor: "divider", borderRadius: RADIUS.card, p: 1.25 }}
     >
       <Typography component="h4" variant="subtitle2">
         {t(basisLabelKey(evidence.basis))}
@@ -481,7 +481,7 @@ function ForecastContent({ response }: { response: AirQualityForecastResponse })
           <Box
             key={series.seriesId}
             data-testid={`air-quality-forecast-${series.seriesId}`}
-            sx={{ border: 1, borderColor: "divider", borderRadius: 1.5, p: 1.25 }}
+            sx={{ border: 1, borderColor: "divider", borderRadius: RADIUS.card, p: 1.25 }}
           >
             <Typography component="h4" variant="subtitle2">
               {t(basisLabelKey(series.basis))}
@@ -615,7 +615,7 @@ export function PlaceAirQuality({ lat, lng, countryCode, subdivisionCode }: Prop
           sx={{
             width: "100%",
             minHeight: 40,
-            borderRadius: 1,
+            borderRadius: RADIUS.field,
             borderColor: "divider",
             bgcolor: "background.paper",
             color: "text.primary",

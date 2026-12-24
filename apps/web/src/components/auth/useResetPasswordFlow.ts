@@ -21,13 +21,17 @@ async function submitPasswordReset(
   newPassword: string,
   token: string,
   fallbackMessage: string,
-): Promise<string | null> {
+): Promise<{ message: string; invalid: boolean } | null> {
   try {
     const { error } = await authClient.resetPassword({ newPassword, token });
-    if (error) return error.message ?? fallbackMessage;
+    if (error)
+      return {
+        message: error.message || fallbackMessage,
+        invalid: error.code === "INVALID_TOKEN" || error.code === "TOKEN_EXPIRED",
+      };
     return null;
   } catch {
-    return fallbackMessage;
+    return { message: fallbackMessage, invalid: false };
   }
 }
 
@@ -38,7 +42,7 @@ export function useResetPasswordFlow({
   onClose,
 }: UseResetPasswordFlowOptions) {
   const [newPassword, setNewPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
+  const [invalid, setInvalid] = useState(false);
   const [loading, setLoading] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -62,11 +66,12 @@ export function useResetPasswordFlow({
     if (!token) return;
     setLoading(true);
     setSubmitError(null);
-    const errorMessage = await submitPasswordReset(newPassword, token, failedResetMessage);
+    const failure = await submitPasswordReset(newPassword, token, failedResetMessage);
     if (!activeRef.current) return;
     setLoading(false);
-    if (errorMessage !== null) {
-      setSubmitError(errorMessage);
+    if (failure) {
+      setInvalid(failure.invalid);
+      setSubmitError(failure.message);
       return;
     }
     setSuccess(true);
@@ -76,10 +81,9 @@ export function useResetPasswordFlow({
   return {
     newPassword,
     setNewPassword,
-    showPassword,
-    toggleShowPassword: () => setShowPassword((prev) => !prev),
+    invalidLink: invalid || !token || errorParam === "INVALID_TOKEN",
     loading,
-    displayedError: submitError ?? errorParam,
+    displayedError: submitError,
     success,
     handleClose,
     handleSubmit,

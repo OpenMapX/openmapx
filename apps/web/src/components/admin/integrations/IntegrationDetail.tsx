@@ -1,10 +1,8 @@
 "use client";
 
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import DeleteIcon from "@mui/icons-material/Delete";
 import ErrorIcon from "@mui/icons-material/Error";
 import KeyIcon from "@mui/icons-material/Key";
-import LockIcon from "@mui/icons-material/Lock";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import PowerSettingsNewIcon from "@mui/icons-material/PowerSettingsNew";
@@ -21,7 +19,6 @@ import CardContent from "@mui/material/CardContent";
 import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
 import Divider from "@mui/material/Divider";
-import IconButton from "@mui/material/IconButton";
 import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
 import Tab from "@mui/material/Tab";
@@ -43,11 +40,7 @@ import { useState } from "react";
 import { AttributionText } from "@/components/ui/AttributionText";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { AdminDisplayError, adminErrorText } from "@/lib/admin/adminRequestError";
-import {
-  hasVaultCredential,
-  useIntegrationAdmin,
-  useIntegrationReload,
-} from "@/lib/admin/integrationAdmin";
+import { useIntegrationAdmin, useIntegrationReload } from "@/lib/admin/integrationAdmin";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { useAdminTab } from "@/lib/admin/useAdminQueryState";
 import { AdminJobLink } from "../activity/AdminJobLink";
@@ -56,11 +49,11 @@ import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { useAdminToast } from "../shared/AdminToast";
 import { useConfigSourceLabel } from "../shared/configSourceLabel";
 import { ErrorState } from "../shared/ErrorState";
-import { ExtensionManagedNote, isExtensionManaged } from "../shared/ExtensionManaged";
 import { MetaRow } from "../shared/MetaRow";
 import { extractConfigFields } from "../shared/SchemaConfigForm";
 import { useClientPagination } from "../shared/tableHooks";
 import { ConfigSchemaForm, integrationConfigEditors } from "./ConfigSchemaForm";
+import { CredentialActions, CredentialSource, SOURCE_COLOR } from "./CredentialActions";
 import { CredentialSetupGuide } from "./CredentialSetupGuide";
 import { DomainChip } from "./DomainChip";
 import { HealthHistoryChart } from "./HealthHistoryChart";
@@ -72,14 +65,6 @@ import { StatusBadge } from "./StatusBadge";
 
 type CredentialStatus = import("@openmapx/core/api-contracts").AdminIntegrationCredential;
 type IntegrationDetailData = import("@openmapx/core/api-contracts").AdminIntegrationDetail;
-
-const SOURCE_COLOR: Record<string, "default" | "primary" | "secondary" | "success" | "info"> = {
-  default: "default",
-  database: "primary",
-  vault: "info",
-  "config.json": "secondary",
-  env: "success",
-};
 
 function OverviewTab({ data }: { data: IntegrationDetailData }) {
   const t = useTranslations("adminIntegrations");
@@ -148,7 +133,7 @@ function OverviewTab({ data }: { data: IntegrationDetailData }) {
                   sx={{ display: "flex", alignItems: "center", gap: 0.5 }}
                 >
                   {t("openDocs")}
-                  <OpenInNewIcon sx={{ fontSize: "0.85rem" }} />
+                  <OpenInNewIcon fontSize="inline" />
                 </Link>
               </Stack>
             )}
@@ -527,7 +512,7 @@ function ConfigTab({
                           size="small"
                           color={SOURCE_COLOR[source] ?? "default"}
                           variant="outlined"
-                          sx={{ fontFamily: "monospace", fontSize: "0.7rem" }}
+                          sx={{ fontFamily: "monospace" }}
                         />
                       </TableCell>
                     </TableRow>
@@ -543,20 +528,6 @@ function ConfigTab({
   );
 }
 
-function CredentialSourceBadge({ source }: { source: CredentialStatus["source"] }) {
-  const sourceLabel = useConfigSourceLabel();
-  return (
-    <Chip
-      label={sourceLabel(source)}
-      icon={source === "vault" ? <LockIcon /> : undefined}
-      size="small"
-      color={source === "missing" ? "error" : SOURCE_COLOR[source]}
-      variant="outlined"
-      sx={{ fontSize: "0.7rem" }}
-    />
-  );
-}
-
 function CredentialsTab({
   data,
   integrationId,
@@ -566,36 +537,7 @@ function CredentialsTab({
 }) {
   const t = useTranslations("adminIntegrations");
   const format = useAdminFormat();
-  const admin = useIntegrationAdmin();
-  const owner = useAdminMutationOwner(admin.client, integrationId);
   const [dialogField, setDialogField] = useState<CredentialStatus | null>(null);
-  const showToast = useAdminToast();
-
-  const deleteMutation = useMutation({
-    mutationKey: ["integration-credential-delete", admin.apiUrl, integrationId],
-    retry: false,
-    mutationFn: async (key: string) => {
-      try {
-        const result = await admin.deleteCredential(
-          integrationId,
-          key,
-          data.configurationRevision ?? "",
-        );
-        void admin.refresh();
-        if (owner.active)
-          showToast(
-            result.runtime === "applied"
-              ? t("credentialKeyDeletedAndActive", { key })
-              : t("credentialRemovalSavedProviderActivation"),
-            result.runtime === "applied" ? "success" : "info",
-          );
-      } catch (err) {
-        if (owner.active) showToast(t("failedToDeleteKey", { key }), "error");
-        throw err;
-      }
-    },
-  });
-
   const application =
     data.application &&
     data.application.desiredRevision === data.configurationRevision &&
@@ -685,10 +627,7 @@ function CredentialsTab({
                               gap: 0.75,
                             }}
                           >
-                            <KeyIcon
-                              fontSize="small"
-                              sx={{ color: "text.secondary", fontSize: "0.95rem" }}
-                            />
+                            <KeyIcon fontSize="inline" sx={{ color: "text.secondary" }} />
                             <Typography
                               variant="body2"
                               sx={{
@@ -704,7 +643,6 @@ function CredentialsTab({
                                 })}
                                 size="small"
                                 variant="outlined"
-                                sx={{ fontSize: "0.65rem" }}
                               />
                             )}
                           </Stack>
@@ -727,19 +665,7 @@ function CredentialsTab({
                         </Stack>
                       </TableCell>
                       <TableCell>
-                        <CredentialSourceBadge source={cred.source} />
-                        {isExtensionManaged(cred.source, cred.ownership) ? (
-                          <ExtensionManagedNote />
-                        ) : (
-                          (cred.ownership?.writable === false ||
-                            ["env", "config.json"].includes(cred.source)) && (
-                            <Typography variant="caption" sx={{ display: "block" }}>
-                              {cred.ownership?.envVar
-                                ? t("hostControlledByVariable", { envVar: cred.ownership.envVar })
-                                : t("hostControlledRemoveOverride")}
-                            </Typography>
-                          )
-                        )}
+                        <CredentialSource cred={cred} />
                       </TableCell>
                       <TableCell>
                         {cred.updatedAt ? (
@@ -769,45 +695,18 @@ function CredentialsTab({
                         )}
                       </TableCell>
                       <TableCell align="right">
-                        <Stack
-                          direction="row"
-                          sx={{
-                            justifyContent: "flex-end",
-                            gap: 0.5,
-                          }}
-                        >
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            onClick={() => setDialogField(cred)}
-                            disabled={
-                              !data.secretsConfigured ||
-                              !data.configurationRevision ||
-                              cred.ownership?.writable === false ||
-                              isExtensionManaged(cred.source, cred.ownership) ||
-                              ["env", "config.json"].includes(cred.source)
-                            }
-                          >
-                            {hasVaultCredential(cred) ? t("rotate") : t("set")}
-                          </Button>
-                          {hasVaultCredential(cred) && (
-                            <Tooltip title={t("deleteFromVault")}>
-                              <IconButton
-                                size="small"
-                                color="error"
-                                onClick={() => deleteMutation.mutate(cred.key)}
-                                disabled={
-                                  deleteMutation.isPending ||
-                                  !data.configurationRevision ||
-                                  cred.ownership?.writable === false ||
-                                  ["env", "config.json"].includes(cred.source)
-                                }
-                              >
-                                <DeleteIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                          )}
-                        </Stack>
+                        <CredentialActions
+                          key={JSON.stringify([
+                            integrationId,
+                            cred.key,
+                            data.configurationRevision,
+                          ])}
+                          cred={cred}
+                          integrationId={integrationId}
+                          revision={data.configurationRevision}
+                          configured={!!data.secretsConfigured}
+                          onEdit={() => setDialogField(cred)}
+                        />
                       </TableCell>
                     </TableRow>
                   ))}
@@ -848,6 +747,7 @@ function HealthTab({
 
   const healthQuery = useQuery({ ...admin.queries.health(integrationId), enabled: false });
   const healthOwner = useAdminMutationOwner(admin.client, integrationId);
+  const [healthFailure, setHealthFailure] = useState<typeof healthOwner | null>(null);
   const healthMutation = useMutation({
     retry: false,
     mutationFn: async () => {
@@ -861,7 +761,7 @@ function HealthTab({
         void admin.refresh();
         showToast(t("healthCheckCompleted"));
       } catch (error) {
-        if (owner.active) showToast(t("healthCheckFailed"), "error");
+        if (owner.active) setHealthFailure(owner);
         throw error;
       }
     },
@@ -880,6 +780,7 @@ function HealthTab({
           {t("engineEndpointSource", { engine, source })}
         </Typography>
       ))}
+      {healthFailure === healthOwner && <Alert severity="error">{t("healthCheckFailed")}</Alert>}
       {!data.hasHealthCheck ? (
         <Alert severity="info" variant="outlined">
           {t("thisIntegrationDoesNotDeclare")}
@@ -909,7 +810,10 @@ function HealthTab({
                 startIcon={
                   healthMutation.isPending ? <CircularProgress size={14} /> : <PlayArrowIcon />
                 }
-                onClick={() => healthMutation.mutate()}
+                onClick={() => {
+                  setHealthFailure(null);
+                  healthMutation.mutate();
+                }}
                 disabled={healthMutation.isPending}
               >
                 {t("runCheck")}
@@ -1023,7 +927,7 @@ function DpaChip({ available, url }: { available?: boolean; url?: string }) {
       target="_blank"
       rel="noopener noreferrer"
       clickable
-      icon={<OpenInNewIcon sx={{ fontSize: "0.85rem" }} />}
+      icon={<OpenInNewIcon fontSize="inline" />}
     />
   ) : (
     <Chip {...shared} />
@@ -1042,7 +946,7 @@ function ProviderPrivacyLink({ url }: { url: string }) {
       sx={{ display: "flex", alignItems: "center", gap: 0.5 }}
     >
       {t("privacyPolicy")}
-      <OpenInNewIcon sx={{ fontSize: "0.85rem" }} />
+      <OpenInNewIcon fontSize="inline" />
     </Link>
   ) : (
     <Typography
@@ -1212,6 +1116,7 @@ export function IntegrationDetail({ id }: IntegrationDetailProps) {
   const { data, isLoading, isError, refetch } = useQuery(admin.queries.detail(id));
 
   const owner = useAdminMutationOwner(admin.client, id);
+  const [failure, setFailure] = useState<{ owner: typeof owner; message: string } | null>(null);
   const toggleMutation = useMutation({
     mutationKey: ["integration-toggle", admin.apiUrl, id],
     retry: false,
@@ -1221,7 +1126,7 @@ export function IntegrationDetail({ id }: IntegrationDetailProps) {
         void admin.refresh();
         if (owner.active) showToast(enable ? t("integrationEnabled") : t("integrationDisabled"));
       } catch (err) {
-        if (owner.active) showToast(adminErrorText(err, t("operationFailed")), "error");
+        if (owner.active) setFailure({ owner, message: adminErrorText(err, t("operationFailed")) });
         throw err;
       }
     },
@@ -1292,7 +1197,10 @@ export function IntegrationDetail({ id }: IntegrationDetailProps) {
                   variant={switchedOn ? "outlined" : "contained"}
                   color={switchedOn ? "error" : "success"}
                   startIcon={isBusy ? <CircularProgress size={14} /> : <PowerSettingsNewIcon />}
-                  onClick={() => toggleMutation.mutate(!switchedOn)}
+                  onClick={() => {
+                    setFailure(null);
+                    toggleMutation.mutate(!switchedOn);
+                  }}
                   disabled={isBusy}
                 >
                   {switchedOn ? t("disable") : t("enable")}
@@ -1303,7 +1211,8 @@ export function IntegrationDetail({ id }: IntegrationDetailProps) {
                   size="small"
                   variant="outlined"
                   startIcon={isBusy ? <CircularProgress size={14} /> : <RefreshIcon />}
-                  onClick={() =>
+                  onClick={() => {
+                    setFailure(null);
                     reloadMutation.mutate(undefined, {
                       onSuccess: (result) => {
                         if (!owner.active) return;
@@ -1311,10 +1220,11 @@ export function IntegrationDetail({ id }: IntegrationDetailProps) {
                         showToast(t("reloadJobQueuedCheckActivity"), "info");
                       },
                       onError: () => {
-                        if (owner.active) showToast(t("failedToQueueReloadJob"), "error");
+                        if (owner.active)
+                          setFailure({ owner, message: t("failedToQueueReloadJob") });
                       },
-                    })
-                  }
+                    });
+                  }}
                   disabled={isBusy}
                 >
                   {t("reload")}
@@ -1325,18 +1235,12 @@ export function IntegrationDetail({ id }: IntegrationDetailProps) {
         }
       />
       {data.status === "failed" && <LoadFailureNotice data={data} />}
+      {failure?.owner === owner && <Alert severity="error">{failure.message}</Alert>}
       <HeldBackNotice data={data} />
       {reloadJobId && <AdminJobLink id={reloadJobId} source="application" />}
       <Divider />
       <Box>
-        <Tabs
-          aria-label={data.name}
-          value={tab}
-          onChange={(_, v) => setTab(v)}
-          sx={{ borderBottom: 1, borderColor: "divider", mb: 3 }}
-          variant="scrollable"
-          scrollButtons="auto"
-        >
+        <Tabs aria-label={data.name} value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }}>
           {tabs.map((label, index) => (
             <Tab
               id={`integration-tab-${index}`}

@@ -1,13 +1,10 @@
 "use client";
 
-import Box from "@mui/material/Box";
-import ToggleButton from "@mui/material/ToggleButton";
-import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
-import Typography from "@mui/material/Typography";
 import { useOverlayVisibilitySetter } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { LegendChoice, LegendKey } from "@/integration-api/overlay/legendKit";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
-import { type AirportTypeFilter, useAirportsOverlayStore } from "./store";
+import { useAirportsOverlayStore } from "./store";
 
 const TYPE_SWATCHES: Array<{ key: string; color: string }> = [
   { key: "large", color: "#0ea5e9" },
@@ -26,10 +23,6 @@ export function AirportsOverlayLegend() {
   const setLayerVisible = useOverlayVisibilitySetter("ourairports");
   const setFilter = useAirportsOverlayStore((s) => s.setFilter);
 
-  const handleFilter = (_e: unknown, value: AirportTypeFilter | null) => {
-    if (value !== null) setFilter(value);
-  };
-
   return (
     <OverlayLegend
       title={t("title")}
@@ -38,74 +31,21 @@ export function AirportsOverlayLegend() {
       loading={loading}
       setLayerVisible={setLayerVisible}
       toggleAriaLabel={t("toggleOverlay")}
-      paperSx={{ maxWidth: "calc(100vw - 24px)" }}
-      headerSx={{ mb: 0.75 }}
     >
-      <Box sx={{ display: "flex", gap: 1.5, alignItems: "flex-start", flexWrap: "wrap" }}>
-        <Box>
-          <Typography sx={{ fontSize: 10.5, color: "text.secondary", mb: 0.3 }}>
-            {t("filterLabel")}
-          </Typography>
-          <ToggleButtonGroup
-            value={filter}
-            exclusive
-            onChange={handleFilter}
-            size="small"
-            sx={{ height: 26 }}
-          >
-            <ToggleButton
-              value="scheduled"
-              sx={{ fontSize: 10.5, px: 1, py: 0, textTransform: "none", minWidth: 0 }}
-            >
-              {t("filterScheduled")}
-            </ToggleButton>
-            <ToggleButton
-              value="ifr"
-              sx={{ fontSize: 10.5, px: 1, py: 0, textTransform: "none", minWidth: 0 }}
-            >
-              {t("filterIfr")}
-            </ToggleButton>
-            <ToggleButton
-              value="all"
-              sx={{ fontSize: 10.5, px: 1, py: 0, textTransform: "none", minWidth: 0 }}
-            >
-              {t("filterAll")}
-            </ToggleButton>
-          </ToggleButtonGroup>
-        </Box>
-
-        <Box>
-          <Typography sx={{ fontSize: 10.5, color: "text.secondary", mb: 0.3 }}>
-            {t("typesLabel")}
-          </Typography>
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: "auto auto",
-              columnGap: 1,
-              rowGap: 0.25,
-              alignItems: "center",
-            }}
-          >
-            {TYPE_SWATCHES.map(({ key, color }) => (
-              <Box key={key} sx={{ display: "contents" }}>
-                <Box
-                  sx={{
-                    width: 10,
-                    height: 10,
-                    borderRadius: "50%",
-                    bgcolor: color,
-                    border: "1px solid #fff",
-                  }}
-                />
-                <Typography sx={{ fontSize: 10.5, color: "text.secondary" }}>
-                  {t(`type_${key}`)}
-                </Typography>
-              </Box>
-            ))}
-          </Box>
-        </Box>
-      </Box>
+      <LegendChoice
+        label={t("filterLabel")}
+        value={filter}
+        onChange={setFilter}
+        options={[
+          { value: "scheduled", label: t("filterScheduled") },
+          { value: "ifr", label: t("filterIfr") },
+          { value: "all", label: t("filterAll") },
+        ]}
+      />
+      <LegendKey
+        label={t("typesLabel")}
+        items={TYPE_SWATCHES.map(({ key, color }) => ({ label: t(`type_${key}`), color }))}
+      />
     </OverlayLegend>
   );
 }

@@ -369,6 +369,7 @@ export function WeatherLayer() {
     if (signal.aborted) return;
     weatherRequestRef.current = null;
     const store = useWeatherStore.getState();
+    useWeatherStore.setState({ currentWeatherFailed: !data?.current });
     // A failed half is cleared rather than kept: the previous center's weather
     // under this center's name (or the reverse) would describe neither.
     if (data?.current) {

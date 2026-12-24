@@ -29,6 +29,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useMemo } from "react";
 import { usePlaceEnrichment } from "@/hooks/usePlaceEnrichment";
 import { useMap } from "@/integration-api/map/MapContext";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { PanelSectionTitle } from "../shared/PanelSectionTitle";
 
 const DEFAULT_RADIUS_M = 500;
@@ -129,7 +130,12 @@ export function DataSourceNearbyTransit({
         <Divider sx={{ mb: 1.5 }} />
         <Skeleton variant="text" width="40%" height={16} sx={{ mb: 1 }} />
         {[1, 2, 3].map((i) => (
-          <Skeleton key={i} variant="rectangular" height={36} sx={{ mb: 0.5, borderRadius: 1 }} />
+          <Skeleton
+            key={i}
+            variant="rectangular"
+            height={36}
+            sx={{ mb: 0.5, borderRadius: RADIUS.field }}
+          />
         ))}
       </Box>
     );
@@ -162,12 +168,12 @@ export function DataSourceNearbyTransit({
                 mx: -0.5,
                 px: 1,
                 py: 0.75,
-                borderRadius: 1,
+                borderRadius: RADIUS.field,
                 justifyContent: "flex-start",
                 "&:hover": { bgcolor: "action.hover" },
               }}
             >
-              <Icon sx={{ fontSize: 20, color: "text.secondary", flexShrink: 0 }} />
+              <Icon fontSize="small" sx={{ color: "text.secondary", flexShrink: 0 }} />
               <Typography
                 variant="body2"
                 sx={{
@@ -191,7 +197,7 @@ export function DataSourceNearbyTransit({
               >
                 {formatMeasurementDistance(distance, units, locale)}
               </Typography>
-              <ChevronRightIcon sx={{ fontSize: 16, color: "text.disabled", flexShrink: 0 }} />
+              <ChevronRightIcon fontSize="inline" sx={{ color: "text.disabled", flexShrink: 0 }} />
             </ButtonBase>
           );
         })}

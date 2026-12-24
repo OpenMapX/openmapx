@@ -15,7 +15,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { ClickableRow } from "@/components/ui/ClickableRow";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, transitionFor } from "@/integration-api/runtime/theme";
 import { ElevationStats } from "./ElevationStats";
 import { useSyncElevationHoverPoints } from "./useSyncElevationHoverPoints";
 
@@ -82,11 +82,11 @@ function AvailableElevationProfile({ route, units }: ElevationProfileProps) {
           px: 2,
           py: 1,
           "&:hover": { bgcolor: "action.hover" },
-          transition: "background-color 0.15s",
+          transition: transitionFor("background-color"),
           userSelect: "none",
         }}
       >
-        <TerrainIcon sx={{ fontSize: 18, color: BRAND }} />
+        <TerrainIcon fontSize="small" sx={{ color: BRAND }} />
         <Typography
           variant="body2"
           sx={{
@@ -99,9 +99,9 @@ function AvailableElevationProfile({ route, units }: ElevationProfileProps) {
         {hasData && !expanded && <ElevationStats stats={profile.stats} units={units} compact />}
         {isLoading && <CircularProgress size={14} sx={{ color: BRAND }} />}
         {expanded ? (
-          <ExpandLessIcon sx={{ fontSize: 18, color: "text.secondary" }} />
+          <ExpandLessIcon fontSize="small" sx={{ color: "text.secondary" }} />
         ) : (
-          <ExpandMoreIcon sx={{ fontSize: 18, color: "text.secondary" }} />
+          <ExpandMoreIcon fontSize="small" sx={{ color: "text.secondary" }} />
         )}
       </ClickableRow>
       {hasData && (

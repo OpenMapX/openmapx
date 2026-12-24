@@ -6,7 +6,6 @@ import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
-import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
@@ -14,6 +13,8 @@ import DialogContentText from "@mui/material/DialogContentText";
 import DialogTitle from "@mui/material/DialogTitle";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import IconButton from "@mui/material/IconButton";
+import Radio from "@mui/material/Radio";
+import RadioGroup from "@mui/material/RadioGroup";
 import Rating from "@mui/material/Rating";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
@@ -36,7 +37,11 @@ import { type ReactNode, useRef, useState } from "react";
 import { MangroveConnectDialog } from "@/components/auth/MangroveConnectDialog";
 import { MangroveSetupWizard } from "@/components/auth/MangroveSetupWizard";
 import { MangroveUnlockDialog } from "@/components/auth/MangroveUnlockDialog";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import Dialog from "@/components/ui/Dialog";
+import { DialogHeader } from "@/components/ui/DialogHeader";
+import { FilterChip } from "@/components/ui/FilterChip";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
@@ -161,6 +166,8 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [acceptedPrivacy, setAcceptedPrivacy] = useState(false);
   const [acceptedPublication, setAcceptedPublication] = useState<string | null>(null);
+  const discard = useTranslations("osmContributions");
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [selectedPhotos, setSelectedPhotos] = useState<File[]>([]);
 
   // Keep the draft and consents scoped to this dialog and session.
@@ -168,6 +175,7 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
   const resetKey = open ? draftKey : "closed";
   if (lastResetRef.current !== resetKey) {
     lastResetRef.current = resetKey;
+    setConfirmDiscard(false);
     setSelectedPhotos([]);
     setAcceptedTerms(false);
     setAcceptedPrivacy(false);
@@ -261,6 +269,18 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
     acceptedPublication === publication;
   const isBusy = submit.isPending || upload.isPending || keypairLoading;
 
+  function requestClose() {
+    if (submit.isPending) return;
+    if (
+      hasContent ||
+      images.length ||
+      upload.isPending ||
+      (initial && (initial.opinion || initial.stars || initial.images?.length))
+    )
+      setConfirmDiscard(true);
+    else onClose();
+  }
+
   function handleSubmit() {
     if (!canSubmit || isBusy || selectedPhotos.length) return;
     submit.mutate(review, { onSuccess: onClose });
@@ -269,49 +289,56 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={requestClose}
+      busy={submit.isPending}
+      asking={confirmDiscard}
       fullWidth
       maxWidth="sm"
       fullScreen={fullScreen}
       slotProps={{ paper: { sx: mobileFullScreenDialogPaperSx } }}
-      aria-labelledby="write-review-title"
     >
-      <DialogTitle
-        id="write-review-title"
-        sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", pr: 1 }}
-      >
-        {/* The place leads, as the thing being reviewed; where the review goes
-            reads underneath it. */}
-        <Box component="span" sx={{ minWidth: 0 }}>
-          <Box
-            component="span"
-            sx={{ display: "block", fontSize: 22, fontWeight: 500, lineHeight: 1.3 }}
-          >
-            {subject.name}
+      <DialogHeader
+        onClose={requestClose}
+        closeDisabled={submit.isPending}
+        title={
+          <Box component="span" sx={{ minWidth: 0 }}>
+            <Box
+              component="span"
+              sx={{ display: "block", typography: "h6", overflowWrap: "anywhere" }}
+            >
+              {subject.name}
+            </Box>
+            <Box
+              component="span"
+              sx={{ display: "block", typography: "body2", color: "text.secondary" }}
+            >
+              {t.rich(initial ? "editReviewOn" : "writeReviewOn", {
+                m: (chunks) => (
+                  <Box
+                    component="a"
+                    href={MANGROVE_HOME_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    sx={linkSx}
+                  >
+                    {chunks}
+                  </Box>
+                ),
+              })}
+            </Box>
           </Box>
-          <Box
-            component="span"
-            sx={{ display: "block", fontSize: 14, fontWeight: 400, color: "text.secondary" }}
-          >
-            {t.rich(initial ? "editReviewOn" : "writeReviewOn", {
-              m: (chunks) => (
-                <Box
-                  component="a"
-                  href={MANGROVE_HOME_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  sx={linkSx}
-                >
-                  {chunks}
-                </Box>
-              ),
-            })}
-          </Box>
-        </Box>
-        <IconButton onClick={onClose} aria-label="Close" size="small">
-          <CloseIcon />
-        </IconButton>
-      </DialogTitle>
+        }
+      />
+      <ConfirmDialog
+        open={confirmDiscard}
+        title={t("discardReview")}
+        message={discard("discardBody")}
+        confirmLabel={discard("discardConfirm")}
+        cancelLabel={discard("discardKeep")}
+        confirmColor="error"
+        onConfirm={onClose}
+        onCancel={() => setConfirmDiscard(false)}
+      />
       <MangroveConnectDialog
         open={connectOpen}
         onClose={() => setConnectOpen(false)}
@@ -369,7 +396,7 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
             sx={{
               fontSize: 44,
               gap: 1,
-              "& .MuiRating-iconFilled": { color: "#FBBC04" },
+              "& .MuiRating-iconFilled": { color: "warning.main" },
             }}
           />
         </Box>
@@ -401,7 +428,7 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
                     position: "relative",
                     width: 72,
                     height: 72,
-                    borderRadius: 1,
+                    borderRadius: RADIUS.field,
                     ...(previewSrc ? { backgroundImage: `url("${previewSrc}")` } : {}),
                     backgroundSize: "cover",
                     backgroundPosition: "center",
@@ -417,14 +444,13 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
                       right: -6,
                       bgcolor: "background.paper",
                       boxShadow: 1,
-                      p: 0.25,
                       // `action.selected` is translucent and would let the
                       // image thumbnail behind show through. Use the opaque
                       // theme-aware chip hover.
                       "&:hover": { bgcolor: "var(--omx-chip-hover)" },
                     }}
                   >
-                    <CloseIcon sx={{ fontSize: 14 }} />
+                    <CloseIcon fontSize="inline" />
                   </IconButton>
                 </Box>
               );
@@ -499,12 +525,11 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
           </Typography>
           <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1 }}>
             {EXPERIENCES.map((e) => (
-              <Chip
+              <FilterChip
                 key={e}
                 label={t(EXPERIENCE_I18N_KEY[e])}
                 onClick={() => setExperience(experience === e ? null : e)}
-                variant={experience === e ? "filled" : "outlined"}
-                color={experience === e ? "primary" : "default"}
+                selected={experience === e}
                 size="small"
               />
             ))}
@@ -522,18 +547,16 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
           >
             {t("contentLicense")}
           </Typography>
-          <Stack direction="row" spacing={1}>
+          <RadioGroup row aria-label={t("contentLicense")} value={license}>
             {LICENSES.map((l) => (
-              <Chip
+              <FormControlLabel
                 key={l}
+                value={l}
+                control={<Radio size="small" onChange={() => setLicense(l)} />}
                 label={l}
-                size="small"
-                onClick={() => setLicense(l)}
-                variant={license === l ? "filled" : "outlined"}
-                color={license === l ? "primary" : "default"}
               />
             ))}
-          </Stack>
+          </RadioGroup>
         </Box>
 
         <Stack spacing={0.5} sx={{ mt: 1 }}>
@@ -593,11 +616,11 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
           </Alert>
         )}
       </DialogContent>
-      <DialogActions sx={{ px: 3, py: 1.5 }}>
+      <DialogActions>
         {/* Full screen, the title's close button is the way out and the
             submit spans the bottom edge. */}
         {!fullScreen && (
-          <Button onClick={onClose} color="inherit">
+          <Button disabled={submit.isPending} onClick={requestClose}>
             {tc("cancel")}
           </Button>
         )}
@@ -605,7 +628,6 @@ export function WriteReviewDialog({ open, onClose, subject, initial }: Props) {
           onClick={handleSubmit}
           variant="contained"
           fullWidth={fullScreen}
-          size={fullScreen ? "large" : "medium"}
           disabled={!canSubmit || isBusy}
           startIcon={isBusy ? <CircularProgress size={16} /> : null}
         >

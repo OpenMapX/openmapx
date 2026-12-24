@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@/test";
 import { summary } from "../../integrations/__tests__/fixtures";
+import { AppLogViewer } from "../AppLogViewer";
+import { AuditLog } from "../AuditLog";
 import { JobDetail } from "../JobDetail";
 import { JobList } from "../JobList";
 import { FakeEventSource, job, log, stage, timestamp } from "./fixtures";
@@ -40,6 +42,13 @@ afterEach(() => {
 });
 
 describe("Activity generated SDK consumers", () => {
+  it.each([AuditLog, AppLogViewer])("does not report a failed read as an empty %s", async (Log) => {
+    vi.stubGlobal("fetch", async () => Response.json({ error: "Denied" }, { status: 403 }));
+    mount(<Log />);
+    expect(await screen.findByText("Couldn't load this. Try again.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+    expect(screen.queryByText(/No audit events|No log entries/)).toBeNull();
+  });
   it("rejects list HTTP failure rather than displaying an error envelope as jobs", async () => {
     vi.stubGlobal("fetch", async () => Response.json({ error: "Denied" }, { status: 403 }));
     mount(<JobList />);

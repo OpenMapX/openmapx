@@ -41,6 +41,7 @@ import {
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { MangroveExportDialog } from "./MangroveExportDialog";
 import { MangroveSetupWizard } from "./MangroveSetupWizard";
@@ -186,7 +187,7 @@ export function MangroveLocalAccountSection() {
               p: 1.5,
               border: "1px solid",
               borderColor: "divider",
-              borderRadius: 1,
+              borderRadius: RADIUS.field,
               mb: 1.5,
             }}
           >
@@ -202,10 +203,10 @@ export function MangroveLocalAccountSection() {
                 {t("mangroveEncryptedBadge")}
               </Typography>
               <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                <FingerprintIcon sx={{ fontSize: 18, color: "text.secondary" }} />
+                <FingerprintIcon fontSize="small" sx={{ color: "text.secondary" }} />
                 <Typography
                   variant="body2"
-                  sx={{ fontFamily: "monospace", fontSize: 13 }}
+                  sx={{ fontFamily: "monospace" }}
                   title={publicPem ?? undefined}
                 >
                   {fingerprint ? `${fingerprint}…` : "—"}
@@ -226,7 +227,12 @@ export function MangroveLocalAccountSection() {
               </Typography>
               <List
                 dense
-                sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, p: 0 }}
+                sx={{
+                  border: "1px solid",
+                  borderColor: "divider",
+                  borderRadius: RADIUS.field,
+                  p: 0,
+                }}
               >
                 {wraps.map((w) => (
                   <ListItem
@@ -256,7 +262,7 @@ export function MangroveLocalAccountSection() {
                                 ? t("mangroveWrapPassphrase")
                                 : t("mangroveWrapPasskey")
                             }
-                            sx={{ height: 18, fontSize: 11 }}
+                            sx={{ height: 18 }}
                           />
                         </Box>
                       }

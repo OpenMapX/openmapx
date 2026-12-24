@@ -11,6 +11,20 @@ function offenders(source: string, host?: ModuleHost): string[] {
 }
 
 describe("popup HTML guard", () => {
+  it("accepts plain popup content but checks the raw credit footer", () => {
+    const builder = 'import {buildPopup} from "@/integration-api/map/popup";';
+    expect(
+      offenders(
+        builder + "popup.setHTML(buildPopup({title:p.name},buildPopupCreditsHtml(records)))",
+      ),
+    ).toEqual([]);
+    expect(offenders(builder + "popup.setHTML(buildPopup({title:p.name},p.raw))")).toEqual([
+      "p.raw",
+    ]);
+    expect(
+      offenders('import {buildPopup} from "./other";popup.setHTML(buildPopup({title:p.name}))'),
+    ).not.toEqual([]);
+  });
   describe("flags values that reach markup unescaped", () => {
     it("a label that falls back to the raw feed value", () => {
       expect(

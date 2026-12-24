@@ -40,10 +40,10 @@ export function LicenseTextDialog({ license, text, triggerLabel, dialogTitle, cl
           </Typography>
           <Typography
             component="span"
+            variant="body2"
             sx={{
               color: "text.secondary",
               ml: 1,
-              fontSize: 14,
             }}
           >
             ({license})
@@ -65,8 +65,7 @@ export function LicenseTextDialog({ license, text, triggerLabel, dialogTitle, cl
               margin: 0,
               fontFamily:
                 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace',
-              fontSize: 13,
-              lineHeight: 1.5,
+              typography: "body2",
             }}
           >
             {text}

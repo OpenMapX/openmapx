@@ -40,7 +40,7 @@ export function TransitArrivalCard({
             {t("arrived")}
           </Typography>
           {destination && (
-            <Typography component="h2" sx={{ fontSize: 22, fontWeight: 500, lineHeight: 1.3 }}>
+            <Typography component="h2" variant="h6" sx={{ fontWeight: 500 }}>
               {destination}
             </Typography>
           )}

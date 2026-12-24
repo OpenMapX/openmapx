@@ -1,9 +1,6 @@
 "use client";
 
-import CloseIcon from "@mui/icons-material/Close";
 import DialogContent from "@mui/material/DialogContent";
-import DialogTitle from "@mui/material/DialogTitle";
-import IconButton from "@mui/material/IconButton";
 import { useColorScheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import {
@@ -17,18 +14,15 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { DialogHeader } from "@/components/ui/DialogHeader";
 import { localeNames, locales } from "@/i18n/config";
 import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
-import {
-  setOfflineSavedPlacesEnabled,
-  useOfflineSavedPlacesEnabled,
-} from "@/lib/offlineSavedPlaces";
 import { setLocaleAndReload } from "@/lib/setLocale";
 import { NavigationSettingsDialog } from "./NavigationSettingsDialog";
-import { NlpCloudPreference } from "./NlpCloudPreference";
+import { HapticsPreference, MapPreferences, SearchPreferences } from "./Preferences";
 import { ChoiceRow, LinkRow, Section, SwitchRow } from "./settingsPrimitives";
 import { VehiclesDialog } from "./VehiclesDialog";
 
@@ -54,7 +48,6 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const ts = useTranslations("settings");
   const tn = useTranslations("navigationSettings");
   const tv = useTranslations("vehicles");
-  const tc = useTranslations("common");
   const locale = useLocale();
   const { mode, setMode } = useColorScheme();
   const units = useSettingsStore((s) => s.units);
@@ -63,17 +56,8 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const setTimeFormat = useSettingsStore((s) => s.setTimeFormat);
   const dateFormat = useSettingsStore((s) => s.dateFormat);
   const setDateFormat = useSettingsStore((s) => s.setDateFormat);
-  const aiSearchEnabled = useSettingsStore((s) => s.aiSearchEnabled);
-  const setAiSearchEnabled = useSettingsStore((s) => s.setAiSearchEnabled);
-  const searchHistoryEnabled = useSettingsStore((s) => s.searchHistoryEnabled);
-  const setSearchHistoryEnabled = useSettingsStore((s) => s.setSearchHistoryEnabled);
   const touchZoomButtons = useSettingsStore((s) => s.touchZoomButtons);
   const setTouchZoomButtons = useSettingsStore((s) => s.setTouchZoomButtons);
-  const rememberMapView = useSettingsStore((s) => s.rememberMapView);
-  const setRememberMapView = useSettingsStore((s) => s.setRememberMapView);
-  const offlineSavedPlaces = useOfflineSavedPlacesEnabled();
-  const showLocalScript = useSettingsStore((s) => s.showLocalScript);
-  const setShowLocalScript = useSettingsStore((s) => s.setShowLocalScript);
   const coarsePointer = useMediaQuery("(pointer: coarse)", { noSsr: true });
   const fullScreen = useFullScreenOnMobile();
   const [navSettingsOpen, setNavSettingsOpen] = useState(false);
@@ -88,12 +72,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
       fullScreen={fullScreen}
       slotProps={{ paper: { sx: mobileFullScreenDialogPaperSx } }}
     >
-      <DialogTitle sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        {ts("title")}
-        <IconButton onClick={onClose} aria-label={tc("close")} edge="end">
-          <CloseIcon />
-        </IconButton>
-      </DialogTitle>
+      <DialogHeader title={ts("title")} onClose={onClose} />
       <DialogContent dividers sx={{ px: 0, pt: 0 }}>
         <Section title={ts("appearance")}>
           <ChoiceRow
@@ -106,6 +85,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
             ]}
             onChange={setMode}
           />
+          <HapticsPreference />
           {/* Zoom buttons are always shown with a mouse; only touch screens hide them. */}
           {coarsePointer && (
             <SwitchRow
@@ -117,27 +97,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
           )}
         </Section>
 
-        <Section title={ts("mapSection")}>
-          <SwitchRow
-            label={ts("rememberMapView")}
-            description={ts("rememberMapViewHint")}
-            checked={rememberMapView}
-            onChange={setRememberMapView}
-          />
-          <SwitchRow
-            label={ts("offlineSavedPlaces")}
-            description={ts("offlineSavedPlacesHint")}
-            checked={offlineSavedPlaces}
-            onChange={setOfflineSavedPlacesEnabled}
-          />
-          <SwitchRow
-            label={ts("showLocalScript")}
-            description={ts("showLocalScriptHint")}
-            checked={showLocalScript}
-            onChange={setShowLocalScript}
-          />
-        </Section>
-
+        <MapPreferences />
         <Section title={ts("languageAndRegion")}>
           <ChoiceRow
             label={t("language")}
@@ -187,21 +147,8 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
           <LinkRow label={tv("title")} onClick={() => setVehiclesOpen(true)} />
         </Section>
 
-        <Section title={ts("search")}>
-          <SwitchRow
-            label={ts("aiSearch")}
-            description={ts("aiSearchHint")}
-            checked={aiSearchEnabled}
-            onChange={setAiSearchEnabled}
-          />
-          <NlpCloudPreference />
-          <SwitchRow
-            label={ts("searchHistory")}
-            description={ts("searchHistoryHint")}
-            checked={searchHistoryEnabled}
-            onChange={setSearchHistoryEnabled}
-          />
-        </Section>
+        <SearchPreferences />
+        <LinkRow href="/settings" label={ts("moreSettings")} />
       </DialogContent>
       <NavigationSettingsDialog open={navSettingsOpen} onClose={() => setNavSettingsOpen(false)} />
       <VehiclesDialog open={vehiclesOpen} onClose={() => setVehiclesOpen(false)} />

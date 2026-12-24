@@ -5,6 +5,7 @@ import Chip from "@mui/material/Chip";
 import Typography from "@mui/material/Typography";
 import type { NavRecording } from "@openmapx/core";
 import { useRef } from "react";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { NAV_PERF_SCENARIOS } from "@/lib/navigation/navigationPerfMonitor";
 import { useNavRecordingStore } from "@/lib/navigation/navRecordingStore";
 import { SIM_SPEED_PRESETS, useNavSimStore } from "@/lib/navigation/navSimStore";
@@ -95,7 +96,7 @@ export function NavSimControl() {
         p: 1,
         bgcolor: "rgba(0,0,0,0.78)",
         color: "#fff",
-        borderRadius: 2,
+        borderRadius: RADIUS.card,
         maxWidth: 168,
       }}
     >

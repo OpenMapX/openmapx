@@ -1,18 +1,15 @@
 "use client";
 
-import CloseIcon from "@mui/icons-material/Close";
 import PersonIcon from "@mui/icons-material/Person";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import DialogContent from "@mui/material/DialogContent";
-import DialogTitle from "@mui/material/DialogTitle";
 import Divider from "@mui/material/Divider";
-import IconButton from "@mui/material/IconButton";
-import Typography from "@mui/material/Typography";
 import type { User } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { DialogHeader } from "@/components/ui/DialogHeader";
 import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
@@ -63,7 +60,6 @@ function AccountSettingsDialogContent({
   initialSection,
 }: AccountSettingsDialogProps) {
   const t = useTranslations("account");
-  const tc = useTranslations("common");
   const fullScreen = useFullScreenOnMobile();
   const [message, setMessage] = useState<AccountMessage | null>(null);
   const credentials = useAccountCredentials(open ? user.id : null, setMessage);
@@ -107,15 +103,7 @@ function AccountSettingsDialogContent({
         transition: { onEntered: focusInitialSection },
       }}
     >
-      <DialogTitle sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-        <PersonIcon />
-        <Typography variant="h6" component="span" sx={{ flex: 1, fontWeight: 600 }}>
-          {t("accountSettings")}
-        </Typography>
-        <IconButton onClick={closeDialog} aria-label={tc("close")} edge="end">
-          <CloseIcon />
-        </IconButton>
-      </DialogTitle>
+      <DialogHeader title={t("accountSettings")} icon={<PersonIcon />} onClose={closeDialog} />
       <DialogContent dividers>
         {message?.type === "fresh-sign-in" ? (
           <Box sx={{ mb: 2 }}>
@@ -151,7 +139,7 @@ function AccountSettingsDialogContent({
         <Divider sx={{ mb: 2 }} />
         <MangroveAccountSection />
         <Divider sx={{ mb: 2 }} />
-        <DeletionSection onDeleted={onAccountDeleted} setMessage={setMessage} />
+        <DeletionSection onDeleted={onAccountDeleted} email={user.email} />
       </DialogContent>
     </Dialog>
   );

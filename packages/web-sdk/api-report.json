@@ -363,6 +363,37 @@
         "kind": "const",
         "signature": "FeatureCollection<Geometry, GeoJsonProperties>"
       },
+      "FilterChip": {
+        "kind": "const",
+        "signature": "(props: FilterChipProps) => ReactNode"
+      },
+      "FilterChipProps": {
+        "kind": "interface",
+        "members": {
+          "color?": {
+            "signature": "string | undefined"
+          },
+          "disabled?": {
+            "signature": "boolean | undefined"
+          },
+          "icon?": {
+            "signature": "ReactElement<unknown, JSXElementConstructor<any> | string> | undefined"
+          },
+          "label": {
+            "signature": "string"
+          },
+          "onClick": {
+            "signature": "() => void"
+          },
+          "selected": {
+            "signature": "boolean"
+          },
+          "size?": {
+            "signature": "\"medium\" | \"small\" | undefined"
+          }
+        },
+        "signature": ""
+      },
       "FitBoundsOptions": {
         "kind": "interface",
         "members": {
@@ -540,6 +571,211 @@
           },
           "set": {
             "signature": "(name: string, value: string) => void"
+          }
+        },
+        "signature": ""
+      },
+      "LegendChoice": {
+        "kind": "const",
+        "signature": "<T extends number | string>(props: LegendChoiceProps<T>) => ReactNode"
+      },
+      "LegendChoiceProps": {
+        "kind": "interface",
+        "members": {
+          "disabled?": {
+            "signature": "boolean | undefined"
+          },
+          "label": {
+            "signature": "string"
+          },
+          "menu?": {
+            "signature": "boolean | undefined"
+          },
+          "onChange": {
+            "signature": "(value: T) => void"
+          },
+          "onReselect?": {
+            "signature": "(() => void) | undefined"
+          },
+          "options": {
+            "signature": "readonly LegendOption<T>[]"
+          },
+          "value": {
+            "signature": "T"
+          }
+        },
+        "signature": "<T extends number | string>"
+      },
+      "LegendFilters": {
+        "kind": "const",
+        "signature": "<T extends number | string>(props: LegendFiltersProps<T>) => ReactNode"
+      },
+      "LegendFiltersProps": {
+        "kind": "interface",
+        "members": {
+          "label": {
+            "signature": "string"
+          },
+          "onToggle": {
+            "signature": "(value: T) => void"
+          },
+          "options": {
+            "signature": "readonly LegendOption<T>[]"
+          },
+          "selected": {
+            "signature": "readonly T[]"
+          }
+        },
+        "signature": "<T extends number | string>"
+      },
+      "LegendKey": {
+        "kind": "const",
+        "signature": "(props: LegendKeyProps) => ReactNode"
+      },
+      "LegendKeyItem": {
+        "kind": "interface",
+        "members": {
+          "color": {
+            "signature": "string"
+          },
+          "dashedOutline?": {
+            "signature": "boolean | undefined"
+          },
+          "label": {
+            "signature": "string"
+          },
+          "opacity?": {
+            "signature": "number | undefined"
+          },
+          "outline?": {
+            "signature": "string | undefined"
+          },
+          "shape?": {
+            "signature": "\"area\" | \"dashdot\" | \"dashed\" | \"dot\" | \"line\" | \"ring\" | undefined"
+          },
+          "size?": {
+            "signature": "number | undefined"
+          }
+        },
+        "signature": ""
+      },
+      "LegendKeyProps": {
+        "kind": "interface",
+        "members": {
+          "items": {
+            "signature": "readonly LegendKeyItem[]"
+          },
+          "label?": {
+            "signature": "string | undefined"
+          }
+        },
+        "signature": ""
+      },
+      "LegendOption": {
+        "kind": "interface",
+        "members": {
+          "color?": {
+            "signature": "string | undefined"
+          },
+          "disabled?": {
+            "signature": "boolean | undefined"
+          },
+          "icon?": {
+            "signature": "ReactElement<unknown, JSXElementConstructor<any> | string> | undefined"
+          },
+          "label": {
+            "signature": "string"
+          },
+          "value": {
+            "signature": "T"
+          }
+        },
+        "signature": "<T extends number | string>"
+      },
+      "LegendScale": {
+        "kind": "const",
+        "signature": "(props: LegendScaleProps) => ReactNode"
+      },
+      "LegendScaleProps": {
+        "kind": "interface",
+        "members": {
+          "label?": {
+            "signature": "string | undefined"
+          },
+          "shape?": {
+            "signature": "\"gradient\" | \"steps\" | undefined"
+          },
+          "stops": {
+            "signature": "readonly { color: string; label: string; }[]"
+          }
+        },
+        "signature": ""
+      },
+      "LegendSection": {
+        "kind": "const",
+        "signature": "(props: LegendSectionProps) => ReactNode"
+      },
+      "LegendSectionProps": {
+        "kind": "interface",
+        "members": {
+          "children": {
+            "signature": "ReactNode"
+          },
+          "label": {
+            "signature": "string"
+          }
+        },
+        "signature": ""
+      },
+      "LegendStatus": {
+        "kind": "const",
+        "signature": "(props: LegendStatusProps) => ReactNode"
+      },
+      "LegendStatusProps": {
+        "kind": "interface",
+        "members": {
+          "at?": {
+            "signature": "Date | null | number | string | undefined"
+          },
+          "children?": {
+            "signature": "ReactNode"
+          },
+          "state": {
+            "signature": "\"empty\" | \"loading\" | \"partial\" | \"stale\" | \"unavailable\" | \"updated\" | \"zoom\""
+          }
+        },
+        "signature": ""
+      },
+      "LegendSwitch": {
+        "kind": "const",
+        "signature": "(props: LegendSwitchProps) => ReactNode"
+      },
+      "LegendSwitchProps": {
+        "kind": "interface",
+        "members": {
+          "ariaLabel?": {
+            "signature": "string | undefined"
+          },
+          "checked": {
+            "signature": "boolean"
+          },
+          "children?": {
+            "signature": "ReactNode"
+          },
+          "description?": {
+            "signature": "string | undefined"
+          },
+          "disabled?": {
+            "signature": "boolean | undefined"
+          },
+          "icon?": {
+            "signature": "ReactNode"
+          },
+          "label": {
+            "signature": "string"
+          },
+          "onChange": {
+            "signature": "(checked: boolean) => void"
           }
         },
         "signature": ""
@@ -878,6 +1114,46 @@
         },
         "signature": ""
       },
+      "PopupCard": {
+        "kind": "const",
+        "signature": "(props: PopupCardProps) => ReactNode"
+      },
+      "PopupCardProps": {
+        "kind": "interface",
+        "members": {
+          "children?": {
+            "signature": "ReactNode"
+          },
+          "facts?": {
+            "signature": "readonly string[] | undefined"
+          },
+          "figure?": {
+            "signature": "undefined | { text: string; color?: string | undefined; }"
+          },
+          "links?": {
+            "signature": "readonly { label: string; href: string; }[] | undefined"
+          },
+          "notes?": {
+            "signature": "readonly string[] | undefined"
+          },
+          "rows?": {
+            "signature": "readonly { label: string; value: string; }[] | undefined"
+          },
+          "subtitle?": {
+            "signature": "string | undefined"
+          },
+          "tags?": {
+            "signature": "readonly PopupTag[] | undefined"
+          },
+          "text?": {
+            "signature": "string | undefined"
+          },
+          "title": {
+            "signature": "string"
+          }
+        },
+        "signature": "extends PopupContent"
+      },
       "PopupCardRow": {
         "kind": "interface",
         "members": {
@@ -920,6 +1196,39 @@
         },
         "signature": ""
       },
+      "PopupContent": {
+        "kind": "interface",
+        "members": {
+          "facts?": {
+            "signature": "readonly string[] | undefined"
+          },
+          "figure?": {
+            "signature": "undefined | { text: string; color?: string | undefined; }"
+          },
+          "links?": {
+            "signature": "readonly { label: string; href: string; }[] | undefined"
+          },
+          "notes?": {
+            "signature": "readonly string[] | undefined"
+          },
+          "rows?": {
+            "signature": "readonly { label: string; value: string; }[] | undefined"
+          },
+          "subtitle?": {
+            "signature": "string | undefined"
+          },
+          "tags?": {
+            "signature": "readonly PopupTag[] | undefined"
+          },
+          "text?": {
+            "signature": "string | undefined"
+          },
+          "title": {
+            "signature": "string"
+          }
+        },
+        "signature": ""
+      },
       "PopupCreditsOptions": {
         "kind": "interface",
         "members": {
@@ -943,6 +1252,29 @@
           }
         },
         "signature": ""
+      },
+      "PopupTag": {
+        "kind": "interface",
+        "members": {
+          "color?": {
+            "signature": "string | undefined"
+          },
+          "text": {
+            "signature": "string"
+          },
+          "tone?": {
+            "signature": "PopupTone | undefined"
+          }
+        },
+        "signature": ""
+      },
+      "PopupTone": {
+        "kind": "type",
+        "signature": "\"critical\" | \"error\" | \"info\" | \"major\" | \"minor\" | \"moderate\" | \"neutral\" | \"success\" | \"warning\""
+      },
+      "RADIUS": {
+        "kind": "const",
+        "signature": "Readonly<Record<\"card\" | \"field\" | \"full\" | \"small\" | \"surface\", string>>"
       },
       "RasterAttributionDescriptor": {
         "kind": "interface",
@@ -1218,6 +1550,30 @@
           "EMPTY_FEATURE_COLLECTION": {
             "signature": "FeatureCollection<Geometry, GeoJsonProperties>"
           },
+          "FilterChip": {
+            "signature": "(props: FilterChipProps) => ReactNode"
+          },
+          "LegendChoice": {
+            "signature": "<T extends number | string>(props: LegendChoiceProps<T>) => ReactNode"
+          },
+          "LegendFilters": {
+            "signature": "<T extends number | string>(props: LegendFiltersProps<T>) => ReactNode"
+          },
+          "LegendKey": {
+            "signature": "(props: LegendKeyProps) => ReactNode"
+          },
+          "LegendScale": {
+            "signature": "(props: LegendScaleProps) => ReactNode"
+          },
+          "LegendSection": {
+            "signature": "(props: LegendSectionProps) => ReactNode"
+          },
+          "LegendStatus": {
+            "signature": "(props: LegendStatusProps) => ReactNode"
+          },
+          "LegendSwitch": {
+            "signature": "(props: LegendSwitchProps) => ReactNode"
+          },
           "LocationMinimap": {
             "signature": "(props: LocationMinimapProps) => ReactNode"
           },
@@ -1239,6 +1595,12 @@
           "PanelHeader": {
             "signature": "(props: { title: string; subtitle?: string | undefined; }) => ReactNode"
           },
+          "PopupCard": {
+            "signature": "(props: PopupCardProps) => ReactNode"
+          },
+          "RADIUS": {
+            "signature": "Readonly<Record<\"card\" | \"field\" | \"full\" | \"small\" | \"surface\", string>>"
+          },
           "addAttributedRasterSource": {
             "signature": "(map: Pick<Map$1, \"addSource\" | \"getSource\">, sourceId: string, specification: RasterDEMSourceSpecification | RasterSourceSpecification, contributors: readonly Attribution[], receiptMode?: \"response\" | \"uniform\" | undefined) => void"
           },
@@ -1250,6 +1612,9 @@
           },
           "bearingBetween": {
             "signature": "(a: LngLat, b: LngLat) => number"
+          },
+          "buildPopup": {
+            "signature": "(content: PopupContent, creditsHtml?: string | undefined) => string"
           },
           "buildPopupCard": {
             "signature": "(spec: PopupCardSpec, properties: Record<string, unknown>, resolveLabel?: ((key: string) => string) | undefined) => string"
@@ -1513,6 +1878,10 @@
       "bearingBetween": {
         "kind": "const",
         "signature": "(a: LngLat, b: LngLat) => number"
+      },
+      "buildPopup": {
+        "kind": "const",
+        "signature": "(content: PopupContent, creditsHtml?: string | undefined) => string"
       },
       "buildPopupCard": {
         "kind": "const",

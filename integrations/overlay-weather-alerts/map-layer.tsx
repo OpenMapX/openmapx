@@ -1,6 +1,6 @@
 "use client";
 
-import { escapeHtml, sanitizeUrl, useOverlayExclusion } from "@openmapx/core";
+import { sanitizeUrl, useOverlayExclusion } from "@openmapx/core";
 import { captureHazardFeatures, readCapturedContributors } from "@openmapx/integration-framework";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import * as maplibregl from "maplibre-gl";
@@ -8,6 +8,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
+import { buildPopup } from "@/integration-api/map/popup";
 import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -18,6 +19,10 @@ import {
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import {
+  type DateTimeFormatters,
+  useDateTimeFormat,
+} from "@/integration-api/runtime/useDateTimeFormat";
 import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
 import { useWeatherAlertStore } from "./store";
 
@@ -141,18 +146,6 @@ function weatherAlertsGroup(activeSeverities: Set<string>): MapLayerGroup {
   };
 }
 
-function formatTime(iso: string | null): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
 /** MapLibre hands list properties back as JSON text. */
 function stringList(value: unknown): string[] {
   if (Array.isArray(value)) return value.map(String);
@@ -166,6 +159,8 @@ function stringList(value: unknown): string[] {
 }
 
 export interface AlertPopupLabels {
+  /** The heading of an alert without a title of its own. */
+  untitled: string;
   issued: string;
   issuer: string;
   /** The severity in the reader's language. */
@@ -184,74 +179,46 @@ export function buildAlertPopupHtml(
   p: Record<string, unknown>,
   labels: AlertPopupLabels,
   dataSource: AlertPopupSource,
+  dates: Pick<DateTimeFormatters, "dateTime">,
 ): string {
-  const title = escapeHtml(String(p.title || "Weather Alert"));
+  const title = String(p.title || labels.untitled);
   const severity = String(p.severity || "Unknown");
   const sevColor = SEVERITY_COLORS[severity] || SEVERITY_COLORS.Unknown;
-  const event = escapeHtml(String(p.event || ""));
-  const areaDesc = escapeHtml(String(p.areaDesc || ""));
-  const onset = formatTime(p.onset ? String(p.onset) : null);
-  const expires = formatTime(p.expires ? String(p.expires) : null);
-  const issued = formatTime(p.sent ? String(p.sent) : null);
-  const issuer = p.senderName ? escapeHtml(String(p.senderName)) : "";
+  const event = String(p.event || "");
+  const areaDesc = String(p.areaDesc || "");
+  const time = (value: unknown) => (value ? dates.dateTime(String(value)) : "");
+  const onset = time(p.onset);
+  const expires = time(p.expires);
+  const issued = time(p.sent);
+  const issuer = p.senderName ? String(p.senderName) : "";
   const notices = stringList(p.notices);
   // The alert's own page (CAP `web`): for MeteoAlarm the national service's, not MeteoAlarm's.
-  const alertUrl = sanitizeUrl(String(p.sourceUrl ?? ""));
-  const sourceUrl = sanitizeUrl(dataSource.url ?? "");
-  const source = escapeHtml(dataSource.name);
-  const linkStyle =
-    'target="_blank" rel="noreferrer" style="color:inherit;text-decoration:underline"';
-  const sourceLink = sourceUrl ? `<a href="${sourceUrl}" ${linkStyle}>${source}</a>` : source;
-  const alertLink = alertUrl
-    ? `${sourceLink ? " · " : ""}<a href="${alertUrl}" ${linkStyle}>${escapeHtml(labels.moreInfo)}</a>`
-    : "";
-
-  // The publisher's text is shown whole: some licences forbid altering an alert's content.
-  const description = p.description ? escapeHtml(String(p.description)) : null;
-  const instruction = p.instruction ? escapeHtml(String(p.instruction)) : null;
-  const fullText = [
-    description ? `<div style="margin-bottom:4px">${description}</div>` : "",
-    instruction ? `<div style="font-style:italic">${instruction}</div>` : "",
-  ].join("");
-
-  const timeRange =
-    onset || expires
-      ? `<div style="font-size:12px;color:#666;margin-bottom:4px">${onset}${onset && expires ? " — " : ""}${expires}</div>`
-      : "";
-  const issuedLine =
-    issued || issuer
-      ? `<div style="font-size:11px;color:#666;margin-bottom:4px">${[
-          issued ? `${escapeHtml(labels.issued)}: ${issued}` : "",
-          issuer ? `${escapeHtml(labels.issuer)}: ${issuer}` : "",
-        ]
-          .filter(Boolean)
-          .join(" · ")}</div>`
-      : "";
-
-  return `
-        <div style="font-family:'Plus Jakarta Sans',Arial,sans-serif;min-width:220px;max-width:300px">
-          <div style="font-size:14px;font-weight:600;margin-bottom:4px">${title}</div>
-          <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:6px">
-            <span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:500;color:#fff;background:${sevColor}">
-              ${escapeHtml(labels.severityText)}
-            </span>
-            ${event && event !== title ? `<span style="font-size:11px;color:#666">${event}</span>` : ""}
-          </div>
-          ${areaDesc ? `<div style="font-size:12px;color:#444;margin-bottom:4px">${areaDesc}</div>` : ""}
-          ${timeRange}
-          ${issuedLine}
-          ${fullText ? `<div style="font-size:12px;color:#555;margin-bottom:4px;max-height:160px;overflow-y:auto;white-space:pre-wrap">${fullText}</div>` : ""}
-          ${notices.map((n) => `<div style="font-size:10px;color:#777;margin-bottom:4px">${escapeHtml(n)}</div>`).join("")}
-          <div style="font-size:12px;color:var(--omx-overlay-text);border-top:1px solid var(--omx-border-light);padding-top:4px;margin-top:4px">
-            ${sourceLink}${alertLink}
-          </div>
-        </div>`;
+  const alertUrl = String(p.sourceUrl ?? "");
+  const sourceUrl = dataSource.url ?? "";
+  // Keep the publisher's full text and instructions together, including line breaks.
+  return buildPopup({
+    title,
+    subtitle: event !== title ? event : "",
+    tags: [{ text: labels.severityText, color: sevColor }],
+    facts: [areaDesc, [onset, expires].filter(Boolean).join(" — ")],
+    rows: [
+      { label: labels.issued, value: issued },
+      { label: labels.issuer, value: issuer },
+    ],
+    text: [p.description, p.instruction].filter(Boolean).join("\n\n"),
+    notes: [...notices, sanitizeUrl(sourceUrl) ? "" : dataSource.name],
+    links: [
+      { label: dataSource.name, href: sourceUrl },
+      { label: labels.moreInfo, href: alertUrl },
+    ],
+  });
 }
 
 export function WeatherAlertLayer() {
   const { mapRef, mapReady, styleVersion } = useMap();
   const env = useEnv();
   const locale = useLocale();
+  const dates = useDateTimeFormat();
   const registry = useIntegrationRegistry();
   const t = useTranslations("weatherAlerts");
   const layerVisible = useWeatherAlertStore((s) => s.layerVisible);
@@ -448,6 +415,7 @@ export function WeatherAlertLayer() {
       const html = buildAlertPopupHtml(
         p,
         {
+          untitled: t("untitled"),
           issued: t("issued"),
           issuer: t("issuer"),
           severityText: t(severity),
@@ -457,6 +425,7 @@ export function WeatherAlertLayer() {
           name: captured === undefined ? (dataSource?.name ?? sourceId) : "",
           url: dataSource?.url,
         },
+        dates,
       );
 
       showPopup(

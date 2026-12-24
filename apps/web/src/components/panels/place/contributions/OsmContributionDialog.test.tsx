@@ -169,7 +169,7 @@ describe("shell", () => {
     expect(paper.width).toBe("100%");
     expect(paper.height).toBe("100%");
     expect(paper.margin).toBe("0px");
-    await userEvent.click(screen.getByRole("button", { name: "osmContributions.close" }));
+    await userEvent.click(screen.getByRole("button", { name: "common.close" }));
     expect(close).toHaveBeenCalledTimes(1);
   });
 });

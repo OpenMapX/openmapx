@@ -1,5 +1,6 @@
 "use client";
 
+import Box from "@mui/material/Box";
 import CssBaseline from "@mui/material/CssBaseline";
 import { ThemeProvider } from "@mui/material/styles";
 import {
@@ -106,6 +107,29 @@ function PhoneProviders({ children }: { children: React.ReactNode }) {
       <PersonalTimelineSessionGuard />
       {/* Outside the session boundary: a refused session refreshes the session,
           which remounts the private tree, and the notice must outlive that. */}
+      <Box
+        id="bottom-notices"
+        sx={{
+          position: "fixed",
+          zIndex: "snackbar",
+          bottom: "calc(var(--omx-safe-bottom) + 12px)",
+          // Room for a failed change's notice, which sits in the same place.
+          "body:has([data-mutation-notice]) &": { bottom: "calc(var(--omx-safe-bottom) + 92px)" },
+          left: "calc(var(--omx-safe-left) + 8px)",
+          right: "calc(var(--omx-safe-right) + 8px)",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 1,
+          pointerEvents: "none",
+          "& > .MuiSnackbar-root": {
+            position: "static",
+            transform: "none",
+            maxWidth: "100%",
+            pointerEvents: "auto",
+          },
+        }}
+      />
       <MutationErrorNotice />
       <AccountCleanupNotice />
       <AdminDraftRoot>

@@ -8,6 +8,7 @@ import Typography from "@mui/material/Typography";
 import type { OverlayLegendProps } from "@openmapx/web-sdk";
 import { useTranslations } from "next-intl";
 import { createContext, type ReactNode, useContext } from "react";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 export type { OverlayLegendProps };
 
@@ -64,7 +65,8 @@ export function OverlayLegend({
           position: "relative",
           px: 2,
           py: 1.5,
-          borderRadius: embedded ? 0 : "12px",
+          borderRadius: embedded ? 0 : RADIUS.surface,
+          overflowWrap: "anywhere",
           overflow: "hidden",
           bgcolor: embedded ? "transparent" : undefined,
         },
@@ -80,7 +82,7 @@ export function OverlayLegend({
             left: 0,
             right: 0,
             height: 2,
-            borderRadius: "12px 12px 0 0",
+            borderRadius: `${RADIUS.card} ${RADIUS.card} 0 0`,
             "@media (prefers-reduced-motion: reduce)": {
               "& .MuiLinearProgress-bar": { animation: "none", transition: "none" },
             },
@@ -89,21 +91,20 @@ export function OverlayLegend({
       )}
       <Box
         sx={[
-          { display: "flex", alignItems: "center", justifyContent: "space-between" },
+          { display: "flex", alignItems: "center" },
           ...(Array.isArray(headerSx) ? headerSx : [headerSx]),
         ]}
       >
         {titleShown ? (
           <Typography
-            sx={[
-              { fontWeight: 600, fontSize: 14 },
-              ...(Array.isArray(titleSx) ? titleSx : [titleSx]),
-            ]}
+            component="p"
+            variant="subtitle2"
+            sx={[{ flex: 1, minWidth: 0 }, ...(Array.isArray(titleSx) ? titleSx : [titleSx])]}
           >
             {title}
           </Typography>
         ) : (
-          <Typography sx={{ fontSize: 14, color: "text.secondary" }}>
+          <Typography variant="body2" sx={{ flex: 1, minWidth: 0, color: "text.secondary" }}>
             {t("legendShowOnMap")}
           </Typography>
         )}

@@ -3,6 +3,7 @@
 import Box from "@mui/material/Box";
 import { platformChanged } from "@openmapx/mobility-core/platform";
 import { useTranslations } from "next-intl";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 /**
  * Small platform/track pill ("Pl. 3"), reused across the transit nav banner,
@@ -41,10 +42,9 @@ export function PlatformBadge({
         flexShrink: 0,
         px: 0.75,
         py: 0.125,
-        borderRadius: 1,
-        fontSize: "0.75rem",
+        borderRadius: RADIUS.field,
+        typography: "caption",
         fontWeight: 700,
-        lineHeight: 1.5,
         whiteSpace: "nowrap",
         ...(tone === "onBanner" ? onBanner : surface),
       }}

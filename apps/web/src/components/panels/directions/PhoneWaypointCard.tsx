@@ -3,6 +3,7 @@
 import Paper from "@mui/material/Paper";
 import Portal from "@mui/material/Portal";
 import { type ReactNode, useState } from "react";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { topInset } from "@/lib/layout";
 import { useMeasuredMapObstruction } from "@/lib/mapObstructions";
 import { useStopSearchStore } from "@/stores/stopSearchStore";
@@ -39,7 +40,7 @@ export function PhoneWaypointCard({ children }: { children: ReactNode }) {
           right: "calc(8px + var(--omx-safe-right))",
           zIndex: 12,
           visibility: searching ? "hidden" : "visible",
-          borderRadius: "16px",
+          borderRadius: RADIUS.surface,
           bgcolor: "background.paper",
         }}
       >

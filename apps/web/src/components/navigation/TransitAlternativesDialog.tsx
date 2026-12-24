@@ -25,7 +25,12 @@ import { useEffect, useRef, useState } from "react";
 import { TransitLegChain } from "@/components/panels/directions/TransitLegChain";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import Dialog from "@/components/ui/Dialog";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
+import {
+  mobileFullScreenDialogPaperSx,
+  useFullScreenOnMobile,
+} from "@/integration-api/runtime/useFullScreenOnMobile";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
 import { prepareTransitStart } from "@/lib/mobile/transitCapture";
 import { transitClockText } from "@/lib/transitTime";
@@ -42,6 +47,7 @@ export function TransitAlternativesDialog({
   open: boolean;
   onClose: () => void;
 }) {
+  const fullScreen = useFullScreenOnMobile();
   const t = useTranslations("navigation");
   const td = useTranslations("directions");
   const locale = useLocale();
@@ -182,7 +188,15 @@ export function TransitAlternativesDialog({
     }
   };
   return (
-    <Dialog open={open} onClose={adopting ? undefined : onClose} fullWidth maxWidth="sm">
+    <Dialog
+      fullScreen={fullScreen}
+      slotProps={{ paper: { sx: mobileFullScreenDialogPaperSx } }}
+      open={open}
+      onClose={onClose}
+      busy={adopting}
+      fullWidth
+      maxWidth="sm"
+    >
       <DialogTitle>{t("findTransitAlternatives")}</DialogTitle>
       <DialogContent dividers sx={{ bgcolor: "background.default" }}>
         <Typography variant="body2" sx={{ mb: 2 }}>
@@ -214,7 +228,7 @@ export function TransitAlternativesDialog({
                 border: 1,
                 borderColor: "divider",
                 bgcolor: "background.paper",
-                borderRadius: 2,
+                borderRadius: RADIUS.card,
                 p: 2,
                 mb: 1.5,
                 "&:last-child": { mb: 0 },

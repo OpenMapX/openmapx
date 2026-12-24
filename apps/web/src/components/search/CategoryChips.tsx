@@ -28,6 +28,7 @@ import { useTranslations } from "next-intl";
 import { useCallback, useRef, useState } from "react";
 import { homeAndWork, openLabeledPlace } from "@/components/panels/saved/openLabeledPlace";
 import { useMap } from "@/integration-api/map/MapContext";
+import { transitionFor } from "@/integration-api/runtime/theme";
 import { useMeasuredMapObstruction } from "@/lib/mapObstructions";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
 import { useCategoryName, useSearchCategoryName } from "@/lib/useCategoryNames";
@@ -226,7 +227,8 @@ export function CategoryChips() {
     // Same height as the chips, and round like their ends.
     width: FLOATING_CHIP_HEIGHT,
     height: FLOATING_CHIP_HEIGHT,
-    borderRadius: "50%",
+    minWidth: FLOATING_CHIP_HEIGHT,
+    minHeight: FLOATING_CHIP_HEIGHT,
     bgcolor: "background.paper",
     border: "1px solid var(--omx-chip-border)",
     boxShadow: 1,
@@ -246,13 +248,14 @@ export function CategoryChips() {
 
   return (
     <Box
+      inert={zoomedOut}
       sx={{
         ...floatingToolbarSx,
         px: 0,
         py: 0,
         opacity: zoomedOut ? 0 : 1,
         pointerEvents: zoomedOut ? "none" : "auto",
-        transition: "opacity 0.2s ease",
+        transition: transitionFor("opacity"),
       }}
     >
       <Box
@@ -278,7 +281,7 @@ export function CategoryChips() {
             return (
               <Chip
                 key={`label:${key}`}
-                icon={<Icon sx={{ fontSize: 18 }} />}
+                icon={<Icon fontSize="small" />}
                 label={tSaved(key)}
                 onClick={() => openLabeledPlace(label, flyTo)}
                 variant="outlined"
@@ -300,6 +303,7 @@ export function CategoryChips() {
                   icon={chipIcon(integration?.frontend?.searchCategory?.iconPath)}
                   label={label}
                   onClick={() => handleSourceClick(source.id, label, isActive)}
+                  aria-pressed={isActive}
                   variant={isActive ? "filled" : "outlined"}
                   color={isActive ? "primary" : "default"}
                   sx={chipSx(isActive)}
@@ -315,6 +319,7 @@ export function CategoryChips() {
                 label={label}
                 icon={chipIcon(category.iconPath)}
                 onClick={() => handleCategoryClick(category.id, label, isActive)}
+                aria-pressed={isActive}
                 variant={isActive ? "filled" : "outlined"}
                 sx={chipSx(isActive)}
               />

@@ -17,7 +17,8 @@ import Typography from "@mui/material/Typography";
 import type { AdminProviderOrder } from "@openmapx/core/api-contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { useIntegrationAdmin } from "@/lib/admin/integrationAdmin";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
@@ -116,17 +117,8 @@ function withinLimit(
   return next;
 }
 
-/**
- * Keyboard focus is visible on every control here; the theme's ripple alone
- * is too faint against the card. A control stays focusable while a save is
- * open, because a browser drops focus from a control that becomes disabled.
- */
+// Keep a pending control focusable while the save runs.
 const controlSx: SxProps<Theme> = {
-  "&.Mui-focusVisible, &:focus-visible": {
-    outline: "2px solid",
-    outlineColor: "primary.main",
-    outlineOffset: 2,
-  },
   '&[aria-disabled="true"]': { color: "action.disabled", cursor: "default" },
 };
 
@@ -147,6 +139,7 @@ export function ProviderOrderEditor({
   const admin = useIntegrationAdmin();
   const owner = useAdminMutationOwner(admin.client, `${orchestratorId}:${domain}`);
   const showToast = useAdminToast();
+  const [failure, setFailure] = useState<string | null>(null);
   const orders = useQuery(admin.queries.providerOrder());
   const detail = useQuery(admin.queries.detail(orchestratorId));
   const controls = useRef(new Map<string, HTMLElement>());
@@ -165,7 +158,7 @@ export function ProviderOrderEditor({
         await admin.refresh();
         if (owner.active) showToast(change.announcement);
       } catch (err) {
-        if (owner.active) showToast(adminErrorText(err, t("providerOrderSaveFailed")), "error");
+        if (owner.active) setFailure(adminErrorText(err, t("providerOrderSaveFailed")));
         throw err;
       }
     },
@@ -235,9 +228,10 @@ export function ProviderOrderEditor({
     if (pending || locked) return;
     const providerOrder = withinLimit(change.providerOrder, order.stored, maxItems, selection);
     if (!providerOrder) {
-      showToast(t("providerOrderTooMany", { max: maxItems }), "error");
+      setFailure(t("providerOrderTooMany", { max: maxItems }));
       return;
     }
+    setFailure(null);
     focusAfterSave.current = change.focus;
     save.mutate({ ...change, providerOrder });
   };
@@ -289,6 +283,7 @@ export function ProviderOrderEditor({
       }}
     >
       <CardContent>
+        {failure && <Alert severity="error">{failure}</Alert>}
         <Stack sx={{ gap: 1.5 }}>
           <Stack direction="row" sx={{ alignItems: "center", gap: 1, flexWrap: "wrap" }}>
             <Typography
@@ -348,7 +343,7 @@ export function ProviderOrderEditor({
                     py: 0.75,
                     border: 1,
                     borderColor: "divider",
-                    borderRadius: 1,
+                    borderRadius: RADIUS.card,
                   }}
                 >
                   <Typography
@@ -456,7 +451,7 @@ export function ProviderOrderEditor({
                       border: 1,
                       borderColor: "divider",
                       borderStyle: "dashed",
-                      borderRadius: 1,
+                      borderRadius: RADIUS.card,
                     }}
                   >
                     <Typography

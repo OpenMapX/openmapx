@@ -36,6 +36,7 @@ import { PhotoAttribution } from "@/components/panels/place/PhotoAttribution";
 import { BrandLogo } from "@/components/search/BrandLogo";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { ResultItemName, ResultListItem, ResultRowSkeleton } from "@/components/ui/ResultListItem";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { routeFromOrTo } from "@/lib/locationActions";
 import { openingHoursTone } from "@/lib/openingHoursTone";
 import { useOpeningHoursText } from "@/lib/useOpeningHoursText";
@@ -193,7 +194,7 @@ export function PlaceResultRow({
           if (event.pointerType === "mouse") onHoverEnd?.();
         }}
         selected={isHovered}
-        hoverBg="rgba(0,0,0,0.06)"
+        hoverBg="var(--omx-hover-bg)"
         bottomPadding={showPhoto ? 0.25 : undefined}
       >
         {loading ? (
@@ -211,7 +212,7 @@ export function PlaceResultRow({
                   width: 72,
                   height: 72,
                   objectFit: "cover",
-                  borderRadius: 1,
+                  borderRadius: RADIUS.field,
                   float: "right",
                   ml: 1,
                   mb: 0.5,
@@ -354,10 +355,12 @@ export function PlaceResultRow({
         />
       </Box>
       {credits && (
-        <Box sx={{ px: 2, pb: 0.75, color: "text.secondary", fontSize: "0.65rem" }}>{credits}</Box>
+        <Box sx={{ px: 2, pb: 0.75, color: "text.secondary", typography: "caption" }}>
+          {credits}
+        </Box>
       )}
       {showPhoto && photo && (
-        <Box sx={{ px: 2, pb: 0.75, color: "text.secondary", fontSize: "0.65rem" }}>
+        <Box sx={{ px: 2, pb: 0.75, color: "text.secondary", typography: "caption" }}>
           <PhotoAttribution key={photo.url} photo={photo} color="currentColor" thumbnail />
         </Box>
       )}

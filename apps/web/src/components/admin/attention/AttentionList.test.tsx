@@ -54,7 +54,7 @@ it("uses the stored title for incomplete parameters and localizes known actions 
     }),
   ]);
   expect(screen.getByRole("button", { name: "API is unhealthy" })).toBeVisible();
-  expect(screen.getByRole("link", { name: "Open Services" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open services" })).toBeVisible();
   await userEvent.click(
     screen.getByRole("button", {
       name: /^Host status missing or stale.*openmapx services recover-due/,
@@ -88,8 +88,8 @@ it("translates backup titles in German and falls back for future codes", async (
 });
 
 it.each([
-  ["backup-stale", "/admin/system/backups", "Open Backups"],
-  ["platform-update-failed", "/admin/system/updates", "Open Updates"],
+  ["backup-stale", "/admin/system/backups", "Open backups"],
+  ["platform-update-failed", "/admin/system/updates", "Open updates"],
   ["extension-incompatible", "/admin/extensions", "Open extensions"],
   ["safe-mode", "/admin/integrations", "View safe mode details"],
 ])("localizes the action for %s", (code, href, label) => {

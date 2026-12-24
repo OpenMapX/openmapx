@@ -1,9 +1,8 @@
 "use client";
 
-import Box from "@mui/material/Box";
-import Typography from "@mui/material/Typography";
 import { useOverlayVisibilitySetter } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { LegendKey } from "@/integration-api/overlay/legendKit";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
 import { useWinterSportsStore } from "./store";
 
@@ -31,32 +30,8 @@ export function WinterSportsLegend() {
       loading={loading}
       setLayerVisible={setLayerVisible}
       toggleAriaLabel={t("toggleOverlay")}
-      paperSx={{ whiteSpace: "nowrap" }}
-      headerSx={{ mb: 1 }}
     >
-      <Box sx={{ display: "flex", flexDirection: "row", gap: 1.5 }}>
-        {DIFFICULTY_ITEMS.map((d) => (
-          <Box
-            key={d.key}
-            sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 0.5 }}
-          >
-            <Box
-              sx={{
-                width: 16,
-                height: 16,
-                borderRadius: "50%",
-                bgcolor: d.color,
-                border: d.key === "freeride" ? "1px solid var(--omx-border)" : "none",
-              }}
-            />
-            <Typography
-              sx={{ fontSize: 10, textAlign: "center", lineHeight: 1.25, whiteSpace: "pre-line" }}
-            >
-              {t(d.key)}
-            </Typography>
-          </Box>
-        ))}
-      </Box>
+      <LegendKey items={DIFFICULTY_ITEMS.map(({ key, color }) => ({ label: t(key), color }))} />
     </OverlayLegend>
   );
 }

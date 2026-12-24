@@ -31,6 +31,7 @@ export function legToMergedDeparture(leg: TripLeg, provider?: string): MergedDep
       longName: leg.route?.longName ?? "",
       mode: leg.mode,
       color: leg.route?.color,
+      textColor: leg.route?.textColor,
     },
     // The vehicle's destination sign, not where this traveler gets off.
     headsign: leg.headsign ?? leg.to.name,

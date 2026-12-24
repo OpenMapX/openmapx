@@ -34,6 +34,12 @@ installed integrations import only `@openmapx/integration-sdk` and `@openmapx/we
 - For statically declared upstreams, update manifest source/privacy metadata and
   source-ID-keyed localized disclosures together. Credit the sources that supplied the result.
 
+## UI changes
+
+Read [Build consistent UI](docs/docs/developer/ui-guide.md) before changing a screen, legend or
+map popup. Use its shared parts and theme values. `pnpm lint` rejects typed text sizes, corner
+radii and colours in component styles.
+
 ## API changes
 
 Read the [API surface contract](docs/docs/developer/api-surface.md) before changing

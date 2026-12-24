@@ -30,7 +30,6 @@ import { useMemo, useState } from "react";
 import { BrandLogo } from "@/components/search/BrandLogo";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
-import { BRAND } from "@/integration-api/runtime/theme";
 import { useDetailChrome } from "../DetailShell";
 import { useSearchBarClearance } from "../searchBarClearance";
 import { useFloatingMobileSheetHandle } from "../sheet/mobileSheetShared";
@@ -358,9 +357,8 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
     noWrap: detent === "peek",
   };
   const titleSx = {
-    fontSize: 22,
+    typography: "h6",
     fontWeight: 500,
-    lineHeight: 1.3,
     mb: 0.5,
     pr: onClose && !showHeaderWeather ? 4 : 0,
   };
@@ -422,15 +420,13 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
               top: searchBarClearance ?? 8,
               right: 8,
               bgcolor: "background.paper",
-              borderRadius: "50%",
               boxShadow: 2,
-              p: 0.75,
               // `action.hover` is translucent and would let the photo hero
               // behind show through. Use the opaque theme-aware chip hover.
               "&:hover": { bgcolor: "var(--omx-chip-hover)" },
             }}
           >
-            <CloseIcon sx={{ fontSize: 24, color: "text.primary" }} />
+            <CloseIcon sx={{ color: "text.primary" }} />
           </IconButton>
         )}
 
@@ -489,7 +485,7 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>
                   {formatDecimal(headerReviewStats.rating, 1, locale)}
                 </Typography>
-                <StarIcon sx={{ fontSize: 16, color: "#FBBC04" }} />
+                <StarIcon fontSize="inline" sx={{ color: "warning.main" }} />
                 <Typography variant="body2" sx={{ color: "text.secondary" }}>
                   ({headerReviewStats.count.toLocaleString(locale)})
                 </Typography>
@@ -557,30 +553,7 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
           bgcolor: "background.paper",
           ...theme.applyStyles("dark", { bgcolor: "background.default" }),
           zIndex: 1,
-          minHeight: 48,
           "& .MuiTabs-list": { justifyContent: "space-evenly" },
-          "& .MuiTab-root": {
-            textTransform: "none",
-            fontSize: 14,
-            fontWeight: 500,
-            minHeight: 48,
-            minWidth: "auto",
-            color: "text.secondary",
-          },
-          "& .Mui-selected": { color: `${BRAND} !important` },
-          "& .MuiTabs-indicator": {
-            height: 3,
-            display: "flex",
-            justifyContent: "center",
-            backgroundColor: "transparent",
-            "&::after": {
-              content: '""',
-              display: "block",
-              width: "calc(100% - 32px)",
-              backgroundColor: BRAND,
-              borderRadius: "2px 2px 0 0",
-            },
-          },
           borderBottom: "1px solid var(--omx-border-light)",
         })}
       >

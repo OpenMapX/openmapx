@@ -1,4 +1,5 @@
-import { escapeHtml } from "@openmapx/core";
+import { buildPopup } from "@/integration-api/map/popup";
+import type { DateTimeFormatters } from "@/integration-api/runtime/useDateTimeFormat";
 import type { EffisProperties, NifcProperties, NoaaSmokeProperties } from "./types.js";
 
 const ACRES_TO_HECTARES = 0.40468564224;
@@ -49,7 +50,7 @@ export interface WildfirePopupField {
 
 export interface WildfirePopupModel {
   title:
-    | { kind: "escaped"; value: string }
+    | { kind: "text"; value: string }
     | { kind: "message"; key: "satelliteDerivedBurnedArea" | "observedSmoke" };
   fields: WildfirePopupField[];
   caveatKeys: Array<"effisBurnedAreaCaveat" | "noaaObservedSmokeCaveat" | "noaaSmokeDensityCaveat">;
@@ -59,9 +60,9 @@ export type WildfirePopupTranslate = (key: string, values?: { value?: string }) 
 
 function renderPopupValue(value: WildfirePopupValue, translate: WildfirePopupTranslate): string {
   if (typeof value === "string") return value;
-  if (value.kind === "density") return escapeHtml(translate(value.value));
+  if (value.kind === "density") return translate(value.value);
   return value.values
-    .map(({ formatted, unitKey }) => escapeHtml(translate(unitKey, { value: formatted })))
+    .map(({ formatted, unitKey }) => translate(unitKey, { value: formatted }))
     .join(" / ");
 }
 
@@ -70,36 +71,29 @@ export function renderWildfirePopupModel(
   model: WildfirePopupModel,
   translate: WildfirePopupTranslate,
 ): string {
-  const title =
-    model.title.kind === "escaped" ? model.title.value : escapeHtml(translate(model.title.key));
-  const fields = model.fields
-    .map(
-      ({ key, value }) =>
-        `<div style="display:grid;grid-template-columns:auto 1fr;gap:8px;font-size:12px"><span style="color:#666">${escapeHtml(translate(key))}</span><span>${renderPopupValue(value, translate)}</span></div>`,
-    )
-    .join("");
-  const caveats = model.caveatKeys
-    .map(
-      (key) =>
-        `<p style="margin:8px 0 0;font-size:11px;line-height:1.35;color:#666">${escapeHtml(translate(key))}</p>`,
-    )
-    .join("");
-  return `<div style="font-family:'Plus Jakarta Sans',Arial,sans-serif;min-width:220px;max-width:300px;padding-right:18px"><div style="font-weight:700;margin-bottom:6px">${title}</div><div style="display:grid;gap:4px">${fields}</div>${caveats}</div>`;
+  const title = model.title.kind === "text" ? model.title.value : translate(model.title.key);
+  return buildPopup({
+    title,
+    rows: model.fields.map(({ key, value }) => ({
+      label: translate(key),
+      value: renderPopupValue(value, translate),
+    })),
+    notes: model.caveatKeys.map((key) => translate(key)),
+  });
 }
 
 export function acresToHectares(acres: number): number {
   return acres * ACRES_TO_HECTARES;
 }
 
-export function formatWildfireDate(value: string | undefined, locale: string): string | null {
+export function formatWildfireDate(
+  value: string | undefined,
+  dateTime: DateTimeFormatters["dateTime"],
+): string | null {
   if (!value) return null;
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return null;
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "UTC",
-  }).format(date);
+  return dateTime(date, { timeZone: "UTC" }) || null;
 }
 
 function formatAreaNumber(value: number | undefined, locale: string): string | null {
@@ -107,17 +101,17 @@ function formatAreaNumber(value: number | undefined, locale: string): string | n
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value);
 }
 
-function escapedField(key: string, value: string | undefined): WildfirePopupField | null {
+function textField(key: string, value: string | undefined): WildfirePopupField | null {
   if (!value) return null;
-  return { key, value: escapeHtml(value) };
+  return { key, value };
 }
 
 function dateField(
   key: string,
   value: string | undefined,
-  locale: string,
+  dateTime: DateTimeFormatters["dateTime"],
 ): WildfirePopupField | null {
-  const formatted = formatWildfireDate(value, locale);
+  const formatted = formatWildfireDate(value, dateTime);
   return formatted ? { key, value: formatted } : null;
 }
 
@@ -130,6 +124,7 @@ function compactFields(fields: Array<WildfirePopupField | null | undefined>): Wi
 export function buildNifcPopupModel(
   properties: NifcProperties,
   locale: string,
+  dateTime: DateTimeFormatters["dateTime"],
 ): WildfirePopupModel {
   const areaAcres = formatAreaNumber(properties.areaAcres, locale);
   const areaHectares =
@@ -157,15 +152,15 @@ export function buildNifcPopupModel(
       : null;
 
   return {
-    title: { kind: "escaped", value: escapeHtml(properties.name) },
+    title: { kind: "text", value: properties.name },
     fields: compactFields([
       reportedArea ? { key: "reportedArea", value: reportedArea } : null,
       containment ? { key: "containment", value: containment } : null,
-      dateField("observed", properties.observedAt, locale),
-      dateField("updated", properties.updatedAt, locale),
-      dateField("discovered", properties.discoveredAt, locale),
-      escapedField("region", properties.region),
-      escapedField("cause", properties.cause),
+      dateField("observed", properties.observedAt, dateTime),
+      dateField("updated", properties.updatedAt, dateTime),
+      dateField("discovered", properties.discoveredAt, dateTime),
+      textField("region", properties.region),
+      textField("cause", properties.cause),
     ]),
     caveatKeys: [],
   };
@@ -174,6 +169,7 @@ export function buildNifcPopupModel(
 export function buildEffisPopupModel(
   properties: EffisProperties,
   locale: string,
+  dateTime: DateTimeFormatters["dateTime"],
 ): WildfirePopupModel {
   const area = formatAreaNumber(properties.areaHectares, locale);
 
@@ -189,12 +185,12 @@ export function buildEffisPopupModel(
             },
           }
         : null,
-      dateField("detected", properties.detectedAt, locale),
-      dateField("updated", properties.updatedAt, locale),
-      escapedField("region", properties.region),
-      escapedField("locality", properties.locality),
-      escapedField("country", properties.countryCode),
-      escapedField("sourceClass", properties.sourceClass),
+      dateField("detected", properties.detectedAt, dateTime),
+      dateField("updated", properties.updatedAt, dateTime),
+      textField("region", properties.region),
+      textField("locality", properties.locality),
+      textField("country", properties.countryCode),
+      textField("sourceClass", properties.sourceClass),
     ]),
     caveatKeys: ["effisBurnedAreaCaveat"],
   };
@@ -202,15 +198,15 @@ export function buildEffisPopupModel(
 
 export function buildNoaaSmokePopupModel(
   properties: NoaaSmokeProperties,
-  locale: string,
+  dateTime: DateTimeFormatters["dateTime"],
 ): WildfirePopupModel {
   return {
     title: { kind: "message", key: "observedSmoke" },
     fields: compactFields([
       { key: "density", value: { kind: "density", value: properties.density } },
-      escapedField("satellite", properties.satellite),
-      dateField("started", properties.startedAt, locale),
-      dateField("ended", properties.endedAt, locale),
+      textField("satellite", properties.satellite),
+      dateField("started", properties.startedAt, dateTime),
+      dateField("ended", properties.endedAt, dateTime),
     ]),
     caveatKeys: ["noaaObservedSmokeCaveat", "noaaSmokeDensityCaveat"],
   };

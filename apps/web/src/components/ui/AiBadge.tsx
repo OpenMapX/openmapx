@@ -8,7 +8,7 @@ import { BRAND } from "@/integration-api/runtime/theme";
 export function AiBadge({ label = "AI" }: { label?: string }) {
   return (
     <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, color: BRAND }}>
-      <AutoAwesomeIcon sx={{ fontSize: 16 }} />
+      <AutoAwesomeIcon fontSize="inline" />
       <Typography variant="caption" sx={{ fontWeight: 600 }}>
         {label}
       </Typography>

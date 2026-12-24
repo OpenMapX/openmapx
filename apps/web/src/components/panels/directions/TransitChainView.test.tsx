@@ -167,7 +167,7 @@ describe("backward partial transit chains", () => {
         waypointLabels={labels}
       />,
     );
-    expect(screen.getByText(/09:30 – 10:30/)).toBeInTheDocument();
+    expect(screen.getByText(/09:30 AM – 10:30 AM/)).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("directions.scheduleLateArrival");
   });
 });

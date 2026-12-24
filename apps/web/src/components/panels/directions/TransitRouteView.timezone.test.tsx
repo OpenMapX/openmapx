@@ -75,16 +75,6 @@ vi.mock("@/lib/fareUtils", () => ({
   formatFare: () => "",
 }));
 
-vi.mock("@/integration-api/runtime/theme", () => ({
-  BRAND: "#0f9d58",
-  BRAND_HEX: "#0f9d58",
-}));
-
-vi.mock("@/lib/transitOccupancy", () => ({
-  OCCUPANCY_COLOR: { low: "#0f9d58", medium: "#fbbc04", high: "#f57c00", overcrowded: "#d93025" },
-  OCCUPANCY_KEY: { low: "low", medium: "medium", high: "high", overcrowded: "overcrowded" },
-}));
-
 const itinerary = {
   ...SAMPLE_TRANSIT_ITINERARY,
   startTime: "2026-07-15T00:00:00Z",

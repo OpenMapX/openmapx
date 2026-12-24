@@ -1,8 +1,9 @@
 "use client";
-import Snackbar from "@mui/material/Snackbar";
+
 import { useLayerStore, useMapStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
+import { BottomNotice } from "@/components/ui/BottomNotice";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { MAPTILER_ATTRIBUTION } from "@/lib/baseMapAttributions";
 import { layerAvailable } from "@/lib/layerAvailable";
@@ -55,7 +56,8 @@ export function SatelliteBaseLayer() {
   return (
     <>
       {layer}
-      <Snackbar
+      <BottomNotice
+        persistent={!notice}
         open={Boolean(message)}
         message={message ? t(message) : undefined}
         autoHideDuration={notice ? 4500 : null}

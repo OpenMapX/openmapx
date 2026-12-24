@@ -3,7 +3,6 @@
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
-import Chip from "@mui/material/Chip";
 import Divider from "@mui/material/Divider";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import Paper from "@mui/material/Paper";
@@ -12,6 +11,7 @@ import type { CategoryFacet } from "@openmapx/core";
 import { useCategoryFacetStore } from "@openmapx/core";
 import { capitalizeWords } from "@openmapx/mobility-core/capitalize-words";
 import { useTranslations } from "next-intl";
+import { FilterChip } from "@/components/ui/FilterChip";
 import Popover from "@/components/ui/Popover";
 import { BRAND } from "@/integration-api/runtime/theme";
 
@@ -144,19 +144,12 @@ export function CategoryFiltersPanel({
                 {displayedCuisines.map((value) => {
                   const selected = selectedCuisines.includes(value);
                   return (
-                    <Chip
+                    <FilterChip
                       key={value}
                       label={prettifyCuisine(value)}
                       size="small"
                       onClick={() => toggleCuisine(value)}
-                      variant={selected ? "filled" : "outlined"}
-                      sx={{
-                        fontSize: 12,
-                        bgcolor: selected ? BRAND : "transparent",
-                        color: selected ? "#fff" : "text.primary",
-                        borderColor: selected ? BRAND : "var(--omx-border)",
-                        "&&:hover": { bgcolor: selected ? "var(--omx-brand-hover)" : "grey.200" },
-                      }}
+                      selected={selected}
                     />
                   );
                 })}
@@ -176,21 +169,12 @@ export function CategoryFiltersPanel({
                 {displayedBrands.map(({ qid, name, count }) => {
                   const selected = selectedBrands.includes(qid);
                   return (
-                    <Chip
+                    <FilterChip
                       key={qid}
                       label={count > 0 ? `${name} · ${count}` : name}
                       size="small"
                       onClick={() => toggleBrand(qid)}
-                      variant={selected ? "filled" : "outlined"}
-                      sx={{
-                        fontSize: 12,
-                        bgcolor: selected ? BRAND : "transparent",
-                        color: selected ? "#fff" : "text.primary",
-                        borderColor: selected ? BRAND : "var(--omx-border)",
-                        "&&:hover": {
-                          bgcolor: selected ? "var(--omx-brand-hover)" : "var(--omx-chip-hover)",
-                        },
-                      }}
+                      selected={selected}
                     />
                   );
                 })}
@@ -205,16 +189,11 @@ export function CategoryFiltersPanel({
             variant="text"
             size="small"
             onClick={() => clearFacets(facets.map((f) => f.id))}
-            sx={{ textTransform: "none", color: "text.secondary" }}
+            sx={{ color: "text.secondary" }}
           >
             {tc("clear")}
           </Button>
-          <Button
-            variant="text"
-            size="small"
-            onClick={onClose}
-            sx={{ textTransform: "none", color: BRAND, fontWeight: 600 }}
-          >
+          <Button variant="text" size="small" onClick={onClose}>
             {tc("done")}
           </Button>
         </Box>

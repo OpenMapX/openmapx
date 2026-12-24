@@ -24,7 +24,7 @@ export function NlpSearchCard({ intent, providerLabel, onActivate }: NlpSearchCa
         alignItems: "flex-start",
         gap: 1,
         borderLeft: `3px solid ${BRAND}`,
-        bgcolor: "rgba(0,128,128,0.06)",
+        bgcolor: "info.soft",
       }}
     >
       <Box sx={{ flex: 1 }}>

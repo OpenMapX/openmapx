@@ -204,10 +204,10 @@ describe("accessible names", () => {
     const directOnly = screen.getByRole("checkbox", { name: en.directions.directOnly });
     directOnly.focus();
     await user.keyboard(" ");
-    expect(directOnly).toHaveAttribute("aria-checked", "true");
+    expect(directOnly).toBeChecked();
     // The nearest-airport lookup fails here; the empty airport fields must not take focus.
     await waitFor(() =>
-      expect(screen.getAllByRole("textbox", { name: /^(From|To)$/ })).toHaveLength(2),
+      expect(screen.getAllByRole("combobox", { name: /^(From|To)$/ })).toHaveLength(2),
     );
     expect(directOnly).toHaveFocus();
     expect(within(document.body).queryAllByRole("button", { name: "" })).toHaveLength(0);

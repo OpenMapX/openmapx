@@ -7,7 +7,7 @@ export function TransitCredentialsSection({ proposalId = "<id>" }: { proposalId?
   const t = useTranslations("adminServices");
   return (
     <Paper id="feed-credentials" variant="outlined" sx={{ p: 2, overflowWrap: "anywhere" }}>
-      <Typography variant="h6" gutterBottom>
+      <Typography component="h2" variant="subtitle1" gutterBottom>
         {t("transitFeedCredentials")}
       </Typography>
       <Typography variant="body2">

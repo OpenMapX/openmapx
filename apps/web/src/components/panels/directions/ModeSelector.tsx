@@ -13,20 +13,20 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type { TravelMode } from "@openmapx/core";
 import type { ReactNode } from "react";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, ICON_SIZE, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 
 const MODES: { mode: TravelMode; icon: ReactNode; labelKey: string; disabled?: boolean }[] = [
-  { mode: "driving", icon: <DirectionsCarIcon sx={{ fontSize: 22 }} />, labelKey: "driving" },
+  { mode: "driving", icon: <DirectionsCarIcon />, labelKey: "driving" },
   {
     mode: "transit",
-    icon: <DirectionsBusIcon sx={{ fontSize: 22 }} />,
+    icon: <DirectionsBusIcon />,
     labelKey: "transit",
   },
-  { mode: "walking", icon: <DirectionsWalkIcon sx={{ fontSize: 22 }} />, labelKey: "walking" },
-  { mode: "cycling", icon: <DirectionsBikeIcon sx={{ fontSize: 22 }} />, labelKey: "cycling" },
-  { mode: "motorcycle", icon: <TwoWheelerIcon sx={{ fontSize: 22 }} />, labelKey: "motorcycle" },
-  { mode: "ride", icon: <LocalTaxiIcon sx={{ fontSize: 22 }} />, labelKey: "ride" },
-  { mode: "flying", icon: <FlightIcon sx={{ fontSize: 22 }} />, labelKey: "flights" },
+  { mode: "walking", icon: <DirectionsWalkIcon />, labelKey: "walking" },
+  { mode: "cycling", icon: <DirectionsBikeIcon />, labelKey: "cycling" },
+  { mode: "motorcycle", icon: <TwoWheelerIcon />, labelKey: "motorcycle" },
+  { mode: "ride", icon: <LocalTaxiIcon />, labelKey: "ride" },
+  { mode: "flying", icon: <FlightIcon />, labelKey: "flights" },
 ];
 
 function ModeButton({
@@ -63,7 +63,7 @@ function ModeButton({
           py: 0.5,
           cursor: disabled ? "default" : "pointer",
           opacity: disabled ? 0.35 : 1,
-          borderRadius: 1,
+          borderRadius: RADIUS.field,
           "&:hover": {},
           // Seven modes fit a 320px viewport at this touch-target floor.
           minWidth: 44,
@@ -97,7 +97,7 @@ function ModeButton({
           sx={{
             px: 1,
             height: 32,
-            borderRadius: 99,
+            borderRadius: RADIUS.full,
             bgcolor: active ? "var(--omx-brand-light)" : "background.paper",
             // `action.hover` is translucent — using it as the full bgcolor
             // would let the panel background show through and make the pill
@@ -106,11 +106,11 @@ function ModeButton({
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            transition: "background-color 0.15s",
+            transition: transitionFor("background-color"),
             "& svg": {
-              fontSize: 22,
+              fontSize: ICON_SIZE.header,
               color: "text.primary",
-              transition: "color 0.15s",
+              transition: transitionFor("color"),
             },
           }}
         >
@@ -125,7 +125,6 @@ function ModeButton({
             <Typography
               variant="caption"
               sx={{
-                fontSize: 11,
                 lineHeight: 1,
                 color: active ? BRAND : "text.secondary",
                 fontWeight: 600,

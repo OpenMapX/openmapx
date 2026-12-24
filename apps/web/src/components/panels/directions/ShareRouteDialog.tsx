@@ -56,7 +56,6 @@ export function ShareRouteDialog({ onClose }: { onClose: () => void }) {
               variant="contained"
               onClick={handleCreate}
               disabled={createShare.isPending}
-              sx={{ textTransform: "none" }}
             >
               {t("createLink")}
             </Button>
@@ -69,9 +68,7 @@ export function ShareRouteDialog({ onClose }: { onClose: () => void }) {
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} sx={{ textTransform: "none" }}>
-          {tCommon("close")}
-        </Button>
+        <Button onClick={onClose}>{tCommon("close")}</Button>
       </DialogActions>
     </Dialog>
   );

@@ -1,10 +1,5 @@
 "use client";
 
-import Button from "@mui/material/Button";
-import DialogActions from "@mui/material/DialogActions";
-import DialogContent from "@mui/material/DialogContent";
-import DialogContentText from "@mui/material/DialogContentText";
-import DialogTitle from "@mui/material/DialogTitle";
 import { authClient } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import {
@@ -15,10 +10,11 @@ import {
   useRef,
   useState,
 } from "react";
-import Dialog from "@/components/ui/Dialog";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { AdminDraftContext, AdminDraftExitContext } from "@/lib/admin/adminDraftContext";
 import { type AdminDraftDiscardReason, AdminDraftStore } from "@/lib/admin/adminDraftStore";
+import { AdminThemeProvider } from "./shared/AdminThemeProvider";
 import { useBeforeUnloadGuard } from "./useBeforeUnloadGuard";
 
 export function AdminDraftProvider({ children }: PropsWithChildren) {
@@ -51,27 +47,25 @@ export function AdminDraftProvider({ children }: PropsWithChildren) {
     <AdminDraftContext.Provider value={store}>
       <AdminDraftExitContext.Provider value={requestExit}>
         {children}
-        <Dialog
-          open={reason !== null}
-          onClose={() => choose(false)}
-          aria-labelledby="admin-draft-exit-title"
-        >
-          <DialogTitle id="admin-draft-exit-title">{t("title")}</DialogTitle>
-          <DialogContent>
-            <DialogContentText>
-              {reason} {t("ordinary")}{" "}
-              {pending.current?.reason === "reauthentication" && t("reauthentication")}
-            </DialogContentText>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => choose(false)} autoFocus>
-              {t("stay")}
-            </Button>
-            <Button color="warning" onClick={() => choose(true)}>
-              {t("discard")}
-            </Button>
-          </DialogActions>
-        </Dialog>
+        {reason !== null && (
+          <AdminThemeProvider>
+            <ConfirmDialog
+              open
+              title={t("title")}
+              message={
+                <>
+                  {reason} {t("ordinary")}{" "}
+                  {pending.current?.reason === "reauthentication" && t("reauthentication")}
+                </>
+              }
+              cancelLabel={t("stay")}
+              confirmLabel={t("discard")}
+              confirmColor="warning"
+              onCancel={() => choose(false)}
+              onConfirm={() => choose(true)}
+            />
+          </AdminThemeProvider>
+        )}
       </AdminDraftExitContext.Provider>
     </AdminDraftContext.Provider>
   );

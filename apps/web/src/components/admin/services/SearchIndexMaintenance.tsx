@@ -13,10 +13,10 @@ import type { SearchIndexStatus } from "@openmapx/core/api-contracts";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { adminJobHref } from "@/lib/admin/adminJobNavigation";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
-import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { useIndexBuild, useIndexStatus } from "./useIndexMaintenance";
 
 export type { SearchIndexStatus };
@@ -51,7 +51,7 @@ function SearchIndexMaintenanceView({ apiUrl }: { apiUrl: string }) {
   const { client, statusQuery } = useIndexStatus(key, sdk.getApiDataManagerSearchIndexStatus);
   const status = statusQuery.data;
   const effectiveRegion = resolveSearchIndexRegion(region, status);
-  const { operation, lastAcceptedJobId, confirmOpen, setConfirmOpen } = useIndexBuild(
+  const { operation, lastAcceptedJobId, confirmOpen, setConfirmOpen, error } = useIndexBuild(
     client,
     key,
     { kind: "search-index-build", region: effectiveRegion, input: region },
@@ -67,7 +67,7 @@ function SearchIndexMaintenanceView({ apiUrl }: { apiUrl: string }) {
       <Stack direction="row" sx={{ gap: 1, alignItems: "center", flexWrap: "wrap" }}>
         <Box sx={{ flex: "1 1 32rem", minWidth: 0 }}>
           <Stack direction="row" sx={{ gap: 1, alignItems: "baseline", flexWrap: "wrap", mb: 0.5 }}>
-            <Typography component="h2" variant="h6">
+            <Typography component="h2" variant="subtitle1">
               {t("title")}
             </Typography>
             {status && (
@@ -194,6 +194,7 @@ function SearchIndexMaintenanceView({ apiUrl }: { apiUrl: string }) {
 
       <ConfirmDialog
         open={confirmOpen}
+        error={error}
         title={t("confirmTitle")}
         message={t("confirmMessage", { region: effectiveRegion })}
         confirmLabel={t("startBuild")}

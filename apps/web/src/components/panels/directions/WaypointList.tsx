@@ -163,7 +163,7 @@ export function WaypointList({
         {/* Swap / reverse button */}
         <Box sx={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
           <IconButton size="small" onClick={onReverse} aria-label={t("swap")}>
-            <SwapVertIcon sx={{ fontSize: 22 }} />
+            <SwapVertIcon />
           </IconButton>
         </Box>
       </Box>
@@ -181,7 +181,7 @@ export function WaypointList({
         >
           {/* Lined up with the waypoint markers and the text inside the fields. */}
           <Box sx={{ width: 24, display: "flex", justifyContent: "center", flexShrink: 0 }}>
-            <AddCircleOutlineIcon sx={{ fontSize: 20 }} />
+            <AddCircleOutlineIcon fontSize="small" />
           </Box>
           <Typography variant="body2" sx={{ pl: 1.5 }}>
             {t("addStop")}

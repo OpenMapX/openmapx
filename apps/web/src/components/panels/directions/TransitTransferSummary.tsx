@@ -7,6 +7,7 @@ import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import { RouteBadge } from "@/components/panels/transit/RouteBadge";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useTransferInfo } from "@/lib/navigation/useTransferInfo";
 
 /**
@@ -46,13 +47,16 @@ export function TransitTransferSummary({
         my: 0.5,
         px: 1,
         py: 0.75,
-        borderRadius: 2,
+        borderRadius: RADIUS.card,
         bgcolor: "action.hover",
         display: "flex",
         gap: 1,
       }}
     >
-      <TransferWithinAStationIcon sx={{ fontSize: 18, color: "text.secondary", flexShrink: 0 }} />
+      <TransferWithinAStationIcon
+        fontSize="small"
+        sx={{ color: "text.secondary", flexShrink: 0 }}
+      />
       <Box sx={{ minWidth: 0, flex: 1 }}>
         <Typography variant="caption" sx={{ fontWeight: 600, display: "block" }}>
           {t("changeAt", { stop: fromLeg.to.name })}

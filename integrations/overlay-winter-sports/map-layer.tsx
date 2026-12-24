@@ -1,15 +1,17 @@
 "use client";
 
-import { escapeHtml, useDebouncedCallback, useOverlayExclusion } from "@openmapx/core";
+import { useDebouncedCallback, useOverlayExclusion } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import {
   readCapturedContributors,
   withFeatureContributors,
 } from "@openmapx/mobility-core/contributors";
 import * as maplibregl from "maplibre-gl";
+import { useTranslations } from "next-intl";
 import { useCallback, useRef, useState } from "react";
 import { addLayerInSlot, removeSlottedLayers } from "@/integration-api/map/layerStack";
 import { useMap } from "@/integration-api/map/MapContext";
+import { buildPopup } from "@/integration-api/map/popup";
 import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
@@ -59,84 +61,64 @@ const PISTE_DIFFICULTY_COLORS: Record<string, string> = {
   extreme: "#B71C1C",
 };
 
-const AERIALWAY_LABELS: Record<string, string> = {
-  cable_car: "Cable Car",
-  gondola: "Gondola",
-  chair_lift: "Chairlift",
-  mixed_lift: "Mixed Lift",
-  drag_lift: "Drag Lift",
-  "t-bar": "T-Bar",
-  "j-bar": "J-Bar",
-  platter: "Platter Lift",
-  rope_tow: "Rope Tow",
-  magic_carpet: "Magic Carpet",
-};
+type WinterSportsTranslator = ReturnType<typeof useTranslations<"winterSports">>;
 
-const PISTE_TYPE_LABELS: Record<string, string> = {
-  downhill: "Downhill",
-  nordic: "Cross-Country",
-  skitour: "Ski Touring",
-  sled: "Sledding",
-  hike: "Winter Hiking",
-  sleigh: "Sleigh",
-  ice_skate: "Ice Skating",
-  snow_park: "Snow Park",
-  playground: "Ski Playground",
-  ski_jump: "Ski Jump",
-  fatbike: "Fatbike",
-  connection: "Connection",
-};
-
-export function pistePopupHtml(props: Record<string, string | number | boolean>): string {
-  const name = escapeHtml(String(props.name || "Unnamed piste"));
-  const difficulty = escapeHtml(String(props.difficulty || ""));
-  const type = String(props.pisteType || "");
-  const ref = escapeHtml(String(props.ref || ""));
-  const grooming = escapeHtml(String(props.grooming || ""));
-  const lit = props.lit === true || props.lit === "true";
-  const snowmaking = props.snowmaking === true || props.snowmaking === "true";
-
-  const diffColor = PISTE_DIFFICULTY_COLORS[difficulty] || "#888";
-  const diffLabel = difficulty.charAt(0).toUpperCase() + difficulty.slice(1);
-  const typeLabel = escapeHtml(PISTE_TYPE_LABELS[type] || type);
-
-  let details = "";
-  if (ref) details += `Ref: #${ref}`;
-  if (grooming) details += `${details ? " · " : ""}Grooming: ${grooming}`;
-  if (lit) details += `${details ? " · " : ""}Lit: Yes`;
-  if (snowmaking) details += `${details ? " · " : ""}Snowmaking: Yes`;
-
-  return `<div style="font-family:'Plus Jakarta Sans',Arial,sans-serif;min-width:200px;padding-right:18px">
-    <div style="font-size:14px;font-weight:600;margin-bottom:6px">${name}</div>
-    <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
-      ${difficulty ? `<span style="background:${diffColor};color:${difficulty === "advanced" ? "#fff" : difficulty === "freeride" ? "#333" : "#fff"};font-size:11px;padding:2px 8px;border-radius:10px">${diffLabel}</span>` : ""}
-      ${typeLabel ? `<span style="font-size:12px;color:#666">${typeLabel}</span>` : ""}
-    </div>
-    ${details ? `<div style="font-size:12px;color:#555;margin-top:4px">${details}</div>` : ""}
-  </div>`;
+/** The words for an OpenStreetMap value, or the value itself where the app has none. */
+function osmLabel(
+  t: WinterSportsTranslator,
+  group: "pisteType" | "aerialway" | "grooming",
+  value: string,
+): string {
+  const key = `${group}.${value}`;
+  return value && t.has(key) ? t(key) : value;
 }
 
-export function liftPopupHtml(props: Record<string, string | number | boolean>): string {
-  const name = escapeHtml(String(props.name || "Unnamed lift"));
-  const aerialway = String(props.aerialway || "");
-  const typeLabel = escapeHtml(AERIALWAY_LABELS[aerialway] || aerialway);
-  const occupancy = props.occupancy ? Number(props.occupancy) : null;
-  const capacity = props.capacity ? Number(props.capacity) : null;
-  const duration = props.duration ? Number(props.duration) : null;
+export function pistePopupHtml(
+  props: Record<string, string | number | boolean>,
+  t: WinterSportsTranslator,
+): string {
+  const name = String(props.name || t("unnamedPiste"));
+  const difficulty = String(props.difficulty || "");
+  const difficultyColor = PISTE_DIFFICULTY_COLORS[difficulty];
+  const difficultyLabel = difficultyColor ? t(difficulty) : difficulty;
+  const typeLabel = osmLabel(t, "pisteType", String(props.pisteType || ""));
 
-  const details: string[] = [];
-  if (capacity) details.push(`Capacity: ${capacity.toLocaleString()} p/h`);
-  if (duration) details.push(`Duration: ${duration} min`);
-  if (occupancy) details.push(`Occupancy: ${occupancy} per cabin`);
+  const details = [
+    props.ref && t("ref", { ref: String(props.ref) }),
+    osmLabel(t, "grooming", String(props.grooming || "")),
+    (props.lit === true || props.lit === "true") && t("lit"),
+    (props.snowmaking === true || props.snowmaking === "true") && t("snowmaking"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
-  return `<div style="font-family:'Plus Jakarta Sans',Arial,sans-serif;min-width:200px;padding-right:18px">
-    <div style="font-size:14px;font-weight:600;margin-bottom:4px">${name}</div>
-    <div style="font-size:12px;color:#666;margin-bottom:4px">${typeLabel}</div>
-    ${details.length ? `<div style="font-size:12px;color:#555">${details.join(" · ")}</div>` : ""}
-  </div>`;
+  return buildPopup({
+    title: name,
+    subtitle: typeLabel,
+    tags: [{ text: difficultyLabel, color: difficultyColor }],
+    facts: [details],
+  });
+}
+
+export function liftPopupHtml(
+  props: Record<string, string | number | boolean>,
+  t: WinterSportsTranslator,
+): string {
+  const name = String(props.name || t("unnamedLift"));
+  const typeLabel = osmLabel(t, "aerialway", String(props.aerialway || ""));
+  const details = [
+    props.capacity && t("capacity", { count: Number(props.capacity) }),
+    props.duration && t("duration", { minutes: Number(props.duration) }),
+    props.occupancy && t("occupancy", { count: Number(props.occupancy) }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return buildPopup({ title: name, subtitle: typeLabel, facts: [details] });
 }
 
 export function WinterSportsLayer() {
+  const t = useTranslations("winterSports");
   const mapContext = useMap();
   const { mapRef, mapReady, styleVersion } = mapContext;
   useSlottedLayersCleanup(mapRef, () => ({ layerIds: OWNED_LAYERS, sourceIds: OWNED_SOURCES }));
@@ -476,7 +458,7 @@ export function WinterSportsLayer() {
       selectFeature(String(props.id ?? ""));
 
       const kind = String(props.featureKind ?? "");
-      const html = kind === "lift" ? liftPopupHtml(props) : pistePopupHtml(props);
+      const html = kind === "lift" ? liftPopupHtml(props, t) : pistePopupHtml(props, t);
       const popup = new maplibregl.Popup({
         closeButton: true,
         maxWidth: "300px",

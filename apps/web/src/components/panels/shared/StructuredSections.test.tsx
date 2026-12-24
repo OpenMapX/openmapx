@@ -1,7 +1,7 @@
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@/test";
+import { act, fireEvent, render, screen, userEvent, within } from "@/test";
 import { StructuredSections } from "./StructuredSections";
 
 vi.mock("@/components/ui/HlsVideo", () => ({
@@ -33,10 +33,6 @@ vi.mock("next-intl", () => ({
         loadExternalMedia: "Load media",
       }) as Record<string, string>
     )[key] ?? key,
-}));
-
-vi.mock("@/integration-api/runtime/theme", () => ({
-  BRAND: "#008080",
 }));
 
 describe("StructuredSections pricing plans", () => {
@@ -569,3 +565,20 @@ it.each(["image", "video", "iframe"] as const)(
     expect(screen.queryByRole("button", { name: "showMore" })).toBeNull();
   },
 );
+
+it("makes the whole provider title a keyboard disclosure", async () => {
+  const user = userEvent.setup();
+  render(
+    <StructuredSections
+      sections={[{ title: "Details", type: "text", content: "Data", collapsed: true }]}
+    />,
+  );
+  const toggle = screen.getByRole("button", { name: "Details" });
+  expect(toggle).toContainElement(screen.getByText("Details"));
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await user.tab();
+  expect(toggle).toHaveFocus();
+  await user.keyboard(" ");
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByText("Data")).toBeVisible();
+});

@@ -14,7 +14,7 @@ import type {
 import type { AttributionLogo, AttributionSurface } from "@openmapx/extension-contracts/licensing";
 import type { FeatureCollection, Geometry } from "geojson";
 import type * as maplibregl from "maplibre-gl";
-import type { ComponentType, DependencyList, ReactNode, RefObject } from "react";
+import type { ComponentType, DependencyList, ReactElement, ReactNode, RefObject } from "react";
 
 export type { Attribution, AttributionLogo, AttributionSurface, ContributingRecord };
 
@@ -414,6 +414,54 @@ export interface PopupCardSpec {
   rows?: PopupCardRow[];
 }
 
+/** How strongly a tag speaks: a notice role, or a severity from `minor` to `critical`. */
+export type PopupTone =
+  | "neutral"
+  | "info"
+  | "success"
+  | "warning"
+  | "error"
+  | "minor"
+  | "moderate"
+  | "major"
+  | "critical";
+
+export interface PopupTag {
+  text: string;
+  /** Defaults to `neutral`. */
+  tone?: PopupTone;
+  /** A colour of the map, shown as a dot before the text, never as the text's own colour. */
+  color?: string;
+}
+
+/**
+ * What a map popup says. Every text is plain text, already translated and
+ * formatted; the popup escapes it. Parts left out take no room.
+ */
+export interface PopupContent {
+  title: string;
+  /** A short value that leads the popup, such as a magnitude or a line's name. */
+  figure?: { text: string; color?: string };
+  /** One quiet line under the title. */
+  subtitle?: string;
+  tags?: readonly PopupTag[];
+  /** Facts with a name each. */
+  rows?: readonly { label: string; value: string }[];
+  /** Facts that need no name, one quiet line each. */
+  facts?: readonly string[];
+  /** The source's own words; long text scrolls inside the popup. */
+  text?: string;
+  /** Caveats, in small print. */
+  notes?: readonly string[];
+  /** Pages about this feature. Links that are not `http(s)` are left out. */
+  links?: readonly { label: string; href: string }[];
+}
+
+export interface PopupCardProps extends PopupContent {
+  /** Shown after the content, such as an `AttributionStrip`. */
+  children?: ReactNode;
+}
+
 /** Localised wording a credit presentation adds to a receipt's own. */
 export interface AttributionLabels {
   /** Said beside the credit of data that was changed from its source (`Attribution.modified`). */
@@ -512,6 +560,107 @@ export interface OverlayLegendProps {
   headerSx?: SxProps<Theme>;
   /** sx merged onto the title, for a dynamic title that has to be constrained. */
   titleSx?: SxProps<Theme>;
+}
+
+export interface FilterChipProps {
+  label: string;
+  selected: boolean;
+  onClick: () => void;
+  /** An icon, or a colour of the map shown as a dot. */
+  icon?: ReactElement;
+  color?: string;
+  disabled?: boolean;
+  /** Defaults to `medium`; legends use `small`. */
+  size?: "small" | "medium";
+}
+
+/** A named group of controls or keys in a legend. */
+export interface LegendSectionProps {
+  label: string;
+  children: ReactNode;
+}
+
+/** A part of the layer that can be shown or hidden. The whole row is the switch. */
+export interface LegendSwitchProps {
+  /** Accessible name when the action needs more context than the visible label. */
+  ariaLabel?: string;
+  label: string;
+  description?: string;
+  icon?: ReactNode;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+  /** Shown below the row while it is on, such as a colour key or a status. */
+  children?: ReactNode;
+}
+
+export interface LegendOption<T extends string | number> {
+  disabled?: boolean;
+  value: T;
+  label: string;
+  /** A colour of the map, shown as a dot before the label. */
+  color?: string;
+  icon?: ReactElement;
+}
+
+/** One of several values: buttons for up to four options, a menu for more. */
+export interface LegendChoiceProps<T extends string | number> {
+  /** Use a menu even for a short list. */
+  menu?: boolean;
+  /** Optional action when pressing the selected button again. */
+  onReselect?: () => void;
+  label: string;
+  value: T;
+  options: readonly LegendOption<T>[];
+  onChange: (value: T) => void;
+  disabled?: boolean;
+}
+
+/** Any number of several values, as filter chips. */
+export interface LegendFiltersProps<T extends string | number> {
+  label: string;
+  selected: readonly T[];
+  options: readonly LegendOption<T>[];
+  onToggle: (value: T) => void;
+}
+
+/** An ordered colour scale with its ticks underneath. */
+export interface LegendScaleProps {
+  label?: string;
+  stops: readonly { color: string; label: string }[];
+  /** `steps` for classes, `gradient` for a continuous value. Defaults to `steps`. */
+  shape?: "steps" | "gradient";
+}
+
+export interface LegendKeyItem {
+  label: string;
+  color: string;
+  /** How the map draws it. Defaults to `dot`. */
+  shape?: "dot" | "ring" | "area" | "line" | "dashed" | "dashdot";
+  /** Diameter when dot size represents a value. */
+  size?: number;
+  /** Use a dashed boundary around an area. */
+  dashedOutline?: boolean;
+  /** The outline of an area. */
+  outline?: string;
+  opacity?: number;
+}
+
+/** What the colours and shapes on the map mean. */
+export interface LegendKeyProps {
+  label?: string;
+  items: readonly LegendKeyItem[];
+}
+
+/**
+ * Why the map shows what it shows. The states have one wording in the whole
+ * app; `children` replaces it where a layer has something more exact to say.
+ */
+export interface LegendStatusProps {
+  state: "loading" | "unavailable" | "empty" | "zoom" | "partial" | "stale" | "updated";
+  /** When the data was fetched, for `stale` and `updated`. */
+  at?: string | number | Date | null;
+  children?: ReactNode;
 }
 
 export interface RenderedMapAttributionOptions {
@@ -767,6 +916,12 @@ export interface WebSdk {
 
   BRAND: string;
   BRAND_LIGHT: string;
+  /**
+   * The corner shapes, as values for `borderRadius`: `small` for swatches and
+   * badges, `field` for inputs and photos, `card` for popups and notices,
+   * `surface` for dialogs, `full` for buttons and chips.
+   */
+  RADIUS: Readonly<Record<"small" | "field" | "card" | "surface" | "full", string>>;
   PRIMARY_BLUE: string;
   /** Raw colours for contexts without CSS variables, such as MapLibre paint. */
   PRIMARY_BLUE_HEX: string;
@@ -783,6 +938,8 @@ export interface WebSdk {
    * dialog it opens is portalled.
    */
   MapControlButton: (props: { label: string; onClick(): void; children: ReactNode }) => ReactNode;
+  /** A chip that is on or off, with its state announced. */
+  FilterChip: (props: FilterChipProps) => ReactNode;
   /** True below the `sm` breakpoint. */
   useFullScreenOnMobile: () => boolean;
   /** A style object, so it can sit in an `sx` array: `sx={[mobileFullScreenDialogPaperSx, { p: 0 }]}`. */
@@ -895,6 +1052,13 @@ export interface WebSdk {
     properties: Record<string, unknown>,
     resolveLabel?: (key: string) => string,
   ) => string;
+  /**
+   * A popup as HTML for `Popup.setHTML`, in the look of the host's own popups.
+   * Escapes every text; pass credits as the result of `buildPopupCreditsHtml`.
+   */
+  buildPopup: (content: PopupContent, creditsHtml?: string) => string;
+  /** The same popup as a component, for a popup that renders React. */
+  PopupCard: (props: PopupCardProps) => ReactNode;
   buildPopupCreditsHtml: (
     attributions: readonly Attribution[],
     options?: PopupCreditsOptions,
@@ -944,6 +1108,13 @@ export interface WebSdk {
   /** The overlay's manifest `minZoom`; 0 when it is not zoom-gated. */
   useOverlayMinZoom: (overlayId: string) => number;
   OverlayLegend: (props: OverlayLegendProps) => ReactNode;
+  LegendSection: (props: LegendSectionProps) => ReactNode;
+  LegendSwitch: (props: LegendSwitchProps) => ReactNode;
+  LegendChoice: <T extends string | number>(props: LegendChoiceProps<T>) => ReactNode;
+  LegendFilters: <T extends string | number>(props: LegendFiltersProps<T>) => ReactNode;
+  LegendScale: (props: LegendScaleProps) => ReactNode;
+  LegendKey: (props: LegendKeyProps) => ReactNode;
+  LegendStatus: (props: LegendStatusProps) => ReactNode;
 
   useRenderedMapAttributions: (
     layerKey: string,

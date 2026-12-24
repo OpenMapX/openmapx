@@ -6,9 +6,6 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
-import DialogActions from "@mui/material/DialogActions";
-import DialogContent from "@mui/material/DialogContent";
-import DialogTitle from "@mui/material/DialogTitle";
 import FormControl from "@mui/material/FormControl";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import FormLabel from "@mui/material/FormLabel";
@@ -30,9 +27,10 @@ import {
   useTestTimelineConnection,
   useTimelineConnection,
 } from "@openmapx/core";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { forwardRef, useState } from "react";
-import Dialog from "@/components/ui/Dialog";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { useMountedOwner } from "./useMountedOwner";
 
 const DAWARICH_API_KEY_HELP = "https://dawarich.app/docs/api/dawarich-api/";
@@ -88,7 +86,7 @@ export const TimelineConnectionSection = forwardRef<
 >(function TimelineConnectionSection({ ownerId }, headingRef) {
   const t = useTranslations("account.timeline");
   const tc = useTranslations("common");
-  const locale = useLocale();
+  const format = useDateTimeFormat();
   const connectionQuery = useTimelineConnection(ownerId);
   const connectMutation = useConnectTimeline(ownerId, CALLER_SHOWS_ERRORS);
   const testMutation = useTestTimelineConnection(ownerId, CALLER_SHOWS_ERRORS);
@@ -142,8 +140,8 @@ export const TimelineConnectionSection = forwardRef<
     if (shouldClearSecret && apiKey !== "") setApiKey("");
   }
 
-  const mutationError =
-    connectMutation.error ?? testMutation.error ?? disconnectMutation.error ?? null;
+  // A failed disconnect is shown in its own dialog.
+  const mutationError = connectMutation.error ?? testMutation.error ?? null;
   const displayedError = mutationError ?? connectionQuery.error;
   const displayedErrorKey = connectErrorKey ?? errorMessageKey(displayedError);
 
@@ -256,11 +254,7 @@ export const TimelineConnectionSection = forwardRef<
     }
   };
 
-  const formattedValidatedAt = current
-    ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
-        new Date(current.validatedAt),
-      )
-    : null;
+  const formattedValidatedAt = current ? format.dateTime(current.validatedAt) : null;
   const settingsUrl = view ? managedSettingsUrl(view) : null;
   const busy = connectMutation.isPending || disconnectMutation.isPending;
 
@@ -301,8 +295,8 @@ export const TimelineConnectionSection = forwardRef<
               <Button
                 color="inherit"
                 size="small"
-                onClick={() => void connectionQuery.refetch()}
                 sx={{ minHeight: 44, minWidth: 44 }}
+                onClick={() => void connectionQuery.refetch()}
               >
                 {tc("retry")}
               </Button>
@@ -368,12 +362,7 @@ export const TimelineConnectionSection = forwardRef<
             </Alert>
           )}
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-            <Button
-              size="small"
-              onClick={() => void runTest()}
-              disabled={testMutation.isPending}
-              sx={{ minHeight: 44 }}
-            >
+            <Button size="small" onClick={() => void runTest()} disabled={testMutation.isPending}>
               {testMutation.isPending ? t("testing") : t("test")}
             </Button>
             <Button
@@ -384,7 +373,6 @@ export const TimelineConnectionSection = forwardRef<
                   true,
                 )
               }
-              sx={{ minHeight: 44 }}
             >
               {t("replace")}
             </Button>
@@ -396,7 +384,6 @@ export const TimelineConnectionSection = forwardRef<
                   false,
                 )
               }
-              sx={{ minHeight: 44 }}
             >
               {t("switch")}
             </Button>
@@ -407,16 +394,10 @@ export const TimelineConnectionSection = forwardRef<
               rel="noopener noreferrer"
               size="small"
               endIcon={<LaunchIcon fontSize="small" />}
-              sx={{ minHeight: 44 }}
             >
               {t("openDawarich")}
             </Button>
-            <Button
-              color="error"
-              size="small"
-              onClick={() => setConfirmDisconnect(true)}
-              sx={{ minHeight: 44 }}
-            >
+            <Button color="error" size="small" onClick={() => setConfirmDisconnect(true)}>
               {t("disconnect")}
             </Button>
           </Stack>
@@ -440,14 +421,12 @@ export const TimelineConnectionSection = forwardRef<
                       <Chip size="small" color="primary" label={t("recommended")} />
                     </Stack>
                   }
-                  sx={{ minHeight: 44 }}
                 />
               )}
               <FormControlLabel
                 value="external"
                 control={<Radio slotProps={{ input: { "aria-label": t("modeExternal") } }} />}
                 label={t("modeExternal")}
-                sx={{ minHeight: 44 }}
               />
             </RadioGroup>
           </FormControl>
@@ -465,7 +444,7 @@ export const TimelineConnectionSection = forwardRef<
                 onClick={() => {
                   if (settingsUrl) window.open(settingsUrl, "_blank", "noopener,noreferrer");
                 }}
-                sx={{ alignSelf: "flex-start", minHeight: 44 }}
+                sx={{ alignSelf: "flex-start" }}
               >
                 {t("openManagedSettings")}
               </Button>
@@ -517,16 +496,11 @@ export const TimelineConnectionSection = forwardRef<
           {validationKey && <Alert severity="error">{t(validationKey)}</Alert>}
 
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-            <Button
-              variant="contained"
-              onClick={() => void submitConnection()}
-              disabled={busy}
-              sx={{ minHeight: 44 }}
-            >
+            <Button variant="contained" onClick={() => void submitConnection()} disabled={busy}>
               {connectMutation.isPending ? t("connecting") : t("connect")}
             </Button>
             {current && (
-              <Button onClick={cancelEdit} disabled={busy} sx={{ minHeight: 44 }}>
+              <Button onClick={cancelEdit} disabled={busy}>
                 {t("cancelEdit")}
               </Button>
             )}
@@ -534,27 +508,26 @@ export const TimelineConnectionSection = forwardRef<
         </Stack>
       ) : null}
 
-      <Dialog open={confirmDisconnect} onClose={() => setConfirmDisconnect(false)} maxWidth="xs">
-        <DialogTitle>{t("disconnectTitle")}</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2">{t("disconnectKeepsHistory")}</Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setConfirmDisconnect(false)} sx={{ minHeight: 44, minWidth: 44 }}>
-            {tc("cancel")}
-          </Button>
-          <Button
-            autoFocus
-            color="error"
-            variant="contained"
-            onClick={() => void runDisconnect()}
-            disabled={disconnectMutation.isPending}
-            sx={{ minHeight: 44, minWidth: 44 }}
-          >
-            {t("confirmDisconnect")}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <ConfirmDialog
+        open={confirmDisconnect}
+        title={t("disconnectTitle")}
+        message={
+          <>
+            {current?.displayName} — {t("disconnectKeepsHistory")}
+          </>
+        }
+        confirmLabel={t("confirmDisconnect")}
+        confirmColor="error"
+        onConfirm={runDisconnect}
+        loading={disconnectMutation.isPending}
+        error={
+          disconnectMutation.error ? t(`errors.${errorMessageKey(disconnectMutation.error)}`) : null
+        }
+        onCancel={() => {
+          disconnectMutation.reset();
+          setConfirmDisconnect(false);
+        }}
+      />
     </Box>
   );
 });

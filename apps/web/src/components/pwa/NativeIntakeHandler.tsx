@@ -470,7 +470,8 @@ export function NativeIntakeHandler() {
       )}
       <Dialog
         open={visible && !openingDirectly}
-        onClose={busy && textIntent.kind !== "travel-plan" ? undefined : postpone}
+        onClose={postpone}
+        busy={busy && textIntent.kind !== "travel-plan"}
         fullWidth
         maxWidth="sm"
       >

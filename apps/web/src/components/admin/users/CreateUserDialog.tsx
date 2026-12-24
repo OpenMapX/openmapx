@@ -10,6 +10,7 @@ import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import type { AccountProvisioningResult } from "@openmapx/core/api-contracts";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
@@ -40,6 +41,15 @@ function CreateUserForm({ open, onClose }: Props) {
     [sendInvitation, setSendInvitation] = useState(true),
     [created, setCreated] = useState<AccountProvisioningResult | null>(null),
     key = useRef<string | null>(null),
+    scope = useAccountAdmin(),
+    policy = useQuery({
+      queryKey: scope.keys.policy,
+      queryFn: ({ signal }) => scope.client.policy(signal),
+      enabled: open && !!scope.actorId,
+      retry: false,
+    }),
+    // The server has the last word; 8 is the least any policy allows.
+    minLength = policy.data?.active.passwordMinLength ?? 8,
     create = useAccountAction<AccountProvisioningResult>("create", {
       viewKey: String(open),
       onSuccess: (value) => {
@@ -47,7 +57,6 @@ function CreateUserForm({ open, onClose }: Props) {
         setPassword("");
         toast(t("accountCreated"));
       },
-      onError: (error) => toast(errorText(error), "error"),
     }),
     edit = (run: () => void) => {
       key.current = null;
@@ -59,7 +68,10 @@ function CreateUserForm({ open, onClose }: Props) {
       onClose();
     },
     valid =
-      name.trim() && email.trim() && (!password || password.length >= 8) && password.length <= 128;
+      name.trim() &&
+      email.trim() &&
+      (!password || password.length >= minLength) &&
+      password.length <= 128;
   return (
     <Dialog open={open} onClose={close} maxWidth="xs" fullWidth>
       <DialogTitle>{t("createUser")}</DialogTitle>
@@ -103,8 +115,8 @@ function CreateUserForm({ open, onClose }: Props) {
               onChange={(e) => edit(() => setPassword(e.target.value))}
               size="small"
               fullWidth
-              slotProps={{ htmlInput: { maxLength: 128 } }}
-              helperText={t("optionalLeaveEmptyToSend")}
+              slotProps={{ htmlInput: { minLength, maxLength: 128 } }}
+              helperText={t("optionalLeaveEmptyToSend", { min: minLength })}
             />
             <FormControlLabel
               control={

@@ -81,6 +81,7 @@ const sidebars: SidebarsConfig = {
         'developer/building-an-external-extension',
         'developer/extension-compatibility',
         'developer/writing-an-integration',
+        'developer/ui-guide',
         'developer/documentation',
         {
           type: 'category',

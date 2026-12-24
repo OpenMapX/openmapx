@@ -4,7 +4,6 @@ import BoltIcon from "@mui/icons-material/Bolt";
 import ConstructionIcon from "@mui/icons-material/Construction";
 import DirectionsBusIcon from "@mui/icons-material/DirectionsBus";
 import DirectionsCarIcon from "@mui/icons-material/DirectionsCar";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import InfoIcon from "@mui/icons-material/Info";
 import LocalGasStationIcon from "@mui/icons-material/LocalGasStation";
 import PaymentsIcon from "@mui/icons-material/Payments";
@@ -15,7 +14,6 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Collapse from "@mui/material/Collapse";
 import Divider from "@mui/material/Divider";
-import IconButton from "@mui/material/IconButton";
 import Link from "@mui/material/Link";
 import Typography from "@mui/material/Typography";
 import { type PricingPlanEntry, proxyImageUrl, safeHref } from "@openmapx/core";
@@ -25,8 +23,9 @@ import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useRef, useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { HlsVideo } from "@/components/ui/HlsVideo";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
+import { DisclosureHeader } from "./DisclosureHeader";
 import { useRefreshStamp } from "./useRefreshStamp";
 
 export interface StructuredSection {
@@ -92,13 +91,13 @@ function renderSectionIcon(sectionIcon?: ReactNode | string): ReactNode {
     case "open_in_new":
       return <InfoIcon />;
     case "videocam":
-      return <VideocamIcon sx={{ fontSize: 18 }} />;
+      return <VideocamIcon fontSize="small" />;
     case "warning":
-      return <WarningAmberIcon sx={{ fontSize: 18 }} />;
+      return <WarningAmberIcon fontSize="small" />;
     case "thermostat":
-      return <ThermostatIcon sx={{ fontSize: 18 }} />;
+      return <ThermostatIcon fontSize="small" />;
     case "construction":
-      return <ConstructionIcon sx={{ fontSize: 18 }} />;
+      return <ConstructionIcon fontSize="small" />;
     default:
       return <BoltIcon />;
   }
@@ -383,7 +382,7 @@ function ImageSection({ section }: { section: StructuredSection }) {
         if (stamp !== undefined && stamp !== loadedStamp.current) setStamp(loadedStamp.current);
         else setFailedImageUrl(section.imageUrl ?? null);
       }}
-      sx={{ width: "100%", borderRadius: 2, display: "block" }}
+      sx={{ width: "100%", borderRadius: RADIUS.field, display: "block" }}
     />
   );
   return (
@@ -438,7 +437,7 @@ function ExternalMediaEmbed({ section }: { section: StructuredSection }) {
           aspectRatio: "16/9",
           border: 1,
           borderColor: "divider",
-          borderRadius: 2,
+          borderRadius: RADIUS.field,
           bgcolor: "action.hover",
           display: "flex",
           alignItems: "center",
@@ -448,7 +447,7 @@ function ExternalMediaEmbed({ section }: { section: StructuredSection }) {
         }}
       >
         <Box sx={{ maxWidth: 300 }}>
-          <VideocamIcon sx={{ fontSize: 24, color: "text.secondary", mb: 0.5 }} />
+          <VideocamIcon sx={{ color: "text.secondary", mb: 0.5 }} />
           <Typography
             variant="body2"
             sx={{
@@ -471,7 +470,7 @@ function ExternalMediaEmbed({ section }: { section: StructuredSection }) {
             variant="outlined"
             size="small"
             onClick={() => setAcceptedEmbedUrl(section.embedUrl ?? null)}
-            sx={{ mt: 1.25, textTransform: "none", fontWeight: 600 }}
+            sx={{ mt: 1.25 }}
           >
             {t("loadExternalMedia")}
           </Button>
@@ -488,7 +487,7 @@ function ExternalMediaEmbed({ section }: { section: StructuredSection }) {
           controls
           autoPlay
           muted
-          style={{ width: "100%", borderRadius: 8, display: "block" }}
+          style={{ width: "100%", borderRadius: RADIUS.field, display: "block" }}
         />
         <AttributionStrip
           attributions={[...(section.contributors ?? [])]}
@@ -510,7 +509,7 @@ function ExternalMediaEmbed({ section }: { section: StructuredSection }) {
           width: "100%",
           aspectRatio: "16/9",
           border: "none",
-          borderRadius: 2,
+          borderRadius: RADIUS.field,
           display: "block",
         }}
       />
@@ -564,7 +563,7 @@ function SectionContent({
       return section.items?.length ? (
         <Box component="ul" sx={{ pl: 2.5, my: 0.5 }}>
           {section.items.map((item) => (
-            <Box component="li" key={item} sx={{ fontSize: 13, mb: 0.25 }}>
+            <Box component="li" key={item} sx={{ typography: "body2", mb: 0.25 }}>
               {item}
             </Box>
           ))}
@@ -632,53 +631,17 @@ function StructuredSectionCard({
     section.caption && section.captionTimestamp ? relative(section.captionTimestamp) : undefined;
 
   return (
-    <Box sx={{ px: 2, py: 1.25 }}>
-      {/* Header row — icon, title and chevron share one center-aligned row so
-          the title sits vertically in line with the icon. A click anywhere in it
-          toggles the section; the chevron button is the keyboard path. */}
-      {/* biome-ignore lint/plugin/noClickableLayoutElement: pointer shortcut for the chevron button */}
-      <Box
-        sx={{
-          display: "flex",
-          gap: 2,
-          alignItems: "center",
-          justifyContent: "space-between",
-          ...(collapsed ? { cursor: "pointer" } : {}),
-        }}
-        onClick={collapsed ? () => setExpanded((value) => !value) : undefined}
-      >
-        <Box sx={{ display: "flex", gap: 2, alignItems: "center", minWidth: 0, flex: 1 }}>
-          <Box
-            sx={{
-              color: BRAND,
-              flexShrink: 0,
-              display: "flex",
-              justifyContent: "center",
-              width: 24,
-            }}
-          >
-            {renderSectionIcon(section.sectionIcon)}
-          </Box>
-          <Typography variant="body2" sx={{ fontWeight: 600, minWidth: 0 }}>
+    <Box sx={{ px: 2, pb: 1.25 }}>
+      <Box sx={{ mx: -2 }}>
+        <DisclosureHeader
+          icon={renderSectionIcon(section.sectionIcon)}
+          expanded={collapsed ? expanded : undefined}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          <Typography variant="subtitle2" component="span">
             {section.title}
           </Typography>
-        </Box>
-        {collapsed && (
-          <IconButton
-            size="small"
-            aria-label={section.title}
-            aria-expanded={expanded}
-            sx={{ ml: 0.5, p: 0, flexShrink: 0 }}
-          >
-            <ExpandMoreIcon
-              sx={{
-                fontSize: 18,
-                transform: expanded ? "rotate(180deg)" : "none",
-                transition: "transform 0.2s",
-              }}
-            />
-          </IconButton>
-        )}
+        </DisclosureHeader>
       </Box>
       {section.caption && (
         <Typography

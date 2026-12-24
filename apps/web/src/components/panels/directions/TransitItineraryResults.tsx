@@ -35,8 +35,11 @@ export function openTransitItinerary(
   details: DirectionsDetailsNavigation,
 ): TransitItinerary | undefined {
   if (details.transit?.identity !== transit.queryIdentity) return undefined;
-  const index = findTransitItinerary(transit.itineraries, details.transit.itinerary);
-  return index >= 0 ? transit.itineraries[index] : undefined;
+  const itineraries = transit.isChained
+    ? (transit.chainQuery.data?.segments.map(({ itinerary }) => itinerary) ?? [])
+    : transit.itineraries;
+  const index = findTransitItinerary(itineraries, details.transit.itinerary);
+  return index >= 0 ? itineraries[index] : undefined;
 }
 
 /** The trip's ends and the zones their times render in. */
@@ -136,7 +139,7 @@ export function TransitItineraryResults({
         </Box>
       ))}
       {itineraries.some((itinerary) => arrivalClock(itinerary.endTime, zones).label) && (
-        <Typography sx={{ fontSize: 11, color: "text.secondary", px: 2, pb: 1 }}>
+        <Typography component="p" variant="caption" sx={{ color: "text.secondary", px: 2, pb: 1 }}>
           {t("arrivalInDestinationTime")}
         </Typography>
       )}
@@ -179,7 +182,7 @@ export function TransitItineraryDetails({
 }: TransitItineraryDetailsProps) {
   const tc = useTranslations("common");
   const { originLabel, destinationLabel, zones } = useTripEnds(
-    transit.isImported ? itinerary : undefined,
+    transit.isImported || transit.isChained ? itinerary : undefined,
   );
   const lowestCo2 = lowestCo2Grams(transit.itineraries);
   return (
@@ -194,11 +197,15 @@ export function TransitItineraryDetails({
         attributions={snapshotContributors(itinerary.contributors ?? [])}
         originTimeZone={zones.originTimeZone}
         destinationTimeZone={zones.destinationTimeZone}
-        onSelectItinerary={(parent, candidate) => {
-          const selected = transit.selectAlternative(parent, candidate);
-          if (selected)
-            details.openTransit({ identity: transit.queryIdentity, itinerary: selected });
-        }}
+        onSelectItinerary={
+          transit.isChained
+            ? undefined
+            : (parent, candidate) => {
+                const selected = transit.selectAlternative(parent, candidate);
+                if (selected)
+                  details.openTransit({ identity: transit.queryIdentity, itinerary: selected });
+              }
+        }
         onBack={details.closeTransit}
       />
     </AttributionDetailsGroup>

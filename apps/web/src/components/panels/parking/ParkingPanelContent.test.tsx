@@ -34,8 +34,12 @@ vi.mock("next-intl", async () => {
     useTranslations: (namespace?: string) => {
       const t = mocked.useTranslations(namespace);
       return Object.assign(
-        (key: string, values?: { name?: string }) =>
-          namespace === "parking" && key === "forVehicle" ? t(key) + ":" + values?.name : t(key),
+        (key: string, values?: { name?: string; duration?: string }) =>
+          namespace === "parking" && key === "timeLeft"
+            ? t(key) + ":" + values?.duration
+            : namespace === "parking" && key === "forVehicle"
+              ? t(key) + ":" + values?.name
+              : t(key),
         t,
       );
     },
@@ -167,10 +171,14 @@ describe("ParkingPanelContent", () => {
     expect(screen.getByText("parking.expired")).toBeInTheDocument();
   });
 
-  it("shows the remaining time for a future expiry", () => {
-    state.parked = [{ ...RECORD, expiresAt: new Date(Date.now() + 3_600_000).toISOString() }];
+  it("uses localized units and floors the remaining minutes", () => {
+    state.parked = [{ ...RECORD, expiresAt: new Date(Date.now() + 3_690_000).toISOString() }];
     render(<ParkingPanelContent />);
-    expect(screen.getByText(/parking.timeLeft/)).toBeInTheDocument();
+    const unit = (unit: string) =>
+      new Intl.NumberFormat("en", { style: "unit", unit, unitDisplay: "short" }).format(1);
+    expect(screen.getByText(/parking.timeLeft/)).toHaveTextContent(
+      `${unit("hour")} ${unit("minute")}`,
+    );
   });
 
   it("sets and clears the expiry from the date and time fields", async () => {

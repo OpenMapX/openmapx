@@ -15,12 +15,12 @@ const QUALITY_CONFIG: Record<
   "built-in": {
     labelKey: "qualityBuiltIn",
     color: "primary",
-    icon: <BuildIcon sx={{ fontSize: "0.85rem !important" }} />,
+    icon: <BuildIcon fontSize="inline" />,
   },
   community: {
     labelKey: "qualityCommunity",
     color: "default",
-    icon: <GroupsIcon sx={{ fontSize: "0.85rem !important" }} />,
+    icon: <GroupsIcon fontSize="inline" />,
   },
 };
 
@@ -40,7 +40,6 @@ export function StatusBadge({ quality, size = "small" }: StatusBadgeProps) {
       icon={config.icon}
       size={size}
       variant="filled"
-      sx={{ fontWeight: 600, fontSize: "0.7rem" }}
     />
   );
 }

@@ -132,7 +132,7 @@ export function PlaceTidesContent({ data }: { data: TidesResponse }) {
             color: "text.secondary",
           }}
         >
-          <InfoOutlinedIcon sx={{ fontSize: 14 }} />
+          <InfoOutlinedIcon fontSize="inline" />
           <Typography variant="caption">{t("predictionDisclaimer")}</Typography>
         </Box>
       )}
@@ -159,12 +159,16 @@ function NextEventBlock({
   const fmt = useDateTimeFormat();
   return (
     <Box>
-      <Typography sx={{ fontSize: 12, color: "text.secondary" }}>{label}</Typography>
+      <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
+        {label}
+      </Typography>
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.25 }}>
-        <Icon sx={{ fontSize: 18, color: isHigh ? "success.main" : "text.secondary" }} />
-        <Typography sx={{ fontWeight: 600, fontSize: 16 }}>{fmt.time(event.parsed)}</Typography>
+        <Icon fontSize="small" sx={{ color: isHigh ? "success.main" : "text.secondary" }} />
+        <Typography component="p" variant="subtitle1">
+          {fmt.time(event.parsed)}
+        </Typography>
       </Box>
-      <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
+      <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
         {t("heightFt", { ft: event.valueFt })}
       </Typography>
     </Box>
@@ -223,14 +227,14 @@ function EventRow({
           alignItems: "center",
           gap: 0.25,
           color: isPast ? "text.disabled" : isHigh ? "success.main" : "text.secondary",
-          fontSize: 12,
+          typography: "caption",
           fontWeight: 600,
         }}
       >
         {isHigh ? (
-          <KeyboardArrowUpIcon sx={{ fontSize: 14 }} />
+          <KeyboardArrowUpIcon fontSize="inline" />
         ) : (
-          <KeyboardArrowDownIcon sx={{ fontSize: 14 }} />
+          <KeyboardArrowDownIcon fontSize="inline" />
         )}
         {isHigh ? t("high") : t("low")}
       </Box>
@@ -240,7 +244,7 @@ function EventRow({
           fontFamily:
             "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
           fontVariantNumeric: "tabular-nums",
-          fontSize: 12.5,
+          typography: "caption",
           color: isPast ? "text.disabled" : "text.primary",
         }}
       >
@@ -252,7 +256,7 @@ function EventRow({
           fontFamily:
             "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
           fontVariantNumeric: "tabular-nums",
-          fontSize: 12,
+          typography: "caption",
           color: isPast ? "text.disabled" : "text.secondary",
           justifySelf: "end",
         }}
@@ -290,22 +294,24 @@ function CurrentLevelBlock({
   const preliminary = level.quality === "p";
   return (
     <Box>
-      <Typography sx={{ fontSize: 12, color: "text.secondary" }}>{t("currentLevel")}</Typography>
+      <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
+        {t("currentLevel")}
+      </Typography>
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.25 }}>
         {trend && (
           <Icon
+            fontSize="small"
             sx={{
-              fontSize: 18,
               color: trend === "rising" ? "success.main" : "text.secondary",
             }}
           />
         )}
-        <Typography sx={{ fontWeight: 600, fontSize: 16 }}>
+        <Typography component="p" variant="subtitle1">
           {t("heightFt", { ft: level.valueFt })}
         </Typography>
       </Box>
       {trend && (
-        <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
+        <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
           {t(trend)}
           {preliminary ? ` · ${t("preliminary")}` : ""}
         </Typography>
@@ -335,7 +341,7 @@ function MetBlock({ met, t }: { met: MetObservation; t: ReturnType<typeof useTra
       <Typography variant="caption" sx={{ color: "text.secondary", fontWeight: 600 }}>
         {t("metTitle")}
       </Typography>
-      <Typography variant="body2" sx={{ fontSize: 12, color: "text.primary" }}>
+      <Typography variant="caption" component="p" sx={{ color: "text.primary" }}>
         {parts.join(" · ")}
       </Typography>
     </Box>

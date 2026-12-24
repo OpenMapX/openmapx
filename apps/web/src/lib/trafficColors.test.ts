@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { THEME_COLORS } from "@openmapx/core/theme";
 import { describe, expect, it } from "vitest";
 import { TRAFFIC_TEXT_COLOR } from "@/integration-api/runtime/theme";
 
@@ -50,11 +51,8 @@ describe("traffic text tones meet WCAG AA", () => {
 
   it("clears 4.5:1 on the dark overlay surface", () => {
     const darkBlock = blockOf("\\.dark");
-    const darkBg = darkBlock.match(/--omx-overlay-bg:\s*(#[0-9a-fA-F]{6})/)?.[1];
-    expect(darkBg).toBe("#2D2D2D");
-    if (darkBg === undefined) throw new Error("no --omx-overlay-bg in the dark block");
     for (const band of BANDS) {
-      expect(contrast(toneIn(darkBlock, band), darkBg) >= 4.5).toBe(true);
+      expect(contrast(toneIn(darkBlock, band), THEME_COLORS.dark.surface) >= 4.5).toBe(true);
     }
   });
 });

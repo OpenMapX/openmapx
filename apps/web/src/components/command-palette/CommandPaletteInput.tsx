@@ -53,7 +53,7 @@ export const CommandPaletteInput = forwardRef<HTMLInputElement, Props>(function 
           "aria-activedescendant": activeDescendantId ?? undefined,
           "aria-autocomplete": "list",
         }}
-        sx={{ fontSize: 16 }}
+        sx={{ typography: "body1" }}
       />
       <IconButton onClick={onClose} aria-label={tCommon("close")} size="small">
         <CloseIcon fontSize="small" />

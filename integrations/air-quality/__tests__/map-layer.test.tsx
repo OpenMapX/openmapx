@@ -205,8 +205,14 @@ describe("canonical air-quality monitor layer", () => {
   });
 
   it("renders an unclamped, escaped popup with source and evidence status text", () => {
-    const html = buildMonitorPopupHtml(FEATURE.properties, POPUP_LABELS, "en-GB");
+    const html = buildMonitorPopupHtml(
+      FEATURE.properties,
+      POPUP_LABELS,
+      "en-GB",
+      (value) => `at ${value}`,
+    );
 
+    expect(html).toContain("at 2026-08-30T11:00:00.000Z – at 2026-08-30T12:00:00.000Z");
     expect(html).toContain("137.3 µg/m³");
     expect(html).not.toContain("100.0 µg/m³");
     for (const text of [
@@ -237,12 +243,17 @@ describe("canonical air-quality monitor layer", () => {
       attributionText: "Owner credit",
     };
     const properties = { ...FEATURE.properties, _mapAttributions: JSON.stringify([receipt]) };
-    const html = buildMonitorPopupHtml(properties, POPUP_LABELS, "en-GB");
+    const html = buildMonitorPopupHtml(properties, POPUP_LABELS, "en-GB", (value) => `at ${value}`);
     expect(html).toContain("Owner credit");
     expect(html).toContain('href="https://openaq.org/"');
     expect(html).not.toContain("fixture-source, other-source");
     expect(
-      buildMonitorPopupHtml({ ...properties, _mapAttributions: "[]" }, POPUP_LABELS, "en-GB"),
+      buildMonitorPopupHtml(
+        { ...properties, _mapAttributions: "[]" },
+        POPUP_LABELS,
+        "en-GB",
+        (value) => `at ${value}`,
+      ),
     ).not.toContain("fixture-source, other-source");
   });
 

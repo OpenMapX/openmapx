@@ -19,7 +19,7 @@ export function TransitLegChain({ legs, sx }: { legs: readonly TripLeg[]; sx?: S
       {summaryChainLegs(legs).map((leg, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: legs have no stable id
         <Box key={i} sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-          {i > 0 && <ChevronRightIcon sx={{ fontSize: 14, color: "text.disabled" }} />}
+          {i > 0 && <ChevronRightIcon fontSize="inline" sx={{ color: "text.disabled" }} />}
           <LegBadge leg={leg} />
         </Box>
       ))}

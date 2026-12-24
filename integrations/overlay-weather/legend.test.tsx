@@ -7,6 +7,7 @@ import { WeatherLegend } from "./legend";
 import { useWeatherStore } from "./store";
 
 vi.mock("next-intl", () => ({
+  useLocale: () => "en",
   useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
 }));
 vi.mock("@/integration-api/components/WeatherIcon", () => ({ WeatherIcon: () => null }));
@@ -94,4 +95,21 @@ it("links the measured weather and only credits a rendered location, independent
   expect(container).not.toHaveTextContent("RainViewer");
   act(() => useWeatherStore.setState({ currentWeather: null }));
   expect(container).not.toHaveTextContent("Open-Meteo");
+});
+
+it("says how far a radar frame is from now", () => {
+  const now = Math.floor(Date.now() / 1000);
+  const frame = (minutes: number) => ({ time: now + minutes * 60, path: "" });
+  useWeatherStore.setState({
+    activeSubLayer: "radar",
+    radarPastFrames: [frame(-20), frame(0)],
+    radarNowcastFrames: [frame(120)],
+    radarFrameIndex: 0,
+  });
+  const { container } = renderWith(BASE);
+  expect(container).toHaveTextContent("-20m");
+  act(() => useWeatherStore.setState({ radarFrameIndex: 1 }));
+  expect(container).toHaveTextContent("now");
+  act(() => useWeatherStore.setState({ radarFrameIndex: 2 }));
+  expect(container).toHaveTextContent("+2h");
 });

@@ -10,6 +10,7 @@ import Stack from "@mui/material/Stack";
 import Tooltip from "@mui/material/Tooltip";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import { ICON_SIZE } from "@/integration-api/runtime/theme";
 
 export type CoverageStatusValue =
   | "operational"
@@ -134,7 +135,7 @@ export function CoverageStatus({
         gap: 0.5,
         maxWidth: "100%",
         fontWeight: COLOR_BY_STATUS[status] === "success" ? 500 : 600,
-        fontSize: size === "small" ? "0.8125rem" : "0.875rem",
+        typography: size === "small" ? "caption" : "body2",
         lineHeight: 1.4,
         overflowWrap: "break-word",
         color:
@@ -142,7 +143,7 @@ export function CoverageStatus({
             ? "text.secondary"
             : `var(--mui-palette-Alert-${COLOR_BY_STATUS[status]}Color)`,
         "& svg": {
-          fontSize: "1rem",
+          fontSize: ICON_SIZE.inline,
           color: COLOR_BY_STATUS[status] === "success" ? "success.main" : "inherit",
         },
       }}

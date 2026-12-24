@@ -10,9 +10,8 @@ import {
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useMemo } from "react";
-import { CHIP_ROW_END } from "@/components/search/floatingChipSx";
+import { CHIP_ROW_END, floatingChipSx } from "@/components/search/floatingChipSx";
 import { useMap } from "@/integration-api/map/MapContext";
-import { BRAND } from "@/integration-api/runtime/theme";
 import { PANEL_WIDTH, SEARCH_BAR_INSET, topInset } from "@/lib/layout";
 
 // Floating card: sidebar(400) + gap(24) + card(376) = 800px from left edge
@@ -79,9 +78,11 @@ export function SearchInAreaChip() {
   return (
     <Chip
       label={t("searchInArea")}
-      icon={<SearchIcon sx={{ fontSize: 16, color: "inherit !important" }} />}
+      icon={<SearchIcon fontSize="inline" sx={{ color: "inherit !important" }} />}
       onClick={handleClick}
+      variant="outlined"
       sx={{
+        ...floatingChipSx(false, "action"),
         position: "absolute",
         // 8px below the category chips row.
         top: {
@@ -98,27 +99,6 @@ export function SearchInAreaChip() {
         },
         transform: "translateX(-50%)",
         zIndex: 10,
-        height: 36,
-        borderRadius: "18px",
-        fontWeight: 500,
-        fontSize: 13,
-        bgcolor: "background.paper",
-        color: "text.primary",
-        boxShadow: "0 2px 6px var(--omx-shadow-soft)",
-        cursor: "pointer",
-        userSelect: "none",
-        border: "1px solid var(--omx-shadow-soft)",
-        "& .MuiChip-icon": {
-          color: BRAND,
-          ml: "10px",
-          mr: "-4px",
-        },
-        // `action.hover` is a translucent MUI overlay; using it as the full
-        // bgcolor lets the map show through since this chip floats over the
-        // map. `--omx-chip-hover` is opaque and theme-aware.
-        "&&:hover": {
-          bgcolor: "var(--omx-chip-hover)",
-        },
       }}
     />
   );

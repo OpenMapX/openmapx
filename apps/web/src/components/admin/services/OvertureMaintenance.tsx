@@ -22,6 +22,7 @@ import type { OvertureRecoveryStatus, OvertureStatus } from "@openmapx/core/api-
 import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { adminJobHref } from "@/lib/admin/adminJobNavigation";
 import { AdminDisplayError, adminErrorText } from "@/lib/admin/adminRequestError";
@@ -35,7 +36,6 @@ import {
   runAdminOperation,
 } from "../operations/adminOperationsApi";
 import { useAdminToast } from "../shared/AdminToast";
-import { ConfirmDialog } from "../shared/ConfirmDialog";
 
 type Operation =
   | "overture-sync"
@@ -192,9 +192,11 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
   });
 
   const owner = useAdminMutationOwner(client, JSON.stringify([region, confirmOperation]));
+  const [failure, setFailure] = useState<{ owner: typeof owner; message: string } | null>(null);
   const prepare = useMutation({
     retry: false,
     mutationFn: async (name: Operation) => {
+      setFailure(null);
       const scope = owner,
         selectedRegion = region.trim(),
         request = operationRequest(name, selectedRegion);
@@ -203,7 +205,8 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
         if (scope.active)
           setPrepared({ name, region: selectedRegion, input: request.input, preview });
       } catch (error) {
-        if (scope.active) showToast(adminErrorText(error, t("previewFailed")), "error");
+        if (scope.active)
+          setFailure({ owner: scope, message: adminErrorText(error, t("previewFailed")) });
       }
     },
   });
@@ -234,7 +237,8 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
           setPrepared(null);
         }
       } catch (error) {
-        if (execution.active) showToast(adminErrorText(error, t("operationFailed")), "error");
+        if (execution.active)
+          setFailure({ owner: execution, message: adminErrorText(error, t("operationFailed")) });
         throw error;
       }
     },
@@ -285,7 +289,7 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
       <Stack direction={{ xs: "column", md: "row" }} sx={{ gap: 2, alignItems: { md: "center" } }}>
         <Box sx={{ flexGrow: 1 }}>
           <Stack direction="row" sx={{ gap: 1, alignItems: "center", mb: 0.5, flexWrap: "wrap" }}>
-            <Typography component="h2" variant="h6">
+            <Typography component="h2" variant="subtitle1">
               {t("overturePlaces")}
             </Typography>
             {status?.status && (
@@ -517,7 +521,9 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
         </AccordionDetails>
       </Accordion>
 
+      {failure?.owner === owner && !prepared && <Alert severity="error">{failure.message}</Alert>}
       <ConfirmDialog
+        error={failure?.owner === owner ? failure.message : null}
         open={prepared !== null && prepared.region === region.trim()}
         title={
           prepared?.preview.confirmation?.title ??

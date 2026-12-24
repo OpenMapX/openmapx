@@ -82,6 +82,16 @@ afterEach(() => {
 });
 
 describe("EnvironmentLayer zoom gate", () => {
+  it.each([
+    [true, "empty"],
+    [false, "unavailable"],
+  ])("distinguishes empty responses from failures (ok=%s)", async (ok, status) => {
+    fetchMock.mockResolvedValueOnce({ ok, json: async () => [] });
+    await act(async () => {
+      render(<EnvironmentLayer />, { wrapper });
+    });
+    expect(useEnvironmentStore.getState().status).toBe(status);
+  });
   it("fetches viewport stations at or above the manifest minZoom", () => {
     render(<EnvironmentLayer />, { wrapper });
 
@@ -111,6 +121,7 @@ describe("EnvironmentLayer zoom gate", () => {
       vi.advanceTimersByTime(1000);
     });
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(useEnvironmentStore.getState().status).toBe("zoom");
     expect(fake.state.layers.get(ENV_LAYER_ID)?.minzoom).toBe(MIN_ZOOM);
   });
 
@@ -119,6 +130,7 @@ describe("EnvironmentLayer zoom gate", () => {
     fake = createFakeMap({ zoom: MIN_ZOOM - 1 });
     render(<EnvironmentLayer />, { wrapper });
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(useEnvironmentStore.getState().status).toBe("zoom");
 
     fake.state.zoom = MIN_ZOOM;
     act(() => {

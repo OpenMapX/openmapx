@@ -1,6 +1,7 @@
 import type { DeliveryProviderInfo, Place } from "@openmapx/core";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { userEvent } from "@/test";
 import { PlaceFoodActions } from "./PlaceFoodActions";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
@@ -79,6 +80,31 @@ describe("PlaceFoodActions delivery semantics", () => {
     vi.stubGlobal("open", vi.fn());
   });
 
+  it("keeps menu navigation separate from keyboard copy and reports clipboard failures", async () => {
+    const user = userEvent.setup();
+    const menuUrl = "https://example.com/menu";
+    hookState.links = { menuUrl };
+    const write = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValueOnce(new Error("denied"))
+      .mockResolvedValue(undefined);
+    render(<PlaceFoodActions place={{ ...place(), website: "https://example.com" }} />);
+    const link = screen.getByRole("link", { name: /place.menu/ });
+    expect(link).toHaveAttribute("href", menuUrl);
+    const copy = screen.getByRole("button", { name: "common.copy" });
+    expect(link).not.toContainElement(copy);
+    link.focus();
+    await user.tab();
+    expect(copy).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByText("mapContextMenu.copyFailed")).toBeVisible();
+    await user.keyboard(" ");
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(write).toHaveBeenCalledWith(menuUrl);
+    expect(window.open).not.toHaveBeenCalled();
+    write.mockRestore();
+  });
+
   it("labels search and city browsing honestly", () => {
     render(<PlaceFoodActions place={place()} />);
     fireEvent.click(screen.getByText("place.orderDelivery"));
@@ -91,16 +117,13 @@ describe("PlaceFoodActions delivery semantics", () => {
     expect(screen.queryByText("place.orderDelivery")).toBeNull();
   });
 
-  it("promotes and opens an exact OSM provider URL", () => {
+  it("promotes and opens an exact OSM provider URL", async () => {
     const exact = "https://wolt.com/en/deu/aachen/restaurant/test";
     render(<PlaceFoodActions place={place({ "delivery:website": exact })} />);
     fireEvent.click(screen.getByText("place.orderDelivery"));
-    fireEvent.keyDown(
-      screen.getByText("place.deliveryExact").closest('[role="button"]') as Element,
-      {
-        key: "Enter",
-      },
-    );
+    const action = screen.getByRole("button", { name: /place.deliveryExact/ });
+    action.focus();
+    await userEvent.keyboard("{Enter}");
     expect(window.open).toHaveBeenCalledWith(exact, "_blank", "noopener,noreferrer");
   });
 

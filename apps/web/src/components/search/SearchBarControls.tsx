@@ -22,7 +22,7 @@ import {
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { AccountAvatarButton } from "@/components/auth/AccountAvatarButton";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 
 const openMenu = () => useMenuStore.getState().open();
 
@@ -45,7 +45,7 @@ export function SearchBarLeading({ fullScreen, isMobile, onBack }: SearchBarLead
         onClick={fullScreen ? onBack : () => useSavedPlacesStore.getState().clearSelectedList()}
         aria-label={tCommon("back")}
       >
-        <ArrowBackIcon sx={{ fontSize: 22, color: "text.secondary" }} />
+        <ArrowBackIcon sx={{ color: "text.secondary" }} />
       </IconButton>
     );
   }
@@ -53,10 +53,7 @@ export function SearchBarLeading({ fullScreen, isMobile, onBack }: SearchBarLead
     // On a phone the avatar opens the one menu, so the field starts with its
     // own glyph instead of a second menu button.
     return (
-      <SearchIcon
-        aria-hidden
-        sx={{ fontSize: 22, color: "text.secondary", ml: 1.25, mr: 0.75, flexShrink: 0 }}
-      />
+      <SearchIcon aria-hidden sx={{ color: "text.secondary", ml: 1.25, mr: 0.75, flexShrink: 0 }} />
     );
   }
   return (
@@ -66,7 +63,7 @@ export function SearchBarLeading({ fullScreen, isMobile, onBack }: SearchBarLead
       onClick={openMenu}
       aria-label={t("menuAriaLabel")}
     >
-      <MenuIcon sx={{ fontSize: 22, color: "text.secondary" }} />
+      <MenuIcon sx={{ color: "text.secondary" }} />
     </IconButton>
   );
 }
@@ -97,7 +94,7 @@ export function SearchBarTrailing({
   if (fullScreen) {
     return hasQuery ? (
       <IconButton size="small" onClick={onClear} aria-label={tCommon("clear")}>
-        <HighlightOffIcon sx={{ fontSize: 22, color: "text.secondary" }} />
+        <HighlightOffIcon sx={{ color: "text.secondary" }} />
       </IconButton>
     ) : null;
   }
@@ -113,7 +110,7 @@ export function SearchBarTrailing({
         onMouseDown={(e) => e.preventDefault()}
         sx={{ display: { xs: "none", sm: "inline-flex" } }}
       >
-        <SearchIcon sx={{ fontSize: 22, color: "text.secondary" }} />
+        <SearchIcon sx={{ color: "text.secondary" }} />
       </IconButton>
       {nearbyMode ? (
         <NearbyPill onCancel={onCancelNearby} />
@@ -130,7 +127,7 @@ export function SearchBarTrailing({
                 useSearchStore.getState().setQuery("");
               }}
             >
-              <CloseIcon sx={{ fontSize: 22, color: "text.secondary" }} />
+              <CloseIcon sx={{ color: "text.secondary" }} />
             </IconButton>
           ) : (
             <Tooltip title={t("directionsTooltip")} placement="bottom">
@@ -144,7 +141,7 @@ export function SearchBarTrailing({
                   useSidebarStore.getState().openSidebar(PANEL.DIRECTIONS);
                 }}
               >
-                <DirectionsIcon sx={{ fontSize: 22, color: BRAND }} />
+                <DirectionsIcon sx={{ color: BRAND }} />
               </IconButton>
             </Tooltip>
           )}
@@ -173,8 +170,8 @@ function NearbyPill({ onCancel }: { onCancel: () => void }) {
         display: "flex",
         alignItems: "center",
         bgcolor: BRAND,
-        color: "#fff",
-        borderRadius: 999,
+        color: "primary.contrastText",
+        borderRadius: RADIUS.full,
         ml: 1,
         mr: 0.5,
         pl: 1,
@@ -183,24 +180,20 @@ function NearbyPill({ onCancel }: { onCancel: () => void }) {
         flexShrink: 0,
       }}
     >
-      <MyLocationIcon sx={{ fontSize: 18 }} />
+      <MyLocationIcon fontSize="small" />
       <Divider
         orientation="vertical"
         flexItem
-        sx={{ borderColor: "rgba(255,255,255,0.4)", mx: 0.5, my: 0.75 }}
+        sx={{ borderColor: "currentColor", opacity: 0.4, mx: 0.5, my: 0.75 }}
       />
       <Tooltip title={t("cancelNearby")} placement="bottom">
         <IconButton
           size="small"
           onClick={onCancel}
           aria-label={t("cancelNearby")}
-          sx={{
-            color: "#fff",
-            p: 0.25,
-            "&:hover": { bgcolor: "rgba(255,255,255,0.15)" },
-          }}
+          sx={{ color: "inherit" }}
         >
-          <CloseIcon sx={{ fontSize: 18 }} />
+          <CloseIcon fontSize="small" />
         </IconButton>
       </Tooltip>
     </Box>

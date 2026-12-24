@@ -1,15 +1,8 @@
 "use client";
 
-import type { SvgIconComponent } from "@mui/icons-material";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
-import CommuteIcon from "@mui/icons-material/Commute";
-import DirectionsBoatIcon from "@mui/icons-material/DirectionsBoat";
-import DirectionsBusIcon from "@mui/icons-material/DirectionsBus";
 import DirectionsTransitIcon from "@mui/icons-material/DirectionsTransit";
 import ScheduleIcon from "@mui/icons-material/Schedule";
-import SubwayIcon from "@mui/icons-material/Subway";
-import TrainIcon from "@mui/icons-material/Train";
-import TramIcon from "@mui/icons-material/Tram";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -30,33 +23,18 @@ import { useTranslations } from "next-intl";
 import type { KeyboardEvent } from "react";
 import { useMemo } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { useNow } from "@/lib/useNow";
+import { PanelSectionTitle } from "../shared/PanelSectionTitle";
+import { boardAlertSeverities } from "./AlertCard";
 import { AlertsBanner } from "./AlertsBanner";
 import { DepartureRow } from "./DepartureRow";
 import { FacilitiesSection } from "./FacilitiesSection";
 import { RouteBadge } from "./RouteBadge";
 import { TransitQueryNotice } from "./TransitDataStatus";
+import { transportMode } from "./transportMode";
 
 const MAX_BADGES_PER_MODE = 8;
-
-const MODE_ICONS: Partial<Record<TransportMode, SvgIconComponent>> = {
-  rail: TrainIcon,
-  subway: SubwayIcon,
-  tram: TramIcon,
-  bus: DirectionsBusIcon,
-  ferry: DirectionsBoatIcon,
-  other: CommuteIcon,
-};
-
-const MODE_LABEL_KEYS: Partial<Record<TransportMode, string>> = {
-  rail: "trains",
-  subway: "subway",
-  tram: "trams",
-  bus: "buses",
-  ferry: "ferries",
-  other: "otherModes",
-};
 
 function groupByMode(routes: MergedRoute[]): Map<TransportMode, MergedRoute[]> {
   const map = new Map<TransportMode, MergedRoute[]>();
@@ -100,15 +78,7 @@ export function PlaceTransitSection({
     ...(facilities ?? []),
   ]);
 
-  const alertRouteIds = useMemo(
-    () =>
-      new Set(
-        (alerts ?? [])
-          .filter((a) => a.severity === "severe" || a.severity === "critical")
-          .flatMap((a) => a.affectedRouteIds),
-      ),
-    [alerts],
-  );
+  const alertSeverities = useMemo(() => boardAlertSeverities(alerts), [alerts]);
 
   // Show skeleton while loading only if we haven't confirmed there are no routes
   const hasDepartures = Boolean(departures?.length);
@@ -135,19 +105,7 @@ export function PlaceTransitSection({
   return (
     <Box sx={{ px: 2, py: 1 }}>
       <Divider sx={{ mb: 1.5 }} />
-      {/* Section header */}
-      <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 1.25 }}>
-        <DirectionsTransitIcon sx={{ fontSize: 20, color: BRAND }} />
-        <Typography
-          variant="subtitle2"
-          sx={{
-            fontWeight: 600,
-            color: "text.primary",
-          }}
-        >
-          {t("transit")}
-        </Typography>
-      </Box>
+      <PanelSectionTitle icon={<DirectionsTransitIcon />}>{t("transit")}</PanelSectionTitle>
       {alerts && alerts.length > 0 && (
         <Box sx={{ mb: 1.25 }}>
           <AlertsBanner alerts={alerts} />
@@ -155,9 +113,8 @@ export function PlaceTransitSection({
       )}
       {/* Routes grouped by mode */}
       {Array.from(grouped.entries()).map(([mode, modeRoutes]) => {
-        const Icon = MODE_ICONS[mode] ?? DirectionsBusIcon;
-        const labelKey = MODE_LABEL_KEYS[mode];
-        const label = labelKey ? t(labelKey) : mode;
+        const { Icon, labelKey } = transportMode(mode);
+        const label = t(labelKey);
         return (
           <Box key={mode} sx={{ mb: 1.25 }}>
             <ButtonBase
@@ -173,11 +130,11 @@ export function PlaceTransitSection({
                 mx: -0.5,
                 px: 0.5,
                 py: "2px",
-                borderRadius: 1,
+                borderRadius: RADIUS.field,
                 "&:hover": { bgcolor: "action.hover" },
               }}
             >
-              <Icon sx={{ fontSize: 16, color: "text.secondary" }} />
+              <Icon fontSize="inline" sx={{ color: "text.secondary" }} />
               <Typography
                 variant="caption"
                 sx={{
@@ -189,7 +146,7 @@ export function PlaceTransitSection({
               >
                 {label}
               </Typography>
-              <ChevronRightIcon sx={{ fontSize: 14, color: "text.disabled" }} />
+              <ChevronRightIcon fontSize="inline" sx={{ color: "text.disabled" }} />
             </ButtonBase>
             <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, alignItems: "center" }}>
               {modeRoutes.slice(0, MAX_BADGES_PER_MODE).map((route) => {
@@ -236,7 +193,7 @@ export function PlaceTransitSection({
       })}
       {/* Departures preview */}
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mt: 1.25, mb: 0.5 }}>
-        <ScheduleIcon sx={{ fontSize: 16, color: "text.secondary" }} />
+        <ScheduleIcon fontSize="inline" sx={{ color: "text.secondary" }} />
         <Typography
           variant="caption"
           sx={{
@@ -274,7 +231,7 @@ export function PlaceTransitSection({
               onClick={
                 onOpenTripDetail ? (dep) => onOpenTripDetail(dep as MergedDeparture) : undefined
               }
-              hasAlert={alertRouteIds.has(dep.route.id)}
+              alertSeverity={alertSeverities.get(dep.route.id)}
               location={{ lat: place.coordinates[1], lng: place.coordinates[0] }}
             />
           ))}
@@ -309,13 +266,7 @@ export function PlaceTransitSection({
         size="small"
         startIcon={<ScheduleIcon />}
         onClick={() => onOpenDepartures()}
-        sx={{
-          mt: 1,
-          textTransform: "none",
-          borderColor: BRAND,
-          color: BRAND,
-          "&:hover": { borderColor: "var(--omx-brand-hover)", bgcolor: "var(--omx-hover-bg)" },
-        }}
+        sx={{ mt: 1 }}
       >
         {t("viewDeparturesArrivals")}
       </Button>

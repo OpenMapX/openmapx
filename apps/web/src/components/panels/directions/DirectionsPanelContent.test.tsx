@@ -1443,6 +1443,39 @@ describe("EV and chained transit recovery", () => {
     expect(screen.queryByRole("button", { name: "common.retry" })).toBeNull();
   });
 
+  it("opens a segment with its own endpoints and returns to the chain", () => {
+    seedOriginDestination();
+    act(() => {
+      useDirectionsStore.getState().addWaypoint(0);
+      useDirectionsStore.getState().setWaypoint(1, [12.37, 51.34], "Leipzig");
+      useDirectionsStore.getState().setMode("transit");
+    });
+    const itinerary = reviewTransitFixture();
+    useTransitChainPlanMock.mockReturnValue({
+      data: {
+        segments: [{ fromIndex: 0, toIndex: 1, itinerary }],
+        schedule: {
+          stops: [],
+          departure: itinerary.startTime,
+          arrival: itinerary.endTime,
+          totalTravelSeconds: 2280,
+          totalDwellSeconds: 0,
+          totalWaitSeconds: 0,
+          violations: [],
+        },
+        fidelity: "exact",
+        warnings: [],
+      },
+      isLoading: false,
+      isError: false,
+    });
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Open transit details" }));
+    expect(screen.getAllByText("Aachen").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Köln").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "common.back" }));
+    expect(screen.getByTestId("transit-itinerary-card")).toBeInTheDocument();
+  });
   it("shows chained transit failure and retries only that request", () => {
     seedOriginDestination();
     act(() => {

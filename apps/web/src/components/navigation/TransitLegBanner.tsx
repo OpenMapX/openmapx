@@ -21,6 +21,7 @@ import {
   TransitDataStatus,
   TransitQueryNotice,
 } from "@/components/panels/transit/TransitDataStatus";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { haptics } from "@/lib/haptics";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { notifyGetOff, playAlarmTone } from "@/lib/navigation/navNotify";
@@ -218,12 +219,12 @@ export function TransitLegBanner({
               {occupancy && <OccupancyIndicator level={occupancy} size={24} />}
               {leg.bikesAllowed && (
                 <Tooltip title={t("bikesAllowed")} placement="left" arrow>
-                  <DirectionsBikeIcon aria-label={t("bikesAllowed")} sx={{ fontSize: 20 }} />
+                  <DirectionsBikeIcon aria-label={t("bikesAllowed")} fontSize="small" />
                 </Tooltip>
               )}
               {leg.wheelchairAccessible && (
                 <Tooltip title={t("wheelchairAccessible")} placement="left" arrow>
-                  <AccessibleIcon aria-label={t("wheelchairAccessible")} sx={{ fontSize: 20 }} />
+                  <AccessibleIcon aria-label={t("wheelchairAccessible")} fontSize="small" />
                 </Tooltip>
               )}
             </Box>
@@ -322,7 +323,7 @@ export function TransitLegBanner({
             py: 1.25,
             bgcolor: "background.paper",
             color: "text.primary",
-            borderRadius: 2,
+            borderRadius: RADIUS.card,
             boxShadow: 1,
           }}
         >

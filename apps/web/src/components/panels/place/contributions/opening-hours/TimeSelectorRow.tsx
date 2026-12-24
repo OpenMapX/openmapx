@@ -77,13 +77,7 @@ export function TimeSelectorRow({ selector, disabled, onChange, onRemove }: Time
             </Select>
           </FormControl>
 
-          <Button
-            size="small"
-            color="error"
-            onClick={onRemove}
-            disabled={disabled}
-            sx={{ minHeight: 36 }}
-          >
+          <Button size="small" color="error" onClick={onRemove} disabled={disabled}>
             {t("ohRemoveTimeSpan")}
           </Button>
         </Stack>

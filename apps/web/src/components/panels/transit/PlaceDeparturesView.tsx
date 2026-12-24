@@ -15,22 +15,11 @@ import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import { useNow } from "@/lib/useNow";
+import { boardAlertSeverities } from "./AlertCard";
 import { DepartureRow } from "./DepartureRow";
 import { type BoardTab, TransitBoardHeader } from "./TransitBoardHeader";
 import { TransitQueryNotice } from "./TransitDataStatus";
-
-const MODE_LABEL_KEYS: Partial<Record<TransportMode, string>> = {
-  rail: "trains",
-  subway: "subway",
-  tram: "trams",
-  bus: "buses",
-  ferry: "ferries",
-  gondola: "gondola",
-  funicular: "funicular",
-  cable_car: "cableCar",
-  monorail: "monorail",
-  other: "otherModes",
-};
+import { transportMode } from "./transportMode";
 
 interface PlaceDeparturesViewProps {
   place: Place;
@@ -56,25 +45,14 @@ export function PlaceDeparturesView({
   const alertsQuery = useLinkedTransitAlerts(place);
   const { data: alerts } = alertsQuery;
 
-  const alertRouteIds = useMemo(
-    () =>
-      new Set(
-        (alerts ?? [])
-          .filter((a) => a.severity === "severe" || a.severity === "critical")
-          .flatMap((a) => a.affectedRouteIds),
-      ),
-    [alerts],
-  );
+  const alertSeverities = useMemo(() => boardAlertSeverities(alerts), [alerts]);
 
   const activeQuery = tab === "departures" ? departuresQuery : arrivalsQuery;
   const uncertain = activeQuery.isError || activeQuery.freshness?.isPartial;
   const items = tab === "departures" ? departures : arrivals;
   const isLoading = tab === "departures" ? depsLoading : arrivalsLoading;
   const filtered = modeFilter ? items?.filter((d) => d.route.mode === modeFilter) : items;
-  const modeLabel = (mode: TransportMode) => {
-    const key = MODE_LABEL_KEYS[mode];
-    return key ? t(key) : mode;
-  };
+  const modeLabel = (mode: TransportMode) => t(transportMode(mode).labelKey);
   const hasArrivals = Boolean(arrivals?.length);
   const displayedAlertIds = new Set((filtered ?? []).map((row) => row.route.id));
   const mergedAttributions = contributorsForRecords([
@@ -140,7 +118,7 @@ export function PlaceDeparturesView({
                   freshness={activeQuery.freshness}
                   queryFailed={activeQuery.isError}
                   onClick={(dep) => onDepartureClick(dep as MergedDeparture)}
-                  hasAlert={alertRouteIds.has(dep.route.id)}
+                  alertSeverity={alertSeverities.get(dep.route.id)}
                   location={{ lat: place.coordinates[1], lng: place.coordinates[0] }}
                 />
               </Box>

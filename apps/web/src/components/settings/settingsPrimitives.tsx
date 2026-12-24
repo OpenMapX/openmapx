@@ -11,6 +11,7 @@ import Radio from "@mui/material/Radio";
 import RadioGroup from "@mui/material/RadioGroup";
 import Switch from "@mui/material/Switch";
 import Typography from "@mui/material/Typography";
+import Link from "next/link";
 import { type ReactNode, useId, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 
@@ -21,7 +22,7 @@ import Dialog from "@/components/ui/Dialog";
  */
 
 const ROW_SX = { px: 3, py: 1.25, alignItems: "center" } as const;
-const SECONDARY_SX = { sx: { color: "text.secondary", fontSize: 14 } } as const;
+const SECONDARY_SX = { sx: { color: "text.secondary", typography: "body2" } } as const;
 
 /**
  * A titled group of settings, in the brand colour like a native preference
@@ -41,7 +42,8 @@ export function Section({
     <Box component="section" sx={{ pt: 1.5, pb: 0.5 }}>
       <Typography
         component="h3"
-        sx={{ px: inset ? 0 : 3, pb: 0.5, fontSize: 14, fontWeight: 600, color: "primary.main" }}
+        variant="subtitle2"
+        sx={{ px: inset ? 0 : 3, pb: 0.5, color: "primary.main" }}
       >
         {title}
       </Typography>
@@ -132,7 +134,6 @@ export function ChoiceRow<T extends string>({
         maxWidth="xs"
         fullWidth
         aria-labelledby={titleId}
-        slotProps={{ paper: { sx: { borderRadius: "28px" } } }}
       >
         <DialogTitle id={titleId}>{label}</DialogTitle>
         <DialogContent sx={{ px: 2 }}>
@@ -164,14 +165,16 @@ export function ChoiceRow<T extends string>({
 export function LinkRow({
   label,
   description,
-  onClick,
+  ...action
 }: {
   label: string;
   description?: string;
-  onClick: () => void;
-}) {
+} & ({ onClick: () => void } | { href: string })) {
   return (
-    <ListItemButton onClick={onClick} sx={ROW_SX}>
+    <ListItemButton
+      {...("href" in action ? { component: Link, href: action.href } : action)}
+      sx={ROW_SX}
+    >
       <ListItemText
         primary={label}
         secondary={description}

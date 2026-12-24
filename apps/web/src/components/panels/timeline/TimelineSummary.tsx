@@ -4,6 +4,7 @@ import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import type { PersonalTimelineDayV1 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 interface TimelineSummaryProps {
   summary: PersonalTimelineDayV1["summary"];
@@ -45,7 +46,7 @@ export function TimelineSummary({ summary, distanceUnit }: TimelineSummaryProps)
       {items.map((item) => (
         <Box
           key={item.label}
-          sx={{ p: 1.25, borderRadius: 2, bgcolor: "action.hover", minWidth: 0 }}
+          sx={{ p: 1.25, borderRadius: RADIUS.card, bgcolor: "action.hover", minWidth: 0 }}
         >
           <Typography component="dt" variant="caption" sx={{ color: "text.secondary" }}>
             {item.label}

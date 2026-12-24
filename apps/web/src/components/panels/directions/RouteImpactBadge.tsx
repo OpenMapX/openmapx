@@ -11,6 +11,7 @@ import ButtonBase from "@mui/material/ButtonBase";
 import Typography from "@mui/material/Typography";
 import type { RouteImpact } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { formatCo2Emission } from "@/lib/formatCo2";
 
 export interface RouteImpactBadgeProps {
@@ -134,7 +135,7 @@ export function RouteImpactBadge({ impact, onClick }: RouteImpactBadgeProps) {
           data-testid="eco-choice-chip"
           sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, color: "success.main" }}
         >
-          <EnergySavingsLeafIcon aria-hidden="true" sx={{ fontSize: 16 }} />
+          <EnergySavingsLeafIcon aria-hidden="true" fontSize="inline" />
           <Typography variant="caption" sx={{ fontWeight: 700, lineHeight: 1.3 }}>
             {ecoLabel}
           </Typography>
@@ -153,7 +154,8 @@ export function RouteImpactBadge({ impact, onClick }: RouteImpactBadgeProps) {
         <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, minWidth: 0 }}>
           <PaymentsOutlinedIcon
             aria-hidden="true"
-            sx={{ fontSize: 16, color: "text.secondary", flexShrink: 0 }}
+            fontSize="inline"
+            sx={{ color: "text.secondary", flexShrink: 0 }}
           />
           <Typography
             variant="caption"
@@ -171,7 +173,8 @@ export function RouteImpactBadge({ impact, onClick }: RouteImpactBadgeProps) {
           <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, minWidth: 0 }}>
             <CloudOutlinedIcon
               aria-hidden="true"
-              sx={{ fontSize: 16, color: "text.secondary", flexShrink: 0 }}
+              fontSize="inline"
+              sx={{ color: "text.secondary", flexShrink: 0 }}
             />
             <Typography
               variant="caption"
@@ -193,9 +196,9 @@ export function RouteImpactBadge({ impact, onClick }: RouteImpactBadgeProps) {
           }}
         >
           {impact.cost.tollStatus === "no_tolls" ? (
-            <InfoOutlinedIcon aria-hidden="true" sx={{ fontSize: 16, flexShrink: 0 }} />
+            <InfoOutlinedIcon aria-hidden="true" fontSize="inline" sx={{ flexShrink: 0 }} />
           ) : (
-            <TollOutlinedIcon aria-hidden="true" sx={{ fontSize: 16, flexShrink: 0 }} />
+            <TollOutlinedIcon aria-hidden="true" fontSize="inline" sx={{ flexShrink: 0 }} />
           )}
           <Typography variant="caption" sx={{ lineHeight: 1.3, overflowWrap: "anywhere" }}>
             {costParts.caveat}
@@ -226,7 +229,7 @@ export function RouteImpactBadge({ impact, onClick }: RouteImpactBadgeProps) {
           sx={{
             ...layoutSx,
             py: 0.25,
-            borderRadius: 1,
+            borderRadius: RADIUS.field,
             cursor: "pointer",
             "@media (pointer: coarse)": { minHeight: 48, minWidth: 48 },
             "&:hover": { bgcolor: "action.hover" },
@@ -240,7 +243,8 @@ export function RouteImpactBadge({ impact, onClick }: RouteImpactBadgeProps) {
           {badgeContent}
           <ChevronRightIcon
             aria-hidden="true"
-            sx={{ fontSize: 16, color: "text.secondary", flexShrink: 0 }}
+            fontSize="inline"
+            sx={{ color: "text.secondary", flexShrink: 0 }}
           />
         </ButtonBase>
       ) : (

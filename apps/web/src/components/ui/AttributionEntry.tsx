@@ -34,11 +34,7 @@ export function AttributionEntry({ entry }: { entry: AttributionDetail }) {
         const key = `${id}:${count}`;
         if (part.kind === "source")
           return (
-            <Typography
-              key={key}
-              component="h3"
-              sx={{ m: 0, fontSize: "0.9375rem", fontWeight: 600, lineHeight: 1.5 }}
-            >
+            <Typography key={key} component="h3" variant="subtitle1" sx={{ m: 0 }}>
               <AttributionText html={part.html} />
             </Typography>
           );
@@ -67,7 +63,7 @@ export function AttributionEntry({ entry }: { entry: AttributionDetail }) {
             sx={{
               mt: 0.5,
               color: "text.secondary",
-              ...(secondary(part.scope) && { fontSize: "0.8125rem" }),
+              ...(secondary(part.scope) && { typography: "body2" }),
             }}
           >
             {part.subject && (

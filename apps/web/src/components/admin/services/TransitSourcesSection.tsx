@@ -9,7 +9,6 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import Paper from "@mui/material/Paper";
-import Snackbar from "@mui/material/Snackbar";
 import Stack from "@mui/material/Stack";
 import TableCell from "@mui/material/TableCell";
 import TableRow from "@mui/material/TableRow";
@@ -23,13 +22,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useMemo, useRef, useState } from "react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import Dialog from "@/components/ui/Dialog";
+import { QueryState } from "@/components/ui/QueryState";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { adminJobHref } from "@/lib/admin/adminJobNavigation";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { type AdminTranslator, useAdminTranslations } from "@/lib/admin/adminTranslator";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
-import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { useAdminToast } from "../shared/AdminToast";
 import { InventoryTable } from "../shared/InventoryTable";
 import { TableEmptyState } from "../shared/TableEmptyState";
 import { TableSearchField, TableToolbar } from "../shared/TableToolbar";
@@ -96,7 +97,7 @@ function TransitSourcesView({ apiUrl }: { apiUrl: string }) {
     }
     return key;
   };
-  const [toast, setToast] = useState<string | null>(null);
+  const showToast = useAdminToast();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [syncDialogOpen, setSyncDialogOpen] = useState(false);
   const [url, setUrl] = useState("");
@@ -170,7 +171,7 @@ function TransitSourcesView({ apiUrl }: { apiUrl: string }) {
 
   const reportJob = (jobId: string, message: string) => {
     setLastJobId(jobId);
-    setToast(message);
+    showToast(message);
     void queryClient.invalidateQueries({ queryKey: ["admin", "transit", apiUrl] });
   };
   const addMutation = useMutation({
@@ -216,7 +217,6 @@ function TransitSourcesView({ apiUrl }: { apiUrl: string }) {
       setLicenseUrl("");
       setAttribution("");
     },
-    onError: (error) => setToast(adminErrorText(error, t("serviceRequestFailed"))),
   });
   const sourceMutation = useMutation({
     retry: false,
@@ -245,7 +245,6 @@ function TransitSourcesView({ apiUrl }: { apiUrl: string }) {
       setRemoving(null);
       reportJob(jobId, t("sourceActionQueued", { sourceId, jobId }));
     },
-    onError: (error) => setToast(adminErrorText(error, t("serviceRequestFailed"))),
   });
 
   const sources = sourcesQuery.data?.sources ?? [];
@@ -275,7 +274,7 @@ function TransitSourcesView({ apiUrl }: { apiUrl: string }) {
       >
         <Stack direction="row" sx={{ gap: 1, alignItems: "center", flexWrap: "wrap" }}>
           <StorageIcon color="primary" />
-          <Typography variant="h6" sx={{ fontWeight: 600 }}>
+          <Typography component="h2" variant="subtitle1">
             {t("transitSources")}
           </Typography>
         </Stack>
@@ -302,7 +301,10 @@ function TransitSourcesView({ apiUrl }: { apiUrl: string }) {
                 variant="contained"
                 size="small"
                 disabled={actionsDisabled || !sourcesQuery.data}
-                onClick={() => setDialogOpen(true)}
+                onClick={() => {
+                  addMutation.reset();
+                  setDialogOpen(true);
+                }}
               >
                 {t("addSource")}
               </Button>
@@ -355,12 +357,18 @@ function TransitSourcesView({ apiUrl }: { apiUrl: string }) {
       )}
       <Dialog
         open={dialogOpen}
-        onClose={addMutation.isPending ? undefined : () => setDialogOpen(false)}
+        onClose={() => setDialogOpen(false)}
+        busy={addMutation.isPending}
         fullWidth
         maxWidth="sm"
       >
         <DialogTitle>{t("addTransitSource")}</DialogTitle>
         <DialogContent>
+          {addMutation.error && (
+            <Alert severity="error">
+              {adminErrorText(addMutation.error, t("serviceRequestFailed"))}
+            </Alert>
+          )}
           <Stack spacing={2} sx={{ mt: 0.5 }}>
             <Alert severity="info">{t("theCurrentMotisDatasetRemains")}</Alert>
             <TextField
@@ -500,134 +508,150 @@ function TransitSourcesView({ apiUrl }: { apiUrl: string }) {
           />
         </TableToolbar>
       </Box>
-      <InventoryTable
-        label={t("transitSources")}
-        columns={[t("source"), t("state"), t("lastPromoted"), t("feedDetails"), t("actions")]}
-      >
-        {sourcesQuery.isError ? (
-          <TableEmptyState colSpan={5} message={t("failedToLoadTransitSources")} />
-        ) : paged.length === 0 ? (
-          <TableEmptyState colSpan={5} message={t("noTransitSourcesMatch")} />
-        ) : (
-          paged.map((source) => (
-            <TableRow role="row" key={source.id} hover>
-              <TableCell role="cell">
-                <Stack spacing={0.25}>
-                  <Typography variant="body2" sx={{ fontWeight: 650 }}>
-                    {source.name}
-                  </Typography>
-                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                    {source.id} · {source.region}
-                  </Typography>
-                </Stack>
-              </TableCell>
-              <TableCell role="cell" data-label={t("state")}>
-                <Chip
-                  variant="outlined"
-                  label={sourceStateLabel(source, t)}
-                  size="small"
-                  color={stateColor(source.lifecycle)}
+      {sourceMutation.error && sourceMutation.variables.action !== "remove" && (
+        <Alert severity="error">
+          {adminErrorText(sourceMutation.error, t("serviceRequestFailed"))}
+        </Alert>
+      )}
+      <QueryState query={sourcesQuery} errorMessage={t("failedToLoadTransitSources")}>
+        {() => (
+          <>
+            <InventoryTable
+              label={t("transitSources")}
+              columns={[t("source"), t("state"), t("lastPromoted"), t("feedDetails"), t("actions")]}
+            >
+              {paged.length === 0 ? (
+                <TableEmptyState
+                  colSpan={5}
+                  message={query.trim() ? t("noTransitSourcesMatch") : t("noTransitSources")}
                 />
-                {source.validationStatus &&
-                  !["ok", "passed", "valid", "success"].includes(source.validationStatus) && (
-                    <Typography component="div" variant="caption" sx={{ color: "text.secondary" }}>
-                      {t("validation")} ·{" "}
-                      {t("validationStatus", { status: source.validationStatus })}
-                    </Typography>
-                  )}
-              </TableCell>
-              <TableCell role="cell" data-label={t("lastPromoted")}>
-                {format.timestamp(source.lastImportedAt)}
-              </TableCell>
-              <TableCell role="cell">
-                <Box
-                  component="details"
-                  sx={{
-                    maxWidth: "100%",
-                    "& summary": {
-                      cursor: "pointer",
-                      py: 0.75,
-                      fontWeight: 550,
-                      color: "primary.main",
-                    },
-                  }}
-                >
-                  <summary>{t("feedDetails")}</summary>
-                  <Stack spacing={0.75} sx={{ maxWidth: "34ch", py: 0.5 }}>
-                    <span>
-                      {t("origin")} · {t("sourceOrigin", { origin: source.origin })}
-                    </span>
-                    {source.originUrl && (
-                      <Typography
-                        component="a"
-                        variant="caption"
-                        href={safeHref(source.originUrl)}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        sx={{ color: "primary.main", overflowWrap: "anywhere" }}
+              ) : (
+                paged.map((source) => (
+                  <TableRow role="row" key={source.id} hover>
+                    <TableCell role="cell">
+                      <Stack spacing={0.25}>
+                        <Typography variant="body2" sx={{ fontWeight: 650 }}>
+                          {source.name}
+                        </Typography>
+                        <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                          {source.id} · {source.region}
+                        </Typography>
+                      </Stack>
+                    </TableCell>
+                    <TableCell role="cell" data-label={t("state")}>
+                      <Chip
+                        variant="outlined"
+                        label={sourceStateLabel(source, t)}
+                        size="small"
+                        color={stateColor(source.lifecycle)}
+                      />
+                      {source.validationStatus &&
+                        !["ok", "passed", "valid", "success"].includes(source.validationStatus) && (
+                          <Typography
+                            component="div"
+                            variant="caption"
+                            sx={{ color: "text.secondary" }}
+                          >
+                            {t("validation")} ·{" "}
+                            {t("validationStatus", { status: source.validationStatus })}
+                          </Typography>
+                        )}
+                    </TableCell>
+                    <TableCell role="cell" data-label={t("lastPromoted")}>
+                      {format.timestamp(source.lastImportedAt)}
+                    </TableCell>
+                    <TableCell role="cell">
+                      <Box
+                        component="details"
+                        sx={{
+                          maxWidth: "100%",
+                          "& summary": {
+                            cursor: "pointer",
+                            py: 0.75,
+                            fontWeight: 550,
+                            color: "primary.main",
+                          },
+                        }}
                       >
-                        {source.originUrl}
-                      </Typography>
-                    )}
-                    <span>
-                      {source.artifact
-                        ? t("formatWithSize", {
-                            format: source.format.toUpperCase(),
-                            size: format.bytes(source.artifact.sizeBytes),
-                          })
-                        : source.format.toUpperCase()}
-                    </span>
-                    <span>
-                      {t("lastFetched")} · {format.timestamp(source.lastFetchedAt)}
-                    </span>
-                    <span>
-                      {t("validation")} ·{" "}
-                      {source.validationStatus
-                        ? t("validationStatus", { status: source.validationStatus })
-                        : t("notValidated")}
-                    </span>
-                    {source.validationMessage && <span>{source.validationMessage}</span>}
-                    <Link href="/admin/data/transit?tab=credentials">{t("credentials")}</Link>
-                  </Stack>
-                </Box>
-              </TableCell>
-              <TableCell role="cell" align="right">
-                <Tooltip title={disabledReason || source.actions.reason || ""}>
-                  <span>
-                    <Button
-                      size="small"
-                      disabled={
-                        actionsDisabled ||
-                        !(source.requested ? source.actions.disable : source.actions.enable)
-                      }
-                      onClick={() =>
-                        sourceMutation.mutate({
-                          sourceId: source.id,
-                          action: source.requested ? "disable" : "enable",
-                          revision: source.sourceRevision,
-                        })
-                      }
-                    >
-                      {source.requested ? t("disable") : t("enable")}
-                    </Button>
-                  </span>
-                </Tooltip>
-                {source.actions.remove && (
-                  <Button
-                    size="small"
-                    color="error"
-                    disabled={actionsDisabled}
-                    onClick={() => setRemoving(source)}
-                  >
-                    {t("remove")}
-                  </Button>
-                )}
-              </TableCell>
-            </TableRow>
-          ))
+                        <summary>{t("feedDetails")}</summary>
+                        <Stack spacing={0.75} sx={{ maxWidth: "34ch", py: 0.5 }}>
+                          <span>
+                            {t("origin")} · {t("sourceOrigin", { origin: source.origin })}
+                          </span>
+                          {source.originUrl && (
+                            <Typography
+                              component="a"
+                              variant="caption"
+                              href={safeHref(source.originUrl)}
+                              target="_blank"
+                              rel="noreferrer noopener"
+                              sx={{ color: "primary.main", overflowWrap: "anywhere" }}
+                            >
+                              {source.originUrl}
+                            </Typography>
+                          )}
+                          <span>
+                            {source.artifact
+                              ? t("formatWithSize", {
+                                  format: source.format.toUpperCase(),
+                                  size: format.bytes(source.artifact.sizeBytes),
+                                })
+                              : source.format.toUpperCase()}
+                          </span>
+                          <span>
+                            {t("lastFetched")} · {format.timestamp(source.lastFetchedAt)}
+                          </span>
+                          <span>
+                            {t("validation")} ·{" "}
+                            {source.validationStatus
+                              ? t("validationStatus", { status: source.validationStatus })
+                              : t("notValidated")}
+                          </span>
+                          {source.validationMessage && <span>{source.validationMessage}</span>}
+                          <Link href="/admin/data/transit?tab=credentials">{t("credentials")}</Link>
+                        </Stack>
+                      </Box>
+                    </TableCell>
+                    <TableCell role="cell" align="right">
+                      <Tooltip title={disabledReason || source.actions.reason || ""}>
+                        <span>
+                          <Button
+                            size="small"
+                            disabled={
+                              actionsDisabled ||
+                              !(source.requested ? source.actions.disable : source.actions.enable)
+                            }
+                            onClick={() =>
+                              sourceMutation.mutate({
+                                sourceId: source.id,
+                                action: source.requested ? "disable" : "enable",
+                                revision: source.sourceRevision,
+                              })
+                            }
+                          >
+                            {source.requested ? t("disable") : t("enable")}
+                          </Button>
+                        </span>
+                      </Tooltip>
+                      {source.actions.remove && (
+                        <Button
+                          size="small"
+                          color="error"
+                          disabled={actionsDisabled}
+                          onClick={() => setRemoving(source)}
+                        >
+                          {t("remove")}
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </InventoryTable>
+            <AdminTablePagination {...paginationProps} />
+          </>
         )}
-      </InventoryTable>
-      <AdminTablePagination {...paginationProps} />
+      </QueryState>
       <ConfirmDialog
         open={!!removing}
         title={t("removeTransitSource")}
@@ -635,7 +659,15 @@ function TransitSourcesView({ apiUrl }: { apiUrl: string }) {
         confirmLabel={t("removeSource")}
         confirmColor="error"
         loading={sourceMutation.isPending}
-        onCancel={() => setRemoving(null)}
+        error={
+          sourceMutation.error && sourceMutation.variables.action === "remove"
+            ? adminErrorText(sourceMutation.error, t("serviceRequestFailed"))
+            : null
+        }
+        onCancel={() => {
+          sourceMutation.reset();
+          setRemoving(null);
+        }}
         onConfirm={() => {
           if (removing && !sourceMutation.isPending)
             sourceMutation.mutate({
@@ -644,12 +676,6 @@ function TransitSourcesView({ apiUrl }: { apiUrl: string }) {
               revision: removing.sourceRevision,
             });
         }}
-      />
-      <Snackbar
-        open={toast !== null}
-        autoHideDuration={4000}
-        onClose={() => setToast(null)}
-        message={toast}
       />
     </Paper>
   );

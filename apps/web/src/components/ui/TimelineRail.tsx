@@ -2,6 +2,7 @@
 
 import Box from "@mui/material/Box";
 import type { ReactNode } from "react";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 /**
  * A vertical timeline drawn like a line map: a rail column with markers,
@@ -133,7 +134,7 @@ export function RailDot({
       sx={{
         width: size,
         height: size,
-        borderRadius: "50%",
+        borderRadius: RADIUS.full,
         border: `${Math.max(2, Math.round(size / 5))}px solid`,
         borderColor: color,
         bgcolor: filled ? color : "background.paper",

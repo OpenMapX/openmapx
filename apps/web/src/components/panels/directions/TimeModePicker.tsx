@@ -6,7 +6,7 @@ import { toDateTimeLocalString } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { DateTimeField } from "@/components/ui/DateTimeField";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 
 export type TimeMode = "now" | "depart" | "arrive";
 
@@ -45,17 +45,20 @@ export function TimeModePicker({
               "&.Mui-disabled": { opacity: 0.5 },
               px: 1.5,
               py: 0.5,
-              borderRadius: "8px",
+              borderRadius: RADIUS.field,
               display: "flex",
               alignItems: "center",
               bgcolor: timeMode === m ? BRAND : "action.hover",
               "&:hover": { bgcolor: timeMode === m ? BRAND : "action.selected" },
-              transition: "background-color 0.15s",
+              transition: transitionFor("background-color"),
             }}
           >
             <Typography
               variant="caption"
-              sx={{ color: timeMode === m ? "#fff" : "text.primary", fontWeight: 500 }}
+              sx={{
+                color: timeMode === m ? "primary.contrastText" : "text.primary",
+                fontWeight: 500,
+              }}
             >
               {m === "now" ? t("departNow") : m === "depart" ? t("departAt") : t("arriveBy")}
             </Typography>

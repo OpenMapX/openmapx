@@ -34,7 +34,7 @@ import { capitalizeWords } from "@openmapx/mobility-core/capitalize-words";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import Popover from "@/components/ui/Popover";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { useMeasuredMapObstruction } from "@/lib/mapObstructions";
 import { CategoryFiltersPanel } from "./CategoryFiltersPanel";
 import { floatingChipSx, floatingToolbarSx } from "./floatingChipSx";
@@ -202,6 +202,7 @@ function PickerButton({
     <Box
       component="button"
       type="button"
+      aria-pressed={selected}
       onClick={onClick}
       sx={{
         width: "100%",
@@ -209,14 +210,14 @@ function PickerButton({
         py: 0.75,
         border: "1px solid",
         borderColor: selected ? BRAND : "var(--omx-border)",
-        borderRadius: "20px",
+        borderRadius: RADIUS.full,
         bgcolor: selected ? "var(--omx-hover-bg)" : "transparent",
         color: selected ? BRAND : "text.primary",
+        typography: "body2",
         fontWeight: selected ? 600 : 400,
-        fontSize: 13,
         cursor: "pointer",
         textAlign: "center",
-        transition: "border-color 0.15s, background 0.15s",
+        transition: transitionFor(["border-color", "background"]),
         "&:hover": { borderColor: BRAND, bgcolor: "var(--omx-hover-bg)" },
       }}
     >
@@ -352,10 +353,11 @@ export function CategoryFilterBar() {
         <Chip
           icon={
             <Box sx={{ display: "flex", alignItems: "center", color: "inherit !important" }}>
-              <AccessTimeIcon sx={{ fontSize: 16 }} />
+              <AccessTimeIcon fontSize="inline" />
             </Box>
           }
           label={t("openNow")}
+          aria-pressed={isFiltered}
           onClick={() => setOpeningHoursFilter(isFiltered ? "any" : "open_now")}
           variant={isFiltered ? "filled" : "outlined"}
           sx={toggleChipSx(isFiltered)}
@@ -462,7 +464,7 @@ export function CategoryFilterBar() {
           <Chip
             icon={
               <Box sx={{ display: "flex", alignItems: "center", color: "inherit !important" }}>
-                <TuneIcon sx={{ fontSize: 16 }} />
+                <TuneIcon fontSize="inline" />
               </Box>
             }
             label={
@@ -492,16 +494,16 @@ export function CategoryFilterBar() {
           <Chip
             icon={
               <Box sx={{ display: "flex", alignItems: "center", color: "inherit !important" }}>
-                <AccessTimeIcon sx={{ fontSize: 16 }} />
+                <AccessTimeIcon fontSize="inline" />
               </Box>
             }
             label={
               <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
                 {label}
                 <ExpandMoreIcon
+                  fontSize="inline"
                   sx={{
-                    fontSize: 16,
-                    transition: "transform 0.15s",
+                    transition: transitionFor("transform"),
                     transform: anchorEl ? "rotate(180deg)" : "none",
                   }}
                 />
@@ -551,14 +553,7 @@ export function CategoryFilterBar() {
                       size="small"
                       sx={radioSx}
                     />
-                    <Typography
-                      variant="body2"
-                      sx={{
-                        fontSize: 15,
-                      }}
-                    >
-                      {opt.label}
-                    </Typography>
+                    <Typography variant="body1">{opt.label}</Typography>
                   </Box>
                 ))}
               </Box>
@@ -583,14 +578,7 @@ export function CategoryFilterBar() {
                     size="small"
                     sx={radioSx}
                   />
-                  <Typography
-                    variant="body2"
-                    sx={{
-                      fontSize: 15,
-                    }}
-                  >
-                    {t("openAt")}
-                  </Typography>
+                  <Typography variant="body1">{t("openAt")}</Typography>
                 </Box>
 
                 {/* Day + Time grid — always visible but dims when mode isn't open_at */}
@@ -654,16 +642,11 @@ export function CategoryFilterBar() {
                   variant="text"
                   size="small"
                   onClick={handleClear}
-                  sx={{ textTransform: "none", color: "text.secondary" }}
+                  sx={{ color: "text.secondary" }}
                 >
                   {tc("clear")}
                 </Button>
-                <Button
-                  variant="text"
-                  size="small"
-                  onClick={handleApply}
-                  sx={{ textTransform: "none", color: BRAND, fontWeight: 600 }}
-                >
+                <Button variant="text" size="small" onClick={handleApply}>
                   {tc("apply")}
                 </Button>
               </Box>
