@@ -12,7 +12,7 @@ import {
 } from "@openmapx/integration-framework";
 import type { MotisInstance } from "@openmapx/mobility-core/motis-client";
 import type { TransitTripResolveRequest, TripPlan } from "@openmapx/mobility-core/transit";
-import { mapItinerary, rawId } from "./adapter.js";
+import { DISPLAY_LANGUAGE, mapItinerary, rawId } from "./adapter.js";
 
 const support = new WeakMap<MotisInstance["client"], { at: number; supported: boolean }>();
 const supportTtl = 5 * 60_000;
@@ -149,6 +149,7 @@ export async function resolveMotisTrip(
       requireDisplayNameMatch: true,
       joinInterlinedLegs: false,
       numLegAlternatives: 2,
+      language: DISPLAY_LANGUAGE,
       useRoutedTransfers: opts?.useRoutedTransfers ?? false,
       ...(params.wheelchairRequired ? { pedestrianProfile: "WHEELCHAIR" } : {}),
       ...(params.requireBikeTransport ? { requireBikeTransport: true } : {}),

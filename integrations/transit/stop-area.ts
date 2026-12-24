@@ -281,6 +281,20 @@ function namesMatch(a: string, b: string): boolean {
   return false;
 }
 
+/**
+ * Whether a map object carries a stop's name, in any language it is mapped in.
+ * A timetable can give the name in English or in both languages of a bilingual
+ * place, as in "Gand-Saint-Pierre / Gent-Sint-Pieters".
+ */
+function carriesName(tags: Record<string, string> | undefined, stopName: string): boolean {
+  const spellings = [stopName, ...stopName.split(" / ")];
+  return Object.entries(tags ?? {}).some(
+    ([key, name]) =>
+      (key === "name" || key.startsWith("name:")) &&
+      spellings.some((spelling) => namesMatch(name, spelling)),
+  );
+}
+
 function featureDistance(feature: Feature, point: LngLat): number {
   let best = Number.POSITIVE_INFINITY;
   for (const piece of feature.pieces) {
@@ -389,7 +403,7 @@ export function deriveStopAreaFromOsm(
     );
   }
   if (places.length === 0 && query.name) {
-    places = stopAreas.filter((relation) => namesMatch(relation.tags?.name ?? "", query.name));
+    places = stopAreas.filter((relation) => carriesName(relation.tags, query.name));
   }
   const placeMembers = places.flatMap(membersOf);
   // Without a stop place relation, the transit features that share the stop's
@@ -397,7 +411,7 @@ export function deriveStopAreaFromOsm(
   const looseMembers = all.filter(
     (f) =>
       (isPlatform(f.tags) || isStopPosition(f.tags)) &&
-      (belongsToStopPlace(f) || (query.name !== "" && namesMatch(f.tags.name ?? "", query.name))),
+      (belongsToStopPlace(f) || carriesName(f.tags, query.name)),
   );
   const stationFeatures = placeMembers.length > 0 ? placeMembers : looseMembers;
 

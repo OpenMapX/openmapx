@@ -277,6 +277,21 @@ describe("deriveStopAreaFromOsm", () => {
     expect(area?.station).toHaveLength(1);
   });
 
+  it.each([
+    ["Asakusa", { name: "浅草", "name:en": "Asakusa" }],
+    ["Renaix / Ronse", { name: "Ronse" }],
+    ["Bruxelles-Midi", { name: "Station", "name:fr": "Bruxelles-Midi" }],
+  ])("matches %s to a station mapped in another language", (name, tags) => {
+    const platform = { railway: "platform", train: "yes", ref: "2" };
+    const area = deriveStopAreaFromOsm(
+      query({ name, mode: "rail", platform: "2" }),
+      response([node(60, 0, 40, platform), stopArea(61, [["node", 60]], tags)]),
+    );
+    expect(area?.platform).toEqual([
+      { type: "point", coordinates: lngLat(0, 40), bufferMeters: expect.any(Number) },
+    ]);
+  });
+
   it("takes the nearest bus platform when nothing names it, but not one too far", () => {
     const near = deriveStopAreaFromOsm(
       query({ stopId: "mo:us-feed_123", name: "Main St", mode: "bus" }),
