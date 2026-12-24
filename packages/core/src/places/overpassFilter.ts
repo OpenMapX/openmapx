@@ -203,10 +203,8 @@ export function validateOverpassFilter(input: unknown): ValidResult | InvalidRes
     elementTypes = [...new Set(types)];
   }
 
-  const filter: OverpassFilter = {
-    selectors,
-    elementTypes: elementTypes ?? ["node", "way"],
-  };
+  const filter: OverpassFilter = { selectors };
+  if (elementTypes !== undefined) filter.elementTypes = elementTypes;
   if (requirePreds !== undefined) filter.require = requirePreds;
   if (excludePreds !== undefined) filter.exclude = excludePreds;
 
@@ -239,7 +237,7 @@ function compilePredicate(pred: TagPredicate, exclude: boolean): string {
 export function buildFilterQuery(filter: OverpassFilter, bbox: BoundingBox): string {
   const { south, west, north, east } = bbox;
   const bboxStr = `${south},${west},${north},${east}`;
-  const elementTypes = filter.elementTypes ?? ["node", "way"];
+  const elementTypes = filter.elementTypes ?? ["nwr"];
 
   const requireStr = (filter.require ?? []).map((p) => compilePredicate(p, false)).join("");
   const excludeStr = (filter.exclude ?? []).map((p) => compilePredicate(p, true)).join("");

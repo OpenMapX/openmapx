@@ -11,7 +11,7 @@ import {
 const bbox = { south: 48.85, west: 2.33, north: 48.87, east: 2.37 };
 
 describe("buildCategoryWithAttributesQuery", () => {
-  it("emits node and way selectors with ANDed attributes", () => {
+  it("asks for each kind of place with ANDed attributes", () => {
     const query = buildCategoryWithAttributesQuery(
       [
         { key: "amenity", value: "cafe" },
@@ -21,10 +21,10 @@ describe("buildCategoryWithAttributesQuery", () => {
       bbox,
     );
     expect(query).toContain(
-      'node["amenity"="cafe"]["outdoor_seating"="yes"]["wheelchair"="yes"](48.85,2.33,48.87,2.37);',
+      'nwr["amenity"="cafe"]["outdoor_seating"="yes"]["wheelchair"="yes"](48.85,2.33,48.87,2.37);',
     );
     expect(query).toContain(
-      'way["amenity"="restaurant"]["outdoor_seating"="yes"]["wheelchair"="yes"](48.85,2.33,48.87,2.37);',
+      'nwr["amenity"="restaurant"]["outdoor_seating"="yes"]["wheelchair"="yes"](48.85,2.33,48.87,2.37);',
     );
   });
 
@@ -39,7 +39,7 @@ describe("buildCategoryWithAttributesQuery", () => {
 
   it("omits attribute predicates when attributes is empty", () => {
     const query = buildCategoryWithAttributesQuery([{ key: "amenity", value: "cafe" }], {}, bbox);
-    expect(query).toContain('node["amenity"="cafe"](48.85,2.33,48.87,2.37);');
+    expect(query).toContain('nwr["amenity"="cafe"](48.85,2.33,48.87,2.37);');
     expect(query).not.toMatch(/\["amenity"="cafe"\]\[/);
   });
 
@@ -69,7 +69,7 @@ describe("buildCategoryWithAttributesQuery", () => {
       bbox,
     );
     expect(query).toContain(
-      'node["amenity"="doctors"]["healthcare:speciality"~"(^|;) *cardiology *(;|$)"]["wheelchair"="yes"]',
+      'nwr["amenity"="doctors"]["healthcare:speciality"~"(^|;) *cardiology *(;|$)"]["wheelchair"="yes"]',
     );
   });
 });
@@ -79,13 +79,13 @@ describe("query length", () => {
   const facets = { cuisine: "italian", outdoor_seating: "yes", takeaway: "yes", wheelchair: "yes" };
 
   it.each([
-    ["text", () => searchByText("a".repeat(2_000), bbox, undefined, dispatch)],
+    ["text", () => searchByText("a".repeat(3_000), bbox, undefined, dispatch)],
     [
       "tags",
       () =>
         searchByCategoryWithAttributes(
           [{ key: "amenity", value: "cafe" }],
-          { name: "a".repeat(10_000) },
+          { name: "a".repeat(16_000) },
           bbox,
           undefined,
           dispatch,
@@ -118,6 +118,21 @@ describe("escapeOverpassRegex (shared, strict escaper)", () => {
     const text = String.raw`Café (am Tor) "C++" \ [A|B] {1}^$?.*`;
     const decoded = escapeOverpassRegex(text).replace(/\\(.)/g, "$1");
     expect(text.replace(new RegExp(decoded), "")).toBe("");
+  });
+});
+
+describe("mapOverpassElements positions", () => {
+  it("places ways and relations at their center and leaves out what has none", () => {
+    const center = { lat: 52.51, lon: 13.35 };
+    const results = mapOverpassElements([
+      { type: "way", id: 1, center, tags: { leisure: "park", name: "Wiesenpark" } },
+      { type: "relation", id: 2, center, tags: { leisure: "park", name: "Großer Tiergarten" } },
+      { type: "relation", id: 3, tags: { leisure: "park", name: "Nowhere" } },
+    ]);
+    expect(results).toMatchObject([
+      { id: "osm:way/1", name: "Wiesenpark", coordinates: [13.35, 52.51] },
+      { id: "osm:relation/2", name: "Großer Tiergarten", coordinates: [13.35, 52.51] },
+    ]);
   });
 });
 

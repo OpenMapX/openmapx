@@ -2,32 +2,32 @@
   {
     "id": "poi-category",
     "caller": "packages/core/src/places/overpass.service.ts",
-    "ql": "[out:json][timeout:15];\n(\n  node[\"amenity\"=\"fuel\"](51.16,6.6,51.24,6.8);\n  way[\"amenity\"=\"fuel\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
+    "ql": "[out:json][timeout:15];\n(\n  nwr[\"amenity\"=\"fuel\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
   },
   {
     "id": "poi-preset",
     "caller": "packages/core/src/places/overpass.service.ts",
-    "ql": "[out:json][timeout:15];\n(\n  node[\"amenity\"=\"fuel\"][\"brand\"](51.16,6.6,51.24,6.8);\n  way[\"amenity\"=\"fuel\"][\"brand\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
+    "ql": "[out:json][timeout:15];\n(\n  nwr[\"amenity\"=\"fuel\"][\"brand\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
   },
   {
     "id": "poi-preset-list",
     "caller": "packages/core/src/places/overpass.service.ts",
-    "ql": "[out:json][timeout:15];\n(\n  node[\"amenity\"=\"restaurant\"][\"cuisine\"~\"(^|;) *italian *(;|$)\"](51.16,6.6,51.24,6.8);\n  way[\"amenity\"=\"restaurant\"][\"cuisine\"~\"(^|;) *italian *(;|$)\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
+    "ql": "[out:json][timeout:15];\n(\n  nwr[\"amenity\"=\"restaurant\"][\"cuisine\"~\"(^|;) *italian *(;|$)\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
   },
   {
     "id": "poi-text",
     "caller": "packages/core/src/places/overpass.service.ts",
-    "ql": "[out:json][timeout:25];\n(\n  node[\"name\"~\"Aral\",i][\"amenity\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"amenity\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"shop\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"shop\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"tourism\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"tourism\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"leisure\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"leisure\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"office\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"office\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"healthcare\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"healthcare\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
+    "ql": "[out:json][timeout:25];\n(\n  nwr[\"name\"~\"Aral\",i][\"amenity\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Aral\",i][\"shop\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Aral\",i][\"tourism\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Aral\",i][\"leisure\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Aral\",i][\"office\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Aral\",i][\"healthcare\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
   },
   {
     "id": "poi-text-punctuation",
     "caller": "packages/core/src/places/overpass.service.ts",
-    "ql": "[out:json][timeout:25];\n(\n  node[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"amenity\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"amenity\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"shop\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"shop\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"tourism\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"tourism\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"leisure\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"leisure\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"office\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"office\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"healthcare\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"healthcare\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
+    "ql": "[out:json][timeout:25];\n(\n  nwr[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"amenity\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"shop\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"tourism\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"leisure\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"office\"](51.16,6.6,51.24,6.8);\n  nwr[\"name\"~\"Neuss \\\\(Hbf\\\\.\\\\)\",i][\"healthcare\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
   },
   {
     "id": "poi-attributes",
     "caller": "packages/core/src/places/overpass.service.ts",
-    "ql": "[out:json][timeout:15];\n(\n  node[\"amenity\"=\"fuel\"][\"wheelchair\"=\"yes\"](51.16,6.6,51.24,6.8);\n  way[\"amenity\"=\"fuel\"][\"wheelchair\"=\"yes\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
+    "ql": "[out:json][timeout:15];\n(\n  nwr[\"amenity\"=\"fuel\"][\"wheelchair\"=\"yes\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
   },
   {
     "id": "poi-filter",

@@ -96,15 +96,14 @@ export async function overpassPoiSearch(
   };
 }
 
+/**
+ * Like every place query, this asks for relations too: many parks, hospitals and
+ * museums with several buildings or an inner courtyard are mapped as one.
+ */
 export function buildCategoryQuery(filters: OsmFilter[], bbox: BoundingBox): string {
   const { south, west, north, east } = bbox;
   const bboxStr = `${south},${west},${north},${east}`;
-  const lines = filters
-    .flatMap((f) => [
-      `node["${f.key}"="${f.value}"](${bboxStr});`,
-      `way["${f.key}"="${f.value}"](${bboxStr});`,
-    ])
-    .join("\n  ");
+  const lines = filters.map((f) => `nwr["${f.key}"="${f.value}"](${bboxStr});`).join("\n  ");
   return `[out:json][timeout:15];\n(\n  ${lines}\n);\n${overpassOutStatement()}`;
 }
 
@@ -124,10 +123,7 @@ export function buildPresetQuery(tags: Record<string, string>, bbox: BoundingBox
     // Defensive: empty tag-set would otherwise match every node/way in the bbox.
     return `[out:json][timeout:15];\n(\n);\n${overpassOutStatement()}`;
   }
-  const lines = [`node${tagPredicates}(${bboxStr});`, `way${tagPredicates}(${bboxStr});`].join(
-    "\n  ",
-  );
-  return `[out:json][timeout:15];\n(\n  ${lines}\n);\n${overpassOutStatement()}`;
+  return `[out:json][timeout:15];\n(\n  nwr${tagPredicates}(${bboxStr});\n);\n${overpassOutStatement()}`;
 }
 
 // OSM tag keys surfaced on results for client-side facet filters (wheelchair,
@@ -266,7 +262,7 @@ export function mapOverpassElements(
     if (el.type === "node") {
       lat = el.lat;
       lon = el.lon;
-    } else if (el.type === "way" && el.center) {
+    } else if (el.center) {
       lat = el.center.lat;
       lon = el.center.lon;
     } else {
@@ -376,10 +372,7 @@ export function buildCategoryWithAttributesQuery(
   const bboxStr = `${south},${west},${north},${east}`;
   const attrs = buildAttributePredicates(attributes);
   const lines = filters
-    .flatMap((f) => [
-      `node["${f.key}"="${f.value}"]${attrs}(${bboxStr});`,
-      `way["${f.key}"="${f.value}"]${attrs}(${bboxStr});`,
-    ])
+    .map((f) => `nwr["${f.key}"="${f.value}"]${attrs}(${bboxStr});`)
     .join("\n  ");
   return `[out:json][timeout:15];\n(\n  ${lines}\n);\n${overpassOutStatement()}`;
 }
@@ -417,10 +410,9 @@ export function buildTextQuery(query: string, bbox: BoundingBox): string {
   const { south, west, north, east } = bbox;
   const bboxStr = `${south},${west},${north},${east}`;
   const escaped = escapeOverpassRegex(query.trim());
-  const lines = TEXT_SEARCH_KEYS.flatMap((key) => [
-    `node["name"~"${escaped}",i]["${key}"](${bboxStr});`,
-    `way["name"~"${escaped}",i]["${key}"](${bboxStr});`,
-  ]).join("\n  ");
+  const lines = TEXT_SEARCH_KEYS.map(
+    (key) => `nwr["name"~"${escaped}",i]["${key}"](${bboxStr});`,
+  ).join("\n  ");
   return `[out:json][timeout:25];\n(\n  ${lines}\n);\n${overpassOutStatement()}`;
 }
 
