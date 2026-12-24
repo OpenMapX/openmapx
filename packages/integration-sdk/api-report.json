@@ -3706,6 +3706,9 @@
           "isOpen?": {
             "signature": "boolean | undefined"
           },
+          "localAliases?": {
+            "signature": "string[] | undefined"
+          },
           "localName?": {
             "signature": "string | undefined"
           },
@@ -7932,6 +7935,9 @@
           "stop?": {
             "signature": "undefined | { id: string; name: string; }"
           },
+          "stopPosition?": {
+            "signature": "undefined | { lat: number; lng: number; }"
+          },
           "tripId": {
             "signature": "string"
           }
@@ -8198,6 +8204,9 @@
           },
           "stop?": {
             "signature": "undefined | { id: string; name: string; }"
+          },
+          "stopPosition?": {
+            "signature": "undefined | { lat: number; lng: number; }"
           },
           "tripId": {
             "signature": "string"
@@ -12655,6 +12664,9 @@
         },
         "routes": {
           "signature": "{ lookup: boolean; forStop: boolean; stops: boolean; geometry: boolean; }"
+        },
+        "stationBoards?": {
+          "signature": "boolean | undefined"
         },
         "stops": {
           "signature": "{ lookup: boolean; nearby: boolean; bbox: boolean; search: boolean; infrastructure: boolean; platforms: boolean; timetable: boolean; }"

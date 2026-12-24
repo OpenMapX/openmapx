@@ -31,7 +31,14 @@ import {
 } from "./dedup.js";
 import type { LookupOptions, TransitOrchestrator } from "./orchestrator.js";
 import { emptyResult, mergeFreshness } from "./result-merge.js";
-import { mainStopKey, stopNameKey, stopNameSpecificity, stopNameWords } from "./stop-names.js";
+import {
+  isStreetWord,
+  mainStopKey,
+  stopNameKey,
+  stopNameSpecificity,
+  stopNameWords,
+  withoutStationWords,
+} from "./stop-names.js";
 
 /** Place fan-outs look up stops the server found through provider stop search. */
 const DERIVED_IDS: LookupOptions = { idOrigin: "derived" };
@@ -270,6 +277,12 @@ interface DepartureWithFeed extends Departure {
 }
 
 const LINK_RADIUS_M = 1000; // 1 km
+/** Where stops are looked up around the place, for sources whose search misses its name. */
+const NEARBY_RADIUS_M = 500;
+/** How close a stop named for a street is to its station: others lie further along the street. */
+const STREET_RADIUS_M = 200;
+/** How far apart stops of one name share a board at a source with `stationBoards`. */
+const STATION_BOARD_RADIUS_M = 300;
 /** How far stops named after a place as their town tell that it is one, as "Brühl Mitte" does. */
 const TOWN_EVIDENCE_RADIUS_M = 2000;
 const MIN_TOWN_STOPS = 3;
@@ -355,11 +368,11 @@ export interface PlaceTransit {
 
 export interface PlaceTransitOptions {
   /**
-   * The local name of an OSM object ("node/123"): OSM's `name` tag, which is
-   * how transit sources name a station. Translated names such as "Munich
+   * The local names of an OSM object ("node/123"), its `name` tag first: they
+   * are how transit sources name a station. Translated names such as "Munich
    * Central Station" don't find "München Hbf".
    */
-  lookupLocalName?: (osmRef: string) => Promise<string | undefined>;
+  lookupLocalNames?: (osmRef: string) => Promise<string[]>;
 }
 
 /** The names that link a place's stops, and the identity of its cached links. */
@@ -368,6 +381,8 @@ interface PlaceLink {
   lng: number;
   /** Search names: the local name (else the shown one) and the opened stop's. */
   names: string[];
+  /** Other local names, which link the stops found but aren't searched for. */
+  aliases: string[];
   /** The name the place's main stop is named like. */
   placeName: string;
   openedFor?: string;
@@ -388,12 +403,17 @@ function hashKey(prefix: string, data: unknown): string {
 
 /** Words saying a stop is a station's own, as in "Köln Dom/Hbf" or "Köln Bf Deutz/Messe". */
 const STATION_WORDS = new Set(["hauptbahnhof", "bahnhof", "bhf"]);
-/** Words saying only that a stop is a station, as in "Köln Messe/Deutz Bf". */
-const GENERIC_LINK_WORDS = new Set(["bahnhof", "bhf", "station", "gare"]);
 /** A station named for its side of town: "Ostbahnhof" is "München Ost". */
 const SIDE_STATION = /^(nord|ost|sud|west)bahnhof$/;
 /** Spellings of station words the search's synonyms don't cover. */
-const STATION_SPELLINGS: Readonly<Record<string, string>> = { hauptbf: "hauptbahnhof" };
+const STATION_SPELLINGS: Readonly<Record<string, string>> = {
+  hauptbf: "hauptbahnhof",
+  hb: "hauptbahnhof",
+};
+/** Line or pole codes after a stop's name: "Piola M2", "Centrum 03", "Centrum A13". */
+const STOP_CODES = /(?:\s+\p{L}?\d{1,2})+\s*$/u;
+/** A Danish station: "Nørreport St.", "Nørreport St. (Metro)". */
+const DANISH_STATION = /\sSt\.(?=\s*(?:$|[(,]))/u;
 /** The most words a town written apart by a comma has, as in "Marienplatz, München". */
 const MAX_TOWN_WORDS = 2;
 
@@ -402,6 +422,8 @@ interface LinkName {
   words: string[];
   /** The words without a town leading the name ("Köln Neumarkt"), when no comma sets one apart. */
   withoutLeadingTown: string[][];
+  /** Whether that first word is a street or square, as in "Bowery/Grand St" and "Pl Sants". */
+  startsWithStreet: boolean;
   /** The words without a town a comma sets apart, first or last ("Marienplatz, München"). */
   withoutCommaTown: string[][];
   /** Whether the name calls the stop a station. */
@@ -409,16 +431,23 @@ interface LinkName {
 }
 
 function linkWords(text: string): { words: string[]; station: boolean } {
-  let station = false;
-  const words = stopNameWords(text).flatMap((spelt) => {
-    const word = STATION_SPELLINGS[spelt] ?? spelt;
-    const [, side] = SIDE_STATION.exec(word) ?? [];
-    if (side !== undefined || STATION_WORDS.has(word)) station = true;
-    if (side !== undefined) return [side];
-    if (GENERIC_LINK_WORDS.has(word)) return [];
-    return [word.replace(/ß/g, "ss").replace(/str$/, "strasse")];
-  });
-  return { words: [...new Set(words)], station };
+  const spelt = stopNameWords(text).map((word) => STATION_SPELLINGS[word] ?? word);
+  const words = withoutStationWords(spelt).map(
+    (word) => SIDE_STATION.exec(word)?.[1] ?? word.replace(/ß/g, "ss").replace(/str$/, "strasse"),
+  );
+  return {
+    words: [...new Set(words)],
+    station: spelt.some((word) => STATION_WORDS.has(word) || SIDE_STATION.test(word)),
+  };
+}
+
+/** Whether a name starts with a square or a street corner rather than a town. */
+function startsWithStreet(name: string, words: string[]): boolean {
+  if (isStreetWord(words[0])) return true;
+  const [corner = "", ...rest] = name.split(/[/&]/);
+  if (rest.length === 0) return false;
+  const { words: street } = linkWords(corner);
+  return street.length < 2 || isStreetWord(street.at(-1));
 }
 
 function linkName(name: string): LinkName {
@@ -441,6 +470,7 @@ function linkName(name: string): LinkName {
   return {
     words,
     withoutLeadingTown: nonEmpty(parts.length > 1 ? [] : [words.slice(1)]),
+    startsWithStreet: startsWithStreet(name, words),
     withoutCommaTown: nonEmpty(withoutCommaTown),
     station,
   };
@@ -461,11 +491,20 @@ const sameWords = (a: string[], b: string[]) =>
  * When the place is itself named like a town, a comma doesn't tell a stop's
  * town: in "Brühl, Giesler Galerie" or "Rathaus, Garmisch-Partenkirchen"
  * either part could be it.
+ *
+ * A stop named for a street corner or square ("Bowery/Grand St", "Pl Sants")
+ * is the place's only right beside it: others lie further along the street.
  */
-function namesPlace(stop: LinkName, place: LinkName, placeIsTown: boolean): boolean {
-  const stopWithoutTown = placeIsTown
-    ? stop.withoutLeadingTown
-    : [...stop.withoutLeadingTown, ...stop.withoutCommaTown];
+function namesPlace(
+  stop: LinkName,
+  place: LinkName,
+  placeIsTown: boolean,
+  meters: number,
+): boolean {
+  const stopWithoutTown = [
+    ...(stop.startsWithStreet && meters > STREET_RADIUS_M ? [] : stop.withoutLeadingTown),
+    ...(placeIsTown ? [] : stop.withoutCommaTown),
+  ];
   const placeWithoutTown = [...place.withoutLeadingTown, ...place.withoutCommaTown];
   if (sameWords(stop.words, place.words)) return true;
   if (stopWithoutTown.some((words) => sameWords(words, place.words))) return true;
@@ -497,6 +536,16 @@ function namedLikeTown(place: LinkName, nearbyNames: string[]): boolean {
   return after.size >= MIN_TOWN_STOPS;
 }
 
+/** Whether a place is named for a street, along which other stations can share its name. */
+function isStreetName(name: LinkName): boolean {
+  return isStreetWord(name.words.at(-1));
+}
+
+/** Whether a position belongs to a street's station: it is beside one of the station's stops. */
+function isBeside(at: { lat: number; lng: number }, stops: TransitStop[]): boolean {
+  return stops.some((s) => haversineMeters(s.lat, s.lng, at.lat, at.lng) <= STREET_RADIUS_M);
+}
+
 /** A name's canonical form, so "Köln Hbf" and "Köln Hauptbahnhof" are one. */
 function canonicalLinkName(name: string): string {
   return expandSearchQuery(name).toLowerCase().replace(/\s+/g, "-");
@@ -504,16 +553,27 @@ function canonicalLinkName(name: string): string {
 
 /**
  * Cache identity of a place's links: the place, and the names that linked its
- * stops, so a board found by one name never stands in for another name's.
+ * stops, so a board found by one name never stands in for another name's. The
+ * aliases stay apart from the names, which are also searched for.
  */
-function placeCacheId(lat: number, lng: number, names: string[], placeId?: string): string {
+function placeCacheId(
+  lat: number,
+  lng: number,
+  names: string[],
+  aliases: string[],
+  placeId?: string,
+): string {
   const place = placeId ?? `${lat.toFixed(5)}_${lng.toFixed(5)}`;
-  return [place, ...names.map(canonicalLinkName)].join("|");
+  return [place, ...names.map(canonicalLinkName), "", ...aliases.map(canonicalLinkName)].join("|");
 }
 
 const OSM_REF = /^(node|way|relation)\/[1-9]\d*$/;
 
-/** The stops a place's name links: within 1 km and naming the place (see {@link namesPlace}). */
+/**
+ * The stops a place's name links: within 1 km and naming the place (see
+ * {@link namesPlace}). A place named for a street links only the station
+ * nearest to it: four of New York's avenues have a "23 St", 270 m apart.
+ */
 function linkByName(
   candidates: TransitStop[],
   lat: number,
@@ -523,15 +583,28 @@ function linkByName(
   const place = linkName(name);
   const near = candidates.flatMap((stop) => {
     const meters = haversineMeters(lat, lng, stop.lat, stop.lng);
-    return meters <= TOWN_EVIDENCE_RADIUS_M ? [{ stop, meters, name: linkName(stop.name) }] : [];
+    return meters <= TOWN_EVIDENCE_RADIUS_M ? [{ stop, meters }] : [];
   });
   const placeIsTown = namedLikeTown(
     place,
     near.map((n) => n.stop.name),
   );
-  return near
-    .filter((n) => n.meters <= LINK_RADIUS_M && namesPlace(n.name, place, placeIsTown))
-    .map((n) => n.stop);
+  const linked = near.filter(({ stop, meters }) => {
+    if (meters > LINK_RADIUS_M) return false;
+    const names = (stopName: string) => namesPlace(linkName(stopName), place, placeIsTown, meters);
+    if (names(stop.name)) return true;
+    return (
+      meters <= NEARBY_RADIUS_M &&
+      (names(stop.name.replace(STOP_CODES, "")) ||
+        names(stop.name.replace(DANISH_STATION, " Station")))
+    );
+  });
+  if (!isStreetName(place)) return linked.map((n) => n.stop);
+  const station: TransitStop[] = [];
+  for (const { stop } of linked.sort((a, b) => a.meters - b.meters)) {
+    if (station.length === 0 || isBeside(stop, station)) station.push(stop);
+  }
+  return station;
 }
 
 interface CachedStopsEnvelope {
@@ -549,52 +622,54 @@ export function createPlaceTransit(
 ): PlaceTransit {
   const cache = ctx.cache;
 
-  /** The OSM object's local name, cached like the links; unknown when the lookup fails. */
-  async function localNameOf(osmRef: string | undefined): Promise<string | undefined> {
-    const lookup = options.lookupLocalName;
-    if (!lookup || !osmRef || !OSM_REF.test(osmRef)) return undefined;
+  /** The OSM object's local names, cached like the links; none when the lookup fails. */
+  async function localNamesOf(osmRef: string | undefined): Promise<string[]> {
+    const lookup = options.lookupLocalNames;
+    if (!lookup || !osmRef || !OSM_REF.test(osmRef)) return [];
     try {
-      const found = await cache.withCache<{ name?: string }>(
-        hashKey("transit:osm-local-name", { osmRef }),
+      const found = await cache.withCache<{ names: string[] }>(
+        hashKey("transit:osm-local-names", { osmRef }),
         TTL.placeStops,
-        async () => {
-          const name = (await lookup(osmRef))?.trim();
-          return name ? { name } : {};
-        },
+        async () => ({ names: await lookup(osmRef) }),
       );
-      return found.name;
+      return found.names;
     } catch {
-      return undefined;
+      return [];
     }
   }
 
   async function linkFor(place: PlaceQuery): Promise<PlaceLink> {
-    const placeName = (await localNameOf(place.osmRef)) ?? place.name;
-    const names: string[] = [];
-    for (const name of [placeName, place.stopName]) {
-      if (name && !names.some((n) => canonicalLinkName(n) === canonicalLinkName(name)))
-        names.push(name);
-    }
+    const [placeName = place.name, ...otherNames] = await localNamesOf(place.osmRef);
+    const known = new Set<string>();
+    const unseen = (name: string | undefined): name is string => {
+      const canonical = name ? canonicalLinkName(name) : "";
+      if (!canonical || known.has(canonical)) return false;
+      known.add(canonical);
+      return true;
+    };
+    const names = [placeName, place.stopName].filter(unseen);
+    const aliases = otherNames.filter(unseen);
     return {
       lat: place.lat,
       lng: place.lng,
       names,
+      aliases,
       placeName,
       openedFor: place.stopName,
-      cacheId: placeCacheId(place.lat, place.lng, names, place.placeId),
+      cacheId: placeCacheId(place.lat, place.lng, names, aliases, place.placeId),
     };
   }
 
   /**
    * Find all transit stops that belong to a given OSM place.
-   * Returns ALL stops within 1 km with name similarity >= 0.4 — NOT deduplicated —
+   * Returns ALL stops its names link (see {@link linkByName}) — NOT deduplicated —
    * so that multiple providers' entries for the same physical station are all kept
    * (their routes/departures will be merged separately).
    *
    * Only a complete discovery is cached for the full link lifetime. A partial one
-   * (some stop search failed) is kept briefly under its own key, and a discovery
-   * where no stop search answered rejects, so an outage never becomes a cached
-   * "this place has no stops".
+   * (some lookup failed) is kept briefly under its own key, and a discovery that
+   * links nothing while no source answered a lookup rejects, so an outage never
+   * becomes a cached "this place has no stops".
    */
   async function getLinkedStops(place: PlaceQuery): Promise<MobilityResult<TransitStop[]>> {
     return linkedStops(await linkFor(place));
@@ -613,7 +688,7 @@ export function createPlaceTransit(
         const recent = await cache.get<CachedStopsEnvelope>(partialKey).catch(() => null);
         if (recent) return recent;
         const writer = await captureCacheWriter(cache);
-        const discovered = await discoverLinkedStops(link.lat, link.lng, link.names);
+        const discovered = await discoverLinkedStops(link);
         if (discovered.freshness.isPartial) {
           await writer.set(partialKey, discovered, TTL.partialDiscovery).catch(() => {});
         }
@@ -629,29 +704,34 @@ export function createPlaceTransit(
     };
   }
 
-  async function discoverLinkedStops(
-    lat: number,
-    lng: number,
-    names: string[],
-  ): Promise<CachedStopsEnvelope> {
+  async function discoverLinkedStops({
+    lat,
+    lng,
+    names,
+    aliases,
+  }: PlaceLink): Promise<CachedStopsEnvelope> {
     // Scope dynamic providers to a ~1 degree buffer around the place (approx 100 km) so that
     // providers from distant regions don't contribute stops that share stop-database
     // IDs but would then return their own regional routes via getRoutesForStop.
     const buf = 1.0;
     const placeBbox: BBox = [lng - buf, lat - buf, lng + buf, lat + buf];
     // Search with all synonym variants (e.g. "Hbf" + "Hauptbahnhof") so that
-    // providers indexing either form are found, then deduplicate by stop id.
+    // providers indexing either form are found. A search still misses a stop its
+    // source spells otherwise ("York St", "Zürich HB"), and some sources have no
+    // search, so also take the stops around the place, then deduplicate by id.
     const variants = [...new Set(names.flatMap((name) => getQueryVariants(name)))];
-    const settled = await Promise.allSettled(
-      variants.map((v) => orchestrator.searchByNameRaw(v, 30, placeBbox, undefined, { lat, lng })),
-    );
-    const variantResults = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+    const settled = await Promise.allSettled([
+      ...variants.map((v) =>
+        orchestrator.searchByNameRaw(v, 30, placeBbox, undefined, { lat, lng }),
+      ),
+      orchestrator.getStopsNearbyRaw({ lat, lng }, NEARBY_RADIUS_M),
+    ]);
+    const lookups = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
     const failed = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
-    if (failed && variantResults.length === 0) throw failed.reason;
-    const merged = mergeFreshness(...variantResults.map((r) => r.freshness));
+    const merged = mergeFreshness(...lookups.map((r) => r.freshness));
     const freshness: Freshness = failed ? { ...merged, isPartial: true } : merged;
     const seen = new Set<string>();
-    const raw = variantResults
+    const raw = lookups
       .flatMap((r) => captureTransitContributors(r.data, r.attributions))
       .filter((s) => {
         if (seen.has(s.id)) return false;
@@ -660,8 +740,9 @@ export function createPlaceTransit(
       });
     // Each name links the stops it would link alone, e.g. the station's local
     // name and the name of the stop the place was opened for.
-    const kept = new Set(names.flatMap((name) => linkByName(raw, lat, lng, name)));
+    const kept = new Set([...names, ...aliases].flatMap((name) => linkByName(raw, lat, lng, name)));
     const linked = raw.filter((stop) => kept.has(stop));
+    if (failed && linked.length === 0) throw failed.reason;
     return { stops: linked, attributions: contributorsForRecords(linked), freshness };
   }
 
@@ -790,6 +871,30 @@ export function createPlaceTransit(
   }
 
   // Timetable merging (shared by departures & arrivals)
+
+  /**
+   * The stops to ask for a board: those of sources that have one, and only one
+   * of the stops that share a station's (see `TransitCapabilities.stationBoards`).
+   */
+  function boardStops(stops: TransitStop[], board: "getDepartures" | "getArrivals"): TransitStop[] {
+    const providers = orchestrator.collectProviders();
+    const asked: TransitStop[] = [];
+    for (const stop of stops) {
+      const provider = providers.find((p) => stop.id.startsWith(p.prefix));
+      if (!provider?.[board]) continue;
+      const answered =
+        provider.capabilities.stationBoards &&
+        asked.some(
+          (other) =>
+            other.provider === stop.provider &&
+            other.name === stop.name &&
+            haversineMeters(other.lat, other.lng, stop.lat, stop.lng) <= STATION_BOARD_RADIUS_M,
+        );
+      if (!answered) asked.push(stop);
+    }
+    // Without any such source, asking anyway reports that there is no board.
+    return asked.length > 0 ? asked : stops;
+  }
 
   /**
    * Merge departures/arrivals from all linked stops, folding each provider's
@@ -989,6 +1094,7 @@ export function createPlaceTransit(
         if (!existing) {
           const entry: MergedDeparture = {
             ...dep,
+            stopPosition: undefined, // the row can name another source's stop
             providers: feedProviders.length ? [...feedProviders] : [providerName],
             tripIds: dep.tripId ? [dep.tripId] : [],
           };
@@ -1019,15 +1125,26 @@ export function createPlaceTransit(
     };
   }
 
-  async function getMergedDepartures(
+  async function mergedBoard(
     place: PlaceQuery,
     minutes: number,
+    board: "getDepartures" | "getArrivals",
   ): Promise<MobilityResult<MergedDeparture[]>> {
     const link = await linkFor(place);
     const stopsRes = await linkedStops(link);
+    const byStreet = link.names.some((name) => isStreetName(linkName(name)));
+    // A station's board can bring back the street's other stations, which weren't linked.
+    const isOwn = ({ stopPosition }: Departure) =>
+      !byStreet || !stopPosition || isBeside(stopPosition, stopsRes.data);
     const merged = await buildMergedTimetable(
-      stopsRes.data,
-      (id, min) => orchestrator.getDepartures(id, min, undefined, DERIVED_IDS),
+      boardStops(stopsRes.data, board),
+      async (id, min) => {
+        const answer =
+          board === "getDepartures"
+            ? await orchestrator.getDepartures(id, min, undefined, DERIVED_IDS)
+            : await orchestrator.getArrivals(id, min, DERIVED_IDS);
+        return { ...answer, data: answer.data.filter(isOwn) };
+      },
       minutes,
       link.placeName,
       link.openedFor,
@@ -1040,26 +1157,10 @@ export function createPlaceTransit(
     };
   }
 
-  async function getMergedArrivals(
-    place: PlaceQuery,
-    minutes: number,
-  ): Promise<MobilityResult<MergedDeparture[]>> {
-    const link = await linkFor(place);
-    const stopsRes = await linkedStops(link);
-    const merged = await buildMergedTimetable(
-      stopsRes.data,
-      (id, min) => orchestrator.getArrivals(id, min, DERIVED_IDS),
-      minutes,
-      link.placeName,
-      link.openedFor,
-    );
-    return {
-      data: merged.data,
-      // Attribute only the timetable results, not the stop-search fan-out.
-      attributions: merged.attributions,
-      freshness: mergeFreshness(stopsRes.freshness, merged.freshness),
-    };
-  }
+  const getMergedDepartures = (place: PlaceQuery, minutes: number) =>
+    mergedBoard(place, minutes, "getDepartures");
+  const getMergedArrivals = (place: PlaceQuery, minutes: number) =>
+    mergedBoard(place, minutes, "getArrivals");
 
   // Alert merging
 

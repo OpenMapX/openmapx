@@ -219,6 +219,40 @@ describe("local name", () => {
     const place = await lookupByOsmRef("node", "2470201868", "osm:node/2470201868", "en");
     expect(place.name).toBe("Munich Central Station");
     expect(place.localName).toBe("München Hauptbahnhof");
+    expect(place.localAliases).toBeUndefined();
+  });
+
+  it.each([
+    [
+      "each language's part of a bilingual name",
+      {
+        name: "Arts-Loi - Kunst-Wet",
+        "name:fr": "Arts-Loi",
+        "name:nl": "Kunst-Wet",
+        "name:en": "Arts-Loi - Kunst-Wet",
+      },
+      ["Arts-Loi", "Kunst-Wet"],
+    ],
+    [
+      "short, official and alternative names",
+      {
+        name: "Københavns Hovedbanegård",
+        short_name: "København H",
+        alt_name: "Hovedbanegården; København H",
+        "name:de": "Kopenhagen Hauptbahnhof",
+      },
+      ["København H", "Hovedbanegården"],
+    ],
+    [
+      "no part of a name in one language",
+      { name: "Köln Messe/Deutz", "name:de": "Köln Messe/Deutz" },
+      undefined,
+    ],
+  ])("lists %s", async (_what, namedetails, aliases) => {
+    stubResponse([{ ...detail({ country_code: "xx" }), namedetails }]);
+    const place = await lookupByOsmRef("node", "1", "osm:node/1", "en");
+    expect(place.localName).toBe(namedetails.name);
+    expect(place.localAliases).toEqual(aliases);
   });
 });
 

@@ -58,10 +58,7 @@ function primaryOperations(
       );
     },
     async getStopsNearby(lat, lng, radiusMeters) {
-      const deg = radiusMeters / 111_320;
-      return wrapTransitous(
-        await motis.getStops(transitousInstance, [lng - deg, lat - deg, lng + deg, lat + deg]),
-      );
+      return wrapTransitous(await motis.getStopsNearby(transitousInstance, lat, lng, radiusMeters));
     },
     async searchStopsByName(q, limit, context) {
       context?.signal.throwIfAborted();
@@ -144,6 +141,7 @@ export function setupCloud(
       },
       departures: true,
       arrivals: true,
+      stationBoards: true,
       routes: { lookup: false, forStop: false, stops: false, geometry: false },
       planning: true,
       planningFeatures: {
