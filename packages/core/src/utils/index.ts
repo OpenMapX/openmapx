@@ -159,6 +159,7 @@ export {
 } from "./terrainProbe";
 export type { TideExtremaOptions, TideExtreme, TideSample } from "./tideExtrema";
 export { despikeSeries, findTideExtrema } from "./tideExtrema";
+export { isTimedGroundMode } from "./timedGroundMode";
 export {
   formatInTimeZone,
   isoWithOffsetInZone,

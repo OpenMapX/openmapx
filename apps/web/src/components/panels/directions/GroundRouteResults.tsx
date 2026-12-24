@@ -3,6 +3,7 @@
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
 import {
+  isTimedGroundMode,
   selectedRouteIndex,
   timeZoneAt,
   useDirectionsStore,
@@ -19,7 +20,6 @@ import { TripScheduleCard } from "@/components/panels/directions/TripScheduleCar
 import { useMobileSheet } from "@/components/panels/sheet/sheetState";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { routeAttributions } from "@/lib/routeAttributions";
-import { isTimedGroundMode } from "./directionsRequests";
 import { MultiStopRouteSummary } from "./MultiStopRouteSummary";
 import { type RouteRecoveryActions, RouteResultStates } from "./RouteResultStates";
 import type { DirectionsDetailsNavigation } from "./useDirectionsDetailsNavigation";
@@ -136,6 +136,7 @@ export function GroundRouteResults({ ground, recovery, details }: GroundRouteRes
               route={data.routes[0]}
               waypoints={waypoints}
               units={units}
+              arrivalContext={ground.arrivalContext}
               provider={data.provider}
               roadConditionImpact={data.roadConditionImpact}
               onDetails={() => details.openRoute(0)}
