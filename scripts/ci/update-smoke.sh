@@ -67,7 +67,7 @@
 #                              run through the launcher N+1's CLI image
 #                              prints, reports the update committed
 #   postgres_major             with the API stopped, N+1 pins a PostGIS image of
-#                              the next PostgreSQL major against the 18 volume:
+#                              the next PostgreSQL major against the 19 volume:
 #                              the service is held on its image and its
 #                              container kept, engine-data-format:postgis is
 #                              raised, and only the guard's probe ever starts
@@ -1359,17 +1359,17 @@ assert_engine_image_only_probed() {
     [[ -n "$id" && -n "$image" ]] || continue
     [[ "$(docker image inspect --format '{{.Id}}' "$image" 2>/dev/null)" == "$engine_id" ]] || continue
     [[ -n "$probe" && -z "$service" ]] ||
-      fail "container ${id:0:12} started the PostgreSQL 19 image (probe label '$probe', service '$service')"
+      fail "container ${id:0:12} started the PostgreSQL 20 image (probe label '$probe', service '$service')"
   done <<<"$events"
 }
 
 # The next release pins a PostGIS image that declares the next PostgreSQL major
-# against release N's volume, which holds an 18 cluster. The update holds the
+# against release N's volume, which holds a 19 cluster. The update holds the
 # service on its image and raises engine-data-format:postgis; the derived image
 # never runs the service (the guard's read-only probe is not the service).
 case_postgres_major() {
   step "Case: the next release pins a PostgreSQL major the volume does not hold"
-  derive_engine_image postgis "ENV PG_MAJOR=19"
+  derive_engine_image postgis "ENV PG_MAJOR=20"
   install_release_one
   local postgis_before postgis_container_before patches container since
   postgis_before="$(image_id_of postgis)"
@@ -1394,7 +1394,7 @@ case_postgres_major() {
   while IFS= read -r container; do
     [[ -n "$container" ]] || continue
     [[ "$(docker inspect --format '{{.Image}}' "$container")" != "$engine_id" ]] ||
-      fail "a container of the project runs the PostgreSQL 19 image"
+      fail "a container of the project runs the PostgreSQL 20 image"
   done < <(project_containers)
 
   step "Wait for engine-data-format:postgis"

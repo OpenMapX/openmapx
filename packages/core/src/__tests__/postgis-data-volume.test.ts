@@ -13,18 +13,19 @@ function read<T>(...path: string[]): T {
   return JSON.parse(readFileSync(join(REPO_ROOT, ...path), "utf8")) as T;
 }
 
-/** The verified layout of the PostGIS image both databases run. */
-const provenance = read<{
+/** The verified layout of the PostGIS image a database runs. */
+interface Provenance {
   image: string;
   tag: string;
   indexDigest: string;
   volume: string;
   pgData: string;
-}>("services", "postgis", "image-provenance.json");
+}
 
 describe("PostgreSQL data lies in each database's declared volume", () => {
   it.each(["postgis", "dawarich-postgis"])("%s", (serviceId) => {
     const manifest = read<Manifest>("services", serviceId, "service.json");
+    const provenance = read<Provenance>("services", serviceId, "image-provenance.json");
     // The provenance describes this exact image; another image needs its own.
     expect(manifest.container).toMatchObject({
       image: provenance.image,
