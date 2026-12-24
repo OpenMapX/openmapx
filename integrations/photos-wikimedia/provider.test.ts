@@ -401,4 +401,19 @@ describe("Wikimedia photo provider — geosearch", () => {
 
     await expect(wikimediaProvider.search({ lat: 48.8584, lng: 2.2945 })).rejects.toThrow();
   });
+
+  it("rejects when Commons answers a search with an error and HTTP 200", async () => {
+    const busy = { error: { code: "cirrussearch-too-busy-error", info: "Please try again" } };
+    routes = { "generator=geosearch": busy, "generator=categorymembers": busy };
+    const category = { wikimedia_commons: "Category:Paris" };
+
+    for (const osmTags of [undefined, { name: "Museum" }, category])
+      await expect(
+        wikimediaProvider.search({ lat: 48.8584, lng: 2.2945, osmTags }),
+      ).rejects.toThrow("cirrussearch-too-busy-error");
+    await expect(searchByTags(category, undefined, { strict: true })).rejects.toThrow(
+      "cirrussearch-too-busy-error",
+    );
+    expect(await searchByTags(category)).toEqual([]);
+  });
 });

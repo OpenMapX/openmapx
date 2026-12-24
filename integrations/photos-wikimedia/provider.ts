@@ -3,6 +3,7 @@ import {
   fetchCommonsMetadata,
   fetchJson,
   isDisplayablePhoto,
+  mediaWikiError,
   type PlacePhoto,
   parseCommonsPage,
 } from "@openmapx/core";
@@ -26,18 +27,17 @@ export const wikimediaProvider: PhotoProvider = {
   async search(query: PhotoQuery): Promise<PlacePhoto[]> {
     // Tag-based results first (higher priority), then geo-search. Either lookup
     // may fail alone; only when every lookup failed is there no answer.
-    const [tagResult, geoResult] = await Promise.allSettled([
-      query.osmTags
-        ? searchByTags(query.osmTags, query.limit, { strict: true, signal: query.signal })
-        : Promise.resolve([]),
+    const { osmTags, limit, signal } = query;
+    const [geoResult, tagResult] = await Promise.allSettled([
       searchByGeo(query),
+      ...(osmTags && commonsTag(osmTags)
+        ? [searchByTags(osmTags, limit, { strict: true, signal })]
+        : []),
     ]);
-    if (tagResult.status === "rejected" && geoResult.status === "rejected") {
+    if (geoResult.status === "rejected" && tagResult?.status !== "fulfilled")
       throw geoResult.reason;
-    }
-    if (geoResult.status === "rejected" && !query.osmTags) throw geoResult.reason;
     return [
-      ...(tagResult.status === "fulfilled" ? tagResult.value : []),
+      ...(tagResult?.status === "fulfilled" ? tagResult.value : []),
       ...(geoResult.status === "fulfilled" ? geoResult.value : []),
     ];
   },
@@ -51,13 +51,17 @@ export const wikimediaProvider: PhotoProvider = {
   },
 };
 
+function commonsTag(osmTags: Record<string, string>): string | undefined {
+  return osmTags.wikimedia_commons?.trim() || undefined;
+}
+
 /** Tag-based lookup from the OSM `wikimedia_commons` tag (File: or Category:). */
 async function searchByTags(
   osmTags: Record<string, string>,
   limit?: number,
   options?: TagSearchOptions,
 ): Promise<PlacePhoto[]> {
-  const tag = osmTags.wikimedia_commons?.trim();
+  const tag = commonsTag(osmTags);
   if (!tag) return [];
 
   if (tag.startsWith("File:")) {
@@ -94,7 +98,9 @@ async function searchByTags(
       headers: { Accept: "application/json" },
     },
   );
-  if (!data) return [];
+  const failure = mediaWikiError(data);
+  if (failure && options?.strict) throw failure;
+  if (!data || failure) return [];
   const photos: PlacePhoto[] = [];
   for (const page of Object.values(data.query?.pages ?? {})) {
     const photo = parseCommonsPage(page);
@@ -124,7 +130,8 @@ async function searchByGeo(query: PhotoQuery): Promise<PlacePhoto[]> {
     url.toString(),
     { timeoutMs: 5000, signal: query.signal, headers: { Accept: "application/json" } },
   );
-  if (!data) return [];
+  const failure = mediaWikiError(data);
+  if (failure) throw failure;
   const pages = data.query?.pages;
   if (!pages) return [];
 

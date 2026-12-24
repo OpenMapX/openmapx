@@ -3,6 +3,7 @@ import {
   fetchJson,
   type KnowledgeProvider,
   type KnowledgeResult,
+  mediaWikiError,
   type PlaceFact,
 } from "@openmapx/core";
 
@@ -138,7 +139,8 @@ export const wikidataSource: KnowledgeProvider = {
       timeoutMs: 4000,
       signal: context?.signal,
     });
-    if (!data) return null;
+    const failure = mediaWikiError(data);
+    if (failure && failure.code !== "no-such-entity") throw failure;
     const entity = data.entities?.[qid];
     if (!entity) return null;
 
