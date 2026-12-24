@@ -1,7 +1,5 @@
 "use client";
 
-import data from "@emoji-mart/data";
-import Picker from "@emoji-mart/react";
 import DeleteIcon from "@mui/icons-material/Delete";
 import DownloadIcon from "@mui/icons-material/Download";
 import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
@@ -37,7 +35,7 @@ import {
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import type React from "react";
-import { useRef, useState } from "react";
+import { type ComponentProps, type ComponentType, lazy, Suspense, useRef, useState } from "react";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import Dialog from "@/components/ui/Dialog";
@@ -50,10 +48,21 @@ import { resolveListIcon } from "@/lib/listIcon";
 import { openSavedPlace } from "@/lib/openSavedPlace";
 import { savedWriteError } from "@/lib/savedWriteError";
 import { ImportPlacesPicker } from "./ImportPlacesPicker";
+import type { ListIconPicker as ListIconPickerComponent } from "./ListIconPicker";
 import { ListSharingStatus } from "./ListSharingStatus";
 import { SavedListRows } from "./SavedListRows";
 import { ShareListDialog } from "./ShareListDialog";
 import { useSavedListName } from "./useSavedListName";
+
+// A chunk that fails to load renders nothing instead of taking the panel down.
+const ListIconPicker = lazy<ComponentType<ComponentProps<typeof ListIconPickerComponent>>>(() =>
+  import("./ListIconPicker").then(
+    (m) => ({ default: m.ListIconPicker }),
+    () => ({ default: () => null }),
+  ),
+);
+/** The picker's own size, so the popover is placed right before it has loaded. */
+const ICON_PICKER_SIZE = { width: 352, height: 435 };
 
 const iconTileSx = {
   mt: 0.5,
@@ -456,13 +465,9 @@ export function SavedListDetail() {
         disableRestoreFocus
         slotProps={{ paper: { sx: { borderRadius: 3, overflow: "hidden" } } }}
       >
-        <Picker
-          data={data}
-          onEmojiSelect={(emoji: { native: string }) => handleIconSelect(emoji.native)}
-          theme="light"
-          previewPosition="none"
-          skinTonePosition="search"
-        />
+        <Suspense fallback={<Box sx={ICON_PICKER_SIZE} />}>
+          <ListIconPicker onSelect={handleIconSelect} />
+        </Suspense>
       </Popover>
       <Dialog open={deleteDialogOpen} onClose={() => setDeleteDialogOpen(false)}>
         <DialogTitle>{t("delete")}</DialogTitle>
