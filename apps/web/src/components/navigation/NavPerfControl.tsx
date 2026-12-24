@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useInterval } from "@/hooks/useTimers";
 import { useMapOptional } from "@/integration-api/map/MapContext";
 import { RADIUS } from "@/integration-api/runtime/theme";
+import { downloadFile } from "@/lib/downloadFile";
 import {
   createNavigationPerfMonitor,
   NAV_PERF_SCENARIOS,
@@ -120,12 +121,7 @@ export function NavPerfControl() {
     const current = monitorRef.current?.snapshot();
     if (!current) return;
     const blob = new Blob([JSON.stringify(current, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "navperf-run.json";
-    anchor.click();
-    URL.revokeObjectURL(url);
+    downloadFile(blob, "navperf-run.json");
   }, []);
 
   const lines = useMemo(() => {
