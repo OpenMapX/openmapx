@@ -10,13 +10,14 @@ import {
   coordinateId,
   FetchJsonHttpError,
   normalizeSearchTerm,
-  osmHighwayResultType,
+  osmResultType,
   parseEngineJson,
   resolvePoiIconPath,
 } from "@openmapx/core";
 import { parseRetryAfterMs } from "@openmapx/core/retry-after";
 import type { HttpClient, PhotonEndpoint } from "@openmapx/integration-framework";
 import {
+  boundingBoxOf,
   type GeocodingBias,
   type GeocodingProvider as GeocodingProviderImpl,
   lngLatOrNull,
@@ -65,6 +66,8 @@ interface PhotonProperties {
   postcode?: string;
   country?: string;
   countrycode?: string;
+  /** West, north, east, south; absent for what is mapped as a point. */
+  extent?: number[];
 }
 
 interface PhotonFeature {
@@ -76,18 +79,16 @@ interface PhotonResponse {
   features: PhotonFeature[];
 }
 
-function mapType(
-  { osm_key: key, osm_value, name }: PhotonProperties,
-  endpoint: PhotonEndpoint,
-): SearchResult["type"] {
-  if (endpoint.sourceId === "tachyon" && key === "place" && osm_value === "house") return "address";
-  if (key === "highway") return osmHighwayResultType(osm_value);
+function mapType({ osm_key: key, osm_value, name }: PhotonProperties): SearchResult["type"] {
   // Landmarks such as the Brandenburg Gate are known by their building tag. Only
   // a building without a name of its own stands for its address.
   if (key === "addr" || (key === "building" && !name)) return "address";
-  if (key === "boundary" || key === "place" || key === "natural" || key === "landuse")
-    return "region";
-  return "poi";
+  return osmResultType(key, osm_value);
+}
+
+function extentOf({ extent }: PhotonProperties) {
+  const [west, north, east, south] = extent ?? [];
+  return boundingBoxOf([west, south, east, north]);
 }
 
 /**
@@ -286,7 +287,8 @@ const single = {
       id: makeId(f, endpoint),
       label: buildLabel(f.properties),
       coordinates,
-      type: mapType(f.properties, endpoint),
+      boundingBox: extentOf(f.properties),
+      type: mapType(f.properties),
       confidence: 1,
       rawCategory: `${f.properties.osm_key}/${f.properties.osm_value}`,
       sourceIds,
@@ -394,7 +396,8 @@ const single = {
         label: short,
         sublabel: short !== full ? full : undefined,
         coordinates,
-        type: mapType(f.properties, endpoint),
+        boundingBox: extentOf(f.properties),
+        type: mapType(f.properties),
         iconPath: resolvePoiIconPath(f.properties.osm_value),
         rawCategory: `${f.properties.osm_key}/${f.properties.osm_value}`,
         sourceIds,

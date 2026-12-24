@@ -17,7 +17,7 @@ import {
   beforeFirst,
   coordinateId,
   type LngLat,
-  osmHighwayResultType,
+  osmResultType,
   type PlaceAddressComponents,
   type ReverseGeocodingResult,
   resolvePoiIconPath,
@@ -26,6 +26,7 @@ import {
   USER_AGENT,
 } from "@openmapx/core";
 import {
+  boundingBoxOf,
   formatAddress,
   formatStreetLine,
   type GeocodingBias,
@@ -41,6 +42,8 @@ interface NominatimResult {
   osm_id: number;
   lat: string;
   lon: string;
+  /** South, north, west, east. */
+  boundingbox?: string[];
   display_name: string;
   /** Empty for unnamed address/building features; a POI name otherwise. */
   name?: string;
@@ -62,10 +65,12 @@ function mapType(record: NominatimResult): SearchResult["type"] {
     const { road, house_number } = sanitizeAddressComponents(record.address);
     if (road && house_number) return "address";
   }
-  if (cls === "highway") return osmHighwayResultType(type);
-  if (cls === "place" && (type === "house" || type === "building")) return "address";
-  if (cls === "amenity" || cls === "shop" || cls === "tourism" || cls === "leisure") return "poi";
-  return "region";
+  return osmResultType(cls, type);
+}
+
+function extentOf({ boundingbox }: NominatimResult) {
+  const [south, north, west, east] = boundingbox?.map(Number) ?? [];
+  return boundingBoxOf([west, south, east, north]);
 }
 
 interface NominatimReverseResult {
@@ -206,6 +211,7 @@ export function createNominatimService(http: HttpClient, endpoint?: string | (()
         },
         label: r.display_name,
         coordinates,
+        boundingBox: extentOf(r),
         type: mapType(r),
         confidence: r.importance,
         rawCategory: rawCategoryOf(r),
@@ -284,6 +290,7 @@ export function createNominatimService(http: HttpClient, endpoint?: string | (()
           label: short,
           sublabel: r.display_name,
           coordinates,
+          boundingBox: extentOf(r),
           type: mapType(r),
           iconPath: resolvePoiIconPath(r.type),
           rawCategory: rawCategoryOf(r),

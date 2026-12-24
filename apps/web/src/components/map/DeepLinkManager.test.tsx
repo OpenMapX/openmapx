@@ -969,6 +969,7 @@ describe("session map state", () => {
             input: null,
             mapRef: { current: null },
             flyTo,
+            fitBounds: vi.fn(),
             selectWithEnrichment: vi.fn(),
             stopSearch: {
               initialQuery: "",
