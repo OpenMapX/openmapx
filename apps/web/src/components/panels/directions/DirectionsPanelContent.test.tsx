@@ -400,6 +400,18 @@ describe("DirectionsPanelContent", () => {
     screen.getByText("directions.chooseOrigin");
   });
 
+  it("prompts for the stop that is missing", () => {
+    seedOriginDestination();
+    useDirectionsStore.setState((s) => ({
+      waypoints: s.waypoints.map((stop, i) =>
+        i === 1 ? { ...stop, coords: null, label: "" } : stop,
+      ),
+    }));
+    renderPanel();
+    screen.getByText("directions.chooseDestination");
+    expect(screen.queryByText("directions.chooseOrigin")).toBeNull();
+  });
+
   it("renders waypoints from store state and feeds them to the planning boundary", () => {
     seedOriginDestination();
     renderPanel();

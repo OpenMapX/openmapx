@@ -10,6 +10,7 @@ import { EvVehiclePanel } from "@/components/panels/directions/EvVehiclePanel";
 import { FlightPanel } from "@/components/panels/directions/FlightPanel";
 import { RidePanel } from "@/components/panels/directions/RidePanel";
 import { TransitChainView } from "@/components/panels/directions/TransitChainView";
+import { waypointPlaceholder } from "@/components/panels/directions/WaypointList";
 import { GroundRouteResults } from "./GroundRouteResults";
 import {
   NoRoutesFound,
@@ -63,10 +64,11 @@ export function DirectionsResults({
   }
 
   if (!ground.allWaypointsFilled && !(mode === "transit" && transit.isImported)) {
+    const missing = waypoints.findIndex((waypoint) => !waypoint.coords);
     return (
       <Box sx={{ px: 2, py: 3, textAlign: "center" }}>
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
-          {t("chooseOrigin")}
+          {waypointPlaceholder(t, missing, waypoints.length)}
         </Typography>
       </Box>
     );
