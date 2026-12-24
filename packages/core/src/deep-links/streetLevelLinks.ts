@@ -1,5 +1,13 @@
 import type { LngLat } from "../types/geometry";
 import type { StreetLevelLink } from "../types/streetLevel";
+import { haversineDistance } from "../utils/coordinates";
+
+/**
+ * An arrow steps along the street, but the next picture of a sequence can be
+ * anywhere, even in another city when a trip was uploaded as one sequence.
+ * This leaves room for a car at motorway speed taking one every five seconds.
+ */
+const MAX_STEP_METERS = 200;
 
 /**
  * Six fixed compass sectors. Matching the reference Panoramax viewer keeps
@@ -38,13 +46,6 @@ export function directionSector(bearing: number): DirectionSector {
   return "WSW";
 }
 
-function squaredDistance(a: LngLat, b: LngLat): number {
-  const latRadians = (a[1] * Math.PI) / 180;
-  const deltaLng = (b[0] - a[0]) * Math.cos(latRadians);
-  const deltaLat = b[1] - a[1];
-  return deltaLng * deltaLng + deltaLat * deltaLat;
-}
-
 function captureDay(link: StreetLevelLink): string | null {
   return link.capturedAt ? (link.capturedAt.split("T")[0] ?? null) : null;
 }
@@ -63,11 +64,11 @@ function compareCandidates(origin: LngLat, a: StreetLevelLink, b: StreetLevelLin
   const dayB = captureDay(b);
   if (dayA && dayB && dayA !== dayB) return dayA > dayB ? -1 : 1;
 
-  return squaredDistance(origin, a.lngLat) - squaredDistance(origin, b.lngLat);
+  return haversineDistance(origin, a.lngLat) - haversineDistance(origin, b.lngLat);
 }
 
 /**
- * Reduce raw neighbours to at most one arrow per compass sector.
+ * Reduce raw neighbours a step away to at most one arrow per compass sector.
  * Providers that expose no cross-sequence neighbours simply yield fewer
  * arrows — the interaction stays identical.
  */
@@ -76,6 +77,7 @@ export function selectArrowLinks(origin: LngLat, links: StreetLevelLink[]): Stre
 
   for (const link of links) {
     if (link.lngLat[0] === origin[0] && link.lngLat[1] === origin[1]) continue;
+    if (haversineDistance(origin, link.lngLat) > MAX_STEP_METERS) continue;
 
     const bearing = bearingDegrees(origin, link.lngLat);
     const sector = directionSector(bearing);

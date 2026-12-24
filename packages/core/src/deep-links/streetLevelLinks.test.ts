@@ -77,6 +77,21 @@ describe("selectArrowLinks", () => {
     expect(arrows[0]?.id).toBe("next");
   });
 
+  it("leaves out a sequence's next picture that is not nearby", () => {
+    const arrows = selectArrowLinks(ORIGIN, [
+      link({ id: "neighbour", lngLat: [2.352, 48.8574], rel: "related" }),
+      link({ id: "another-city", lngLat: [2.353, 50.94], rel: "next" }),
+    ]);
+    expect(arrows.map((arrow) => arrow.id)).toEqual(["neighbour"]);
+  });
+
+  it("follows a sequence taken at speed, with wide gaps between pictures", () => {
+    const arrows = selectArrowLinks(ORIGIN, [
+      link({ id: "next", lngLat: [2.352, 48.8581], rel: "next" }),
+    ]);
+    expect(arrows.map((arrow) => arrow.id)).toEqual(["next"]);
+  });
+
   it("prefers the nearer related link when captured the same day", () => {
     const arrows = selectArrowLinks(ORIGIN, [
       link({ id: "far", lngLat: [2.352, 48.8578], capturedAt: "2024-05-01T10:00:00Z" }),
