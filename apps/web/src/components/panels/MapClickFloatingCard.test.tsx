@@ -173,6 +173,16 @@ describe("MapClickFloatingCard on a basemap place", () => {
     expect(writeText).toHaveBeenCalledWith("Café Kaiser");
   });
 
+  it("shows the address below the name, but not twice", () => {
+    const view = render(<MapClickFloatingCard />);
+    expect(screen.getByText("Marktplatz 1")).toBeInTheDocument();
+    view.unmount();
+
+    if (basemap.poi) basemap.poi = { ...basemap.poi, name: "Marktplatz 1" };
+    render(<MapClickFloatingCard />);
+    expect(screen.getAllByText("Marktplatz 1")).toHaveLength(1);
+  });
+
   it("routes to it under its name", async () => {
     render(<MapClickFloatingCard />);
     await userEvent.click(screen.getByRole("button", { name: "mapContextMenu.fromHere" }));
@@ -187,5 +197,11 @@ describe("MapClickFloatingCard on a desktop", () => {
     render(<MapClickFloatingCard />);
     expect(screen.getByRole("button", { name: "place.directions" })).toBeDefined();
     expect(screen.queryByRole("button", { name: "mapContextMenu.fromHere" })).toBeNull();
+  });
+
+  it("shows the address of the spot, not only its city", () => {
+    render(<MapClickFloatingCard />);
+    expect(screen.getByText("Aachen")).toBeInTheDocument();
+    expect(screen.getByText("Marktplatz 1")).toBeInTheDocument();
   });
 });
