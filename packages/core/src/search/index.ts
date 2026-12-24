@@ -23,6 +23,7 @@ export {
   mergeAutocompleteSuggestions,
   nearSpellingEdits,
   normalizeSearchTerm,
+  osmHighwayResultType,
   type SuggestionScoreContext,
   suggestionScore,
   textMatchScore,

@@ -114,6 +114,15 @@ const STATION_RAW_CATEGORIES = new Set([
 export function isRailwayStationCategory(category: string | undefined): boolean {
   return STATION_RAW_CATEGORIES.has(category?.trim().toLowerCase().replace(/[ _]+/g, "/") ?? "");
 }
+
+/** What OpenStreetMap maps with its `highway` key although nobody would call it a street. */
+const HIGHWAY_PLACES = new Set(["bus_stop", "platform", "rest_area", "services"]);
+
+/** The result type of an OpenStreetMap object by the value of its `highway` tag. */
+export function osmHighwayResultType(value: string | undefined): "poi" | "street" {
+  return HIGHWAY_PLACES.has(value ?? "") ? "poi" : "street";
+}
+
 /**
  * Weight of a provider's own order. Providers rank by fame we are not told
  * (Photon puts the Eiffel Tower in Paris before a garden and a peak of the

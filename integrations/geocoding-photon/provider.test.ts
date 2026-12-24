@@ -144,6 +144,18 @@ describe("Photon geocoding provider", () => {
     ]);
   });
 
+  it("keeps stops and service areas apart from streets", async () => {
+    const highway = (osm_id: number, osm_value: string) => ({
+      geometry: { coordinates: [13.4, 52.52] },
+      properties: { osm_id, osm_type: "N", osm_key: "highway", osm_value, name: osm_value },
+    });
+    mockFetch.mockResolvedValueOnce(
+      mockOk({ features: [highway(1, "bus_stop"), highway(2, "services"), highway(3, "primary")] }),
+    );
+    const results = await photonService.geocode("stop", "en");
+    expect(results.map(({ type }) => type)).toEqual(["poi", "poi", "street"]);
+  });
+
   it("builds a label with house number after street and falls back when empty", async () => {
     mockFetch.mockResolvedValueOnce(
       mockOk({
