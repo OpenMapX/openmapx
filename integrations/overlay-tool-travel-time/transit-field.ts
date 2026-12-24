@@ -1,4 +1,9 @@
-import type { TransitReachabilitySeed } from "@openmapx/core";
+import {
+  type BBox,
+  bboxAroundPoint,
+  geoJsonBBox,
+  type TransitReachabilitySeed,
+} from "@openmapx/core";
 
 export const TRANSIT_FIELD_WALK_SPEED_METRES_PER_SECOND = 1.2;
 export const TRANSIT_FIELD_WALK_CAP_SECONDS = 900;
@@ -39,6 +44,23 @@ export function mercatorWorld(lng: number, lat: number): [number, number] {
 
 export function metresToMercatorWorld(metres: number, lat: number): number {
   return metres / (EARTH_CIRCUMFERENCE_METRES * Math.cos((lat * Math.PI) / 180));
+}
+
+/** The box around every place the field colours: each seed with its walking radius. */
+export function transitFieldExtent(
+  seeds: readonly Pick<TransitReachabilitySeed, "lng" | "lat" | "arrivalSeconds">[],
+  maxBudgetSeconds: number,
+): BBox | null {
+  const corners = seeds.flatMap((seed) => {
+    const radius = seedRadiusMetres(seed, maxBudgetSeconds);
+    if (radius <= 0) return [];
+    const { west, south, east, north } = bboxAroundPoint([seed.lng, seed.lat], radius);
+    return [
+      [west, south],
+      [east, north],
+    ];
+  });
+  return geoJsonBBox({ type: "MultiPoint", coordinates: corners });
 }
 
 export function prepareTransitFieldInstances(
