@@ -376,6 +376,52 @@ import {
   proposeAdminTransitPinsRequest,
   validateAdminTransitPinsRequest,
 } from "./operation-bindings.generated";
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<string, string | number | boolean | bigint | readonly string[] | undefined>
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(
+              source,
+            );
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
+
+const jsonRequestOptions = <Method extends string>(
+  method: Method,
+  body: unknown,
+  headers: globalThis.Parameters<typeof getHeaders>[number],
+) => ({
+  method,
+  headers: getHeaders({ "Content-Type": "application/json" }, headers),
+  body: JSON.stringify(body),
+});
+
 export type postApiAdminAmbientPlacesBuildResponse202 = {
   data: PostApiAdminAmbientPlacesBuild202;
   status: 202;
@@ -445,8 +491,7 @@ export type postApiAdminAmbientPlacesBuildResponseError = (
 };
 
 export type postApiAdminAmbientPlacesBuildResponse =
-  | postApiAdminAmbientPlacesBuildResponseSuccess
-  | postApiAdminAmbientPlacesBuildResponseError;
+  postApiAdminAmbientPlacesBuildResponseSuccess | postApiAdminAmbientPlacesBuildResponseError;
 
 export const getPostApiAdminAmbientPlacesBuildUrl = () => {
   return `/api/admin/ambient-places/build`;
@@ -456,32 +501,11 @@ export const postApiAdminAmbientPlacesBuild = async (
   postApiAdminAmbientPlacesBuildBody: PostApiAdminAmbientPlacesBuildBody,
   options?: Parameters<typeof postApiAdminAmbientPlacesBuildRequest>[1],
 ): Promise<postApiAdminAmbientPlacesBuildResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return postApiAdminAmbientPlacesBuildRequest<postApiAdminAmbientPlacesBuildResponse>(
     getPostApiAdminAmbientPlacesBuildUrl(),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(postApiAdminAmbientPlacesBuildBody),
+      ...jsonRequestOptions("POST", postApiAdminAmbientPlacesBuildBody, options?.headers),
     },
   );
 };
@@ -555,8 +579,7 @@ export type postApiAdminAmbientPlacesDiscardResponseError = (
 };
 
 export type postApiAdminAmbientPlacesDiscardResponse =
-  | postApiAdminAmbientPlacesDiscardResponseSuccess
-  | postApiAdminAmbientPlacesDiscardResponseError;
+  postApiAdminAmbientPlacesDiscardResponseSuccess | postApiAdminAmbientPlacesDiscardResponseError;
 
 export const getPostApiAdminAmbientPlacesDiscardUrl = () => {
   return `/api/admin/ambient-places/discard`;
@@ -566,32 +589,11 @@ export const postApiAdminAmbientPlacesDiscard = async (
   postApiAdminAmbientPlacesDiscardBody: PostApiAdminAmbientPlacesDiscardBody,
   options?: Parameters<typeof postApiAdminAmbientPlacesDiscardRequest>[1],
 ): Promise<postApiAdminAmbientPlacesDiscardResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return postApiAdminAmbientPlacesDiscardRequest<postApiAdminAmbientPlacesDiscardResponse>(
     getPostApiAdminAmbientPlacesDiscardUrl(),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(postApiAdminAmbientPlacesDiscardBody),
+      ...jsonRequestOptions("POST", postApiAdminAmbientPlacesDiscardBody, options?.headers),
     },
   );
 };
@@ -665,8 +667,7 @@ export type postApiAdminAmbientPlacesEnabledResponseError = (
 };
 
 export type postApiAdminAmbientPlacesEnabledResponse =
-  | postApiAdminAmbientPlacesEnabledResponseSuccess
-  | postApiAdminAmbientPlacesEnabledResponseError;
+  postApiAdminAmbientPlacesEnabledResponseSuccess | postApiAdminAmbientPlacesEnabledResponseError;
 
 export const getPostApiAdminAmbientPlacesEnabledUrl = () => {
   return `/api/admin/ambient-places/enabled`;
@@ -676,32 +677,11 @@ export const postApiAdminAmbientPlacesEnabled = async (
   postApiAdminAmbientPlacesEnabledBody: PostApiAdminAmbientPlacesEnabledBody,
   options?: Parameters<typeof postApiAdminAmbientPlacesEnabledRequest>[1],
 ): Promise<postApiAdminAmbientPlacesEnabledResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return postApiAdminAmbientPlacesEnabledRequest<postApiAdminAmbientPlacesEnabledResponse>(
     getPostApiAdminAmbientPlacesEnabledUrl(),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(postApiAdminAmbientPlacesEnabledBody),
+      ...jsonRequestOptions("POST", postApiAdminAmbientPlacesEnabledBody, options?.headers),
     },
   );
 };
@@ -775,8 +755,7 @@ export type postApiAdminAmbientPlacesResumeResponseError = (
 };
 
 export type postApiAdminAmbientPlacesResumeResponse =
-  | postApiAdminAmbientPlacesResumeResponseSuccess
-  | postApiAdminAmbientPlacesResumeResponseError;
+  postApiAdminAmbientPlacesResumeResponseSuccess | postApiAdminAmbientPlacesResumeResponseError;
 
 export const getPostApiAdminAmbientPlacesResumeUrl = () => {
   return `/api/admin/ambient-places/resume`;
@@ -786,32 +765,11 @@ export const postApiAdminAmbientPlacesResume = async (
   postApiAdminAmbientPlacesResumeBody: PostApiAdminAmbientPlacesResumeBody,
   options?: Parameters<typeof postApiAdminAmbientPlacesResumeRequest>[1],
 ): Promise<postApiAdminAmbientPlacesResumeResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return postApiAdminAmbientPlacesResumeRequest<postApiAdminAmbientPlacesResumeResponse>(
     getPostApiAdminAmbientPlacesResumeUrl(),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(postApiAdminAmbientPlacesResumeBody),
+      ...jsonRequestOptions("POST", postApiAdminAmbientPlacesResumeBody, options?.headers),
     },
   );
 };
@@ -885,8 +843,7 @@ export type postApiAdminAmbientPlacesRollbackResponseError = (
 };
 
 export type postApiAdminAmbientPlacesRollbackResponse =
-  | postApiAdminAmbientPlacesRollbackResponseSuccess
-  | postApiAdminAmbientPlacesRollbackResponseError;
+  postApiAdminAmbientPlacesRollbackResponseSuccess | postApiAdminAmbientPlacesRollbackResponseError;
 
 export const getPostApiAdminAmbientPlacesRollbackUrl = () => {
   return `/api/admin/ambient-places/rollback`;
@@ -967,8 +924,7 @@ export type getApiAdminAmbientPlacesStatusResponseError = (
 };
 
 export type getApiAdminAmbientPlacesStatusResponse =
-  | getApiAdminAmbientPlacesStatusResponseSuccess
-  | getApiAdminAmbientPlacesStatusResponseError;
+  getApiAdminAmbientPlacesStatusResponseSuccess | getApiAdminAmbientPlacesStatusResponseError;
 
 export const getGetApiAdminAmbientPlacesStatusUrl = () => {
   return `/api/admin/ambient-places/status`;
@@ -1066,8 +1022,7 @@ export type getAdminTransitPinsResponseError = (
 };
 
 export type getAdminTransitPinsResponse =
-  | getAdminTransitPinsResponseSuccess
-  | getAdminTransitPinsResponseError;
+  getAdminTransitPinsResponseSuccess | getAdminTransitPinsResponseError;
 
 export const getGetAdminTransitPinsUrl = (params?: GetAdminTransitPinsParams) => {
   const normalizedParams = new URLSearchParams();
@@ -1178,8 +1133,7 @@ export type getAdminTransitPinExecutionResponseError = (
 };
 
 export type getAdminTransitPinExecutionResponse =
-  | getAdminTransitPinExecutionResponseSuccess
-  | getAdminTransitPinExecutionResponseError;
+  getAdminTransitPinExecutionResponseSuccess | getAdminTransitPinExecutionResponseError;
 
 export const getGetAdminTransitPinExecutionUrl = (id: string) => {
   return `/api/admin/transit/pins/executions/${encodeURIComponent(String(id))}`;
@@ -1279,8 +1233,7 @@ export type cancelAdminTransitPinExecutionResponseError = (
 };
 
 export type cancelAdminTransitPinExecutionResponse =
-  | cancelAdminTransitPinExecutionResponseSuccess
-  | cancelAdminTransitPinExecutionResponseError;
+  cancelAdminTransitPinExecutionResponseSuccess | cancelAdminTransitPinExecutionResponseError;
 
 export const getCancelAdminTransitPinExecutionUrl = (id: string) => {
   return `/api/admin/transit/pins/executions/${encodeURIComponent(String(id))}`;
@@ -1291,32 +1244,11 @@ export const cancelAdminTransitPinExecution = async (
   cancelAdminTransitPinExecutionBody: CancelAdminTransitPinExecutionBody,
   options?: Parameters<typeof cancelAdminTransitPinExecutionRequest>[1],
 ): Promise<cancelAdminTransitPinExecutionResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return cancelAdminTransitPinExecutionRequest<cancelAdminTransitPinExecutionResponse>(
     getCancelAdminTransitPinExecutionUrl(id),
     {
       ...options,
-      method: "DELETE",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(cancelAdminTransitPinExecutionBody),
+      ...jsonRequestOptions("DELETE", cancelAdminTransitPinExecutionBody, options?.headers),
     },
   );
 };
@@ -1401,8 +1333,7 @@ export type proposeAdminTransitPinsResponseError = (
 };
 
 export type proposeAdminTransitPinsResponse =
-  | proposeAdminTransitPinsResponseSuccess
-  | proposeAdminTransitPinsResponseError;
+  proposeAdminTransitPinsResponseSuccess | proposeAdminTransitPinsResponseError;
 
 export const getProposeAdminTransitPinsUrl = () => {
   return `/api/admin/transit/pins/proposals`;
@@ -1413,31 +1344,12 @@ export const proposeAdminTransitPins = async (
   headers: ProposeAdminTransitPinsHeaders,
   options?: Parameters<typeof proposeAdminTransitPinsRequest>[1],
 ): Promise<proposeAdminTransitPinsResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return proposeAdminTransitPinsRequest<proposeAdminTransitPinsResponse>(
     getProposeAdminTransitPinsUrl(),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(proposeAdminTransitPinsBody),
     },
   );
@@ -1523,8 +1435,7 @@ export type activateAdminTransitPinsResponseError = (
 };
 
 export type activateAdminTransitPinsResponse =
-  | activateAdminTransitPinsResponseSuccess
-  | activateAdminTransitPinsResponseError;
+  activateAdminTransitPinsResponseSuccess | activateAdminTransitPinsResponseError;
 
 export const getActivateAdminTransitPinsUrl = (proposalId: string) => {
   return `/api/admin/transit/pins/proposals/${encodeURIComponent(String(proposalId))}/activate`;
@@ -1536,31 +1447,12 @@ export const activateAdminTransitPins = async (
   headers: ActivateAdminTransitPinsHeaders,
   options?: Parameters<typeof activateAdminTransitPinsRequest>[1],
 ): Promise<activateAdminTransitPinsResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return activateAdminTransitPinsRequest<activateAdminTransitPinsResponse>(
     getActivateAdminTransitPinsUrl(proposalId),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(activateAdminTransitPinsBody),
     },
   );
@@ -1646,8 +1538,7 @@ export type validateAdminTransitPinsResponseError = (
 };
 
 export type validateAdminTransitPinsResponse =
-  | validateAdminTransitPinsResponseSuccess
-  | validateAdminTransitPinsResponseError;
+  validateAdminTransitPinsResponseSuccess | validateAdminTransitPinsResponseError;
 
 export const getValidateAdminTransitPinsUrl = (proposalId: string) => {
   return `/api/admin/transit/pins/proposals/${encodeURIComponent(String(proposalId))}/validate`;
@@ -1659,31 +1550,12 @@ export const validateAdminTransitPins = async (
   headers: ValidateAdminTransitPinsHeaders,
   options?: Parameters<typeof validateAdminTransitPinsRequest>[1],
 ): Promise<validateAdminTransitPinsResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return validateAdminTransitPinsRequest<validateAdminTransitPinsResponse>(
     getValidateAdminTransitPinsUrl(proposalId),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(validateAdminTransitPinsBody),
     },
   );
@@ -1834,8 +1706,7 @@ export type getApiDataManagerOvertureRecoveryResponseError = (
 };
 
 export type getApiDataManagerOvertureRecoveryResponse =
-  | getApiDataManagerOvertureRecoveryResponseSuccess
-  | getApiDataManagerOvertureRecoveryResponseError;
+  getApiDataManagerOvertureRecoveryResponseSuccess | getApiDataManagerOvertureRecoveryResponseError;
 
 export const getGetApiDataManagerOvertureRecoveryUrl = (
   params: GetApiDataManagerOvertureRecoveryParams,
@@ -1931,8 +1802,7 @@ export type getApiDataManagerOvertureStatusResponseError = (
 };
 
 export type getApiDataManagerOvertureStatusResponse =
-  | getApiDataManagerOvertureStatusResponseSuccess
-  | getApiDataManagerOvertureStatusResponseError;
+  getApiDataManagerOvertureStatusResponseSuccess | getApiDataManagerOvertureStatusResponseError;
 
 export const getGetApiDataManagerOvertureStatusUrl = () => {
   return `/api/data-manager/overture/status`;
@@ -2188,32 +2058,15 @@ export const postApiDataManagerTransitBumpTransitousRef = async (
   postApiDataManagerTransitBumpTransitousRefBody: PostApiDataManagerTransitBumpTransitousRefBody,
   options?: Parameters<typeof postApiDataManagerTransitBumpTransitousRefRequest>[1],
 ): Promise<postApiDataManagerTransitBumpTransitousRefResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return postApiDataManagerTransitBumpTransitousRefRequest<postApiDataManagerTransitBumpTransitousRefResponse>(
     getPostApiDataManagerTransitBumpTransitousRefUrl(),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(postApiDataManagerTransitBumpTransitousRefBody),
+      ...jsonRequestOptions(
+        "POST",
+        postApiDataManagerTransitBumpTransitousRefBody,
+        options?.headers,
+      ),
     },
   );
 };
@@ -2281,8 +2134,7 @@ export type getApiDataManagerTransitCatalogResponseError = (
 };
 
 export type getApiDataManagerTransitCatalogResponse =
-  | getApiDataManagerTransitCatalogResponseSuccess
-  | getApiDataManagerTransitCatalogResponseError;
+  getApiDataManagerTransitCatalogResponseSuccess | getApiDataManagerTransitCatalogResponseError;
 
 export const getGetApiDataManagerTransitCatalogUrl = (
   params?: GetApiDataManagerTransitCatalogParams,
@@ -2372,8 +2224,7 @@ export type getApiDataManagerTransitFeedsResponseError = (
 };
 
 export type getApiDataManagerTransitFeedsResponse =
-  | getApiDataManagerTransitFeedsResponseSuccess
-  | getApiDataManagerTransitFeedsResponseError;
+  getApiDataManagerTransitFeedsResponseSuccess | getApiDataManagerTransitFeedsResponseError;
 
 export const getGetApiDataManagerTransitFeedsUrl = (
   params?: GetApiDataManagerTransitFeedsParams,
@@ -2463,8 +2314,7 @@ export type getApiDataManagerTransitJobsResponseError = (
 };
 
 export type getApiDataManagerTransitJobsResponse =
-  | getApiDataManagerTransitJobsResponseSuccess
-  | getApiDataManagerTransitJobsResponseError;
+  getApiDataManagerTransitJobsResponseSuccess | getApiDataManagerTransitJobsResponseError;
 
 export const getGetApiDataManagerTransitJobsUrl = (params?: GetApiDataManagerTransitJobsParams) => {
   const normalizedParams = new URLSearchParams();
@@ -2558,8 +2408,7 @@ export type getApiDataManagerTransitJobsIdResponseError = (
 };
 
 export type getApiDataManagerTransitJobsIdResponse =
-  | getApiDataManagerTransitJobsIdResponseSuccess
-  | getApiDataManagerTransitJobsIdResponseError;
+  getApiDataManagerTransitJobsIdResponseSuccess | getApiDataManagerTransitJobsIdResponseError;
 
 export const getGetApiDataManagerTransitJobsIdUrl = (id: string) => {
   return `/api/data-manager/transit/jobs/${encodeURIComponent(String(id))}`;
@@ -2641,8 +2490,7 @@ export type getApiDataManagerTransitProfileResponseError = (
 };
 
 export type getApiDataManagerTransitProfileResponse =
-  | getApiDataManagerTransitProfileResponseSuccess
-  | getApiDataManagerTransitProfileResponseError;
+  getApiDataManagerTransitProfileResponseSuccess | getApiDataManagerTransitProfileResponseError;
 
 export const getGetApiDataManagerTransitProfileUrl = () => {
   return `/api/data-manager/transit/profile`;
@@ -2811,8 +2659,7 @@ export type getApiDataManagerTransitSourcesResponseError = (
 };
 
 export type getApiDataManagerTransitSourcesResponse =
-  | getApiDataManagerTransitSourcesResponseSuccess
-  | getApiDataManagerTransitSourcesResponseError;
+  getApiDataManagerTransitSourcesResponseSuccess | getApiDataManagerTransitSourcesResponseError;
 
 export const getGetApiDataManagerTransitSourcesUrl = (
   params?: GetApiDataManagerTransitSourcesParams,
@@ -2914,8 +2761,7 @@ export type postApiDataManagerTransitSourcesResponseError = (
 };
 
 export type postApiDataManagerTransitSourcesResponse =
-  | postApiDataManagerTransitSourcesResponseSuccess
-  | postApiDataManagerTransitSourcesResponseError;
+  postApiDataManagerTransitSourcesResponseSuccess | postApiDataManagerTransitSourcesResponseError;
 
 export const getPostApiDataManagerTransitSourcesUrl = () => {
   return `/api/data-manager/transit/sources`;
@@ -2925,32 +2771,11 @@ export const postApiDataManagerTransitSources = async (
   postApiDataManagerTransitSourcesBody: PostApiDataManagerTransitSourcesBody,
   options?: Parameters<typeof postApiDataManagerTransitSourcesRequest>[1],
 ): Promise<postApiDataManagerTransitSourcesResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return postApiDataManagerTransitSourcesRequest<postApiDataManagerTransitSourcesResponse>(
     getPostApiDataManagerTransitSourcesUrl(),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(postApiDataManagerTransitSourcesBody),
+      ...jsonRequestOptions("POST", postApiDataManagerTransitSourcesBody, options?.headers),
     },
   );
 };
@@ -3036,32 +2861,15 @@ export const deleteApiDataManagerTransitSourcesSourceId = async (
   deleteApiDataManagerTransitSourcesSourceIdBody: DeleteApiDataManagerTransitSourcesSourceIdBody,
   options?: Parameters<typeof deleteApiDataManagerTransitSourcesSourceIdRequest>[1],
 ): Promise<deleteApiDataManagerTransitSourcesSourceIdResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return deleteApiDataManagerTransitSourcesSourceIdRequest<deleteApiDataManagerTransitSourcesSourceIdResponse>(
     getDeleteApiDataManagerTransitSourcesSourceIdUrl(sourceId),
     {
       ...options,
-      method: "DELETE",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(deleteApiDataManagerTransitSourcesSourceIdBody),
+      ...jsonRequestOptions(
+        "DELETE",
+        deleteApiDataManagerTransitSourcesSourceIdBody,
+        options?.headers,
+      ),
     },
   );
 };
@@ -3147,32 +2955,15 @@ export const postApiDataManagerTransitSourcesSourceIdDisable = async (
   postApiDataManagerTransitSourcesSourceIdDisableBody: PostApiDataManagerTransitSourcesSourceIdDisableBody,
   options?: Parameters<typeof postApiDataManagerTransitSourcesSourceIdDisableRequest>[1],
 ): Promise<postApiDataManagerTransitSourcesSourceIdDisableResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return postApiDataManagerTransitSourcesSourceIdDisableRequest<postApiDataManagerTransitSourcesSourceIdDisableResponse>(
     getPostApiDataManagerTransitSourcesSourceIdDisableUrl(sourceId),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(postApiDataManagerTransitSourcesSourceIdDisableBody),
+      ...jsonRequestOptions(
+        "POST",
+        postApiDataManagerTransitSourcesSourceIdDisableBody,
+        options?.headers,
+      ),
     },
   );
 };
@@ -3258,32 +3049,15 @@ export const postApiDataManagerTransitSourcesSourceIdEnable = async (
   postApiDataManagerTransitSourcesSourceIdEnableBody: PostApiDataManagerTransitSourcesSourceIdEnableBody,
   options?: Parameters<typeof postApiDataManagerTransitSourcesSourceIdEnableRequest>[1],
 ): Promise<postApiDataManagerTransitSourcesSourceIdEnableResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return postApiDataManagerTransitSourcesSourceIdEnableRequest<postApiDataManagerTransitSourcesSourceIdEnableResponse>(
     getPostApiDataManagerTransitSourcesSourceIdEnableUrl(sourceId),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(postApiDataManagerTransitSourcesSourceIdEnableBody),
+      ...jsonRequestOptions(
+        "POST",
+        postApiDataManagerTransitSourcesSourceIdEnableBody,
+        options?.headers,
+      ),
     },
   );
 };
@@ -3345,8 +3119,7 @@ export type getApiDataManagerTransitStateResponseError = (
 };
 
 export type getApiDataManagerTransitStateResponse =
-  | getApiDataManagerTransitStateResponseSuccess
-  | getApiDataManagerTransitStateResponseError;
+  getApiDataManagerTransitStateResponseSuccess | getApiDataManagerTransitStateResponseError;
 
 export const getGetApiDataManagerTransitStateUrl = () => {
   return `/api/data-manager/transit/state`;
@@ -3433,8 +3206,7 @@ export type postApiDataManagerTransitSyncResponseError = (
 };
 
 export type postApiDataManagerTransitSyncResponse =
-  | postApiDataManagerTransitSyncResponseSuccess
-  | postApiDataManagerTransitSyncResponseError;
+  postApiDataManagerTransitSyncResponseSuccess | postApiDataManagerTransitSyncResponseError;
 
 export const getPostApiDataManagerTransitSyncUrl = () => {
   return `/api/data-manager/transit/sync`;
@@ -3444,32 +3216,11 @@ export const postApiDataManagerTransitSync = async (
   postApiDataManagerTransitSyncBody: PostApiDataManagerTransitSyncBody,
   options?: Parameters<typeof postApiDataManagerTransitSyncRequest>[1],
 ): Promise<postApiDataManagerTransitSyncResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return postApiDataManagerTransitSyncRequest<postApiDataManagerTransitSyncResponse>(
     getPostApiDataManagerTransitSyncUrl(),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(postApiDataManagerTransitSyncBody),
+      ...jsonRequestOptions("POST", postApiDataManagerTransitSyncBody, options?.headers),
     },
   );
 };
@@ -3560,32 +3311,11 @@ export const postApiDataManagerTransitSyncPreflight = async (
   postApiDataManagerTransitSyncPreflightBody: PostApiDataManagerTransitSyncPreflightBody,
   options?: Parameters<typeof postApiDataManagerTransitSyncPreflightRequest>[1],
 ): Promise<postApiDataManagerTransitSyncPreflightResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return postApiDataManagerTransitSyncPreflightRequest<postApiDataManagerTransitSyncPreflightResponse>(
     getPostApiDataManagerTransitSyncPreflightUrl(),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(postApiDataManagerTransitSyncPreflightBody),
+      ...jsonRequestOptions("POST", postApiDataManagerTransitSyncPreflightBody, options?.headers),
     },
   );
 };

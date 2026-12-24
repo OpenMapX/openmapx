@@ -45,7 +45,7 @@ export function useIncomingLinks(
     };
   }, [config, deliver, requestNativeEnd]);
 
-  const initial = useRef<Promise<string | null> | null>(null);
+  const initial = useRef<Promise<string | null | undefined> | null>(null);
   useEffect(() => {
     let disposed = false;
     let eventReceived = false;

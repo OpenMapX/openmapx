@@ -27,8 +27,7 @@ import type {
 export type ForegroundFixStatus = "ok" | "denied" | "unavailable" | "timeout";
 
 export type ForegroundFixResult =
-  | { status: "ok"; fix: LocationFix }
-  | { status: Exclude<ForegroundFixStatus, "ok"> };
+  { status: "ok"; fix: LocationFix } | { status: Exclude<ForegroundFixStatus, "ok"> };
 
 export interface ForegroundLocationDeps {
   driver: LocationDriver;

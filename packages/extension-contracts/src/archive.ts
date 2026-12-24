@@ -35,11 +35,7 @@ export const INTEGRATION_ARCHIVE_LIMITS = {
 } as const;
 
 export type IntegrationArchiveEntryKind =
-  | "backend-entry"
-  | "web-entry"
-  | "migration"
-  | "message"
-  | "asset";
+  "backend-entry" | "web-entry" | "migration" | "message" | "asset";
 
 /** The kind of an archive entry, or `null` when the path is not part of the layout. */
 export function integrationArchiveEntryKind(path: string): IntegrationArchiveEntryKind | null {

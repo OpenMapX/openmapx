@@ -14,8 +14,8 @@
   },
   "container": {
     "image": "ollama/ollama",
-    "tag": "0.40.13",
-    "digest": "sha256:b2f0122c476bc9fe7ce679d8bb4bd555351e25e2554eefb156f61cb0a89cf429",
+    "tag": "0.40.22",
+    "digest": "sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06",
     "expose": [11434],
     "environment": {
       "OLLAMA_KEEP_ALIVE": "${OLLAMA_KEEP_ALIVE:-30m}",

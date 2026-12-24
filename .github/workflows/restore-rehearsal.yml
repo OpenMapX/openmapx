@@ -38,8 +38,8 @@ jobs:
       # package is older.
       - name: Install the age CLI
         env:
-          AGE_VERSION: v1.3.0
-          AGE_SHA256: 2635f17e469b8c829055151dcbf77effe1fbefe182cb7b308aee5d0e5d923aae
+          AGE_VERSION: v1.4.0
+          AGE_SHA256: 63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
         run: |
           archive="$RUNNER_TEMP/age.tar.gz"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \

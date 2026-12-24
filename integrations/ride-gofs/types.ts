@@ -14,8 +14,7 @@ import type {
  * registry wants an `X-API-KEY` header, others take a query parameter.
  */
 export type GofsAuth =
-  | { kind: "header"; name: string; value: string }
-  | { kind: "query"; name: string; value: string };
+  { kind: "header"; name: string; value: string } | { kind: "query"; name: string; value: string };
 
 /** One GOFS feed, from the catalog or the operator's own list. */
 export interface GofsFeedConfig {

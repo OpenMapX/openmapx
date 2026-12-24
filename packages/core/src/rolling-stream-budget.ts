@@ -33,8 +33,7 @@ export interface RollingStreamBudgetLease {
 }
 
 export type RollingStreamBudgetAdmission =
-  | { allowed: true; lease: RollingStreamBudgetLease }
-  | RollingStreamBudgetRejection;
+  { allowed: true; lease: RollingStreamBudgetLease } | RollingStreamBudgetRejection;
 
 /**
  * Per-process stream admission with keyed byte tokens and keyed/global active

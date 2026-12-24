@@ -256,7 +256,7 @@
     "@types/node": ">=24"
   },
   "devDependencies": {
-    "@fragaria/address-formatter": "^7.1.2",
+    "@fragaria/address-formatter": "^7.2.0",
     "@openmapx/air-quality": "workspace:^",
     "@openmapx/core": "workspace:^",
     "@openmapx/integration-framework": "workspace:^",
@@ -265,16 +265,16 @@
     "@openmapx/provider-kit": "workspace:^",
     "@photostructure/tz-lookup": "^11.8.0",
     "@types/geojson": "^7946.0.16",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "escape-html": "1.0.3",
     "parse5": "8.1.1",
-    "rollup": "4.66.0",
+    "rollup": "4.71.1",
     "rollup-plugin-dts": "6.5.1",
     "spdx-expression-parse": "5.0.0",
     "tsup": "9.0.0",
     "typescript": "^6.0.3",
-    "undici": "8.12.4",
-    "vitest": "^5.0.5"
+    "undici": "8.14.1",
+    "vitest": "^5.1.2"
   },
   "repository": {
     "type": "git",

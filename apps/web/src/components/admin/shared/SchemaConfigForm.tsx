@@ -35,12 +35,7 @@ import { ExtensionManagedChip, ExtensionManagedNote, isExtensionManaged } from "
 // wrapper (integration: PATCH + reload; service: save vs save-and-apply).
 
 export type ConfigFieldSource =
-  | "default"
-  | "database"
-  | "extension"
-  | "vault"
-  | "config.json"
-  | "env";
+  "default" | "database" | "extension" | "vault" | "config.json" | "env";
 
 const SOURCE_COLOR: Record<
   ConfigFieldSource,

@@ -28,7 +28,7 @@ function fullSnapshots(groups: Iterable<readonly Attribution[]>): Attribution[] 
  * Conservative vector-tile coverage, NOT exact viewport feature attribution.
  * Includes offscreen/filtered segments inside a renderable tile. Opt in only
  * when extra captured suppliers are acceptable; never replace incident tracking
- * implicitly. The host owns this MapLibre 6.13 retained-tile bridge, just like
+ * implicitly. The host owns this MapLibre 6.22 retained-tile bridge, just like
  * rasterMapContribution. No geometry decoding, hit testing or GeoJSON allocation.
  *
  * Create once for immutable projection options. Raw payload WeakMaps survive

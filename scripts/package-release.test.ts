@@ -66,7 +66,7 @@ function input(operation = "publish") {
       private: false,
       dependencies: {},
     })),
-    toolVersion: "3.0.3",
+    toolVersion: "3.2.0",
     nativePlan: {
       version: 1,
       plan: [
@@ -495,11 +495,11 @@ it("shows the selected and consumer-only artifacts plus binding identities befor
       { ...data.packages[0], selected: true, integrity: "sha512-selected" },
       { ...data.packages[3], selected: false, integrity: "sha512-companion" },
     ],
-    receipt: { nativePlanSha256: "e".repeat(64), tools: { changesets: "3.0.3" } },
+    receipt: { nativePlanSha256: "e".repeat(64), tools: { changesets: "3.2.0" } },
   });
   expect(summary).toContain("consumer-only: @openmapx/extension-cli@0.1.0");
   expect(summary).toContain("selected: @openmapx/extension-contracts@0.1.1");
   expect(summary).toContain(data.context.workflowRef);
-  expect(summary).toContain("3.0.3");
+  expect(summary).toContain("3.2.0");
   expect(summary).toContain("e".repeat(64));
 });

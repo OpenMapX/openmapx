@@ -11,13 +11,13 @@
     "fast-xml-parser": "^5.12.1"
   },
   "peerDependencies": {
-    "@mui/material": "^9.5.0",
-    "maplibre-gl": "^6.16.0",
-    "next-intl": "^4.14.9"
+    "@mui/material": "^9.6.0",
+    "maplibre-gl": "^6.22.0",
+    "next-intl": "^4.17.3"
   },
   "devDependencies": {
-    "@mui/material": "^9.5.0",
-    "maplibre-gl": "^6.16.0",
-    "next-intl": "^4.14.9"
+    "@mui/material": "^9.6.0",
+    "maplibre-gl": "^6.22.0",
+    "next-intl": "^4.17.3"
   }
 }
