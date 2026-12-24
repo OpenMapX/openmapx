@@ -14,6 +14,7 @@ import type * as maplibregl from "maplibre-gl";
 import type { usePlaceEnrichment } from "@/hooks/usePlaceEnrichment";
 import type { useMap } from "@/integration-api/map/MapContext";
 import {
+  frameSearchArea,
   launchExploreFromPlace,
   launchExploreTextSearch,
   launchTextSearch,
@@ -106,12 +107,14 @@ export function applySearchAction(action: SearchAction, effects: SearchActionEff
       closeWith(action.query);
       return;
     case "data-source":
+      if (target.area) frameSearchArea(effects.mapRef.current, target.area);
       categories.clearCategory();
       useDataSourceStore.getState().setActiveSource(target.sourceId);
       openSidebar(PANEL.DATASOURCE);
       closeWith(action.query);
       return;
     case "category":
+      if (target.area) frameSearchArea(effects.mapRef.current, target.area);
       categories.setActiveCategory(target.categoryId);
       openSidebar(PANEL.CATEGORY);
       closeWith(action.query);

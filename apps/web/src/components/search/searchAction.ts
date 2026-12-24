@@ -1,5 +1,4 @@
 import type {
-  AutocompleteResult,
   BrandSummary,
   CategoryId,
   LabeledPlace,
@@ -24,8 +23,10 @@ import {
   contributorsForRecords,
 } from "@openmapx/mobility-core/contributors";
 import type { TransitStop } from "@openmapx/mobility-core/transit";
+import type { SearchArea } from "@/lib/launchExplore";
 import { savedPlaceName, savedPlaceToPlace } from "@/lib/openSavedPlace";
 import type { PickedStop } from "@/stores/stopSearchStore";
+import { type CategoryAnswerRow, searchArea } from "./categoryAnswer";
 import { savedRecord } from "./localSuggestions";
 
 /** A selection's record in the search history: the text and the destination it named. */
@@ -46,8 +47,9 @@ export type SearchTarget =
     }
   | { kind: "stop"; stop: TransitStop; flyTo?: LngLat }
   | { kind: "brand"; brand: BrandSummary }
-  | { kind: "category"; categoryId: CategoryId }
-  | { kind: "data-source"; sourceId: string }
+  /** `area` is where to search, when it is not the area on the map. */
+  | { kind: "category"; categoryId: CategoryId; area?: SearchArea }
+  | { kind: "data-source"; sourceId: string; area?: SearchArea }
   | { kind: "none" };
 
 export type SearchAction =
@@ -118,7 +120,7 @@ function flightTo(type: string, coordinates: LngLat): LngLat | undefined {
 
 /** The action a chosen suggestion row starts. */
 export function resolveSearchAction(
-  row: AutocompleteResult & { [savedRecord]?: SavedPlace | LabeledPlace },
+  row: CategoryAnswerRow & { [savedRecord]?: SavedPlace | LabeledPlace },
   context: SearchActionContext,
 ): SearchAction {
   if (row.type === "recent_search" && !row.coordinates)
@@ -204,10 +206,11 @@ export function resolveSearchAction(
   if (row.type === "category") {
     // The row id carries the category: "category-restaurants" → "restaurants".
     const categoryId = row.id.replace("category-", "");
+    const area = row[searchArea] ? { area: row[searchArea] } : {};
     return select(
       context.dataSourceCategoryIds.includes(categoryId)
-        ? { kind: "data-source", sourceId: categoryId }
-        : { kind: "category", categoryId: categoryId as CategoryId },
+        ? { kind: "data-source", sourceId: categoryId, ...area }
+        : { kind: "category", categoryId: categoryId as CategoryId, ...area },
     );
   }
   if (!row.coordinates) return select({ kind: "none" });

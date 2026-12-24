@@ -60,6 +60,11 @@ export interface EvalCase {
   kind?: QueryKind;
   /** Saved, labelled and recent data the search box can use without a request. */
   local?: EvalLocalData;
+  /**
+   * The words looked up as a place beside a category word at the edge of the
+   * text ("park"), a second request. The recording holds no answer to it.
+   */
+  placeLookup?: string;
   /** A planned route, for route-relative queries. */
   route?: LngLat[];
   /** Rows that must be shown; may be empty when only `enter` matters. */
@@ -407,6 +412,7 @@ export const EVAL_CASES: EvalCase[] = [
     query: "central park",
     lang: "en",
     ...at(NEW_YORK, 13),
+    placeLookup: "central",
     expect: [{ within: 1, label: "central park", nearKm: 10 }],
   },
   {
