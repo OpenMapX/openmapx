@@ -61,7 +61,9 @@ const links = new Set(["ride-deeplink", "flights", "food-delivery", "hotels"]);
 // depends on a live provider must not outlive that provider's approval, so
 // every other integration route stays out of browser caches. The service
 // worker's own allowlist, `PUBLIC_CACHEABLE_API_PATH_TEMPLATES`, needs the same
-// review.
+// review. An answer whose address shows what someone viewed, such as a landmark
+// cell or model, must also be requested with `cache: "no-store"`, so that only
+// the worker keeps it and the recent-map-data setting decides.
 const browserCacheable = new Set([
   "landmark-models /coverage",
   "landmark-models /cells/:x/:y",

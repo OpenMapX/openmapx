@@ -48,7 +48,7 @@ The installed app discovers packages by the stable ID in each regular record, ar
 
 ### Optional recent-data caches
 
-`recentMapDataCache.ts` controls the [recent map data](../features/offline-maps.md#recent-map-data) opt-in independently of PMTiles preparation. The worker applies it to 3D landmark cells and models, whose request paths can reveal viewed areas. No provider query roots currently qualify for persistence.
+`recentMapDataCache.ts` controls the [recent map data](../features/offline-maps.md#recent-map-data) opt-in independently of PMTiles preparation. The worker applies it to 3D landmark cells and models, whose request paths can reveal viewed areas. The page requests both with `cache: "no-store"`, so the browser's own cache never holds a copy that the setting cannot clear. No provider query roots currently qualify for persistence.
 
 Turning the preference off clears the landmark response caches, earlier provider response caches and the persisted query cache. Prepared PMTiles packages, [search history](../features/search.md#clear-recent-searches) and [offline saved places](../features/saved-places.md#lists-and-labels) have separate controls.
 

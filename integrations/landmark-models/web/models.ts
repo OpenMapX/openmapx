@@ -378,8 +378,10 @@ export class ModelStore {
     const controller = new AbortController();
     this.inFlight.set(key, { controller, path: request.path });
     try {
+      // As with cells, only the service worker may keep a viewed model.
       const response = await this.options.fetch(`${this.options.apiUrl}${request.path}`, {
         signal: controller.signal,
+        cache: "no-store",
       });
       if (controller.signal.aborted) return;
       if (response.status === 404) {
