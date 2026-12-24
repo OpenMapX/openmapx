@@ -380,7 +380,7 @@ export async function resolveOsmTags(
       const [, osmType, osmId] = parsed.value.match(/^(node|way|relation)\/(\d+)/) ?? [];
       if (osmType !== undefined && osmId !== undefined) {
         const place = await lookupByOsmRef(osmType, osmId, placeId);
-        return place.osmTags ?? undefined;
+        return place?.osmTags ?? undefined;
       }
     }
     if (name) {

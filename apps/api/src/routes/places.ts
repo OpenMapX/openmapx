@@ -348,7 +348,9 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
         }
         const e = err as CacheableError;
         const statusCode = e.statusCode ?? 500;
+        if (statusCode >= 500) fastify.log.error({ err }, "places: details could not be read");
         return reply
+          .header("Cache-Control", "no-store")
           .status(statusCode)
           .send({ error: statusCode >= 500 ? "Internal server error" : e.message });
       } finally {
