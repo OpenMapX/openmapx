@@ -11,6 +11,7 @@ import { type Command, formatShortcut, getPlatform } from "@openmapx/command-pal
 import { useIntegrationOverlayActive } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import type { SyntheticEvent } from "react";
+import { isMapTool, useActiveMapTools } from "@/lib/mapTools";
 import { commandIcon } from "./commandIcons";
 
 interface Props {
@@ -24,7 +25,12 @@ export function CommandPaletteRow({ command, selected, onRun, showGroupChip = fa
   const t = useTranslations("commandPalette");
   const overlayId = command.id.startsWith("overlays.") ? command.id.slice("overlays.".length) : "";
   const overlayActive = useIntegrationOverlayActive(overlayId);
-  const isActive = overlayId ? overlayActive : (command.isActive?.() ?? false);
+  const activeTools = useActiveMapTools();
+  const isActive = isMapTool(overlayId)
+    ? activeTools[overlayId]
+    : overlayId
+      ? overlayActive
+      : (command.isActive?.() ?? false);
   const shortcutText = command.shortcut ? formatShortcut(command.shortcut, getPlatform()) : null;
   const groupKey = `group${command.group.charAt(0).toUpperCase()}${command.group.slice(1)}`;
 

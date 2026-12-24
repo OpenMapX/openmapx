@@ -1,7 +1,5 @@
 "use client";
 
-import { useMeasurementStore } from "@integrations/overlay-tool-measurement/store";
-import { useTravelTimeStore } from "@integrations/overlay-tool-travel-time/store";
 import CloseIcon from "@mui/icons-material/Close";
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
@@ -18,6 +16,7 @@ import { useOverlayZoomGate } from "@/integration-api/overlay/overlayZoomGate";
 import { useOverlayLayerVisible } from "@/integration-api/overlay/useOverlayStoreState";
 import { useOptionalEnv } from "@/integration-api/runtime/EnvProvider";
 import { layerAvailable } from "@/lib/layerAvailable";
+import { isMapTool, toggleMapTool, useActiveMapTools } from "@/lib/mapTools";
 import { LayerDetailsTile } from "./LayerDetailsTile";
 import { globeLightingPreview, globePreview } from "./layerPreviewSvgs";
 import { BASE_LAYER_OPTIONS } from "./layerSelectorConfig";
@@ -109,32 +108,12 @@ export function LayerDetailsPanel({ onClose, variant = "popover" }: LayerDetails
   const globeLighting = useGlobeLightingActive();
   // Day and night lights the 3D view as well as the globe.
   const threeDActive = useOverlayLayerVisible("3d-buildings");
-  const measureActive = useMeasurementStore((s) => s.isActive);
-  const travelTimeActive = useTravelTimeStore((s) => s.isActive);
+  const activeTools = useActiveMapTools();
   const { isAvailable } = useCapabilities();
   const { detailGroups, mapTools } = useLayerSelectorConfig();
   const sheet = variant === "sheet";
   const columns = sheet ? 4 : 3;
   const labelWidth = sheet ? 80 : 96;
-
-  const toolState: Record<string, { active: boolean; toggle: () => void }> = {
-    measurement: {
-      active: measureActive,
-      toggle: () => {
-        const s = useMeasurementStore.getState();
-        if (s.isActive) s.deactivate();
-        else s.activate();
-      },
-    },
-    "travel-time": {
-      active: travelTimeActive,
-      toggle: () => {
-        const s = useTravelTimeStore.getState();
-        if (s.isActive) s.deactivate();
-        else s.activate();
-      },
-    },
-  };
 
   const closeButton = (
     <IconButton onClick={onClose} aria-label={t("closeMorePanel")} size="small">
@@ -186,18 +165,18 @@ export function LayerDetailsPanel({ onClose, variant = "popover" }: LayerDetails
 
   const tools = (
     <TileGrid columns={columns}>
-      {mapTools.map((item) => {
-        const tool = toolState[item.id];
-        return (
-          <LayerDetailsTile
-            key={item.id}
-            item={{ ...item, selected: tool?.active }}
-            label={item.label}
-            labelWidth={labelWidth}
-            onClick={tool?.toggle}
-          />
-        );
-      })}
+      {mapTools.map((item) => (
+        <LayerDetailsTile
+          key={item.id}
+          item={{ ...item, selected: isMapTool(item.id) && activeTools[item.id] }}
+          label={item.label}
+          labelWidth={labelWidth}
+          // A started tool needs the map and its own controls, which this panel covers.
+          onClick={() => {
+            if (isMapTool(item.id) && toggleMapTool(item.id)) onClose();
+          }}
+        />
+      ))}
       <LayerDetailsTile
         item={{ preview: globePreview, selected: globeView }}
         label={t("globeView")}

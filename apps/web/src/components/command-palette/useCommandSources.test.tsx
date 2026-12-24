@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { useMeasurementStore } from "@integrations/overlay-tool-measurement/store";
 import { IntegrationRegistry } from "@openmapx/integration-framework";
 import { IntegrationRegistryContext } from "@openmapx/integration-framework/react";
 import { act, renderHook } from "@testing-library/react";
@@ -70,6 +71,33 @@ function wrapper({ children }: { children: ReactNode }) {
     </IntegrationRegistryContext.Provider>
   );
 }
+
+describe("useCommandSources map tools", () => {
+  it("starts a tool and makes way for it, then stops it and stays", () => {
+    const tool = {
+      ...TEST_INTEGRATION,
+      id: "overlay-tool-measurement",
+      frontend: { overlay: { id: "measurement", excludes: [] as string[] } },
+    };
+    const { result } = renderHook(() => useCommandSources({ openShortcutsDialog: vi.fn() }), {
+      wrapper: ({ children }) => (
+        <IntegrationRegistryContext.Provider value={new IntegrationRegistry([tool])}>
+          {children}
+        </IntegrationRegistryContext.Provider>
+      ),
+    });
+    const command = result.current.find(({ id }) => id === "overlays.measurement");
+    assert.isDefined(command);
+    expect(command.isActive?.()).toBe(false);
+    // `false` keeps the palette open.
+    expect(command.run()).toBeUndefined();
+    expect(useMeasurementStore.getState().isActive).toBe(true);
+    expect(command.isActive?.()).toBe(true);
+    expect(command.run()).toBe(false);
+    expect(useMeasurementStore.getState().isActive).toBe(false);
+    expect(toggleOverlayMock).not.toHaveBeenCalled();
+  });
+});
 
 describe("useCommandSources overlay commands", () => {
   it("toggles an overlay command with an explicit 'user' origin", () => {
