@@ -43,6 +43,7 @@ import { type RouteArrivalContext, resolveRouteArrival } from "./routeArrival";
 import {
   isInteractiveCardTarget,
   RouteCardActions,
+  RouteCardRadio,
   RouteStartError,
   routeCardFrameSx,
 } from "./routeCardChrome";
@@ -333,21 +334,12 @@ export function RouteCard({
             </Box>
           ) : (
             <Box component="label" sx={{ ...selectionSx, position: "relative" }}>
-              <Box
-                component="input"
-                type="radio"
+              <RouteCardRadio
                 name="alternative-route"
-                aria-label={selectionLabel}
-                aria-describedby={selectionDescription}
+                label={selectionLabel}
+                describedBy={selectionDescription}
                 checked={active}
-                onChange={onSelect}
-                onClick={() => {
-                  if (active) onSelect();
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") onSelect();
-                }}
-                sx={{ position: "absolute", opacity: 0, width: "1px", height: "1px", m: 0 }}
+                onSelect={onSelect}
               />
               {summaryContent}
             </Box>

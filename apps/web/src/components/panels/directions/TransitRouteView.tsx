@@ -43,7 +43,13 @@ import {
   transitDelayMinutes,
 } from "@/lib/transitTime";
 import { formatCo2Emission } from "../../../lib/formatCo2";
-import { RouteCardActions, RouteStartError, routeCardFrameSx } from "./routeCardChrome";
+import {
+  isInteractiveCardTarget,
+  RouteCardActions,
+  RouteCardRadio,
+  RouteStartError,
+  routeCardFrameSx,
+} from "./routeCardChrome";
 import { TimetableAge } from "./TimetableAge";
 import { TransitAccessibilityIndicator } from "./TransitAccessibilityIndicator";
 import { TransitLegChain } from "./TransitLegChain";
@@ -271,7 +277,8 @@ export function TransitItineraryCard({
   originTimeZone?: string | null;
   /** Render the arrival locally. Only a change of UTC offset needs a chip. */
   destinationTimeZone?: string | null;
-  onSelect: () => void;
+  /** Omitted where the card is not one of several to choose from. */
+  onSelect?: () => void;
   onDetails: () => void;
   onRefreshed?: (itinerary: TripItinerary, changed: boolean, fallbackOccurred: boolean) => void;
 }) {
@@ -336,6 +343,9 @@ export function TransitItineraryCard({
     );
   }
 
+  const duration = formatDuration(itinerary.duration, locale);
+  const selectionLabel = [`${startTime} – ${endTime}`, duration, ...metaBits].join(", ");
+
   const startNavigation = async () => {
     // Unlock TTS from this gesture so board/alight cues can speak on iOS.
     // A no-op inside the shell, where native owns the voice.
@@ -375,7 +385,31 @@ export function TransitItineraryCard({
   };
 
   return (
-    <Box onClick={onSelect} role="button" sx={routeCardFrameSx(active)}>
+    // The whole card is a pointer target for its radio, which is the keyboard path.
+    // biome-ignore lint/plugin/noClickableLayoutElement: pointer shortcut for the selection control
+    <Box
+      onClick={(event) => {
+        if (!isInteractiveCardTarget(event.target)) onSelect?.();
+      }}
+      sx={{
+        ...routeCardFrameSx(active),
+        ...(!onSelect && { cursor: "default" }),
+        position: "relative",
+        "&:has(> input:focus-visible)": {
+          outline: "2px solid",
+          outlineColor: "primary.main",
+          outlineOffset: -2,
+        },
+      }}
+    >
+      {onSelect && (
+        <RouteCardRadio
+          name="transit-connection"
+          label={selectionLabel}
+          checked={active}
+          onSelect={onSelect}
+        />
+      )}
       <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
           <DirectionsTransitIcon sx={{ fontSize: 18, color: active ? BRAND : "text.disabled" }} />
@@ -402,7 +436,7 @@ export function TransitItineraryCard({
               fontWeight: 600,
             }}
           >
-            {formatDuration(itinerary.duration, locale)}
+            {duration}
           </Typography>
         </Box>
       </Box>

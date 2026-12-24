@@ -106,6 +106,18 @@ describe("keyboard-only flows", () => {
     expect(onReverse).toHaveBeenCalledTimes(1);
   });
 
+  it("names each stop's handle and says where the stop is while it moves", async () => {
+    const user = userEvent.setup();
+    render(withIntl(<Stops onAdd={() => {}} onReverse={() => {}} />));
+
+    const handle = screen.getByRole("button", { name: "Move Munich" });
+    expect(handle).toHaveAccessibleDescription(/^Press Space to pick up a stop/);
+    act(() => handle.focus());
+    await user.keyboard(" ");
+    // jsdom lays nothing out, so which place it reports is not meaningful here.
+    expect(await screen.findByText(/^Munich, position \d of 2$/)).toBeInTheDocument();
+  });
+
   it("opens a saved list from the keyboard, with its options next in the tab order", async () => {
     const user = userEvent.setup();
     state.lists = [

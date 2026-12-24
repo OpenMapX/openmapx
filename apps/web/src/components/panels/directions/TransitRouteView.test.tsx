@@ -330,6 +330,7 @@ describe("TransitItineraryCard", () => {
       name: "Wheelchair accessibility not confirmed for 1 leg",
     });
     await userEvent.tab();
+    await userEvent.tab();
     expect(document.activeElement).toBe(indicator);
     expect((await screen.findByRole("tooltip")).textContent).toContain("not confirmed");
     await userEvent.keyboard("{Escape}");
@@ -387,12 +388,43 @@ describe("TransitItineraryCard", () => {
         onDetails={onDetails}
       />,
     );
-    fireEvent.click(view.container.querySelector('[role="button"]') as Element);
+    fireEvent.click(view.container.firstElementChild as Element);
     expect(onSelect).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByText("Details"));
     expect(onDetails).toHaveBeenCalledTimes(1);
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
+});
+
+it("lets the keyboard reach and choose another connection", async () => {
+  const onSelect = vi.fn();
+  const user = userEvent.setup();
+  render(
+    <>
+      <TransitItineraryCard
+        itinerary={SAMPLE_TRANSIT_ITINERARY}
+        active
+        onSelect={() => {}}
+        onDetails={() => {}}
+      />
+      <TransitItineraryCard
+        itinerary={{ ...SAMPLE_TRANSIT_ITINERARY, duration: 4200 }}
+        active={false}
+        onSelect={onSelect}
+        onDetails={() => {}}
+      />
+    </>,
+  );
+  await user.tab();
+  expect(screen.getByRole("radio", { checked: true })).toHaveFocus();
+  await user.keyboard("{ArrowDown}");
+  expect(screen.getByRole("radio", { name: /4200s/ })).toHaveFocus();
+  expect(onSelect).toHaveBeenCalledTimes(1);
+});
+
+it("offers no choice where the connection is the only one", () => {
+  render(<TransitItineraryCard itinerary={SAMPLE_TRANSIT_ITINERARY} active onDetails={() => {}} />);
+  expect(screen.queryByRole("radio")).not.toBeInTheDocument();
 });
 
 it("identifies supplemented regional services without making a ticket claim", () => {

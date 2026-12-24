@@ -1,5 +1,6 @@
 "use client";
 
+import ListItem from "@mui/material/ListItem";
 import ListItemButton from "@mui/material/ListItemButton";
 import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
@@ -26,10 +27,12 @@ export function ActionRow({
   onClick: () => void;
 }) {
   return (
-    <ListItemButton onClick={onClick} sx={ROW_SX}>
-      <ListItemIcon sx={ICON_SX}>{icon}</ListItemIcon>
-      <ListItemText primary={label} />
-    </ListItemButton>
+    <ListItem disablePadding>
+      <ListItemButton onClick={onClick} sx={ROW_SX}>
+        <ListItemIcon sx={ICON_SX}>{icon}</ListItemIcon>
+        <ListItemText primary={label} />
+      </ListItemButton>
+    </ListItem>
   );
 }
 
@@ -46,11 +49,19 @@ export function ToggleRow({
   onToggle: (next: boolean) => void;
 }) {
   return (
-    <ListItemButton onClick={() => onToggle(!checked)} sx={ROW_SX}>
-      <ListItemIcon sx={ICON_SX}>{icon}</ListItemIcon>
-      <ListItemText primary={label} />
-      <Switch edge="end" checked={checked} tabIndex={-1} disableRipple />
-    </ListItemButton>
+    <ListItem disablePadding>
+      <ListItemButton
+        role="switch"
+        aria-checked={checked}
+        onClick={() => onToggle(!checked)}
+        sx={ROW_SX}
+      >
+        <ListItemIcon sx={ICON_SX}>{icon}</ListItemIcon>
+        <ListItemText primary={label} />
+        {/* Decorative: the row is the control. */}
+        <Switch edge="end" checked={checked} tabIndex={-1} disableRipple aria-hidden />
+      </ListItemButton>
+    </ListItem>
   );
 }
 

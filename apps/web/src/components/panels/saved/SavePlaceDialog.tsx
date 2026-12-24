@@ -76,6 +76,8 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
     if (e.key === "Enter") {
       handleCreateSubmit();
     } else if (e.key === "Escape") {
+      // Leaves the name field only; the dialog stays open.
+      e.stopPropagation();
       setCreating(false);
     }
   };

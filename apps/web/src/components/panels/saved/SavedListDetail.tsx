@@ -172,6 +172,8 @@ export function SavedListDetail() {
     if (e.key === "Enter") {
       handleNoteSubmit();
     } else if (e.key === "Escape") {
+      // Ends the edit only; the panel stays open.
+      e.preventDefault();
       setNoteEdit(null);
     }
   };
@@ -451,7 +453,6 @@ export function SavedListDetail() {
         onClose={() => setIconAnchor(null)}
         anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
         transformOrigin={{ vertical: "top", horizontal: "left" }}
-        disableAutoFocus
         disableEnforceFocus
         disableRestoreFocus
         slotProps={{ paper: { sx: { borderRadius: 3, overflow: "hidden" } } }}

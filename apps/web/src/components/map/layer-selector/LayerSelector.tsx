@@ -80,8 +80,8 @@ export function LayerSelector() {
   const handleOpen = () => {
     // The "Map Details" panel supersedes the quick selector — collapse it right
     // away. It is usually opened from the quick selector's own "More" tile, so
-    // neither the mouse-leave nor the blur heuristic below fires on its own
-    // (the pointer stays on the tile, and the popover keeps focus where it is).
+    // the mouse-leave heuristic below does not fire on its own (the pointer
+    // stays on the tile), and the blur one only after a delay.
     closeTimer.cancel();
     setDesktopExpanded(false);
     if (desktopAnchorRef.current) setAnchorEl(desktopPopoverAnchor);
@@ -288,8 +288,9 @@ export function LayerSelector() {
         action={popoverActionRef}
         onClose={handleClose}
         disableScrollLock
+        // Focus moves in, so Escape closes this panel and not the one beside it,
+        // but stays free to return to the map.
         disableEnforceFocus
-        disableAutoFocus
         disableRestoreFocus
         hideBackdrop
         anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
