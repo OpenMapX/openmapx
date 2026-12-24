@@ -148,6 +148,19 @@ describe("RegionCoverageMatrix", () => {
     );
   });
 
+  it("names the group of sources without a region in the reader's words", () => {
+    const row = nth(data.regions, 0);
+    const region = { key: "unassigned", label: "server text", kind: "unassigned" as const };
+    render(
+      <RegionCoverageMatrix
+        data={{ ...data, regions: [{ ...row, region }] }}
+        onSelect={() => {}}
+      />,
+    );
+    expect(screen.queryByText("server text")).toBeNull();
+    expect(screen.getAllByText("Region not specified").length).toBeGreaterThan(0);
+  });
+
   it("words and groups the counts on the narrow layout and the unassigned note", () => {
     const row = nth(data.regions, 0);
     render(

@@ -184,6 +184,12 @@ describe("JSON acquisition", () => {
     expect(operationErrorMessage(failure, "fallback")).toBe("wait");
     expect(operationErrorMessage(new Error("private detail"), "fallback")).toBe("fallback");
   });
+  it("words a failure the API did not explain with the caller's text", () => {
+    const failed = (error: string) =>
+      operationErrorMessage(new ApiClientError(500, { error }, null), "Status unavailable");
+    expect(failed("Internal Server Error")).toBe("Status unavailable");
+    expect(failed("Health check returned no result")).toBe("Health check returned no result");
+  });
   it.each(["timeout", "aborted"] as const)(
     "keeps %s active through actual SDK bounded body consumption",
     async (mode) => {

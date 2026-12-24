@@ -3,13 +3,20 @@ export interface CacheNamespaceCount {
   count: number;
 }
 
+/** The keys of a pattern, of a namespace as listed, or of an integration named by its id alone. */
 export function resolveCachePattern(target: string): string {
-  return target.includes("*") ? target : `int:${target}:*`;
+  if (target.includes("*")) return target;
+  const listed = APP_CACHE_PREFIXES.some((prefix) => target.startsWith(prefix));
+  return listed ? `${target}:*` : `int:${target}:*`;
 }
 
+/**
+ * The first two segments of a key, such as `int:weather` or `cache:places`:
+ * whose data it is. What follows differs from entry to entry, so a longer
+ * namespace would list single entries.
+ */
 export function cacheNamespaceForKey(key: string): string {
-  const separator = key.lastIndexOf(":");
-  return separator === -1 ? key : key.slice(0, separator);
+  return key.split(":", 2).join(":");
 }
 
 export function aggregateCacheNamespaces(keys: readonly string[]): CacheNamespaceCount[] {

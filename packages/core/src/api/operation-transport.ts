@@ -291,11 +291,14 @@ export function unwrapOperationResponse<
     );
   return response.data as Success<T> extends { data: infer D } ? D : never;
 }
+/** The API's fixed answer to a failure that no route worded. */
+const UNWORDED_FAILURE = "Internal Server Error";
+
 /** Opt-in feature display; generic errors/logging retain their redacted message. */
 export function operationErrorMessage(error: unknown, fallback: string): string {
   if (!(error instanceof ApiClientError)) return fallback;
   const envelope = apiErrorSchema.safeParse(error.payload);
-  return envelope.success && envelope.data.error.trim()
-    ? envelope.data.error.slice(0, 512)
-    : fallback;
+  const message = envelope.success ? envelope.data.error : "";
+  // The caller knows what failed; the fixed answer does not say it.
+  return message.trim() && message !== UNWORDED_FAILURE ? message.slice(0, 512) : fallback;
 }

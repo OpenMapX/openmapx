@@ -21,6 +21,7 @@ import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { CoverageStatus } from "./CoverageStatus";
+import { useRegionLabel } from "./useRegionLabel";
 
 export const COVERAGE_MATRIX_DOMAINS: readonly CoverageDomain[] = [
   "addresses",
@@ -46,6 +47,7 @@ export function RegionCoverageMatrix({
 }) {
   const t = useTranslations("adminCoverage");
   const format = useAdminFormat();
+  const regionLabel = useRegionLabel();
   const [gaps, setGaps] = useState(false);
 
   return (
@@ -108,7 +110,9 @@ export function RegionCoverageMatrix({
                     <ButtonBase
                       component="button"
                       onClick={() => onSelect(row.region.key)}
-                      aria-description={t("matrix.selectRegion", { region: row.region.label })}
+                      aria-description={t("matrix.selectRegion", {
+                        region: regionLabel(row.region),
+                      })}
                       sx={{
                         display: "flex",
                         width: "100%",
@@ -121,7 +125,7 @@ export function RegionCoverageMatrix({
                     >
                       <Box sx={{ minWidth: 0 }}>
                         <Typography variant="body2" sx={{ fontWeight: 650 }} noWrap>
-                          {row.region.label}
+                          {regionLabel(row.region)}
                         </Typography>
                         <Typography variant="caption" sx={{ color: "text.secondary" }} noWrap>
                           {row.region.key}
@@ -140,7 +144,7 @@ export function RegionCoverageMatrix({
                           component="button"
                           onClick={() => onSelect(row.region.key, domain)}
                           aria-description={t("matrix.selectDomain", {
-                            region: row.region.label,
+                            region: regionLabel(row.region),
                             domain: t(`domain.${domain}`),
                             statusLabel: `${t(`status.${summary.status}`)} ${format.number(summary.operational)} / ${format.number(total)}`,
                           })}
@@ -159,7 +163,7 @@ export function RegionCoverageMatrix({
                           }}
                         >
                           <Box component="span" sx={VISUALLY_HIDDEN}>
-                            {t(`domain.${domain}`)} · {row.region.label}
+                            {t(`domain.${domain}`)} · {regionLabel(row.region)}
                           </Box>
                           <CoverageStatus status={summary.status} />
                           <Typography
@@ -217,7 +221,7 @@ export function RegionCoverageMatrix({
               <ButtonBase
                 onClick={() => onSelect(row.region.key)}
                 aria-pressed={selected}
-                aria-description={t("matrix.selectRegion", { region: row.region.label })}
+                aria-description={t("matrix.selectRegion", { region: regionLabel(row.region) })}
                 sx={{
                   width: "100%",
                   borderRadius: 1,
@@ -230,7 +234,7 @@ export function RegionCoverageMatrix({
               >
                 <Stack sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
                   <Typography component="span" variant="subtitle1">
-                    {row.region.label}
+                    {regionLabel(row.region)}
                   </Typography>
                   <Typography component="span" variant="caption" sx={{ color: "text.secondary" }}>
                     {row.region.key}
@@ -271,7 +275,7 @@ export function RegionCoverageMatrix({
                     key={domain}
                     onClick={() => onSelect(row.region.key, domain)}
                     aria-description={
-                      row.region.label +
+                      regionLabel(row.region) +
                       " · " +
                       t("matrix.operationCount", { count: summary.operational, total })
                     }
