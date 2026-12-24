@@ -20,7 +20,7 @@
   },
   "healthCheck": {
     "type": "http",
-    "url": "https://api.irail.be/stations/?format=json&lang=en"
+    "url": "https://api.irail.be/v1/stations?format=json&lang=en"
   },
   "dataSources": [
     {

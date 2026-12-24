@@ -172,6 +172,24 @@ describe("merged place board", () => {
     expect(rows).toHaveLength(1);
   });
 
+  it("folds one train whose destination two sources name in two languages", async () => {
+    const train = (trainNumber: string) => ({ serviceInfo: { trainNumber } });
+    const rows = await board({
+      "mo:central": [
+        dep("mo:t1", "S51", "Renaix", "10:00:00", train("862")),
+        dep("mo:t2", "S51", "Eeklo", "10:00:00", train("882")),
+      ],
+      "ir:central": [
+        dep("ir:t1", "S51", "Ronse", "10:00:00", train("862")),
+        dep("ir:t2", "S51", "Eeklo", "10:00:00", train("882")),
+      ],
+    });
+    expect(rows.map((row) => [row.headsign, row.tripIds])).toEqual([
+      ["Renaix", ["mo:t1", "ir:t1"]],
+      ["Eeklo", ["mo:t2", "ir:t2"]],
+    ]);
+  });
+
   it("folds one source's same trip seen at a station and its platform", async () => {
     const rows = await board({
       "ms:central": [dep("ms:t1", "RE1", "Köln Hbf", "10:00:00")],
