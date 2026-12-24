@@ -25,8 +25,9 @@
   "devDependencies": {
     "@changesets/config": "4.1.0",
     "@types/node": "^26.6.12",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "tsx": "4.23.16",
-    "typescript": "^6.0.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^5.1.2"
   }
 }

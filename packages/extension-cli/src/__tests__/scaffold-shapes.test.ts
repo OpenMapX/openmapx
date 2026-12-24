@@ -132,7 +132,7 @@ describe.each([
       execFileSync(
         process.execPath,
         [
-          resolve("node_modules/typescript/bin/tsc"),
+          resolve("node_modules/typescript/bin/tsc6"),
           "--noEmit",
           "--project",
           dir,

@@ -195,8 +195,9 @@
   },
   "devDependencies": {
     "@types/spdx-expression-parse": "4.0.0",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "tsup": "9.0.0",
-    "typescript": "^6.0.3"
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
   },
   "repository": {
     "type": "git",

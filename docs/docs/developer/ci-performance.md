@@ -43,9 +43,9 @@ The [OpenConditions replay harness](https://github.com/OpenMapX/openmapx/blob/ma
 
 ```sh
 pnpm exec vitest run --config scripts/self-hosting-replay-vitest.config.ts --maxWorkers=1
-pnpm exec tsc --noEmit --strict --target esnext --module esnext \
+pnpm -C scripts exec tsc --ignoreConfig --noEmit --strict --target esnext --module esnext \
   --moduleResolution bundler --skipLibCheck \
-  --typeRoots scripts/node_modules/@types --types node scripts/self-hosting-replay.ts
+  --typeRoots node_modules/@types --types node self-hosting-replay.ts
 pnpm -C scripts exec tsx self-hosting-replay.ts \
   --baseline-oc-root /absolute/isolated/oc-baseline \
   --candidate-oc-root /absolute/isolated/oc-candidate \

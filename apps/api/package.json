@@ -66,10 +66,11 @@
     "@fastify/swagger": "^9.10.0",
     "@testcontainers/postgresql": "^12.2.3",
     "@types/node": "^26.6.12",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "@vitest/coverage-v8": "^5.1.2",
     "drizzle-kit": "^0.31.11",
     "esbuild": "^0.28.2",
-    "typescript": "^6.0.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^5.1.2"
   }
 }
