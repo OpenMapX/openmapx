@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { haversineMeters, USER_AGENT } from "@openmapx/core";
 import type { CacheClient, HttpClient } from "@openmapx/integration-framework";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
@@ -13,38 +14,69 @@ import {
   type FieldContributors,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
-import { parseCsvRecords } from "@openmapx/mobility-formats";
+import { type CsvRecord, streamCsvRecords } from "@openmapx/mobility-formats";
 import { strFromU8, unzipSync } from "fflate";
 
-const SERVICE_POINTS_PAGE =
-  "https://data.opentransportdata.swiss/en/dataset/service-points-actual-date";
-const TRAFFIC_POINTS_PAGE = "https://data.opentransportdata.swiss/en/dataset/traffic-point-v2";
-const STOP_POINT_PAGE = "https://data.opentransportdata.swiss/en/dataset/stop-point-v2";
-const PLATFORM_PAGE = "https://data.opentransportdata.swiss/en/dataset/platform-v2";
-const REFERENCE_POINT_PAGE = "https://data.opentransportdata.swiss/en/dataset/reference-point-v2";
-const CONTACT_POINT_PAGE = "https://data.opentransportdata.swiss/en/dataset/contact-point-v2";
-const TOILET_PAGE = "https://data.opentransportdata.swiss/en/dataset/toilet-v2";
-const PARKING_LOT_PAGE = "https://data.opentransportdata.swiss/en/dataset/parking-lot-v2";
-const RELATION_PAGE = "https://data.opentransportdata.swiss/en/dataset/relation-v2";
-
-const SERVICE_POINTS_FALLBACK_URL =
-  "https://data.opentransportdata.swiss/dataset/c8ed76a6-2960-4529-af6e-069a72c47268/resource/e2d5dcf4-42b2-4f2c-a4cf-044681ad0088/download/actual-date-swiss-service-point-2026-06-30.csv.zip";
-const TRAFFIC_POINTS_FALLBACK_URL =
-  "https://data.opentransportdata.swiss/dataset/b06d90be-91c6-440e-ab97-09f579d2fad0/resource/db4f3dd4-1d44-4e4e-9b21-2b43f0b2ea0d/download/actual-date-world-traffic-point.csv";
-const STOP_POINT_FALLBACK_URL =
-  "https://data.opentransportdata.swiss/dataset/e73d185a-e445-450f-9800-f485c7721a37/resource/c36afccb-9e93-41f2-a698-5c96c67ba6df/download/actual-date-stop-point.csv";
-const PLATFORM_FALLBACK_URL =
-  "https://data.opentransportdata.swiss/dataset/8e5931a6-b4aa-456a-9be4-498f28168861/resource/9e46026e-26ca-4ac9-b6b2-02aa3867b80a/download/actual-date-platform.csv";
-const REFERENCE_POINT_FALLBACK_URL =
-  "https://data.opentransportdata.swiss/dataset/11e86379-d543-40cc-9d58-11fc805946c1/resource/e4adc9a6-1205-4dc4-bd37-1a8716e4c040/download/actual-date-reference-point.csv";
-const CONTACT_POINT_FALLBACK_URL =
-  "https://data.opentransportdata.swiss/dataset/4deb3709-fda7-42b1-ba0a-b8d303330382/resource/b180660c-e2d8-477f-883b-ac0190723316/download/actual-date-contact-point.csv";
-const TOILET_FALLBACK_URL =
-  "https://data.opentransportdata.swiss/dataset/bc740b09-42ba-425b-9986-490d8938135c/resource/979d63af-8ae5-4dd7-8c38-e6bfce463fd9/download/actual-date-toilet.csv";
-const PARKING_LOT_FALLBACK_URL =
-  "https://data.opentransportdata.swiss/dataset/917db6c8-e240-4846-855f-fcc02856600e/resource/51fd8fb8-e978-45ea-b41f-1f60f22a2fa3/download/actual-date-parking-lot.csv";
-const RELATION_FALLBACK_URL =
-  "https://data.opentransportdata.swiss/dataset/fbc9efa2-eeb1-4d17-b94d-8b49e699149d/resource/628a823c-ba5d-4f7b-886b-144d28a34ca2/download/actual-date-relation.csv";
+const MASTER_DATA_URL = "https://data.opentransportdata.swiss/dataset";
+/** The columns read from each master data set, whose files have many more. */
+const MASTER_DATA_COLUMNS = {
+  "service-point": [
+    "sloid",
+    "number",
+    "designationOfficial",
+    "designationLong",
+    "meansOfTransport",
+    "categories",
+    "businessOrganisation",
+    "businessOrganisationAbbreviationDe",
+    "businessOrganisationDescriptionDe",
+    "cantonName",
+    "isoCountryCode",
+    "localityName",
+    "municipalityName",
+    "stopPointType",
+    "uicCountryCode",
+    "wgs84East",
+    "wgs84North",
+  ],
+  "traffic-point": [
+    "sloid",
+    "designation",
+    "designationOfficial",
+    "parentSloid",
+    "parentSloidServicePoint",
+    "trafficPointElementType",
+    "wgs84East",
+    "wgs84North",
+  ],
+  "stop-point": [
+    "sloid",
+    "alternativeTransport",
+    "assistanceAvailability",
+    "audioTicketMachine",
+    "dynamicAudioSystem",
+    "dynamicOpticSystem",
+    "interoperable",
+    "ticketMachine",
+    "url",
+    "visualInfo",
+    "wheelchairTicketMachine",
+  ],
+  platform: [
+    "sloid",
+    "contrastingAreas",
+    "dynamicAudio",
+    "dynamicVisual",
+    "levelAccessWheelchair",
+    "tactileSystems",
+    "vehicleAccess",
+  ],
+  "reference-point": ["parentSloidServicePoint"],
+  "contact-point": ["parentSloidServicePoint", "inductionLoop"],
+  toilet: ["parentSloidServicePoint", "wheelchairToilet"],
+  "parking-lot": ["parentSloidServicePoint", "sloid", "designation", "additionalInformation"],
+  relation: ["parentSloidServicePoint", "stepFreeAccess"],
+} as const;
 const GO_REALTIME_URL =
   "https://data.opentransportdata.swiss/dataset/27aba9bd-59ed-4d7c-bc71-a3813d1d1799/resource/83b8b8d0-e345-453b-857e-1192d48c4c64/download/go-realtime.csv";
 const GO_SIRI_SX_URL =
@@ -53,7 +85,6 @@ const OCCUPANCY_FORECAST_JSON_PERMALINK =
   "https://data.opentransportdata.swiss/en/dataset/occupancy-forecast-json-dataset/permalink";
 
 const REFRESH_MS = 12 * 60 * 60 * 1000;
-const DOWNLOAD_URL_REFRESH_MS = 24 * 60 * 60 * 1000;
 const OCCUPANCY_FORECAST_REFRESH_MS = 6 * 60 * 60 * 1000;
 const SWISS_REDIRECT_HOSTS = [
   "opentransportdata.swiss",
@@ -64,12 +95,6 @@ const SWISS_ARCHIVE_TOKEN_RE = /^[0-9A-Za-z][0-9A-Za-z_-]{0,63}$/;
 const MAX_OCCUPANCY_ZIP_BYTES = 64 * 1024 * 1024;
 const MAX_OCCUPANCY_ENTRY_BYTES = 32 * 1024 * 1024;
 
-/**
- * Cap for the first inflated member of a Swiss ZIP dataset. The archive's
- * declared size can be understated by a crafted file, but extracting only one
- * member prevents the ordinary multi-member memory blowup.
- */
-const MAX_MEMBER_BYTES = 256 * 1024 * 1024;
 const MAX_DATASET_DOWNLOAD_BYTES = 64 * 1024 * 1024;
 
 export interface SwissServicePoint {
@@ -102,21 +127,24 @@ export interface SwissTrafficPoint {
   trafficPointElementType?: string;
 }
 
-export interface SwissFlatCsvRecord {
-  [key: string]: string;
-}
+type SwissMasterData = typeof MASTER_DATA_COLUMNS;
+/** A row of a master data set, with the columns read from it. */
+export type SwissRecord<D extends keyof SwissMasterData> = Record<
+  SwissMasterData[D][number],
+  string
+>;
 
 export interface SwissStopDatasets {
-  contactPointsByServicePoint: Map<string, SwissFlatCsvRecord[]>;
+  contactPointsByServicePoint: Map<string, SwissRecord<"contact-point">[]>;
   didokToServicePointSloid: Map<string, string>;
-  parkingLotsByServicePoint: Map<string, SwissFlatCsvRecord[]>;
-  platformAccessibilityBySloid: Map<string, SwissFlatCsvRecord>;
-  referencePointsByServicePoint: Map<string, SwissFlatCsvRecord[]>;
-  relationsByServicePoint: Map<string, SwissFlatCsvRecord[]>;
+  parkingLotsByServicePoint: Map<string, SwissRecord<"parking-lot">[]>;
+  platformAccessibilityBySloid: Map<string, SwissRecord<"platform">>;
+  referencePointsByServicePoint: Map<string, SwissRecord<"reference-point">[]>;
+  relationsByServicePoint: Map<string, SwissRecord<"relation">[]>;
   servicePoints: SwissServicePoint[];
   servicePointsBySloid: Map<string, SwissServicePoint>;
-  stopPointAccessibilityByServicePoint: Map<string, SwissFlatCsvRecord[]>;
-  toiletsByServicePoint: Map<string, SwissFlatCsvRecord[]>;
+  stopPointAccessibilityByServicePoint: Map<string, SwissRecord<"stop-point">[]>;
+  toiletsByServicePoint: Map<string, SwissRecord<"toilet">[]>;
   trafficPointsByParentSloid: Map<string, SwissTrafficPoint[]>;
   trafficPointsByServicePoint: Map<string, SwissTrafficPoint[]>;
   trafficPointsBySloid: Map<string, SwissTrafficPoint>;
@@ -199,25 +227,7 @@ function normalizeLookupKey(value: string | undefined): string | null {
   return normalized || null;
 }
 
-function pushGrouped(
-  map: Map<string, SwissFlatCsvRecord[]>,
-  key: string | undefined,
-  value: SwissFlatCsvRecord,
-): void {
-  if (!key) return;
-  const existing = map.get(key);
-  if (existing) {
-    existing.push(value);
-  } else {
-    map.set(key, [value]);
-  }
-}
-
-function pushTrafficPoint(
-  map: Map<string, SwissTrafficPoint[]>,
-  key: string | undefined,
-  value: SwissTrafficPoint,
-): void {
+function pushGrouped<T>(map: Map<string, T[]>, key: string | undefined, value: T): void {
   if (!key) return;
   const existing = map.get(key);
   if (existing) {
@@ -287,27 +297,7 @@ export async function extractZipEntryText(
   }
 }
 
-function unzipFirstCsv(buffer: ArrayBuffer): string {
-  let picked: string | undefined;
-  const files = unzipSync(new Uint8Array(buffer), {
-    filter: (file) => {
-      if (picked) return false;
-      if (file.originalSize > MAX_MEMBER_BYTES) {
-        throw new Error(`ZIP member ${file.name} exceeds max ${MAX_MEMBER_BYTES} bytes`);
-      }
-      picked = file.name;
-      return true;
-    },
-  });
-  const firstFile = picked ? files[picked] : undefined;
-  if (!firstFile) throw new Error("Swiss ZIP dataset was empty");
-  if (firstFile.length > MAX_MEMBER_BYTES) {
-    throw new Error(`Inflated ZIP member exceeds max ${MAX_MEMBER_BYTES} bytes`);
-  }
-  return strFromU8(firstFile).replace(/^\uFEFF/, "");
-}
-
-function buildServicePoints(records: SwissFlatCsvRecord[]): {
+function buildServicePoints(records: SwissRecord<"service-point">[]): {
   servicePoints: SwissServicePoint[];
   servicePointsBySloid: Map<string, SwissServicePoint>;
   didokToServicePointSloid: Map<string, string>;
@@ -358,7 +348,7 @@ function buildServicePoints(records: SwissFlatCsvRecord[]): {
   };
 }
 
-function buildTrafficPoints(records: SwissFlatCsvRecord[]) {
+function buildTrafficPoints(records: SwissRecord<"traffic-point">[]) {
   const bySloid = new Map<string, SwissTrafficPoint>();
   const byParentSloid = new Map<string, SwissTrafficPoint[]>();
   const byServicePoint = new Map<string, SwissTrafficPoint[]>();
@@ -382,8 +372,8 @@ function buildTrafficPoints(records: SwissFlatCsvRecord[]) {
       trafficPointElementType: record.trafficPointElementType || undefined,
     };
     bySloid.set(sloid, trafficPoint);
-    pushTrafficPoint(byParentSloid, trafficPoint.parentSloid, trafficPoint);
-    pushTrafficPoint(byServicePoint, parentSloidServicePoint, trafficPoint);
+    pushGrouped(byParentSloid, trafficPoint.parentSloid, trafficPoint);
+    pushGrouped(byServicePoint, parentSloidServicePoint, trafficPoint);
   }
 
   return {
@@ -515,7 +505,6 @@ export function createSwissDatasets(options: SwissDatasetsOptions) {
     expiresAt: number;
     value: SwissBusinessOrganisationDatasets;
   } | null = null;
-  const latestDownloadUrlCache = new Map<string, { expiresAt: number; url: string }>();
   const occupancyDatasetCache = new Map<
     string,
     { expiresAt: number; value: SwissOccupancyForecastDataset | null }
@@ -549,7 +538,6 @@ export function createSwissDatasets(options: SwissDatasetsOptions) {
     epoch++;
     stopDatasetsCache = null;
     businessOrganisationCache = null;
-    latestDownloadUrlCache.clear();
     occupancyDatasetCache.clear();
     stopLoading = null;
     businessLoading = null;
@@ -570,65 +558,38 @@ export function createSwissDatasets(options: SwissDatasetsOptions) {
     if (!(await allowed(sourceId)))
       throw new Error(`Swiss dataset source is disabled: ${sourceId}`);
   }
-  function trustedUrl(raw: string, base?: string): string {
-    const url = new URL(raw, base);
-    const trusted =
-      url.hostname === "opentransportdata.swiss" ||
-      url.hostname.endsWith(".opentransportdata.swiss") ||
-      url.hostname === "83025b28472d6aa2bf5ae59f3724aa78.eu.r2.cloudflarestorage.com";
-    if (url.protocol !== "https:" || url.username || url.password || !trusted) {
-      throw new Error("Untrusted Swiss dataset download URL");
-    }
-    return url.toString();
-  }
   const transportOptions = {
     signal,
     headers: { "Accept-Encoding": "gzip, br, deflate", "User-Agent": USER_AGENT },
     redirect: { allowedHosts: SWISS_REDIRECT_HOSTS, follow203: true },
   } as const;
-  async function fetchText(
+  async function fetchCsv(
     url: string,
-    sourceId = "opentransportdata-ch-master-data",
-  ): Promise<string> {
+    sourceId: string,
+    columns?: readonly string[],
+  ): Promise<CsvRecord[]> {
     await requireSource(sourceId);
-    const response = await options.http.getText(trustedUrl(url), {
+    const response = await options.http.getStream(url, {
       ...transportOptions,
-      timeoutMs: 30_000,
+      timeoutMs: 120_000,
       maxBytes: MAX_DATASET_DOWNLOAD_BYTES,
-      contentTypes: [
-        "text/html",
-        "text/csv",
-        "text/plain",
-        "application/csv",
-        "application/octet-stream",
-      ],
+      contentTypes: ["text/csv", "text/plain", "application/csv", "application/octet-stream"],
       fallbackContentType: "text/plain",
     });
     if (response.status < 200 || response.status >= 300) {
+      await response.stream.cancel();
       throw new Error(`Swiss dataset request failed (${response.status}) for ${url}`);
     }
-    return response.body;
-  }
-  async function fetchArrayBuffer(url: string): Promise<ArrayBuffer> {
-    await requireSource("opentransportdata-ch-master-data");
-    const response = await options.http.getBytes(trustedUrl(url), {
-      ...transportOptions,
-      timeoutMs: 60_000,
-      maxBytes: MAX_DATASET_DOWNLOAD_BYTES,
-      contentTypes: ["application/zip", "application/octet-stream", "application/x-zip-compressed"],
-      fallbackContentType: "application/octet-stream",
-    });
-    if (response.status < 200 || response.status >= 300) {
-      throw new Error(`Swiss dataset request failed (${response.status}) for ${url}`);
-    }
-    return response.bytes.buffer.slice(
-      response.bytes.byteOffset,
-      response.bytes.byteOffset + response.bytes.byteLength,
-    ) as ArrayBuffer;
+    const rows: CsvRecord[] = [];
+    // The platform leaves quotation marks inside a value as they are.
+    const parsing = { columns, delimiter: ";", relaxQuotes: true };
+    const body = Readable.fromWeb(response.stream as WebReadableStream);
+    for await (const row of streamCsvRecords(body, parsing)) rows.push(row);
+    return rows;
   }
   async function downloadToTempFile(url: string, prefix: string): Promise<string> {
     await requireSource("opentransportdata-ch-occupancy-forecast");
-    const response = await options.http.getStream(trustedUrl(url), {
+    const response = await options.http.getStream(url, {
       ...transportOptions,
       timeoutMs: 120_000,
       maxBytes: MAX_OCCUPANCY_ZIP_BYTES,
@@ -645,7 +606,7 @@ export function createSwissDatasets(options: SwissDatasetsOptions) {
       archiveDirectories.add(directory);
       const path = join(directory, "dataset.zip");
       await pipeline(
-        Readable.fromWeb(response.stream as import("node:stream/web").ReadableStream<Uint8Array>),
+        Readable.fromWeb(response.stream as WebReadableStream),
         createWriteStream(path),
         { signal },
       );
@@ -690,94 +651,17 @@ export function createSwissDatasets(options: SwissDatasetsOptions) {
     return pending;
   }
 
-  async function resolveLatestDownloadUrl(
-    cacheKey: string,
-    pageUrl: string,
-    fallbackUrl: string,
-    extension: ".csv.zip" | ".csv" | ".json",
-    preferredName?: string,
-  ): Promise<string> {
-    const at = epoch;
-    const cached = available ? latestDownloadUrlCache.get(cacheKey) : undefined;
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.url;
-    }
-    try {
-      const html = await fetchText(pageUrl);
-      const matches = [...html.matchAll(/href=["']([^"']+)["']/gi)]
-        .map((match) => match[1])
-        .filter(
-          (href): href is string =>
-            typeof href === "string" && href.toLowerCase().includes(extension),
-        )
-        .sort((left, right) => {
-          const leftLower = left.toLowerCase();
-          const rightLower = right.toLowerCase();
-          const leftScore =
-            (leftLower.includes("/download/") ? 1 : 0) +
-            (preferredName && leftLower.includes(preferredName.toLowerCase()) ? 2 : 0);
-          const rightScore =
-            (rightLower.includes("/download/") ? 1 : 0) +
-            (preferredName && rightLower.includes(preferredName.toLowerCase()) ? 2 : 0);
-          return rightScore - leftScore;
-        });
-      const urls = matches.flatMap((href) => {
-        try {
-          return [trustedUrl(href, pageUrl)];
-        } catch {
-          return [];
-        }
-      });
-      const url = urls[0];
-      if (url) {
-        if (valid(at))
-          latestDownloadUrlCache.set(cacheKey, {
-            expiresAt: Date.now() + DOWNLOAD_URL_REFRESH_MS,
-            url,
-          });
-        return url;
-      }
-    } catch {
-      // fall through to the last-known URL
-    }
-    signal.throwIfAborted();
-    const url = trustedUrl(fallbackUrl);
-    if (valid(at))
-      latestDownloadUrlCache.set(cacheKey, {
-        expiresAt: Date.now() + DOWNLOAD_URL_REFRESH_MS,
-        url,
-      });
-    return url;
-  }
-
-  async function fetchZipCsv(
-    pageKey: string,
-    pageUrl: string,
-    fallbackUrl: string,
-  ): Promise<SwissFlatCsvRecord[]> {
-    const downloadUrl = await resolveLatestDownloadUrl(pageKey, pageUrl, fallbackUrl, ".csv.zip");
-    const zipped = await fetchArrayBuffer(downloadUrl);
-    return parseCsvRecords(unzipFirstCsv(zipped), { delimiter: ";" });
-  }
-
-  async function fetchSemicolonCsv(url: string, sourceId: string): Promise<SwissFlatCsvRecord[]> {
-    const text = await fetchText(url, sourceId);
-    return parseCsvRecords(text, { delimiter: ";" });
-  }
-
-  async function fetchCsv(
-    pageKey: string,
-    pageUrl: string,
-    fallbackUrl: string,
-  ): Promise<SwissFlatCsvRecord[]> {
-    const downloadUrl = await resolveLatestDownloadUrl(
-      pageKey,
-      pageUrl,
-      fallbackUrl,
-      ".csv",
-      "actual-date",
+  /** The latest nightly export of a master data set, to which its permanent link redirects. */
+  async function fetchMasterData<D extends keyof SwissMasterData>(
+    dataset: D,
+    file: string = dataset,
+  ): Promise<SwissRecord<D>[]> {
+    const rows = await fetchCsv(
+      `${MASTER_DATA_URL}/${dataset}-v2/resource_permalink/actual-date-${file}.csv`,
+      "opentransportdata-ch-master-data",
+      MASTER_DATA_COLUMNS[dataset],
     );
-    return parseCsvRecords(await fetchText(downloadUrl), { delimiter: ";" });
+    return rows as SwissRecord<D>[];
   }
 
   async function loadSwissStopDatasets(): Promise<SwissStopDatasets> {
@@ -808,56 +692,58 @@ export function createSwissDatasets(options: SwissDatasetsOptions) {
       parkingLotRecords,
       relationRecords,
     ] = await Promise.all([
-      fetchZipCsv("service-points", SERVICE_POINTS_PAGE, SERVICE_POINTS_FALLBACK_URL),
-      fetchCsv("traffic-points", TRAFFIC_POINTS_PAGE, TRAFFIC_POINTS_FALLBACK_URL),
-      fetchCsv("stop-points", STOP_POINT_PAGE, STOP_POINT_FALLBACK_URL),
-      fetchCsv("platforms", PLATFORM_PAGE, PLATFORM_FALLBACK_URL),
-      fetchCsv("reference-points", REFERENCE_POINT_PAGE, REFERENCE_POINT_FALLBACK_URL),
-      fetchCsv("contact-points", CONTACT_POINT_PAGE, CONTACT_POINT_FALLBACK_URL),
-      fetchCsv("toilets", TOILET_PAGE, TOILET_FALLBACK_URL),
-      fetchCsv("parking-lots", PARKING_LOT_PAGE, PARKING_LOT_FALLBACK_URL),
-      fetchCsv("relations", RELATION_PAGE, RELATION_FALLBACK_URL),
+      fetchMasterData("service-point", "swiss-service-point"),
+      fetchMasterData("traffic-point", "world-traffic-point"),
+      fetchMasterData("stop-point"),
+      fetchMasterData("platform"),
+      fetchMasterData("reference-point"),
+      fetchMasterData("contact-point"),
+      fetchMasterData("toilet"),
+      fetchMasterData("parking-lot"),
+      fetchMasterData("relation"),
     ]);
 
     const { servicePoints, servicePointsBySloid, didokToServicePointSloid } =
       buildServicePoints(servicePointRecords);
+    // An error page or a changed export must not count as "no stops" until the next refresh.
+    if (servicePoints.length === 0) throw new Error("Swiss service points unavailable");
     const { trafficPointsByParentSloid, trafficPointsByServicePoint, trafficPointsBySloid } =
       buildTrafficPoints(trafficPointRecords);
 
-    const stopPointAccessibilityByServicePoint = new Map<string, SwissFlatCsvRecord[]>();
+    const stopPointAccessibilityByServicePoint = new Map<string, SwissRecord<"stop-point">[]>();
     for (const record of stopPointRecords) {
       const servicePointSloid = extractServicePointSloid(record.sloid);
       pushGrouped(stopPointAccessibilityByServicePoint, servicePointSloid ?? undefined, record);
     }
 
-    const platformAccessibilityBySloid = new Map<string, SwissFlatCsvRecord>();
+    const platformAccessibilityBySloid = new Map<string, SwissRecord<"platform">>();
     for (const record of platformRecords) {
       if (record.sloid) {
         platformAccessibilityBySloid.set(record.sloid, record);
       }
     }
 
-    const referencePointsByServicePoint = new Map<string, SwissFlatCsvRecord[]>();
+    const referencePointsByServicePoint = new Map<string, SwissRecord<"reference-point">[]>();
     for (const record of referencePointRecords) {
       pushGrouped(referencePointsByServicePoint, record.parentSloidServicePoint, record);
     }
 
-    const contactPointsByServicePoint = new Map<string, SwissFlatCsvRecord[]>();
+    const contactPointsByServicePoint = new Map<string, SwissRecord<"contact-point">[]>();
     for (const record of contactPointRecords) {
       pushGrouped(contactPointsByServicePoint, record.parentSloidServicePoint, record);
     }
 
-    const toiletsByServicePoint = new Map<string, SwissFlatCsvRecord[]>();
+    const toiletsByServicePoint = new Map<string, SwissRecord<"toilet">[]>();
     for (const record of toiletRecords) {
       pushGrouped(toiletsByServicePoint, record.parentSloidServicePoint, record);
     }
 
-    const parkingLotsByServicePoint = new Map<string, SwissFlatCsvRecord[]>();
+    const parkingLotsByServicePoint = new Map<string, SwissRecord<"parking-lot">[]>();
     for (const record of parkingLotRecords) {
       pushGrouped(parkingLotsByServicePoint, record.parentSloidServicePoint, record);
     }
 
-    const relationsByServicePoint = new Map<string, SwissFlatCsvRecord[]>();
+    const relationsByServicePoint = new Map<string, SwissRecord<"relation">[]>();
     for (const record of relationRecords) {
       pushGrouped(relationsByServicePoint, record.parentSloidServicePoint, record);
     }
@@ -933,10 +819,10 @@ export function createSwissDatasets(options: SwissDatasetsOptions) {
   ): Promise<SwissBusinessOrganisationDatasets> {
     const results = await Promise.allSettled([
       permissions[0]
-        ? fetchSemicolonCsv(GO_REALTIME_URL, "opentransportdata-ch-go-realtime")
+        ? fetchCsv(GO_REALTIME_URL, "opentransportdata-ch-go-realtime")
         : Promise.resolve([]),
       permissions[1]
-        ? fetchSemicolonCsv(GO_SIRI_SX_URL, "opentransportdata-ch-go-siri-sx")
+        ? fetchCsv(GO_SIRI_SX_URL, "opentransportdata-ch-go-siri-sx")
         : Promise.resolve([]),
     ]);
     signal.throwIfAborted();

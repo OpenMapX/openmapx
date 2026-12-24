@@ -12,29 +12,6 @@ import {
   testHttp,
 } from "./helpers.js";
 
-const SERVICE_POINTS_PAGE =
-  "https://data.opentransportdata.swiss/en/dataset/service-points-actual-date";
-const TRAFFIC_POINTS_PAGE = "https://data.opentransportdata.swiss/en/dataset/traffic-point-v2";
-const STOP_POINT_PAGE = "https://data.opentransportdata.swiss/en/dataset/stop-point-v2";
-const PLATFORM_PAGE = "https://data.opentransportdata.swiss/en/dataset/platform-v2";
-const REFERENCE_POINT_PAGE = "https://data.opentransportdata.swiss/en/dataset/reference-point-v2";
-const CONTACT_POINT_PAGE = "https://data.opentransportdata.swiss/en/dataset/contact-point-v2";
-const TOILET_PAGE = "https://data.opentransportdata.swiss/en/dataset/toilet-v2";
-const PARKING_LOT_PAGE = "https://data.opentransportdata.swiss/en/dataset/parking-lot-v2";
-const RELATION_PAGE = "https://data.opentransportdata.swiss/en/dataset/relation-v2";
-const SERVICE_POINTS_ZIP =
-  "https://data.opentransportdata.swiss/test-fixtures/service-points.csv.zip";
-const TRAFFIC_POINTS_CSV_URL =
-  "https://data.opentransportdata.swiss/test-fixtures/traffic-points.csv";
-const STOP_POINT_CSV_URL = "https://data.opentransportdata.swiss/test-fixtures/stop-point.csv";
-const PLATFORM_CSV_URL = "https://data.opentransportdata.swiss/test-fixtures/platform.csv";
-const REFERENCE_POINT_CSV_URL =
-  "https://data.opentransportdata.swiss/test-fixtures/reference-point.csv";
-const CONTACT_POINT_CSV_URL =
-  "https://data.opentransportdata.swiss/test-fixtures/contact-point.csv";
-const TOILET_CSV_URL = "https://data.opentransportdata.swiss/test-fixtures/toilet.csv";
-const PARKING_LOT_CSV_URL = "https://data.opentransportdata.swiss/test-fixtures/parking-lot.csv";
-const RELATION_CSV_URL = "https://data.opentransportdata.swiss/test-fixtures/relation.csv";
 const GO_REALTIME_URL =
   "https://data.opentransportdata.swiss/dataset/27aba9bd-59ed-4d7c-bc71-a3813d1d1799/resource/83b8b8d0-e345-453b-857e-1192d48c4c64/download/go-realtime.csv";
 const GO_SIRI_SX_URL =
@@ -575,49 +552,25 @@ function xmlText(xml: string | undefined, element: string): string | undefined {
   return xml?.match(new RegExp(`<${element}>([^<]*)</${element}>`))?.[1];
 }
 
+const masterDataUrl = (dataset: string, file = dataset) =>
+  `https://data.opentransportdata.swiss/dataset/${dataset}-v2/resource_permalink/actual-date-${file}.csv`;
+const MASTER_DATA: Record<string, string> = {
+  [masterDataUrl("service-point", "swiss-service-point")]: SERVICE_POINTS_CSV,
+  [masterDataUrl("traffic-point", "world-traffic-point")]: TRAFFIC_POINTS_CSV,
+  [masterDataUrl("stop-point")]: STOP_POINT_CSV,
+  [masterDataUrl("platform")]: PLATFORM_CSV,
+  [masterDataUrl("reference-point")]: REFERENCE_POINT_CSV,
+  [masterDataUrl("contact-point")]: CONTACT_POINT_CSV,
+  [masterDataUrl("toilet")]: TOILET_CSV,
+  [masterDataUrl("parking-lot")]: PARKING_LOT_CSV,
+  [masterDataUrl("relation")]: RELATION_CSV,
+};
+
 beforeEach(() => {
   fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url === SERVICE_POINTS_PAGE) {
-      return new Response(`<a href="${SERVICE_POINTS_ZIP}">download</a>`, { status: 200 });
-    }
-    if (url === TRAFFIC_POINTS_PAGE) {
-      return new Response(`<a href="${TRAFFIC_POINTS_CSV_URL}">download</a>`, { status: 200 });
-    }
-    if (url === STOP_POINT_PAGE) {
-      return new Response(`<a href="${STOP_POINT_CSV_URL}">download</a>`, { status: 200 });
-    }
-    if (url === PLATFORM_PAGE) {
-      return new Response(`<a href="${PLATFORM_CSV_URL}">download</a>`, { status: 200 });
-    }
-    if (url === REFERENCE_POINT_PAGE) {
-      return new Response(`<a href="${REFERENCE_POINT_CSV_URL}">download</a>`, { status: 200 });
-    }
-    if (url === CONTACT_POINT_PAGE) {
-      return new Response(`<a href="${CONTACT_POINT_CSV_URL}">download</a>`, { status: 200 });
-    }
-    if (url === TOILET_PAGE) {
-      return new Response(`<a href="${TOILET_CSV_URL}">download</a>`, { status: 200 });
-    }
-    if (url === PARKING_LOT_PAGE) {
-      return new Response(`<a href="${PARKING_LOT_CSV_URL}">download</a>`, { status: 200 });
-    }
-    if (url === RELATION_PAGE) {
-      return new Response(`<a href="${RELATION_CSV_URL}">download</a>`, { status: 200 });
-    }
-    if (url === SERVICE_POINTS_ZIP) {
-      return new Response(zipSync({ "service-points.csv": strToU8(SERVICE_POINTS_CSV) }), {
-        status: 200,
-      });
-    }
-    if (url === TRAFFIC_POINTS_CSV_URL) return new Response(TRAFFIC_POINTS_CSV, { status: 200 });
-    if (url === STOP_POINT_CSV_URL) return new Response(STOP_POINT_CSV, { status: 200 });
-    if (url === PLATFORM_CSV_URL) return new Response(PLATFORM_CSV, { status: 200 });
-    if (url === REFERENCE_POINT_CSV_URL) return new Response(REFERENCE_POINT_CSV, { status: 200 });
-    if (url === CONTACT_POINT_CSV_URL) return new Response(CONTACT_POINT_CSV, { status: 200 });
-    if (url === TOILET_CSV_URL) return new Response(TOILET_CSV, { status: 200 });
-    if (url === PARKING_LOT_CSV_URL) return new Response(PARKING_LOT_CSV, { status: 200 });
-    if (url === RELATION_CSV_URL) return new Response(RELATION_CSV, { status: 200 });
+    const masterData = MASTER_DATA[url];
+    if (masterData !== undefined) return new Response(masterData, { status: 200 });
     if (url === GO_REALTIME_URL) return new Response(GO_REALTIME_CSV, { status: 200 });
     if (url === GO_SIRI_SX_URL) return new Response(GO_SIRI_SX_CSV, { status: 200 });
     if (url === OCCUPANCY_FORECAST_JSON_PERMALINK) {

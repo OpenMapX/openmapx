@@ -70,7 +70,7 @@ import {
 } from "./common.js";
 import type {
   SwissDatasets,
-  SwissFlatCsvRecord,
+  SwissRecord,
   SwissServicePoint,
   SwissStopDatasets,
   SwissTrafficPoint,
@@ -478,7 +478,7 @@ function addAccessibilityItem(
   });
 }
 
-function buildPlatformAccessibilityLabels(record: SwissFlatCsvRecord | undefined): string[] {
+function buildPlatformAccessibilityLabels(record: SwissRecord<"platform"> | undefined): string[] {
   if (!record) return [];
   const labels: string[] = [];
   if (record.levelAccessWheelchair && record.levelAccessWheelchair !== "NO") {
@@ -555,7 +555,7 @@ function buildChildStopAreas(
 
 function buildParking(
   servicePoint: SwissServicePoint,
-  records: SwissFlatCsvRecord[],
+  records: SwissRecord<"parking-lot">[],
 ): TransitStopParking[] {
   return records.map((record) => {
     const capacityMatch = normalizeText(record.additionalInformation).match(/(\d+)\s*\/\s*(\d+)/);
@@ -574,9 +574,9 @@ function buildParking(
 
 function buildStopInfrastructureFacts(
   servicePoint: SwissServicePoint,
-  stopPointRecord: SwissFlatCsvRecord | undefined,
-  contactPoints: SwissFlatCsvRecord[],
-  referencePoints: SwissFlatCsvRecord[],
+  stopPointRecord: SwissRecord<"stop-point"> | undefined,
+  contactPoints: SwissRecord<"contact-point">[],
+  referencePoints: SwissRecord<"reference-point">[],
 ): Array<{ label: string; value: string }> {
   const facts: Array<{ label: string; value: string }> = [];
   if (servicePoint.businessOrganisationDescription || servicePoint.abbreviation) {
@@ -620,11 +620,11 @@ function buildStopInfrastructureFacts(
 }
 
 function buildAccessibility(
-  stopPointRecord: SwissFlatCsvRecord | undefined,
+  stopPointRecord: SwissRecord<"stop-point"> | undefined,
   platforms: TransitPlatformDetail[],
-  relations: SwissFlatCsvRecord[],
-  contactPoints: SwissFlatCsvRecord[],
-  toilets: SwissFlatCsvRecord[],
+  relations: SwissRecord<"relation">[],
+  contactPoints: SwissRecord<"contact-point">[],
+  toilets: SwissRecord<"toilet">[],
 ): TransitAccessibilityItem[] {
   const items: TransitAccessibilityItem[] = [];
   const seen = new Set<string>();
@@ -688,9 +688,9 @@ function buildAccessibility(
 }
 
 function buildAmenities(
-  stopPointRecord: SwissFlatCsvRecord | undefined,
-  contactPoints: SwissFlatCsvRecord[],
-  toilets: SwissFlatCsvRecord[],
+  stopPointRecord: SwissRecord<"stop-point"> | undefined,
+  contactPoints: SwissRecord<"contact-point">[],
+  toilets: SwissRecord<"toilet">[],
   parking: TransitStopParking[],
 ): TransitAmenityItem[] {
   const amenities: TransitAmenityItem[] = [];
