@@ -139,6 +139,14 @@ Keep the [OpenStreetMap attribution](https://www.openstreetmap.org/copyright) fo
 - France — [Base Adresse Nationale, IGN/Etalab](https://adresse.data.gouv.fr/), [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/).
 - Luxembourg — [BD-Adresses, ACT Luxembourg](https://data.public.lu/), CC0.
 
+#### Share a combined index {/* #tachyon-index-licence */}
+
+An index that combines these addresses with OpenStreetMap is a database derived from OpenStreetMap. It falls under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/) (ODbL). If your instance is open to the public, you have to offer its visitors that index free of charge. OpenStreetMap's [geocoding guideline](https://osmfoundation.org/wiki/Licence/Community_Guidelines/Geocoding_-_Guideline) explains why. Your code, your users' data and single search results are not affected.
+
+OpenMapX names the license and links to [Tachyon's downloads](https://github.com/marselnenaj/tachyon/pkgs/container/tachyon%2Fshards) in the source details of the search credits. Keep that credit visible. The publisher removes older indexes when it publishes new ones. If someone asks for the version you run, give them the country's `.idx` file from `infra/docker/data/tachyon/`.
+
+You have nothing to offer for a private instance or for an index whose only source in `openmapx data tachyon status` is OpenStreetMap.
+
 ### Build from a Photon dump
 
 To use only OpenStreetMap data or choose another snapshot, run the commands below in one Bash session with `md5sum` and `jq`. Allow space for the dump, the build and both versions of the index. The server defaults to a 2 GiB memory limit. The build runs separately and can use more. For additional searchable names, add a flag such as `--name-langs nl,es,pl` to the build. This does not change the available display languages.

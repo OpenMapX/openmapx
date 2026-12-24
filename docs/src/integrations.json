@@ -1596,6 +1596,10 @@
           {
             "text": "Address register credits and terms by country (where included)",
             "url": "https://github.com/OpenMapX/openmapx/blob/280fdd2111e472e64e6be162a0d0d1d11d151947/docs/docs/guides/geocoders.md#tachyon-address-registers"
+          },
+          {
+            "text": "ODbL-1.0 (search index combined with address registers, free download)",
+            "url": "https://github.com/marselnenaj/tachyon/pkgs/container/tachyon%2Fshards"
           }
         ],
         "credit": "© OpenStreetMap contributors · Address registers where used",
