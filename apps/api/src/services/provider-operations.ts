@@ -15,6 +15,10 @@ export const transitPaths: Record<string, readonly string[]> = {
     "/api/v1/map/stops",
     "/api/v1/geocode",
     "/api/v1/reverse-geocode",
+    "/api/v6/map/trips",
+    "/api/v6/one-to-all",
+    "/api/v1/rentals",
+    "/api/debug/transfers",
   ],
   "live-transit-motis": [
     "/api/v6/map/trips",
