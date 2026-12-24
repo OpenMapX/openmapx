@@ -1150,6 +1150,10 @@
     "co2Emissions": "CO₂",
     "lowestCo2": "Lowest CO₂",
     "removeStop": "Remove stop",
+    "moveStop": "Move {stop}",
+    "moveStopInstructions": "Press Space to pick up a stop, move it with the arrow keys and press Space again to drop it. Escape cancels.",
+    "stopNumber": "Stop {number}",
+    "stopPosition": "{stop}, position {position} of {total}",
     "optimizeStopOrder": "Optimize stop order",
     "optimizing": "Optimizing...",
     "routeOptimized": "Route optimized",
@@ -3188,6 +3192,48 @@
     "retry": "Try again",
     "reload": "Reload page",
     "sectionFailed": "This section couldn't be shown."
+  },
+  "notFound": {
+    "title": "Page not found",
+    "body": "There is no page at this address. The link may be incomplete or out of date.",
+    "shareTitle": "This link does not work",
+    "shareBody": "It has expired, was withdrawn or is incomplete. Ask the person who sent it for a new one.",
+    "openMap": "Open the map"
+  },
+  "systemStatus": {
+    "title": "System status",
+    "autoRefresh": "Refresh automatically",
+    "refresh": "Refresh",
+    "checking": "Checking…",
+    "upCount": "{count, number} operational",
+    "downCount": "{count, number} down",
+    "unconfiguredCount": "{count, number} not configured",
+    "loadFailed": "The status could not be loaded.",
+    "refreshFailed": "The status could not be refreshed. This is the last known result.",
+    "responseTime": "{ms, number} ms",
+    "status": {
+      "up": "Operational",
+      "down": "Down",
+      "unconfigured": "Not configured"
+    },
+    "category": {
+      "Infrastructure": "Infrastructure",
+      "External": "External services",
+      "data-source": "Shared vehicles and places",
+      "geocoding": "Address search",
+      "gtfs-catalog": "Timetable catalogue",
+      "knowledge": "Place information",
+      "landmark-models": "3D landmarks",
+      "live-transit": "Live transit",
+      "map-overlay": "Map layers",
+      "photos": "Photos",
+      "poi-search": "Place search",
+      "reviews": "Reviews",
+      "routing": "Routing",
+      "street-level-imagery": "Street-level imagery",
+      "transit": "Transit",
+      "weather": "Weather"
+    }
   },
   "sunTimes": {
     "sunriseSunset": "Sunrise & sunset",

@@ -210,6 +210,29 @@ it("adds and edits notes without opening the place, and opens rows through openS
   expect(open).toHaveBeenCalledWith(state.places[0], expect.any(Function));
 });
 
+it("ends a note edit with Escape without passing the key on to the panel", () => {
+  state.places = [
+    {
+      id: "note-place",
+      listId: "list-1",
+      name: "Public landmark",
+      address: null,
+      placeId: null,
+      note: null,
+      sortOrder: 0,
+      lat: 51,
+      lng: 8,
+      createdAt: "2026-10-20T00:00:00Z",
+    },
+  ];
+  renderDetail();
+  fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+  const passedOn = fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Escape" });
+  expect(passedOn).toBe(false);
+  expect(screen.queryByPlaceholderText("Note")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add note" })).toHaveFocus();
+});
+
 describe("saved note editor ownership", () => {
   const notePlace = (id: string, note: string | null = null): SavedPlace => ({
     id,

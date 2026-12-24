@@ -54,7 +54,7 @@ const INACTIVE_STATE = (status: NavIncidentStatus): InternalState => ({
 async function fetchWindow(
   boxes: BoundingBox[],
   signal: AbortSignal,
-): Promise<{ complete: boolean; events: RoadConditionEvent[] }> {
+): Promise<{ complete: boolean; noSource: boolean; events: RoadConditionEvent[] }> {
   const results = await Promise.all(
     boxes.map((box) =>
       fetchRoadConditionsWithStatus([box.west, box.south, box.east, box.north], { signal }),
@@ -62,6 +62,7 @@ async function fetchWindow(
   );
   return {
     complete: results.every((r) => r.ok && !r.partial && !r.truncated),
+    noSource: results.every((r) => r.noSource),
     events: results.flatMap((r) => (r.ok ? r.events : [])),
   };
 }
@@ -161,7 +162,8 @@ export function useNavIncidents(): NavIncidentResource {
       abortRef.current = controller;
       void fetchWindow(boxes, controller.signal).then((result) => {
         if (controller.signal.aborted || ownerRouteRef.current !== route) return;
-        reportLiveDataSource("incidents", result.complete);
+        // An instance without a source has none that failed.
+        reportLiveDataSource("incidents", result.complete || result.noSource);
         setState((prev) => {
           if (!result.complete && result.events.length === 0) {
             return { ...prev, status: prev.routeIdentity === route ? "stale" : "loading" };

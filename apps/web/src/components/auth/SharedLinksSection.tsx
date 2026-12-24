@@ -7,15 +7,16 @@ import Chip from "@mui/material/Chip";
 import IconButton from "@mui/material/IconButton";
 import Typography from "@mui/material/Typography";
 import { useRevokeShare, useRotateShare, useShares } from "@openmapx/core";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { forwardRef, useState } from "react";
 import { useSavedListName } from "@/components/panels/saved/useSavedListName";
 import { ShareLinkCreated } from "@/components/share/ShareLinkCreated";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 
 export const SharedLinksSection = forwardRef<HTMLHeadingElement>(
   function SharedLinksSection(_props, headingRef) {
     const t = useTranslations("share");
-    const locale = useLocale();
+    const dates = useDateTimeFormat();
     const listName = useSavedListName();
     const { data: shares } = useShares();
     const rotateShare = useRotateShare();
@@ -72,11 +73,11 @@ export const SharedLinksSection = forwardRef<HTMLHeadingElement>(
                 <Typography variant="caption" sx={{ color: "text.secondary" }}>
                   {share.mode === "live" ? t("modeLive") : t("modeSnapshot")}
                   {" · "}
-                  {new Date(share.createdAt).toLocaleDateString(locale)}
+                  {dates.date(share.createdAt)}
                   {" · "}
                   {expired
                     ? t("expiredBadge")
-                    : `${t("expiry")}: ${share.expiresAt ? new Date(share.expiresAt).toLocaleDateString(locale) : t("expiryNever")}`}
+                    : `${t("expiry")}: ${share.expiresAt ? dates.date(share.expiresAt) : t("expiryNever")}`}
                 </Typography>
                 {rotated?.id === share.id && <ShareLinkCreated token={rotated.token} />}
               </Box>

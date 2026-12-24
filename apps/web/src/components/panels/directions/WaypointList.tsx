@@ -1,6 +1,6 @@
 "use client";
 
-import type { DragEndEvent } from "@dnd-kit/core";
+import type { Active, Announcements, DragEndEvent, Over } from "@dnd-kit/core";
 import {
   closestCenter,
   DndContext,
@@ -91,6 +91,28 @@ export function WaypointList({
     }
   };
 
+  const stopName = (index: number) => {
+    if (inputValues[index]) return inputValues[index];
+    if (index === 0) return t("origin");
+    return index === waypoints.length - 1 ? t("destination") : t("stopNumber", { number: index });
+  };
+  /** The dragged stop and the place it would take, or already has. */
+  const announcePosition = (active: Active, over: Over | null = null) => {
+    const from = waypoints.findIndex((w) => w.id === active.id);
+    const to = over ? waypoints.findIndex((w) => w.id === over.id) : from;
+    return t("stopPosition", {
+      stop: stopName(from),
+      position: to + 1,
+      total: waypoints.length,
+    });
+  };
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => announcePosition(active),
+    onDragOver: ({ active, over }) => announcePosition(active, over),
+    onDragEnd: ({ active, over }) => announcePosition(active, over),
+    onDragCancel: ({ active }) => announcePosition(active),
+  };
+
   const canAddMore = waypoints.length < MAX_DIRECTIONS_WAYPOINTS && !isEvMode;
 
   return (
@@ -102,6 +124,10 @@ export function WaypointList({
             sensors={sensors}
             collisionDetection={closestCenter}
             onDragEnd={handleDragEnd}
+            accessibility={{
+              announcements,
+              screenReaderInstructions: { draggable: t("moveStopInstructions") },
+            }}
             modifiers={[restrictToVerticalAxis]}
           >
             <SortableContext
@@ -122,6 +148,7 @@ export function WaypointList({
                   onRemove={() => onRemove(i)}
                   onUseMyLocation={onUseMyLocation}
                   onEditSchedule={onEditSchedule ? () => onEditSchedule(i) : undefined}
+                  moveLabel={t("moveStop", { stop: stopName(i) })}
                   removeLabel={t("removeStop")}
                   useMyLocationLabel={t("useMyLocation")}
                   scheduleLabel={t("scheduleStop")}

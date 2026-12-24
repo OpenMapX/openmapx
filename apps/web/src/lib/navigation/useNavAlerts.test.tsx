@@ -339,6 +339,27 @@ describe("useNavAlerts — road-aware projection", () => {
   });
 });
 
+describe("useNavAlerts — on foot", () => {
+  it("warns of a level crossing but not of what only drivers must heed", async () => {
+    const route = makeRoute({ mode: "walking" });
+    fetchRoadAlerts.mockResolvedValue([onRoad("zebra", 0.0002, "pedestrian_crossing")]);
+    start(route, 0, 1.4);
+    act(() => useNavigationStore.setState({ mode: "walking" }));
+    const { result, unmount } = renderHook(() => useNavAlerts(noIncidents));
+    await flush();
+    expect(result.current).toBeNull();
+    unmount();
+
+    fetchRoadAlerts.mockResolvedValue([
+      onRoad("zebra", 0.0002, "pedestrian_crossing"),
+      onRoad("rails", 0.0004, "railway_crossing"),
+    ]);
+    const crossing = renderHook(() => useNavAlerts(noIncidents));
+    await flush();
+    expect(crossing.result.current?.alert.id).toBe("rails");
+  });
+});
+
 describe("useNavAlerts — speed-camera country gate", () => {
   const route = makeRoute();
   const camera = onRoad("cam1", 0.01, "speed_camera");

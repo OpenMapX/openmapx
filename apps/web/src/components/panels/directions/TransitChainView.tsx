@@ -110,7 +110,6 @@ export function TransitChainView({
             itinerary={segment.itinerary}
             replanOptions={replanOptions}
             active
-            onSelect={() => undefined}
             onDetails={() => onSegmentDetails?.(index)}
           />
           <AttributionStrip

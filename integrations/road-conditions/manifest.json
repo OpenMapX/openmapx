@@ -20,6 +20,10 @@
       }
     }
   },
+  "healthCheck": {
+    "name": "Road condition sources",
+    "type": "custom"
+  },
   "quality": "built-in",
   "frontend": {
     "mapLayer": true,

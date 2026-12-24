@@ -15,7 +15,7 @@ import {
   type RouteFlowResponse,
   type RouteFlowSpan,
 } from "../types/roadConditions";
-import { type ApiRequestOptions, apiClient } from "./client";
+import { type ApiRequestOptions, apiClient, isApiClientError } from "./client";
 import { API_ENDPOINTS } from "./endpoints";
 
 export interface FetchRoadConditionsOptions {
@@ -41,6 +41,8 @@ export interface FetchRoadConditionsResult {
   truncated?: true;
   /** Some provider observations could not be included. */
   partial?: true;
+  /** The instance has no source of road conditions, so there was nothing to ask. */
+  noSource?: true;
 }
 
 export interface RoadConditionFeature {
@@ -236,8 +238,12 @@ export async function fetchRoadConditionsWithStatus(
       ...(raw.partial === true ? { partial: true as const } : {}),
       ...(raw.truncated === true ? { truncated: true as const } : {}),
     };
-  } catch {
-    return { ok: false, events: [] };
+  } catch (error) {
+    const noSource =
+      isApiClientError(error) && object(error.payload)?.code === "NO_SOURCE"
+        ? { noSource: true as const }
+        : {};
+    return { ok: false, events: [], ...noSource };
   }
 }
 
