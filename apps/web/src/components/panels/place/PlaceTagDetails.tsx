@@ -23,6 +23,7 @@ import LocalGasStationIcon from "@mui/icons-material/LocalGasStation";
 import LocalShippingIcon from "@mui/icons-material/LocalShipping";
 import LockIcon from "@mui/icons-material/Lock";
 import LockOpenIcon from "@mui/icons-material/LockOpen";
+import MedicalServicesIcon from "@mui/icons-material/MedicalServices";
 import MeetingRoomIcon from "@mui/icons-material/MeetingRoom";
 import MoneyOffIcon from "@mui/icons-material/MoneyOff";
 import NotesIcon from "@mui/icons-material/Notes";
@@ -33,6 +34,7 @@ import RedditIcon from "@mui/icons-material/Reddit";
 import RestaurantIcon from "@mui/icons-material/Restaurant";
 import SmokeFreeIcon from "@mui/icons-material/SmokeFree";
 import SmokingRoomsIcon from "@mui/icons-material/SmokingRooms";
+import SportsIcon from "@mui/icons-material/Sports";
 import StairsIcon from "@mui/icons-material/Stairs";
 import StarIcon from "@mui/icons-material/Star";
 import StorefrontIcon from "@mui/icons-material/Storefront";
@@ -55,6 +57,7 @@ import Typography from "@mui/material/Typography";
 import {
   contactValues,
   formatDecimal,
+  osmListValues,
   type Place,
   type StationFuel,
   type StationPlug,
@@ -460,6 +463,14 @@ function valued(
   };
 }
 
+/** A row with the names of a tag's `;`-separated values. */
+function namedValues(key: string, kind: string, icon: ReactNode): TagSpec["render"] {
+  return (tags, { label }) => {
+    const names = osmListValues(kind, tags[key]).map((value) => label(kind, value));
+    return names.length > 0 ? { icon, content: text(names.join(", ")), credits: [key] } : null;
+  };
+}
+
 const WHEELCHAIR: Record<string, { color: string; labelKey: string }> = {
   yes: { color: "success.main", labelKey: "wheelchairYes" },
   designated: { color: "success.main", labelKey: "wheelchairDesignated" },
@@ -679,9 +690,19 @@ const TAG_SPECS: readonly TagSpec[] = [
     id: "cuisine",
     section: "practical",
     layout: "list",
-    render: valued("cuisine", <RestaurantIcon sx={ICON} />, (value, { label }) =>
-      osmListLabels(value, (cuisine) => label("cuisine", cuisine)).join(", "),
-    ),
+    render: namedValues("cuisine", "cuisine", <RestaurantIcon sx={ICON} />),
+  },
+  {
+    id: "speciality",
+    section: "practical",
+    layout: "list",
+    render: namedValues("healthcare:speciality", "speciality", <MedicalServicesIcon sx={ICON} />),
+  },
+  {
+    id: "sport",
+    section: "practical",
+    layout: "list",
+    render: namedValues("sport", "sport", <SportsIcon sx={ICON} />),
   },
   {
     id: "religion",

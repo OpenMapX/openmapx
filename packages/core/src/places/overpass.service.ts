@@ -156,6 +156,8 @@ const FILTERABLE_TAG_KEYS = [
   "diet:kosher",
   "diet:gluten_free",
   "cuisine",
+  "healthcare:speciality",
+  "sport",
   "brand",
   "operator",
   "brand:wikidata",

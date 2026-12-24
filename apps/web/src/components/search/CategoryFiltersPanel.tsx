@@ -8,7 +8,7 @@ import FormControlLabel from "@mui/material/FormControlLabel";
 import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
 import type { CategoryFacet } from "@openmapx/core";
-import { useCategoryFacetStore } from "@openmapx/core";
+import { isTagValueFacet, useCategoryFacetStore } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { FilterChip } from "@/components/ui/FilterChip";
 import Popover from "@/components/ui/Popover";
@@ -20,17 +20,58 @@ interface Props {
   onClose: () => void;
   /** Panel-placement facets applicable to the active category. */
   facets: CategoryFacet[];
-  /** Distinct cuisine values present in the current results (for the cuisine facet). */
-  cuisineOptions: string[];
+  /** The values each facet of OSM values finds in the current results, by facet id. */
+  valueOptions: Readonly<Record<string, readonly string[]>>;
   /** Brands present in the current results; selected QIDs are retained after panning. */
   brandOptions: { qid: string; name: string; count: number }[];
+}
+
+/** A titled group of chips to choose any number of values from. */
+function ChipSection({
+  title,
+  options,
+  selected,
+  onChange,
+}: {
+  title: string;
+  options: { value: string; label: string }[];
+  selected: string[];
+  onChange: (values: string[]) => void;
+}) {
+  return (
+    <>
+      <Divider />
+      <Box sx={{ px: 2, pt: 1.25, pb: 1 }}>
+        <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
+          {title}
+        </Typography>
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+          {options.map(({ value, label }) => (
+            <FilterChip
+              key={value}
+              label={label}
+              size="small"
+              onClick={() =>
+                onChange(
+                  selected.includes(value)
+                    ? selected.filter((v) => v !== value)
+                    : [...selected, value],
+                )
+              }
+              selected={selected.includes(value)}
+            />
+          ))}
+        </Box>
+      </Box>
+    </>
+  );
 }
 
 export function CategoryFiltersPanel({
   anchorEl,
   onClose,
   facets,
-  cuisineOptions,
+  valueOptions,
   brandOptions,
 }: Props) {
   const t = useTranslations("category");
@@ -46,36 +87,20 @@ export function CategoryFiltersPanel({
   const ungroupedToggles = toggleFacets.filter((f) => !f.group);
   const groupedToggles = toggleFacets.filter((f) => f.group);
   const groupOrder = [...new Set(groupedToggles.map((f) => f.group as string))];
-  const cuisineFacet = facets.find((f) => f.id === "cuisine");
-  const selectedCuisines = cuisineFacet ? (selections.cuisine ?? []) : [];
   const brandFacet = facets.find((f) => f.id === "brand");
   const selectedBrands = brandFacet ? (selections.brand ?? []) : [];
+  // Selected values stay among the choices, so a selection stays visible (and
+  // removable) after panning away from the places it came from.
   const displayedBrands = [
-    ...brandOptions,
+    ...brandOptions.map(({ qid, name, count }) => ({ value: qid, label: `${name} (${count})` })),
     ...selectedBrands
       .filter((qid) => !brandOptions.some((option) => option.qid === qid))
-      .map((qid) => ({ qid, name: qid, count: 0 })),
+      .map((qid) => ({ value: qid, label: qid })),
   ];
-  // Show the cuisines present in the current results plus any still-selected
-  // ones, so a selection stays visible (and removable) after panning away.
-  const displayedCuisines = [...new Set([...cuisineOptions, ...selectedCuisines])]
-    .map((value) => ({ value, label: osmLabel("cuisine", value) }))
-    .sort((a, b) => a.label.localeCompare(b.label, locale));
-
-  const toggleCuisine = (value: string) => {
-    const next = selectedCuisines.includes(value)
-      ? selectedCuisines.filter((v) => v !== value)
-      : [...selectedCuisines, value];
-    setMultiFacet("cuisine", next);
-  };
-  const toggleBrand = (qid: string) => {
-    setMultiFacet(
-      "brand",
-      selectedBrands.includes(qid)
-        ? selectedBrands.filter((value) => value !== qid)
-        : [...selectedBrands, qid],
-    );
-  };
+  const displayedValues = (facet: CategoryFacet) =>
+    [...new Set([...(valueOptions[facet.id] ?? []), ...(selections[facet.id] ?? [])])]
+      .map((value) => ({ value, label: osmLabel(facet.id, value) }))
+      .sort((a, b) => a.label.localeCompare(b.label, locale));
 
   const renderToggle = (facet: CategoryFacet) => (
     <FormControlLabel
@@ -133,54 +158,23 @@ export function CategoryFiltersPanel({
           </Box>
         ))}
 
-        {cuisineFacet && displayedCuisines.length > 0 && (
-          <>
-            <Divider />
-            <Box sx={{ px: 2, pt: 1.25, pb: 1 }}>
-              <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
-                {t("cuisine")}
-              </Typography>
-              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-                {displayedCuisines.map(({ value, label }) => {
-                  const selected = selectedCuisines.includes(value);
-                  return (
-                    <FilterChip
-                      key={value}
-                      label={label}
-                      size="small"
-                      onClick={() => toggleCuisine(value)}
-                      selected={selected}
-                    />
-                  );
-                })}
-              </Box>
-            </Box>
-          </>
-        )}
+        {facets.filter(isTagValueFacet).map((facet) => (
+          <ChipSection
+            key={facet.id}
+            title={t(facet.id)}
+            options={displayedValues(facet)}
+            selected={selections[facet.id] ?? []}
+            onChange={(values) => setMultiFacet(facet.id, values)}
+          />
+        ))}
 
         {brandFacet && displayedBrands.length > 0 && (
-          <>
-            <Divider />
-            <Box sx={{ px: 2, pt: 1.25, pb: 1 }}>
-              <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
-                {t("brand")}
-              </Typography>
-              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-                {displayedBrands.map(({ qid, name, count }) => {
-                  const selected = selectedBrands.includes(qid);
-                  return (
-                    <FilterChip
-                      key={qid}
-                      label={count > 0 ? `${name} (${count})` : name}
-                      size="small"
-                      onClick={() => toggleBrand(qid)}
-                      selected={selected}
-                    />
-                  );
-                })}
-              </Box>
-            </Box>
-          </>
+          <ChipSection
+            title={t("brand")}
+            options={displayedBrands}
+            selected={selectedBrands}
+            onChange={(values) => setMultiFacet("brand", values)}
+          />
         )}
 
         <Divider />
