@@ -391,7 +391,7 @@ export async function lookupByOsmRef(
     url.origin === GEORS_URL &&
     (data[0].interpolated || data[0].osm_type !== osmType || String(data[0].osm_id) !== osmId)
   )
-    throw new Error(`Place lookup answered with another object than ${prefix}${osmId}`);
+    throw new Error(`Nominatim found no result for ${prefix}${osmId}`);
   return toPlace(data[0], originalId, url.origin === GEORS_URL);
 }
 
