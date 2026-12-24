@@ -27,7 +27,7 @@ export function SettingsPageLink({
   title,
   description,
 }: {
-  href: string;
+  href: `/settings/${string}`;
   icon: ReactNode;
   title: string;
   description?: string;
