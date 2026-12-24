@@ -445,7 +445,7 @@ function NavaidRow({
           whiteSpace: "nowrap",
         }}
       >
-        {[navaid.name, navaid.type].filter(Boolean).join(" · ")}
+        {[navaid.name, navaid.type].filter(Boolean).join(", ")}
       </Typography>
       <Box
         component="span"
@@ -569,5 +569,5 @@ function formatNavaidFrequency(
 
 function formatLocation(airport: AirportInfo): string {
   const parts = [airport.municipality, airport.isoRegion ?? airport.isoCountry].filter(Boolean);
-  return parts.join(" · ");
+  return parts.join(", ");
 }

@@ -119,8 +119,8 @@ export function BackupRestoreDialog({
             {t.rich("restoreTarget", { name: backup.name, samp })}
           </Typography>
           <Typography variant="body2" color="textSecondary">
-            {format.dateTime(backup.createdAt)} ·{" "}
-            {backup.scope ? t("backupsPage.table.scopeValue", { scope: backup.scope }) : "—"} ·{" "}
+            {format.dateTime(backup.createdAt)},{" "}
+            {backup.scope ? t("backupsPage.table.scopeValue", { scope: backup.scope }) : "—"},{" "}
             {format.bytes(backup.totalBytes)}
           </Typography>
           {backup.checks?.restoreTest && !backup.checks.restoreTest.ok && (
@@ -178,7 +178,7 @@ export function BackupRestoreDialog({
                             size: format.bytes(part.sizeBytes),
                           }),
                         )
-                        .join(" · ")}
+                        .join(", ")}
                     </Typography>
                   </li>
                 ))}

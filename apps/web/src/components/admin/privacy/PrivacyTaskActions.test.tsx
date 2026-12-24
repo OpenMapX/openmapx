@@ -44,8 +44,11 @@ describe("operator task actions", () => {
       <PrivacyTaskActions detail={detail} client={client} />
     ));
     expect(screen.getByText(/Acme tracker/)).toHaveTextContent(
-      "Acme tracker · privacyAdmin.workflows.extensionTaskReasons.extension-not-loaded · privacyAdmin.workflows.taskStates.open",
+      "Acme tracker: privacyAdmin.workflows.taskStates.open",
     );
+    expect(
+      screen.getByText("privacyAdmin.workflows.extensionTaskReasons.extension-not-loaded"),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/extension:acme-tracker/)).toBeNull();
   });
 
@@ -56,7 +59,7 @@ describe("operator task actions", () => {
       <PrivacyTaskActions detail={detail} client={client} />
     ));
     expect(screen.getByText(new RegExp(task.registrationId))).toHaveTextContent(
-      `${task.registrationId} · privacyAdmin.workflows.taskStates.open`,
+      `${task.registrationId}: privacyAdmin.workflows.taskStates.open`,
     );
     expect(screen.queryByText(/operator-preservation-action-required/)).toBeNull();
   });

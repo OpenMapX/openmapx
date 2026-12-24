@@ -196,7 +196,7 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
       >
         <Typography component="h2" variant="subtitle1">
           {label(data)}
-          {name && ` · ${name}`}
+          {name && `: ${name}`}
         </Typography>
         <JobStatusChip status={data.status} />
         {connectionLabel && data.source === "application" && isActive(data.status) && (

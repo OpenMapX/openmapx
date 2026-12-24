@@ -310,11 +310,11 @@ export function PlaceOverviewTab({
         hoursSource.name
       )}
       {hoursSource.checkedAt &&
-        ` · ${tHours("checkedOn", {
+        ` (${tHours("checkedOn", {
           date: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(
             new Date(`${hoursSource.checkedAt}T12:00:00Z`),
           ),
-        })}`}
+        })})`}
     </Typography>
   ) : null;
   const plusCode = computePlusCode(place.coordinates);
@@ -698,9 +698,10 @@ export function PlaceOverviewTab({
                         component="span"
                         sx={{
                           color: "text.secondary",
+                          ml: 0.75,
                         }}
                       >
-                        {" · "}
+                        {" "}
                         {ohText.detail(hours)}
                       </Typography>
                     )}
@@ -753,9 +754,10 @@ export function PlaceOverviewTab({
                     component="span"
                     sx={{
                       color: "text.secondary",
+                      ml: 0.75,
                     }}
                   >
-                    {" · "}
+                    {" "}
                     {ohText.detail(hours)}
                   </Typography>
                 )}

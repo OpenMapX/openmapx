@@ -260,7 +260,7 @@ const cloudDisclosure: AiSearchDisclosure = {
   cloudAvailable: true,
   cloudConsentRequired: true,
   cloudRequiresSignIn: true,
-  cloudProviderLabels: ["Gemini · gemini-3.5-flash-lite"],
+  cloudProviderLabels: ["Gemini (gemini-3.5-flash-lite)"],
   cloudProcessors: [
     {
       id: "google",
@@ -2171,7 +2171,7 @@ describe("SearchBar", () => {
               intent: cloudIntent,
               resolvedBbox: null,
               provider: "gemini",
-              providerLabel: "Gemini · gemini-3.5-flash-lite",
+              providerLabel: "Gemini (gemini-3.5-flash-lite)",
             },
             isFetching: false,
           }

@@ -438,7 +438,7 @@ describe("RouteStopSearch", () => {
       "aria-valuenow",
       "25",
     );
-    expect(screen.getByText("12 km from start · ~+1 min")).toBeInTheDocument();
+    expect(screen.getByText("12 km from start, ~+1 min")).toBeInTheDocument();
     fixture.search = {
       ...baseSearch(),
       capped: true,

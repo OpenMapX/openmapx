@@ -19,7 +19,7 @@ export function ListSharingStatus({ listId, placeCount }: { listId: string; plac
     <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
       {shared === false && <LockIcon fontSize="inline" sx={{ color: "text.secondary" }} />}
       <Typography variant="caption" sx={{ color: "text.secondary" }}>
-        {shared === undefined ? "" : `${shared ? t("shared") : t("private")} · `}
+        {shared === undefined ? "" : `${shared ? t("shared") : t("private")}, `}
         {t("places", { count: placeCount })}
       </Typography>
     </Box>

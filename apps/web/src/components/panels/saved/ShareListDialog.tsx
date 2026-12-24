@@ -153,7 +153,7 @@ export function ShareListDialog({ open, listId, listName, onClose }: Props) {
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Typography variant="body2" noWrap>
                       {shareRow.mode === "live" ? t("modeLive") : t("modeSnapshot")}
-                      {expired && ` · ${t("expiredBadge")}`}
+                      {expired && ` (${t("expiredBadge")})`}
                     </Typography>
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>
                       {dates.date(shareRow.createdAt)}

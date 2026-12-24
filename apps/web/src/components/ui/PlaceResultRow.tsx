@@ -231,16 +231,7 @@ export function PlaceResultRow({
                   }}
                 >
                   {tagLabel}
-                </Typography>
-              )}
-              {tagLabel && place.address && (
-                <Typography
-                  variant="caption"
-                  sx={{
-                    color: "text.secondary",
-                  }}
-                >
-                  ·
+                  {place.address && ","}
                 </Typography>
               )}
               {place.address && (
@@ -261,7 +252,7 @@ export function PlaceResultRow({
                 sx={{ color: "text.secondary", display: "block", mb: 0.25 }}
               >
                 ★ {new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(rating.stars)}{" "}
-                · {rating.count} {tp("ratedReviews")} · {categoryRatingSourceName(rating, registry)}
+                ({rating.count} {tp("ratedReviews")}, {categoryRatingSourceName(rating, registry)})
               </Typography>
             )}
             {(distanceMetres !== null || attributes.length > 0) && (
@@ -320,7 +311,12 @@ export function PlaceResultRow({
                     <Box component="span" sx={{ color: openingHoursTone(hours), fontWeight: 700 }}>
                       {ohText.state(hours)}
                     </Box>
-                    {detail && <> · {detail}</>}
+                    {detail && (
+                      <Box component="span" sx={{ ml: 0.75 }}>
+                        {" "}
+                        {detail}
+                      </Box>
+                    )}
                   </Typography>
                 );
               }

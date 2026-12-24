@@ -133,10 +133,10 @@ export function NavPerfControl() {
     const res = s?.resources;
     return {
       frames: s
-        ? `fps ${s.frames.estimatedFps} · p95 ${s.frames.p95Ms}ms · >32 ${s.frames.over32ms} · >50 ${s.frames.over50ms}`
+        ? `fps ${s.frames.estimatedFps}, p95 ${s.frames.p95Ms}ms, >32 ${s.frames.over32ms}, >50 ${s.frames.over50ms}`
         : "fps —",
       longTasks: s?.longTasks.supported
-        ? `long tasks ${s.longTasks.count} · ${Math.round(s.longTasks.totalMs)}ms · max ${Math.round(s.longTasks.longestMs)}ms`
+        ? `long tasks ${s.longTasks.count}, ${Math.round(s.longTasks.totalMs)}ms, max ${Math.round(s.longTasks.longestMs)}ms`
         : "long tasks n/a",
       map: s
         ? `map r${s.map.render} mv${s.map.move} me${s.map.moveend} id${s.map.idle}`
@@ -145,7 +145,7 @@ export function NavPerfControl() {
         ? `progress ${s.navigation.progressPublications} of ${s.navigation.storeNotifications}`
         : "progress 0 of 0",
       net: res
-        ? `net t${res.tile.count} c${res["road-conditions"].count} r${res.routing.count} o${res.other.count} · ${kb(
+        ? `net t${res.tile.count} c${res["road-conditions"].count} r${res.routing.count} o${res.other.count}, ${kb(
             res.tile.transferBytes +
               res["road-conditions"].transferBytes +
               res.routing.transferBytes +
@@ -178,7 +178,7 @@ export function NavPerfControl() {
       }}
     >
       <Typography variant="caption" sx={{ fontWeight: 700, letterSpacing: 0.5 }}>
-        NAV PERF · {lines.elapsed}
+        NAV PERF {lines.elapsed}
       </Typography>
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5 }}>
         <Chip

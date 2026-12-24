@@ -303,17 +303,13 @@ export const PhotoAttribution = memo(function PhotoAttribution({
         {!useRequiredCaption &&
           credits.map(({ key, content }, index) => (
             <Box component="span" key={key} sx={{ minWidth: 0 }}>
-              {index > 0 && (
-                <Box component="span" aria-hidden sx={{ mx: 0.5, opacity: 0.6 }}>
-                  ·
-                </Box>
-              )}
+              {index > 0 && ", "}
               {content}
             </Box>
           ))}
         {!useRequiredCaption && credits.length > 0 && notices.length > 0 && (
           <Box component="span" aria-hidden sx={{ mx: 0.5, opacity: 0.6 }}>
-            ·
+            |
           </Box>
         )}
         <AttributionNotices notices={notices} />

@@ -2057,7 +2057,7 @@ it("keeps real details and active selection across result object replacement and
   publishReviewTransit([{ ...parent }]);
   view.rerender(<DirectionsPanelContent />);
   await waitFor(() => expect(screen.queryByTestId("transit-itinerary-card")).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: /RE1 ·/ }));
+  fireEvent.click(screen.getByRole("button", { name: /RE1 \d/ }));
   const selected = nth(useDirectionsStore.getState().transitItineraries, 1);
   expect(nth(selected.legs, 0).tripId).toBe("mo:re1");
   expect(useDirectionsStore.getState().activeItineraryIndex).toBe(1);

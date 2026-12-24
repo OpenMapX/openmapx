@@ -143,11 +143,12 @@ export function SharedViewClient({ share, token }: { share: PublicShare | null; 
                     {isSystemSavedList(share.name) ? tSaved(share.name.slice(1)) : share.name}
                   </Typography>
                 </Box>
-                <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
                   {share.placesTruncated
                     ? t("placesTruncated", { count: share.places.length })
                     : t("places", { count: share.places.length })}
-                  {" · "}
+                </Typography>
+                <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
                   {t("viewerNotice")}
                 </Typography>
                 {share.places.map((place) => (
@@ -234,8 +235,8 @@ function SharedRouteContent({
       ))}
       {activeRoute && (
         <Typography variant="body2" sx={{ color: "text.secondary", py: 0.5 }}>
-          {formatOverviewDistance(activeRoute.distance, units, locale)} ·{" "}
-          {formatDuration(activeRoute.duration, locale)}
+          {formatDuration(activeRoute.duration, locale)} (
+          {formatOverviewDistance(activeRoute.distance, units, locale)})
         </Typography>
       )}
       {isError && (

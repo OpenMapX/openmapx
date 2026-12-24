@@ -284,7 +284,7 @@ it("distinguishes an unavailable map from a legacy hosted preference", async () 
   expect(await screen.findByRole("combobox", { name: "Hosted vector basemap" })).toHaveTextContent(
     "MapTiler (legacy, local only)",
   );
-  expect(screen.getByText("At page load · No vector basemap available")).toBeVisible();
+  expect(screen.getByText("At page load: No vector basemap available")).toBeVisible();
   expect(screen.queryByRole("switch")).toBeNull();
 });
 

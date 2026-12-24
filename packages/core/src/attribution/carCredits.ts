@@ -97,7 +97,7 @@ export function osmRow(receipt: Attribution): string | undefined {
   // OSMF accepts © OpenStreetMap. Its copyright page identifies the data
   // and ODbL. The Valhalla MIT distribution notice stays in Licenses.
   return routing
-    ? "Valhalla · © OpenStreetMap | openstreetmap.org/copyright"
+    ? "Valhalla, © OpenStreetMap | openstreetmap.org/copyright"
     : staticAttributionText(wording);
 }
 

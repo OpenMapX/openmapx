@@ -237,7 +237,7 @@ it("separates distinct mandatory image notices from a readable caption", () => {
   ];
   const { container } = caption(photo);
   expect(container.textContent).toContain("CC-BY-4.0");
-  expect(container.textContent).toMatch(/CC-BY-4.0.*[·|].*Exact camera notice/);
+  expect(container.textContent).toMatch(/CC-BY-4.0.*\|.*Exact camera notice/);
 });
 
 it("reuses unchanged photo credits across parent, contrast and compact updates", () => {

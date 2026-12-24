@@ -109,7 +109,7 @@ function SourceEvidenceBody({
     <Stack spacing={2}>
       {data.warnings.length > 0 && (
         <CompactAlert severity="warning">
-          {data.warnings.map((warning) => t(`reason.${warning}`)).join(" · ")}
+          {data.warnings.map((warning) => t(`reason.${warning}`)).join("; ")}
         </CompactAlert>
       )}
 
@@ -235,7 +235,7 @@ function SourceEvidenceBody({
         />
         <Detail
           label={t("sourceDrawer.lastAttempt")}
-          value={`${format.timestamp(source.lastAttemptAt)} · ${t(`attempt.${source.latestAttempt.outcome}`)}`}
+          value={`${format.timestamp(source.lastAttemptAt)}, ${t(`attempt.${source.latestAttempt.outcome}`)}`}
         />
         <Detail
           label={t("sourceDrawer.lastCheck")}
@@ -252,7 +252,7 @@ function SourceEvidenceBody({
         <Detail label={t("sourceDrawer.expiresAt")} value={format.timestamp(source.expiresAt)} />
         <Detail
           label={t("sourceDrawer.policy")}
-          value={`${data.evidence.policy.basis} · ${data.evidence.policy.provenance}`}
+          value={`${data.evidence.policy.basis}, ${data.evidence.policy.provenance}`}
         />
       </Section>
 
@@ -291,7 +291,7 @@ function SourceEvidenceBody({
           {data.recentAttempts.map((attempt) => (
             <ListItem key={`${attempt.key}:${attempt.at ?? "none"}`} disableGutters>
               <ListItemText
-                primary={`${format.timestamp(attempt.at)} · ${t(`attempt.${attempt.outcome}`)}`}
+                primary={`${format.timestamp(attempt.at)}: ${t(`attempt.${attempt.outcome}`)}`}
                 secondary={attempt.message ?? undefined}
               />
             </ListItem>
@@ -346,7 +346,7 @@ function SourceEvidenceBody({
               label={t("rights.conditions")}
               value={
                 right.usageConditions.length > 0
-                  ? right.usageConditions.join(" · ")
+                  ? right.usageConditions.join(", ")
                   : t("common.none")
               }
             />
@@ -438,7 +438,7 @@ function BindingReasons({
               KNOWN_BINDING_REASONS.has(reason)
                 ? sentenceCase(road(`bindingReason.${reason}`))
                 : humanizeCode(reason)
-            } · ${t("roadConditions.reasonCounts", { situations, effects })}`}
+            }: ${t("roadConditions.reasonCounts", { situations, effects })}`}
           />
         ))
       )}

@@ -21,14 +21,14 @@ export async function generateMetadata({
   const base: Metadata = { robots: { index: false, follow: false } };
   if (result.status !== "ok") return { ...base, title: "OpenMapX" };
   if (result.share.type === "route") {
-    return { ...base, title: `${t("sharedRoute")} · OpenMapX` };
+    return { ...base, title: `${t("sharedRoute")} | OpenMapX` };
   }
   const name = isSystemSavedList(result.share.name)
     ? tSaved(result.share.name.slice(1))
     : result.share.name;
   return {
     ...base,
-    title: `${name} · OpenMapX`,
+    title: `${name} | OpenMapX`,
     description: t("places", { count: result.share.places.length }),
   };
 }

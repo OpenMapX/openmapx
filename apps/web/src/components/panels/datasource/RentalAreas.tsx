@@ -193,7 +193,7 @@ function AreaRow({
           </Typography>
           {subtitle.length > 0 && (
             <Typography component="span" variant="caption" color="textSecondary">
-              {[...new Set(subtitle)].join(" · ")}
+              {[...new Set(subtitle)].join(", ")}
             </Typography>
           )}
         </Box>

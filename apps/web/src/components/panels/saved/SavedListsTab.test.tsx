@@ -52,8 +52,8 @@ describe("list sharing status", () => {
     state.lists = [list("Trip"), list("Old"), list("Mine")];
     state.shares = [link("Trip", null), link("Old", "2020-01-01T00:00:00.000Z")];
     renderTab();
-    expect(screen.getAllByText(new RegExp(`^${en.saved.shared} · `))).toHaveLength(1);
-    expect(screen.getAllByText(new RegExp(`^${en.saved.private} · `))).toHaveLength(2);
+    expect(screen.getAllByText(new RegExp(`^${en.saved.shared}, `))).toHaveLength(1);
+    expect(screen.getAllByText(new RegExp(`^${en.saved.private}, `))).toHaveLength(2);
   });
   it("names neither while the links are unknown", () => {
     state.lists = [list("Trip")];

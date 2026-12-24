@@ -34,7 +34,6 @@ import { type ChangeEvent, type ReactNode, useId, useMemo, useState } from "reac
 import { FilterChip } from "@/components/ui/FilterChip";
 import { Stepper } from "@/components/ui/Stepper";
 import { useDateInput } from "@/components/ui/useDateInput";
-import { useManagedTimeout } from "@/hooks/useTimers";
 import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { SectionLabel } from "../shared/SectionLabel";
 import { useFlightEndpointsSync } from "./useFlightEndpointsSync";
@@ -128,7 +127,7 @@ function AirportField({
             getOptionLabel={(option) =>
               typeof option === "string"
                 ? option
-                : [option.iata, option.name, option.municipality].filter(Boolean).join(" · ")
+                : [option.iata, option.name, option.municipality].filter(Boolean).join(", ")
             }
             onInputChange={(_, text) => setQuery(text)}
             onBlur={() => setEditing(false)}
