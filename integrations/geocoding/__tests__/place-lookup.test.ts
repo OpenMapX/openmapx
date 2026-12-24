@@ -271,7 +271,7 @@ describe("category", () => {
 
     stubResponse([detail({ country_code: "de" })]);
     const english = await lookupByOsmRef("way", "42", "osm:way/42", "en");
-    expect(english.category).toBe("Supermarket");
+    expect(english).toMatchObject({ category: "Supermarket" });
     expect(english).not.toHaveProperty("categoryLabel");
   });
 });
