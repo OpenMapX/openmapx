@@ -108,18 +108,9 @@ export interface TransitPlanningCapabilities {
 }
 
 export type TransitRentalFormFactor =
-  | "BICYCLE"
-  | "CARGO_BICYCLE"
-  | "SCOOTER_STANDING"
-  | "SCOOTER_SEATED"
-  | "CAR"
-  | "MOPED";
+  "BICYCLE" | "CARGO_BICYCLE" | "SCOOTER_STANDING" | "SCOOTER_SEATED" | "CAR" | "MOPED";
 export type TransitRentalPropulsion =
-  | "HUMAN"
-  | "ELECTRIC_ASSIST"
-  | "ELECTRIC"
-  | "COMBUSTION"
-  | "HYBRID";
+  "HUMAN" | "ELECTRIC_ASSIST" | "ELECTRIC" | "COMBUSTION" | "HYBRID";
 export interface TransitRentalFilter {
   formFactors?: TransitRentalFormFactor[];
   propulsionTypes?: TransitRentalPropulsion[];

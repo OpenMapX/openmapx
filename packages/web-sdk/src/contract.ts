@@ -490,9 +490,7 @@ export interface OverlayStoreConfig<
 }
 
 export type OverlayChangeOrigin =
-  | { kind: "user" }
-  | { kind: "automation"; owner: string }
-  | { kind: "system"; reason: string };
+  { kind: "user" } | { kind: "automation"; owner: string } | { kind: "system"; reason: string };
 
 export interface OverlayLegendProps {
   /** Resolved title string (already translated by the caller). */
@@ -634,12 +632,7 @@ export interface ActiveAlert {
 }
 
 export type RoadConditionSeverityLabel =
-  | "none"
-  | "minor"
-  | "moderate"
-  | "major"
-  | "critical"
-  | "unknown";
+  "none" | "minor" | "moderate" | "major" | "critical" | "unknown";
 
 /** A road-condition event projected onto the active route as an approach alert. */
 export interface IncidentAlert extends RoadAlert, ContributingRecord {
@@ -692,8 +685,7 @@ export interface ForegroundFix {
 }
 
 export type ForegroundLocationResult =
-  | { status: "ok"; fix: ForegroundFix }
-  | { status: "denied" | "unavailable" | "timeout" };
+  { status: "ok"; fix: ForegroundFix } | { status: "denied" | "unavailable" | "timeout" };
 
 export type VoiceInputError =
   | "not-allowed"

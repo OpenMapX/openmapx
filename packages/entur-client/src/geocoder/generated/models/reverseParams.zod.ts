@@ -13,6 +13,7 @@ export const reverseParamsRadiusMin = 0;
 
 export const reverseParamsDistanceSortDefault = true;
 export const reverseParamsLimitDefault = 10;
+export const reverseParamsLimitMin = 1;
 export const reverseParamsLimitMax = 100;
 
 export const reverseParamsLangDefault = `no`;
@@ -22,7 +23,11 @@ export const ReverseParams = zod.object({
   lon: zod.number().min(reverseParamsLonMin).max(reverseParamsLonMax),
   radius: zod.number().min(reverseParamsRadiusMin).optional(),
   distanceSort: zod.boolean().default(reverseParamsDistanceSortDefault),
-  limit: zod.int().min(1).max(reverseParamsLimitMax).default(reverseParamsLimitDefault),
+  limit: zod
+    .int()
+    .min(reverseParamsLimitMin)
+    .max(reverseParamsLimitMax)
+    .default(reverseParamsLimitDefault),
   lang: zod.string().default(reverseParamsLangDefault),
   layers: zod
     .array(zod.enum(["address", "street", "stopPlace", "groupOfStopPlaces", "poi", "place"]))

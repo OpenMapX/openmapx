@@ -11,9 +11,7 @@ import ts from "typescript";
 import { packageInfoForInput } from "./backend.js";
 
 export type SpecifierVerdict =
-  | { kind: "shared" }
-  | { kind: "refused"; message: string }
-  | { kind: "other" };
+  { kind: "shared" } | { kind: "refused"; message: string } | { kind: "other" };
 
 export interface SharedModulesPluginOptions {
   source?: string;

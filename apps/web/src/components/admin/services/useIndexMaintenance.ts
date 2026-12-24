@@ -13,8 +13,7 @@ import { useAdminToast } from "../shared/AdminToast";
 
 type IndexKey = readonly ["admin", "search-index" | "notable-places", string, "status"];
 type ReadIndex =
-  | typeof sdk.getApiDataManagerNotablePlacesStatus
-  | typeof sdk.getApiDataManagerSearchIndexStatus;
+  typeof sdk.getApiDataManagerNotablePlacesStatus | typeof sdk.getApiDataManagerSearchIndexStatus;
 
 type StatusResponse = Awaited<ReturnType<ReadIndex>>;
 type StatusError = Exclude<StatusResponse, { status: 200 }>;
@@ -46,8 +45,7 @@ export function useIndexStatus<Status extends { building?: boolean }>(
 }
 
 type Build =
-  | { kind: "notable-places-build" }
-  | { kind: "search-index-build"; region: string; input: string };
+  { kind: "notable-places-build" } | { kind: "search-index-build"; region: string; input: string };
 
 /** A queued job belongs to its original instance even after a tab switch.
  * Confirmation state, feedback and links belong to the submitting view. */

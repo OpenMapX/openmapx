@@ -316,6 +316,11 @@ describe("PostGIS entrypoint child ownership", () => {
         expect(roles).toContain(
           `CREATE EXTENSION IF NOT EXISTS ${extension} WITH SCHEMA extensions;`,
         );
+      // An existing database follows the image's PostGIS version, but only when
+      // the image ships an update path from the installed one.
+      expect(roles).toMatch(
+        /ALTER EXTENSION postgis UPDATE TO %L'[^;]+pg_extension_update_paths\('postgis'\)[^;]+p\.path IS NOT NULL\n\\gexec/,
+      );
       expect(roles).not.toContain("WITH SCHEMA public");
       expect(roles).toContain(
         "CREATE EVENT TRIGGER openmapx_guard_refuse_code ON ddl_command_start",

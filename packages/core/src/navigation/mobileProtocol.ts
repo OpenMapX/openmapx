@@ -1134,8 +1134,7 @@ export const PARSE_ERROR_CODES = [
 export type ParseErrorCode = (typeof PARSE_ERROR_CODES)[number];
 
 export type ParseResult<T> =
-  | { ok: true; message: T }
-  | { ok: false; error: { code: ParseErrorCode } };
+  { ok: true; message: T } | { ok: false; error: { code: ParseErrorCode } };
 
 const POLLUTING_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 

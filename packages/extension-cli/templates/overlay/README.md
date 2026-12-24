@@ -14,7 +14,7 @@ Backend code runs in the OpenMapX API process with that process's full access. B
 
 ## Install dependencies
 
-Use Node.js 24.22.2 or newer. Once the CLI and SDK packages are published to npm:
+Use Node.js 26.15.1 or newer. Once the CLI and SDK packages are published to npm:
 
 ```sh
 npm install --ignore-scripts

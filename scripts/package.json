@@ -13,20 +13,20 @@
     "@openmapx/mobility-core": "workspace:^",
     "@openmapx/place-ids": "workspace:^",
     "@openmapx/transitous-core": "workspace:^",
-    "@scalar/openapi-parser": "^0.29.18",
+    "@scalar/openapi-parser": "^0.29.37",
     "esbuild": "^0.28.2",
-    "graphql": "17.0.2",
-    "orval": "8.47.0",
-    "p-map": "7.1.1",
-    "prettier": "^3.9.10",
+    "graphql": "17.1.0",
+    "orval": "8.53.0",
+    "p-map": "7.1.2",
+    "prettier": "^3.10.3",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@changesets/config": "4.0.1",
-    "@types/node": "^26.6.6",
-    "tsx": "4.23.15",
+    "@changesets/config": "4.1.0",
+    "@types/node": "^26.6.12",
+    "tsx": "4.23.16",
     "typescript": "^6.0.3",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   }
 }

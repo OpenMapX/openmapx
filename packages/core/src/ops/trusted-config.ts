@@ -25,12 +25,7 @@ const configKey = z
   .regex(JSON_KEY)
   .refine((key) => !key.includes("..") && !FORBIDDEN_JSON_KEYS.has(key));
 type BoundedJson =
-  | string
-  | number
-  | boolean
-  | null
-  | BoundedJson[]
-  | { [key: string]: BoundedJson };
+  string | number | boolean | null | BoundedJson[] | { [key: string]: BoundedJson };
 const boundedJson: z.ZodType<BoundedJson> = z.lazy(() =>
   z.union([
     z.string().max(8 * 1024),

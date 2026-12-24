@@ -86,6 +86,18 @@ export function resolvedVersionsOf(sources: readonly string[], packageName: stri
   return [...versions].sort();
 }
 
+interface SourceMap {
+  sources?: string[];
+  sections?: { map: SourceMap }[];
+}
+
+/** The source files in a source map, whether flat or indexed into sections. */
+export function sourceMapSources(map: SourceMap): string[] {
+  if (map.sections) return map.sections.flatMap((section) => sourceMapSources(section.map));
+  if (!map.sources) throw new Error("source map lists no sources");
+  return map.sources;
+}
+
 export function analyzeBackgroundBundle(input: BundleGraphInput): BundleGraphReport {
   const failures: string[] = [];
 

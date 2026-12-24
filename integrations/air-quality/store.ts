@@ -2,8 +2,7 @@ import type { AirQualityWarningCode, Pollutant } from "@openmapx/air-quality";
 import { createOverlayStore } from "@openmapx/core";
 
 export type AirQualityMode =
-  | { kind: "monitors"; pollutant: Pollutant }
-  | { kind: "eea-raster"; frameTime: string | null };
+  { kind: "monitors"; pollutant: Pollutant } | { kind: "eea-raster"; frameTime: string | null };
 
 export type AirQualityMapError = "quota" | "unavailable";
 

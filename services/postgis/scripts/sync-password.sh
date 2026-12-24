@@ -287,6 +287,15 @@ CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA extensions;
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
 CREATE EXTENSION IF NOT EXISTS fuzzystrmatch WITH SCHEMA extensions;
 CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA extensions;
+-- An installed extension keeps its version when the image changes. Move PostGIS
+-- to the version this image ships when the image has the update for it. An
+-- older image, as after a rollback, has none and leaves the extension alone.
+SELECT format('ALTER EXTENSION postgis UPDATE TO %L', a.default_version)
+  FROM pg_extension e
+  JOIN pg_available_extensions a ON a.name = e.extname
+  JOIN pg_extension_update_paths('postgis') p ON p.source = e.extversion AND p.target = a.default_version
+  WHERE e.extname = 'postgis' AND e.extversion <> a.default_version AND p.path IS NOT NULL
+\gexec
 -- Only the superuser creates large objects. Neither the platform nor
 -- installed extensions use them, they are no schema object the event triggers
 -- below could refuse, and a restore refuses one owned by a role that cannot

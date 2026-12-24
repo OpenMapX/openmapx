@@ -46,11 +46,7 @@ export function accountError(error: unknown) {
   );
 }
 export type AccountRecoveryAction =
-  | "invitation"
-  | "verification-email"
-  | "verify"
-  | "reset-password"
-  | "password";
+  "invitation" | "verification-email" | "verify" | "reset-password" | "password";
 function accountResponse(result: { status: number; data: unknown }) {
   if (result.status !== 200 || !result.data)
     throw new AccountAdminError((result.data as { code?: unknown } | null)?.code);

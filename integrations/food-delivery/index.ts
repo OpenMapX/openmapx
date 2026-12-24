@@ -22,8 +22,7 @@ const RESOLVE_TTL = 7 * 24 * 60 * 60;
 const RESOLVE_NEGATIVE_TTL = 24 * 60 * 60;
 
 type CachedResolution =
-  | { version: 2; kind: "exact"; url: string }
-  | { version: 2; kind: "not_found" };
+  { version: 2; kind: "exact"; url: string } | { version: 2; kind: "not_found" };
 
 /**
  * Food-delivery integration. Exposes deep-link builders for external delivery

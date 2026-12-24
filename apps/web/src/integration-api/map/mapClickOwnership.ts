@@ -9,12 +9,7 @@ import { clientLog } from "@/lib/clientLog";
  * `mode:<id>`: a mode registered with `registerMapClickMode` takes the click.
  */
 type MapClickOwner =
-  | "parking"
-  | "measurement"
-  | "travel-time"
-  | "marker"
-  | "custom-content"
-  | `mode:${string}`;
+  "parking" | "measurement" | "travel-time" | "marker" | "custom-content" | `mode:${string}`;
 type ModeOwner = Exclude<MapClickOwner, "parking" | "marker" | "custom-content" | `mode:${string}`>;
 
 interface MapClickMode {

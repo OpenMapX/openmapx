@@ -62,7 +62,7 @@ const receipt: BuildReceipt = {
       channel: "beta",
     },
     identity: { appId: "org.openmapx.app", origin: "https://openmapx.com", scheme: "openmapx" },
-    toolchains: { node: "24.22.2", java: "17" },
+    toolchains: { node: "26.15.1", java: "17" },
     locks: [{ path: "pnpm-lock.yaml", bytes: 123, sha256: digest }],
     generatedNativeHash: digest,
     permissionsSource: "allowed",

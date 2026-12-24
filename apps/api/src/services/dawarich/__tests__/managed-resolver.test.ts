@@ -15,7 +15,7 @@ function readyClient(overrides: Partial<ManagedOAuthClient> = {}): ManagedOAuthC
     client_name: "OpenMapX Managed Dawarich",
     client_uri: "https://timeline.example.test",
     software_id: DAWARICH_SOFTWARE_ID,
-    software_version: "1.19.0",
+    software_version: "1.25.0",
     reference_id: MANAGED_REFERENCE_ID,
     redirect_uris: ["https://timeline.example.test/users/auth/openid_connect/callback"],
     token_endpoint_auth_method: "client_secret_basic",
@@ -200,6 +200,18 @@ describe("ManagedDawarichServiceResolver", () => {
       healthy: false,
     });
     expect(harness.fetchHealth).not.toHaveBeenCalled();
+  });
+
+  it("keeps a client registered with an earlier Dawarich version", async () => {
+    const harness = createHarness({
+      oauthAuthority: {
+        issuer: "https://example.test/api/auth",
+        clients: [readyClient({ software_version: "1.19.0" })],
+      },
+    });
+    const resolver = new ManagedDawarichServiceResolver(harness.dependencies);
+
+    await expect(resolver.resolve()).resolves.toMatchObject({ provisioned: true, healthy: true });
   });
 
   it.each([
