@@ -288,9 +288,16 @@ describe("photo search when every provider fails", () => {
     await expect(
       searchPhotos({ lat: 50.77, lng: 6.08 }, [down, photoProvider("up")]),
     ).resolves.toEqual([]);
-    // The OSM image-tag provider asks nothing without tags, so it does not count as answering.
-    await expect(
-      searchPhotos({ lat: 50.77, lng: 6.08 }, [photoProvider("osm-images"), down]),
-    ).rejects.toThrow("every photo provider failed");
+    // The OSM image-tag provider asks nothing without image tags, so it only counts with a photo.
+    const osmImages = photoProvider("osm-images");
+    for (const osmTags of [undefined, { name: "Museum" }])
+      await expect(
+        searchPhotos({ lat: 50.77, lng: 6.08, osmTags }, [osmImages, down]),
+      ).rejects.toThrow("every photo provider failed");
+    const photo = { url: "https://example.com/place.jpg", source: "osm" };
+    vi.mocked(osmImages.search).mockResolvedValue([photo]);
+    await expect(searchPhotos({ lat: 50.77, lng: 6.08 }, [osmImages, down])).resolves.toEqual([
+      photo,
+    ]);
   });
 });

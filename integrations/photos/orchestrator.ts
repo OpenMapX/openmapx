@@ -56,8 +56,17 @@ export function createOsmImagePhotoProvider(
   return {
     id: OSM_IMAGES_PROVIDER_ID,
     name: "OSM image references",
-    search: (query) =>
-      query.osmTags ? resolve(query.osmTags, { signal: query.signal }) : Promise.resolve([]),
+    search: async ({ osmTags, signal }) => {
+      if (!osmTags) return [];
+      const failures: unknown[] = [];
+      const photos = await resolve(osmTags, {
+        signal,
+        strict: true,
+        onError: (error) => failures.push(error),
+      });
+      if (photos.length === 0 && failures.length > 0) throw failures[0];
+      return photos;
+    },
     searchByTags: (tags, _limit, options) => resolve(tags, options),
   };
 }
@@ -146,10 +155,13 @@ export async function searchPhotos(
   const results = await Promise.allSettled(
     providers.map((p) => p.search({ ...query, limit: perProvider })),
   );
-  // The OSM image-tag provider has nothing to ask without tags; it answers
-  // empty without acquiring anything, so it does not count as having answered.
+  // The OSM image-tag provider has nothing to ask without image tags, so an
+  // empty result of it does not count as having answered.
   const asked = results.filter(
-    (_, index) => providers[index]?.id !== OSM_IMAGES_PROVIDER_ID || query.osmTags,
+    (result, index) =>
+      providers[index]?.id !== OSM_IMAGES_PROVIDER_ID ||
+      result.status === "rejected" ||
+      result.value.length > 0,
   );
   const failures = asked.filter(
     (result): result is PromiseRejectedResult => result.status === "rejected",
@@ -294,8 +306,9 @@ async function resolveImageValue(
   if (!value.startsWith("http://") && !value.startsWith("https://")) return null;
 
   // Share pages and Google-hosted previews have no approved acquisition path.
-  const url = new URL(value);
+  const url = URL.parse(value);
   if (
+    !url ||
     ["photos.app.goo.gl", "photos.google.com"].includes(url.hostname) ||
     url.hostname.endsWith(".googleusercontent.com")
   )

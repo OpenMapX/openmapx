@@ -27,6 +27,19 @@ describe("fetchCommonsMetadata strict lookup", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("treats an error answered with HTTP 200 as an upstream failure", async () => {
+    const answer = { error: { code: "internal_api_error_DBQueryError", info: "Try again" } };
+    vi.stubGlobal("fetch", async () => Response.json(answer));
+    try {
+      await expect(fetchCommonsMetadata(["Photo.jpg"], { strict: true })).rejects.toThrow(
+        "internal_api_error_DBQueryError",
+      );
+      expect((await fetchCommonsMetadata(["Photo.jpg"])).size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("isDisplayablePhoto for legacy Commons entries", () => {

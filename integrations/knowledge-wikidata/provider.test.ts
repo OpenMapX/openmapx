@@ -223,6 +223,14 @@ describe("Wikidata knowledge provider", () => {
 
     expect(await wikidataSource.lookup({ wikidata: "Q243" })).toBeNull();
   });
+
+  it("tells an unknown entity from an error, which both arrive with HTTP 200", async () => {
+    routes = { "props=claims": { error: { code: "no-such-entity" } } };
+    expect(await wikidataSource.lookup({ wikidata: "Q1;Q2" })).toBeNull();
+
+    routes = { "props=claims": { error: { code: "maxlag" } } };
+    await expect(wikidataSource.lookup({ wikidata: "Q243" })).rejects.toThrow("maxlag");
+  });
 });
 
 describe("Wikidata facts", () => {
