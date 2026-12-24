@@ -513,14 +513,14 @@ function vehicleSummary(vehicle: SharedMobilityVehicle): I18nToken | undefined {
   if (vehicle.batteryLevel !== undefined && vehicle.rangeMeters !== undefined) {
     return t("summary.batteryRange", {
       battery: vehicle.batteryLevel,
-      km: (vehicle.rangeMeters / 1000).toFixed(1),
+      km: vehicle.rangeMeters / 1000,
     });
   }
   if (vehicle.batteryLevel !== undefined) {
     return t("format.batteryPercent", { value: vehicle.batteryLevel });
   }
   if (vehicle.rangeMeters !== undefined) {
-    return t("format.distanceKm", { value: (vehicle.rangeMeters / 1000).toFixed(1) });
+    return t("format.distanceKm", { value: vehicle.rangeMeters / 1000 });
   }
   return undefined;
 }
@@ -574,10 +574,7 @@ export function mapVehicleToDetail(vehicle: SharedMobilityVehicle): DataSourceDe
     rows.push([T.row.battery, t("format.batteryPercent", { value: vehicle.batteryLevel })]);
   }
   if (vehicle.rangeMeters !== undefined) {
-    rows.push([
-      T.row.range,
-      t("format.distanceKm", { value: (vehicle.rangeMeters / 1000).toFixed(1) }),
-    ]);
+    rows.push([T.row.range, t("format.distanceKm", { value: vehicle.rangeMeters / 1000 })]);
   }
   if (vehicle.returnConstraint) {
     rows.push([T.row.returnConstraint, returnConstraintToken(vehicle.returnConstraint)]);

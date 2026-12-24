@@ -895,12 +895,7 @@ async function applyFromHost(
         removeStaleStaging(infraDir, updateId, deps);
         signal.throwIfAborted();
         requestedFence = true;
-        await deps.fence.prepare({
-          rootDir,
-          updateId,
-          owner: held.owner,
-          ...dataFence,
-        });
+        await deps.fence.prepare({ rootDir, updateId, owner: held.owner, ...dataFence }, signal);
         // Keep the validated plan in memory until the update and its recovery
         // records can be published together.
         deps.print("Planning the update with the candidate's release helper");

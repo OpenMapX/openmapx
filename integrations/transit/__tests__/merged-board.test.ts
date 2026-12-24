@@ -55,6 +55,8 @@ async function board(
   });
   const orchestrator = {
     searchByNameRaw: vi.fn(async () => found),
+    getStopsNearbyRaw: async () => ({ ...found, data: [] }),
+    collectProviders: () => [],
     getDepartures: fetch,
     getArrivals: fetch,
   } as unknown as TransitOrchestrator;
@@ -99,6 +101,21 @@ describe("merged place board", () => {
       platform: "4",
       providers: ["ms", "mo"],
     });
+  });
+
+  it("keeps a replacement bus beside the cancelled train it stands in for", async () => {
+    const bus = (tripId: string) =>
+      dep(tripId, "Bus RE9", "Köln Hbf", "10:00:00", {
+        route: { id: "bus", shortName: "Bus RE9", longName: "", mode: "bus" },
+      });
+    const train = dep("ms:train", "RE9", "Köln Hbf", "10:00:00", { canceled: true });
+
+    const rows = await board({ "ms:central": [train, bus("ms:bus")], "mo:central": [bus("mo:x")] });
+
+    expect(rows.map((row) => [row.tripIds, row.canceled ?? false])).toEqual([
+      [["ms:train"], true],
+      [["ms:bus", "mo:x"], false],
+    ]);
   });
 
   it("pairs each source's copy of a frequent line with the closest departure", async () => {

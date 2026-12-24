@@ -98,6 +98,20 @@ describe("import dialog", () => {
     expect(state.select).toHaveBeenCalledWith("created");
     expect(close).toHaveBeenCalled();
   });
+  it("says how many rows of a file it leaves out", async () => {
+    const [list] = parsed().lists;
+    state.parse.mockResolvedValue({
+      ...parsed(),
+      lists: [
+        { ...list, skippedRows: 2 },
+        { ...list, name: "Whole", source: "Whole.csv" },
+      ],
+    });
+    mount();
+    await screen.findByDisplayValue("Trip");
+    expect(screen.getAllByText(/without usable coordinates/)).toHaveLength(1);
+    expect(screen.getByText("2 rows without usable coordinates are left out.")).toBeInTheDocument();
+  });
   it("never offers or resolves Search saves from a real parsed Takeout archive", async () => {
     const { parseImportFiles } =
       await vi.importActual<typeof import("@/lib/savedPlacesImport")>("@/lib/savedPlacesImport");

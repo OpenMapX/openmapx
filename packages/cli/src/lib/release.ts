@@ -1,5 +1,6 @@
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
+import { processExitCode } from "./docker";
 import { cliProcessOptions } from "./execution-deadline";
 import { repoPaths } from "./paths";
 import { requireProviderBaseline } from "./provider-baseline";
@@ -22,7 +23,7 @@ async function defaultDocker(args: string[]) {
   return {
     stdout: result.stdout ?? "",
     stderr: result.stderr ?? "",
-    exitCode: result.exitCode ?? 0,
+    exitCode: processExitCode(result),
   };
 }
 

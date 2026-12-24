@@ -22,6 +22,7 @@ vi.mock("../../integration-host.js", () => ({
 }));
 vi.mock("../../services/integration-health.js", () => ({
   isIntegrationHealthy: (id: string) => runtime.healthy.has(id),
+  hasUnprobedChecks: () => false,
 }));
 vi.mock("../../utils/osm-config.js", () => ({ osmContributionsPubliclyEnabled: () => false }));
 

@@ -60,7 +60,7 @@ export function NavBottomBar({
   const secondaryLine =
     secondary ??
     (distanceRemaining != null
-      ? `${formatMeasurementDistance(distanceRemaining, units)} · ${etaTime}`
+      ? `${formatMeasurementDistance(distanceRemaining, units, locale)} · ${etaTime}`
       : etaTime);
 
   return (

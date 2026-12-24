@@ -43,7 +43,8 @@
     "almostFull": "Fast voll",
     "spacesAvailable": "Plätze frei",
     "available": "Vorhanden",
-    "restricted": "Eingeschränkt"
+    "restricted": "Eingeschränkt",
+    "metres": "{value, number, ::.00} m"
   },
   "summary": {
     "closed": "Geschlossen",

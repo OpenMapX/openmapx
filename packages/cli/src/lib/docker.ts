@@ -9,6 +9,16 @@ import { repoPaths } from "./paths";
 export const engineDocker: coreServices.DockerRunner = async (args) =>
   (await execa("docker", args, cliProcessOptions(60_000))).stdout;
 
+/**
+ * The exit code to report for a finished process. One killed by a signal
+ * reports 128 plus the signal's number, as a shell does, and one that never
+ * started reports 1: neither has an exit code of its own.
+ */
+export function processExitCode(result: { exitCode?: number; signal?: string }): number {
+  if (result.signal) return 128 + (constants.signals[result.signal as NodeJS.Signals] ?? 0);
+  return result.exitCode ?? 1;
+}
+
 function runCompose(args: string[], rootDir?: string) {
   const paths = repoPaths(rootDir);
   return execa("docker", [...coreServices.stackComposeArgs(paths), ...args], {
@@ -27,7 +37,7 @@ export async function dockerCompose(
   return {
     stdout: result.stdout ?? "",
     stderr: result.stderr ?? "",
-    exitCode: result.exitCode ?? 0,
+    exitCode: processExitCode(result),
   };
 }
 
@@ -47,13 +57,13 @@ export async function dockerRun(
   return {
     stdout: result.stdout ?? "",
     stderr: result.stderr ?? "",
-    exitCode: result.exitCode ?? 0,
+    exitCode: processExitCode(result),
   };
 }
 
 export async function dockerComposeStream(args: string[]): Promise<number> {
   const paths = repoPaths();
-  const sub = execa("docker", [...coreServices.stackComposeArgs(paths), ...args], {
+  const result = await execa("docker", [...coreServices.stackComposeArgs(paths), ...args], {
     ...cliProcessOptions(),
     cwd: paths.infraDir,
     env: coreServices.composeEnvironment(),
@@ -61,10 +71,7 @@ export async function dockerComposeStream(args: string[]): Promise<number> {
     stdio: "inherit",
     reject: false,
   });
-  const result = await sub;
-  // A command killed by a signal reports 128 plus the signal's number, as a shell does.
-  if (result.signal) return 128 + (constants.signals[result.signal] ?? 0);
-  return result.exitCode ?? 1;
+  return processExitCode(result);
 }
 
 /** The local image id each reference names now, by service id, for a generation to record. */
@@ -158,15 +165,11 @@ export async function runningComposeServicesStrict(
   serviceIds: string[],
   rootDir?: string,
 ): Promise<string[]> {
-  if (!serviceIds.length) return [];
-  const result = await dockerCompose(
-    ["ps", "--status=running", "--services", ...serviceIds],
-    rootDir,
-  );
-  if (result.exitCode !== 0)
-    throw Error("Container state is unavailable; no prepared artifacts were moved");
-  return result.stdout
-    .split("\n")
-    .map((value) => value.trim())
-    .filter((value) => serviceIds.includes(value));
+  try {
+    return await runningComposeServices(serviceIds, rootDir);
+  } catch (error) {
+    throw Error("Container state is unavailable; no prepared artifacts were moved", {
+      cause: error,
+    });
+  }
 }

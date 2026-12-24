@@ -18,7 +18,7 @@ export const MAX_DATABASE_ROLE_SCHEMAS = 8;
 export const MAX_DATABASE_ROLE_SEARCH_PATH = 16;
 
 /**
- * Every keyword PostgreSQL 18 (the platform's PostGIS image) does not list as
+ * Every keyword PostgreSQL 19 (the platform's PostGIS image) does not list as
  * unreserved: the categories R, T and C of `pg_get_keywords()`, which are also
  * the words `quote_ident` quotes. Such a schema name only works quoted, and the
  * guard compares schema names unquoted, so a role could never create it. A

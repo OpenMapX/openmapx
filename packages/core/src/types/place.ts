@@ -201,4 +201,10 @@ export interface Place extends Identified, ContributingRecord {
    * Central Station". Transit sources name stops locally.
    */
   localName?: string;
+  /**
+   * Other local names of the same place in OSM: each language's part of a
+   * bilingual `localName` ("Arts-Loi" of "Arts-Loi - Kunst-Wet") and its short,
+   * official and alternative names, such as "København H".
+   */
+  localAliases?: string[];
 }

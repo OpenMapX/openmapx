@@ -7,6 +7,7 @@ vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
 const empty = (data: { routes: unknown[] }) => data.routes.length === 0;
 const recovery = {
+  offered: true,
   onEditOrigin: vi.fn(),
   onEditDestination: vi.fn(),
   modes: ["walking" as const],
@@ -77,6 +78,13 @@ describe("RouteResultStates", () => {
     expect(screen.getByText("directions.routeServiceUnavailable")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
     expect(failed.retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not ask to try again where the server plans no such trips", () => {
+    const failed = state("error", new ApiClientError(503, null, null));
+    render(<RouteResultStates state={failed} recovery={{ ...recovery, offered: false }} />);
+    expect(screen.getByText("directions.notOffered")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("offers other ends and modes for an empty answer", () => {

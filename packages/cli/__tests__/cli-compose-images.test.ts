@@ -6,6 +6,7 @@ import { Command } from "commander";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { registerComposeCommands, renderComposeForRepo } from "../src/commands/compose";
 import { dockerComposeStream, engineDocker, pulledImageIds } from "../src/lib/docker";
+import { withHostTargets } from "../src/lib/host-effect";
 import { ensureComposeImages, pullComposeImages } from "../src/lib/image-acquisition";
 
 vi.setConfig({ testTimeout: 60000 });
@@ -93,6 +94,21 @@ it("compose up makes every enabled image and its dependencies' present before Co
     [["alpha", "beta"], { withDependencies: true }],
   ]);
   expect(order).toEqual(["ensure alpha beta", "compose up -d alpha beta"]);
+});
+
+it("compose up starts nothing while another operation holds one of the containers", async () => {
+  await withHostTargets({ kind: "services.restart", targets: ["beta"] }, async () => {
+    await expect(compose("up")).rejects.toThrow("exit:1");
+  });
+  expect(dockerComposeStream).not.toHaveBeenCalled();
+  expect(vi.mocked(console.error).mock.calls.flat().join("\n")).toContain("services.restart");
+});
+
+it("compose up keeps the containers held when it was killed", async () => {
+  vi.mocked(dockerComposeStream).mockResolvedValueOnce(143);
+  await expect(compose("up")).rejects.toThrow("exit:143");
+  await expect(compose("up")).rejects.toThrow("exit:1");
+  expect(dockerComposeStream).toHaveBeenCalledOnce();
 });
 
 it("compose up retains the compatible engine and refuses an undecidable transition", async () => {

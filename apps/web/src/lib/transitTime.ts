@@ -1,4 +1,10 @@
-import { timeZoneAt, tzDiffMinutes, tzOffsetLabel, viewerTimeZone } from "@openmapx/core";
+import {
+  localDateInZone,
+  timeZoneAt,
+  tzDiffMinutes,
+  tzOffsetLabel,
+  viewerTimeZone,
+} from "@openmapx/core";
 import type { TripLeg, VehicleJourneyStop } from "@openmapx/mobility-core/transit";
 
 export interface TransitTime {
@@ -104,6 +110,35 @@ function validInstant(at: string | number | undefined): Date | undefined {
   if (at === undefined || at === "") return undefined;
   const instant = new Date(at);
   return Number.isFinite(instant.getTime()) ? instant : undefined;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * The day of a time that is not today in the given zone: "tomorrow" or
+ * "yesterday", otherwise "Sat, Dec 26". A clock time on its own reads as today's.
+ */
+export function otherDayText(
+  at: string | number,
+  {
+    locale,
+    now = Date.now(),
+    timeZone = viewerTimeZone(),
+  }: { locale: string; now?: number; timeZone?: string },
+): string | undefined {
+  const instant = validInstant(at);
+  if (!instant) return undefined;
+  const dayNumber = (date: Date) => Date.parse(localDateInZone(date, timeZone)) / DAY_MS;
+  const days = dayNumber(instant) - dayNumber(new Date(now));
+  if (days === 0) return undefined;
+  if (Math.abs(days) === 1)
+    return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(days, "day");
+  return new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone,
+  }).format(instant);
 }
 
 type ClockFormatter = (value: string | number | Date, options?: { timeZone?: string }) => string;

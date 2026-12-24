@@ -285,6 +285,30 @@ describe("useNavigationEngine", () => {
     expect(useNavigationStore.getState().route?.distance).toBe(999);
   });
 
+  it("replaces the alternatives of the route it left with those of the answer", async () => {
+    const left = { ...route, distance: 555 } as Route;
+    const fresh = { ...route, distance: 999 } as Route;
+    const freshAlternative = { ...route, distance: 1_111 } as Route;
+    fetchDirections.mockResolvedValue({ routes: [freshAlternative, fresh], activeRouteIndex: 1 });
+    useNavigationStore.getState().startGroundNavigation(
+      route,
+      "driving",
+      [
+        [0, 0],
+        [0.004, 0],
+      ],
+      [left],
+    );
+    expect(useNavigationStore.getState().routes).toEqual([route, left]);
+    renderHook(() => useNavigationEngine(disabledResource));
+    await triggerOffRoute();
+    expect(useNavigationStore.getState()).toMatchObject({
+      route: fresh,
+      routes: [fresh, freshAlternative],
+      activeRouteIndex: 0,
+    });
+  });
+
   it("adopts the captured remaining itinerary and cannot resurrect visited stops", async () => {
     const a: [number, number] = [0.001, 0];
     const b: [number, number] = [0.003, 0];

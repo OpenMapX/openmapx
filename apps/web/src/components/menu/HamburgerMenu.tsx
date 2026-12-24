@@ -90,6 +90,7 @@ export function HamburgerMenu() {
   const tCommon = useTranslations("common");
   const tFooter = useTranslations("footer");
   const tAccount = useTranslations("account");
+  const tm = useTranslations("mapContextMenu");
   const isOpen = useMenuStore((s) => s.isOpen);
   const close = useMenuStore((s) => s.close);
   useBackDismiss(isOpen, close);
@@ -104,7 +105,7 @@ export function HamburgerMenu() {
   const signOut = useSignOut();
   const router = useRouter();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [snackbarOpen, setSnackbarOpen] = useState(false);
+  const [shareMessage, setShareMessage] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [storageOpen, setStorageOpen] = useState(false);
   const [iosHintOpen, setIosHintOpen] = useState(false);
@@ -159,7 +160,8 @@ export function HamburgerMenu() {
   const handleShareMap = async () => {
     const result = await shareCurrentUrl({ title: "OpenMapX" });
     close();
-    if (result === "copied") setSnackbarOpen(true);
+    if (result === "unavailable") setShareMessage(tm("shareFailed"));
+    else if (result === "copied") setShareMessage(tm("linkCopied"));
   };
 
   return (
@@ -321,10 +323,10 @@ export function HamburgerMenu() {
         onChange={(e) => void handleImportFile(e)}
       />
       <Snackbar
-        open={snackbarOpen}
+        open={shareMessage !== null}
         autoHideDuration={2500}
-        onClose={() => setSnackbarOpen(false)}
-        message={tCommon("copied")}
+        onClose={() => setShareMessage(null)}
+        message={shareMessage}
         anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
       />
       <Snackbar

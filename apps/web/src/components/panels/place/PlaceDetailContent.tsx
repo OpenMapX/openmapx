@@ -12,6 +12,7 @@ import {
   brandForPlaceLogo,
   firstBrandIdentity,
   formatAddressLocality,
+  formatDecimal,
   isCityOrSmaller,
   isLodging,
   useBrandDetail,
@@ -486,7 +487,7 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
                 sx={{ display: "flex", alignItems: "center", gap: 0.5, mb: 0.75 }}
               >
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                  {headerReviewStats.rating.toFixed(1)}
+                  {formatDecimal(headerReviewStats.rating, 1, locale)}
                 </Typography>
                 <StarIcon sx={{ fontSize: 16, color: "#FBBC04" }} />
                 <Typography variant="body2" sx={{ color: "text.secondary" }}>

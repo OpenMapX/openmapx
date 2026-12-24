@@ -110,9 +110,17 @@ describe("fetchCurve", () => {
     ]);
   });
 
-  it("returns an empty array when the upstream call fails", async () => {
+  it("asks for a resolution IWLS accepts", async () => {
+    mockFetch.mockResolvedValueOnce(mockOk([]));
+    await fetchCurve("s1");
+    const url = new URL(String(mockFetch.mock.calls[0]?.[0]));
+    // IWLS refuses THIRTY_MINUTES with HTTP 400.
+    expect(url.searchParams.get("resolution")).toBe("FIFTEEN_MINUTES");
+  });
+
+  it("rejects when the upstream call fails", async () => {
     mockFetch.mockResolvedValueOnce({ ok: false, status: 503 } as Response);
-    expect(await fetchCurve("s1")).toEqual([]);
+    await expect(fetchCurve("s1")).rejects.toThrow("503");
   });
 });
 

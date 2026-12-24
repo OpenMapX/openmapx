@@ -19,7 +19,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { authClient, oauthProviders, useCapabilities } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useId, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useManagedTimeout } from "@/hooks/useTimers";
 import {
@@ -52,6 +52,7 @@ export function AuthDialog({
   notice,
 }: AuthDialogProps) {
   const t = useTranslations("auth");
+  const titleId = useId();
   const tMobile = useTranslations("mobileAuth");
   const systemAuth = useSystemAuth();
   const { signInProviders } = useCapabilities();
@@ -338,6 +339,7 @@ export function AuthDialog({
   return (
     <Dialog
       open={open}
+      aria-labelledby={titleId}
       onClose={handleDialogClose}
       maxWidth="xs"
       fullWidth
@@ -356,7 +358,11 @@ export function AuthDialog({
       <DialogContent sx={{ px: 5, py: 4 }}>
         {/* Logo / Title */}
         <Box sx={{ textAlign: "center", mb: 3 }}>
-          <Typography variant="h5" sx={{ fontWeight: 600, color: "text.primary", mb: 0.5 }}>
+          <Typography
+            id={titleId}
+            variant="h5"
+            sx={{ fontWeight: 600, color: "text.primary", mb: 0.5 }}
+          >
             {mode === "2fa"
               ? t("twoStepVerification")
               : mode === "forgot-password"

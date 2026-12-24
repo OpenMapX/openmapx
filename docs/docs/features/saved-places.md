@@ -14,7 +14,7 @@ For journeys with several stops or route preferences, [save a trip in Directions
 
 In **Saved → Lists**, choose **Favorites**, **Want to go**, **Starred places** or create a list with a unique name and an emoji. Open a list to add or remove places and write notes. Each account can have 500 lists, including the built-in ones, and 50,000 saved places across them. Remove items to make room if you reach a limit.
 
-Choose **Add a label** on the place's **Overview** tab to set **Home**, **Work** or another label. Find these under **Saved → Labeled** and near the top of [search](./search.md). A new label replaces the old one only when the change succeeds.
+Choose **Add label** on the place's **Overview** tab to set **Home**, **Work** or another label. Find these under **Saved → Labeled** and near the top of [search](./search.md). A new label replaces the old one only when the change succeeds.
 
 OpenMapX recognizes a saved place by its original ID, an OpenStreetMap element or an Overture Maps feature ID (GERS). For example, an Overture restaurant with the same OpenStreetMap ID as your saved restaurant shows as saved. Two branches stay separate even if they share a brand or social account. Pins without a provider ID match by their coordinates.
 
@@ -36,7 +36,7 @@ Supported formats are:
 - **KML** and **KMZ** bookmarks, including every KML file inside a KMZ. Folders remain together in their document's list. A KML that only links to online data must be exported again without the **keep data up to date** option.
 - **GPX waypoints** (favourites). Tracks and routes are ignored. A GPX containing several waypoint groups becomes one list per group.
 - **GeoJSON Point features**, with names, descriptions, and addresses.
-- **CSV** with latitude and longitude columns (`lat`/`latitude`/`y` and `lon`/`lng`/`long`/`longitude`/`x`), optionally a name/title, note/description/comment, and address. When you open a CSV directly, OpenMapX uses these coordinates even if the file also has **Title** and **URL** columns.
+- **CSV** with latitude and longitude columns (`lat`/`latitude`/`y` and `lon`/`lng`/`long`/`longitude`/`x`), optionally a name/title, note/description/comment, and address. Coordinates are decimal degrees with a decimal point or a decimal comma. Rows without usable coordinates are left out, and the review shows how many. When you open a CSV directly, OpenMapX uses these coordinates even if the file also has **Title** and **URL** columns.
 
 In [Google Takeout](https://takeout.google.com/), deselect unrelated products. Include **Saved** and, for older starred places, **Maps (your places)**. Download the ZIP and open it directly in OpenMapX. Check the proposed destination for each list. The importer skips empty lists and unrelated items.
 

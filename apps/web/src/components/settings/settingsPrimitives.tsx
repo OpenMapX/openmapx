@@ -86,7 +86,14 @@ export function SwitchRow({
         sx={{ mr: 2 }}
       />
       {/* Decorative: the row is the control. */}
-      <Switch edge="end" checked={checked} disabled={disabled} tabIndex={-1} aria-hidden />
+      <Switch
+        edge="end"
+        checked={checked}
+        disabled={disabled}
+        tabIndex={-1}
+        aria-hidden
+        sx={{ pointerEvents: "none" }}
+      />
     </ListItemButton>
   );
 }

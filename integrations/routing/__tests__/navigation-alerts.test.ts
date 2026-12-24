@@ -356,6 +356,21 @@ describe("mapAlertElements — other hazards", () => {
     });
   });
 
+  it.each([
+    ["30 mph", 48],
+    ["30mph", 48],
+    ["5 knots", 9],
+    ["100 km/h", 100],
+    ["none", undefined],
+    ["walk", undefined],
+    ["DE:urban", undefined],
+    ["50;70", undefined],
+    ["30 furlongs", undefined],
+  ])("reads a camera limit tagged %s in km/h", (maxspeed, expected) => {
+    const alerts = mapAlertElements([node(2, 0, 0, { highway: "speed_camera", maxspeed }), street]);
+    expect(byId(alerts, "speed_camera:2")?.speedLimitKmh).toBe(expected);
+  });
+
   it("ignores a speed camera's facing angle", () => {
     const alerts = mapAlertElements([
       node(2, 0, 0, { highway: "speed_camera", direction: "270" }),

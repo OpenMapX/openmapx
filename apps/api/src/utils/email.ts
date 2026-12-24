@@ -99,6 +99,19 @@ export async function activeProvider(database: Pick<typeof db, "select"> = db): 
   return "smtp";
 }
 
+/** The active provider and the SMTP server the settings name; the host is empty when none is set. */
+export async function mailServer(): Promise<{ provider: Provider; host: string; port: number }> {
+  const [provider, values] = await Promise.all([
+    activeProvider(),
+    resolveSettingValues(["smtp.host", "smtp.port"]),
+  ]);
+  return {
+    provider,
+    host: (values["smtp.host"] as string).trim(),
+    port: values["smtp.port"] as number,
+  };
+}
+
 export async function mailConfigured(): Promise<boolean> {
   return (
     (await activeProvider()) !== "smtp" ||

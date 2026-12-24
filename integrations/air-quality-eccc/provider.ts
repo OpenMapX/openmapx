@@ -26,6 +26,8 @@ const CURRENT_LIMIT = 100;
 const FORECAST_LIMIT = 5_000;
 const CURRENT_VALIDITY_MS = 2 * 60 * 60_000;
 const FORECAST_VALIDITY_MS = 60 * 60_000;
+/** Forecasts are published twice a day for about the next 36 hours. */
+const PUBLICATION_WINDOW_MS = 24 * 60 * 60_000;
 
 const licensing = parseLicensing(sourceManifest.dataSources[0]?.licensing);
 if (!licensing) throw new Error("air-quality-eccc manifest declares no valid source licensing");
@@ -53,6 +55,8 @@ const sharedProperties = {
   location_id: z.string().regex(/^[A-Z0-9]{5}$/),
   aqhi: z.number().finite().nonnegative().max(1_000),
 };
+/** A corrected value comes as an "amendment". */
+const publicationType = z.enum(["original", "amendment"]);
 const currentFeatureSchema = z.object({
   type: z.literal("Feature"),
   id: z.string().min(1).max(256),
@@ -60,7 +64,7 @@ const currentFeatureSchema = z.object({
   properties: z.object({
     ...sharedProperties,
     aqhi_type: z.literal("AQHI-Observation"),
-    observation_type: z.literal("original"),
+    observation_type: publicationType,
     observation_datetime: z.iso.datetime({ offset: true }),
     latest: z.literal(true),
   }),
@@ -72,10 +76,16 @@ const forecastFeatureSchema = z.object({
   properties: z.object({
     ...sharedProperties,
     aqhi_type: z.literal("AQHI-Forecast"),
-    forecast_type: z.literal("original"),
+    forecast_type: publicationType,
     publication_datetime: z.iso.datetime({ offset: true }),
     forecast_datetime: z.iso.datetime({ offset: true }),
   }),
+});
+/** The outlook for "Today", "Tonight" and so on, listed among the hourly forecasts and not used. */
+const periodFeatureSchema = z.object({
+  type: z.literal("Feature"),
+  id: z.string().min(1).max(256),
+  properties: z.object({ id: sharedProperties.id, aqhi_type: z.literal("AQHI-Forecast-Period") }),
 });
 const collectionFields = {
   type: z.literal("FeatureCollection"),
@@ -88,12 +98,18 @@ const currentCollectionSchema = z.object({
 });
 const forecastCollectionSchema = z.object({
   ...collectionFields,
-  features: z.array(forecastFeatureSchema).max(FORECAST_LIMIT),
+  features: z.array(z.union([forecastFeatureSchema, periodFeatureSchema])).max(FORECAST_LIMIT),
 });
 
 type CurrentFeature = z.infer<typeof currentFeatureSchema>;
 type ForecastFeature = z.infer<typeof forecastFeatureSchema>;
 type Feature = CurrentFeature | ForecastFeature;
+
+function isHourly(
+  feature: ForecastFeature | z.infer<typeof periodFeatureSchema>,
+): feature is ForecastFeature {
+  return feature.properties.aqhi_type === "AQHI-Forecast";
+}
 
 export class EcccProviderError extends Error {
   constructor(
@@ -333,10 +349,12 @@ export function createEcccAirQualityProvider(ctx: IntegrationContext): AirQualit
       if (query.countryCode !== undefined && query.countryCode !== "CA") return [];
       const start = Date.parse(query.evaluatedAt);
       const end = start + query.hours * 60 * 60_000;
+      const hour = Math.floor(start / (60 * 60_000)) * 60 * 60_000;
       const params = {
         f: "json",
         bbox: bbox(query),
-        datetime: `${new Date(start).toISOString()}/${new Date(end).toISOString()}`,
+        // This selects by publication time. Whole hours let requests share the cached answer.
+        datetime: `${new Date(hour - PUBLICATION_WINDOW_MS).toISOString()}/..`,
         limit: FORECAST_LIMIT,
       };
       const collection = await fetchCollection(ctx, call, {
@@ -348,7 +366,7 @@ export function createEcccAirQualityProvider(ctx: IntegrationContext): AirQualit
         schema: forecastCollectionSchema,
         ttlSeconds: 600,
       });
-      const eligible = collection.features.filter((feature) => {
+      const eligible = collection.features.filter(isHourly).filter((feature) => {
         const forecastAt = Date.parse(feature.properties.forecast_datetime);
         const publishedAt = Date.parse(feature.properties.publication_datetime);
         return (

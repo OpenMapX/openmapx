@@ -68,6 +68,22 @@ describe("saved list name ownership", () => {
     expect(state.update).toHaveBeenCalledWith({ id: "list-1", name: "Trip" }, expect.any(Object));
   });
 
+  it("edits a name as long as an import may give a list", () => {
+    state.name = "n".repeat(120);
+    renderDetail();
+    const input = screen.getByRole("textbox");
+    expect(input).toHaveAttribute("maxlength", "200");
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "n".repeat(119) } });
+    expect(input).toHaveValue("n".repeat(119));
+    expect(screen.getByText("119/200")).toBeInTheDocument();
+    fireEvent.blur(input);
+    expect(state.update).toHaveBeenCalledWith(
+      { id: "list-1", name: "n".repeat(119) },
+      expect.any(Object),
+    );
+  });
+
   it("explains a rename that repeats another list's name", async () => {
     const { ApiClientError } = await import("@openmapx/core");
     renderDetail();
@@ -208,6 +224,29 @@ it("adds and edits notes without opening the place, and opens rows through openS
   fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Escape" });
   fireEvent.click(screen.getByRole("button", { name: /^Public landmark/ }));
   expect(open).toHaveBeenCalledWith(state.places[0], expect.any(Function));
+});
+
+it("ends a note edit with Escape without passing the key on to the panel", () => {
+  state.places = [
+    {
+      id: "note-place",
+      listId: "list-1",
+      name: "Public landmark",
+      address: null,
+      placeId: null,
+      note: null,
+      sortOrder: 0,
+      lat: 51,
+      lng: 8,
+      createdAt: "2026-10-20T00:00:00Z",
+    },
+  ];
+  renderDetail();
+  fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+  const passedOn = fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Escape" });
+  expect(passedOn).toBe(false);
+  expect(screen.queryByPlaceholderText("Note")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add note" })).toHaveFocus();
 });
 
 describe("saved note editor ownership", () => {

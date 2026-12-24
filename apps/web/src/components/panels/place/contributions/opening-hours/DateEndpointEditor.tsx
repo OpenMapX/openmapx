@@ -5,7 +5,6 @@ import InputLabel from "@mui/material/InputLabel";
 import MenuItem from "@mui/material/MenuItem";
 import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
-import TextField from "@mui/material/TextField";
 import {
   OSM_MONTHS,
   OSM_WEEKDAYS,
@@ -16,7 +15,8 @@ import {
   type OsmWeekday,
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { VALID_NTH_VALUES, WEEKDAY_LABEL_KEY } from "./helpers";
+import { NumberField } from "@/components/ui/NumberField";
+import { isYear, VALID_NTH_VALUES, WEEKDAY_LABEL_KEY, wholeNumber } from "./helpers";
 
 interface DateEndpointEditorProps {
   endpoint: OsmDateEndpoint;
@@ -58,24 +58,15 @@ export function DateEndpointEditor({
         </Select>
       </FormControl>
 
-      <TextField
-        size="small"
-        type="number"
+      <NumberField
         label={t("ohDateYearOptional")}
-        value={endpoint.year ?? ""}
+        value={endpoint.year}
+        accepts={isYear}
         disabled={disabled}
         sx={{ maxWidth: 115 }}
-        onChange={(e) => {
-          const raw = e.target.value.trim();
+        onChange={(year) => {
           const { year: _dropped, ...rest } = endpoint;
-          if (!raw) {
-            onChange(rest as OsmDateEndpoint, offset);
-            return;
-          }
-          const val = Number.parseInt(raw, 10);
-          if (Number.isFinite(val) && val > 1900) {
-            onChange({ ...rest, year: val } as OsmDateEndpoint, offset);
-          }
+          onChange((year === null ? rest : { ...rest, year }) as OsmDateEndpoint, offset);
         }}
       />
 
@@ -98,18 +89,14 @@ export function DateEndpointEditor({
       )}
 
       {endpoint.kind === "calendar" && (
-        <TextField
-          size="small"
-          type="number"
+        <NumberField
           label={t("ohDateDay")}
           value={endpoint.day}
+          accepts={wholeNumber(1, 31)}
           disabled={disabled}
           sx={{ maxWidth: 95 }}
-          onChange={(e) => {
-            const val = Number.parseInt(e.target.value, 10);
-            if (Number.isFinite(val) && val >= 1 && val <= 31) {
-              onChange({ ...endpoint, day: val }, offset);
-            }
+          onChange={(day) => {
+            if (day !== null) onChange({ ...endpoint, day }, offset);
           }}
         />
       )}
@@ -153,26 +140,21 @@ export function DateEndpointEditor({
         </>
       )}
 
-      <TextField
-        size="small"
-        type="number"
+      <NumberField
         label={t("ohDayOffset")}
-        value={offset?.dayOffset ?? ""}
+        value={offset?.dayOffset}
+        accepts={Number.isInteger}
         disabled={disabled}
         sx={{ maxWidth: 130 }}
-        onChange={(e) => {
-          const raw = e.target.value.trim();
-          if (!raw || raw === "0") {
-            const nextOffset = offset?.weekdayOffset
-              ? { weekdayOffset: offset.weekdayOffset }
-              : undefined;
-            onChange(endpoint, nextOffset);
+        onChange={(dayOffset) => {
+          if (dayOffset) {
+            onChange(endpoint, { ...offset, dayOffset });
             return;
           }
-          const num = Number.parseInt(raw, 10);
-          if (Number.isFinite(num)) {
-            onChange(endpoint, { ...offset, dayOffset: num });
-          }
+          onChange(
+            endpoint,
+            offset?.weekdayOffset ? { weekdayOffset: offset.weekdayOffset } : undefined,
+          );
         }}
       />
     </Stack>

@@ -3418,7 +3418,12 @@
     ],
     "enabled": true,
     "dependencies": [],
-    "requires": [],
+    "requires": [
+      {
+        "name": "martin",
+        "optional": true
+      }
+    ],
     "credentials": [],
     "sources": []
   },

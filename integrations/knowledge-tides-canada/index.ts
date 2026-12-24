@@ -18,7 +18,7 @@ import { loadIwlsStations } from "./catalog.js";
 /**
  * Canadian tide-prediction + observation knowledge integration. Wraps the
  * DFO IWLS REST API (https://api-iwls.dfo-mpo.gc.ca/) to expose tide events,
- * a 30-min curve, and the latest observed water level for any Canadian
+ * a 15-min curve, and the latest observed water level for any Canadian
  * place near a CHS station.
  *
  * Values are converted from meters (the IWLS unit) to feet for the shared
@@ -74,26 +74,19 @@ export function normalizeIwlsTimestamp(iso: string): string {
   return `${m[1]}Z`;
 }
 
-async function fetchJson<T>(url: string): Promise<T | null> {
+async function fetchJson<T>(url: string): Promise<T> {
   return coreFetchJson<T>(url, {
     timeoutMs: FETCH_TIMEOUT_MS,
-    nullOnError: true,
     headers: { Accept: "application/json" },
   });
 }
 
 async function loadStations(ctx: IntegrationContext): Promise<CachedStation[]> {
   const cached = await ctx.cache.get<CachedStation[]>("catalog:contributors-v1");
-  if (cached) return cached;
+  if (cached?.length) return cached;
   const captured = resolveIntegrationContributors(ctx, ["dfo-iwls"]);
   const writer = await captureCacheWriter(ctx.cache);
-  let catalog: Awaited<ReturnType<typeof loadIwlsStations>>;
-  try {
-    catalog = await loadIwlsStations(ctx.http);
-  } catch {
-    ctx.log.warn("IWLS station catalog unavailable");
-    return [];
-  }
+  const catalog = await loadIwlsStations(ctx.http);
   const stations: CachedStation[] = catalog.map((s) => {
     const codes = new Set(s.timeSeries);
     return {
@@ -122,7 +115,6 @@ export async function fetchHiloEvents(stationId: string): Promise<TideEvent[]> {
   const toIso = end.toISOString().replace(/\.\d{3}Z$/, "Z");
   const url = `${IWLS_BASE}/stations/${encodeURIComponent(stationId)}/data?time-series-code=wlp-hilo&from=${fromIso}&to=${toIso}`;
   const raw = await fetchJson<IwlsDataPoint[]>(url);
-  if (!raw || raw.length === 0) return [];
   // The IWLS hilo endpoint doesn't tag points as H or L — they alternate
   // chronologically. Tag by comparison with adjacent values: a point is H
   // when its value is greater than the next, else L (with the final point
@@ -150,16 +142,14 @@ export async function fetchHiloEvents(stationId: string): Promise<TideEvent[]> {
 }
 
 export async function fetchCurve(stationId: string): Promise<TideCurvePoint[]> {
-  // 30-min sampled curve over the next 24h.
+  // Curve over the next 24h. IWLS offers no 30-min resolution.
   const start = new Date();
   start.setUTCHours(0, 0, 0, 0);
   const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
   const fromIso = start.toISOString().replace(/\.\d{3}Z$/, "Z");
   const toIso = end.toISOString().replace(/\.\d{3}Z$/, "Z");
-  // `resolution=THIRTY_MINUTES` keeps the payload small while preserving curve shape.
-  const url = `${IWLS_BASE}/stations/${encodeURIComponent(stationId)}/data?time-series-code=wlp&resolution=THIRTY_MINUTES&from=${fromIso}&to=${toIso}`;
+  const url = `${IWLS_BASE}/stations/${encodeURIComponent(stationId)}/data?time-series-code=wlp&resolution=FIFTEEN_MINUTES&from=${fromIso}&to=${toIso}`;
   const raw = await fetchJson<IwlsDataPoint[]>(url);
-  if (!raw) return [];
   return raw.map((p) => ({
     time: normalizeIwlsTimestamp(p.eventDate),
     valueFt: Math.round(p.value * M_TO_FT * 100) / 100,
@@ -176,7 +166,8 @@ export async function fetchLatestObservation(
   const fromIso = start.toISOString().replace(/\.\d{3}Z$/, "Z");
   const toIso = end.toISOString().replace(/\.\d{3}Z$/, "Z");
   const url = `${IWLS_BASE}/stations/${encodeURIComponent(stationId)}/data?time-series-code=wlo&from=${fromIso}&to=${toIso}`;
-  const raw = await fetchJson<IwlsDataPoint[]>(url);
+  // The prediction stands without an observation, which is asked for again soon.
+  const raw = await fetchJson<IwlsDataPoint[]>(url).catch(() => null);
   const last = raw?.at(-1);
   if (!last) return null;
   return {
@@ -236,6 +227,7 @@ function withCurrentLevel<P extends TideStationResponse>(
 async function buildTidesResponse(
   ctx: IntegrationContext,
   station: CachedStation,
+  onIncomplete: () => void,
 ): Promise<TideStationResponse | null> {
   const dayKey = new Date().toISOString().slice(0, 10);
   // High/low events + curve are deterministic; cache 6h.
@@ -249,8 +241,18 @@ async function buildTidesResponse(
 
   const captured = resolveIntegrationContributors(ctx, ["dfo-iwls"]);
   const writer = await captureCacheWriter(ctx.cache);
-  const [events, curve] = await Promise.all([fetchHiloEvents(station.id), fetchCurve(station.id)]);
-  if (events.length === 0 && curve.length === 0) return null;
+  // IWLS answers a series the station does not publish with an error.
+  const [hilo, series] = await Promise.allSettled([
+    station.hasHilo ? fetchHiloEvents(station.id) : [],
+    station.hasWlp ? fetchCurve(station.id) : [],
+  ]);
+  const events = hilo.status === "fulfilled" ? hilo.value : [];
+  const curve = series.status === "fulfilled" ? series.value : [];
+  const failure = [hilo, series].find((result) => result.status === "rejected");
+  if (events.length === 0 && curve.length === 0) {
+    if (failure) throw failure.reason;
+    return null;
+  }
 
   const currentLevel = await refreshCurrentLevel(ctx, station.id, station.hasWlo);
 
@@ -276,7 +278,8 @@ async function buildTidesResponse(
     currentLevel,
   };
   const acquired = station.hasWlo ? withCurrentLevel(result, currentLevel) : result;
-  await writer.set(cacheKey, acquired, TIDES_TTL);
+  if (failure) onIncomplete();
+  else await writer.set(cacheKey, acquired, TIDES_TTL);
   return acquired;
 }
 

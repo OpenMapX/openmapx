@@ -17,6 +17,7 @@ import type { ContributingRecord } from "@openmapx/mobility-core/contributors";
 import {
   findNearestStation,
   loadStations as loadNoaaStations,
+  type NoaaStationCatalog,
   type NoaaStationType,
 } from "@openmapx/noaa-coops-data";
 import { registerPlaceResolver } from "@openmapx/place-ids";
@@ -253,9 +254,14 @@ async function fetchHarborSurroundings(
     (async (): Promise<{ station: HarborSurroundings["nearestTideStation"]; ok: boolean }> => {
       try {
         const credits = stationContributors("noaa");
-        const stations = await loadNoaaStations(ctx.http, ctx.cache, ctx.log, undefined, credits);
-        // The NOAA loader answers [] when its feeds fail; the real catalog is never empty.
-        if (stations.length === 0) return { station: undefined, ok: false };
+        const { stations, unavailable } = await loadNoaaStations(
+          ctx.http,
+          ctx.cache,
+          ctx.log,
+          undefined,
+          credits,
+        );
+        if (unavailable.includes("tide-predictions")) return { station: undefined, ok: false };
         const hit = findNearestStation(stations, lat, lng, 5, "tide-predictions");
         if (!hit) return { station: undefined, ok: true };
         return {
@@ -616,13 +622,10 @@ export function setup(ctx: IntegrationContext): void {
     // Load NOAA via the existing typed loader; load non-NOAA networks via the
     // new merger module. Each catalog is Redis-cached for 7d behind its own key.
     const [noaa, extra] = await Promise.all([
-      loadNoaaStations(ctx.http, ctx.cache, ctx.log, undefined, stationContributors("noaa")).then(
-        // The NOAA loader answers [] when its feeds fail, and the real catalog is
-        // never empty (the package also ignores an empty cached catalog).
-        (stations) => ({ stations, available: stations.length > 0 }),
-        (): { stations: Awaited<ReturnType<typeof loadNoaaStations>>; available: boolean } => ({
+      loadNoaaStations(ctx.http, ctx.cache, ctx.log, undefined, stationContributors("noaa")).catch(
+        (): NoaaStationCatalog => ({
           stations: [],
-          available: false,
+          unavailable: ["tide-predictions", "water-level", "currents-predictions"],
         }),
       ),
       loadAllTideStations(ctx.http, ctx.cache, ctx.log, USER_AGENT).catch(
@@ -634,7 +637,7 @@ export function setup(ctx: IntegrationContext): void {
     ]);
     // A merge missing a network that failed would hide its stations for the
     // whole TTL; serve it, but cache only a complete one.
-    const complete = noaa.available && extra.unavailable.length === 0;
+    const complete = noaa.unavailable.length === 0 && extra.unavailable.length === 0;
 
     // Normalise NOAA into the shared shape, then dedup across all networks.
     const noaaMerged: MergedTideStation[] = noaa.stations.map((s) => {

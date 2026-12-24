@@ -11,6 +11,7 @@ import {
   overlayIdOf,
   PANEL,
   toggleOverlay,
+  useCapabilities,
   useCategorySearchStore,
   useDataSourceStore,
   useDirectionsStore,
@@ -59,10 +60,16 @@ const PARSED = {
 interface UseCommandSourcesOptions {
   /** Called by the "Show keyboard shortcuts" command. */
   openShortcutsDialog: () => void;
+  /** Shows the outcome of a command that leaves no other trace. */
+  onNotify: (message: string) => void;
 }
 
-export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOptions): Command[] {
+export function useCommandSources({
+  openShortcutsDialog,
+  onNotify,
+}: UseCommandSourcesOptions): Command[] {
   const t = useTranslations("commandPalette");
+  const tm = useTranslations("mapContextMenu");
   const categoryName = useCategoryName();
   const locale = useLocale();
   const { setMode, mode } = useColorScheme();
@@ -82,6 +89,8 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
   const globeView = useLayerStore((s) => s.globeView);
   const globeLighting = useGlobeLightingActive();
   const threeDActive = useOverlayLayerVisible("3d-buildings");
+
+  const { data: capabilities } = useCapabilities();
 
   return useMemo<Command[]>(() => {
     const out: Command[] = [];
@@ -143,6 +152,7 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
     // Overlays
     for (const integration of integrations.getEnabled()) {
       if (!integration.frontend?.overlay || ignoredOverlayOwners.has(integration.id)) continue;
+      if (capabilities?.services[integration.id]?.available === false) continue;
       const overlayId = overlayIdOf(integration);
       const enStrings = integration.strings?.en as { name?: string } | undefined;
       const localeStrings = integration.strings?.[locale] as { name?: string } | undefined;
@@ -287,7 +297,10 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
         label: t("cmdShareMap"),
         iconKey: "share",
         run: () => {
-          void shareCurrentUrl({ title: "OpenMapX" });
+          void shareCurrentUrl({ title: "OpenMapX" }).then((result) => {
+            if (result === "unavailable") onNotify(tm("shareFailed"));
+            else if (result === "copied") onNotify(tm("linkCopied"));
+          });
         },
       },
       {
@@ -379,7 +392,9 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
 
     return out;
   }, [
+    capabilities,
     t,
+    tm,
     categoryName,
     locale,
     activeLayer,
@@ -400,5 +415,6 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
     align,
     alignAvailable,
     openShortcutsDialog,
+    onNotify,
   ]);
 }

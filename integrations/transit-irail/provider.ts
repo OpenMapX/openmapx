@@ -448,6 +448,22 @@ function walkMeters(lat1: number, lng1: number, lat2: number, lng2: number): num
   return Math.sqrt(dLat * dLat + dLng * dLng);
 }
 
+const MINUTE_MS = 60_000;
+/** A station this close is where the rider already is. */
+const WALK_THRESHOLD_METERS = 100;
+const WALK_METERS_PER_MINUTE = 80;
+
+/** The walk between a point and a station; no minutes when it is not worth a leg. */
+function stationWalk(
+  point: { lat: number; lng: number },
+  station: IrailStation,
+): { meters: number; minutes: number } {
+  const meters = walkMeters(point.lat, point.lng, station.lat, station.lng);
+  return meters > WALK_THRESHOLD_METERS
+    ? { meters, minutes: Math.ceil(meters / WALK_METERS_PER_MINUTE) }
+    : { meters: 0, minutes: 0 };
+}
+
 type StopPlace = TripLeg["from"];
 
 function railLeg(
@@ -498,11 +514,6 @@ function walkingLeg(from: StopPlace, to: StopPlace, startTime: string, endTime: 
   };
 }
 
-/** How long the walk to or from a station takes at about 80 m a minute; none when it is right there. */
-function walkMs(meters: number): number {
-  return meters > 100 ? Math.ceil(meters / 80) * 60_000 : 0;
-}
-
 function connectionToItinerary(
   conn: IrailConnection,
   fromStation: IrailStation,
@@ -547,18 +558,16 @@ function connectionToItinerary(
   const alightAt = itemAt(legs, legs.length - 1, "leg").endTime;
 
   // Add walking legs from the origin to the departure station and from the arrival station
-  const originMeters = walkMeters(origin.lat, origin.lng, fromStation.lat, fromStation.lng);
-  const destMeters = walkMeters(toStation.lat, toStation.lng, destination.lat, destination.lng);
-  const walkInMs = walkMs(originMeters);
-  const walkOutMs = walkMs(destMeters);
-  if (walkInMs > 0) {
-    const leaveAt = new Date(Date.parse(boardAt) - walkInMs).toISOString();
+  const access = stationWalk(origin, fromStation);
+  const egress = stationWalk(destination, toStation);
+  if (access.minutes > 0) {
+    const leaveAt = new Date(Date.parse(boardAt) - access.minutes * MINUTE_MS).toISOString();
     legs.unshift(
       walkingLeg({ name: "Start", ...origin }, itemAt(stops, 0, "stop"), leaveAt, boardAt),
     );
   }
-  if (walkOutMs > 0) {
-    const arriveAt = new Date(Date.parse(alightAt) + walkOutMs).toISOString();
+  if (egress.minutes > 0) {
+    const arriveAt = new Date(Date.parse(alightAt) + egress.minutes * MINUTE_MS).toISOString();
     legs.push(
       walkingLeg(
         itemAt(stops, stops.length - 1, "stop"),
@@ -576,13 +585,15 @@ function connectionToItinerary(
     startTime,
     endTime,
     transfers: vias.length,
-    walkDistance: Math.round((walkInMs && originMeters) + (walkOutMs && destMeters)),
+    walkDistance: Math.round(access.meters + egress.meters),
     legs,
   };
 }
 
 /**
- * Plan between the stations nearest to two points. Null means iRail cannot
+ * Plan between the stations nearest to two points, leaving at `when` or, with
+ * `arriveBy`, reaching the destination by then. iRail plans between stations, so
+ * the walks to and from them are taken off the time it is asked for. Null means iRail cannot
  * serve the trip (outside Belgium, no nearby station, no connection); upstream
  * failures and malformed answers throw.
  */
@@ -625,13 +636,16 @@ export async function planConnections(
   const toStation = nearestStation(toLat, toLng);
   if (!fromStation || !toStation) return null;
 
-  // The trip starts and ends at the two points, so the trains have to leave
-  // room for the walk to the first station or from the last one.
+  const origin = { lat: fromLat, lng: fromLng };
+  const destination = { lat: toLat, lng: toLng };
+  // iRail takes whole minutes, so round to the side that is still in time.
   const { date, time } = brusselsWallClock(
     new Date(
       arriveBy
-        ? when.getTime() - walkMs(walkMeters(toStation.lat, toStation.lng, toLat, toLng))
-        : when.getTime() + walkMs(walkMeters(fromLat, fromLng, fromStation.lat, fromStation.lng)),
+        ? Math.floor(when.getTime() / MINUTE_MS) * MINUTE_MS -
+            stationWalk(destination, toStation).minutes * MINUTE_MS
+        : Math.ceil(when.getTime() / MINUTE_MS) * MINUTE_MS +
+            stationWalk(origin, fromStation).minutes * MINUTE_MS,
     ),
   );
 
@@ -659,8 +673,6 @@ export async function planConnections(
   );
   const connections = parseProviderRecords(connectionSchema, connection, "iRail connections");
 
-  const origin = { lat: fromLat, lng: fromLng };
-  const destination = { lat: toLat, lng: toLng };
   const localNames = new Map(stations.map((s) => [s.englishName, s.name]));
   const all = connections.map((conn) =>
     connectionToItinerary(conn, fromStation, toStation, origin, destination, localNames),

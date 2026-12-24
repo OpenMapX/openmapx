@@ -16,7 +16,7 @@ import { formatArea, formatMeasurementDistance } from "@openmapx/core";
 import { area } from "@turf/area";
 import { lineString, polygon as turfPolygon } from "@turf/helpers";
 import { length } from "@turf/length";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useMemo } from "react";
 import { closedRing, type MeasurementMode, useMeasurementStore } from "./store";
 
@@ -49,6 +49,7 @@ export function MeasurementToolbar() {
 
 function MeasurementControls() {
   const t = useTranslations("measurement");
+  const locale = useLocale();
   const mode = useMeasurementStore((s) => s.mode);
   const points = useMeasurementStore((s) => s.points);
   const unitSystem = useMeasurementStore((s) => s.unitSystem);
@@ -64,18 +65,18 @@ function MeasurementControls() {
     if (mode === "line") {
       if (points.length < 2) return null;
       return {
-        value: formatMeasurementDistance(computeTotalDistance(points), unitSystem),
+        value: formatMeasurementDistance(computeTotalDistance(points), unitSystem, locale),
         detail: null,
       };
     }
     if (points.length < 3 || !isFinalized) return null;
     return {
-      value: formatArea(computePolygonArea(points), unitSystem),
+      value: formatArea(computePolygonArea(points), unitSystem, locale),
       detail: t("perimeterValue", {
-        distance: formatMeasurementDistance(computePerimeter(points), unitSystem),
+        distance: formatMeasurementDistance(computePerimeter(points), unitSystem, locale),
       }),
     };
-  }, [points, mode, unitSystem, isFinalized, t]);
+  }, [points, mode, unitSystem, isFinalized, t, locale]);
 
   const hint =
     mode === "polygon" && points.length >= 3

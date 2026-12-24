@@ -151,8 +151,21 @@ export class ExpoLocationDriver implements LocationDriver {
    * used rather than a second read: registering another source while the
    * session is live is exactly the duplicate producer the driver boundary exists
    * to prevent, and the running stream's fix is fresher anyway.
+   *
+   * Expo has no deadline of its own: without a signal, indoors for example, its
+   * read stays pending. A read that outlives the deadline is left to end alone.
    */
   async getCurrentFix(options: CurrentFixOptions): Promise<LocationFix | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), options.timeoutMs);
+    });
+    return Promise.race([this.readCurrentFix(options), deadline]).finally(() =>
+      clearTimeout(timer),
+    );
+  }
+
+  private async readCurrentFix(options: CurrentFixOptions): Promise<LocationFix | null> {
     try {
       const known = await Location.getLastKnownPositionAsync({ maxAge: options.maxAgeMs });
       if (known) return toFix(known);
@@ -167,8 +180,8 @@ export class ExpoLocationDriver implements LocationDriver {
       });
       return toFix(position);
     } catch {
-      // A refusal or a sensor that never answers is a null result, not a crash:
-      // the caller has a "we could not find you" state and no use for a stack.
+      // A refusal is a null result, not a crash: the caller has a "we could not
+      // find you" state and no use for a stack.
       return null;
     }
   }

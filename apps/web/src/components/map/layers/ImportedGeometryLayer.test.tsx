@@ -2,6 +2,7 @@ import { useImportedGeometryStore } from "@openmapx/core";
 import { act, render } from "@testing-library/react";
 import type { MapGeoJSONFeature } from "maplibre-gl";
 import { afterEach, expect, it, vi } from "vitest";
+import { layerRegistrations } from "@/integration-api/map/layerStack";
 import { useMapAttributionStore } from "@/integration-api/overlay/mapAttributionStore";
 import { parseGeoFile } from "@/lib/importGeoFile";
 import { createFakeMap } from "@/test";
@@ -53,11 +54,11 @@ it("does not republish or reframe an import on 100 style events and restores a r
 });
 
 afterEach(() => vi.useRealTimers());
-it("publishes imported coordinate receipts only while their geometry is painted", () => {
+it("credits imported coordinates and names only while they are painted", () => {
   vi.useFakeTimers();
   useMapAttributionStore.setState({ byLayer: {} });
   const receipt = { sourceId: "import", name: "Original imported geometry" };
-  const name = { sourceId: "name", name: "Unpainted name" };
+  const name = { sourceId: "name", name: "Supplied name" };
   const geojson = parseGeoFile(
     "saved.geojson",
     JSON.stringify({
@@ -80,9 +81,39 @@ it("publishes imported coordinate receipts only while their geometry is painted"
       .map((entry) => entry.fullHtml)
       .join(" ");
   expect(html()).toContain("Original imported geometry");
-  expect(html()).not.toContain("Unpainted name");
+  expect(html()).not.toContain("Supplied name");
+  fake.setRenderedFeatures(
+    "imported-geometry-label",
+    geojson.features.map((feature) => ({
+      ...feature,
+      layer: { id: "imported-geometry-label", type: "symbol", layout: { "text-field": "Place" } },
+    })) as MapGeoJSONFeature[],
+  );
+  act(() => {
+    fake.emit("render");
+    vi.advanceTimersByTime(250);
+  });
+  expect(html()).toContain("Supplied name");
   view.unmount();
   expect(html()).toBe("");
   expect(fake.state.sources.has("imported-geometry-source")).toBe(false);
+  useImportedGeometryStore.setState({ imported: null });
+});
+
+it("names imported points above the basemap's own icons and labels", () => {
+  const geojson = parseGeoFile(
+    "hike.gpx",
+    `<gpx xmlns="http://www.topografix.com/GPX/1/1"><wpt lat="50" lon="8"><name>Viewpoint</name></wpt></gpx>`,
+  );
+  if (!geojson) throw new Error("Import rejected");
+  useImportedGeometryStore.setState({ imported: { name: "hike.gpx", geojson } });
+  const view = render(<ImportedGeometryLayer />);
+  expect(geojson.features[0]?.properties?.name).toBe("Viewpoint");
+  expect(fake.map.getLayer("imported-geometry-label")).toMatchObject({
+    layout: { "text-field": ["get", "name"] },
+  });
+  for (const id of ["imported-geometry-point", "imported-geometry-label"])
+    expect(layerRegistrations().find((layer) => layer.id === id)?.slot).toBe("route-markers");
+  view.unmount();
   useImportedGeometryStore.setState({ imported: null });
 });

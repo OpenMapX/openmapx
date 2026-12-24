@@ -2,6 +2,7 @@
 
 import DialogContent from "@mui/material/DialogContent";
 import type { Route } from "@openmapx/core";
+import { useTranslations } from "next-intl";
 import { DetailsView } from "@/components/panels/directions/DetailsView";
 import Dialog from "@/components/ui/Dialog";
 import {
@@ -25,6 +26,7 @@ export function NavDirectionsDialog({
   route: Route;
   units: "metric" | "imperial";
 }) {
+  const t = useTranslations("navigation");
   const fullScreen = useFullScreenOnMobile();
   return (
     <Dialog
@@ -33,7 +35,9 @@ export function NavDirectionsDialog({
       fullWidth
       maxWidth="sm"
       fullScreen={fullScreen}
-      slotProps={{ paper: { sx: mobileFullScreenDialogPaperSx } }}
+      slotProps={{
+        paper: { "aria-label": t("menu.directions"), sx: mobileFullScreenDialogPaperSx },
+      }}
     >
       <DialogContent sx={{ p: 0 }}>
         <DetailsView

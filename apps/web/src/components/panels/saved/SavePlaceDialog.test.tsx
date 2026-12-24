@@ -177,6 +177,24 @@ function setup(initial = false, savedPlace = place) {
     finishDelete: () => finishDelete(),
   };
 }
+it("leaves the new list's name with Escape and keeps the dialog open", async () => {
+  const { client, view } = setup();
+  const onClose = vi.fn();
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <SavePlaceDialog open onClose={onClose} place={place} />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "saved.createNewList" }));
+  const name = screen.getByPlaceholderText("saved.enterListName");
+  await userEvent.type(name, "Trip{Escape}");
+  expect(name).not.toBeInTheDocument();
+  expect(onClose).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "saved.createNewList" })).toHaveFocus(),
+  );
+});
+
 describe("saved-place membership intent", () => {
   it.each([true, false])(
     "removes only a unique primary when multiple rows match (exact %s)",
@@ -204,6 +222,12 @@ describe("saved-place membership intent", () => {
       }
     },
   );
+  it("limits a new list's name to what the server accepts", async () => {
+    setup();
+    await userEvent.click(await screen.findByRole("button", { name: "saved.createNewList" }));
+    expect(screen.getByPlaceholderText("saved.enterListName")).toHaveAttribute("maxlength", "200");
+  });
+
   it("invalidates only pending membership when saving a mirrored list fails", async () => {
     session.pending = true;
     const { client, lists } = setup();

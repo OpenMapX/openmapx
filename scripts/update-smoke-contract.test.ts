@@ -218,7 +218,7 @@ describe("update smoke script", () => {
 
   it("raises the PostgreSQL guard with a derived image that never runs as the service", () => {
     const body = caseBody(script, "postgres_major");
-    expect(body).toContain("ENV PG_MAJOR=19");
+    expect(body).toContain("ENV PG_MAJOR=20");
     const wait = body.slice(body.indexOf('until attention_has "engine-data-format:postgis"'));
     expect(wait).toContain("publish_at=$((SECONDS + 60))");
     expect(wait).toContain("launcher_cli services recover-due");

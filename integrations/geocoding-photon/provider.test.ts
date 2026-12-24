@@ -363,6 +363,32 @@ describe("Photon geocoding provider", () => {
     expect(String(mockFetch.mock.calls[0]?.[0])).toContain("/reverse");
   });
 
+  it("names a spot once when it is called like its street", async () => {
+    mockFetch.mockResolvedValueOnce(
+      mockOk({
+        features: [
+          {
+            geometry: { coordinates: [13.41, 52.52] },
+            properties: {
+              osm_id: 8,
+              osm_type: "N",
+              osm_key: "railway",
+              osm_value: "subway_entrance",
+              name: "Alexanderplatz",
+              street: "Alexanderplatz",
+              city: "Berlin",
+              country: "Germany",
+            },
+          },
+        ],
+      }),
+    );
+
+    expect(await photonService.reverseGeocode(52.52, 13.41)).toMatchObject({
+      address: "Alexanderplatz, Berlin, Germany",
+    });
+  });
+
   it("returns null reverse-geocode when there are no features", async () => {
     mockFetch.mockResolvedValueOnce(mockOk({ features: [] }));
     expect(await photonService.reverseGeocode(0, 0)).toBeNull();

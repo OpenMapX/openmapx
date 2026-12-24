@@ -35,7 +35,7 @@ Read values from `ctx.config` and the provided secret facilities. Never send cre
 
 ### Health checks
 
-A required service dependency needs a `healthCheck`. A health check may be a single object or an array. Any failing check makes the integration down. Otherwise, a single success makes it up. If no check can run, it is unconfigured. Use `http`, `tcp`, `ping` or `custom` as supported by the host. A URL template can use `${configKey}`, `${service:<id>}` or `${endpoint:<id>}`. Missing required settings or services can leave a check unconfigured. Avoid spending a supplier's quota on an expensive probe. See [integration health](../administration/integrations-administration.md#integration-health).
+A required service dependency needs a `healthCheck`. A health check may be a single object or an array. Any failing check makes the integration down. Otherwise, a single success makes it up. If no check can run, it is unconfigured. Use `http`, `tcp`, `ping` or `custom` as supported by the host. A URL template can use `${configKey}`, `${service:<id>}` or `${endpoint:<id>}`. Missing required settings or services can leave a check unconfigured. The host runs only checks that stay within the deployment. It skips a check registered with `ctx.registerHealthCheck` when the integration declares a hosted data source or, for an installed integration, has a remote binding. An integration with skipped checks stays available to clients when another check fails, and unconfigured checks do not make it unconfigured. Avoid spending a supplier's quota on an expensive probe. See [integration health](../administration/integrations-administration.md#integration-health).
 
 ## Capability requirement resolution
 
@@ -52,7 +52,7 @@ Call `ctx.resolvePlatformEndpoint(id)` for a backend that may be local, operator
 
 The built-in `geocoding-photon` provider uses `resolvePhotonEndpoints` for [Photon and Tachyon](../guides/geocoders.md#choosing-between-photon-and-tachyon). The health probe checks the first endpoint. Only the provider retries the lookup on an error or empty result. Include the resolved order in the cache identity and credit the engine that supplied the result.
 
-For Overpass, disclose both public hosts if your feature can use them. Respect **Allow public Overpass API** even for manually configured URLs. Add new callers to `scripts/overpass-disclosure.test.ts`. See [OSM query engines](../guides/osm-data-queries.md) for provider order and failure handling.
+If your feature queries Overpass, add it to `scripts/overpass-disclosure.test.ts`. Unless it uses only local engines, declare both Overpass sources in its manifest. Public servers stay disabled, even for manually configured URLs. See [OSM query engines](../guides/osm-data-queries.md) for provider order and failure handling.
 
 ## Data sources
 

@@ -19,5 +19,12 @@ export function useCapabilities() {
       if (!serviceId || !query.data) return true;
       return query.data.services[serviceId]?.available ?? false;
     },
+    /** Whether anything can supply this kind of answer now; true until the server says no. */
+    offers: (kind: string) => {
+      const services = Object.values(query.data?.services ?? {});
+      // An older server names no kinds at all.
+      if (!services.some((service) => service.provides)) return true;
+      return services.some((service) => service.available && service.provides?.includes(kind));
+    },
   };
 }

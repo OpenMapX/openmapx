@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { deriveExtrema, fetchObservations, reformatIocTime } from "../index.js";
+import { deriveExtrema, dropSpikes, fetchObservations, reformatIocTime } from "../index.js";
 
 // The IOC Sea Level Monitoring API returns raw gauge observations (metres) with
 // UTC timestamps that carry no zone marker. These tests pin the timestamp
@@ -129,9 +129,43 @@ describe("fetchObservations", () => {
     expect(obs.map((p) => p.sensor)).toEqual(["ra2"]);
   });
 
-  it("returns an empty array when the upstream call fails", async () => {
+  it("rejects when the upstream call fails", async () => {
     mockFetch.mockResolvedValueOnce({ ok: false, status: 500 } as Response);
-    expect(await fetchObservations("acld")).toEqual([]);
+    await expect(fetchObservations("acld")).rejects.toThrow("500");
+  });
+
+  it("reads the error entry IOC answers for an unknown code as no observations", async () => {
+    mockFetch.mockResolvedValueOnce(mockOk([{ error: "Incorrect code" }]));
+    expect(await fetchObservations("nosuch")).toEqual([]);
+  });
+});
+
+describe("dropSpikes", () => {
+  /** 24 hours of a semidiurnal tide with a range of 3.5 m, starting some hours into it. */
+  const tide = (stepMinutes: number, { start = 0, range = 3.5 } = {}) =>
+    Array.from({ length: (24 * 60) / stepMinutes + 1 }, (_, i) => ({
+      time: new Date(Date.UTC(2026, 4, 17, 0, i * stepMinutes)).toISOString(),
+      value: (range / 2) * Math.sin((2 * Math.PI * (start + (i * stepMinutes) / 60)) / 12.42),
+    }));
+  const PHASES = Array.from({ length: 25 }, (_, i) => i / 2);
+
+  it.each([1, 15, 30, 60])(
+    "keeps the whole tide of a gauge that reports every %i minutes",
+    (step) => {
+      for (const start of PHASES) {
+        for (const range of [1, 3.5, 6]) {
+          const readings = tide(step, { start, range });
+          expect(dropSpikes(readings)).toEqual(readings);
+        }
+      }
+    },
+  );
+
+  it.each([1, 15, 60])("drops a sentinel from readings every %i minutes", (step) => {
+    const readings = tide(step);
+    const crest = Math.round((3 * 60) / step);
+    const broken = readings.map((p, i) => (i === crest ? { ...p, value: -1 } : p));
+    expect(dropSpikes(broken)).toEqual(readings.filter((_, i) => i !== crest));
   });
 });
 

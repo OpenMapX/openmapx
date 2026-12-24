@@ -11,7 +11,7 @@ import {
   type NavigationSessionSnapshot,
   useNavigationStore,
 } from "@openmapx/core";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import Dialog from "@/components/ui/Dialog";
 import type { OfflineRouteCoverage } from "@/lib/navigation/offlineRouteCoverage";
 
@@ -24,6 +24,7 @@ interface Props {
 
 export function NavigationSessionResumeDialog({ snapshot, coverage, onResume, onDiscard }: Props) {
   const t = useTranslations("navigation");
+  const locale = useLocale();
   // Offline map coverage and offline rerouting only matter without a connection.
   const offline = useNavigationStore((s) => s.connectivity === "offline");
   const coverageText = !offline
@@ -53,7 +54,7 @@ export function NavigationSessionResumeDialog({ snapshot, coverage, onResume, on
                 t(offline ? "offlineRouteContinuation" : "resumeRouteContinuation")}
             </Typography>
             <Typography variant="body2" sx={{ color: "text.secondary", mb: 2 }}>
-              {formatMeasurementDistance(snapshot.route.distance, "metric")}
+              {formatMeasurementDistance(snapshot.route.distance, "metric", locale)}
               {coverageText && ` · ${coverageText}`}
             </Typography>
             {offline && <Alert severity="info">{t("offlineResumeBody")}</Alert>}

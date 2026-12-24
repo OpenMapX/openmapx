@@ -59,6 +59,7 @@ it.each(["queuing", "blocked"] as const)("serializes %s flow and receipts", asyn
     getFlow: async () => segments,
   };
   setup({
+    registerHealthCheck: () => {},
     registerRoute: (
       method: string,
       path: string,

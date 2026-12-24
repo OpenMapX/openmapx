@@ -102,9 +102,7 @@ export function FasterRouteBanner() {
           {t("fasterRouteTitle")} · {t("fasterRouteSaving", { saving: savedText })}
         </Typography>
         <Typography variant="caption" sx={{ color: "text.secondary" }}>
-          {proposal.route.summary
-            ? `${t("fasterRouteVia", { road: proposal.route.summary })} · `
-            : ""}
+          {proposal.route.summary ? `${proposal.route.summary} · ` : ""}
           {autoSwitch ? t("fasterRouteCountdown", { seconds: remaining }) : t("fasterRouteManual")}
         </Typography>
       </Box>

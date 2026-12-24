@@ -74,7 +74,11 @@ function firstSentence(extract: string): string {
   return sentence.length > 160 ? `${sentence.slice(0, 157).trimEnd()}…` : sentence;
 }
 
-async function enrich(raw: RawNeighborhood, lang?: string): Promise<NeighborhoodCard> {
+async function enrich(
+  raw: RawNeighborhood,
+  lang: string | undefined,
+  onIncomplete: () => void,
+): Promise<NeighborhoodCard> {
   const card: NeighborhoodCard = {
     id: raw.id,
     name: raw.name,
@@ -93,7 +97,12 @@ async function enrich(raw: RawNeighborhood, lang?: string): Promise<Neighborhood
     coordinates: [raw.lng, raw.lat],
     name: raw.name,
   } as Place;
-  const knowledge = await getPlaceKnowledge(place, lang).catch((): KnowledgeResult => ({}));
+  const knowledge = await getPlaceKnowledge(place, lang, { onError: onIncomplete }).catch(
+    (): KnowledgeResult => {
+      onIncomplete();
+      return {};
+    },
+  );
 
   const extract = knowledge.wikipediaExtract ?? knowledge.description;
   const fields = { ...card.fieldContributors };
@@ -134,6 +143,8 @@ export async function fetchNeighborhoods(
   north: number,
   east: number,
   lang?: string,
+  /** Told when a card lacks its description or photo because a lookup failed. */
+  onIncomplete: () => void = () => {},
 ): Promise<{ neighborhoods: NeighborhoodCard[] }> {
   const data = await overpassQuery(buildNeighborhoodsQuery(south, west, north, east), {
     area: [west, south, east, north],
@@ -146,6 +157,6 @@ export async function fetchNeighborhoods(
   });
 
   const top = raw.slice(0, MAX_NEIGHBORHOODS);
-  const neighborhoods = await Promise.all(top.map((n) => enrich(n, lang)));
+  const neighborhoods = await Promise.all(top.map((n) => enrich(n, lang, onIncomplete)));
   return { neighborhoods };
 }

@@ -30,6 +30,7 @@ import {
   useNlpSearchStore,
   useOpeningHoursStore,
 } from "@openmapx/core";
+import { capitalizeWords } from "@openmapx/mobility-core/capitalize-words";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import Popover from "@/components/ui/Popover";
@@ -297,7 +298,7 @@ export function CategoryFilterBar() {
         facet.id === "brand"
           ? (brandOpts.find((option) => option.qid === value)?.name ?? value)
           : facet.id === "cuisine"
-            ? value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+            ? capitalizeWords(value.replace(/_/g, " "))
             : t(facet.id);
       const chipText = facet.type === "multi" ? `${t(facet.id)}: ${name}` : name;
       const remove = () => {

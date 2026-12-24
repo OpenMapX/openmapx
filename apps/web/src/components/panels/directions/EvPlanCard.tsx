@@ -9,7 +9,7 @@ import Divider from "@mui/material/Divider";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type { EvChargeStop, EvDirectionsResult } from "@openmapx/core";
-import { formatDuration, useDataSources } from "@openmapx/core";
+import { formatDecimal, formatDuration, useDataSources } from "@openmapx/core";
 import { formatMoney } from "@openmapx/integration-framework/strings";
 import {
   contributorsForRecordFields,
@@ -93,14 +93,14 @@ export function EvPlanCard({
             {t("totalEnergy")}
           </Typography>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
-            {`${result.totals.energyKwh.toFixed(1)} kWh`}
+            {`${formatDecimal(result.totals.energyKwh, 1, locale)} kWh`}
           </Typography>
         </Box>
         {estimatedCost && costFmt && (
           <Tooltip
             title={t("tripCostBreakdown", {
-              homeKwh: estimatedCost.homeKwh.toFixed(1),
-              publicKwh: estimatedCost.publicKwh.toFixed(1),
+              homeKwh: formatDecimal(estimatedCost.homeKwh, 1, locale),
+              publicKwh: formatDecimal(estimatedCost.publicKwh, 1, locale),
             })}
             arrow
           >
@@ -299,7 +299,7 @@ function EvPlanStopRow({
             )}
           </Box>
           <Typography variant="body2" sx={{ fontWeight: 600, color: BRAND, flexShrink: 0 }}>
-            {`${stop.powerKw} kW`}
+            {`${new Intl.NumberFormat(locale).format(stop.powerKw)} kW`}
           </Typography>
         </Box>
         {stop.operator && (

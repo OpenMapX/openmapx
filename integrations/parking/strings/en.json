@@ -43,7 +43,8 @@
     "almostFull": "Almost full",
     "spacesAvailable": "Spaces available",
     "available": "Available",
-    "restricted": "Restricted"
+    "restricted": "Restricted",
+    "metres": "{value, number, ::.00} m"
   },
   "summary": {
     "closed": "Closed",

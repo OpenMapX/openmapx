@@ -8,9 +8,12 @@ import FormControlLabel from "@mui/material/FormControlLabel";
 import Paper from "@mui/material/Paper";
 import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
+import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import { useInterval } from "@/hooks/useTimers";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
+import { clientLog } from "@/lib/clientLog";
 
 interface ServiceStatus {
   id: string;
@@ -27,6 +30,8 @@ interface ServiceStatus {
 
 interface StatusResponse {
   timestamp: string;
+  /** The API could not check again and answered with its last result. */
+  stale?: boolean;
   services: ServiceStatus[];
 }
 
@@ -60,28 +65,25 @@ const STATUS_COLORS: Record<string, string> = {
   unconfigured: "text.disabled",
 };
 
-const STATUS_LABELS: Record<string, string> = {
-  up: "Operational",
-  down: "Down",
-  unconfigured: "Not configured",
-};
-
 export default function StatusDashboard() {
+  const t = useTranslations("systemStatus");
+  const dates = useDateTimeFormat();
   const { apiUrl } = useEnv();
   const [data, setData] = useState<StatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(false);
 
   const fetchStatus = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    setFailed(false);
     try {
       const res = await fetch(`${apiUrl}/api/status`, { credentials: "include" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setData(await res.json());
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      clientLog.warn("Status request failed", err);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -120,14 +122,16 @@ export default function StatusDashboard() {
       <Box
         sx={{
           display: "flex",
+          flexWrap: "wrap",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 2,
+          columnGap: 2,
+          rowGap: 0.5,
           mb: 1,
         }}
       >
         <Typography component="h1" sx={{ fontSize: 24, lineHeight: "32px", fontWeight: 700 }}>
-          System Status
+          {t("title")}
         </Typography>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
           <FormControlLabel
@@ -138,7 +142,7 @@ export default function StatusDashboard() {
                 onChange={(e) => setAutoRefresh(e.target.checked)}
               />
             }
-            label="Auto-refresh"
+            label={t("autoRefresh")}
             sx={{
               mr: 0,
               color: "text.secondary",
@@ -146,7 +150,7 @@ export default function StatusDashboard() {
             }}
           />
           <Button variant="outlined" size="small" onClick={fetchStatus} disabled={loading}>
-            {loading ? "Checking…" : "Refresh"}
+            {t(loading ? "checking" : "refresh")}
           </Button>
         </Box>
       </Box>
@@ -163,27 +167,27 @@ export default function StatusDashboard() {
           }}
         >
           <Box component="span" sx={{ color: "success.main", fontWeight: 500 }}>
-            {upCount} operational
+            {t("upCount", { count: upCount })}
           </Box>
           {downCount > 0 && (
             <Box component="span" sx={{ color: "error.main", fontWeight: 500 }}>
-              {downCount} down
+              {t("downCount", { count: downCount })}
             </Box>
           )}
           {unconfiguredCount > 0 && (
             <Box component="span" sx={{ color: "text.disabled" }}>
-              {unconfiguredCount} not configured
+              {t("unconfiguredCount", { count: unconfiguredCount })}
             </Box>
           )}
           <Box component="span" sx={{ color: "text.disabled", ml: "auto" }}>
-            {new Date(data.timestamp).toLocaleString()}
+            {dates.dateTime(data.timestamp)}
           </Box>
         </Box>
       )}
 
-      {error && !data && (
+      {(failed || data?.stale) && (
         <Alert severity="error" sx={{ mb: 3 }}>
-          Failed to load status: {error}
+          {t(data ? "refreshFailed" : "loadFailed")}
         </Alert>
       )}
 
@@ -220,7 +224,7 @@ export default function StatusDashboard() {
                 letterSpacing: "0.05em",
               }}
             >
-              {category}
+              {t.has(`category.${category}`) ? t(`category.${category}`) : category}
             </Typography>
             <Paper
               variant="outlined"
@@ -252,14 +256,14 @@ export default function StatusDashboard() {
                           {s.name}
                         </Typography>
                         <Typography component="span" sx={{ fontSize: 12, fontWeight: 500, color }}>
-                          {STATUS_LABELS[s.status] ?? s.status}
+                          {t(`status.${s.status}`)}
                         </Typography>
                         {s.responseTime != null && (
                           <Typography
                             component="span"
                             sx={{ fontSize: 12, color: "text.disabled" }}
                           >
-                            {s.responseTime}ms
+                            {t("responseTime", { ms: s.responseTime })}
                           </Typography>
                         )}
                       </Box>
@@ -290,10 +294,6 @@ export default function StatusDashboard() {
           </Box>
         );
       })}
-
-      <Typography sx={{ mt: 4, pb: 2, textAlign: "center", fontSize: 12, color: "text.disabled" }}>
-        OpenMapX Status Dashboard
-      </Typography>
     </Box>
   );
 }

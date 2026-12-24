@@ -1,11 +1,13 @@
 /** A release owns its database fence across attempts. The shorter host lease
  * belongs to a single launcher, and can be released while an update stays open. */
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type { StoredLeaseRecord } from "@openmapx/core/build-artifacts";
 import { executionRefSchema, type ReleaseOutcome } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { stackContainers } from "../release-helper/plan";
 import { helperDocker } from "../release-helper/render";
+import { cliAcquisitionOptions } from "./execution-deadline";
 import { stagedApplies, stagedFenceIdentity } from "./host-apply-staging";
 import { type HostReleaseFence, hostReleaseFence } from "./host-release-fence";
 
@@ -124,9 +126,29 @@ async function databaseFor(rootDir: string | undefined) {
   return hostReleaseFence;
 }
 
+/** Routine data jobs, such as live traffic every two minutes, end within seconds. */
+const BUSY_WAIT_MS = 60_000;
+const BUSY_POLL_MS = 2_000;
+
 export const releaseDataAdmission: HostReleaseFence = {
-  async prepare(input) {
-    await (await databaseFor(input.rootDir)).prepare(input);
+  /** A refused request changed nothing, so it is repeated while a job ends. */
+  async prepare(input, cancel) {
+    const until = Math.min(Date.now() + BUSY_WAIT_MS, input.owner.deadlineAt);
+    const signal = AbortSignal.any(
+      [cancel, cliAcquisitionOptions().signal].filter((source) => source !== undefined),
+    );
+    let refusal: unknown;
+    do {
+      try {
+        return await (await databaseFor(input.rootDir)).prepare(input);
+      } catch (error) {
+        if ((error as { statusCode?: unknown }).statusCode !== 409) throw error;
+        if (!refusal) console.log("Waiting for running data jobs to finish");
+        refusal = error;
+      }
+      await delay(BUSY_POLL_MS, undefined, { signal }).catch(() => signal.throwIfAborted());
+    } while (Date.now() < until);
+    throw refusal;
   },
   async verify(input) {
     await (await databaseFor(input.rootDir)).verify(input);

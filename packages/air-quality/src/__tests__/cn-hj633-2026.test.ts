@@ -20,6 +20,14 @@ describe("China HJ 633-2026", () => {
     expect(calculateHjSubIndex("co", 2.09, "daily")).toBe(50);
   });
 
+  it("rounds up only what is above a whole index, not the error of the arithmetic", () => {
+    // 50 + 50 / 2 * (2.2 - 2) = 55 exactly.
+    expect(calculateHjSubIndex("co", 2.2, "daily")).toBe(55);
+    expect(calculateHjSubIndex("co", 65.4, "realtime")).toBe(218);
+    expect(calculateHjSubIndex("co", 65.5, "realtime")).toBe(219);
+    expect(calculateHjSubIndex("co", 136.8, "realtime")).toBe(456);
+  });
+
   it("applies the normative SO2 and O3 caps", () => {
     expect(calculateHjSubIndex("so2", 801, "realtime")).toBe(200);
     expect(calculateHjSubIndex("o3", 801, "daily")).toBe(300);
