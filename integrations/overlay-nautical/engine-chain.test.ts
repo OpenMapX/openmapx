@@ -7,7 +7,7 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 
 vi.mock("@openmapx/noaa-coops-data", () => ({
-  loadStations: async () => [{ id: "far", lat: 0, lng: 0 }],
+  loadStations: async () => ({ stations: [{ id: "far", lat: 0, lng: 0 }], unavailable: [] }),
   findNearestStation: () => null,
 }));
 

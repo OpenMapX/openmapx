@@ -2,8 +2,9 @@ import { getBrandByQid, suggestBrands } from "@openmapx/brands";
 import { brandToFilter, validateOverpassFilter } from "@openmapx/core";
 import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { nth } from "@openmapx/integration-framework/testing";
+import { installPhotoProjection } from "@openmapx/integration-photos/media";
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { setup } from "../index";
 import manifest from "../manifest.json";
 
@@ -247,6 +248,29 @@ describe("GET /brand/:qid/logo-attribution per-file receipt", () => {
       expect.stringContaining("commons.wikimedia.org/w/api.php"),
       expect.objectContaining({ timeoutMs: 4000 }),
     );
+
+    // The image proxy refuses a logo without the host's reference to it.
+    let permitted = true;
+    installPhotoProjection((photo, owner) =>
+      permitted ? { ...photo, url: `${photo.url}#${owner}` } : null,
+    );
+    onTestFinished(() => installPhotoProjection((photo) => photo));
+    const logo = async () => {
+      const answer = makeReply();
+      await ctx.routes.get("/brand/:qid/logo-attribution")?.(
+        { query: {}, params: { qid: entry.qid } },
+        answer,
+      );
+      return answer;
+    };
+    const signed = await logo();
+    expect(signed.payload).toMatchObject({
+      logoFile: entry.logoFile,
+      url: expect.stringMatching(/#poi-search$/),
+    });
+    expect(signed.headers["Cache-Control"]).toBe("private, no-store");
+    permitted = false;
+    expect((await logo()).statusCode).toBe(503);
   });
   it("does not cache or advertise an incomplete file as a successful logo", async () => {
     const entry = getBrandByQid(nth(suggestBrands("starbucks", "us", 1), 0).qid);

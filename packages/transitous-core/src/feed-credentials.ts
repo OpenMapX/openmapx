@@ -1,8 +1,7 @@
 /** Pure credential data validation. These values confer no authority; callers
  * must separately check catalog membership, ownership, proofs and revisions. */
 export type FeedCredentialChange =
-  | { key: string; action: "set"; value: string }
-  | { key: string; action: "delete" };
+  { key: string; action: "set"; value: string } | { key: string; action: "delete" };
 export type ValidatedFeedCredentialMap = {
   values: Readonly<Record<string, string>>;
   canonicalJson: string;

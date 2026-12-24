@@ -6,7 +6,6 @@ import {
   cleanupFilteredOsmPbf,
   deduplicateOsmPoiRecords,
   featureToOsmPoiRecord,
-  OSMIUM_EXPORT_STREAM_OPTIONS,
   representativePoint,
 } from "../../src/jobs/overture/extract-osm-pois.js";
 
@@ -44,10 +43,6 @@ describe("OSM POI batch deduplication", () => {
 });
 
 describe("OSM POI export streaming", () => {
-  it("disables Execa buffering for country-scale GeoJSON output", () => {
-    expect(OSMIUM_EXPORT_STREAM_OPTIONS).toMatchObject({ stdout: "pipe", buffer: false });
-  });
-
   it("removes the country-scale filtered PBF after export", () => {
     const dir = mkdtempSync(join(tmpdir(), "openmapx-filtered-pbf-"));
     const path = join(dir, "region-pois.osm.pbf");

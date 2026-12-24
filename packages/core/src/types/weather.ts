@@ -77,12 +77,7 @@ export interface RadarMeta {
 }
 
 export type WeatherSubLayer =
-  | "radar"
-  | "temperature"
-  | "clouds"
-  | "wind"
-  | "pressure"
-  | "precipitation";
+  "radar" | "temperature" | "clouds" | "wind" | "pressure" | "precipitation";
 
 export type TemperatureUnit = "celsius" | "fahrenheit";
 export type WindSpeedUnit = "kmh" | "mph" | "ms" | "knots";

@@ -10,7 +10,6 @@ export const DAWARICH_REDIS_SERVICE_ID = "dawarich-redis";
 /** Where the Dawarich containers reach their database and Redis: each one's project-unique name. */
 export const DAWARICH_DATABASE_HOST = `openmapx-${DAWARICH_POSTGIS_SERVICE_ID}`;
 export const DAWARICH_REDIS_URL = `redis://openmapx-${DAWARICH_REDIS_SERVICE_ID}:6379`;
-const DAWARICH_VERSION = "1.19.0";
 
 const CALLBACK_PATH = "/users/auth/openid_connect/callback";
 const OIDC_SCOPES = "openid profile email";
@@ -99,7 +98,6 @@ export function managedOAuthClientMatchesExpected(
     client.reference_id === MANAGED_REFERENCE_ID &&
     client.client_name === "OpenMapX Managed Dawarich" &&
     client.client_uri === publicOrigin &&
-    client.software_version === DAWARICH_VERSION &&
     client.token_endpoint_auth_method === "client_secret_basic" &&
     client.application_type === "web" &&
     client.scope === OIDC_SCOPES &&

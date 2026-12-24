@@ -25,6 +25,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { ShareLinkCreated } from "@/components/share/ShareLinkCreated";
 import Dialog from "@/components/ui/Dialog";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 
 const EXPIRY_OPTIONS = [
   { value: 0, key: "expiryNever" },
@@ -43,6 +44,7 @@ interface Props {
 export function ShareListDialog({ open, listId, listName, onClose }: Props) {
   const t = useTranslations("share");
   const tCommon = useTranslations("common");
+  const dates = useDateTimeFormat();
   const [mode, setMode] = useState<"live" | "snapshot">("live");
   const [expiresInDays, setExpiresInDays] = useState(0);
   const [mintedToken, setMintedToken] = useState<string | null>(null);
@@ -159,7 +161,7 @@ export function ShareListDialog({ open, listId, listName, onClose }: Props) {
                     {expired && ` · ${t("expiredBadge")}`}
                   </Typography>
                   <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                    {new Date(shareRow.createdAt).toLocaleDateString()}
+                    {dates.date(shareRow.createdAt)}
                   </Typography>
                 </Box>
                 <IconButton

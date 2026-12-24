@@ -38,8 +38,8 @@ Changes to credentials, provider order, configuration and the enabled switch tak
 
 If a change fails, check [Activity](./monitoring.md) before trying again.
 
-- **Not applied** means nothing was saved. Correct the settings and save again.
-- **Saved but not active** means the previous settings are still in use. Fix the reload problem and choose **Reload**. This job can affect other integrations.
+- If nothing was saved, correct the settings and save again.
+- If the change was saved but the reload failed, the previous settings are still in use. Fix the problem and choose **Reload**. This job can affect other integrations.
 - If the configuration changed while you were editing or retrying, refresh the page and check the current values before making another change.
 
 ### Provider order
@@ -105,7 +105,8 @@ Local language processing is enabled by default. Approve `search-nlp-cloud` sepa
 | Symptom                | Check                                                                                                                                                                     |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Failed to load**     | Open the detail page for the failed step. Correct the problem and choose **Reload** or disable the integration.                                                           |
-| **Unconfigured**       | Check required settings, credentials and selected services. Some integrations declare no probe.                                                                           |
+| **Unconfigured**       | Check required settings, credentials and selected services.                                                                                                               |
+| **No health check**    | OpenMapX probes only what runs in your deployment. For a hosted supplier, try a real request and check [provider health](./monitoring.md#transit-provider-health).        |
 | **Down**               | Inspect the latest probe error, endpoint, DNS and timeouts. External probes to private addresses can be refused.                                                          |
 | **Up**, but no results | Check provider order, policy, account quota, geographic coverage and data age. One working subcheck can be enough for a positive result when the others are unconfigured. |
 

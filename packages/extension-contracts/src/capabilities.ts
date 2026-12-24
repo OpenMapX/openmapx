@@ -65,6 +65,13 @@ export const WELL_KNOWN_DATA_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Data types one built-in service writes for another and no community service
+ * may consume, whatever its installation approves: they hold the credentials
+ * of upstream providers.
+ */
+export const PLATFORM_ONLY_DATA_TYPES: ReadonlySet<string> = new Set(["motis-feed-proxy-config"]);
+
+/**
  * Vendor-namespaced shape (e.g. `acme/routing-engine`). Two slug-like segments
  * separated by exactly one slash. Same syntax for capabilities and data types.
  */

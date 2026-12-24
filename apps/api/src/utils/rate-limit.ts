@@ -420,7 +420,9 @@ export const tilePublicApiLimit = new RateLimiter({
  * Strict limiter for auth flows (sign-in, sign-up, OTP, password reset,
  * email-verification dispatch). Prevents credential stuffing and email
  * amplification. Uses the default composite (`req.ip` + socket peer) key;
- * better-auth applies its own per-account limits in addition to this.
+ * better-auth adds its own limits per client address and path. Neither counts
+ * attempts against one account across clients, so a secret these routes accept
+ * has to withstand guessing by itself (see `emailCodeOptions`).
  */
 export const authLimit = new RateLimiter({
   max: envInt("RATE_LIMIT_AUTH_MAX", 10),

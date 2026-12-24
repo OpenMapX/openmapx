@@ -2,7 +2,7 @@ import { assert, describe, expect, it } from "vitest";
 import { buildSchematicGroup, SCHEMATIC_SOURCE_ID } from "./map-layer-group";
 
 describe("buildSchematicGroup", () => {
-  const group = buildSchematicGroup("https://api.example.org", "tram", "octi");
+  const group = buildSchematicGroup("https://api.example.org", "tram", "octi", false);
 
   it("points the vector source at the API proxy without a .mvt suffix", () => {
     const source = group.sources[SCHEMATIC_SOURCE_ID];
@@ -24,7 +24,7 @@ describe("buildSchematicGroup", () => {
   });
 
   it("rebuilds tile URLs when the variant changes", () => {
-    const other = buildSchematicGroup("https://api.example.org", "rail", "geo");
+    const other = buildSchematicGroup("https://api.example.org", "rail", "geo", false);
     expect(other.sources[SCHEMATIC_SOURCE_ID]).toMatchObject({
       tiles: [expect.stringContaining("/tiles/rail/geo/")],
     });

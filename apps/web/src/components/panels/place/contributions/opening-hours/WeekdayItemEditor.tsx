@@ -16,6 +16,7 @@ import {
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { NumberField } from "@/components/ui/NumberField";
 import { formatNthEntries, parseNthEntriesInput, WEEKDAY_LABEL_KEY } from "./helpers";
 
 interface WeekdayItemEditorProps {
@@ -74,24 +75,15 @@ export function WeekdayItemEditor({ item, disabled, onChange, onRemove }: Weekda
             </FormControl>
 
             {item.holiday === "PH" && (
-              <TextField
-                size="small"
-                type="number"
+              <NumberField
                 label={t("ohDayOffset")}
-                value={item.dayOffset ?? ""}
+                value={item.dayOffset}
+                accepts={Number.isInteger}
                 disabled={disabled}
                 sx={{ maxWidth: 135 }}
-                onChange={(e) => {
-                  const raw = e.target.value.trim();
+                onChange={(dayOffset) => {
                   const { dayOffset: _dropped, ...rest } = item;
-                  if (!raw || raw === "0") {
-                    onChange(rest);
-                    return;
-                  }
-                  const val = Number.parseInt(raw, 10);
-                  if (Number.isFinite(val)) {
-                    onChange({ ...rest, dayOffset: val });
-                  }
+                  onChange(dayOffset ? { ...rest, dayOffset } : rest);
                 }}
               />
             )}
@@ -154,24 +146,15 @@ export function WeekdayItemEditor({ item, disabled, onChange, onRemove }: Weekda
                   onBlur={() => setNthText(null)}
                 />
 
-                <TextField
-                  size="small"
-                  type="number"
+                <NumberField
                   label={t("ohDayOffset")}
-                  value={item.dayOffset ?? ""}
+                  value={item.dayOffset}
+                  accepts={Number.isInteger}
                   disabled={disabled}
                   sx={{ maxWidth: 135 }}
-                  onChange={(e) => {
-                    const raw = e.target.value.trim();
+                  onChange={(dayOffset) => {
                     const { dayOffset: _dropped, ...rest } = item;
-                    if (!raw || raw === "0") {
-                      onChange(rest);
-                      return;
-                    }
-                    const val = Number.parseInt(raw, 10);
-                    if (Number.isFinite(val)) {
-                      onChange({ ...rest, dayOffset: val });
-                    }
+                    onChange(dayOffset ? { ...rest, dayOffset } : rest);
                   }}
                 />
               </>

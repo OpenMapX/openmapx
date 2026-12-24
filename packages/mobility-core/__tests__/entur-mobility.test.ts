@@ -431,4 +431,89 @@ describe("enrichEnturMobilityItems", () => {
       },
     ]);
   });
+
+  it("summarises the default plan of the vehicles at an Entur station", async () => {
+    vi.mocked(loadCatalog).mockResolvedValue([
+      {
+        countryCode: "NO",
+        location: "Norway",
+        name: "Entur test",
+        systemId: "entur-system",
+        url: "https://example.com/feed",
+        autoDiscoveryUrl: "https://api.entur.io/mobility/v2/gbfs/v3/manifest.json",
+      },
+    ]);
+
+    mockFetchJson({
+      data: {
+        stations: [
+          {
+            id: "native-station-1",
+            address: null,
+            postCode: null,
+            region: null,
+            rentalMethods: null,
+            isVirtualStation: false,
+            stationArea: null,
+            rentalUris: null,
+            pricingPlans: [
+              {
+                name: {
+                  translation: [{ language: "en", value: "Entur unlock" }],
+                },
+                description: null,
+                currency: "NOK",
+                price: 10,
+                perKmPricing: null,
+                perMinPricing: null,
+              },
+            ],
+            system: {
+              id: "entur-system",
+              url: "https://entur.example",
+              purchaseUrl: null,
+              name: {
+                translation: [{ language: "en", value: "Entur Bikes" }],
+              },
+              operator: {
+                name: {
+                  translation: [{ language: "en", value: "Entur Operator" }],
+                },
+              },
+              brandAssets: null,
+              rentalApps: null,
+            },
+            vehicleTypesAvailable: [
+              {
+                vehicleType: {
+                  id: "scooter",
+                  formFactor: "SCOOTER",
+                  defaultPricingPlan: {
+                    name: { translation: [{ language: "en", value: "Pay per ride" }] },
+                    currency: "NOK",
+                    price: 10,
+                    perMinPricing: [{ rate: 2.5, interval: 1 }],
+                  },
+                  pricingPlans: [
+                    {
+                      name: { translation: [{ language: "en", value: "Member" }] },
+                      currency: "NOK",
+                      price: 0,
+                      perMinPricing: [{ rate: 1, interval: 1 }],
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+        vehicles: [],
+      },
+    });
+
+    const stations = [makeStation()];
+    await enrichEnturMobilityItems(stations, [], dependencies());
+
+    expect(stations[0]?.pricingSummary).toBe("10.00 NOK + 150.00 NOK/h");
+  });
 });

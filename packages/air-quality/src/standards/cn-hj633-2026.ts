@@ -7,7 +7,7 @@ import type {
   StandardCalculationResult,
   StandardSourceManifest,
 } from "./adapter";
-import { truncateTo } from "./breakpoint";
+import { truncateTo, withoutFloatError } from "./breakpoint";
 import { computedIndex, rejectIncoherentCalculation, rejectIncoherentCompleteness } from "./common";
 
 export type HjPollutant = "so2" | "no2" | "co" | "o3" | "pm10" | "pm25";
@@ -83,7 +83,7 @@ export function calculateHjSubIndex(
       const indexHigh = iaqi[index + 1];
       if (indexLow === undefined || indexHigh === undefined) continue;
       const interpolated = ((indexHigh - indexLow) / (high - low)) * (normalized - low) + indexLow;
-      return Math.min(500, Math.ceil(interpolated));
+      return Math.min(500, Math.ceil(withoutFloatError(interpolated)));
     }
   }
   const last = [...breakpoints].reverse().find((value): value is number => value !== null);

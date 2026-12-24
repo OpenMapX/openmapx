@@ -66,7 +66,7 @@ updates:
           - "turbo"
           - "@changesets/*"
     ignore:
-      # @types/node tracks the Node runtime (24 LTS); don't let it jump a major
+      # @types/node tracks the Node runtime (26 LTS); don't let it jump a major
       # ahead of the runtime — bump it deliberately when the Node version moves.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
@@ -182,7 +182,7 @@ updates:
         applies-to: version-updates
         patterns: ["*"]
     ignore:
-      # Stay on the Node 24 LTS base images; bump the Node major deliberately
+      # Stay on the Node 26 LTS base images; bump the Node major deliberately
       # (Dockerfiles + .nvmrc + engines + @types/node together), not piecemeal.
       - dependency-name: "node"
         update-types: ["version-update:semver-major"]

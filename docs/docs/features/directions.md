@@ -11,6 +11,8 @@ description: Plan a route, add timed stops, compare charging options and follow 
 
 The server sends your trip to a [routing provider](../guides/routing-engines.md). Even a self-hosted instance can use an external service. If a route fails, try **Retry** or **Try with …** to use a different compatible engine when offered. Timed stops and EV plans limit your choices.
 
+A route can start or end away from a place when no suitable road or path leads there, or when the place is outside the region covered by the routing provider. From 300 metres, the panel shows the straight-line distance and a dotted line on the map connects the two. The travel time does not include that distance.
+
 ## Save a trip
 
 Sign in, fill in all the stops and choose **Save trip** (the bookmark with a plus). Review the stop coordinates, enter a name and confirm **Save trip**. OpenMapX saves the points you selected, travel mode, times and route preferences. It may route to a verified entrance while keeping the original destination. If OpenMapX cannot verify a stop name or use its source, you’ll see coordinates when you reopen the trip.

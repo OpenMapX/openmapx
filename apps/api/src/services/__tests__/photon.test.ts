@@ -112,8 +112,8 @@ describe("geocode", () => {
     expect(results[0]?.type).toBe("address");
   });
 
-  it('maps osm_key "building" to "address"', async () => {
-    const feature = makeBerlinFeature({ osm_key: "building", osm_value: "yes" });
+  it('maps osm_key "building" without a name to "address"', async () => {
+    const feature = makeBerlinFeature({ osm_key: "building", osm_value: "yes", name: undefined });
     mockFetch.mockResolvedValueOnce(mockOk(makePhotonResponse([feature])));
     const { photonService } = await loadModule();
 

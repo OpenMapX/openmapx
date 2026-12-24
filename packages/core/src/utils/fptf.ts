@@ -4,6 +4,7 @@
  * Shared by the FPTF-based transit providers, such as the HAFAS mgate adapter,
  * to avoid duplicating departure/remark normalization logic.
  */
+import { hexColorDigits } from "@openmapx/mobility-core/hex-color";
 import { type LineName, splitLineName } from "@openmapx/mobility-core/line-name";
 import type {
   Departure,
@@ -53,32 +54,45 @@ export const FPTF_PRODUCT_MODE: Readonly<Record<string, TransportMode>> = {
   gondola: "gondola",
   funicular: "funicular",
   cableCar: "cable_car",
+  // Service names that say nothing about the vehicle.
+  ice: "rail",
+  "ic-ec": "rail",
+  "ir-d": "rail",
+  "d-zug": "rail",
+  "RE/RB": "rail",
+  "re-rb": "rail",
+  highspeed: "rail",
+  fernverkehr: "rail",
+  local: "rail",
+  "rapid-transit": "rail",
+  commuter: "rail",
+  dart: "rail", // Dublin
+  luas: "tram", // Dublin
+  icl: "rail", // Denmark
+  oe: "rail", // Øresund trains, Denmark
+  "s-tog": "rail", // Copenhagen
+  bart: "subway", // San Francisco Bay Area
+  air: "other",
 };
 
 /**
- * Infer TransportMode from a product string that isn't in the exact-match table.
- * Checks for common substrings in product IDs across HAFAS endpoints.
+ * The words in a product id that name its mode, for ids outside the
+ * exact-match table. The vehicle comes before the service: a "regional-bus" is
+ * a bus, and a "strassenbahn" is a tram although it ends in "bahn".
  */
+const PRODUCT_WORDS: ReadonlyArray<readonly [RegExp, TransportMode]> = [
+  [/bus/i, "bus"],
+  [/subway|metro|underground|ubahn/i, "subway"],
+  [/tram|streetcar|stra(?:ß|ss)enbahn|stadtbahn/i, "tram"],
+  [/ferry|watercraft|f(?:ä|ae)hre|schiff/i, "ferry"],
+  [/funicular/i, "funicular"],
+  [/gondola|cable|aerial|seilbahn/i, "cable_car"],
+  [/express|train|region|suburban|bahn|intercity/i, "rail"],
+];
+
+/** Infer TransportMode from a product string that isn't in the exact-match table. */
 function inferModeFromProduct(product: string): TransportMode | null {
-  const lower = product.toLowerCase();
-  if (
-    lower.includes("express") ||
-    lower.includes("train") ||
-    lower.includes("regional") ||
-    lower.includes("suburban") ||
-    lower.includes("bahn") ||
-    lower.includes("intercity")
-  )
-    return "rail";
-  if (lower.includes("subway") || lower.includes("metro") || lower.includes("underground"))
-    return "subway";
-  if (lower.includes("tram") || lower.includes("streetcar") || lower.includes("straßenbahn"))
-    return "tram";
-  if (lower.includes("ferry") || lower.includes("watercraft") || lower.includes("fähre"))
-    return "ferry";
-  if (lower.includes("funicular")) return "funicular";
-  if (lower.includes("gondola") || lower.includes("cable")) return "cable_car";
-  return null;
+  return PRODUCT_WORDS.find(([words]) => words.test(product))?.[1] ?? null;
 }
 
 /**
@@ -172,10 +186,13 @@ export function mapFptfLoadFactor(loadFactor: string | undefined): OccupancyLeve
 // biome-ignore lint/suspicious/noExplicitAny: FPTF departure shape varies by provider
 export function normalizeFptfDeparture(d: any, prefix: string): Departure {
   const line = d.line ?? {};
-  let mode = productToMode(line.product);
+  // An operator can file a rail replacement bus under the train it stands in for;
+  // its own category for the line (hafas-client's `productName`) still says "Bus".
+  const isBus = inferModeFromProduct(line.productName ?? "") === "bus";
+  let mode = isBus ? "bus" : productToMode(line.product);
   // Safety net: if product mapping fell through to "bus" but the line name
   // is clearly a train/subway/tram, override with the inferred mode.
-  if (mode === "bus") {
+  if (mode === "bus" && !isBus) {
     const nameMode = inferModeFromName(line.name ?? "");
     if (nameMode) mode = nameMode;
   }
@@ -193,7 +210,7 @@ export function normalizeFptfDeparture(d: any, prefix: string): Departure {
       shortName: lineName.name,
       longName: line.productName ?? line.name ?? "",
       mode,
-      color: line.color?.bg?.replace(/^#/, "") ?? undefined,
+      color: hexColorDigits(line.color?.bg),
     },
     headsign: d.direction ?? "",
     scheduledAt,

@@ -56,7 +56,7 @@ beforeAll(async () => {
       bundle: true,
       platform: "node",
       format: "esm",
-      target: "node24",
+      target: "node26",
       banner: {
         js: `import {createRequire as fixtureCreateRequire} from "node:module"; const require=fixtureCreateRequire(${JSON.stringify(resolve(manifest))});`,
       },

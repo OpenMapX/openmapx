@@ -1,6 +1,7 @@
 {
   "name": "Message signs",
   "description": "Dynamic message signs along the roads and the messages they show",
+  "searchCategory": "Message signs",
   "fallbackName": "Message sign",
   "summary": {
     "message": "Shows: {message}",

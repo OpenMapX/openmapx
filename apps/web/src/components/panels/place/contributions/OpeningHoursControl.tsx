@@ -23,7 +23,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { withPosition } from "./opening-hours/helpers";
 import { RuleEditorCard } from "./opening-hours/RuleEditorCard";
-import type { OsmContributionEvent, OsmDraft } from "./osmContributionDraft";
+import { type OsmContributionEvent, type OsmDraft, shownText } from "./osmContributionDraft";
 
 interface OpeningHoursControlProps {
   descriptor: Extract<OsmEditableField, { kind: "text" }>;
@@ -45,13 +45,13 @@ export function OpeningHoursControl({
   removeToggle,
 }: OpeningHoursControlProps) {
   const t = useTranslations("osmContributions");
-  const operation = draft.operations.openingHours;
-  const activeValue = operation?.kind === "set" ? operation.value : (descriptor.currentValue ?? "");
-
   const [mode, setMode] = useState<"visual" | "raw">("visual");
-  const [rawOverride, setRawOverride] = useState<string | null>(null);
 
-  const effectiveString = rawOverride ?? activeValue;
+  const effectiveString = shownText(
+    draft.inputs.openingHours,
+    draft.operations.openingHours,
+    descriptor.currentValue,
+  );
   const parseResult =
     effectiveString.trim() === ""
       ? {
@@ -62,7 +62,6 @@ export function OpeningHoursControl({
       : parseOsmOpeningHours(effectiveString);
 
   function commitDocument(nextDoc: OsmOpeningHoursDocument) {
-    setRawOverride(null);
     const serialized = serializeOsmOpeningHours(nextDoc);
     dispatch({
       type: "setText",
@@ -72,7 +71,6 @@ export function OpeningHoursControl({
   }
 
   function applyPreset(presetValue: string) {
-    setRawOverride(null);
     dispatch({
       type: "setText",
       field: "openingHours",
@@ -157,11 +155,9 @@ export function OpeningHoursControl({
           error={Boolean(error) || (effectiveString.trim() !== "" && !parseResult.ok)}
           helperText={helperText}
           slotProps={{ htmlInput: { maxLength: descriptor.maxCodePoints * 2 } }}
-          onChange={(event) => {
-            const val = event.target.value;
-            setRawOverride(val);
-            dispatch({ type: "setText", field: "openingHours", value: val });
-          }}
+          onChange={(event) =>
+            dispatch({ type: "setText", field: "openingHours", value: event.target.value })
+          }
         />
       ) : !parseResult.ok ? (
         <Stack spacing={1.5}>

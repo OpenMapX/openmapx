@@ -16,12 +16,7 @@ export interface PeriodicTask {
 }
 
 export type PeriodicTickOutcome =
-  | "ran"
-  | "failed"
-  | "locked"
-  | "database-unavailable"
-  | "deadline"
-  | "stopped";
+  "ran" | "failed" | "locked" | "database-unavailable" | "deadline" | "stopped";
 
 export interface PeriodicLockConnection {
   tryLock(name: string): Promise<boolean>;

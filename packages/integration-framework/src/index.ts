@@ -321,6 +321,7 @@ export {
   type BoundingBoxLimits,
   clampViewportBoundingBox,
   coverageOverlaps,
+  normalizeViewportBoundingBox,
   type PointLimits,
   type PointListLimits,
   parseLatitude,
@@ -423,6 +424,7 @@ export {
   raceCallerAbort,
   runWithProviderDeadline,
 } from "./provider-execution";
+export { providerHealth } from "./provider-health";
 export {
   collectOrderedProviders,
   compareAirQualityProviders,

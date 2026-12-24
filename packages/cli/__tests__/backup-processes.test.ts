@@ -23,6 +23,7 @@ import {
   tarVolumeToFile,
 } from "../src/commands/backup-processes";
 import { withCliExecutionDeadline } from "../src/lib/execution-deadline";
+import { ARCHIVE_VOLUME_SCRIPT } from "../src/lib/volume-restore";
 import { writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
 vi.mock("@openmapx/core/storage", async (original) => ({
@@ -135,7 +136,7 @@ if (args[0] === 'ps') {
 if (args[0] === 'run') {
   if (mode === 'tar-init-missing') { console.error('docker-init not found'); process.exit(125); }
   // Like the helper's tar: the archive goes to standard output only.
-  if (args[args.indexOf('-czf') + 1] !== '-') { console.error('Unexpected archive output'); process.exit(72); }
+  if (!args[args.length - 1].includes('exec tar -czf - ')) { console.error('Unexpected archive output'); process.exit(72); }
   const zlib = require('node:zlib');
   if (mode.startsWith('tar-hold') || mode === 'tar-unresolved') {
     process.stdout.write(zlib.gzipSync('synthetic archive').subarray(0, 8));
@@ -511,15 +512,12 @@ it("archives to standard output with the pinned helper as root without network o
     "--label",
     expect.stringMatching(/^openmapx\.backup-writer=[0-9a-f-]{36}$/),
     "--entrypoint",
-    "tar",
+    "sh",
     "-v",
     "openmapx_traefik-acme:/source:ro",
     REF,
-    "-czf",
-    "-",
-    "-C",
-    "/source",
-    ".",
+    "-c",
+    ARCHIVE_VOLUME_SCRIPT,
   ]);
   expect(args.join(" ")).not.toContain("/backup");
   expect(args).not.toContain("alpine");

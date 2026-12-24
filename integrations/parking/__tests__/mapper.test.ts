@@ -297,6 +297,10 @@ describe("mapParkingSiteToDetail", () => {
       ["EV Charging", "Available"],
       ["Trucks", "20"],
     ]);
+    expect(rowsOf(section(detail.sections, "Facility"), "de")).toContainEqual([
+      "Max. Höhe",
+      "2,10 m",
+    ]);
   });
 
   it("labels every vehicle type, user group and layout OpenConditions sends, in every locale", () => {

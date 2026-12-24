@@ -183,6 +183,12 @@ async function boundaryField(
   }
 }
 
+function checksumMismatch(region: string, expected: string, actual: string): Error {
+  return new Error(
+    `OSM PBF checksum mismatch for ${region}: expected ${expected}, got ${actual}. The download is corrupt — re-run to retry.`,
+  );
+}
+
 export async function downloadOsm(opts: DownloadOsmOptions): Promise<DownloadOsmResult> {
   opts.signal?.throwIfAborted();
   const url = resolveOsmUrl(opts.region);
@@ -209,7 +215,7 @@ export async function downloadOsm(opts: DownloadOsmOptions): Promise<DownloadOsm
     }
   }
   const download = opts.downloadImpl ?? curlAtomicWithResult;
-  const result = await download(url, targetPath, {
+  const downloadOptions: CurlAtomicOptions = {
     signal: opts.signal,
     publication: "data-output",
     onProgress: opts.onProgress,
@@ -229,27 +235,30 @@ export async function downloadOsm(opts: DownloadOsmOptions): Promise<DownloadOsm
       if (expected) {
         const actual = checksums.md5;
         if (actual !== expected) {
-          throw new Error(
-            `OSM PBF checksum mismatch for ${opts.region}: expected ${expected}, got ${actual}. The download is corrupt — re-run to retry.`,
-          );
+          throw checksumMismatch(opts.region, expected, actual);
         }
         md5 = actual;
       }
     },
-  });
+  };
+  let { published } = await download(url, targetPath, downloadOptions);
 
-  // A 304 has no temp file to validate, so retain the previous behavior of
-  // verifying the already-published target against the current sidecar.
-  if (!result.published) {
-    const checksums = await hashDataFile(targetPath, opts.signal);
-    const actual = checksums.md5;
+  // The server holds nothing newer, so the copy at hand is what the checksum
+  // has to match. One that does not would be called current on every run.
+  let current = published ? undefined : await hashDataFile(targetPath, opts.signal);
+  if (expected && current && current.md5 !== expected) {
+    jobChildLogger({ job: "download-osm", region: opts.region }).warn(
+      { expected, actual: current.md5 },
+      "download-osm: the current extract does not match its checksum; downloading it again",
+    );
+    ({ published } = await download(url, targetPath, { ...downloadOptions, onlyIfNewer: false }));
+    if (!published) throw checksumMismatch(opts.region, expected, current.md5);
+    current = undefined;
+  }
+  if (current) {
+    const checksums = current;
     sha256 = checksums.sha256;
-    if (expected && actual !== expected) {
-      throw new Error(
-        `OSM PBF checksum mismatch for ${opts.region}: expected ${expected}, got ${actual}. The download is corrupt — re-run to retry.`,
-      );
-    }
-    if (expected) md5 = actual;
+    if (expected) md5 = checksums.md5;
     const record = () =>
       publishOsmFingerprint(targetPath, opts.region, checksums.sha256, checksums);
     if (opts.withPublishLock) await opts.withPublishLock(record);

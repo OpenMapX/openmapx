@@ -2,6 +2,7 @@ import type { TripLeg, VehicleJourneyStop } from "@openmapx/mobility-core/transi
 import { describe, expect, it } from "vitest";
 import {
   legTransitTime,
+  otherDayText,
   stopTransitTime,
   transitClockText,
   transitClockZone,
@@ -152,5 +153,29 @@ describe("transitClockText", () => {
         : "17:44 UTC+9",
     );
     expect(transitClockText(format, "2026-11-06T08:44:00Z", null)).toBe("08:44");
+  });
+});
+
+describe("otherDayText", () => {
+  const now = Date.parse("2026-11-06T14:00:00Z");
+  it.each([
+    ["earlier today", "2026-11-06T08:00:00Z", "UTC", undefined],
+    ["yesterday", "2026-11-05T23:55:00Z", "UTC", "yesterday"],
+    ["the last minute of today", "2026-11-06T23:59:00Z", "UTC", undefined],
+    ["the first minute of tomorrow", "2026-11-07T00:00:00Z", "UTC", "tomorrow"],
+    ["a day after that", "2026-11-08T08:00:00Z", "UTC", "Sun, Nov 8"],
+    // 14:00 and 15:30 UTC are 23:00 and 00:30 in Tokyo.
+    ["tomorrow where the stop is", "2026-11-06T15:30:00Z", "Asia/Tokyo", "tomorrow"],
+  ])("names the day of %s", (_case, at, timeZone, text) => {
+    expect(otherDayText(at, { locale: "en", now, timeZone })).toBe(text);
+  });
+  it("counts calendar days across a daylight-saving change", () => {
+    const evening = Date.parse("2026-10-24T21:30:00Z");
+    const options = { locale: "de", now: evening, timeZone: "Europe/Berlin" };
+    expect(otherDayText("2026-10-25T22:30:00Z", options)).toBe("morgen");
+    expect(otherDayText("2026-10-25T23:30:00Z", options)).toBe("Mo., 26. Okt.");
+  });
+  it("leaves out an unreadable time", () => {
+    expect(otherDayText("soon", { locale: "en", now })).toBeUndefined();
   });
 });

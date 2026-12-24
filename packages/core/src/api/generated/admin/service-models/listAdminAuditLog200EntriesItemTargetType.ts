@@ -17,6 +17,7 @@ export const ListAdminAuditLog200EntriesItemTargetType = {
   extension: "extension",
   integration: "integration",
   job: "job",
+  oauth_client: "oauth_client",
   personal_timeline_connection: "personal_timeline_connection",
   provider: "provider",
   setting: "setting",

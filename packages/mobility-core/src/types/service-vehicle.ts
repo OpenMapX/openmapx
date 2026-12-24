@@ -2,13 +2,7 @@ import type { Attribution } from "./attribution.js";
 
 /** The OpenConditions `vehicle_activity` vocabulary: what a service vehicle is doing. */
 export type ServiceVehicleActivity =
-  | "plowing"
-  | "salting"
-  | "sanding"
-  | "deadheading"
-  | "idle"
-  | "responding"
-  | "unknown";
+  "plowing" | "salting" | "sanding" | "deadheading" | "idle" | "responding" | "unknown";
 
 /**
  * A road service vehicle (a snowplough, a spreader, a maintenance truck)

@@ -1,10 +1,10 @@
 "use client";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
-import { useHotelSearchStore } from "@openmapx/core";
+import { earliestCheckOut, useHotelSearchStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import type { ChangeEvent } from "react";
 import { Stepper } from "@/components/ui/Stepper";
+import { useDateInput } from "@/components/ui/useDateInput";
 import { BRAND } from "@/integration-api/runtime/theme";
 import { useEnsureHotelSearchDefaults } from "./useEnsureHotelSearchDefaults";
 
@@ -39,6 +39,13 @@ export function HotelSearchControls() {
   // tomorrow for evening users in the Americas and reject the local-today default.)
   const now = new Date();
   const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  // The store moves the check-out along when the check-in reaches it.
+  const checkInInput = useDateInput({ value: checkIn, min: todayStr, onAccept: setCheckIn });
+  const checkOutInput = useDateInput({
+    value: checkOut,
+    min: earliestCheckOut(checkIn || todayStr),
+    onAccept: setCheckOut,
+  });
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>
@@ -51,11 +58,7 @@ export function HotelSearchControls() {
             component="input"
             type="date"
             aria-label={t("checkIn")}
-            min={todayStr}
-            value={checkIn}
-            // The store enforces check-out > check-in, so the handler is a
-            // plain setter (no duplicated guard here — DRY).
-            onChange={(e: ChangeEvent<HTMLInputElement>) => setCheckIn(e.target.value)}
+            {...checkInInput}
             sx={inputSx}
           />
         </Box>
@@ -67,9 +70,7 @@ export function HotelSearchControls() {
             component="input"
             type="date"
             aria-label={t("checkOut")}
-            min={checkIn || todayStr}
-            value={checkOut}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => setCheckOut(e.target.value)}
+            {...checkOutInput}
             sx={inputSx}
           />
         </Box>

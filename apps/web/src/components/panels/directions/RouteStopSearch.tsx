@@ -308,7 +308,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
         {poi.detour?.kind === "network" && (
           <Typography variant="body2" sx={{ color: "text.secondary" }}>
             {t("rsPlanDetourDistance", {
-              distance: formatOverviewDistance(poi.detour.meters, units),
+              distance: formatOverviewDistance(poi.detour.meters, units, locale),
             })}
           </Typography>
         )}
@@ -503,7 +503,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
                       primary={poi.place.name}
                       secondary={[
                         t("rsPlanFromStart", {
-                          distance: formatOverviewDistance(poi.alongMeters, units),
+                          distance: formatOverviewDistance(poi.alongMeters, units, locale),
                         }),
                         t(copy.key, "values" in copy ? copy.values : undefined),
                         ...(price ? [price] : []),

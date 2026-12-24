@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -16,6 +17,7 @@ import { applyHardlinkPlan } from "@openmapx/hardlinks";
 import { describe, expect, it, vi } from "vitest";
 import { curlAtomicWithResult } from "../src/jobs/atomic-download.js";
 import {
+  type DownloadOsmOptions,
   downloadOsm,
   fetchExpectedMd5,
   resolveOsmMd5Url,
@@ -412,6 +414,76 @@ describe("downloadOsm checksum verification", () => {
       });
       expect(result.md5).toBeUndefined();
       expect(store.getAll()[0]?.md5).toBeUndefined();
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  /** A server that calls the copy at hand current, and sends `body` when asked regardless. */
+  function serverHolding(body: Buffer | string) {
+    const requests: Array<boolean | undefined> = [];
+    const downloadImpl: NonNullable<DownloadOsmOptions["downloadImpl"]> = async (
+      _url,
+      targetPath,
+      options,
+    ) => {
+      requests.push(options.onlyIfNewer);
+      if (options.onlyIfNewer !== false) return { published: false };
+      const tmp = `${targetPath}.tmp`;
+      writeFileSync(tmp, body);
+      await options.beforePublish?.(tmp);
+      await options.withPublishLock?.(() => renameSync(tmp, targetPath));
+      return { published: true };
+    };
+    return { requests, downloadImpl };
+  }
+
+  it("fetches the whole file when the current copy does not match the checksum", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "openmapx-osm-md5-"));
+    const store = new StateStore(dataDir);
+    try {
+      mkdirSync(join(dataDir, "osm"), { mode: 0o755 });
+      const target = join(dataDir, "osm", "europe-monaco.osm.pbf");
+      writeFileSync(target, "an extract that was replaced while it was downloaded");
+      const pbf = readFileSync(STAMPED_PBF);
+      const md5 = createHash("md5").update(pbf).digest("hex");
+      const { requests, downloadImpl } = serverHolding(pbf);
+
+      const result = await downloadOsm({
+        boundaryImpl: noBoundary,
+        region: "europe/monaco",
+        dataDir,
+        store,
+        checksumImpl: async () => md5,
+        downloadImpl,
+      });
+
+      expect(requests).toEqual([undefined, false]);
+      expect(result.md5).toBe(md5);
+      expect(readFileSync(target).equals(pbf)).toBe(true);
+      expect(store.getAll()[0]?.md5).toBe(md5);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("gives up when the whole file does not match either", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "openmapx-osm-md5-"));
+    try {
+      mkdirSync(join(dataDir, "osm"), { mode: 0o755 });
+      writeFileSync(join(dataDir, "osm", "europe-monaco.osm.pbf"), "old");
+      const { requests, downloadImpl } = serverHolding("corrupt");
+      await expect(
+        downloadOsm({
+          boundaryImpl: noBoundary,
+          region: "europe/monaco",
+          dataDir,
+          store: new StateStore(dataDir),
+          checksumImpl: async () => "0".repeat(32),
+          downloadImpl,
+        }),
+      ).rejects.toThrow(/checksum mismatch/);
+      expect(requests).toEqual([undefined, false]);
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }

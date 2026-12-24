@@ -22,6 +22,7 @@ const ROOT = join(HERE, "..");
 const SHA256 = /^[a-f0-9]{64}$/;
 const OCI_DIGEST = /^sha256:[a-f0-9]{64}$/;
 const TRANSPORT_APIS_COMMIT_PATTERN = /TRANSPORT_APIS_COMMIT\s*=\s*"([0-9a-f]{40})"/;
+const COREPACK_INSTALL_PATTERN = /npm install --global .*?corepack@(\d+\.\d+\.\d+)/;
 const REGISTRY_PIN_PATH = "integrations/transit-dynamic-registry/pin.ts";
 
 const readRepoFile = (rel: string): string => readFileSync(join(ROOT, rel), "utf-8");
@@ -100,6 +101,12 @@ export function collectToolchainPinViolations(
       `apps/mobile/release/toolchains.json: reactNative "${releaseToolchains.reactNative}" != installed runtime "${mobilePackage.dependencies?.["react-native"]}"`,
     );
   }
+  // Node images no longer bundle Corepack, so every image and the containerized
+  // CI job installs the same release before it can verify and run pnpm.
+  const corepackVersion = read(".github/workflows/ci.yml").match(COREPACK_INSTALL_PATTERN)?.[1];
+  if (!corepackVersion) {
+    errors.push(".github/workflows/ci.yml: Corepack must be installed at an exact version");
+  }
   for (const rel of [
     "apps/api/Dockerfile",
     "packages/cli/Dockerfile",
@@ -127,6 +134,12 @@ export function collectToolchainPinViolations(
       }
     }
     if (!hasNode) errors.push(`${rel}: no Node base image found`);
+    const corepack = read(rel).match(COREPACK_INSTALL_PATTERN)?.[1];
+    if (corepack !== corepackVersion) {
+      errors.push(
+        `${rel}: Corepack "${corepack}" != "${corepackVersion}" from .github/workflows/ci.yml`,
+      );
+    }
   }
 
   // Service drift compares Compose config hashes, which another Compose version

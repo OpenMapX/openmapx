@@ -9,7 +9,9 @@ import { EvPlanCard } from "@/components/panels/directions/EvPlanCard";
 import { EvVehiclePanel } from "@/components/panels/directions/EvVehiclePanel";
 import { FlightPanel } from "@/components/panels/directions/FlightPanel";
 import { RidePanel } from "@/components/panels/directions/RidePanel";
+import { RouteGapNote } from "@/components/panels/directions/RouteGapNote";
 import { TransitChainView } from "@/components/panels/directions/TransitChainView";
+import { waypointPlaceholder } from "@/components/panels/directions/WaypointList";
 import { GroundRouteResults } from "./GroundRouteResults";
 import {
   NoRoutesFound,
@@ -63,10 +65,11 @@ export function DirectionsResults({
   }
 
   if (!ground.allWaypointsFilled && !(mode === "transit" && transit.isImported)) {
+    const missing = waypoints.findIndex((waypoint) => !waypoint.coords);
     return (
       <Box sx={{ px: 2, py: 3, textAlign: "center" }}>
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
-          {t("chooseOrigin")}
+          {waypointPlaceholder(t, missing, waypoints.length)}
         </Typography>
       </Box>
     );
@@ -78,6 +81,7 @@ export function DirectionsResults({
         <EvVehiclePanel />
         {ground.evRequest && (
           <RouteResultStates state={ground.ev} recovery={recovery}>
+            <RouteGapNote route={ground.ev.data?.routes[0]} />
             {ground.ev.data && (
               <EvPlanCard
                 result={ground.ev.data}

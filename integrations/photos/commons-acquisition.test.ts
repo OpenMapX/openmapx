@@ -44,6 +44,22 @@ describe("contextual OSM Commons acquisition", () => {
       expect.objectContaining({ signal, timeoutMs: 4000 }),
     );
   });
+  it("reports a gallery whose only image could not be looked up as failed", async () => {
+    const overloaded = vi.fn(async () => ({ error: { code: "maxlag", info: "Waiting" } }));
+    const unknownFile = vi.fn(async () => ({ query: { pages: { "-1": { missing: "" } } } }));
+    const gallery = (get: ReturnType<typeof vi.fn>, osmTags: Record<string, string>) =>
+      searchPhotos({ lat: 50, lng: 8, osmTags }, [createOsmImagePhotoProvider(context(get))]);
+
+    await expect(gallery(overloaded, { image: "File:Photo.jpg" })).rejects.toThrow(
+      "every photo provider failed",
+    );
+    await expect(
+      gallery(overloaded, { image: "File:Photo.jpg", "image:0": "https://example.com/place.jpg" }),
+    ).resolves.toHaveLength(1);
+    await expect(gallery(unknownFile, { image: "File:Photo.jpg" })).resolves.toEqual([]);
+    await expect(gallery(overloaded, { name: "Museum" })).resolves.toEqual([]);
+    await expect(gallery(overloaded, { image: "http://" })).resolves.toEqual([]);
+  });
   it("does not acquire a disabled Commons source", async () => {
     const get = vi.fn(async () => response());
     expect(

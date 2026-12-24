@@ -176,3 +176,30 @@ describe("POST /data-manager/transit/bump-transitous-ref", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("POST /data-manager/transit/restart-motis", () => {
+  const restart = () =>
+    app.inject({ method: "POST", url: "/data-manager/transit/restart-motis", payload: {} });
+
+  beforeEach(() => {
+    auditMock.mockClear();
+    tryAdminSessionMock.mockResolvedValue({
+      user: { id: "admin-1", role: "admin" },
+      session: { id: "sess-1" },
+    });
+  });
+
+  it("records who restarted MOTIS", async () => {
+    fetchMock.mockResolvedValue(Response.json({ ok: true, status: "restart-initiated" }));
+    expect((await restart()).statusCode).toBe(200);
+    expect(auditMock).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "transit.motis.restart", actorId: "admin-1" }),
+    );
+  });
+
+  it("records nothing when data-manager refuses", async () => {
+    fetchMock.mockResolvedValue(Response.json({ error: "busy" }, { status: 409 }));
+    expect((await restart()).statusCode).toBe(409);
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+});

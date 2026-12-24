@@ -1,4 +1,5 @@
 import { coreLog } from "@openmapx/core";
+import { hexColorDigits } from "@openmapx/mobility-core/hex-color";
 /**
  * Unified MOTIS adapter. All functions take a MotisInstance as first param,
  * replacing both the Transitous provider and the self-hosted MOTIS provider.
@@ -27,7 +28,13 @@ import {
   routeDetails,
   stoptimes,
 } from "@motis-project/motis-client";
-import { type BBox, decodePolyline, timeZoneAt, zonedWallClockToInstant } from "@openmapx/core";
+import {
+  type BBox,
+  bboxAroundPoint,
+  decodePolyline,
+  timeZoneAt,
+  zonedWallClockToInstant,
+} from "@openmapx/core";
 import { latLngOrNull } from "@openmapx/core/coordinates";
 import { type LineName, splitLineName } from "@openmapx/mobility-core/line-name";
 import { mapMotisAlert } from "@openmapx/mobility-core/motis-alerts";
@@ -139,6 +146,27 @@ export async function getStops(instance: MotisInstance, bbox: BBox): Promise<Tra
   return data.flatMap((place) => normalizeStop(instance, place) ?? []);
 }
 
+/** Stops around a point, each station once: its timetable covers all of its platforms. */
+export async function getStopsNearby(
+  instance: MotisInstance,
+  centerLat: number,
+  centerLng: number,
+  radiusMeters: number,
+): Promise<TransitStop[]> {
+  const { west, south, east, north } = bboxAroundPoint([centerLng, centerLat], radiusMeters);
+  const stations = new Map<string, TransitStop>();
+  for (const stop of await getStops(instance, [west, south, east, north])) {
+    const { parentStationId: id, name, lat, lng, provider } = stop;
+    if (!id) {
+      stations.set(stop.id, stop);
+      continue;
+    }
+    const modes = [...new Set([...(stations.get(id)?.modes ?? []), ...stop.modes])];
+    stations.set(id, { id, name, lat, lng, modes, provider });
+  }
+  return [...stations.values()];
+}
+
 /**
  * Fetch the transit route network within a bounding box via the MOTIS
  * `map/routes` endpoint, reconstructing each route's geometry by merging the
@@ -196,8 +224,8 @@ export function mapMotisRoute(
     shortName: info?.shortName ?? "",
     longName: info?.longName ?? "",
     mode: motisMode(route.mode),
-    color: info?.color ? info.color.replace(/^#/, "") : undefined,
-    textColor: info?.textColor ? info.textColor.replace(/^#/, "") : undefined,
+    color: hexColorDigits(info?.color),
+    textColor: hexColorDigits(info?.textColor),
     operatorName: "",
     geometry:
       lines.length === 1 && lines[0]
@@ -389,8 +417,8 @@ export function normalizeStoptime(
       shortName: lineName.name,
       longName: st.routeLongName ?? "",
       mode: motisMode(st.mode),
-      color: st.routeColor?.replace(/^#/, "") ?? undefined,
-      textColor: st.routeTextColor?.replace(/^#/, "") ?? undefined,
+      color: hexColorDigits(st.routeColor),
+      textColor: hexColorDigits(st.routeTextColor),
     },
     headsign: st.headsign ?? "",
     scheduledAt,
@@ -402,7 +430,10 @@ export function normalizeStoptime(
     ...(trainNumber ? { serviceInfo: { trainNumber } } : {}),
     // A station's board includes its platforms' stop times, each naming its own stop.
     ...(place.stopId && place.name
-      ? { stop: { id: `${instance.prefix}${place.stopId}`, name: place.name } }
+      ? {
+          stop: { id: `${instance.prefix}${place.stopId}`, name: place.name },
+          stopPosition: { lat: place.lat, lng: place.lon },
+        }
       : {}),
     provenance: {
       baselineSource: instance.provider === "ms" ? "transit-motis-local" : "transitous",
@@ -806,7 +837,7 @@ function mapRental(rental: Rental): TransitRentalInfo {
     systemName: rental.systemName ?? undefined,
     providerName: rental.systemName ?? undefined,
     // Stored hash-stripped, matching route/leg colours; consumers prepend `#`.
-    color: rental.color ? rental.color.replace(/^#/, "") : undefined,
+    color: hexColorDigits(rental.color),
     formFactor: rental.formFactor ?? undefined,
     propulsionType: rental.propulsionType ?? undefined,
     providerId: rental.providerId,
@@ -959,8 +990,8 @@ function mapLeg(instance: MotisInstance, leg: Leg, datasetEpoch?: string): TripL
       ? {
           shortName: motisLineName(leg).name,
           longName: leg.routeLongName ?? "",
-          color: leg.routeColor?.replace(/^#/, "") ?? undefined,
-          textColor: leg.routeTextColor?.replace(/^#/, "") ?? undefined,
+          color: hexColorDigits(leg.routeColor),
+          textColor: hexColorDigits(leg.routeTextColor),
         }
       : undefined,
     headsign: isTransit ? (leg.headsign ?? undefined) : undefined,

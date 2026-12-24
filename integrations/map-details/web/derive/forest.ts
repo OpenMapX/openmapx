@@ -9,14 +9,7 @@ import { EARTH_CIRCUMFERENCE_M, tileCentreLat } from "./units";
  */
 
 export type ModelKind =
-  | "broadleaf"
-  | "conifer"
-  | "lamp_arm"
-  | "lamp_lantern"
-  | "signal"
-  | "bench"
-  | "stop"
-  | "give_way";
+  "broadleaf" | "conifer" | "lamp_arm" | "lamp_lantern" | "signal" | "bench" | "stop" | "give_way";
 
 /**
  * Floats per instance: x, y (metres east and north of the z16 cell's

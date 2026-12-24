@@ -1779,6 +1779,9 @@
             ],
             "signature": "DataSourceMeta"
           },
+          "refreshAvailability?": {
+            "signature": "(() => Promise<void>) | undefined"
+          },
           "search": {
             "signature": "(bbox: BoundingBox, filters?: Record<string, unknown> | undefined) => Promise<DataSourceSearchResult>"
           },
@@ -3142,7 +3145,7 @@
       },
       "despikeSeries": {
         "kind": "function",
-        "signature": "(samples: TideSample[], maxDeviation: number, window?: number): TideSample[]"
+        "signature": "(samples: TideSample[], options: DespikeOptions): TideSample[]"
       },
       "findTideExtrema": {
         "kind": "function",
@@ -3702,6 +3705,9 @@
           },
           "isOpen?": {
             "signature": "boolean | undefined"
+          },
+          "localAliases?": {
+            "signature": "string[] | undefined"
           },
           "localName?": {
             "signature": "string | undefined"
@@ -7929,6 +7935,9 @@
           "stop?": {
             "signature": "undefined | { id: string; name: string; }"
           },
+          "stopPosition?": {
+            "signature": "undefined | { lat: number; lng: number; }"
+          },
           "tripId": {
             "signature": "string"
           }
@@ -8195,6 +8204,9 @@
           },
           "stop?": {
             "signature": "undefined | { id: string; name: string; }"
+          },
+          "stopPosition?": {
+            "signature": "undefined | { lat: number; lng: number; }"
           },
           "tripId": {
             "signature": "string"
@@ -10789,6 +10801,21 @@
       "kind": "type",
       "signature": "<Path extends string> (Path extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & any & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown)  & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Path extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Path extends `${string}*` ? { \"*\": string; } : unknown)"
     },
+    "DespikeOptions": {
+      "kind": "interface",
+      "members": {
+        "maxBend": {
+          "signature": "number"
+        },
+        "maxDeviation": {
+          "signature": "number"
+        },
+        "maxRun?": {
+          "signature": "number | undefined"
+        }
+      },
+      "signature": ""
+    },
     "DirectOsmReference": {
       "kind": "interface",
       "members": {
@@ -12637,6 +12664,9 @@
         },
         "routes": {
           "signature": "{ lookup: boolean; forStop: boolean; stops: boolean; geometry: boolean; }"
+        },
+        "stationBoards?": {
+          "signature": "boolean | undefined"
         },
         "stops": {
           "signature": "{ lookup: boolean; nearby: boolean; bbox: boolean; search: boolean; infrastructure: boolean; platforms: boolean; timetable: boolean; }"

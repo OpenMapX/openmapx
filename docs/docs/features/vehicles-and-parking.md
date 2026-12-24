@@ -9,7 +9,7 @@ description: Save a vehicle, mark where you parked and get walking directions ba
 
 Press and hold a spot on a phone and choose **Save parking**, or right-click and choose **Save parking here** on a computer. You can also save from the blue location dot or the arrival card after driving or motorcycling. OpenMapX only records a parking spot when you ask it to.
 
-Select the pin or open **Parked vehicle** in the main menu. Choose **Return to vehicle** for walking directions from your current location. If your location is unavailable, enter a starting point. You can also add a note, move the pin, share the coordinates or set an expiry countdown. The countdown appears in the app. It sends no push notification.
+Select the pin or open **Parking** in the main menu. Choose **Return to vehicle** for walking directions from your current location. If your location is unavailable, enter a starting point. You can also add a note, move the pin, share the coordinates or set an expiry countdown. The countdown appears in the app. It sends no push notification.
 
 Saving again replaces the previous spot for that vehicle. Clear the pin when you leave. Deleting a vehicle also removes its pin in this browser.
 

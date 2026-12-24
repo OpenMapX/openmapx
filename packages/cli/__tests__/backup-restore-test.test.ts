@@ -562,7 +562,7 @@ describe("removing restore test leftovers", () => {
 describe("the restore test image", () => {
   it("falls back to the digest the postgis service file pins", () => {
     expect(restoreTestImage(infra)).toBe(
-      "ghcr.io/baosystems/postgis@sha256:dd7515b7d8b8b8bac3516a9c3e12584df5890b0864c29295c1b934ecd1db81a7",
+      "ghcr.io/baosystems/postgis@sha256:3b2dd2f3245f62658591f8e8ca18fc39c3c4d0421d2b48cdcb3dc545a284e731",
     );
   });
 });

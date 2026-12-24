@@ -34,7 +34,7 @@ type Scenario = (typeof scenarios)[number];
 const root = resolve(import.meta.dirname, "..");
 const images = {
   "16": "postgis/postgis:16-3.4",
-  "18": "ghcr.io/baosystems/postgis:18-3.6@sha256:4117c8beae9081e76a23a1577c64d05260a61fb0a3c212f37596054ef4c190d8",
+  "19": "ghcr.io/baosystems/postgis:19-3.7@sha256:3b2dd2f3245f62658591f8e8ca18fc39c3c4d0421d2b48cdcb3dc545a284e731",
 };
 export function parseArgs(args: string[], env: NodeJS.ProcessEnv) {
   if (
@@ -73,7 +73,7 @@ export function parseArgs(args: string[], env: NodeJS.ProcessEnv) {
   if (scenario !== "all" && !scenarios.includes(scenario as Scenario))
     throw new Error("Unknown scenario");
   const major = values["postgres-major"] ?? "all";
-  if (!["16", "18", "all"].includes(major)) throw new Error("Unsupported PostgreSQL major");
+  if (!["16", "19", "all"].includes(major)) throw new Error("Unsupported PostgreSQL major");
   return {
     baseline,
     candidate,
@@ -436,7 +436,7 @@ async function replay(
   const results: Record<string, unknown>[] = [];
   const selected = options.scenario === "all" ? scenarios : [options.scenario as Scenario];
   for (const major of (options.major === "all"
-    ? ["16", "18"]
+    ? ["16", "19"]
     : [options.major]) as (keyof typeof images)[]) {
     phase = `PostgreSQL ${major} container startup`;
     const container = await new PostgreSqlContainer(images[major])
@@ -538,7 +538,7 @@ async function replay(
               );
               if (
                 Math.floor(Number(version.major) / 10000) !== Number(major) ||
-                !version.postgis.startsWith(major === "16" ? "3.4" : "3.6")
+                !version.postgis.startsWith(major === "16" ? "3.4" : "3.7")
               )
                 throw new Error("Disposable server version mismatch");
               phase = `PostgreSQL ${major} ${scenario} fixture`;

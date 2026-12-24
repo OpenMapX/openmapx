@@ -119,6 +119,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
     useVehicleJourney: () => ({ data: transitCollection.journey }),
     useRouteAlerts: () => ({ data: transitCollection.alerts }),
     useCapabilities: () => ({
+      offers: () => true,
       services: capabilityServices,
       data: { services: capabilityServices, features: { osmContributions: false } },
       isError: false,
@@ -346,7 +347,7 @@ describe("DirectionsPanelContent", () => {
         useDirectionsStore.getState().setWaypointSchedule(1, { dwellSeconds: 1800 });
       },
     ],
-  ] as const)("shows an unavailable %s planning response", (_name, hook, configure) => {
+  ] as const)("shows an unavailable %s planning response", async (name, hook, configure) => {
     seedOriginDestination();
     act(configure);
     hook.mockReturnValue({
@@ -358,8 +359,12 @@ describe("DirectionsPanelContent", () => {
     });
 
     renderPanel();
-    screen.getByText("directions.routeServiceUnavailable");
-    screen.getByRole("button", { name: "common.retry" });
+    // The server of these tests has routing engines, but nothing that plans transit.
+    const offered = !name.endsWith("transit");
+    await screen.findByText(
+      offered ? "directions.routeServiceUnavailable" : "directions.notOffered",
+    );
+    expect(screen.queryAllByRole("button", { name: "common.retry" })).toHaveLength(offered ? 1 : 0);
   });
 
   it("requests a fresh location when opened and fills the origin", async () => {
@@ -398,6 +403,18 @@ describe("DirectionsPanelContent", () => {
     // Placeholder text lives on the input's `placeholder` attribute, not as
     // rendered text — only the empty-state prompt (line 784) is found by text.
     screen.getByText("directions.chooseOrigin");
+  });
+
+  it("prompts for the stop that is missing", () => {
+    seedOriginDestination();
+    useDirectionsStore.setState((s) => ({
+      waypoints: s.waypoints.map((stop, i) =>
+        i === 1 ? { ...stop, coords: null, label: "" } : stop,
+      ),
+    }));
+    renderPanel();
+    screen.getByText("directions.chooseDestination");
+    expect(screen.queryByText("directions.chooseOrigin")).toBeNull();
   });
 
   it("renders waypoints from store state and feeds them to the planning boundary", () => {

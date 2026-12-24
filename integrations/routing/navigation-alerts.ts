@@ -194,11 +194,22 @@ export function buildNavigationAlertsQuery({ south, west, north, east }: AlertBo
   ].join("");
 }
 
-/** Parse an OSM `maxspeed` tag to km/h, or undefined when not a plain number. */
+const KMH_PER_UNIT: Record<string, number> = {
+  "km/h": 1,
+  kmh: 1,
+  kph: 1,
+  mph: 1.609344,
+  knots: 1.852,
+};
+
+/** An OSM `maxspeed` tag in km/h (its default unit), or undefined when it is not one speed. */
 function parseMaxspeedKmh(value: string | undefined): number | undefined {
-  if (!value) return undefined;
-  const n = Number.parseInt(value, 10);
-  return Number.isFinite(n) && n > 0 ? n : undefined;
+  const match = value?.trim().match(/^(\d+(?:\.\d+)?)\s*([a-z/]*)$/i);
+  if (!match) return undefined;
+  const [, amount = "", unit = ""] = match;
+  const factor = KMH_PER_UNIT[unit.toLowerCase() || "km/h"];
+  const kmh = factor === undefined ? 0 : Math.round(Number(amount) * factor);
+  return kmh > 0 ? kmh : undefined;
 }
 
 const MARKED_CROSSINGS = new Set(["zebra", "marked", "uncontrolled"]);

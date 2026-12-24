@@ -41,13 +41,7 @@ const receipt = z.strictObject({
 });
 type Receipt = Omit<z.infer<typeof receipt>, "version">;
 export type WorldAction =
-  | "download"
-  | "refresh"
-  | "activate"
-  | "rollback"
-  | "recover"
-  | "previous"
-  | "staged";
+  "download" | "refresh" | "activate" | "rollback" | "recover" | "previous" | "staged";
 type Options = {
   signal?: AbortSignal;
   guard?: () => void;

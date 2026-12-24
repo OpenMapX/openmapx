@@ -29,17 +29,16 @@ config.resolver.nodeModulesPaths = [
 // range, a stray import would otherwise bundle a second renderer, which fails
 // as a null hook dispatcher rather than as a resolution error.
 const PINNED_RUNTIME_PACKAGES = new Set(["react", "react-native"]);
-const pinnedRoot = (name) =>
-  path.dirname(require.resolve(`${name}/package.json`, { paths: [projectRoot] }));
 
 const upstreamResolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   const scope = moduleName.startsWith("@") ? null : moduleName.split("/")[0];
   if (scope && PINNED_RUNTIME_PACKAGES.has(scope)) {
-    const subpath = moduleName.slice(scope.length);
+    // Resolve the bare specifier as if `apps/mobile` imported it: React Native
+    // publishes some subpaths only through `exports`, which a file path skips.
     return context.resolveRequest(
-      context,
-      subpath ? path.join(pinnedRoot(scope), subpath) : pinnedRoot(scope),
+      { ...context, originModulePath: path.join(projectRoot, "package.json") },
+      moduleName,
       platform,
     );
   }

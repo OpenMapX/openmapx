@@ -19,6 +19,6 @@ retry_fetch() {
 export GOPROXY=direct
 go mod init openmapx.local/gtfsclean-build
 retry_fetch go get github.com/public-transport/gtfsclean@013af793337b759e782c3f8919e0b535cb702944
-retry_fetch go get golang.org/x/text@v0.43.0
-retry_fetch go get github.com/klauspost/compress@v1.20.3
+retry_fetch go get golang.org/x/text@v0.45.0
+retry_fetch go get github.com/klauspost/compress@v1.20.5
 go build -trimpath -o /usr/local/bin/gtfsclean github.com/public-transport/gtfsclean

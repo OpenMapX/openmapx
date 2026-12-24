@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 vi.mock("next-intl", () => ({
   useTranslations: () => (_key: string, values?: { count: number }) =>
     `${values?.count ?? ""} stops`,
+  useLocale: () => "en",
 }));
 vi.mock("@/integration-api/runtime/useDateTimeFormat", () => ({
   useDateTimeFormat: () => ({ time: (value: unknown) => value }),

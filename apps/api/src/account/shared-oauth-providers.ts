@@ -24,18 +24,22 @@ interface Timing {
  * time for it, and later attempts after a failure happen in the background.
  * Until discovery succeeds the providers work from their configured endpoints,
  * as they already did when discovery failed.
+ *
+ * A provider without both client credentials cannot sign anyone in, so it is
+ * left out and its server is never contacted.
  */
 export function shareGenericOAuthProviders(
   options: GenericOAuthOptions,
   { discoveryTimeoutMs = 5000, retryMs = 60000, now = Date.now }: Timing = {},
 ): GenericOAuthPlugin {
-  const discovering = genericOAuth(options);
+  const config = options.config.filter(({ clientId, clientSecret }) => clientId && clientSecret);
+  const discovering = genericOAuth({ ...options, config });
   const configured = genericOAuth({
     ...options,
-    config: options.config.map(({ discoveryUrl: _, discoveryHeaders: __, ...config }) => config),
+    config: config.map(({ discoveryUrl: _, discoveryHeaders: __, ...config }) => config),
   });
-  const ids = new Set<string>(options.config.map((config) => config.providerId));
-  const discovered = options.config.filter((config) => config.discoveryUrl);
+  const ids = new Set<string>(config.map(({ providerId }) => providerId));
+  const discovered = config.filter(({ discoveryUrl }) => discoveryUrl);
   const own = (providers: Provider[]) => providers.filter((provider) => ids.has(provider.id));
   const complete = (providers: Provider[]) =>
     discovered.every((config) =>

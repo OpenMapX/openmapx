@@ -41,14 +41,11 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       now += 300_000;
       // Admission refused the trial. A real request can still take it immediately.
       await expect(
-        runWithProviderHealth(
-          health,
-          id,
-          async () => [],
-          async () => {
+        runWithProviderHealth(health, id, async () => [], {
+          admit: async () => {
             throw new Error("quota");
           },
-        ),
+        }),
       ).rejects.toThrow("quota");
       await runWithProviderHealth(health, id, async () => {
         expect(await health.isHealthy(id)).toBe(false);
@@ -185,6 +182,57 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await first.recordSuccess("acme", 20);
       await first.recordSuccess("acme", 20);
       expect((await first.getSnapshot("acme")).state).toBe("healthy");
+    });
+
+    it("keeps the delay when calls that were already in flight fail", async () => {
+      let now = 1_700_000_000_000;
+      const health = await ProviderHealth.init({
+        redis: fixture.client,
+        now: () => now,
+        cooldownsMs: [100, 200, 400, 800, 1_600],
+      });
+      const retryAt = async () =>
+        Date.parse((await health.getSnapshot("busy")).retryAt as string) - 1_700_000_000_000;
+      await health.recordFailure("busy", 10, "timeout", "", true);
+      expect(await retryAt()).toBe(100);
+
+      now += 10;
+      for (let index = 0; index < 4; index++)
+        await health.recordFailure("busy", 10, "timeout", "", true);
+      await health.recordFailure("busy", 10, "auth");
+      expect(await retryAt()).toBe(100);
+      expect(await health.getSnapshot("busy")).toMatchObject({ state: "open", failureCount: 6 });
+
+      now += 91;
+      expect(await health.isHealthy("busy")).toBe(true);
+      await health.recordFailure("busy", 10, "timeout", "", true);
+      expect(await retryAt()).toBe(101 + 200);
+    });
+
+    it("stays open when the trial fails for another reason", async () => {
+      let now = 1_700_000_000_000;
+      const health = await ProviderHealth.init({
+        redis: fixture.client,
+        now: () => now,
+        cooldownsMs: [100, 200],
+      });
+      await health.recordFailure("trial", 10, "timeout", "", true);
+      now += 101;
+      expect(await health.isHealthy("trial")).toBe(true);
+      await health.recordFailure("trial", 10, "auth", "credential rejected");
+
+      const snapshot = await health.getSnapshot("trial");
+      expect(snapshot.state).toBe("open");
+      expect(Date.parse(snapshot.retryAt as string) - now).toBe(200);
+    });
+
+    it("lists a provider that has only ever succeeded", async () => {
+      const health = await ProviderHealth.init({ redis: fixture.client });
+      await health.recordSuccess("new", 10);
+      expect((await health.peekMany(["new"])).get("new")).toMatchObject({
+        status: "observed",
+        snapshot: { state: "healthy", successCount: 1, lastFailureAt: null, retryAt: null },
+      });
     });
   },
 );

@@ -25,7 +25,7 @@ import {
   useStopsNearby,
 } from "@openmapx/core";
 import type { TransitStop, TransportMode } from "@openmapx/mobility-core/transit";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useMemo } from "react";
 import { usePlaceEnrichment } from "@/hooks/usePlaceEnrichment";
 import { useMap } from "@/integration-api/map/MapContext";
@@ -79,6 +79,7 @@ export function DataSourceNearbyTransit({
   radiusMeters = DEFAULT_RADIUS_M,
 }: DataSourceNearbyTransitProps) {
   const t = useTranslations();
+  const locale = useLocale();
   const units = useSettingsStore((s) => s.units);
   const { data: stops, isLoading } = useStopsNearby(coordinates, radiusMeters);
   const { selectWithEnrichment } = usePlaceEnrichment();
@@ -188,7 +189,7 @@ export function DataSourceNearbyTransit({
                   fontVariantNumeric: "tabular-nums",
                 }}
               >
-                {formatMeasurementDistance(distance, units)}
+                {formatMeasurementDistance(distance, units, locale)}
               </Typography>
               <ChevronRightIcon sx={{ fontSize: 16, color: "text.disabled", flexShrink: 0 }} />
             </ButtonBase>

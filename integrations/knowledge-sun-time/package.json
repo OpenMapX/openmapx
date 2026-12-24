@@ -8,6 +8,6 @@
     "@openmapx/core": "workspace:^",
     "@openmapx/integration-framework": "workspace:^",
     "@openmapx/mobility-core": "workspace:^",
-    "geo-tz": "^8.1.10"
+    "geo-tz": "^8.1.11"
   }
 }

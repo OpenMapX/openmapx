@@ -25,10 +25,7 @@ import type { LandmarkReference } from "./references";
  */
 
 export type GroundPackageError =
-  | "invalid-package"
-  | "no-destination"
-  | "route-too-large"
-  | "no-geometry";
+  "invalid-package" | "no-destination" | "route-too-large" | "no-geometry";
 
 export interface GroundNavigationSettings {
   voiceEnabled: boolean;

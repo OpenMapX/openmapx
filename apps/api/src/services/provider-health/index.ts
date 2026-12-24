@@ -56,10 +56,7 @@ export interface ProviderHealthOptions {
 }
 
 export type ProviderHealthPeekStatus =
-  | "observed"
-  | "unobserved"
-  | "invalid-record"
-  | "store-unavailable";
+  "observed" | "unobserved" | "invalid-record" | "store-unavailable";
 
 export interface ProviderHealthPeek {
   providerId: string;
@@ -133,12 +130,17 @@ else
     for i=1,#s.window do if s.window[i].outcome == 'error' then failures=failures+1 end end
     local rate = #s.window > 0 and failures/#s.window or 0
     local shouldOpen = ARGV[15] == '1' or s.consecutiveFailures >= 5 or (#s.window >= minSamples and rate > openRate)
-    if shouldOpen then
-      if s.state == 'open' then s.reopenCount = s.reopenCount + 1 end
+    -- Only a trial tells anything new about an open provider. Calls that were
+    -- already in flight fail during its cooldown and leave the delay alone.
+    -- Both times are ISO strings in UTC, so they compare as text.
+    local open = s.state == 'open'
+    local coolingDown = open and type(s.retryAt) == 'string' and nowIso < s.retryAt
+    if (open or shouldOpen) and not coolingDown then
+      if open then s.reopenCount = s.reopenCount + 1 end
       local idx = math.min(s.reopenCount + 1, #cooldowns)
       s.state = 'open'
       s.retryAt = cooldowns[idx]
-    elseif s.consecutiveFailures >= 2 or (#s.window >= 4 and rate >= degradedRate) then
+    elseif not open and (s.consecutiveFailures >= 2 or (#s.window >= 4 and rate >= degradedRate)) then
       s.state = 'degraded'
     end
   end
@@ -235,6 +237,12 @@ function parseState(raw: string): ProviderHealthState | null {
       Object.keys(window).length === 0
     )
       state.window = [];
+    // The transition leaves out every field nothing has set yet.
+    state.lastSuccessAt ??= null;
+    state.lastFailureAt ??= null;
+    state.lastFailureOutcome ??= null;
+    state.lastOperatorMessage ??= null;
+    state.retryAt ??= null;
     return state.schema === 2 && Array.isArray(state.window) ? state : null;
   } catch {
     return null;
@@ -251,11 +259,11 @@ function snapshotFromStored(stored: ProviderHealthState): ProviderHealthSnapshot
     consecutiveFailures: stored.consecutiveFailures,
     windowFailureRate: failureRate(stored),
     emaLatencyMs: stored.emaLatencyMs,
-    lastSuccessAt: stored.lastSuccessAt ?? null,
-    lastFailureAt: stored.lastFailureAt ?? null,
-    lastFailureOutcome: stored.lastFailureOutcome ?? null,
-    lastOperatorMessage: stored.lastOperatorMessage ?? null,
-    retryAt: stored.retryAt ?? null,
+    lastSuccessAt: stored.lastSuccessAt,
+    lastFailureAt: stored.lastFailureAt,
+    lastFailureOutcome: stored.lastFailureOutcome,
+    lastOperatorMessage: stored.lastOperatorMessage,
+    retryAt: stored.retryAt,
     ownsHalfOpenProbe: false,
   };
 }
@@ -406,22 +414,7 @@ export class ProviderHealth implements ProviderHealthHandle {
         return emptySnapshot("store_unavailable");
       }
     }
-    return {
-      state,
-      successCount: stored.successCount,
-      failureCount: stored.failureCount,
-      countedFailureCount: stored.countedFailureCount,
-      consecutiveSuccesses: stored.consecutiveSuccesses,
-      consecutiveFailures: stored.consecutiveFailures,
-      windowFailureRate: failureRate(stored),
-      emaLatencyMs: stored.emaLatencyMs,
-      lastSuccessAt: stored.lastSuccessAt ?? null,
-      lastFailureAt: stored.lastFailureAt ?? null,
-      lastFailureOutcome: stored.lastFailureOutcome ?? null,
-      lastOperatorMessage: stored.lastOperatorMessage ?? null,
-      retryAt: stored.retryAt ?? null,
-      ownsHalfOpenProbe,
-    };
+    return { ...snapshotFromStored(stored), state, ownsHalfOpenProbe };
   }
 
   /**

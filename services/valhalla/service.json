@@ -15,8 +15,8 @@
   },
   "container": {
     "image": "ghcr.io/valhalla/valhalla-scripted",
-    "tag": "3.9.1",
-    "digest": "sha256:6238809f9dc3057743d70a20efd3911ec38e458bfa13a0601909b58f68dfd956",
+    "tag": "3.9.3",
+    "digest": "sha256:d438516425e785442562852d2f38d048478b6895bb15850491b81332f85bc4be",
     "expose": [8002],
     "environment": {
       "SERVE_TILES": "True",

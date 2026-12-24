@@ -9,6 +9,7 @@ import type postgres from "postgres";
 import { osmPbfName } from "../download-osm.js";
 import { dataWorkerSignal } from "../execution/worker-scope.js";
 import { withOsmiumLocationIndex } from "../osm-resources.js";
+import { osmiumFeatureLines } from "../osmium-export.js";
 import {
   type LockRetry,
   PUBLICATION_LOCK_RETRY,
@@ -68,13 +69,6 @@ export interface ExtractOsmPoisOptions {
   /** Durable-job heartbeat invoked after each streamed database batch. */
   onCheckpoint?: (extracted: number) => Promise<void>;
 }
-
-/** Execa must not retain the country-scale GeoJSON stream in memory. */
-export const OSMIUM_EXPORT_STREAM_OPTIONS = {
-  stdout: "pipe",
-  stderr: "inherit",
-  buffer: false,
-} as const;
 
 export function cleanupFilteredOsmPbf(path: string, onProgress?: (message: string) => void): void {
   try {
@@ -231,71 +225,30 @@ export async function extractOsmPois(
       await sql.unsafe(`DROP TABLE IF EXISTS "${schema}"."${stagingTable}"`);
       await sql.unsafe(buildOsmPoisTableDDL(schema, stagingTable));
 
-      // GeoJSON Text Sequence (one feature per line). Stream stdout directly into
-      // the database pipeline: a country-sized intermediate is gigabytes and does
-      // not need to exist either as one Node string or as another on-disk file.
-      const exportProcess = execa(
-        "osmium",
-        [
-          "export",
-          ...indexArgs,
-          "-f",
-          "geojsonseq",
-          "--add-unique-id=type_id",
-          "--attributes=type,id",
-          filteredPbf,
-        ],
-        // Execa buffers piped output by default. Germany-scale GeoJSON exceeds
-        // that buffer, so consume stdout exclusively through the line iterator.
-        { ...OSMIUM_EXPORT_STREAM_OPTIONS, cancelSignal: dataWorkerSignal() },
-      );
       opts.onProgress?.("Streaming osmium GeoJSON output into PostGIS...");
-      const { createInterface } = await import("node:readline");
-      if (!exportProcess.stdout) {
-        exportProcess.kill("SIGTERM");
-        await exportProcess.catch(() => undefined);
-        throw new Error("osmium export did not provide a stdout stream");
-      }
-      const rl = createInterface({
-        input: exportProcess.stdout,
-        crlfDelay: Number.POSITIVE_INFINITY,
-      });
-
       let emitted = 0;
       let records: OsmPoiRecord[] = [];
-      try {
-        for await (const rawLine of rl) {
-          // geojsonseq may prefix each record with the RS (0x1e) control character.
-          const line = (rawLine.charCodeAt(0) === 0x1e ? rawLine.slice(1) : rawLine).trim();
-          if (!line) continue;
-          let feature: GeoJsonFeature;
-          try {
-            feature = JSON.parse(line);
-          } catch {
-            continue;
-          }
-          const record = featureToOsmPoiRecord(feature);
-          if (!record) continue;
-          records.push(record);
-          emitted += 1;
-          if (records.length >= OSM_POIS_INSERT_BATCH) {
-            await insertOsmPois(sql, schema, stagingTable, records);
-            records = [];
-            await opts.onCheckpoint?.(emitted);
-            if (emitted % 25_000 === 0) {
-              opts.onProgress?.(`Streamed ${emitted} OSM geometries into PostGIS...`);
-            }
+      for await (const line of osmiumFeatureLines(filteredPbf, indexArgs)) {
+        let feature: GeoJsonFeature;
+        try {
+          feature = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        const record = featureToOsmPoiRecord(feature);
+        if (!record) continue;
+        records.push(record);
+        emitted += 1;
+        if (records.length >= OSM_POIS_INSERT_BATCH) {
+          await insertOsmPois(sql, schema, stagingTable, records);
+          records = [];
+          await opts.onCheckpoint?.(emitted);
+          if (emitted % 25_000 === 0) {
+            opts.onProgress?.(`Streamed ${emitted} OSM geometries into PostGIS...`);
           }
         }
-        await insertOsmPois(sql, schema, stagingTable, records);
-        await exportProcess;
-      } catch (error) {
-        exportProcess.kill("SIGTERM");
-        await exportProcess.catch(() => undefined);
-        throw error;
-      } finally {
-        rl.close();
       }
+      await insertOsmPois(sql, schema, stagingTable, records);
 
       const { count: uniqueCountText } = itemAt(
         await sql.unsafe<{ count: string }[]>(

@@ -11,7 +11,7 @@
       "description": "Review managed Dawarich database migrations and background jobs before changing versions",
       "matchManagers": ["custom.regex"],
       "matchPackageNames": ["freikin/dawarich"],
-      "allowedVersions": "1.19.0"
+      "allowedVersions": "1.25.0"
     },
     {
       "description": "Pelias is validated against the Elasticsearch 8.19 compatibility line",
@@ -26,8 +26,16 @@
       "allowedVersions": "/^8\\./"
     },
     {
-      "description": "A PostgreSQL major needs its cluster dumped and restored, so PostGIS stays on the 18 line until that is done deliberately",
+      "description": "A PostgreSQL major needs its cluster dumped and restored, so the platform's PostGIS stays on the 19 line until that is done deliberately",
       "matchManagers": ["custom.regex"],
+      "matchFileNames": ["services/postgis/service.json"],
+      "matchPackageNames": ["ghcr.io/baosystems/postgis"],
+      "allowedVersions": "/^19-/"
+    },
+    {
+      "description": "Dawarich's own deployment does not run PostgreSQL 19 yet, so its database stays on the 18 line",
+      "matchManagers": ["custom.regex"],
+      "matchFileNames": ["services/dawarich-postgis/service.json"],
       "matchPackageNames": ["ghcr.io/baosystems/postgis"],
       "allowedVersions": "/^18-/"
     }

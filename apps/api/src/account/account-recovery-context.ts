@@ -7,6 +7,7 @@ import { type AuthDatabase, currentAuthDatabase } from "./auth-database";
 type Purpose =
   | "user.email.verify"
   | "user.password.set"
+  | "user.role.change"
   | "user.password_reset.send"
   | "user.invitation.send";
 const admitted = new AsyncLocalStorage<{

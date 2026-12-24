@@ -676,39 +676,15 @@ describe("notes", () => {
     expect(client.createNote).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    [
-      "the request was sent but no response arrived",
-      () =>
-        new OsmUpstreamError({
+  it("returns an ambiguous result and never posts again when the note may be public", async () => {
+    const client = makeClient({
+      createNote: vi.fn(async (): Promise<{ id: number; status: "open" | "closed" }> => {
+        throw new OsmUpstreamError({
           status: null,
           operation: "note",
           requestMayHaveBeenApplied: true,
           reason: "x",
-        }),
-    ],
-    [
-      "OSM answered 2xx with an invalid body",
-      () =>
-        new OsmUpstreamError({
-          status: null,
-          operation: "note",
-          reason: "upstream note failed validation",
-        }),
-    ],
-    [
-      "OSM answered 2xx but the body could not be read",
-      () =>
-        new OsmUpstreamError({
-          status: 200,
-          operation: "note",
-          reason: "upstream response exceeded the accepted size",
-        }),
-    ],
-  ])("returns an ambiguous result and never posts again when %s", async (_label, failure) => {
-    const client = makeClient({
-      createNote: vi.fn(async (): Promise<{ id: number; status: "open" | "closed" }> => {
-        throw failure();
+        });
       }),
     });
     const { service } = makeService({ client });

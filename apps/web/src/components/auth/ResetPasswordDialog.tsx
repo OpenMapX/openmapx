@@ -13,7 +13,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Suspense, useCallback, useState } from "react";
+import { Suspense, useCallback, useId, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useResetPasswordFlow } from "./useResetPasswordFlow";
 
@@ -27,6 +27,7 @@ function ResetPasswordFlowDialog({
   onClose: () => void;
 }) {
   const t = useTranslations("auth");
+  const titleId = useId();
   const {
     newPassword,
     setNewPassword,
@@ -47,6 +48,7 @@ function ResetPasswordFlowDialog({
   return (
     <Dialog
       open
+      aria-labelledby={titleId}
       onClose={handleClose}
       maxWidth="xs"
       fullWidth
@@ -54,7 +56,11 @@ function ResetPasswordFlowDialog({
     >
       <DialogContent sx={{ px: 5, py: 4 }}>
         <Box sx={{ textAlign: "center", mb: 3 }}>
-          <Typography variant="h5" sx={{ fontWeight: 600, color: "text.primary", mb: 0.5 }}>
+          <Typography
+            id={titleId}
+            variant="h5"
+            sx={{ fontWeight: 600, color: "text.primary", mb: 0.5 }}
+          >
             {t("resetPassword")}
           </Typography>
         </Box>

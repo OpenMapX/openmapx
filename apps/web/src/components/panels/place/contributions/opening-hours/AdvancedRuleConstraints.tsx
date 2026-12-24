@@ -16,9 +16,12 @@ import type {
   OsmYearRange,
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { withPosition } from "./helpers";
+import { NumberField } from "@/components/ui/NumberField";
+import { isYear, wholeNumber, withPosition } from "./helpers";
 import { MonthdayRangeEditor } from "./MonthdayRangeEditor";
 import { WeekdayItemEditor } from "./WeekdayItemEditor";
+
+const isWeek = wholeNumber(1, 53);
 
 interface AdvancedRuleConstraintsProps {
   rule: OsmOpeningHoursRule;
@@ -50,7 +53,7 @@ export function AdvancedRuleConstraints({
   function addYear() {
     onChange({
       ...rule,
-      years: [...rule.years, { from: 2025 }],
+      years: [...rule.years, { from: new Date().getFullYear() }],
     });
   }
 
@@ -176,58 +179,39 @@ export function AdvancedRuleConstraints({
               spacing={1}
               sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}
             >
-              <TextField
-                size="small"
-                type="number"
+              <NumberField
                 label={t("ohYearFrom")}
                 value={yr.from}
+                accepts={isYear}
                 disabled={disabled}
                 sx={{ maxWidth: 110 }}
-                onChange={(e) => {
-                  const val = Number.parseInt(e.target.value, 10);
-                  if (Number.isFinite(val) && val > 1900) {
-                    updateYear(yrIdx, { ...yr, from: val });
-                  }
+                onChange={(from) => {
+                  if (from === null) return;
+                  // A range cannot end before it starts, so the end moves along.
+                  const to = yr.to === undefined ? {} : { to: Math.max(yr.to, from) };
+                  updateYear(yrIdx, { ...yr, from, ...to });
                 }}
               />
-              <TextField
-                size="small"
-                type="number"
+              <NumberField
                 label={t("ohYearTo")}
-                value={yr.to ?? ""}
+                value={yr.to}
+                accepts={(to) => isYear(to) && to >= yr.from}
                 disabled={disabled || Boolean(yr.openEnd)}
                 sx={{ maxWidth: 110 }}
-                onChange={(e) => {
-                  const raw = e.target.value.trim();
+                onChange={(to) => {
                   const { to: _dropped, ...rest } = yr;
-                  if (!raw) {
-                    updateYear(yrIdx, rest);
-                    return;
-                  }
-                  const val = Number.parseInt(raw, 10);
-                  if (Number.isFinite(val) && val >= yr.from) {
-                    updateYear(yrIdx, { ...rest, to: val });
-                  }
+                  updateYear(yrIdx, to === null ? rest : { ...rest, to });
                 }}
               />
-              <TextField
-                size="small"
-                type="number"
+              <NumberField
                 label={t("ohYearStep")}
-                value={yr.step ?? ""}
+                value={yr.step}
+                accepts={wholeNumber(1)}
                 disabled={disabled || Boolean(yr.openEnd)}
                 sx={{ maxWidth: 100 }}
-                onChange={(e) => {
-                  const raw = e.target.value.trim();
+                onChange={(step) => {
                   const { step: _dropped, ...rest } = yr;
-                  if (!raw) {
-                    updateYear(yrIdx, rest);
-                    return;
-                  }
-                  const val = Number.parseInt(raw, 10);
-                  if (Number.isFinite(val) && val >= 1) {
-                    updateYear(yrIdx, { ...rest, step: val });
-                  }
+                  updateYear(yrIdx, step === null ? rest : { ...rest, step });
                 }}
               />
               <FormControlLabel
@@ -322,58 +306,36 @@ export function AdvancedRuleConstraints({
               spacing={1}
               sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}
             >
-              <TextField
-                size="small"
-                type="number"
+              <NumberField
                 label={t("ohWeekFrom")}
                 value={wk.from}
+                accepts={isWeek}
                 disabled={disabled}
                 sx={{ maxWidth: 100 }}
-                onChange={(e) => {
-                  const val = Number.parseInt(e.target.value, 10);
-                  if (Number.isFinite(val) && val >= 1 && val <= 53) {
-                    updateWeek(wkIdx, { ...wk, from: val });
-                  }
+                onChange={(from) => {
+                  if (from !== null) updateWeek(wkIdx, { ...wk, from });
                 }}
               />
-              <TextField
-                size="small"
-                type="number"
+              <NumberField
                 label={t("ohWeekTo")}
-                value={wk.to ?? ""}
+                value={wk.to}
+                accepts={isWeek}
                 disabled={disabled}
                 sx={{ maxWidth: 100 }}
-                onChange={(e) => {
-                  const raw = e.target.value.trim();
+                onChange={(to) => {
                   const { to: _t, step: _s, ...rest } = wk;
-                  if (!raw) {
-                    updateWeek(wkIdx, rest);
-                    return;
-                  }
-                  const val = Number.parseInt(raw, 10);
-                  if (Number.isFinite(val) && val >= 1 && val <= 53) {
-                    updateWeek(wkIdx, { ...wk, to: val });
-                  }
+                  updateWeek(wkIdx, to === null ? rest : { ...wk, to });
                 }}
               />
-              <TextField
-                size="small"
-                type="number"
+              <NumberField
                 label={t("ohWeekStep")}
-                value={wk.step ?? ""}
+                value={wk.step}
+                accepts={wholeNumber(1)}
                 disabled={disabled || wk.to === undefined}
                 sx={{ maxWidth: 100 }}
-                onChange={(e) => {
-                  const raw = e.target.value.trim();
+                onChange={(step) => {
                   const { step: _dropped, ...rest } = wk;
-                  if (!raw) {
-                    updateWeek(wkIdx, rest);
-                    return;
-                  }
-                  const val = Number.parseInt(raw, 10);
-                  if (Number.isFinite(val) && val >= 1) {
-                    updateWeek(wkIdx, { ...rest, step: val });
-                  }
+                  updateWeek(wkIdx, step === null ? rest : { ...rest, step });
                 }}
               />
               <Button

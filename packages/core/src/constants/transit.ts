@@ -1,3 +1,4 @@
+import { cssHexColor } from "@openmapx/mobility-core/hex-color";
 import type { TransportMode, TripItinerary } from "@openmapx/mobility-core/transit";
 
 export const MODE_COLORS: Record<TransportMode, string> = {
@@ -19,14 +20,15 @@ export const MODE_COLORS: Record<TransportMode, string> = {
 /**
  * Resolve a transit route's display colour: its own GTFS colour (normalised to a
  * leading "#") when present, else the per-mode default from {@link MODE_COLORS}.
- * `fallback` is returned only when the route carries neither a colour nor a known
+ * `fallback` is returned only when the route carries neither a usable colour nor a known
  * mode (e.g. a partial or absent route object).
  */
 export function routeColor(
   route: { color?: string | null; mode?: TransportMode } | null | undefined,
   fallback: string = MODE_COLORS.bus,
 ): string {
-  if (route?.color) return `#${route.color.replace(/^#/, "")}`;
+  const own = cssHexColor(route?.color);
+  if (own) return own;
   const mode = route?.mode;
   return (mode && MODE_COLORS[mode]) || fallback;
 }

@@ -44,6 +44,20 @@ describe("stopNameKey", () => {
     );
   });
 
+  it("gives one key to a street's long and short spelling", () => {
+    expect(stopNameKey("Canal Street")).toBe(stopNameKey("Canal St"));
+    expect(stopNameKey("33rd Street")).toBe(stopNameKey("33 St"));
+    expect(stopNameKey("Plaça de Sants")).toBe(stopNameKey("Pl. de Sants"));
+    expect(stopNameKey("5 Av")).not.toBe(stopNameKey("7 Av"));
+    expect(stopNameKey("Basarab 1")).toBe(stopNameKey("Basarab"));
+  });
+
+  it("keeps a name made only of words that say what a stop is", () => {
+    for (const name of ["Quai de la Gare", "Stazione", "Bahnhof"]) {
+      expect(stopNameKey(name)).not.toBe("");
+    }
+  });
+
   it("keeps different stops apart", () => {
     expect(stopNameKey("Köln Breslauer Platz/Hbf")).not.toBe(stopNameKey("Köln Hbf"));
     expect(stopNameKey("Dom/Hbf")).not.toBe(stopNameKey("Köln Hbf"));

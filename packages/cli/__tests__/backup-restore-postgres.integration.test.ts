@@ -63,10 +63,10 @@ import { formatOneManifest } from "./helpers/backup-manifest";
 
 const runIntegration = process.env.OPENMAPX_RUN_RESTORE_DATABASE_TESTS === "1";
 const POSTGIS_IMAGE =
-  "ghcr.io/baosystems/postgis:18-3.6@sha256:dd7515b7d8b8b8bac3516a9c3e12584df5890b0864c29295c1b934ecd1db81a7";
+  "ghcr.io/baosystems/postgis:19-3.7@sha256:3b2dd2f3245f62658591f8e8ca18fc39c3c4d0421d2b48cdcb3dc545a284e731";
 /** The operations agent's base image: BusyBox `tar` and `sh`, pinned by digest as every helper is. */
 const HELPER =
-  "node:24.22.2-alpine@sha256:a34ab6d7f6f4813f4d0c5469d74685604b962fbdbf5793a7bc7b4998ecb867c8";
+  "node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33";
 const DATABASE = "openmapx";
 const POSTGRES_USER = "postgres";
 const DELETED_USER_ID = "restore-erased-user";

@@ -12,7 +12,6 @@ const worker = vi.hoisted(() => ({
     handler: (options: { request: Request }) => Promise<Response>;
   }[],
 }));
-vi.mock("@serwist/next/worker", () => ({ defaultCache: [] }));
 vi.mock("serwist", async (original) => ({
   ...(await original<typeof import("serwist")>()),
   Serwist: class {

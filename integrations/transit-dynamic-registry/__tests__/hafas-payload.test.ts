@@ -228,6 +228,28 @@ describe("HAFAS client ownership", () => {
   });
 });
 
+describe("HAFAS protocol version", () => {
+  it.each([
+    ["the catalogue's version", "at/vvt-hafas-mgate", { ver: "1.77" }, "1.77"],
+    ["a known version where VVT's entry states none", "at/vvt-hafas-mgate", {}, "1.45"],
+    ["no version for an entry without a known one", "de/other-hafas-mgate", {}, undefined],
+  ])("sends %s", async (_label, id, options, expected) => {
+    client.nearby.mockResolvedValue([]);
+    const base = entry();
+    createClient.mockClear();
+
+    await createHafasMgateAdapter().getStopsNearby(
+      { ...base, id, options: { ...base.options, ...options } } as RegistryEntry,
+      47.26,
+      11.4,
+      100,
+    );
+
+    const [[profile]] = createClient.mock.calls as unknown as [[{ ver?: string }]];
+    expect(profile.ver).toBe(expected);
+  });
+});
+
 describe("HAFAS journeys and trips without coordinates", () => {
   const stop = (id: string, latitude?: number) => ({
     id,
@@ -358,5 +380,65 @@ describe("HAFAS journeys and trips without coordinates", () => {
       ["vbb:b", undefined],
       ["vbb:c", 52.6],
     ]);
+  });
+});
+
+describe("HAFAS client profile", () => {
+  /** The profile hafas-client gets for a catalogue entry with these options. */
+  async function profileFor(id: string, options: Record<string, unknown>) {
+    client.nearby.mockResolvedValue([]);
+    createClient.mockClear();
+    const adapter = createHafasMgateAdapter();
+    await adapter.getStopsNearby({ ...entry(), id, options }, 47.8, 13, 400);
+    return (createClient.mock.calls as unknown as [Record<string, unknown>][])[0]?.[0];
+  }
+
+  it("uses the address an operator moved its endpoint to", async () => {
+    const profile = await profileFor("at/svv-hafas-mgate", {
+      endpoint: "https://fahrplan.salzburg-verkehr.at/bin/mgate.exe",
+    });
+    expect(profile?.endpoint).toBe("https://fahrplan.salzburg-verkehr.at/hamm/gate/");
+  });
+
+  it("keeps an address the catalogue has since changed", async () => {
+    const endpoint = "https://fahrplan.salzburg-verkehr.at/next/";
+    expect((await profileFor("at/svv-hafas-mgate", { endpoint }))?.endpoint).toBe(endpoint);
+  });
+
+  it("adds the products an entry leaves out", async () => {
+    const profile = await profileFor("dk/rejseplanen-hafas-mgate", {
+      products: [{ id: "s-tog", bitmasks: [16], name: "S-Tog" }],
+    });
+    expect(profile?.products).toEqual([
+      expect.objectContaining({ id: "s-tog", mode: "train", bitmasks: [16] }),
+      expect.objectContaining({ id: "bus", mode: "bus", bitmasks: [32, 64, 128, 256] }),
+      expect.objectContaining({ id: "ferry", mode: "watercraft", bitmasks: [512] }),
+      expect.objectContaining({ id: "metro", mode: "train", bitmasks: [1024] }),
+      expect.objectContaining({ id: "tram", mode: "train", bitmasks: [2048] }),
+    ]);
+  });
+
+  it("moves a class from the product an entry files it under by mistake", async () => {
+    const profile = await profileFor("de/nvv-hafas-mgate", {
+      products: [
+        { id: "regional", bitmasks: [4], name: "Regionalzug" },
+        { id: "tram", bitmasks: [4, 32], name: "Tram" },
+      ],
+    });
+    expect(profile?.products).toEqual([
+      expect.objectContaining({ id: "tram", bitmasks: [32] }),
+      expect.objectContaining({ id: "regional-train", bitmasks: [4] }),
+    ]);
+  });
+
+  it("sends Hannover's endpoint the plain stop id", async () => {
+    const profile = await profileFor("de/gvh-hafas-mgate", {});
+    const formatStation = profile?.formatStation as (id: string) => unknown;
+    expect(formatStation("de:03241:11")).toEqual({ type: "S", lid: "de:03241:11" });
+  });
+
+  it("states a protocol version only where the entry has none", async () => {
+    expect((await profileFor("us/bart-hafas-mgate", {}))?.ver).toBe("1.40");
+    expect((await profileFor("us/bart-hafas-mgate", { ver: "1.50" }))?.ver).toBe("1.50");
   });
 });

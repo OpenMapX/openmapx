@@ -76,10 +76,13 @@ describe("TimelineDayHeader", () => {
       />,
     );
 
-    fireEvent.change(screen.getByLabelText("timeline.datePicker"), {
-      target: { value: "2026-03-30" },
-    });
+    const input = screen.getByLabelText("timeline.datePicker");
+    fireEvent.change(input, { target: { value: "2026-03-30" } });
     expect(onDateChange).not.toHaveBeenCalled();
+    // The year is typed after the day, so the 30th of a past March starts here.
+    expect(input).toHaveValue("2026-03-30");
+    fireEvent.change(input, { target: { value: "2025-03-30" } });
+    expect(onDateChange).toHaveBeenCalledWith("2025-03-30");
   });
 
   it("keeps Today available as the direct recovery action from a future date", async () => {

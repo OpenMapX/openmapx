@@ -23,10 +23,7 @@ import type { RegistryEntry } from "./registry-types";
 export type GtfsNearby = StadtnaviNearby | PeatusNearby | TorinoNearby | DigitransitNearby;
 export type GtfsSearch = StadtnaviSearch | PeatusSearch | TorinoSearch | DigitransitSearch;
 export type GtfsDepartures =
-  | StadtnaviDepartures
-  | PeatusDepartures
-  | TorinoDepartures
-  | DigitransitDepartures;
+  StadtnaviDepartures | PeatusDepartures | TorinoDepartures | DigitransitDepartures;
 type GtfsStop = NonNullable<NonNullable<GtfsSearch["stops"]>[number]>;
 type TrufiStop = NonNullable<TrufiSearch["quays"][number]>;
 export function required<T>(value: T | null | undefined): T {

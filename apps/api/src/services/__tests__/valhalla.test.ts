@@ -237,7 +237,7 @@ describe("valhallaService", () => {
       expect(route.elevationInterval).toBeUndefined();
     });
 
-    it("builds summary from first named maneuver's street_names", async () => {
+    it("names a route after its streets", async () => {
       mockFetch.mockResolvedValueOnce(mockOk(makeValhallaResponse()));
 
       const result = await valhallaService.getRoute(waypoints, "walking");
@@ -283,6 +283,27 @@ describe("valhallaService", () => {
       expect(result.routes[0]?.distance).toBe(1200);
       expect(result.routes[1]?.distance).toBe(2000);
       expect(result.routes[2]?.distance).toBe(2500);
+    });
+
+    it("names alternatives after what sets them apart", async () => {
+      const through = (street: string) =>
+        makeTrip({
+          legs: [
+            makeLeg({
+              maneuvers: [
+                makeManeuver({ street_names: ["Spandauer Straße"], length: 0.1 }),
+                makeManeuver({ street_names: [street] }),
+              ],
+            }),
+          ],
+        });
+      mockFetch.mockResolvedValueOnce(
+        mockOk({ trip: through("B 2"), alternates: [{ trip: through("Leipziger Straße") }] }),
+      );
+
+      const { routes } = await valhallaService.getRoute(waypoints, "driving");
+
+      expect(routes.map((route) => route.summary)).toEqual(["via B 2", "via Leipziger Straße"]);
     });
 
     it("sets avoidHighways -> use_highways=0 in costing_options", async () => {

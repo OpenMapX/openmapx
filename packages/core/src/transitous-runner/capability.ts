@@ -78,8 +78,7 @@ export function mintTransitousCapability(
 }
 
 export type CapabilityVerification =
-  | { ok: true; nonce: string }
-  | { ok: false; reason: "malformed" | "signature" | "expired" };
+  { ok: true; nonce: string } | { ok: false; reason: "malformed" | "signature" | "expired" };
 
 export function verifyTransitousCapability(
   key: Buffer | Uint8Array,

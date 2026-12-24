@@ -109,6 +109,27 @@ function update(...ids: string[]) {
   return program.parseAsync(["services", "update", ...ids], { from: "user" });
 }
 
+/** Makes `web` depend on `transitous-runner` started and, if asked, `api` healthy. */
+function webDependsOnRunner(healthyApi = false) {
+  writeFileSync(
+    join(root, "services/web/service.json"),
+    JSON.stringify({
+      id: "web",
+      name: "web",
+      version: "1.0.0",
+      quality: "built-in",
+      container: {
+        image: "fixture/web",
+        tag: "1",
+        dependsOn: [
+          { service: "transitous-runner", condition: "service_started" },
+          ...(healthyApi ? [{ service: "api", condition: "service_healthy" }] : []),
+        ],
+      },
+    }),
+  );
+}
+
 describe("services update pull failures", () => {
   it("stops before recreation when a release cannot be pulled", async () => {
     images.pull.mockRejectedValueOnce(pullRefused("fixture/api:1"));
@@ -141,27 +162,6 @@ describe("services update pull failures", () => {
       "The image fixture/transitous-runner:1 could not be pulled",
     );
   });
-
-  /** Makes `web` depend on `transitous-runner` started and, if asked, `api` healthy. */
-  function webDependsOnRunner(healthyApi = false) {
-    writeFileSync(
-      join(root, "services/web/service.json"),
-      JSON.stringify({
-        id: "web",
-        name: "web",
-        version: "1.0.0",
-        quality: "built-in",
-        container: {
-          image: "fixture/web",
-          tag: "1",
-          dependsOn: [
-            { service: "transitous-runner", condition: "service_started" },
-            ...(healthyApi ? [{ service: "api", condition: "service_healthy" }] : []),
-          ],
-        },
-      }),
-    );
-  }
 
   it("starts only the dependencies before replacing the named service alone", async () => {
     webDependsOnRunner();
@@ -318,6 +318,28 @@ describe("services update and the API's database migrations", () => {
 
     await expect(update("api")).rejects.toThrow("exit:0");
     expect(migrateBeforeApiUpdate).toHaveBeenLastCalledWith({ deps: true });
+  });
+
+  it("starts the dependencies before the migration stops the API", async () => {
+    webDependsOnRunner();
+    const order: string[] = [];
+    vi.mocked(dockerComposeStream).mockImplementation(async (args) => {
+      order.push(args.at(-1) ?? "");
+      return 0;
+    });
+    vi.mocked(migrateBeforeApiUpdate).mockImplementation(async () => {
+      order.push("migrate");
+      return 0;
+    });
+    await expect(update("web", "api")).rejects.toThrow("exit:0");
+    expect(order).toEqual(["transitous-runner", "migrate", "web"]);
+  });
+
+  it("leaves the API and its database alone when a dependency does not start", async () => {
+    webDependsOnRunner();
+    vi.mocked(dockerComposeStream).mockResolvedValue(5);
+    await expect(update("web", "api")).rejects.toThrow("exit:5");
+    expect(migrateBeforeApiUpdate).not.toHaveBeenCalled();
   });
 
   it("recreates nothing when the migration step fails", async () => {

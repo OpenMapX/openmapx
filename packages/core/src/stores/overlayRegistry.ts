@@ -240,9 +240,7 @@ export function isOverlayActive(overlayId: OverlayId): boolean {
  * restoreOverlaySnapshot depends on to know when a user choice must win.
  */
 export type OverlayChangeOrigin =
-  | { kind: "user" }
-  | { kind: "automation"; owner: string }
-  | { kind: "system"; reason: string };
+  { kind: "user" } | { kind: "automation"; owner: string } | { kind: "system"; reason: string };
 
 export interface OverlaySnapshotEntry {
   id: OverlayId;

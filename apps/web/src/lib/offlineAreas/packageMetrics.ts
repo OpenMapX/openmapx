@@ -1,21 +1,10 @@
 export const OFFLINE_PACKAGE_METRIC_EVENT = "openmapx:offline-package-metric";
 
 export type OfflinePackageMetricName =
-  | "prepare"
-  | "download"
-  | "resume"
-  | "verify"
-  | "quota"
-  | "checksum"
-  | "cold-reload";
+  "prepare" | "download" | "resume" | "verify" | "quota" | "checksum" | "cold-reload";
 
 export type OfflinePackageMetricStatus =
-  | "started"
-  | "paused"
-  | "ready"
-  | "local-package"
-  | "no-local-package"
-  | "error";
+  "started" | "paused" | "ready" | "local-package" | "no-local-package" | "error";
 
 export interface OfflinePackageMetricInput {
   event: OfflinePackageMetricName;

@@ -5,7 +5,8 @@ import LinearProgress from "@mui/material/LinearProgress";
 import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
 import type { Review, ReviewAggregate as ReviewAggregateType } from "@openmapx/core";
-import { useTranslations } from "next-intl";
+import { formatDecimal } from "@openmapx/core";
+import { useLocale, useTranslations } from "next-intl";
 import { StarDisplay } from "./StarDisplay";
 
 interface Props {
@@ -31,6 +32,7 @@ function computeDistribution(reviews: Review[] | undefined): Record<number, numb
 
 export function ReviewAggregate({ aggregate, reviews, isLoading }: Props) {
   const t = useTranslations("place");
+  const locale = useLocale();
 
   if (isLoading) {
     return (
@@ -101,7 +103,7 @@ export function ReviewAggregate({ aggregate, reviews, isLoading }: Props) {
             lineHeight: 1,
           }}
         >
-          {stars.toFixed(1)}
+          {formatDecimal(stars, 1, locale)}
         </Typography>
         <Box sx={{ my: 0.5 }}>
           <StarDisplay value={stars} size={20} />

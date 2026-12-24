@@ -2,7 +2,9 @@ import type { CurrentWeather } from "@openmapx/core";
 import { afterEach, expect, it, vi } from "vitest";
 import { render, screen } from "@/test";
 
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", () => ({
+  useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
+}));
 let response = {
   current: {
     weatherCode: 0,

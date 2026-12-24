@@ -1,6 +1,6 @@
 import type { DocumentTypeDecoration } from "@graphql-typed-document-node/core";
 import type { BBox } from "@openmapx/core";
-import { decodePolyline } from "@openmapx/core";
+import { decodePolyline, zonedWallClockToInstant } from "@openmapx/core";
 import {
   createEnturGeocoder,
   createEnturGeocoderSources,
@@ -15,6 +15,7 @@ import {
   isEnturRequestError,
   normalizeEnturGeocoderCountry,
 } from "@openmapx/entur-client";
+import { hexColorDigits } from "@openmapx/mobility-core/hex-color";
 import { deriveStationIntelligence } from "@openmapx/mobility-core/station-intelligence";
 import type {
   AlertSeverity,
@@ -119,8 +120,19 @@ type EnturMultiModal = "parent" | "child" | "all";
 type BoardMode = "departures" | "arrivals" | "both";
 
 const NSR_PREFIX = "NSR:";
-const FULL_DAY_SECONDS = 24 * 60 * 60;
+const TIMETABLE_ZONE = "Europe/Oslo";
 const DAY_TOKEN_SEPARATOR = "|";
+
+/** The calendar day in Norway; 23 or 25 hours long when the clocks change. */
+function timetableDay(date: string): { start: Date; seconds: number } {
+  const midnight = (day: string) => zonedWallClockToInstant(TIMETABLE_ZONE, `${day}T00:00:00`);
+  const start = midnight(date);
+  if (!start) throw new Error(`Entur timetable date ${date} does not exist`);
+  const nextDay = new Date(Date.parse(date) + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const end = midnight(nextDay);
+  if (!end) throw new Error(`Entur timetable date ${nextDay} does not exist`);
+  return { start, seconds: (end.getTime() - start.getTime()) / 1000 };
+}
 
 export function stripKnownPrefix(id: string): string {
   if (id.startsWith(ENTUR_PREFIX)) return id.slice(ENTUR_PREFIX.length);
@@ -220,11 +232,6 @@ export function pickLocalizedText(
     if (match?.value) return match.value;
   }
   return normalized[0]?.value ?? undefined;
-}
-
-export function normalizeColor(color: string | null | undefined): string | undefined {
-  if (!isTruthyString(color)) return undefined;
-  return color.replace(/^#/, "");
 }
 
 export function datePartFromIso(value: string | null | undefined): string | undefined {
@@ -358,8 +365,8 @@ export function normalizeLine(line: LineFieldsFragment | null | undefined): Tran
     shortName: line.publicCode ?? line.name ?? "",
     longName: line.name ?? line.publicCode ?? "",
     mode: toTransportMode(line.transportMode) ?? "other",
-    color: normalizeColor(line.presentation?.colour),
-    textColor: normalizeColor(line.presentation?.textColour),
+    color: hexColorDigits(line.presentation?.colour),
+    textColor: hexColorDigits(line.presentation?.textColour),
     operatorName: line.operator?.name ?? line.authority?.name ?? "",
   };
 }
@@ -1379,13 +1386,8 @@ export function createEnturTransitProvider(
 
   async function getStopTimetable(stopId: string, date: string): Promise<Departure[]> {
     const rawId = stripKnownPrefix(stopId);
-    const board = await fetchStopBoard(
-      rawId,
-      "departures",
-      FULL_DAY_SECONDS,
-      500,
-      `${date}T00:00:00Z`,
-    );
+    const { start, seconds } = timetableDay(date);
+    const board = await fetchStopBoard(rawId, "departures", seconds, 500, start.toISOString());
     return board.estimatedCalls
       .map((call) => normalizeDeparture(call, "departures"))
       .filter((departure): departure is Departure => departure !== null);

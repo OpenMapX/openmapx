@@ -7,6 +7,7 @@ import type { Attribution } from "./types/attribution.js";
  */
 
 import { type CacheClient, type CacheWriter, cacheGet, captureCacheWriter, TTL } from "./cache.js";
+import { capitalizeWords } from "./capitalize-words.js";
 import { isEnturGbfsUrl } from "./entur-gbfs.js";
 import {
   filterCatalogByBbox,
@@ -20,6 +21,7 @@ import { bboxContains } from "./geo.js";
 import type { MobilityHttpTransport } from "./json-transport.js";
 import type { NominatimClient } from "./nominatim.js";
 import { normalizeRentalReturnConstraint } from "./rental-constraints.js";
+import { planRates, pricingSummary } from "./shared-mobility-pricing.js";
 import type { BoundingBox, LngLat } from "./types/geometry.js";
 import type {
   PricingDetail,
@@ -90,20 +92,6 @@ const GARBAGE_NAME_RE =
 function isGarbageName(name: string): boolean {
   if (!name || name.length < 2) return true;
   return GARBAGE_NAME_RE.test(name.trim());
-}
-
-/**
- * The unit written after an amount in a station's pricing summary. The summary
- * is built once per system for every reader, so it cannot be localized here:
- * euro keeps its sign, other ISO 4217 codes are written as the code, matching
- * Entur's summaries ("10.90 NOK"). A missing value is euro, as gbfs-client
- * already assumes; any other non-code value is written as the feed sent it.
- */
-function priceUnit(currency: string | undefined): string {
-  const raw = currency?.trim() ?? "";
-  const code = raw.toUpperCase();
-  if (code === "" || code === "EUR") return "€";
-  return /^[A-Z]{3}$/.test(code) ? code : raw;
 }
 
 function bboxOverlaps(a: BoundingBox, b: BoundingBox): boolean {
@@ -316,9 +304,7 @@ async function fetchSystemData(
     vehicleTypes,
     pricingPlans,
   } = systemData;
-  const operator = (systemInfo?.operator ?? systemInfo?.name ?? systemName).replace(/\b\w/g, (c) =>
-    c.toUpperCase(),
-  );
+  const operator = capitalizeWords(systemInfo?.operator ?? systemInfo?.name ?? systemName);
   const source = `gbfs/${systemId}`;
 
   // When a system has no vehicle_types feed, use the caller-specified default.
@@ -372,6 +358,7 @@ async function fetchSystemData(
     // Collect vehicle type details for this station
     const vtDetails: VehicleTypeDetail[] = [];
     const pricingPlanIds = new Set<string>();
+    const defaultPricingPlanIds = new Set<string>();
     const vtIds =
       status.vehicleTypesAvailable?.map((v) => v.vehicleTypeId) ??
       stInfo.vehicleTypesAvailable ??
@@ -391,67 +378,25 @@ async function fetchSystemData(
         riderCapacity: vt.riderCapacity,
         returnConstraint: normalizeRentalReturnConstraint(vt.returnConstraint),
       });
-      if (vt.defaultPricingPlanId) pricingPlanIds.add(vt.defaultPricingPlanId);
+      if (vt.defaultPricingPlanId) {
+        pricingPlanIds.add(vt.defaultPricingPlanId);
+        defaultPricingPlanIds.add(vt.defaultPricingPlanId);
+      }
       for (const pid of vt.pricingPlanIds ?? []) pricingPlanIds.add(pid);
     }
 
     // Collect pricing details
-    const pricingDetails: PricingDetail[] = [];
-    let cheapestUnlock: { amount: number; currency: string } | undefined;
-    let cheapestPerKm: { amount: number; currency: string } | undefined;
-    let cheapestPerHour: { amount: number; currency: string } | undefined;
-    for (const pid of pricingPlanIds) {
-      const pp = pricingPlans.get(pid);
-      if (!pp) continue;
-      const perKmRate = pp.perKmPricing?.[0]?.rate;
-      // Normalize per_min_pricing to hourly: rate is per interval minutes
-      const minPricing = pp.perMinPricing?.[0];
-      const perHourRate =
-        minPricing && minPricing.interval > 0
-          ? (minPricing.rate / minPricing.interval) * 60
-          : undefined;
-      const flatRate = pp.price > 0 ? pp.price : undefined;
-      if (
-        flatRate !== undefined &&
-        (cheapestUnlock === undefined || flatRate < cheapestUnlock.amount)
-      )
-        cheapestUnlock = { amount: flatRate, currency: pp.currency };
-      if (
-        perKmRate !== undefined &&
-        (cheapestPerKm === undefined || perKmRate < cheapestPerKm.amount)
-      )
-        cheapestPerKm = { amount: perKmRate, currency: pp.currency };
-      if (
-        perHourRate !== undefined &&
-        perHourRate > 0 &&
-        (cheapestPerHour === undefined || perHourRate < cheapestPerHour.amount)
-      )
-        cheapestPerHour = { amount: perHourRate, currency: pp.currency };
-      pricingDetails.push({
-        name: pp.name,
-        description: pp.description,
-        currency: pp.currency,
-        perKmRate,
-        perHourRate: perHourRate && perHourRate > 0 ? perHourRate : undefined,
-        flatRate,
+    const plansOf = (planIds: Iterable<string>): PricingDetail[] =>
+      [...planIds].flatMap((planId) => {
+        const plan = pricingPlans.get(planId);
+        if (!plan) return [];
+        const { name, description, currency } = plan;
+        return [{ name, description, currency, ...planRates(plan) }];
       });
-    }
-
-    // Build compact pricing summary (shown in the Availability table row)
-    let pricingSummary: string | undefined;
-    if (
-      cheapestUnlock !== undefined ||
-      cheapestPerKm !== undefined ||
-      cheapestPerHour !== undefined
-    ) {
-      const price = (cheapest: { amount: number; currency: string }, per = "") =>
-        `${cheapest.amount.toFixed(2)} ${priceUnit(cheapest.currency)}${per}`;
-      const parts: string[] = [];
-      if (cheapestUnlock !== undefined) parts.push(price(cheapestUnlock));
-      if (cheapestPerKm !== undefined) parts.push(price(cheapestPerKm, "/km"));
-      if (cheapestPerHour !== undefined) parts.push(price(cheapestPerHour, "/h"));
-      pricingSummary = parts.join(" + ");
-    }
+    const pricingDetails = plansOf(pricingPlanIds);
+    // GBFS names the default plan as the one that prices a single trip. The
+    // others may need a subscription.
+    const defaultPlans = plansOf(defaultPricingPlanIds);
 
     stations.push({
       id: `${source}/${stInfo.stationId}`,
@@ -473,7 +418,7 @@ async function fetchSystemData(
       website: stInfo.rentalUris?.web,
       rentalUris: stInfo.rentalUris,
       vehicleTypeDetails: vtDetails.length > 0 ? vtDetails : undefined,
-      pricingSummary,
+      pricingSummary: pricingSummary(defaultPlans.length > 0 ? defaultPlans : pricingDetails),
       pricingDetails: pricingDetails.length > 0 ? pricingDetails : undefined,
     });
   }

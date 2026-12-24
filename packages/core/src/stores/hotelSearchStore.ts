@@ -13,9 +13,9 @@ export function defaultHotelDates(now: Date): { checkIn: string; checkOut: strin
   return { checkIn: ymd(now), checkOut: ymd(tomorrow) };
 }
 
-/** The `YYYY-MM-DD` one day after the given `YYYY-MM-DD` string. */
-function addDayStr(date: string): string {
-  const [y = Number.NaN, m = Number.NaN, d = Number.NaN] = date.split("-").map(Number);
+/** The first check-out after a night from the given check-in, both `YYYY-MM-DD`. */
+export function earliestCheckOut(checkIn: string): string {
+  const [y = Number.NaN, m = Number.NaN, d = Number.NaN] = checkIn.split("-").map(Number);
   const dt = new Date(y, m - 1, d + 1);
   return ymd(dt);
 }
@@ -50,7 +50,7 @@ export const useHotelSearchStore = create<HotelSearchState>((set, get) => ({
   setCheckIn: (v) =>
     set((s) => ({
       checkIn: v,
-      checkOut: s.checkOut && v && s.checkOut <= v ? addDayStr(v) : s.checkOut,
+      checkOut: s.checkOut && v && s.checkOut <= v ? earliestCheckOut(v) : s.checkOut,
     })),
   // Reject a check-out on/before check-in (keep the previous valid value).
   setCheckOut: (v) => set((s) => (s.checkIn && v && v <= s.checkIn ? {} : { checkOut: v })),

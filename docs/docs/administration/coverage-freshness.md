@@ -20,7 +20,7 @@ Use **Needs attention** to narrow the source list. Review capability blockers se
 
 ## Check the time and place
 
-**Last attempt** can describe a failed refresh. **Last published** identifies the active version. **Last successful check** shows when that version was verified. **Upstream as-of** can be much older than any of these. Collection time is when OpenMapX assembled the report. Times use the browser's time zone.
+**Last attempt** can describe a failed refresh. **Last published** identifies the active version. **Last successful check** shows when that version was verified. **Upstream data as of** can be much older than any of these. Collection time is when OpenMapX assembled the report. Times use the browser's time zone.
 
 Compare the region with the source's extract or published bounds. A provider's declared worldwide coverage or an overlapping bounding box cannot confirm local availability. If the report refreshes while you inspect it, check the selected version again. Reports expire after about 30 seconds.
 

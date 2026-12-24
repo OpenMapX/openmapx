@@ -1,10 +1,13 @@
-# syntax=docker/dockerfile:1.20
+# syntax=docker/dockerfile:1.29
 
-FROM node:24.22.2-alpine@sha256:a34ab6d7f6f4813f4d0c5469d74685604b962fbdbf5793a7bc7b4998ecb867c8 AS base
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS base
 # Read the pnpm version directly from the repo root package.json to ensure
 # lockfile resolution stays reproducible across local and CI Docker builds.
 COPY package.json /tmp/package.json
-RUN corepack enable && \
+# Node images no longer bundle Corepack, which checks the pnpm tarball against
+# the hash in packageManager.
+RUN npm install --global corepack@0.37.0 && \
+    corepack enable && \
     corepack prepare "$(node -e "console.log(require('/tmp/package.json').packageManager)")" --activate && \
     pnpm --version
 
@@ -77,21 +80,20 @@ ENV SW_BUILD_ID=$SW_BUILD_ID
 RUN pnpm build:deploy
 
 # Production image
-FROM node:24.22.2-alpine@sha256:a34ab6d7f6f4813f4d0c5469d74685604b962fbdbf5793a7bc7b4998ecb867c8 AS runner
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
-# The pinned base predates Alpine's OpenSSL fix for CVE-2026-14456. Its BusyBox
-# (busybox, busybox-binsh, ssl_client) 1.37.0-r32 fixes CVE-2026-140044, 1.37.0-r33 fixes CVE-2026-38754 and 1.37.0-r35 fixes CVE-2026-124747. A
-# build can restore this layer from the build cache with the packages it held
-# then. The version floor checked after the upgrade changes this instruction,
-# which keeps such a layer from being reused; it also fails the build on a
-# mirror that doesn't have the fix yet.
-RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client && \
+# The base's BusyBox (busybox, busybox-binsh, ssl_client) 1.38.0-r13 fixes
+# CVE-2026-38754 and CVE-2026-124747. A build can restore this layer from the
+# build cache with the packages it held then. The version floor checked after
+# the upgrade changes this instruction, which keeps such a layer from being
+# reused; it also fails the build on a mirror that doesn't have the fix yet.
+RUN apk upgrade --no-cache busybox busybox-binsh ssl_client && \
     busybox="$(apk query --fields version busybox)" && busybox="${busybox#Version: }" && \
-    test -n "$busybox" && test "$(apk version -t "$busybox" 1.37.0-r35)" != "<" && \
+    test -n "$busybox" && test "$(apk version -t "$busybox" 1.38.0-r13)" != "<" && \
     addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs && \
     rm -rf /usr/local/lib/node_modules/npm && \

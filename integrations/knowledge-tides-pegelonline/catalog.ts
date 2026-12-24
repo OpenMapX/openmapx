@@ -51,5 +51,6 @@ export async function loadPegelonlineStations(
       lng: entry.longitude,
     });
   }
+  if (stations.length === 0) throw new Error("Pegelonline station list is empty");
   return stations;
 }
