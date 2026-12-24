@@ -42,10 +42,9 @@ import {
 
 const ROW_LABELS: Record<string, string> = {
   [CACHE_STORAGE_NAMES.staticAssets]: "appShell",
+  [CACHE_STORAGE_NAMES.publicAssets]: "appShell",
   // Installed integrations' code and files, the counterpart of the app's own chunks.
   [CACHE_STORAGE_NAMES.integrationFiles]: "appShell",
-  // Serwist's default runtime cache for pages keeps the library's own name.
-  pages: "appShell",
   [CACHE_STORAGE_NAMES.preferences]: "preferences",
   [MAP_TILE_CACHE]: "mapTiles",
   [STREET_LEVEL_IMAGERY_TILE_CACHE]: "mapTiles",

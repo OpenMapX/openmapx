@@ -11,6 +11,7 @@ import type {
   RentalZoneRestrictions,
 } from "@motis-project/motis-client";
 import { withContributors } from "./contributors.js";
+import { cssHexColor } from "./hex-color";
 import { decodePolyline } from "./polyline.js";
 import type { Attribution } from "./types/attribution.js";
 import type { LngLat } from "./types/geometry.js";
@@ -241,7 +242,7 @@ function mapProviderGroup(
     id: createMotisRentalId(origin, group.id, "group", group.id),
     nativeId: group.id,
     name: group.name || group.id,
-    color: group.color || undefined,
+    color: cssHexColor(group.color),
     providerIds: group.providers.map((providerId) =>
       createMotisRentalId(origin, providerId, "provider", providerId),
     ),
@@ -263,11 +264,11 @@ function mapProvider(
     groupId: createMotisRentalId(origin, provider.groupId, "group", provider.groupId),
     url: provider.url,
     purchaseUrl: provider.purchaseUrl,
-    color: provider.color || undefined,
+    color: cssHexColor(provider.color),
     branding: {
       name: provider.name,
       legalName: provider.operator,
-      color: provider.color || undefined,
+      color: cssHexColor(provider.color),
     },
     bbox: provider.bbox,
     formFactors: provider.formFactors.map(mapFormFactor),
@@ -418,7 +419,7 @@ function mapStation(
     ...(hasDockCounts ? { emptySlots, capacity: availableVehicles + emptySlots } : {}),
     operator: provider?.name || provider?.operator || station.providerId,
     branding: provider
-      ? { name: provider.name, legalName: provider.operator, color: provider.color || undefined }
+      ? { name: provider.name, legalName: provider.operator, color: cssHexColor(provider.color) }
       : undefined,
     vehicleTypes: filteredFormFactors.length > 0 ? filteredFormFactors : ["other"],
     vehicleTypeIds: relevantNativeTypeIds.map(
@@ -485,7 +486,7 @@ function mapVehicle(
     isDisabled: vehicle.isDisabled,
     operator: provider?.name || provider?.operator || vehicle.providerId,
     branding: provider
-      ? { name: provider.name, legalName: provider.operator, color: provider.color || undefined }
+      ? { name: provider.name, legalName: provider.operator, color: cssHexColor(provider.color) }
       : undefined,
     rentalUris: {
       web: vehicle.rentalUriWeb,

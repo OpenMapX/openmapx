@@ -1,3 +1,4 @@
+import { hexColorDigits } from "@openmapx/mobility-core/hex-color";
 import type { TransportMode } from "@openmapx/mobility-core/transit";
 
 const OTP_TRANSPORT_MODES: Readonly<Record<string, TransportMode>> = {
@@ -32,6 +33,5 @@ export function otpTransportMode(value: string | null | undefined): TransportMod
  */
 export function otpRouteColor(value: string | null | undefined): string | undefined | null {
   if (!value) return undefined;
-  const hex = value.replace(/^#/, "");
-  return /^[0-9a-f]{6}$/i.test(hex) ? hex : null;
+  return hexColorDigits(value) ?? null;
 }

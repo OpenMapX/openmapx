@@ -12,6 +12,7 @@ import {
   applyDataProtection,
   applyLocationServiceType,
   applyUrlSchemes,
+  buildDataExtractionRulesXml,
   buildNetworkSecurityConfigXml,
   IOS_ONLY_STRING_RESOURCE_KEYS,
   type NativeConfigInput,
@@ -207,7 +208,27 @@ describe("Android transforms", () => {
       .application?.[0];
     expect(application?.$["android:usesCleartextTraffic"]).toBe("false");
     expect(application?.$["android:allowBackup"]).toBe("false");
+    expect(application?.$["android:dataExtractionRules"]).toBe("@xml/data_extraction_rules");
     expect(application?.$["android:networkSecurityConfig"]).toBe("@xml/network_security_config");
+  });
+
+  it.each(["cloud-backup", "device-transfer"])("excludes all app storage from %s", (section) => {
+    const xml = buildDataExtractionRulesXml();
+    const body = new RegExp(`<${section}>([\\s\\S]*?)</${section}>`).exec(xml)?.[1] ?? "";
+    expect([...body.matchAll(/<exclude domain="(\w+)" path="\." \/>/g)].map(([, d]) => d)).toEqual(
+      expect.arrayContaining([
+        "root",
+        "file",
+        "database",
+        "sharedpref",
+        "external",
+        "device_root",
+        "device_file",
+        "device_database",
+        "device_sharedpref",
+      ]),
+    );
+    expect(body).not.toContain("<include");
   });
 
   it("permits cleartext only for an explicit development origin", () => {

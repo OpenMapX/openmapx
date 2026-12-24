@@ -15,6 +15,7 @@ import {
   isEnturRequestError,
   normalizeEnturGeocoderCountry,
 } from "@openmapx/entur-client";
+import { hexColorDigits } from "@openmapx/mobility-core/hex-color";
 import { deriveStationIntelligence } from "@openmapx/mobility-core/station-intelligence";
 import type {
   AlertSeverity,
@@ -233,11 +234,6 @@ export function pickLocalizedText(
   return normalized[0]?.value ?? undefined;
 }
 
-export function normalizeColor(color: string | null | undefined): string | undefined {
-  if (!isTruthyString(color)) return undefined;
-  return color.replace(/^#/, "");
-}
-
 export function datePartFromIso(value: string | null | undefined): string | undefined {
   if (!isTruthyString(value)) return undefined;
   return /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : undefined;
@@ -369,8 +365,8 @@ export function normalizeLine(line: LineFieldsFragment | null | undefined): Tran
     shortName: line.publicCode ?? line.name ?? "",
     longName: line.name ?? line.publicCode ?? "",
     mode: toTransportMode(line.transportMode) ?? "other",
-    color: normalizeColor(line.presentation?.colour),
-    textColor: normalizeColor(line.presentation?.textColour),
+    color: hexColorDigits(line.presentation?.colour),
+    textColor: hexColorDigits(line.presentation?.textColour),
     operatorName: line.operator?.name ?? line.authority?.name ?? "",
   };
 }

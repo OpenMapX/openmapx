@@ -218,7 +218,7 @@ Manage user accounts directly against the PostGIS database (the commands run `ps
 | ----------------------- | ------------------------------------------------------------------------------ |
 | `users list`            | List registered users (id, email, name, role).                                 |
 | `users promote <email>` | Promote a user to admin by email.                                              |
-| `users demote <email>`  | Remove the admin role from a user.                                             |
+| `users demote <email>`  | Remove the admin role from a user and sign them out everywhere.                |
 | `users verify <email>`  | Mark a user's email as verified — unblocks sign-in when SMTP isn't set up yet. |
 
 The user must have signed up through the web UI first; these commands update an existing row rather than creating one.
@@ -277,7 +277,7 @@ openmapx launcher print
 
 Print the launcher for this release. The command needs the image of the current launcher or an explicit `--image <reference@sha256:…>` for bootstrapping. `launcher install <path>` replaces a writable launcher in the instance or working directory in one rename. To install it system-wide, [replace the launcher from the host](../install/upgrading.md#replacing-the-openmapx-launcher).
 
-Run as the owner of `infra/docker/state` or, before it exists, the instance directory. The launcher refuses other accounts except root. An incompatible interface version prints replacement instructions. The launcher's `--release` option uses `openmapx release cli-image <selector>` to resolve and pull the CLI image by digest.
+Run as the owner of `infra/docker/state` or, before it exists, the instance directory. The launcher refuses other accounts except root. An instance names the image that gets access to the Docker socket, so root can take the instance from the working directory only if its directories belong to root or to the account that called `sudo` and are not writable by everyone. Set `OPENMAPX_ROOT_DIR` to use an instance of another account you trust. An incompatible interface version prints replacement instructions. The launcher's `--release` option uses `openmapx release cli-image <selector>` to resolve and pull the CLI image by digest.
 
 ## `init`
 

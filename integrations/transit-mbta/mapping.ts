@@ -1,3 +1,4 @@
+import { hexColorDigits } from "@openmapx/mobility-core/hex-color";
 import type {
   Departure,
   Facility,
@@ -118,7 +119,6 @@ export function mapDepartures(
         : undefined;
     const trip = trips.get(tripId)?.attributes;
     const stop = rel?.stop?.data?.id ? stops.get(rel.stop.data.id)?.attributes : undefined;
-    const color = route?.color?.replace(/^#/, "");
     result.push({
       tripId: prefixed(tripId),
       route: {
@@ -126,7 +126,7 @@ export function mapDepartures(
         shortName: route?.short_name || routeId,
         longName: route?.long_name ?? "",
         mode,
-        color: color && /^[0-9a-f]{6}$/i.test(color) ? color : undefined,
+        color: hexColorDigits(route?.color),
       },
       headsign: prediction.attributes?.trip_headsign || trip?.headsign || "",
       scheduledAt: scheduled ?? when,

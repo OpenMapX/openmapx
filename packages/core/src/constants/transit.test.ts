@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   applyDeutschlandticketFilter,
   DEUTSCHLANDTICKET_MOTIS_MODES,
+  MODE_COLORS,
   preferredModesToMotis,
   rankItineraries,
+  routeColor,
   TRANSIT_ACCESS_MOTIS_MODES,
   TRANSIT_ACCESS_OPTIONS,
 } from "./transit";
@@ -20,6 +22,19 @@ function itin(partial: Partial<TripItinerary>): TripItinerary {
     ...partial,
   } as TripItinerary;
 }
+
+describe("routeColor", () => {
+  it("draws a route in its own colour, with or without a leading #", () => {
+    expect(routeColor({ color: "0055AA", mode: "tram" })).toBe("#0055AA");
+    expect(routeColor({ color: "#0055AA", mode: "tram" })).toBe("#0055AA");
+  });
+
+  it("falls back to the mode for anything but hex digits", () => {
+    for (const color of ["", null, "red", "0055AA;background:url(https://example.org/)"])
+      expect(routeColor({ color, mode: "tram" })).toBe(MODE_COLORS.tram);
+    expect(routeColor({ color: "red" }, "#111111")).toBe("#111111");
+  });
+});
 
 describe("preferredModesToMotis", () => {
   it("returns undefined when nothing is selected (falls back to TRANSIT)", () => {

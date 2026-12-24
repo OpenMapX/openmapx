@@ -1,4 +1,5 @@
 import { OverpassRateLimitError, OverpassTimeoutError } from "@openmapx/core";
+import { normalizeViewportBoundingBox } from "@openmapx/integration-framework";
 import type { FastifyPluginAsync } from "fastify";
 import { getIntegration } from "../integration-host";
 import { fetchNeighborhoods } from "../services/neighborhoods/index.js";
@@ -38,15 +39,13 @@ export const neighborhoodsRoute: FastifyPluginAsync = async (fastify) => {
       if (!ownerEnabled()) {
         return reply.status(404).send({ error: "Not found" });
       }
-      const south = Number(req.query.south);
-      const west = Number(req.query.west);
-      const north = Number(req.query.north);
-      const east = Number(req.query.east);
+      const viewport = normalizeViewportBoundingBox(req.query);
       const lang = req.query.lang;
 
-      if ([south, west, north, east].some((v) => !Number.isFinite(v))) {
+      if (!viewport) {
         return reply.status(400).send({ error: "Invalid bbox coordinates" });
       }
+      const [west, south, east, north] = viewport;
       if (north - south > MAX_BBOX_SPAN || east - west > MAX_BBOX_SPAN) {
         // Too coarse to be a city — return nothing so the section self-hides.
         return { neighborhoods: [] };

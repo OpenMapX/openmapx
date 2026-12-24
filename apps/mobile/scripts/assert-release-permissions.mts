@@ -16,6 +16,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { diffPermissionSurface, type PermissionSurface } from "../compliance/permissions.ts";
+import { DATA_EXTRACTION_RULES_RESOURCE } from "../plugins/nativeConfigTransforms.ts";
 
 const mobileRoot = resolve(import.meta.dirname, "..");
 
@@ -111,6 +112,9 @@ if (existsSync(androidManifest)) {
   }
   if (manifest.includes('android:allowBackup="true"')) {
     extraChecks.push("AndroidManifest allows backup of the app's private data");
+  }
+  if (!manifest.includes(`android:dataExtractionRules="${DATA_EXTRACTION_RULES_RESOURCE}"`)) {
+    extraChecks.push("AndroidManifest allows a device transfer of the app's private data");
   }
   // The generated manifest always writes these keys; what matters is the value.
   // Matching on the key alone would flag the declaration that *disables* updates.

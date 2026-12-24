@@ -15,7 +15,6 @@ export interface AccountMutationContext {
     | "verify"
     | "mail";
   mutationKey: string;
-  roleAudit: boolean;
   afterCommit: Array<() => Promise<void>>;
   /**
    * Errors better-auth caught inside the mutation and answered as a response,

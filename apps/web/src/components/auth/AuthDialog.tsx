@@ -26,6 +26,7 @@ import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
+import { normalizeEmailCode } from "@/lib/emailCode";
 import { useSystemAuth } from "@/lib/mobile/useSystemAuth";
 
 type AuthMode = "sign-in" | "sign-up" | "2fa" | "forgot-password" | "reset-password";
@@ -443,7 +444,7 @@ export function AuthDialog({
               fullWidth
               label={t("verificationCode")}
               value={resetOtp}
-              onChange={(e) => setResetOtp(e.target.value)}
+              onChange={(e) => setResetOtp(normalizeEmailCode(e.target.value))}
               required
               size="small"
               sx={{ mb: 2 }}

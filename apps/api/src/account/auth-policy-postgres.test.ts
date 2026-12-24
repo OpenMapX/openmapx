@@ -462,6 +462,14 @@ dbDescribe("account policy through installed Better Auth", () => {
           body: { email: created.user.email, otp: wrong, password: "replacement-password" },
         }),
       ).rejects.toMatchObject({ body: { code: "INVALID_OTP" } });
+    const identifier = `forget-password-otp-${created.user.email}`;
+    const [stored] = await fixture.db.execute<{ value: string }>(
+      sql`SELECT value FROM verification WHERE identifier = ${identifier}`,
+    );
+    expect(stored?.value).toMatch(/:3$/);
+    await fixture.db.execute(
+      sql`UPDATE verification SET value = replace(value, ':3', ':100') WHERE identifier = ${identifier}`,
+    );
     await expect(
       auth.api.resetPasswordEmailOTP({
         body: { email: created.user.email, otp, password: "replacement-password" },
