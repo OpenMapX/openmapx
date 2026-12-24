@@ -218,6 +218,21 @@ describe("categoriesToFilter", () => {
     ).toBe(true);
     expect(f?.require).toEqual([{ key: "diet:vegan", op: "=", value: "yes" }]);
   });
+  it("keeps the further tags of a kind of place", () => {
+    expect(categoriesToFilter(["synagogues"], {})?.selectors).toEqual([
+      {
+        tags: [
+          { key: "amenity", op: "=", value: "place_of_worship" },
+          { key: "religion", op: "=", value: "jewish" },
+        ],
+      },
+      { tags: [{ key: "building", op: "=", value: "synagogue" }] },
+    ]);
+  });
+  it("stays within the limits for a search that names several large categories", () => {
+    const filter = categoriesToFilter(["restaurants", "hotels", "temples", "atms"], {});
+    expect(validateOverpassFilter(filter)).toMatchObject({ ok: true });
+  });
   it("returns null when no known categories", () => {
     expect(categoriesToFilter(["definitely_not_a_category"], {})).toBeNull();
   });

@@ -1,8 +1,8 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { itemAt } from "@openmapx/core/item-at";
-import type { OsmFilter } from "@openmapx/core/places/osmCategoryFilters";
-import { CATEGORY_FILTERS } from "@openmapx/core/places/osmCategoryFilters";
+import type { CategoryFilter, OsmFilter } from "@openmapx/core/places/osmCategoryFilters";
+import { CATEGORY_FILTERS, matchesCategoryFilter } from "@openmapx/core/places/osmCategoryFilters";
 import { execa } from "execa";
 import { latLngToCell } from "h3-js";
 import type postgres from "postgres";
@@ -40,11 +40,16 @@ export async function publishOsmPoisSnapshot(
   await publishTableSwap(sql, { schema, live: "osm_pois", staging: "osm_pois__staging", retry });
 }
 
-const osmTagMap = new Map<string, string>(
-  Object.entries(CATEGORY_FILTERS).flatMap(([catId, filters]) =>
-    filters.map(({ key, value }): [string, string] => [`${key}=${value}`, catId]),
-  ),
-);
+/** The filters that ask for each `key=value`, those of the later categories first. */
+const filtersByTag = new Map<string, { catId: string; filter: CategoryFilter }[]>();
+for (const [catId, filters] of Object.entries(CATEGORY_FILTERS).reverse()) {
+  for (const filter of filters) {
+    const tag = `${filter.key}=${filter.value}`;
+    const others = filtersByTag.get(tag);
+    if (others) others.push({ catId, filter });
+    else filtersByTag.set(tag, [{ catId, filter }]);
+  }
+}
 
 /**
  * Maps a set of OSM tags to the first matching OpenMapX category, using the
@@ -52,8 +57,10 @@ const osmTagMap = new Map<string, string>(
  */
 export function osmTagsToCategory(tags: Record<string, string>): string | undefined {
   for (const [key, value] of Object.entries(tags)) {
-    const catId = osmTagMap.get(`${key}=${value}`);
-    if (catId) return catId;
+    const match = filtersByTag
+      .get(`${key}=${value}`)
+      ?.find(({ filter }) => matchesCategoryFilter(filter, tags));
+    if (match) return match.catId;
   }
   return undefined;
 }

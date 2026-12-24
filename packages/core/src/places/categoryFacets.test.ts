@@ -4,6 +4,7 @@ import {
   applyFacetFilters,
   brandOptions,
   CATEGORY_FACETS,
+  detectDominantCategory,
   facetOptions,
   facetsForCategory,
 } from "./categoryFacets";
@@ -11,6 +12,13 @@ import {
 function place(id: string, osmTags?: Record<string, string>): CategoryPlace {
   return { id, name: id, coordinates: [0, 0], osmTags };
 }
+
+describe("detectDominantCategory", () => {
+  it("takes a bank for a bank although those with an ATM are listed as ATMs too", () => {
+    const banks = ["a", "b"].map((id) => ({ ...place(id), category: "bank" }));
+    expect(detectDominantCategory([...banks, { ...place("c"), category: "atm" }])).toBe("banks");
+  });
+});
 
 describe("applyFacetFilters", () => {
   it("returns everything when no facet is selected", () => {
