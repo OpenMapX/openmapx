@@ -103,6 +103,21 @@ describe("merged place board", () => {
     });
   });
 
+  it("keeps a replacement bus beside the cancelled train it stands in for", async () => {
+    const bus = (tripId: string) =>
+      dep(tripId, "Bus RE9", "Köln Hbf", "10:00:00", {
+        route: { id: "bus", shortName: "Bus RE9", longName: "", mode: "bus" },
+      });
+    const train = dep("ms:train", "RE9", "Köln Hbf", "10:00:00", { canceled: true });
+
+    const rows = await board({ "ms:central": [train, bus("ms:bus")], "mo:central": [bus("mo:x")] });
+
+    expect(rows.map((row) => [row.tripIds, row.canceled ?? false])).toEqual([
+      [["ms:train"], true],
+      [["ms:bus", "mo:x"], false],
+    ]);
+  });
+
   it("pairs each source's copy of a frequent line with the closest departure", async () => {
     const rows = await board({
       "ms:central": [

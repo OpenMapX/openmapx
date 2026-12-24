@@ -1,5 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { mapFptfLoadFactor, normalizeFptfDeparture, normalizeRemarks } from "./fptf";
+import {
+  mapFptfLoadFactor,
+  mapProducts,
+  normalizeFptfDeparture,
+  normalizeRemarks,
+  productToMode,
+} from "./fptf";
+
+describe("productToMode", () => {
+  // Product ids as the public transport-apis catalogue writes them.
+  it.each([
+    ["bus", ["regional-bus", "regionalbus", "express-bus", "city-bus", "fernbus", "taxibus"]],
+    ["tram", ["strassenbahn", "stadtbahn", "tramway", "regiotram", "luas"]],
+    ["subway", ["u-bahn", "ubahn", "metro", "bart"]],
+    ["rail", ["bahn-s-bahn", "sbahn", "s-tog", "dart", "commuter", "rapid-transit", "trains"]],
+    ["rail", ["ice", "ic-ec", "RE/RB", "re-rb", "region", "regionalverkehr", "urban-train"]],
+    ["ferry", ["schiff", "watercraft", "ferry"]],
+    ["cable_car", ["seilbahn-zahnradbahn", "aerial-lift", "cable-car"]],
+    ["other", ["air"]],
+  ])("reads the vehicle, not only the service, as %s", (mode, products) => {
+    expect(products.map((product) => [product, productToMode(product)])).toEqual(
+      products.map((product) => [product, mode]),
+    );
+  });
+
+  it("names every mode a stop serves once", () => {
+    expect(
+      mapProducts({ "bahn-s-bahn": true, regionalbus: true, stadtbus: true, strassenbahn: false }),
+    ).toEqual(["rail", "bus"]);
+  });
+});
 
 describe("mapFptfLoadFactor", () => {
   it("maps the four DB load-factor levels to OccupancyLevel", () => {
@@ -28,6 +58,24 @@ describe("normalizeFptfDeparture occupancy", () => {
   it("leaves occupancy undefined when no loadFactor is present", () => {
     const dep = normalizeFptfDeparture({ line: { name: "RB 1", product: "regional" } }, "db:");
     expect(dep.occupancy).toBeUndefined();
+  });
+});
+
+describe("normalizeFptfDeparture mode", () => {
+  it("shows a rail replacement bus as a bus", () => {
+    const dep = normalizeFptfDeparture(
+      { line: { name: "RE 9", product: "regional", productName: "Bus" } },
+      "nasa:",
+    );
+    expect(dep.route.mode).toBe("bus");
+  });
+
+  it("reads a train from its name where the product is unknown", () => {
+    const dep = normalizeFptfDeparture(
+      { line: { name: "RE 9", product: null, productName: "RE" } },
+      "nasa:",
+    );
+    expect(dep.route.mode).toBe("rail");
   });
 });
 
