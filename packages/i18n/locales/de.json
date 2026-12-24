@@ -2687,8 +2687,8 @@
     "clearTiles": "Zwischengespeicherte Kacheln löschen",
     "clearTilesDescription": "Entfernt automatisch zwischengespeicherte Kartenkacheln. Deine heruntergeladenen Offline-Kartenpakete bleiben erhalten.",
     "persistentStorageTitle": "Offline-Speicher schützen",
-    "persistentStorageOn": "Geschützt – der Browser löscht deine heruntergeladenen Kartenpakete und die Offline-App nicht zwischen Sitzungen.",
-    "persistentStorageOff": "Nicht geschützt – bei wenig Speicher kann der Browser zwischengespeicherte Kacheln, heruntergeladene Kartenpakete und die Offline-App löschen. Dann lässt sich die App offline nicht mehr öffnen.",
+    "persistentStorageOn": "Geschützt – der Browser behält deine heruntergeladenen Kartenpakete und zwischengespeicherten Kartendaten auch zwischen Sitzungen.",
+    "persistentStorageOff": "Nicht geschützt – bei wenig Speicher kann der Browser zwischengespeicherte Kacheln und heruntergeladene Kartenpakete löschen.",
     "enablePersistentStorage": "Offline-Speicher schützen",
     "back": "Zurück zur Karte"
   },

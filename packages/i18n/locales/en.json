@@ -2687,8 +2687,8 @@
     "clearTiles": "Clear cached tiles",
     "clearTilesDescription": "Removes map tiles cached on the fly. Your downloaded offline map packages are kept.",
     "persistentStorageTitle": "Offline storage protection",
-    "persistentStorageOn": "Protected — the browser won't evict your downloaded map packages or the offline app between sessions.",
-    "persistentStorageOff": "Not protected — the browser may delete cached tiles, downloaded map packages, and the offline app when storage runs low. This can stop the app from opening offline.",
+    "persistentStorageOn": "Protected — the browser keeps your downloaded map packages and cached map data between sessions.",
+    "persistentStorageOff": "Not protected — the browser may delete cached tiles and downloaded map packages when storage runs low.",
     "enablePersistentStorage": "Protect offline storage",
     "back": "Back to map"
   },
