@@ -37,6 +37,8 @@ import {
   SKYLINE_FILTER,
   SKYLINE_OPACITY,
   STREET_ZOOM,
+  WALL_SHADE,
+  wallShadePaint,
 } from "./building-style";
 import manifest from "./manifest.json";
 import {
@@ -55,6 +57,7 @@ const SKYLINE_ID = "openmapx-3d-skyline";
 const SKYLINE_ZOOM = manifest.frontend.overlay.minZoom;
 const CRUISE_ID = "openmapx-3d-cruise";
 const EXTRUSIONS = [LAYER_ID, SKYLINE_ID, CRUISE_ID];
+const WALL_SHADE_PROPERTY = "fill-extrusion-ambient-occlusion-wall-intensity";
 const AUTO_PITCH = 45;
 
 function prefersReducedMotion(): boolean {
@@ -82,7 +85,7 @@ const CONTACT_ORDER = 4.5;
 function addExtrusions(
   map: maplibregl.Map,
   basemap: BuildingSourceReference,
-  showSkyline: boolean,
+  showScenery: boolean,
 ): void {
   const driving = currentSceneSlot() === "scene-3d";
   const source = map.getSource(MASKED_SOURCE_ID) ? MASKED_SOURCE_ID : basemap.source;
@@ -91,7 +94,7 @@ function addExtrusions(
     if (map.getLayer(id)) continue;
     const skyline = id === SKYLINE_ID;
     const cruise = id === CRUISE_ID;
-    const hidden = (skyline && !showSkyline) || (cruise && !driving);
+    const hidden = (skyline && !showScenery) || (cruise && !driving);
     const layer: maplibregl.FillExtrusionLayerSpecification = {
       id,
       type: "fill-extrusion",
@@ -113,6 +116,7 @@ function addExtrusions(
               : 1,
         "fill-extrusion-opacity-transition": { duration: 0, delay: 0 },
         "fill-extrusion-vertical-gradient": true,
+        ...wallShadePaint(showScenery && !cruise ? WALL_SHADE : 0),
       },
     };
     addLayerInSlot(map, layer, skyline ? "area-overlays" : currentSceneSlot(), EXTRUSION_ORDER);
@@ -165,7 +169,9 @@ export function BuildingExtrusionLayer() {
   const slot = useSceneSlot();
   const navigating = useNavigationStore((s) => s.status !== "idle");
   const reduced = useReducedSceneDetail();
-  const showSkyline = slot === "area-overlays" && !navigating && !reduced;
+  // The skyline and the wall shade are for looking around. Navigation and
+  // devices that cannot keep up do without them.
+  const showScenery = slot === "area-overlays" && !navigating && !reduced;
 
   // 3D navigation lifts the buildings above the route, so they cover it where
   // they stand in front of it; layers added later read the slot themselves.
@@ -220,12 +226,15 @@ export function BuildingExtrusionLayer() {
         const active = extrusionVisibility(map);
         for (const id of [LAYER_ID, CONTACT_LAYER_ID, SKYLINE_ID, CRUISE_ID]) {
           const hidden =
-            (id === SKYLINE_ID && !showSkyline) || (id === CRUISE_ID && slot !== "scene-3d");
+            (id === SKYLINE_ID && !showScenery) || (id === CRUISE_ID && slot !== "scene-3d");
           const visibility = hidden ? "none" : active;
           if (map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== visibility) {
             map.setLayoutProperty(id, "visibility", visibility);
           }
         }
+        const shade = showScenery ? WALL_SHADE : 0;
+        if (map.getLayer(LAYER_ID) && map.getPaintProperty(LAYER_ID, WALL_SHADE_PROPERTY) !== shade)
+          map.setPaintProperty(LAYER_ID, WALL_SHADE_PROPERTY, shade);
       };
 
       const syncLayer = () => {
@@ -239,7 +248,7 @@ export function BuildingExtrusionLayer() {
         if (!buildingSource) return;
 
         if (!map.getLayer(CONTACT_LAYER_ID)) addContactLayer(map, buildingSource);
-        addExtrusions(map, buildingSource, showSkyline);
+        addExtrusions(map, buildingSource, showScenery);
         syncVisibility();
       };
 
@@ -255,7 +264,7 @@ export function BuildingExtrusionLayer() {
       };
     },
     // Reconcile selection changes immediately; callbacks read the latest store.
-    { deps: [layerVisible, showSkyline, slot] },
+    { deps: [layerVisible, showScenery, slot] },
   );
 
   // Buildings that drawn models replace (published to the core store) are cut

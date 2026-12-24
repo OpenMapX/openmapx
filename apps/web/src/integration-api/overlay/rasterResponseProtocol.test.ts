@@ -40,7 +40,7 @@ it("pairs concurrent responses with their own acquisitions, without adding a non
       .replace("{z}", "2")
       .replace("{x}", "1")
       .replace("{y}", "0");
-    const params = await transform(url);
+    const params = await transform(url, "Tile");
     if (!params) throw new Error("Missing transformed request");
     return protocol(params, new AbortController());
   };
@@ -98,7 +98,7 @@ it.each([
     ),
   );
   const acquisition = beginRasterResponseAcquisition(source());
-  const params = await attributedRasterRequestTransform()(nth(acquisition.source.tiles, 0));
+  const params = await attributedRasterRequestTransform()(nth(acquisition.source.tiles, 0), "Tile");
   if (!params) throw new Error("Missing transformed request");
   await protocol(params, new AbortController());
   expect(acquisition.contributors()).toEqual([]);
@@ -107,7 +107,7 @@ it.each([
 
 it("rejects unsuccessful, aborted and oversized responses without inventing receipts", async () => {
   const acquisition = beginRasterResponseAcquisition(source());
-  const params = await attributedRasterRequestTransform()(nth(acquisition.source.tiles, 0));
+  const params = await attributedRasterRequestTransform()(nth(acquisition.source.tiles, 0), "Tile");
   if (!params) throw new Error("Missing transformed request");
   for (const response of [
     new Response(null, { status: 304 }),
@@ -143,7 +143,7 @@ it("ignores receipt metadata on a successful empty response", async () => {
     ),
   );
   const acquisition = beginRasterResponseAcquisition(source());
-  const params = await attributedRasterRequestTransform()(nth(acquisition.source.tiles, 0));
+  const params = await attributedRasterRequestTransform()(nth(acquisition.source.tiles, 0), "Tile");
   if (!params) throw new Error("Missing transformed request");
   const response = await protocol(params, new AbortController());
   expect((response.data as ArrayBuffer).byteLength).toBe(0);
@@ -157,7 +157,7 @@ it("applies asynchronous URL policies before HTTP normalization and rejects deni
     url: `${url}?policy=allowed`,
     headers: { "X-Policy": "applied" },
   }));
-  const params = await transform(nth(acquisition.source.tiles, 0));
+  const params = await transform(nth(acquisition.source.tiles, 0), "Tile");
   if (!params) throw new Error("Missing transformed request");
   const fetchMock = vi.fn<typeof fetch>(async () => new Response(new Uint8Array([1])));
   vi.stubGlobal("fetch", fetchMock);
@@ -169,7 +169,7 @@ it("applies asynchronous URL policies before HTTP normalization and rejects deni
   const denied = attributedRasterRequestTransform(() => {
     throw new Error("policy denied");
   });
-  await expect(denied(nth(acquisition.source.tiles, 0))).rejects.toThrow("policy denied");
+  await expect(denied(nth(acquisition.source.tiles, 0), "Tile")).rejects.toThrow("policy denied");
   expect(fetchMock).toHaveBeenCalledTimes(1);
   acquisition.dispose();
 });
@@ -185,7 +185,10 @@ it.each([404, 503])(
         import(`${engineRoot}/util/evented.ts`),
       ]);
     const acquisition = beginRasterResponseAcquisition(source());
-    const params = await attributedRasterRequestTransform()(nth(acquisition.source.tiles, 0));
+    const params = await attributedRasterRequestTransform()(
+      nth(acquisition.source.tiles, 0),
+      "Tile",
+    );
     if (!params) throw new Error("Missing transformed request");
     const cancel = vi.fn();
     const errorBody = new ReadableStream<Uint8Array>({
@@ -241,7 +244,7 @@ it.each([404, 503])(
 
 it("preserves native status-zero network errors and abort identity", async () => {
   const acquisition = beginRasterResponseAcquisition(source());
-  const params = await attributedRasterRequestTransform()(nth(acquisition.source.tiles, 0));
+  const params = await attributedRasterRequestTransform()(nth(acquisition.source.tiles, 0), "Tile");
   if (!params) throw new Error("Missing transformed request");
   try {
     vi.stubGlobal(
@@ -286,7 +289,7 @@ it("retains uniform raster supplier on reload failure and withdraws it after a t
     type: "raster",
     tiles: ["https://fixture.test/tile.jpg"],
     async loadTile(tile: Parameters<RasterTileSource["loadTile"]>[0]) {
-      const params = await attributedRasterRequestTransform()(nth(this.tiles, 0));
+      const params = await attributedRasterRequestTransform()(nth(this.tiles, 0), "Tile");
       if (!params) throw new Error("Raster transform did not return request parameters");
       await protocol(params, new AbortController());
       tile.texture = tile.texture ?? ({} as typeof tile.texture);
