@@ -58,14 +58,12 @@ export function setup(ctx: IntegrationContext): void {
       if (isTransitModeRestriction(params.modes)) return wrapRT([]);
       const arriveBy = params.arrivalTime != null;
       const when = arriveBy ? params.arrivalTime : params.departureTime;
-      const { date, time } = irail.brusselsWallClock(when ? new Date(when) : new Date());
       const plan = await irail.planConnections(
         params.from.lat,
         params.from.lng,
         params.to.lat,
         params.to.lng,
-        date,
-        time,
+        when ? new Date(when) : new Date(),
         arriveBy,
         params.numItineraries,
       );

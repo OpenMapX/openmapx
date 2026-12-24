@@ -79,7 +79,13 @@ describe("iRail documented responses", () => {
   it("maps a documented connection with a transfer", async () => {
     const { planConnections } = await import("./provider.js");
 
-    const plan = await planConnections(51.2172, 4.4211, 51.0176, 4.4828, "2017-06-18", "11:00");
+    const plan = await planConnections(
+      51.2172,
+      4.4211,
+      51.0176,
+      4.4828,
+      new Date("2017-06-18T09:00:00Z"),
+    );
 
     const itinerary = plan?.itineraries[0];
     expect(itinerary).toMatchObject({ duration: 3240, transfers: 1 });

@@ -673,6 +673,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     void pruneIntegrationTaskRuns().catch((err) =>
       server.log.warn(err, "Scheduled task run prune failed"),
     );
+    void pruneOldRecords(30).catch((err) => server.log.warn(err, "Health history prune failed"));
     // Picks up deletions whose own run left work behind, and those made
     // without the API's delete hook. The sync first makes up for one that
     // failed when the integrations went live.
@@ -761,16 +762,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     );
     privacyReminderTimer.unref?.();
     intervals.push(privacyReminderTimer);
-
-    intervals.push(
-      setInterval(
-        () =>
-          void pruneOldRecords(30).catch((err) =>
-            server.log.warn(err, "Health history prune failed"),
-          ),
-        ONE_DAY_MS,
-      ),
-    );
 
     // Record a host change before the first status request, even with the agent offline.
     // The backup tick retries if the observation could not be written at startup.

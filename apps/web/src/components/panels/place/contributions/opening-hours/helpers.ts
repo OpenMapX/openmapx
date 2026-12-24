@@ -19,6 +19,16 @@ export const SOLAR_LABEL_KEY: Record<OsmSolarEvent, string> = {
 
 export const VALID_NTH_VALUES: readonly OsmNthValue[] = [-5, -4, -3, -2, -1, 1, 2, 3, 4, 5];
 
+export function wholeNumber(min: number, max = Number.MAX_SAFE_INTEGER) {
+  return (value: number) => Number.isInteger(value) && value >= min && value <= max;
+}
+
+/** Years the opening hours syntax can hold. */
+export const isYear = wholeNumber(1901, 9999);
+
+/** Minutes before or after a solar event the opening hours syntax can hold: a day at most. */
+export const isSolarOffset = wholeNumber(-24 * 60, 24 * 60);
+
 export function withPosition<T>(
   items: readonly T[],
   prefix: string,

@@ -105,7 +105,8 @@ Local language processing is enabled by default. Approve `search-nlp-cloud` sepa
 | Symptom                | Check                                                                                                                                                                     |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Failed to load**     | Open the detail page for the failed step. Correct the problem and choose **Reload** or disable the integration.                                                           |
-| **Unconfigured**       | Check required settings, credentials and selected services. Some integrations declare no probe.                                                                           |
+| **Unconfigured**       | Check required settings, credentials and selected services.                                                                                                               |
+| **No health check**    | OpenMapX probes only what runs in your deployment. For a hosted supplier, try a real request and check [provider health](./monitoring.md#transit-provider-health).        |
 | **Down**               | Inspect the latest probe error, endpoint, DNS and timeouts. External probes to private addresses can be refused.                                                          |
 | **Up**, but no results | Check provider order, policy, account quota, geographic coverage and data age. One working subcheck can be enough for a positive result when the others are unconfigured. |
 

@@ -1420,11 +1420,33 @@ describe("Entur generated-operation behavior", () => {
     expect(rows[0]?.tripId).toBe("entur:2026-04-21|VYG:ServiceJourney:night");
     expect(sentVariables()).toMatchObject({
       id: "NSR:StopPlace:337",
-      startTime: "2026-04-21T00:00:00Z",
+      startTime: "2026-04-20T22:00:00.000Z",
       timeRange: 86400,
       numberOfDepartures: 500,
       arrivalDeparture: "departures",
     });
+  });
+
+  it.each([
+    ["2026-01-15", "2026-01-14T23:00:00.000Z", 24],
+    ["2026-03-29", "2026-03-28T23:00:00.000Z", 23],
+    ["2026-10-25", "2026-10-24T22:00:00.000Z", 25],
+    ["2026-12-31", "2026-12-30T23:00:00.000Z", 24],
+  ])("requests the Norwegian calendar day %s", async (date, startTime, hours) => {
+    mockFetch.mockResolvedValueOnce(
+      mockOk({ data: { stopPlace: { situations: [], estimatedCalls: [] } } }),
+    );
+    const { getStopTimetable } = await loadModule();
+    await getStopTimetable("entur:NSR:StopPlace:337", date);
+    expect(sentVariables()).toMatchObject({ startTime, timeRange: hours * 3600 });
+  });
+
+  it("asks Entur nothing for a day that does not exist", async () => {
+    const { getStopTimetable } = await loadModule();
+    await expect(getStopTimetable("entur:NSR:StopPlace:337", "2026-02-30")).rejects.toThrow(
+      "2026-02-30",
+    );
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it.each(["route", "stop", "national"] as const)(

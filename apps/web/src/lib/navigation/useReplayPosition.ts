@@ -62,7 +62,7 @@ export function useReplayPosition(onFix: (fix: FixInput) => void): void {
         reroute && reroute.afterFixCount === i;
         reroute = reroutes[rerouteIdx]
       ) {
-        useNavigationStore.getState().applyReroute(reroute.route);
+        useNavigationStore.getState().applyReroute(reroute.route, undefined, []);
         rerouteIdx += 1;
       }
       onFixRef.current(fix);

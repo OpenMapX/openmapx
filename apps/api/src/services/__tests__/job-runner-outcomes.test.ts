@@ -16,6 +16,7 @@ const store = vi.hoisted(() => ({
     | { status: string; type: string; result: unknown; protocol: Record<string, unknown> }
     | undefined,
   selectError: undefined as Error | undefined,
+  updateError: undefined as Error | undefined,
   selects: 0,
   opsClient: undefined as unknown,
   logInserts: [] as Array<{ params: unknown[] }>,
@@ -25,6 +26,11 @@ vi.mock("../../db", () => {
     update: () => ({
       set: (values: Record<string, unknown>) => ({
         where: (where: unknown) => {
+          if (store.updateError) {
+            const failed = Promise.reject(store.updateError);
+            failed.catch(() => undefined);
+            return Object.assign(failed, { returning: () => failed });
+          }
           store.writes.push({ values, where });
           if (store.txRow && store.accept) {
             if (
@@ -108,6 +114,7 @@ beforeEach(() => {
   store.rows = [];
   store.txRow = undefined;
   store.selectError = undefined;
+  store.updateError = undefined;
   store.selects = 0;
   store.opsClient = undefined;
   store.logInserts.length = 0;
@@ -272,6 +279,41 @@ it("refuses a child reservation that does not carry its operations", async () =>
   });
   await run("data.operation.run");
   expect(effect).not.toHaveBeenCalled();
+});
+
+it("a job keeps running while the database is briefly away", async () => {
+  vi.useFakeTimers();
+  const warned = vi.spyOn(processLogger, "warn").mockImplementation(() => undefined);
+  let signal: AbortSignal | undefined;
+  let finish: () => void = () => {};
+  jobRunner.register("data.operation.run", async (ctx) => {
+    signal = ctx.signal;
+    await new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    return { done: true };
+  });
+  const runner = jobRunner as unknown as { launchJob(row: object): Promise<void> };
+  const running = runner.launchJob({
+    id: jobId,
+    type: "data.operation.run",
+    payload: {},
+    result: {},
+    protocol: { execution },
+    createdByUserId: null,
+  });
+  await vi.advanceTimersByTimeAsync(9_000);
+  store.updateError = new Error("connection terminated");
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(warned).toHaveBeenCalled();
+  expect(signal?.aborted).toBe(false);
+
+  store.updateError = undefined;
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(signal?.aborted).toBe(false);
+  finish();
+  await running;
+  expect(store.writes.some(({ values }) => values.status === "succeeded")).toBe(true);
 });
 
 it("a database error at pump time backs off and does not exit the process", async () => {

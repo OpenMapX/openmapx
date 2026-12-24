@@ -348,8 +348,7 @@ describe("irail provider", () => {
         4.336, // near Brussels-South
         50.881,
         4.715, // near Leuven
-        "2026-03-10",
-        "10:00",
+        new Date("2026-03-10T09:00:00Z"),
       );
 
       expect(plan).not.toBeNull();
@@ -411,7 +410,13 @@ describe("irail provider", () => {
       );
 
       const { planConnections } = await loadModule();
-      const plan = await planConnections(50.835, 4.336, 51.217, 4.421, "2026-03-10", "10:00");
+      const plan = await planConnections(
+        50.835,
+        4.336,
+        51.217,
+        4.421,
+        new Date("2026-03-10T09:00:00Z"),
+      );
 
       expect(plan).not.toBeNull();
       if (!plan) throw new Error("plan was null");
@@ -485,7 +490,13 @@ describe("irail provider", () => {
       );
 
       const { planConnections } = await loadModule();
-      const plan = await planConnections(50.835, 4.336, 51.217, 4.421, "2026-03-10", "10:00");
+      const plan = await planConnections(
+        50.835,
+        4.336,
+        51.217,
+        4.421,
+        new Date("2026-03-10T09:00:00Z"),
+      );
 
       expect(plan).not.toBeNull();
       if (!plan) throw new Error("plan was null");
@@ -505,13 +516,13 @@ describe("irail provider", () => {
 
       const { planConnections } = await loadModule();
       await expect(
-        planConnections(50.835, 4.336, 50.881, 4.715, "2026-03-10", "10:00"),
+        planConnections(50.835, 4.336, 50.881, 4.715, new Date("2026-03-10T09:00:00Z")),
       ).rejects.toThrow("iRail connections unavailable");
     });
 
     it("returns null outside Belgium without calling iRail", async () => {
       const { planConnections } = await loadModule();
-      expect(await planConnections(0, 0, 1, 1, "2026-03-10", "10:00")).toBeNull();
+      expect(await planConnections(0, 0, 1, 1, new Date("2026-03-10T09:00:00Z"))).toBeNull();
       expect(mockFetch).not.toHaveBeenCalled();
     });
 

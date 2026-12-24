@@ -167,18 +167,26 @@ function normalizeCurrency(value: string | null | undefined, fallback: string): 
   return candidate && SUPPORTED_CURRENCY_CODES.has(candidate) ? candidate : fallback;
 }
 
+/**
+ * Climb and descent along a route. Heights within a metre of the last counted
+ * one are elevation-model noise. Comparing with that height instead of the
+ * neighbouring sample keeps a gentle slope, which rises less than a metre from
+ * one sample to the next.
+ */
 function elevationProfile(route: Route): ElevationProfile | null {
   const samples = route.elevation;
   if (!samples || samples.length < 2) return null;
   let ascentMeters = 0;
   let descentMeters = 0;
-  for (const [index, current] of samples.entries()) {
-    const previous = samples[index - 1];
-    if (previous === undefined || !Number.isFinite(previous) || !Number.isFinite(current)) continue;
-    const delta = current - previous;
+  let reference: number | undefined;
+  for (const current of samples) {
+    if (!Number.isFinite(current)) continue;
+    reference ??= current;
+    const delta = current - reference;
     if (Math.abs(delta) < 1) continue;
     if (delta > 0) ascentMeters += delta;
     else descentMeters -= delta;
+    reference = current;
   }
   return { ascentMeters, descentMeters };
 }

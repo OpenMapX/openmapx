@@ -16,12 +16,12 @@ import Select from "@mui/material/Select";
 import Slider from "@mui/material/Slider";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { formatMeasurementDistance, type RouteImpact, useSettingsStore } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { NumberField } from "@/components/ui/NumberField";
 import { formatCo2Emission } from "@/lib/formatCo2";
 import { RouteImpactProvenance } from "./RouteImpactProvenance";
 
@@ -572,22 +572,16 @@ export function RouteImpactDetailsDialog({
 
             {impact.energy.fuelLiters !== null && (
               <Box>
-                <TextField
+                <NumberField
                   label={t("fuelPricePerLiter", { currency: impact.cost.currency })}
-                  type="number"
                   fullWidth
-                  size="small"
                   slotProps={{ htmlInput: { min: 0, step: 0.01 } }}
-                  value={fuelPrice ?? ""}
+                  value={fuelPrice}
+                  accepts={(price) => price > 0}
                   placeholder={defaultFuelPricePlaceholder}
-                  onChange={(e) => {
-                    const parsed = Number(e.target.value);
-                    const val =
-                      e.target.value !== "" && Number.isFinite(parsed) && parsed > 0
-                        ? parsed
-                        : null;
-                    setFuelPrice(val);
-                    onUpdateAssumptions?.({ fuelPricePerLiter: val });
+                  onChange={(price) => {
+                    setFuelPrice(price);
+                    onUpdateAssumptions?.({ fuelPricePerLiter: price });
                   }}
                   data-testid="fuel-price-input"
                 />
@@ -596,22 +590,16 @@ export function RouteImpactDetailsDialog({
 
             {impact.energy.electricityKwh !== null && (
               <Box>
-                <TextField
+                <NumberField
                   label={t("electricityPricePerKwh", { currency: impact.cost.currency })}
-                  type="number"
                   fullWidth
-                  size="small"
                   slotProps={{ htmlInput: { min: 0, step: 0.01 } }}
-                  value={electricityPrice ?? ""}
+                  value={electricityPrice}
+                  accepts={(price) => price > 0}
                   placeholder={defaultElecPricePlaceholder}
-                  onChange={(e) => {
-                    const parsed = Number(e.target.value);
-                    const val =
-                      e.target.value !== "" && Number.isFinite(parsed) && parsed > 0
-                        ? parsed
-                        : null;
-                    setElectricityPrice(val);
-                    onUpdateAssumptions?.({ electricityPricePerKwh: val });
+                  onChange={(price) => {
+                    setElectricityPrice(price);
+                    onUpdateAssumptions?.({ electricityPricePerKwh: price });
                   }}
                   data-testid="electricity-price-input"
                 />

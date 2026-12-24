@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { type BBox, itemAt } from "@openmapx/core";
+import { type BBox, itemAt, localDateInZone } from "@openmapx/core";
 import {
   type CacheClient,
   captureCacheWriter,
@@ -37,6 +37,7 @@ import {
   type GtfsRtFeedObject,
   gtfsRtTimestampToIso,
   type OjpPlace,
+  type OjpStopEvent,
   parseOjpLocationInformationResponse,
   parseOjpStopEventResponse,
   parseOjpTripInfoResponse,
@@ -58,6 +59,7 @@ import {
   PROVIDER,
   providerId,
   retainedFieldContributors,
+  SWISS_TIMEZONE,
   type SwissObservedRouteEntry,
   type SwissProviderRuntime,
   type SwissProviderState,
@@ -134,12 +136,13 @@ interface SwissGtfsTripUpdate {
   stopTimeUpdate?: SwissGtfsTripUpdateStopTimeUpdate[];
   timestamp?: number | string;
   trip?: {
-    routeId?: string;
+    originalTripId?: string;
     scheduleRelationship?: string;
     startDate?: string;
-    tripId?: string;
   };
 }
+
+type SwissTripUpdateIndex = ReadonlyMap<string, readonly SwissGtfsTripUpdate[]>;
 
 const SWISS_OBSERVED_ROUTE_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -745,80 +748,104 @@ function deriveGtfsExpectedTime(
   return new Date(new Date(scheduledAt).getTime() + delaySeconds * 1000).toISOString();
 }
 
+/** Groups the feed by the Swiss Journey ID, which OJP reports as `JourneyRef`. */
+function indexSwissTripUpdates(feed: GtfsRtFeedObject): SwissTripUpdateIndex {
+  const index = new Map<string, SwissGtfsTripUpdate[]>();
+  for (const { tripUpdate } of (feed.entity ?? []) as Array<{ tripUpdate?: SwissGtfsTripUpdate }>) {
+    const journey = normalizeText(tripUpdate?.trip?.originalTripId);
+    if (!tripUpdate || !journey) continue;
+    const updates = index.get(journey);
+    if (updates) updates.push(tripUpdate);
+    else index.set(journey, [tripUpdate]);
+  }
+  return index;
+}
+
+/** Realtime only refines a board, so an unavailable feed leaves OJP's own times. */
+async function loadSwissTripUpdates(runtime: SwissProviderRuntime): Promise<SwissTripUpdateIndex> {
+  try {
+    return indexSwissTripUpdates(await runtime.client.fetchSwissGtfsRtFeed());
+  } catch {
+    return new Map();
+  }
+}
+
+/**
+ * The feed's update for this very journey. A journey ID repeats every day, and
+ * the feed tells the days apart by the Swiss calendar day the trip starts on.
+ */
+function findSwissTripUpdate(
+  updates: SwissTripUpdateIndex,
+  stopEvent: OjpStopEvent,
+): SwissGtfsTripUpdate | undefined {
+  const candidates = updates.get(normalizeText(stopEvent.service?.journeyRef));
+  if (!candidates) return undefined;
+  const firstCall = stopEvent.previousCalls[0] ?? stopEvent.thisCall;
+  const startsAt = new Date(firstCall?.departureTimetabled ?? firstCall?.arrivalTimetabled ?? "");
+  if (Number.isNaN(startsAt.getTime())) return undefined;
+  const startDate = localDateInZone(startsAt, SWISS_TIMEZONE);
+  const dated = (update: SwissGtfsTripUpdate) =>
+    normalizeSwissOperatingDate(update.trip?.startDate);
+  return (
+    candidates.find((update) => dated(update) === startDate) ??
+    candidates.find((update) => dated(update) === undefined)
+  );
+}
+
+/** The update for this call. A journey that serves the stop twice is told apart by sequence. */
+function findSwissStopTimeUpdate(
+  tripUpdate: SwissGtfsTripUpdate,
+  stopEvent: OjpStopEvent,
+  boardStopRef: string,
+  datasets: SwissStopDatasets,
+): SwissGtfsTripUpdateStopTimeUpdate | undefined {
+  const boardKeys = new Set(stopMatchKeys(boardStopRef, datasets));
+  const atStop = (tripUpdate.stopTimeUpdate ?? []).filter((update) =>
+    stopMatchKeys(update.stopId, datasets).some((key) => boardKeys.has(key)),
+  );
+  if (atStop.length <= 1) return atStop[0];
+  return atStop.find((update) => parseNumeric(update.stopSequence) === stopEvent.thisCall?.order);
+}
+
 function applyGtfsTripUpdateOverlay(
   runtime: SwissProviderRuntime,
   departure: Departure,
+  stopEvent: OjpStopEvent,
   boardStopRef: string,
   kind: "departure" | "arrival",
-  feed: GtfsRtFeedObject,
+  updates: SwissTripUpdateIndex,
   datasets: SwissStopDatasets,
 ): Departure {
+  const tripUpdate = findSwissTripUpdate(updates, stopEvent);
+  if (!tripUpdate) return departure;
   const scheduledAt = departure.scheduledAt;
-  const scheduledDate = normalizeSwissOperatingDate(scheduledAt.slice(0, 10));
-  const boardKeys = new Set(stopMatchKeys(boardStopRef, datasets));
-  const entities = (feed.entity ?? []) as Array<{ tripUpdate?: SwissGtfsTripUpdate }>;
-  let bestMatch: {
-    canceled: boolean;
-    delaySeconds?: number;
-    expectedAt?: string;
-    score: number;
-  } | null = null;
+  const update = findSwissStopTimeUpdate(tripUpdate, stopEvent, boardStopRef, datasets);
+  const event =
+    kind === "departure"
+      ? (update?.departure ?? update?.arrival)
+      : (update?.arrival ?? update?.departure);
+  const expectedAt = deriveGtfsExpectedTime(event, scheduledAt);
+  const delaySeconds =
+    event?.delay != null ? parseNumeric(event.delay) : computeDelaySeconds(scheduledAt, expectedAt);
+  const canceled =
+    scheduleRelationshipIsCanceled(tripUpdate.trip?.scheduleRelationship) ||
+    scheduleRelationshipIsCanceled(update?.scheduleRelationship) ||
+    scheduleRelationshipIsCanceled(event?.scheduleRelationship);
 
-  for (const entity of entities) {
-    const tripUpdate = entity.tripUpdate;
-    if (!tripUpdate?.stopTimeUpdate?.length) continue;
-    const tripDate = normalizeSwissOperatingDate(tripUpdate.trip?.startDate);
-    if (tripDate && scheduledDate && tripDate !== scheduledDate) continue;
-
-    for (const update of tripUpdate.stopTimeUpdate) {
-      const updateKeys = stopMatchKeys(update.stopId, datasets);
-      if (!updateKeys.some((key) => boardKeys.has(key))) continue;
-      const event =
-        kind === "departure"
-          ? (update.departure ?? update.arrival)
-          : (update.arrival ?? update.departure);
-      if (!event && !scheduleRelationshipIsCanceled(update.scheduleRelationship)) continue;
-      const expectedAt = event ? deriveGtfsExpectedTime(event, scheduledAt) : undefined;
-      const canceled =
-        scheduleRelationshipIsCanceled(update.scheduleRelationship) ||
-        scheduleRelationshipIsCanceled(event?.scheduleRelationship) ||
-        scheduleRelationshipIsCanceled(tripUpdate.trip?.scheduleRelationship);
-      const delaySeconds =
-        event?.delay != null
-          ? parseNumeric(event.delay)
-          : computeDelaySeconds(scheduledAt, expectedAt);
-      const diffMs = expectedAt
-        ? Math.abs(new Date(expectedAt).getTime() - new Date(scheduledAt).getTime())
-        : canceled
-          ? 0
-          : Number.POSITIVE_INFINITY;
-      if (diffMs > 20 * 60 * 1000 && !canceled) continue;
-      if (!bestMatch || diffMs < bestMatch.score) {
-        bestMatch = {
-          canceled,
-          ...(delaySeconds != null ? { delaySeconds } : {}),
-          ...(expectedAt ? { expectedAt } : {}),
-          score: diffMs,
-        };
-      }
-    }
-  }
-
-  if (!bestMatch) return departure;
   const applied =
-    (!departure.canceled && bestMatch.canceled) ||
-    (departure.delaySeconds == null && bestMatch.delaySeconds != null) ||
-    (!departure.expectedAt && Boolean(bestMatch.expectedAt)) ||
-    (departure.serviceInfo && !departure.serviceInfo.canceled && bestMatch.canceled);
+    (!departure.canceled && canceled) ||
+    (departure.delaySeconds == null && delaySeconds != null) ||
+    (!departure.expectedAt && Boolean(expectedAt)) ||
+    (departure.serviceInfo && !departure.serviceInfo.canceled && canceled);
   if (!applied) return departure;
   const realtime = swissContributors(runtime, "gtfs-rt");
   const fieldContributors = retainedFieldContributors(departure);
-  if (!departure.canceled && bestMatch.canceled) fieldContributors.canceled = realtime;
-  if (departure.delaySeconds == null && bestMatch.delaySeconds != null)
+  if (!departure.canceled && canceled) fieldContributors.canceled = realtime;
+  if (departure.delaySeconds == null && delaySeconds != null)
     fieldContributors.delaySeconds = realtime;
-  if (!departure.expectedAt && bestMatch.expectedAt) fieldContributors.expectedAt = realtime;
+  if (!departure.expectedAt && expectedAt) fieldContributors.expectedAt = realtime;
   const serviceInfo =
-    departure.serviceInfo && !departure.serviceInfo.canceled && bestMatch.canceled
+    departure.serviceInfo && !departure.serviceInfo.canceled && canceled
       ? {
           ...departure.serviceInfo,
           canceled: true,
@@ -835,12 +862,9 @@ function applyGtfsTripUpdateOverlay(
     ...departure,
     contributors: snapshotContributors(departure.contributors ?? [], realtime),
     fieldContributors,
-    canceled: departure.canceled || bestMatch.canceled,
-    delaySeconds:
-      departure.delaySeconds == null && bestMatch.delaySeconds != null
-        ? bestMatch.delaySeconds
-        : departure.delaySeconds,
-    expectedAt: departure.expectedAt || bestMatch.expectedAt,
+    canceled: departure.canceled || canceled,
+    delaySeconds: departure.delaySeconds ?? delaySeconds,
+    expectedAt: departure.expectedAt || expectedAt,
     serviceInfo,
   };
 }
@@ -927,11 +951,11 @@ async function getDepartures(
 ): Promise<Departure[]> {
   const rawRef = stripProviderPrefix(stopId);
   const cutoff = Date.now() + minutes * 60_000;
-  const [response, datasets, businessDatasets, gtfsRtFeed] = await Promise.all([
+  const [response, datasets, businessDatasets, tripUpdates] = await Promise.all([
     requestStopEvents(runtime, rawRef, minutes, "departure"),
     runtime.datasets.loadSwissStopDatasets(),
     runtime.datasets.loadSwissBusinessOrganisationDatasets(),
-    runtime.client.fetchSwissGtfsRtFeed().catch(() => null),
+    loadSwissTripUpdates(runtime),
   ]);
   const departures: Departure[] = [];
   for (const stopEvent of response.stopEvents) {
@@ -945,16 +969,15 @@ async function getDepartures(
       operatorMetadata,
     );
     if (!departure) continue;
-    if (gtfsRtFeed) {
-      departure = applyGtfsTripUpdateOverlay(
-        runtime,
-        departure,
-        rawRef,
-        "departure",
-        gtfsRtFeed,
-        datasets,
-      );
-    }
+    departure = applyGtfsTripUpdateOverlay(
+      runtime,
+      departure,
+      stopEvent,
+      rawRef,
+      "departure",
+      tripUpdates,
+      datasets,
+    );
     if (!departure.occupancy && !departure.serviceInfo?.occupancy) {
       const occupancyForecast = await resolveSwissOccupancyForecast(
         runtime,
@@ -989,11 +1012,11 @@ async function getArrivals(
 ): Promise<Departure[]> {
   const rawRef = stripProviderPrefix(stopId);
   const cutoff = Date.now() + minutes * 60_000;
-  const [response, datasets, businessDatasets, gtfsRtFeed] = await Promise.all([
+  const [response, datasets, businessDatasets, tripUpdates] = await Promise.all([
     requestStopEvents(runtime, rawRef, minutes, "arrival"),
     runtime.datasets.loadSwissStopDatasets(),
     runtime.datasets.loadSwissBusinessOrganisationDatasets(),
-    runtime.client.fetchSwissGtfsRtFeed().catch(() => null),
+    loadSwissTripUpdates(runtime),
   ]);
   const arrivals: Departure[] = [];
   for (const stopEvent of response.stopEvents) {
@@ -1007,16 +1030,15 @@ async function getArrivals(
       operatorMetadata,
     );
     if (!arrival) continue;
-    if (gtfsRtFeed) {
-      arrival = applyGtfsTripUpdateOverlay(
-        runtime,
-        arrival,
-        rawRef,
-        "arrival",
-        gtfsRtFeed,
-        datasets,
-      );
-    }
+    arrival = applyGtfsTripUpdateOverlay(
+      runtime,
+      arrival,
+      stopEvent,
+      rawRef,
+      "arrival",
+      tripUpdates,
+      datasets,
+    );
     if (!arrival.occupancy && !arrival.serviceInfo?.occupancy) {
       const occupancyForecast = await resolveSwissOccupancyForecast(runtime, arrival.serviceInfo, {
         scheduledAt: arrival.scheduledAt,

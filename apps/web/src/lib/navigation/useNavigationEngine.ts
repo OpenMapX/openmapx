@@ -226,15 +226,15 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
           rerouteRef.current = onRerouteSucceeded();
           churnRef.current = recordRerouteSuccess(churnRef.current, Date.now());
           tickRef.current = freshTick();
-          useNavigationStore
-            .getState()
-            .applyReroute(
-              next,
-              response.provider,
-              undefined,
-              response.roadConditionImpact,
-              waypoints,
-            );
+          useNavigationStore.getState().applyReroute(
+            next,
+            response.provider,
+            // Without them the map keeps showing, and offering, the routes
+            // from before the reroute.
+            response.routes.filter((route) => route !== next),
+            response.roadConditionImpact,
+            waypoints,
+          );
         })
         .catch((error) => {
           if (!isCurrentAttempt()) return;

@@ -302,6 +302,34 @@ describe("calculateRouteImpact", () => {
       expect(hillImpact.energy.electricityKwh).toBeCloseTo(3.981 / 0.9, 2);
     });
 
+    it("counts a gentle climb however finely it is sampled", () => {
+      const climb = (elevation: number[]) =>
+        calculateRouteImpact(
+          makeRoute({
+            distance: 10_000,
+            elevation,
+            elevationInterval: 10_000 / (elevation.length - 1),
+          }),
+          evCar,
+          { ambientTempC: 20 },
+        ).energy.electricityKwh;
+      const samples = Array.from({ length: 401 }, (_, i) => i * 0.5);
+
+      expect(climb(samples)).toBeCloseTo(climb([0, 200]) ?? 0, 6);
+      expect(climb(samples.toReversed())).toBeCloseTo(climb([200, 0]) ?? 0, 6);
+    });
+
+    it("skips a sample without a height", () => {
+      const kwh = (elevation: number[]) =>
+        calculateRouteImpact(
+          makeRoute({ distance: 10_000, elevation, elevationInterval: 2_500 }),
+          evCar,
+          { ambientTempC: 20 },
+        ).energy.electricityKwh;
+
+      expect(kwh([100, Number.NaN, 150])).toBe(kwh([100, 150]));
+    });
+
     it("ignores sub-metre elevation jitter", () => {
       const flat = calculateRouteImpact(makeRoute({ distance: 10_000 }), evCar, {
         ambientTempC: 20,

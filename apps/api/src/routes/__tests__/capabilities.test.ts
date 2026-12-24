@@ -2,13 +2,18 @@ import type { LoadedIntegration } from "@openmapx/integration-framework";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const runtime = vi.hoisted(() => ({ integrations: [] as LoadedIntegration[], healthy: true }));
+const runtime = vi.hoisted(() => ({
+  integrations: [] as LoadedIntegration[],
+  healthy: true,
+  unprobedChecks: false,
+}));
 vi.mock("../../integration-host.js", () => ({
   getAllIntegrations: () => runtime.integrations,
   getIntegration: (id: string) => runtime.integrations.find((item) => item.id === id),
 }));
 vi.mock("../../services/integration-health.js", () => ({
   isIntegrationHealthy: () => runtime.healthy,
+  hasUnprobedChecks: () => runtime.unprobedChecks,
 }));
 
 const { buildTestApp } = await import("../../test/app.js");
@@ -39,6 +44,7 @@ afterEach(async () => {
   await app?.close();
   runtime.integrations = [];
   runtime.healthy = true;
+  runtime.unprobedChecks = false;
 });
 
 describe("GET /api/capabilities", () => {
@@ -68,6 +74,14 @@ describe("GET /api/capabilities", () => {
     });
     expect(response.body).not.toContain("private-");
     expect(response.body).not.toContain("configured");
+
+    // Its hosted sources, which are not probed, may work without the local one that is down.
+    await app.close();
+    runtime.unprobedChecks = true;
+    expect((await capabilities({})).json().services).toMatchObject({
+      fixture: { healthy: false, available: true },
+      disabled: { healthy: false, available: false },
+    });
   });
   it("describes each routing engine by what it can serve, not by its id", async () => {
     const base: LoadedIntegration = {

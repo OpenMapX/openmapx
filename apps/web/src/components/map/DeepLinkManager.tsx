@@ -570,7 +570,7 @@ function applyDeepLink(
 
   const layer = useLayerStore.getState();
   layer.setActiveLayer(oneOf(parsed.baseLayer, MAP_LAYERS) ?? "default");
-  layer.setGlobeView(Boolean(parsed.globe), parsed.map ? "preserve" : "reveal");
+  layer.applyLinkedGlobeView(Boolean(parsed.globe), parsed.map ? "preserve" : "reveal");
 
   // Apply explicit off intent before camera events and before the lazy overlay
   // registry arrives. Links without this flag keep the existing tilt automation.

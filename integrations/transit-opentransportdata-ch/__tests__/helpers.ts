@@ -1,6 +1,7 @@
 import "../../../apps/api/src/test/integration-http";
 import type { CacheClient, UpstreamRuntime } from "@openmapx/integration-framework";
 import { createNoopLogger } from "@openmapx/integration-framework/testing";
+import { PbfWriter } from "pbf";
 import { createHttpClient } from "../../../apps/api/src/integration-clients.js";
 import { BoundedSingleFlight } from "../../../apps/api/src/utils/bounded-single-flight.js";
 
@@ -79,4 +80,69 @@ export function memoryCache() {
       for (const listener of listeners) listener({ available });
     },
   };
+}
+
+export interface SwissTripUpdateFixture {
+  /** The Swiss Journey ID OJP reports as `JourneyRef`. */
+  originalTripId?: string;
+  startDate?: string;
+  canceled?: boolean;
+  stops?: Array<{
+    stopId: string;
+    stopSequence: number;
+    delaySeconds?: number;
+    skipped?: boolean;
+  }>;
+}
+
+/**
+ * A national trip-update feed. Written field by field because the standard
+ * bindings cannot encode `original_trip_id`, field 8 of the Swiss profile.
+ */
+export function encodeSwissTripUpdates(updates: SwissTripUpdateFixture[]): Uint8Array<ArrayBuffer> {
+  const feed = new PbfWriter();
+  feed.writeMessage(1, (version, header) => header.writeStringField(1, version), "2.0");
+  updates.forEach((update, index) => {
+    feed.writeMessage(
+      2,
+      (_, entity) => {
+        entity.writeStringField(1, `trip-update-${index + 1}`);
+        entity.writeMessage(3, writeSwissTripUpdate, { ...update, tripId: `gtfs-trip-${index}` });
+      },
+      null,
+    );
+  });
+  return new Uint8Array(feed.finish());
+}
+
+function writeSwissTripUpdate(
+  update: SwissTripUpdateFixture & { tripId: string },
+  pbf: PbfWriter,
+): void {
+  pbf.writeMessage(
+    1,
+    (_, trip) => {
+      trip.writeStringField(1, update.tripId);
+      if (update.startDate) trip.writeStringField(3, update.startDate);
+      trip.writeVarintField(4, update.canceled ? 3 : 0);
+      if (update.originalTripId) trip.writeStringField(8, update.originalTripId);
+    },
+    null,
+  );
+  for (const stop of update.stops ?? [])
+    pbf.writeMessage(
+      2,
+      (_, stopTime) => {
+        stopTime.writeVarintField(1, stop.stopSequence);
+        if (stop.delaySeconds !== undefined)
+          stopTime.writeMessage(
+            3,
+            (delay, event) => event.writeVarintField(1, delay),
+            stop.delaySeconds,
+          );
+        stopTime.writeStringField(4, stop.stopId);
+        stopTime.writeVarintField(5, stop.skipped ? 1 : 0);
+      },
+      null,
+    );
 }

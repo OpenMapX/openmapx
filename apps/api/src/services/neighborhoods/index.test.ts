@@ -144,3 +144,22 @@ it("retains exact base and chosen enrichment fields on capped neighborhood cards
   a.name = "Changed";
   expect(card.fieldContributors?.name?.[0]?.name).toBe("OSM original");
 });
+
+it("reports cards whose description or photo could not be looked up", async () => {
+  overpassQuery.mockResolvedValue({
+    elements: [
+      { type: "node", id: 1, lat: 51.2, lon: 6.8, tags: { name: "Quarter", wikidata: "Q1" } },
+    ],
+  });
+  const onIncomplete = vi.fn();
+  await fetchNeighborhoods(51, 6, 52, 7, "en", onIncomplete);
+  expect(onIncomplete).not.toHaveBeenCalled();
+
+  getPlaceKnowledge.mockImplementation(async (_place, _lang, options) => {
+    options?.onError?.(new Error("HTTP 503"));
+    return {};
+  });
+  const { neighborhoods } = await fetchNeighborhoods(51, 6, 52, 7, "en", onIncomplete);
+  expect(neighborhoods.map((card) => card.name)).toEqual(["Quarter"]);
+  expect(onIncomplete).toHaveBeenCalled();
+});

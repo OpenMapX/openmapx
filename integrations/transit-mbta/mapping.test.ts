@@ -153,3 +153,33 @@ it("keeps cancelled service with null realtime times when its included schedule 
     delaySeconds: undefined,
   });
 });
+
+describe("departures and the trip's last stop", () => {
+  const now = Date.parse("2026-10-22T12:00:00Z");
+  const arrival = { departure_time: null, arrival_time: "2026-10-22T12:05:00Z" };
+  const plannedArrival = { departure_time: null, arrival_time: "2026-10-22T12:03:00Z" };
+
+  it.each([
+    ["predicted", { ...arrival }, plannedArrival],
+    ["predicted without a schedule", { ...arrival }, null],
+    [
+      "cancelled",
+      { departure_time: null, arrival_time: null, schedule_relationship: "CANCELLED" },
+      plannedArrival,
+    ],
+  ])("leaves out a %s arrival of a trip that ends here", (_label, attributes, planned) => {
+    const p = page();
+    Object.assign(nth(p.data, 0).attributes, attributes);
+    if (planned) Object.assign(nth(p.included, 1).attributes, planned);
+    else p.included.splice(1, 1);
+    expect(mapDepartures(Predictions.parse(p), 30, now)).toEqual([]);
+  });
+
+  it("uses a predicted arrival where the schedule has the trip go on", () => {
+    const p = page();
+    Object.assign(nth(p.data, 0).attributes, arrival);
+    expect(mapDepartures(Predictions.parse(p), 30, now)).toMatchObject([
+      { scheduledAt: "2026-10-22T12:03:00Z", expectedAt: "2026-10-22T12:05:00Z" },
+    ]);
+  });
+});

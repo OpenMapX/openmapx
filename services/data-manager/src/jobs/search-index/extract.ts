@@ -1,9 +1,9 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { execa } from "execa";
 import { dataWorkerSignal } from "../execution/worker-scope.js";
 import { withOsmiumLocationIndex } from "../osm-resources.js";
+import { osmiumFeatureLines } from "../osmium-export.js";
 
 export { withOsmiumLocationIndex } from "../osm-resources.js";
 
@@ -140,59 +140,28 @@ export async function extractSearchPlaces(
         stdio: "inherit",
         cancelSignal: dataWorkerSignal(),
       });
-      const process = execa(
-        "osmium",
-        [
-          "export",
-          ...indexArgs,
-          "-f",
-          "geojsonseq",
-          "--add-unique-id=type_id",
-          "--attributes=type,id",
-          filteredPbf,
-        ],
-        {
-          cancelSignal: dataWorkerSignal(),
-          stdout: "pipe",
-          stderr: "inherit",
-          buffer: false,
-        },
-      );
-      if (!process.stdout) throw new Error("osmium export did not provide a stdout stream");
-      const lines = createInterface({ input: process.stdout, crlfDelay: Number.POSITIVE_INFINITY });
       let emitted = 0;
       let extracted = 0;
       let batch: SearchPlaceRecord[] = [];
-      try {
-        for await (const raw of lines) {
-          const line = (raw.charCodeAt(0) === 0x1e ? raw.slice(1) : raw).trim();
-          if (!line) continue;
-          emitted += 1;
-          let feature: SearchGeoJsonFeature;
-          try {
-            feature = JSON.parse(line) as SearchGeoJsonFeature;
-          } catch {
-            continue;
-          }
-          const record = featureToSearchPlace(feature);
-          if (!record) continue;
-          batch.push(record);
-          extracted += 1;
-          if (batch.length >= 1_000) {
-            await opts.onBatch(batch);
-            batch = [];
-            await opts.onCheckpoint?.(extracted);
-          }
+      for await (const line of osmiumFeatureLines(filteredPbf, indexArgs)) {
+        emitted += 1;
+        let feature: SearchGeoJsonFeature;
+        try {
+          feature = JSON.parse(line) as SearchGeoJsonFeature;
+        } catch {
+          continue;
         }
-        if (batch.length) await opts.onBatch(batch);
-        await process;
-      } catch (error) {
-        process.kill("SIGTERM");
-        await process.catch(() => undefined);
-        throw error;
-      } finally {
-        lines.close();
+        const record = featureToSearchPlace(feature);
+        if (!record) continue;
+        batch.push(record);
+        extracted += 1;
+        if (batch.length >= 1_000) {
+          await opts.onBatch(batch);
+          batch = [];
+          await opts.onCheckpoint?.(extracted);
+        }
       }
+      if (batch.length) await opts.onBatch(batch);
       return { emitted, extracted };
     } finally {
       rmSync(filteredPbf, { force: true });

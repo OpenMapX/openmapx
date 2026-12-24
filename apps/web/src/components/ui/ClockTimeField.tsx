@@ -43,11 +43,14 @@ function dayPeriodLabel(locale: string, hours: number): string {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** The picker's starting point for an unset field: now, rounded up to five minutes. */
-export function nextFiveMinutes(): { hours: number; minutes: number } {
-  const now = new Date();
-  const total = Math.ceil((now.getHours() * 60 + now.getMinutes()) / 5) * 5;
-  return { hours: Math.floor(total / 60) % 24, minutes: total % 60 };
+/**
+ * The starting point for an unset field: now, rounded up to five minutes. Just
+ * before midnight that is the start of the next day.
+ */
+export function nextFiveMinutes(): Date {
+  const next = new Date();
+  next.setMinutes(Math.ceil(next.getMinutes() / 5) * 5, 0, 0);
+  return next;
 }
 
 const tonal = (theme: Theme, color: "primary" | "secondary" | "text", amount: number) =>
@@ -101,6 +104,7 @@ export function ClockTimeField({
   const timeFormat = useSettingsStore((s) => s.timeFormat);
   const ampm = usesTwelveHourClock(locale, timeFormat);
   const [open, setOpen] = useState(false);
+  const start = nextFiveMinutes();
   const formatted =
     hours === null || minutes === null
       ? ""
@@ -141,7 +145,9 @@ export function ClockTimeField({
       />
       {open && (
         <TimePickerDialog
-          {...(hours === null || minutes === null ? nextFiveMinutes() : { hours, minutes })}
+          {...(hours === null || minutes === null
+            ? { hours: start.getHours(), minutes: start.getMinutes() }
+            : { hours, minutes })}
           ampm={ampm}
           endOfDay={endOfDay}
           locale={locale}

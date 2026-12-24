@@ -1,4 +1,5 @@
 import type { Attribution } from "@openmapx/mobility-core/attribution";
+import { capitalizeWords } from "@openmapx/mobility-core/capitalize-words";
 import {
   type ContributingRecord,
   captureFieldContributors,
@@ -39,7 +40,7 @@ export interface MergedPlace extends PlaceSelection {
  * "fuel" → "Fuel", "charging_station" → "Charging Station", "fast_food" → "Fast Food"
  */
 function prettifyCategory(raw: string): string {
-  return raw.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  return capitalizeWords(raw.replace(/_/g, " "));
 }
 
 /**

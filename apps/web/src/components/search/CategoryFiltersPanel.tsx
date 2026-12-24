@@ -10,12 +10,13 @@ import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
 import type { CategoryFacet } from "@openmapx/core";
 import { useCategoryFacetStore } from "@openmapx/core";
+import { capitalizeWords } from "@openmapx/mobility-core/capitalize-words";
 import { useTranslations } from "next-intl";
 import Popover from "@/components/ui/Popover";
 import { BRAND } from "@/integration-api/runtime/theme";
 
 function prettifyCuisine(value: string): string {
-  return value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  return capitalizeWords(value.replace(/_/g, " "));
 }
 
 interface Props {

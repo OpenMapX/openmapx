@@ -29,6 +29,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { type ChangeEvent, type ReactNode, useId, useMemo, useState } from "react";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { Stepper } from "@/components/ui/Stepper";
+import { useDateInput } from "@/components/ui/useDateInput";
 import { useManagedTimeout } from "@/hooks/useTimers";
 import { BRAND } from "@/integration-api/runtime/theme";
 import { useFlightEndpointsSync } from "./useFlightEndpointsSync";
@@ -345,9 +346,16 @@ export function FlightPanel() {
     if (roundTrip && returnDate < next) setReturnDate(next);
   };
 
-  const handleReturnDateChange = (next: string) => {
-    setReturnDate(next < departDate ? departDate : next);
-  };
+  const departInput = useDateInput({
+    value: departDate,
+    min: todayStr,
+    onAccept: handleDepartDateChange,
+  });
+  const returnInput = useDateInput({
+    value: returnDate,
+    min: departDate,
+    onAccept: setReturnDate,
+  });
 
   // Publish resolved airports to the map arc layer; clear on unmount.
   useFlightEndpointsSync(fromAirport, toAirport);
@@ -359,12 +367,7 @@ export function FlightPanel() {
   const estMinutes = distanceKm !== null ? estimateFlightMinutes(distanceKm) : null;
 
   const canSearch =
-    !!fromAirport &&
-    !!toAirport &&
-    !!providerId &&
-    !!departDate &&
-    (!roundTrip || !!returnDate) &&
-    fromAirport.iata !== toAirport.iata;
+    !!fromAirport && !!toAirport && !!providerId && fromAirport.iata !== toAirport.iata;
 
   const handleSearch = () => {
     if (!canSearch || !providerId || !fromAirport || !toAirport) return;
@@ -468,9 +471,7 @@ export function FlightPanel() {
             component="input"
             type="date"
             aria-label={t("departDate")}
-            min={todayStr}
-            value={departDate}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => handleDepartDateChange(e.target.value)}
+            {...departInput}
             sx={inputSx}
           />
         </Box>
@@ -481,11 +482,7 @@ export function FlightPanel() {
               component="input"
               type="date"
               aria-label={t("returnDateLabel")}
-              min={departDate || todayStr}
-              value={returnDate}
-              onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                handleReturnDateChange(e.target.value)
-              }
+              {...returnInput}
               sx={inputSx}
             />
           </Box>

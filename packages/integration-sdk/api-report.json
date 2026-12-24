@@ -3145,7 +3145,7 @@
       },
       "despikeSeries": {
         "kind": "function",
-        "signature": "(samples: TideSample[], maxDeviation: number, window?: number): TideSample[]"
+        "signature": "(samples: TideSample[], options: DespikeOptions): TideSample[]"
       },
       "findTideExtrema": {
         "kind": "function",
@@ -10791,6 +10791,21 @@
     "DeclaredRouteParams": {
       "kind": "type",
       "signature": "<Path extends string> (Path extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & (Rest extends `${string}:${infer Segment}/${infer Rest}` ? { [Name in RouteParamName<Segment>]: string; } & any & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown)  & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Rest extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Rest extends `${string}*` ? { \"*\": string; } : unknown) : Path extends `${string}:${infer Segment}` ? { [Name in RouteParamName<Segment>]: string; } : unknown) & (Path extends `${string}*` ? { \"*\": string; } : unknown)"
+    },
+    "DespikeOptions": {
+      "kind": "interface",
+      "members": {
+        "maxBend": {
+          "signature": "number"
+        },
+        "maxDeviation": {
+          "signature": "number"
+        },
+        "maxRun?": {
+          "signature": "number | undefined"
+        }
+      },
+      "signature": ""
     },
     "DirectOsmReference": {
       "kind": "interface",
