@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TransitFieldLayer } from "../transit-field-layer";
 
+/** What MapLibre hands a custom layer, as far as the field reads it. */
+const projected = (matrix: Float32Array) =>
+  ({ defaultProjectionData: { fallbackMatrix: matrix } }) as never;
+const PROJECTION = projected(new Float32Array(16));
+
 class FakeWebGL2RenderingContext {
   readonly VERTEX_SHADER = 1;
   readonly FRAGMENT_SHADER = 2;
@@ -264,6 +269,26 @@ describe("TransitFieldLayer WebGL lifecycle", () => {
     vi.unstubAllGlobals();
   });
 
+  it("places seeds with the matrix for the 0 to 1 square, not the one for pixels", () => {
+    const gl = new FakeWebGL2RenderingContext();
+    const uniformMatrix = vi.spyOn(gl, "uniformMatrix4fv");
+    const layer = new TransitFieldLayer({
+      id: "field",
+      seeds: [{ lng: 13.4, lat: 52.5, arrivalSeconds: 0 }],
+      thresholdsMinutes: [15],
+    });
+    layer.onAdd({ triggerRepaint: vi.fn() } as never, gl as never);
+    const unitSquare = new Float32Array(16).fill(1);
+    layer.prerender(
+      gl as never,
+      {
+        modelViewProjectionMatrix: new Float32Array(16).fill(2),
+        defaultProjectionData: { fallbackMatrix: unitSquare },
+      } as never,
+    );
+    expect(uniformMatrix.mock.lastCall?.at(-1)).toEqual(unitSquare);
+  });
+
   it("uploads only changed instances, restores state, and releases owned resources", () => {
     const gl = new FakeWebGL2RenderingContext();
     const initialState = gl.snapshot();
@@ -275,7 +300,7 @@ describe("TransitFieldLayer WebGL lifecycle", () => {
     });
     layer.onAdd(map as never, gl as never);
     const afterStaticUpload = gl.bufferDataCalls;
-    const args = { modelViewProjectionMatrix: new Float32Array(16) } as never;
+    const args = PROJECTION;
 
     layer.prerender(gl as never, args);
     expect(gl.bufferDataCalls).toBe(afterStaticUpload + 1);
@@ -310,7 +335,7 @@ describe("TransitFieldLayer WebGL lifecycle", () => {
     vi.spyOn(gl, "getParameter").mockReturnValue(null);
     const viewport = vi.spyOn(gl, "viewport");
     const clearColor = vi.spyOn(gl, "clearColor");
-    const args = { modelViewProjectionMatrix: new Float32Array(16) } as never;
+    const args = PROJECTION;
 
     expect(() => layer.prerender(gl as never, args)).not.toThrow();
     expect(() => layer.render(gl as never)).not.toThrow();
@@ -332,7 +357,7 @@ describe("TransitFieldLayer WebGL lifecycle", () => {
       thresholdsMinutes: [15],
     });
     layer.onAdd(map as never, gl as never);
-    layer.prerender(gl as never, { modelViewProjectionMatrix: new Float32Array(16) } as never);
+    layer.prerender(gl as never, PROJECTION);
     layer.render(gl as never);
     expect(layer.renderedContributors()).toEqual([]);
     expect(gl.queries).toHaveLength(2);
@@ -359,7 +384,7 @@ describe("TransitFieldLayer WebGL lifecycle", () => {
       thresholdsMinutes: [15],
     });
     layer.onAdd(map as never, gl as never);
-    layer.prerender(gl as never, { modelViewProjectionMatrix: new Float32Array(16) } as never);
+    layer.prerender(gl as never, PROJECTION);
     layer.render(gl as never);
     gl.queries.forEach((query) => {
       query.available = true;
@@ -376,7 +401,7 @@ describe("TransitFieldLayer WebGL lifecycle", () => {
       seeds: [{ lng: 0, lat: 0, arrivalSeconds: 0 }],
       thresholdsMinutes: [15],
     });
-    const args = { modelViewProjectionMatrix: new Float32Array(16) } as never;
+    const args = PROJECTION;
     layer.onAdd(map as never, gl as never);
     layer.prerender(gl as never, args);
     layer.onRemove(map as never, gl as never);
@@ -398,14 +423,14 @@ describe("TransitFieldLayer WebGL lifecycle", () => {
       });
       layer.onAdd({ triggerRepaint() {} } as never, gl as never);
       const matrix = new Float32Array(16);
-      layer.prerender(gl as never, { modelViewProjectionMatrix: matrix } as never);
+      layer.prerender(gl as never, projected(matrix));
       layer.render(gl as never);
       const old = gl.queries[0];
       if (!old) throw new Error("Missing GPU query");
       if (change === "matrix") matrix[12] = 100;
       if (change === "viewport") gl.drawingBufferWidth = 640;
       if (change === "target") gl.bindFramebuffer(gl.FRAMEBUFFER, { target: "replacement" });
-      layer.prerender(gl as never, { modelViewProjectionMatrix: matrix } as never);
+      layer.prerender(gl as never, projected(matrix));
       layer.render(gl as never);
       old.available = true;
       old.result = true;
@@ -428,7 +453,7 @@ describe("TransitFieldLayer WebGL lifecycle", () => {
       thresholdsMinutes: [15],
     });
     layer.onAdd({ triggerRepaint() {} } as never, gl as never);
-    const args = { modelViewProjectionMatrix: new Float32Array(16) } as never;
+    const args = PROJECTION;
     layer.prerender(gl as never, args);
     layer.render(gl as never);
     const old = gl.queries[0];
@@ -458,7 +483,7 @@ describe("TransitFieldLayer WebGL lifecycle", () => {
     });
     layer.onAdd({ triggerRepaint() {} } as never, gl as never);
     const matrix = new Float32Array(16);
-    layer.prerender(gl as never, { modelViewProjectionMatrix: matrix } as never);
+    layer.prerender(gl as never, projected(matrix));
     layer.render(gl as never);
     const old = gl.queries[0];
     if (!old) throw new Error("Missing GPU query");
@@ -469,13 +494,13 @@ describe("TransitFieldLayer WebGL lifecycle", () => {
     for (let i = 1; i <= 20; i++) {
       now = i * 10;
       matrix[12] = i;
-      layer.prerender(gl as never, { modelViewProjectionMatrix: matrix } as never);
+      layer.prerender(gl as never, projected(matrix));
       layer.render(gl as never);
       expect(layer.renderedContributors()).toEqual([]);
     }
     expect(gl.queries).toHaveLength(1);
     now = 250;
-    layer.prerender(gl as never, { modelViewProjectionMatrix: matrix } as never);
+    layer.prerender(gl as never, projected(matrix));
     layer.render(gl as never);
     expect(gl.queries).toHaveLength(2);
   });

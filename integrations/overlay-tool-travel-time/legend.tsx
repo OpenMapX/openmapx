@@ -71,6 +71,7 @@ function TravelTimeControls() {
   const setOrigin = useTravelTimeStore((s) => s.setOrigin);
   const setOnlyWithinReach = useTravelTimeStore((s) => s.setOnlyWithinReach);
   const setShowTransitStops = useTravelTimeStore((s) => s.setShowTransitStops);
+  const setShowWholeArea = useTravelTimeStore((s) => s.setShowWholeArea);
   const deactivate = useTravelTimeStore((s) => s.deactivate);
 
   const backend = resolveTravelTimeBackend(mode);
@@ -126,6 +127,7 @@ function TravelTimeControls() {
       (pos) => {
         const lngLat: LngLat = [pos.coords.longitude, pos.coords.latitude];
         setOrigin(lngLat);
+        setShowWholeArea(true);
       },
       () => {},
       { enableHighAccuracy: true, timeout: 10_000 },
@@ -152,7 +154,9 @@ function TravelTimeControls() {
           exclusive
           size="small"
           onChange={(_, v: TravelTimeMode | null) => {
-            if (v) setMode(v);
+            if (!v) return;
+            setMode(v);
+            setShowWholeArea(true);
           }}
           sx={{ "& .MuiToggleButton-root": { px: 1, py: 0.5 } }}
         >
@@ -214,7 +218,10 @@ function TravelTimeControls() {
               size="small"
               variant={selected ? "filled" : "outlined"}
               color={selected ? "primary" : "default"}
-              onClick={() => toggleMinutes(minutes)}
+              onClick={() => {
+                toggleMinutes(minutes);
+                setShowWholeArea(true);
+              }}
               sx={{
                 fontWeight: selected ? 600 : 400,
                 fontSize: 12,

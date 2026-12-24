@@ -546,7 +546,10 @@ export class TransitFieldLayer implements CustomLayerInterface {
     const maxBudgetSeconds = maxMinutes * 60;
     const previous = saveGlState(gl);
     try {
-      const matrix = new Float32Array(args.modelViewProjectionMatrix);
+      // Projects the 0 to 1 square the seeds are placed in. The model view matrix
+      // expects pixels instead. On the globe this flat projection still fits an
+      // area the size of a region.
+      const matrix = new Float32Array(args.defaultProjectionData.fallbackMatrix);
       if (!this.resize(gl)) return;
       if (this.instancesDirty || this.uploadedBudgetSeconds !== maxBudgetSeconds) {
         this.uploadInstances(gl, maxBudgetSeconds);
@@ -562,11 +565,7 @@ export class TransitFieldLayer implements CustomLayerInterface {
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.useProgram(this.fieldProgram);
-      gl.uniformMatrix4fv(
-        gl.getUniformLocation(this.fieldProgram, "u_matrix"),
-        false,
-        args.modelViewProjectionMatrix,
-      );
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.fieldProgram, "u_matrix"), false, matrix);
       gl.bindVertexArray(this.fieldVao);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.instanceCount);
       // Retain the actual texture paint, not props that may arrive between
