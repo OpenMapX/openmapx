@@ -80,8 +80,9 @@ If you self-host OpenMapX, a few recommendations:
 - An extension's integration code runs in the API process and in the web app
   with full access to the instance and its users' data. Install only extensions
   you trust, read the grants in the install review, and keep the daily revocation
-  check and remote disable on unless you have a reason to turn them off. See the
-  [extension trust boundary](docs/docs/developer/building-an-external-extension.md).
+  check on. It only warns you: an affected extension keeps running until you run
+  `openmapx ext disable <id>` or update it. See
+  [revocations and installed extensions](docs/docs/administration/community-extensions.md#revocations-and-installed-extensions).
 - Keep generated credentials, mobile signing output and host state (database
   backups, host state and maintenance records under `infra/docker/`) out of the repository's root Docker build
   context. `pnpm check-docker-context-secrets` requires the

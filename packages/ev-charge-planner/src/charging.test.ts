@@ -18,4 +18,13 @@ describe("chargeSecondsFor", () => {
     const aboveTaper = chargeSecondsFor({ ...base, fromSocKwh: 60, toSocKwh: 75 }); // 80->100%
     expect(aboveTaper).toBeGreaterThan(belowTaper * 2);
   });
+  it("finishes for a battery too small to divide into steps", () => {
+    const seconds = chargeSecondsFor({
+      ...base,
+      batteryKwh: 1e-322,
+      fromSocKwh: 0,
+      toSocKwh: 1e-322,
+    });
+    expect(seconds).toBeLessThan(1);
+  });
 });

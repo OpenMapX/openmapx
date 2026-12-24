@@ -14,6 +14,7 @@ import {
   parseProviderRecords,
 } from "@openmapx/integration-framework";
 import { upstreamDataAsOf } from "@openmapx/mobility-core/freshness";
+import { hexColorDigits } from "@openmapx/mobility-core/hex-color";
 import type {
   Departure,
   GeoJSONLineString,
@@ -436,7 +437,7 @@ function legToTripLeg(leg: FptfLeg, entry: RegistryEntry): TripLeg | null {
       : {
           shortName: line.name ? fptfLineName(line).name : "",
           longName: line.productName ?? line.name ?? "",
-          color: line.color?.bg?.replace(/^#/, "") ?? undefined,
+          color: hexColorDigits(line.color?.bg),
         },
     geometry,
     tripId: !isWalking && leg.tripId ? `${entry.prefix}${leg.tripId}` : undefined,

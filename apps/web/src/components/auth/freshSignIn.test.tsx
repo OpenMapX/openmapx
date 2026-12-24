@@ -32,6 +32,8 @@ describe("safeReturnPath", () => {
     ["/", "/"],
     ["/delete-account", "/delete-account"],
     ["/?place=osm%3Anode%3A12&tab=overview", "/?place=osm%3Anode%3A12&tab=overview"],
+    ["/admin/../delete-account", "/delete-account"],
+    ["/places//nested", "/places//nested"],
   ])("keeps the same-site path %s", (value, expected) => {
     expect(safeReturnPath(value)).toBe(expected);
   });
@@ -46,6 +48,11 @@ describe("safeReturnPath", () => {
     "https://evil.example/",
     "javascript:alert(1)",
     "/\tevil",
+    "/.//evil.example",
+    "/..//evil.example",
+    "/a/..//evil.example",
+    "/%2e//evil.example",
+    "/%2E%2e//evil.example?x=1",
     `/${"a".repeat(2048)}`,
   ])("falls back to / for %j", (value) => {
     expect(safeReturnPath(value)).toBe("/");

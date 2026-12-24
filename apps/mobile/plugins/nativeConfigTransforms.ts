@@ -264,10 +264,13 @@ export function applyLocationServiceType(manifest: AndroidManifestLike): Android
   };
 }
 
+/** Reference to the resource that holds `buildDataExtractionRulesXml`. */
+export const DATA_EXTRACTION_RULES_RESOURCE = "@xml/data_extraction_rules";
+
 /**
  * Transport and storage hardening on the `<application>` node. Release builds
- * refuse cleartext outright and opt out of Android backup so an active
- * navigation session's SQLite file is never copied off the device.
+ * refuse cleartext outright and opt out of Android backup and device transfer
+ * so an active navigation session's SQLite file is never copied off the device.
  */
 export function applyAndroidApplicationSecurity(
   manifest: AndroidManifestLike,
@@ -286,6 +289,7 @@ export function applyAndroidApplicationSecurity(
           ...application.$,
           "android:usesCleartextTraffic": allowCleartext ? "true" : "false",
           "android:allowBackup": "false",
+          "android:dataExtractionRules": DATA_EXTRACTION_RULES_RESOURCE,
           "android:networkSecurityConfig": "@xml/network_security_config",
         },
       })),
@@ -368,6 +372,44 @@ export function buildNetworkSecurityConfigXml(
   }
   lines.push("</network-security-config>", "");
   return lines.join("\n");
+}
+
+/**
+ * Every kind of app storage an Android backup rule can name. Android copies
+ * each one on its own, so excluding `root` alone still copies the others.
+ */
+const ANDROID_STORAGE_DOMAINS = [
+  "root",
+  "file",
+  "database",
+  "sharedpref",
+  "external",
+  "device_root",
+  "device_file",
+  "device_database",
+  "device_sharedpref",
+] as const;
+
+/**
+ * Data extraction rules that let nothing leave the device. Since Android 12 a
+ * transfer to a new device ignores `android:allowBackup` and copies everything
+ * the `device-transfer` section does not exclude.
+ */
+export function buildDataExtractionRulesXml(): string {
+  const excludes = ANDROID_STORAGE_DOMAINS.map(
+    (domain) => `    <exclude domain="${domain}" path="." />`,
+  );
+  return [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    "<data-extraction-rules>",
+    ...["cloud-backup", "device-transfer"].flatMap((section) => [
+      `  <${section}>`,
+      ...excludes,
+      `  </${section}>`,
+    ]),
+    "</data-extraction-rules>",
+    "",
+  ].join("\n");
 }
 
 /* ------------------------------------------------------ release signing ---- */

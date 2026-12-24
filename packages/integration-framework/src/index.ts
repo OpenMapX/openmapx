@@ -321,6 +321,7 @@ export {
   type BoundingBoxLimits,
   clampViewportBoundingBox,
   coverageOverlaps,
+  normalizeViewportBoundingBox,
   type PointLimits,
   type PointListLimits,
   parseLatitude,

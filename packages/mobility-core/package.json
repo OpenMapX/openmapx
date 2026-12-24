@@ -113,6 +113,10 @@
       "types": "./src/types/geometry.ts",
       "default": "./src/types/geometry.ts"
     },
+    "./hex-color": {
+      "types": "./src/hex-color.ts",
+      "default": "./src/hex-color.ts"
+    },
     "./identified": {
       "types": "./src/types/identified.ts",
       "default": "./src/types/identified.ts"

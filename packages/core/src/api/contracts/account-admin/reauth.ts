@@ -6,6 +6,7 @@ import { adminServiceIdempotencyHeadersSchema } from "../service-admin/common";
 export const ADMIN_REAUTH_PURPOSES = [
   "user.email.verify",
   "user.password.set",
+  "user.role.change",
   "user.password_reset.send",
   "user.invitation.send",
   "credential.export",

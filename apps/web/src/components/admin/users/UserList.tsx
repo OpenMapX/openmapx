@@ -49,6 +49,7 @@ import { useServerPagination } from "../shared/tableHooks";
 import { BanUserDialog } from "./BanUserDialog";
 import { CreateUserDialog } from "./CreateUserDialog";
 import { useImpersonationTrigger } from "./useImpersonationTrigger";
+import { useRoleChange } from "./useRoleChange";
 
 type FilterTab = "all" | "active" | "banned" | "admins";
 type SortField = "name" | "email" | "createdAt";
@@ -68,32 +69,19 @@ interface AdminUser {
   updatedAt: string;
 }
 
-function UserRoleSelect({
-  userId,
-  role,
-  isSelf,
-}: {
-  userId: string;
-  role?: string | null;
-  isSelf: boolean;
-}) {
+function UserRoleSelect({ user, isSelf }: { user: AdminUser; isSelf: boolean }) {
   const t = useTranslations("adminUsers");
   const showToast = useAdminToast();
   const errorText = useAccountErrorText();
-  const mutation = useAccountAction(userId, {
-    onError: (error) => showToast(errorText(error), "error"),
-  });
+  const roleChange = useRoleChange(user, (error) => showToast(errorText(error), "error"));
 
   return (
     <FormControl size="small" sx={{ minWidth: 90 }}>
       <Select
         inputProps={{ "aria-label": t("role") }}
-        value={role ?? "user"}
-        disabled={isSelf || mutation.isPending}
-        onChange={(e) => {
-          const next = e.target.value;
-          mutation.mutate((client) => client.changeRole(userId, next, role ?? "user"));
-        }}
+        value={user.role ?? "user"}
+        disabled={isSelf || roleChange.isPending}
+        onChange={(e) => roleChange.request(e.target.value)}
         variant="standard"
         disableUnderline
         sx={{ fontSize: 13 }}
@@ -101,6 +89,7 @@ function UserRoleSelect({
         <MenuItem value="user">{t("user")}</MenuItem>
         <MenuItem value="admin">{t("admin")}</MenuItem>
       </Select>
+      {roleChange.confirmation}
     </FormControl>
   );
 }
@@ -515,13 +504,7 @@ export function UserList() {
                       )}
                     </Stack>
                   }
-                  details={
-                    <UserRoleSelect
-                      userId={user.id}
-                      role={user.role}
-                      isSelf={isSelf || isLastAdmin}
-                    />
-                  }
+                  details={<UserRoleSelect user={user} isSelf={isSelf || isLastAdmin} />}
                   meta={
                     <Typography
                       variant="caption"
