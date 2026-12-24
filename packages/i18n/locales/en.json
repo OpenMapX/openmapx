@@ -1082,6 +1082,9 @@
       "checkFailed": "Couldn't check road conditions for this route"
     },
     "localAccessRoad": "Uses a road closed except for local access",
+    "routeStartsAway": "The route starts {distance} from your starting point (straight line).",
+    "routeEndsAway": "The route ends {distance} from your destination (straight line).",
+    "routeGapNotCounted": "The travel time does not include that distance.",
     "from": "from",
     "to": "to",
     "origin": "Origin",

@@ -9,6 +9,7 @@ import { EvPlanCard } from "@/components/panels/directions/EvPlanCard";
 import { EvVehiclePanel } from "@/components/panels/directions/EvVehiclePanel";
 import { FlightPanel } from "@/components/panels/directions/FlightPanel";
 import { RidePanel } from "@/components/panels/directions/RidePanel";
+import { RouteGapNote } from "@/components/panels/directions/RouteGapNote";
 import { TransitChainView } from "@/components/panels/directions/TransitChainView";
 import { GroundRouteResults } from "./GroundRouteResults";
 import {
@@ -78,6 +79,7 @@ export function DirectionsResults({
         <EvVehiclePanel />
         {ground.evRequest && (
           <RouteResultStates state={ground.ev} recovery={recovery}>
+            <RouteGapNote route={ground.ev.data?.routes[0]} />
             {ground.ev.data && (
               <EvPlanCard
                 result={ground.ev.data}

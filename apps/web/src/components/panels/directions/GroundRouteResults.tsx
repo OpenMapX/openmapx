@@ -13,6 +13,7 @@ import { useTranslations } from "next-intl";
 import { useShallow } from "zustand/react/shallow";
 import { DetailsView } from "@/components/panels/directions/DetailsView";
 import { RouteCard } from "@/components/panels/directions/RouteCard";
+import { RouteGapNote } from "@/components/panels/directions/RouteGapNote";
 import { RouteStopSearch } from "@/components/panels/directions/RouteStopSearch";
 import { TripScheduleCard } from "@/components/panels/directions/TripScheduleCard";
 import { useMobileSheet } from "@/components/panels/sheet/sheetState";
@@ -68,6 +69,7 @@ export function GroundRouteResults({ ground, recovery, details }: GroundRouteRes
       <RouteResultStates state={ground.scheduled} recovery={recovery}>
         {scheduledData && (
           <>
+            <RouteGapNote route={scheduledData.routes[0]} />
             {scheduledData.routes.map((route, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: routes have no stable id
               <Box key={i}>
@@ -126,6 +128,7 @@ export function GroundRouteResults({ ground, recovery, details }: GroundRouteRes
 
   return (
     <RouteResultStates state={ground.directions} recovery={recovery}>
+      <RouteGapNote route={data?.routes[selectedIndex]} />
       {data?.routes[0] &&
         (ground.multiStop ? (
           <>

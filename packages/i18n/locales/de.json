@@ -1082,6 +1082,9 @@
       "checkFailed": "Straßenbedingungen für diese Route konnten nicht geprüft werden"
     },
     "localAccessRoad": "Nutzt eine gesperrte Straße (Anlieger frei)",
+    "routeStartsAway": "Die Route beginnt {distance} Luftlinie vom Startpunkt entfernt.",
+    "routeEndsAway": "Die Route endet {distance} Luftlinie vom Ziel entfernt.",
+    "routeGapNotCounted": "Die Reisezeit enthält diese Strecke nicht.",
     "from": "von",
     "to": "nach",
     "origin": "Start",
