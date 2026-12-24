@@ -109,16 +109,19 @@ describe("the stops asked for a board", () => {
   });
 
   it("leaves out a street's other stations that a station's board brings back", async () => {
-    const at = (lat: number) => ({ id: `mo:${lat}`, name: "23 St", lat, lng: -73.9929 });
+    const at = (lat: number) => ({ stopPosition: { lat, lng: -73.9929 } });
     const board = [
-      { ...departure, tripId: "mo:f", stop: at(40.743) },
-      { ...departure, tripId: "mo:r", headsign: "Astoria", stop: at(40.7461) },
-      { ...departure, tripId: "mo:x", headsign: "Jamaica", stop: { id: "mo:x", name: "23 St" } },
+      { ...departure, tripId: "mo:f", ...at(40.743) },
+      { ...departure, tripId: "mo:r", headsign: "Astoria", ...at(40.7461) },
+      { ...departure, tripId: "mo:x", headsign: "Jamaica" },
     ];
     const linked = [{ ...platform("mo:1", 0, "23 St"), lat: 40.7429, lng: -73.9929 }];
     const place = { lat: 40.7429, lng: -73.9929, name: "23rd Street" };
     const merged = await resolver(async () => result(board), linked).getMergedDepartures(place, 60);
-    expect(merged.data.map((row) => row.tripId)).toEqual(["mo:f", "mo:x"]);
+    expect(merged.data.map((row) => [row.tripId, row.stopPosition])).toEqual([
+      ["mo:f", undefined],
+      ["mo:x", undefined],
+    ]);
   });
 
   it.each(["getMergedDepartures", "getMergedArrivals"] as const)(

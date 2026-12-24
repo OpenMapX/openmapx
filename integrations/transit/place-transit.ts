@@ -1094,6 +1094,7 @@ export function createPlaceTransit(
         if (!existing) {
           const entry: MergedDeparture = {
             ...dep,
+            stopPosition: undefined, // the row can name another source's stop
             providers: feedProviders.length ? [...feedProviders] : [providerName],
             tripIds: dep.tripId ? [dep.tripId] : [],
           };
@@ -1133,11 +1134,8 @@ export function createPlaceTransit(
     const stopsRes = await linkedStops(link);
     const byStreet = link.names.some((name) => isStreetName(linkName(name)));
     // A station's board can bring back the street's other stations, which weren't linked.
-    const isOwn = ({ stop }: Departure) =>
-      !byStreet ||
-      stop?.lat === undefined ||
-      stop.lng === undefined ||
-      isBeside({ lat: stop.lat, lng: stop.lng }, stopsRes.data);
+    const isOwn = ({ stopPosition }: Departure) =>
+      !byStreet || !stopPosition || isBeside(stopPosition, stopsRes.data);
     const merged = await buildMergedTimetable(
       boardStops(stopsRes.data, board),
       async (id, min) => {

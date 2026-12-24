@@ -431,12 +431,8 @@ export function normalizeStoptime(
     // A station's board includes its platforms' stop times, each naming its own stop.
     ...(place.stopId && place.name
       ? {
-          stop: {
-            id: `${instance.prefix}${place.stopId}`,
-            name: place.name,
-            lat: place.lat,
-            lng: place.lon,
-          },
+          stop: { id: `${instance.prefix}${place.stopId}`, name: place.name },
+          stopPosition: { lat: place.lat, lng: place.lon },
         }
       : {}),
     provenance: {

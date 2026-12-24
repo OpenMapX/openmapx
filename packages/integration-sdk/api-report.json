@@ -7930,7 +7930,10 @@
             "signature": "TransitServiceInfo | undefined"
           },
           "stop?": {
-            "signature": "undefined | { id: string; name: string; lat?: number | undefined; lng?: number | undefined; }"
+            "signature": "undefined | { id: string; name: string; }"
+          },
+          "stopPosition?": {
+            "signature": "undefined | { lat: number; lng: number; }"
           },
           "tripId": {
             "signature": "string"
@@ -8197,7 +8200,10 @@
             "signature": "TransitServiceInfo | undefined"
           },
           "stop?": {
-            "signature": "undefined | { id: string; name: string; lat?: number | undefined; lng?: number | undefined; }"
+            "signature": "undefined | { id: string; name: string; }"
+          },
+          "stopPosition?": {
+            "signature": "undefined | { lat: number; lng: number; }"
           },
           "tripId": {
             "signature": "string"
