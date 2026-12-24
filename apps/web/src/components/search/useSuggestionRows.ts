@@ -30,6 +30,7 @@ import { savedMatchKeys } from "@openmapx/core/place-ids";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useTranslations } from "next-intl";
 import { useMemo } from "react";
+import { useCategoryName, useSearchCategoryName } from "@/lib/useCategoryNames";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
 import { savedSuggestion, useCachedSavedPlaces } from "./localSuggestions";
 
@@ -37,6 +38,8 @@ import { savedSuggestion, useCachedSavedPlaces } from "./localSuggestions";
 export interface DataSourceCategory {
   id: string;
   label: string;
+  /** `label` in the app's language. */
+  name: string;
   iconPath?: string;
   integrationId: string;
 }
@@ -74,6 +77,8 @@ export function useSuggestionRows({
 }: SuggestionRowsInput) {
   const t = useTranslations("search");
   const tSaved = useTranslations("saved");
+  const categoryName = useCategoryName();
+  const searchCategoryName = useSearchCategoryName();
   // A short plus code with a city decodes against the city suggestion.
   const q = query.trim();
   const shortPlusCity = detectShortPlusCodeCity(q);
@@ -144,26 +149,32 @@ export function useSuggestionRows({
       .getWithSearchCategory()
       .filter((i) => listed === undefined || listed.has(i.id))
       .flatMap((i) => {
-        const sc = i.frontend?.searchCategory as
-          | { id: string; label?: string; iconPath?: string }
-          | undefined;
+        const sc = i.frontend?.searchCategory;
         return sc
-          ? [{ id: sc.id, label: sc.label ?? sc.id, iconPath: sc.iconPath, integrationId: i.id }]
+          ? [
+              {
+                id: sc.id,
+                label: sc.label ?? sc.id,
+                name: searchCategoryName(i),
+                iconPath: sc.iconPath,
+                integrationId: i.id,
+              },
+            ]
           : [];
       });
-  }, [registry, listedDataSources]);
+  }, [registry, listedDataSources, searchCategoryName]);
 
   // Built-in POI categories plus the ones integrations register for search.
   const categorySuggestions = useMemo<AutocompleteResult[]>(
     () =>
       matchCategorySuggestions({
         query: q,
-        categories: CATEGORY_DEFINITIONS,
+        categories: CATEGORY_DEFINITIONS.map((cat) => ({ ...cat, name: categoryName(cat.id) })),
         integrationCategories: dataSourceCategories,
         chipTranslations,
         sublabel: t("searchCategory"),
       }),
-    [q, t, dataSourceCategories, chipTranslations],
+    [q, t, categoryName, dataSourceCategories, chipTranslations],
   );
   const saved = useMemo(() => {
     const term = normalizeSearchTerm(q);
@@ -255,11 +266,13 @@ export function useSuggestionRows({
   const nearbySuggestions = useMemo<AutocompleteResult[]>(() => {
     if (!nearbyMode) return [];
     const lower = q.toLowerCase();
+    // The English word finds a category in every language, as in the search box.
+    const matches = (name: string) => name.toLowerCase().includes(lower);
     const categories = CATEGORY_DEFINITIONS.filter(
-      (cat) => cat.showInChipBar && (q === "" || cat.label.toLowerCase().includes(lower)),
+      (cat) => cat.showInChipBar && (matches(categoryName(cat.id)) || matches(cat.label)),
     ).map((cat) => ({
       id: `nearby-cat-${cat.id}`,
-      label: cat.label,
+      label: categoryName(cat.id),
       type: "category" as const,
       iconPath: cat.iconPath,
       rawCategory: cat.id,
@@ -269,7 +282,7 @@ export function useSuggestionRows({
       { id: "nearby-freetext", label: t("searchFreeText", { query: q }), type: "poi" as const },
       ...categories,
     ];
-  }, [nearbyMode, q, t]);
+  }, [nearbyMode, q, t, categoryName]);
 
   const settled =
     suggesting &&

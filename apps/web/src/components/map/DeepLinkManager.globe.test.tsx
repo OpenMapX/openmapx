@@ -7,6 +7,7 @@ import { GlobeProjection } from "./layers/GlobeProjection";
 
 let fake: FakeMap;
 let context: { mapRef: { current: FakeMap["map"] }; mapReady: boolean; styleVersion: number };
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 vi.mock("@/integration-api/map/MapContext", () => ({ useMap: () => context }));
 vi.mock("@mui/material/styles", () => ({ useColorScheme: () => ({ mode: "light" }) }));
 

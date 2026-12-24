@@ -1,6 +1,7 @@
 {
   "name": "EV Charging Stations",
   "description": "Charging stations with their charge points, live status and tariffs, from every enabled charging provider",
+  "searchCategory": "EV Charging",
   "siteFallbackName": "Charging station",
   "literal": "{value}",
   "join": "{head}, {tail}",

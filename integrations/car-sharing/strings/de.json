@@ -1,6 +1,7 @@
 {
   "name": "Carsharing",
   "description": "Carsharing-Stationen und Fahrzeugverfügbarkeit",
+  "searchCategory": "Carsharing",
   "section": {
     "transit": "ÖPNV in der Nähe",
     "vehicleDetails": "Fahrzeugdetails",

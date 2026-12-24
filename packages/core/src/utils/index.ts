@@ -171,9 +171,7 @@ export {
 export { transitItineraryKey } from "./transitItineraryKey";
 export { itineraryMatchesTransitReference } from "./transitTripReference";
 export {
-  type WeatherCodeInfo,
   weatherCodeToDescription,
   weatherCodeToIcon,
-  weatherCodeToInfo,
   weatherIconIsDay,
 } from "./weatherCodes";

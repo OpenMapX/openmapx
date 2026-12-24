@@ -1,6 +1,7 @@
 {
   "name": "Anzeigetafeln",
   "description": "Wechselverkehrszeichen und Anzeigetafeln an Straßen mit den Meldungen, die sie anzeigen",
+  "searchCategory": "Anzeigetafeln",
   "fallbackName": "Anzeigetafel",
   "summary": {
     "message": "Zeigt: {message}",
