@@ -167,13 +167,21 @@ export function createAccountAdminClient(apiUrl: string) {
         await admin.updateUser({ userId, data: { name }, fetchOptions: writes() }),
       );
     },
-    async changeRole(userId: string, role: string, expectedRole: string) {
+    async changeRole(
+      userId: string,
+      role: string,
+      expectedRole: string,
+      proof: AdminReauthProofRef,
+    ) {
       const body = accountRoleChangeSchema.parse({ role, expectedRole });
       return accountResponse(
         await accountSdk.changeAdminAccountRole(
           userId,
           body,
-          { "idempotency-key": crypto.randomUUID() },
+          {
+            "idempotency-key": crypto.randomUUID(),
+            "x-openmapx-reauth-challenge": proof.challengeId,
+          },
           { client },
         ),
       );

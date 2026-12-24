@@ -1,9 +1,10 @@
 /**
  * The moving revocation feed and the durable copy of its last readable answer.
  *
- * The feed is deny-only: it may disable extensions but can never add one,
- * change a manifest, raise trust, or select an upgrade. Its format is
- * additive-only. Both removed and critical must be present, even when empty.
+ * The feed is deny-only: it warns the operator and blocks installing, updating
+ * to and enabling affected versions, but never stops a running copy, adds an
+ * extension, changes a manifest, raises trust or selects an upgrade. Its format
+ * is additive-only. Both removed and critical must be present, even when empty.
  * Readers ignore new fields. Known fields keep their meaning, and an
  * incompatible successor gets a new address rather than
  * another `schemaVersion`. An answer this host cannot read never replaces or

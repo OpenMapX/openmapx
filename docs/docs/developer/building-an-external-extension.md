@@ -384,7 +384,7 @@ For a full extension, follow the [operator installation guide](../administration
 
 Publish the archive and `extension.json` as release assets. Test the actual downloads. Include a `changelog` URL in the catalogue. Give each pre-release a separate entry with `prerelease: true`. Operators can opt in with `openmapx extensions prereleases <id> on`. For the verified tier, request a review of a hash-pinned entry in the default catalogue. Pin every service to a full commit. New versions require fresh hashes and review.
 
-Catalogue denials block installs and updates. Only the separate revocation feed can disable an installed copy remotely. See [publishing a revocation](../administration/community-extensions.md#publishing-a-revocation).
+Catalogue denials and the separate revocation feed block installs and updates of affected versions. A critical advisory also blocks enabling them. Neither stops an installed copy: its operator gets a warning and has to disable or update it. See [publishing a revocation](../administration/community-extensions.md#publishing-a-revocation).
 
 ### Test an extension in OpenMapX CI
 

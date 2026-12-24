@@ -150,6 +150,9 @@ export async function readGeneratedNativeSurface(
     networkSecurityConfig: readText(
       join(mobileRoot, "android/app/src/main/res/xml/network_security_config.xml"),
     ),
+    dataExtractionRules: readText(
+      join(mobileRoot, "android/app/src/main/res/xml/data_extraction_rules.xml"),
+    ),
     gradleProperties: readText(join(mobileRoot, "android/gradle.properties")),
     locationServiceForegroundType: await resolveLocationServiceForegroundType(
       androidManifest,

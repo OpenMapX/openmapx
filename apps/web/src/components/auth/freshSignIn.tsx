@@ -68,7 +68,9 @@ export function safeReturnPath(value: string | null | undefined): string {
     return "/";
   try {
     const url = new URL(value, RETURN_BASE);
-    if (url.origin !== RETURN_BASE) return "/";
+    // Resolving drops dot segments, which can leave a path that starts with
+    // `//` and so names another host.
+    if (url.origin !== RETURN_BASE || url.pathname.startsWith("//")) return "/";
     return `${url.pathname}${url.search}`;
   } catch {
     return "/";

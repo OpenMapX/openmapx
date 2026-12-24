@@ -13,6 +13,8 @@ import { INTAKE_RECEIVER } from "../config/nativeIntakeConfig.ts";
  */
 import type { AndroidManifestLike } from "../plugins/nativeConfigTransforms.ts";
 import {
+  buildDataExtractionRulesXml,
+  DATA_EXTRACTION_RULES_RESOURCE,
   FORBIDDEN_IOS_ENTITLEMENTS,
   FORBIDDEN_IOS_SHARING_KEYS,
   IOS_DATA_PROTECTION_CLASS,
@@ -48,6 +50,7 @@ export interface GeneratedNativeSurface {
   podfileProperties: Record<string, string>;
   androidManifest: AndroidManifestLike;
   networkSecurityConfig: string;
+  dataExtractionRules: string;
   /** Raw `android/gradle.properties` text. */
   gradleProperties: string;
   /**
@@ -360,6 +363,9 @@ function checkAndroid(
     if (application.$["android:allowBackup"] !== "false") {
       fail("android:allowBackup must be false so an active session is never backed up");
     }
+    if (application.$["android:dataExtractionRules"] !== DATA_EXTRACTION_RULES_RESOURCE) {
+      fail("the application must reference the generated data extraction rules");
+    }
     if (application.$["android:networkSecurityConfig"] !== "@xml/network_security_config") {
       fail("the application must reference the generated network security config");
     }
@@ -441,6 +447,10 @@ function checkAndroid(
         generated.locationServiceForegroundType ?? "(none)"
       }`,
     );
+  }
+
+  if (generated.dataExtractionRules !== buildDataExtractionRulesXml()) {
+    fail("the data extraction rules must exclude all app storage from backup and device transfer");
   }
 
   if (!/<base-config cleartextTrafficPermitted="false">/.test(generated.networkSecurityConfig)) {

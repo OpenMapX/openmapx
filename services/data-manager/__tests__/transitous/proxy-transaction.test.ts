@@ -83,6 +83,8 @@ describe("feed proxy transaction", () => {
     expect((await run(context)).status).toBe("succeeded");
     expect(readFileSync(join(fx.active, "feed-proxy-vars.json"), "utf-8")).toContain('"old"');
     expect(readFileSync(join(fx.active, "feed-proxy-vars.json"), "utf-8")).toContain('"next"');
+    for (const file of ["feed-proxy-vars.json", join("conf", "default.conf")])
+      expect(statSync(join(fx.active, file)).mode & 0o777, file).toBe(0o600);
     await rollbackProxyTransaction(context);
     expect(readFileSync(join(fx.active, "conf", "default.conf"), "utf-8")).toBe("old bytes\n");
     expect(JSON.parse(readFileSync(join(fx.active, "feed-proxy-vars.json"), "utf-8"))).toEqual(old);

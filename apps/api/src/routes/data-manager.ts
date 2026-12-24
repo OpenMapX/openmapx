@@ -464,8 +464,17 @@ export async function dataManagerRoute(app: FastifyInstance): Promise<void> {
   registerDataManagerAdminRoute(
     app,
     "postApiDataManagerTransitRestartMotis",
-    async (_req, reply) => {
+    async (req, reply) => {
+      const auth = await authenticateDataManager(req);
       const proxied = await dm.restartMotis(dataManagerOptions());
+      if (proxied.status >= 200 && proxied.status < 300) {
+        await writeAuditLog({
+          actorId: auth.kind === "session" ? auth.userId : null,
+          targetId: "motis",
+          action: "transit.motis.restart",
+          request: req,
+        });
+      }
       reply.code(proxied.status);
       return proxied.data;
     },

@@ -14,6 +14,12 @@ import {
   enqueueCapturedAccountMail,
   isAccountSetupInvitation,
 } from "./account/account-mail-capture";
+import {
+  endImpersonationsWithSession,
+  endOtherSessionsAfterPasswordChange,
+  limitImpersonatedSession,
+  type PasswordChangeCtx,
+} from "./account/account-sessions";
 import { type AuthDatabase, currentAuthDatabase } from "./account/auth-database";
 import { createAuthRuntime } from "./account/auth-runtime";
 import {
@@ -23,6 +29,7 @@ import {
 } from "./account/credential-change-policy";
 import { applyPasswordVerificationPolicy } from "./account/password-verification-policy";
 import { shareGenericOAuthProviders } from "./account/shared-oauth-providers";
+import { emailCodeOptions, verificationIdentifierStorage } from "./account/verification-secrets";
 import { schemaIndexes } from "./auth/schema-indexes-plugin";
 import { AUTH_CLIENT_ADDRESS_HEADER } from "./auth-client-address";
 import {
@@ -267,6 +274,7 @@ function createPolicyAuth(
       // see `providerAvatarSync` and `OsmAccountService`.
       encryptOAuthTokens: true,
     },
+    verification: { storeIdentifier: verificationIdentifierStorage },
     session: {
       expiresIn: policy.sessionDurationHours * 3600,
       disableSessionRefresh: true,
@@ -275,13 +283,17 @@ function createPolicyAuth(
     databaseHooks: {
       session: {
         create: {
-          ...passwordPolicy.sessionHooks.create,
+          before: async (session, context) => {
+            await passwordPolicy.sessionHooks.create.before(session, context);
+            return limitImpersonatedSession(session, context);
+          },
           // This hook runs after Better Auth has created the usable session. It
           // intentionally records nothing for unrecognised endpoints.
           after: async (createdSession, context) => {
             await recordSessionFromAuthContext(createdSession, context, currentAuthDatabase());
           },
         },
+        delete: { before: (ended) => endImpersonationsWithSession(ended) },
       },
       user: {
         ...passwordPolicy.userHooks,
@@ -333,10 +345,11 @@ function createPolicyAuth(
     },
     hooks: {
       before: passwordPolicy.before,
-      // The admin plugin and the email-code plugin handle these endpoints
-      // internally, so the after hook is where their results can be observed.
+      // Better Auth and its plugins handle these endpoints internally, so the
+      // after hook is where their results can be observed.
       after: createAuthMiddleware(async (ctx) => {
         await handleAdminAuditEvent(ctx as unknown as AdminAuditCtx);
+        await endOtherSessionsAfterPasswordChange(ctx as unknown as PasswordChangeCtx);
         await notifyPreviousAddressOfEmailChange(ctx as unknown as EmailChangeNoticeCtx);
       }),
     },
@@ -433,6 +446,7 @@ function createPolicyAuth(
       // Auth also refuses to enroll emailed codes as a second factor.
       twoFactor({ issuer: "OpenMapX" }),
       emailOTP({
+        ...emailCodeOptions(secret),
         async sendVerificationOTP({ email, otp, type }) {
           const mail = emailOtpEmail(otp, type);
           // Email OTP can be sent during account changes before a user row is
@@ -444,7 +458,8 @@ function createPolicyAuth(
           enabled: true,
         },
       }),
-      jwt(),
+      // Signs OpenID Connect tokens. No client reads a signed copy of its session.
+      jwt({ disableSettingJwtHeader: true }),
       oauthProvider(managedOAuthProviderOptions),
       // After the plugins whose tables it indexes.
       schemaIndexes(),

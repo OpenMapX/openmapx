@@ -19,14 +19,6 @@ export type CreateAdminAccountHeaders = {
   "idempotency-key": string;
 };
 
-export type CreateAdminAccountBodyRole =
-  (typeof CreateAdminAccountBodyRole)[keyof typeof CreateAdminAccountBodyRole];
-
-export const CreateAdminAccountBodyRole = {
-  user: "user",
-  admin: "admin",
-} as const;
-
 export type CreateAdminAccountBody = {
   /**
    * @minLength 1
@@ -38,7 +30,6 @@ export type CreateAdminAccountBody = {
    * @pattern ^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$
    */
   email: string;
-  role?: CreateAdminAccountBodyRole;
   /**
    * @minLength 8
    * @maxLength 128
@@ -2746,6 +2737,8 @@ export type SendAdminAccountPasswordReset503 =
 export type ChangeAdminAccountRoleHeaders = {
   /** @pattern ^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$ */
   "idempotency-key": string;
+  /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
+  "x-openmapx-reauth-challenge": string;
 };
 
 export type ChangeAdminAccountRoleBodyRole =
@@ -4277,6 +4270,7 @@ export type StartAdminReauthenticationBodyPurpose =
 export const StartAdminReauthenticationBodyPurpose = {
   useremailverify: "user.email.verify",
   userpasswordset: "user.password.set",
+  userrolechange: "user.role.change",
   userpassword_resetsend: "user.password_reset.send",
   userinvitationsend: "user.invitation.send",
   credentialexport: "credential.export",
