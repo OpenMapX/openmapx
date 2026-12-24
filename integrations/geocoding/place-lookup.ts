@@ -201,6 +201,11 @@ function nominatimAddressEvidence(
 // Survives place spreads during enrichment without entering the public JSON response.
 const georsDatabase = Symbol("georsDatabase");
 
+/** The version of the local index a place was read from, where the index names one. */
+export function placeIndexVersion(place: Place & { [georsDatabase]?: string }): string | undefined {
+  return place[georsDatabase];
+}
+
 interface NominatimDetailResult {
   gol?: string;
   interpolated?: boolean;
