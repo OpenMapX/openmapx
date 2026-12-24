@@ -49,6 +49,10 @@ The map credits visible models. Barrelman models are CC0. Open Landmarks models 
 
 Choose **Measure** to draw a path and read its distance or area. **Travel time** estimates the area you can reach within a time limit. Road modes need a compatible routing provider such as Valhalla. Public transit needs MOTIS. Check a specific journey in **Directions** before relying on the estimate.
 
+## Your own files
+
+Open the main menu and choose **Import file (GPX, GeoJSON, KML)** to see a file on the map: its tracks, areas and points with their names. The file stays on this device. Close it with the × beside its name at the bottom of the map. To keep the points of a file, [import them as saved places](./saved-places.md) instead.
+
 ## Align to streets
 
 Zoom to level 13 or closer and choose the grid button to rotate the map to nearby streets. Try another location if the streets have no clear common direction. Alignment uses loaded roads and is unavailable during navigation. Use the compass to return to north.
