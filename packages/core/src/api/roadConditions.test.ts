@@ -1,6 +1,6 @@
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { apiClient } from "./client";
+import { ApiClientError, apiClient } from "./client";
 import {
   fetchRoadConditionsWithStatus,
   fetchRouteFlow,
@@ -30,6 +30,19 @@ describe("fetchRoadConditionsWithStatus", () => {
       ok: true,
       events: [{ id: "status:1", kind: "roadworks", type: "works" }],
     });
+  });
+
+  it("tells an instance without a source from one that did not answer", async () => {
+    const read = (payload: unknown) => {
+      vi.spyOn(apiClient, "get").mockRejectedValue(new ApiClientError(503, payload, null));
+      return fetchRoadConditionsWithStatus([13, 52, 14, 53]);
+    };
+    await expect(read({ error: "none", code: "NO_SOURCE" })).resolves.toEqual({
+      ok: false,
+      events: [],
+      noSource: true,
+    });
+    await expect(read({ error: "failed" })).resolves.toEqual({ ok: false, events: [] });
   });
 
   it("returns a failed status without throwing when the request fails (transport throw)", async () => {

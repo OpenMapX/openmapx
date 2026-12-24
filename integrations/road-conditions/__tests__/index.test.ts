@@ -1,5 +1,6 @@
 import { routeFingerprint } from "@openmapx/core";
 import type { HostIntegrationContext } from "@openmapx/integration-framework";
+import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
 import { describe, expect, it } from "vitest";
 import { MAX_EVENTS_PER_REPLY, parseBbox, setup } from "../index.js";
 import type {
@@ -47,6 +48,7 @@ function eventsHarness(opts?: {
   }));
   const routes = new Map<string, Handler>();
   const ctx = {
+    registerHealthCheck: () => {},
     registerRoute(_method: string, path: string, handler: Handler) {
       routes.set(path, handler);
     },
@@ -157,6 +159,7 @@ function flowRouteHarness(opts?: {
   }));
   const routes = new Map<string, Handler>();
   const ctx = {
+    registerHealthCheck: () => {},
     registerRoute(_method: string, path: string, handler: Handler) {
       routes.set(path, handler);
     },
@@ -323,7 +326,10 @@ describe("GET /events failure semantics", () => {
     const res = await h.get({ bbox: BBOX });
     expect(res.status).toBe(503);
     expect(res.headers["Cache-Control"]).toBe("no-store");
-    expect(res.body).toEqual({ error: "no road-conditions source is configured" });
+    expect(res.body).toEqual({
+      error: "no road-conditions source is configured",
+      code: "NO_SOURCE",
+    });
     expect(h.cacheKeys).toEqual([]);
   });
 
@@ -723,6 +729,7 @@ describe("GET /bindings", () => {
     const routes = new Map<string, Handler>();
     const stored = new Map<string, string>();
     const ctx = {
+      registerHealthCheck: () => {},
       registerRoute(_method: string, path: string, handler: Handler) {
         routes.set(path, handler);
       },
@@ -923,4 +930,19 @@ it("removes cached events when a routing evidence child becomes excluded", async
   disallowed.add("child");
   expect((await h.get(query)).status).toBe(503);
   expect(exclusions).toEqual([[], ["child"]]);
+});
+
+describe("health", () => {
+  it("is not configured without a provider and up with one", async () => {
+    const provider = eventsProvider("road-conditions-acme", async () => []);
+    let installed: unknown[] = [];
+    const ctx = createMockIntegrationContext({ id: "road-conditions" });
+    ctx.getIntegrationsByDomain = () => installed as never;
+    setup(ctx);
+    const [check] = ctx.registered.healthChecks;
+
+    await expect(check?.()).resolves.toMatchObject({ status: "unconfigured" });
+    installed = [{ id: provider.id, providers: new Map([["road-conditions", [provider]]]) }];
+    await expect(check?.()).resolves.toEqual({ status: "up" });
+  });
 });

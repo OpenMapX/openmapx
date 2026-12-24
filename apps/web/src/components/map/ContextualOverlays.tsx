@@ -4,6 +4,7 @@ import {
   createContextualOverlayOwnership,
   getOverlayEntry,
   isLiveNavigationStatus,
+  useCapabilities,
   useDirectionsStore,
   useNavigationStore,
   useOverlayRegistryReady,
@@ -82,21 +83,29 @@ export function ContextualOverlays() {
   // populated the overlay registry; re-run once it has, or the overlays that
   // context wants would be skipped as "not deployed" for the whole session.
   const overlaysReady = useOverlayRegistryReady();
+  const { data: capabilities, isPending: capabilitiesPending } = useCapabilities();
 
   useEffect(() => {
     if (!overlaysReady) return;
     CONTEXTUAL_OVERLAYS.forEach(({ overlayId, contexts }, index) => {
       // Skip overlays whose integration isn't registered on this deployment.
-      if (!getOverlayEntry(overlayId)) return;
+      const entry = getOverlayEntry(overlayId);
+      if (!entry) return;
       const ownerKey = String(index);
       const want = contexts.some((context) => active.has(context));
       if (want) {
+        // One without a source here would come on only to say so, which the
+        // capabilities tell; a failed request for them holds nothing up. Once
+        // on, an overlay stays for the trip, so a source that comes back
+        // overrides no choice.
+        if (capabilitiesPending) return;
+        if (capabilities?.services[entry.serviceId ?? ""]?.available === false) return;
         ownership.acquire(overlayId, ownerKey);
       } else {
         ownership.release(overlayId, ownerKey);
       }
     });
-  }, [active, overlaysReady, ownership]);
+  }, [active, capabilities, capabilitiesPending, overlaysReady, ownership]);
 
   // A teardown mid-context must not leave an auto-enabled overlay on. This is
   // its own effect — with no dependency that ever changes across the
