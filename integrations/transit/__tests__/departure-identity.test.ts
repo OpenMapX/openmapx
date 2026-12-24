@@ -38,6 +38,13 @@ describe("lineNamesCompatible", () => {
     ["RE1", "RE 1"],
     ["ICE", "ICE 123"],
     ["Bus 73", "73"],
+    ["Stadtbus 69A", "69A"],
+    ["O-Bus 46", "Obus 46"],
+    ["Str 2", "Straßenbahn 2"],
+    ["X Bus 912X", "912X"],
+    ["Letbane L2", "L2"],
+    ["Vienna Airport Bus VAB 1", "VAB 1"],
+    ["Länstrafik tunnelbana 17", "17"],
     ["S1", undefined],
     ["RE1 (26826)", "RE 1 (RR"],
     ["RE1", "RE1RRX"],
@@ -54,15 +61,21 @@ describe("lineNamesCompatible", () => {
     ["U6", "U61"],
     ["SEV S1", "S1"],
     ["RE1", "RE11"],
+    ["Stadtbus 1", "Stadtbus 11"],
   ])("keeps %j and %j apart", (a, b) => {
     expect(lineNamesCompatible(a, b)).toBe(false);
   });
 });
 
-describe("line keys of bracket-laden names", () => {
+describe("line keys of overlong names", () => {
   it("are computed in linear time", () => {
     const started = performance.now();
-    for (const name of [` ${"( ".repeat(50_000)})x`, `${"!(".repeat(50_000)}x`]) {
+    for (const name of [
+      ` ${"( ".repeat(50_000)})x`,
+      `${"!(".repeat(50_000)}x`,
+      "bus-".repeat(50_000),
+      "a ".repeat(50_000),
+    ]) {
       normalizeShortName(name);
       isTripNumber(name);
     }

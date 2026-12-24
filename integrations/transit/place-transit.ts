@@ -800,11 +800,11 @@ export function createPlaceTransit(
    *   line:     normalizedShortName + bucket
    *   headsign: normalizedHeadsign + bucket (+ platform when known)
    * A key only proposes candidates. All scheduled times in a row must be
-   * within 90 seconds of each other. Rows from one source merge only for the
-   * same trip or a repeated listing. A line match also needs a compatible
-   * headsign so the two directions stay apart, and a headsign match needs a
-   * compatible line. Of several candidates, the one closest in time wins,
-   * so a frequent line keeps one row per departure.
+   * within 90 seconds of each other, and a bus only merges with a bus. Rows
+   * from one source merge only for the same trip or a repeated listing. A line
+   * match also needs a compatible headsign so the two directions stay apart,
+   * and a headsign match needs a compatible line. Of several candidates, the
+   * one closest in time wins, so a frequent line keeps one row per departure.
    *
    * Each row names the stop it leaves from, and is marked when that is not the
    * place's main stop (see {@link nameRowStops}), and the platform most likely
@@ -846,6 +846,9 @@ export function createPlaceTransit(
       matchedBy: "line" | "headsign",
     ): boolean {
       const parts = folded.get(row) ?? [];
+      // A replacement bus takes the line, time and destination of the cancelled
+      // train it stands in for, and has to stay on the board beside it.
+      if ((row.route.mode === "bus") !== (dep.route.mode === "bus")) return false;
       // Checking just the row's earliest time would let successively earlier
       // reports pull two distinct trips into one row.
       if (parts.some((part) => Math.abs(part.scheduledMs - scheduledMs) > MAX_TIMETABLE_DRIFT_MS))
