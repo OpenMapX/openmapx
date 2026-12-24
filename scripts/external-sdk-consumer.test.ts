@@ -55,7 +55,7 @@ function check(
     import { checkExternalConsumer } from ${JSON.stringify(script)};
     checkExternalConsumer({
       consumer: ${JSON.stringify(consumer)},
-      compiler: ${JSON.stringify(resolve("node_modules/typescript/bin/tsc"))},
+      compiler: ${JSON.stringify(resolve("node_modules/typescript/bin/tsc6"))},
       packageName: ${JSON.stringify(packageName)},
       report: ${JSON.stringify(report)},
       types: [],

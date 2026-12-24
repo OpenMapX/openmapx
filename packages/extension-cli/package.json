@@ -33,6 +33,7 @@
     "@openmapx/integration-sdk": "workspace:^",
     "@openmapx/web-sdk": "workspace:^",
     "@types/node": "^26.6.12",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "tsup": "9.0.0",
     "vitest": "^5.1.2"
   },
