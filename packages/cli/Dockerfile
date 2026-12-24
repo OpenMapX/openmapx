@@ -1,8 +1,11 @@
-# syntax=docker/dockerfile:1.20
+# syntax=docker/dockerfile:1.29
 
-FROM node:24.22.2-alpine@sha256:a34ab6d7f6f4813f4d0c5469d74685604b962fbdbf5793a7bc7b4998ecb867c8 AS base
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS base
 COPY package.json /tmp/package.json
-RUN corepack enable && \
+# Node images no longer bundle Corepack, which checks the pnpm tarball against
+# the hash in packageManager.
+RUN npm install --global corepack@0.37.0 && \
+    corepack enable && \
     corepack prepare "$(node -e "console.log(require('/tmp/package.json').packageManager)")" --activate && \
     pnpm --version
 
@@ -97,18 +100,13 @@ RUN node scripts/copy-runtime-packages.mjs /tmp/runtime-packages.json /app /runt
 # The runner needs no package manager: starting from the plain Node image keeps
 # the pnpm that corepack prepared for the build stages, and its bundled
 # dependencies, out of the shipped image.
-FROM node:24.22.2-alpine@sha256:a34ab6d7f6f4813f4d0c5469d74685604b962fbdbf5793a7bc7b4998ecb867c8 AS runner
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runner
 LABEL openmapx.release-helper.versions="1"
 WORKDIR /app
-# The pinned base predates Alpine's OpenSSL fix for CVE-2026-14456. curl and
-# libcurl 8.23.0-r0 fix CVE-2026-92392.
 # git fetches community service repositories into the host's community store.
-# git 2.54.1-r0 fixes CVE-2026-105437, CVE-2026-111760 and CVE-2026-114466.
-# It pulls in libexpat; 2.10.0-r0 fixes CVE-2026-117610 and CVE-2026-118370.
-# Docker CLI 29.9.3-r0 fixes CVE-2026-116587 and CVE-2026-116591.
-# The base's BusyBox (busybox, busybox-binsh, ssl_client) 1.37.0-r32 fixes
-# CVE-2026-140044, 1.37.0-r33 fixes CVE-2026-38754 and 1.37.0-r35 fixes
-# CVE-2026-124747.
+# It pulls in libexpat; 2.11.0-r0 fixes CVE-2026-124317, CVE-2026-128241 and
+# CVE-2026-134703. The base's BusyBox (busybox, busybox-binsh, ssl_client)
+# 1.38.0-r13 fixes CVE-2026-38754 and CVE-2026-124747.
 # The upgrade runs after the install: `apk upgrade` of a package that isn't
 # installed yet does nothing. `apk add` alone is not enough: a release build can
 # restore this layer from the registry build cache with the packages it held
@@ -120,21 +118,21 @@ WORKDIR /app
 # `com.docker.compose.config-hash` label with the hash this Compose computes,
 # and treats hashes from other versions as unreadable. Bump it on purpose,
 # with a release note.
-RUN apk add --no-cache ca-certificates curl docker-cli docker-cli-compose~5.7.2 git tini && \
-    apk upgrade --no-cache libcrypto3 libssl3 libexpat curl libcurl docker-cli git git-init-template \
+RUN apk add --no-cache ca-certificates curl docker-cli docker-cli-compose~5.8.1 git tini && \
+    apk upgrade --no-cache libexpat curl libcurl docker-cli git git-init-template \
       busybox busybox-binsh ssl_client && \
     busybox="$(apk query --fields version busybox)" && busybox="${busybox#Version: }" && \
-    test -n "$busybox" && test "$(apk version -t "$busybox" 1.37.0-r35)" != "<" && \
+    test -n "$busybox" && test "$(apk version -t "$busybox" 1.38.0-r13)" != "<" && \
     docker_cli="$(apk query --fields version docker-cli)" && docker_cli="${docker_cli#Version: }" && \
-    test -n "$docker_cli" && test "$(apk version -t "$docker_cli" 29.9.3-r0)" != "<" && \
+    test -n "$docker_cli" && test "$(apk version -t "$docker_cli" 29.10.2-r0)" != "<" && \
     compose="$(apk query --fields version docker-cli-compose)" && compose="${compose#Version: }" && \
-    test "${compose%-r*}" = 5.7.2 && \
+    test "${compose%-r*}" = 5.8.1 && \
     libcurl="$(apk query --fields version libcurl)" && libcurl="${libcurl#Version: }" && \
-    test -n "$libcurl" && test "$(apk version -t "$libcurl" 8.23.0-r0)" != "<" && \
+    test -n "$libcurl" && test "$(apk version -t "$libcurl" 8.24.0-r0)" != "<" && \
     libexpat="$(apk query --fields version libexpat)" && libexpat="${libexpat#Version: }" && \
-    test -n "$libexpat" && test "$(apk version -t "$libexpat" 2.10.0-r0)" != "<" && \
+    test -n "$libexpat" && test "$(apk version -t "$libexpat" 2.11.0-r0)" != "<" && \
     git="$(apk query --fields version git)" && git="${git#Version: }" && \
-    test -n "$git" && test "$(apk version -t "$git" 2.54.1-r0)" != "<" && \
+    test -n "$git" && test "$(apk version -t "$git" 2.56.1-r0)" != "<" && \
     rm -rf /usr/local/lib/node_modules/npm && \
     rm -f /usr/local/bin/npm /usr/local/bin/npx
 

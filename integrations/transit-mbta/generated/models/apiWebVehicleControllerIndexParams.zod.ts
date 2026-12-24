@@ -5,9 +5,11 @@ import * as zod from "zod";
 
 export const apiWebVehicleControllerIndexParamsPageOffsetMin = 0;
 
+export const apiWebVehicleControllerIndexParamsPageLimitMin = 1;
+
 export const ApiWebVehicleControllerIndexParams = zod.object({
   "page[offset]": zod.int().min(apiWebVehicleControllerIndexParamsPageOffsetMin).optional(),
-  "page[limit]": zod.int().min(1).optional(),
+  "page[limit]": zod.int().min(apiWebVehicleControllerIndexParamsPageLimitMin).optional(),
   sort: zod
     .enum([
       "bearing",

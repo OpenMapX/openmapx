@@ -18,6 +18,6 @@
     "@openmapx/mobility-core": "workspace:^",
     "@openmapx/place-ids": "workspace:^",
     "@openmapx/provider-kit": "workspace:^",
-    "p-map": "7.1.1"
+    "p-map": "7.1.2"
   }
 }

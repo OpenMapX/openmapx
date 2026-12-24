@@ -1,11 +1,11 @@
-diff --git a/android/src/main/java/expo/modules/taskManager/TaskService.java b/android/src/main/java/expo/modules/taskManager/TaskService.java
---- a/android/src/main/java/expo/modules/taskManager/TaskService.java
-+++ b/android/src/main/java/expo/modules/taskManager/TaskService.java
-@@ -569,5 +569,22 @@
+diff --git a/android/src/main/java/expo/modules/taskmanager/TaskService.java b/android/src/main/java/expo/modules/taskmanager/TaskService.java
+index 21b5e8244654bc5aaa03e63f98703d5d8d6f6064..86183435d29f3d5aad00fc922fcae8966edc1796 100644
+--- a/android/src/main/java/expo/modules/taskmanager/TaskService.java
++++ b/android/src/main/java/expo/modules/taskmanager/TaskService.java
+@@ -582,6 +582,23 @@ public class TaskService implements SingletonModule, TaskServiceInterface {
              if (currentConsumerVersion == previousConsumerVersion) {
                Map<String, Object> options = (HashMap<String, Object>) taskConfig.get("options");
--
-+
+ 
 +              // OpenMapX foreground-only guidance needs an explicit Resume. didRegister
 +              // requests updates before JS recovery runs, even after a force-stop.
 +              if ("openmapx-navigation-location".equals(taskName)) {
@@ -25,3 +25,4 @@ diff --git a/android/src/main/java/expo/modules/taskManager/TaskService.java b/a
 +
                try {
                  // register the task using internal method which doesn't change shared preferences.
+                 internalRegisterTask(taskName, appScopeKey, appUrl, consumerClass, options);

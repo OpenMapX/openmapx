@@ -148,5 +148,4 @@ export type DatasetMetadata = z.infer<typeof datasetMetadataSchema>;
 export type ListedDataset = z.infer<typeof listedDatasetSchema>;
 export type HardlinkEntry = z.infer<typeof hardlinkEntrySchema>;
 export type DataManagerStatus =
-  | z.infer<typeof readyStatusSchema>
-  | z.infer<typeof unreadyStatusSchema>;
+  z.infer<typeof readyStatusSchema> | z.infer<typeof unreadyStatusSchema>;

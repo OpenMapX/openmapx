@@ -769,10 +769,7 @@ export interface TransitStopParking extends ContributingRecord {
 }
 
 export type TransitInterchangeComplexity =
-  | "simple_stop"
-  | "interchange"
-  | "regional_hub"
-  | "major_interchange";
+  "simple_stop" | "interchange" | "regional_hub" | "major_interchange";
 
 export interface TransitStationIntelligence extends ContributingRecord {
   complexity: TransitInterchangeComplexity;

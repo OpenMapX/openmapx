@@ -3,6 +3,7 @@
 import * as zod from "zod";
 import { IntegrationsResponseSchema0 } from "./integrationsResponseSchema0.generated";
 
+export const integrationsResponseIntegrationsItemFrontendLayerSelectorPreviewOneMin = 1;
 export const integrationsResponseIntegrationsItemFrontendLayerSelectorPreviewOneMax = 256;
 
 export const integrationsResponseIntegrationsItemFrontendOverlayIdMax = 48;
@@ -13,46 +14,61 @@ export const integrationsResponseIntegrationsItemFrontendOverlayIdRegExp = new R
 export const integrationsResponseIntegrationsItemDataSourcesItemSourceIdRegExp = new RegExp(
   "^[a-z0-9]+(-[a-z0-9]+)*$",
 );
+export const integrationsResponseIntegrationsItemDataSourcesItemDomainMin = 1;
+
+export const integrationsResponseIntegrationsItemDataSourcesItemOwnerMin = 1;
 
 export const integrationsResponseIntegrationsItemDataSourcesItemReviewedAtRegExp = new RegExp(
   "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
 );
+export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemSubjectMin = 1;
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemSubjectMax = 1000;
 
+export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseOneExpressionMin = 1;
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseOneExpressionMax = 1000;
 
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseOneUrlMax = 2048;
 
+export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseTwoIdMin = 1;
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseTwoIdMax = 1000;
 
+export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseTwoNamespaceMin = 1;
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseTwoNamespaceMax = 256;
 
+export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseTwoNameMin = 1;
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseTwoNameMax = 1000;
 
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseTwoUrlMax = 2048;
 
+export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseTwoVersionMin = 1;
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseTwoVersionMax = 1000;
 
+export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseThreeRawMin = 1;
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseThreeRawMax = 1000;
 
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseThreeUrlMax = 2048;
 
+export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseFourRawMin = 1;
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseFourRawMax = 1000;
 
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseFourUrlMax = 2048;
 
+export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseFiveNameMin = 1;
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseFiveNameMax = 1000;
 
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseFiveUrlMax = 2048;
 
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseSixUrlMax = 2048;
 
+export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemNoticeMin = 1;
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemNoticeMax = 16000;
 
+export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemConditionsItemMin = 1;
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemConditionsItemMax = 1000;
 
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemConditionsMax = 32;
 
+export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionSurfacesMin = 1;
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionSurfacesMax = 3;
 
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionReviewedAtRegExp =
@@ -61,14 +77,18 @@ export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBinding
   );
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionEvidenceUrlsItemMax = 2048;
 
+export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionEvidenceUrlsMin = 1;
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionEvidenceUrlsMax = 8;
 
+export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionReasonMin = 1;
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionReasonMax = 2000;
 
+export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionCompactTextMin = 1;
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionCompactTextMax = 2000;
 
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsMax = 64;
 
+export const integrationsResponseIntegrationsItemDataSourcesItemLicensingDeclarationsItemTextMin = 1;
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingDeclarationsItemTextMax = 1000;
 
 export const integrationsResponseIntegrationsItemDataSourcesItemLicensingDeclarationsItemUrlMax = 2048;
@@ -80,6 +100,7 @@ export const integrationsResponseIntegrationsItemDataSourcesItemLogoAssetMax = 2
 export const integrationsResponseIntegrationsItemDataSourcesItemLogoAssetRegExp = new RegExp(
   "\\.(?:svg|png|webp)$",
 );
+export const integrationsResponseIntegrationsItemDataSourcesItemUsageConditionsItemMin = 1;
 export const integrationsResponseIntegrationsItemDataSourcesItemUsageConditionsItemMax = 1000;
 
 export const integrationsResponseIntegrationsItemDataSourcesItemUsageConditionsMax = 32;
@@ -126,7 +147,7 @@ export const IntegrationsResponse = zod.strictObject({
                 .union([
                   zod
                     .string()
-                    .min(1)
+                    .min(integrationsResponseIntegrationsItemFrontendLayerSelectorPreviewOneMin)
                     .max(integrationsResponseIntegrationsItemFrontendLayerSelectorPreviewOneMax),
                   zod.null(),
                 ])
@@ -178,10 +199,16 @@ export const IntegrationsResponse = zod.strictObject({
             sourceId: zod
               .string()
               .regex(integrationsResponseIntegrationsItemDataSourcesItemSourceIdRegExp),
-            domain: zod.string().min(1).optional(),
+            domain: zod
+              .string()
+              .min(integrationsResponseIntegrationsItemDataSourcesItemDomainMin)
+              .optional(),
             name: zod.string(),
             url: zod.string(),
-            owner: zod.string().min(1).optional(),
+            owner: zod
+              .string()
+              .min(integrationsResponseIntegrationsItemDataSourcesItemOwnerMin)
+              .optional(),
             termsUrl: zod.url().optional(),
             methodologyUrl: zod.url().optional(),
             dataUseClass: zod
@@ -211,7 +238,9 @@ export const IntegrationsResponse = zod.strictObject({
                     scope: zod.enum(["data", "imagery", "style", "software", "service"]),
                     subject: zod
                       .string()
-                      .min(1)
+                      .min(
+                        integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemSubjectMin,
+                      )
                       .max(
                         integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemSubjectMax,
                       ),
@@ -220,7 +249,9 @@ export const IntegrationsResponse = zod.strictObject({
                         kind: zod.enum(["spdx"]),
                         expression: zod
                           .string()
-                          .min(1)
+                          .min(
+                            integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseOneExpressionMin,
+                          )
                           .max(
                             integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseOneExpressionMax,
                           ),
@@ -235,19 +266,25 @@ export const IntegrationsResponse = zod.strictObject({
                         kind: zod.enum(["custom"]),
                         id: zod
                           .string()
-                          .min(1)
+                          .min(
+                            integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseTwoIdMin,
+                          )
                           .max(
                             integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseTwoIdMax,
                           ),
                         namespace: zod
                           .string()
-                          .min(1)
+                          .min(
+                            integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseTwoNamespaceMin,
+                          )
                           .max(
                             integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseTwoNamespaceMax,
                           ),
                         name: zod
                           .string()
-                          .min(1)
+                          .min(
+                            integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseTwoNameMin,
+                          )
                           .max(
                             integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseTwoNameMax,
                           ),
@@ -259,7 +296,9 @@ export const IntegrationsResponse = zod.strictObject({
                           .optional(),
                         version: zod
                           .string()
-                          .min(1)
+                          .min(
+                            integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseTwoVersionMin,
+                          )
                           .max(
                             integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseTwoVersionMax,
                           )
@@ -269,7 +308,9 @@ export const IntegrationsResponse = zod.strictObject({
                         kind: zod.enum(["unknown"]),
                         raw: zod
                           .string()
-                          .min(1)
+                          .min(
+                            integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseThreeRawMin,
+                          )
                           .max(
                             integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseThreeRawMax,
                           )
@@ -285,7 +326,9 @@ export const IntegrationsResponse = zod.strictObject({
                         kind: zod.enum(["per-item"]),
                         raw: zod
                           .string()
-                          .min(1)
+                          .min(
+                            integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseFourRawMin,
+                          )
                           .max(
                             integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseFourRawMax,
                           )
@@ -301,7 +344,9 @@ export const IntegrationsResponse = zod.strictObject({
                         kind: zod.enum(["public-domain"]),
                         name: zod
                           .string()
-                          .min(1)
+                          .min(
+                            integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseFiveNameMin,
+                          )
                           .max(
                             integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemLicenseFiveNameMax,
                           ),
@@ -325,7 +370,9 @@ export const IntegrationsResponse = zod.strictObject({
                     ]),
                     notice: zod
                       .string()
-                      .min(1)
+                      .min(
+                        integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemNoticeMin,
+                      )
                       .max(
                         integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemNoticeMax,
                       )
@@ -334,7 +381,9 @@ export const IntegrationsResponse = zod.strictObject({
                       .array(
                         zod
                           .string()
-                          .min(1)
+                          .min(
+                            integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemConditionsItemMin,
+                          )
                           .max(
                             integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemConditionsItemMax,
                           ),
@@ -348,7 +397,9 @@ export const IntegrationsResponse = zod.strictObject({
                         placement: zod.enum(["visible", "details"]),
                         surfaces: zod
                           .array(zod.enum(["map", "content", "image"]))
-                          .min(1)
+                          .min(
+                            integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionSurfacesMin,
+                          )
                           .max(
                             integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionSurfacesMax,
                           ),
@@ -371,19 +422,25 @@ export const IntegrationsResponse = zod.strictObject({
                                 integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionEvidenceUrlsItemMax,
                               ),
                           )
-                          .min(1)
+                          .min(
+                            integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionEvidenceUrlsMin,
+                          )
                           .max(
                             integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionEvidenceUrlsMax,
                           ),
                         reason: zod
                           .string()
-                          .min(1)
+                          .min(
+                            integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionReasonMin,
+                          )
                           .max(
                             integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionReasonMax,
                           ),
                         compactText: zod
                           .string()
-                          .min(1)
+                          .min(
+                            integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionCompactTextMin,
+                          )
                           .max(
                             integrationsResponseIntegrationsItemDataSourcesItemLicensingBindingsItemAttributionCompactTextMax,
                           )
@@ -401,7 +458,9 @@ export const IntegrationsResponse = zod.strictObject({
                   zod.strictObject({
                     text: zod
                       .string()
-                      .min(1)
+                      .min(
+                        integrationsResponseIntegrationsItemDataSourcesItemLicensingDeclarationsItemTextMin,
+                      )
                       .max(
                         integrationsResponseIntegrationsItemDataSourcesItemLicensingDeclarationsItemTextMax,
                       )
@@ -435,7 +494,7 @@ export const IntegrationsResponse = zod.strictObject({
               .array(
                 zod
                   .string()
-                  .min(1)
+                  .min(integrationsResponseIntegrationsItemDataSourcesItemUsageConditionsItemMin)
                   .max(integrationsResponseIntegrationsItemDataSourcesItemUsageConditionsItemMax),
               )
               .max(integrationsResponseIntegrationsItemDataSourcesItemUsageConditionsMax)

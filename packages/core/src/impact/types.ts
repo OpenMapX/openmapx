@@ -129,8 +129,7 @@ export interface RouteImpact {
 }
 
 export type RouteImpactUnavailableReason =
-  | "plugin_hybrid_inputs_missing"
-  | "unsupported_powertrain";
+  "plugin_hybrid_inputs_missing" | "unsupported_powertrain";
 
 export interface RegionalBenchmark {
   countryCode: string;

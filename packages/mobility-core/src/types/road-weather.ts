@@ -18,13 +18,7 @@ export type RoadSurfaceState =
 
 /** The OpenConditions `precipitation_type` vocabulary. */
 export type PrecipitationType =
-  | "none"
-  | "rain"
-  | "snow"
-  | "sleet"
-  | "hail"
-  | "drizzle"
-  | "freezing_rain";
+  "none" | "rain" | "snow" | "sleet" | "hail" | "drizzle" | "freezing_rain";
 
 /** One measured value and when it was measured, as an ISO 8601 timestamp. */
 export interface RoadWeatherValue<T> {

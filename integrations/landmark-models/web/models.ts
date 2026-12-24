@@ -35,8 +35,7 @@ export interface ModelStoreOptions {
 }
 
 type Failure =
-  | { state: "retrying"; attempts: number; kind: "busy" | "error" }
-  | { state: "skipped" };
+  { state: "retrying"; attempts: number; kind: "busy" | "error" } | { state: "skipped" };
 
 interface Request {
   assetId: string;

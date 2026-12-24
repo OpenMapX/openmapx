@@ -16,12 +16,7 @@ export type LocalizedText = { lang: string; text: string }[];
  * is a declared rating of no impact, not a missing one: that is `unknown`.
  */
 export type RoadConditionSeverityLabel =
-  | "none"
-  | "minor"
-  | "moderate"
-  | "major"
-  | "critical"
-  | "unknown";
+  "none" | "minor" | "moderate" | "major" | "critical" | "unknown";
 
 /** Every severity label, mildest first, `unknown` last. */
 export const ROAD_CONDITION_SEVERITY_LABELS = [
