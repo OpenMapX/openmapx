@@ -43,6 +43,15 @@ beforeEach(() => {
   signInEmail.mockResolvedValue({ data: {}, error: null });
 });
 
+it("is named after what it asks for", async () => {
+  const { AuthDialog } = await import("./AuthDialog");
+  render(<AuthDialog open onClose={vi.fn()} />);
+
+  expect(screen.getByRole("dialog", { name: "auth.signIn" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "auth.createAccount" }));
+  expect(screen.getByRole("dialog", { name: "auth.createAccount" })).toBeInTheDocument();
+});
+
 describe("AuthDialog in the installed app", () => {
   it("is usable again after a cancelled system-browser sign-in", async () => {
     systemAuth.route = "system-browser";

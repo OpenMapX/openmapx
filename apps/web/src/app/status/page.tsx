@@ -9,7 +9,10 @@ export const metadata: Metadata = {
 
 export default function StatusPage() {
   return (
-    <Box sx={{ height: "100dvh", overflow: "auto", bgcolor: "background.default", px: 2, py: 4 }}>
+    <Box
+      component="main"
+      sx={{ height: "100dvh", overflow: "auto", bgcolor: "background.default", px: 2, py: 4 }}
+    >
       <StatusDashboard />
     </Box>
   );
