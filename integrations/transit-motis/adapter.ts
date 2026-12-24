@@ -71,6 +71,15 @@ import {
   validateMotisRoutePatternEpoch,
 } from "./route-pattern-id.js";
 
+/**
+ * The language asked for wherever a response is shown to people: boards, trips,
+ * lines and their service alerts. A feed without English texts answers with its
+ * own. By default MOTIS answers with a feed's first language, which is only
+ * French for Belgian stations and only Japanese in Japan. Stop lookups keep that
+ * default, because places are linked to stops by their local names.
+ */
+export const DISPLAY_LANGUAGE = ["en"];
+
 /** Strip the instance prefix from a prefixed stop/trip ID. */
 export function rawId(instance: MotisInstance, stopId: string): string {
   return stopId.startsWith(instance.prefix) ? stopId.slice(instance.prefix.length) : stopId;
@@ -245,7 +254,12 @@ export async function getRoutesInBbox(
   const [west, south, east, north] = bbox;
   const { data } = await motisRoutesApi({
     client: instance.client,
-    query: { min: `${south},${west}`, max: `${north},${east}`, zoom },
+    query: {
+      min: `${south},${west}`,
+      max: `${north},${east}`,
+      zoom,
+      language: DISPLAY_LANGUAGE,
+    },
   });
   if (!Array.isArray(data?.routes)) throw new Error("MOTIS routes unavailable");
 
@@ -507,6 +521,7 @@ export async function getStopTimetable(
           time: start.toISOString(),
           direction: "LATER",
           n: 200,
+          language: DISPLAY_LANGUAGE,
           ...(pageCursor ? { pageCursor } : {}),
         },
       });
@@ -561,6 +576,7 @@ export async function getDepartures(
         window: minutes * 60,
         arriveBy: false,
         direction: "LATER",
+        language: DISPLAY_LANGUAGE,
       },
     });
     if (error || !Array.isArray(data?.stopTimes)) throw new Error("MOTIS timetable unavailable");
@@ -590,6 +606,7 @@ export async function getArrivals(
         // With arriveBy, MOTIS searches EARLIER by default, which would list the
         // arrivals of the hour before `time` instead of the upcoming ones.
         direction: "LATER",
+        language: DISPLAY_LANGUAGE,
       },
     });
     if (error || !Array.isArray(data?.stopTimes)) throw new Error("MOTIS timetable unavailable");
@@ -666,7 +683,7 @@ function probeRoutesNear(
   const probe = Promise.resolve(
     motisRoutesApi({
       client: instance.client,
-      query: { min: box.min, max: box.max, zoom: 11 },
+      query: { min: box.min, max: box.max, zoom: 11, language: DISPLAY_LANGUAGE },
     }) as Promise<RouteProbe>,
   ).finally(() => {
     if (probes.get(key) === probe) probes.delete(key);
@@ -728,7 +745,7 @@ async function fetchRouteDetails(
   try {
     const { data } = await routeDetails({
       client: instance.client,
-      query: { routeIdx },
+      query: { routeIdx, language: DISPLAY_LANGUAGE },
     });
     if (!data?.routes?.length || data.zoomFiltered !== false) {
       throw new Error("invalid MOTIS route-details response");
@@ -1156,6 +1173,7 @@ export async function refreshTrip(
         detailedLegs: true,
         detailedTransfers: opts?.detailedTransfers ?? false,
         withFares: true,
+        language: DISPLAY_LANGUAGE,
         ...(opts?.modes?.length ? { transitModes: opts.modes as Mode[] } : {}),
         ...(opts?.wheelchair ? { pedestrianProfile: "WHEELCHAIR" as const } : {}),
         ...(opts?.requireBikeTransport ? { requireBikeTransport: true } : {}),
@@ -1242,6 +1260,7 @@ export async function planTrip(
       // Ask MOTIS for a couple of earlier/later alternatives per transit leg
       // so the UI can offer departure swaps without a re-query.
       numLegAlternatives: 2,
+      language: DISPLAY_LANGUAGE,
       ...(queryTime ? { time: queryTime } : {}),
       ...(arriveBy ? { arriveBy: true } : {}),
       ...(transitModes ? { transitModes } : {}),
@@ -1462,7 +1481,7 @@ async function fetchTripLegs(instance: MotisInstance, tripId: string): Promise<L
   try {
     const { data } = await motisTrip({
       client: instance.client,
-      query: { tripId: id },
+      query: { tripId: id, language: DISPLAY_LANGUAGE },
     });
     return data?.legs ?? null;
   } catch {
