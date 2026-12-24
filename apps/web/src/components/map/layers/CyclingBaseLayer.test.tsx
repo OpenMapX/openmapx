@@ -75,7 +75,7 @@ it("credits response suppliers with their texture commits, never HEAD or a newes
     source.tiles = spec.tiles ?? [];
     source.loadTile = async function (target) {
       const url = nth(this.tiles, 0).replace("{z}", "0").replace("{x}", "0").replace("{y}", "0");
-      const params = await attributedRasterRequestTransform()(url);
+      const params = await attributedRasterRequestTransform()(url, "Tile");
       if (!params) throw new Error("fixture transform");
       const bytes = await protocol(params, new AbortController());
       // Hold decoding/texture upload after headers + body complete. Another

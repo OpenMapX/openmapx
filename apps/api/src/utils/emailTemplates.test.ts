@@ -26,9 +26,10 @@ it.each(["sign-in", "email-verification", "forget-password", "change-email"])(
   "localizes %s codes",
   (type) => {
     const mail = emailOtpEmail("123456789012", type, "de");
-    // Groups are easier to type from; copying the block still yields the bare code.
+    // Groups are easier to type from; copying the block still yields the bare code,
+    // so nothing may stand between them.
     expect(mail.text).toContain("1234 5678 9012");
-    expect(mail.html.replace(/<[^>]+>/g, "")).toContain("123456789012");
+    expect(mail.html).toMatch(/>1234<\/span><span[^>]*>5678<\/span><span[^>]*>9012<\/span>/);
     for (const body of [mail.html, mail.text]) {
       expect(body).toContain("5 Minuten");
       expect(body).toContain("Falls du");

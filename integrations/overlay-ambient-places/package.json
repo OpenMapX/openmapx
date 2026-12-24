@@ -10,14 +10,14 @@
   },
   "peerDependencies": {
     "@mui/material": "^9.4.0",
-    "maplibre-gl": "^6.22.0",
+    "maplibre-gl": "^6.23.1",
     "next-intl": "^4.14.5",
     "react": ">=19"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.4",
-    "maplibre-gl": "^6.22.0",
+    "maplibre-gl": "^6.23.1",
     "react": "19.3.1",
     "vitest": "^5.1.2"
   }

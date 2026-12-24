@@ -10,13 +10,13 @@
     "@openmapx/mobility-core": "workspace:^"
   },
   "peerDependencies": {
-    "maplibre-gl": "^6.22.0",
+    "maplibre-gl": "^6.23.1",
     "next-intl": "^4.17.3",
     "react": ">=19"
   },
   "devDependencies": {
     "@types/react": "^19.3.4",
-    "maplibre-gl": "^6.22.0",
+    "maplibre-gl": "^6.23.1",
     "next-intl": "^4.17.3",
     "react": "19.3.1"
   }

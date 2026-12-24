@@ -3,7 +3,7 @@ import { clientLog } from "@/lib/clientLog";
 import { createProgram } from "./skyProgram";
 
 // At the normal 60° pitch limit the sky lies outside the viewport. MapLibre
-// only fogs displaced terrain, and only above 60°. Draw just the far third
+// only draws fog above 60°, and over the route. Draw just the far third
 // beneath the route and symbols. The centre and foreground get no fragments.
 const VERTEX = `#version 300 es
 out float v_distance;

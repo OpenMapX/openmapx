@@ -16,7 +16,8 @@ import { useShallow } from "zustand/react/shallow";
  *
  * MapLibre's light intensity sets contrast rather than brightness: a lower
  * value lifts the shaded walls and flattens the scene, a higher one deepens
- * the shade. The light colour multiplies the lit faces.
+ * the shade. The light colour tints the lit faces and the ambient colour the
+ * shaded ones.
  */
 
 export type ScenePreset = "day" | "golden" | "dusk" | "night" | "neutral";
@@ -44,8 +45,9 @@ export interface SceneLight {
   /** The three.js directional light. */
   sunColor: string;
   sunIntensity: number;
-  /** The three.js ambient light. */
+  /** The colour of the shade, for MapLibre and three.js alike. */
   ambientColor: string;
+  /** The three.js ambient light's strength; MapLibre derives its own from `intensity`. */
   ambientIntensity: number;
   /** Landmark models switch to their unlit night palette. */
   night: boolean;
@@ -92,6 +94,7 @@ export const NIGHT_SCENE_LIGHT: SceneLight = {
   ...NEUTRAL_SCENE_LIGHT,
   preset: "night",
   color: "#e4e9f5",
+  ambientColor: "#e4e9f5",
   night: true,
   sky: { skyColor: "#0a0a1a", horizonColor: "#101828", fogColor: "#0a0a0a" },
 };
@@ -107,9 +110,9 @@ interface Keyframe {
 }
 
 /**
- * The real-time light by solar altitude, interpolated between these. MapLibre
- * multiplies the light colour into every face of every building, roofs
- * included, while the ground stays untinted, so the tints stay faint.
+ * The real-time light by solar altitude, interpolated between these. The tints
+ * stay faint, because the ground stays untinted. While the sun is low, the
+ * shade takes the cooler colour of the sky.
  *
  * Once twilight ends the light theme returns to the daytime colours: its map
  * colours are day colours, and a dusk tint lasting until dawn would no longer
@@ -131,7 +134,7 @@ const SCENE_KEYFRAMES: readonly Keyframe[] = [
     color: "#e4def2",
     intensity: 0.3,
     sunIntensity: 1.1,
-    ambientColor: "#d9d6ea",
+    ambientColor: "#d3d8ee",
     ambientIntensity: 0.9,
     sky: { skyColor: "#5d6fa8", horizonColor: "#e3b4a6", fogColor: "#c9c1d3" },
   },
@@ -140,7 +143,7 @@ const SCENE_KEYFRAMES: readonly Keyframe[] = [
     color: "#ffe8d0",
     intensity: 0.46,
     sunIntensity: 2.4,
-    ambientColor: "#ffeedd",
+    ambientColor: "#f5ede6",
     ambientIntensity: 1.2,
     sky: { skyColor: "#9cc1e6", horizonColor: "#ffd8ad", fogColor: "#ffe9d2" },
   },
@@ -149,7 +152,7 @@ const SCENE_KEYFRAMES: readonly Keyframe[] = [
     color: "#fffbf5",
     intensity: 0.4,
     sunIntensity: 2.2,
-    ambientColor: "#ffffff",
+    ambientColor: "#fffbf5",
     ambientIntensity: 1.4,
     sky: LIGHT_SKY,
   },
@@ -262,7 +265,8 @@ export function computeSceneLight(input: SceneLightInput): SceneLight {
   const azimuth = solarAzimuthDeg(date, center.lat, center.lng);
   const frame = keyframeAt(altitude);
   const k = OVERCAST_WEIGHT * clamp(input.overcast, 0, 1);
-  const color = k > 0 ? lerpHex(frame.color, OVERCAST_GREY, k) : frame.color;
+  const greyed = (hex: string) => (k > 0 ? lerpHex(hex, OVERCAST_GREY, k) : hex);
+  const color = greyed(frame.color);
 
   return {
     preset: presetAt(altitude),
@@ -277,7 +281,7 @@ export function computeSceneLight(input: SceneLightInput): SceneLight {
     intensity: round2(frame.intensity * (1 - 0.4 * k)),
     sunColor: color,
     sunIntensity: round2(frame.sunIntensity * (1 - 0.5 * k)),
-    ambientColor: frame.ambientColor,
+    ambientColor: greyed(frame.ambientColor),
     ambientIntensity: round2(frame.ambientIntensity),
     night: false,
     sky: frame.sky,
@@ -322,12 +326,14 @@ export function toMapLibreLight(light: SceneLight): {
   position: [number, number, number];
   color: string;
   intensity: number;
+  "ambient-color": string;
 } {
   return {
     anchor: "map",
     position: [1.5, light.azimuthDeg, light.polarDeg],
     color: light.color,
     intensity: light.intensity,
+    "ambient-color": light.ambientColor,
   };
 }
 

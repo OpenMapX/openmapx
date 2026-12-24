@@ -245,6 +245,7 @@ describe("online basemap protocol", () => {
       _addTile: add,
       getTile: () => undefined,
       _inViewTiles: { getAllTiles: () => [loaded], getTileById: () => loaded },
+      _outOfViewCache: { getChildren: () => [] },
     });
     expect(Object.keys(manager._updateRetainedTiles([child], 8))).toEqual([child.key]);
     expect(add).toHaveBeenCalledTimes(1);

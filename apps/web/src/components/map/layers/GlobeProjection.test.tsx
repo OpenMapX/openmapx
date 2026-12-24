@@ -345,6 +345,20 @@ describe("GlobeProjection sky lifecycle", () => {
     expect(fake.map.getLayer(HORIZON)).toBeUndefined();
   });
 
+  it.each([
+    ["the light map", "light", { globeView: false, activeLayer: "default" }],
+    ["the dark map", "dark", { globeView: false, activeLayer: "default" }],
+    ["terrain", "light", { globeView: false, activeLayer: "terrain" }],
+    ["the globe", "light", { globeView: true, activeLayer: "default" }],
+    ["satellite imagery on the globe", "light", { globeView: true, activeLayer: "satellite" }],
+  ] as const)("keeps MapLibre's own fog off the route on %s", (_, mode, layers) => {
+    scheme.mode = mode;
+    useLayerStore.setState(layers);
+    fake.state.pitch = 68;
+    render(<GlobeProjection />);
+    expect(sky).toMatchObject({ "fog-ground-blend": 1 });
+  });
+
   it("hands sky ownership to the globe and gives satellite its unmodified Mercator view", () => {
     useLayerStore.setState({ globeView: false, activeLayer: "default" });
     fake.state.pitch = 60;
