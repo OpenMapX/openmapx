@@ -31,6 +31,12 @@ export { CATEGORY_FILTERS } from "./osmCategoryFilters";
  */
 export const OVERPASS_FETCH_LIMIT = 1000;
 
+/**
+ * Longest place query sent to Overpass. A builder repeats the caller's text or
+ * tags in every clause, so a short request can grow into a far larger query.
+ */
+export const OVERPASS_QUERY_MAX_LENGTH = 16_000;
+
 export type { BoundingBox };
 
 export interface CategoryPlaceResult extends ContributingRecord {
@@ -71,6 +77,9 @@ export async function overpassPoiSearch(
   bbox?: BoundingBox,
   dispatch: typeof overpassQuery = overpassQuery,
 ): Promise<PoiSearchOutcome> {
+  if (query.length > OVERPASS_QUERY_MAX_LENGTH) {
+    throw Object.assign(new Error("The search is too complex"), { statusCode: 400 });
+  }
   const data = await dispatch(query, { signal, ...(bbox ? { area: bbox } : {}) });
   // Elements cut short by the query's own time or memory limit would pass
   // for every match in the area; a smaller area can be asked instead.

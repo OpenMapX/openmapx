@@ -49,12 +49,11 @@ it("rejects protected provisioning fields and unconfirmed assisted verification"
   const valid = {
     name: "Synthetic",
     email: "synthetic@example.test",
-    role: "user",
     sendInvitation: true,
   };
   expect(provisionAccountSchema.safeParse(valid).success).toBe(true);
   expect(provisionAccountSchema.safeParse({ ...valid, emailVerified: true }).success).toBe(false);
-  expect(provisionAccountSchema.safeParse({ ...valid, role: ["admin"] }).success).toBe(false);
+  expect(provisionAccountSchema.safeParse({ ...valid, role: "admin" }).success).toBe(false);
   expect(
     assistedAccountVerifySchema.safeParse({
       expectedEmail: valid.email,

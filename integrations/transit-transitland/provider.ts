@@ -5,6 +5,7 @@ import {
   parseProviderPayload,
   parseProviderRecords,
 } from "@openmapx/integration-framework";
+import { hexColorDigits } from "@openmapx/mobility-core/hex-color";
 import type {
   Departure,
   TransitRoute,
@@ -17,7 +18,7 @@ import { z } from "zod";
 import type { TransitlandAccess } from "./client.js";
 
 const optionalText = z.string().nullish();
-const hexColor = optionalText.transform((value) => (value ? value.replace(/^#/, "") : undefined));
+const hexColor = optionalText.transform(hexColorDigits);
 const coordinate = z.number().finite();
 
 const position = z.tuple([coordinate.min(-180).max(180), coordinate.min(-90).max(90)]);
