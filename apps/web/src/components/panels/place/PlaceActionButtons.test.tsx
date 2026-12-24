@@ -109,5 +109,9 @@ describe("PlaceActionButtons keyboard actions", () => {
     await user.keyboard(" ");
     expect(share).toHaveBeenCalledTimes(1);
     expect(await screen.findByText("place.linkCopied")).toBeDefined();
+
+    share.mockResolvedValueOnce("unavailable");
+    await user.keyboard(" ");
+    expect(await screen.findByText("mapContextMenu.shareFailed")).toBeDefined();
   });
 });
