@@ -1,4 +1,9 @@
-import { defineTransitProvider, type IntegrationContext } from "@openmapx/integration-framework";
+import { bboxAroundPoint } from "@openmapx/core";
+import {
+  defineTransitProvider,
+  type IntegrationContext,
+  toBBox,
+} from "@openmapx/integration-framework";
 import { createTransitlandAccess } from "./client.js";
 import * as transitland from "./provider.js";
 
@@ -28,7 +33,7 @@ export function setup(ctx: IntegrationContext): void {
       stops: {
         lookup: true,
         nearby: true,
-        bbox: false,
+        bbox: true,
         search: false,
         infrastructure: false,
         platforms: false,
@@ -44,8 +49,12 @@ export function setup(ctx: IntegrationContext): void {
       facilities: false,
     },
     async getStopsNearby(lat, lng, radiusMeters) {
-      const deg = radiusMeters / 111_320;
-      return wrap(await transitland.getStops(access, [lng - deg, lat - deg, lng + deg, lat + deg]));
+      return wrap(
+        await transitland.getStops(access, toBBox(bboxAroundPoint([lng, lat], radiusMeters))),
+      );
+    },
+    async getStopsInBbox(bbox) {
+      return wrap(await transitland.getStops(access, bbox));
     },
     async getStop(id) {
       return wrap(await transitland.getStop(access, id));

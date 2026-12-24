@@ -129,3 +129,15 @@ it.each(["100", null, 0, 1.5, 100000001])(
     expect(() => fixture([], "fixture", budget)).toThrow(/budget/i);
   },
 );
+
+it("asks for exactly the map area, and for the radius on every side of a point", async () => {
+  const f = fixture([{ stops: [] }, { stops: [] }]);
+  await f.provider.getStopsInBbox?.([13.3, 52.5, 13.5, 52.55]);
+  // At 60° north a degree of longitude is half as long as one of latitude.
+  await f.provider.getStopsNearby?.(60, 10, 1113.2);
+  const boxes = f.calls.map(({ params }) => (params as { bbox: string }).bbox);
+  expect(boxes[0]).toBe("13.3,52.5,13.5,52.55");
+  expect(boxes[1]?.split(",").map((edge) => Number(Number(edge).toFixed(4)))).toEqual([
+    9.98, 59.99, 10.02, 60.01,
+  ]);
+});
