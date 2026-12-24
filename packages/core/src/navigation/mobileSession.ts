@@ -278,8 +278,7 @@ export const mobileTerminalAckSchema = z
 export type MobileTerminalAck = z.infer<typeof mobileTerminalAckSchema>;
 
 export type SessionParseResult =
-  | { ok: true; session: MobileNavigationSession }
-  | SessionParseFailure;
+  { ok: true; session: MobileNavigationSession } | SessionParseFailure;
 
 interface SessionParseFailure {
   ok: false;
