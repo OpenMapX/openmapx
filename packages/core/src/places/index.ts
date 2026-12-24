@@ -55,6 +55,7 @@ export {
   searchByCategoryWithAttributes,
   searchByOsmTags,
   searchByText,
+  unnamedPlaceName,
 } from "./overpass.service";
 export type { FilterSelector, OverpassFilter, TagOp, TagPredicate } from "./overpassFilter";
 export {
