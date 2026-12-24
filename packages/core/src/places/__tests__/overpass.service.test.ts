@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildCategoryWithAttributesQuery,
+  CATEGORY_FILTERS,
   escapeOverpassRegex,
   mapOverpassElements,
+  searchByCategoryWithAttributes,
+  searchByText,
 } from "../overpass.service";
 
 const bbox = { south: 48.85, west: 2.33, north: 48.87, east: 2.37 };
@@ -58,6 +61,36 @@ describe("buildCategoryWithAttributesQuery", () => {
     );
     expect(query).not.toMatch(/~"italian\.fusion"/);
     expect(query).toContain('["cuisine"~"italian\\.fusion"]');
+  });
+});
+
+describe("query length", () => {
+  const dispatch = vi.fn().mockResolvedValue({ elements: [] });
+  const facets = { cuisine: "italian", outdoor_seating: "yes", takeaway: "yes", wheelchair: "yes" };
+
+  it.each([
+    ["text", () => searchByText("a".repeat(2_000), bbox, undefined, dispatch)],
+    [
+      "tags",
+      () =>
+        searchByCategoryWithAttributes(
+          [{ key: "amenity", value: "cafe" }],
+          { name: "a".repeat(10_000) },
+          bbox,
+          undefined,
+          dispatch,
+        ),
+    ],
+  ])("refuses %s that would compile to a huge query", async (_, search) => {
+    await expect(search()).rejects.toMatchObject({ statusCode: 400 });
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each(Object.entries(CATEGORY_FILTERS))("accepts %s with facets", async (_, filters) => {
+    const area = { south: 48.123456789012, west: -122.12345678901, north: 48.9, east: -121.9 };
+    await expect(
+      searchByCategoryWithAttributes(filters, facets, area, undefined, dispatch),
+    ).resolves.toMatchObject({ results: [] });
   });
 });
 

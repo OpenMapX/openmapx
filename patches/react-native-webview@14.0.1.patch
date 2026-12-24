@@ -1,8 +1,8 @@
 diff --git a/android/src/main/java/com/reactnativecommunity/webview/RNCWebChromeClient.java b/android/src/main/java/com/reactnativecommunity/webview/RNCWebChromeClient.java
-index 07f73fd00a083ebf5a03bffaa7bbadbd1f648505..0e50b1997e7775d2846081b7560e51868fa25ccb 100644
+index 1b5c4c9f83159f15f710851e52558944b592d113..87ea78d1b846f96f72c43ca2d4429bb4503d93b2 100644
 --- a/android/src/main/java/com/reactnativecommunity/webview/RNCWebChromeClient.java
 +++ b/android/src/main/java/com/reactnativecommunity/webview/RNCWebChromeClient.java
-@@ -145,6 +145,15 @@ public class RNCWebChromeClient extends WebChromeClient implements LifecycleEven
+@@ -142,6 +142,15 @@ public class RNCWebChromeClient extends WebChromeClient implements LifecycleEven
      @Override
      public void onPermissionRequest(final PermissionRequest request) {
  
@@ -19,10 +19,10 @@ index 07f73fd00a083ebf5a03bffaa7bbadbd1f648505..0e50b1997e7775d2846081b7560e5186
  
          ArrayList<String> requestedAndroidPermissions = new ArrayList<>();
 diff --git a/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java b/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
-index 0287e1c56b07b6c23b4049f3992d88b86fdc5c79..14a3371c28d3750bec989c444d8bfdc99815aa1d 100644
+index 209b85525f0ceadae168b7575de00eafe4dba1d0..a4beed268f99f8d89f3bcf1e58a8ac2b3ca82f83 100644
 --- a/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
 +++ b/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
-@@ -74,11 +74,11 @@ public class RNCWebViewClient extends WebViewClient {
+@@ -67,11 +67,11 @@ public class RNCWebViewClient extends WebViewClient {
      public void doUpdateVisitedHistory (WebView webView, String url, boolean isReload) {
        super.doUpdateVisitedHistory(webView, url, isReload);
  
@@ -39,7 +39,7 @@ index 0287e1c56b07b6c23b4049f3992d88b86fdc5c79..14a3371c28d3750bec989c444d8bfdc9
      }
  
      @Override
-@@ -86,7 +86,13 @@ public class RNCWebViewClient extends WebViewClient {
+@@ -79,7 +79,13 @@ public class RNCWebViewClient extends WebViewClient {
        super.onPageStarted(webView, url, favicon);
        mLastLoadFailed = false;
  
@@ -54,9 +54,12 @@ index 0287e1c56b07b6c23b4049f3992d88b86fdc5c79..14a3371c28d3750bec989c444d8bfdc9
      }
  
 diff --git a/android/src/newarch/com/reactnativecommunity/webview/RNCWebViewManager.java b/android/src/newarch/com/reactnativecommunity/webview/RNCWebViewManager.java
+index fa8efb88e2b7c09afbfe473363cdb29af964563c..0aa4c278c6a37e490c491a10ba9beda09bda061c 100644
 --- a/android/src/newarch/com/reactnativecommunity/webview/RNCWebViewManager.java
 +++ b/android/src/newarch/com/reactnativecommunity/webview/RNCWebViewManager.java
-@@ -360,5 +360,16 @@ public class RNCWebViewManager extends ViewGroupManager<RNCWebViewWrapper>
+@@ -358,7 +358,18 @@ public class RNCWebViewManager extends ViewGroupManager<RNCWebViewWrapper>
+     public void setAllowsLinkPreview(RNCWebViewWrapper view, boolean value) {}
+ 
      @Override
 -    public void setAutomaticallyAdjustContentInsets(RNCWebViewWrapper view, boolean value) {}
 +    @ReactProp(name = "automaticallyAdjustContentInsets", defaultBoolean = true)
@@ -71,7 +74,6 @@ diff --git a/android/src/newarch/com/reactnativecommunity/webview/RNCWebViewMana
 +        });
 +        view.requestApplyInsets();
 +    }
--
-+
+ 
      @Override
      public void setAutoManageStatusBarEnabled(RNCWebViewWrapper view, boolean value) {}

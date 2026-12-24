@@ -79,7 +79,6 @@ describe("extension erasures after an account deletion", () => {
         targetId: subject.id,
         action: "delete",
         mutationKey: "erasure-extensions",
-        roleAudit: false,
         afterCommit,
         failures: [],
       },

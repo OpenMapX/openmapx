@@ -16,6 +16,6 @@ Installations that run the managed Dawarich bundle. External Dawarich instances 
 
 ## Required action
 
-Create a backup that includes the managed Dawarich state before updating, as Dawarich asks for 1.18 and 1.19. Keep the Dawarich worker running after the update until its background jobs finish; on a small server, setting `SKIP_VISITS_FLEET_REDETECT=1` defers the full-history visit detection, which a user can start later from Visits → Re-run detection on full history.
+Create a backup that includes the managed Dawarich state before updating, as Dawarich asks for 1.18 and 1.19. Keep the Dawarich worker running after the update until its background jobs finish; on a small server, setting `SERVICE_DAWARICH_APP_SKIP_VISITS_FLEET_REDETECT=1` in `infra/docker/.env` defers the full-history visit detection, which a user can start later from Visits → Re-run detection on full history.
 
 If you added your own service that reaches `dawarich-app` or the Dawarich database by name over the `openmapx` network, move it to a supported path: the private networks admit only the bundle, Traefik and the OpenMapX API.

@@ -32,7 +32,6 @@ export type AccountAction = (typeof ACCOUNT_ACTIONS)[number];
 export const provisionAccountSchema = z.strictObject({
   name: z.string().trim().min(1).max(256),
   email: z.email().max(320),
-  role: accountRoleSchema.default("user"),
   password: z.string().min(8).max(128).optional(),
   sendInvitation: z.boolean(),
 });

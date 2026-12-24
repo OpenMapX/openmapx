@@ -81,10 +81,7 @@ export interface RepositoryMutation {
 }
 
 export type CommitFailure =
-  | "revision-conflict"
-  | "no-active-session"
-  | "session-active"
-  | "corrupt-session";
+  "revision-conflict" | "no-active-session" | "session-active" | "corrupt-session";
 
 export type CommitResult =
   | { ok: true; session: MobileNavigationSession; effects: SessionEffect[] }
@@ -98,9 +95,7 @@ export interface QuarantineRecord {
 }
 
 export type ActiveSessionInspection =
-  | { kind: "none" }
-  | { kind: "quarantined" }
-  | { kind: "active"; session: MobileNavigationSession };
+  { kind: "none" } | { kind: "quarantined" } | { kind: "active"; session: MobileNavigationSession };
 
 export interface DiagnosticRow {
   id: number;

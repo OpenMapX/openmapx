@@ -379,6 +379,52 @@ import {
   testAdminAttentionNotificationRequest,
   testAdminIntegrationCredentialsRequest,
 } from "./operation-bindings.generated";
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<string, string | number | boolean | bigint | readonly string[] | undefined>
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(
+              source,
+            );
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
+
+const jsonRequestOptions = <Method extends string>(
+  method: Method,
+  body: unknown,
+  headers: globalThis.Parameters<typeof getHeaders>[number],
+) => ({
+  method,
+  headers: getHeaders({ "Content-Type": "application/json" }, headers),
+  body: JSON.stringify(body),
+});
+
 export type listAdminAttentionResponse200 = {
   data: ListAdminAttention200;
   status: 200;
@@ -435,8 +481,7 @@ export type listAdminAttentionResponseError = (
 };
 
 export type listAdminAttentionResponse =
-  | listAdminAttentionResponseSuccess
-  | listAdminAttentionResponseError;
+  listAdminAttentionResponseSuccess | listAdminAttentionResponseError;
 
 export const getListAdminAttentionUrl = () => {
   return `/api/admin/attention`;
@@ -508,8 +553,7 @@ export type testAdminAttentionNotificationResponseError = (
 };
 
 export type testAdminAttentionNotificationResponse =
-  | testAdminAttentionNotificationResponseSuccess
-  | testAdminAttentionNotificationResponseError;
+  testAdminAttentionNotificationResponseSuccess | testAdminAttentionNotificationResponseError;
 
 export const getTestAdminAttentionNotificationUrl = () => {
   return `/api/admin/attention/test-notification`;
@@ -519,32 +563,11 @@ export const testAdminAttentionNotification = async (
   testAdminAttentionNotificationBody?: TestAdminAttentionNotificationBody,
   options?: Parameters<typeof testAdminAttentionNotificationRequest>[1],
 ): Promise<testAdminAttentionNotificationResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return testAdminAttentionNotificationRequest<testAdminAttentionNotificationResponse>(
     getTestAdminAttentionNotificationUrl(),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(testAdminAttentionNotificationBody),
+      ...jsonRequestOptions("POST", testAdminAttentionNotificationBody, options?.headers),
     },
   );
 };
@@ -611,8 +634,7 @@ export type acknowledgeAdminAttentionResponseError = (
 };
 
 export type acknowledgeAdminAttentionResponse =
-  | acknowledgeAdminAttentionResponseSuccess
-  | acknowledgeAdminAttentionResponseError;
+  acknowledgeAdminAttentionResponseSuccess | acknowledgeAdminAttentionResponseError;
 
 export const getAcknowledgeAdminAttentionUrl = (key: string) => {
   return `/api/admin/attention/${encodeURIComponent(String(key))}/acknowledge`;
@@ -700,8 +722,7 @@ export type applyAdminConfigurationMigrationResponseError = (
 };
 
 export type applyAdminConfigurationMigrationResponse =
-  | applyAdminConfigurationMigrationResponseSuccess
-  | applyAdminConfigurationMigrationResponseError;
+  applyAdminConfigurationMigrationResponseSuccess | applyAdminConfigurationMigrationResponseError;
 
 export const getApplyAdminConfigurationMigrationUrl = () => {
   return `/api/admin/configuration-migration/apply`;
@@ -712,31 +733,12 @@ export const applyAdminConfigurationMigration = async (
   headers: ApplyAdminConfigurationMigrationHeaders,
   options?: Parameters<typeof applyAdminConfigurationMigrationRequest>[1],
 ): Promise<applyAdminConfigurationMigrationResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return applyAdminConfigurationMigrationRequest<applyAdminConfigurationMigrationResponse>(
     getApplyAdminConfigurationMigrationUrl(),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(applyAdminConfigurationMigrationBody),
     },
   );
@@ -811,8 +813,7 @@ export type exportAdminConfigurationMigrationResponseError = (
 };
 
 export type exportAdminConfigurationMigrationResponse =
-  | exportAdminConfigurationMigrationResponseSuccess
-  | exportAdminConfigurationMigrationResponseError;
+  exportAdminConfigurationMigrationResponseSuccess | exportAdminConfigurationMigrationResponseError;
 
 export const getExportAdminConfigurationMigrationUrl = () => {
   return `/api/admin/configuration-migration/export`;
@@ -999,31 +1000,12 @@ export const previewAdminConfigurationMigration = async (
   headers: PreviewAdminConfigurationMigrationHeaders,
   options?: Parameters<typeof previewAdminConfigurationMigrationRequest>[1],
 ): Promise<previewAdminConfigurationMigrationResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return previewAdminConfigurationMigrationRequest<previewAdminConfigurationMigrationResponse>(
     getPreviewAdminConfigurationMigrationUrl(),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(previewAdminConfigurationMigrationBody),
     },
   );
@@ -1098,8 +1080,7 @@ export type applyAdminCredentialTransferResponseError = (
 };
 
 export type applyAdminCredentialTransferResponse =
-  | applyAdminCredentialTransferResponseSuccess
-  | applyAdminCredentialTransferResponseError;
+  applyAdminCredentialTransferResponseSuccess | applyAdminCredentialTransferResponseError;
 
 export const getApplyAdminCredentialTransferUrl = () => {
   return `/api/admin/credential-transfer/apply`;
@@ -1110,31 +1091,12 @@ export const applyAdminCredentialTransfer = async (
   headers: ApplyAdminCredentialTransferHeaders,
   options?: Parameters<typeof applyAdminCredentialTransferRequest>[1],
 ): Promise<applyAdminCredentialTransferResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return applyAdminCredentialTransferRequest<applyAdminCredentialTransferResponse>(
     getApplyAdminCredentialTransferUrl(),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(applyAdminCredentialTransferBody),
     },
   );
@@ -1209,8 +1171,7 @@ export type exportAdminCredentialTransferResponseError = (
 };
 
 export type exportAdminCredentialTransferResponse =
-  | exportAdminCredentialTransferResponseSuccess
-  | exportAdminCredentialTransferResponseError;
+  exportAdminCredentialTransferResponseSuccess | exportAdminCredentialTransferResponseError;
 
 export const getExportAdminCredentialTransferUrl = () => {
   return `/api/admin/credential-transfer/export`;
@@ -1220,32 +1181,11 @@ export const exportAdminCredentialTransfer = async (
   exportAdminCredentialTransferBody: ExportAdminCredentialTransferBody,
   options?: Parameters<typeof exportAdminCredentialTransferRequest>[1],
 ): Promise<exportAdminCredentialTransferResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return exportAdminCredentialTransferRequest<exportAdminCredentialTransferResponse>(
     getExportAdminCredentialTransferUrl(),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(exportAdminCredentialTransferBody),
+      ...jsonRequestOptions("POST", exportAdminCredentialTransferBody, options?.headers),
     },
   );
 };
@@ -1319,8 +1259,7 @@ export type previewAdminCredentialTransferResponseError = (
 };
 
 export type previewAdminCredentialTransferResponse =
-  | previewAdminCredentialTransferResponseSuccess
-  | previewAdminCredentialTransferResponseError;
+  previewAdminCredentialTransferResponseSuccess | previewAdminCredentialTransferResponseError;
 
 export const getPreviewAdminCredentialTransferUrl = () => {
   return `/api/admin/credential-transfer/preview`;
@@ -1331,31 +1270,12 @@ export const previewAdminCredentialTransfer = async (
   headers: PreviewAdminCredentialTransferHeaders,
   options?: Parameters<typeof previewAdminCredentialTransferRequest>[1],
 ): Promise<previewAdminCredentialTransferResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return previewAdminCredentialTransferRequest<previewAdminCredentialTransferResponse>(
     getPreviewAdminCredentialTransferUrl(),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(previewAdminCredentialTransferBody),
     },
   );
@@ -1443,31 +1363,12 @@ export const chooseAdminCredentialTransferFields = async (
   headers: ChooseAdminCredentialTransferFieldsHeaders,
   options?: Parameters<typeof chooseAdminCredentialTransferFieldsRequest>[1],
 ): Promise<chooseAdminCredentialTransferFieldsResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return chooseAdminCredentialTransferFieldsRequest<chooseAdminCredentialTransferFieldsResponse>(
     getChooseAdminCredentialTransferFieldsUrl(previewId),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(chooseAdminCredentialTransferFieldsBody),
     },
   );
@@ -1529,8 +1430,7 @@ export type listAdminCredentialsResponseError = (
 };
 
 export type listAdminCredentialsResponse =
-  | listAdminCredentialsResponseSuccess
-  | listAdminCredentialsResponseError;
+  listAdminCredentialsResponseSuccess | listAdminCredentialsResponseError;
 
 export const getListAdminCredentialsUrl = () => {
   return `/api/admin/credentials`;
@@ -1608,8 +1508,7 @@ export type getAdminIntegrationCredentialsResponseError = (
 };
 
 export type getAdminIntegrationCredentialsResponse =
-  | getAdminIntegrationCredentialsResponseSuccess
-  | getAdminIntegrationCredentialsResponseError;
+  getAdminIntegrationCredentialsResponseSuccess | getAdminIntegrationCredentialsResponseError;
 
 export const getGetAdminIntegrationCredentialsUrl = (integrationId: string) => {
   return `/api/admin/credentials/${encodeURIComponent(String(integrationId))}`;
@@ -1691,8 +1590,7 @@ export type testAdminIntegrationCredentialsResponseError = (
 };
 
 export type testAdminIntegrationCredentialsResponse =
-  | testAdminIntegrationCredentialsResponseSuccess
-  | testAdminIntegrationCredentialsResponseError;
+  testAdminIntegrationCredentialsResponseSuccess | testAdminIntegrationCredentialsResponseError;
 
 export const getTestAdminIntegrationCredentialsUrl = (integrationId: string) => {
   return `/api/admin/credentials/${encodeURIComponent(String(integrationId))}/test`;
@@ -1703,32 +1601,11 @@ export const testAdminIntegrationCredentials = async (
   testAdminIntegrationCredentialsBody?: TestAdminIntegrationCredentialsBody,
   options?: Parameters<typeof testAdminIntegrationCredentialsRequest>[1],
 ): Promise<testAdminIntegrationCredentialsResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return testAdminIntegrationCredentialsRequest<testAdminIntegrationCredentialsResponse>(
     getTestAdminIntegrationCredentialsUrl(integrationId),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(testAdminIntegrationCredentialsBody),
+      ...jsonRequestOptions("POST", testAdminIntegrationCredentialsBody, options?.headers),
     },
   );
 };
@@ -1808,8 +1685,7 @@ export type setAdminIntegrationCredentialResponseError = (
 };
 
 export type setAdminIntegrationCredentialResponse =
-  | setAdminIntegrationCredentialResponseSuccess
-  | setAdminIntegrationCredentialResponseError;
+  setAdminIntegrationCredentialResponseSuccess | setAdminIntegrationCredentialResponseError;
 
 export const getSetAdminIntegrationCredentialUrl = (integrationId: string, key: string) => {
   return `/api/admin/credentials/${encodeURIComponent(String(integrationId))}/${encodeURIComponent(String(key))}`;
@@ -1822,31 +1698,12 @@ export const setAdminIntegrationCredential = async (
   headers: SetAdminIntegrationCredentialHeaders,
   options?: Parameters<typeof setAdminIntegrationCredentialRequest>[1],
 ): Promise<setAdminIntegrationCredentialResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return setAdminIntegrationCredentialRequest<setAdminIntegrationCredentialResponse>(
     getSetAdminIntegrationCredentialUrl(integrationId, key),
     {
       ...options,
       method: "PUT",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(setAdminIntegrationCredentialBody),
     },
   );
@@ -1927,8 +1784,7 @@ export type deleteAdminIntegrationCredentialResponseError = (
 };
 
 export type deleteAdminIntegrationCredentialResponse =
-  | deleteAdminIntegrationCredentialResponseSuccess
-  | deleteAdminIntegrationCredentialResponseError;
+  deleteAdminIntegrationCredentialResponseSuccess | deleteAdminIntegrationCredentialResponseError;
 
 export const getDeleteAdminIntegrationCredentialUrl = (integrationId: string, key: string) => {
   return `/api/admin/credentials/${encodeURIComponent(String(integrationId))}/${encodeURIComponent(String(key))}`;
@@ -1941,31 +1797,12 @@ export const deleteAdminIntegrationCredential = async (
   headers: DeleteAdminIntegrationCredentialHeaders,
   options?: Parameters<typeof deleteAdminIntegrationCredentialRequest>[1],
 ): Promise<deleteAdminIntegrationCredentialResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return deleteAdminIntegrationCredentialRequest<deleteAdminIntegrationCredentialResponse>(
     getDeleteAdminIntegrationCredentialUrl(integrationId, key),
     {
       ...options,
       method: "DELETE",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(deleteAdminIntegrationCredentialBody),
     },
   );
@@ -2027,8 +1864,7 @@ export type listAdminIntegrationsResponseError = (
 };
 
 export type listAdminIntegrationsResponse =
-  | listAdminIntegrationsResponseSuccess
-  | listAdminIntegrationsResponseError;
+  listAdminIntegrationsResponseSuccess | listAdminIntegrationsResponseError;
 
 export const getListAdminIntegrationsUrl = () => {
   return `/api/admin/integrations`;
@@ -2102,8 +1938,7 @@ export type listAdminIntegrationEnvVarsResponseError = (
 };
 
 export type listAdminIntegrationEnvVarsResponse =
-  | listAdminIntegrationEnvVarsResponseSuccess
-  | listAdminIntegrationEnvVarsResponseError;
+  listAdminIntegrationEnvVarsResponseSuccess | listAdminIntegrationEnvVarsResponseError;
 
 export const getListAdminIntegrationEnvVarsUrl = () => {
   return `/api/admin/integrations/env-vars`;
@@ -2178,8 +2013,7 @@ export type runAdminIntegrationHealthChecksResponseError = (
 };
 
 export type runAdminIntegrationHealthChecksResponse =
-  | runAdminIntegrationHealthChecksResponseSuccess
-  | runAdminIntegrationHealthChecksResponseError;
+  runAdminIntegrationHealthChecksResponseSuccess | runAdminIntegrationHealthChecksResponseError;
 
 export const getRunAdminIntegrationHealthChecksUrl = () => {
   return `/api/admin/integrations/health/run`;
@@ -2189,32 +2023,11 @@ export const runAdminIntegrationHealthChecks = async (
   runAdminIntegrationHealthChecksBody?: RunAdminIntegrationHealthChecksBody,
   options?: Parameters<typeof runAdminIntegrationHealthChecksRequest>[1],
 ): Promise<runAdminIntegrationHealthChecksResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return runAdminIntegrationHealthChecksRequest<runAdminIntegrationHealthChecksResponse>(
     getRunAdminIntegrationHealthChecksUrl(),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(runAdminIntegrationHealthChecksBody),
+      ...jsonRequestOptions("POST", runAdminIntegrationHealthChecksBody, options?.headers),
     },
   );
 };
@@ -2275,8 +2088,7 @@ export type reloadAdminIntegrationsResponseError = (
 };
 
 export type reloadAdminIntegrationsResponse =
-  | reloadAdminIntegrationsResponseSuccess
-  | reloadAdminIntegrationsResponseError;
+  reloadAdminIntegrationsResponseSuccess | reloadAdminIntegrationsResponseError;
 
 export const getReloadAdminIntegrationsUrl = () => {
   return `/api/admin/integrations/reload`;
@@ -2286,32 +2098,11 @@ export const reloadAdminIntegrations = async (
   reloadAdminIntegrationsBody?: ReloadAdminIntegrationsBody,
   options?: Parameters<typeof reloadAdminIntegrationsRequest>[1],
 ): Promise<reloadAdminIntegrationsResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return reloadAdminIntegrationsRequest<reloadAdminIntegrationsResponse>(
     getReloadAdminIntegrationsUrl(),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(reloadAdminIntegrationsBody),
+      ...jsonRequestOptions("POST", reloadAdminIntegrationsBody, options?.headers),
     },
   );
 };
@@ -2378,8 +2169,7 @@ export type getAdminIntegrationResponseError = (
 };
 
 export type getAdminIntegrationResponse =
-  | getAdminIntegrationResponseSuccess
-  | getAdminIntegrationResponseError;
+  getAdminIntegrationResponseSuccess | getAdminIntegrationResponseError;
 
 export const getGetAdminIntegrationUrl = (id: string) => {
   return `/api/admin/integrations/${encodeURIComponent(String(id))}`;
@@ -2463,8 +2253,7 @@ export type patchAdminIntegrationConfigResponseError = (
 };
 
 export type patchAdminIntegrationConfigResponse =
-  | patchAdminIntegrationConfigResponseSuccess
-  | patchAdminIntegrationConfigResponseError;
+  patchAdminIntegrationConfigResponseSuccess | patchAdminIntegrationConfigResponseError;
 
 export const getPatchAdminIntegrationConfigUrl = (id: string) => {
   return `/api/admin/integrations/${encodeURIComponent(String(id))}/config`;
@@ -2476,31 +2265,12 @@ export const patchAdminIntegrationConfig = async (
   headers: PatchAdminIntegrationConfigHeaders,
   options?: Parameters<typeof patchAdminIntegrationConfigRequest>[1],
 ): Promise<patchAdminIntegrationConfigResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return patchAdminIntegrationConfigRequest<patchAdminIntegrationConfigResponse>(
     getPatchAdminIntegrationConfigUrl(id),
     {
       ...options,
       method: "PATCH",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(patchAdminIntegrationConfigBody),
     },
   );
@@ -2574,8 +2344,7 @@ export type disableAdminIntegrationResponseError = (
 };
 
 export type disableAdminIntegrationResponse =
-  | disableAdminIntegrationResponseSuccess
-  | disableAdminIntegrationResponseError;
+  disableAdminIntegrationResponseSuccess | disableAdminIntegrationResponseError;
 
 export const getDisableAdminIntegrationUrl = (id: string) => {
   return `/api/admin/integrations/${encodeURIComponent(String(id))}/disable`;
@@ -2587,31 +2356,12 @@ export const disableAdminIntegration = async (
   disableAdminIntegrationBody?: DisableAdminIntegrationBody,
   options?: Parameters<typeof disableAdminIntegrationRequest>[1],
 ): Promise<disableAdminIntegrationResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return disableAdminIntegrationRequest<disableAdminIntegrationResponse>(
     getDisableAdminIntegrationUrl(id),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(disableAdminIntegrationBody),
     },
   );
@@ -2685,8 +2435,7 @@ export type enableAdminIntegrationResponseError = (
 };
 
 export type enableAdminIntegrationResponse =
-  | enableAdminIntegrationResponseSuccess
-  | enableAdminIntegrationResponseError;
+  enableAdminIntegrationResponseSuccess | enableAdminIntegrationResponseError;
 
 export const getEnableAdminIntegrationUrl = (id: string) => {
   return `/api/admin/integrations/${encodeURIComponent(String(id))}/enable`;
@@ -2698,31 +2447,12 @@ export const enableAdminIntegration = async (
   enableAdminIntegrationBody?: EnableAdminIntegrationBody,
   options?: Parameters<typeof enableAdminIntegrationRequest>[1],
 ): Promise<enableAdminIntegrationResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return enableAdminIntegrationRequest<enableAdminIntegrationResponse>(
     getEnableAdminIntegrationUrl(id),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(enableAdminIntegrationBody),
     },
   );
@@ -2790,8 +2520,7 @@ export type getAdminIntegrationHealthResponseError = (
 };
 
 export type getAdminIntegrationHealthResponse =
-  | getAdminIntegrationHealthResponseSuccess
-  | getAdminIntegrationHealthResponseError;
+  getAdminIntegrationHealthResponseSuccess | getAdminIntegrationHealthResponseError;
 
 export const getGetAdminIntegrationHealthUrl = (id: string) => {
   return `/api/admin/integrations/${encodeURIComponent(String(id))}/health`;
@@ -2873,8 +2602,7 @@ export type getAdminIntegrationHealthHistoryResponseError = (
 };
 
 export type getAdminIntegrationHealthHistoryResponse =
-  | getAdminIntegrationHealthHistoryResponseSuccess
-  | getAdminIntegrationHealthHistoryResponseError;
+  getAdminIntegrationHealthHistoryResponseSuccess | getAdminIntegrationHealthHistoryResponseError;
 
 export const getGetAdminIntegrationHealthHistoryUrl = (
   id: string,
@@ -2971,8 +2699,7 @@ export type reloadAdminIntegrationResponseError = (
 };
 
 export type reloadAdminIntegrationResponse =
-  | reloadAdminIntegrationResponseSuccess
-  | reloadAdminIntegrationResponseError;
+  reloadAdminIntegrationResponseSuccess | reloadAdminIntegrationResponseError;
 
 export const getReloadAdminIntegrationUrl = (id: string) => {
   return `/api/admin/integrations/${encodeURIComponent(String(id))}/reload`;
@@ -2983,32 +2710,11 @@ export const reloadAdminIntegration = async (
   reloadAdminIntegrationBody?: ReloadAdminIntegrationBody,
   options?: Parameters<typeof reloadAdminIntegrationRequest>[1],
 ): Promise<reloadAdminIntegrationResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return reloadAdminIntegrationRequest<reloadAdminIntegrationResponse>(
     getReloadAdminIntegrationUrl(id),
     {
       ...options,
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
-      body: JSON.stringify(reloadAdminIntegrationBody),
+      ...jsonRequestOptions("POST", reloadAdminIntegrationBody, options?.headers),
     },
   );
 };
@@ -3070,8 +2776,7 @@ export type listAdminIntegrationBindingsResponseError = (
 };
 
 export type listAdminIntegrationBindingsResponse =
-  | listAdminIntegrationBindingsResponseSuccess
-  | listAdminIntegrationBindingsResponseError;
+  listAdminIntegrationBindingsResponseSuccess | listAdminIntegrationBindingsResponseError;
 
 export const getListAdminIntegrationBindingsUrl = (integrationId: string) => {
   return `/api/admin/integrations/${encodeURIComponent(String(integrationId))}/bindings`;
@@ -3158,8 +2863,7 @@ export type setAdminIntegrationBindingResponseError = (
 };
 
 export type setAdminIntegrationBindingResponse =
-  | setAdminIntegrationBindingResponseSuccess
-  | setAdminIntegrationBindingResponseError;
+  setAdminIntegrationBindingResponseSuccess | setAdminIntegrationBindingResponseError;
 
 export const getSetAdminIntegrationBindingUrl = (integrationId: string, capability: string) => {
   return `/api/admin/integrations/${encodeURIComponent(String(integrationId))}/bindings/${encodeURIComponent(String(capability))}`;
@@ -3172,31 +2876,12 @@ export const setAdminIntegrationBinding = async (
   headers: SetAdminIntegrationBindingHeaders,
   options?: Parameters<typeof setAdminIntegrationBindingRequest>[1],
 ): Promise<setAdminIntegrationBindingResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return setAdminIntegrationBindingRequest<setAdminIntegrationBindingResponse>(
     getSetAdminIntegrationBindingUrl(integrationId, capability),
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(setAdminIntegrationBindingBody),
     },
   );
@@ -3271,8 +2956,7 @@ export type deleteAdminIntegrationBindingResponseError = (
 };
 
 export type deleteAdminIntegrationBindingResponse =
-  | deleteAdminIntegrationBindingResponseSuccess
-  | deleteAdminIntegrationBindingResponseError;
+  deleteAdminIntegrationBindingResponseSuccess | deleteAdminIntegrationBindingResponseError;
 
 export const getDeleteAdminIntegrationBindingUrl = (integrationId: string, capability: string) => {
   return `/api/admin/integrations/${encodeURIComponent(String(integrationId))}/bindings/${encodeURIComponent(String(capability))}`;
@@ -3285,31 +2969,12 @@ export const deleteAdminIntegrationBinding = async (
   headers: DeleteAdminIntegrationBindingHeaders,
   options?: Parameters<typeof deleteAdminIntegrationBindingRequest>[1],
 ): Promise<deleteAdminIntegrationBindingResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return deleteAdminIntegrationBindingRequest<deleteAdminIntegrationBindingResponse>(
     getDeleteAdminIntegrationBindingUrl(integrationId, capability),
     {
       ...options,
       method: "DELETE",
-      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders({ "Content-Type": "application/json" }, headers, options?.headers),
       body: JSON.stringify(deleteAdminIntegrationBindingBody),
     },
   );
@@ -3371,8 +3036,7 @@ export type getAdminOverviewResponseError = (
 };
 
 export type getAdminOverviewResponse =
-  | getAdminOverviewResponseSuccess
-  | getAdminOverviewResponseError;
+  getAdminOverviewResponseSuccess | getAdminOverviewResponseError;
 
 export const getGetAdminOverviewUrl = () => {
   return `/api/admin/overview`;
@@ -3443,8 +3107,7 @@ export type getAdminProviderOrderResponseError = (
 };
 
 export type getAdminProviderOrderResponse =
-  | getAdminProviderOrderResponseSuccess
-  | getAdminProviderOrderResponseError;
+  getAdminProviderOrderResponseSuccess | getAdminProviderOrderResponseError;
 
 export const getGetAdminProviderOrderUrl = () => {
   return `/api/admin/provider-order`;
@@ -3518,8 +3181,7 @@ export type getAdminSafeModeResponseError = (
 };
 
 export type getAdminSafeModeResponse =
-  | getAdminSafeModeResponseSuccess
-  | getAdminSafeModeResponseError;
+  getAdminSafeModeResponseSuccess | getAdminSafeModeResponseError;
 
 export const getGetAdminSafeModeUrl = () => {
   return `/api/admin/safe-mode`;
@@ -3591,8 +3253,7 @@ export type listAdminStandaloneIntegrationsResponseError = (
 };
 
 export type listAdminStandaloneIntegrationsResponse =
-  | listAdminStandaloneIntegrationsResponseSuccess
-  | listAdminStandaloneIntegrationsResponseError;
+  listAdminStandaloneIntegrationsResponseSuccess | listAdminStandaloneIntegrationsResponseError;
 
 export const getListAdminStandaloneIntegrationsUrl = () => {
   return `/api/admin/standalone-integrations`;

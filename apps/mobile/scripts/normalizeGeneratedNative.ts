@@ -38,6 +38,7 @@ export interface NormalizedNativeSurface {
     locationServiceForegroundType: string | null;
     cleartextPermittedDomains: string[];
     baseCleartextPermitted: boolean;
+    dataExtractionRules: string;
     sdkVersions: Record<string, string>;
   };
 }
@@ -156,6 +157,7 @@ export function normalizeGeneratedNativeSurface(
       baseCleartextPermitted: /<base-config cleartextTrafficPermitted="true"/.test(
         generated.networkSecurityConfig,
       ),
+      dataExtractionRules: generated.dataExtractionRules.replace(/\s+/g, " ").trim(),
       sdkVersions: gradleProperties(generated.gradleProperties),
     },
   };

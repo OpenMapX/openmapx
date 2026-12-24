@@ -765,11 +765,12 @@ describe("AccountSettingsDialog email change", () => {
     await requestCode("new@example.test");
     expect(await screen.findByText("account.verificationCodeSent")).toBeInTheDocument();
     expect(emailCalls(credentials.requestEmail)).toEqual([{ newEmail: "new@example.test" }]);
-    await enterCode("123456");
+    // As grouped in the mail.
+    await enterCode("1234 5678 9012");
     await userEvent.click(confirmButton());
     expect(await screen.findByText("account.emailUpdated")).toBeInTheDocument();
     expect(emailCalls(credentials.changeEmail)).toEqual([
-      { newEmail: "new@example.test", otp: "123456" },
+      { newEmail: "new@example.test", otp: "123456789012" },
     ]);
     expect(addressField()).not.toBeInTheDocument();
     expect(screen.getByText(user.email)).toBeInTheDocument();

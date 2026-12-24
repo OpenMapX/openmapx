@@ -3,6 +3,7 @@
 // Upstream contract: MIT; see integrations/transit-mbta/schema/NOTICE.md.
 import * as zod from "zod";
 
+export const forbiddenErrorsMin = 1;
 export const forbiddenErrorsMax = 1;
 
 export const Forbidden = zod.object({
@@ -13,7 +14,7 @@ export const Forbidden = zod.object({
         code: zod.string().optional(),
       }),
     )
-    .min(1)
+    .min(forbiddenErrorsMin)
     .max(forbiddenErrorsMax),
 });
 

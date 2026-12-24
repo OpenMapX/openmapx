@@ -105,8 +105,7 @@ export type listAdminActivityJobsResponseError = (
 };
 
 export type listAdminActivityJobsResponse =
-  | listAdminActivityJobsResponseSuccess
-  | listAdminActivityJobsResponseError;
+  listAdminActivityJobsResponseSuccess | listAdminActivityJobsResponseError;
 
 export const getListAdminActivityJobsUrl = (params?: ListAdminActivityJobsParams) => {
   const normalizedParams = new URLSearchParams();
@@ -192,8 +191,7 @@ export type getAdminActivityJobStreamMetricsResponseError = (
 };
 
 export type getAdminActivityJobStreamMetricsResponse =
-  | getAdminActivityJobStreamMetricsResponseSuccess
-  | getAdminActivityJobStreamMetricsResponseError;
+  getAdminActivityJobStreamMetricsResponseSuccess | getAdminActivityJobStreamMetricsResponseError;
 
 export const getGetAdminActivityJobStreamMetricsUrl = () => {
   return `/api/admin/jobs/stream-metrics`;
@@ -273,8 +271,7 @@ export type getAdminActivityJobResponseError = (
 };
 
 export type getAdminActivityJobResponse =
-  | getAdminActivityJobResponseSuccess
-  | getAdminActivityJobResponseError;
+  getAdminActivityJobResponseSuccess | getAdminActivityJobResponseError;
 
 export const getGetAdminActivityJobUrl = (id: string, params?: GetAdminActivityJobParams) => {
   const normalizedParams = new URLSearchParams();
@@ -368,8 +365,7 @@ export type cancelAdminActivityJobResponseError = (
 };
 
 export type cancelAdminActivityJobResponse =
-  | cancelAdminActivityJobResponseSuccess
-  | cancelAdminActivityJobResponseError;
+  cancelAdminActivityJobResponseSuccess | cancelAdminActivityJobResponseError;
 
 export const getCancelAdminActivityJobUrl = (id: string, params?: CancelAdminActivityJobParams) => {
   const normalizedParams = new URLSearchParams();

@@ -142,7 +142,7 @@ beforeEach(async () => {
   mockManifest = RELEASE_MANIFEST;
   mockWebViewProps = {};
   mockInjectedScripts = [];
-  jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+  jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
   jest.spyOn(Linking, "getInitialURL").mockResolvedValue(null);
   mockRecoveryController.reconcile.mockResolvedValue("session-ended");
   mockRecoveryController.resume.mockResolvedValue("session-started");
@@ -1647,7 +1647,9 @@ describe("native diagnostic sharing", () => {
           1_000,
         );
         const read = jest.spyOn(storage, "getDatabase").mockResolvedValue(db);
-        const share = jest.spyOn(Share, "share").mockResolvedValue({ action });
+        const share = jest
+          .spyOn(Share, "share")
+          .mockResolvedValue({ action, activityType: undefined });
         const view = await showRecovery();
         const scriptsBeforeReview = [...mockInjectedScripts];
         expect(read).toHaveBeenCalledTimes(1);

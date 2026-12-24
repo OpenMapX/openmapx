@@ -11,8 +11,7 @@ const MAX_SELECTED = 4;
 export type TravelTimeMode = IsochroneTravelMode | "transit";
 
 export type TravelTimeBackend =
-  | { kind: "street-isochrone"; mode: IsochroneTravelMode }
-  | { kind: "transit-reachability" };
+  { kind: "street-isochrone"; mode: IsochroneTravelMode } | { kind: "transit-reachability" };
 
 export function resolveTravelTimeBackend(mode: TravelTimeMode): TravelTimeBackend {
   return mode === "transit" ? { kind: "transit-reachability" } : { kind: "street-isochrone", mode };

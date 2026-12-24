@@ -274,8 +274,7 @@ describe("POST /filter route", () => {
     );
 
     expect(reply.statusCode).toBe(400);
-    const payload = reply.payload as { error: string };
-    expect(payload.error).toMatch(/east/i);
+    expect(reply.payload).toEqual({ error: "Invalid bbox coordinates" });
   });
 
   it("400 for missing filter object", async () => {

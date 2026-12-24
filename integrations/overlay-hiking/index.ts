@@ -3,6 +3,7 @@ import {
   captureCacheWriter,
   dataSourceToAttribution,
   type IntegrationContext,
+  normalizeViewportBoundingBox,
   scalarQueries,
   serializeContributors,
 } from "@openmapx/integration-framework";
@@ -72,16 +73,14 @@ export function setup(ctx: IntegrationContext): void {
   });
 
   ctx.registerRoute("GET", "/hiking/area", async (req, reply) => {
-    const south = Number(scalarQueries(req.query).south);
-    const west = Number(scalarQueries(req.query).west);
-    const north = Number(scalarQueries(req.query).north);
-    const east = Number(scalarQueries(req.query).east);
+    const viewport = normalizeViewportBoundingBox(scalarQueries(req.query));
     const limit = Math.min(Number(scalarQueries(req.query).limit ?? 50), 200);
 
-    if ([south, west, north, east].some((v) => !Number.isFinite(v))) {
+    if (!viewport) {
       reply.status(400).send({ error: "Invalid bbox coordinates" });
       return;
     }
+    const [west, south, east, north] = viewport;
     if (north - south > MAX_BBOX_SPAN || east - west > MAX_BBOX_SPAN) {
       reply.status(400).send({ error: "Bounding box too large" });
       return;
@@ -156,16 +155,14 @@ export function setup(ctx: IntegrationContext): void {
   });
 
   ctx.registerRoute("GET", "/hiking/shelters", async (req, reply) => {
-    const south = Number(scalarQueries(req.query).south);
-    const west = Number(scalarQueries(req.query).west);
-    const north = Number(scalarQueries(req.query).north);
-    const east = Number(scalarQueries(req.query).east);
+    const viewport = normalizeViewportBoundingBox(scalarQueries(req.query));
     const typeFilter = scalarQueries(req.query).type ?? "";
 
-    if ([south, west, north, east].some((v) => !Number.isFinite(v))) {
+    if (!viewport) {
       reply.status(400).send({ error: "Invalid bbox coordinates" });
       return;
     }
+    const [west, south, east, north] = viewport;
     if (north - south > MAX_BBOX_SPAN || east - west > MAX_BBOX_SPAN) {
       reply.status(400).send({ error: "Bounding box too large" });
       return;

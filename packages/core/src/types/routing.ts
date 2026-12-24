@@ -12,13 +12,7 @@ import type { RoadConditionRoutingEvidence } from "./roadConditions";
 // provider handoff. No engine routes any of them, and the routing route
 // handlers reject all three via `parseTravelMode`'s allow-list.
 export type TravelMode =
-  | "driving"
-  | "walking"
-  | "cycling"
-  | "motorcycle"
-  | "transit"
-  | "flying"
-  | "ride";
+  "driving" | "walking" | "cycling" | "motorcycle" | "transit" | "flying" | "ride";
 
 /**
  * Temporal constraints at one waypoint. Every wall clock is `YYYY-MM-DDTHH:mm`
@@ -284,11 +278,7 @@ export interface DirectionsResult {
 }
 
 export type RoadConditionRouteImpactAvailability =
-  | "current"
-  | "limited"
-  | "unsupported"
-  | "unavailable"
-  | "expired";
+  "current" | "limited" | "unsupported" | "unavailable" | "expired";
 
 export interface RoadConditionRouteImpact {
   availability: RoadConditionRouteImpactAvailability;

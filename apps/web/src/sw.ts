@@ -1,8 +1,6 @@
 // Build pipeline note:
 // We bundle this file with esbuild (`pnpm build:sw`) instead of using
 // `withSerwist` in next.config.ts. Why:
-//   * `@serwist/next/worker` exports `defaultCache` (used below); we still
-//     consume `serwist` and `@serwist/next` directly, so they stay deps.
 //   * `withSerwist` has not been validated against Next 16 + Turbopack here,
 //     and the standalone-output copy step in `pnpm build` is custom too.
 //   * Custom esbuild also gives us a single, hand-managed sw.js — handy for
@@ -12,7 +10,6 @@
 // for the goals (offline fallback, installable). The Next build manifest is
 // not auto-precached; runtime caches handle everything else lazily.
 import { CACHE_STORAGE_NAMES } from "@openmapx/core/storage-keys";
-import { defaultCache } from "@serwist/next/worker";
 import {
   CacheFirst,
   ExpirationPlugin,
@@ -24,7 +21,11 @@ import {
   StaleWhileRevalidate,
   type Strategy,
 } from "serwist";
-import { clearRecentMapExpirations, RECENT_MAP_DATA_CACHE_NAMES } from "./lib/recentMapExpirations";
+import {
+  clearCacheExpirations,
+  clearRecentMapExpirations,
+  RECENT_MAP_DATA_CACHE_NAMES,
+} from "./lib/recentMapExpirations";
 import { createNavigationRuntimeRoute } from "./lib/serviceWorkerNavigation";
 import {
   APP_SHELL_CACHE_PREFIX,
@@ -34,10 +35,11 @@ import {
   isManagedVectorAsset,
   isMapLibreRuntimeAssetPath,
   isNetworkOnlyApiPath,
-  isNetworkOnlyAppPath,
   isOfflinePackageArchivePath,
   isOnlineStyleReachabilityProbe,
+  isPublicAssetPath,
   isStalePrecacheName,
+  LEGACY_DEFAULT_CACHES,
   LEGACY_PROVIDER_CACHES,
   MAPLIBRE_RUNTIME_CACHE,
   navigationFirstRuntimeCaching,
@@ -205,6 +207,10 @@ const integrationFilesStrategy = new CacheFirst({
   ],
 });
 
+// The rules below name everything the worker may store. A request that matches
+// none of them is left to the browser. Do not add Serwist's `defaultCache`: it
+// stores every other same-origin answer, including the data of private pages,
+// without reading `Cache-Control`.
 const serwist = new Serwist({
   precacheEntries: [],
   // Replace earlier workers that would still replay restricted responses.
@@ -231,7 +237,7 @@ const serwist = new Serwist({
       // Marked TileJSON probes must also bypass cached responses or they cannot
       // distinguish current backend reachability from a stale runtime entry.
       // Keep this after the navigation boundary and before every cache-backed
-      // subresource route and Serwist's default rules.
+      // subresource route.
       {
         matcher: ({ url }: { url: URL }) =>
           isOfflinePackageArchivePath(url.pathname) || isOnlineStyleReachabilityProbe(url),
@@ -242,10 +248,8 @@ const serwist = new Serwist({
       // allowlist in swCaches may fall through to a cache-backed route below.
       // This direction is intentional: a new session/admin/service route cannot
       // become cacheable merely because someone forgot to update this worker.
-      // Serwist ignores `Cache-Control: no-store` (its default cacheWillUpdate
-      // accepts any 200), so classification must happen before `defaultCache`'s
-      // broad same- and cross-origin `/api/` NetworkFirst rules. Non-GET requests
-      // are never cache candidates even when their pathname shares a public GET.
+      // Non-GET requests are never cache candidates even when their pathname
+      // shares a public GET.
       {
         matcher: ({ request, url }: { request: Request; url: URL }) =>
           (url.pathname.startsWith("/api/") &&
@@ -256,17 +260,10 @@ const serwist = new Serwist({
         handler: ({ request }: { request: Request }) => fetch(request, { cache: "no-store" }),
       },
 
-      // The update status and health probe answer `no-store`, which Serwist's
-      // same-origin default rule would still store.
-      {
-        matcher: ({ url }: { url: URL }) =>
-          url.origin === self.location.origin && isNetworkOnlyAppPath(url.pathname),
-        handler: ({ request }: { request: Request }) => fetch(request),
-      },
-
       // Next.js static assets — CacheFirst (immutable, build-hash versioned)
       {
-        matcher: /^\/_next\/static\/.*/i,
+        matcher: ({ url }: { url: URL }) =>
+          url.origin === self.location.origin && url.pathname.startsWith("/_next/static/"),
         handler: new CacheFirst({
           cacheName: CACHE_STORAGE_NAMES.staticAssets,
           plugins: [
@@ -308,8 +305,7 @@ const serwist = new Serwist({
 
       // Self-hosted Noto Sans script fallback WOFF2 files referenced by MapLibre
       // `font-faces` (versioned with `?v=` in scriptFontFaces.ts). Kept in a
-      // dedicated CacheFirst bucket so Serwist's short-lived default font cache
-      // does not evict them prematurely.
+      // dedicated CacheFirst bucket so other files do not evict them.
       {
         matcher: ({ url }: { url: URL }) =>
           url.origin === self.location.origin && isBundledScriptFontPath(url.pathname),
@@ -398,7 +394,21 @@ const serwist = new Serwist({
         handler: ({ request }: { request: Request }) => fetch(request, { cache: "no-store" }),
       },
 
-      ...defaultCache,
+      {
+        matcher: ({ url }: { url: URL }) =>
+          url.origin === self.location.origin && isPublicAssetPath(url.pathname),
+        handler: new StaleWhileRevalidate({
+          cacheName: CACHE_STORAGE_NAMES.publicAssets,
+          plugins: [
+            storableOnly,
+            new ExpirationPlugin({
+              maxEntries: 64,
+              maxAgeSeconds: 30 * 24 * 60 * 60,
+              maxAgeFrom: "last-used",
+            }),
+          ],
+        }),
+      },
     ],
   ),
 });
@@ -479,12 +489,16 @@ self.addEventListener("activate", (event) => {
         await self.registration.navigationPreload.disable();
       }
       const keys = await caches.keys();
-      await Promise.all(LEGACY_PROVIDER_CACHES.map((name) => caches.delete(name)));
+      await Promise.all(
+        [...LEGACY_PROVIDER_CACHES, ...LEGACY_DEFAULT_CACHES].map((name) => caches.delete(name)),
+      );
       await Promise.all(
         keys
           .filter((k) => isStalePrecacheName(k, { appShell: APP_SHELL_CACHE, style: STYLE_CACHE }))
           .map((k) => caches.delete(k)),
       );
+      // The expiration records name the addresses that were stored.
+      await clearCacheExpirations(LEGACY_DEFAULT_CACHES);
     })(),
   );
 });

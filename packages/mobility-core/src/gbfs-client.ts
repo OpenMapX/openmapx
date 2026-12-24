@@ -46,8 +46,7 @@ type RawStationStatus =
   | GbfsV23StationStatus["data"]["stations"][number]
   | GbfsV30StationStatus["data"]["stations"][number];
 type RawVehicleStatus =
-  | GbfsV23FreeBikeStatus["data"]["bikes"][number]
-  | GbfsV30VehicleStatus["data"]["vehicles"][number];
+  GbfsV23FreeBikeStatus["data"]["bikes"][number] | GbfsV30VehicleStatus["data"]["vehicles"][number];
 type GbfsSystemInformation = GbfsV23SystemInformation | GbfsV30SystemInformation;
 type GbfsStationInformation = GbfsV23StationInformation | GbfsV30StationInformation;
 type GbfsSystemStationStatus = GbfsV23StationStatus | GbfsV30StationStatus;

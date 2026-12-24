@@ -14,8 +14,8 @@
   },
   "container": {
     "image": "pelias/api",
-    "tag": "v7.11.0",
-    "digest": "sha256:7174871a9ecd1343fc0dcb0a0d11848a0b634677de40f9b80ed2ce6b64308080",
+    "tag": "v7.12.0",
+    "digest": "sha256:718fcd9d5ddd73cc6a7584754f211cd3fcb600e573d5565c842754b907c5bd53",
     "expose": [4000],
     "environment": {
       "PELIAS_CONFIG": "/code/pelias.json"
@@ -40,8 +40,8 @@
   "buildImages": {
     "schema": {
       "image": "pelias/schema",
-      "tag": "v10.1.1",
-      "digest": "sha256:518a5b7772c54594df5155c7525bef4f5de039f4762e7b01d565de2cef44738a"
+      "tag": "v10.1.3",
+      "digest": "sha256:c9821d5661f6815fae6bd13aec4458e9107c4aec8398d9ac87f80e8f11728664"
     },
     "whosonfirst": {
       "image": "pelias/whosonfirst",
@@ -50,8 +50,8 @@
     },
     "openstreetmap": {
       "image": "pelias/openstreetmap",
-      "tag": "v9.5.0",
-      "digest": "sha256:867526e241bdaada37aee9fcca972d26425cac1f5abd46da289cbcaa32cda488"
+      "tag": "v9.5.1",
+      "digest": "sha256:9bb94cd6c6c32b97711ca67f0b402d8fc6cde26683a1a03219fd7bd7b82a5d0b"
     }
   },
   "provides": ["geocoder"],
