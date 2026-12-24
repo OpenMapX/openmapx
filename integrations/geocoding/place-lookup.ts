@@ -32,6 +32,7 @@ import {
   type OverpassNode,
   type OverpassResponse,
   type OverpassWay,
+  operatorName,
   overpassQuery,
   type Place,
   type PlaceAddressComponents,
@@ -40,7 +41,7 @@ import {
   sanitizeAddressComponents,
   USER_AGENT,
 } from "@openmapx/core";
-import { getTagLabel } from "@openmapx/presets";
+import { getExactTagLabel, getTagLabel } from "@openmapx/presets";
 import { formatAddress, formatStreetLine } from "@openmapx/provider-kit/geocoding";
 
 function normalizeIdValue(s: string | undefined): string {
@@ -266,6 +267,37 @@ function localAliases(names: Record<string, string | undefined>): string[] {
   return [...new Set(aliases)].filter((alias) => alias && alias !== name);
 }
 
+/**
+ * The keys of places that go by what they are when they have no name. A street
+ * or a stop goes by its reference then, and a building by its address.
+ */
+const KIND_KEYS = new Set([
+  "amenity",
+  "craft",
+  "emergency",
+  "healthcare",
+  "historic",
+  "leisure",
+  "man_made",
+  "natural",
+  "office",
+  "shop",
+  "tourism",
+]);
+
+/** Amenities whose reference is on their signs. */
+const SIGNED_AMENITIES = new Set(["bus_station", "ferry_terminal", "parking", "parking_space"]);
+
+/**
+ * The name OpenStreetMap has for a place. Where it has none, the lookup answers
+ * the `ref` instead, and nobody knows an ATM or a post box by that.
+ */
+function ownName(r: NominatimDetailResult, isKind: boolean, ref?: string): string | undefined {
+  const name = r.name?.trim();
+  const isReference = name === ref?.trim() && !r.namedetails?.name;
+  return isKind && isReference && !SIGNED_AMENITIES.has(r.type) ? undefined : name;
+}
+
 function toPlace(
   r: NominatimDetailResult,
   id: string,
@@ -305,13 +337,21 @@ function toPlace(
     }
   }
 
+  const category = osmClass ? getTagLabel(osmClass, r.type) : r.type;
+  const categoryLabel = osmClass ? getExactTagLabel(osmClass, r.type, osmTags, lang) : category;
+  const isKind = osmClass !== undefined && KIND_KEYS.has(osmClass);
+
   const components = sanitizeAddressComponents(r.address);
   const address = formatAddress(components) || r.display_name;
   // Address-type places (buildings/house numbers) have no POI name. Derive a
   // proper street line ("Kinderhauser Straße 40") instead of falling back to
   // display_name's first segment, which is the bare house number in DE/AT/CH.
   const name =
-    r.name?.trim() || formatStreetLine(components) || beforeFirst(r.display_name, ",").trim();
+    ownName(r, isKind, osmTags.ref) ||
+    // The nearest thing to a point lends it an address, not what it is.
+    (isKind && method !== "reverse" && (operatorName(osmTags) ?? categoryLabel)) ||
+    formatStreetLine(components) ||
+    beforeFirst(r.display_name, ",").trim();
   const city =
     components.city ??
     components.town ??
@@ -319,8 +359,6 @@ function toPlace(
     components.municipality ??
     components.county;
 
-  const category = osmClass ? getTagLabel(osmClass, r.type) : r.type;
-  const categoryLabel = osmClass ? getTagLabel(osmClass, r.type, lang) : category;
   const aliases = localAliases(r.namedetails ?? {});
 
   const place = createPlace({

@@ -105,7 +105,7 @@ describe("escapeOverpassRegex (shared, strict escaper)", () => {
   });
 });
 
-describe("mapOverpassElements station names", () => {
+describe("mapOverpassElements names", () => {
   const node = (id: number, tags: Record<string, string>) =>
     ({ type: "node", id, lat: 48.7, lon: 9.1, tags }) as const;
   const names = (tags: Record<string, string>) =>
@@ -120,6 +120,12 @@ describe("mapOverpassElements station names", () => {
     [{ amenity: "fuel", operator: "Raiffeisen" }, ["Raiffeisen"]],
     [{ amenity: "fuel", network: "Ladenetz" }, []],
     [{ amenity: "charging_station" }, []],
+    [{ amenity: "atm", brand: "Euronet", operator: "Euronet Worldwide" }, ["Euronet"]],
+    [{ amenity: "atm", operator: "Berliner Sparkasse" }, ["Berliner Sparkasse"]],
+    [{ amenity: "atm", network: "Cash Group" }, []],
+    [{ amenity: "parcel_locker", brand: "DHL Packstation", ref: "208" }, ["DHL Packstation"]],
+    [{ amenity: "bicycle_rental", network: "nextbike Berlin" }, ["nextbike Berlin"]],
+    [{ amenity: "car_sharing", operator: "Cambio" }, ["Cambio"]],
     [{ amenity: "cafe", brand: "Starbucks" }, []],
   ])("names %o as %o", (tags, expected) => {
     expect(names(tags)).toEqual(expected);

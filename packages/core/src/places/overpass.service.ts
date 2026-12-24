@@ -219,15 +219,24 @@ function getCategoryTag(tags: Record<string, string>): CategoryTag | undefined {
   return undefined;
 }
 
+/** Amenities that people know by who runs them, and the tags that say so. */
+const OPERATOR_KEYS: Readonly<Record<string, readonly string[] | undefined>> = {
+  atm: ["brand", "operator"],
+  bicycle_rental: ["brand", "operator", "network"],
+  car_sharing: ["brand", "operator", "network"],
+  charging_station: ["brand", "operator", "network"],
+  fuel: ["brand", "operator"],
+  parcel_locker: ["brand", "operator"],
+};
+
 /**
- * Fuel and charging stations are often mapped without `name`, identified only
- * by who runs them. Naming them after that keeps them in results instead of
- * dropping every unnamed one; other unnamed POIs stay excluded.
+ * Such places are often mapped without `name`, identified only by who runs
+ * them. Naming them after that keeps them in results instead of dropping every
+ * unnamed one; other unnamed POIs stay excluded.
  */
-function stationName(tags: Record<string, string>): string | undefined {
-  if (tags.amenity === "charging_station") return tags.brand ?? tags.operator ?? tags.network;
-  if (tags.amenity === "fuel") return tags.brand ?? tags.operator;
-  return undefined;
+export function operatorName(tags: Readonly<Record<string, string>>): string | undefined {
+  const key = OPERATOR_KEYS[tags.amenity ?? ""]?.find((candidate) => tags[candidate]);
+  return key && tags[key];
 }
 
 /**
@@ -248,7 +257,7 @@ export function mapOverpassElements(
     const tags = el.tags ?? {};
     const name =
       tags.name ??
-      stationName(tags) ??
+      operatorName(tags) ??
       (tags.emergency === "defibrillator" ? "Defibrillator" : undefined) ??
       (tags.amenity === "toilets" ? "Toilet" : undefined) ??
       (tags.amenity === "recycling" ? "Recycling" : undefined) ??

@@ -270,6 +270,65 @@ describe("local name", () => {
   });
 });
 
+describe("a place without a name", () => {
+  const unnamed = {
+    ...detail({ road: "Gormannstraße", house_number: "14", country_code: "de" }),
+    name: "",
+    display_name: "14, Gormannstraße, Berlin",
+    category: "amenity",
+  };
+
+  it.each([
+    ["an ATM", { type: "atm", ref: "49001407", extratags: { operator: "CashZone" } }, "CashZone"],
+    ["an ATM of nobody known", { type: "atm", ref: "49001407" }, "Geldautomat"],
+    ["a post box", { type: "post_box", ref: "Burgstr. 29, 10178 Berlin" }, "Briefkasten"],
+    [
+      "a table tennis table",
+      { category: "leisure", type: "pitch", extratags: { sport: "table_tennis" } },
+      "Tischtennisplatte",
+    ],
+    ["a numbered car park", { type: "parking", ref: "P9" }, "P9"],
+    ["a numbered pier", { type: "ferry_terminal", ref: "F3" }, "F3"],
+    ["a numbered stop", { category: "highway", type: "bus_stop", ref: "12" }, "12"],
+    ["a building", { category: "building", type: "yes" }, "Gormannstraße 14"],
+  ])("goes by what people call it: %s", async (_what, { ref, ...tags }, name) => {
+    stubResponse([
+      {
+        ...unnamed,
+        ...tags,
+        ...(ref ? { name: ref, namedetails: { ref } } : { namedetails: null }),
+      },
+    ]);
+    const place = await lookupByOsmRef("node", "1", "osm:node/1", "de");
+    expect(place?.name).toBe(name);
+  });
+
+  it("knows a reference that the local lookup lists among the tags", async () => {
+    stubResponse([
+      {
+        ...unnamed,
+        type: "atm",
+        name: "49001407",
+        namedetails: {},
+        extratags: { amenity: "atm", ref: "49001407", operator: "CashZone" },
+      },
+    ]);
+    const place = await lookupByOsmRef("node", "1", "osm:node/1", "de");
+    expect(place?.name).toBe("CashZone");
+  });
+
+  it("does not name the point it is nearest to", async () => {
+    stubResponse({
+      ...unnamed,
+      type: "atm",
+      name: "49001407",
+      namedetails: { ref: "49001407" },
+    });
+    const place = await lookupByCoords(52.52, 13.41, "coordinate:13.41-52.52", "de");
+    expect(place?.name).toBe("Gormannstraße 14");
+  });
+});
+
 describe("category", () => {
   it("stays the same in every language and comes with a label to show", async () => {
     stubResponse([detail({ country_code: "de" })]);
