@@ -6745,13 +6745,7 @@
     "restartLinks": "Verknüpfungen neu beginnen",
     "runOperation": "Vorgang ausführen",
     "queueTitle": "{title} einreihen",
-    "refreshSourceData": "Quelldaten aktualisieren",
-    "refreshDescription": "Prüfe, welche Quellen die angewendete Konfiguration benötigt. Mit einer Region oder Ländercodes kannst du zusätzliche Downloads anfordern.",
     "refreshPreview": "Aktualisierung prüfen",
-    "refreshRegion": "Gib eine Region ein, um OSM-Daten herunterzuladen.",
-    "refreshCountries": "Länder",
-    "refreshCountryHint": "Gib kommagetrennte ISO-Ländercodes ein, um Fahrpläne zu aktualisieren.",
-    "refreshFailFast": "Beim ersten Fehler abbrechen",
     "refreshEmpty": "Für die angewendete Konfiguration und deine Auswahl sind keine Downloads erforderlich.",
     "refreshMissing": "Die Vorschau ist nicht kompatibel. Aktualisiere die API und lade die Seite neu.",
     "refreshOsm": "OSM-Daten für {region} herunterladen",
@@ -6771,8 +6765,6 @@
     "refreshRevision": "Angewendete Revision: {revision}",
     "hostBuild": "Erstelle aufbereitete Dienstdaten auf dem Host mit openmapx services build SERVICE_ID.",
     "sourceRefreshed": "Quelldaten aktualisiert.",
-    "confirmCleanup": "Datenbereinigung bestätigen",
-    "cleanupWarning": "Stoppe vor der Bereinigung die Dienste, die diese Daten verwenden. Die Bereinigung entfernt Dateien und kann einen vollständigen Neuaufbau erfordern. Bei „all“ bleiben Betriebsprotokolle, aufbewahrte Generationen und die Slots für Fahrplandaten erhalten.",
     "thisJobWill": "Dieser Auftrag wird:",
     "operationAcceptedInspectItsOutcome": "Vorgang angenommen. Prüfen Sie das Ergebnis unter „Aktivität“.",
     "inspectJob": "Auftrag prüfen",
@@ -6879,6 +6871,50 @@
     "buildEvidence": "Prüfsummen der Quellen und Laufzeit-Images",
     "useRegion": "{region} verwenden",
     "operationId": "Vorgangs-ID: {id}",
+    "operations": {
+      "download-osm": {
+        "title": "OSM-Download",
+        "description": "Lädt den OSM-Extrakt einer Region in das Datenverzeichnis.",
+        "regionPlaceholder": "z. B. europe/germany",
+        "regionHelp": "Leer lassen, um die eingestellte Standardregion zu verwenden.",
+        "preview": "OSM-Extrakt für {region, select, default {die eingestellte Standardregion} other {{region}}} herunterladen"
+      },
+      "convert-overpass": {
+        "title": "Umwandlung für Overpass",
+        "description": "Wandelt den OSM-Extrakt in das komprimierte XML um, das Overpass importiert.",
+        "regionPlaceholder": "z. B. europe/germany",
+        "regionHelp": "Leer lassen, um die eingestellte Standardregion zu verwenden.",
+        "preview": "OSM-Extrakt für {region, select, default {die eingestellte Standardregion} other {{region}}} für Overpass umwandeln"
+      },
+      "download-fonts": {
+        "title": "Download der Kartenglyphen",
+        "description": "Lädt die Schriftzeichen herunter, mit denen der Kachelserver die Karte beschriftet.",
+        "preview": "Kartenglyphen in das Datenverzeichnis herunterladen"
+      },
+      "update": {
+        "title": "Quelldaten aktualisieren",
+        "description": "Prüfe, welche Quellen die angewendete Konfiguration benötigt. Mit einer Region oder Ländercodes kannst du zusätzliche Downloads anfordern.",
+        "regionHelp": "Gib eine Region ein, um OSM-Daten herunterzuladen.",
+        "countriesLabel": "Länder",
+        "countriesHelp": "Gib kommagetrennte ISO-Ländercodes ein, um Fahrpläne zu aktualisieren.",
+        "failFastLabel": "Beim ersten Fehler abbrechen",
+        "regionPlaceholder": "z. B. europe/germany"
+      },
+      "link": {
+        "title": "Hardlink-Abgleich",
+        "description": "Setzt den Hardlink-Plan um, über den sich Dienste Daten teilen, und entfernt veraltete Verknüpfungen.",
+        "preview": "Hardlink-Plan umsetzen und veraltete Verknüpfungen entfernen"
+      },
+      "clean": {
+        "title": "Datenbereinigung",
+        "description": "Entfernt heruntergeladene und erzeugte Dateien einer Datenart.",
+        "targetLabel": "Datenart",
+        "targetHelp": "Zu entfernende Datenart oder „all“ für alle.",
+        "confirmTitle": "Datenbereinigung bestätigen",
+        "confirmMessage": "Stoppe vor der Bereinigung die Dienste, die diese Daten verwenden. Die Bereinigung entfernt Dateien und kann einen vollständigen Neuaufbau erfordern. Bei „all“ bleiben Betriebsprotokolle, aufbewahrte Generationen und die Slots für Fahrplandaten erhalten.",
+        "preview": "Lokale Dateien {target, select, all {aller Datenarten} tiles {für Kartenkacheln und Schriftzeichen} other {der Datenart {target}}} entfernen. Dienste, die diese Daten verwenden, müssen danach neu aufgebaut werden."
+      }
+    },
     "downloadImpact": "Ein Download kann den vorhandenen Extrakt dieser Region ersetzen. Vorher Region und freien Speicher prüfen.",
     "osmWorkflow": "Region vorbereiten",
     "glyphs": "Kartenbeschriftungen",

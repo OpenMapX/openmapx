@@ -5,7 +5,7 @@ import Button from "@mui/material/Button";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useQuery } from "@tanstack/react-query";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { useActivityClient } from "@/lib/admin/activityQueries";
 import { serviceAdminQueries } from "@/lib/admin/serviceAdmin";
@@ -16,6 +16,7 @@ import { searchIndexStatusQueryKey } from "../services/SearchIndexMaintenance";
 import { useAdminToast } from "../shared/AdminToast";
 import { AdminOperationCard } from "./AdminOperationCard";
 import { useOperationHashSelection } from "./useOperationHashSelection";
+import { useOperationText } from "./useOperationText";
 
 export function DataOperationLauncher({
   operationIds,
@@ -24,8 +25,8 @@ export function DataOperationLauncher({
   operationIds: readonly string[];
   region?: string;
 }) {
-  const locale = useLocale();
   const t = useTranslations("adminServices");
+  const operationText = useOperationText();
   const tCommon = useTranslations("common");
   const { client, apiUrl } = useActivityClient();
   const toast = useAdminToast();
@@ -36,37 +37,7 @@ export function DataOperationLauncher({
   const operations =
     catalog.data?.operations
       .filter((op) => operationIds.includes(op.id))
-      .map((op) => {
-        if (op.id === "update")
-          return {
-            ...op,
-            title: t("refreshSourceData"),
-            description: t("refreshDescription"),
-            fields: op.fields.map((field) => {
-              switch (field.name) {
-                case "region":
-                  return { ...field, helpText: t("refreshRegion") };
-                case "countries":
-                  return {
-                    ...field,
-                    label: t("refreshCountries"),
-                    helpText: t("refreshCountryHint"),
-                  };
-                case "failFast":
-                  return { ...field, label: t("refreshFailFast") };
-                default:
-                  return field;
-              }
-            }),
-          };
-        if (locale === "en") return op;
-        if (op.id === "clean" && op.confirmation)
-          return {
-            ...op,
-            confirmation: { title: t("confirmCleanup"), message: t("cleanupWarning") },
-          };
-        return op;
-      }) ?? [];
+      .map(operationText.operation) ?? [];
   const [selected, setSelected] = useState<string | null>(null);
   const [lastJob, setLastJob] = useState<{ id: string; operation: string } | null>(null);
   const osm = operationIds.includes("download-osm");
@@ -130,7 +101,7 @@ export function DataOperationLauncher({
             )}
             {label === "removeData" && (
               <Typography variant="body2" color="textSecondary">
-                {t("cleanupWarning")}
+                {t("operations.clean.confirmMessage")}
               </Typography>
             )}
             <Stack direction="row" useFlexGap sx={{ gap: 1, flexWrap: "wrap" }}>
