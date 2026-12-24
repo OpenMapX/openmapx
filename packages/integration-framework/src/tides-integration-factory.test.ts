@@ -8,6 +8,7 @@ import { setup as pegel } from "../../../integrations/knowledge-tides-pegelonlin
 import {
   createFencedMemoryCache,
   createMockIntegrationContext,
+  createRecordingReply,
   fakeHttpClient,
   httpStatus,
 } from "./testing";
@@ -41,27 +42,21 @@ function host() {
       getById: (sourceId: string) => ({ sourceId, name: terms, attributionText: terms }),
     } as typeof ctx.attributionIndex,
   });
-  const read = async (query: Record<string, string>) => {
-    let body: unknown;
-    const reply = {
-      header: () => {},
-      status: () => reply,
-      send: (value: unknown) => {
-        body = value;
-      },
-      type: () => {},
-    };
+  const request = async (query: Record<string, string>) => {
+    const { reply, result } = createRecordingReply();
     const route = ctx.registered.routes.find((r) => r.path === "/tides");
     if (!route) throw new Error("missing tides route");
     await route.handler(
       { params: {}, headers: {}, body: null, query, clientKey: "test-client" },
       reply,
     );
-    return body as TidesPayload;
+    return result;
   };
+  const read = async (query: Record<string, string>) => (await request(query)).body as TidesPayload;
   return {
     ctx,
     values,
+    request,
     read,
     terms: (value: string) => {
       terms = value;
@@ -133,7 +128,7 @@ const cases = [
         latitude: 54,
         longitude: 10,
         operating: true,
-        timeSeries: [{ code: "wlp" }, { code: "wlo" }],
+        timeSeries: [{ code: "wlp" }, { code: "wlp-hilo" }, { code: "wlo" }],
       },
     ],
     data: [
@@ -299,6 +294,96 @@ describe.each(cases)("$name acquisition", (adapter) => {
     const resolved = await resolver(adapter.id, {});
     expect(resolved?.contributors?.map((receipt) => receipt.name)).toEqual(["Acquired terms"]);
   });
+});
+
+const isCatalogUrl = (url: string) =>
+  url.includes("stationlist") || url.includes("/stations?") || url.includes("/stations.json");
+const answer = (value: unknown) =>
+  new Response(typeof value === "string" ? value : JSON.stringify(value), { status: 200 });
+const remembered = (values: Map<string, unknown>) =>
+  [...values.keys()].filter((key) => key.startsWith("nearest:") || key.startsWith("tides:"));
+
+describe.each(cases)("$name outage", (adapter) => {
+  it.each(["catalog", "data"])("reports a failed %s and recovers with it", async (failing) => {
+    const h = host();
+    let down = true;
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const catalog = isCatalogUrl(String(input));
+      if (down && catalog === (failing === "catalog")) return new Response("", { status: 503 });
+      return answer(catalog ? adapter.catalog : adapter.data);
+    });
+    adapter.setup(h.ctx);
+
+    expect((await h.request({ lat: "54", lng: "10" })).status).toBe(502);
+    expect((await h.request({ station: adapter.id })).status).toBe(502);
+    expect(remembered(h.values)).toEqual([]);
+
+    down = false;
+    expect((await h.request({ lat: "54", lng: "10" })).status).toBe(200);
+    expect(remembered(h.values)).toHaveLength(2);
+  });
+
+  it("does not keep a station list without stations", async () => {
+    const h = host();
+    let catalog: unknown = typeof adapter.catalog === "string" ? "<error>busy</error>" : [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request) =>
+      answer(isCatalogUrl(String(input)) ? catalog : adapter.data),
+    );
+    adapter.setup(h.ctx);
+    expect((await h.request({ lat: "54", lng: "10" })).status).toBe(502);
+    expect(h.values.size).toBe(0);
+
+    catalog = adapter.catalog;
+    expect((await h.request({ lat: "54", lng: "10" })).status).toBe(200);
+  });
+});
+
+describe.each([
+  { adapter: cases[0], curveMarker: "datatype=PRE" },
+  { adapter: cases[1], curveMarker: "time-series-code=wlp&" },
+])("$adapter.name with a failed curve", ({ adapter, curveMarker }) => {
+  it("serves the events but asks for the curve again", async () => {
+    assert.isDefined(adapter);
+    const h = host();
+    let down = true;
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const url = String(input);
+      if (down && url.includes(curveMarker)) return new Response("", { status: 503 });
+      return answer(isCatalogUrl(url) ? adapter.catalog : adapter.data);
+    });
+    adapter.setup(h.ctx);
+
+    const partial = await h.request({ lat: "54", lng: "10" });
+    expect((partial.body as TidesPayload).events.length).toBeGreaterThan(0);
+    expect((partial.body as TidesPayload).curve).toEqual([]);
+    expect(partial.headers["cache-control"]).toBe("no-store");
+    expect(remembered(h.values)).toEqual([]);
+
+    down = false;
+    const complete = await h.request({ lat: "54", lng: "10" });
+    expect((complete.body as TidesPayload).curve.length).toBeGreaterThan(0);
+    expect(complete.headers["cache-control"]).toMatch(/max-age/);
+    expect(remembered(h.values)).toHaveLength(2);
+  });
+});
+
+it("remembers that a station publishes nothing", async () => {
+  const h = host();
+  createTidesIntegration(h.ctx, {
+    scheme: "test-silent",
+    sourceId: "wrapper",
+    loadStations: async () => [{ lat: 54, lng: 10 }],
+    findStationById: (stations) => stations[0],
+    createPlace: () => null,
+    buildTidesResponse: async () => null,
+    maxStationDistanceKm: 10,
+    nearestCacheTtl: 60,
+    cacheControlMaxAge: 60,
+    unavailableMessage: "empty",
+  });
+  expect((await h.request({ lat: "54", lng: "10" })).status).toBe(204);
+  expect((await h.request({ lat: "10", lng: "10" })).status).toBe(204);
+  expect(remembered(h.values)).toHaveLength(2);
 });
 
 it("rebuilds IOC levels cached before sea-level sensor selection, in metres", async () => {

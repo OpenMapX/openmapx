@@ -61,10 +61,20 @@ function button(label: string, url: string): string {
 </table>`;
 }
 
+/** A code in groups of four digits; the forms accept it with or without the gaps. */
+function codeGroups(code: string): string[] {
+  return code.match(/.{1,4}/g) ?? [];
+}
+
 function otpBlock(code: string): string {
+  // Margins separate the groups, not spaces, so copying the block yields the
+  // bare code.
+  const groups = codeGroups(code)
+    .map((group) => `<span style="display:inline-block;margin:0 6px;">${group}</span>`)
+    .join("");
   return `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 24px;">
-<tr><td align="center" style="background-color:#f2f4f6;border-radius:8px;padding:20px;">
-  <span style="font-size:32px;font-weight:700;letter-spacing:8px;color:${TEXT_PRIMARY};font-family:'Menlo','Courier New',monospace;">${code}</span>
+<tr><td align="center" style="background-color:#f2f4f6;border-radius:8px;padding:20px 8px;">
+  <span style="font-size:26px;font-weight:700;letter-spacing:2px;color:${TEXT_PRIMARY};font-family:'Menlo','Courier New',monospace;">${groups}</span>
 </td></tr>
 </table>`;
 }
@@ -137,7 +147,7 @@ export function emailOtpEmail(
 
   return {
     subject: c.subject,
-    text: `${c.title}\n\nYour code is: ${otp}\n\nThis code expires in 5 minutes.\n\nIf you didn't request this, you can safely ignore this email.`,
+    text: `${c.title}\n\nYour code is: ${codeGroups(otp).join(" ")}\n\nThis code expires in 5 minutes.\n\nIf you didn't request this, you can safely ignore this email.`,
     html: layout(heading(c.title) + paragraph(c.description) + otpBlock(otp)),
   };
 }

@@ -244,6 +244,27 @@ const NAMEDETAILS_TAG_ALLOWLIST = new Set([
   "local_code",
 ]);
 
+/** Between the languages of one `name` tag: "Arts-Loi - Kunst-Wet", "Biel/Bienne". */
+const LANGUAGE_SEPARATOR = /\s+[-–]\s+|\s*\/\s*/;
+
+/** The other names OSM has for the place beside its `name` tag (see `Place.localAliases`). */
+function localAliases(names: Record<string, string | undefined>): string[] {
+  const name = names.name?.trim() ?? "";
+  const parts = name.split(LANGUAGE_SEPARATOR);
+  const translations = new Set(
+    Object.entries(names).flatMap(([key, value]) =>
+      key.startsWith("name:") && value ? [value.trim()] : [],
+    ),
+  );
+  const aliases = [
+    ...(parts.length > 1 && parts.every((part) => translations.has(part)) ? parts : []),
+    ...[names.short_name, names.official_name, names.alt_name].flatMap(
+      (value) => value?.split(";").map((alias) => alias.trim()) ?? [],
+    ),
+  ];
+  return [...new Set(aliases)].filter((alias) => alias && alias !== name);
+}
+
 function toPlace(
   r: NominatimDetailResult,
   id: string,
@@ -296,6 +317,8 @@ function toPlace(
     components.municipality ??
     components.county;
 
+  const aliases = localAliases(r.namedetails ?? {});
+
   const place = createPlace({
     primaryScheme: r.interpolated ? "coordinate" : "osm",
     contributors: snapshotContributors([OPENSTREETMAP_ATTRIBUTION]),
@@ -314,6 +337,7 @@ function toPlace(
     // Nominatim translates `name` for the requested language; OSM's own `name`
     // tag is the local one.
     ...(r.namedetails?.name?.trim() ? { localName: r.namedetails.name.trim() } : {}),
+    ...(aliases.length > 0 ? { localAliases: aliases } : {}),
   });
   const resolved = geors && r.gol ? { ...place, [georsDatabase]: r.gol } : place;
   return resolved;

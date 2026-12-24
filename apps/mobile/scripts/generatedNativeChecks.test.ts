@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { AndroidManifestLike } from "../plugins/nativeConfigTransforms";
-import { REQUIRED_ANDROID_PERMISSIONS } from "../plugins/nativeConfigTransforms";
+import {
+  buildDataExtractionRulesXml,
+  REQUIRED_ANDROID_PERMISSIONS,
+} from "../plugins/nativeConfigTransforms";
 import {
   intakeDocumentTypes,
   intakeReceiverDeclaration,
@@ -22,7 +25,7 @@ const EXPECTED: ExpectedNativeSurface = {
   hasAppleTeamId: true,
   iosDeploymentTarget: "16.4",
   androidMinSdk: 24,
-  androidCompileSdk: 36,
+  androidCompileSdk: 37,
   androidTargetSdk: 36,
 };
 
@@ -56,6 +59,7 @@ function androidManifest(): AndroidManifestLike {
             "android:name": ".MainApplication",
             "android:usesCleartextTraffic": "false",
             "android:allowBackup": "false",
+            "android:dataExtractionRules": "@xml/data_extraction_rules",
             "android:networkSecurityConfig": "@xml/network_security_config",
           },
           activity: [intakeReceiverDeclaration()],
@@ -104,7 +108,7 @@ function surface(): GeneratedNativeSurface {
         UIApplicationSupportsMultipleScenes: false,
         UISceneConfigurations: {
           UIWindowSceneSessionRoleApplication: [
-            { UISceneDelegateClassName: "EXExpoAppSceneDelegate" },
+            { UISceneDelegateClassName: "$(PRODUCT_MODULE_NAME).SceneDelegate" },
           ],
         },
       },
@@ -129,9 +133,10 @@ function surface(): GeneratedNativeSurface {
     podfileProperties: { "ios.deploymentTarget": "16.4" },
     androidManifest: androidManifest(),
     networkSecurityConfig: '<base-config cleartextTrafficPermitted="false">',
+    dataExtractionRules: buildDataExtractionRulesXml(),
     gradleProperties: [
       "android.minSdkVersion=24",
-      "android.compileSdkVersion=36",
+      "android.compileSdkVersion=37",
       "android.targetSdkVersion=36",
     ].join("\n"),
     locationServiceForegroundType: "location",
@@ -323,6 +328,23 @@ describe("Android policy", () => {
         if (application) application.$["android:allowBackup"] = "true";
       }),
     ).toContainEqual(expect.stringContaining("allowBackup"));
+  });
+
+  it("rejects an app that lets a device transfer copy its storage", () => {
+    expect(
+      failuresAfter((value) => {
+        const application = value.androidManifest.manifest.application?.[0];
+        if (application) delete application.$["android:dataExtractionRules"];
+      }),
+    ).toContainEqual(expect.stringContaining("data extraction rules"));
+    expect(
+      failuresAfter((value) => {
+        value.dataExtractionRules = value.dataExtractionRules.replace(
+          /<device-transfer>[\s\S]*<\/device-transfer>/,
+          "",
+        );
+      }),
+    ).toContainEqual(expect.stringContaining("device transfer"));
   });
 
   it("rejects a debuggable generated manifest", () => {

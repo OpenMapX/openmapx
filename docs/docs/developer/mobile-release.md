@@ -44,7 +44,7 @@ Keep the store metadata prohibition on Android Auto claims until the shipping ca
 
 `apps/mobile/package.json` declares `AGPL-3.0-or-later`. The repository's licensing decision keeps it under that licence while it links the AGPL `@openmapx/i18n` package for shell strings and cue formatting. Shared `@openmapx/core` and `@openmapx/mobility-core` code is Apache-2.0, but that does not remove the i18n constraint.
 
-`expo-speech-recognition` 57.1.1 is a community dependency by jamsch under MIT. Prebuild creates `openmapx-notices.json` with the shell declaration, installed versions and licence texts for declared mobile runtime dependencies, bundled map and font packages and Material Icons. The archive must contain the same file. Before distribution, review additional transitive dependencies, native libraries and artwork in the shipping app and confirm that all applicable notices and source obligations are covered. The automated comparison covers only the listed inputs.
+`expo-speech-recognition` 58.2.0 is a community dependency by jamsch under MIT. Prebuild creates `openmapx-notices.json` with the shell declaration, installed versions and licence texts for declared mobile runtime dependencies, bundled map and font packages and Material Icons. The archive must contain the same file. Before distribution, review additional transitive dependencies, native libraries and artwork in the shipping app and confirm that all applicable notices and source obligations are covered. The automated comparison covers only the listed inputs.
 
 ### Changing the shell licence
 
@@ -88,7 +88,7 @@ Preparation checks signed-build inputs, rendered associations, mobile and native
 | ------------------ | ------------------------------------------------------------------------------------------------------- |
 | Node and pnpm      | `.nvmrc`, root `packageManager`, `release/toolchains.json`                                              |
 | iOS tooling        | Xcode 26.4 or newer; deployment target 16.4 in committed config                                         |
-| Android tooling    | JDK 17 or 21 on `JAVA_HOME` and `PATH`, SDK 36 on `ANDROID_HOME`, Build Tools 36.0.0, bundletool 1.18.3 |
+| Android tooling    | JDK 17 or 21 on `JAVA_HOME` and `PATH`, SDK 37 on `ANDROID_HOME`, Build Tools 37.0.0, bundletool 1.18.3 |
 | Archive inspection | Python 3.9 or newer, plus platform signing and manifest tools                                           |
 | Apple signing      | Correct team, local Keychain identity and provisioning profiles                                         |
 | Android signing    | External properties file, default `~/.openmapx/android-release.properties`                              |

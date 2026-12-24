@@ -58,5 +58,6 @@ export async function loadIocStations(
       ...(typeof entry.country === "string" && entry.country ? { country: entry.country } : {}),
     });
   }
+  if (byCode.size === 0) throw new Error("IOC station list is empty");
   return [...byCode.values()];
 }

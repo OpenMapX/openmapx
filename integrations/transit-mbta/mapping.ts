@@ -1,3 +1,4 @@
+import { hexColorDigits } from "@openmapx/mobility-core/hex-color";
 import type {
   Departure,
   Facility,
@@ -99,13 +100,17 @@ export function mapDepartures(
     const route = routeId ? routes.get(routeId)?.attributes : undefined;
     const mode = route?.type === undefined ? undefined : MODES[route.type];
     if (!routeId || !tripId || !mode) continue;
-    const predicted = prediction.attributes?.departure_time ?? prediction.attributes?.arrival_time;
-    const expected = validTime(predicted) ? predicted : undefined;
     const schedule = rel?.schedule?.data?.id
       ? schedules.get(rel.schedule.data.id)?.attributes
       : undefined;
-    const planned = schedule?.departure_time ?? schedule?.arrival_time;
+    const planned = schedule?.departure_time;
     const scheduled = validTime(planned) ? planned : undefined;
+    // Without a departure time the trip ends here. A predicted arrival stands
+    // in for the departure only where the schedule has the trip go on.
+    const predicted =
+      prediction.attributes?.departure_time ??
+      (scheduled ? prediction.attributes?.arrival_time : undefined);
+    const expected = validTime(predicted) ? predicted : undefined;
     const when = expected ?? scheduled;
     if (!when || Date.parse(when) < now || Date.parse(when) > now + minutes * 60000) continue;
     const delay =
@@ -114,7 +119,6 @@ export function mapDepartures(
         : undefined;
     const trip = trips.get(tripId)?.attributes;
     const stop = rel?.stop?.data?.id ? stops.get(rel.stop.data.id)?.attributes : undefined;
-    const color = route?.color?.replace(/^#/, "");
     result.push({
       tripId: prefixed(tripId),
       route: {
@@ -122,7 +126,7 @@ export function mapDepartures(
         shortName: route?.short_name || routeId,
         longName: route?.long_name ?? "",
         mode,
-        color: color && /^[0-9a-f]{6}$/i.test(color) ? color : undefined,
+        color: hexColorDigits(route?.color),
       },
       headsign: prediction.attributes?.trip_headsign || trip?.headsign || "",
       scheduledAt: scheduled ?? when,

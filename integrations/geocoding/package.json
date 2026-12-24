@@ -22,7 +22,7 @@
     "@openmapx/mobility-core": "workspace:^",
     "@openmapx/place-ids": "workspace:^",
     "@openmapx/provider-kit": "workspace:^",
-    "@openstreetmap/id-tagging-schema": "^7.3.0",
-    "lru-cache": "11.5.3"
+    "@openstreetmap/id-tagging-schema": "^7.4.0",
+    "lru-cache": "11.6.0"
   }
 }

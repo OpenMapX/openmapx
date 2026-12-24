@@ -6,8 +6,8 @@ user API-key connection, tracking clients, and the day viewer. This file records
 maintenance and release checks for the managed bundle; it is not evidence that
 a particular deployment passed them.
 
-The current manifests select Dawarich 1.19.0 for app and worker, dedicated
-PostgreSQL 18/PostGIS 3.6, and dedicated Redis 8.10. Their combined memory ceilings
+The current manifests select Dawarich 1.25.0 for app and worker, dedicated
+PostgreSQL 18/PostGIS 3.7, and dedicated Redis 8.12. Their combined memory ceilings
 are 8.5 GiB before OpenMapX and host overhead. App, worker, and data images are
 digest pinned. Database and Redis have no host-published ports.
 
@@ -15,9 +15,10 @@ digest pinned. Database and Redis have no host-published ports.
 
 Provide working public HTTPS origins for OpenMapX and `timeline.<DOMAIN>`, correct proxy routing, enough import and storage capacity, and a protected off-host recovery plan. Review Dawarich's default `STORE_GEODATA=true` and its reverse-geocoder disclosures before onboarding.
 
-The dedicated PostGIS database (PostgreSQL 18 / PostGIS 3.6) mounts its named
+The dedicated PostGIS database (PostgreSQL 18 / PostGIS 3.7) mounts its named
 volume at `/var/lib/postgresql`, which holds the image's `PGDATA`
-(`/var/lib/postgresql/18/docker`), as the platform database does. Prove restore
+(`/var/lib/postgresql/18/docker`). It stays on PostgreSQL 18, one major behind the
+platform database, until Dawarich supports PostgreSQL 19. Prove restore
 behavior on a disposable instance before relying on it for retained data.
 
 ## Configure and verify the bundle
@@ -122,15 +123,15 @@ location data for release drills.
 
 Read exact image references from the four `services/dawarich-*/service.json`
 files. The app and worker must share a reviewed digest. PostGIS provenance is recorded in
-`services/postgis/image-provenance.json`; do not treat its old inspection date as
+`services/dawarich-postgis/image-provenance.json`; do not treat its old inspection date as
 fresh runtime evidence.
 
 Before changing image pins, inspect the candidate indexes:
 
 ```bash
-docker buildx imagetools inspect freikin/dawarich:1.19.0
-docker buildx imagetools inspect ghcr.io/baosystems/postgis:18-3.6
-docker buildx imagetools inspect redis:8.10-alpine
+docker buildx imagetools inspect freikin/dawarich:1.25.0
+docker buildx imagetools inspect ghcr.io/baosystems/postgis:18-3.7
+docker buildx imagetools inspect redis:8.12-alpine
 ```
 
 These inspect mutable tags, while the managed manifests run pinned digests.
@@ -179,7 +180,27 @@ Do not change the bundle to `latest`. Read the target release notes and
 5. Apply in a maintenance window and verify logs, health, sign-in, and a day read.
 
 The current compatibility baseline is
-[Dawarich 1.19.0](https://github.com/Freika/dawarich/releases/tag/1.19.0).
+[Dawarich 1.25.0](https://github.com/Freika/dawarich/releases/tag/1.25.0).
+
+### From 1.19.0 to 1.25.0
+
+Create a backup that includes `dawarich-app` and `dawarich-postgis` first, and let running imports finish. The first start runs database migrations that cannot be rolled back. If a long transaction keeps the points table locked, the app stops with an error instead of starting. Stop the worker and start the app again. The migrations are safe to repeat.
+
+Background jobs then run in the worker. One permanently deletes points saved without a location. Two others check imports without speed data and link points to their country, which is slow on a large history. To defer those two, set `SERVICE_DAWARICH_APP_SKIP_POINT_DIMENSION_BACKFILL=1` in `infra/docker/.env` before updating. Start them later from the Rails console with `DataMigrations::BackfillMissingVelocitiesJob.perform_later` and `DataMigrations::LinkCountryNamesJob.perform_later`.
+
+Redis 8.12 rewrites its data in a format Redis 8.10 cannot read. If you return to the previous bundle, restore the database and app volumes from the backup and delete the `openmapx-dawarich-redis-data` volume, which holds only queued jobs and cache.
+
+### Restore a database backup from PostGIS 3.6
+
+PostGIS 3.7 no longer includes the TIGER geocoder, which the PostGIS 3.6 image installed into new databases. Dawarich does not use it. The app removes it from the live database at its next start, so new backups restore normally. A database backup taken before that still names the extension, and restoring it into PostGIS 3.7 fails with `extension "postgis_tiger_geocoder" is not available`. The live database stays in place when that happens. Create a new backup after the update and keep an older one only while you may return to the previous bundle.
+
+To load an older dump into PostGIS 3.7 anyway, leave the geocoder's entries out. Copy the decrypted dump into the database container and restore it into an empty database:
+
+```bash
+pg_restore --list dawarich.dump | grep -vi tiger > contents.txt
+pg_restore -U postgres -d <empty-database> --single-transaction --exit-on-error \
+  --use-list contents.txt dawarich.dump
+```
 
 ### From 1.15.3 to 1.19.0
 
@@ -188,12 +209,12 @@ first start runs migrations that cannot be rolled back and then long background
 jobs: Areas become Places, tracks from the last 12 months are repaired, flight
 months and digests are recalculated, and visits are detected again across each
 user's whole history. Keep the worker running until those jobs finish. On a small
-server, `SKIP_VISITS_FLEET_REDETECT=1` defers the full-history visit detection,
-which a user can start later from Visits → Re-run detection on full history.
+server, `SERVICE_DAWARICH_APP_SKIP_VISITS_FLEET_REDETECT=1` in `infra/docker/.env`
+defers the full-history visit detection, which a user can start later from Visits → Re-run detection on full history.
 
 The bundle keeps its separate Sidekiq worker. Dawarich 1.17 can run jobs inside
 the web process, but only when `SIDEKIQ_EMBEDDED=true`, which the managed app
-does not set, so jobs never run twice. Redis 8.10 reads the data Redis 7.4 saved,
+does not set, so jobs never run twice. Redis 8 reads the data Redis 7.4 saved,
 so queued jobs survive the update.
 
 For [privacy requests](../docs/administration/data-subject-requests.md#operator-held-sources), verify the account and use Dawarich’s own export. Check [retained backups](../docs/administration/backup-and-restore.md#manual-backup-export-for-a-privacy-request) separately in an isolated environment.

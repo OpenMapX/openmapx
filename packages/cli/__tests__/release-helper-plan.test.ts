@@ -70,7 +70,7 @@ vi.mock("execa", async (original) => ({
     if (name !== "docker") throw Error("Unexpected external process");
     docker.calls().push({ args, env: { ...options?.env } });
     const hashAt = args.indexOf("--hash");
-    if (args.join(" ") === "compose version --short") return { stdout: "v5.7.2" };
+    if (args.join(" ") === "compose version --short") return { stdout: "v5.8.1" };
     if (args[0] === "compose" && hashAt > 0) {
       const file = args[args.indexOf("-f") + 1] ?? "";
       const ids = (args[hashAt + 1] ?? "").split(",");
@@ -158,7 +158,7 @@ async function installed(): Promise<void> {
       serviceId,
       image: recordedIds[serviceId] ?? imageIdOf(serviceId),
       hash: serviceHash(file, serviceId),
-      version: "5.7.2",
+      version: "5.8.1",
       file,
       workingDir,
     }),
@@ -227,7 +227,7 @@ it("keeps a host plan in memory without writing the agent's shared preview", asy
 
 it("writes the images and the services the update will recreate, and commits nothing", async () => {
   const before = coreServices.currentConfigurationGeneration(infraDir);
-  const postgisImage = `ghcr.io/baosystems/postgis:18-3.6@sha256:${"6".repeat(64)}`;
+  const postgisImage = `ghcr.io/baosystems/postgis:19-3.7@sha256:${"6".repeat(64)}`;
   editService(rootDir, "postgis", (manifest) => {
     manifest.container.digest = `sha256:${"6".repeat(64)}`;
   });
@@ -263,18 +263,18 @@ function currentPostgis(): string {
 }
 
 /**
- * A candidate whose postgis image sets major 19, over a volume holding the
+ * A candidate whose postgis image sets major 20, over a volume holding the
  * listed clusters. The candidate is not local unless `pulled`: a plan runs
  * before its images are pulled.
  */
 function nextPostgisMajor(listing: string, { pulled = false } = {}): string {
-  const candidatePostgis = `ghcr.io/baosystems/postgis:19-3.6@sha256:${"6".repeat(64)}`;
+  const candidatePostgis = `ghcr.io/baosystems/postgis:20-3.7@sha256:${"6".repeat(64)}`;
   editService(rootDir, "postgis", (manifest) => {
-    manifest.container.tag = "19-3.6";
+    manifest.container.tag = "20-3.7";
     manifest.container.digest = `sha256:${"6".repeat(64)}`;
   });
   docker.engines = {
-    majors: { [currentPostgis()]: 18, ...(pulled ? { [candidatePostgis]: 19 } : {}) },
+    majors: { [currentPostgis()]: 19, ...(pulled ? { [candidatePostgis]: 20 } : {}) },
     volumes: ["openmapx_openmapx-pgdata"],
     listing,
   };
@@ -284,7 +284,7 @@ function nextPostgisMajor(listing: string, { pulled = false } = {}): string {
 it("renders a held service with the current pin", async () => {
   const currentPostgisImage = currentPostgis();
   editService(rootDir, "postgis", (manifest) => {
-    manifest.container.tag = "19-3.6";
+    manifest.container.tag = "20-3.7";
   });
   const render = await renderCandidate({
     rootDir,
@@ -298,7 +298,7 @@ it("renders a held service with the current pin", async () => {
 });
 
 it("leaves a new PostgreSQL major that is not pulled yet undecided, so the plan pulls it for apply to decide", async () => {
-  const candidatePostgis = nextPostgisMajor("18\n");
+  const candidatePostgis = nextPostgisMajor("19\n");
   const plan = await runPlanMode({ rootDir, attempt: planAttempt(candidateOf(nextRelease())) });
   expect(plan.images).toContain(candidatePostgis);
   expect(plan.recreate).toContain("postgis");
@@ -310,7 +310,7 @@ it("leaves a new PostgreSQL major that is not pulled yet undecided, so the plan 
 it("plans a service the PostgreSQL major guard holds at the image the current generation pins once the candidate is local", async () => {
   const currentPostgisImage = currentPostgis();
   // Pulled by an earlier plan of the same update, whose apply did not finish.
-  const candidatePostgis = nextPostgisMajor("18\n", { pulled: true });
+  const candidatePostgis = nextPostgisMajor("19\n", { pulled: true });
   const plan = await runPlanMode({ rootDir, attempt: planAttempt(candidateOf(nextRelease())) });
   expect(plan.images).toContain(currentPostgisImage);
   expect(plan.images).not.toContain(candidatePostgis);
@@ -323,7 +323,7 @@ it("plans a service the PostgreSQL major guard holds at the image the current ge
 });
 
 it("plans the new major once the volume holds a cluster of it", async () => {
-  const candidatePostgis = nextPostgisMajor("18\n19\n", { pulled: true });
+  const candidatePostgis = nextPostgisMajor("19\n20\n", { pulled: true });
   const plan = await runPlanMode({ rootDir, attempt: planAttempt(candidateOf(nextRelease())) });
   expect(plan.images).toContain(candidatePostgis);
   expect(plan.recreate).toContain("postgis");

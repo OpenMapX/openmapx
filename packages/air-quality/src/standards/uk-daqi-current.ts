@@ -8,6 +8,7 @@ import type {
   StandardCalculationResult,
   StandardSourceManifest,
 } from "./adapter";
+import { withoutFloatError } from "./breakpoint";
 import {
   arithmeticMean,
   computedIndex,
@@ -127,7 +128,7 @@ export function calculateDaqiLevel(
   unroundedValueUgM3: number,
 ): number | null {
   if (!Number.isFinite(unroundedValueUgM3) || unroundedValueUgM3 < 0) return null;
-  const rounded = Math.round(unroundedValueUgM3);
+  const rounded = Math.round(withoutFloatError(unroundedValueUgM3));
   const index = bounds[pollutant].findIndex((upper) => upper === null || rounded <= upper);
   return index < 0 ? null : index + 1;
 }

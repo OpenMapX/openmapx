@@ -59,6 +59,7 @@ export interface OjpStopEventRequestParams extends OjpRequestOptions {
 }
 
 export interface OjpTripRequestParams extends OjpRequestOptions {
+  /** Latest arrival at the destination. Takes precedence over `departureTime`. */
   arrivalTime?: string;
   departureTime?: string;
   destination: OjpPlaceRef;
@@ -271,7 +272,6 @@ export function buildOjpStopEventRequestXml(params: OjpStopEventRequestParams): 
 }
 
 export function buildOjpTripRequestXml(params: OjpTripRequestParams): string {
-  const depArrTime = params.arrivalTime ?? params.departureTime ?? isoNow();
   const extension: XmlObject = {};
   if (params.itModesToCover?.some((mode) => mode.endsWith("_rental") || mode === "car_sharing")) {
     extension.ItModesToCover = params.itModesToCover.filter(
@@ -294,10 +294,12 @@ export function buildOjpTripRequestXml(params: OjpTripRequestParams): string {
     {
       Origin: {
         PlaceRef: buildPlaceRefNode(params.origin),
-        DepArrTime: depArrTime,
+        // The time at the origin is a departure, the one at the destination an arrival.
+        ...(params.arrivalTime ? {} : { DepArrTime: params.departureTime ?? isoNow() }),
       },
       Destination: {
         PlaceRef: buildPlaceRefNode(params.destination),
+        ...(params.arrivalTime ? { DepArrTime: params.arrivalTime } : {}),
       },
       Params: {
         ...(params.numberOfResults ? { NumberOfResults: String(params.numberOfResults) } : {}),
@@ -329,7 +331,6 @@ export function buildOjpTripRequestXml(params: OjpTripRequestParams): string {
           : {}),
         ...(Object.keys(extension).length ? { Extension: extension } : {}),
         ...(params.useRealtimeData ? { UseRealtimeData: params.useRealtimeData } : {}),
-        ...(params.arrivalTime ? { ArriveBy: true } : {}),
       },
     },
     params,

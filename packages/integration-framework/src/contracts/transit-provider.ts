@@ -60,6 +60,11 @@ export interface TransitCapabilities {
   };
   departures: boolean;
   arrivals: boolean;
+  /**
+   * A stop's departures and arrivals include those of the source's other stops
+   * of the same name within 300 m, so one of them answers for the station.
+   */
+  stationBoards?: boolean;
   routes: {
     lookup: boolean;
     forStop: boolean;
@@ -108,18 +113,9 @@ export interface TransitPlanningCapabilities {
 }
 
 export type TransitRentalFormFactor =
-  | "BICYCLE"
-  | "CARGO_BICYCLE"
-  | "SCOOTER_STANDING"
-  | "SCOOTER_SEATED"
-  | "CAR"
-  | "MOPED";
+  "BICYCLE" | "CARGO_BICYCLE" | "SCOOTER_STANDING" | "SCOOTER_SEATED" | "CAR" | "MOPED";
 export type TransitRentalPropulsion =
-  | "HUMAN"
-  | "ELECTRIC_ASSIST"
-  | "ELECTRIC"
-  | "COMBUSTION"
-  | "HYBRID";
+  "HUMAN" | "ELECTRIC_ASSIST" | "ELECTRIC" | "COMBUSTION" | "HYBRID";
 export interface TransitRentalFilter {
   formFactors?: TransitRentalFormFactor[];
   propulsionTypes?: TransitRentalPropulsion[];

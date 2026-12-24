@@ -197,7 +197,14 @@ const mockGetCachedHealthStatus = vi.fn().mockReturnValue(null);
 const mockExecuteIntegrationHealthCheck = vi.fn().mockResolvedValue([]);
 const mockExecuteAllIntegrationHealthChecks = vi.fn().mockResolvedValue([]);
 
-vi.mock("../../services/integration-health.js", () => ({
+const mockIsIntegrationProbed = vi.fn(
+  (integration: { manifest: { healthCheck?: unknown } }) => !!integration.manifest.healthCheck,
+);
+vi.mock("../../services/integration-health.js", async (importOriginal) => ({
+  UNPROBED_MESSAGE: (await importOriginal<typeof import("../../services/integration-health.js")>())
+    .UNPROBED_MESSAGE,
+  isIntegrationProbed: (integration: { manifest: { healthCheck?: unknown } }) =>
+    mockIsIntegrationProbed(integration),
   getCachedHealthStatus: (...args: unknown[]) => mockGetCachedHealthStatus(...args),
   executeIntegrationHealthCheck: (...args: unknown[]) => mockExecuteIntegrationHealthCheck(...args),
   executeAllIntegrationHealthChecks: (...args: unknown[]) =>
@@ -892,6 +899,47 @@ describe("actual integration producers through generated SDK", () => {
       expect((await sdk.getAdminIntegration(hosted.id, { client })).data).toMatchObject(expected);
     } finally {
       mockGetCachedHealthStatus.mockReturnValue(null);
+      await app.close();
+    }
+  });
+
+  it("shows an integration the host does not probe by its configuration alone", async () => {
+    const sdk = await import("@openmapx/core/api-admin-sdk");
+    const { app, client } = await wire();
+    const hosted = {
+      ...MOCK_INTEGRATION,
+      manifest: { ...MOCK_INTEGRATION.manifest, healthCheck: { type: "custom" } },
+    };
+    mockGetIntegration.mockReturnValue(hosted);
+    mockGetAllIntegrations.mockReturnValue([hosted]);
+    mockExecuteIntegrationHealthCheck.mockResolvedValue([]);
+    mockIsIntegrationProbed.mockReturnValue(false);
+    try {
+      const expected = { hasHealthCheck: false, health: null, status: "healthy" };
+      expect((await sdk.listAdminIntegrations({ client })).data).toMatchObject([expected]);
+      expect((await sdk.getAdminIntegration(hosted.id, { client })).data).toMatchObject(expected);
+      expect((await sdk.getAdminIntegrationHealth(hosted.id, { client })).data).toMatchObject([
+        { error: expect.stringContaining("not probed") },
+      ]);
+      const tested = await sdk.testAdminIntegrationCredentials(
+        hosted.id,
+        { key: "apiKey" },
+        { client },
+      );
+      expect(tested).toMatchObject({
+        status: 400,
+        data: { error: expect.stringContaining("not probed") },
+      });
+      // Its first sweep has not run yet.
+      mockIsIntegrationProbed.mockReturnValue(true);
+      expect((await sdk.getAdminIntegration(hosted.id, { client })).data).toMatchObject({
+        hasHealthCheck: true,
+        status: "unconfigured",
+      });
+    } finally {
+      mockIsIntegrationProbed.mockImplementation(
+        (integration) => !!integration.manifest.healthCheck,
+      );
       await app.close();
     }
   });

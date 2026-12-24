@@ -9,6 +9,9 @@
     "@openmapx/integration-framework": "workspace:^",
     "@openmapx/mobility-core": "workspace:^",
     "@openmapx/mobility-formats": "workspace:^",
-    "fflate": "^0.8.3"
+    "fflate": "^0.8.4"
+  },
+  "devDependencies": {
+    "pbf": "^5.2.1"
   }
 }

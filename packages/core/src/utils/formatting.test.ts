@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatArea,
+  formatDecimal,
   formatDuration,
   formatMeasurementDistance,
   formatOverviewDistance,
@@ -8,25 +10,25 @@ import {
 
 describe("formatMeasurementDistance (metric km)", () => {
   it("shows one decimal for a single-digit kilometre value", () => {
-    expect(formatMeasurementDistance(1160)).toBe("1.2 km");
-    expect(formatMeasurementDistance(5300)).toBe("5.3 km");
-    expect(formatMeasurementDistance(1000)).toBe("1.0 km");
+    expect(formatMeasurementDistance(1160, "metric", "en")).toBe("1.2 km");
+    expect(formatMeasurementDistance(5300, "metric", "en")).toBe("5.3 km");
+    expect(formatMeasurementDistance(1000, "metric", "en")).toBe("1.0 km");
   });
 
   it("drops decimals once the value reaches double digits", () => {
-    expect(formatMeasurementDistance(10_000)).toBe("10 km");
-    expect(formatMeasurementDistance(10_040)).toBe("10 km");
-    expect(formatMeasurementDistance(23_500)).toBe("24 km");
-    expect(formatMeasurementDistance(100_000)).toBe("100 km");
+    expect(formatMeasurementDistance(10_000, "metric", "en")).toBe("10 km");
+    expect(formatMeasurementDistance(10_040, "metric", "en")).toBe("10 km");
+    expect(formatMeasurementDistance(23_500, "metric", "en")).toBe("24 km");
+    expect(formatMeasurementDistance(100_000, "metric", "en")).toBe("100 km");
   });
 
   it("drops decimals at the boundary where one-decimal rounding reaches 10", () => {
-    expect(formatMeasurementDistance(9960)).toBe("10 km");
-    expect(formatMeasurementDistance(9940)).toBe("9.9 km");
+    expect(formatMeasurementDistance(9960, "metric", "en")).toBe("10 km");
+    expect(formatMeasurementDistance(9940, "metric", "en")).toBe("9.9 km");
   });
 
   it("still shows metres below a kilometre", () => {
-    expect(formatMeasurementDistance(850)).toBe("850 m");
+    expect(formatMeasurementDistance(850, "metric", "en")).toBe("850 m");
   });
 });
 
@@ -58,8 +60,7 @@ describe("formatOverviewDistance", () => {
     [12_000, "12 km"],
     [400_000, "400 km"],
   ])("rounds %d m as %s in metric", (metres, text) => {
-    expect(formatOverviewDistance(metres, "metric")).toBe(text);
-    expect(formatOverviewDistance(metres)).toBe(text);
+    expect(formatOverviewDistance(metres, "metric", "en")).toBe(text);
   });
 
   it.each([
@@ -74,16 +75,34 @@ describe("formatOverviewDistance", () => {
     [400_000, "249 mi"],
     [1_000_000, "621 mi"],
   ])("rounds %d m as %s in imperial, whole from 10 up like metric", (metres, text) => {
-    expect(formatOverviewDistance(metres, "imperial")).toBe(text);
+    expect(formatOverviewDistance(metres, "imperial", "en")).toBe(text);
   });
 
   it("leaves guidance precision to the step formatter", () => {
-    expect(formatMeasurementDistance(400_000, "imperial")).toBe("248.55 mi");
+    expect(formatMeasurementDistance(400_000, "imperial", "en")).toBe("248.55 mi");
   });
 
   it("treats a negative or non-finite distance as zero", () => {
-    expect(formatOverviewDistance(-5, "imperial")).toBe("0 ft");
-    expect(formatOverviewDistance(Number.NaN, "imperial")).toBe("0 ft");
+    expect(formatOverviewDistance(-5, "imperial", "en")).toBe("0 ft");
+    expect(formatOverviewDistance(Number.NaN, "imperial", "en")).toBe("0 ft");
+  });
+});
+
+describe("numbers in the viewer's language", () => {
+  it("writes the decimal separator of the language", () => {
+    expect(formatMeasurementDistance(5300, "metric", "de")).toBe("5,3 km");
+    expect(formatMeasurementDistance(2000, "imperial", "de")).toBe("1,24 mi");
+    expect(formatOverviewDistance(8500, "imperial", "de")).toBe("5,3 mi");
+    expect(formatArea(15_000, "metric", "en")).toBe("1.50 ha");
+    expect(formatArea(15_000, "metric", "de")).toBe("1,50 ha");
+    expect(formatArea(3_000_000, "metric", "de")).toBe("3,00 km²");
+    expect(formatArea(3_000_000, "imperial", "de")).toBe("1,16 mi²");
+  });
+
+  it("keeps the count of decimals and groups no digits", () => {
+    expect(formatDecimal(4, 1, "de")).toBe("4,0");
+    expect(formatDecimal(1234.56, 1, "en")).toBe("1234.6");
+    expect(formatMeasurementDistance(1_234_000, "metric", "de")).toBe("1234 km");
   });
 });
 

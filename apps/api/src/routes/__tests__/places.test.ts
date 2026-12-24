@@ -138,7 +138,7 @@ vi.mock("../../utils/cache.js", () => ({
   cacheGet: mockCacheGet,
   hashKey: mockHashKey,
   withCache: mockWithCache,
-  TTL: { places: { detail: 86400, incompleteDetail: 300 }, photos: 3600 },
+  TTL: { incomplete: 300, places: { detail: 86400 }, photos: 3600 },
 }));
 
 const mockAmbientPlace = vi.fn().mockResolvedValue(null);

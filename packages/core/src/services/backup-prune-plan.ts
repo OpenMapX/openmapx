@@ -24,10 +24,7 @@ export interface BackupPruneCandidate {
 }
 
 export type BackupPruneSkipReason =
-  | "unsafe_name"
-  | "not_directory"
-  | "unsafe_member"
-  | "unreadable";
+  "unsafe_name" | "not_directory" | "unsafe_member" | "unreadable";
 
 /** An entry the inventory cannot trust: reported, never a candidate. */
 export interface BackupPruneSkipped {

@@ -71,12 +71,12 @@ The production web build uses local fixtures for API, tile and glyph requests. T
 
 ### Run Linux tests on a Mac
 
-Filesystem-heavy tests can time out under high parallelism on macOS. To reproduce a failure on Linux, run a committed snapshot in a disposable container. This excludes uncommitted edits, local secrets and native Mac dependencies. The example uses an official Node image and installs Ruby and Python for archive tests.
+Filesystem-heavy tests can time out under high parallelism on macOS. To reproduce a failure on Linux, run a committed snapshot in a disposable container. This excludes uncommitted edits, local secrets and native Mac dependencies. The example uses an official Node image and installs Corepack for the pinned pnpm and Python for archive tests.
 
 ```bash
 git archive HEAD | docker run --rm -i "node:$(cat .nvmrc)-bookworm" bash -ec '
   apt-get update && apt-get install -y --no-install-recommends python3
-  corepack enable
+  npm install --global corepack@0.37.0 && corepack enable
   mkdir /home/node/repo
   tar -xf - -C /home/node/repo
   chown -R node:node /home/node/repo
@@ -116,7 +116,7 @@ pnpm test:coverage                   # V8 coverage report (written to coverage/)
 
 The normal suite skips database tests. `test:database` enables them explicitly, including restore replay for `export-restore` and the all-groups command. Each CI group owns a separate runner and PostGIS service with the full production Drizzle migrations. Suites stay serial within a group because some fixtures mutate shared state. The launcher stops at the first failing test so native recovery failures report promptly; successful groups run every selected test. Missing databases, schemas or Docker fail the run.
 
-For a local run, use an owned disposable PostgreSQL 18 / PostGIS 3.6 database, export its `DATABASE_URL`, and apply production migrations first. API/privacy, export/restore and all-groups runs require that variable explicitly:
+For a local run, use an owned disposable PostgreSQL 19 / PostGIS 3.7 database, export its `DATABASE_URL`, and apply production migrations first. API/privacy, export/restore and all-groups runs require that variable explicitly:
 
 ```bash
 pnpm --filter @openmapx/api exec drizzle-kit migrate

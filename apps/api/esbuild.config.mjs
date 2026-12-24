@@ -63,7 +63,7 @@ await build({
   entryPoints: ["src/server.ts", "src/migrate.ts", "src/extension-host-worker.ts"],
   bundle: true,
   platform: "node",
-  target: "node24",
+  target: "node26",
   format: "esm",
   external,
   outdir: "dist",
@@ -75,7 +75,7 @@ await build({
   entryPoints: ["src/extension-host.ts"],
   bundle: false,
   platform: "node",
-  target: "node24",
+  target: "node26",
   format: "esm",
   outdir: "dist",
 });

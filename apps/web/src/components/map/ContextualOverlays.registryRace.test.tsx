@@ -14,8 +14,13 @@ import {
   useNavigationStore,
 } from "@openmapx/core";
 import { act, cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContextualOverlays } from "./ContextualOverlays";
+
+vi.mock("@openmapx/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core")>()),
+  useCapabilities: () => ({ data: undefined, isPending: false }),
+}));
 
 type IntegrationMeta = Parameters<typeof initOverlayRegistry>[0][number];
 

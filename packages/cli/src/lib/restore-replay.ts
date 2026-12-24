@@ -524,7 +524,7 @@ export async function waitForPostgres(
     if (result.exitCode === 0) return;
     if (attempt < 30) await new Promise((resolve) => setTimeout(resolve, 1_000));
   }
-  throw new Error(`PostgreSQL did not become ready for erasure replay (${serviceId})`);
+  throw new Error(`PostgreSQL did not become ready (${serviceId})`);
 }
 
 /** When the backup the marker names was taken, or null when the store no longer holds it. */

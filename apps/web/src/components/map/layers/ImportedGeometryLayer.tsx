@@ -2,7 +2,9 @@
 
 import type { ImportedGeometry } from "@openmapx/core";
 import { geoJsonBBox, useImportedGeometryStore } from "@openmapx/core";
+import { savedPlaceContributors } from "@openmapx/core/saved-place-contributors";
 import { useEffect, useMemo, useRef } from "react";
+import { labelPaint, useDarkMap } from "@/integration-api/map/labelPaint";
 import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -12,21 +14,31 @@ const SOURCE = "imported-geometry-source";
 const FILL = "imported-geometry-fill";
 const LINE = "imported-geometry-line";
 const POINT = "imported-geometry-point";
+const LABEL = "imported-geometry-label";
+const LAYERS = [FILL, LINE, POINT, LABEL];
 // Purple — distinct from the route (blue) and admin-boundary (red) overlays.
 const COLOR = "#7c3aed";
 
 /**
  * Draws the user-imported GPX/GeoJSON/KML overlay: polygons (filled), lines, and
- * points, in a distinct purple. Fits the map to the import once per file.
+ * points with their names, in a distinct purple. Fits the map to the import once
+ * per file.
  */
 export function ImportedGeometryLayer() {
   const { mapReady, fitBounds } = useMap();
+  const dark = useDarkMap();
   const imported = useImportedGeometryStore((s) => s.imported);
   // The import this layer has already framed the camera to, so a style reload
   // never yanks the camera back and discards the user's pan.
   const fittedRef = useRef<ImportedGeometry | null>(null);
 
-  useRenderedMapAttributions("imported-geometry", [FILL, LINE, POINT], Boolean(imported));
+  useRenderedMapAttributions("imported-geometry", LAYERS, Boolean(imported), {
+    // Only the label shows the name; the other layers carry their credits already.
+    resolveFeatureContributors: (feature) =>
+      feature.layer.id === LABEL
+        ? savedPlaceContributors(feature.properties?.fieldContributors, ["lat", "lng", "name"])
+        : undefined,
+  });
 
   const group = useMemo<MapLayerGroup | null>(
     () =>
@@ -64,13 +76,30 @@ export function ImportedGeometryLayer() {
                   "circle-stroke-color": "#ffffff",
                   "circle-stroke-width": 2,
                 },
-                slot: "overlay-points",
-                order: 16,
+                // Above the basemap's own icons, which would cover it otherwise.
+                slot: "route-markers",
+                order: 4,
+              },
+              {
+                id: LABEL,
+                type: "symbol",
+                source: SOURCE,
+                filter: ["==", "$type", "Point"],
+                layout: {
+                  "text-field": ["get", "name"],
+                  "text-size": 12,
+                  "text-anchor": "top",
+                  "text-offset": [0, 0.8],
+                  "text-max-width": 10,
+                },
+                paint: labelPaint(dark),
+                slot: "route-markers",
+                order: 4.5,
               },
             ],
           }
         : null,
-    [imported],
+    [imported, dark],
   );
   useMapLayerGroup(group);
 

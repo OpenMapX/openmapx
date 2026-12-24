@@ -49,6 +49,7 @@ vi.mock("@openmapx/core/api-admin-sdk", async () => ({
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useEnv: () => ({ apiUrl: state.apiUrl }),
 }));
+const proof = { challengeId: "11111111-1111-4111-8111-111111111111" };
 const caches: ReturnType<typeof createTestQueryClient>[] = [];
 function wrapper({ children }: { children: React.ReactNode }) {
   const cache = createTestQueryClient();
@@ -80,12 +81,14 @@ it.each<[string, (c: ReturnType<typeof createAccountAdminClient>) => Promise<unk
         name: "Synthetic",
         email: "a@example.test",
         password: "synthetic-password",
-        role: "user",
         sendInvitation: true,
       }),
   ],
   ["name", (c: ReturnType<typeof createAccountAdminClient>) => c.updateName("a", "Synthetic")],
-  ["role", (c: ReturnType<typeof createAccountAdminClient>) => c.changeRole("a", "admin", "user")],
+  [
+    "role",
+    (c: ReturnType<typeof createAccountAdminClient>) => c.changeRole("a", "admin", "user", proof),
+  ],
   ["ban", (c: ReturnType<typeof createAccountAdminClient>) => c.ban("a")],
   ["unban", (c: ReturnType<typeof createAccountAdminClient>) => c.unban("a")],
   ["delete", (c: ReturnType<typeof createAccountAdminClient>) => c.remove("a")],
@@ -93,13 +96,7 @@ it.each<[string, (c: ReturnType<typeof createAccountAdminClient>) => Promise<unk
   [
     "reset",
     (c: ReturnType<typeof createAccountAdminClient>) =>
-      c.recover(
-        "reset-password",
-        "a",
-        { confirmed: true },
-        { challengeId: "11111111-1111-4111-8111-111111111111" },
-        crypto.randomUUID(),
-      ),
+      c.recover("reset-password", "a", { confirmed: true }, proof, crypto.randomUUID()),
   ],
   ["revoke", (c: ReturnType<typeof createAccountAdminClient>) => c.revoke("synthetic-token")],
   ["revoke all", (c: ReturnType<typeof createAccountAdminClient>) => c.revokeAll("a")],
@@ -118,11 +115,11 @@ it("does not include raw provider errors and rejects missing data", () => {
 it("captures origin and canonical role expectation for every write", async () => {
   const client = createAccountAdminClient(state.apiUrl);
   state.apiUrl = "http://api-b.test";
-  await expect(client.changeRole("a", "admin", "user")).rejects.toThrow();
+  await expect(client.changeRole("a", "admin", "user", proof)).rejects.toThrow();
   expect(state.methods.setRole).toHaveBeenCalledWith(
     "a",
     { role: "admin", expectedRole: "user" },
-    { "idempotency-key": expect.any(String) },
+    { "idempotency-key": expect.any(String), "x-openmapx-reauth-challenge": proof.challengeId },
     { client: expect.any(Object) },
   );
   const options = state.methods.setRole?.mock.calls[0]?.[3] as

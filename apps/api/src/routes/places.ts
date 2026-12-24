@@ -178,7 +178,7 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
         const onIncomplete = () => {
           complete = false;
         };
-        const ttlFor = () => (complete ? TTL.places.detail : TTL.places.incompleteDetail);
+        const ttlFor = () => (complete ? TTL.places.detail : TTL.incomplete);
         const cached: typeof withCache = local ? (_key, _ttl, load) => load() : withCache;
         // What other sources add belongs to the place exactly as this version of
         // the local index has it. It is kept, or every view and every refresh of

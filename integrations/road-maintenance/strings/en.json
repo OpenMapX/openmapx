@@ -1,6 +1,7 @@
 {
   "name": "Road maintenance",
   "description": "Where road maintenance vehicles such as snowploughs and spreaders are and what they are doing",
+  "searchCategory": "Road maintenance",
   "vehicle": {
     "plowing": "Snowplough",
     "spreading": "Spreader",

@@ -213,6 +213,7 @@ export const CACHE_STORAGE_NAMES = {
   styleAssetsPrefix: "openmapx:style-assets-",
   offlinePackageGlyphsPrefix: "openmapx:offline-package-glyphs-",
   staticAssets: "openmapx:static-assets",
+  publicAssets: "openmapx:public-assets",
   maplibreRuntimes: "openmapx:maplibre-runtimes",
   integrationFiles: "openmapx:integration-files",
   scriptFonts: "openmapx:script-fonts",

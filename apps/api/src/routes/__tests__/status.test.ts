@@ -1,3 +1,4 @@
+import { createServer } from "node:net";
 import Fastify from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   getAllIntegrations: vi.fn(),
   getCachedIntegrationHealthSnapshot: vi.fn(),
   sql: vi.fn(),
+  mailServer: vi.fn(),
 }));
 
 vi.mock("../../db/index.js", () => ({ sql: mocks.sql }));
@@ -21,6 +23,7 @@ vi.mock("../../integration-host.js", () => ({
 vi.mock("../../services/integration-health.js", () => ({
   getCachedIntegrationHealthSnapshot: mocks.getCachedIntegrationHealthSnapshot,
 }));
+vi.mock("../../utils/email.js", () => ({ mailServer: mocks.mailServer }));
 vi.mock("../../utils/require-admin.js", () => ({
   requireAdmin: vi.fn(),
 }));
@@ -237,6 +240,7 @@ describe("status dependency probe", () => {
         },
       ],
     });
+    mocks.mailServer.mockResolvedValue({ provider: "smtp", host: "", port: 587 });
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("zen", { status: 200 }));
   });
 
@@ -259,5 +263,52 @@ describe("status dependency probe", () => {
       expect.objectContaining({ id: "enabled" }),
     ]);
     expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  describe("SMTP", () => {
+    const smtpStatus = async () =>
+      (await probeStatusDependencies()).services.find((service) => service.id === "smtp");
+
+    it("connects to the mail server the settings name, not to one from the environment", async () => {
+      vi.stubEnv("SMTP_HOST", "");
+      const server = createServer((socket) => socket.destroy());
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("no port");
+      try {
+        mocks.mailServer.mockResolvedValue({
+          provider: "smtp",
+          host: "127.0.0.1",
+          port: address.port,
+        });
+        expect(await smtpStatus()).toMatchObject({
+          status: "up",
+          url: `127.0.0.1:${address.port}`,
+        });
+      } finally {
+        await new Promise((resolve) => server.close(resolve));
+      }
+      expect(await smtpStatus()).toMatchObject({
+        status: "down",
+        error: expect.stringContaining("ECONNREFUSED"),
+      });
+    });
+
+    it("does not probe a mail server that is not in use", async () => {
+      mocks.mailServer.mockResolvedValue({ provider: "lettermint", host: "127.0.0.1", port: 1 });
+      expect(await smtpStatus()).toMatchObject({ status: "unconfigured" });
+      mocks.mailServer.mockResolvedValue({ provider: "smtp", host: "", port: 587 });
+      expect(await smtpStatus()).toMatchObject({ status: "unconfigured" });
+    });
+
+    it("still reports the other services when the mail settings cannot be read", async () => {
+      mocks.mailServer.mockRejectedValue(new Error("connection terminated"));
+      const { services } = await probeStatusDependencies();
+      expect(services.find((service) => service.id === "smtp")).toMatchObject({
+        status: "down",
+        error: "connection terminated",
+      });
+      expect(services.map((service) => service.id)).toContain("enabled");
+    });
   });
 });

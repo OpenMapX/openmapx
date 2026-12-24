@@ -2,10 +2,11 @@
 
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
-import { timeZoneAt, tzOffsetLabel, useCurrentWeather, weatherCodeToInfo } from "@openmapx/core";
+import { timeZoneAt, tzOffsetLabel, useCurrentWeather } from "@openmapx/core";
 import { useMemo, useState } from "react";
 import { useInterval } from "@/hooks/useTimers";
 import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
+import { useWeatherCondition } from "@/integration-api/components/useWeatherCondition";
 import { WeatherIcon } from "@/integration-api/components/WeatherIcon";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
@@ -24,6 +25,7 @@ interface Props {
  * across both columns, so provider wording cannot squeeze the title/category.
  */
 export function PlaceHeaderWeather({ lat, lng, clearCloseButton = false }: Props) {
+  const condition = useWeatherCondition();
   const fmt = useDateTimeFormat();
   const { data } = useCurrentWeather(lat, lng);
   const resolve = useContributorResolver();
@@ -39,7 +41,6 @@ export function PlaceHeaderWeather({ lat, lng, clearCloseButton = false }: Props
   if (!data) return null;
 
   const { current } = data;
-  const info = weatherCodeToInfo(current.weatherCode, current.isDay);
   // Older browsers may not recognize newly introduced IANA zone IDs.
   const localTime =
     timeZone && tzOffsetLabel(now, timeZone) === null
@@ -68,7 +69,7 @@ export function PlaceHeaderWeather({ lat, lng, clearCloseButton = false }: Props
           size={40}
         />
         <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.25 }}>
-          {info.description} · {Math.round(current.temperature)}°C
+          {condition(current.weatherCode)} · {Math.round(current.temperature)}°C
         </Typography>
         {localTime !== null && (
           <Typography variant="body2" sx={{ color: "text.secondary", whiteSpace: "nowrap" }}>

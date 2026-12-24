@@ -1,6 +1,7 @@
 import type { RouteImpact } from "@openmapx/core";
 import { de, en } from "@openmapx/i18n";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatEnergyConsumed, RouteImpactDetailsDialog } from "./RouteImpactDetailsDialog";
@@ -269,6 +270,23 @@ describe("RouteImpactDetailsDialog", () => {
         fireEvent.change(input, { target: { value: "0.40" } });
         expect(handleAssumptions).toHaveBeenCalledWith({ electricityPricePerKwh: 0.4 });
       }
+    });
+
+    it("keeps the leading zero of a price while it is typed", async () => {
+      const handleAssumptions = vi.fn();
+      renderDialog({ impact: mockEvImpactMultiOccupancy, onUpdateAssumptions: handleAssumptions });
+      fireEvent.click(screen.getByTestId("tab-assumptions"));
+      const input = within(screen.getByTestId("electricity-price-input")).getByRole("spinbutton");
+
+      await userEvent.type(input, "0");
+      expect(input).toHaveValue(0);
+      expect(handleAssumptions).not.toHaveBeenCalled();
+      await userEvent.type(input, ".35");
+      expect(input).toHaveValue(0.35);
+      expect(handleAssumptions).toHaveBeenLastCalledWith({ electricityPricePerKwh: 0.35 });
+
+      await userEvent.clear(input);
+      expect(handleAssumptions).toHaveBeenLastCalledWith({ electricityPricePerKwh: null });
     });
 
     it("allows selecting vehicle from Select dropdown", () => {

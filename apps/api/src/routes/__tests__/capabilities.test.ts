@@ -2,13 +2,18 @@ import type { LoadedIntegration } from "@openmapx/integration-framework";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const runtime = vi.hoisted(() => ({ integrations: [] as LoadedIntegration[], healthy: true }));
+const runtime = vi.hoisted(() => ({
+  integrations: [] as LoadedIntegration[],
+  healthy: true,
+  unprobedChecks: false,
+}));
 vi.mock("../../integration-host.js", () => ({
   getAllIntegrations: () => runtime.integrations,
   getIntegration: (id: string) => runtime.integrations.find((item) => item.id === id),
 }));
 vi.mock("../../services/integration-health.js", () => ({
   isIntegrationHealthy: () => runtime.healthy,
+  hasUnprobedChecks: () => runtime.unprobedChecks,
 }));
 
 const { buildTestApp } = await import("../../test/app.js");
@@ -39,6 +44,7 @@ afterEach(async () => {
   await app?.close();
   runtime.integrations = [];
   runtime.healthy = true;
+  runtime.unprobedChecks = false;
 });
 
 describe("GET /api/capabilities", () => {
@@ -68,6 +74,14 @@ describe("GET /api/capabilities", () => {
     });
     expect(response.body).not.toContain("private-");
     expect(response.body).not.toContain("configured");
+
+    // Its hosted sources, which are not probed, may work without the local one that is down.
+    await app.close();
+    runtime.unprobedChecks = true;
+    expect((await capabilities({})).json().services).toMatchObject({
+      fixture: { healthy: false, available: true },
+      disabled: { healthy: false, available: false },
+    });
   });
   it("describes each routing engine by what it can serve, not by its id", async () => {
     const base: LoadedIntegration = {
@@ -118,6 +132,7 @@ describe("GET /api/capabilities", () => {
       healthy: true,
       available: true,
       domains: ["routing"],
+      provides: ["routing"],
       modes: ["driving", "walking"],
       trafficProof: true,
       timeAware: true,
@@ -208,6 +223,16 @@ describe("GET /api/capabilities", () => {
     expect(response.json().features.osmContributions).toBe(true);
   });
 
+  it("lists only the sign-in providers with both credentials", async () => {
+    const response = await capabilities({
+      OSM_CLIENT_ID: "id",
+      OSM_CLIENT_SECRET: "secret",
+      MAPILLARY_CLIENT_ID: "id",
+      MAPILLARY_CLIENT_SECRET: " ",
+    });
+    expect(response.json().features.signInProviders).toEqual(["openstreetmap"]);
+  });
+
   it("never exposes the direct-write kill switch or any account state", async () => {
     const response = await capabilities({
       OSM_CONTRIBUTIONS_ENABLED: "true",
@@ -216,7 +241,11 @@ describe("GET /api/capabilities", () => {
       OSM_CLIENT_SECRET: "secret",
     });
     const body = response.json();
-    expect(Object.keys(body.features).sort()).toEqual(["elevationSampling", "osmContributions"]);
+    expect(Object.keys(body.features).sort()).toEqual([
+      "elevationSampling",
+      "osmContributions",
+      "signInProviders",
+    ]);
     expect(response.body).not.toContain("directEditing");
     expect(response.body).not.toContain("linked");
     expect(response.body).not.toContain("secret");

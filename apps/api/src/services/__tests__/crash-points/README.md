@@ -12,8 +12,8 @@ On macOS, or any machine without those prerequisites, run it in a disposable pri
 docker network create crash-net
 docker run -d --rm --name crash-pg --network crash-net \
   -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=openmapx_test \
-  ghcr.io/baosystems/postgis:18-3.6@sha256:dd7515b7d8b8b8bac3516a9c3e12584df5890b0864c29295c1b934ecd1db81a7
-docker run -d --init --privileged --name crash-dev --network crash-net node:24.22.2-bookworm sleep infinity
+  ghcr.io/baosystems/postgis:19-3.7@sha256:3b2dd2f3245f62658591f8e8ca18fc39c3c4d0421d2b48cdcb3dc545a284e731
+docker run -d --init --privileged --name crash-dev --network crash-net node:26.15.1-bookworm sleep infinity
 docker exec crash-dev sh -c 'apt-get update -qq && apt-get install -y -qq sudo curl \
   && arch=$(uname -m) \
   && curl -fsSL "https://download.docker.com/linux/static/stable/$arch/docker-29.0.0.tgz" | tar -xz -C /tmp \
@@ -22,7 +22,7 @@ docker exec crash-dev sh -c 'apt-get update -qq && apt-get install -y -qq sudo c
   && curl -fsSL -o /usr/local/lib/docker/cli-plugins/docker-compose \
        "https://github.com/docker/compose/releases/download/v2.40.3/docker-compose-linux-$arch" \
   && chmod +x /usr/local/lib/docker/cli-plugins/docker-compose'
-docker exec crash-dev sh -c 'useradd -m runner && echo "runner ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/runner && mkdir /work && chown runner /work && corepack enable'
+docker exec crash-dev sh -c 'useradd -m runner && echo "runner ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/runner && mkdir /work && chown runner /work && npm install --global corepack@0.37.0 && corepack enable'
 git ls-files -co --exclude-standard | grep -v '^node_modules/' | COPYFILE_DISABLE=1 tar -cf - -T - \
   | docker exec -i -u runner crash-dev tar -xf - -C /work
 docker exec -u runner -w /work crash-dev pnpm install --frozen-lockfile

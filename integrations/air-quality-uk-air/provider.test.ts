@@ -56,17 +56,27 @@ describe("UK-AIR current-site RSS", () => {
     ).toThrow(UkAirProviderError);
   });
 
-  it("rejects non-canonical station links and invalid DMS components", () => {
-    const credentialed = fixture.replace(
-      "http://uk-air.defra.gov.uk/data/site-data?f_site_id=CLL2",
-      "http://user@uk-air.defra.gov.uk/data/site-data?f_site_id=CLL2",
+  it("links a site's public page whichever host the feed names", () => {
+    const link = "http://uk-air.defra.gov.uk/data/site-data?f_site_id=CLL2";
+    const moved = fixture.replace(
+      link,
+      "http://prod.uk-air.ricardo-aea.com/data/site-data?f_site_id=CLL2",
     );
+    const unnamed = fixture.replace(link, "http://uk-air.defra.gov.uk/data/site-data?f_site_id=");
+
+    expect(parseUkAirRss(moved).sites[0]).toMatchObject({
+      id: "CLL2",
+      sourceUrl: "https://uk-air.defra.gov.uk/data/site-data?f_site_id=CLL2&view=last_hour",
+    });
+    expect(parseUkAirRss(unnamed).sites.map(({ id }) => id)).not.toContain("CLL2");
+  });
+
+  it("rejects invalid DMS components", () => {
     const invalidDms = fixture.replace(
       "51&deg;31&acute;20.24&quot;N",
       "51&deg;99&acute;20.24&quot;N",
     );
 
-    expect(parseUkAirRss(credentialed).sites.map(({ id }) => id)).not.toContain("CLL2");
     expect(parseUkAirRss(invalidDms).sites.map(({ id }) => id)).not.toContain("CLL2");
   });
 
@@ -126,6 +136,7 @@ describe("UK-AIR current-site RSS", () => {
         },
       ],
     });
+    expect(http.calls[0]?.method).toBe("getText");
     expect(http.calls[0]?.options).toMatchObject({
       maxBytes: 262_144,
       contentTypes: ["text/xml", "application/xml", "application/rss+xml"],

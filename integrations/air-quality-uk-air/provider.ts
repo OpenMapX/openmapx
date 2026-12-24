@@ -11,6 +11,7 @@ import { getXmlChild, getXmlChildren, parseXmlDocument, xmlText } from "@openmap
 import sourceManifest from "./manifest.json";
 
 const ENDPOINT = "https://uk-air.defra.gov.uk/assets/rss/current_site_levels.xml";
+const SITE_PAGE = "https://uk-air.defra.gov.uk/data/site-data";
 const SOURCE_ID = "uk-air-current-site-levels";
 const METHOD_REVISION = "uk-air-rss-current-site-levels-v1";
 const MAX_RESPONSE_BYTES = 256 * 1_024;
@@ -96,29 +97,11 @@ function parseSite(value: unknown): UkAirSiteLevel | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const item = value as Record<string, unknown>;
   const name = xmlText(item.title)?.trim();
-  const rawUrl = xmlText(item.link)?.trim();
+  // The feed links a site's page on whichever of the agency's hosts wrote it, so only the id counts.
+  const id = /[?&]f_site_id=([A-Z0-9]{1,16})(?:&|$)/.exec(xmlText(item.link)?.trim() ?? "")?.[1];
   const description = xmlText(item.description);
   const rawObservedAt = xmlText(item.pubDate);
-  if (!name || name.length > 256 || !rawUrl || !description || !rawObservedAt) return null;
-  let url: URL;
-  try {
-    url = new URL(rawUrl);
-  } catch {
-    return null;
-  }
-  if (
-    !["http:", "https:"].includes(url.protocol) ||
-    url.hostname !== "uk-air.defra.gov.uk" ||
-    url.port !== "" ||
-    url.username !== "" ||
-    url.password !== "" ||
-    url.pathname !== "/data/site-data" ||
-    url.hash !== ""
-  )
-    return null;
-  url.protocol = "https:";
-  const id = url.searchParams.get("f_site_id");
-  if (!id || !/^[A-Z0-9]{1,16}$/.test(id)) return null;
+  if (!name || name.length > 256 || !id || !description || !rawObservedAt) return null;
   const coordinate =
     /Location:\s*(\d{1,2})&deg;(\d{1,2})&acute;([\d.]+)&quot;([NS])\s+(\d{1,3})&deg;(\d{1,2})&acute;([\d.]+)&quot;([EW])/i.exec(
       description,
@@ -169,7 +152,7 @@ function parseSite(value: unknown): UkAirSiteLevel | null {
           : indexValue <= 9
             ? `high-${indexValue}`
             : "very-high-10",
-    sourceUrl: url.toString(),
+    sourceUrl: `${SITE_PAGE}?f_site_id=${id}&view=last_hour`,
   };
 }
 
@@ -284,7 +267,7 @@ async function loadFeed(ctx: IntegrationContext, call: ProviderCallContext): Pro
     "current-site-levels:v1",
     120,
     async (signal) => {
-      const response = await ctx.http.getResponse<string>(ENDPOINT, {
+      const response = await ctx.http.getText(ENDPOINT, {
         signal,
         timeoutMs: Math.max(250, call.deadlineAt - Date.now()),
         maxBytes: MAX_RESPONSE_BYTES,
@@ -293,8 +276,6 @@ async function loadFeed(ctx: IntegrationContext, call: ProviderCallContext): Pro
       });
       if (response.status < 200 || response.status >= 300)
         throw new UkAirProviderError(`UK-AIR returned ${response.status}`, "upstream_failure");
-      if (typeof response.body !== "string")
-        throw new UkAirProviderError("UK-AIR RSS response is not text");
       return parseUkAirRss(response.body);
     },
     call.signal,

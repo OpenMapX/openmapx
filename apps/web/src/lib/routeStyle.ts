@@ -41,6 +41,8 @@ export const ROUTE_COLORS = {
   active: PRIMARY_BLUE_HEX,
   casing: "#ffffff",
   alt: "#93C5FD",
+  /** Sets an alternative off from water, which has about the same blue on the light map. */
+  altCasing: "#3B7DDD",
   navAlt: "#80868b",
   traveled: "#9aa0a6",
   /** Pending faster-route offer, distinct from the active and alternate lines. */

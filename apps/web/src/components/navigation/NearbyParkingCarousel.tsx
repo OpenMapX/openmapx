@@ -15,7 +15,7 @@ import {
   type LngLat,
   useSettingsStore,
 } from "@openmapx/core";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useLayoutEffect, useRef } from "react";
 import { useDataSourceI18nResolver } from "@/components/panels/place/useDataSourceI18nResolver";
 import { type NearbyParkingPlace, PARKING_SOURCE_ID } from "./nearbyParking";
@@ -50,6 +50,7 @@ export function NearbyParkingCarousel({
   disabled = false,
 }: Props) {
   const t = useTranslations("navigation");
+  const locale = useLocale();
   const units = useSettingsStore((s) => s.units);
   const resolveToken = useDataSourceI18nResolver(PARKING_SOURCE_ID);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -180,14 +181,14 @@ export function NearbyParkingCarousel({
                   <Typography variant="caption" sx={{ color: "text.secondary" }}>
                     {t("parkingWalkToDestination", {
                       minutes: Math.max(1, Math.round(place.walk.seconds / 60)),
-                      dist: formatMeasurementDistance(place.walk.meters, units),
+                      dist: formatMeasurementDistance(place.walk.meters, units, locale),
                     })}
                   </Typography>
                 ) : (
                   straightMeters !== null && (
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>
                       {t("straightLineDistance", {
-                        dist: formatMeasurementDistance(straightMeters, units),
+                        dist: formatMeasurementDistance(straightMeters, units, locale),
                       })}
                     </Typography>
                   )

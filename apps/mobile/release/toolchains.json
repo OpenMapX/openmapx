@@ -1,9 +1,9 @@
 {
   "$comment": "The versions a release is built with. Recorded rather than merely required, because 'it built on my machine' is not a claim anybody can check six months later when a report arrives against this exact build.",
-  "node": ">=24.22.2",
-  "pnpm": "12.16.1",
-  "expoSdk": "57",
-  "reactNative": "0.86.3",
+  "node": ">=26.15.1",
+  "pnpm": "12.29.0",
+  "expoSdk": "58",
+  "reactNative": "0.88.2",
   "ios": {
     "xcode": ">=26.4",
     "deploymentTarget": "16.4",
@@ -11,11 +11,11 @@
   },
   "android": {
     "$comment": "AGP's JdkImageTransform cannot use a JDK newer than 21, so the build refuses to run on one rather than failing deep inside Gradle with an unrelated-looking message.",
-    "buildTools": "36.0.0",
+    "buildTools": "37.0.0",
     "bundletool": "1.18.3",
     "javaMajor": [17, 21],
     "minSdk": 24,
-    "compileSdk": 36,
+    "compileSdk": 37,
     "targetSdk": 36
   }
 }

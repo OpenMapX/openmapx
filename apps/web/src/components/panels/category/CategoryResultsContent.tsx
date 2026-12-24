@@ -17,6 +17,7 @@ import {
   resolveStopAsPlace,
   sortResultsByIntent,
   useBrandLogos,
+  useCapabilities,
   useCategoryFacetStore,
   useCategorySearchStore,
   useOpeningHoursStore,
@@ -115,10 +116,49 @@ function TransitStopCard({
   );
 }
 
+/** Why there are no results, with what helps: zooming in, trying again or neither. */
+function FailedResults({
+  stops,
+  error,
+  onZoomIn,
+  onRetry,
+}: {
+  stops: boolean;
+  error: unknown;
+  onZoomIn: () => void;
+  onRetry: () => void;
+}) {
+  const ts = useTranslations("search");
+  const tc = useTranslations("common");
+  const tm = useTranslations("map");
+  const { offers } = useCapabilities();
+  const tooLarge = isAreaTooLarge(error);
+  const offered = offers(stops ? "transit" : "poi-search");
+  return (
+    <Box sx={{ px: 2, py: 2 }}>
+      {offered ? (
+        <ResultNotice
+          tone={tooLarge ? "info" : "error"}
+          action={{
+            label: tooLarge ? tm("zoomIn") : tc("retry"),
+            kind: tooLarge ? "zoom" : "retry",
+            onClick: tooLarge ? onZoomIn : onRetry,
+          }}
+        >
+          {tooLarge ? ts("zoomInToSearch") : ts("failedToLoad")}
+        </ResultNotice>
+      ) : (
+        <ResultNotice tone="info">
+          {ts(stops ? "stopsNotOffered" : "placesNotOffered")}
+        </ResultNotice>
+      )}
+    </Box>
+  );
+}
+
 export function CategoryResultsContent() {
   const locale = useLocale();
   const ts = useTranslations("search");
-  const tc = useTranslations("common");
   const tm = useTranslations("map");
   const activeCategory = useCategorySearchStore((s) => s.activeCategory);
   const searchBbox = useCategorySearchStore((s) => s.searchBbox);
@@ -184,7 +224,6 @@ export function CategoryResultsContent() {
   const transitLoading = isTransitCategory && transitStopsQuery.isLoading;
   const loading = isTransitCategory ? transitLoading : isLoading;
   const waitingForResponse = isTransitCategory ? transitStopsQuery.isFetching : isLoading;
-  const transitAreaTooLarge = isAreaTooLarge(transitStopsQuery.error);
   const hasAdHocPredicates =
     (adHocFilter?.require?.length ?? 0) > 0 || (adHocFilter?.exclude?.length ?? 0) > 0;
   const hasAppliedFilters =
@@ -302,19 +341,13 @@ export function CategoryResultsContent() {
             waitingForResponse={waitingForResponse}
           />
         )}
-        {!isTransitCategory && isError && (
-          <Box sx={{ px: 2, py: 2 }}>
-            <ResultNotice
-              tone={isAreaTooLarge(error) ? "info" : "error"}
-              action={{
-                label: isAreaTooLarge(error) ? tm("zoomIn") : tc("retry"),
-                kind: isAreaTooLarge(error) ? "zoom" : "retry",
-                onClick: isAreaTooLarge(error) ? zoomIn : () => void refetch(),
-              }}
-            >
-              {isAreaTooLarge(error) ? ts("zoomInToSearch") : ts("failedToLoad")}
-            </ResultNotice>
-          </Box>
+        {(isTransitCategory ? transitStopsQuery.isError : isError) && (
+          <FailedResults
+            stops={isTransitCategory}
+            error={isTransitCategory ? transitStopsQuery.error : error}
+            onZoomIn={zoomIn}
+            onRetry={() => void (isTransitCategory ? transitStopsQuery.refetch() : refetch())}
+          />
         )}
         {!isTransitCategory && !isError && partial && (
           <Box sx={{ px: 2, pt: 1.5 }}>
@@ -343,20 +376,6 @@ export function CategoryResultsContent() {
           </Box>
         )}
         {/* Transit: empty state */}
-        {isTransitCategory && transitStopsQuery.isError && (
-          <Box sx={{ px: 2, py: 2 }}>
-            <ResultNotice
-              tone={transitAreaTooLarge ? "info" : "error"}
-              action={{
-                label: transitAreaTooLarge ? tm("zoomIn") : tc("retry"),
-                kind: transitAreaTooLarge ? "zoom" : "retry",
-                onClick: transitAreaTooLarge ? zoomIn : () => void transitStopsQuery.refetch(),
-              }}
-            >
-              {transitAreaTooLarge ? ts("zoomInToSearch") : ts("failedToLoad")}
-            </ResultNotice>
-          </Box>
-        )}
         {isTransitCategory &&
           !transitLoading &&
           !transitStopsQuery.isError &&

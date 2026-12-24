@@ -4,31 +4,14 @@ import { contributorsForField } from "@openmapx/mobility-core/contributors";
 import { encodeGtfsRtFeed } from "@openmapx/mobility-formats";
 import { strToU8, zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
-import { allowQuota, memoryCache, testHttp } from "./helpers.js";
+import {
+  allowQuota,
+  encodeSwissTripUpdates,
+  memoryCache,
+  type SwissTripUpdateFixture,
+  testHttp,
+} from "./helpers.js";
 
-const SERVICE_POINTS_PAGE =
-  "https://data.opentransportdata.swiss/en/dataset/service-points-actual-date";
-const TRAFFIC_POINTS_PAGE = "https://data.opentransportdata.swiss/en/dataset/traffic-point-v2";
-const STOP_POINT_PAGE = "https://data.opentransportdata.swiss/en/dataset/stop-point-v2";
-const PLATFORM_PAGE = "https://data.opentransportdata.swiss/en/dataset/platform-v2";
-const REFERENCE_POINT_PAGE = "https://data.opentransportdata.swiss/en/dataset/reference-point-v2";
-const CONTACT_POINT_PAGE = "https://data.opentransportdata.swiss/en/dataset/contact-point-v2";
-const TOILET_PAGE = "https://data.opentransportdata.swiss/en/dataset/toilet-v2";
-const PARKING_LOT_PAGE = "https://data.opentransportdata.swiss/en/dataset/parking-lot-v2";
-const RELATION_PAGE = "https://data.opentransportdata.swiss/en/dataset/relation-v2";
-const SERVICE_POINTS_ZIP =
-  "https://data.opentransportdata.swiss/test-fixtures/service-points.csv.zip";
-const TRAFFIC_POINTS_CSV_URL =
-  "https://data.opentransportdata.swiss/test-fixtures/traffic-points.csv";
-const STOP_POINT_CSV_URL = "https://data.opentransportdata.swiss/test-fixtures/stop-point.csv";
-const PLATFORM_CSV_URL = "https://data.opentransportdata.swiss/test-fixtures/platform.csv";
-const REFERENCE_POINT_CSV_URL =
-  "https://data.opentransportdata.swiss/test-fixtures/reference-point.csv";
-const CONTACT_POINT_CSV_URL =
-  "https://data.opentransportdata.swiss/test-fixtures/contact-point.csv";
-const TOILET_CSV_URL = "https://data.opentransportdata.swiss/test-fixtures/toilet.csv";
-const PARKING_LOT_CSV_URL = "https://data.opentransportdata.swiss/test-fixtures/parking-lot.csv";
-const RELATION_CSV_URL = "https://data.opentransportdata.swiss/test-fixtures/relation.csv";
 const GO_REALTIME_URL =
   "https://data.opentransportdata.swiss/dataset/27aba9bd-59ed-4d7c-bc71-a3813d1d1799/resource/83b8b8d0-e345-453b-857e-1192d48c4c64/download/go-realtime.csv";
 const GO_SIRI_SX_URL =
@@ -569,49 +552,25 @@ function xmlText(xml: string | undefined, element: string): string | undefined {
   return xml?.match(new RegExp(`<${element}>([^<]*)</${element}>`))?.[1];
 }
 
+const masterDataUrl = (dataset: string, file = dataset) =>
+  `https://data.opentransportdata.swiss/dataset/${dataset}-v2/resource_permalink/actual-date-${file}.csv`;
+const MASTER_DATA: Record<string, string> = {
+  [masterDataUrl("service-point", "swiss-service-point")]: SERVICE_POINTS_CSV,
+  [masterDataUrl("traffic-point", "world-traffic-point")]: TRAFFIC_POINTS_CSV,
+  [masterDataUrl("stop-point")]: STOP_POINT_CSV,
+  [masterDataUrl("platform")]: PLATFORM_CSV,
+  [masterDataUrl("reference-point")]: REFERENCE_POINT_CSV,
+  [masterDataUrl("contact-point")]: CONTACT_POINT_CSV,
+  [masterDataUrl("toilet")]: TOILET_CSV,
+  [masterDataUrl("parking-lot")]: PARKING_LOT_CSV,
+  [masterDataUrl("relation")]: RELATION_CSV,
+};
+
 beforeEach(() => {
   fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url === SERVICE_POINTS_PAGE) {
-      return new Response(`<a href="${SERVICE_POINTS_ZIP}">download</a>`, { status: 200 });
-    }
-    if (url === TRAFFIC_POINTS_PAGE) {
-      return new Response(`<a href="${TRAFFIC_POINTS_CSV_URL}">download</a>`, { status: 200 });
-    }
-    if (url === STOP_POINT_PAGE) {
-      return new Response(`<a href="${STOP_POINT_CSV_URL}">download</a>`, { status: 200 });
-    }
-    if (url === PLATFORM_PAGE) {
-      return new Response(`<a href="${PLATFORM_CSV_URL}">download</a>`, { status: 200 });
-    }
-    if (url === REFERENCE_POINT_PAGE) {
-      return new Response(`<a href="${REFERENCE_POINT_CSV_URL}">download</a>`, { status: 200 });
-    }
-    if (url === CONTACT_POINT_PAGE) {
-      return new Response(`<a href="${CONTACT_POINT_CSV_URL}">download</a>`, { status: 200 });
-    }
-    if (url === TOILET_PAGE) {
-      return new Response(`<a href="${TOILET_CSV_URL}">download</a>`, { status: 200 });
-    }
-    if (url === PARKING_LOT_PAGE) {
-      return new Response(`<a href="${PARKING_LOT_CSV_URL}">download</a>`, { status: 200 });
-    }
-    if (url === RELATION_PAGE) {
-      return new Response(`<a href="${RELATION_CSV_URL}">download</a>`, { status: 200 });
-    }
-    if (url === SERVICE_POINTS_ZIP) {
-      return new Response(zipSync({ "service-points.csv": strToU8(SERVICE_POINTS_CSV) }), {
-        status: 200,
-      });
-    }
-    if (url === TRAFFIC_POINTS_CSV_URL) return new Response(TRAFFIC_POINTS_CSV, { status: 200 });
-    if (url === STOP_POINT_CSV_URL) return new Response(STOP_POINT_CSV, { status: 200 });
-    if (url === PLATFORM_CSV_URL) return new Response(PLATFORM_CSV, { status: 200 });
-    if (url === REFERENCE_POINT_CSV_URL) return new Response(REFERENCE_POINT_CSV, { status: 200 });
-    if (url === CONTACT_POINT_CSV_URL) return new Response(CONTACT_POINT_CSV, { status: 200 });
-    if (url === TOILET_CSV_URL) return new Response(TOILET_CSV, { status: 200 });
-    if (url === PARKING_LOT_CSV_URL) return new Response(PARKING_LOT_CSV, { status: 200 });
-    if (url === RELATION_CSV_URL) return new Response(RELATION_CSV, { status: 200 });
+    const masterData = MASTER_DATA[url];
+    if (masterData !== undefined) return new Response(masterData, { status: 200 });
     if (url === GO_REALTIME_URL) return new Response(GO_REALTIME_CSV, { status: 200 });
     if (url === GO_SIRI_SX_URL) return new Response(GO_SIRI_SX_CSV, { status: 200 });
     if (url === OCCUPANCY_FORECAST_JSON_PERMALINK) {
@@ -666,32 +625,23 @@ beforeEach(() => {
       return new Response(new Uint8Array(bytes), { status: 200 });
     }
     if (url === GTFS_RT_ENDPOINT) {
-      const bytes = encodeGtfsRtFeed({
-        header: { gtfsRealtimeVersion: "2.0", timestamp: 1_739_846_400 },
-        entity: [
+      return new Response(
+        encodeSwissTripUpdates([
           {
-            id: "trip-update-1",
-            tripUpdate: {
-              trip: {
-                routeId: "IC6",
-                scheduleRelationship: 0,
-                startDate: "20250203",
-                tripId: "gtfs-trip-1",
+            originalTripId: "ojp-92-12-_-j25-1-419-TA",
+            startDate: "20250203",
+            stops: [
+              {
+                stopId: "ch:1:sloid:7000:5:10",
+                stopSequence: 1,
+                delaySeconds: 120,
+                skipped: true,
               },
-              stopTimeUpdate: [
-                {
-                  departure: { delay: 120 },
-                  stopId: "ch:1:sloid:7000:5:10",
-                  stopSequence: 1,
-                  scheduleRelationship: 1,
-                },
-              ],
-              timestamp: 1_739_846_520,
-            },
+            ],
           },
-        ],
-      });
-      return new Response(new Uint8Array(bytes), { status: 200 });
+        ]),
+        { status: 200 },
+      );
     }
     if (url === SIRI_SX_ENDPOINT || url === SIRI_SX_UNPLANNED_ENDPOINT) {
       return new Response(SIRI_SX_XML, { status: 200 });
@@ -920,6 +870,23 @@ describe("transit-opentransportdata-ch provider", () => {
     expect(plan?.itineraries[0]?.legs[1]?.route?.shortName).toBe("IC6");
   });
 
+  it("asks for an arrival at the destination when the trip has to arrive by a time", async () => {
+    const provider = await loadProvider();
+
+    await provider.planTrip({
+      from: { lat: 46.948, lng: 7.438 },
+      to: { lat: 46.758, lng: 7.629 },
+      arrivalTime: "2025-02-03T15:30:00Z",
+    });
+
+    const [tripRequest] = ojpBodies("OJPTripRequest");
+    expect(xmlText(xmlSection(tripRequest ?? "", "Destination"), "DepArrTime")).toBe(
+      "2025-02-03T15:30:00Z",
+    );
+    expect(xmlSection(tripRequest ?? "", "Origin")).not.toContain("DepArrTime");
+    expect(tripRequest).not.toContain("ArriveBy");
+  });
+
   it("maps OJP trip results and resolves TripInfo geometry from the encoded journey id", async () => {
     const provider = await loadProvider();
 
@@ -983,6 +950,10 @@ describe("transit-opentransportdata-ch provider", () => {
     const leg = nth(nth(plan?.itineraries ?? [], 0).legs, 0);
     expect(leg.effectiveFareLegIndex).toBeUndefined();
     expect(leg.fareTransferIndex).toBeUndefined();
+    expect(itinerary.legs.map(({ startTime, endTime }) => [startTime, endTime])).toEqual([
+      ["2025-02-03T14:45:00Z", "2025-02-03T14:48:00.000Z"],
+      ["2025-02-03T14:48:00Z", "2025-02-03T15:16:00Z"],
+    ]);
 
     const [tripRequest] = ojpBodies("OJPTripRequest");
     const origin = xmlSection(tripRequest ?? "", "Origin");
@@ -1296,22 +1267,13 @@ it("credits retained GTFS-RT missing times but excludes a no-op update", async (
   fetchMock.mockImplementation(async (input: string | URL, init?: RequestInit) => {
     if (String(input) === GTFS_RT_ENDPOINT)
       return new Response(
-        new Uint8Array(
-          encodeGtfsRtFeed({
-            header: { gtfsRealtimeVersion: "2.0" },
-            entity: [
-              {
-                id: "noop",
-                tripUpdate: {
-                  trip: { routeId: "IC6", startDate: "20250203", tripId: "gtfs-trip-1" },
-                  stopTimeUpdate: [
-                    { departure: { delay: 120 }, stopId: "ch:1:sloid:7000:5:10", stopSequence: 1 },
-                  ],
-                },
-              },
-            ],
-          }),
-        ),
+        encodeSwissTripUpdates([
+          {
+            originalTripId: "ojp-92-12-_-j25-1-419-TA",
+            startDate: "20250203",
+            stops: [{ stopId: "ch:1:sloid:7000:5:10", stopSequence: 1, delaySeconds: 120 }],
+          },
+        ]),
       );
     if (!defaultImpl) throw new Error("missing fixture");
     return defaultImpl(input, init);
@@ -1324,6 +1286,145 @@ it("credits retained GTFS-RT missing times but excludes a no-op update", async (
   expect(unchanged.serviceInfo?.contributors?.map((r) => r.sourceId)).not.toContain(
     "opentransportdata-ch-gtfs-rt",
   );
+});
+
+describe("Swiss GTFS-RT journey matching", () => {
+  const JOURNEY = "ojp-92-12-_-j25-1-419-TA";
+  const BERN = "ch:1:sloid:7000:5:10";
+
+  /** The board without its own realtime fields, so any overlay is visible. */
+  async function departureWith(
+    updates: SwissTripUpdateFixture[],
+    stopEventXml: (xml: string) => string = (xml) => xml,
+  ) {
+    const defaultImpl = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input: string | URL, init?: RequestInit) => {
+      if (String(input) === GTFS_RT_ENDPOINT) return new Response(encodeSwissTripUpdates(updates));
+      if (
+        String(input) === OJP_ENDPOINT &&
+        String(init?.body ?? "").includes("OJPStopEventRequest")
+      )
+        return new Response(
+          stopEventXml(
+            STOP_EVENT_RESPONSE_XML.replace(/<EstimatedTime>.*?<\/EstimatedTime>/gs, ""),
+          ),
+        );
+      if (!defaultImpl) throw new Error("missing fixture");
+      return defaultImpl(input, init);
+    });
+    const provider = await loadProvider();
+    return nth(await provider.getDepartures("otdch:8507000", 30), 0);
+  }
+
+  it("ignores another journey's cancellation and delay at the same stop", async () => {
+    const departure = await departureWith([
+      {
+        originalTripId: "ch:1:sjyid:100001:2181-001",
+        startDate: "20250203",
+        stops: [{ stopId: BERN, stopSequence: 1, skipped: true }],
+      },
+      {
+        originalTripId: "ch:1:sjyid:100001:2183-001",
+        startDate: "20250203",
+        stops: [{ stopId: BERN, stopSequence: 1, delaySeconds: 180 }],
+      },
+      { startDate: "20250203", stops: [{ stopId: BERN, stopSequence: 1, delaySeconds: 240 }] },
+    ]);
+
+    expect(departure.canceled).toBeUndefined();
+    expect(departure.delaySeconds).toBeUndefined();
+    expect(departure.expectedAt).toBeUndefined();
+  });
+
+  it("ignores the same journey on another day", async () => {
+    const departure = await departureWith([
+      {
+        originalTripId: JOURNEY,
+        startDate: "20250202",
+        stops: [{ stopId: BERN, stopSequence: 1, delaySeconds: 180 }],
+      },
+    ]);
+
+    expect(departure.delaySeconds).toBeUndefined();
+  });
+
+  it("applies a delay of more than 20 minutes", async () => {
+    const departure = await departureWith([
+      {
+        originalTripId: JOURNEY,
+        startDate: "20250203",
+        stops: [{ stopId: BERN, stopSequence: 1, delaySeconds: 45 * 60 }],
+      },
+    ]);
+
+    expect(departure.delaySeconds).toBe(45 * 60);
+    expect(departure.expectedAt).toBe("2025-02-03T15:32:00.000Z");
+  });
+
+  it("applies a whole-trip cancellation that lists no stops", async () => {
+    const departure = await departureWith([
+      { originalTripId: JOURNEY, startDate: "20250203", canceled: true },
+    ]);
+
+    expect(departure.canceled).toBe(true);
+  });
+
+  it("dates the journey by its Swiss calendar day at its first stop", async () => {
+    const update = (startDate: string, delaySeconds: number): SwissTripUpdateFixture => ({
+      originalTripId: JOURNEY,
+      startDate,
+      stops: [{ stopId: BERN, stopSequence: 2, delaySeconds }],
+    });
+    // Leaves its first stop at 23:50 on 2 February and Bern at 01:30 on the 3rd, Swiss time.
+    const departure = await departureWith(
+      [update("20250203", 60), update("20250202", 300)],
+      (xml) =>
+        xml
+          .replace("2025-02-03T14:47:00Z", "2025-02-03T00:30:00Z")
+          .replace("<Order>1</Order>", "<Order>2</Order>")
+          .replace(
+            "<ThisCall>",
+            `<PreviousCall><CallAtStop>
+             <siri:StopPointRef>ch:1:sloid:7100:3:4</siri:StopPointRef>
+             <StopPointName><Text>Thun</Text></StopPointName>
+             <Order>1</Order>
+             <ServiceDeparture><TimetabledTime>2025-02-02T22:50:00Z</TimetabledTime></ServiceDeparture>
+           </CallAtStop></PreviousCall><ThisCall>`,
+          ),
+    );
+
+    expect(departure.delaySeconds).toBe(300);
+  });
+
+  it("dates a journey that starts after midnight by its Swiss day", async () => {
+    const departure = await departureWith(
+      [
+        {
+          originalTripId: JOURNEY,
+          startDate: "20250203",
+          stops: [{ stopId: BERN, stopSequence: 1, delaySeconds: 300 }],
+        },
+      ],
+      (xml) => xml.replace("2025-02-03T14:47:00Z", "2025-02-02T23:15:00Z"),
+    );
+
+    expect(departure.delaySeconds).toBe(300);
+  });
+
+  it("uses the call's own update when the journey serves the stop twice", async () => {
+    const departure = await departureWith([
+      {
+        originalTripId: JOURNEY,
+        startDate: "20250203",
+        stops: [
+          { stopId: BERN, stopSequence: 1, delaySeconds: 180 },
+          { stopId: BERN, stopSequence: 9, delaySeconds: 60 },
+        ],
+      },
+    ]);
+
+    expect(departure.delaySeconds).toBe(180);
+  });
 });
 
 it("captures secondary journey forecast fields and keeps the archive's original receipt across config changes", async () => {

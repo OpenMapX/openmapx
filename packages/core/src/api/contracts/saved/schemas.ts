@@ -12,6 +12,7 @@ import {
   MAX_PERSISTED_PLACE_ID_LENGTH,
   MAX_SAVED_PLACE_IDS,
 } from "../../../types/placeIds";
+import { MAX_SAVED_NAME_LENGTH } from "../../../utils/savedLists";
 
 import { persistedPlaceIdSchema, savedIdsSchema } from "./identity";
 
@@ -43,7 +44,9 @@ export const savedFieldContributorsSchema = z
   })
   .refine((value) => parseSavedPlaceContributors(value) !== undefined, "Invalid fieldContributors");
 const captured = savedFieldContributorsSchema.nullable().optional();
-export const savedJourneyNameSchema = z.strictObject({ name: z.string().trim().min(1).max(200) });
+export const savedJourneyNameSchema = z.strictObject({
+  name: z.string().trim().min(1).max(MAX_SAVED_NAME_LENGTH),
+});
 export const savedCreateJourneySchema = savedJourneyNameSchema.extend({
   intent: journeyIntentSchema.refine(
     (value) => new TextEncoder().encode(JSON.stringify(value)).length <= 12 * 1024,
@@ -158,7 +161,7 @@ export const savedExportQuerySchema = z.object({
   format: z.enum(SAVED_EXPORT_FORMATS).default("geojson"),
 });
 export const savedCreateListSchema = z.object({
-  name: z.string().max(200),
+  name: z.string().max(MAX_SAVED_NAME_LENGTH),
   icon: z.string().max(50).optional(),
   isPrivate: z.boolean().optional(),
 });
@@ -192,7 +195,7 @@ export const savedWriteLabelSchema = z.object({
 export const savedImportSchema = z.strictObject({
   target: z.union([
     z.strictObject({ listId: id }),
-    z.strictObject({ name: z.string().min(1).max(200).regex(/^[^$]/) }),
+    z.strictObject({ name: z.string().min(1).max(MAX_SAVED_NAME_LENGTH).regex(/^[^$]/) }),
   ]),
   places: z
     .array(

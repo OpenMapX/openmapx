@@ -78,7 +78,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     });
 
     it("runs the production-pinned runtime and publishes atomically with the original payload", async () => {
-      expect(await fixture.client.info("server")).toMatch(/valkey_version:9\.1\.3\r?\n/);
+      expect(await fixture.client.info("server")).toMatch(/valkey_version:9\.2\.2\r?\n/);
       await publishExtensionCatalog(fixture.client, catalog, null, empty, 86400);
       expect(await fixture.client.get(catalog)).toBe(empty);
       expect(await fixture.client.ttl(catalog)).toBeGreaterThan(0);

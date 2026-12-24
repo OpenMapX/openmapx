@@ -14,8 +14,8 @@
   },
   "container": {
     "image": "ghcr.io/baosystems/postgis",
-    "tag": "18-3.6",
-    "digest": "sha256:dd7515b7d8b8b8bac3516a9c3e12584df5890b0864c29295c1b934ecd1db81a7",
+    "tag": "19-3.7",
+    "digest": "sha256:3b2dd2f3245f62658591f8e8ca18fc39c3c4d0421d2b48cdcb3dc545a284e731",
     "expose": [5432],
     "environment": {
       "POSTGIS_DIAGNOSTICS": "${POSTGIS_DIAGNOSTICS:-false}",

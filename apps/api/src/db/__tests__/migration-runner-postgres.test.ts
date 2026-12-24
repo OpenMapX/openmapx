@@ -80,7 +80,7 @@ integration("startup migration runner", () => {
   beforeAll(async () => {
     tempDir = mkdtempSync(join(tmpdir(), "migration-runner-"));
     container = await new PostgreSqlContainer(
-      "ghcr.io/baosystems/postgis:18-3.6@sha256:8784f86b3e0e046859c96ea25eb8b10f0b801fd891b99a82b82f28ac4a643db8",
+      "ghcr.io/baosystems/postgis:19-3.7@sha256:3b2dd2f3245f62658591f8e8ca18fc39c3c4d0421d2b48cdcb3dc545a284e731",
     )
       .withStartupTimeout(60_000)
       .start();

@@ -337,13 +337,16 @@ describe("update apply from the host", () => {
     const first = applied[0];
     if (!first) throw Error("The release helper did not run");
     const { update, lease } = first;
-    expect(fence.prepare).toHaveBeenCalledExactlyOnceWith({
-      rootDir: root,
-      updateId: update.updateId,
-      owner: lease?.owner,
-      fromRevisionId: from,
-      manifestDigest: update.to.manifestDigest,
-    });
+    expect(fence.prepare).toHaveBeenCalledExactlyOnceWith(
+      {
+        rootDir: root,
+        updateId: update.updateId,
+        owner: lease?.owner,
+        fromRevisionId: from,
+        manifestDigest: update.to.manifestDigest,
+      },
+      expect.any(AbortSignal),
+    );
     expect(fence.prepare).toHaveBeenCalledBefore(plan);
     expect(plan).toHaveBeenCalledBefore(createBackup);
     expect(createBackup.mock.calls[0]?.[0]).toMatchObject({ hostUpdateId: update.updateId });

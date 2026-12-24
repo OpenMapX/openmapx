@@ -46,11 +46,7 @@ export function accountError(error: unknown) {
   );
 }
 export type AccountRecoveryAction =
-  | "invitation"
-  | "verification-email"
-  | "verify"
-  | "reset-password"
-  | "password";
+  "invitation" | "verification-email" | "verify" | "reset-password" | "password";
 function accountResponse(result: { status: number; data: unknown }) {
   if (result.status !== 200 || !result.data)
     throw new AccountAdminError((result.data as { code?: unknown } | null)?.code);
@@ -171,13 +167,21 @@ export function createAccountAdminClient(apiUrl: string) {
         await admin.updateUser({ userId, data: { name }, fetchOptions: writes() }),
       );
     },
-    async changeRole(userId: string, role: string, expectedRole: string) {
+    async changeRole(
+      userId: string,
+      role: string,
+      expectedRole: string,
+      proof: AdminReauthProofRef,
+    ) {
       const body = accountRoleChangeSchema.parse({ role, expectedRole });
       return accountResponse(
         await accountSdk.changeAdminAccountRole(
           userId,
           body,
-          { "idempotency-key": crypto.randomUUID() },
+          {
+            "idempotency-key": crypto.randomUUID(),
+            "x-openmapx-reauth-challenge": proof.challengeId,
+          },
           { client },
         ),
       );

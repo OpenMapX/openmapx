@@ -1,8 +1,9 @@
 import { OverpassRateLimitError } from "@openmapx/core";
+import { normalizeViewportBoundingBox } from "@openmapx/integration-framework";
 import type { FastifyPluginAsync } from "fastify";
 import { getIntegration } from "../integration-host";
 import { fetchWinterSportsFeatures } from "../services/winter-sports/overpass";
-import { round, TTL, withCacheStatus } from "../utils/cache.js";
+import { roundBboxOutward, TTL, withCacheStatus } from "../utils/cache.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
 
 const MAX_BBOX_SPAN = 0.5;
@@ -33,14 +34,12 @@ export const winterSportsRoute: FastifyPluginAsync = async (fastify) => {
       if (!ownerEnabled()) {
         return reply.status(404).send({ error: "Not found" });
       }
-      const south = Number(req.query.south);
-      const west = Number(req.query.west);
-      const north = Number(req.query.north);
-      const east = Number(req.query.east);
+      const viewport = normalizeViewportBoundingBox(req.query);
 
-      if ([south, west, north, east].some((v) => !Number.isFinite(v))) {
+      if (!viewport) {
         return reply.status(400).send({ error: "Invalid bbox coordinates" });
       }
+      const [west, south, east, north] = viewport;
 
       if (north - south > MAX_BBOX_SPAN || east - west > MAX_BBOX_SPAN) {
         return reply.status(400).send({
@@ -48,17 +47,22 @@ export const winterSportsRoute: FastifyPluginAsync = async (fastify) => {
         });
       }
 
-      const rs = round(south, 2);
-      const rw = round(west, 2);
-      const rn = round(north, 2);
-      const re = round(east, 2);
-      const cacheKey = `cache:winter-sports:features-v2:${rs},${rw},${rn},${re}`;
+      const area = roundBboxOutward({ south, west, north, east }, 2);
+      const cacheKey = `cache:winter-sports:features-v2:${area.south},${area.west},${area.north},${area.east}`;
 
       try {
-        const { data, status } = await withCacheStatus(cacheKey, TTL.winterSports, () => {
-          if (!ownerEnabled()) throw ownerDisabled;
-          return fetchWinterSportsFeatures(rs, rw, rn, re);
-        });
+        let complete = true;
+        const { data, status } = await withCacheStatus(
+          cacheKey,
+          TTL.winterSports,
+          () => {
+            if (!ownerEnabled()) throw ownerDisabled;
+            return fetchWinterSportsFeatures(area.south, area.west, area.north, area.east, () => {
+              complete = false;
+            });
+          },
+          { ttlFor: () => (complete ? TTL.winterSports : TTL.incomplete) },
+        );
 
         reply.header("Cache-Control", "private, no-store");
         reply.header("X-Cache", status);

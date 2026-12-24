@@ -3,6 +3,7 @@
 // Upstream contract: MIT; see integrations/transit-mbta/schema/NOTICE.md.
 import * as zod from "zod";
 
+export const badRequestErrorsMin = 1;
 export const badRequestErrorsMax = 1;
 
 export const BadRequest = zod.object({
@@ -19,7 +20,7 @@ export const BadRequest = zod.object({
         code: zod.string().optional(),
       }),
     )
-    .min(1)
+    .min(badRequestErrorsMin)
     .max(badRequestErrorsMax),
 });
 

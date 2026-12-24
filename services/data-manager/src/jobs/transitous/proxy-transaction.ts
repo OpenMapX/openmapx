@@ -28,9 +28,11 @@ function readOptional(path: string): { existed: boolean; text: string } {
     : { existed: false, text: "" };
 }
 
+/** The configuration and its variables hold the feeds' upstream credentials. */
 function writeProxyFile(path: string, text: string): void {
   atomicWriteFileSync(path, text, {
     durability: "full",
+    mode: 0o600,
     createParentDirectory: true,
   });
 }

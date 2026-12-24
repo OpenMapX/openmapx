@@ -71,8 +71,8 @@ exit 0
 for last in "$@"; do :; done
 name=$(printf '%s' "$last" | od -An -tx1 | tr -d ' \\n')
 if [ -f "$FAKE/owners/$name" ]; then
-  read -r uid gid < "$FAKE/owners/$name"
-  printf 'drwxr-xr-x  2 %s  %s  64 Jan  1 00:00 %s\\n' "$uid" "$gid" "$last"
+  read -r uid gid mode < "$FAKE/owners/$name"
+  printf '%s  2 %s  %s  64 Jan  1 00:00 %s\\n' "$mode" "$uid" "$gid" "$last"
   exit 0
 fi
 exec /bin/ls "$@"
@@ -88,14 +88,20 @@ exec /usr/bin/id "$@"
   for (const name of ["docker", "ls", "id"]) chmodSync(join(bin, name), 0o755);
 }
 
-function ownedBy(path: string, uid: number, gid: number) {
-  writeFileSync(join(fake, "owners", hex(path)), `${uid} ${gid}\n`);
+function ownedBy(path: string, uid: number, gid: number, mode = "drwxr-xr-x") {
+  writeFileSync(join(fake, "owners", hex(path)), `${uid} ${gid} ${mode}\n`);
 }
 
 function stateOwnedBy(dir: string, uid: number, gid: number) {
   const state = join(dir, "infra/docker/state");
   mkdirSync(state, { recursive: true });
   ownedBy(state, uid, gid);
+}
+
+/** Every directory that leads to the image an instance names. */
+function instanceOwnedBy(dir: string, uid: number, gid: number) {
+  for (const path of [dir, join(dir, "infra"), join(dir, "infra/docker")]) ownedBy(path, uid, gid);
+  stateOwnedBy(dir, uid, gid);
 }
 
 function writeCliImage(dir: string, image: string) {
@@ -428,12 +434,84 @@ describe("launcher interface version 1", () => {
   // Frozen once released: a change here is a launcher interface change.
   it("runs as the owner of infra/docker/state when called as root, and refuses another user", () => {
     stateOwnedBy(instance, 1000, 1000);
-    runLauncher(["check"], { cwd: instance, callerUid: 0 });
+    runLauncher(["check"], {
+      cwd: instance,
+      callerUid: 0,
+      env: { OPENMAPX_ROOT_DIR: instance },
+    });
     expect(dockerArgv()).toEqual(expect.arrayContaining(["--user", "1000:1000"]));
     const refused = runLauncher(["check"], { cwd: instance, callerUid: 1001 });
     expect(refused.status).not.toBe(0);
     expect(refused.stderr).toContain("Run openmapx as 1000 or root");
     expect(dockerCalls()).toEqual([]);
+  });
+
+  // Frozen once released: a change here is a launcher interface change.
+  it("runs a found instance as root when it belongs to root or to the account that called sudo", () => {
+    const nested = join(instance, "infra/docker");
+    instanceOwnedBy(instance, 1000, 1000);
+    for (const cwd of [instance, nested]) {
+      const result = runLauncher(["check"], { cwd, callerUid: 0, env: { SUDO_UID: "1000" } });
+      expect(result.stderr).toBe("");
+      expect(dockerArgv()).toEqual(expect.arrayContaining(["--user", "1000:1000", IMG]));
+    }
+    instanceOwnedBy(instance, 0, 0);
+    for (const env of [{}, { SUDO_UID: "1000" }] as Record<string, string>[]) {
+      const result = runLauncher(["check"], { cwd: instance, callerUid: 0, env });
+      expect(result.stderr).toBe("");
+      expect(dockerArgv()).toEqual(expect.arrayContaining(["--user", "0:0", IMG]));
+    }
+  });
+
+  // Frozen once released: a change here is a launcher interface change.
+  it("refuses as root to take the image from a found instance another account controls", () => {
+    const parts = ["", "infra", "infra/docker", "infra/docker/state"];
+    const controls = [
+      [1001, "drwxr-xr-x"],
+      [1001, "lrwxrwxrwx"],
+      [0, "drwxrwxrwx"],
+      [0, "drwxrwxrwt"],
+    ] as const;
+    const cases = parts.flatMap((part) => controls.map((control) => [part, ...control] as const));
+    for (const env of [{}, { SUDO_UID: "1000" }] as Record<string, string>[]) {
+      for (const [part, uid, mode] of cases) {
+        instanceOwnedBy(instance, 0, 0);
+        ownedBy(join(instance, part), uid, uid, mode);
+        const refused = runLauncher(["check"], {
+          cwd: join(instance, "infra"),
+          callerUid: 0,
+          env,
+        });
+        expect(refused.status).not.toBe(0);
+        expect(refused.stderr).toContain(`can change the instance directory ${instance}`);
+        expect(refused.stderr).toContain(`OPENMAPX_ROOT_DIR=${instance} openmapx`);
+        expect(dockerCalls()).toEqual([]);
+        runLauncher(["check"], {
+          cwd: home,
+          callerUid: 0,
+          env: { ...env, OPENMAPX_ROOT_DIR: instance },
+        });
+        expect(dockerCalls()).toHaveLength(1);
+      }
+    }
+  });
+
+  // Frozen once released: a change here is a launcher interface change.
+  it("refuses as root to start an instance where another account could create one", () => {
+    writeFileSync(launcher, launcherScriptFor(BOOTSTRAP_IMG));
+    for (const [uid, mode] of [
+      [1001, "drwxr-xr-x"],
+      [0, "drwxrwxrwt"],
+    ] as const) {
+      ownedBy(emptyDir, uid, uid, mode);
+      const refused = runLauncher(["check"], { cwd: emptyDir, callerUid: 0 });
+      expect(refused.status).not.toBe(0);
+      expect(refused.stderr).toContain(`can change the instance directory ${emptyDir}`);
+    }
+    expect(dockerCalls()).toEqual([]);
+    ownedBy(emptyDir, 0, 0);
+    expect(runLauncher(["check"], { cwd: emptyDir, callerUid: 0 }).stderr).toBe("");
+    expect(dockerArgv()).toContain(BOOTSTRAP_IMG);
   });
 
   // Frozen once released: a change here is a launcher interface change.

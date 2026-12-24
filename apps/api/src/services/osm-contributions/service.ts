@@ -217,18 +217,6 @@ function mapUpstream(error: unknown, operation: OsmOperation): OsmContributionEr
   }
 }
 
-/**
- * Whether a failed note POST may still have created a public note. A transport
- * failure after sending is unknown; a 2xx whose body was unusable (malformed,
- * invalid, oversized or cut off) means OSM accepted it. Only a completed
- * non-2xx exchange proves nothing was created, so only that stays retryable.
- */
-function noteMayHaveBeenCreated(error: unknown): boolean {
-  if (!isOsmUpstreamError(error)) return false;
-  if (error.requestMayHaveBeenApplied) return true;
-  return error.status === null || (error.status >= 200 && error.status < 300);
-}
-
 function isNodeCentre(element: OsmElement): { lat: number; lon: number } | null {
   return element.type === "node" ? { lat: element.lat, lon: element.lon } : null;
 }
@@ -751,7 +739,7 @@ export function createOsmContributionService(
                 state.accessToken,
               );
             } catch (error) {
-              if (noteMayHaveBeenCreated(error)) {
+              if (isOsmUpstreamError(error) && error.requestMayHaveBeenApplied) {
                 // The note may already be public: make this key terminal so a
                 // retry replays the uncertainty instead of posting it twice.
                 await finish({

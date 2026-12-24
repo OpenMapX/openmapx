@@ -6,6 +6,8 @@ import LandscapeIcon from "@mui/icons-material/Landscape";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import type { ElevationStats as ElevationStatsType } from "@openmapx/core";
+import { formatDecimal } from "@openmapx/core";
+import { useLocale } from "next-intl";
 
 interface ElevationStatsProps {
   stats: ElevationStatsType;
@@ -42,6 +44,7 @@ function StatItem({ icon, value, color }: StatItemProps) {
 }
 
 export function ElevationStats({ stats, units, compact = false }: ElevationStatsProps) {
+  const locale = useLocale();
   return (
     <Box sx={{ display: "flex", gap: compact ? 1.5 : 2, flexWrap: "wrap", alignItems: "center" }}>
       <StatItem
@@ -73,7 +76,7 @@ export function ElevationStats({ stats, units, compact = false }: ElevationStats
                 %
               </Typography>
             }
-            value={`${stats.averageGrade}%`}
+            value={`${formatDecimal(stats.averageGrade || 0, 1, locale)}%`}
           />
         </>
       )}

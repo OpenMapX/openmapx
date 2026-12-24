@@ -2,21 +2,14 @@
 
 import Chip from "@mui/material/Chip";
 import { routeColor } from "@openmapx/core";
+import { cssHexColor } from "@openmapx/mobility-core/hex-color";
 import type { TransportMode } from "@openmapx/mobility-core/transit";
 
-function expandHex(hex: string): string {
-  // Expand 3-digit hex (#abc) to 6-digit (#aabbcc)
-  const h = hex.startsWith("#") ? hex.slice(1) : hex;
-  if (h.length === 3) return `#${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}`;
-  return hex.startsWith("#") ? hex : `#${hex}`;
-}
-
+/** Black or white text for a `#rrggbb` background. */
 function contrastText(hex: string): string {
-  const full = expandHex(hex);
-  const r = Number.parseInt(full.slice(1, 3), 16);
-  const g = Number.parseInt(full.slice(3, 5), 16);
-  const b = Number.parseInt(full.slice(5, 7), 16);
-  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return "#000";
+  const r = Number.parseInt(hex.slice(1, 3), 16);
+  const g = Number.parseInt(hex.slice(3, 5), 16);
+  const b = Number.parseInt(hex.slice(5, 7), 16);
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
   return luminance > 0.5 ? "#000" : "#fff";
 }
@@ -39,7 +32,7 @@ export function RouteBadge({
   onClick,
 }: RouteBadgeProps) {
   const bg = routeColor({ color, mode });
-  const fg = textColor && textColor !== "" ? `#${textColor.replace("#", "")}` : contrastText(bg);
+  const fg = cssHexColor(textColor) ?? contrastText(bg);
 
   return (
     <Chip

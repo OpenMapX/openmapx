@@ -1,6 +1,7 @@
 {
   "name": "Scooter Sharing",
   "description": "E-scooter and moped sharing locations and availability",
+  "searchCategory": "E-Scooters",
   "section": {
     "transit": "Public Transit",
     "vehicleDetails": "Vehicle Details",
@@ -90,11 +91,11 @@
     "available": "{count, plural, =0 {No scooters available} one {1 scooter available} other {# scooters available}}",
     "capacity": "{count, plural, =0 {No scooters listed} one {Station for 1 scooter} other {Station for # scooters}}",
     "slots": "{count, plural, =0 {No empty slots} one {1 empty slot} other {# empty slots}}",
-    "batteryRange": "{battery}% · {km} km"
+    "batteryRange": "{battery}% · {km, number, ::.0} km"
   },
   "format": {
     "batteryPercent": "{value}%",
-    "distanceKm": "{value} km",
+    "distanceKm": "{value, number, ::.0} km",
     "co2PerKm": "{value} g/km",
     "accessMethod": "Access: {method}"
   },

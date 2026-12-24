@@ -10,6 +10,7 @@ export const CapabilitiesResponse = zod.strictObject({
       healthy: zod.boolean(),
       available: zod.boolean(),
       domains: zod.array(zod.string()),
+      provides: zod.array(zod.string()).optional(),
       modes: zod.array(zod.string()).optional(),
       trafficProof: zod.boolean().optional(),
       timeAware: zod.boolean().optional(),
@@ -19,6 +20,7 @@ export const CapabilitiesResponse = zod.strictObject({
   features: zod.strictObject({
     osmContributions: zod.boolean(),
     elevationSampling: zod.boolean().optional(),
+    signInProviders: zod.array(zod.string()).optional(),
     search: zod
       .strictObject({
         tachyon: zod.boolean(),

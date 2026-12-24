@@ -519,20 +519,3 @@ export function composeWalkingSteps(plan: WalkingLegPlan, lang?: string): RouteS
     return step;
   });
 }
-
-/**
- * The street a walk follows furthest, for its "via" summary. Valhalla names
- * the first named maneuver, which on a sidewalk network can be a 5 m jog.
- */
-export function longestStreet(steps: readonly RouteStep[]): string | undefined {
-  const metres = new Map<string, number>();
-  for (const step of steps) {
-    const name = step.roadNames?.[0];
-    if (name) metres.set(name, (metres.get(name) ?? 0) + step.distance);
-  }
-  let best: string | undefined;
-  for (const [name, distance] of metres) {
-    if (best === undefined || distance > (metres.get(best) ?? 0)) best = name;
-  }
-  return best;
-}

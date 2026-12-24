@@ -20,6 +20,7 @@ jest.mock("expo-notifications", () => ({
   __esModule: true,
   getPermissionsAsync: jest.fn(async () => ({ granted: false, canAskAgain: false })),
   requestPermissionsAsync: jest.fn(async () => ({ granted: false, canAskAgain: false })),
+  setNotificationHandler: jest.fn(),
 }));
 
 jest.mock("expo-keep-awake", () => ({

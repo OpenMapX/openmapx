@@ -254,6 +254,24 @@ describe("data-source list route", () => {
     expect(await list()).toEqual([]);
   });
 
+  it("lets a source look its availability up before it is asked", async () => {
+    let available = false;
+    const refreshAvailability = vi.fn(async () => {
+      available = true;
+    });
+    const ctx = ctxWith(provider({ isAvailable: () => available, refreshAvailability }));
+    const res = reply();
+    await route(ctx, "/")(routeRequest({ query: {} }), res);
+    expect(nth(res.send.mock.calls, 0)[0]).toMatchObject({ sources: [{ id: "fuel" }] });
+    expect(refreshAvailability).toHaveBeenCalledTimes(1);
+
+    // A failed look-up keeps the last answer and the list.
+    refreshAvailability.mockRejectedValueOnce(new Error("busy"));
+    const again = reply();
+    await route(ctx, "/")(routeRequest({ query: {} }), again);
+    expect(nth(again.send.mock.calls, 0)[0]).toMatchObject({ sources: [{ id: "fuel" }] });
+  });
+
   it("lists the filters the running provider defines, never a cached earlier set", async () => {
     let filters = [{ id: "old", label: "Old", type: "toggle" as const }];
     const ctx = ctxWith(provider({ getFilters: async () => filters }));

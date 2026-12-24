@@ -107,7 +107,8 @@ async function loadNetwork(
   log: Logger,
   load: () => Promise<CatalogStation[]>,
 ): Promise<MergedTideStation[]> {
-  const cacheKey = `catalog:contributors-v1:${network}`;
+  // Version 1 also kept an empty list when a network was down.
+  const cacheKey = `catalog:contributors-v2:${network}`;
   const cached = await cache.get<MergedTideStation[]>(cacheKey);
   if (cached) return cached;
   const writer = await captureCacheWriter(cache);
@@ -199,7 +200,7 @@ async function loadEmodnetStations(
 ): Promise<MergedTideStation[]> {
   return loadNetwork("emodnet", "EMODnet", cache, log, async () => {
     const raw = await fetchJsonWithTimeout<{ features: EmodnetFeature[] }>(EMODNET_WFS_URL, ua);
-    if (!raw?.features) throw new Error("EMODnet station list unavailable");
+    if (!raw?.features?.length) throw new Error("EMODnet station list unavailable");
     const stations: CatalogStation[] = [];
     const now = Date.now();
     const HORIZON_DAYS = 365;

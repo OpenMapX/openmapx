@@ -117,3 +117,18 @@ describe("round", () => {
     expect(round(13.405678, 2)).toBe(13.41);
   });
 });
+
+describe("roundBboxOutward", () => {
+  it("never cuts off part of the area", async () => {
+    const { roundBboxOutward } = await import("../cache.js");
+    expect(
+      roundBboxOutward({ south: 46.556, west: -7.344, north: 46.574, east: -7.326 }, 2),
+    ).toEqual({ south: 46.55, west: -7.35, north: 46.58, east: -7.32 });
+  });
+
+  it("keeps an area that is already on the grid", async () => {
+    const { roundBboxOutward } = await import("../cache.js");
+    const bbox = { south: 46.5, west: 7.25, north: 46.75, east: 7.5 };
+    expect(roundBboxOutward(bbox, 2)).toEqual(bbox);
+  });
+});

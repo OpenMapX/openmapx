@@ -54,8 +54,7 @@ const TRANSACTION = /^itx1_[a-f0-9]{24}$/;
 const RECORD_FILE = /^([a-z0-9][a-z0-9-]{0,63})\.json$/;
 
 export type IntegrationSource =
-  | { kind: "artifact"; url: string; sha256: string }
-  | { kind: "upload"; sha256: string };
+  { kind: "artifact"; url: string; sha256: string } | { kind: "upload"; sha256: string };
 
 export interface IntegrationFileDigest {
   /** POSIX path relative to the integration's directory. */

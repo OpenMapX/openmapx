@@ -159,14 +159,22 @@ export function createOsmApiClient(deps: OsmClientDeps): OsmApiClient {
       throw new OsmUpstreamError({
         status: response.status,
         operation: options.operation,
+        // OSM accepted the request; only its answer is missing.
+        requestMayHaveBeenApplied: options.mutating === true,
         reason: "upstream response exceeded the accepted size",
       });
     }
     return payload;
   }
 
-  function invalid(operation: OsmOperation, reason: string): OsmUpstreamError {
-    return new OsmUpstreamError({ status: null, operation, reason });
+  /** A 2xx answer that cannot be used. A mutation it answers may have been applied. */
+  function invalid(operation: OsmOperation, reason: string, mutating = false): OsmUpstreamError {
+    return new OsmUpstreamError({
+      status: null,
+      operation,
+      requestMayHaveBeenApplied: mutating,
+      reason,
+    });
   }
 
   async function requestJson(options: RequestOptions): Promise<unknown> {
@@ -174,7 +182,7 @@ export function createOsmApiClient(deps: OsmClientDeps): OsmApiClient {
     try {
       return JSON.parse(raw) as unknown;
     } catch {
-      throw invalid(options.operation, "upstream returned malformed JSON");
+      throw invalid(options.operation, "upstream returned malformed JSON", options.mutating);
     }
   }
 
@@ -295,7 +303,7 @@ export function createOsmApiClient(deps: OsmClientDeps): OsmApiClient {
         mutating: true,
       });
       const id = positiveInteger(raw);
-      if (id === null) throw invalid("publish", "upstream returned an unusable changeset id");
+      if (id === null) throw invalid("publish", "upstream returned an unusable changeset id", true);
       return id;
     },
 
@@ -312,7 +320,7 @@ export function createOsmApiClient(deps: OsmClientDeps): OsmApiClient {
         mutating: true,
       });
       const version = positiveInteger(raw);
-      if (version === null) throw invalid("publish", "upstream returned an unusable version");
+      if (version === null) throw invalid("publish", "upstream returned an unusable version", true);
       return version;
     },
 
@@ -358,7 +366,7 @@ export function createOsmApiClient(deps: OsmClientDeps): OsmApiClient {
         mutating: true,
       });
       const parsed = osmNoteResponseSchema.safeParse(raw);
-      if (!parsed.success) throw invalid("note", "upstream note failed validation");
+      if (!parsed.success) throw invalid("note", "upstream note failed validation", true);
       return {
         id: parsed.data.properties.id,
         status: parsed.data.properties.status === "closed" ? "closed" : "open",

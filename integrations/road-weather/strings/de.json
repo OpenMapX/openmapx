@@ -1,6 +1,7 @@
 {
   "name": "Straßenwetter",
   "description": "Straßenwetterstationen und ihre Messwerte: Zustand und Temperatur der Fahrbahn und das Wetter darüber",
+  "searchCategory": "Straßenwetter",
   "fallbackName": "Straßenwetterstation",
   "summary": {
     "two": "{first} · {second}",

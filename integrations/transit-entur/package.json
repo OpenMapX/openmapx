@@ -12,6 +12,6 @@
     "@openmapx/mobility-formats": "workspace:^"
   },
   "devDependencies": {
-    "@graphql-typed-document-node/core": "3.2.0"
+    "@graphql-typed-document-node/core": "3.3.0"
   }
 }

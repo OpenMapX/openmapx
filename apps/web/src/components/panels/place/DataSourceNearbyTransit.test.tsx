@@ -18,7 +18,10 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   useStopsNearby: () => ({ data: [stop], isLoading: false }),
   resolveStopAsPlace: (...args: unknown[]) => resolveStop(...args),
 }));
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", () => ({
+  useLocale: () => "en",
+  useTranslations: () => (key: string) => key,
+}));
 vi.mock("@/integration-api/map/MapContext", () => ({ useMap: () => ({ flyTo: vi.fn() }) }));
 
 const parking = createPlace({

@@ -14,6 +14,7 @@ import {
   type GbfsCatalogClient,
   normalizeFormFactor,
 } from "./gbfs-catalog.js";
+import { cssHexColor } from "./hex-color";
 import type { MobilityHttpTransport } from "./json-transport.js";
 import {
   applicableMobilityRules,
@@ -21,6 +22,7 @@ import {
   normalizeAndClipMobilityGeometry,
 } from "./mobility-context-geometry.js";
 import { normalizeRentalReturnConstraint } from "./rental-constraints.js";
+import { planRates, pricingSummary } from "./shared-mobility-pricing.js";
 import type { Attribution } from "./types/attribution.js";
 import type { BoundingBox } from "./types/geometry.js";
 import type {
@@ -380,7 +382,7 @@ function mapBranding(system: EnturSystem): SharedMobilityBranding | undefined {
   const legalName = pickTranslatedString(system.operator?.name);
   const logoUrl = system.brandAssets?.brandImageUrl ?? undefined;
   const logoUrlDark = system.brandAssets?.brandImageUrlDark ?? undefined;
-  const color = system.brandAssets?.color ?? undefined;
+  const color = cssHexColor(system.brandAssets?.color);
 
   if (!name && !legalName && !logoUrl && !logoUrlDark && !color) return undefined;
 
@@ -409,19 +411,11 @@ function mergeBranding(
 
 function mapPricingPlan(plan: EnturPricingPlan | null | undefined): PricingDetail | null {
   if (!plan) return null;
-  const perKmRate = plan.perKmPricing?.[0]?.rate ?? undefined;
-  const perMinute = plan.perMinPricing?.[0];
-  const perHourRate =
-    perMinute?.rate != null && perMinute.interval
-      ? (perMinute.rate / perMinute.interval) * 60
-      : undefined;
   return {
     name: pickTranslatedString(plan.name) ?? "",
     description: pickTranslatedString(plan.description),
     currency: plan.currency ?? "NOK",
-    perKmRate,
-    perHourRate: perHourRate && perHourRate > 0 ? perHourRate : undefined,
-    flatRate: plan.price && plan.price > 0 ? plan.price : undefined,
+    ...planRates(plan),
   };
 }
 
@@ -446,46 +440,6 @@ function mapVehicleTypeDetail(vehicleType: EnturVehicleType): VehicleTypeDetail 
     iconUrlDark: vehicleType.vehicleAssets?.iconUrlDark ?? undefined,
     color: vehicleType.color ?? undefined,
   };
-}
-
-function pricingSummary(details: PricingDetail[] | undefined): string | undefined {
-  if (!details || details.length === 0) return undefined;
-  let cheapestUnlock: { amount: number; currency: string } | undefined;
-  let cheapestPerKm: { amount: number; currency: string } | undefined;
-  let cheapestPerHour: { amount: number; currency: string } | undefined;
-
-  for (const detail of details) {
-    if (
-      detail.flatRate !== undefined &&
-      (cheapestUnlock === undefined || detail.flatRate < cheapestUnlock.amount)
-    ) {
-      cheapestUnlock = { amount: detail.flatRate, currency: detail.currency };
-    }
-    if (
-      detail.perKmRate !== undefined &&
-      (cheapestPerKm === undefined || detail.perKmRate < cheapestPerKm.amount)
-    ) {
-      cheapestPerKm = { amount: detail.perKmRate, currency: detail.currency };
-    }
-    if (
-      detail.perHourRate !== undefined &&
-      (cheapestPerHour === undefined || detail.perHourRate < cheapestPerHour.amount)
-    ) {
-      cheapestPerHour = { amount: detail.perHourRate, currency: detail.currency };
-    }
-  }
-
-  const parts: string[] = [];
-  if (cheapestUnlock !== undefined) {
-    parts.push(`${cheapestUnlock.amount.toFixed(2)} ${cheapestUnlock.currency}`);
-  }
-  if (cheapestPerKm !== undefined) {
-    parts.push(`${cheapestPerKm.amount.toFixed(2)} ${cheapestPerKm.currency}/km`);
-  }
-  if (cheapestPerHour !== undefined) {
-    parts.push(`${cheapestPerHour.amount.toFixed(2)} ${cheapestPerHour.currency}/h`);
-  }
-  return parts.length > 0 ? parts.join(" + ") : undefined;
 }
 
 function pricingDetailKey(detail: PricingDetail): string {
@@ -813,8 +767,12 @@ export async function enrichEnturMobilityItems(
     }
     if (details.length > 0) {
       station.pricingDetails = mergePricingDetails(station.pricingDetails, details);
-      station.pricingSummary =
-        station.pricingSummary ?? pricingSummary(station.pricingDetails ?? details);
+      const defaultPlans = (enturStation.vehicleTypesAvailable ?? [])
+        .map((entry) => mapPricingPlan(entry?.vehicleType?.defaultPricingPlan))
+        .filter((plan): plan is PricingDetail => !!plan);
+      station.pricingSummary ??= pricingSummary(
+        defaultPlans.length > 0 ? defaultPlans : (station.pricingDetails ?? details),
+      );
     }
     if (contributionState(station, ENTUR_STATION_FIELDS) !== before)
       retainContributions(station, {

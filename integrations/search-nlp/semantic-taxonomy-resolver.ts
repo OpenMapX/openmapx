@@ -23,8 +23,7 @@ export interface SemanticResolutionDecision {
 }
 
 export type SemanticPolicyDecision =
-  | { kind: "needs-score" }
-  | ({ kind: "decided" } & SemanticResolutionDecision);
+  { kind: "needs-score" } | ({ kind: "decided" } & SemanticResolutionDecision);
 
 export interface SemanticTaxonomyResolver {
   resolve(input: {

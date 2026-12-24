@@ -23,7 +23,7 @@ export {
   useDirectionsStore,
 } from "./directionsStore";
 export { type FlightEndpoint, useFlightStore } from "./flightStore";
-export { useHotelSearchStore } from "./hotelSearchStore";
+export { earliestCheckOut, useHotelSearchStore } from "./hotelSearchStore";
 export {
   type ImportedGeometry,
   useImportedGeometryStore,

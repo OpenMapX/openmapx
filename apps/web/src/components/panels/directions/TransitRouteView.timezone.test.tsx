@@ -150,6 +150,29 @@ describe("TransitItineraryCard destination time zone", () => {
 });
 
 describe("TransitItineraryCard origin time zone", () => {
+  it("says which day a trip starts on once it is not today's at the origin", () => {
+    const card = (now: string) => {
+      vi.setSystemTime(now);
+      return renderToStaticMarkup(
+        <TransitItineraryCard
+          itinerary={itinerary}
+          active={false}
+          originTimeZone="Asia/Tokyo"
+          onSelect={() => {}}
+          onDetails={() => {}}
+        />,
+      );
+    };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      // The trip starts at 09:00 in Tokyo, where the 15th begins at 15:00 UTC.
+      expect(card("2026-07-14T14:59:00Z")).toContain("tomorrow");
+      expect(card("2026-07-14T15:00:00Z")).not.toContain("tomorrow");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("uses the boarding stop's timezone and the leg departure after an access walk", () => {
     const markup = renderToStaticMarkup(
       <TransitItineraryCard

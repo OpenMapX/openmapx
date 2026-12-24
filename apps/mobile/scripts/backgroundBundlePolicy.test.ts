@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { analyzeBackgroundBundle, resolvedVersionsOf } from "./backgroundBundlePolicy";
+import {
+  analyzeBackgroundBundle,
+  resolvedVersionsOf,
+  sourceMapSources,
+} from "./backgroundBundlePolicy";
 
 const HEALTHY_SOURCES = [
   "__prelude__",
@@ -31,6 +35,24 @@ describe("analyzeBackgroundBundle", () => {
       "/apps/mobile/src/background/defineNavigationTask.ts",
       "/packages/core/src/navigation/processFix.ts",
     ]);
+  });
+});
+
+describe("source map sources", () => {
+  it("reads a flat map", () => {
+    expect(sourceMapSources({ sources: ["a.js", "b.js"] })).toEqual(["a.js", "b.js"]);
+  });
+
+  it("reads every section of an indexed map", () => {
+    expect(
+      sourceMapSources({
+        sections: [{ map: { sources: ["a.js"] } }, { map: { sources: ["b.js"] } }],
+      }),
+    ).toEqual(["a.js", "b.js"]);
+  });
+
+  it("refuses a map without sources instead of reporting an empty graph", () => {
+    expect(() => sourceMapSources({})).toThrow("no sources");
   });
 });
 

@@ -23,7 +23,7 @@ Open your account menu and choose **Account settings**. Depending on your accoun
 
 When enabling two-factor authentication, complete the authenticator verification and store the backup codes somewhere safe. Passkeys depend on your browser, device, and credential provider. Keep a working recovery method before removing an existing sign-in method.
 
-Changing your email, adding or removing a passkey, connecting a new provider, disconnecting one, and deleting the account need a recent sign-in. If your last sign-in is older than ten minutes, OpenMapX asks you to sign in again and then repeat the change. With two-factor authentication on, sign in with your password and second factor; a passkey or provider sign-in is not enough for these changes. After an email change, the previous address receives a short notice that the address was changed.
+Changing your email, adding or removing a passkey, connecting a new provider, disconnecting one, and deleting the account need a recent sign-in. If your last sign-in is older than ten minutes, OpenMapX asks you to sign in again and then repeat the change. With two-factor authentication on, sign in with your password and second factor; a passkey or provider sign-in is not enough for these changes. After an email change, the previous address receives a short notice that the address was changed. Changing your password signs out your other devices.
 
 Administrators have [additional sign-in requirements](../administration/users-and-access.md#two-factor-authentication).
 
@@ -46,7 +46,7 @@ The archive excludes passwords and private signing keys. [Back up a local review
 
 **Download browser data** is a separate local export. It covers the supported data held by this browser, not every device, the server database, or arbitrary browser storage. Keep downloaded archives private: they can contain personal locations and account information.
 
-If the privacy team supplies a case reference for an assisted request, use **Link an assisted request** and complete the requested account sign-in. Contact the operator through the instance's privacy details if the request needs help.
+If you asked the operator for your data in another way and they recorded the request for your account, you can still choose **Download my data**. The fresh sign-in proves your identity and the download counts for that request. Contact the operator through the instance's privacy details if the request needs help.
 
 ## Delete your account
 

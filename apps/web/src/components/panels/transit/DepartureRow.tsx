@@ -118,6 +118,7 @@ export function DepartureRow({
             expectedAt={departure.expectedAt}
             canceled={isCanceled}
             location={location}
+            now={now}
           />
           {isCanceled && (
             <Typography

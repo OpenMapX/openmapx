@@ -9,6 +9,7 @@ import { DeepLinkManager } from "./DeepLinkManager";
 
 let fake: FakeMap;
 let context: { mapRef: { current: FakeMap["map"] }; mapReady: boolean; styleVersion: number };
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 vi.mock("@/integration-api/map/MapContext", () => ({ useMap: () => context }));
 const BUILDINGS = {
   id: "overlay-3d-buildings",

@@ -32,6 +32,44 @@ export function routeCardFrameSx(active: boolean) {
   } as const;
 }
 
+/**
+ * The keyboard and screen-reader way to choose a route card. The card's own
+ * click handler is only a larger target for a pointer.
+ */
+export function RouteCardRadio({
+  name,
+  label,
+  describedBy,
+  checked,
+  onSelect,
+}: {
+  /** Groups the offered routes, so the arrow keys move between them. */
+  name: string;
+  label: string;
+  describedBy?: string;
+  checked: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <Box
+      component="input"
+      type="radio"
+      name={name}
+      aria-label={label}
+      aria-describedby={describedBy}
+      checked={checked}
+      onChange={onSelect}
+      onClick={() => {
+        if (checked) onSelect();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") onSelect();
+      }}
+      sx={{ position: "absolute", opacity: 0, width: "1px", height: "1px", m: 0 }}
+    />
+  );
+}
+
 /** Primary Start button shared by route cards, summaries, and details views. */
 export function RouteStartButton({
   onClick,
@@ -86,6 +124,20 @@ export function isInteractiveCardTarget(target: EventTarget | null): boolean {
     target instanceof Element &&
     Boolean(target.closest("button, input, label, a, [role='button'], [data-route-actions]"))
   );
+}
+
+/**
+ * Click handler for a route card, the larger pointer target for its own
+ * control. A click on a control inside belongs to that control. The card's own
+ * clicks end here: a collapsed phone sheet would take them for a tap on its
+ * background and open up again.
+ */
+export function onRouteCardClick(onSelect: () => void) {
+  return (event: MouseEvent) => {
+    if (isInteractiveCardTarget(event.target)) return;
+    event.stopPropagation();
+    onSelect();
+  };
 }
 
 function RouteActionButtons({

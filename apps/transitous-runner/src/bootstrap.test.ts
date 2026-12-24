@@ -1,7 +1,7 @@
 import { fork } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mintTransitousCapability } from "@openmapx/core/transitous-runner";
@@ -83,6 +83,7 @@ it.each(["SIGTERM", "SIGINT"] as const)(
     const fixtureProcess = start(root, port);
     let request: Promise<unknown> | undefined;
     let pid: number | undefined;
+    let unfinished: ReturnType<typeof connect> | undefined;
     try {
       await vi.waitFor(
         async () => {
@@ -90,6 +91,10 @@ it.each(["SIGTERM", "SIGINT"] as const)(
         },
         { timeout: 5000, interval: 25 },
       );
+      // An unfinished request keeps the server, and so the process, from ending
+      // before the repeated signals arrive.
+      unfinished = connect(port, "127.0.0.1").on("error", () => {});
+      unfinished.write("POST /v1/run HTTP/1.1\r\nHost: runner\r\nContent-Length: 1\r\n\r\n");
       const run = { script: "garbage-collect" as const };
       request = fetch(`http://127.0.0.1:${port}/v1/run`, {
         method: "POST",
@@ -114,8 +119,10 @@ it.each(["SIGTERM", "SIGINT"] as const)(
       expect(Number.isSafeInteger(ownedPid) && ownedPid > 1).toBe(true);
       pid = ownedPid;
       fixtureProcess.child.kill(signal);
+      await vi.waitFor(() => expect(() => process.kill(-ownedPid, 0)).toThrow(), { timeout: 3000 });
       fixtureProcess.child.kill(signal === "SIGTERM" ? "SIGINT" : "SIGTERM");
       fixtureProcess.child.kill(signal);
+      unfinished.destroy();
       expect(await waitForExit(fixtureProcess), fixtureProcess.output()).toEqual({
         code: 0,
         signal: null,
@@ -125,9 +132,9 @@ it.each(["SIGTERM", "SIGINT"] as const)(
         connection: "close",
         body: { ok: false, exitCode: 1 },
       });
-      expect(() => process.kill(-ownedPid, 0)).toThrow();
       expect(fixtureProcess.output()).toBe("");
     } finally {
+      unfinished?.destroy();
       if (fixtureProcess.child.exitCode === null && fixtureProcess.child.signalCode === null)
         fixtureProcess.child.kill("SIGKILL");
       await fixtureProcess.exit;

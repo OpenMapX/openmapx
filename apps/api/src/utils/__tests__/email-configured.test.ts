@@ -8,15 +8,19 @@ const settings = vi.hoisted(() => ({
 }));
 vi.mock("../../services/settings", () => ({
   resolveSetting: async (key: string) => settings.values[key] ?? "",
-  resolveSettingValues: () => {
-    throw Error("Secrets must not be decrypted");
+  resolveSettingValues: async (keys: string[]) => {
+    if (!keys.every((key) => key === "smtp.host" || key === "smtp.port"))
+      throw Error("Secrets must not be decrypted");
+    return Object.fromEntries(
+      keys.map((key) => [key, key === "smtp.port" ? 587 : (settings.values[key] ?? "")]),
+    );
   },
   storedSecretSettingKeys: async () => settings.secrets,
   settingDefinition: (key: string) => key,
   settingFromEnvironment: (key: string) => settings.values[key] || undefined,
 }));
 
-import { activeProvider, mailConfigured } from "../email";
+import { activeProvider, mailConfigured, mailServer } from "../email";
 
 afterEach(() => {
   settings.values = {};
@@ -48,5 +52,11 @@ describe("mail configuration presence", () => {
   it("counts stored provider credentials without decrypting them", async () => {
     settings.secrets.add("lettermint.apiToken");
     expect(await mailConfigured()).toBe(true);
+  });
+  it("names the mail server without loading secrets", async () => {
+    settings.values = { "smtp.host": " mail.example.net " };
+    expect(await mailServer()).toEqual({ provider: "smtp", host: "mail.example.net", port: 587 });
+    settings.secrets.add("lettermint.apiToken");
+    expect(await mailServer()).toMatchObject({ provider: "lettermint" });
   });
 });

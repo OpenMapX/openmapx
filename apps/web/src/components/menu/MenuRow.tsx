@@ -1,5 +1,6 @@
 "use client";
 
+import ListItem from "@mui/material/ListItem";
 import ListItemButton from "@mui/material/ListItemButton";
 import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
@@ -35,14 +36,18 @@ export function MenuRow({ label, icon, hint, href, onClick }: MenuRowProps) {
       )}
     </>
   );
-  return href ? (
-    <ListItemButton component={Link} href={href} onClick={onClick} sx={ROW_SX}>
-      {content}
-    </ListItemButton>
-  ) : (
-    <ListItemButton onClick={onClick} sx={ROW_SX}>
-      {content}
-    </ListItemButton>
+  return (
+    <ListItem disablePadding>
+      {href ? (
+        <ListItemButton component={Link} href={href} onClick={onClick} sx={ROW_SX}>
+          {content}
+        </ListItemButton>
+      ) : (
+        <ListItemButton onClick={onClick} sx={ROW_SX}>
+          {content}
+        </ListItemButton>
+      )}
+    </ListItem>
   );
 }
 

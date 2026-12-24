@@ -12,11 +12,7 @@
  */
 
 export type LocationPermissionState =
-  | "not-determined"
-  | "foreground"
-  | "background"
-  | "denied"
-  | "limited";
+  "not-determined" | "foreground" | "background" | "denied" | "limited";
 
 export interface LocationProfile {
   accuracy: "high" | "navigation";
@@ -76,7 +72,8 @@ export interface LocationDriver {
    *
    * Deliberately not a stream and deliberately not a permission escalation:
    * these are map gestures, not navigation, and asking for background location
-   * to satisfy one would be both wrong and a review finding.
+   * to satisfy one would be both wrong and a review finding. Null without a
+   * position, at the latest when `timeoutMs` has passed.
    */
   getCurrentFix(options: CurrentFixOptions): Promise<LocationFix | null>;
 }

@@ -32,12 +32,7 @@ import { validateGroundStartPackage } from "./groundSession";
  */
 
 export type RerouteFailureCode =
-  | "timeout"
-  | "aborted"
-  | "network"
-  | "invalid-response"
-  | "no-route"
-  | "update-required";
+  "timeout" | "aborted" | "network" | "invalid-response" | "no-route" | "update-required";
 
 export type RerouteOutcome =
   | { ok: true; requestId: string; sessionId: string; baseRevision: number; route: unknown }
@@ -133,8 +128,8 @@ export class GroundRerouteService {
           waypoints,
           mode: startPackage.mode,
           ...bicycleOptions(startPackage.mode, routeOptions as BikeRoutingOptions),
-          units: startPackage.units,
-          lang: startPackage.locale,
+          units: session.units,
+          lang: session.locale,
           // Every avoid flag the user captured is carried forward; dropping one
           // would silently route them onto a toll road they excluded.
           avoidHighways: routeOptions.avoidHighways === true,
@@ -165,6 +160,8 @@ export class GroundRerouteService {
       } = startPackage;
       const replacement = {
         ...kept,
+        locale: session.locale,
+        units: session.units,
         route: candidate,
         alternatives: [],
         destinationWaypoints: waypoints,

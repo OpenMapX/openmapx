@@ -50,6 +50,9 @@ export function validateGroundReplacement(
  * route fingerprint, so entries for the old route are already unreachable, and
  * keeping them costs nothing while clearing them would lose the arrival and
  * off-route events the page may not have acknowledged yet.
+ *
+ * Settings belong to the session, not to the route. A reroute carries the ones
+ * from when it was requested, which the user may have changed since.
  */
 export function applyGroundReplacement(
   session: GroundMobileSession,
@@ -64,7 +67,10 @@ export function applyGroundReplacement(
     // it goes with the route it was snapped against.
     lastAcceptedFix: undefined,
     payload: {
-      startPackage: structuredClone(startPackage),
+      startPackage: {
+        ...structuredClone(startPackage),
+        settings: { ...session.payload.startPackage.settings },
+      },
       tickState: {
         offRouteScore: 0,
         lastRerouteAtMs: session.payload.tickState.lastRerouteAtMs,

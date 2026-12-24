@@ -42,6 +42,7 @@ import {
   type FieldContributors,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
+import { cssHexColor } from "@openmapx/mobility-core/hex-color";
 import type { TransportMode, TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
 import { composeTransitAlternative } from "@openmapx/mobility-core/transit-alternative";
 import { useLocale, useTranslations } from "next-intl";
@@ -129,6 +130,7 @@ function LegStatusDetails({ leg, itinerary }: { leg: TripLeg; itinerary: TripIti
 function StreetLegSummary({ leg, label }: { leg: TripLeg; label: string }) {
   const t = useTranslations("directions");
   const tNav = useTranslations("navigation");
+  const locale = useLocale();
   const units = useSettingsStore((s) => s.units);
   const [expanded, setExpanded] = useState(false);
   const steps = leg.steps ?? [];
@@ -136,7 +138,7 @@ function StreetLegSummary({ leg, label }: { leg: TripLeg; label: string }) {
     leg.distanceMeters ?? steps.reduce((sum, step) => sum + (step.distanceMeters ?? 0), 0);
   const text = (
     <Typography variant="body2" sx={{ color: "text.secondary" }}>
-      {meters > 0 ? `${label} (${formatMeasurementDistance(meters, units)})` : label}
+      {meters > 0 ? `${label} (${formatMeasurementDistance(meters, units, locale)})` : label}
     </Typography>
   );
   if (steps.length === 0) return text;
@@ -171,7 +173,7 @@ function StreetLegSummary({ leg, label }: { leg: TripLeg; label: string }) {
               key={`${stepIndex}-${step.instruction}-${step.fromLevel}-${step.toLevel}-${step.distanceMeters}-${step.streetName ?? ""}`}
             >
               {composeWalkInstruction(walkStepInfo(step), tNav)} ·{" "}
-              {formatMeasurementDistance(step.distanceMeters, units)}
+              {formatMeasurementDistance(step.distanceMeters, units, locale)}
               {step.accessRestriction ? ` · ${t("accessRestricted")}` : ""}
             </Typography>
           ))}
@@ -434,13 +436,13 @@ export function TransitLegTimeline({
                         flexWrap: "wrap",
                       }}
                     >
-                      {leg.rental.color && (
+                      {cssHexColor(leg.rental.color) && (
                         <Box
                           sx={{
                             width: 10,
                             height: 10,
                             borderRadius: "2px",
-                            bgcolor: `#${leg.rental.color}`,
+                            bgcolor: cssHexColor(leg.rental.color),
                             flexShrink: 0,
                           }}
                         />

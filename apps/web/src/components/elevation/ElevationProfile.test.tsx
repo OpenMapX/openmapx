@@ -61,6 +61,15 @@ it("hides unavailable driving elevation but keeps inline walking profiles", () =
   expect(screen.getByText("title")).toBeInTheDocument();
 });
 
+it("shows nothing for a walk without heights, but keeps the row that requests driving heights", () => {
+  const { rerender } = render(
+    <ElevationProfile route={{ ...route, mode: "walking" }} units="metric" />,
+  );
+  expect(screen.queryByText("title")).toBeNull();
+  rerender(<ElevationProfile route={route} units="metric" />);
+  expect(screen.getByText("title")).toBeInTheDocument();
+});
+
 it("credits the profile's captured input receipt when compact stats or expanded chart are visible", () => {
   state.profile = profile(2);
   render(<ElevationProfile route={route} units="metric" />);

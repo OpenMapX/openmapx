@@ -12,10 +12,8 @@ interface LegalTabBarProps {
 export function LegalTabBar({ pages }: LegalTabBarProps) {
   const pathname = usePathname();
 
-  const currentTab = Math.max(
-    0,
-    pages.findIndex((p) => pathname.startsWith(p.href)),
-  );
+  // Support and account deletion share this bar but have no tab of their own.
+  const currentTab = pages.find((p) => pathname.startsWith(p.href))?.href ?? false;
 
   return (
     <Tabs
@@ -33,7 +31,7 @@ export function LegalTabBar({ pages }: LegalTabBarProps) {
       }}
     >
       {pages.map((p) => (
-        <Tab key={p.href} label={p.label} component={NextLink} href={p.href} />
+        <Tab key={p.href} value={p.href} label={p.label} component={NextLink} href={p.href} />
       ))}
     </Tabs>
   );

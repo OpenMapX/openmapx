@@ -10,7 +10,7 @@ import {
   assistedAccountVerifySchema,
   provisionAccountSchema,
 } from "@openmapx/core/api-contracts";
-import { and, desc, eq, inArray, like, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { auth, withAuthOperation } from "../auth";
 import type { AccountAction } from "../db/account-provisioning-schema";
 import { accountActionReceipt, accountMailOutbox, session, user, verification } from "../db/schema";
@@ -20,7 +20,9 @@ import { captureAccountMail } from "./account-mail-capture";
 import { accountActionDigest, supersedeQueuedPasswordSetup } from "./account-mail-outbox";
 import { type AccountRole, changeAccountRole, withAccountMutation } from "./account-mutations";
 import { withAccountRecoveryProof } from "./account-recovery-context";
+import { endAccountSessions } from "./account-sessions";
 import { type AuthDatabase, currentAuthDatabase } from "./auth-database";
+import { passwordLinksOf } from "./verification-secrets";
 export interface AccountActor {
   id: string;
   sessionId: string;
@@ -249,11 +251,7 @@ async function issueAccountMail(
 ) {
   const origin = configuredTrustedWebOrigins()[0];
   if (kind === "password_setup") {
-    await tx
-      .delete(verification)
-      .where(
-        and(eq(verification.value, subject.id), like(verification.identifier, "reset-password:%")),
-      );
+    await tx.delete(verification).where(passwordLinksOf(subject.id));
     await supersedeQueuedPasswordSetup(subject.id, tx);
   }
   await captureAccountMail(
@@ -278,7 +276,6 @@ export async function provisionAccount(
   input: {
     name: string;
     email: string;
-    role: "user" | "admin";
     password?: string;
     sendInvitation: boolean;
     idempotencyKey: string;
@@ -289,7 +286,6 @@ export async function provisionAccount(
   const body = provisionAccountSchema.parse({
       name: input.name,
       email: input.email,
-      role: input.role,
       password: input.password,
       sendInvitation: input.sendInvitation,
     }),
@@ -312,7 +308,6 @@ export async function provisionAccount(
           name: body.name,
           email: body.email,
           password: body.password ?? randomBytes(96).toString("base64url"),
-          data: { role: body.role },
         },
       });
       const [subject] = await tx.select().from(user).where(eq(user.id, created.user.id));
@@ -382,7 +377,7 @@ export async function assistedAccountAction(
               .update(user)
               .set({ emailVerified: true, updatedAt: new Date() })
               .where(eq(user.id, subject.id));
-            await tx.delete(session).where(eq(session.userId, subject.id));
+            await endAccountSessions(tx, subject.id);
           } else if (input.action === "password") {
             if (!passwordBody) fail("INVALID_ACCOUNT_ACTION", 400);
             const headers = new Headers(input.actor.headers);
@@ -391,15 +386,8 @@ export async function assistedAccountAction(
               headers,
               body: { userId: subject.id, newPassword: passwordBody.password },
             });
-            await tx.delete(session).where(eq(session.userId, subject.id));
-            await tx
-              .delete(verification)
-              .where(
-                and(
-                  eq(verification.value, subject.id),
-                  like(verification.identifier, "reset-password:%"),
-                ),
-              );
+            await endAccountSessions(tx, subject.id);
+            await tx.delete(verification).where(passwordLinksOf(subject.id));
           } else {
             if (input.action !== "password_reset" && !subject.emailVerified)
               await issueAccountMail(tx, key, subject, "email_verification");
@@ -430,7 +418,13 @@ export async function assistedAccountAction(
 }
 
 export async function changeProvisionedAccountRole(
-  input: { userId: string; body: unknown; actor: AccountActor; idempotencyKey: string },
+  input: {
+    userId: string;
+    body: unknown;
+    actor: AccountActor;
+    idempotencyKey: string;
+    proof?: { challengeId: string; nonce: Buffer | string };
+  },
   database: AuthDatabase = currentAuthDatabase(),
 ) {
   const body = accountRoleChangeSchema.parse(input.body),
@@ -445,15 +439,27 @@ export async function changeProvisionedAccountRole(
         role: body.role,
       },
       async (tx) => {
-        const change = await changeAccountRole(
+        if (!input.proof) fail("REAUTHENTICATION_REQUIRED", 403);
+        const change = await withAccountRecoveryProof(
           {
             actorId: input.actor.id,
-            userId: input.userId,
-            role: body.role,
-            expectedRole: body.expectedRole,
-            idempotencyKey: input.idempotencyKey,
+            targetId: input.userId,
+            purpose: "user.role.change",
+            ...input.proof,
+            sessionId: input.actor.sessionId,
           },
           tx,
+          () =>
+            changeAccountRole(
+              {
+                actorId: input.actor.id,
+                userId: input.userId,
+                role: body.role,
+                expectedRole: body.expectedRole,
+                idempotencyKey: input.idempotencyKey,
+              },
+              tx,
+            ),
         );
         return { ...change, created: false };
       },
