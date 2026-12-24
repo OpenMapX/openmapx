@@ -53,7 +53,7 @@ pnpm -C scripts exec tsx self-hosting-replay.ts \
   --output plans/replay-results
 ```
 
-`--scenario` accepts `initial`, `unchanged`, `expiry-only`, `observation-only`, `changed`, `first-register-linking`, `complete-empty` or `all`. `--postgres-major` accepts `16`, `18` or `all`; `--runs` accepts 5 to 100. Output paths are relative to the OpenMapX worktree containing the script, even when launched from `packages/cli`.
+`--scenario` accepts `initial`, `unchanged`, `expiry-only`, `observation-only`, `changed`, `first-register-linking`, `complete-empty` or `all`. `--postgres-major` accepts `16`, `19` or `all`; `--runs` accepts 5 to 100. Output paths are relative to the OpenMapX worktree containing the script, even when launched from `packages/cli`.
 
 Require both `runs.json` and `summary.json` to say `COMPLETE` with matching `invocationId`. Inspect fixture, build, server and revision hashes and reject differences in logical output. The harness owns fresh databases and validates cleanup. A failed rerun invalidates completion. Use a fresh output directory to avoid reusing a previously verified build.
 

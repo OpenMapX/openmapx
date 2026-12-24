@@ -56,9 +56,10 @@ function humanizeToken(raw: string): string {
  * only; the effect keeps the unit its producer published.
  */
 function quantityText(q: Quantity, locale: string): string {
-  if (q.unit === "kg" && q.value % 1000 === 0) return `${(q.value / 1000).toLocaleString()} t`;
+  if (q.unit === "kg" && q.value % 1000 === 0)
+    return `${(q.value / 1000).toLocaleString(locale)} t`;
   if (q.unit === "s") return formatDuration(q.value, locale);
-  return `${q.value.toLocaleString()} ${q.unit}`;
+  return `${q.value.toLocaleString(locale)} ${q.unit}`;
 }
 
 function selectorText(

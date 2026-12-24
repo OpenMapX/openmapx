@@ -1,3 +1,4 @@
+import { formatDecimal } from "@openmapx/core";
 import type { FareProduct, TripFare } from "@openmapx/mobility-core/transit";
 
 export interface FareSummary {
@@ -62,6 +63,6 @@ export function formatFare(amount: number, currency: string, locale: string): st
       maximumFractionDigits: 2,
     }).format(amount);
   } catch {
-    return `${amount.toFixed(2)} ${currency}`;
+    return `${formatDecimal(amount, 2, locale)} ${currency}`;
   }
 }

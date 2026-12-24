@@ -23,7 +23,6 @@ import type {
   OjpStopEvent,
   OjpTripLeg,
   OjpTripResponse,
-  OjpTripResult,
 } from "@openmapx/mobility-formats";
 import {
   computeDelaySeconds,
@@ -52,6 +51,7 @@ import {
   platformCodeFromRef,
   servicePointModes,
 } from "./stop-identity.js";
+import { type TimedOjpLeg, timeTripLegs } from "./trip-leg-times.js";
 
 function extractSwissSboid(value: string | undefined): string | undefined {
   const normalized = normalizeText(value);
@@ -379,22 +379,13 @@ export function buildDepartureFromStopEvent(
   };
 }
 
-function computeTripDurationSeconds(result: OjpTripResult): number {
-  if (result.durationSeconds) return result.durationSeconds;
-  if (result.startTime && result.endTime) {
-    return Math.max(
-      0,
-      Math.round(
-        (new Date(result.endTime).getTime() - new Date(result.startTime).getTime()) / 1000,
-      ),
-    );
-  }
-  return 0;
+function secondsBetween(startTime: string, endTime: string): number {
+  return Math.max(0, Math.round((Date.parse(endTime) - Date.parse(startTime)) / 1000));
 }
 
 function mapOjpTripLeg(
   runtime: SwissProviderRuntime,
-  leg: OjpTripLeg,
+  { leg, startTime, endTime }: TimedOjpLeg,
   businessDatasets: SwissBusinessOrganisationDatasets,
   fareAssignment?: SwissFareAssignment,
 ): TripLeg {
@@ -449,12 +440,7 @@ function mapOjpTripLeg(
     ...(cancelled ? { cancelled: true } : {}),
     alightNameSuffix: leg.alightCall?.nameSuffix,
     boardNameSuffix: leg.boardCall?.nameSuffix,
-    endTime:
-      leg.alightCall?.arrivalEstimated ||
-      leg.alightCall?.arrivalTimetabled ||
-      leg.boardCall?.departureEstimated ||
-      leg.boardCall?.departureTimetabled ||
-      new Date().toISOString(),
+    endTime,
     formation: mapOjpFormation(leg.service?.datedTrainNumberRefs),
     from: {
       lat: leg.start.lat,
@@ -510,12 +496,7 @@ function mapOjpTripLeg(
         : undefined,
     routeId,
     serviceInfo,
-    startTime:
-      leg.boardCall?.departureEstimated ||
-      leg.boardCall?.departureTimetabled ||
-      leg.alightCall?.arrivalEstimated ||
-      leg.alightCall?.arrivalTimetabled ||
-      new Date().toISOString(),
+    startTime,
     to: {
       lat: leg.end.lat,
       lng: leg.end.lng,
@@ -533,14 +514,19 @@ export function mapTripResponseToPlan(
   businessDatasets: SwissBusinessOrganisationDatasets,
   fareResults?: Array<OjpFareResult | undefined>,
 ): TripPlan | null {
-  const itineraries: TripItinerary[] = response.trips.map((trip, index) => {
+  const itineraries: TripItinerary[] = response.trips.flatMap((trip, index) => {
+    const timedLegs = timeTripLegs(trip);
+    const startTime = trip.startTime ?? timedLegs?.[0]?.startTime;
+    const endTime = trip.endTime ?? timedLegs?.at(-1)?.endTime;
+    // A trip that cannot be placed in time cannot be taken, so it is not offered.
+    if (!timedLegs || !startTime || !endTime) return [];
     const fareBundle = mapOjpFareBundle(runtime, fareResults?.[index], trip);
-    const legs = trip.legs.map((leg) =>
+    const legs = timedLegs.map((timedLeg) =>
       mapOjpTripLeg(
         runtime,
-        leg,
+        timedLeg,
         businessDatasets,
-        leg.id ? fareBundle?.legAssignments.get(leg.id) : undefined,
+        timedLeg.leg.id ? fareBundle?.legAssignments.get(timedLeg.leg.id) : undefined,
       ),
     );
     return {
@@ -549,11 +535,11 @@ export function mapTripResponseToPlan(
         fareBundle?.fare.contributors ?? [],
       ),
       distanceMeters: trip.distanceMeters,
-      duration: computeTripDurationSeconds(trip),
-      endTime: trip.endTime || legs.at(-1)?.endTime || new Date().toISOString(),
+      duration: trip.durationSeconds || secondsBetween(startTime, endTime),
+      endTime,
       ...(fareBundle ? { fare: fareBundle.fare } : {}),
       legs,
-      startTime: trip.startTime || legs[0]?.startTime || new Date().toISOString(),
+      startTime,
       transfers:
         trip.transfers ?? Math.max(0, trip.legs.filter((leg) => leg.kind === "timed").length - 1),
       walkDistance: trip.legs

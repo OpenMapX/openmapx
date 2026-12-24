@@ -3,6 +3,7 @@ import {
   fetchJson,
   type KnowledgeProvider,
   type KnowledgeResult,
+  mediaWikiError,
   type PlaceFact,
 } from "@openmapx/core";
 
@@ -32,7 +33,8 @@ type WdEntity = {
 // Property config — each entry describes one Wikidata property to extract
 type PropConfig =
   | { id: string; label: string; type: "time" }
-  | { id: string; label: string; type: "quantity" }
+  | { id: string; label: string; type: "count" }
+  | { id: string; label: string; type: "measurement" }
   | { id: string; label: string; type: "item" };
 
 const PROPS: PropConfig[] = [
@@ -40,17 +42,17 @@ const PROPS: PropConfig[] = [
   { id: "P571", label: "Founded", type: "time" },
   { id: "P576", label: "Dissolved", type: "time" },
   { id: "P1619", label: "Opened", type: "time" },
-  // Counts (dimensionless)
-  { id: "P1082", label: "Population", type: "quantity" },
-  { id: "P1083", label: "Capacity", type: "quantity" },
-  { id: "P1128", label: "Employees", type: "quantity" },
-  { id: "P2196", label: "Students enrolled", type: "quantity" },
-  { id: "P6801", label: "Beds", type: "quantity" },
-  // Measurements (with units)
-  { id: "P2046", label: "Area", type: "quantity" },
-  { id: "P2044", label: "Elevation", type: "quantity" },
-  { id: "P2048", label: "Height", type: "quantity" },
-  { id: "P2043", label: "Length", type: "quantity" },
+  // Counts; a unit only names the thing counted
+  { id: "P1082", label: "Population", type: "count" },
+  { id: "P1083", label: "Capacity", type: "count" },
+  { id: "P1128", label: "Employees", type: "count" },
+  { id: "P2196", label: "Students enrolled", type: "count" },
+  { id: "P6801", label: "Beds", type: "count" },
+  // Measurements; without a unit the number says nothing
+  { id: "P2046", label: "Area", type: "measurement" },
+  { id: "P2044", label: "Elevation", type: "measurement" },
+  { id: "P2048", label: "Height", type: "measurement" },
+  { id: "P2043", label: "Length", type: "measurement" },
   // Items (resolved via a second batch call)
   { id: "P84", label: "Architect", type: "item" },
   { id: "P112", label: "Founder", type: "item" },
@@ -80,21 +82,46 @@ function activeClaims(claims: Record<string, Claim[]> | undefined, prop: string)
   );
 }
 
-function formatYear(tv: TimeValue): string {
-  // Wikidata time: "+1870-01-01T00:00:00Z" or "-0356-01-01T00:00:00Z"
-  const bce = tv.time.startsWith("-");
-  const year = Number.parseInt(tv.time.slice(bce ? 1 : 1, bce ? 5 : 5), 10);
-  return bce ? `${year} BCE` : String(year);
+/** Years covered by the coarser Wikidata time precisions: millennium, century, decade. */
+const PRECISION_YEARS: Record<number, number> = { 6: 1000, 7: 100, 8: 10 };
+const YEAR_PRECISION = 9;
+
+/**
+ * The year of a Wikidata time such as "+1870-01-01T00:00:00Z", or the years it
+ * may be in when only the decade, century or millennium is known. Undefined for
+ * anything coarser.
+ */
+function formatTime({ time, precision }: TimeValue): string | undefined {
+  const [, sign, digits] = time.match(/^([+-])(\d+)-/) ?? [];
+  const year = Number(digits);
+  if (!year) return undefined;
+  const era = sign === "-" ? " BCE" : "";
+  if (precision >= YEAR_PRECISION) return `${year}${era}`;
+  const span = PRECISION_YEARS[precision];
+  if (!span) return undefined;
+  // The 1870s start in 1870, but the 19th century and the 2nd millennium start in 1801 and 1001.
+  const first = span === 10 ? year - (year % 10) : Math.floor((year - 1) / span) * span + 1;
+  const last = first + span - 1;
+  return era ? `${last}–${first}${era}` : `${first}–${last}`;
 }
 
 const UNIT_LABELS: Record<string, string> = {
+  Q174789: "mm",
+  Q174728: "cm",
+  Q200323: "dm",
   Q11573: "m",
   Q828224: "km",
-  Q712226: "km²",
+  Q218593: "in",
+  Q3710: "ft",
+  Q482798: "yd",
+  Q253276: "mi",
+  Q93318: "nmi",
   Q25343: "m²",
   Q35852: "ha",
-  Q3710: "ft",
-  Q253276: "mi",
+  Q712226: "km²",
+  Q857027: "ft²",
+  Q81292: "ac",
+  Q232291: "mi²",
 };
 
 /** The text in the first of the languages that has one. */
@@ -105,15 +132,19 @@ function inFirstLanguage(
   return languages.map((code) => texts?.[code]?.value).find(Boolean);
 }
 
-function formatQuantity(qv: QuantityValue, lang = "en"): string {
-  const n = Math.round(Number.parseFloat(qv.amount));
-  const formatted = n.toLocaleString(lang);
-  if (qv.unit && qv.unit !== "1") {
-    const unitId = qv.unit.replace("http://www.wikidata.org/entity/", "");
-    const label = UNIT_LABELS[unitId];
-    if (label) return `${formatted} ${label}`;
-  }
-  return formatted;
+/** Two decimals, or three significant digits where that shows more. */
+function formatAmount({ amount }: QuantityValue, lang: string): string {
+  return Number.parseFloat(amount).toLocaleString(lang, {
+    maximumFractionDigits: 2,
+    maximumSignificantDigits: 3,
+    roundingPriority: "morePrecision",
+  });
+}
+
+/** Undefined when the unit is missing or unknown: the bare number would mislead. */
+function formatMeasurement(value: QuantityValue, lang: string): string | undefined {
+  const unit = UNIT_LABELS[value.unit?.split("/").at(-1) ?? ""];
+  return unit && `${formatAmount(value, lang)} ${unit}`;
 }
 
 export const wikidataSource: KnowledgeProvider = {
@@ -150,7 +181,8 @@ export const wikidataSource: KnowledgeProvider = {
       timeoutMs: 4000,
       signal: context?.signal,
     });
-    if (!data) return null;
+    const failure = mediaWikiError(data);
+    if (failure && failure.code !== "no-such-entity") throw failure;
     const entity = data.entities?.[qid];
     if (!entity) return null;
 
@@ -185,23 +217,20 @@ export const wikidataSource: KnowledgeProvider = {
     const itemsToResolve: { label: string; ids: string[] }[] = [];
 
     for (const prop of PROPS) {
-      if (prop.type === "time") {
-        const claim = bestClaim(entity.claims, prop.id);
-        if (claim?.mainsnak.datavalue?.type === "time") {
-          facts.push({
-            label: prop.label,
-            value: formatYear(claim.mainsnak.datavalue.value as TimeValue),
-          });
+      if (prop.type !== "item") {
+        const data = bestClaim(entity.claims, prop.id)?.mainsnak.datavalue;
+        let value: string | undefined;
+        if (prop.type === "time") {
+          if (data?.type === "time") value = formatTime(data.value as TimeValue);
+        } else if (data?.type === "quantity") {
+          const quantity = data.value as QuantityValue;
+          value =
+            prop.type === "count"
+              ? formatAmount(quantity, effectiveLang)
+              : formatMeasurement(quantity, effectiveLang);
         }
-      } else if (prop.type === "quantity") {
-        const claim = bestClaim(entity.claims, prop.id);
-        if (claim?.mainsnak.datavalue?.type === "quantity") {
-          facts.push({
-            label: prop.label,
-            value: formatQuantity(claim.mainsnak.datavalue.value as QuantityValue, effectiveLang),
-          });
-        }
-      } else if (prop.type === "item") {
+        if (value) facts.push({ label: prop.label, value });
+      } else {
         const ids = activeClaims(entity.claims, prop.id)
           .map((c) => {
             const value = c.mainsnak.datavalue;

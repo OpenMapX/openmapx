@@ -23,6 +23,7 @@ import {
   useSettingsStore,
 } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
+import { capitalizeWords } from "@openmapx/mobility-core/capitalize-words";
 import {
   contributorsForRecordFields,
   snapshotContributors,
@@ -173,7 +174,7 @@ export function PlaceResultRow({
   const attributes = selectResultAttributes(place.osmTags);
   const tagLabel =
     place.categoryLabel ??
-    place.category?.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+    (place.category ? capitalizeWords(place.category.replace(/_/g, " ")) : undefined);
   const brandIdentity = placeBrandIdentity(place);
   const photo = summary?.photo && isDisplayablePhoto(summary.photo) ? summary.photo : undefined;
   const photoUrl = photo?.thumbnailUrl ?? photo?.url;
@@ -275,7 +276,7 @@ export function PlaceResultRow({
               >
                 {distanceMetres !== null && (
                   <Typography variant="caption" sx={{ color: "text.secondary", fontWeight: 600 }}>
-                    {formatMeasurementDistance(distanceMetres, units)}
+                    {formatMeasurementDistance(distanceMetres, units, locale)}
                   </Typography>
                 )}
                 {attributes.map((attribute) => (

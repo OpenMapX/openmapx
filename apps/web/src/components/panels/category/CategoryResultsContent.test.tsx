@@ -27,7 +27,7 @@ import { MobileSheetContext } from "@/components/panels/sheet/sheetState";
 import { categoryCardContributors, categoryRatingSourceName } from "@/components/ui/PlaceResultRow";
 import { MapProvider, useMap } from "@/integration-api/map/MapContext";
 import { act, createFakeMap, type FakeMap, fireEvent, nth, render, screen, waitFor } from "@/test";
-import { createQueryWrapper } from "@/test/query";
+import { createQueryWrapper, createTestQueryClient } from "@/test/query";
 import { CategoryResultsContent } from "./CategoryResultsContent";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
@@ -86,8 +86,16 @@ function brandDetail(qid: string, name: string): BrandDetail {
 function renderPanel(
   snapTo: (detent: "peek" | "mid" | "full") => void,
   map?: { zoomIn: () => void; zoomOut: () => void },
+  offered = ["poi-search", "transit"],
 ) {
-  const Wrapper = createQueryWrapper();
+  const queryClient = createTestQueryClient();
+  // Read only once a search has failed, so it has to outlive the wait for that.
+  queryClient.setQueryDefaults(["capabilities"], { gcTime: Number.POSITIVE_INFINITY });
+  queryClient.setQueryData(["capabilities"], {
+    services: { fixture: { available: true, provides: offered } },
+    features: {},
+  });
+  const Wrapper = createQueryWrapper(queryClient);
   return render(
     <Wrapper>
       <MapProvider>
@@ -400,6 +408,37 @@ describe("CategoryResultsContent recovery", () => {
     expect(statuses[1]).toHaveTextContent("search.relaxedFilters");
     expect(screen.queryByText(/search.truncatedResults/)).toBeNull();
   });
+
+  it.each([
+    [false, "search.placesNotOffered"],
+    [true, "search.stopsNotOffered"],
+  ])(
+    "does not ask to try again where the server has no source (stops: %s)",
+    async (stops, text) => {
+      vi.spyOn(apiClient, "get").mockRejectedValue(new Error("503"));
+      if (stops)
+        act(() => {
+          useCategorySearchStore.getState().setActiveCategory("transit");
+          useCategorySearchStore
+            .getState()
+            .setSearchBbox({ west: 13, south: 52, east: 13.1, north: 52.1 });
+        });
+      mockUseExploreReachResults.mockReturnValue({
+        filtered: undefined,
+        isLoading: false,
+        isError: !stops,
+        error: stops ? null : new Error("503"),
+        relaxed: [],
+        isTransitCategory: stops,
+        refetch: vi.fn(),
+      });
+      renderPanel(vi.fn(), undefined, []);
+
+      expect(await screen.findByText(text, undefined, { timeout: 5000 })).toBeInTheDocument();
+      expect(screen.queryByText("search.failedToLoad")).toBeNull();
+      expect(screen.queryByRole("button", { name: "common.retry" })).toBeNull();
+    },
+  );
 
   it("offers retry for a failed request and does not call it for a valid empty result", () => {
     const refetch = vi.fn();

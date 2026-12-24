@@ -2,6 +2,7 @@ import type { BBox, DataSourcePartialReason } from "@openmapx/core";
 import {
   createHazardsOrchestrator,
   type HostIntegrationContext,
+  providerHealth,
   type RouteHandler,
   scalarQueries,
   snapshotContributors,
@@ -320,6 +321,7 @@ function confidenceKey(lowConfidence: boolean): string {
 
 export function setup(ctx: HostIntegrationContext): void {
   const hazards = createHazardsOrchestrator(ctx);
+  ctx.registerHealthCheck(async () => providerHealth(ctx, "hazards"));
 
   /** The fire query and the bounded view of a request, or the reason it is refused. */
   function fireRequest(rawQuery: Parameters<typeof scalarQueries>[0]) {

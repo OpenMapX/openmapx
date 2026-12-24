@@ -92,6 +92,7 @@ export function TripDetailView({ departure, onBack, location }: TripDetailViewPr
               expectedAt={departure.expectedAt}
               canceled={isCanceled}
               location={boardLocation}
+              now={Date.now()}
             />
             {isCanceled && (
               <Typography

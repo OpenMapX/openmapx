@@ -15,7 +15,7 @@ export async function createMigratedPostgresFixture() {
  * PostgreSQL client tool such as pg_dump inside it. */
 export async function createMigratedPostgresContainer() {
   const container = await new PostgreSqlContainer(
-    "ghcr.io/baosystems/postgis:18-3.7@sha256:33dc892c3ec28845dd63e562cdfaef69c8b1aaa99abbde08faab3eee2b768974",
+    "ghcr.io/baosystems/postgis:19-3.7@sha256:3b2dd2f3245f62658591f8e8ca18fc39c3c4d0421d2b48cdcb3dc545a284e731",
   )
     .withDatabase("openmapx_test")
     .withUsername("postgres")

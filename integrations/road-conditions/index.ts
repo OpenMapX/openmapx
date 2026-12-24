@@ -2,6 +2,7 @@ import type { BBox, RoadConditionBindingDetail } from "@openmapx/core";
 import {
   type HostIntegrationContext,
   parseWgs84Point,
+  providerHealth,
   scalarQueries,
 } from "@openmapx/integration-framework";
 import { eventsToFeatureCollection } from "./eventsToGeojson.js";
@@ -108,6 +109,18 @@ function parseHorizonDays(raw: string | undefined): number | undefined {
 }
 
 export function setup(ctx: HostIntegrationContext): void {
+  // The layer shows incidents and, beside them, the road's own data sources.
+  ctx.registerHealthCheck(async () =>
+    providerHealth(
+      ctx,
+      "road-conditions",
+      "message-signs",
+      "road-weather",
+      "service-vehicles",
+      "border-crossings",
+    ),
+  );
+
   // GET /events?bbox=west,south,east,north[&kinds=&excludeKinds=&types=&minSeverity=&horizonDays=]
   // Aggregates every enabled road-conditions provider into one GeoJSON
   // FeatureCollection — consumed by both the map overlay and navigation.
@@ -134,7 +147,9 @@ export function setup(ctx: HostIntegrationContext): void {
     // A provider outside this viewport cannot establish a clear road either.
     if (collectProviders(ctx).length === 0) {
       reply.header("Cache-Control", "no-store");
-      reply.status(503).send({ error: "no road-conditions source is configured" });
+      reply
+        .status(503)
+        .send({ error: "no road-conditions source is configured", code: "NO_SOURCE" });
       return;
     }
 

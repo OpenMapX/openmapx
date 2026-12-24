@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { useMeasurementStore } from "@integrations/overlay-tool-measurement/store";
 import { IntegrationRegistry } from "@openmapx/integration-framework";
 import { IntegrationRegistryContext } from "@openmapx/integration-framework/react";
 import { act, renderHook } from "@testing-library/react";
@@ -16,6 +17,9 @@ vi.mock("@/integration-api/map/MapContext", () => ({ useMapOptional: () => mapCt
 const alignState = vi.hoisted(() => ({ available: true, align: vi.fn() }));
 vi.mock("@/lib/useAlignToStreets", () => ({ useAlignToStreets: () => alignState }));
 
+const capabilities = vi.hoisted(() => ({
+  data: { services: {} as Record<string, { available: boolean }> },
+}));
 const toggleOverlayMock = vi.fn();
 vi.mock("@openmapx/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@openmapx/core")>();
@@ -26,6 +30,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
       return (actual.toggleOverlay as (...a: [string, unknown]) => unknown)(...args);
     },
     useSession: () => ({ data: null }),
+    useCapabilities: () => capabilities,
     // The Parking command is gated on a stored record; this suite covers the
     // overlay commands, so the garage stays empty.
     useParkedLocations: () => ({ data: [] }),
@@ -71,6 +76,42 @@ function wrapper({ children }: { children: ReactNode }) {
   );
 }
 
+const onNotify = vi.fn();
+const options = { openShortcutsDialog: () => {}, onNotify };
+
+const shareCurrentUrl = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/deepLink", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  shareCurrentUrl,
+}));
+
+describe("useCommandSources map tools", () => {
+  it("starts a tool and makes way for it, then stops it and stays", () => {
+    const tool = {
+      ...TEST_INTEGRATION,
+      id: "overlay-tool-measurement",
+      frontend: { overlay: { id: "measurement", excludes: [] as string[] } },
+    };
+    const { result } = renderHook(() => useCommandSources(options), {
+      wrapper: ({ children }) => (
+        <IntegrationRegistryContext.Provider value={new IntegrationRegistry([tool])}>
+          {children}
+        </IntegrationRegistryContext.Provider>
+      ),
+    });
+    const command = result.current.find(({ id }) => id === "overlays.measurement");
+    assert.isDefined(command);
+    expect(command.isActive?.()).toBe(false);
+    // `false` keeps the palette open.
+    expect(command.run()).toBeUndefined();
+    expect(useMeasurementStore.getState().isActive).toBe(true);
+    expect(command.isActive?.()).toBe(true);
+    expect(command.run()).toBe(false);
+    expect(useMeasurementStore.getState().isActive).toBe(false);
+    expect(toggleOverlayMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("useCommandSources overlay commands", () => {
   it("toggles an overlay command with an explicit 'user' origin", () => {
     createOverlayStore({ overlayId: "traffic-flow", extra: {} });
@@ -81,7 +122,7 @@ describe("useCommandSources overlay commands", () => {
       excludes: [],
     });
 
-    const { result } = renderHook(() => useCommandSources({ openShortcutsDialog: () => {} }), {
+    const { result } = renderHook(() => useCommandSources(options), {
       wrapper,
     });
 
@@ -95,11 +136,23 @@ describe("useCommandSources overlay commands", () => {
     expect(isOverlayActive("traffic-flow")).toBe(true);
   });
 
+  it("offers no command for an overlay without a source on this instance", () => {
+    capabilities.data = { services: { "overlay-traffic-flow": { available: false } } };
+    try {
+      const { result } = renderHook(() => useCommandSources(options), {
+        wrapper,
+      });
+      expect(result.current.map((c) => c.id)).not.toContain("overlays.traffic-flow");
+    } finally {
+      capabilities.data = { services: {} };
+    }
+  });
+
   it("offers no command for an integration that lost its overlay id", () => {
     const rival = { ...TEST_INTEGRATION, id: "acme-traffic", name: "Acme traffic" };
     const builtIn = { ...TEST_INTEGRATION, isBuiltIn: true };
     const registry = new IntegrationRegistry([rival, builtIn]);
-    const { result } = renderHook(() => useCommandSources({ openShortcutsDialog: () => {} }), {
+    const { result } = renderHook(() => useCommandSources(options), {
       wrapper: ({ children }: { children: ReactNode }) => (
         <IntegrationRegistryContext.Provider value={registry}>
           {children}
@@ -125,8 +178,7 @@ describe("useCommandSources map orientation commands", () => {
   });
 
   function commands() {
-    return renderHook(() => useCommandSources({ openShortcutsDialog: () => {} }), { wrapper })
-      .result.current;
+    return renderHook(() => useCommandSources(options), { wrapper }).result.current;
   }
 
   it("runs align and north-up on a map route", () => {
@@ -170,13 +222,13 @@ describe("useCommandSources globe commands", () => {
 
   it("offers day and night only with globe view and toggles it", () => {
     useLayerStore.setState({ globeView: false, globeLighting: true });
-    const offGlobe = renderHook(() => useCommandSources({ openShortcutsDialog: () => {} }), {
+    const offGlobe = renderHook(() => useCommandSources(options), {
       wrapper,
     }).result.current;
     expect(offGlobe.find((c) => c.id === "layers.globe-lighting")).toBeUndefined();
 
     act(() => useLayerStore.setState({ globeView: true }));
-    const { result } = renderHook(() => useCommandSources({ openShortcutsDialog: () => {} }), {
+    const { result } = renderHook(() => useCommandSources(options), {
       wrapper,
     });
     const command = result.current.find((c) => c.id === "layers.globe-lighting");
@@ -191,11 +243,27 @@ describe("useCommandSources globe commands", () => {
     useLayerStore.setState({ globeView: false, globeLighting: true });
     const threeD = createOverlayStore({ overlayId: "3d-buildings", extra: {} });
     act(() => threeD.getState().setLayerVisible(true));
-    const { result } = renderHook(() => useCommandSources({ openShortcutsDialog: () => {} }), {
+    const { result } = renderHook(() => useCommandSources(options), {
       wrapper,
     });
     expect(result.current.find((c) => c.id === "layers.globe-lighting")).toBeDefined();
     act(() => threeD.getState().setLayerVisible(false));
     expect(result.current.find((c) => c.id === "layers.globe-lighting")).toBeUndefined();
   });
+});
+
+it.each([
+  ["copied", ["mapContextMenu.linkCopied"]],
+  ["unavailable", ["mapContextMenu.shareFailed"]],
+  // The system's own dialog has already answered.
+  ["shared", []],
+  ["cancelled", []],
+])("says what became of a shared map: %s", async (result, messages) => {
+  onNotify.mockClear();
+  shareCurrentUrl.mockResolvedValue(result);
+  const { result: commands } = renderHook(() => useCommandSources(options), { wrapper });
+
+  await act(async () => commands.current.find((c) => c.id === "actions.share")?.run());
+
+  expect(onNotify.mock.calls.flat()).toEqual(messages);
 });

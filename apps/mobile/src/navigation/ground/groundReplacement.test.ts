@@ -2,6 +2,7 @@ import type { GroundMobileSession } from "@openmapx/core/navigation";
 import { parseMobileSession } from "@openmapx/core/navigation";
 import { groundSessionFixture } from "../../storage/testing/sessionFixture";
 import { nth } from "../../testing/nth";
+import { applySettingsPatch } from "../sessionSettings";
 import { applyGroundReplacement, validateGroundReplacement } from "./groundReplacement";
 
 const NOW = 1_700_000_100_000;
@@ -151,5 +152,26 @@ describe("applyGroundReplacement", () => {
     source.route.geometry.push([9.99, 49.99]);
     expect(next.payload.startPackage.destinationWaypoints[1]).toEqual([8.71, 50.11]);
     expect(next.payload.startPackage.route.geometry).toEqual(GEOMETRY.slice(0, 20));
+  });
+
+  it("keeps the settings the session has now, not the ones the route was asked for with", () => {
+    const base = advancedSession();
+    // A reroute answers with the package as it was when it was requested. The
+    // user muted the voice while the request was on its way.
+    const { session: muted } = applySettingsPatch(
+      base,
+      { voiceEnabled: false, keepScreenOn: false, voiceTiming: "early", units: "imperial" },
+      NOW - 1_000,
+    );
+
+    const next = applyGroundReplacement(muted as GroundMobileSession, replacement() as never, NOW)
+      .session as GroundMobileSession;
+
+    expect(next.payload.startPackage.settings).toEqual({
+      voiceEnabled: false,
+      keepScreenOn: false,
+      voiceTiming: "early",
+    });
+    expect(next.units).toBe("imperial");
   });
 });

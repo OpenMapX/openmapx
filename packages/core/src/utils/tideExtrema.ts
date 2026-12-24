@@ -16,6 +16,116 @@ export interface TideExtremaOptions {
   relativeDelta?: number;
 }
 
+export interface DespikeOptions {
+  /** How far a reading may lie off the curve, in the samples' own units. */
+  maxDeviation: number;
+  /**
+   * How far the curve itself may bend away from a straight line, in the samples'
+   * own units per hour². A tide ranging 8 m needs 0.5 m.
+   */
+  maxBend: number;
+  /** The most readings in a row that may be spikes. Default 5. */
+  maxRun?: number;
+}
+
+interface Reading {
+  sample: TideSample;
+  /** Hours. */
+  at: number;
+  value: number;
+}
+
+/** Readings that form a curve, linked from the last one back. */
+interface Chain {
+  reading: Reading;
+  /** The readings in it, less `maxRun` for each break in the curve. */
+  score: number;
+  previous?: Chain;
+  /** The curve breaks before this reading. */
+  startsCurve: boolean;
+}
+
+/** Whether a reading lies on the curve through two others, which bends more the further apart they are. */
+function onCurve(
+  { at, value }: Reading,
+  from: Reading,
+  to: Reading,
+  { maxDeviation, maxBend }: DespikeOptions,
+): boolean {
+  const slope = (to.value - from.value) / (to.at - from.at);
+  const expected = from.value + slope * (at - from.at);
+  const bend = maxBend * Math.abs((at - from.at) * (at - to.at));
+  return Math.abs(value - expected) <= maxDeviation + bend;
+}
+
+function better(a: Chain | undefined, b: Chain): Chain {
+  return a && a.score >= b.score ? a : b;
+}
+
+/**
+ * Drop spike/sentinel outliers from a gauge series, such as IOC's `-1.0`. One
+ * such outlier wrecks both the range/threshold and the extrema, so run this
+ * before {@link findTideExtrema} and before plotting the curve.
+ *
+ * What stays is the largest set of readings that forms a curve, where each lies
+ * between the two beside it. Judging the set and not each reading by its
+ * neighbours keeps a steep or coarsely sampled tide whole, the readings at both
+ * ends and beside a gap included. A curve may break and go on elsewhere, after
+ * the gauge was moved say, when more than `maxRun` readings follow there.
+ */
+export function despikeSeries(samples: TideSample[], options: DespikeOptions): TideSample[] {
+  const { maxRun = 5 } = options;
+  if (samples.length <= maxRun * 2) return samples;
+  const times = samples.map((sample) => Date.parse(sample.time) / 3_600_000);
+  // A series without parseable times counts as read every minute.
+  const timed = times.every(Number.isFinite);
+  const readings = samples.map(
+    (sample, i): Reading => ({
+      sample,
+      value: sample.value,
+      at: timed ? (times[i] ?? 0) : i / 60,
+    }),
+  );
+
+  let best: Chain | undefined;
+  // The best chains ending in each of the last readings, the newest reading first.
+  const recent: Chain[][] = [];
+  for (const reading of readings) {
+    const resumed = best && best.score > maxRun ? best : undefined;
+    const ending: Chain[] = [
+      {
+        reading,
+        score: 1 + (resumed ? resumed.score - maxRun : 0),
+        previous: resumed,
+        startsCurve: true,
+      },
+    ];
+    for (const chains of recent) {
+      let longest: Chain | undefined;
+      for (const chain of chains) {
+        const { previous, startsCurve } = chain;
+        if (startsCurve || !previous || onCurve(chain.reading, previous.reading, reading, options))
+          longest = better(longest, chain);
+      }
+      if (longest)
+        ending.push({ reading, score: longest.score + 1, previous: longest, startsCurve: false });
+    }
+    best = ending.reduce(better, best);
+    recent.unshift(ending);
+    recent.length = Math.min(recent.length, maxRun + 1);
+  }
+
+  const kept: Reading[] = [];
+  for (let chain = best; chain; chain = chain.previous) kept.unshift(chain.reading);
+  // Nothing lies beyond the first and the last reading, so they have to continue the curve.
+  const [first, second, third] = kept;
+  if (first && second && third && !onCurve(first, second, third, options)) kept.shift();
+  const [last, beforeLast, beforeThat] = kept.slice(-3).reverse();
+  if (last && beforeLast && beforeThat && !onCurve(last, beforeThat, beforeLast, options))
+    kept.pop();
+  return kept.map((reading) => reading.sample);
+}
+
 /**
  * Derive tide highs/lows from a noisy observation series using hysteresis
  * (a "zigzag" peak detector). A reversal is only registered once the series
@@ -27,38 +137,6 @@ export interface TideExtremaOptions {
  * non-strictly, flagged flat plateaus as both a high AND a low at the same
  * time. The hysteresis output is noise-free and strictly alternates H/L.
  */
-function median(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = sorted.length >> 1;
-  const middle = sorted[mid];
-  if (middle === undefined) return Number.NaN;
-  return sorted.length % 2 ? middle : ((sorted[mid - 1] ?? middle) + middle) / 2;
-}
-
-/**
- * Drop spike/sentinel outliers from a gauge series: a sample is removed when it
- * deviates from the median of a centred ±`window` neighbourhood by more than
- * `maxDeviation` (in the samples' own units). Tide levels change slowly, so a
- * large jump over a few seconds is a sensor glitch (e.g. IOC's `-1.0` sentinel)
- * — and one such outlier wrecks both the range/threshold and the extrema. Run
- * this before {@link findTideExtrema} and before plotting the curve.
- */
-export function despikeSeries(
-  samples: TideSample[],
-  maxDeviation: number,
-  window = 5,
-): TideSample[] {
-  if (samples.length <= window * 2) return samples;
-  const values = samples.map((s) => s.value);
-  const kept: TideSample[] = [];
-  for (const [i, sample] of samples.entries()) {
-    const lo = Math.max(0, i - window);
-    const hi = Math.min(values.length, i + window + 1);
-    if (Math.abs(sample.value - median(values.slice(lo, hi))) <= maxDeviation) kept.push(sample);
-  }
-  return kept;
-}
-
 export function findTideExtrema(samples: TideSample[], opts: TideExtremaOptions): TideExtreme[] {
   if (samples.length < 5) return [];
 

@@ -117,6 +117,7 @@ it("credits no discarded discovery candidates when linked-stop pruning is empty"
       attributions: [a],
       freshness: freshnessNow(),
     }),
+    getStopsNearbyRaw: async () => ({ data: [], attributions: [], freshness: freshnessNow() }),
   };
   const out = await createPlaceTransit(ctx, orchestrator as never).getLinkedStops({
     lat: 50,

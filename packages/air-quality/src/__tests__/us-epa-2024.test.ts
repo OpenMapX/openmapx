@@ -90,6 +90,16 @@ describe("US EPA 2024 AQI", () => {
     expect(calculateEpaSubIndex("pm25", -1, 1440)).toBeNull();
   });
 
+  it("puts an average on a boundary into the band that starts there", () => {
+    const average = (values: number[]) =>
+      values.reduce((sum, value) => sum + value, 0) / values.length;
+    const pm25 = average([8.6, 10.2, 8.4, 8.2, 8.3, 10.9]);
+    const o3 = average([0.088, 0.074, 0.065, 0.088, 0.063, 0.065, 0.06, 0.065]);
+    expect([pm25, o3]).toEqual([9.099999999999998, 0.07099999999999998]);
+    expect(calculateEpaSubIndex("pm25", pm25, 1440)).toBe(51);
+    expect(calculateEpaSubIndex("o3", o3, 480)).toBe(101);
+  });
+
   it("requires two valid values in the latest three hours for PM NowCast", () => {
     expect(calculatePmNowCast([12, null, null, 12])).toBeNull();
     expect(calculatePmNowCast([12, null, 12])).toBe(12);

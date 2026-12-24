@@ -60,6 +60,11 @@ export interface TransitCapabilities {
   };
   departures: boolean;
   arrivals: boolean;
+  /**
+   * A stop's departures and arrivals include those of the source's other stops
+   * of the same name within 300 m, so one of them answers for the station.
+   */
+  stationBoards?: boolean;
   routes: {
     lookup: boolean;
     forStop: boolean;

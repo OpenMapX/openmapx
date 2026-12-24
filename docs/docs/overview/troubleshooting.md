@@ -52,6 +52,8 @@ Voice input may use the browser vendor's speech service. Review the [search priv
 
 While online, open **Offline maps** in the main menu and check each area's status. Preparation and download must finish before an area is ready. The area must cover the place and zoom levels you need.
 
+A browser cannot open OpenMapX without a connection. Keep a tab open before you lose reception, or use the phone app. See [Browser storage](../features/offline-maps.md#browser-storage).
+
 Downloads belong to the current browser and device. Clearing site data can remove them, along with other local data such as signed-out vehicles and reporting keys. Check [Offline maps](../features/offline-maps.md) for supported storage and route continuation before deleting or downloading an area again.
 
 ## An account connection stops working

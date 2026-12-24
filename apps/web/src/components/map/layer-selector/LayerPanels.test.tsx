@@ -110,6 +110,27 @@ describe("layer panels", () => {
     ).toBeTruthy();
   });
 
+  it.each(["popover", "sheet"] as const)(
+    "makes room for a tool that starts, but not for one that stops or a layer, in the %s",
+    (variant) => {
+      act(() => useMeasurementStore.getState().deactivate());
+      const onClose = vi.fn();
+      render(<LayerDetailsPanel variant={variant} onClose={onClose} />);
+      const press = (name: string) =>
+        act(() => fireEvent.click(screen.getByRole("button", { name })));
+
+      press("measurement");
+      expect(useMeasurementStore.getState().isActive).toBe(true);
+      expect(onClose).toHaveBeenCalledTimes(1);
+
+      press("measurement");
+      expect(useMeasurementStore.getState().isActive).toBe(false);
+      press("default");
+      press("globeView");
+      expect(onClose).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it.each([
     ["desktop", <LayerDetailsPanel key="desktop" onClose={() => undefined} />],
     ["phone", <LayerDetailsPanel key="phone" variant="sheet" onClose={() => undefined} />],

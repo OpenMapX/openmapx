@@ -104,6 +104,7 @@ interface Props {
 
 export function PlaceActionButtons({ place, layout = "circles" }: Props) {
   const t = useTranslations("place");
+  const tm = useTranslations("mapContextMenu");
   const [snackbar, setSnackbar] = useState<string | null>(null);
   const [saveOpen, setSaveOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
@@ -134,7 +135,8 @@ export function PlaceActionButtons({ place, layout = "circles" }: Props) {
 
   const handleShare = async () => {
     const result = await shareCurrentUrl({ title: place.name });
-    if (result === "copied") setSnackbar(t("linkCopied"));
+    if (result === "unavailable") setSnackbar(tm("shareFailed"));
+    else if (result === "copied") setSnackbar(t("linkCopied"));
   };
 
   const actions: Array<ActionButtonProps & { key: string }> = [

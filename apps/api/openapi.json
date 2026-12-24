@@ -108,6 +108,12 @@
                     "type": "string"
                   }
                 },
+                "provides": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "modes": {
                   "type": "array",
                   "items": {
@@ -141,6 +147,12 @@
               },
               "elevationSampling": {
                 "type": "boolean"
+              },
+              "signInProviders": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               },
               "search": {
                 "type": "object",

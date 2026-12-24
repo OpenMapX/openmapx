@@ -1,5 +1,6 @@
 import { licensingFromDeclaration, licensingLinks } from "@openmapx/mobility-core/licensing";
 import { fetchJson } from "../http/fetchJson";
+import { mediaWikiError } from "../http/mediaWikiError";
 import { USER_AGENT } from "../http/userAgent";
 import type { PlacePhoto } from "../types/place";
 import { parseAttributionHtml } from "./attribution";
@@ -285,7 +286,9 @@ export async function fetchCommonsMetadata(
       ...(options?.strict ? {} : { nullOnError: true as const }),
     });
   }
-  if (!data) return result;
+  const failure = mediaWikiError(data);
+  if (failure && options?.strict) throw failure;
+  if (!data || failure) return result;
   const pages = data.query?.pages;
   if (!pages) return result;
 

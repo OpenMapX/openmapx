@@ -1,6 +1,7 @@
 {
   "name": "Kraftstoffpreise",
   "description": "Tankstellen mit ihren Kraftstoffsorten und Preisen, von allen aktivierten Tankstellen-Anbietern",
+  "searchCategory": "Tankstellen",
   "section": {
     "fuelPrices": "Kraftstoffpreise",
     "services": "Service"

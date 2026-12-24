@@ -21,6 +21,7 @@ describe("getTagLabel", () => {
     expect(getTagLabel("tourism", "attraction", "../en")).toBe("Tourist Attraction");
     expect(getTagLabel("amenity", "no_such_value", "de")).toBe("No Such Value");
     expect(getTagLabel("no_such_key", "yes", "de")).toBe("No Such Key");
+    expect(getTagLabel("shop", "crêpe_stand", "de")).toBe("Crêpe Stand");
   });
 });
 

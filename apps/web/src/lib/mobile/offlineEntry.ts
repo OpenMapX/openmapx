@@ -1,4 +1,4 @@
-import { measurementDistanceParts, upcomingManeuverIndex } from "@openmapx/core/navigation";
+import { formatMeasurementDistance, upcomingManeuverIndex } from "@openmapx/core/navigation";
 import * as libre from "maplibre-gl";
 import dark from "../../../public/styles/openmapx-dark.json";
 import light from "../../../public/styles/openmapx-streets.json";
@@ -114,12 +114,12 @@ function showGuidance() {
   else if (view.progress && view.route?.steps) {
     const { currentStepIndex, distanceToNextManeuver } = view.progress;
     const step = view.route.steps[upcomingManeuverIndex(currentStepIndex, view.route.steps.length)];
-    const { value, unit, decimals } = measurementDistanceParts(
+    const distance = formatMeasurementDistance(
       distanceToNextManeuver,
       current.snapshot.units === "imperial" ? "imperial" : "metric",
+      locale,
     );
-    if (step)
-      cue = `${value.toLocaleString(locale, { maximumFractionDigits: decimals })} ${unit} · ${step.instruction}`;
+    if (step) cue = `${distance} · ${step.instruction}`;
   } else if (view.transitProgress?.position) {
     const leg = view.itinerary?.legs[view.transitProgress.currentLegIndex];
     if (leg) cue = [leg.route?.shortName, leg.from.name, leg.to.name].filter(Boolean).join(" → ");

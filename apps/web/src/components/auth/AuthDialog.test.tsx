@@ -8,6 +8,8 @@ vi.mock("@/integration-api/runtime/useFullScreenOnMobile", () => ({
 }));
 
 const signInEmail = vi.fn();
+const signUpEmail = vi.fn();
+let signInProviders: string[] = [];
 const signInSocial = vi.fn();
 vi.mock("@openmapx/core", () => ({
   authClient: {
@@ -16,11 +18,12 @@ vi.mock("@openmapx/core", () => ({
       passkey: vi.fn(),
       social: signInSocial,
     },
-    signUp: { email: vi.fn() },
+    signUp: { email: signUpEmail },
     twoFactor: { verifyBackupCode: vi.fn(), verifyTotp: vi.fn() },
     emailOtp: { requestPasswordReset: vi.fn(), resetPassword: vi.fn() },
   },
   oauthProviders: [{ providerId: "openstreetmap", name: "OpenStreetMap", icon: "/osm.svg" }],
+  useCapabilities: () => ({ signInProviders }),
 }));
 
 // The installed app routes OAuth to the system browser; an ordinary browser
@@ -40,7 +43,56 @@ vi.mock("@/lib/mobile/useSystemAuth", () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   systemAuth.route = "in-page";
+  signInProviders = ["openstreetmap"];
   signInEmail.mockResolvedValue({ data: {}, error: null });
+  signUpEmail.mockResolvedValue({ data: { token: null }, error: null });
+});
+
+describe("AuthDialog providers", () => {
+  it("offers no provider this server has no client for", async () => {
+    signInProviders = ["mapillary"];
+    const { AuthDialog } = await import("./AuthDialog");
+    render(<AuthDialog open onClose={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "auth.continueWith" })).toBeNull();
+    expect(screen.queryByText("auth.oauthDirectDisclosure")).toBeNull();
+    expect(screen.getByRole("button", { name: "auth.signInWithPasskey" })).toBeInTheDocument();
+  });
+});
+
+describe("AuthDialog sign-up", () => {
+  it("leads to the sign-in with the entries kept, without trying it unasked", async () => {
+    signInProviders = [];
+    const { AuthDialog } = await import("./AuthDialog");
+    const onAuthenticated = vi.fn();
+    render(<AuthDialog open onClose={vi.fn()} onAuthenticated={onAuthenticated} />);
+    await userEvent.click(screen.getByRole("button", { name: "auth.createAccount" }));
+    expect(screen.queryByText("common.or")).toBeNull();
+    await userEvent.type(screen.getByRole("textbox", { name: /auth\.name/ }), "Ada");
+    await userEvent.type(screen.getByRole("textbox", { name: /auth\.email/ }), "ada@example.com");
+    await userEvent.type(screen.getByLabelText(/auth\.password/), "fixture-password");
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByRole("button", { name: "auth.createAccount" }));
+
+    await screen.findByText("auth.signUpDone");
+    expect(signInEmail).not.toHaveBeenCalled();
+    expect(onAuthenticated).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "auth.signIn" }));
+    await waitFor(() => expect(onAuthenticated).toHaveBeenCalledTimes(1));
+    expect(signInEmail).toHaveBeenCalledWith({
+      email: "ada@example.com",
+      password: "fixture-password",
+    });
+  });
+});
+
+it("is named after what it asks for", async () => {
+  const { AuthDialog } = await import("./AuthDialog");
+  render(<AuthDialog open onClose={vi.fn()} />);
+
+  expect(screen.getByRole("dialog", { name: "auth.signIn" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "auth.createAccount" }));
+  expect(screen.getByRole("dialog", { name: "auth.createAccount" })).toBeInTheDocument();
 });
 
 describe("AuthDialog in the installed app", () => {

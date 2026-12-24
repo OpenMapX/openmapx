@@ -1,6 +1,7 @@
 {
   "name": "Bike Sharing",
   "description": "Bike sharing station locations and availability",
+  "searchCategory": "Bike Sharing",
   "section": {
     "transit": "Public Transit",
     "vehicleDetails": "Vehicle Details",
@@ -90,11 +91,11 @@
     "available": "{count, plural, =0 {No bikes available} one {1 bike available} other {# bikes available}}",
     "capacity": "{count, plural, =0 {No bikes listed} one {Station for 1 bike} other {Station for # bikes}}",
     "slots": "{count, plural, =0 {No empty slots} one {1 empty slot} other {# empty slots}}",
-    "batteryRange": "{battery}% · {km} km"
+    "batteryRange": "{battery}% · {km, number, ::.0} km"
   },
   "format": {
     "batteryPercent": "{value}%",
-    "distanceKm": "{value} km",
+    "distanceKm": "{value, number, ::.0} km",
     "co2PerKm": "{value} g/km",
     "accessMethod": "Access: {method}"
   },

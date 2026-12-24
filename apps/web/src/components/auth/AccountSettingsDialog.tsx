@@ -139,7 +139,6 @@ function AccountSettingsDialogContent({
           initiallyEnabled={Boolean((user as Record<string, unknown>).twoFactorEnabled)}
           setMessage={setMessage}
         />
-        <Divider sx={{ mb: 2 }} />
         <ConnectedAccountsSection credentials={credentials} />
         <Divider sx={{ my: 2 }} />
         <TimelineConnectionSection key={user.id} ref={timelineHeadingRef} ownerId={user.id} />

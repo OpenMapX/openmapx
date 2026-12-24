@@ -1,6 +1,7 @@
 {
   "name": "Border crossings",
   "description": "Land border crossings and how long their queues are, each way across",
+  "searchCategory": "Border crossings",
   "fallbackName": "Border crossing",
   "summary": {
     "two": "{first} · {second}",

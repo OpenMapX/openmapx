@@ -1,6 +1,7 @@
 {
   "name": "Parking Facilities",
   "description": "Car parks with their spaces, live occupancy and tariffs, from every enabled parking provider",
+  "searchCategory": "Parking",
   "siteFallbackName": "Car park",
   "literal": "{value}",
   "section": {
@@ -42,7 +43,8 @@
     "almostFull": "Almost full",
     "spacesAvailable": "Spaces available",
     "available": "Available",
-    "restricted": "Restricted"
+    "restricted": "Restricted",
+    "metres": "{value, number, ::.00} m"
   },
   "summary": {
     "closed": "Closed",

@@ -124,27 +124,20 @@ export function reformatIocTime(stime: string): string {
   return `${m[1]}T${m[2]}Z`;
 }
 
-async function fetchJson<T>(url: string): Promise<T | null> {
+async function fetchJson<T>(url: string): Promise<T> {
   return coreFetchJson<T>(url, {
     timeoutMs: FETCH_TIMEOUT_MS,
-    nullOnError: true,
     headers: { Accept: "application/json" },
   });
 }
 
 async function loadStations(ctx: IntegrationContext): Promise<CachedStation[]> {
   const cached = await ctx.cache.get<CachedStation[]>("catalog:contributors-v1");
-  if (cached) return cached;
+  if (cached?.length) return cached;
   const captured = resolveIntegrationContributors(ctx, ["ioc-sealevel"]);
   const writer = await captureCacheWriter(ctx.cache);
 
-  let stations: CachedStation[];
-  try {
-    stations = await loadIocStations(ctx.http);
-  } catch {
-    ctx.log.warn("IOC station list unavailable");
-    return [];
-  }
+  const stations = await loadIocStations(ctx.http);
   const acquired = stations.map((station) => withContributors(station, captured));
   await writer.set("catalog:contributors-v1", acquired, CATALOG_TTL);
   return acquired;
@@ -154,7 +147,6 @@ export async function fetchObservations(stationCode: string): Promise<IocDataPoi
   // `period` is in days; 1 day = the last 24 h of observations.
   const url = `${BASE}?query=data&code=${encodeURIComponent(stationCode)}&format=json&period=1`;
   const raw = await fetchJson<IocDataPoint[]>(url);
-  if (!raw) return [];
   const bySensor = new Map<string, IocDataPoint[]>();
   for (const p of raw) {
     if (!Number.isFinite(p.slevel) || !SEA_LEVEL_SENSORS.has(p.sensor)) continue;
@@ -187,6 +179,18 @@ export function deriveExtrema(curve: Array<{ time: string; value: number }>): Ti
   }));
 }
 
+/**
+ * IOC raw gauge data carries occasional spikes / sentinels (e.g. an exact
+ * -1.0 m glitch). They go before plotting or deriving extrema, since one
+ * outlier corrupts the range, threshold and event list. Some gauges report
+ * only every hour, and over that time the curve of a large tide itself bends.
+ */
+export function dropSpikes(
+  curve: Array<{ time: string; value: number }>,
+): Array<{ time: string; value: number }> {
+  return despikeSeries(curve, { maxDeviation: 0.25, maxBend: 0.5 });
+}
+
 async function buildTidesResponse(
   ctx: IntegrationContext,
   station: CachedStation,
@@ -201,13 +205,8 @@ async function buildTidesResponse(
   const obs = await fetchObservations(station.code);
   if (obs.length === 0) return null;
 
-  // IOC raw gauge data carries occasional spikes / sentinels (e.g. an exact
-  // -1.0 m glitch); drop them before plotting or deriving extrema, since one
-  // outlier corrupts the range, threshold and event list. 0.25 m is far beyond
-  // any real tide change over the ~15 s sampling interval.
-  const curveRaw = despikeSeries(
+  const curveRaw = dropSpikes(
     obs.map((p) => ({ time: reformatIocTime(p.stime), value: p.slevel })),
-    0.25,
   );
   const curve = curveRaw.map((p) => ({
     time: p.time,

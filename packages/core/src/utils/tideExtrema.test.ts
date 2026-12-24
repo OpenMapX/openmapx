@@ -21,6 +21,8 @@ function series(
   return out;
 }
 
+const METRES = { maxDeviation: 0.25, maxBend: 0.5 };
+
 describe("findTideExtrema", () => {
   it("finds the expected number of alternating extrema on a clean semidiurnal curve", () => {
     // 24h, 12.42h period → ~2 highs + ~2 lows; amplitude 1m.
@@ -68,13 +70,86 @@ describe("findTideExtrema", () => {
     const clean = series(24, 6, 1, 12.42);
     const withSpike = clean.map((s, i) => (i === 20 ? { ...s, value: -1 } : s));
     const before = findTideExtrema(withSpike, { minDelta: 0.03, relativeDelta: 0.12 });
-    const after = findTideExtrema(despikeSeries(withSpike, 0.25), {
+    const after = findTideExtrema(despikeSeries(withSpike, METRES), {
       minDelta: 0.03,
       relativeDelta: 0.12,
     });
     // The spike injects spurious H/L around index 20; despiking removes them.
     expect(after.length).toBeLessThan(before.length);
-    expect(despikeSeries(withSpike, 0.25)).toHaveLength(withSpike.length - 1);
+    expect(despikeSeries(withSpike, METRES)).toHaveLength(withSpike.length - 1);
+  });
+
+  describe("despikeSeries on readings that are far apart", () => {
+    const START_HOURS = [0, 1.5, 3, 4.5, 6, 7.5, 9, 10.5];
+    /** The last 24 hours of a semidiurnal tide, starting `start` hours into it. */
+    const tide = (start: number, stepMin: number, amplitude: number) =>
+      series(24 + start, stepMin, amplitude, 12.42).slice((start * 60) / stepMin);
+
+    it("keeps every reading of a tide, the newest ones included", () => {
+      for (const start of START_HOURS) {
+        for (const [stepMin, amplitude] of [
+          [1, 6],
+          [10, 1.75],
+          [15, 1.75],
+          [15, 6],
+          [60, 0.5],
+          [60, 1.75],
+          [60, 3],
+        ] as const) {
+          const readings = tide(start, stepMin, amplitude);
+          expect(despikeSeries(readings, METRES)).toEqual(readings);
+        }
+      }
+    });
+
+    it("keeps the readings on both sides of a gap", () => {
+      for (const start of START_HOURS) {
+        const readings = tide(start, 15, 1.75).filter((_, i) => i < 40 || i > 42);
+        expect(despikeSeries(readings, METRES)).toEqual(readings);
+      }
+    });
+
+    it("still drops spikes everywhere, the newest reading included", () => {
+      for (const start of START_HOURS) {
+        const readings = tide(start, 15, 1.75);
+        const last = readings.length - 1;
+        for (const spikes of [[0], [1], [30], [30, 31, 32], [last - 1], [last], [last - 1, last]]) {
+          const broken = readings.map((reading, i) =>
+            spikes.includes(i) ? { ...reading, value: -9 } : reading,
+          );
+          expect(despikeSeries(broken, METRES)).toEqual(
+            readings.filter((_, i) => !spikes.includes(i)),
+          );
+        }
+      }
+    });
+
+    it("drops one or two spikes from hourly readings and nothing else", () => {
+      for (const start of START_HOURS.filter(Number.isInteger)) {
+        const readings = tide(start, 60, 1.75);
+        const last = readings.length - 1;
+        for (const spikes of [[0], [1], [12], [12, 13], [last - 1], [last]]) {
+          const broken = readings.map((reading, i) =>
+            spikes.includes(i) ? { ...reading, value: -9 } : reading,
+          );
+          expect(despikeSeries(broken, METRES)).toEqual(
+            readings.filter((_, i) => !spikes.includes(i)),
+          );
+        }
+      }
+    });
+
+    it("keeps the curve on both sides of a jump in the gauge's zero", () => {
+      const readings = tide(0, 15, 1.75).map((reading, i) =>
+        i < 40 ? reading : { ...reading, value: reading.value + 5 },
+      );
+      expect(despikeSeries(readings, METRES)).toEqual(readings);
+    });
+
+    it("takes readings without a parseable time as read every minute", () => {
+      const readings = tide(3, 1, 1.75).map((reading, i) => ({ ...reading, time: `#${i}` }));
+      expect(despikeSeries(readings, METRES)).toEqual(readings);
+    });
   });
 
   it("never emits a high and a low at the same flat plateau", () => {

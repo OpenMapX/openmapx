@@ -1,6 +1,7 @@
 {
   "name": "Fuel Prices",
   "description": "Gas stations with their fuel grades and prices, from every enabled fuel-station provider",
+  "searchCategory": "Gas Stations",
   "section": {
     "fuelPrices": "Fuel Prices",
     "services": "Services"

@@ -18,10 +18,22 @@ interface Props {
 }
 
 export function SearchCoverage(props: Props) {
-  const { data } = useCapabilities();
+  const { data, offers } = useCapabilities();
   const search = data?.features.search;
   const t = useTranslations("search");
   const locale = useLocale();
+  // A search the server passes on to a hosted service on request still works then.
+  if (!offers("geocoding") && !search?.online) {
+    return (
+      <Typography
+        variant="caption"
+        component="div"
+        sx={{ px: 2, py: 1, color: "text.secondary", borderBottom: 1, borderColor: "divider" }}
+      >
+        {t("addressesNotOffered")}
+      </Typography>
+    );
+  }
   if (!search || (!search.tachyon && !search.online)) return null;
   let coverage = t("unknownAddressCoverage");
   let countries: string | undefined;

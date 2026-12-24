@@ -3,6 +3,7 @@ export * from "./gbfs.js";
 export * from "./gofs.js";
 export * from "./gtfs.js";
 export * from "./gtfs-realtime.js";
+export * from "./gtfs-realtime-swiss.js";
 export * from "./ojp.js";
 export * from "./ojp-transit.js";
 export * from "./siri.js";

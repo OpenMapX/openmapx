@@ -14,6 +14,7 @@ import {
   snapshotContributors,
   withFeatureContributors,
 } from "@openmapx/mobility-core/contributors";
+import { captureGeometryContributors } from "@openmapx/mobility-core/geometry-contributors";
 import type * as maplibregl from "maplibre-gl";
 import type { MapMouseEvent } from "maplibre-gl";
 import { useLocale, useTranslations } from "next-intl";
@@ -33,15 +34,19 @@ import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { markerMapContributors } from "@/integration-api/overlay/markerMapContribution";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { clientLog } from "@/lib/clientLog";
+import { routeTarget } from "@/lib/directions/routeTarget";
 import { getMapObstructionInsets, subscribeMapObstructions } from "@/lib/mapObstructions";
 import { EV_CHARGING_SOURCE_ID, openChargerPlace } from "@/lib/openChargerPlace";
 import { positionBounds } from "@/lib/positionBounds";
 import { routeAttributions } from "@/lib/routeAttributions";
+import { type RouteGap, routeGaps } from "@/lib/routeGaps";
 import { ROUTE_ALT_OPACITY, ROUTE_COLORS, ROUTE_WIDTHS } from "@/lib/routeStyle";
 import { routeGeometryFeatures } from "./routeGeometryFeatures";
 import { routePillAnchors } from "./routePillAnchors";
 
 const SOURCE_ID = "route-source";
+const GAPS_SOURCE_ID = "route-gaps-source";
+const LAYER_GAPS = "route-gaps";
 const LAYER_ALT_CASING = "route-alt-casing";
 const LAYER_ALT_LINE = "route-alt-line";
 const LAYER_ACTIVE_CASING = "route-active-casing";
@@ -102,7 +107,7 @@ export function RouteLayer() {
   const pillReceipts = useRef(new Map<HTMLElement, readonly Attribution[]>());
   useRenderedMapAttributions(
     "route",
-    [LAYER_ALT_CASING, LAYER_ALT_LINE, LAYER_ACTIVE_CASING, LAYER_ACTIVE_LINE],
+    [LAYER_GAPS, LAYER_ALT_CASING, LAYER_ALT_LINE, LAYER_ACTIVE_CASING, LAYER_ACTIVE_LINE],
     !navigating,
     {
       resolveCustomContributors: () => {
@@ -140,6 +145,37 @@ export function RouteLayer() {
     return { type: "FeatureCollection" as const, features };
   }, [routes, activeRouteIndex, mode, navigating, hasWaypoints]);
 
+  // The way between a place and a route that begins or ends away from it. Only
+  // the road planner explains it, so a ride leaves it out.
+  const origin = routeTarget(waypoints[0]);
+  const destination = routeTarget(waypoints.at(-1));
+  const gapFeatures = useMemo(() => {
+    const shown = routeFeatures.features.length > 0 && mode !== "ride";
+    const route = shown ? routes[activeRouteIndex] : undefined;
+    const { start, end } = routeGaps(route?.geometry, origin, destination);
+    const spans = route ? captureGeometryContributors(route) : [];
+    const feature = (gap: RouteGap | null, contributors: readonly Attribution[] = []) =>
+      gap
+        ? [
+            withFeatureContributors(
+              {
+                type: "Feature" as const,
+                properties: {},
+                geometry: { type: "LineString" as const, coordinates: gap.line },
+              },
+              contributors,
+            ),
+          ]
+        : [];
+    return {
+      type: "FeatureCollection" as const,
+      features: [
+        ...feature(start, spans[0]?.contributors),
+        ...feature(end, spans.at(-1)?.contributors),
+      ],
+    };
+  }, [routeFeatures, routes, activeRouteIndex, mode, origin, destination]);
+
   // A walk is drawn as dots, the way maps mark a footpath, without the
   // casing that would join them back into a line.
   const walking = mode === "walking";
@@ -147,8 +183,24 @@ export function RouteLayer() {
     const dotted = walking ? { "line-dasharray": [0, 2] } : {};
     const casingOpacity = walking ? 0 : undefined;
     return {
-      sources: { [SOURCE_ID]: { type: "geojson", data: routeFeatures } },
+      sources: {
+        [SOURCE_ID]: { type: "geojson", data: routeFeatures },
+        [GAPS_SOURCE_ID]: { type: "geojson", data: gapFeatures },
+      },
       layers: [
+        {
+          id: LAYER_GAPS,
+          type: "line",
+          source: GAPS_SOURCE_ID,
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: {
+            "line-color": ROUTE_COLORS.navAlt,
+            "line-width": ROUTE_WIDTHS.planning.altLine,
+            "line-dasharray": [0, 2],
+          },
+          slot: "route-alt",
+          order: -1,
+        },
         {
           id: LAYER_ALT_CASING,
           type: "line",
@@ -156,9 +208,9 @@ export function RouteLayer() {
           filter: ["==", ["get", "type"], "alt"],
           layout: { "line-join": "round", "line-cap": "round" },
           paint: {
-            "line-color": ROUTE_COLORS.casing,
+            "line-color": ROUTE_COLORS.altCasing,
             "line-width": ROUTE_WIDTHS.planning.altCasing,
-            "line-opacity": casingOpacity ?? 0.6,
+            "line-opacity": casingOpacity ?? ROUTE_ALT_OPACITY,
           },
           slot: "route-alt",
           order: 0,
@@ -208,7 +260,7 @@ export function RouteLayer() {
         },
       ] satisfies SlottedLayer[],
     };
-  }, [routeFeatures, walking]);
+  }, [routeFeatures, gapFeatures, walking]);
   useMapLayerGroup(routeGroup);
 
   // DOM pills are keyboard-focusable and remain on the map while a style swap
@@ -442,7 +494,8 @@ export function RouteLayer() {
     // already lie on `activeGeom` — widen the box anyway in case a stop sits
     // just off the drawn line (rounding/matching slack).
     const stopCoords = isEvMode ? evStops.map((stop) => stop.station.coordinates) : [];
-    const bounds = positionBounds([...activeGeom, ...stopCoords]);
+    const gapCoords = gapFeatures.features.flatMap(({ geometry }) => geometry.coordinates);
+    const bounds = positionBounds([...activeGeom, ...stopCoords, ...gapCoords]);
     if (!bounds) return;
     fitBounds(
       [
@@ -451,7 +504,7 @@ export function RouteLayer() {
       ],
       80,
     );
-  }, [routes, activeRouteIndex, mode, isEvMode, evStops, fitBounds, navigating]);
+  }, [routes, activeRouteIndex, mode, isEvMode, evStops, gapFeatures, fitBounds, navigating]);
 
   const evStopsData = useMemo(
     () => ({

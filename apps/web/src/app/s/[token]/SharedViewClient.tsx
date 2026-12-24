@@ -228,7 +228,7 @@ function SharedRouteContent({
       ))}
       {activeRoute && (
         <Typography variant="body2" sx={{ color: "text.secondary", py: 0.5 }}>
-          {formatOverviewDistance(activeRoute.distance, units)} ·{" "}
+          {formatOverviewDistance(activeRoute.distance, units, locale)} ·{" "}
           {formatDuration(activeRoute.duration, locale)}
         </Typography>
       )}

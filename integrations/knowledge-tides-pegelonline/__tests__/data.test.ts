@@ -56,9 +56,9 @@ describe("fetchMeasurements", () => {
     expect(obs.map((p) => p.value)).toEqual([100, 115, 130]);
   });
 
-  it("returns an empty array when the upstream call fails", async () => {
+  it("rejects when the upstream call fails", async () => {
     mockFetch.mockResolvedValueOnce({ ok: false, status: 503 } as Response);
-    expect(await fetchMeasurements("uuid-1")).toEqual([]);
+    await expect(fetchMeasurements("uuid-1")).rejects.toThrow("503");
   });
 });
 

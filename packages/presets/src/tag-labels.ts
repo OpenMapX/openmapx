@@ -1,4 +1,5 @@
 import { CATEGORY_FILTERS, POI_CATEGORY_KEYS } from "@openmapx/core";
+import { capitalizeWords } from "@openmapx/mobility-core/capitalize-words";
 import { getTranslations, resolveLang } from "./loader";
 
 /**
@@ -31,7 +32,7 @@ export function getTagLabel(key: string, value: string, lang?: string): string {
     return (known === "de" && GERMAN_PLACE_NAMES[label]) || label;
   }
   const raw = value !== "yes" ? value : key;
-  return raw.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  return capitalizeWords(raw.replace(/_/g, " "));
 }
 
 /**

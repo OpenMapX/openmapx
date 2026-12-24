@@ -26,7 +26,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { useDebouncedValue } from "@/hooks/useTimers";
 import { OpeningHoursControl } from "./OpeningHoursControl";
-import type { OsmContributionEvent, OsmDraft } from "./osmContributionDraft";
+import { type OsmContributionEvent, type OsmDraft, shownText } from "./osmContributionDraft";
 
 const ERROR_KEY = {
   EMPTY: "fieldEmptyError",
@@ -126,40 +126,33 @@ function FieldControl({
         <FormLabel component="legend">{descriptor.label}</FormLabel>
         <Stack spacing={2} sx={{ mt: 1 }}>
           {descriptor.entries.map((entry) => {
-            const operation = draft.addressOperations[entry.key as OsmAddressField];
+            const component = entry.key as OsmAddressField;
+            const operation = draft.addressOperations[component];
             const removed = operation?.kind === "remove";
+            const entryError = draft.addressErrors[component];
             return (
               <Box key={entry.key}>
                 <TextField
                   fullWidth
                   size="small"
                   label={entry.label}
-                  defaultValue={entry.currentValue}
+                  value={shownText(draft.addressInputs[component], operation, entry.currentValue)}
                   disabled={removed}
+                  error={Boolean(entryError)}
                   onChange={(event) =>
-                    dispatch({
-                      type: "setAddressText",
-                      component: entry.key as OsmAddressField,
-                      value: event.target.value,
-                    })
+                    dispatch({ type: "setAddressText", component, value: event.target.value })
                   }
-                  helperText={`${t("currentValue")}: ${entry.currentValue}`}
+                  helperText={
+                    entryError
+                      ? t(ERROR_KEY[entryError])
+                      : `${t("currentValue")}: ${entry.currentValue}`
+                  }
                 />
                 <RemoveToggle
                   removed={removed}
                   hasValue={entry.currentValue !== ""}
-                  onRemove={() =>
-                    dispatch({
-                      type: "removeAddressValue",
-                      component: entry.key as OsmAddressField,
-                    })
-                  }
-                  onUndo={() =>
-                    dispatch({
-                      type: "undoRemoveAddress",
-                      component: entry.key as OsmAddressField,
-                    })
-                  }
+                  onRemove={() => dispatch({ type: "removeAddressValue", component })}
+                  onUndo={() => dispatch({ type: "undoRemoveAddress", component })}
                 />
               </Box>
             );
@@ -235,7 +228,7 @@ function FieldControl({
         fullWidth
         size="small"
         label={descriptor.label}
-        defaultValue={descriptor.currentValue ?? ""}
+        value={shownText(draft.inputs[field], operation, descriptor.currentValue)}
         disabled={removed}
         error={Boolean(error)}
         helperText={

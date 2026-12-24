@@ -1,6 +1,7 @@
 {
   "name": "Webcams",
   "description": "Live-Standbilder und Streams von Verkehrs- und Panoramakameras",
+  "searchCategory": "Webcams",
   "fallbackName": "Webcam",
   "literal": "{value}",
   "summary": {

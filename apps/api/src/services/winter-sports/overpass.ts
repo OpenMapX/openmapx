@@ -257,6 +257,8 @@ export async function fetchWinterSportsFeatures(
   west: number,
   north: number,
   east: number,
+  /** Told when the resort areas are missing because their lookup failed. */
+  onIncomplete: () => void = () => {},
 ): Promise<WinterSportsFeaturesResponse> {
   const query = buildWinterSportsQuery(south, west, north, east);
   const areasQuery = buildWinterSportsAreaQuery(south, west, north, east);
@@ -268,6 +270,7 @@ export async function fetchWinterSportsFeatures(
   ]);
 
   if (mainResult.status === "rejected") throw mainResult.reason;
+  if (areasResult.status === "rejected") onIncomplete();
 
   const mainCredits = mainResult.value.contributors ?? [];
   const pistes = extractPistes(mainResult.value.elements).map((record) =>

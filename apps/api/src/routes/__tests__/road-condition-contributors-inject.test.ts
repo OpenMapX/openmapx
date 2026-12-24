@@ -32,6 +32,7 @@ it("retains full and empty receipts through the actual events HTTP serializer an
   const cached = new Map<string, string>();
   let acquisitions = 0;
   setup({
+    registerHealthCheck: () => {},
     registerRoute: (
       method: string,
       path: string,

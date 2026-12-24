@@ -22,6 +22,7 @@ vi.mock("../../integration-host.js", () => ({
 }));
 vi.mock("../../services/integration-health.js", () => ({
   isIntegrationHealthy: (id: string) => runtime.healthy.has(id),
+  hasUnprobedChecks: () => false,
 }));
 vi.mock("../../utils/osm-config.js", () => ({ osmContributionsPubliclyEnabled: () => false }));
 
@@ -312,7 +313,11 @@ describe("producer → Fastify JSON → generated runtime metadata SDK", () => {
           domains: ["transit", "weather"],
         },
       },
-      features: { osmContributions: false, elevationSampling: expect.any(Boolean) },
+      features: {
+        osmContributions: false,
+        elevationSampling: expect.any(Boolean),
+        signInProviders: expect.any(Array),
+      },
     });
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(wire[0]?.body).not.toContain("private-sdk-");

@@ -14,6 +14,7 @@ import {
   withFeatureContributors,
 } from "@openmapx/mobility-core/contributors";
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { labelPaint, useDarkMap } from "@/integration-api/map/labelPaint";
 import { useMap } from "@/integration-api/map/MapContext";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
@@ -88,7 +89,7 @@ function typeQueryParams(filter: AirportTypeFilter): string {
 // Importing `maplibre-gl` types only — runtime instance comes from the page.
 import type * as maplibregl from "maplibre-gl";
 
-function airportsGroup(minZoom: number): MapLayerGroup {
+function airportsGroup(minZoom: number, dark: boolean): MapLayerGroup {
   return {
     sources: { [SOURCE_ID]: { type: "geojson", data: EMPTY_FEATURE_COLLECTION } },
     layers: [
@@ -130,11 +131,7 @@ function airportsGroup(minZoom: number): MapLayerGroup {
           "text-allow-overlap": false,
           "text-optional": true,
         },
-        paint: {
-          "text-color": "#0f172a",
-          "text-halo-color": "#ffffff",
-          "text-halo-width": 1.5,
-        },
+        paint: labelPaint(dark),
       },
     ],
   };
@@ -142,6 +139,7 @@ function airportsGroup(minZoom: number): MapLayerGroup {
 
 export function AirportsOverlay() {
   const { mapRef, mapReady, styleVersion } = useMap();
+  const dark = useDarkMap();
   const env = useEnv();
   const layerVisible = useAirportsOverlayStore((s) => s.layerVisible);
   // Declared in this integration's manifest, the same gate the layer selector
@@ -226,7 +224,10 @@ export function AirportsOverlay() {
   ]);
 
   useMapLayerGroup(
-    useMemo(() => (layerVisible ? airportsGroup(minZoom) : null), [layerVisible, minZoom]),
+    useMemo(
+      () => (layerVisible ? airportsGroup(minZoom, dark) : null),
+      [layerVisible, minZoom, dark],
+    ),
   );
 
   // Refetch on viewport change (debounced via moveend)

@@ -55,6 +55,8 @@ export function planState<T>(query: PlanQuery<T>, isEmpty: (data: T) => boolean)
 
 /** What a person can do when no route came back. */
 export interface RouteRecoveryActions {
+  /** Whether the server plans trips of this kind at all; without, trying again is pointless. */
+  offered: boolean;
   onEditOrigin: () => void;
   onEditDestination: () => void;
   modes: GroundFallbackMode[];
@@ -91,6 +93,16 @@ function RouteRecovery({
   const t = useTranslations("directions");
   const tc = useTranslations("common");
   const unavailable = isApiClientError(error) && [502, 503, 504].includes(error.status);
+  if (failed && !actions.offered) {
+    return (
+      <Typography
+        variant="body2"
+        sx={{ px: 2, py: 3, textAlign: "center", color: "text.secondary" }}
+      >
+        {t("notOffered")}
+      </Typography>
+    );
+  }
   return (
     <Box sx={{ px: 2, py: 3, textAlign: "center" }}>
       <Typography variant="body2" sx={{ color: failed ? "error.main" : "text.secondary" }}>

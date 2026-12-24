@@ -41,8 +41,9 @@ import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import { RouteTrafficStatus } from "./RouteTrafficStatus";
 import { type RouteArrivalContext, resolveRouteArrival } from "./routeArrival";
 import {
-  isInteractiveCardTarget,
+  onRouteCardClick,
   RouteCardActions,
+  RouteCardRadio,
   RouteStartError,
   routeCardFrameSx,
 } from "./routeCardChrome";
@@ -158,7 +159,7 @@ export function RouteCard({
       .join(" ") || undefined;
   const roadConditionNotice = roadConditionRouteNotice(roadConditionImpact);
 
-  const dist = formatOverviewDistance(route.distance, units);
+  const dist = formatOverviewDistance(route.distance, units, locale);
 
   const ascentMeters = useMemo(() => {
     if (
@@ -305,9 +306,7 @@ export function RouteCard({
     // which is the keyboard path.
     // biome-ignore lint/plugin/noClickableLayoutElement: pointer shortcut for the selection control
     <Box
-      onClick={(event) => {
-        if (!isInteractiveCardTarget(event.target)) onSelect();
-      }}
+      onClick={onRouteCardClick(onSelect)}
       sx={{ ...routeCardFrameSx(active), display: "flex", gap: 1.5 }}
     >
       <Box
@@ -333,21 +332,12 @@ export function RouteCard({
             </Box>
           ) : (
             <Box component="label" sx={{ ...selectionSx, position: "relative" }}>
-              <Box
-                component="input"
-                type="radio"
+              <RouteCardRadio
                 name="alternative-route"
-                aria-label={selectionLabel}
-                aria-describedby={selectionDescription}
+                label={selectionLabel}
+                describedBy={selectionDescription}
                 checked={active}
-                onChange={onSelect}
-                onClick={() => {
-                  if (active) onSelect();
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") onSelect();
-                }}
-                sx={{ position: "absolute", opacity: 0, width: "1px", height: "1px", m: 0 }}
+                onSelect={onSelect}
               />
               {summaryContent}
             </Box>

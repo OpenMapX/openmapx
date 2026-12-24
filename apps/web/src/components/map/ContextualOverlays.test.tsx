@@ -10,8 +10,17 @@ import {
   useNavigationStore,
 } from "@openmapx/core";
 import { act, cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContextualOverlays } from "./ContextualOverlays";
+
+const capabilities = vi.hoisted(() => ({
+  isPending: false,
+  data: { services: {} as Record<string, { available: boolean }> },
+}));
+vi.mock("@openmapx/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core")>()),
+  useCapabilities: () => capabilities,
+}));
 
 /**
  * Registers a fresh store + registry entry for one of the ids
@@ -35,6 +44,7 @@ function resetOverlay(id: string, excludes: string[] = []): void {
   createOverlayStore({ overlayId: id, extra: {} });
   registerOverlayEntry({
     id,
+    serviceId: `overlay-${id}`,
     getState: () => getRegisteredOverlayStore(id)?.getState() ?? UNREGISTERED_FALLBACK,
     useActive: () => false,
     excludes,
@@ -88,6 +98,59 @@ describe("ContextualOverlays", () => {
 
     expect(isActive("traffic-flow")).toBe(false);
     expect(isActive("traffic")).toBe(true);
+  });
+
+  it("leaves an overlay off that has no source on this instance", () => {
+    capabilities.data = { services: { "overlay-traffic-flow": { available: false } } };
+    try {
+      render(<ContextualOverlays />);
+      act(() => {
+        useDirectionsStore.getState().open();
+        useDirectionsStore.getState().setMode("driving");
+      });
+      expect(isActive("traffic-flow")).toBe(false);
+    } finally {
+      capabilities.data = { services: {} };
+    }
+  });
+
+  it("waits for the capabilities, and keeps a choice made while a source comes and goes", () => {
+    const drive = () => {
+      useDirectionsStore.getState().open();
+      useDirectionsStore.getState().setMode("driving");
+    };
+    const source = (available: boolean) => {
+      capabilities.data = { services: { "overlay-traffic-flow": { available } } };
+    };
+    try {
+      capabilities.isPending = true;
+      const { rerender } = render(<ContextualOverlays />);
+      act(drive);
+      expect(isActive("traffic-flow")).toBe(false);
+
+      capabilities.isPending = false;
+      source(true);
+      rerender(<ContextualOverlays />);
+      expect(isActive("traffic-flow")).toBe(true);
+
+      // A trip that ends while they are asked again still switches it off.
+      capabilities.isPending = true;
+      act(() => useDirectionsStore.getState().close());
+      expect(isActive("traffic-flow")).toBe(false);
+      capabilities.isPending = false;
+      act(drive);
+      expect(isActive("traffic-flow")).toBe(true);
+
+      act(() => overlayState("traffic-flow").closePanel());
+      for (const available of [false, true]) {
+        source(available);
+        rerender(<ContextualOverlays />);
+      }
+      expect(isActive("traffic-flow")).toBe(false);
+    } finally {
+      capabilities.isPending = false;
+      capabilities.data = { services: {} };
+    }
   });
 
   it("leaves a user's mid-context disable alone: it stays off and exit does not re-toggle it", () => {

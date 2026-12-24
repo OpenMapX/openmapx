@@ -8,6 +8,7 @@ import type {
   TransitStopInfrastructure,
 } from "@openmapx/mobility-core/transit";
 import { useEffect, useMemo, useRef } from "react";
+import { labelPaint, useDarkMap } from "@/integration-api/map/labelPaint";
 import { useMap } from "@/integration-api/map/MapContext";
 import {
   EMPTY_FEATURE_COLLECTION,
@@ -170,6 +171,7 @@ function stopInfrastructureGroup(
   fareZoneData: GeoJSON.FeatureCollection,
   platformData: GeoJSON.FeatureCollection,
   parkingData: GeoJSON.FeatureCollection,
+  dark: boolean,
 ): MapLayerGroup {
   const layers: SlottedLayer[] = [];
 
@@ -267,11 +269,7 @@ function stopInfrastructureGroup(
           // the user is looking for it does not.
           "text-allow-overlap": true,
         },
-        paint: {
-          "text-color": "#14532D",
-          "text-halo-color": "#FFFFFF",
-          "text-halo-width": 1.5,
-        },
+        paint: labelPaint(dark, "platform"),
       },
     );
   }
@@ -308,6 +306,7 @@ function stopInfrastructureGroup(
 
 export function SelectedStopInfrastructureLayer() {
   const { mapRef, mapReady, fitBounds, flyTo } = useMap();
+  const dark = useDarkMap();
   const selectedPlace = usePlaceStore((state) => state.selectedPlace);
   const transitMapFocus = usePlaceStore((state) => state.transitMapFocus);
   const { data: infrastructure } = usePlaceStopInfrastructure(selectedPlace);
@@ -359,9 +358,9 @@ export function SelectedStopInfrastructureLayer() {
     useMemo(
       () =>
         shown
-          ? stopInfrastructureGroup(stopAreaData, fareZoneData, platformData, parkingData)
+          ? stopInfrastructureGroup(stopAreaData, fareZoneData, platformData, parkingData, dark)
           : null,
-      [shown, stopAreaData, fareZoneData, platformData, parkingData],
+      [shown, stopAreaData, fareZoneData, platformData, parkingData, dark],
     ),
   );
 

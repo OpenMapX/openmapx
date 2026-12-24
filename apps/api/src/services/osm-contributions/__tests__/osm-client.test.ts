@@ -364,6 +364,58 @@ describe("upstream failures", () => {
   });
 });
 
+describe("an accepted change whose answer is unusable", () => {
+  const element: OsmWritableElement = {
+    type: "node",
+    id: 12,
+    version: 4,
+    changeset: 7,
+    lat: 1,
+    lon: 1,
+    tags: {},
+  };
+  const cutOff = () =>
+    new Response(
+      new ReadableStream({
+        pull(controller) {
+          controller.error(new TypeError("terminated"));
+        },
+      }),
+      { status: 200 },
+    );
+
+  it.each([
+    ["a proxy page", () => text("<html>please wait</html>")],
+    ["an empty body", () => text("")],
+    ["an oversized body", () => text("1".repeat(10_000))],
+    ["a body cut off by the connection", cutOff],
+  ])("counts as possibly applied for %s", async (_label, answer) => {
+    const mutations = [
+      () => client().createChangeset({}, TOKEN),
+      () => client().updateElement(element, TOKEN),
+      () => client().createNote({ lat: 1, lon: 1, text: "note" }, TOKEN),
+    ];
+    for (const mutate of mutations) {
+      fetchMock.mockResolvedValue(answer());
+      await expect(mutate()).rejects.toMatchObject({ requestMayHaveBeenApplied: true });
+    }
+  });
+
+  it("counts as possibly applied for a note answer without a note", async () => {
+    fetchMock.mockResolvedValue(json({ type: "Feature" }));
+    await expect(
+      client().createNote({ lat: 1, lon: 1, text: "note" }, TOKEN),
+    ).rejects.toMatchObject({ requestMayHaveBeenApplied: true });
+  });
+
+  it("does not for a read, which changes nothing", async () => {
+    fetchMock.mockResolvedValue(text("<html>please wait</html>"));
+    await expect(client().getElement({ type: "node", id: 12 })).rejects.toMatchObject({
+      requestMayHaveBeenApplied: false,
+    });
+  });
+});
+
 describe("bounded plain-text responses", () => {
   it("accepts a positive decimal integer id", async () => {
     fetchMock.mockResolvedValue(text("  123456  "));

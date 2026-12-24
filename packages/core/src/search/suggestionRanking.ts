@@ -1,3 +1,4 @@
+import { CATEGORY_FILTERS } from "../places/osmCategoryFilters";
 import type { BrandSuggestResponse } from "../types/brand";
 import type { CategoryDefinition } from "../types/category";
 import type { AutocompleteResult } from "../types/geocoding";
@@ -61,6 +62,29 @@ function quotaOf(row: AutocompleteResult): QuotaKey | undefined {
   return undefined;
 }
 
+/** The row of the preset a built-in category mainly lists: `tourism/museum` for museums. */
+function mainPresetRow(
+  category: AutocompleteResult,
+  rows: readonly AutocompleteResult[] = [],
+): AutocompleteResult | undefined {
+  const main = CATEGORY_FILTERS[category.id.slice("category-".length)]?.[0];
+  return main && rows.find((row) => row.id === `category-preset:${main.key}/${main.value}`);
+}
+
+/** The category standing in for that preset, found by the preset's name where that fits better. */
+function matchedAsPreset(
+  category: AutocompleteResult,
+  preset: AutocompleteResult | undefined,
+  query: string,
+): AutocompleteResult {
+  if (preset?.searchMatch?.kind !== "name") return category;
+  const renamed: AutocompleteResult = {
+    ...category,
+    searchMatch: { ...preset.searchMatch, kind: "explicit_alias" },
+  };
+  return textMatchScore(renamed, query) >= textMatchScore(category, query) ? renamed : category;
+}
+
 /**
  * One ordered list for the search box. Every row is scored the same way (text
  * match scaled by locality, see `suggestionScore`), so a nearby café can rank
@@ -79,16 +103,22 @@ export function rankAutocompleteRows(
       row.id === "category-preset:shop/supermarket" &&
       normalizeSearchTerm(row.label) === normalizeSearchTerm(context.query),
   );
-  const categories = (candidates.categories ?? []).filter(
-    (row) => !exactSupermarket || row.id !== "category-supermarkets",
-  );
+  const repeated = new Set<AutocompleteResult | undefined>();
+  const categories = (candidates.categories ?? [])
+    .filter((row) => !exactSupermarket || row.id !== "category-supermarkets")
+    .map((row) => {
+      const preset = mainPresetRow(row, candidates.places);
+      repeated.add(preset);
+      return matchedAsPreset(row, preset, context.query);
+    });
   const categoryLabels = new Set(categories.map((row) => normalizeSearchTerm(row.label)));
-  // A preset repeating a built-in category's name, or its singular ("Museum"
-  // beside "Museums"), offers the same search twice.
+  // A preset repeating a built-in category offers the same search twice: the
+  // one for its main tag ("Bäckerei" beside "Bäckereien"), or one with its name
+  // or its singular ("Museum" beside "Museums").
   const ordered = (candidates.places ?? []).filter((row) => {
     if (row.type !== "category") return true;
     const label = normalizeSearchTerm(row.label);
-    return !categoryLabels.has(label) && !categoryLabels.has(`${label}s`);
+    return !repeated.has(row) && !categoryLabels.has(label) && !categoryLabels.has(`${label}s`);
   });
   // Insert local shortcuts without reordering or conflating remote results.
   for (const row of [...categories, ...(candidates.recents ?? [])]) {
@@ -274,12 +304,14 @@ function bestCategoryMatch(
 export interface IntegrationSearchCategory {
   id: string;
   label: string;
+  /** `label` in the app's language. */
+  name?: string;
   iconPath?: string;
 }
 
 export interface CategoryMatchInput {
   query: string;
-  categories: readonly CategoryDefinition[];
+  categories: readonly (CategoryDefinition & { name?: string })[];
   /** Categories that integrations register for search (parking, charging…). */
   integrationCategories?: readonly IntegrationSearchCategory[];
   chipTranslations?: Readonly<Record<string, ChipTranslation>>;
@@ -346,18 +378,26 @@ export function matchCategorySuggestions({
       chipTranslations[category.id] ?? chipTranslations[category.id.replaceAll("-", "_")];
     push(
       category.id,
-      translation?.name || category.label,
+      translation?.name || category.name || category.label,
       category.iconPath,
-      bestCategoryMatch([category.label, translation?.name], translation?.terms ?? [], query),
+      bestCategoryMatch(
+        [translation?.name, category.name, category.label],
+        translation?.terms ?? [],
+        query,
+      ),
     );
   }
   for (const category of categories) {
     const translation = chipTranslations[category.id];
     push(
       category.id,
-      translation?.name || category.label,
+      translation?.name || category.name || category.label,
       category.iconPath,
-      bestCategoryMatch([category.label, translation?.name], translation?.terms ?? [], query),
+      bestCategoryMatch(
+        [translation?.name, category.name, category.label],
+        translation?.terms ?? [],
+        query,
+      ),
     );
   }
   return rows;
