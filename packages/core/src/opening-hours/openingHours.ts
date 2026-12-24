@@ -24,11 +24,14 @@ export type {
   OpeningInterval,
 } from "../types/openingHoursInfo";
 
+/**
+ * Leaves out the coordinates on purpose. The library would compute sunrise and
+ * sunset from them in the server's timezone, while every other time here is the
+ * place's wall clock (see `placeNow`). Without them it uses 06:00 and 18:00.
+ */
 function buildNominatim(loc?: LocationContext): nominatim_object | undefined {
   if (!loc?.countryCode) return undefined;
   return {
-    lat: loc.lat,
-    lon: loc.lon,
     address: {
       country_code: loc.countryCode,
       state: loc.state ?? "",

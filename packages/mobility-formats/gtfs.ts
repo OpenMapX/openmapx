@@ -1,13 +1,5 @@
 export type GtfsRouteMode =
-  | "bus"
-  | "rail"
-  | "subway"
-  | "tram"
-  | "ferry"
-  | "gondola"
-  | "funicular"
-  | "cable_car"
-  | "monorail";
+  "bus" | "rail" | "subway" | "tram" | "ferry" | "gondola" | "funicular" | "cable_car" | "monorail";
 
 export const GTFS_ROUTE_TYPE_MODE: Readonly<Record<number, GtfsRouteMode>> = {
   0: "tram",

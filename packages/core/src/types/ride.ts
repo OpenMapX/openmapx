@@ -89,10 +89,7 @@ export interface RideBookingRules {
 }
 
 export type RideUnavailableReason =
-  | "outside-service-area"
-  | "outside-operating-hours"
-  | "no-products"
-  | "provider-error";
+  "outside-service-area" | "outside-operating-hours" | "no-products" | "provider-error";
 
 export interface RideAvailability extends ContributingRecord {
   available: boolean;
@@ -125,13 +122,7 @@ export interface RideBookingRequest {
 }
 
 export type RideBookingState =
-  | "pending"
-  | "accepted"
-  | "arriving"
-  | "in-progress"
-  | "completed"
-  | "cancelled"
-  | "no-drivers";
+  "pending" | "accepted" | "arriving" | "in-progress" | "completed" | "cancelled" | "no-drivers";
 
 export interface RideBooking {
   id: string;

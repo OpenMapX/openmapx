@@ -31,7 +31,7 @@ const TOOLCHAINS = JSON.parse(
 ) as ToolchainPins;
 
 const ENVIRONMENT: Environment = {
-  nodeMajor: 24,
+  nodeMajor: 26,
   javaMajor: 17,
   origin: "https://openmapx.com",
   appId: "org.openmapx.app",

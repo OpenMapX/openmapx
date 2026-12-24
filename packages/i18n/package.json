@@ -9,12 +9,12 @@
     "check-types": "tsc --noEmit"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "tsx": "4.23.15",
+    "@types/node": "^26.6.12",
+    "tsx": "4.23.16",
     "typescript": "^6.0.3",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   },
   "dependencies": {
-    "intl-messageformat": "^12.1.4"
+    "intl-messageformat": "^13.0.0"
   }
 }

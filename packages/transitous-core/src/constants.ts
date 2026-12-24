@@ -41,5 +41,5 @@ export const GTFSCLEAN_COMMIT = "013af793337b759e782c3f8919e0b535cb702944";
 export const TRANSITOUS_ARTIFACT_BASE_URL = "https://api.transitous.org/gtfs/";
 
 /** Immutable MobilityData registry revision paired with gbfs-catalog.lock.json. */
-export const MOBILITYDATA_GBFS_CATALOG_COMMIT = "98c2f3bf101c069c8d09665a80d9acadbf94e58c";
+export const MOBILITYDATA_GBFS_CATALOG_COMMIT = "57bea3b4a37fdccba6381521e590c558083a8396";
 export const MOBILITYDATA_GBFS_CATALOG_URL = `https://raw.githubusercontent.com/MobilityData/gbfs/${MOBILITYDATA_GBFS_CATALOG_COMMIT}/systems.csv`;

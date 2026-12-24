@@ -46,7 +46,7 @@ function patternNames(value: unknown, fade: number | undefined): string[] {
   ];
 }
 
-/** Per-refresh host-only evidence cache for MapLibre 6.16 render-produced paint. */
+/** Per-refresh host-only evidence cache for MapLibre 6.22 render-produced paint. */
 export function createRenderedPaintEvidence(map: MapLibreMap) {
   const indexes = new Map<string, Map<string, Tile[]>>();
   const matchingTiles = (feature: MapGeoJSONFeature): Tile[] => {

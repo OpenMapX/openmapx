@@ -15,11 +15,7 @@ import {
 import { uniqueModes } from "./mode-map.js";
 
 export type MotisReachabilityErrorCode =
-  | "unavailable"
-  | "timeout"
-  | "invalid-response"
-  | "unsupported"
-  | "upstream";
+  "unavailable" | "timeout" | "invalid-response" | "unsupported" | "upstream";
 
 export class MotisReachabilityError extends Error {
   constructor(

@@ -177,8 +177,13 @@ it("applies asynchronous URL policies before HTTP normalization and rejects deni
 it.each([404, 503])(
   "preserves native TileManager HTTP %s behavior and cancels error bodies",
   async (status) => {
-    const enginePath = "../../../../../node_modules/maplibre-gl/src/tile/tile_manager.ts";
-    const { TileManager } = await import(enginePath);
+    const engineRoot = "../../../../../node_modules/maplibre-gl/src";
+    const [{ TileManager }, { MapSourceDataEvent }, { ErrorEvent: MapErrorEvent }] =
+      await Promise.all([
+        import(`${engineRoot}/tile/tile_manager.ts`),
+        import(`${engineRoot}/ui/events.ts`),
+        import(`${engineRoot}/util/evented.ts`),
+      ]);
     const acquisition = beginRasterResponseAcquisition(source());
     const params = await attributedRasterRequestTransform()(nth(acquisition.source.tiles, 0));
     if (!params) throw new Error("Missing transformed request");
@@ -195,6 +200,7 @@ it.each([404, 503])(
     let failure: unknown;
     const update = vi.fn();
     const fire = vi.fn();
+    const tile = { state: "loading" };
     const manager = {
       _source: {
         loadTile: async () => {
@@ -207,20 +213,16 @@ it.each([404, 503])(
         },
         fire,
       },
+      _inViewTiles: { getTileById: () => tile },
       update,
-      transform: {},
       terrain: null,
     };
     try {
-      await TileManager.prototype._loadTile.call(
-        manager,
-        { state: "loading" },
-        "tile",
-        "loading",
-        false,
-      );
+      await TileManager.prototype._loadTile.call(manager, tile, "tile", "loading", false);
       expect(update).toHaveBeenCalledTimes(status === 404 ? 1 : 0);
-      expect(fire).toHaveBeenCalledTimes(status === 404 ? 0 : 1);
+      expect(fire).toHaveBeenCalledExactlyOnceWith(
+        expect.any(status === 404 ? MapSourceDataEvent : MapErrorEvent),
+      );
       expect(failure).toMatchObject({
         status,
         statusText: "Fixture failure",

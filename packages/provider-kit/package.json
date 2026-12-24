@@ -35,13 +35,13 @@
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
-    "@fragaria/address-formatter": "^7.1.2",
+    "@fragaria/address-formatter": "^7.2.0",
     "@openmapx/core": "workspace:^",
     "@openmapx/integration-framework": "workspace:^"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "typescript": "^6.0.3",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   }
 }

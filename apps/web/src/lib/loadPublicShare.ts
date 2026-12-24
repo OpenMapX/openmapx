@@ -6,9 +6,7 @@ import {
 } from "@openmapx/core/sharing-sdk";
 
 export type PublicShareResult =
-  | { status: "ok"; share: PublicShare }
-  | { status: "not-found" }
-  | { status: "unavailable" };
+  { status: "ok"; share: PublicShare } | { status: "not-found" } | { status: "unavailable" };
 
 /** Anonymous, request-local client: never inherit browser cookies or interceptors. */
 export async function loadPublicShare(token: string): Promise<PublicShareResult> {

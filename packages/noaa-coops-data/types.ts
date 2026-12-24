@@ -2,10 +2,7 @@ import type { ContributingRecord } from "@openmapx/integration-framework";
 
 /** What the station publishes, derived from the MDAPI `type=` filter we asked for. */
 export type NoaaStationType =
-  | "tide-predictions"
-  | "water-level"
-  | "currents"
-  | "currents-predictions";
+  "tide-predictions" | "water-level" | "currents" | "currents-predictions";
 
 /**
  * Minimal NOAA CO-OPS station representation cached in Redis. The MDAPI

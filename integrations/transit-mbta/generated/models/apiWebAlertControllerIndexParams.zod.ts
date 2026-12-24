@@ -5,10 +5,12 @@ import * as zod from "zod";
 
 export const apiWebAlertControllerIndexParamsPageOffsetMin = 0;
 
+export const apiWebAlertControllerIndexParamsPageLimitMin = 1;
+
 export const apiWebAlertControllerIndexParamsFilterActivityDefault = `BOARD,EXIT,RIDE`;
 export const ApiWebAlertControllerIndexParams = zod.object({
   "page[offset]": zod.int().min(apiWebAlertControllerIndexParamsPageOffsetMin).optional(),
-  "page[limit]": zod.int().min(1).optional(),
+  "page[limit]": zod.int().min(apiWebAlertControllerIndexParamsPageLimitMin).optional(),
   sort: zod
     .enum([
       "active_period",

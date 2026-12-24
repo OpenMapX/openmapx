@@ -15,16 +15,17 @@
   },
   "scripts": {
     "check-types": "tsc --noEmit",
-    "generate": "node --experimental-strip-types src/generate.ts"
+    "generate": "tsx src/generate.ts"
   },
   "dependencies": {
     "@openmapx/core": "workspace:^",
     "@openmapx/mobility-core": "workspace:^"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "name-suggestion-index": "^8.0.20260918",
+    "@types/node": "^26.6.12",
+    "name-suggestion-index": "^9.0.20261121",
+    "tsx": "4.23.16",
     "typescript": "^6.0.3",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   }
 }

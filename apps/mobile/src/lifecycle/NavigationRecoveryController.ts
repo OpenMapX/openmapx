@@ -21,9 +21,7 @@ export type RecoveryEvent =
   | "resume-required";
 
 export type RecoveryInspection =
-  | { kind: "none" }
-  | { kind: "quarantined" }
-  | { kind: "active"; session: MobileNavigationSession };
+  { kind: "none" } | { kind: "quarantined" } | { kind: "active"; session: MobileNavigationSession };
 
 export interface RecoverySessionStore {
   inspect(nowMs: number): Promise<RecoveryInspection>;
