@@ -3012,6 +3012,8 @@
       "tripUnavailable": "Die genaue Verbindung konnte nicht bestätigt werden. Für dieses Datum sind möglicherweise keine Fahrplandaten verfügbar. Die geteilte Verbindung bleibt für einen erneuten Versuch erhalten.",
       "tripAmbiguous": "Mehrere Bahnhöfe oder Züge passen zu dieser Verbindung. OpenMapX behält die geteilte Verbindung, statt eine davon auszuwählen.",
       "tripText": "Geteilter Verbindungstext",
+      "tripLoading": "Geteilte Verbindung wird gesucht…",
+      "tripLookupFailed": "Die geteilte Verbindung konnte gerade nicht gesucht werden. Versuche es gleich noch einmal.",
       "sharedTrip": "Geteilte Verbindung",
       "tripBikeRequirement": "Diese geteilte Verbindung verwendet Fußwege. Deaktiviere „Fahrrad mitnehmen“ in den Routenoptionen und versuche es erneut. Deine Freigabe und die aktuelle Fahrradroute bleiben erhalten."
     }

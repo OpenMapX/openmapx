@@ -25,6 +25,7 @@ import { launchTextSearch } from "@/lib/launchExplore";
 import { SEARCH_BAR_HEIGHT } from "@/lib/layout";
 import { useBackDismiss } from "@/lib/useBackDismiss";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
+import { openTripFrom } from "@/stores/sharedTripStore";
 import { suggestionListboxId, suggestionOptionId } from "./AutocompleteDropdown";
 import { exploreFromNearbyRow, applySearchAction as runSearchAction } from "./applySearchAction";
 import { SearchBarLeading, SearchBarTrailing } from "./SearchBarControls";
@@ -184,6 +185,15 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     updateQuery(searchTextOf(e.target.value));
     // Typing again after Escape reopens the list.
     setIsFocused(true);
+  };
+
+  // A copied train connection is opened, not searched for; the field would join its lines.
+  const handlePaste = (e: React.ClipboardEvent) => {
+    if (stopSearch || !openTripFrom(e.clipboardData.getData("text"))) return;
+    e.preventDefault();
+    cancelSubmission();
+    setIsFocused(false);
+    inputRef.current?.blur();
   };
 
   const handleVoiceResult = (transcript: string, isFinal: boolean) => {
@@ -420,6 +430,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
             inputRef={inputRef}
             value={query}
             onChange={handleChange}
+            onPaste={handlePaste}
             onKeyDown={keyboard.handleKeyDown}
             onCompositionStart={() => {
               isComposingRef.current = true;

@@ -3012,6 +3012,8 @@
       "tripUnavailable": "The exact connection could not be verified. Timetable coverage may be unavailable for this date. Your share has been kept; try again.",
       "tripAmbiguous": "More than one station or train matches this connection. OpenMapX has kept the share rather than choosing one.",
       "tripText": "Shared connection text",
+      "tripLoading": "Looking up the shared connection…",
+      "tripLookupFailed": "The shared connection could not be looked up just now. Try again in a moment.",
       "sharedTrip": "Shared trip",
       "tripBikeRequirement": "This shared trip uses walking access. Turn off “Take bike aboard” in route options before retrying. Your share and current bike route have been kept."
     }
