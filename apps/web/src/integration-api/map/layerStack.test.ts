@@ -8,6 +8,7 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import { createFakeMap, nth } from "@/test";
 import {
+  addLayerInSlot,
   anchorMapLayers,
   type LayerRegistration,
   layerRank,
@@ -311,6 +312,30 @@ describe("sun-time time zone tint order", () => {
     for (const order of otherOrders) {
       expect(TZ_FILL_ORDER).toBeGreaterThan(order);
     }
+  });
+});
+
+describe("addLayerInSlot", () => {
+  const added = (layout: Record<string, unknown>) => {
+    const { map, state } = createFakeMap();
+    map.addSource("s", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    addLayerInSlot(map, { id: "label", type: "symbol", source: "s", layout }, "overlay-markers");
+    unregisterLayerSlot("label");
+    return state.layers.get("label");
+  };
+
+  it("draws a label without a font in the one every basemap serves", () => {
+    expect(added({ "text-field": ["get", "name"] })).toMatchObject({
+      layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"] },
+    });
+  });
+
+  it("keeps a label's own font and leaves icon layers alone", () => {
+    expect(added({ "text-field": "A", "text-font": ["Noto Sans Bold"] })).toMatchObject({
+      layout: { "text-font": ["Noto Sans Bold"] },
+    });
+    expect(added({ "icon-image": "pin" })).toMatchObject({ layout: { "icon-image": "pin" } });
+    expect(added({ "icon-image": "pin" })).not.toHaveProperty("layout.text-font");
   });
 });
 

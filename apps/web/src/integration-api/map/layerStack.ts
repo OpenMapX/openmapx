@@ -206,6 +206,21 @@ export function planAnchorMoves(
   return moves;
 }
 
+/**
+ * MapLibre's default font, Open Sans, is in none of the glyph sets the basemaps
+ * load, so a label without a font costs a failed request per glyph range and is
+ * drawn with whatever font the device has.
+ */
+const DEFAULT_LABEL_FONT = ["Noto Sans Regular"];
+
+/** The layer with a font its labels can load; unchanged when it names one or has no text. */
+export function withLabelFont<T extends maplibregl.AddLayerObject>(spec: T): T {
+  if (spec.type !== "symbol") return spec;
+  const { layout } = spec as maplibregl.SymbolLayerSpecification;
+  if (!layout?.["text-field"] || layout["text-font"]) return spec;
+  return { ...spec, layout: { ...layout, "text-font": DEFAULT_LABEL_FONT } };
+}
+
 /** Add a layer already anchored in its slot, so it never flashes at the wrong depth. */
 export function addLayerInSlot(
   map: maplibregl.Map,
@@ -214,7 +229,10 @@ export function addLayerInSlot(
   order = 0,
 ): void {
   registerLayerSlot(spec.id, slot, order);
-  map.addLayer(spec, resolveBeforeId(stackLayers(map), layerRegistrations(), slot, order));
+  map.addLayer(
+    withLabelFont(spec),
+    resolveBeforeId(stackLayers(map), layerRegistrations(), slot, order),
+  );
 }
 
 /**
