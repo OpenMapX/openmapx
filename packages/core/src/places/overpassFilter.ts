@@ -7,6 +7,7 @@ import {
   OVERPASS_QUERY_MAX_LENGTH,
   overpassOutStatement,
   overpassPoiSearch,
+  tagPredicate,
 } from "./overpass.service";
 
 /**
@@ -15,7 +16,7 @@ import {
  * backtracking is bounded by the server `[timeout:15]`.
  */
 function escapeFilterRegexValue(value: string): string {
-  return value.replace(/[\\.*+?()[\]{}^$"]/g, "\\$&");
+  return escapeOverpassLiteral(value.replace(/[\\.*+?()[\]{}^$]/g, "\\$&"));
 }
 
 export type TagOp = "=" | "~" | "exists";
@@ -226,8 +227,7 @@ function compilePredicate(pred: TagPredicate, exclude: boolean): string {
     const rv = escapeFilterRegexValue(v);
     return exclude ? `["${k}"!~"${rv}"]` : `["${k}"~"${rv}"]`;
   }
-  const lv = escapeOverpassLiteral(v);
-  return exclude ? `["${k}"!="${lv}"]` : `["${k}"="${lv}"]`;
+  return tagPredicate(pred.key, v, exclude);
 }
 
 /**

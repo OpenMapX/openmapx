@@ -118,7 +118,7 @@ export function buildPresetQuery(tags: Record<string, string>, bbox: BoundingBox
   const { south, west, north, east } = bbox;
   const bboxStr = `${south},${west},${north},${east}`;
   const tagPredicates = Object.entries(tags)
-    .map(([key, value]) => (value === "*" ? `["${key}"]` : `["${key}"="${value}"]`))
+    .map(([key, value]) => (value === "*" ? `["${key}"]` : tagPredicate(key, value)))
     .join("");
   if (tagPredicates.length === 0) {
     // Defensive: empty tag-set would otherwise match every node/way in the bbox.
@@ -327,12 +327,42 @@ export function escapeOverpassLiteral(s: string): string {
   return s.replace(/[\\"]/g, "\\$&");
 }
 
+/** Tags that often name several things at once, such as `cuisine=pizza;italian`. */
+const LIST_TAG_KEYS: ReadonlySet<string> = new Set([
+  "athletics",
+  "beauty",
+  "clothes",
+  "cuisine",
+  "fitness_station",
+  "healthcare:speciality",
+  "museum",
+  "piste:type",
+  "produce",
+  "product",
+  "social_facility:for",
+  "sport",
+  "studio",
+  "vending",
+  "waste",
+]);
+
+/**
+ * The Overpass QL condition for a tag with this value. A tag that may hold a
+ * `;`-separated list also matches when the value is one of several.
+ */
+export function tagPredicate(key: string, value: string, negate = false): string {
+  const k = escapeOverpassLiteral(key);
+  return LIST_TAG_KEYS.has(key)
+    ? `["${k}"${negate ? "!~" : "~"}"(^|;) *${escapeOverpassRegex(value)} *(;|$)"]`
+    : `["${k}"${negate ? "!=" : "="}"${escapeOverpassLiteral(value)}"]`;
+}
+
 function buildAttributePredicates(attributes: Record<string, string>): string {
   return Object.entries(attributes)
     .map(([key, value]) =>
       key === "cuisine"
         ? `["${escapeOverpassLiteral(key)}"~"${escapeOverpassRegex(value)}"]`
-        : `["${escapeOverpassLiteral(key)}"="${escapeOverpassLiteral(value)}"]`,
+        : tagPredicate(key, value),
     )
     .join("");
 }
@@ -374,12 +404,13 @@ export async function searchByCategoryWithAttributes(
 const TEXT_SEARCH_KEYS = ["amenity", "shop", "tourism", "leisure", "office", "healthcare"] as const;
 
 /**
- * Escape regex metacharacters + the quote so text embeds safely inside `~"..."`.
- * All metacharacters including `|` are escaped so user-supplied strings match
- * literally — callers that need alternation must use their own escaper.
+ * Escape text so it matches literally inside `~"..."`. Overpass decodes the string's
+ * own backslashes before it reads the pattern, so a pattern escape is written twice.
+ * All metacharacters including `|` are escaped — callers that need alternation must
+ * use their own escaper.
  */
 export function escapeOverpassRegex(value: string): string {
-  return value.replace(/[\\.*+?()[\]{}^$|"]/g, "\\$&");
+  return escapeOverpassLiteral(value.replace(/[\\.*+?()[\]{}^$|]/g, "\\$&"));
 }
 
 export function buildTextQuery(query: string, bbox: BoundingBox): string {

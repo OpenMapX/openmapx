@@ -53,6 +53,6 @@ describe("OSM query corpus", () => {
   it("ids are unique", () => {
     const ids = buildOsmQueryCorpus().map((entry) => entry.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toHaveLength(16);
+    expect(ids).toHaveLength(18);
   });
 });

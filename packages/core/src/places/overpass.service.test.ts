@@ -39,6 +39,17 @@ describe("searchByOsmTags", () => {
     expect(query).not.toContain('"shop"="*"');
   });
 
+  it("finds a value within a list, for tags that hold lists", async () => {
+    await searchByOsmTags({ amenity: "restaurant", cuisine: "pizza" }, bbox);
+    const condition = /\["amenity"="restaurant"\]\["cuisine"~"(.*)"\]\(/.exec(sentQuery())?.[1];
+    assert(condition, "the cuisine is not matched by a pattern");
+    const pattern = new RegExp(condition);
+    for (const cuisine of ["pizza", "italian;pizza", "pizza;pasta", "italian; pizza ;kebab"])
+      expect(cuisine).toMatch(pattern);
+    for (const cuisine of ["italian_pizza", "pizza_slice", "italian;pizzeria", "italian"])
+      expect(cuisine).not.toMatch(pattern);
+  });
+
   it("asks nothing for an empty tag-set, which would otherwise match every element in the area", async () => {
     await expect(searchByOsmTags({}, bbox)).resolves.toEqual({ results: [], truncated: false });
     expect(mockOverpassQuery).not.toHaveBeenCalled();

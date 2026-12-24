@@ -59,8 +59,18 @@ describe("buildCategoryWithAttributesQuery", () => {
       { cuisine: "italian.fusion" },
       bbox,
     );
-    expect(query).not.toMatch(/~"italian\.fusion"/);
-    expect(query).toContain('["cuisine"~"italian\\.fusion"]');
+    expect(query).toContain(String.raw`["cuisine"~"italian\\.fusion"]`);
+  });
+
+  it("finds a further value within a list, for tags that hold lists", () => {
+    const query = buildCategoryWithAttributesQuery(
+      [{ key: "amenity", value: "doctors" }],
+      { "healthcare:speciality": "cardiology", wheelchair: "yes" },
+      bbox,
+    );
+    expect(query).toContain(
+      'node["amenity"="doctors"]["healthcare:speciality"~"(^|;) *cardiology *(;|$)"]["wheelchair"="yes"]',
+    );
   });
 });
 
@@ -96,12 +106,18 @@ describe("query length", () => {
 
 describe("escapeOverpassRegex (shared, strict escaper)", () => {
   it("escapes pipe so a user-supplied value with | becomes a literal match, not alternation", () => {
-    expect(escapeOverpassRegex("yes|only")).toBe("yes\\|only");
+    expect(escapeOverpassRegex("yes|only")).toBe(String.raw`yes\\|only`);
   });
 
   it("escapes other metacharacters", () => {
-    expect(escapeOverpassRegex("a.b*c+d?")).toBe("a\\.b\\*c\\+d\\?");
-    expect(escapeOverpassRegex('say "hi"')).toBe('say \\"hi\\"');
+    expect(escapeOverpassRegex("a.b*c+d?")).toBe(String.raw`a\\.b\\*c\\+d\\?`);
+    expect(escapeOverpassRegex('say "hi"')).toBe(String.raw`say \"hi\"`);
+  });
+
+  it("leaves a pattern that matches the text once Overpass has decoded the string", () => {
+    const text = String.raw`Café (am Tor) "C++" \ [A|B] {1}^$?.*`;
+    const decoded = escapeOverpassRegex(text).replace(/\\(.)/g, "$1");
+    expect(text.replace(new RegExp(decoded), "")).toBe("");
   });
 });
 

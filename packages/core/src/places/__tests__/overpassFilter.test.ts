@@ -124,8 +124,20 @@ describe("buildFilterQuery", () => {
     });
     if (!filter.ok) throw new Error("expected ok");
     const q = buildFilterQuery(filter.filter, BBOX);
-    expect(q).toContain('["name"~"a\\.b"]');
+    expect(q).toContain(String.raw`["name"~"a\\.b"]`);
     expect(q).toContain('["operator"="A \\"B\\""]');
+  });
+
+  it("matches or excludes a value within a list, for tags that hold lists", () => {
+    const filter = validateOverpassFilter({
+      selectors: [{ tags: [{ key: "amenity", value: "doctors" }] }],
+      require: [{ key: "healthcare:speciality", value: "cardiology" }],
+      exclude: [{ key: "cuisine", value: "pizza" }],
+    });
+    if (!filter.ok) throw new Error("expected ok");
+    expect(buildFilterQuery(filter.filter, BBOX)).toContain(
+      'node["amenity"="doctors"]["healthcare:speciality"~"(^|;) *cardiology *(;|$)"]["cuisine"!~"(^|;) *pizza *(;|$)"]',
+    );
   });
 
   it("honors elementTypes override", () => {
