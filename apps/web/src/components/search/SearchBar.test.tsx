@@ -1311,7 +1311,7 @@ describe("SearchBar", () => {
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "caf" } });
 
-    const categoryRow = await screen.findByRole("option", { name: /Cafes/ });
+    const categoryRow = await screen.findByRole("option", { name: /cafes/i });
     const brandRow = await screen.findByRole("option", { name: /Cafe Chain/ });
     const placeRow = screen.getByRole("option", { name: /Cafe Central/ });
     const rows = screen.getAllByRole("option");

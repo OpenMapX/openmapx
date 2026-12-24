@@ -287,6 +287,53 @@ describe("rankAutocompleteRows", () => {
     expect(rows.map((row) => row.id)).toEqual(["category-cafes"]);
   });
 
+  it("keeps the preset for something else a category lists", () => {
+    const rows = rankAutocompleteRows(
+      {
+        categories: [{ id: "category-museums", label: "Museen", type: "category" }],
+        places: [preset("tourism/museum", "Museum"), preset("tourism/gallery", "Galerie")],
+      },
+      { query: "" },
+    );
+    expect(rows.map((row) => row.id)).not.toContain("category-preset:tourism/museum");
+    expect(rows.map((row) => row.id)).toContain("category-preset:tourism/gallery");
+  });
+
+  it("drops the preset a translated category mainly lists, and keeps narrower ones", () => {
+    const rows = rankAutocompleteRows(
+      {
+        categories: [{ id: "category-bakeries", label: "Bäckereien", type: "category" }],
+        places: [
+          ...presetSuggestionRows(
+            [
+              {
+                id: "shop/bakery",
+                name: "Bäckerei",
+                tags: { shop: "bakery" },
+                matchedOn: "name",
+                matchedValue: "Bäckerei",
+              },
+            ],
+            "",
+          ),
+          place("shop", "Bäckerei", BERLIN),
+          preset("shop/bakery/x", "Bäckerei-Café"),
+        ],
+      },
+      { query: "bäckerei", proximity: BERLIN },
+    );
+    // Typed in full, the category comes before a shop that is only called that.
+    expect(rows.map((row) => row.id)).toEqual([
+      "category-bakeries",
+      "shop",
+      "category-preset:shop/bakery/x",
+    ]);
+    expect(enterAction(rows, { query: "bäckerei", proximity: BERLIN })).toMatchObject({
+      kind: "open",
+      row: { id: "category-bakeries" },
+    });
+  });
+
   it("deduplicates the same place reported by two sources", () => {
     const rows = rankWithProviders(
       {
@@ -332,6 +379,16 @@ describe("matchCategorySuggestions", () => {
         searchMatch: { kind: "explicit_alias", value: "coffee", normalized: "coffee" },
       }),
     ]);
+  });
+
+  it("prefers the shown name over the English one where both match", () => {
+    const [row] = matchCategorySuggestions({
+      query: "café",
+      categories: CATEGORY_DEFINITIONS.filter(({ id }) => id === "cafes"),
+      chipTranslations: { cafes: { name: "Café", terms: [] } },
+      sublabel: "",
+    });
+    expect(row).toMatchObject({ label: "Café", searchMatch: { value: "Café" } });
   });
 
   it("ignores text in the middle of a word", () => {
