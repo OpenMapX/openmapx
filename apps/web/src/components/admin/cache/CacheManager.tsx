@@ -26,13 +26,13 @@ import { isAppCachePattern } from "@openmapx/core/cache-namespaces";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { useAdminToast } from "../shared/AdminToast";
-import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { ErrorState } from "../shared/ErrorState";
 import { TableEmptyState } from "../shared/TableEmptyState";
 import { TableSkeleton } from "../shared/TableSkeleton";
@@ -96,7 +96,7 @@ function CacheManagerSession({ apiUrl, client }: { apiUrl: string; client: ApiCl
       setPreview(null);
       void qc.invalidateQueries({ queryKey: [...CACHE_QUERY_KEY, apiUrl] });
     },
-    onError: () => showToast(t("clearFailed"), "error"),
+
     onSettled: () => setTarget(null),
   });
 
@@ -247,10 +247,14 @@ function CacheManagerSession({ apiUrl, client }: { apiUrl: string; client: ApiCl
         confirmLabel={t("clear")}
         confirmColor="error"
         loading={clearMutation.isPending}
+        error={clearMutation.isError ? t("clearFailed") : null}
         onConfirm={() => {
           if (target) clearMutation.mutate(target);
         }}
-        onCancel={() => setTarget(null)}
+        onCancel={() => {
+          clearMutation.reset();
+          setTarget(null);
+        }}
       />
     </Stack>
   );

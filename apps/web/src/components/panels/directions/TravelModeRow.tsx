@@ -145,14 +145,13 @@ export function DrivingKindRow({ isEvMode, inSheet, timeChip, onChange }: Drivin
           if (value) onChange(value === "ev");
         }}
         aria-label={t("driving")}
-        sx={{ "& .MuiToggleButton-root": { textTransform: "none", py: 0.3, px: 1.2 } }}
       >
         <ToggleButton value="route">
-          <DirectionsCarIcon sx={{ fontSize: 18, mr: 0.5 }} />
+          <DirectionsCarIcon fontSize="small" sx={{ mr: 0.5 }} />
           {t("driving")}
         </ToggleButton>
         <ToggleButton value="ev">
-          <EvStationIcon sx={{ fontSize: 18, mr: 0.5 }} />
+          <EvStationIcon fontSize="small" sx={{ mr: 0.5 }} />
           {t("evMode")}
         </ToggleButton>
       </ToggleButtonGroup>

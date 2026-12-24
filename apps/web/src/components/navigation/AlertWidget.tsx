@@ -16,6 +16,7 @@ import {
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef } from "react";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { haptics } from "@/lib/haptics";
 import { useNavigationVoice } from "@/lib/navigation/useNavigationVoice";
 
@@ -92,11 +93,11 @@ export function AlertWidget({ alert }: { alert: ActiveAlert }) {
         py: 0.75,
         bgcolor: alert.warn ? "error.main" : "background.paper",
         color: alert.warn ? "error.contrastText" : "text.primary",
-        borderRadius: 2,
+        borderRadius: RADIUS.card,
         boxShadow: 2,
       }}
     >
-      <Icon sx={{ fontSize: 24 }} />
+      <Icon />
       <Box sx={{ lineHeight: 1.1 }}>
         <Typography variant="body2" sx={{ fontWeight: 600 }}>
           {label}

@@ -29,6 +29,7 @@ import { MapCredits } from "@/components/map/MapCredits";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { LocationMinimap } from "@/integration-api/components/LocationMinimap";
 import { useMap } from "@/integration-api/map/MapContext";
+import { OVER_PHOTO, RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { SAFE_AREA_PADDING } from "@/lib/layout";
 import { useBackDismiss } from "@/lib/useBackDismiss";
@@ -92,7 +93,7 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
         sx={{
           position: "fixed",
           inset: 0,
-          bgcolor: "#0b0b0b",
+          bgcolor: OVER_PHOTO.scrimStrong,
           display: "flex",
           flexDirection: "column",
           zIndex: 1400,
@@ -112,7 +113,7 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
             flexShrink: 0,
           }}
         >
-          <IconButton onClick={onClose} sx={{ color: "#fff" }} aria-label={tc("close")}>
+          <IconButton onClick={onClose} sx={{ color: OVER_PHOTO.text }} aria-label={tc("close")}>
             <ArrowBackIcon />
           </IconButton>
           <Typography
@@ -120,13 +121,13 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
             noWrap
             sx={{
               fontWeight: 600,
-              color: "#fff",
+              color: OVER_PHOTO.text,
               flex: 1,
             }}
           >
             {placeName}
           </Typography>
-          <IconButton onClick={onClose} sx={{ color: "#fff" }} aria-label={tc("close")}>
+          <IconButton onClick={onClose} sx={{ color: OVER_PHOTO.text }} aria-label={tc("close")}>
             <CloseIcon />
           </IconButton>
         </Box>
@@ -140,7 +141,7 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
               display: { xs: "none", md: "flex" },
               flexDirection: "column",
               overflow: "auto",
-              borderRight: "1px solid rgba(255,255,255,0.1)",
+              borderRight: `1px solid ${OVER_PHOTO.line}`,
               flexShrink: 0,
               gap: 0.5,
               p: 0.5,
@@ -158,7 +159,12 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
 
             {isLoading && (
               <Box sx={{ display: "flex", justifyContent: "center", py: 3 }}>
-                <CircularProgress size={24} sx={{ color: "rgba(255,255,255,0.5)" }} />
+                <CircularProgress
+                  size={24}
+                  sx={{
+                    color: OVER_PHOTO.textSecondary,
+                  }}
+                />
               </Box>
             )}
           </Box>
@@ -192,9 +198,15 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
               }}
             >
               {allPhotos.length === 0 && isLoading ? (
-                <CircularProgress size={40} sx={{ color: "#fff" }} />
+                <CircularProgress size={40} sx={{ color: OVER_PHOTO.text }} />
               ) : allPhotos.length === 0 ? (
-                <Typography sx={{ color: "rgba(255,255,255,0.5)" }}>{tp("noPhotos")}</Typography>
+                <Typography
+                  sx={{
+                    color: OVER_PHOTO.textSecondary,
+                  }}
+                >
+                  {tp("noPhotos")}
+                </Typography>
               ) : (
                 <>
                   {selectedPhoto && (
@@ -213,9 +225,11 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
                         left: 16,
                         top: "50%",
                         transform: "translateY(-50%)",
-                        bgcolor: "rgba(0,0,0,0.6)",
-                        color: "#fff",
-                        "&:hover": { bgcolor: "rgba(0,0,0,0.8)" },
+                        bgcolor: OVER_PHOTO.scrim,
+                        color: OVER_PHOTO.text,
+                        "&:hover": {
+                          bgcolor: OVER_PHOTO.scrimStrong,
+                        },
                       }}
                       aria-label={tp("previousPhoto")}
                     >
@@ -230,9 +244,11 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
                         right: 16,
                         top: "50%",
                         transform: "translateY(-50%)",
-                        bgcolor: "rgba(0,0,0,0.6)",
-                        color: "#fff",
-                        "&:hover": { bgcolor: "rgba(0,0,0,0.8)" },
+                        bgcolor: OVER_PHOTO.scrim,
+                        color: OVER_PHOTO.text,
+                        "&:hover": {
+                          bgcolor: OVER_PHOTO.scrimStrong,
+                        },
                       }}
                       aria-label={tp("nextPhoto")}
                     >
@@ -293,7 +309,7 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
                   width: "100%",
                   flexShrink: 0,
                   flexWrap: "wrap",
-                  bgcolor: "rgba(0,0,0,0.7)",
+                  bgcolor: OVER_PHOTO.scrim,
                   px: 2,
                   py: 1.5,
                   display: "flex",
@@ -303,11 +319,16 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
                 }}
               >
                 <Box sx={{ minWidth: 0, flex: 1 }}>
-                  <Box sx={{ color: "#fff", fontSize: "0.875rem" }}>
+                  <Box sx={{ color: OVER_PHOTO.text, typography: "body2" }}>
                     <PhotoAttribution key={selectedPhoto.url} photo={selectedPhoto} />
                   </Box>
                   {selectedPhoto.capturedAt && (
-                    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.6)" }}>
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: OVER_PHOTO.textSecondary,
+                      }}
+                    >
                       {fmt.date(selectedPhoto.capturedAt)}
                     </Typography>
                   )}
@@ -320,7 +341,7 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
                         position: "static",
                         '[data-testid="map-credits"]': {
                           bgcolor: "transparent",
-                          color: "rgba(255,255,255,0.65)",
+                          color: OVER_PHOTO.textSecondary,
                           px: 0,
                           py: 0,
                         },
@@ -329,7 +350,12 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
                   </Box>
                 )}
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexShrink: 0 }}>
-                  <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.6)" }}>
+                  <Typography
+                    variant="body2"
+                    sx={{
+                      color: OVER_PHOTO.textSecondary,
+                    }}
+                  >
                     {clampedIdx + 1} / {allPhotos.length}
                   </Typography>
                   {selectedPhoto.pageUrl && (
@@ -337,10 +363,10 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
                       href={safeHref(selectedPhoto.pageUrl)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      sx={{ color: "#fff", display: "flex" }}
+                      sx={{ color: OVER_PHOTO.text, display: "flex" }}
                       aria-label={tp("viewOriginal")}
                     >
-                      <OpenInNewIcon sx={{ fontSize: 18 }} />
+                      <OpenInNewIcon fontSize="small" />
                     </Link>
                   )}
                 </Box>
@@ -366,7 +392,7 @@ function MainImage({ photo, placeName }: { photo: PlacePhoto; placeName: string 
           flexDirection: "column",
           alignItems: "center",
           gap: 1,
-          color: "rgba(255,255,255,0.4)",
+          color: OVER_PHOTO.textSecondary,
         }}
       >
         <BrokenImageIcon sx={{ fontSize: 48 }} />
@@ -418,9 +444,9 @@ function GalleryThumbnail({
     <Box
       data-testid="gallery-thumbnail"
       sx={{
-        borderRadius: 1,
+        borderRadius: RADIUS.field,
         overflow: "hidden",
-        border: isSelected ? "2px solid #4fc3f7" : "2px solid transparent",
+        border: isSelected ? `2px solid ${OVER_PHOTO.text}` : "2px solid transparent",
         flexShrink: 0,
         position: "relative",
         "&:hover": { opacity: 0.85 },
@@ -457,10 +483,10 @@ function GalleryThumbnail({
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              bgcolor: "rgba(255,255,255,0.08)",
+              bgcolor: OVER_PHOTO.line,
             }}
           >
-            <BrokenImageIcon sx={{ fontSize: 32, color: "rgba(255,255,255,0.3)" }} />
+            <BrokenImageIcon sx={{ fontSize: 32, color: OVER_PHOTO.line }} />
           </Box>
         )}
         {imgSrc && (
@@ -501,10 +527,10 @@ function MobileThumbnail({
       sx={{
         width: 120,
         flexShrink: 0,
-        borderRadius: 0.5,
+        borderRadius: RADIUS.small,
         overflow: "hidden",
         position: "relative",
-        border: isSelected ? "2px solid #4fc3f7" : "2px solid transparent",
+        border: isSelected ? `2px solid ${OVER_PHOTO.text}` : "2px solid transparent",
       }}
     >
       <ThumbnailButton label={label} isSelected={isSelected} onClick={onClick} />
@@ -538,10 +564,10 @@ function MobileThumbnail({
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              bgcolor: "rgba(255,255,255,0.08)",
+              bgcolor: OVER_PHOTO.line,
             }}
           >
-            <BrokenImageIcon sx={{ fontSize: 20, color: "rgba(255,255,255,0.3)" }} />
+            <BrokenImageIcon fontSize="small" sx={{ color: OVER_PHOTO.line }} />
           </Box>
         )}
         {imgSrc && (
@@ -561,11 +587,11 @@ const GALLERY_MINIMAP_SX = {
   right: 16,
   width: 160,
   height: 120,
-  borderRadius: 1,
+  borderRadius: RADIUS.field,
   overflow: "hidden",
   cursor: "pointer",
-  border: "2px solid rgba(255,255,255,0.3)",
-  boxShadow: "0 2px 8px rgba(0,0,0,0.5)",
+  border: `2px solid ${OVER_PHOTO.line}`,
+  boxShadow: `0 2px 8px ${OVER_PHOTO.scrim}`,
   display: { xs: "none", md: "block" },
 } as const;
 
@@ -575,17 +601,16 @@ const THUMBNAIL_CREDIT_SX = {
   alignSelf: "end",
   justifySelf: "end",
   maxWidth: "100%",
-  borderRadius: 0.5,
+  borderRadius: RADIUS.small,
   zIndex: 1,
   minWidth: 0,
   px: 0.5,
   py: 0.25,
-  fontSize: "0.625rem",
-  lineHeight: 1.3,
-  color: "#fff",
-  bgcolor: "rgba(0,0,0,0.65)",
+  typography: "caption",
+  color: OVER_PHOTO.text,
+  bgcolor: OVER_PHOTO.scrim,
   "&:has(> [data-thumbnail-credit-control])": {
-    borderRadius: "50%",
+    borderRadius: RADIUS.full,
     width: 32,
     height: 32,
     display: "flex",

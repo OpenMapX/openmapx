@@ -10,6 +10,7 @@ import {
   signHeadline,
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { bannerInstruction, emphasizeRoadNames } from "@/lib/navigation/emphasizeRoadNames";
 import { type Maneuver, maneuverIconFor } from "@/lib/navigation/maneuverIcon";
 import { LaneGuidance } from "./LaneGuidance";
@@ -109,7 +110,7 @@ export function ManeuverBanner({
     />
   ) : hasNext ? (
     <>
-      <NextIcon sx={{ fontSize: 20, opacity: 0.85 }} />
+      <NextIcon fontSize="small" sx={{ opacity: 0.85 }} />
       <Typography variant="body2" sx={{ opacity: 0.85 }} noWrap>
         {t("then", { instruction: lowercaseFirstWord(bannerInstruction(nextInstruction)) })}
       </Typography>
@@ -125,18 +126,18 @@ export function ManeuverBanner({
           gap: 0.25,
           px: 1,
           py: 0.5,
-          borderRadius: 2,
+          borderRadius: RADIUS.card,
           flexShrink: 0,
-          bgcolor: "rgba(0, 0, 0, 0.18)",
+          bgcolor: "color-mix(in srgb, currentColor 12%, transparent)",
         }}
       >
         <Typography
           variant="caption"
-          sx={{ fontSize: 10, letterSpacing: "0.04em", textTransform: "uppercase", opacity: 0.7 }}
+          sx={{ letterSpacing: "0.04em", textTransform: "uppercase", opacity: 0.7 }}
         >
           {t("thenLabel")}
         </Typography>
-        <NextIcon sx={{ fontSize: 26 }} />
+        <NextIcon />
       </Box>
     ) : undefined;
   return (
@@ -154,7 +155,9 @@ export function ManeuverBanner({
         >
           <Icon sx={{ fontSize: 44 }} />
           <Typography
-            sx={{ fontSize: 18, fontWeight: 600, lineHeight: 1.2, whiteSpace: "nowrap" }}
+            component="p"
+            variant="h6"
+            sx={{ whiteSpace: "nowrap" }}
             aria-label={t("in", {
               distance: formatMeasurementDistance(distanceToManeuver, units, locale),
             })}
@@ -174,7 +177,7 @@ export function ManeuverBanner({
           hideHeadline={instructionRepeatsSignHeadline(instruction, sign)}
         />
       )}
-      <Typography sx={{ fontSize: 20, lineHeight: 1.25 }}>
+      <Typography component="p" variant="h6" sx={{ fontWeight: 400 }}>
         {emphasizeRoadNames(bannerInstruction(instruction), roadNames).map((part, index) =>
           part.road ? (
             // biome-ignore lint/suspicious/noArrayIndexKey: parts are positional and static per render

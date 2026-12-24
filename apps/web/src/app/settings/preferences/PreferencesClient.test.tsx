@@ -15,8 +15,8 @@ vi.mock("@/lib/mobile/MobileRuntimeProvider", () => ({
 
 import { PreferencesClient } from "./PreferencesClient";
 
-const voiceSwitch = () => screen.getByRole("switch", { name: /settings\.voiceGuidance / });
-const screenSwitch = () => screen.getByRole("switch", { name: /settings\.keepScreenOn / });
+const voiceSwitch = () => screen.getByRole("switch", { name: "settings.voiceGuidance" });
+const screenSwitch = () => screen.getByRole("switch", { name: "settings.keepScreenOn" });
 
 describe("PreferencesClient during an installed-app trip", () => {
   const initial = useNavigationStore.getState();
@@ -37,6 +37,12 @@ describe("PreferencesClient during an installed-app trip", () => {
     });
   });
 
+  it("describes why haptics are disabled on unsupported devices", () => {
+    render(<PreferencesClient />);
+    const toggle = screen.getByRole("switch", { name: "settings.haptics" });
+    expect(toggle).toHaveAttribute("aria-disabled", "true");
+    expect(toggle).toHaveAccessibleDescription("settings.hapticsUnsupported");
+  });
   it("only keeps an offline copy of saved places after choosing it", () => {
     render(<PreferencesClient />);
     const toggle = screen.getByRole("switch", { name: /settings\.offlineSavedPlaces/ });

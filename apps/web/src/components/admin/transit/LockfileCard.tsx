@@ -19,7 +19,8 @@ import { useState } from "react";
 import { AdminJobLink } from "@/components/admin/activity/AdminJobLink";
 import { TransitCredentialsSection } from "@/components/admin/services/TransitCredentialsSection";
 import { useAdminToast } from "@/components/admin/shared/AdminToast";
-import { ConfirmDialog } from "@/components/admin/shared/ConfirmDialog";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useAccountAdmin } from "@/lib/admin/accountAdmin";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
@@ -120,7 +121,7 @@ function CatalogPinView() {
           spacing={1}
           sx={{ alignItems: "center", justifyContent: "space-between" }}
         >
-          <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+          <Typography component="h2" variant="subtitle1">
             {t("catalogPins")}
           </Typography>
           <Button
@@ -278,7 +279,13 @@ function CatalogPinView() {
                       <Box
                         component="details"
                         key={row.id}
-                        sx={{ mt: 1, p: 1, border: 1, borderColor: "divider", borderRadius: 1 }}
+                        sx={{
+                          mt: 1,
+                          p: 1,
+                          border: 1,
+                          borderColor: "divider",
+                          borderRadius: RADIUS.card,
+                        }}
                       >
                         <Box
                           component="summary"

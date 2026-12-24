@@ -1,10 +1,12 @@
 "use client";
 
+import Typography from "@mui/material/Typography";
 import type { BrandSummary } from "@openmapx/core";
 import { isDisplayablePhoto, proxyImageUrl, useBrandLogoAttribution } from "@openmapx/core";
 import { contributorsForField } from "@openmapx/mobility-core/contributors";
 import { type ReactNode, useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { PhotoAttribution } from "../panels/place/PhotoAttribution";
 import { PresetIcon } from "./PresetIcon";
 
@@ -43,7 +45,7 @@ export function BrandLogo({ brand, size = 20, children, render }: BrandLogoProps
       height={size}
       loading="lazy"
       onError={() => setFailedUrl(url)}
-      style={{ objectFit: "contain", borderRadius: 2, flexShrink: 0 }}
+      style={{ objectFit: "contain", borderRadius: RADIUS.small, flexShrink: 0 }}
     />
   ) : (
     <PresetIcon iconKey={undefined} size={size} />
@@ -62,9 +64,13 @@ export function BrandLogo({ brand, size = 20, children, render }: BrandLogoProps
   const credits =
     showPhoto && validPhoto ? (
       <>
-        <span style={{ fontSize: 9, whiteSpace: "normal", minWidth: 0, overflowWrap: "anywhere" }}>
+        <Typography
+          component="span"
+          variant="overline"
+          sx={{ whiteSpace: "normal", minWidth: 0, overflowWrap: "anywhere" }}
+        >
           <PhotoAttribution photo={validPhoto} color="currentColor" />
-        </span>
+        </Typography>
         {contributorsForField(brand, "logoFile").length > 0 && (
           <AttributionStrip
             attributions={contributorsForField(brand, "logoFile")}

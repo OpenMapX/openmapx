@@ -331,6 +331,8 @@ describe("failed saves on personal data surfaces", () => {
     renderWithNotice(<SharedLinksSection />);
 
     await userEvent.click(screen.getByRole("button", { name: en.share.revokeLink }));
+    expect(state.writes).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: en.share.revokeLink }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(FAILED);
     expect(state.writes).toEqual([{ method: "DELETE", path: "/api/shares/share-1" }]);

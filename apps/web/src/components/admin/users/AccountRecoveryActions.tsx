@@ -104,7 +104,7 @@ function RecoveryForm({ user }: { user: User }) {
       sx={{ gap: 2, scrollMarginTop: 80 }}
     >
       <Stack sx={{ gap: 0.5 }}>
-        <Typography id="account-recovery-title" component="h2" variant="h6">
+        <Typography id="account-recovery-title" component="h2" variant="subtitle1">
           {t("accountRecovery")}
         </Typography>
         <Typography variant="body2" sx={{ color: "text.secondary" }}>

@@ -9,6 +9,7 @@ import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import { RouteBadge } from "@/components/panels/transit/RouteBadge";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useTransferInfo } from "@/lib/navigation/useTransferInfo";
 
 /**
@@ -43,11 +44,17 @@ export function TransitTransferCard({
         py: 1.25,
         bgcolor: "background.paper",
         color: "text.primary",
-        borderRadius: 2,
+        borderRadius: RADIUS.card,
         boxShadow: 1,
       }}
     >
-      <TransferWithinAStationIcon sx={{ fontSize: 28, flexShrink: 0, color: "primary.main" }} />
+      <TransferWithinAStationIcon
+        sx={{
+          fontSize: 28,
+          flexShrink: 0,
+          color: "primary.main",
+        }}
+      />
       <Box sx={{ minWidth: 0, flex: 1 }}>
         <Typography variant="subtitle2" sx={{ fontWeight: 700 }} noWrap>
           {t("changeAt", { stop: fromLeg.to.name })}
@@ -72,7 +79,7 @@ export function TransitTransferCard({
         </Box>
         {walkMinutes > 0 && (
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.5 }}>
-            <DirectionsWalkIcon sx={{ fontSize: 15 }} />
+            <DirectionsWalkIcon fontSize="inline" />
             <Typography variant="caption">{t("transferWalk", { minutes: walkMinutes })}</Typography>
           </Box>
         )}
@@ -83,7 +90,7 @@ export function TransitTransferCard({
         )}
         {stepFree && (
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.5 }}>
-            <AccessibleIcon sx={{ fontSize: 15 }} />
+            <AccessibleIcon fontSize="inline" />
             <Typography variant="caption">
               {t(stepFree.wheelchairUsesElevator ? "stepFreeElevator" : "stepFree", {
                 minutes: Math.max(1, Math.round(stepFree.wheelchairMinutes ?? 0)),

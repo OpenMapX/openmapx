@@ -34,7 +34,17 @@ export function WaypointInput({
   onPress?: () => void;
 }) {
   return (
-    <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, px: 1.5, minHeight: 38 }}>
+    <Box
+      sx={{
+        display: "flex",
+        alignItems: "center",
+        gap: 0.5,
+        px: 1.5,
+        minHeight: 38,
+        // Room for the wider touch areas of the buttons at the end.
+        "@media (pointer: coarse)": { gap: 1.5 },
+      }}
+    >
       <Box
         component="input"
         value={value}
@@ -58,7 +68,7 @@ export function WaypointInput({
           flex: 1,
           border: "none",
           outline: "none",
-          fontSize: 14,
+          typography: "body2",
           color: "text.primary",
           bgcolor: "transparent",
           minWidth: 0,
@@ -71,9 +81,10 @@ export function WaypointInput({
           <IconButton
             size="small"
             onClick={onUseMyLocation}
-            sx={{ color: BRAND, p: 0.25, flexShrink: 0 }}
+            aria-label={useMyLocationLabel}
+            sx={{ color: BRAND, flexShrink: 0 }}
           >
-            <MyLocationIcon sx={{ fontSize: 16 }} />
+            <MyLocationIcon fontSize="inline" />
           </IconButton>
         </Tooltip>
       )}

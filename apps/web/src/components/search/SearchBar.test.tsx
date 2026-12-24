@@ -2582,7 +2582,7 @@ describe("SearchBar map obstruction", () => {
 });
 
 describe("SearchBar NLP submission ownership", () => {
-  const query = "coffee near me";
+  const query = "cozy coffee with wifi";
   const response: NlpParseResponse = {
     intent: {
       filter: { selectors: [{ tags: [{ key: "amenity", value: "cafe" }] }] },

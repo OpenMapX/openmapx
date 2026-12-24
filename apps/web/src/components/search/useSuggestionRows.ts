@@ -9,13 +9,16 @@ import {
   decodeShortPlusCode,
   detectShortPlusCodeCity,
   enterAction,
+  findWhere,
   matchCategorySuggestions,
   matchRecentSearches,
   normalizeSearchTerm,
   parseCoordinateInput,
   parseDMSCoordinateInput,
   parsePlusCodeInput,
+  placeCategoryAnswer,
   rankAutocompleteRows,
+  splitWhatAndWhere,
   useAdaptiveDebounce,
   useAutocomplete,
   useChipTranslations,
@@ -32,6 +35,7 @@ import { useTranslations } from "next-intl";
 import { useMemo } from "react";
 import { useCategoryName, useSearchCategoryName } from "@/lib/useCategoryNames";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
+import { categoryAnswerRow } from "./categoryAnswer";
 import { savedSuggestion, useCachedSavedPlaces } from "./localSuggestions";
 
 /** A category an integration's data source answers, offered among the search rows. */
@@ -42,6 +46,8 @@ export interface DataSourceCategory {
   name: string;
   iconPath?: string;
   integrationId: string;
+  /** Map zoom below which the source answers nothing. */
+  minZoom?: number;
 }
 
 export interface SuggestionRowsInput {
@@ -121,18 +127,6 @@ export function useSuggestionRows({
   const suggestQuery = suggesting && debouncedQuery === remoteQuery ? remoteQuery : "";
   const { data: viewportCountry } = useCountryFromCoordinates(mapCenter, false);
   const { data: chipTranslations = {} } = useChipTranslations(locale);
-  const {
-    data: aggregateSearchData,
-    isFetching: aggregateSearchFetching,
-    isPlaceholderData: aggregateSearchPlaceholder,
-  } = useSearchSuggestions(
-    suggestQuery,
-    locale,
-    mapCenter,
-    20,
-    mapZoom,
-    viewportCountry ?? undefined,
-  );
   const recentSearches = useRecentSearchStore((s) => s.entries);
   const destinations = useRecentSearchStore((s) => s.destinations);
   const savedPlaces = useCachedSavedPlaces();
@@ -158,6 +152,7 @@ export function useSuggestionRows({
                 name: searchCategoryName(i),
                 iconPath: sc.iconPath,
                 integrationId: i.id,
+                minZoom: listedDataSources?.sources.find((s) => s.id === i.id)?.minZoom,
               },
             ]
           : [];
@@ -165,17 +160,73 @@ export function useSuggestionRows({
   }, [registry, listedDataSources, searchCategoryName]);
 
   // Built-in POI categories plus the ones integrations register for search.
+  const builtInCategories = useMemo(
+    () => CATEGORY_DEFINITIONS.map((cat) => ({ ...cat, name: categoryName(cat.id) })),
+    [categoryName],
+  );
   const categorySuggestions = useMemo<AutocompleteResult[]>(
     () =>
       matchCategorySuggestions({
         query: q,
-        categories: CATEGORY_DEFINITIONS.map((cat) => ({ ...cat, name: categoryName(cat.id) })),
+        categories: builtInCategories,
         integrationCategories: dataSourceCategories,
         chipTranslations,
         sublabel: t("searchCategory"),
       }),
-    [q, t, categoryName, dataSourceCategories, chipTranslations],
+    [q, t, builtInCategories, dataSourceCategories, chipTranslations],
   );
+
+  // "Apotheke in Köln" names a category and a place. The place is looked up on
+  // its own, so the row for it is only offered when there is such a place.
+  const allCategories = useMemo(
+    () => [...dataSourceCategories, ...builtInCategories],
+    [dataSourceCategories, builtInCategories],
+  );
+  const asked = useMemo(
+    () => (remoteQuery && !stopSearch ? splitWhatAndWhere(remoteQuery, allCategories) : null),
+    [remoteQuery, stopSearch, allCategories],
+  );
+  const {
+    data: whereData,
+    isFetching: whereFetching,
+    isPlaceholderData: wherePlaceholder,
+  } = useSearchSuggestions(
+    suggestQuery ? (asked?.where ?? "") : "",
+    locale,
+    mapCenter,
+    20,
+    mapZoom,
+    viewportCountry ?? undefined,
+  );
+  const {
+    data: aggregateSearchData,
+    isFetching: aggregateSearchFetching,
+    isPlaceholderData: aggregateSearchPlaceholder,
+  } = useSearchSuggestions(
+    suggestQuery,
+    locale,
+    mapCenter,
+    20,
+    mapZoom,
+    viewportCountry ?? undefined,
+  );
+  const categoryAnswer = useMemo<AutocompleteResult | null>(() => {
+    const category = asked && allCategories.find(({ id }) => id === asked.categoryId);
+    // Rows still shown for an earlier text may hold a place that only starts like this one.
+    if (!category || wherePlaceholder) return null;
+    const row = { query: q, category, sublabel: t("searchCategory") };
+    if (asked.where === null)
+      return categoryAnswerRow({ ...row, found: null, label: category.name });
+    const found = findWhere(
+      whereData?.suggestions ?? [],
+      { where: asked.where, article: asked.article, explicit: asked.explicit },
+      { proximity: mapCenter ?? undefined, zoom: mapZoom },
+    );
+    if (!found) return null;
+    const names = { category: category.name, place: found.row.label };
+    const label = t(found.area ? "categoryInPlace" : "categoryNearPlace", names);
+    return categoryAnswerRow({ ...row, found, label });
+  }, [asked, allCategories, q, t, whereData, wherePlaceholder, mapCenter, mapZoom]);
   const saved = useMemo(() => {
     const term = normalizeSearchTerm(q);
     if (!term) return [];
@@ -222,7 +273,7 @@ export function useSuggestionRows({
     const texts = matchRecentSearches(recentSearches, q).filter(
       (row) => !recent.some((d) => normalizeSearchTerm(d.label) === normalizeSearchTerm(row.label)),
     );
-    return rankAutocompleteRows(
+    const ranked = rankAutocompleteRows(
       {
         saved: local,
         recents: [...recent, ...texts],
@@ -238,6 +289,12 @@ export function useSuggestionRows({
       },
       context,
     );
+    return categoryAnswer
+      ? placeCategoryAnswer(ranked, categoryAnswer, context, allCategories).slice(
+          0,
+          DEFAULT_AUTOCOMPLETE_ROW_LIMITS.total,
+        )
+      : ranked;
   }, [
     q,
     saved,
@@ -249,6 +306,8 @@ export function useSuggestionRows({
     aggregateSearchData,
     mapCenter,
     mapZoom,
+    categoryAnswer,
+    allCategories,
   ]);
   // Otherwise the plain search of the visible area comes last, for a word that
   // names a kind of place rather than one of the rows above.
@@ -289,7 +348,9 @@ export function useSuggestionRows({
     debouncedQuery === remoteQuery &&
     cityReady &&
     !aggregateSearchFetching &&
-    !aggregateSearchPlaceholder;
+    !aggregateSearchPlaceholder &&
+    !whereFetching &&
+    !wherePlaceholder;
   // Only an explicit submission with weak suggestion evidence needs a full
   // forward lookup. Wait for it inside the existing bounded Enter lifetime.
   const decision =
@@ -323,7 +384,7 @@ export function useSuggestionRows({
     syntheticResult,
     dataSourceCategories,
     /** Whether any place-row request is in flight. */
-    fetching: cityFetching || aggregateSearchFetching,
+    fetching: cityFetching || aggregateSearchFetching || whereFetching,
     /** Whether the rows describe the text as typed: debounced and answered, not stand-ins. */
     settled,
     submitReady: settled && (!needsGeocode || (submitted && !geocode.isFetching)),

@@ -6,11 +6,19 @@ const STATIONS = {
   station: [
     {
       id: "BE.NMBS.008814001",
-      name: "Brussels-South",
+      name: "Brussels-South/Brussels-Midi",
+      standardname: "Brussel-Zuid/Bruxelles-Midi",
       locationX: "4.336531",
       locationY: "50.835707",
     },
     { id: "BE.NMBS.008821006", name: "Leuven", locationX: "4.71566", locationY: "50.88143" },
+    {
+      id: "BE.NMBS.008821717",
+      name: "Aarschot",
+      standardname: "Aarschot",
+      locationX: "4.824043",
+      locationY: "50.984406",
+    },
   ],
 };
 
@@ -20,7 +28,7 @@ beforeEach(() => {
   vi.resetModules();
   fetchMock = vi.fn(async (input: string | URL) => {
     const url = new URL(String(input));
-    if (url.pathname.startsWith("/stations")) return Response.json(STATIONS);
+    if (url.pathname === "/v1/stations") return Response.json(STATIONS);
     return Response.json({ connection: [] });
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -68,7 +76,7 @@ describe("iRail planTrip", () => {
   function connectionRequest(): URL {
     const call = fetchMock.mock.calls
       .map(([input]) => new URL(String(input)))
-      .find((url) => url.pathname.startsWith("/connections"));
+      .find((url) => url.pathname === "/v1/connections");
     if (!call) throw new Error("no connections request");
     return call;
   }
@@ -129,7 +137,7 @@ describe("iRail planTrip", () => {
     };
     const at = (instant: string) => String(Date.parse(instant) / 1000);
     fetchMock.mockImplementation(async (input: string | URL) =>
-      new URL(String(input)).pathname.startsWith("/stations")
+      new URL(String(input)).pathname === "/v1/stations"
         ? Response.json(STATIONS)
         : Response.json({
             connection: [
@@ -156,6 +164,130 @@ describe("iRail planTrip", () => {
       ["walking", "2026-07-01T06:32:00.000Z", "2026-07-01T06:45:00.000Z"],
       ["rail", "2026-07-01T06:45:00.000Z", "2026-07-01T07:10:00.000Z"],
       ["walking", "2026-07-01T07:10:00.000Z", "2026-07-01T07:23:00.000Z"],
+    ]);
+  });
+
+  it.each([
+    ["first after a departure", { departureTime: "2026-07-01T06:00:00Z" }, 0, ["06:00", "07:00"]],
+    ["last before an arrival", { arrivalTime: "2026-07-01T10:00:00Z" }, 0, ["07:00", "08:00"]],
+    [
+      "last that a delay does not make too late",
+      { arrivalTime: "2026-07-01T10:00:00Z" },
+      6000,
+      ["06:00", "07:00"],
+    ],
+  ])("keeps the %s of the connections iRail lists", async (_case, when, lastDelay, starts) => {
+    const connection = ["06", "07", "08"].map((hour) => {
+      const departure = Date.parse(`2026-07-01T${hour}:00:00Z`) / 1000;
+      const delay = hour === "08" ? lastDelay : 0;
+      return { departure: { time: departure }, arrival: { time: departure + 1800, delay } };
+    });
+    fetchMock.mockImplementation(async (input: string | URL) =>
+      Response.json(new URL(String(input)).pathname === "/v1/stations" ? STATIONS : { connection }),
+    );
+
+    const result = await (await planner()).planTrip?.({
+      from: brussels,
+      to: leuven,
+      numItineraries: 2,
+      ...when,
+    });
+
+    const itineraries = result?.data[0]?.itineraries ?? [];
+    expect(itineraries.map((itinerary) => itinerary.startTime.slice(11, 16))).toEqual(starts);
+  });
+
+  it("keeps delays, cancellations and the walk to the first station", async () => {
+    const time = (iso: string) => String(Date.parse(iso) / 1000);
+    const [south, leuvenStation] = STATIONS.station;
+    fetchMock.mockImplementation(async (input: string | URL) =>
+      new URL(String(input)).pathname === "/v1/stations"
+        ? Response.json(STATIONS)
+        : Response.json({
+            connection: [
+              {
+                duration: "3600",
+                departure: {
+                  time: time("2026-07-01T08:00:00Z"),
+                  delay: "120",
+                  canceled: "0",
+                  stationinfo: leuvenStation,
+                  vehicle: "BE.NMBS.S86581",
+                  vehicleinfo: { shortname: "S8 6581", type: "S8", number: "6581" },
+                  direction: { name: "Brussels-South/Brussels-Midi" },
+                },
+                arrival: {
+                  time: time("2026-07-01T09:00:00Z"),
+                  delay: "0",
+                  canceled: "0",
+                  stationinfo: south,
+                },
+                vias: {
+                  number: "1",
+                  via: [
+                    {
+                      station: "Aarschot",
+                      stationinfo: STATIONS.station[2],
+                      arrival: { time: time("2026-07-01T08:20:00Z"), delay: "180", canceled: "0" },
+                      departure: {
+                        time: time("2026-07-01T08:30:00Z"),
+                        delay: "0",
+                        canceled: "1",
+                        vehicle: "BE.NMBS.IC2809",
+                        vehicleinfo: { shortname: "IC 2809", type: "IC", number: "2809" },
+                        direction: { name: "Köln Hbf" },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+    );
+
+    const result = await (await planner()).planTrip?.({
+      from: { lat: 50.88543, lng: 4.71566 },
+      to: brussels,
+      departureTime: "2026-07-01T07:30:00Z",
+    });
+
+    const [itinerary] = result?.data[0]?.itineraries ?? [];
+    expect(itinerary).toMatchObject({
+      startTime: "2026-07-01T07:56:00.000Z",
+      endTime: "2026-07-01T09:00:00.000Z",
+      duration: 64 * 60,
+      transfers: 1,
+    });
+    expect(itinerary?.legs).toMatchObject([
+      {
+        mode: "walking",
+        endTime: "2026-07-01T08:02:00.000Z",
+        to: { name: "Leuven", lat: 50.88143, lng: 4.71566 },
+      },
+      {
+        mode: "rail",
+        tripId: `ir:BE.NMBS.S86581@${time("2026-07-01T08:00:00Z")}`,
+        route: { shortName: "S8" },
+        tripShortName: "6581",
+        headsign: "Brussel-Zuid/Bruxelles-Midi",
+        from: { name: "Leuven", stopId: "ir:BE.NMBS.008821006" },
+        to: { name: "Aarschot", stopId: "ir:BE.NMBS.008821717" },
+        scheduledStartTime: "2026-07-01T08:00:00.000Z",
+        startTime: "2026-07-01T08:02:00.000Z",
+        scheduledEndTime: "2026-07-01T08:20:00.000Z",
+        endTime: "2026-07-01T08:23:00.000Z",
+        cancelled: false,
+      },
+      {
+        mode: "rail",
+        route: { shortName: "IC 2809" },
+        headsign: "Köln Hbf",
+        from: { name: "Aarschot" },
+        to: { name: "Brussel-Zuid/Bruxelles-Midi" },
+        startTime: "2026-07-01T08:30:00.000Z",
+        endTime: "2026-07-01T09:00:00.000Z",
+        cancelled: true,
+      },
     ]);
   });
 

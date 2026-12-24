@@ -11,6 +11,7 @@ import {
   useResolvedHotelProviders,
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { PanelSectionTitle } from "../shared/PanelSectionTitle";
 import { HotelCompareList } from "./HotelCompareList";
 import { HotelPriceBadge } from "./HotelPriceBadge";
 import { HotelRateOptions } from "./HotelRateOptions";
@@ -60,9 +61,7 @@ export function PlaceHotelPricesTab({ place }: { place: Place }) {
 
   return (
     <Box sx={{ px: 2, py: 1.5, display: "flex", flexDirection: "column", gap: 1.5 }}>
-      <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-        {t("comparePrices")}
-      </Typography>
+      <PanelSectionTitle>{t("comparePrices")}</PanelSectionTitle>
       {offers?.best && <HotelPriceBadge offer={offers.best} />}
       {liveEnabled && config && (
         <HotelRateOptions defaultCurrency={config.defaultCurrency} placeCountry={countryCode} />

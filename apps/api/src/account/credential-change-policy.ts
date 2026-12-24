@@ -175,11 +175,11 @@ function cookieValue(cookieHeader: string | null | undefined, name: string): str
 }
 
 /**
- * The language of the request that changed the address: the web app's
+ * The language of the request that triggered the email: the web app's
  * `NEXT_LOCALE` cookie, then the first `Accept-Language` tag. These are the
  * sources the Better Auth error translations use; accounts store no locale.
  */
-function mailLocale(headers: Headers | undefined): string {
+export function mailLocale(headers: Headers | undefined): string {
   const cookieLocale = cookieValue(headers?.get("cookie"), "NEXT_LOCALE");
   if (cookieLocale) return resolveLocale(cookieLocale);
   const acceptLanguage = headers?.get("accept-language")?.split(",")[0]?.split(";")[0]?.trim();

@@ -39,7 +39,7 @@ export interface AdminOperationCardProps {
   apiUrl: string;
   operation: AdminOperationContract;
   onQueued: (jobId: string, operation: AdminOperationContract) => void;
-  onError: (message: string) => void;
+  onError?: (message: string) => void;
   refreshKeys?: readonly QueryKey[];
   region?: string;
 }
@@ -146,7 +146,7 @@ function OperationView({
         if (execution.active) setPreview(result);
       } catch (error) {
         if (execution.active && !(error instanceof AdminOperationInputError))
-          onError(adminErrorText(error, t("previewFailed")));
+          onError?.(adminErrorText(error, t("previewFailed")));
         throw error;
       }
     },
@@ -176,7 +176,7 @@ function OperationView({
         }
       } catch (error) {
         if (execution.active) {
-          onError(adminErrorText(error, t("operationFailed")));
+          onError?.(adminErrorText(error, t("operationFailed")));
         }
         throw error;
       }
@@ -224,6 +224,11 @@ function OperationView({
             onChange={(value) => setValues((current) => ({ ...current, [field.name]: value }))}
           />
         ))}
+        {previewMutation.error && !(previewMutation.error instanceof AdminOperationInputError) && (
+          <Alert severity="error">
+            {adminErrorText(previewMutation.error, t("previewFailed"))}
+          </Alert>
+        )}
         {operation.id === "download-osm" && (
           <Typography variant="body2">{t("downloadImpact")}</Typography>
         )}
@@ -239,7 +244,8 @@ function OperationView({
 
       <Dialog
         open={preview !== null}
-        onClose={busy ? undefined : () => setPreview(null)}
+        onClose={() => setPreview(null)}
+        busy={busy}
         maxWidth="sm"
         fullWidth
       >
@@ -258,6 +264,12 @@ function OperationView({
             <Typography variant="caption" color="textSecondary">
               {t("operationId", { id: operation.id })}
             </Typography>
+            {previewMutation.error &&
+              !(previewMutation.error instanceof AdminOperationInputError) && (
+                <Alert severity="error">
+                  {adminErrorText(previewMutation.error, t("previewFailed"))}
+                </Alert>
+              )}
             {operation.id === "download-osm" && (
               <Typography variant="body2">{t("downloadImpact")}</Typography>
             )}

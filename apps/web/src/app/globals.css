@@ -1,12 +1,21 @@
 :root {
   --font-sans: "Plus Jakarta Sans Variable";
-  /* Landing-page brand green (#43A047) at a higher saturation and lower
-   * lightness so white-on-brand clears WCAG AA (5.2:1) and brand text on
-   * --omx-brand-light clears it too (4.6:1). Saturation rather than lightness
-   * does the work: darkening alone lands in Organic Maps' forest green. */
-  --omx-brand: #207E23;
-  --omx-brand-light: #E8F5E9;
-  --omx-brand-hover: #1B6A1D;
+  /* Colours come from the MUI theme (lib/appTheme.ts, packages/core/src/theme.ts),
+   * which sets them for both colour schemes. These names are for plain CSS and
+   * for HTML built outside React, such as map popups. */
+  --omx-brand: var(--mui-palette-primary-main);
+  --omx-brand-contrast: var(--mui-palette-primary-contrastText);
+  --omx-brand-light: var(--mui-palette-primary-soft);
+  --omx-brand-hover: var(--mui-palette-primary-dark);
+  --omx-overlay-bg: var(--mui-palette-background-paper);
+  --omx-overlay-text: var(--mui-palette-text-primary);
+  --omx-overlay-text-secondary: var(--mui-palette-text-secondary);
+  /* Corner shapes, the same as THEME_RADIUS in packages/core/src/theme.ts. */
+  --omx-radius-small: 4px;
+  --omx-radius-field: 8px;
+  --omx-radius-card: 12px;
+  --omx-radius-surface: 16px;
+  --omx-radius-full: 999px;
   --omx-primary-blue: #1A73E8;
   --omx-border: rgba(0, 0, 0, 0.23);
   --omx-border-light: rgba(0, 0, 0, 0.1);
@@ -17,8 +26,6 @@
   --omx-chip-border: transparent;
   --omx-scrollbar: rgba(0, 0, 0, 0.28);
   --omx-shadow-soft: rgba(0, 0, 0, 0.15);
-  --omx-overlay-bg: #fff;
-  --omx-overlay-text: #000;
   /* Map footer (legal links + credits). Deliberately opaque — a translucent
    * bar over map imagery is much harder to read at 10px. */
   --omx-footer-bg: #f2f2f2;
@@ -77,11 +84,6 @@ button.omx-route-map-pill:focus-visible {
 }
 
 .dark {
-  /* Same hue and saturation family as the light tokens, lifted for dark
-   * surfaces: 9.4:1 on the page background, 6.1:1 for brand text on the tint. */
-  --omx-brand: #71D674;
-  --omx-brand-light: #114513;
-  --omx-brand-hover: #9CDE9E;
   --omx-primary-blue: #8AB4F8;
   --omx-border: rgba(255, 255, 255, 0.2);
   --omx-border-light: rgba(255, 255, 255, 0.08);
@@ -90,8 +92,6 @@ button.omx-route-map-pill:focus-visible {
   --omx-chip-border: rgba(255, 255, 255, 0.12);
   --omx-scrollbar: rgba(255, 255, 255, 0.28);
   --omx-shadow-soft: rgba(0, 0, 0, 0.4);
-  --omx-overlay-bg: #2D2D2D;
-  --omx-overlay-text: #E8EAED;
   --omx-footer-bg: #2D2D2D;
   --omx-footer-text: #E8EAED;
   /* Lifted for the #2D2D2D overlay surface: 9.69, 5.90, 4.52 and 4.52. The two
@@ -108,8 +108,26 @@ button.omx-route-map-pill:focus-visible {
   }
 }
 
+/* Changes happen at once for people who ask for less motion. Endless
+ * animations stop where they are declared. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-delay: 0s !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 body {
   font-family: var(--font-sans), sans-serif;
+}
+
+/* The focus ring of plain elements; MUI controls get the same one from the theme. */
+:where(a, button, summary, [role="button"]):focus-visible {
+  outline: 2px solid var(--omx-brand);
+  outline-offset: 2px;
 }
 
 /* Thin, quiet scrollbars for every panel, menu and list, so a scrollable
@@ -143,16 +161,17 @@ main {
 /* Shared MapLibre popup styling */
 @layer base {
   .omx-popup.maplibregl-popup .maplibregl-popup-content {
-    border-radius: 12px !important;
+    border-radius: var(--omx-radius-card) !important;
     padding: 14px 16px !important;
     box-shadow: 0 4px 20px var(--omx-shadow-soft) !important;
     background: var(--omx-overlay-bg) !important;
     color: var(--omx-overlay-text) !important;
+    font-family: var(--font-sans), sans-serif !important;
   }
 
   .omx-popup.maplibregl-popup .maplibregl-popup-close-button {
     font-size: 18px !important;
-    color: #999 !important;
+    color: var(--omx-overlay-text-secondary) !important;
     right: 6px !important;
     top: 6px !important;
     width: 28px !important;
@@ -171,21 +190,41 @@ main {
     color: var(--omx-overlay-text) !important;
   }
 
-  /* Overlay popup card (built by buildPopupCard). Inherits the
-   * popup's theme background + text color; muted elements use opacity so they
-   * read in both light and dark themes. */
+  /* Map popups, built by buildPopup, buildPopupCard and PopupCard. They use the
+   * app's text sizes: 14 px for the title, 12 px for everything else. */
   .omx-overlay-popup {
     min-width: 200px;
     max-width: 280px;
+    font-size: 12px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
   }
   .omx-overlay-popup__header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     /* Reserve room on the right for the absolute close button. */
     padding-right: 22px;
   }
   .omx-overlay-popup__title {
     font-size: 14px;
     font-weight: 600;
-    line-height: 1.3;
+  }
+  .omx-overlay-popup__subtitle,
+  .omx-overlay-popup__fact,
+  .omx-overlay-popup__note,
+  .omx-overlay-popup__label {
+    color: var(--omx-overlay-text-secondary);
+  }
+  .omx-overlay-popup__figure {
+    flex: none;
+    padding: 6px 10px;
+    border-radius: var(--omx-radius-field);
+    background: var(--omx-hover-bg);
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.25;
+    white-space: nowrap;
   }
   .omx-overlay-popup__chips {
     display: flex;
@@ -193,32 +232,77 @@ main {
     gap: 6px;
     margin-top: 8px;
   }
-  .omx-overlay-popup__badge {
+  /* A tag, a severity badge and a road incident's tag are one thing. */
+  .omx-overlay-popup__tag,
+  .omx-overlay-popup__badge,
+  .omx-overlay-popup__chip,
+  .omx-incident__tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     padding: 2px 8px;
-    border-radius: 10px;
-    font-size: 11px;
-    font-weight: 700;
-    white-space: nowrap;
-    text-transform: uppercase;
-    letter-spacing: 0.3px;
-  }
-  .omx-overlay-popup__chip {
-    padding: 2px 8px;
-    border-radius: 8px;
-    font-size: 11px;
+    border-radius: var(--omx-radius-full);
+    font-size: 12px;
     font-weight: 500;
     background: var(--omx-hover-bg);
     color: var(--omx-overlay-text);
+  }
+  .omx-overlay-popup__dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px var(--omx-border);
+  }
+  .omx-overlay-popup__tag--info {
+    background: var(--mui-palette-info-soft);
+    color: var(--mui-palette-info-onSoft);
+  }
+  .omx-overlay-popup__tag--success,
+  .omx-overlay-popup__badge--none {
+    background: var(--mui-palette-success-soft);
+    color: var(--mui-palette-success-onSoft);
+  }
+  .omx-overlay-popup__tag--warning {
+    background: var(--mui-palette-warning-soft);
+    color: var(--mui-palette-warning-onSoft);
+  }
+  .omx-overlay-popup__tag--error {
+    background: var(--mui-palette-error-soft);
+    color: var(--mui-palette-error-onSoft);
+  }
+  .omx-overlay-popup__tag--minor,
+  .omx-overlay-popup__badge--minor,
+  .omx-incident__tag--minor {
+    background: var(--mui-palette-severity-minor-soft);
+    color: var(--mui-palette-severity-minor-text);
+  }
+  .omx-overlay-popup__tag--moderate,
+  .omx-overlay-popup__badge--moderate,
+  .omx-incident__tag--moderate {
+    background: var(--mui-palette-severity-moderate-soft);
+    color: var(--mui-palette-severity-moderate-text);
+  }
+  .omx-overlay-popup__tag--major,
+  .omx-overlay-popup__badge--major,
+  .omx-incident__tag--major {
+    background: var(--mui-palette-severity-major-soft);
+    color: var(--mui-palette-severity-major-text);
+  }
+  .omx-overlay-popup__tag--critical,
+  .omx-overlay-popup__badge--critical,
+  .omx-incident__tag--critical {
+    background: var(--mui-palette-severity-critical-soft);
+    color: var(--mui-palette-severity-critical-text);
+  }
+  .omx-overlay-popup__fact {
+    margin-top: 4px;
   }
   .omx-overlay-popup__row {
     display: flex;
     justify-content: space-between;
     gap: 12px;
     margin-top: 6px;
-    font-size: 12px;
-  }
-  .omx-overlay-popup__label {
-    opacity: 0.6;
   }
   .omx-overlay-popup__value {
     font-weight: 500;
@@ -230,20 +314,24 @@ main {
   .omx-overlay-popup__block-label {
     display: block;
     margin-bottom: 3px;
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.4px;
-    opacity: 0.55;
+    font-weight: 600;
   }
   .omx-overlay-popup__text {
     margin: 0;
-    font-size: 12px;
     line-height: 1.45;
     white-space: pre-line;
     max-height: 132px;
     overflow-y: auto;
-    opacity: 0.9;
+  }
+  .omx-overlay-popup__note {
+    margin-top: 8px;
+  }
+  .omx-overlay-popup__link {
+    display: inline-block;
+    margin-top: 8px;
+    margin-right: 12px;
+    color: var(--mui-palette-info-main);
+    font-weight: 500;
   }
   .omx-overlay-popup__footer {
     margin-top: 10px;
@@ -260,11 +348,8 @@ main {
   .omx-overlay-popup__count {
     /* Reserve room on the right for the absolute close button. */
     padding-right: 22px;
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.4px;
-    opacity: 0.55;
+    font-weight: 600;
+    color: var(--omx-overlay-text-secondary);
   }
   .omx-overlay-popup__section {
     margin-top: 12px;
@@ -283,7 +368,6 @@ main {
     padding-top: 8px;
     color: var(--omx-overlay-text);
     cursor: pointer;
-    font-size: 11px;
     font-weight: 600;
     list-style: none;
   }
@@ -349,7 +433,7 @@ main {
     align-items: center;
     gap: 3px;
     padding: 0 3px;
-    border-radius: 4px;
+    border-radius: var(--omx-radius-small);
     font-weight: 500;
     cursor: pointer;
     list-style: none;
@@ -397,7 +481,7 @@ main {
     max-width: 100%;
     max-height: 60vh;
     overflow-y: auto;
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.4;
   }
   .omx-incident__count {
@@ -405,7 +489,7 @@ main {
     margin-bottom: 2px;
     font-size: 12px;
     font-weight: 600;
-    opacity: 0.65;
+    color: var(--omx-overlay-text-secondary);
   }
   .omx-incident__card + .omx-incident__card {
     margin-top: 14px;
@@ -438,50 +522,19 @@ main {
     min-width: 0;
   }
   .omx-incident__title {
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 600;
     line-height: 1.25;
   }
   .omx-incident__where {
     margin-top: 1px;
-    font-size: 13px;
-    opacity: 0.7;
+    color: var(--omx-overlay-text-secondary);
   }
   .omx-incident__tags {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
     margin-top: 10px;
-  }
-  .omx-incident__tag {
-    padding: 2px 8px;
-    border-radius: 999px;
-    font-size: 12px;
-    font-weight: 500;
-    background: var(--omx-hover-bg);
-  }
-  .omx-incident__tag--major,
-  .omx-incident__tag--critical {
-    background: rgba(204, 0, 51, 0.12);
-    color: #b00029;
-  }
-  .omx-incident__tag--moderate {
-    background: rgba(255, 153, 51, 0.18);
-    color: #8a4a00;
-  }
-  .omx-incident__tag--minor {
-    background: rgba(255, 222, 51, 0.3);
-    color: #5c4a00;
-  }
-  .dark .omx-incident__tag--major,
-  .dark .omx-incident__tag--critical {
-    color: #ff8a9e;
-  }
-  .dark .omx-incident__tag--moderate {
-    color: #ffb766;
-  }
-  .dark .omx-incident__tag--minor {
-    color: #ffe680;
   }
   .omx-incident__when {
     display: flex;
@@ -547,9 +600,10 @@ main {
   .omx-incident__warning {
     margin-top: 10px;
     padding: 6px 8px;
-    border-radius: 8px;
+    border-radius: var(--omx-radius-field);
     font-size: 12px;
-    background: rgba(255, 153, 51, 0.16);
+    background: var(--mui-palette-warning-soft);
+    color: var(--mui-palette-warning-onSoft);
   }
   .omx-incident__footer {
     margin-top: 12px;

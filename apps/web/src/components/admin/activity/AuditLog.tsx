@@ -18,7 +18,6 @@ import TableCell from "@mui/material/TableCell";
 import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
-import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import {
@@ -37,7 +36,10 @@ import { browserAdminApiBase } from "@/lib/admin/browserAdminApiBase";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { useAuditActionLabel } from "../shared/auditActionLabel";
+import { ErrorState } from "../shared/ErrorState";
+import { TableEmptyState } from "../shared/TableEmptyState";
 import { TableSkeleton } from "../shared/TableSkeleton";
+import { TableSearchField } from "../shared/TableToolbar";
 import { useServerPagination } from "../shared/tableHooks";
 import { ActorCell } from "./ActorCell";
 import {
@@ -87,7 +89,8 @@ export function AuditLog() {
     ...(targetTypeFilter ? { targetType: targetTypeFilter } : {}),
     ...(targetSearch.trim() ? { targetId: targetSearch.trim() } : {}),
   };
-  const { data, isLoading, isFetching } = useQuery({
+  const tCommon = useTranslations("common");
+  const { data, isError, refetch, isFetching } = useQuery({
     queryKey: ["admin", "audit", actionFilter, targetTypeFilter, targetSearch, page],
     queryFn: async ({ signal }) =>
       unwrapAdminResponse(
@@ -187,23 +190,22 @@ export function AuditLog() {
             </Select>
           </FormControl>
 
-          <TextField
-            size="small"
+          <TableSearchField
             placeholder={t("searchTarget")}
-            slotProps={{ htmlInput: { "aria-label": t("searchTarget") } }}
             value={targetSearch}
-            onChange={(e) => {
-              setTargetSearch(e.target.value);
+            onChange={(value) => {
+              setTargetSearch(value);
               setPage(0);
             }}
-            sx={{ minWidth: 200 }}
           />
 
           {hasFilters && <Chip label={t("clearFilters")} size="small" onDelete={resetFilters} />}
 
           <Box sx={{ flexGrow: 1 }} />
 
-          <Chip label={t("events", { count: data?.total ?? 0 })} size="small" variant="outlined" />
+          {data && (
+            <Chip label={t("events", { count: data.total })} size="small" variant="outlined" />
+          )}
 
           <Button
             size="small"
@@ -230,6 +232,12 @@ export function AuditLog() {
         </Stack>
       }
     >
+      {isError && (
+        <ErrorState
+          message={tCommon(data ? "refreshFailed" : "loadFailed")}
+          onRetry={() => void refetch()}
+        />
+      )}
       <TableContainer>
         <Table size="small">
           <TableHead>
@@ -241,22 +249,11 @@ export function AuditLog() {
               <TableCell>{t("when")}</TableCell>
             </TableRow>
           </TableHead>
-          {isLoading ? (
+          {!data && isError ? null : !data ? (
             <TableSkeleton rows={6} columns={5} />
-          ) : !data?.entries.length ? (
+          ) : !data.entries.length ? (
             <TableBody>
-              <TableRow>
-                <TableCell colSpan={5} align="center" sx={{ py: 6 }}>
-                  <Typography
-                    variant="body2"
-                    sx={{
-                      color: "text.secondary",
-                    }}
-                  >
-                    {t("empty")}
-                  </Typography>
-                </TableCell>
-              </TableRow>
+              <TableEmptyState colSpan={5} message={t("empty")} />
             </TableBody>
           ) : (
             <TableBody>
@@ -279,10 +276,10 @@ export function AuditLog() {
                           </Typography>
                         )}
                         <Typography
-                          variant="body2"
+                          variant="caption"
+                          component="p"
                           sx={{
                             fontFamily: "monospace",
-                            fontSize: "0.75rem",
                           }}
                         >
                           {entry.targetId.length > 32
@@ -350,12 +347,14 @@ export function AuditLog() {
           )}
         </Table>
       </TableContainer>
-      <AdminTablePagination
-        {...paginationProps}
-        count={data?.total ?? 0}
-        rowsPerPageOptions={[50]}
-        hideSinglePage={false}
-      />
+      {data && (
+        <AdminTablePagination
+          {...paginationProps}
+          count={data.total}
+          rowsPerPageOptions={[50]}
+          hideSinglePage={false}
+        />
+      )}
     </AdminTableSurface>
   );
 }

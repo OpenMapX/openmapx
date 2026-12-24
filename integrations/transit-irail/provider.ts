@@ -15,7 +15,7 @@ import type {
 } from "@openmapx/mobility-core/transit";
 import { z } from "zod";
 
-const BASE_URL = "https://api.irail.be";
+const BASE_URL = "https://api.irail.be/v1";
 const STATIONS_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const BELGIAN_TIME_ZONE = "Europe/Brussels";
 
@@ -28,6 +28,12 @@ export function brusselsWallClock(instant: Date): { date: string; time: string }
     throw Object.assign(new Error("invalid planning time"), { code: "invalid_request" });
   const local = isoWithOffsetInZone(instant, BELGIAN_TIME_ZONE);
   return { date: local.slice(0, 10), time: local.slice(11, 19) };
+}
+
+/** iRail writes dates as DDMMYY. */
+function irailDate(date: string): string {
+  const [year = "", month = "", day = ""] = date.split("-");
+  return `${day}${month}${year.slice(2)}`;
 }
 
 /** iRail sends numbers as JSON strings in practice and as numbers in its docs. */
@@ -47,6 +53,7 @@ const optionalText = z.string().nullish();
 const stationSchema = z.object({
   id: z.string().min(1),
   name: z.string(),
+  standardname: optionalText,
   locationX: longitude,
   locationY: latitude,
 });
@@ -55,12 +62,43 @@ const stationListSchema = z.object({ station: z.array(z.unknown()).min(1) });
 interface IrailStation {
   id: string;
   name: string;
+  englishName: string;
+  /** Both names, as {@link searchText} writes them. */
+  searchText: string;
   lat: number;
   lng: number;
 }
 
+/**
+ * A station's name as on its signs and in other timetables: "Gent-Sint-Pieters"
+ * and "Brussel-Zuid/Bruxelles-Midi", where `name` has the English
+ * "Ghent-Sint-Pieters" and "Brussels-South/Brussels-Midi".
+ */
+function localName(
+  station: { standardname?: string | null; name?: string | null } | null | undefined,
+) {
+  return station?.standardname || station?.name || undefined;
+}
+
+/** Lower-case words without accents, so "liege guillemins" finds "Liège-Guillemins". */
+function searchText(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
 function toStation(s: z.infer<typeof stationSchema>): IrailStation {
-  return { id: s.id, name: s.name, lat: s.locationY, lng: s.locationX };
+  return {
+    id: s.id,
+    name: localName(s) ?? "",
+    englishName: s.name,
+    searchText: searchText(`${s.standardname ?? ""} ${s.name}`),
+    lat: s.locationY,
+    lng: s.locationX,
+  };
 }
 
 /** One element or a list: iRail collapses single-entry lists in some responses. */
@@ -70,15 +108,26 @@ function oneOrMany<T extends z.ZodType>(item: T) {
     .transform((value) => (Array.isArray(value) ? value : [value]));
 }
 
+/** iRail writes "?" for a platform that is not known yet. */
+const platformCode = z
+  .union([z.string(), z.number()])
+  .nullish()
+  .transform((code) => (code == null || code === "?" ? undefined : String(code)));
+
+const trainSchema = z.object({
+  shortname: optionalText,
+  type: optionalText,
+  number: z.union([z.string(), z.number()]).nullish(),
+});
+
 const liveboardEntrySchema = z.object({
   time: numeric,
   delay: numeric.nullish(),
   vehicle: z.string().min(1),
-  vehicleinfo: z.object({ shortname: optionalText, name: optionalText }).nullish(),
+  vehicleinfo: trainSchema.nullish(),
   station: optionalText,
-  stationinfo: z.object({ name: optionalText }).nullish(),
-  platform: z.union([z.string(), z.number()]).nullish(),
-  platforminfo: z.object({ name: optionalText }).nullish(),
+  stationinfo: z.object({ name: optionalText, standardname: optionalText }).nullish(),
+  platform: platformCode,
   canceled: flag.nullish(),
   occupancy: z.object({ name: optionalText }).nullish(),
 });
@@ -91,52 +140,40 @@ const arrivalsBoardSchema = z.object({
   arrivals: z.object({ arrival: oneOrMany(z.unknown()).optional() }),
 });
 
-const stationInfoSchema = z.object({
-  id: z.string().min(1),
-  name: z.string(),
-  locationX: longitude,
-  locationY: latitude,
-});
-
 const vehicleStopSchema = z.object({
-  station: optionalText,
-  stationinfo: stationInfoSchema,
+  stationinfo: stationSchema,
   delay: numeric.nullish(),
+  arrivalDelay: numeric.nullish(),
   scheduledDepartureTime: numeric.nullish(),
   scheduledArrivalTime: numeric.nullish(),
-  platform: z.union([z.string(), z.number()]).nullish(),
-  platforminfo: z.object({ name: optionalText }).nullish(),
+  platform: platformCode,
   canceled: flag.nullish(),
   left: flag.nullish(),
 });
 
 const vehicleSchema = z.object({
   vehicle: z.string().min(1),
+  vehicleinfo: trainSchema.nullish(),
   stops: z.object({ stop: oneOrMany(vehicleStopSchema) }),
   occupancy: z.object({ name: optionalText }).nullish(),
 });
 
-const connectionVehicleSchema = z.object({
+const callSchema = z.object({ time: numeric, delay: numeric.nullish(), canceled: flag.nullish() });
+const boardingSchema = callSchema.extend({
   vehicle: optionalText,
-  vehicleinfo: z.object({ shortname: optionalText }).nullish(),
+  vehicleinfo: trainSchema.nullish(),
   direction: z.object({ name: optionalText }).nullish(),
-});
-const coordinatesSchema = z.object({ locationX: longitude, locationY: latitude });
-const connectionEndSchema = connectionVehicleSchema.extend({
-  time: numeric,
-  stationinfo: coordinatesSchema.nullish(),
 });
 const viaSchema = z.object({
   station: optionalText,
-  stationinfo: coordinatesSchema.extend({ id: z.string().min(1), name: optionalText }),
-  arrival: z.object({ time: numeric }),
-  departure: connectionVehicleSchema.extend({ time: numeric }),
+  stationinfo: stationSchema.extend({ name: optionalText }),
+  arrival: callSchema,
+  departure: boardingSchema,
 });
 const connectionSchema = z.object({
-  duration: numeric,
-  departure: connectionEndSchema,
-  arrival: connectionEndSchema,
-  vias: z.object({ number: numeric.nullish(), via: oneOrMany(viaSchema).optional() }).nullish(),
+  departure: boardingSchema,
+  arrival: callSchema,
+  vias: z.object({ via: oneOrMany(viaSchema).optional() }).nullish(),
 });
 type IrailConnection = z.infer<typeof connectionSchema>;
 
@@ -176,7 +213,7 @@ async function getAllStations(signal?: AbortSignal): Promise<IrailStation[]> {
   }
   let stations: IrailStation[];
   try {
-    const data = await irailJson(`${BASE_URL}/stations/?format=json&lang=en`, "stations", signal);
+    const data = await irailJson(`${BASE_URL}/stations?format=json&lang=en`, "stations", signal);
     const { station } = parseProviderPayload(stationListSchema, data, "iRail stations");
     stations = parseProviderRecords(stationSchema, station, "iRail stations").map(toStation);
   } catch (error) {
@@ -229,11 +266,35 @@ export async function searchByName(
   signal?: AbortSignal,
 ): Promise<TransitStop[]> {
   const stations = await getAllStations(signal);
-  const q = query.toLowerCase();
+  const words = searchText(query).split(" ");
   return stations
-    .filter((s) => s.name.toLowerCase().includes(q))
+    .filter((s) => words.every((word) => s.searchText.includes(word)))
     .slice(0, limit)
     .map(stationToStop);
+}
+
+type IrailTrain = z.infer<typeof trainSchema> | null | undefined;
+
+/**
+ * A train as timetables name it: "S8" for a suburban line, and "IC 1931" for
+ * the others, which have a number for each train but none for their line.
+ */
+function trainName(vehicle: string, train: IrailTrain): string {
+  if (train?.type && /^S\d/.test(train.type)) return train.type;
+  return train?.shortname || (vehicle.split(".").pop() ?? "");
+}
+
+/** The number of the train itself, which a suburban line's name leaves out. */
+function trainNumberInfo(train: IrailTrain): Pick<Departure, "serviceInfo"> {
+  return train?.number == null ? {} : { serviceInfo: { trainNumber: String(train.number) } };
+}
+
+/**
+ * The id of the train that calls at a stop at `calledAt` (Unix time). The same
+ * vehicle id runs every day, so the time says which day's train is meant.
+ */
+function trainRunId(vehicle: string, calledAt: number): string {
+  return `ir:${vehicle}@${calledAt}`;
 }
 
 function normalizeLiveboardEntry(d: LiveboardEntry): Departure {
@@ -242,21 +303,22 @@ function normalizeLiveboardEntry(d: LiveboardEntry): Departure {
   const expectedAt = delaySeconds !== 0 ? epochIso(d.time + delaySeconds) : undefined;
   const occupancy = d.occupancy?.name;
   return {
-    tripId: d.vehicle,
+    tripId: trainRunId(d.vehicle, d.time),
     route: {
       id: `ir:${d.vehicle}`,
-      shortName: d.vehicle.split(".").pop() ?? "",
-      longName: d.vehicleinfo?.shortname ?? d.vehicle,
+      shortName: trainName(d.vehicle, d.vehicleinfo),
+      longName: "",
       mode: "rail",
     },
-    headsign: d.stationinfo?.name ?? d.station ?? "",
+    headsign: localName(d.stationinfo) ?? d.station ?? "",
     scheduledAt,
     expectedAt,
     delaySeconds: delaySeconds || undefined,
-    platform: d.platforminfo?.name ?? (d.platform != null ? String(d.platform) : undefined),
+    platform: d.platform,
     canceled: flagSet(d.canceled),
     occupancy:
       occupancy === "low" || occupancy === "medium" || occupancy === "high" ? occupancy : undefined,
+    ...trainNumberInfo(d.vehicleinfo),
   };
 }
 
@@ -275,7 +337,7 @@ async function fetchLiveboard(
   // A failed or malformed board throws; it must not read as "no departures".
   let data: unknown;
   try {
-    data = await irailJson(`${BASE_URL}/liveboard/?${params}`, "timetable");
+    data = await irailJson(`${BASE_URL}/liveboard?${params}`, "timetable");
   } catch (error) {
     // The station id came from the caller: iRail's 404 means it is unknown.
     if (isNotFound(error))
@@ -300,32 +362,58 @@ export async function getArrivals(stopId: string, minutes: number): Promise<Depa
   return fetchLiveboard(stopId, minutes, "arrival");
 }
 
-export async function getVehicleJourney(vehicleId: string): Promise<VehicleJourney | null> {
-  const rawId = vehicleId.startsWith("ir:") ? vehicleId.slice(3) : vehicleId;
+/** One day's run of a train; iRail means today without a date and answers 404 when there is none. */
+async function fetchTrainRun(
+  vehicleId: string,
+  date?: string,
+): Promise<z.infer<typeof vehicleSchema> | null> {
   const params = new URLSearchParams({
-    id: rawId,
+    id: vehicleId,
     format: "json",
     lang: "en",
+    ...(date ? { date: irailDate(date) } : {}),
   });
   let data: unknown;
   try {
-    data = await irailJson(`${BASE_URL}/vehicle/?${params}`, "vehicle");
+    data = await irailJson(`${BASE_URL}/vehicle?${params}`, "vehicle");
   } catch (error) {
     if (isNotFound(error)) return null;
     throw error;
   }
   // A journey is one ordered stop sequence; a stop without coordinates breaks it.
-  const vehicle = parseProviderPayload(vehicleSchema, data, "iRail vehicle");
+  return parseProviderPayload(vehicleSchema, data, "iRail vehicle");
+}
+
+/**
+ * The run a train id means (see {@link trainRunId}). iRail files a run under
+ * the day it sets off, so one that calls after midnight can be the day before's.
+ */
+async function findTrainRun(vehicleId: string, calledAt: number) {
+  const { date } = brusselsWallClock(new Date(calledAt * 1000));
+  const run = await fetchTrainRun(vehicleId, date);
+  const setsOff = run?.stops.stop[0]?.scheduledDepartureTime;
+  if (run && (setsOff == null || setsOff <= calledAt)) return run;
+  const dayBefore = new Date(`${date}T00:00:00Z`);
+  dayBefore.setUTCDate(dayBefore.getUTCDate() - 1);
+  return fetchTrainRun(vehicleId, dayBefore.toISOString().slice(0, 10));
+}
+
+export async function getVehicleJourney(vehicleId: string): Promise<VehicleJourney | null> {
+  const rawId = vehicleId.startsWith("ir:") ? vehicleId.slice(3) : vehicleId;
+  const [, train = rawId, calledAt] = /^(.+)@(\d+)$/.exec(rawId) ?? [];
+  const vehicle = await (calledAt ? findTrainRun(train, Number(calledAt)) : fetchTrainRun(train));
+  if (!vehicle) return null;
   const stops = vehicle.stops.stop.map((s): VehicleJourneyStop => {
     const delaySeconds = s.delay ?? 0;
+    const arrivalDelaySeconds = s.arrivalDelay ?? delaySeconds;
     const scheduledDep = s.scheduledDepartureTime ?? 0;
     const scheduledArr = s.scheduledArrivalTime ?? 0;
     return {
       stopId: `ir:${s.stationinfo.id}`,
-      name: s.stationinfo.name,
+      name: localName(s.stationinfo) ?? "",
       lat: s.stationinfo.locationY,
       lng: s.stationinfo.locationX,
-      platform: s.platforminfo?.name ?? (s.platform != null ? String(s.platform) : undefined),
+      platform: s.platform,
       scheduledDeparture: scheduledDep !== 0 ? epochIso(scheduledDep) : undefined,
       scheduledArrival: scheduledArr !== 0 ? epochIso(scheduledArr) : undefined,
       expectedDeparture:
@@ -333,8 +421,8 @@ export async function getVehicleJourney(vehicleId: string): Promise<VehicleJourn
           ? epochIso(scheduledDep + delaySeconds)
           : undefined,
       expectedArrival:
-        scheduledArr !== 0 && delaySeconds !== 0
-          ? epochIso(scheduledArr + delaySeconds)
+        scheduledArr !== 0 && arrivalDelaySeconds !== 0
+          ? epochIso(scheduledArr + arrivalDelaySeconds)
           : undefined,
       delaySeconds: delaySeconds || undefined,
       canceled: flagSet(s.canceled),
@@ -343,11 +431,12 @@ export async function getVehicleJourney(vehicleId: string): Promise<VehicleJourn
   });
   const occupancy = vehicle.occupancy?.name;
   return {
-    id: `ir:${vehicle.vehicle}`,
-    name: vehicle.vehicle,
+    id: `ir:${rawId}`,
+    name: trainName(vehicle.vehicle, vehicle.vehicleinfo),
     provider: "irail",
     occupancy:
       occupancy === "low" || occupancy === "medium" || occupancy === "high" ? occupancy : undefined,
+    ...trainNumberInfo(vehicle.vehicleinfo),
     stops,
   };
 }
@@ -375,27 +464,46 @@ function stationWalk(
     : { meters: 0, minutes: 0 };
 }
 
-function lineName(part: z.infer<typeof connectionVehicleSchema>): TripLeg["route"] {
+type StopPlace = TripLeg["from"];
+
+function railLeg(
+  from: StopPlace,
+  to: StopPlace,
+  departure: z.infer<typeof boardingSchema>,
+  arrival: z.infer<typeof callSchema>,
+  headsign: string | undefined,
+): TripLeg {
+  const { vehicle } = departure;
   return {
-    shortName: part.vehicleinfo?.shortname ?? part.vehicle?.split(".").pop() ?? "",
-    longName: part.direction?.name ?? "",
+    mode: "rail",
+    startTime: epochIso(departure.time + (departure.delay ?? 0)),
+    endTime: epochIso(arrival.time + (arrival.delay ?? 0)),
+    scheduledStartTime: epochIso(departure.time),
+    scheduledEndTime: epochIso(arrival.time),
+    cancelled: flagSet(departure.canceled) || flagSet(arrival.canceled),
+    from,
+    to,
+    route: { shortName: trainName(vehicle ?? "", departure.vehicleinfo), longName: "" },
+    headsign,
+    tripShortName: trainNumberInfo(departure.vehicleinfo).serviceInfo?.trainNumber,
+    tripId: vehicle ? trainRunId(vehicle, departure.time) : undefined,
+    geometry: {
+      type: "LineString",
+      coordinates: [
+        [from.lng, from.lat],
+        [to.lng, to.lat],
+      ],
+    },
   };
 }
 
-function railLeg(
-  startTime: string,
-  endTime: string,
-  from: TripLeg["from"],
-  to: TripLeg["to"],
-  route: TripLeg["route"],
-): TripLeg {
+function walkingLeg(from: StopPlace, to: StopPlace, startTime: string, endTime: string): TripLeg {
   return {
-    mode: "rail",
+    mode: "walking",
     startTime,
     endTime,
     from,
     to,
-    route,
     geometry: {
       type: "LineString",
       coordinates: [
@@ -412,120 +520,71 @@ function connectionToItinerary(
   toStation: IrailStation,
   origin: { lat: number; lng: number },
   destination: { lat: number; lng: number },
+  localNames: ReadonlyMap<string, string>,
 ): TripItinerary {
-  const departureTime = epochIso(conn.departure.time);
-  const arrivalTime = epochIso(conn.arrival.time);
   const vias = conn.vias?.via ?? [];
-  const transfers = conn.vias?.number ?? vias.length;
-
-  const depStation = conn.departure.stationinfo
-    ? { lat: conn.departure.stationinfo.locationY, lng: conn.departure.stationinfo.locationX }
-    : origin;
-  const arrStation = conn.arrival.stationinfo
-    ? { lat: conn.arrival.stationinfo.locationY, lng: conn.arrival.stationinfo.locationX }
-    : destination;
-  // Use the rider's coordinates when close to the station so the line connects to the map pin
-  const dep =
-    walkMeters(origin.lat, origin.lng, depStation.lat, depStation.lng) <= 1000
-      ? origin
-      : depStation;
-  const arr =
-    walkMeters(destination.lat, destination.lng, arrStation.lat, arrStation.lng) <= 1000
-      ? destination
-      : arrStation;
-  const fromStop = { name: fromStation.name, ...dep, stopId: `ir:${fromStation.id}` };
-  const toStop = { name: toStation.name, ...arr, stopId: `ir:${toStation.id}` };
-  const viaStop = (via: (typeof vias)[number]) => ({
-    name: via.station ?? via.stationinfo.name ?? "",
-    lat: via.stationinfo.locationY,
-    lng: via.stationinfo.locationX,
-    stopId: `ir:${via.stationinfo.id}`,
+  const stationStop = ({ id, name, lat, lng }: IrailStation) => ({
+    name,
+    lat,
+    lng,
+    stopId: `ir:${id}`,
   });
-
-  const legs: TripLeg[] = [];
-  const firstVia = vias[0];
-  const lastVia = vias[vias.length - 1];
-  if (!firstVia || !lastVia) {
-    legs.push(railLeg(departureTime, arrivalTime, fromStop, toStop, lineName(conn.departure)));
-  } else {
-    legs.push(
-      railLeg(
-        departureTime,
-        epochIso(firstVia.arrival.time),
-        fromStop,
-        viaStop(firstVia),
-        lineName(conn.departure),
-      ),
+  const stops: StopPlace[] = [
+    stationStop(fromStation),
+    ...vias.map((via) => ({
+      name: localName(via.stationinfo) ?? via.station ?? "",
+      lat: via.stationinfo.locationY,
+      lng: via.stationinfo.locationX,
+      stopId: `ir:${via.stationinfo.id}`,
+    })),
+    stationStop(toStation),
+  ];
+  // A train runs from each stop to the next: it leaves the start or a change
+  // and arrives at the following change or the end.
+  const departures = [conn.departure, ...vias.map((via) => via.departure)];
+  const arrivals = [...vias.map((via) => via.arrival), conn.arrival];
+  const legs = departures.map((departure, i) => {
+    const direction = departure.direction?.name ?? undefined;
+    return railLeg(
+      itemAt(stops, i, "stop"),
+      itemAt(stops, i + 1, "stop"),
+      departure,
+      itemAt(arrivals, i, "arrival"),
+      // Directions only come in English.
+      direction && (localNames.get(direction) ?? direction),
     );
-    for (let i = 0; i < vias.length - 1; i++) {
-      const fromVia = itemAt(vias, i, "via");
-      const toVia = itemAt(vias, i + 1, "via");
-      legs.push(
-        railLeg(
-          epochIso(fromVia.departure.time),
-          epochIso(toVia.arrival.time),
-          viaStop(fromVia),
-          viaStop(toVia),
-          lineName(fromVia.departure),
-        ),
-      );
-    }
-    legs.push(
-      railLeg(
-        epochIso(lastVia.departure.time),
-        arrivalTime,
-        viaStop(lastVia),
-        toStop,
-        lineName(lastVia.departure),
-      ),
-    );
-  }
+  });
+  const boardAt = itemAt(legs, 0, "leg").startTime;
+  const alightAt = itemAt(legs, legs.length - 1, "leg").endTime;
 
   // Add walking legs from the origin to the departure station and from the arrival station
   const access = stationWalk(origin, fromStation);
   const egress = stationWalk(destination, toStation);
-  const startTime = epochIso(conn.departure.time - access.minutes * 60);
-  const endTime = epochIso(conn.arrival.time + egress.minutes * 60);
-
   if (access.minutes > 0) {
-    legs.unshift({
-      mode: "walking",
-      startTime,
-      endTime: departureTime,
-      from: { name: "Start", ...origin },
-      to: fromStop,
-      geometry: {
-        type: "LineString",
-        coordinates: [
-          [origin.lng, origin.lat],
-          [dep.lng, dep.lat],
-        ],
-      },
-    });
+    const leaveAt = new Date(Date.parse(boardAt) - access.minutes * MINUTE_MS).toISOString();
+    legs.unshift(
+      walkingLeg({ name: "Start", ...origin }, itemAt(stops, 0, "stop"), leaveAt, boardAt),
+    );
   }
-
   if (egress.minutes > 0) {
-    legs.push({
-      mode: "walking",
-      startTime: arrivalTime,
-      endTime,
-      from: toStop,
-      to: { name: "End", ...destination },
-      geometry: {
-        type: "LineString",
-        coordinates: [
-          [arr.lng, arr.lat],
-          [destination.lng, destination.lat],
-        ],
-      },
-    });
+    const arriveAt = new Date(Date.parse(alightAt) + egress.minutes * MINUTE_MS).toISOString();
+    legs.push(
+      walkingLeg(
+        itemAt(stops, stops.length - 1, "stop"),
+        { name: "End", ...destination },
+        alightAt,
+        arriveAt,
+      ),
+    );
   }
 
+  const startTime = itemAt(legs, 0, "leg").startTime;
+  const endTime = itemAt(legs, legs.length - 1, "leg").endTime;
   return {
-    duration: conn.duration + (access.minutes + egress.minutes) * 60,
+    duration: (Date.parse(endTime) - Date.parse(startTime)) / 1000,
     startTime,
     endTime,
-    transfers,
+    transfers: vias.length,
     walkDistance: Math.round(access.meters + egress.meters),
     legs,
   };
@@ -545,7 +604,7 @@ export async function planConnections(
   toLng: number,
   when: Date,
   arriveBy?: boolean,
-  numItineraries?: number,
+  numItineraries = 3,
 ): Promise<TripPlan | null> {
   // iRail only covers Belgium — at least one endpoint must be within Belgium
   const BE_BBOX = { west: 2.54, south: 49.49, east: 5.92, north: 51.51 };
@@ -589,25 +648,19 @@ export async function planConnections(
             stationWalk(origin, fromStation).minutes * MINUTE_MS,
     ),
   );
-  // Format date: YYYY-MM-DD → DDMMYY
-  const [year = "", month = "", day = ""] = date.split("-");
-  const dateFormatted = `${day}${month}${year.slice(2)}`;
-  // Format time: HH:MM → HHMM
-  const timeFormatted = time.slice(0, 5).replace(":", "");
 
   const params = new URLSearchParams({
     from: fromStation.id,
     to: toStation.id,
-    date: dateFormatted,
-    time: timeFormatted,
+    date: irailDate(date),
+    time: time.slice(0, 5).replace(":", ""),
     timeSel: arriveBy ? "arrival" : "departure",
     format: "json",
     lang: "en",
-    results: String(numItineraries ?? 3),
   });
   let data: unknown;
   try {
-    data = await irailJson(`${BASE_URL}/connections/?${params}`, "connections");
+    data = await irailJson(`${BASE_URL}/connections?${params}`, "connections");
   } catch (error) {
     // iRail answers 404 when it finds no connection between the stations.
     if (isNotFound(error)) return null;
@@ -619,13 +672,20 @@ export async function planConnections(
     "iRail connections",
   );
   const connections = parseProviderRecords(connectionSchema, connection, "iRail connections");
-  if (connections.length === 0) return null;
 
+  const localNames = new Map(stations.map((s) => [s.englishName, s.name]));
+  const all = connections.map((conn) =>
+    connectionToItinerary(conn, fromStation, toStation, origin, destination, localNames),
+  );
+  // Listed by time, so the last ones that arrive in time are the closest to a
+  // deadline. iRail compares the timetable; a delay can miss it.
+  const itineraries = arriveBy
+    ? all.filter(({ endTime }) => Date.parse(endTime) <= when.getTime()).slice(-numItineraries)
+    : all.slice(0, numItineraries);
+  if (itineraries.length === 0) return null;
   return {
     from: { name: fromStation.name, ...origin },
     to: { name: toStation.name, ...destination },
-    itineraries: connections.map((conn) =>
-      connectionToItinerary(conn, fromStation, toStation, origin, destination),
-    ),
+    itineraries,
   };
 }

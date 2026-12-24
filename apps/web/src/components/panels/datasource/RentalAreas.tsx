@@ -33,6 +33,7 @@ import {
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { ResultNotice } from "@/components/ui/ResultNotice";
 import { useMap } from "@/integration-api/map/MapContext";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { SEARCH_BAR_CLEARANCE } from "@/lib/layout";
 import { type RentalArea, useDataSourceAreas } from "@/lib/useDataSourceAreas";
 import { useMobileSheet } from "../sheet/sheetState";
@@ -175,7 +176,7 @@ function AreaRow({
           py: 1,
           textAlign: "left",
           justifyContent: "flex-start",
-          borderRadius: 1,
+          borderRadius: RADIUS.field,
           "&:hover": { bgcolor: "action.hover" },
           "&.Mui-focusVisible": { outline: "2px solid", outlineColor: "primary.main" },
         }}

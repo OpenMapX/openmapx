@@ -33,8 +33,10 @@ import { useLocale } from "next-intl";
 import { createElement } from "react";
 import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
 import Dialog from "@/integration-api/components/Dialog";
+import { FilterChip } from "@/integration-api/components/FilterChip";
 import { LocationMinimap } from "@/integration-api/components/LocationMinimap";
 import { MapControlButton } from "@/integration-api/components/MapControlButton";
+import { PopupCard } from "@/integration-api/components/PopupCard";
 import { createHeatmapPaint } from "@/integration-api/map/heatmapLayer";
 import { retainInteractiveLayers } from "@/integration-api/map/interactiveLayers";
 import {
@@ -54,6 +56,7 @@ import {
   replaceMapOverlayPopup,
 } from "@/integration-api/map/mapInteractionArbiter";
 import { EMPTY_FEATURE_COLLECTION } from "@/integration-api/map/mapLayerGroup";
+import { buildPopup } from "@/integration-api/map/popup";
 import { buildPopupCard } from "@/integration-api/map/popupCard";
 import { renderPopupCredits } from "@/integration-api/map/popupCredits";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
@@ -64,6 +67,15 @@ import {
 } from "@/integration-api/map/useMapOverlayInteraction";
 import { useSlottedLayersCleanup } from "@/integration-api/map/useSlottedLayersCleanup";
 import { useStyleSyncedLayer } from "@/integration-api/map/useStyleSyncedLayer";
+import {
+  LegendChoice,
+  LegendFilters,
+  LegendKey,
+  LegendScale,
+  LegendSection,
+  LegendStatus,
+  LegendSwitch,
+} from "@/integration-api/overlay/legendKit";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
 import { useOverlayMinZoom } from "@/integration-api/overlay/overlayZoomGate";
 import { addAttributedRasterSource } from "@/integration-api/overlay/rasterMapContribution";
@@ -83,6 +95,7 @@ import {
   BRAND_LIGHT,
   PRIMARY_BLUE,
   PRIMARY_BLUE_HEX,
+  RADIUS,
 } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import {
@@ -168,6 +181,7 @@ export const webSdkHost = Object.freeze({
 
   BRAND,
   BRAND_LIGHT,
+  RADIUS,
   PRIMARY_BLUE,
   PRIMARY_BLUE_HEX,
   BRAND_HEX,
@@ -179,6 +193,7 @@ export const webSdkHost = Object.freeze({
     }),
   LocationMinimap,
   MapControlButton,
+  FilterChip,
   useFullScreenOnMobile,
   mobileFullScreenDialogPaperSx,
 
@@ -210,6 +225,8 @@ export const webSdkHost = Object.freeze({
   registerCustomMapHitTester,
   registerInteractiveLayers: retainInteractiveLayers,
   buildPopupCard,
+  buildPopup,
+  PopupCard,
   buildPopupCreditsHtml: (receipts, options) =>
     renderPopupCredits(receipts, options ?? {}, "chips"),
   usePopupCreditOptions,
@@ -231,6 +248,13 @@ export const webSdkHost = Object.freeze({
   useOverlaySetLayerVisible,
   useOverlayMinZoom,
   OverlayLegend,
+  LegendSection,
+  LegendSwitch,
+  LegendChoice,
+  LegendFilters,
+  LegendScale,
+  LegendKey,
+  LegendStatus,
 
   useRenderedMapAttributions,
   useRasterMapAttributions,

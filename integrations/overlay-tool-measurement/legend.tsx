@@ -18,6 +18,7 @@ import { lineString, polygon as turfPolygon } from "@turf/helpers";
 import { length } from "@turf/length";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo } from "react";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { closedRing, type MeasurementMode, useMeasurementStore } from "./store";
 
 function computeTotalDistance(points: LngLat[]): number {
@@ -84,8 +85,11 @@ function MeasurementControls() {
       : t(finePointer ? "clickToStart" : "tapToStart");
 
   return (
-    <Paper elevation={3} sx={{ width: { sm: 400 }, px: 2, pt: 1, pb: 1.5, borderRadius: "16px" }}>
-      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+    <Paper
+      elevation={3}
+      sx={{ width: { sm: 400 }, px: 2, pt: 1, pb: 1.5, borderRadius: RADIUS.surface }}
+    >
+      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexWrap: "wrap" }}>
         <ToggleButtonGroup
           value={mode}
           exclusive
@@ -93,8 +97,7 @@ function MeasurementControls() {
           onChange={(_, v: MeasurementMode | null) => {
             if (v) setMode(v);
           }}
-          // The same joined segments as the directions panel's vehicle switch.
-          sx={{ "& .MuiToggleButton-root": { textTransform: "none", py: 0.3, px: 1.2 } }}
+          sx={{ flexWrap: "wrap", maxWidth: "100%" }}
         >
           <ToggleButton value="line" aria-label={t("lineMode")}>
             {t("distance")}
@@ -106,32 +109,38 @@ function MeasurementControls() {
         <Box sx={{ flex: 1 }} />
         <Tooltip title={t("undo")}>
           <span>
-            <IconButton onClick={undo} disabled={points.length === 0} aria-label={t("undo")}>
-              <UndoIcon sx={{ fontSize: 20 }} />
+            <IconButton
+              size="small"
+              onClick={undo}
+              disabled={points.length === 0}
+              aria-label={t("undo")}
+            >
+              <UndoIcon fontSize="small" />
             </IconButton>
           </span>
         </Tooltip>
         <Tooltip title={t("clearMeasurement")}>
           <span>
             <IconButton
+              size="small"
               onClick={clear}
               disabled={points.length === 0}
               aria-label={t("clearMeasurement")}
             >
-              <DeleteOutlineIcon sx={{ fontSize: 20 }} />
+              <DeleteOutlineIcon fontSize="small" />
             </IconButton>
           </span>
         </Tooltip>
         <Tooltip title={t("closeTool")}>
-          <IconButton onClick={deactivate} aria-label={t("closeTool")}>
-            <CloseIcon sx={{ fontSize: 20 }} />
+          <IconButton size="small" onClick={deactivate} aria-label={t("closeTool")}>
+            <CloseIcon fontSize="small" />
           </IconButton>
         </Tooltip>
       </Box>
       <Box aria-live="polite" sx={{ mt: 0.5, minHeight: 36 }}>
         {result ? (
           <>
-            <Typography sx={{ fontSize: 24, fontWeight: 600, lineHeight: 1.3 }}>
+            <Typography component="p" variant="h5">
               {result.value}
             </Typography>
             {result.detail && (

@@ -1,26 +1,24 @@
 "use client";
 
-import CloseIcon from "@mui/icons-material/Close";
 import KeyIcon from "@mui/icons-material/Key";
-import Visibility from "@mui/icons-material/Visibility";
-import VisibilityOff from "@mui/icons-material/VisibilityOff";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
 import CircularProgress from "@mui/material/CircularProgress";
 import DialogContent from "@mui/material/DialogContent";
+import DialogTitle from "@mui/material/DialogTitle";
 import Divider from "@mui/material/Divider";
 import FormControlLabel from "@mui/material/FormControlLabel";
-import IconButton from "@mui/material/IconButton";
-import InputAdornment from "@mui/material/InputAdornment";
 import Link from "@mui/material/Link";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { authClient, oauthProviders, useCapabilities } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { useId, useState } from "react";
+import { useState } from "react";
+import { PasswordField } from "@/components/auth/PasswordField";
 import Dialog from "@/components/ui/Dialog";
+import { DialogHeader } from "@/components/ui/DialogHeader";
 import { useManagedTimeout } from "@/hooks/useTimers";
 import {
   mobileFullScreenDialogPaperSx,
@@ -52,7 +50,6 @@ export function AuthDialog({
   notice,
 }: AuthDialogProps) {
   const t = useTranslations("auth");
-  const titleId = useId();
   const tMobile = useTranslations("mobileAuth");
   const systemAuth = useSystemAuth();
   const { signInProviders } = useCapabilities();
@@ -67,7 +64,6 @@ export function AuthDialog({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Set once the shell reports that this device cannot complete a system-browser
@@ -97,7 +93,6 @@ export function AuthDialog({
     setName("");
     setError(null);
     setSuccessMessage(null);
-    setShowPassword(false);
     setTotpCode("");
     setUseBackupCode(false);
     setResetOtp("");
@@ -336,43 +331,32 @@ export function AuthDialog({
     }
   };
 
+  const title =
+    mode === "2fa"
+      ? t("twoStepVerification")
+      : mode === "forgot-password"
+        ? t("accountRecovery")
+        : mode === "reset-password"
+          ? t("resetPassword")
+          : mode === "sign-in"
+            ? t("signIn")
+            : t("createAccount");
   return (
     <Dialog
       open={open}
-      aria-labelledby={titleId}
       onClose={handleDialogClose}
       maxWidth="xs"
       fullWidth
       fullScreen={fullScreen}
-      slotProps={{ paper: { sx: [mobileFullScreenDialogPaperSx, { p: 0 }] } }}
+      slotProps={{ paper: { sx: mobileFullScreenDialogPaperSx } }}
     >
-      {fullScreen && dismissible && (
-        <IconButton
-          onClick={handleClose}
-          aria-label={tc("close")}
-          sx={{ position: "absolute", top: "calc(8px + var(--omx-safe-top))", right: 8, zIndex: 1 }}
-        >
-          <CloseIcon />
-        </IconButton>
+      {dismissible ? (
+        <DialogHeader title={title} onClose={handleClose} />
+      ) : (
+        <DialogTitle>{title}</DialogTitle>
       )}
-      <DialogContent sx={{ px: 5, py: 4 }}>
-        {/* Logo / Title */}
-        <Box sx={{ textAlign: "center", mb: 3 }}>
-          <Typography
-            id={titleId}
-            variant="h5"
-            sx={{ fontWeight: 600, color: "text.primary", mb: 0.5 }}
-          >
-            {mode === "2fa"
-              ? t("twoStepVerification")
-              : mode === "forgot-password"
-                ? t("accountRecovery")
-                : mode === "reset-password"
-                  ? t("resetPassword")
-                  : mode === "sign-in"
-                    ? t("signIn")
-                    : t("createAccount")}
-          </Typography>
+      <DialogContent>
+        <Box sx={{ mb: 3 }}>
           <Typography
             variant="body2"
             sx={{
@@ -429,7 +413,7 @@ export function AuthDialog({
               variant="contained"
               fullWidth
               disabled={loading || !email}
-              sx={{ mb: 2, py: 1.2, fontWeight: 600 }}
+              sx={{ mb: 2 }}
             >
               {loading ? <CircularProgress size={22} color="inherit" /> : t("sendResetCode")}
             </Button>
@@ -461,39 +445,21 @@ export function AuthDialog({
               autoComplete="one-time-code"
               autoFocus
             />
-            <TextField
-              fullWidth
-              label={t("newPassword")}
-              type={showPassword ? "text" : "password"}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
+            <PasswordField
               required
-              size="small"
-              sx={{ mb: 2 }}
+              toggleLabel={t("togglePasswordVisibility")}
+              label={t("newPassword")}
+              value={newPassword}
+              onChange={setNewPassword}
+              mb={2}
               autoComplete="new-password"
-              slotProps={{
-                input: {
-                  endAdornment: (
-                    <InputAdornment position="end">
-                      <IconButton
-                        aria-label={t("togglePasswordVisibility")}
-                        onClick={() => setShowPassword(!showPassword)}
-                        edge="end"
-                        size="small"
-                      >
-                        {showPassword ? <VisibilityOff /> : <Visibility />}
-                      </IconButton>
-                    </InputAdornment>
-                  ),
-                },
-              }}
             />
             <Button
               type="submit"
               variant="contained"
               fullWidth
               disabled={loading || !resetOtp || !newPassword}
-              sx={{ mb: 2, py: 1.2, fontWeight: 600 }}
+              sx={{ mb: 2 }}
             >
               {loading ? <CircularProgress size={22} color="inherit" /> : t("resetPassword")}
             </Button>
@@ -534,7 +500,7 @@ export function AuthDialog({
               variant="contained"
               fullWidth
               disabled={loading || !totpCode}
-              sx={{ mb: 2, py: 1.2, fontWeight: 600 }}
+              sx={{ mb: 2 }}
             >
               {loading ? <CircularProgress size={22} color="inherit" /> : t("verify")}
             </Button>
@@ -581,32 +547,15 @@ export function AuthDialog({
                 sx={{ mb: 2 }}
                 autoComplete="email webauthn"
               />
-              <TextField
-                fullWidth
-                label={t("password")}
-                type={showPassword ? "text" : "password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
+              <PasswordField
                 required
-                size="small"
-                sx={{ mb: 1 }}
+                toggleLabel={t("togglePasswordVisibility")}
+                key={mode}
+                label={t("password")}
+                value={password}
+                onChange={setPassword}
+                mb={1}
                 autoComplete={mode === "sign-in" ? "current-password webauthn" : "new-password"}
-                slotProps={{
-                  input: {
-                    endAdornment: (
-                      <InputAdornment position="end">
-                        <IconButton
-                          aria-label={t("togglePasswordVisibility")}
-                          onClick={() => setShowPassword(!showPassword)}
-                          edge="end"
-                          size="small"
-                        >
-                          {showPassword ? <VisibilityOff /> : <Visibility />}
-                        </IconButton>
-                      </InputAdornment>
-                    ),
-                  },
-                }}
               />
 
               {mode === "sign-in" && (
@@ -661,7 +610,7 @@ export function AuthDialog({
                 variant="contained"
                 fullWidth
                 disabled={loading || signupBlocked}
-                sx={{ mt: 1, mb: 2, py: 1.2, fontWeight: 600 }}
+                sx={{ mt: 1, mb: 2 }}
               >
                 {loading ? (
                   <CircularProgress size={22} color="inherit" />
@@ -694,7 +643,7 @@ export function AuthDialog({
                 onClick={handlePasskeySignIn}
                 disabled={loading || systemAuthUnsupported}
                 startIcon={<KeyIcon />}
-                sx={{ mb: 1.5, py: 1, fontWeight: 500 }}
+                sx={{ mb: 1.5 }}
               >
                 {t("signInWithPasskey")}
               </Button>
@@ -712,14 +661,6 @@ export function AuthDialog({
                 disabled={loading || signupBlocked || systemAuthUnsupported}
                 sx={{
                   mb: 1.5,
-                  py: 1,
-                  fontWeight: 500,
-                  borderColor: "var(--omx-border)",
-                  color: "text.primary",
-                  "&:hover": {
-                    borderColor: "text.primary",
-                    bgcolor: "var(--omx-hover-bg)",
-                  },
                 }}
                 startIcon={
                   <Box component="img" src={provider.icon} alt="" sx={{ width: 20, height: 20 }} />

@@ -35,8 +35,6 @@ interface Props {
 const ROUND_BUTTON_SX = {
   width: 48,
   height: 48,
-  // Over the app-wide rounded-square IconButton radius.
-  borderRadius: "50%",
   bgcolor: "action.hover",
   color: "text.primary",
   "&:hover": { bgcolor: "action.selected" },
@@ -76,7 +74,7 @@ export function NavBottomBar({
         role="status"
         aria-live="polite"
       >
-        <Typography sx={{ fontSize: 24, fontWeight: 600, lineHeight: 1.2 }}>
+        <Typography component="p" variant="h5">
           {formatDuration(durationRemaining, locale)}
         </Typography>
         <Typography variant="body2" sx={{ color: "text.secondary" }} noWrap>

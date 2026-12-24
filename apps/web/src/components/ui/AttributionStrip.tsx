@@ -18,6 +18,7 @@ import { contributorKey } from "@openmapx/mobility-core/contributors";
 import type { AttributionSurface } from "@openmapx/mobility-core/licensing";
 import { useTranslations } from "next-intl";
 import { type JSX, useState } from "react";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import {
   creditHref,
   creditLabel,
@@ -166,7 +167,7 @@ export function AttributionStrip({
     alignItems: "center",
     gap: isPlain ? 0.5 : 0.75,
     minWidth: 0,
-    fontSize: isPanelHeader ? "0.75rem" : "0.6875rem",
+    typography: isPanelHeader ? "caption" : "overline",
     color: color ?? "text.secondary",
     ...(isPanelHeader
       ? {
@@ -178,7 +179,7 @@ export function AttributionStrip({
       : {}),
   };
 
-  const fontSize = isPanelHeader ? "0.75rem" : "0.6875rem";
+  const typography = isPanelHeader ? "caption" : "overline";
 
   return (
     <Box
@@ -191,7 +192,7 @@ export function AttributionStrip({
           variant="caption"
           sx={{
             color: color ?? "text.secondary",
-            fontSize,
+            typography,
             fontWeight: 500,
             mr: 0.5,
           }}
@@ -219,14 +220,14 @@ export function AttributionStrip({
         const fitSx = isPlain ? {} : { display: "flex", minWidth: 0, maxWidth: "100%" };
         const chipSx = {
           display: isPlain ? "inline" : "block",
-          fontSize,
+          typography,
           lineHeight: 1.4,
           color: color ?? "text.secondary",
           ...(!isPlain && {
             backgroundColor: "action.hover",
             px: 0.75,
             py: 0.25,
-            borderRadius: 0.75,
+            borderRadius: RADIUS.field,
           }),
           maxWidth: "100%",
           whiteSpace: isPlain || mandatory ? ("normal" as const) : ("nowrap" as const),
@@ -298,7 +299,7 @@ export function AttributionStrip({
             cursor: "pointer",
             p: 0,
             fontFamily: "inherit",
-            fontSize,
+            typography,
             lineHeight: 1.4,
             fontWeight: 500,
             color: color ?? "text.secondary",

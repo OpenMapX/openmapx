@@ -6,6 +6,7 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
 import { useEffect } from "react";
+import { PageFrame } from "@/components/ui/PageFrame";
 import { clientLog } from "@/lib/clientLog";
 
 /**
@@ -20,19 +21,9 @@ export default function AppError({ error, retry }: { error: unknown; retry: () =
   }, [error]);
 
   return (
-    <Box
-      component="main"
-      sx={{
-        display: "flex",
-        minHeight: "100dvh",
-        alignItems: "center",
-        justifyContent: "center",
-        px: 3,
-        py: 5,
-      }}
-    >
+    <PageFrame centered>
       <Box sx={{ width: "100%", maxWidth: 448, textAlign: "center" }}>
-        <Typography component="h1" variant="h5" sx={{ fontWeight: 700, mb: 1 }}>
+        <Typography component="h1" variant="h5" sx={{ mb: 1 }}>
           {t("title")}
         </Typography>
         <Typography variant="body1" sx={{ color: "text.secondary", mb: 3 }}>
@@ -51,6 +42,6 @@ export default function AppError({ error, retry }: { error: unknown; retry: () =
           </Button>
         </Stack>
       </Box>
-    </Box>
+    </PageFrame>
   );
 }

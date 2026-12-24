@@ -328,8 +328,8 @@ describe("TimelineConnectionSection", () => {
 
     await user.click(screen.getByRole("button", { name: "account.timeline.disconnect" }));
     const confirm = screen.getByRole("button", { name: "account.timeline.confirmDisconnect" });
-    expect(confirm).toHaveFocus();
-    expect(screen.getByText("account.timeline.disconnectKeepsHistory")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "common.cancel" })).toHaveFocus();
+    expect(screen.getByText(/account\.timeline\.disconnectKeepsHistory/)).toBeInTheDocument();
 
     await user.click(confirm);
     await waitFor(() => expect(disconnect).toHaveBeenCalledTimes(1));

@@ -349,9 +349,9 @@ describe("RouteCard keyboard actions", () => {
     expect(screen.queryByText(/20\.1 kg CO₂/)).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     await user.click(badge);
-    expect(screen.getByRole("dialog", { name: /^Route Impact/ })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: /^Route impact/ })).toBeInTheDocument();
     expect(screen.getByTestId("dialog-vehicle-name")).toHaveTextContent("VW Golf 2.0 TDI");
-    await user.click(screen.getByTestId("dialog-close-button"));
+    await user.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(onSelect).not.toHaveBeenCalled();
     expect(view.container.querySelector("button button, button input, label button")).toBeNull();

@@ -1,5 +1,6 @@
 "use client";
 
+import Box from "@mui/material/Box";
 import { useMapStore, useNavigationStore } from "@openmapx/core";
 import type * as maplibregl from "maplibre-gl";
 import { useTranslations } from "next-intl";
@@ -55,12 +56,13 @@ export function UserLocationMarker() {
 
         // Outer pulsing ring
         const pulse = document.createElement("div");
+        pulse.className = "omx-location-halo";
         pulse.style.cssText = `
         position:absolute;
         inset:-4px;
         border-radius:50%;
         background:rgba(66,133,244,0.2);
-        animation:loc-pulse 2s ease-out infinite;
+
       `;
 
         // Inner blue dot with white border
@@ -82,6 +84,7 @@ export function UserLocationMarker() {
           const style = document.createElement("style");
           style.id = "loc-pulse-style";
           style.textContent = `
+          @media (prefers-reduced-motion: no-preference) { .omx-location-halo { animation:loc-pulse 2s ease-out infinite; } }
           @keyframes loc-pulse {
             0%   { transform:scale(0.5); opacity:1; }
             100% { transform:scale(2);   opacity:0; }
@@ -102,6 +105,10 @@ export function UserLocationMarker() {
   }, [userLocation, mapReady, mapRef, locationLabel]);
 
   return userLocation && cardOpen ? (
-    <MyLocationCard coords={userLocation} onClose={() => setCardOpen(false)} />
+    // The card and the legend use the same corner of the map, so the legend waits
+    // until the card is closed.
+    <Box sx={{ display: "contents", "& ~ [data-legend-anchor]": { visibility: "hidden" } }}>
+      <MyLocationCard coords={userLocation} onClose={() => setCardOpen(false)} />
+    </Box>
   ) : null;
 }

@@ -5,6 +5,7 @@ import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
 import { useTranslations } from "next-intl";
+import { transitionFor } from "@/integration-api/runtime/theme";
 import { PANEL_WIDTH } from "@/lib/layout";
 
 interface Props {
@@ -29,10 +30,9 @@ export function SidebarCollapseToggle({ collapsed, onToggle, zIndex = 9 }: Props
           top: "50%",
           left: collapsed ? 0 : PANEL_WIDTH,
           transform: "translateY(-50%)",
-          transition: "left 0.25s ease",
+          transition: transitionFor("left", "panel"),
           zIndex,
           bgcolor: "background.paper",
-          borderRadius: "0 6px 6px 0",
           boxShadow: "2px 2px 8px var(--omx-shadow-soft)",
           width: 20,
           height: 48,
@@ -43,11 +43,7 @@ export function SidebarCollapseToggle({ collapsed, onToggle, zIndex = 9 }: Props
         }}
         aria-label={collapsed ? t("showSidebar") : t("hideSidebar")}
       >
-        {collapsed ? (
-          <ChevronRightIcon sx={{ fontSize: 16 }} />
-        ) : (
-          <ChevronLeftIcon sx={{ fontSize: 16 }} />
-        )}
+        {collapsed ? <ChevronRightIcon fontSize="inline" /> : <ChevronLeftIcon fontSize="inline" />}
       </IconButton>
     </Tooltip>
   );

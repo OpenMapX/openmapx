@@ -30,6 +30,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { ACTIVITY_READ_TIMEOUT_MS, useActivityClient } from "@/lib/admin/activityQueries";
 import { parseAdminJobSelection } from "@/lib/admin/adminJobNavigation";
@@ -266,7 +267,7 @@ export function JobList() {
             p: 2,
             border: 1,
             borderColor: "divider",
-            borderRadius: 2,
+            borderRadius: RADIUS.card,
             bgcolor: "background.paper",
           }}
         >

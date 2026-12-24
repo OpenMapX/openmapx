@@ -11,15 +11,7 @@ import type {
 import { formatDuration, viewerTimeZone } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { Fragment } from "react";
-
-/**
- * The clock part of an ISO string that already carries its stop's own offset.
- * Parsing it into a `Date` would re-render it in the viewer's zone, which is
- * exactly what the schedule is designed to avoid.
- */
-function clockOf(iso: string): string {
-  return iso.slice(11, 16);
-}
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 
 function dateOf(iso: string): string {
   return iso.slice(0, 10);
@@ -50,6 +42,9 @@ export function TripScheduleCard({
 }: TripScheduleCardProps) {
   const t = useTranslations("directions");
   const locale = useLocale();
+  const { time } = useDateTimeFormat();
+  // Format the stop's clock without shifting it into the viewer's time zone.
+  const clockOf = (iso: string) => time(iso.slice(0, 16) + ":00Z", { timeZone: "UTC" });
   const localZone = viewerTimeZone();
   const labelFor = (index: number) => waypointLabels[index] ?? String(index + 1);
 

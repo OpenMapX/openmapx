@@ -27,8 +27,9 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { useInView } from "@/lib/useInView";
+import { PanelSectionTitle } from "../shared/PanelSectionTitle";
 import { PhotoAttribution } from "./PhotoAttribution";
 import { CityCard, CityCardRow } from "./PlaceCityCards";
 
@@ -90,9 +91,7 @@ function QuickFacts({ place, onNavigateToInfo }: Props) {
 
   return (
     <Box sx={{ mt: 2 }}>
-      <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>
-        {t("quickFacts")}
-      </Typography>
+      <PanelSectionTitle>{t("quickFacts")}</PanelSectionTitle>
       <Typography
         variant="body2"
         sx={{
@@ -107,7 +106,13 @@ function QuickFacts({ place, onNavigateToInfo }: Props) {
       </Typography>
       <ButtonBase
         onClick={onNavigateToInfo}
-        sx={{ color: BRAND, fontWeight: 500, fontSize: 14, mt: 0.5, borderRadius: 1 }}
+        sx={{
+          color: BRAND,
+          typography: "body2",
+          fontWeight: 500,
+          mt: 0.5,
+          borderRadius: RADIUS.field,
+        }}
       >
         {t("more")}
       </ButtonBase>

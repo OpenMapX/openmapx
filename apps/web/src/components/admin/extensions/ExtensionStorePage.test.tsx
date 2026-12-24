@@ -779,9 +779,19 @@ describe("catalogue sources", () => {
           name: "Remove source",
         });
       await screen.findByText("First catalog");
+      const browse = screen.getByRole("tab", { name: "Browse" });
+      const confirm = async (url: string) => {
+        const dialog = await screen.findByRole("dialog");
+        expect(dialog).toHaveTextContent(url);
+        expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
+        fireEvent.click(within(dialog).getByRole("button", { name: "Remove source" }));
+      };
       fireEvent.click(button("First catalog"));
+      expect(deletes).toEqual([]);
+      await confirm(first);
       await waitFor(() => expect(deletes).toEqual([first]));
-      fireEvent.click(screen.getByRole("tab", { name: "Browse" }));
+      // Simulate a route change while the modal blocks pointer interaction.
+      fireEvent.click(browse);
       fireEvent.click(screen.getByRole("tab", { name: "Sources" }));
       await screen.findByText("First catalog");
       fireEvent.click(button("First catalog"));
@@ -790,9 +800,10 @@ describe("catalogue sources", () => {
       expect(button("First catalog")).toBeDisabled();
       expect(button("Second catalog")).not.toBeDisabled();
       fireEvent.click(button("Second catalog"));
+      await confirm(second);
       await waitFor(() => expect(deletes).toEqual([first, second]));
       await screen.findByText("Source removed");
-      expect(button("First catalog")).toBeDisabled();
+      await waitFor(() => expect(button("First catalog")).toBeDisabled());
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
       await waitFor(() => expect(screen.queryByText("Source removed")).toBeNull());
       await act(async () =>

@@ -20,6 +20,7 @@ import { LocationMinimap } from "@/integration-api/components/LocationMinimap";
 import { useStreetLevelProviders } from "@/integration-api/components/useStreetLevelProviders";
 import { useMap } from "@/integration-api/map/MapContext";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { OVER_PHOTO, RADIUS } from "@/integration-api/runtime/theme";
 import { SEARCH_BAR_CLEARANCE, topInset } from "@/lib/layout";
 import { StreetLevelFlatImage } from "./StreetLevelFlatImage";
 import { StreetLevelInfoCard } from "./StreetLevelInfoCard";
@@ -262,7 +263,14 @@ export default function StreetLevelViewerInner() {
   }, [currentLngLat, flyTo, closeViewer]);
 
   return (
-    <div style={{ position: "absolute", inset: 0, zIndex: 30, background: "#000" }}>
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        zIndex: 30,
+        background: OVER_PHOTO.scrimStrong,
+      }}
+    >
       {node && !node.image.isPano ? (
         <StreetLevelFlatImage
           image={node.image}
@@ -279,14 +287,14 @@ export default function StreetLevelViewerInner() {
 
       {failed && (
         <Typography
+          variant="body2"
           sx={{
             position: "absolute",
             top: "50%",
             left: 0,
             right: 0,
             textAlign: "center",
-            color: "rgba(255,255,255,0.8)",
-            fontSize: 14,
+            color: OVER_PHOTO.textSecondary,
           }}
         >
           {t("imageUnavailable")}
@@ -317,17 +325,23 @@ export default function StreetLevelViewerInner() {
             sx={{
               width: "100%",
               height: { xs: 96, sm: 132 },
-              borderRadius: "10px",
+              borderRadius: RADIUS.card,
               overflow: "hidden",
-              border: "2px solid rgba(255,255,255,0.85)",
-              boxShadow: "0 4px 14px rgba(0,0,0,0.45)",
+              border: `2px solid ${OVER_PHOTO.textSecondary}`,
+              boxShadow: 4,
               cursor: "pointer",
               zIndex: 10,
             }}
           />
           {minimapCredits.length > 0 && (
             <Box
-              sx={{ mt: 0.5, p: 0.5, borderRadius: 1, bgcolor: "rgba(0,0,0,0.75)", color: "#fff" }}
+              sx={{
+                mt: 0.5,
+                p: 0.5,
+                borderRadius: RADIUS.field,
+                bgcolor: OVER_PHOTO.scrim,
+                color: OVER_PHOTO.text,
+              }}
             >
               <MapCredits
                 attributions={minimapCredits}
@@ -335,7 +349,7 @@ export default function StreetLevelViewerInner() {
                   position: "static",
                   '[data-testid="map-credits"]': {
                     bgcolor: "transparent",
-                    color: "#fff",
+                    color: OVER_PHOTO.text,
                     px: 0,
                     py: 0,
                   },
@@ -355,11 +369,12 @@ export default function StreetLevelViewerInner() {
           // it; beside it on wider screens. Both clear the status bar.
           top: { xs: SEARCH_BAR_CLEARANCE, sm: topInset(8) },
           right: "calc(8px + var(--omx-safe-right))",
-          bgcolor: "rgba(0,0,0,0.5)",
-          color: "#fff",
-          borderRadius: "50%",
+          bgcolor: OVER_PHOTO.scrim,
+          color: OVER_PHOTO.text,
           p: 1.2,
-          "&:hover": { bgcolor: "rgba(0,0,0,0.7)" },
+          "&:hover": {
+            bgcolor: OVER_PHOTO.scrim,
+          },
         }}
       >
         <CloseIcon />

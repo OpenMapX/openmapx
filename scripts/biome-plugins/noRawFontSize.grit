@@ -1,0 +1,16 @@
+language js
+
+// Text sizes come from the theme's six steps (THEME_TEXT_SIZES in
+// packages/core/src/theme.ts), so screens built apart still match. On
+// `Typography` use `variant`, elsewhere `typography: "caption"` in `sx`; a
+// button, chip or tab takes its size from the theme and needs neither. An icon
+// takes `fontSize="inline"` (16 px), `"small"` (20 px) or nothing (24 px), and
+// `ICON_SIZE` covers a rule that reaches icons from outside.
+//
+// The rule reads literal values of an object's `fontSize` below 28 px. Larger
+// ones are figures and pictures. `inherit` and `em` sizes follow their parent.
+JsPropertyObjectMember(name=$name, value=$value) as $member where {
+  $name <: r"[\"']?fontSize[\"']?",
+  $value <: r"(?:(?:[0-9]|1[0-9]|2[0-7])(?:\.[0-9]+)?|[\"'](?:[0-9]|1[0-9]|2[0-7])?(?:\.[0-9]+)?px(?: !important)?[\"']|[\"'][01]?(?:\.[0-9]+)?rem(?: !important)?[\"'])",
+  register_diagnostic(span=$member, message="Use one of the theme's text sizes: `variant` on Typography or `typography: \"caption\"` in sx. An icon takes fontSize=\"inline\", \"small\" or none. See docs/docs/developer/ui-guide.md.")
+}

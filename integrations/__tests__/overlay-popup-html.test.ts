@@ -2,12 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assert, describe, expect, it } from "vitest";
-import {
-  findUnsafeInterpolations,
-  type GuardOptions,
-  hasHtmlSink,
-  type ModuleHost,
-} from "./popup-html-guard";
+import { findUnsafeInterpolations, hasHtmlSink, type ModuleHost } from "./popup-html-guard";
 
 const INTEGRATIONS_DIR = fileURLToPath(new URL("..", import.meta.url));
 
@@ -21,17 +16,6 @@ const INTEGRATIONS_DIR = fileURLToPath(new URL("..", import.meta.url));
  */
 
 const EXEMPT = new Set<string>();
-
-/**
- * The wildfire popup model carries strings that were escaped when the model was
- * built, so its renderer emits them as they are. Its tests cover the escaping.
- */
-const PRE_ESCAPED_MODEL: Record<string, GuardOptions> = {
-  "overlay-wildfires/presentation.ts": {
-    trustedFunctions: ["renderPopupValue"],
-    trustedExpressions: ["model.title.value"],
-  },
-};
 
 const RESOLVABLE_EXTENSIONS = ["", ".ts", ".tsx", "/index.ts", "/index.tsx"];
 
@@ -105,7 +89,6 @@ function findUnsafeInterpolationOffenders(files: string[]): string[] {
     if (EXEMPT.has(relative)) return [];
     const offenders = findUnsafeInterpolations(fs.readFileSync(file, "utf8"), file, {
       host: moduleHost,
-      ...PRE_ESCAPED_MODEL[relative],
     });
     return offenders.map(
       (offender) => `${relative}:${offender.line} ${offender.text.slice(0, 80)}`,

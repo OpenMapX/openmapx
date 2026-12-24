@@ -5,7 +5,7 @@ import Typography from "@mui/material/Typography";
 import { useHotelSearchStore } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { type ChangeEvent, useMemo } from "react";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 
 /** Curated currency choices (extensible; the effective currency is prepended if missing). */
 const CURRENCIES = [
@@ -53,10 +53,10 @@ const NATIONALITIES = [
 const selectSx = {
   border: "1px solid",
   borderColor: "divider",
-  borderRadius: 1.5,
+  borderRadius: RADIUS.card,
   bgcolor: "background.paper",
   color: "text.primary",
-  fontSize: 14,
+  typography: "body2",
   px: 1,
   py: 0.75,
   width: "100%",

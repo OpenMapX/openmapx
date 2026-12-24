@@ -8,12 +8,12 @@ import Link from "@mui/material/Link";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
 import ListItemText from "@mui/material/ListItemText";
-import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
 import { authClient } from "@openmapx/core";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Suspense, useEffect, useRef, useState } from "react";
+import { PageFrame } from "@/components/ui/PageFrame";
 
 const STANDARD_SCOPES = ["openid", "profile", "email"] as const;
 type StandardScope = (typeof STANDARD_SCOPES)[number];
@@ -92,63 +92,52 @@ function OidcConsentContent() {
   const origin = safeClientOrigin(client?.client_uri);
 
   return (
-    <Box
-      component="main"
-      sx={{
-        minHeight: "100dvh",
-        display: "grid",
-        placeItems: "center",
-        p: 3,
-        bgcolor: "background.default",
-      }}
-    >
-      <Paper sx={{ width: "min(100%, 32rem)", p: 4, borderRadius: 3 }} elevation={2}>
-        <Typography component="h1" variant="h5" sx={{ fontWeight: 650 }}>
-          {t("consentTitle")}
-        </Typography>
+    <PageFrame card>
+      <Typography component="h1" variant="h5">
+        {t("consentTitle")}
+      </Typography>
 
-        {loading ? (
-          <Box sx={{ display: "grid", placeItems: "center", py: 6 }}>
-            <CircularProgress aria-label={t("loadingClient")} />
+      {loading ? (
+        <Box sx={{ display: "grid", placeItems: "center", py: 6 }}>
+          <CircularProgress aria-label={t("loadingClient")} />
+        </Box>
+      ) : error || !client ? (
+        <>
+          <Alert severity="error" sx={{ my: 2 }}>
+            {t("invalidClient")}
+          </Alert>
+          <Link href="/" sx={{ fontWeight: 600 }}>
+            {t("backToOpenMapX")}
+          </Link>
+        </>
+      ) : (
+        <>
+          <Typography variant="h6" sx={{ mt: 2 }}>
+            {client.client_name || t("unknownClient")}
+          </Typography>
+          {origin && <Typography sx={{ color: "text.secondary" }}>{origin}</Typography>}
+          <Typography sx={{ mt: 2 }}>{t("consentBody")}</Typography>
+          <List disablePadding sx={{ my: 1.5 }}>
+            {requestedScopes.map((scope) => (
+              <ListItem key={scope} disableGutters>
+                <ListItemText
+                  primary={t(`scopes.${scope}`)}
+                  secondary={t(`scopeDetails.${scope}`)}
+                />
+              </ListItem>
+            ))}
+          </List>
+          <Box sx={{ display: "flex", gap: 1.5, justifyContent: "flex-end", flexWrap: "wrap" }}>
+            <Button variant="outlined" disabled={submitting} onClick={() => submitConsent(false)}>
+              {t("deny")}
+            </Button>
+            <Button variant="contained" disabled={submitting} onClick={() => submitConsent(true)}>
+              {t("accept")}
+            </Button>
           </Box>
-        ) : error || !client ? (
-          <>
-            <Alert severity="error" sx={{ my: 2 }}>
-              {t("invalidClient")}
-            </Alert>
-            <Link href="/" sx={{ fontWeight: 600 }}>
-              {t("backToOpenMapX")}
-            </Link>
-          </>
-        ) : (
-          <>
-            <Typography variant="h6" sx={{ mt: 2 }}>
-              {client.client_name || t("unknownClient")}
-            </Typography>
-            {origin && <Typography sx={{ color: "text.secondary" }}>{origin}</Typography>}
-            <Typography sx={{ mt: 2 }}>{t("consentBody")}</Typography>
-            <List disablePadding sx={{ my: 1.5 }}>
-              {requestedScopes.map((scope) => (
-                <ListItem key={scope} disableGutters>
-                  <ListItemText
-                    primary={t(`scopes.${scope}`)}
-                    secondary={t(`scopeDetails.${scope}`)}
-                  />
-                </ListItem>
-              ))}
-            </List>
-            <Box sx={{ display: "flex", gap: 1.5, justifyContent: "flex-end", flexWrap: "wrap" }}>
-              <Button variant="outlined" disabled={submitting} onClick={() => submitConsent(false)}>
-                {t("deny")}
-              </Button>
-              <Button variant="contained" disabled={submitting} onClick={() => submitConsent(true)}>
-                {t("accept")}
-              </Button>
-            </Box>
-          </>
-        )}
-      </Paper>
-    </Box>
+        </>
+      )}
+    </PageFrame>
   );
 }
 
@@ -156,17 +145,9 @@ function ConsentPageFallback() {
   const t = useTranslations("auth.oidcProvider");
 
   return (
-    <Box
-      component="main"
-      sx={{
-        minHeight: "100dvh",
-        display: "grid",
-        placeItems: "center",
-        bgcolor: "background.default",
-      }}
-    >
+    <PageFrame centered>
       <CircularProgress aria-label={t("loadingClient")} />
-    </Box>
+    </PageFrame>
   );
 }
 

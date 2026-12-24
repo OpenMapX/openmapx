@@ -113,6 +113,7 @@ export function IntegrationList() {
   const { filters, updateFilters, resetFilters } = useCatalogFilters();
   const { search, domain: domainFilter, status: statusFilter, origin: originFilter } = filters;
   const showToast = useAdminToast();
+  const [failure, setFailure] = useState<{ owner: typeof owner; message: string } | null>(null);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [togglingState, setTogglingState] = useState<{
     owner: typeof owner;
@@ -123,6 +124,7 @@ export function IntegrationList() {
   const { data: integrations = [], isLoading, isError, refetch } = useQuery(admin.queries.list());
 
   async function toggleIntegration(integrationId: string, enable: boolean) {
+    setFailure(null);
     setTogglingState((prev) => {
       const next = new Set(prev.owner === owner ? prev.ids : undefined);
       next.add(integrationId);
@@ -133,7 +135,8 @@ export function IntegrationList() {
       void admin.refresh();
       if (owner.active) showToast(enable ? t("integrationEnabled") : t("integrationDisabled"));
     } catch {
-      if (owner.active) showToast(t("operationFailed"), "error");
+      if (owner.active)
+        setFailure({ owner, message: integrationId + " — " + t("operationFailed") });
     } finally {
       if (owner.active)
         setTogglingState((prev) => {
@@ -156,7 +159,7 @@ export function IntegrationList() {
         void admin.refresh();
         if (owner.active) showToast(t("healthChecksCompleted", { count: data.count }));
       } catch (err) {
-        if (owner.active) showToast(t("healthChecksFailed"), "error");
+        if (owner.active) setFailure({ owner, message: t("healthChecksFailed") });
         throw err;
       }
     },
@@ -324,7 +327,10 @@ export function IntegrationList() {
               startIcon={
                 healthMutation.isPending ? <CircularProgress size={14} /> : <HealthAndSafetyIcon />
               }
-              onClick={() => healthMutation.mutate()}
+              onClick={() => {
+                setFailure(null);
+                healthMutation.mutate();
+              }}
               disabled={healthMutation.isPending || reloadMutation.isPending}
             >
               {t("runHealthChecks")}
@@ -354,11 +360,12 @@ export function IntegrationList() {
                 disabled={reloadMutation.isPending || healthMutation.isPending}
                 onClick={() => {
                   setMenu(null);
+                  setFailure(null);
                   reloadMutation.mutate(undefined, {
                     onSuccess: () =>
                       owner.active && showToast(t("reloadJobQueuedCheckActivity"), "info"),
                     onError: () => {
-                      if (owner.active) showToast(t("reloadFailed"), "error");
+                      if (owner.active) setFailure({ owner, message: t("reloadFailed") });
                     },
                   });
                 }}
@@ -370,6 +377,7 @@ export function IntegrationList() {
           </>
         }
       />
+      {failure?.owner === owner && <CompactAlert severity="error">{failure.message}</CompactAlert>}
       <SafeModeNotice />
       <AdminTableSurface
         toolbar={

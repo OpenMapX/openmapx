@@ -22,6 +22,7 @@ import { type AccountRole, changeAccountRole, withAccountMutation } from "./acco
 import { withAccountRecoveryProof } from "./account-recovery-context";
 import { endAccountSessions } from "./account-sessions";
 import { type AuthDatabase, currentAuthDatabase } from "./auth-database";
+import { mailLocale } from "./credential-change-policy";
 import { passwordLinksOf } from "./verification-secrets";
 export interface AccountActor {
   id: string;
@@ -247,6 +248,7 @@ async function issueAccountMail(
   key: string,
   subject: { id: string; email: string; emailVerified: boolean },
   kind: "email_verification" | "password_setup",
+  headers: Headers,
   invitation = false,
 ) {
   const origin = configuredTrustedWebOrigins()[0];
@@ -260,6 +262,7 @@ async function issueAccountMail(
       userId: subject.id,
       kind,
       database: tx,
+      locale: mailLocale(headers),
       delivery: invitation ? "invitation" : "reset",
     },
     () =>
@@ -313,8 +316,8 @@ export async function provisionAccount(
       const [subject] = await tx.select().from(user).where(eq(user.id, created.user.id));
       if (!subject || subject.emailVerified) fail("ACCOUNT_CREATION_FAILED", 503);
       if (invite) {
-        await issueAccountMail(tx, key, subject, "email_verification");
-        await issueAccountMail(tx, key, subject, "password_setup", true);
+        await issueAccountMail(tx, key, subject, "email_verification", input.actor.headers);
+        await issueAccountMail(tx, key, subject, "password_setup", input.actor.headers, true);
       }
       return { userId: subject.id, created: true };
     },
@@ -390,13 +393,14 @@ export async function assistedAccountAction(
             await tx.delete(verification).where(passwordLinksOf(subject.id));
           } else {
             if (input.action !== "password_reset" && !subject.emailVerified)
-              await issueAccountMail(tx, key, subject, "email_verification");
+              await issueAccountMail(tx, key, subject, "email_verification", input.actor.headers);
             if (input.action !== "email_verification")
               await issueAccountMail(
                 tx,
                 key,
                 subject,
                 "password_setup",
+                input.actor.headers,
                 input.action === "invitation",
               );
           }

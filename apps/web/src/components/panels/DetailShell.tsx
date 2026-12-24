@@ -6,6 +6,7 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 import { PANEL, useNavigationStore, useSidebarStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { lazy, type ReactNode, Suspense, useState } from "react";
+import { RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { NAV_CHROME_TOP, NAV_LANDSCAPE_PANEL_WIDTH, PANEL_WIDTH } from "@/lib/layout";
 import { useMapObstruction } from "@/lib/mapObstructions";
 import { useMobilePanelHeightTracker } from "@/lib/mobilePanelHeight";
@@ -92,9 +93,9 @@ function DesktopDetail({ children }: { children: ReactNode }) {
         width: DETAIL_CARD_WIDTH,
         maxHeight: `calc(100dvh - ${top} - 12px)`,
         overflowY: "auto",
-        borderRadius: 2,
+        borderRadius: RADIUS.card,
         zIndex: 10,
-        transition: "left 0.25s ease",
+        transition: transitionFor("left", "panel"),
         // Match SidebarShell in dark mode (background.default, #1c1c1c) so
         // the floating card uses the same surface as the side rail. The
         // elevation={6} shadow still provides visual separation. Light

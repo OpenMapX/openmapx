@@ -1,7 +1,6 @@
 "use client";
 
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
 import PlaceIcon from "@mui/icons-material/Place";
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
@@ -30,6 +29,7 @@ import { useEffect, useRef, useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { AttributionText } from "@/components/ui/AttributionText";
 import { useMap } from "@/integration-api/map/MapContext";
+import { OVER_PHOTO, RADIUS } from "@/integration-api/runtime/theme";
 import { SEARCH_BAR_CLEARANCE } from "@/lib/layout";
 import { createManagedTimeout } from "@/lib/timers";
 import { locationCredits, locationEvidence } from "../mapLocation";
@@ -132,8 +132,8 @@ export function StreetLevelInfoCard({
         top: SEARCH_BAR_CLEARANCE,
         left: "calc(12px + var(--omx-safe-left))",
         zIndex: 10,
-        bgcolor: "rgba(30,30,30,0.9)",
-        borderRadius: "12px",
+        bgcolor: OVER_PHOTO.scrimStrong,
+        borderRadius: RADIUS.card,
         p: "12px 14px",
         minWidth: 260,
         // On a phone the search bar spans the width, so the viewer's close
@@ -142,7 +142,7 @@ export function StreetLevelInfoCard({
           xs: "calc(100% - 92px - var(--omx-safe-left) - var(--omx-safe-right))",
           sm: 340,
         },
-        color: "#fff",
+        color: OVER_PHOTO.text,
         backdropFilter: "blur(4px)",
       }}
     >
@@ -150,18 +150,18 @@ export function StreetLevelInfoCard({
         <IconButton
           size="small"
           onClick={onClose}
-          sx={{ color: "#fff", p: 0, mt: 0.3, flexShrink: 0 }}
+          sx={{ color: OVER_PHOTO.text, p: 0, mt: 0.3, flexShrink: 0 }}
           aria-label={tc("back")}
         >
-          <ArrowBackIcon sx={{ fontSize: 20 }} />
+          <ArrowBackIcon fontSize="small" />
         </IconButton>
 
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography
+            component="p"
+            variant="subtitle1"
             sx={{
               fontWeight: 700,
-              fontSize: 15,
-              lineHeight: 1.3,
               overflow: "hidden",
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
@@ -170,48 +170,58 @@ export function StreetLevelInfoCard({
             {reverseGeo?.address ?? t("unknownLocation")}
           </Typography>
           {reverseGeo?.city && (
-            <Typography sx={{ fontSize: 12, color: "rgba(255,255,255,0.65)", mt: 0.25 }}>
+            <Typography
+              component="p"
+              variant="caption"
+              sx={{
+                color: OVER_PHOTO.textSecondary,
+                mt: 0.25,
+              }}
+            >
               {reverseGeo.city}
             </Typography>
           )}
         </Box>
 
         <Box sx={{ display: "flex", alignItems: "center", flexShrink: 0, ml: 0.5 }}>
-          <Box sx={{ width: "1px", height: 32, bgcolor: "rgba(255,255,255,0.25)", mr: 0.5 }} />
+          <Box
+            sx={{
+              width: "1px",
+              height: 32,
+              bgcolor: OVER_PHOTO.line,
+              mr: 0.5,
+            }}
+          />
           <IconButton
             size="small"
             onClick={showOnMap}
-            sx={{ color: "rgba(255,255,255,0.7)", p: 0.5 }}
+            sx={{
+              color: OVER_PHOTO.textSecondary,
+              p: 0.5,
+            }}
             disabled={!reverseGeo}
             aria-label={t("showOnMap")}
           >
-            <PlaceIcon sx={{ fontSize: 19 }} />
-          </IconButton>
-          <IconButton
-            size="small"
-            sx={{ color: "rgba(255,255,255,0.7)", p: 0.5 }}
-            aria-label={t("moreOptions")}
-          >
-            <MoreVertIcon sx={{ fontSize: 19 }} />
+            <PlaceIcon fontSize="small" />
           </IconButton>
         </Box>
       </Box>
 
       <AttributionStrip
         attributions={locationCredits(null, reverseGeo, ["address", "city"])}
-        color="#fff"
+        color={OVER_PHOTO.text}
       />
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 1.25 }}>
         <Box
           sx={{
             width: 12,
             height: 12,
-            borderRadius: "50%",
+            borderRadius: RADIUS.full,
             bgcolor: provider.color,
             flexShrink: 0,
           }}
         />
-        <Typography sx={{ fontSize: 13 }}>{provider.name}</Typography>
+        <Typography variant="body2">{provider.name}</Typography>
       </Box>
 
       <AttributionStrip
@@ -219,18 +229,30 @@ export function StreetLevelInfoCard({
         surface="image"
         variant="plain"
         key={image.id}
-        color="#fff"
+        color={OVER_PHOTO.text}
       />
       {showAuthor && (
-        <Typography sx={{ fontSize: 12, color: "rgba(255,255,255,0.65)", mt: 0.5 }}>
+        <Typography
+          component="p"
+          variant="caption"
+          sx={{
+            color: OVER_PHOTO.textSecondary,
+            mt: 0.5,
+          }}
+        >
           {image.author}
         </Typography>
       )}
 
-      <Divider sx={{ bgcolor: "rgba(255,255,255,0.2)", my: 1 }} />
+      <Divider
+        sx={{
+          bgcolor: OVER_PHOTO.line,
+          my: 1,
+        }}
+      />
 
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
-        <Typography sx={{ fontSize: 12, color: "rgba(255,255,255,0.65)" }}>
+        <Typography component="p" variant="caption" sx={{ color: OVER_PHOTO.textSecondary }}>
           {captureDate ?? ""}
         </Typography>
         {showFileGrant && <AttributionText html={credit} sx={{ color: "inherit" }} />}

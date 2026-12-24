@@ -1,4 +1,5 @@
 import type { RouteImpact } from "@openmapx/core";
+import { useSettingsStore } from "@openmapx/core";
 import { de, en } from "@openmapx/i18n";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -171,6 +172,23 @@ describe("formatEnergyConsumed", () => {
 
 describe("RouteImpactDetailsDialog", () => {
   describe("Breakdown Section", () => {
+    it("uses feet for avoided climbing in imperial units", () => {
+      const previous = useSettingsStore.getState().units;
+      const comparison = mockDieselImpact.comparison;
+      if (!comparison) throw new Error("Missing comparison");
+      useSettingsStore.setState({ units: "imperial" });
+      try {
+        renderDialog({
+          impact: {
+            ...mockDieselImpact,
+            comparison: { ...comparison, reason: { kind: "less_climbing", climbMeters: 100 } },
+          },
+        });
+        expect(screen.getByTestId("comparison-explanation-banner")).toHaveTextContent("328 ft");
+      } finally {
+        useSettingsStore.setState({ units: previous });
+      }
+    });
     it("displays the well-to-wheel emissions breakdown for ICE diesel", () => {
       renderDialog({ impact: mockDieselImpact });
       expect(screen.getByTestId("wtw-total-emissions").textContent).toContain("8.4 kg CO₂");

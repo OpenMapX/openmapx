@@ -239,7 +239,7 @@ export function MangroveSetupWizard({
                     <Chip
                       size="small"
                       label={importedFingerprint}
-                      sx={{ fontFamily: "monospace", height: 20, fontSize: 12, ml: 0.5 }}
+                      sx={{ fontFamily: "monospace", height: 20, ml: 0.5 }}
                     />
                   ),
                 })}
@@ -250,13 +250,12 @@ export function MangroveSetupWizard({
               <Button
                 fullWidth
                 variant="outlined"
-                size="large"
                 startIcon={<LoginIcon />}
                 onClick={() => {
                   setImportError(null);
                   setStep("importJwk");
                 }}
-                sx={{ mb: 2, justifyContent: "flex-start", py: 1.25, textTransform: "none" }}
+                sx={{ mb: 2, justifyContent: "flex-start" }}
               >
                 {t("mangroveImportCta")}
               </Button>
@@ -313,7 +312,7 @@ export function MangroveSetupWizard({
               fullWidth
               placeholder='{"kty":"EC","crv":"P-256","x":"…","y":"…","d":"…"}'
               slotProps={{
-                input: { sx: { fontFamily: "monospace", fontSize: 13 } },
+                input: { sx: { fontFamily: "monospace", typography: "body2" } },
               }}
             />
             {importError && <Alert severity="error">{importError}</Alert>}

@@ -42,3 +42,11 @@ export {
   presetSuggestionRows,
   rankAutocompleteRows,
 } from "./suggestionRanking";
+export {
+  type FoundWhere,
+  findWhere,
+  type NamedCategory,
+  placeCategoryAnswer,
+  splitWhatAndWhere,
+  type WhatAndWhere,
+} from "./whatAndWhere";

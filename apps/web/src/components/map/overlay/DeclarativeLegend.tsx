@@ -13,6 +13,7 @@ import {
   useOverlayPanelOpen,
   useOverlaySetLayerVisible,
 } from "@/integration-api/overlay/useOverlayStoreState";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 /**
  * Renders an overlay legend entirely from its manifest `frontend.overlay.legend`
@@ -99,8 +100,8 @@ function CategoricalSwatches({
           key={`${item.color}-${item.labelKey ?? item.label ?? ""}`}
           sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 0.5 }}
         >
-          <Box sx={{ width: 32, height: 16, borderRadius: "3px", bgcolor: item.color }} />
-          <Typography sx={{ fontSize: 10, textAlign: "center", lineHeight: 1.25 }}>
+          <Box sx={{ width: 32, height: 16, borderRadius: RADIUS.small, bgcolor: item.color }} />
+          <Typography component="p" variant="caption" sx={{ textAlign: "center" }}>
             {item.labelKey ? resolveLabel(item) : (item.label ?? "")}
           </Typography>
         </Box>
@@ -114,10 +115,10 @@ function RampSwatches({ legend }: { legend: IntegrationOverlayLegend }) {
   const gradient = `linear-gradient(to right, ${stops.map((s) => s.color).join(", ")})`;
   return (
     <Box sx={{ minWidth: 180 }}>
-      <Box sx={{ height: 12, borderRadius: "3px", background: gradient }} />
+      <Box sx={{ height: 12, borderRadius: RADIUS.small, background: gradient }} />
       <Box sx={{ display: "flex", justifyContent: "space-between", mt: 0.5 }}>
         {stops.map((s) => (
-          <Typography key={`${s.value}-${s.color}`} sx={{ fontSize: 10 }}>
+          <Typography key={`${s.value}-${s.color}`} component="p" variant="caption">
             {s.value}
           </Typography>
         ))}

@@ -6,7 +6,6 @@ import { act, createFakeMap, type FakeMap, render, waitFor } from "@/test";
 import type { WildfirePopupController } from "../popup-controller";
 import { useWildfireStore } from "../store";
 
-const translations = vi.hoisted(() => ({ t: (key: string) => key }));
 const mapContext = vi.hoisted(() => ({ mapRef: { current: null as FakeMap["map"] | null } }));
 const env = vi.hoisted(() => ({ apiUrl: "https://api.test" }));
 
@@ -26,10 +25,7 @@ vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useEnv: () => env,
 }));
 
-vi.mock("next-intl", () => ({
-  useLocale: () => "en",
-  useTranslations: () => translations.t,
-}));
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 
 vi.mock("maplibre-gl", () => ({
   Popup: class {
@@ -676,6 +672,36 @@ describe("HotspotLayer", () => {
     expect(popup?.html).not.toContain('<svg onload="alert(2)">');
   });
 
+  it("words the sensor's confidence and units in a hotspot's popup", () => {
+    vi.stubGlobal("fetch", routeFetch());
+    const controller = popupController();
+    render(<HotspotLayer active popupController={controller} />);
+    clickLayer(CIRCLE_LAYER_ID, {
+      type: "Feature",
+      properties: {
+        frp: 12,
+        brightness: 301,
+        confidence: "nominal",
+        ageMs: 60_000,
+        acqDate: "2026-12-23",
+        acqTime: "904",
+      },
+      geometry: { type: "Point", coordinates: [8, 50] },
+    } as unknown as MapGeoJSONFeature);
+
+    const popup = controller.open.mock.calls[0]?.[1] as { html?: string } | undefined;
+    expect(popup?.html).toContain(">12.0 MW</span>");
+    expect(popup?.html).toContain(
+      'Brightness</span><span class="omx-overlay-popup__value">301.0 K',
+    );
+    expect(popup?.html).toContain(
+      'Confidence</span><span class="omx-overlay-popup__value">Nominal',
+    );
+    expect(popup?.html).toMatch(
+      /Detected<\/span><span class="omx-overlay-popup__value">1 minute ago \(12\/23\/2026, 0?9:04 AM UTC\)/,
+    );
+  });
+
   it("shows a density cell's count and fire power in its popup", () => {
     vi.stubGlobal("fetch", routeFetch());
     const controller = popupController();
@@ -690,8 +716,12 @@ describe("HotspotLayer", () => {
 
     const popup = controller.open.mock.calls[0]?.[1] as { html?: string } | undefined;
     expect(popup?.html).toContain(">3</span>");
-    expect(popup?.html).toContain("maxFirePower: 12.1 MW");
-    expect(popup?.html).toContain("totalFirePower: 21.5 MW");
+    expect(popup?.html).toContain(
+      'Strongest fire</span><span class="omx-overlay-popup__value">12.1 MW',
+    );
+    expect(popup?.html).toContain(
+      'Total fire power</span><span class="omx-overlay-popup__value">21.5 MW',
+    );
   });
 });
 

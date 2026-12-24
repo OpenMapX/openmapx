@@ -144,7 +144,7 @@ export default async function LicensesPage() {
                   {group.notices.map((notice) => (
                     <TableRow key={`${notice.name}@${notice.version}`}>
                       <TableCell>
-                        <Box component="code" sx={{ fontSize: 13, wordBreak: "break-all" }}>
+                        <Box component="code" sx={{ typography: "body2", wordBreak: "break-all" }}>
                           {notice.name}
                         </Box>
                       </TableCell>
@@ -164,7 +164,7 @@ export default async function LicensesPage() {
                             href={notice.projectUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            sx={{ fontSize: 13 }}
+                            sx={{ typography: "body2" }}
                           >
                             {isGerman ? "Projektseite" : "Project"}
                           </Link>

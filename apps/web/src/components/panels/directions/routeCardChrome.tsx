@@ -10,7 +10,7 @@ import { type MouseEvent, type ReactNode, useContext, useMemo, useRef } from "re
 import { DetailChromeContext } from "@/components/panels/sheet/mobileSheetShared";
 import { useMobileSheet, useSheetSentinel } from "@/components/panels/sheet/sheetState";
 import { useDetailFooter } from "@/components/panels/useDetailChrome";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, transitionFor } from "@/integration-api/runtime/theme";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
 import type { StartFailure } from "@/lib/mobile/useStartNavigation";
 
@@ -28,7 +28,7 @@ export function routeCardFrameSx(active: boolean) {
     "&:hover": {
       bgcolor: active ? "color-mix(in srgb, var(--omx-brand) 8%, transparent)" : "action.hover",
     },
-    transition: "background-color 0.15s",
+    transition: transitionFor("background-color"),
   } as const;
 }
 
@@ -108,7 +108,7 @@ export function RouteStartError({ error }: { error: StartFailure | null | undefi
     }
   }
   return (
-    <Typography role="alert" sx={{ fontSize: 12, color: "error.main", mt: 0.5 }}>
+    <Typography role="alert" component="p" variant="caption" sx={{ color: "error.main", mt: 0.5 }}>
       {message}
     </Typography>
   );

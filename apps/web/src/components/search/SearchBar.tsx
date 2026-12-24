@@ -410,11 +410,6 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
             alignItems: "center",
             height: SEARCH_BAR_HEIGHT,
             px: 0.5,
-            // The app-wide MuiIconButton override sets borderRadius: 8 (a
-            // rounded square) which clashes with the pill-shaped search bar.
-            // Force circular hover/focus halos for icons inside the bar so
-            // they feel native to its rounded geometry.
-            "& .MuiIconButton-root": { borderRadius: "50%" },
           }}
         >
           <SearchBarLeading fullScreen={fullScreen} isMobile={isMobile} onBack={handleBack} />
@@ -444,7 +439,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
             }}
             sx={{
               flex: 1,
-              fontSize: 16,
+              typography: "body1",
               "& input": {
                 padding: 0,
                 paddingLeft: "8px",

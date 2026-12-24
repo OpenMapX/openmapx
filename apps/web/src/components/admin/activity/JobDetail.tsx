@@ -20,6 +20,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useRef } from "react";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import {
   ACTIVITY_READ_TIMEOUT_MS,
   activityJobQueryOptions,
@@ -193,7 +194,7 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
           flexWrap: "wrap",
         }}
       >
-        <Typography component="h2" variant="h6">
+        <Typography component="h2" variant="subtitle1">
           {label(data)}
           {name && ` · ${name}`}
         </Typography>
@@ -317,7 +318,7 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
           </Typography>
           <Box
             component="pre"
-            sx={{ whiteSpace: "pre-wrap", maxHeight: 200, overflow: "auto", fontSize: "0.75rem" }}
+            sx={{ whiteSpace: "pre-wrap", maxHeight: 200, overflow: "auto", typography: "caption" }}
           >
             {tail.map((entry) => entry.message).join("\n")}
           </Box>
@@ -332,13 +333,12 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
         <Box
           sx={{
             bgcolor: "grey.900",
-            borderRadius: 1,
+            borderRadius: RADIUS.card,
             p: 1.5,
             maxHeight: 300,
             overflowY: "auto",
             fontFamily: "monospace",
-            fontSize: "0.75rem",
-            lineHeight: 1.6,
+            typography: "caption",
           }}
         >
           {data.logs.length === 0 ? (
@@ -376,8 +376,8 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
               bgcolor: "grey.50",
               color: "text.primary",
               ...theme.applyStyles("dark", { bgcolor: "grey.900" }),
-              borderRadius: 1,
-              fontSize: "0.7rem",
+              borderRadius: RADIUS.card,
+              typography: "caption",
               overflow: "auto",
               maxHeight: 120,
             })}

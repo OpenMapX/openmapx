@@ -3,8 +3,8 @@
 import MicIcon from "@mui/icons-material/Mic";
 import Alert from "@mui/material/Alert";
 import IconButton from "@mui/material/IconButton";
-import Snackbar from "@mui/material/Snackbar";
 import { useTranslations } from "next-intl";
+import { BottomNotice } from "@/components/ui/BottomNotice";
 import { shellFeatureBoundary } from "@/lib/mobile/mobileShellEnvironment";
 import { useVoiceSearch } from "./useVoiceSearch";
 
@@ -44,19 +44,14 @@ export function VoiceSearchButton({ onResult }: VoiceSearchButtonProps) {
         onMouseDown={(e) => e.preventDefault()}
         aria-label={t("voiceSearchAriaLabel")}
       >
-        <MicIcon sx={{ fontSize: 22, color: listening ? "error.main" : "text.secondary" }} />
+        <MicIcon sx={{ color: listening ? "error.main" : "text.secondary" }} />
       </IconButton>
 
-      <Snackbar
-        open={voiceError !== null}
-        autoHideDuration={6000}
-        onClose={clearVoiceError}
-        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
-      >
+      <BottomNotice open={voiceError !== null} autoHideDuration={6000} onClose={clearVoiceError}>
         <Alert severity="warning" variant="filled" onClose={clearVoiceError} sx={{ width: "100%" }}>
           {voiceError}
         </Alert>
-      </Snackbar>
+      </BottomNotice>
     </>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { escapeHtml, formatRelativeTime, sanitizeUrl, useOverlayExclusion } from "@openmapx/core";
+import { useOverlayExclusion } from "@openmapx/core";
 import { captureHazardFeatures, readCapturedContributors } from "@openmapx/integration-framework";
 import * as maplibregl from "maplibre-gl";
 import { useLocale, useTranslations } from "next-intl";
@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createHeatmapPaint } from "@/integration-api/map/heatmapLayer";
 import { useMap } from "@/integration-api/map/MapContext";
 import { EMPTY_FEATURE_COLLECTION, type MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
+import { buildPopup } from "@/integration-api/map/popup";
 import { buildPopupCreditsHtml } from "@/integration-api/map/popupCredits";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -19,6 +20,10 @@ import { repeatInForeground } from "@/integration-api/overlay/repeatInForeground
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import {
+  type DateTimeFormatters,
+  useDateTimeFormat,
+} from "@/integration-api/runtime/useDateTimeFormat";
 import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
 import { useEarthquakeStore } from "./store";
 
@@ -93,97 +98,83 @@ function circleColorExpr(mode: "depth" | "recency"): maplibregl.ExpressionSpecif
     : ["interpolate", ["linear"], ["get", "ageMs"], ...RECENCY_COLORS.flat()];
 }
 
-type MagnitudeBand = readonly [threshold: number, label: string, color: string];
+type MagnitudeBand = readonly [threshold: number, severity: string, color: string];
 
 const MAG_SEVERITY: readonly [MagnitudeBand, ...MagnitudeBand[]] = [
-  [0, "Micro", "#94a3b8"],
-  [2.0, "Minor", "#22c55e"],
-  [4.0, "Light", "#eab308"],
-  [5.0, "Moderate", "#f97316"],
-  [6.0, "Strong", "#ef4444"],
-  [7.0, "Major", "#dc2626"],
-  [8.0, "Great", "#7f1d1d"],
+  [0, "micro", "#94a3b8"],
+  [2.0, "minor", "#22c55e"],
+  [4.0, "light", "#eab308"],
+  [5.0, "moderate", "#f97316"],
+  [6.0, "strong", "#ef4444"],
+  [7.0, "major", "#dc2626"],
+  [8.0, "great", "#7f1d1d"],
 ];
 
-function magColor(mag: number): string {
-  let color = MAG_SEVERITY[0][2];
-  for (const [threshold, , c] of MAG_SEVERITY) {
-    if (mag >= threshold) color = c;
-  }
-  return color;
+function magnitudeBand(mag: number): MagnitudeBand {
+  return MAG_SEVERITY.filter(([threshold]) => mag >= threshold).at(-1) ?? MAG_SEVERITY[0];
 }
 
-function magSeverityLabel(mag: number): string {
-  let label = MAG_SEVERITY[0][1];
-  for (const [threshold, l] of MAG_SEVERITY) {
-    if (mag >= threshold) label = l;
-  }
-  return label;
+function depthClass(depth: number): string {
+  if (depth < 70) return "shallow";
+  if (depth < 300) return "intermediate";
+  return "deep";
 }
 
-function depthLabel(depth: number): string {
-  if (depth < 70) return "Shallow";
-  if (depth < 300) return "Intermediate";
-  return "Deep";
-}
+/** The impact levels USGS publishes for an earthquake. */
+const ALERT_LEVELS = ["green", "yellow", "orange", "red"];
 
 export function buildEarthquakePopupHtml(
   p: Record<string, string | number>,
-  t: (key: string) => string,
-  locale: string,
+  t: (key: string, values?: Record<string, string | number>) => string,
+  dates: Pick<DateTimeFormatters, "dateTime" | "relative">,
 ): string {
   const mag = Number(p.mag ?? 0);
   const depth = Number(p.depth ?? 0);
-  const severity = magSeverityLabel(mag);
-  const color = magColor(mag);
+  const [, severity, color] = magnitudeBand(mag);
   const age = Number(p.ageMs ?? 0);
   const time = Number(p.time ?? 0);
-  const place = escapeHtml(String(p.place || t("unknownLocation")));
-  const felt = p.felt ? escapeHtml(String(p.felt)) : null;
-  const alert = p.alert && p.alert !== "null" ? escapeHtml(String(p.alert)) : null;
+  const place = String(p.place || t("unknownLocation"));
+  const felt = p.felt ? String(p.felt) : null;
+  const alert = p.alert && p.alert !== "null" ? String(p.alert) : null;
   const tsunami = Number(p.tsunami ?? 0);
-  const url = sanitizeUrl(String(p.url || ""));
-  const dateStr = time
-    ? new Date(time).toLocaleString(undefined, {
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-        timeZoneName: "short",
-      })
-    : "";
+  const url = String(p.url || "");
+  const dateStr = time ? dates.dateTime(time) : "";
 
-  const alertBadge = alert
-    ? `<span style="display:inline-block;background:${alert === "red" ? "#dc2626" : alert === "orange" ? "#f97316" : alert === "yellow" ? "#eab308" : "#22c55e"};color:${alert === "yellow" || alert === "green" ? "#000" : "#fff"};font-size:11px;padding:1px 6px;border-radius:3px;font-weight:600;text-transform:capitalize">${alert}</span>`
-    : "";
-
-  const details = [
-    `<div style="font-size:12px;color:#666">${t("depth")}: ${depth.toFixed(1)} km (${depthLabel(depth)})</div>`,
-    `<div style="font-size:12px;color:#666">${t("time")}: ${formatRelativeTime(time || Date.now() - age, { locale })} (${dateStr})</div>`,
-    felt
-      ? `<div style="font-size:12px;color:#666">${t("felt")}: ${felt} ${t("reports")}</div>`
-      : "",
-    alertBadge
-      ? `<div style="font-size:12px;color:#666;margin-top:2px">${t("alert")}: ${alertBadge}</div>`
-      : "",
-    tsunami
-      ? `<div style="font-size:12px;color:#b91c1c;font-weight:600">${t("tsunamiFlag")}</div>`
-      : "",
-  ]
-    .filter(Boolean)
-    .join("");
-
-  return `<div style="font-family:'Plus Jakarta Sans',Arial,sans-serif;min-width:220px;padding-right:18px">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
-          <span style="display:inline-flex;align-items:center;justify-content:center;background:${color};color:#fff;font-weight:700;font-size:18px;border-radius:6px;min-width:48px;height:36px;padding:0 8px">M ${mag.toFixed(1)}</span>
-          <div>
-            <div style="font-size:12px;color:#666">${severity}</div>
-          </div>
-        </div>
-        <div style="font-size:13px;font-weight:600;margin-bottom:6px">${place}</div>
-        ${details}
-        ${url ? `<div style="margin-top:6px;font-size:12px"><a href="${url}" target="_blank" rel="noreferrer" style="color:#1a73e8;text-decoration:none">${t("viewEventPage")} →</a></div>` : ""}
-      </div>`;
+  return buildPopup({
+    title: place,
+    figure: { text: t("magnitudeValue", { magnitude: mag }), color },
+    subtitle: t(`severity.${severity}`),
+    tags: [
+      {
+        text: alert
+          ? `${t("alert")}: ${ALERT_LEVELS.includes(alert) ? t(`alertLevel.${alert}`) : alert}`
+          : "",
+        tone:
+          alert === "red"
+            ? "critical"
+            : alert === "orange"
+              ? "major"
+              : alert === "yellow"
+                ? "minor"
+                : alert === "green"
+                  ? "success"
+                  : "neutral",
+      },
+      { text: tsunami ? t("tsunamiFlag") : "", tone: "warning" },
+    ],
+    rows: [
+      {
+        label: t("depth"),
+        value: t("depthValue", { depth, depthClass: t(`depthClass.${depthClass(depth)}`) }),
+      },
+      {
+        label: t("time"),
+        value: `${dates.relative(time || Date.now() - age)}${dateStr ? ` (${dateStr})` : ""}`,
+      },
+      { label: t("felt"), value: felt ? `${felt} ${t("reports")}` : "" },
+    ],
+    links: [{ label: t("viewEventPage"), href: url }],
+  });
 }
 
 function earthquakesGroup(colorMode: "depth" | "recency", showHeatmap: boolean): MapLayerGroup {
@@ -265,6 +256,7 @@ export function EarthquakeLayer() {
   const { mapRef, mapReady, styleVersion } = useMap();
   const env = useEnv();
   const locale = useLocale();
+  const dates = useDateTimeFormat();
   const layerVisible = useEarthquakeStore((s) => s.layerVisible);
   const resolveContributors = useContributorResolver();
   useRenderedMapAttributions(
@@ -385,7 +377,7 @@ export function EarthquakeLayer() {
       if (!f) return;
       const p = f.properties as Record<string, string | number>;
       const coords = (f.geometry as { coordinates: number[] }).coordinates as [number, number];
-      const html = buildEarthquakePopupHtml(p, t, locale);
+      const html = buildEarthquakePopupHtml(p, t, dates);
 
       popup.show(
         new maplibregl.Popup({

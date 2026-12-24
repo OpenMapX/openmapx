@@ -1,4 +1,5 @@
 import ButtonBase, { type ButtonBaseProps } from "@mui/material/ButtonBase";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 /**
  * A row or tile that does one thing when activated. It renders a native
@@ -23,7 +24,7 @@ export function ClickableRow({ sx, focusRipple = true, ...props }: ButtonBasePro
           textAlign: "left",
           font: "inherit",
           color: "inherit",
-          borderRadius: 1,
+          borderRadius: RADIUS.field,
           "&.Mui-focusVisible": {
             outline: "2px solid",
             outlineColor: "primary.main",

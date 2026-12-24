@@ -31,6 +31,7 @@ it("preserves the proven underlying OSM receipt when a detail lookup produces a 
     ),
   );
   const place = await lookupByOsmRef("node", "42", "osm:node/42");
+  if (!place) throw new Error("no place");
   expect(place.contributors).toEqual([OPENSTREETMAP_ATTRIBUTION]);
   expect(place.contributors?.[0]).not.toBe(OPENSTREETMAP_ATTRIBUTION);
   expect(place.phone).toBe("+49");

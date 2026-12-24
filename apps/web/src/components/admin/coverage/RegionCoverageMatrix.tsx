@@ -17,6 +17,7 @@ import Typography from "@mui/material/Typography";
 import type { CoverageDomain, CoverageRegionsResponse } from "@openmapx/core/coverage";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
@@ -118,7 +119,7 @@ export function RegionCoverageMatrix({
                         width: "100%",
                         justifyContent: "flex-start",
                         textAlign: "left",
-                        borderRadius: 1,
+                        borderRadius: RADIUS.card,
                         p: 0.5,
                         "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" },
                       }}
@@ -131,7 +132,10 @@ export function RegionCoverageMatrix({
                           {row.region.key}
                         </Typography>
                       </Box>
-                      <ArrowForwardIcon sx={{ ml: "auto", fontSize: 16, color: "text.disabled" }} />
+                      <ArrowForwardIcon
+                        fontSize="inline"
+                        sx={{ ml: "auto", color: "text.disabled" }}
+                      />
                     </ButtonBase>
                   </TableCell>
                   {COVERAGE_MATRIX_DOMAINS.map((domain) => {
@@ -153,7 +157,7 @@ export function RegionCoverageMatrix({
                             flexDirection: "column",
                             alignItems: "center",
                             gap: 0.25,
-                            borderRadius: 1,
+                            borderRadius: RADIUS.card,
                             py: 0.5,
                             px: 0.25,
                             "&:focus-visible": {
@@ -201,7 +205,7 @@ export function RegionCoverageMatrix({
       </TableContainer>
       <Stack sx={{ display: { xs: "flex", sm: "none" }, gap: 1, px: 1.5, pb: 1.5 }}>
         <FormControlLabel
-          sx={{ m: 0, "& .MuiFormControlLabel-label": { fontSize: "0.875rem" } }}
+          sx={{ m: 0, "& .MuiFormControlLabel-label": { typography: "body2" } }}
           control={
             <Checkbox size="small" checked={gaps} onChange={(e) => setGaps(e.target.checked)} />
           }
@@ -224,7 +228,7 @@ export function RegionCoverageMatrix({
                 aria-description={t("matrix.selectRegion", { region: regionLabel(row.region) })}
                 sx={{
                   width: "100%",
-                  borderRadius: 1,
+                  borderRadius: RADIUS.card,
                   textAlign: "left",
                   py: 1,
                   px: 0.5,

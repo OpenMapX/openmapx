@@ -5,7 +5,6 @@ import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import Box from "@mui/material/Box";
 import Collapse from "@mui/material/Collapse";
 import IconButton from "@mui/material/IconButton";
-import Snackbar from "@mui/material/Snackbar";
 import { useTheme } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
@@ -13,7 +12,9 @@ import { geoJsonBBox, useNavigationStore, useSettingsStore } from "@openmapx/cor
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { NavigationSettingsDialog } from "@/components/settings/NavigationSettingsDialog";
+import { BottomNotice } from "@/components/ui/BottomNotice";
 import { useMapOptional } from "@/integration-api/map/MapContext";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { NAV_CHROME_TOP, NAV_LANDSCAPE_PANEL_WIDTH } from "@/lib/layout";
 import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
 import { useMobilePanelClearance, useWindowHeight } from "@/lib/mobilePanelHeight";
@@ -21,6 +22,7 @@ import type { OfflineRouteCoverage } from "@/lib/navigation/offlineRouteCoverage
 import { useNavChromeObstructions } from "@/lib/navigation/useNavChromeObstructions";
 import { useSheetFollowTrack } from "@/lib/sheetFollow";
 import { ArrivalCard } from "./ArrivalCard";
+import { ArrivalFrame } from "./ArrivalFrame";
 import { FasterRouteBanner } from "./FasterRouteBanner";
 import { NavAlertSlot } from "./NavAlertSlot";
 import { NavBottomBarSlot } from "./NavBottomBarSlot";
@@ -149,25 +151,9 @@ export function GroundNavigationChrome({ coverage }: Props) {
       {status === "arrived" ? (
         // On a phone the arrival rests as a sheet on the bottom edge, leaving
         // the destination in view above it; wider screens keep a centred card.
-        <Box
-          sx={{
-            pointerEvents: "auto",
-            mt: "auto",
-            mx: { xs: 0, sm: "auto" },
-            mb: { xs: 0, sm: "auto" },
-            width: "100%",
-            maxWidth: { xs: "100%", sm: 440 },
-            maxHeight: { xs: "70dvh", sm: "calc(100dvh - 64px)" },
-            overflowY: "auto",
-            bgcolor: "background.paper",
-            borderRadius: { xs: "16px 16px 0 0", sm: 3 },
-            boxShadow: 6,
-            overflowX: "hidden",
-            pb: { xs: "var(--omx-safe-bottom)", sm: 0 },
-          }}
-        >
+        <ArrivalFrame>
           <ArrivalCard onClose={() => void completeArrival()} destinationName={destinationName} />
-        </Box>
+        </ArrivalFrame>
       ) : (
         <>
           <RouteSearchControl />
@@ -209,7 +195,7 @@ export function GroundNavigationChrome({ coverage }: Props) {
                   alignSelf: "flex-start",
                   bgcolor: "warning.main",
                   color: "warning.contrastText",
-                  borderRadius: 2,
+                  borderRadius: RADIUS.surface,
                   px: 1.5,
                   py: 0.5,
                 }}
@@ -259,7 +245,7 @@ export function GroundNavigationChrome({ coverage }: Props) {
                     ml: 2,
                     mb: 2,
                     bgcolor: "background.paper",
-                    borderRadius: 3,
+                    borderRadius: RADIUS.surface,
                     boxShadow: 6,
                     // Flex column: the header stays put and the panel shrinks to
                     // the height the (shrinkable) column leaves it, so the menu
@@ -284,7 +270,7 @@ export function GroundNavigationChrome({ coverage }: Props) {
           </Box>
         </>
       )}
-      <Snackbar
+      <BottomNotice
         open={rerouteToastOpen}
         autoHideDuration={4000}
         onClose={() => setRerouteToastOpen(false)}

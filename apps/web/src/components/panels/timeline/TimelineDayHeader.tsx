@@ -8,8 +8,10 @@ import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
+import { useSettingsStore } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { useDateInput } from "@/components/ui/useDateInput";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 
 interface TimelineDayHeaderProps {
   date: string;
@@ -46,24 +48,25 @@ export function TimelineDayHeader({
 }: TimelineDayHeaderProps) {
   const t = useTranslations("timeline");
   const locale = useLocale();
-  const title = new Intl.DateTimeFormat(locale, {
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(`${date}T12:00:00.000Z`));
+  const auto = useSettingsStore((s) => s.dateFormat === "auto");
+  const dates = useDateTimeFormat();
+  const day = new Date(`${date}T12:00:00.000Z`);
+  const title = auto
+    ? new Intl.DateTimeFormat(locale, {
+        weekday: "long",
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+        timeZone: "UTC",
+      }).format(day)
+    : dates.date(day, { timeZone: "UTC" });
   const isAtOrAfterToday = date >= today;
   const isExactlyToday = date === today;
   const dateInput = useDateInput({ value: date, max: today, onAccept: onDateChange });
 
   return (
     <Box component="header" sx={{ mb: 2 }}>
-      <Typography
-        component="h1"
-        variant="h6"
-        sx={{ fontWeight: 650, letterSpacing: "-0.012em", lineHeight: 1.25, mb: 1.25 }}
-      >
+      <Typography component="h1" variant="h6" sx={{ mb: 1.25 }}>
         {title}
       </Typography>
       <Box
@@ -73,7 +76,6 @@ export function TimelineDayHeader({
         <IconButton
           aria-label={t("previousDay")}
           onClick={() => onDateChange(offsetCalendarDate(date, -1))}
-          sx={{ width: 44, height: 44 }}
         >
           <ChevronLeftIcon />
         </IconButton>
@@ -91,7 +93,6 @@ export function TimelineDayHeader({
           aria-label={t("nextDay")}
           disabled={isAtOrAfterToday}
           onClick={() => onDateChange(offsetCalendarDate(date, 1))}
-          sx={{ width: 44, height: 44 }}
         >
           <ChevronRightIcon />
         </IconButton>

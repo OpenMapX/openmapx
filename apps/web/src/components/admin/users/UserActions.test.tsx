@@ -52,6 +52,26 @@ vi.mock("@openmapx/core/api-admin-sdk", async () => ({
     "@openmapx/core/api-admin-sdk",
   )),
   createAdminAccount: mocks.create,
+  getAdminAuthPolicy: vi.fn(async () => ({
+    status: 200,
+    data: {
+      active: {
+        emailVerificationRequired: true,
+        sessionDurationHours: 24,
+        twoFaEnabled: true,
+        passwordMinLength: 12,
+        activationVersion: 1,
+        revision: "a".repeat(64),
+      },
+      pending: {},
+      ownership: {
+        emailVerificationRequired: "default",
+        sessionDurationHours: "default",
+        twoFaEnabled: "default",
+        passwordMinLength: "database",
+      },
+    },
+  })),
   changeAdminAccountRole: mocks.role,
   completeAdminReauthentication: vi.fn(async () => ({ status: 200, data: { completed: true } })),
   getAdminAccountDelivery: vi.fn(async () => ({ status: 200, data: { latest: null } })),
@@ -117,22 +137,32 @@ afterEach(() => {
 it("keeps creation input and dialog open when Better Auth resolves an error", async () => {
   const close = vi.fn();
   mount(<CreateUserDialog open onClose={close} />);
-  fireEvent.change(screen.getByLabelText("Full Name"), { target: { value: "Synthetic user" } });
+  fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Synthetic user" } });
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: "synthetic@example.test" } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: "synthetic-password" } });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create" })));
-  await waitFor(() => expect(mocks.toast).toHaveBeenCalled());
+  expect(await screen.findByRole("alert")).toBeVisible();
   expect(close).not.toHaveBeenCalled();
   expect(screen.getByLabelText("Password")).toHaveValue("synthetic-password");
-  expect(mocks.toast.mock.calls[0]?.[1]).toBe("error");
+  expect(mocks.toast).not.toHaveBeenCalled();
+});
+it("asks for the password length this instance requires", async () => {
+  mount(<CreateUserDialog open onClose={vi.fn()} />);
+  expect(await screen.findByText(/Optional, 12–128 characters/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Synthetic user" } });
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "synthetic@example.test" } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "eleven-char" } });
+  expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "twelve-chars" } });
+  expect(screen.getByRole("button", { name: "Create" })).toBeEnabled();
 });
 it("does not close or celebrate a rejected ban", async () => {
   const close = vi.fn();
   mount(<BanUserDialog user={{ id: "subject-a", name: "Synthetic account" }} onClose={close} />);
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Ban User" })));
-  await waitFor(() => expect(mocks.toast).toHaveBeenCalled());
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Ban user" })));
+  expect(await screen.findByRole("alert")).toBeVisible();
   expect(close).not.toHaveBeenCalled();
-  expect(mocks.toast.mock.calls[0]?.[1]).toBe("error");
+  expect(mocks.toast).not.toHaveBeenCalled();
 });
 
 it("shows a read failure instead of a successful empty account list", async () => {
@@ -158,6 +188,15 @@ const subject = {
 function goodList() {
   mocks.list.mockResolvedValue({ data: { users: [subject], total: 1 }, error: null });
 }
+it("retains an unsaved name when returning to the profile", async () => {
+  goodList();
+  mount(<UserDetail userId={subject.id} />);
+  fireEvent.change(await screen.findByLabelText("Full name"), { target: { value: "Edited name" } });
+  fireEvent.click(screen.getByRole("tab", { name: "Accounts" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Profile" }));
+  expect(screen.getByLabelText("Full name")).toHaveValue("Edited name");
+  expect(mocks.update).not.toHaveBeenCalled();
+});
 it("retains confirmed rows when a later list read fails", async () => {
   goodList();
   const view = mount(<UserList />);
@@ -177,7 +216,9 @@ it("leaves the selected deletion open and row intact after a resolved deletion e
   fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(mocks.remove).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(expect.any(String), "error"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "You do not have permission to perform this account action.",
+  );
   expect(screen.getByRole("dialog")).toBeVisible();
   expect(screen.getByText(subject.email)).toBeInTheDocument();
   expect(mocks.push).not.toHaveBeenCalled();
@@ -194,15 +235,12 @@ it("says that an installed extension keeps the account from being deleted", asyn
   fireEvent.click(screen.getByLabelText("User actions"));
   fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-  await waitFor(() =>
-    expect(mocks.toast).toHaveBeenCalledWith(
-      "An installed extension keeps this account from being deleted. See “Needs Attention” on the overview.",
-      "error",
-    ),
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "An installed extension keeps this account from being deleted. See “Needs Attention” on the overview.",
   );
   expect(screen.getByText(subject.email)).toBeInTheDocument();
 });
-it.each(["Revoke", "Revoke All Sessions"])(
+it.each(["Revoke", "Revoke all sessions"])(
   "retains confirmed sessions after rejected %s",
   async (label) => {
     goodList();
@@ -262,7 +300,7 @@ it.each(["list", "detail"])(
     mount(view === "list" ? <UserList /> : <UserDetail userId={subject.id} />);
     await screen.findByText(subject.email);
     chooseRole("Admin");
-    if (view === "detail") fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    if (view === "detail") fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(
       await screen.findByText("Make Synthetic account (subject@example.test) an administrator"),
     ).toBeVisible();
@@ -280,7 +318,7 @@ it.each(["list", "detail"])(
     mount(view === "list" ? <UserList /> : <UserDetail userId={subject.id} />);
     await screen.findByText(subject.email);
     chooseRole("Admin");
-    if (view === "detail") fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    if (view === "detail") fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     fireEvent.click(await screen.findByRole("button", { name: "Continue with verified sign-in" }));
     await waitFor(() => expect(mocks.role).toHaveBeenCalledTimes(1));
     expect(mocks.role).toHaveBeenCalledWith(
@@ -300,9 +338,9 @@ it("saves a new name before asking to confirm a role change", async () => {
   mocks.update.mockResolvedValue({ data: { ...subject, name: "Renamed" }, error: null });
   mount(<UserDetail userId={subject.id} />);
   await screen.findByText(subject.email);
-  fireEvent.change(screen.getByLabelText("Full Name"), { target: { value: "Renamed" } });
+  fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Renamed" } });
   chooseRole("Admin");
-  fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await screen.findByRole("button", { name: "Prepare sign-in" });
   expect(mocks.update).toHaveBeenCalledTimes(1);
   expect(mocks.role).not.toHaveBeenCalled();
@@ -324,7 +362,7 @@ it("a closed and reopened create dialog keeps new inputs when the old request co
   );
   const view = render(child(true));
   for (const [label, value] of [
-    ["Full Name", "First"],
+    ["Full name", "First"],
     ["Email", "first@example.test"],
     ["Password", "synthetic-password"],
   ] as const)
@@ -333,7 +371,7 @@ it("a closed and reopened create dialog keeps new inputs when the old request co
   await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
   view.rerender(child(false));
   view.rerender(child(true));
-  fireEvent.change(screen.getByLabelText("Full Name"), { target: { value: "Second" } });
+  fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Second" } });
   await act(async () =>
     resolve({
       status: 200,
@@ -345,7 +383,7 @@ it("a closed and reopened create dialog keeps new inputs when the old request co
       },
     }),
   );
-  expect(screen.getByLabelText("Full Name")).toHaveValue("Second");
+  expect(screen.getByLabelText("Full name")).toHaveValue("Second");
   expect(close).not.toHaveBeenCalled();
   expect(mocks.toast).not.toHaveBeenCalled();
 });
@@ -359,7 +397,7 @@ it("removes administrator access through the same confirmed action", async () =>
   mount(<UserDetail userId={subject.id} />);
   await screen.findByText(subject.email);
   chooseRole("User");
-  fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(
     await screen.findByText(
       "Remove administrator access from Synthetic account (subject@example.test)",
@@ -498,8 +536,10 @@ it("clears impersonation pending state and surfaces error when the originating r
     await Promise.resolve();
   });
 
-  await waitFor(() => expect(mocks.toast).toHaveBeenCalledTimes(1));
-  expect(mocks.toast.mock.calls[0]?.[1]).toBe("error");
+  expect(
+    await screen.findByText("You do not have permission to perform this account action."),
+  ).toBeVisible();
+  expect(mocks.toast).not.toHaveBeenCalled();
 
   // Impersonating state must be reset so another user's menu item is enabled again.
   fireEvent.click(screen.getByLabelText("User actions"));

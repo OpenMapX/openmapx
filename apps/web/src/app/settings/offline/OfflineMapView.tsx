@@ -6,6 +6,7 @@ import { useRef } from "react";
 import { MapCredits } from "@/components/map/MapCredits";
 import { useStandaloneMap, useStandaloneMapVariant } from "@/components/map/useStandaloneMap";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useBasemapEnv } from "@/integration-api/runtime/useBasemapEnv";
 import { loadOpenMapXStyle, offlineMapCredits } from "@/lib/map";
 import {
@@ -130,7 +131,7 @@ export function OfflineMapView({ packages, fitTo, height = 360 }: Props) {
         position: "relative",
         width: "100%",
         height,
-        borderRadius: 2,
+        borderRadius: RADIUS.card,
         overflow: "hidden",
         border: 1,
         borderColor: "divider",

@@ -1,6 +1,5 @@
-import Box from "@mui/material/Box";
-import Typography from "@mui/material/Typography";
 import {
+  LegendKey,
   OverlayLegend,
   PRIMARY_BLUE_HEX,
   useIntegrationId,
@@ -26,17 +25,7 @@ export function OverlayLegendSlot() {
       setLayerVisible={setLayerVisible}
       toggleAriaLabel={t("toggleLayer")}
     >
-      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-        <Box
-          sx={{
-            width: 10,
-            height: 10,
-            borderRadius: "50%",
-            bgcolor: PRIMARY_BLUE_HEX,
-          }}
-        />
-        <Typography variant="caption">{t("legendItem")}</Typography>
-      </Box>
+      <LegendKey items={[{ color: PRIMARY_BLUE_HEX, label: t("legendItem") }]} />
     </OverlayLegend>
   );
 }

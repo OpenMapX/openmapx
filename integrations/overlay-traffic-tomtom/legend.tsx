@@ -20,7 +20,6 @@ export function TrafficLegend() {
       loading={false}
       setLayerVisible={setLayerVisible}
       toggleAriaLabel={t("toggleHosted")}
-      paperSx={{ maxWidth: { xs: "90vw", sm: 340 }, minWidth: 240 }}
     >
       <TrafficOverlayContext hosted visible={layerVisible} />
     </OverlayLegend>

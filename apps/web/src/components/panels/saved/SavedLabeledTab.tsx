@@ -6,7 +6,6 @@ import HomeIcon from "@mui/icons-material/Home";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import WorkIcon from "@mui/icons-material/Work";
 import Box from "@mui/material/Box";
-import CircularProgress from "@mui/material/CircularProgress";
 import IconButton from "@mui/material/IconButton";
 import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
@@ -20,9 +19,11 @@ import { useState } from "react";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { ClickableRow } from "@/components/ui/ClickableRow";
+import { EmptyState } from "@/components/ui/EmptyState";
 import Menu from "@/components/ui/Menu";
+import { QueryState } from "@/components/ui/QueryState";
 import { useMap } from "@/integration-api/map/MapContext";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { openLabeledPlace } from "./openLabeledPlace";
 
 interface PlaceholderLabel {
@@ -37,7 +38,7 @@ const PLACEHOLDER_LABELS: PlaceholderLabel[] = [
 
 export function SavedLabeledTab() {
   const t = useTranslations("saved");
-  const { data: labels, isLoading } = useLabeledPlaces();
+  const query = useLabeledPlaces();
   const deleteLabelMutation = useDeleteLabel();
   const { flyTo } = useMap();
 
@@ -64,14 +65,7 @@ export function SavedLabeledTab() {
     handleMenuClose();
   };
 
-  if (isLoading) {
-    return (
-      <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
-        <CircularProgress size={28} sx={{ color: BRAND }} />
-      </Box>
-    );
-  }
-
+  const labels = query.data;
   const homeLabel = labels?.find((l) => l.label.toLowerCase() === "home");
   const workLabel = labels?.find((l) => l.label.toLowerCase() === "work");
   const customLabels = labels?.filter(
@@ -80,60 +74,67 @@ export function SavedLabeledTab() {
 
   return (
     <Box sx={{ px: 2, py: 1.5 }}>
-      <AttributionDetailsGroup placement="footer" footerSx={{ px: 1 }}>
-        {PLACEHOLDER_LABELS.map(({ key, icon }) => {
-          const dbLabel = key === "home" ? homeLabel : workLabel;
-          const content = (
-            <>
-              <Box sx={{ display: "flex", alignItems: "center", flexShrink: 0 }}>{icon}</Box>
-              <Box sx={{ flex: 1, minWidth: 0 }}>
-                <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                  {t(key)}
-                </Typography>
-                <Typography variant="caption" noWrap sx={{ color: "text.secondary" }}>
-                  {dbLabel?.address ?? t("notSet")}
-                </Typography>
-              </Box>
-            </>
-          );
-          return dbLabel ? (
-            <LabelRow
-              key={key}
-              label={dbLabel}
-              optionsLabel={t("itemOptions", { name: t(key) })}
-              onOpen={handleLabelClick}
-              onMenuOpen={handleMenuOpen}
-            >
-              {content}
-            </LabelRow>
-          ) : (
-            <Box key={key} sx={{ display: "flex", alignItems: "center", gap: 1.5, py: 1.5, px: 1 }}>
-              {content}
-            </Box>
-          );
-        })}
-        {customLabels?.map((label) => (
-          <LabelRow
-            key={label.id}
-            label={label}
-            optionsLabel={t("itemOptions", { name: label.label })}
-            onOpen={handleLabelClick}
-            onMenuOpen={handleMenuOpen}
-          >
-            <Box sx={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
-              <FlagIcon sx={{ color: BRAND }} />
-            </Box>
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                {label.label}
-              </Typography>
-              <Typography variant="caption" noWrap sx={{ color: "text.secondary" }}>
-                {label.address ?? t("notSet")}
-              </Typography>
-            </Box>
-          </LabelRow>
-        ))}
-      </AttributionDetailsGroup>
+      <QueryState query={query}>
+        {() => (
+          <AttributionDetailsGroup placement="footer" footerSx={{ px: 1 }}>
+            {PLACEHOLDER_LABELS.map(({ key, icon }) => {
+              const dbLabel = key === "home" ? homeLabel : workLabel;
+              const content = (
+                <>
+                  <Box sx={{ display: "flex", alignItems: "center", flexShrink: 0 }}>{icon}</Box>
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                      {t(key)}
+                    </Typography>
+                    <Typography variant="caption" noWrap sx={{ color: "text.secondary" }}>
+                      {dbLabel?.address ?? t("notSet")}
+                    </Typography>
+                  </Box>
+                </>
+              );
+              return dbLabel ? (
+                <LabelRow
+                  key={key}
+                  label={dbLabel}
+                  optionsLabel={t("itemOptions", { name: t(key) })}
+                  onOpen={handleLabelClick}
+                  onMenuOpen={handleMenuOpen}
+                >
+                  {content}
+                </LabelRow>
+              ) : (
+                <Box
+                  key={key}
+                  sx={{ display: "flex", alignItems: "center", gap: 1.5, py: 1.5, px: 1 }}
+                >
+                  {content}
+                </Box>
+              );
+            })}
+            {customLabels?.map((label) => (
+              <LabelRow
+                key={label.id}
+                label={label}
+                optionsLabel={t("itemOptions", { name: label.label })}
+                onOpen={handleLabelClick}
+                onMenuOpen={handleMenuOpen}
+              >
+                <Box sx={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
+                  <FlagIcon sx={{ color: BRAND }} />
+                </Box>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                    {label.label}
+                  </Typography>
+                  <Typography variant="caption" noWrap sx={{ color: "text.secondary" }}>
+                    {label.address ?? t("notSet")}
+                  </Typography>
+                </Box>
+              </LabelRow>
+            ))}
+          </AttributionDetailsGroup>
+        )}
+      </QueryState>
       <Menu
         anchorEl={menuAnchor}
         open={Boolean(menuAnchor)}
@@ -171,7 +172,7 @@ function LabelRow({
   children: React.ReactNode;
 }) {
   return (
-    <Box sx={{ borderRadius: 1, "&:hover": { bgcolor: "action.hover" } }}>
+    <Box sx={{ borderRadius: RADIUS.field, "&:hover": { bgcolor: "action.hover" } }}>
       <Box sx={{ display: "flex", alignItems: "center" }}>
         <ClickableRow onClick={() => onOpen(label)} sx={{ flex: 1, gap: 1.5, py: 1.5, px: 1 }}>
           {children}

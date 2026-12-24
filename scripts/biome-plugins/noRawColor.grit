@@ -1,0 +1,15 @@
+language js
+
+// Interface colours come from the theme, which has a light and a dark value for
+// each and a checked text colour to go with it. A literal has one value, and it
+// fails in the other scheme. Colours that belong to data (a scale, a line, a
+// brand) live in a named constant outside the component's styles.
+//
+// The rule reads literal colours in the colour properties of an object inside a
+// JSX attribute, which is how `sx`, `style` and `slotProps` set them.
+JsPropertyObjectMember(name=$name, value=$value) as $member where {
+  $member <: within JsxAttribute(),
+  $name <: r"[\"']?(?:color|bgcolor|background|backgroundColor|borderColor|borderTopColor|borderBottomColor|borderLeftColor|borderRightColor|outlineColor|fill|stroke|boxShadow|border|borderTop|borderBottom|borderLeft|borderRight)[\"']?",
+  $value <: r"(?:[\"'`](?:[^\"'`]*[^&\w])?(?:#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\()[^\"'`]*[\"'`]|[\"'](?:white|black|common\.white|common\.black)[\"'])",
+  register_diagnostic(span=$member, message="Use a theme colour, such as text.secondary, error.main, primary.contrastText or warning.soft, which also works in dark mode. Colours that belong to data go in a named constant. See docs/docs/developer/ui-guide.md.")
+}

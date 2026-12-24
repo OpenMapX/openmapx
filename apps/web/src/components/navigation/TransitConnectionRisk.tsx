@@ -9,6 +9,7 @@ import type { TransitTransfer } from "@openmapx/core/navigation";
 import { connectionRisk } from "@openmapx/core/navigation";
 import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { transitClockText } from "@/lib/transitTime";
@@ -72,16 +73,16 @@ export function TransitConnectionRisk({
         gap: 1.25,
         px: 2,
         py: 1,
-        borderRadius: 2,
+        borderRadius: RADIUS.card,
         boxShadow: 2,
         bgcolor: missed ? "error.main" : "warning.main",
         color: missed ? "error.contrastText" : "warning.contrastText",
       }}
     >
       {missed ? (
-        <ErrorOutlineIcon sx={{ fontSize: 24, flexShrink: 0 }} />
+        <ErrorOutlineIcon sx={{ flexShrink: 0 }} />
       ) : (
-        <DirectionsRunIcon sx={{ fontSize: 24, flexShrink: 0 }} />
+        <DirectionsRunIcon sx={{ flexShrink: 0 }} />
       )}
       <Box sx={{ minWidth: 0, flex: 1 }}>
         <Typography variant="subtitle2" sx={{ fontWeight: 700 }} noWrap>

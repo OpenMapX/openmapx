@@ -20,6 +20,7 @@ import {
 import { useOverlayZoomGate } from "@/integration-api/overlay/overlayZoomGate";
 import { useOverlayLayerVisible } from "@/integration-api/overlay/useOverlayStoreState";
 import { useOptionalEnv } from "@/integration-api/runtime/EnvProvider";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { layerAvailable } from "@/lib/layerAvailable";
 import { LayerPreviewTile } from "./LayerPreviewTile";
 import { globeLightingPreview, globePreview } from "./layerPreviewSvgs";
@@ -52,7 +53,7 @@ function DetailOptionTile({ entry }: { entry: GeneratedLayerEntry }) {
         }}
       >
         {belowMinZoom ? (
-          <Typography sx={{ mt: 0.2, fontSize: 9, color: "text.secondary" }}>
+          <Typography component="p" variant="caption" sx={{ mt: 0.2, color: "text.secondary" }}>
             {t("zoomInHint", { minZoom })}
           </Typography>
         ) : null}
@@ -114,7 +115,7 @@ export function DesktopQuickSelector({ onMoreClick }: DesktopQuickSelectorProps)
     <Paper
       elevation={4}
       sx={{
-        borderRadius: "14px",
+        borderRadius: RADIUS.card,
         p: 0.75,
         display: "flex",
         alignItems: "stretch",

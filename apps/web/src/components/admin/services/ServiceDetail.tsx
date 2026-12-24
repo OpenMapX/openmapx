@@ -25,8 +25,8 @@ import {
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-
 import { useServiceConfig, useServiceDetail } from "@/hooks/useServices";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminTranslations } from "@/lib/admin/adminTranslator";
 import { useAdminTab } from "@/lib/admin/useAdminQueryState";
@@ -103,9 +103,9 @@ function OverviewTab({ data }: { data: ServiceDetailData }) {
                   rel="noopener noreferrer"
                   size="small"
                   variant="outlined"
-                  icon={<OpenInNewIcon sx={{ fontSize: "0.85rem !important" }} />}
+                  icon={<OpenInNewIcon fontSize="inline" />}
                   clickable
-                  sx={{ fontSize: "0.7rem", maxWidth: 300 }}
+                  sx={{ maxWidth: 300 }}
                 />
               </Stack>
             )}
@@ -151,7 +151,7 @@ function OverviewTab({ data }: { data: ServiceDetailData }) {
                   label={p}
                   size="small"
                   variant="outlined"
-                  sx={{ fontFamily: "monospace", fontSize: "0.7rem" }}
+                  sx={{ fontFamily: "monospace" }}
                 />
               ))}
             </Stack>
@@ -188,7 +188,7 @@ function OverviewTab({ data }: { data: ServiceDetailData }) {
                     label={c.type}
                     size="small"
                     variant="outlined"
-                    sx={{ fontFamily: "monospace", fontSize: "0.7rem" }}
+                    sx={{ fontFamily: "monospace" }}
                   />
                   <Typography
                     variant="caption"
@@ -277,7 +277,7 @@ function OverviewTab({ data }: { data: ServiceDetailData }) {
                     size="small"
                     color={v.required ? "default" : "info"}
                     variant="outlined"
-                    sx={{ fontSize: "0.65rem", flexShrink: 0 }}
+                    sx={{ flexShrink: 0 }}
                   />
                 </Stack>
               ))}
@@ -420,10 +420,9 @@ function ManifestTab({ data }: { data: ServiceDetailData }) {
             m: 0,
             p: 1.5,
             bgcolor: "action.hover",
-            borderRadius: 1,
+            borderRadius: RADIUS.card,
             fontFamily: "monospace",
-            fontSize: "0.78rem",
-            lineHeight: 1.6,
+            typography: "caption",
             overflow: "auto",
             maxHeight: 600,
             whiteSpace: "pre-wrap",
@@ -453,21 +452,7 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
   const tabs = [t("tabOverview"), t("tabConfiguration"), t("tabCredentials"), t("tabManifest")];
   const [tab, setTab] = useAdminTab(["overview", "configuration", "credentials", "manifest"]);
   const { data, isLoading, isError, refetch } = useServiceDetail(id);
-  if (isLoading) {
-    return (
-      <Box
-        sx={{
-          display: "flex",
-          justifyContent: "center",
-          py: 8,
-        }}
-      >
-        <CircularProgress />
-      </Box>
-    );
-  }
-
-  if (isError || !data) {
+  if (isLoading || isError || !data) {
     return (
       <Stack sx={{ gap: 2 }}>
         <AdminPageHeader
@@ -475,16 +460,20 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
           backHref="/admin/system/services"
           backLabel={t("backToServices")}
         />
-        <CompactAlert
-          severity="error"
-          action={
-            <Button size="small" color="inherit" onClick={() => void refetch()}>
-              {tCommon("retry")}
-            </Button>
-          }
-        >
-          {t("failedToLoadServiceDetails")}
-        </CompactAlert>
+        {isLoading ? (
+          <CircularProgress />
+        ) : (
+          <CompactAlert
+            severity="error"
+            action={
+              <Button size="small" color="inherit" onClick={() => void refetch()}>
+                {tCommon("retry")}
+              </Button>
+            }
+          >
+            {t("failedToLoadServiceDetails")}
+          </CompactAlert>
+        )}
       </Stack>
     );
   }
@@ -539,7 +528,7 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
         {t.rich("lifecycleOnHost", {
           serviceId: manifest.id,
           code: (chunks) => (
-            <Box component="code" sx={{ fontFamily: "monospace", fontSize: "0.8rem" }}>
+            <Box component="code" sx={{ fontFamily: "monospace", typography: "body2" }}>
               {chunks}
             </Box>
           ),
@@ -561,14 +550,7 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
       )}
       <Divider />
       <Box>
-        <Tabs
-          aria-label={manifest.name}
-          value={tab}
-          onChange={handleTabChange}
-          sx={{ borderBottom: 1, borderColor: "divider", mb: 3 }}
-          variant="scrollable"
-          scrollButtons="auto"
-        >
+        <Tabs aria-label={manifest.name} value={tab} onChange={handleTabChange} sx={{ mb: 2 }}>
           {tabs.map((label, index) => (
             <Tab
               id={`service-tab-${index}`}

@@ -4,17 +4,18 @@ import Box from "@mui/material/Box";
 import Tooltip from "@mui/material/Tooltip";
 import type { AdminIntegrationSummary } from "@openmapx/core/api-contracts";
 import { useTranslations } from "next-intl";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 type IntegrationStatus = AdminIntegrationSummary["status"];
 
 const STATUS_COLOR: Record<IntegrationStatus, string> = {
-  healthy: "#22c55e",
-  unhealthy: "#ef4444",
-  failed: "#ef4444",
-  unconfigured: "#f59e0b",
-  disabled: "#9ca3af",
-  "safe-mode": "#3b82f6",
-  incompatible: "#a855f7",
+  healthy: "success.main",
+  unhealthy: "error.main",
+  failed: "error.main",
+  unconfigured: "warning.main",
+  disabled: "text.disabled",
+  "safe-mode": "info.main",
+  incompatible: "warning.main",
 };
 
 /** Whether a status belongs under "unhealthy" in counts and filters. */
@@ -60,7 +61,7 @@ export function IntegrationStatusDot({
         sx={{
           width: size,
           height: size,
-          borderRadius: "50%",
+          borderRadius: RADIUS.full,
           bgcolor: STATUS_COLOR[status],
           flexShrink: 0,
           display: "inline-block",

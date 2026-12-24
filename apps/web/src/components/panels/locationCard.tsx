@@ -9,7 +9,7 @@ import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useTranslations } from "next-intl";
 import { type MouseEvent, type ReactNode, useSyncExternalStore } from "react";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { ICON_SIZE, RADIUS } from "@/integration-api/runtime/theme";
 import { useMapFooterBox } from "@/lib/mapFooterCenter";
 import { subscribeMobileFooterSurfaces, topMobileFooterSurface } from "@/lib/mobileFooterSurface";
 
@@ -67,7 +67,7 @@ export function LocationCard({
       sx={{
         position: "absolute",
         zIndex: 11,
-        borderRadius: 3,
+        borderRadius: RADIUS.surface,
         overflow: "hidden",
         ...(isMobile
           ? { left: CARD_GAP, right: CARD_GAP, bottom: phoneCardBottom }
@@ -80,7 +80,14 @@ export function LocationCard({
       }}
     >
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, px: 2, pt: 1.5 }}>
-        <Box sx={{ display: "flex", color: "text.secondary", mt: 0.25, "& svg": { fontSize: 22 } }}>
+        <Box
+          sx={{
+            display: "flex",
+            color: "text.secondary",
+            mt: 0.25,
+            "& svg": { fontSize: ICON_SIZE.header },
+          }}
+        >
           {icon}
         </Box>
         <Box sx={{ flex: 1, minWidth: 0 }}>{heading}</Box>
@@ -145,13 +152,7 @@ export function LocationCardAction({
       })}
       sx={{
         flexShrink: 0,
-        minHeight: 40,
-        borderRadius: 999,
-        textTransform: "none",
         whiteSpace: "nowrap",
-        ...(primary
-          ? { bgcolor: BRAND, "&:hover": { bgcolor: "var(--omx-brand-hover)" } }
-          : { color: "text.primary", borderColor: "divider" }),
       }}
     >
       {label}

@@ -429,17 +429,12 @@ function BackupsView() {
     mutationFn: async (name: string) => {
       const effect = { kind: "backups" } as const;
       const key = copyIntent.forIntent(name);
-      try {
-        const result = await serviceOrThrow(
-          sdk.copyAdminServiceBackup(name, { "idempotency-key": key }, undefined, { client }),
-        );
-        register({ client, apiUrl, jobId: result.jobId, effect });
-        showToast(t("backupsPage.copy.queued", { name, jobId: result.jobId }));
-        copyIntent.complete(key);
-      } catch (error) {
-        showToast(adminErrorText(error, t("backupsPage.copy.failed")), "error");
-        throw error;
-      }
+      const result = await serviceOrThrow(
+        sdk.copyAdminServiceBackup(name, { "idempotency-key": key }, undefined, { client }),
+      );
+      register({ client, apiUrl, jobId: result.jobId, effect });
+      showToast(t("backupsPage.copy.queued", { name, jobId: result.jobId }));
+      copyIntent.complete(key);
     },
   });
   const sortedBackups = [...(data?.backups ?? [])].sort((a, b) =>
@@ -462,7 +457,9 @@ function BackupsView() {
     setDialogGeneration((n) => n + 1);
     setRestoreTarget(backup);
   };
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const startDownload = async (backup: AdminServiceBackup) => {
+    setDownloadError(null);
     try {
       // The browser saves the file itself, straight to disk; a sign-in older
       // than ten minutes takes it through the sign-in-again page first.
@@ -470,11 +467,10 @@ function BackupsView() {
       navigateAdminDocument(target.url, "download");
       showToast(t("backupsPage.download.started", { name: backup.name }));
     } catch (failure) {
-      showToast(
+      setDownloadError(
         failure instanceof ApiNativeDownloadUnavailableError
           ? t("backupsPage.download.unavailable")
           : adminErrorText(failure, t("backupsPage.download.failed")),
-        "error",
       );
     }
   };
@@ -533,6 +529,12 @@ function BackupsView() {
             <CircularProgress />
           </Box>
         )}
+        {copyMutation.error && (
+          <Alert severity="error">
+            {adminErrorText(copyMutation.error, t("backupsPage.copy.failed"))}
+          </Alert>
+        )}
+        {downloadError && <Alert severity="error">{downloadError}</Alert>}
         {isError && !inventoryUnavailable && (
           <Alert severity="error">{t("failedToLoadBackups")}</Alert>
         )}

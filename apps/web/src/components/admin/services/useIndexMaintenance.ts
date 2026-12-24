@@ -61,6 +61,7 @@ export function useIndexBuild(
   const [lastAcceptedJobId, setLastAcceptedJobId] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const owner = useAdminMutationOwner(client, JSON.stringify([build, confirmOpen]));
+  const [issue, setIssue] = useState<{ owner: typeof owner; message: string } | null>(null);
   const operation = useMutation({
     retry: false,
     mutationFn: async () => {
@@ -83,10 +84,17 @@ export function useIndexBuild(
           setConfirmOpen(false);
         }
       } catch (error) {
-        if (execution.active) showToast(adminErrorText(error, failure), "error");
+        if (execution.active)
+          setIssue({ owner: execution, message: adminErrorText(error, failure) });
         throw error;
       }
     },
   });
-  return { operation, lastAcceptedJobId, confirmOpen, setConfirmOpen };
+  return {
+    operation,
+    lastAcceptedJobId,
+    confirmOpen,
+    setConfirmOpen,
+    error: issue?.owner === owner ? issue.message : null,
+  };
 }

@@ -7,6 +7,7 @@ import { useNavigationStore, useSettingsStore } from "@openmapx/core";
 import { useEffect, useState } from "react";
 import { CHIP_ROW_END } from "@/components/search/floatingChipSx";
 import { useMapOptional } from "@/integration-api/map/MapContext";
+import { transitionFor } from "@/integration-api/runtime/theme";
 import { SEARCH_BAR_INSET, topInset } from "@/lib/layout";
 import { type MapScale, mapScale } from "@/lib/mapScale";
 import { createManagedAnimationFrame, createManagedTimeout } from "@/lib/timers";
@@ -133,14 +134,14 @@ function ZoomScaleOverlay() {
         left: "calc(12px + var(--omx-safe-left))",
         zIndex: 5,
         pointerEvents: "none",
-        fontSize: 12,
+        typography: "caption",
         fontWeight: 500,
         color: "text.primary",
         // A halo in the page colour keeps it legible over any map imagery.
         textShadow: `0 0 3px ${(theme.vars ?? theme).palette.background.paper}`,
         filter: `drop-shadow(0 0 1px ${(theme.vars ?? theme).palette.background.paper})`,
         opacity: zooming ? 1 : 0,
-        transition: "opacity 0.3s ease",
+        transition: transitionFor("opacity", "panel"),
       })}
     >
       <ScaleReadout scale={scale} />

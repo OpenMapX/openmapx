@@ -5,12 +5,12 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import CircularProgress from "@mui/material/CircularProgress";
 import Link from "@mui/material/Link";
-import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
 import { authClient } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { AuthDialog } from "@/components/auth/AuthDialog";
+import { PageFrame } from "@/components/ui/PageFrame";
 
 export default function OidcSignInPage() {
   const t = useTranslations("auth.oidcProvider");
@@ -26,70 +26,43 @@ export default function OidcSignInPage() {
 
   if (!sessionChecked) {
     return (
-      <Box
-        sx={{
-          minHeight: "100dvh",
-          display: "grid",
-          placeItems: "center",
-          bgcolor: "background.default",
-        }}
-      >
+      <PageFrame centered>
         <CircularProgress aria-label={t("checkingSession")} />
-      </Box>
+      </PageFrame>
     );
   }
 
   if (session.error || session.data) {
     const alreadySignedIn = Boolean(session.data) && !session.error;
     return (
-      <Box
-        component="main"
-        sx={{
-          minHeight: "100dvh",
-          display: "grid",
-          placeItems: "center",
-          p: 3,
-          bgcolor: "background.default",
-        }}
-      >
-        <Paper sx={{ width: "min(100%, 30rem)", p: 4, borderRadius: 3 }} elevation={2}>
-          <Typography component="h1" variant="h5" sx={{ fontWeight: 650, mb: 1 }}>
-            {t(alreadySignedIn ? "alreadySignedInTitle" : "sessionErrorTitle")}
-          </Typography>
-          <Alert severity={alreadySignedIn ? "info" : "error"} sx={{ my: 2 }}>
-            {t(alreadySignedIn ? "alreadySignedInBody" : "sessionError")}
-          </Alert>
-          <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap" }}>
-            <Button variant="contained" onClick={() => window.location.reload()}>
-              {tc("retry")}
-            </Button>
-            <Link href="/" sx={{ alignSelf: "center", fontWeight: 600 }}>
-              {t("backToOpenMapX")}
-            </Link>
-          </Box>
-        </Paper>
-      </Box>
+      <PageFrame card>
+        <Typography component="h1" variant="h5" sx={{ mb: 1 }}>
+          {t(alreadySignedIn ? "alreadySignedInTitle" : "sessionErrorTitle")}
+        </Typography>
+        <Alert severity={alreadySignedIn ? "info" : "error"} sx={{ my: 2 }}>
+          {t(alreadySignedIn ? "alreadySignedInBody" : "sessionError")}
+        </Alert>
+        <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap" }}>
+          <Button variant="contained" onClick={() => window.location.reload()}>
+            {tc("retry")}
+          </Button>
+          <Link href="/" sx={{ alignSelf: "center", fontWeight: 600 }}>
+            {t("backToOpenMapX")}
+          </Link>
+        </Box>
+      </PageFrame>
     );
   }
 
   return (
-    <Box
-      component="main"
-      sx={{
-        minHeight: "100dvh",
-        display: "grid",
-        placeItems: "center",
-        p: 3,
-        bgcolor: "background.default",
-      }}
-    >
+    <PageFrame centered>
       <Box sx={{ maxWidth: "32rem", textAlign: "center" }}>
-        <Typography component="h1" variant="h4" sx={{ fontWeight: 650, mb: 1 }}>
+        <Typography component="h1" variant="h5" sx={{ mb: 1 }}>
           {t("signInTitle")}
         </Typography>
         <Typography sx={{ color: "text.secondary" }}>{t("signInBody")}</Typography>
       </Box>
       <AuthDialog open dismissible={false} onClose={() => {}} />
-    </Box>
+    </PageFrame>
   );
 }

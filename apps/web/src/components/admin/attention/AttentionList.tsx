@@ -114,7 +114,6 @@ function AttentionRow({
                 sx={{
                   p: 0,
                   minHeight: 28,
-                  fontSize: "0.875rem",
                   "@media (pointer: coarse)": { minHeight: 44 },
                   maxWidth: "100%",
                   fontWeight: 600,

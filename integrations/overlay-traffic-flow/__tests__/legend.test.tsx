@@ -54,16 +54,16 @@ it("shows a compact speed scale while confidence details remain optional", () =>
 it("says the flow data is unavailable instead of drawing an empty scale as clear roads", () => {
   useTrafficFlowStore.setState({ panelOpen: true, layerVisible: true, unavailable: true });
   render(<TrafficFlowLegend />);
-  expect(screen.getByText("trafficFlow.unavailable")).toHaveAttribute("role", "status");
+  expect(screen.getByText("map.legendStatus.unavailable")).toHaveAttribute("role", "status");
 });
 
 it("shows no unavailable line while the tiles load or the layer is hidden", () => {
   useTrafficFlowStore.setState({ panelOpen: true, layerVisible: true, unavailable: false });
   const view = render(<TrafficFlowLegend />);
-  expect(screen.queryByText("trafficFlow.unavailable")).toBeNull();
+  expect(screen.queryByText("map.legendStatus.unavailable")).toBeNull();
   view.unmount();
 
   useTrafficFlowStore.setState({ panelOpen: true, layerVisible: false, unavailable: true });
   render(<TrafficFlowLegend />);
-  expect(screen.queryByText("trafficFlow.unavailable")).toBeNull();
+  expect(screen.queryByText("map.legendStatus.unavailable")).toBeNull();
 });

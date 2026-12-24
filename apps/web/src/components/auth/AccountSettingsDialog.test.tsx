@@ -327,6 +327,13 @@ async function seedCredentials() {
   return view;
 }
 
+async function confirmPasskeyRemoval() {
+  const before = credentials.remove.mock.calls.length;
+  await userEvent.click(await screen.findByRole("button", { name: "account.removePasskey" }));
+  expect(credentials.remove).toHaveBeenCalledTimes(before);
+  expect(screen.getByRole("button", { name: "common.cancel" })).toHaveFocus();
+  await userEvent.click(screen.getByRole("button", { name: "account.removePasskey" }));
+}
 async function unlinkProvider() {
   const interaction = userEvent.setup();
   await interaction.click(await screen.findByRole("button", { name: "account.unlink" }));
@@ -341,7 +348,7 @@ describe("AccountSettingsDialog credential actions", () => {
         credentials.remove.mockResolvedValue({ data: null, error: { message: "denied" } });
       else credentials.remove.mockRejectedValue(new Error("offline"));
       await seedCredentials();
-      await userEvent.click(screen.getByRole("button", { name: "account.removePasskey" }));
+      await confirmPasskeyRemoval();
       expect(await screen.findByText("account.failedRemovePasskey")).toBeInTheDocument();
       expect(screen.getByText("Primary passkey")).toBeInTheDocument();
       expect(screen.queryByText("account.passkeyRemoved")).not.toBeInTheDocument();
@@ -365,7 +372,7 @@ describe("AccountSettingsDialog credential actions", () => {
 
   it("removes only a successfully deleted passkey", async () => {
     await seedCredentials();
-    await userEvent.click(screen.getByRole("button", { name: "account.removePasskey" }));
+    await confirmPasskeyRemoval();
     expect(await screen.findByText("account.passkeyRemoved")).toBeInTheDocument();
     expect(screen.queryByText("Primary passkey")).not.toBeInTheDocument();
     expect(screen.getByText("account.connected")).toBeInTheDocument();
@@ -405,13 +412,16 @@ describe("AccountSettingsDialog credential actions", () => {
     credentials.remove.mockReturnValue(pending.promise);
     await seedCredentials();
     const remove = screen.getByRole("button", { name: "account.removePasskey" });
+    const add = screen.getByRole("button", { name: "account.addPasskey" });
+    await userEvent.click(remove);
+    const confirm = screen.getByRole("button", { name: "account.removePasskey" });
     act(() => {
-      remove.click();
-      remove.click();
+      confirm.click();
+      confirm.click();
     });
     expect(credentials.remove).toHaveBeenCalledTimes(1);
     expect(remove).toBeDisabled();
-    expect(screen.getByRole("button", { name: "account.addPasskey" })).toBeDisabled();
+    expect(add).toBeDisabled();
     await act(async () => {
       pending.resolve({ data: null, error: { message: "denied" } });
     });
@@ -425,7 +435,7 @@ describe("AccountSettingsDialog credential actions", () => {
       const pending = deferred<{ data: null; error: { message: string } }>();
       credentials.remove.mockReturnValue(pending.promise);
       const view = await seedCredentials();
-      await userEvent.click(screen.getByRole("button", { name: "account.removePasskey" }));
+      await confirmPasskeyRemoval();
       const props = { onClose: vi.fn(), onAccountDeleted: vi.fn(), initialSection: null };
       view.rerender(
         <AccountSettingsDialog
@@ -447,10 +457,10 @@ describe("AccountSettingsDialog credential actions", () => {
   it("retries a rejected removal only on another deliberate click", async () => {
     credentials.remove.mockResolvedValue({ data: null, error: { message: "denied" } });
     await seedCredentials();
-    await userEvent.click(screen.getByRole("button", { name: "account.removePasskey" }));
+    await confirmPasskeyRemoval();
     await screen.findByText("account.failedRemovePasskey");
     credentials.remove.mockResolvedValue({ data: { status: true }, error: null });
-    await userEvent.click(screen.getByRole("button", { name: "account.removePasskey" }));
+    await confirmPasskeyRemoval();
     expect(await screen.findByText("account.passkeyRemoved")).toBeInTheDocument();
     expect(credentials.remove).toHaveBeenCalledTimes(2);
   });
@@ -574,7 +584,7 @@ describe("AccountSettingsDialog credential actions", () => {
     });
     renderAccount();
     await screen.findByText("Primary passkey");
-    await userEvent.click(screen.getByRole("button", { name: "account.removePasskey" }));
+    await confirmPasskeyRemoval();
     await screen.findByText("account.passkeyRemoved");
     await act(async () => {
       pending.resolve({ data: [{ id: "account-a", providerId: "openstreetmap" }] });
@@ -1035,7 +1045,7 @@ describe("AccountSettingsDialog email change", () => {
       credentials.remove.mockResolvedValue({ data: null, error: { message: "denied" } });
       await seedCredentials();
       await failEmailStep("returned");
-      await userEvent.click(screen.getByRole("button", { name: "account.removePasskey" }));
+      await confirmPasskeyRemoval();
       expect(await screen.findByText("account.failedRemovePasskey")).toBeInTheDocument();
       await fillAddress("b@example.test");
       expect(screen.getByText("account.failedRemovePasskey")).toBeInTheDocument();
@@ -1048,7 +1058,7 @@ describe("AccountSettingsDialog email change", () => {
     await seedCredentials();
     await openEmailForm();
     await requestCode("a@example.test");
-    await userEvent.click(screen.getByRole("button", { name: "account.removePasskey" }));
+    await confirmPasskeyRemoval();
     expect(await screen.findByText("account.failedRemovePasskey")).toBeInTheDocument();
     await fillAddress("b@example.test");
     expect(screen.getByText("account.failedRemovePasskey")).toBeInTheDocument();
@@ -1201,7 +1211,7 @@ describe("AccountSettingsDialog recent sign-in refusals", () => {
 
   async function confirmDeletion() {
     await userEvent.click(screen.getByRole("button", { name: "account.deleteAccount" }));
-    await userEvent.click(screen.getByRole("button", { name: "account.confirmDeletion" }));
+    await userEvent.click(screen.getByRole("button", { name: "account.deleteAccount" }));
   }
 
   it("deletes after confirmation without asking for a password", async () => {
@@ -1222,8 +1232,9 @@ describe("AccountSettingsDialog recent sign-in refusals", () => {
     await waitFor(() => expect(credentials.listAccounts).toHaveBeenCalled());
     await userEvent.click(screen.getByRole("button", { name: "account.deleteAccount" }));
     expect(document.querySelector('input[type="password"]')).toBeNull();
-    expect(screen.getByRole("button", { name: "account.confirmDeletion" })).not.toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: "account.confirmDeletion" }));
+    expect(screen.getByRole("button", { name: "common.cancel" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "account.deleteAccount" })).not.toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "account.deleteAccount" }));
     await waitFor(() => expect(onAccountDeleted).toHaveBeenCalledExactlyOnceWith(false));
     expect(credentials.deleteUser).toHaveBeenCalledWith({});
   });

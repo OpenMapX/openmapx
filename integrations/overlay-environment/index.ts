@@ -99,6 +99,8 @@ interface SensorCommunityEntry {
 
 interface SensorReading {
   title: string;
+  /** Set where the title is this app's own word rather than the station's. */
+  sensorType?: SensorType;
   value: number;
   unit: string;
 }
@@ -393,7 +395,12 @@ async function fetchSensorCommunity(
         if (mapping.scale) val *= mapping.scale;
         val = Math.round(val * 100) / 100;
 
-        allSensors.push({ title: mapping.title, value: val, unit: mapping.unit });
+        allSensors.push({
+          title: mapping.title,
+          sensorType: mapping.sensorType,
+          value: val,
+          unit: mapping.unit,
+        });
 
         // Pick the primary reading that matches the requested sensor type
         if (mapping.sensorType === sensorType && primaryValue === undefined) {

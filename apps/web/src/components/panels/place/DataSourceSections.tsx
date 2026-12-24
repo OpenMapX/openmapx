@@ -42,49 +42,49 @@ import { useDataSourceI18nResolver } from "./useDataSourceI18nResolver";
 /** Section header config per data source type. */
 const SOURCE_HEADERS: Record<string, { icon: ReactNode; titleKey: string }> = {
   // EV Charging
-  "ev-charging": { icon: <EvStationIcon sx={{ fontSize: 20 }} />, titleKey: "evCharging" },
+  "ev-charging": { icon: <EvStationIcon fontSize="small" />, titleKey: "evCharging" },
   // Fuel
-  fuel: { icon: <LocalGasStationIcon sx={{ fontSize: 20 }} />, titleKey: "fuelPrices" },
+  fuel: { icon: <LocalGasStationIcon fontSize="small" />, titleKey: "fuelPrices" },
   // Bike Sharing
-  "bike-sharing": { icon: <PedalBikeIcon sx={{ fontSize: 20 }} />, titleKey: "bikeSharing" },
-  nextbike: { icon: <PedalBikeIcon sx={{ fontSize: 20 }} />, titleKey: "bikeSharing" },
-  citybikes: { icon: <PedalBikeIcon sx={{ fontSize: 20 }} />, titleKey: "bikeSharing" },
-  donkey: { icon: <PedalBikeIcon sx={{ fontSize: 20 }} />, titleKey: "bikeSharing" },
+  "bike-sharing": { icon: <PedalBikeIcon fontSize="small" />, titleKey: "bikeSharing" },
+  nextbike: { icon: <PedalBikeIcon fontSize="small" />, titleKey: "bikeSharing" },
+  citybikes: { icon: <PedalBikeIcon fontSize="small" />, titleKey: "bikeSharing" },
+  donkey: { icon: <PedalBikeIcon fontSize="small" />, titleKey: "bikeSharing" },
   // Scooter Sharing
   "scooter-sharing": {
-    icon: <ElectricScooterIcon sx={{ fontSize: 20 }} />,
+    icon: <ElectricScooterIcon fontSize="small" />,
     titleKey: "eScooterSharing",
   },
-  felyx: { icon: <ElectricScooterIcon sx={{ fontSize: 20 }} />, titleKey: "eScooterSharing" },
-  link: { icon: <ElectricScooterIcon sx={{ fontSize: 20 }} />, titleKey: "eScooterSharing" },
+  felyx: { icon: <ElectricScooterIcon fontSize="small" />, titleKey: "eScooterSharing" },
+  link: { icon: <ElectricScooterIcon fontSize="small" />, titleKey: "eScooterSharing" },
   "de-nw-mobidrom-scooter": {
-    icon: <ElectricScooterIcon sx={{ fontSize: 20 }} />,
+    icon: <ElectricScooterIcon fontSize="small" />,
     titleKey: "eScooterSharing",
   },
   // Car Sharing
-  "car-sharing": { icon: <DirectionsCarIcon sx={{ fontSize: 20 }} />, titleKey: "carSharing" },
-  "de-cambio": { icon: <DirectionsCarIcon sx={{ fontSize: 20 }} />, titleKey: "carSharing" },
-  "be-cambio": { icon: <DirectionsCarIcon sx={{ fontSize: 20 }} />, titleKey: "carSharing" },
-  "de-stadtteilauto": { icon: <DirectionsCarIcon sx={{ fontSize: 20 }} />, titleKey: "carSharing" },
-  "de-nw-wuppertal": { icon: <DirectionsCarIcon sx={{ fontSize: 20 }} />, titleKey: "carSharing" },
-  "de-nw-bielefeld": { icon: <DirectionsCarIcon sx={{ fontSize: 20 }} />, titleKey: "carSharing" },
+  "car-sharing": { icon: <DirectionsCarIcon fontSize="small" />, titleKey: "carSharing" },
+  "de-cambio": { icon: <DirectionsCarIcon fontSize="small" />, titleKey: "carSharing" },
+  "be-cambio": { icon: <DirectionsCarIcon fontSize="small" />, titleKey: "carSharing" },
+  "de-stadtteilauto": { icon: <DirectionsCarIcon fontSize="small" />, titleKey: "carSharing" },
+  "de-nw-wuppertal": { icon: <DirectionsCarIcon fontSize="small" />, titleKey: "carSharing" },
+  "de-nw-bielefeld": { icon: <DirectionsCarIcon fontSize="small" />, titleKey: "carSharing" },
   // GBFS can be any type — will be resolved by prefix
-  gbfs: { icon: <InfoIcon sx={{ fontSize: 20 }} />, titleKey: "sharedMobility" },
+  gbfs: { icon: <InfoIcon fontSize="small" />, titleKey: "sharedMobility" },
   // Parking
-  parking: { icon: <LocalParkingIcon sx={{ fontSize: 20 }} />, titleKey: "parking" },
+  parking: { icon: <LocalParkingIcon fontSize="small" />, titleKey: "parking" },
   // DB Station (RIS::Stations)
-  "db-station": { icon: <TrainIcon sx={{ fontSize: 20 }} />, titleKey: "dbStation" },
+  "db-station": { icon: <TrainIcon fontSize="small" />, titleKey: "dbStation" },
   // Webcam: camera details carry upstream feed ids, so the header is matched by provider.
-  webcam: { icon: <VideocamIcon sx={{ fontSize: 20 }} />, titleKey: "webcams" },
+  webcam: { icon: <VideocamIcon fontSize="small" />, titleKey: "webcams" },
   // Message signs: matched by provider for the same reason.
-  "message-signs": { icon: <AnnouncementIcon sx={{ fontSize: 20 }} />, titleKey: "messageSigns" },
+  "message-signs": { icon: <AnnouncementIcon fontSize="small" />, titleKey: "messageSigns" },
   // Road weather, road maintenance and border crossings: matched by provider too.
-  "road-weather": { icon: <ThermostatIcon sx={{ fontSize: 20 }} />, titleKey: "roadWeather" },
+  "road-weather": { icon: <ThermostatIcon fontSize="small" />, titleKey: "roadWeather" },
   "road-maintenance": {
-    icon: <LocalShippingIcon sx={{ fontSize: 20 }} />,
+    icon: <LocalShippingIcon fontSize="small" />,
     titleKey: "roadMaintenance",
   },
-  "border-crossings": { icon: <TimerIcon sx={{ fontSize: 20 }} />, titleKey: "borderCrossings" },
+  "border-crossings": { icon: <TimerIcon fontSize="small" />, titleKey: "borderCrossings" },
 };
 
 export function resolveSourceHeader(
@@ -120,7 +120,7 @@ export function resolveSourceHeader(
 
   // Fallback: capitalize source name
   return {
-    icon: <InfoIcon sx={{ fontSize: 20 }} />,
+    icon: <InfoIcon fontSize="small" />,
     titleKey: null,
     titleFallback: primarySource.charAt(0).toUpperCase() + primarySource.slice(1),
   };

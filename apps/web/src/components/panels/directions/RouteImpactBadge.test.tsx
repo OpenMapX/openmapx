@@ -245,7 +245,7 @@ describe("RouteImpactBadge", () => {
     const view = renderBadge({ impact: mockDieselImpact });
     expect(screen.getByRole("status")).toBe(screen.getByTestId("route-impact-badge"));
     expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.getByTestId("eco-choice-chip")).toHaveTextContent("Eco Choice");
+    expect(screen.getByTestId("eco-choice-chip")).toHaveTextContent("Eco choice");
     const textEl = screen.getByTestId("impact-summary-text");
     expect(textEl.textContent).toContain("6.80");
     expect(textEl.textContent).toContain("8.4 kg CO₂");
@@ -261,7 +261,7 @@ describe("RouteImpactBadge", () => {
     const handleClick = vi.fn();
     renderBadge({ impact: mockDieselImpact, onClick: handleClick });
 
-    const badge = screen.getByRole("button", { name: /Eco Choice.*6\.80.*8\.4 kg CO₂/ });
+    const badge = screen.getByRole("button", { name: /Eco choice.*6\.80.*8\.4 kg CO₂/ });
     fireEvent.click(badge);
     expect(handleClick).toHaveBeenCalledTimes(1);
     badge.focus();

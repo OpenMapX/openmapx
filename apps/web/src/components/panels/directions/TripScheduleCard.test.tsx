@@ -1,5 +1,6 @@
 import type { TripSchedule } from "@openmapx/core";
-import { describe, expect, it, vi } from "vitest";
+import { useSettingsStore } from "@openmapx/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@/test";
 
 vi.mock("next-intl", async () => {
@@ -72,6 +73,22 @@ const schedule: TripSchedule = {
 const labels = ["Home", "Dentist", "Airport"];
 
 describe("TripScheduleCard", () => {
+  const previous = useSettingsStore.getState().timeFormat;
+  beforeEach(() => useSettingsStore.setState({ timeFormat: "24h" }));
+  afterEach(() => useSettingsStore.setState({ timeFormat: previous }));
+  it("uses the chosen clock without converting the stop's local time", () => {
+    useSettingsStore.setState({ timeFormat: "12h" });
+    render(
+      <TripScheduleCard
+        schedule={schedule}
+        fidelity="exact"
+        warnings={[]}
+        waypointLabels={labels}
+      />,
+    );
+    expect(screen.getByText(/9:00 AM – 12:30 PM/i)).toBeInTheDocument();
+  });
+
   it("renders one row per stop with its label and times", () => {
     render(
       <TripScheduleCard

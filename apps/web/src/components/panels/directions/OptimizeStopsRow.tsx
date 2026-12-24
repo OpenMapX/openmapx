@@ -6,7 +6,7 @@ import CircularProgress from "@mui/material/CircularProgress";
 import Typography from "@mui/material/Typography";
 import type { TravelMode, Waypoint } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 
 /** Modes whose route someone else drives, or that the optimize engine does not plan. */
 const UNOPTIMIZED_MODES = new Set<TravelMode>(["transit", "flying", "ride"]);
@@ -70,9 +70,9 @@ export function OptimizeStopsRow({
           border: "none",
           background: "none",
           font: "inherit",
-          borderRadius: 99,
-          "&:hover": { bgcolor: blocked ? "transparent" : `${BRAND}18` },
-          transition: "background-color 0.15s",
+          borderRadius: RADIUS.full,
+          "&:hover": { bgcolor: blocked ? "transparent" : "primary.soft" },
+          transition: transitionFor("background-color"),
         }}
       >
         {pending ? (
@@ -82,7 +82,7 @@ export function OptimizeStopsRow({
           </>
         ) : (
           <>
-            <RouteIcon sx={{ fontSize: 16 }} />
+            <RouteIcon fontSize="inline" />
             {t("optimizeStopOrder")}
           </>
         )}

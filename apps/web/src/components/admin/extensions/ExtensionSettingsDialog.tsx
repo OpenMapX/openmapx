@@ -42,17 +42,19 @@ function initialValues(settings: readonly AdminExtensionSetting[]): Record<strin
 }
 
 function SettingsEditor({
+  save,
   extensionId,
   settings,
   onClose,
 }: {
   extensionId: string;
+  save: ReturnType<typeof useUpdateExtensionSettings>;
   settings: readonly AdminExtensionSetting[];
   onClose: () => void;
 }) {
   const t = useTranslations("adminExtensions");
   const tCommon = useTranslations("common");
-  const save = useUpdateExtensionSettings();
+
   const initial = useRef(initialValues(settings)).current;
   const [values, setValues] = useState(initial);
   const [error, setError] = useState<string | null>(null);
@@ -141,7 +143,7 @@ function SettingsEditor({
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} disabled={save.isPending}>
+        <Button autoFocus onClick={onClose} disabled={save.isPending}>
           {tCommon("cancel")}
         </Button>
         <Button
@@ -171,12 +173,21 @@ export function ExtensionSettingsDialog({
   const t = useTranslations("adminExtensions");
   const tCommon = useTranslations("common");
   const query = useExtensionSettings(extensionId, { enabled: open });
+  const save = useUpdateExtensionSettings();
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" scroll="paper">
+    <Dialog
+      open={open}
+      onClose={onClose}
+      busy={save.isPending}
+      fullWidth
+      maxWidth="sm"
+      scroll="paper"
+    >
       <DialogTitle>{t("extensionSettingsTitle", { name: extensionName })}</DialogTitle>
       {query.data ? (
         query.data.settings.length > 0 ? (
           <SettingsEditor
+            save={save}
             // A refetch while the form is open keeps what was entered.
             key={extensionId}
             extensionId={extensionId}
@@ -189,7 +200,9 @@ export function ExtensionSettingsDialog({
               <Alert severity="info">{t("noExtensionSettings")}</Alert>
             </DialogContent>
             <DialogActions>
-              <Button onClick={onClose}>{tCommon("close")}</Button>
+              <Button disabled={save.isPending} onClick={onClose}>
+                {tCommon("close")}
+              </Button>
             </DialogActions>
           </>
         )
@@ -205,7 +218,9 @@ export function ExtensionSettingsDialog({
             )}
           </DialogContent>
           <DialogActions>
-            <Button onClick={onClose}>{tCommon("close")}</Button>
+            <Button disabled={save.isPending} onClick={onClose}>
+              {tCommon("close")}
+            </Button>
           </DialogActions>
         </>
       )}

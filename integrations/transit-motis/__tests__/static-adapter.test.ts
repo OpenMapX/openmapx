@@ -355,6 +355,7 @@ describe("MOTIS routes-for-stop probe sharing", () => {
       min: "46.999000,7.999000",
       max: "47.011000,8.011000",
       zoom: 11,
+      language: ["en"],
     });
     expect(box).toMatchObject({ min: "46.999000,7.999000", max: "47.011000,8.011000" });
 
@@ -391,7 +392,7 @@ describe("MOTIS routes-for-stop probe sharing", () => {
     ]);
     expect(mocks.routes).toHaveBeenCalledTimes(2);
     const boxes = [routeProbeBox(47.005, 8.005), routeProbeBox(47.505, 8.505)].map(
-      ({ min, max }) => ({ min, max, zoom: 11 }),
+      ({ min, max }) => ({ min, max, zoom: 11, language: ["en"] }),
     );
     expect(mocks.routes.mock.calls.map((call) => call[0].query)).toEqual(
       expect.arrayContaining(boxes),

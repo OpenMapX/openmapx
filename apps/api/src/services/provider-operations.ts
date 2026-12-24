@@ -286,7 +286,7 @@ const summaryPath = /^\/api\/rest_v1\/page\/summary\/[^/]+$/;
 
 // Each row belongs to a specific consumer, even when two operations share an account.
 const sharedReads: [string, string, string, RegExp][] = [
-  ["transit-irail", "irail", "api.irail.be", /^\/(stations|liveboard|connections|vehicle)\/$/],
+  ["transit-irail", "irail", "api.irail.be", /^\/v1\/(stations|liveboard|connections|vehicle)$/],
   [
     "transit-mbta",
     "mbta",

@@ -15,6 +15,7 @@ import { type TimeFormat, useSettingsStore } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { type KeyboardEvent, type PointerEvent, useId, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 /** Whether times should show AM/PM: the user's time-format setting, else the locale's own convention. */
 export function usesTwelveHourClock(locale: string, timeFormat: TimeFormat | undefined): boolean {
@@ -41,6 +42,10 @@ function dayPeriodLabel(locale: string, hours: number): string {
   return parts.find((p) => p.type === "dayPeriod")?.value ?? (hours < 12 ? "AM" : "PM");
 }
 
+// These dimensions belong to the clock face and its fixed digit slots.
+const PICKER_RADIUS = "28px";
+const DISPLAY_DIGIT_SIZE = 57;
+const INPUT_DIGIT_SIZE = 45;
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /**
@@ -255,7 +260,7 @@ function TimePickerDialog({
       slotProps={{
         paper: {
           sx: {
-            borderRadius: "28px",
+            borderRadius: PICKER_RADIUS,
             p: 3,
             pb: 1.5,
             m: 2,
@@ -368,7 +373,7 @@ function Separator() {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        fontSize: 57,
+        fontSize: DISPLAY_DIGIT_SIZE,
         lineHeight: 1,
         color: "text.primary",
       }}
@@ -380,8 +385,8 @@ function Separator() {
 
 const segmentSx = (selected: boolean) => (theme: Theme) => ({
   width: 96,
-  borderRadius: "8px",
-  fontSize: 57,
+  borderRadius: RADIUS.field,
+  fontSize: DISPLAY_DIGIT_SIZE,
   lineHeight: "64px",
   fontWeight: 400,
   fontVariantNumeric: "tabular-nums",
@@ -441,7 +446,7 @@ function TimeInput({
         sx={(theme) => ({
           ...segmentSx(false)(theme),
           height: 72,
-          fontSize: 45,
+          fontSize: INPUT_DIGIT_SIZE,
           lineHeight: "52px",
           border: "2px solid transparent",
           "&.Mui-focused": {
@@ -481,7 +486,7 @@ function PeriodSelector({
         flex: 1,
         width: "100%",
         fontFamily: "inherit",
-        fontSize: 15,
+        typography: "body2",
         fontWeight: 500,
         color: selected
           ? (theme.vars ?? theme).palette.secondary.main
@@ -501,7 +506,7 @@ function PeriodSelector({
         flexDirection: "column",
         border: 1,
         borderColor: "divider",
-        borderRadius: "8px",
+        borderRadius: RADIUS.field,
         overflow: "hidden",
         "& > :first-of-type": { borderBottom: 1, borderColor: "divider" },
       }}
@@ -648,7 +653,7 @@ function TimeDial({
         width: DIAL,
         height: DIAL,
         flexShrink: 0,
-        borderRadius: "50%",
+        borderRadius: RADIUS.full,
         bgcolor: tonal(theme, "text", 0.07),
         touchAction: "none",
         userSelect: "none",
@@ -680,7 +685,7 @@ function TimeDial({
           top: CENTER - 4,
           width: 8,
           height: 8,
-          borderRadius: "50%",
+          borderRadius: RADIUS.full,
           bgcolor: "primary.main",
         }}
       />
@@ -692,7 +697,7 @@ function TimeDial({
           top: handle.y - HANDLE / 2,
           width: HANDLE,
           height: HANDLE,
-          borderRadius: "50%",
+          borderRadius: RADIUS.full,
           bgcolor: "primary.main",
           display: "flex",
           alignItems: "center",
@@ -700,7 +705,9 @@ function TimeDial({
         }}
       >
         {view === "minutes" && minutes % 5 !== 0 && (
-          <Box sx={{ width: 4, height: 4, borderRadius: "50%", bgcolor: "primary.contrastText" }} />
+          <Box
+            sx={{ width: 4, height: 4, borderRadius: RADIUS.full, bgcolor: "primary.contrastText" }}
+          />
         )}
       </Box>
       {labels.map((l) => (
@@ -716,7 +723,7 @@ function TimeDial({
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            fontSize: l.inner ? 14 : 16,
+            typography: l.inner ? "body2" : "body1",
             fontVariantNumeric: "tabular-nums",
             pointerEvents: "none",
             color: selectedLabel(l.value)

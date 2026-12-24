@@ -722,6 +722,7 @@ export function LiveTransitLayer() {
 
       if (map.getZoom() < minFetchZoom) {
         cancelAnimation();
+        useLiveTransitStore.setState({ status: "zoom", lastUpdated: null });
         setLoading(false);
         setSnapshot({ vehicles: [], alerts: [] });
         commitRenderVehicles([]);
@@ -737,13 +738,18 @@ export function LiveTransitLayer() {
       setLoading(true);
       try {
         const res = await fetch(url, { signal: request.signal });
-        if (!request.isCurrent() || !res.ok) return;
+        if (!request.isCurrent()) return;
+        if (!res.ok) {
+          useLiveTransitStore.setState({ status: "unavailable" });
+          return;
+        }
         const data = (await res.json()) as LiveTransitSnapshot;
         if (!request.isCurrent()) return;
         setSnapshot(data);
+        useLiveTransitStore.setState({ status: null });
         setLastUpdated(Date.now());
       } catch {
-        // silent
+        if (request.isCurrent()) useLiveTransitStore.setState({ status: "unavailable" });
       } finally {
         if (request.isLatest()) setLoading(false);
       }

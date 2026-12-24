@@ -9,6 +9,7 @@ import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSour
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import type { WildfirePopupController } from "../popup-controller";
 import {
   buildNifcPopupModel,
@@ -41,6 +42,7 @@ const NIFC_LINE_PAINT: LinePaint = {
 export function NifcPerimeterLayer({ active, popupController }: NifcPerimeterLayerProps) {
   const mapContext = useMap();
   const env = useEnv();
+  const { dateTime } = useDateTimeFormat();
   const locale = useLocale();
   const translate = useTranslations("wildfires") as WildfirePopupTranslate;
   const resolveContributors = useContributorResolver();
@@ -70,9 +72,9 @@ export function NifcPerimeterLayer({ active, popupController }: NifcPerimeterLay
   const popupModel = useCallback(
     (properties: Record<string, unknown>) =>
       properties.kind === "reported-perimeter"
-        ? buildNifcPopupModel(properties as unknown as NifcProperties, locale)
+        ? buildNifcPopupModel(properties as unknown as NifcProperties, locale, dateTime)
         : null,
-    [locale],
+    [locale, dateTime],
   );
 
   const aboveMinZoom = useViewportWildfireSource({

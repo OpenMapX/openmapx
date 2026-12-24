@@ -6,6 +6,7 @@ import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { type AdminFormatters, useAdminFormat } from "@/lib/admin/adminFormat";
 import { type AdminTranslator, useAdminTranslations } from "@/lib/admin/adminTranslator";
 import { JobStatusChip } from "./JobStatusChip";
@@ -71,7 +72,9 @@ export function DataManagerJobStages({
           {emptyMessage ?? t("noStagesRecorded")}
         </Typography>
       ) : (
-        <TableContainer sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1 }}>
+        <TableContainer
+          sx={{ border: "1px solid", borderColor: "divider", borderRadius: RADIUS.card }}
+        >
           <Table size="small">
             <TableHead>
               <TableRow>

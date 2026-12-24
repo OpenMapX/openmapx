@@ -218,7 +218,11 @@ export function SchemaConfigForm({
     editableKeys: Object.keys(originalValues),
     signature: "schema-config-v1",
   });
-  const { values, setValues } = draft;
+  const { values } = draft;
+  const setValues = (next: Parameters<typeof draft.setValues>[0]) => {
+    setSaved(false);
+    draft.setValues(next);
+  };
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -272,7 +276,7 @@ export function SchemaConfigForm({
           {error}
         </Alert>
       )}
-      {saved && (
+      {saved && !draft.dirty && (
         <Alert severity="success" variant="outlined" onClose={() => setSaved(false)}>
           {t("configurationSaved")}
         </Alert>
@@ -307,7 +311,7 @@ export function SchemaConfigForm({
                   size="small"
                   color={SOURCE_COLOR[source] ?? "default"}
                   variant="outlined"
-                  sx={{ fontFamily: "monospace", fontSize: "0.7rem" }}
+                  sx={{ fontFamily: "monospace" }}
                 />
               </Tooltip>
               {extensionManaged ? (
@@ -325,7 +329,6 @@ export function SchemaConfigForm({
                     }
                     size="small"
                     color="success"
-                    sx={{ fontSize: "0.7rem" }}
                   />
                 )
               )}
@@ -397,7 +400,7 @@ export function SchemaConfigForm({
                 helperText={t("json")}
                 sx={{
                   maxWidth: 760,
-                  "& textarea": { fontFamily: "monospace", fontSize: "0.8rem" },
+                  "& textarea": { fontFamily: "monospace", typography: "body2" },
                 }}
               />
             ) : field.enum ? (
@@ -454,11 +457,6 @@ export function SchemaConfigForm({
       })}
 
       <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
-        {draft.dirty && (
-          <Button size="small" disabled={saving} onClick={() => draft.discard()}>
-            {t("discard")}
-          </Button>
-        )}
         <Button
           variant="contained"
           size="small"
@@ -468,6 +466,11 @@ export function SchemaConfigForm({
         >
           {changedKeys.length > 0 ? t("saveChanged", { count: changedKeys.length }) : t("save")}
         </Button>
+        {draft.dirty && (
+          <Button size="small" disabled={saving} onClick={() => draft.discard()}>
+            {t("discard")}
+          </Button>
+        )}
       </Stack>
     </Stack>
   );

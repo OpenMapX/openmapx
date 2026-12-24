@@ -9,17 +9,11 @@ import ShareIcon from "@mui/icons-material/Share";
 import UploadFileIcon from "@mui/icons-material/UploadFile";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import CircularProgress from "@mui/material/CircularProgress";
-import DialogActions from "@mui/material/DialogActions";
-import DialogContent from "@mui/material/DialogContent";
-import DialogContentText from "@mui/material/DialogContentText";
-import DialogTitle from "@mui/material/DialogTitle";
 import Divider from "@mui/material/Divider";
 import IconButton from "@mui/material/IconButton";
 import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
 import MenuItem from "@mui/material/MenuItem";
-import Snackbar from "@mui/material/Snackbar";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import type { SavedPlace } from "@openmapx/core";
@@ -27,7 +21,6 @@ import {
   CALLER_SHOWS_ERRORS,
   isSystemSavedList,
   MAX_SAVED_NAME_LENGTH,
-  useDeleteList,
   useSavedListPlaces,
   useSavedLists,
   useSavedPlacesStore,
@@ -38,16 +31,19 @@ import { useTranslations } from "next-intl";
 import type React from "react";
 import { type ComponentProps, type ComponentType, lazy, Suspense, useRef, useState } from "react";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
+import { BottomNotice } from "@/components/ui/BottomNotice";
 import { ClickableRow } from "@/components/ui/ClickableRow";
-import Dialog from "@/components/ui/Dialog";
+import { EmptyState } from "@/components/ui/EmptyState";
 import Menu from "@/components/ui/Menu";
 import Popover from "@/components/ui/Popover";
+import { QueryState } from "@/components/ui/QueryState";
 import { useMap } from "@/integration-api/map/MapContext";
-import { BRAND, BRAND_LIGHT } from "@/integration-api/runtime/theme";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { exportSavedList } from "@/lib/exportSavedList";
 import { resolveListIcon } from "@/lib/listIcon";
 import { openSavedPlace } from "@/lib/openSavedPlace";
 import { savedWriteError } from "@/lib/savedWriteError";
+import { DeleteListDialog } from "./DeleteListDialog";
 import { ImportPlacesPicker } from "./ImportPlacesPicker";
 import type { ListIconPicker as ListIconPickerComponent } from "./ListIconPicker";
 import { ListSharingStatus } from "./ListSharingStatus";
@@ -69,7 +65,7 @@ const iconTileSx = {
   mt: 0.5,
   width: 40,
   height: 40,
-  borderRadius: 1,
+  borderRadius: RADIUS.field,
   bgcolor: "action.hover",
   display: "flex",
   alignItems: "center",
@@ -88,15 +84,15 @@ export function SavedListDetail() {
   const clearSelectedList = useSavedPlacesStore((s) => s.clearSelectedList);
   const { flyTo } = useMap();
 
-  const { data: lists } = useSavedLists();
-  const { data: places, isLoading: placesLoading } = useSavedListPlaces(selectedListId);
+  const listsQuery = useSavedLists();
+  const placesQuery = useSavedListPlaces(selectedListId);
 
   const updateListMutation = useUpdateList();
   const renameListMutation = useUpdateList(CALLER_SHOWS_ERRORS);
-  const deleteListMutation = useDeleteList();
+
   const updatePlaceMutation = useUpdatePlace();
 
-  const list = lists?.find((l) => l.id === selectedListId);
+  const list = listsQuery.data?.find((l) => l.id === selectedListId);
 
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [editingName, setEditingName] = useState(false);
@@ -154,13 +150,6 @@ export function SavedListDetail() {
     handleMenuClose();
   };
 
-  const handleDeleteConfirm = () => {
-    if (selectedListId) {
-      deleteListMutation.mutate(selectedListId, { onSuccess: () => clearSelectedList() });
-    }
-    setDeleteDialogOpen(false);
-  };
-
   const handlePlaceClick = (place: SavedPlace) => openSavedPlace(place, flyTo);
 
   const handleAddNoteClick = (e: React.MouseEvent, place: SavedPlace) => {
@@ -191,7 +180,11 @@ export function SavedListDetail() {
   };
 
   if (!list) {
-    return null;
+    return (
+      <QueryState query={listsQuery}>
+        {() => <EmptyState title={t("listUnavailable")} />}
+      </QueryState>
+    );
   }
 
   const isDefault = isSystemSavedList(list.name);
@@ -222,7 +215,7 @@ export function SavedListDetail() {
     }
   };
 
-  return (
+  const detail = (
     <Box>
       <Box sx={{ px: 2, pb: 2 }}>
         <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1.5 }}>
@@ -267,12 +260,10 @@ export function SavedListDetail() {
                     input: {
                       disableUnderline: true,
                       sx: {
-                        fontSize: "1.25rem",
-                        fontWeight: 600,
-                        lineHeight: 1.4,
+                        typography: "h6",
                         px: 1,
                         py: 0.5,
-                        borderRadius: 1,
+                        borderRadius: RADIUS.field,
                         "&:hover": { bgcolor: "action.hover" },
                         "&.Mui-focused": { bgcolor: "action.hover" },
                       },
@@ -310,102 +301,78 @@ export function SavedListDetail() {
         </Box>
 
         <Box sx={{ display: "flex", gap: 1, mt: 1.5 }}>
-          <Button
-            startIcon={<ShareIcon sx={{ fontSize: 18 }} />}
-            onClick={handleShare}
-            sx={{
-              borderRadius: 24,
-              bgcolor: BRAND_LIGHT,
-              color: BRAND,
-              textTransform: "none",
-              fontWeight: 500,
-              fontSize: 13,
-              px: 2,
-              py: 0.75,
-              "&:hover": { bgcolor: BRAND_LIGHT, filter: "brightness(0.95)" },
-            }}
-          >
+          <Button startIcon={<ShareIcon fontSize="small" />} onClick={handleShare} variant="tonal">
             {t("share")}
           </Button>
         </Box>
       </Box>
       <Divider />
-      {placesLoading ? (
-        <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
-          <CircularProgress size={28} sx={{ color: BRAND }} />
-        </Box>
-      ) : !places || places.length === 0 ? (
-        <Typography
-          variant="body2"
-          sx={{
-            color: "text.secondary",
-            textAlign: "center",
-            py: 4,
-          }}
-        >
-          {t("places", { count: 0 })}
-        </Typography>
-      ) : (
-        <AttributionDetailsGroup placement="footer">
-          <SavedListRows
-            places={places}
-            onSelect={handlePlaceClick}
-            renderNote={(place) =>
-              noteEdit?.placeId === place.id ? (
-                <TextField
-                  fullWidth
-                  size="small"
-                  placeholder={t("note")}
-                  value={noteEdit.value}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    setNoteEdit((current) => current && { ...current, value });
-                  }}
-                  onBlur={handleNoteSubmit}
-                  onKeyDown={handleNoteKeyDown}
-                  autoFocus
-                  sx={{ mt: 0.5 }}
-                />
-              ) : place.note ? (
-                <Box sx={{ display: "flex", alignItems: "flex-start", gap: 0.5 }}>
-                  <Typography
-                    variant="caption"
-                    sx={{
-                      color: "text.secondary",
-                      flex: 1,
-                      minWidth: 0,
-                      pt: 0.25,
-                      whiteSpace: "pre-wrap",
-                      overflowWrap: "anywhere",
-                    }}
-                  >
-                    {place.note}
-                  </Typography>
-                  <IconButton
+      <QueryState
+        query={placesQuery}
+        isEmpty={(places) => !places.length}
+        empty={<EmptyState title={t("places", { count: 0 })} />}
+      >
+        {(places) => (
+          <AttributionDetailsGroup placement="footer">
+            <SavedListRows
+              places={places}
+              onSelect={handlePlaceClick}
+              renderNote={(place) =>
+                noteEdit?.placeId === place.id ? (
+                  <TextField
+                    fullWidth
                     size="small"
-                    aria-label={t("editNote")}
+                    placeholder={t("note")}
+                    value={noteEdit.value}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setNoteEdit((current) => current && { ...current, value });
+                    }}
+                    onBlur={handleNoteSubmit}
+                    onKeyDown={handleNoteKeyDown}
+                    autoFocus
+                    sx={{ mt: 0.5 }}
+                  />
+                ) : place.note ? (
+                  <Box sx={{ display: "flex", alignItems: "flex-start", gap: 0.5 }}>
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: "text.secondary",
+                        flex: 1,
+                        minWidth: 0,
+                        pt: 0.25,
+                        whiteSpace: "pre-wrap",
+                        overflowWrap: "anywhere",
+                      }}
+                    >
+                      {place.note}
+                    </Typography>
+                    <IconButton
+                      size="small"
+                      aria-label={t("editNote")}
+                      autoFocus={noteLeftId === place.id}
+                      onClick={(e) => handleAddNoteClick(e, place)}
+                    >
+                      <EditOutlinedIcon fontSize="inline" />
+                    </IconButton>
+                  </Box>
+                ) : (
+                  <Button
+                    size="small"
+                    startIcon={<EditNoteOutlinedIcon />}
                     autoFocus={noteLeftId === place.id}
                     onClick={(e) => handleAddNoteClick(e, place)}
-                    sx={{ p: 0.25, mr: -0.25 }}
+                    sx={{ ml: -1 }}
                   >
-                    <EditOutlinedIcon sx={{ fontSize: 16 }} />
-                  </IconButton>
-                </Box>
-              ) : (
-                <Button
-                  size="small"
-                  startIcon={<EditNoteOutlinedIcon />}
-                  autoFocus={noteLeftId === place.id}
-                  onClick={(e) => handleAddNoteClick(e, place)}
-                  sx={{ ml: -1, px: 1 }}
-                >
-                  {t("addNote")}
-                </Button>
-              )
-            }
-          />
-        </AttributionDetailsGroup>
-      )}
+                    {t("addNote")}
+                  </Button>
+                )
+              }
+            />
+          </AttributionDetailsGroup>
+        )}
+      </QueryState>
       <Menu
         anchorEl={menuAnchor}
         open={Boolean(menuAnchor)}
@@ -467,30 +434,24 @@ export function SavedListDetail() {
         anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
         transformOrigin={{ vertical: "top", horizontal: "left" }}
         disableEnforceFocus
-        slotProps={{ paper: { sx: { borderRadius: 3, overflow: "hidden" } } }}
+        slotProps={{ paper: { sx: { overflow: "hidden" } } }}
       >
         <Suspense fallback={<Box sx={ICON_PICKER_SIZE} />}>
           <ListIconPicker onSelect={handleIconSelect} />
         </Suspense>
       </Popover>
-      <Dialog open={deleteDialogOpen} onClose={() => setDeleteDialogOpen(false)}>
-        <DialogTitle>{t("delete")}</DialogTitle>
-        <DialogContent>
-          <DialogContentText>{t("deleteListConfirm")}</DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDeleteDialogOpen(false)}>{tCommon("cancel")}</Button>
-          <Button onClick={handleDeleteConfirm} color="error" variant="contained">
-            {t("delete")}
-          </Button>
-        </DialogActions>
-      </Dialog>
-      <Snackbar
+      {deleteDialogOpen && (
+        <DeleteListDialog
+          list={list}
+          onClose={() => setDeleteDialogOpen(false)}
+          onDeleted={clearSelectedList}
+        />
+      )}
+      <BottomNotice
         open={snackbarOpen}
         autoHideDuration={2500}
         onClose={() => setSnackbarOpen(false)}
         message={snackbarMessage}
-        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
       />
       {selectedListId && (
         <ShareListDialog
@@ -502,4 +463,5 @@ export function SavedListDetail() {
       )}
     </Box>
   );
+  return <QueryState query={listsQuery}>{() => detail}</QueryState>;
 }

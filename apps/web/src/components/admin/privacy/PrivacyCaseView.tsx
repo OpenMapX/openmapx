@@ -119,7 +119,7 @@ export function PrivacyCaseView({
     <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, overflowWrap: "anywhere" }}>
       <Stack sx={{ gap: 2 }}>
         <Stack direction="row" useFlexGap sx={{ gap: 1, flexWrap: "wrap", alignItems: "center" }}>
-          <Typography variant="h6" component="h2">
+          <Typography component="h2" variant="subtitle1">
             {t("case", { id: detail.request.id.slice(0, 8) })}
           </Typography>
           <Typography variant="body2">{t("requestState", { state: request.status })}</Typography>

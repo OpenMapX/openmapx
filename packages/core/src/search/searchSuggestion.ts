@@ -322,7 +322,8 @@ export function editDistance(a: string, b: string, limit: number): number {
  */
 function startsWordLoosely(token: string, word: string, alone: boolean): boolean {
   if (word.startsWith(token)) return true;
-  if (token.length < (alone ? 5 : 4)) return false;
+  // One digit off is another house, not a slip.
+  if (token.length < (alone ? 5 : 4) || /\d/u.test(token)) return false;
   return [token.length - 1, token.length, token.length + 1].some(
     (length) => length <= word.length && withinOneEdit(token, word.slice(0, length)),
   );
@@ -371,6 +372,32 @@ function isNameWithItsPlace(key: string, label: string, address: string): boolea
         : address;
   const placeWords = words(place);
   return words(key.slice(label.length + 1)).every((token) => placeWords.includes(token));
+}
+
+/**
+ * `isNameWithItsPlace` for a name typed with a slip: "schwedtre strasse 26
+ * berlin". The whole name has to be there, each longer word with one slip at
+ * most, and everything else has to be complete words of the address.
+ */
+function isMisspeltNameWithItsPlace(
+  tokens: string[],
+  labelWords: string[],
+  addressWords: string[],
+): boolean {
+  // As in `startsWordLoosely`: a short name of one word has to be exact.
+  const minLength = labelWords.length === 1 ? 5 : 4;
+  const means = (token: string, word: string) =>
+    token === word ||
+    (token.length >= minLength && !/\d/u.test(token) && withinOneEdit(token, word));
+  const [firstToken, firstWord] = [tokens[0], labelWords[0]];
+  if (firstToken === undefined || firstWord === undefined || !means(firstToken, firstWord))
+    return false;
+  return (
+    labelWords.every((word) => tokens.some((token) => means(token, word))) &&
+    tokens.every(
+      (token) => addressWords.includes(token) || labelWords.some((word) => means(token, word)),
+    )
+  );
 }
 
 function exactMatchScore(kind: SearchMatchKind): number {
@@ -464,6 +491,8 @@ export function textMatchScore(item: AutocompleteResult, query: string): number 
   ) {
     return TEXT_SCORE.fuzzy;
   }
+  if (isMisspeltNameWithItsPlace(tokens, labelWords, words(matchKey(item.sublabel ?? ""))))
+    return TEXT_SCORE.fuzzy;
   if (everyTokenStartsAWord(tokens, labelWords)) return TEXT_SCORE.wordPrefix;
   if (everyTokenStartsAWord(tokens, words(context))) return TEXT_SCORE.contextWordPrefix;
   if (tokens.every((token) => context.includes(token))) return TEXT_SCORE.contains;

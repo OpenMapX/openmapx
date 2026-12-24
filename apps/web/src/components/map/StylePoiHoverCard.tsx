@@ -20,7 +20,7 @@ import {
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
-import { BRAND, BRAND_LIGHT } from "@/integration-api/runtime/theme";
+import { BRAND, BRAND_LIGHT, ICON_SIZE, RADIUS } from "@/integration-api/runtime/theme";
 import { openingHoursTone } from "@/lib/openingHoursTone";
 import { useOpeningHoursText } from "@/lib/useOpeningHoursText";
 import { HOVER_CARD_WIDTH, type HoverCardPlacement } from "./stylePoiHoverPlacement";
@@ -67,11 +67,10 @@ function RoundAction({
         sx={{
           width: 36,
           height: 36,
-          borderRadius: "50%",
           bgcolor: filled ? BRAND : BRAND_LIGHT,
-          color: filled ? "#fff" : BRAND,
+          color: filled ? "primary.contrastText" : BRAND,
           "&:hover": { bgcolor: filled ? BRAND : BRAND_LIGHT, filter: "brightness(0.93)" },
-          "& svg": { fontSize: 20 },
+          "& svg": { fontSize: ICON_SIZE.row },
         }}
       >
         {children}
@@ -132,7 +131,7 @@ export function StylePoiHoverCard({
         top: placement.top,
         bottom: placement.bottom,
         width: HOVER_CARD_WIDTH,
-        borderRadius: "12px",
+        borderRadius: RADIUS.card,
         overflow: "hidden",
         cursor: "pointer",
         // Above the map's floating chrome, below dialogs and menus.
@@ -162,13 +161,12 @@ export function StylePoiHoverCard({
             card's full width so an opening time never wraps mid-phrase. */}
         <Box sx={{ display: "flex", gap: 1, alignItems: "flex-start" }}>
           <Typography
+            component="p"
+            variant="subtitle1"
             sx={{
               flex: 1,
               minWidth: 0,
               pt: 0.75,
-              fontWeight: 600,
-              fontSize: 16,
-              lineHeight: 1.3,
               display: "-webkit-box",
               WebkitLineClamp: 2,
               WebkitBoxOrient: "vertical",
@@ -204,7 +202,7 @@ export function StylePoiHoverCard({
                     precision={0.5}
                     readOnly
                     size="small"
-                    sx={{ fontSize: 15, color: "#FBBC04" }}
+                    sx={{ typography: "body1", color: "warning.main" }}
                   />
                   {details.reviewCount ? (
                     <Typography variant="body2" sx={{ color: "text.secondary" }}>
@@ -229,7 +227,8 @@ export function StylePoiHoverCard({
                       {category && <span aria-hidden>·</span>}
                       <AccessibleIcon
                         titleAccess={t("wheelchairAccessible")}
-                        sx={{ fontSize: 16, color: "info.main" }}
+                        fontSize="inline"
+                        sx={{ color: "info.main" }}
                       />
                     </>
                   )}

@@ -1,10 +1,9 @@
 "use client";
 
-import Box from "@mui/material/Box";
-import Chip from "@mui/material/Chip";
 import Typography from "@mui/material/Typography";
 import { useOverlayVisibilitySetter } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { LegendChoice, LegendScale, LegendStatus } from "@/integration-api/overlay/legendKit";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
 import { type EnvironmentSensorType, useEnvironmentStore } from "./store";
 
@@ -65,7 +64,7 @@ export function EnvironmentLegend() {
   const stationCount = useEnvironmentStore((s) => s.stationCount);
 
   const gradient = GRADIENTS[sensorType];
-  const gradientCss = `linear-gradient(to right, ${gradient.colors.join(", ")})`;
+  const status = useEnvironmentStore((s) => s.status);
 
   return (
     <OverlayLegend
@@ -75,58 +74,24 @@ export function EnvironmentLegend() {
       loading={loading}
       setLayerVisible={setLayerVisible}
       toggleAriaLabel={t("toggleOverlay")}
-      paperSx={{ maxWidth: { xs: "90vw", sm: 420 }, minWidth: 260 }}
-      headerSx={{ mb: 0.5 }}
     >
-      {/* Sensor type chips */}
-      <Box
-        sx={{
-          display: "flex",
-          gap: 0.75,
-          flexWrap: { xs: "nowrap", sm: "wrap" },
-          overflowX: { xs: "auto", sm: "visible" },
-          mb: 1.5,
-          pb: 0.5,
-          "&::-webkit-scrollbar": { height: 0 },
-        }}
-      >
-        {SENSOR_CHIPS.map(({ key }) => (
-          <Chip
-            key={key}
-            label={t(key)}
-            size="small"
-            variant={sensorType === key ? "filled" : "outlined"}
-            color={sensorType === key ? "primary" : "default"}
-            onClick={() => setSensorType(key)}
-            sx={{ fontSize: 12 }}
-          />
-        ))}
-      </Box>
-      {/* Gradient bar */}
-      <Box sx={{ mb: 0.75 }}>
-        <Box
-          sx={{
-            height: 10,
-            borderRadius: "4px",
-            background: gradientCss,
-          }}
-        />
-        <Box sx={{ display: "flex", justifyContent: "space-between", mt: 0.25 }}>
-          {gradient.labels.map((label) => (
-            <Typography key={label} sx={{ fontSize: 10, color: "text.secondary" }}>
-              {label}
-            </Typography>
-          ))}
-        </Box>
-      </Box>
-      {/* Station count */}
-      <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
-        {stationCount > 0
-          ? t("stationsInView", { count: stationCount })
-          : loading
-            ? t("loading")
-            : t("noStations")}
-      </Typography>
+      <LegendChoice
+        label={t("sensorType")}
+        value={sensorType}
+        options={SENSOR_CHIPS.map(({ key }) => ({ value: key, label: t(key) }))}
+        onChange={setSensorType}
+      />
+      <LegendScale
+        shape="gradient"
+        stops={gradient.colors.map((color, i) => ({ color, label: gradient.labels[i] ?? "" }))}
+      />
+      {stationCount > 0 && (
+        <Typography variant="caption" sx={{ color: "text.secondary" }}>
+          {t("stationsInView", { count: stationCount })}
+        </Typography>
+      )}
+      {layerVisible &&
+        (loading ? <LegendStatus state="loading" /> : status && <LegendStatus state={status} />)}
     </OverlayLegend>
   );
 }

@@ -19,7 +19,7 @@ import { useAttributionLabels } from "@/lib/attributionLabels";
  * `<MapFooter>` for the main map, so the two can't drift apart.
  */
 export const CREDITS_SX = {
-  fontSize: "10px",
+  typography: "caption",
   lineHeight: "13px",
   color: "var(--omx-footer-text)",
   bgcolor: "var(--omx-footer-bg)",

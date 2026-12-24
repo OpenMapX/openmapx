@@ -9,7 +9,6 @@ import ShareIcon from "@mui/icons-material/Share";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
-import Snackbar from "@mui/material/Snackbar";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import {
@@ -26,8 +25,10 @@ import {
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useState } from "react";
+import { BottomNotice } from "@/components/ui/BottomNotice";
 import { DateTimeField } from "@/components/ui/DateTimeField";
 import { useInterval } from "@/hooks/useTimers";
+import { ICON_SIZE } from "@/integration-api/runtime/theme";
 import { buildLocationShareUrl, shareUrl } from "@/lib/deepLink";
 import { LocationCardAction } from "../locationCard";
 import { useParkingNoteDraft, useParkingPanelSync } from "./useParkingPanelEffects";
@@ -61,10 +62,12 @@ export function expiryDateRange(now: number): { minDate: string; maxDate: string
   return { minDate: localDate(new Date(now)), maxDate: localDate(last) };
 }
 
-function formatRemaining(ms: number): string {
+function formatRemaining(ms: number, locale: string): string {
   const minutes = Math.floor(ms / 60_000);
   const hours = Math.floor(minutes / 60);
-  return hours > 0 ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
+  const unit = (value: number, unit: string) =>
+    new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "short" }).format(value);
+  return [hours > 0 && unit(hours, "hour"), unit(minutes % 60, "minute")].filter(Boolean).join(" ");
 }
 
 export function ParkingPanelContent() {
@@ -223,12 +226,15 @@ export function ParkingPanelContent() {
             (remaining <= 0 ? (
               <Chip size="small" color="error" label={t("expired")} />
             ) : (
-              <Chip size="small" label={t("timeLeft", { duration: formatRemaining(remaining) })} />
+              <Chip
+                size="small"
+                label={t("timeLeft", { duration: formatRemaining(remaining, locale) })}
+              />
             ))}
         </Box>
       </DetailRow>
 
-      <Snackbar
+      <BottomNotice
         open={toast !== null}
         message={toast}
         autoHideDuration={2500}
@@ -242,7 +248,14 @@ export function ParkingPanelContent() {
 function DetailRow({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
     <Box sx={{ display: "flex", gap: 2, alignItems: "flex-start" }}>
-      <Box sx={{ display: "flex", color: "text.secondary", pt: 0.75, "& svg": { fontSize: 22 } }}>
+      <Box
+        sx={{
+          display: "flex",
+          color: "text.secondary",
+          pt: 0.75,
+          "& svg": { fontSize: ICON_SIZE.header },
+        }}
+      >
         {icon}
       </Box>
       <Box sx={{ flex: 1, minWidth: 0 }}>{children}</Box>

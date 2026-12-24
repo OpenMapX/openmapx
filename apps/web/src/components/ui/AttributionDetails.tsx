@@ -12,6 +12,7 @@ import { useTranslations } from "next-intl";
 import { type RefObject, useId, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useCreditFocus } from "@/hooks/useCreditFocus";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { resolveAttributionLogos, useAttributionLogoAssets } from "@/lib/useAttributionLogoAssets";
 import { AttributionEntry } from "./AttributionEntry";
 import { AttributionLogos } from "./AttributionNotices";
@@ -83,7 +84,7 @@ export function AttributionDetails({
           ...(compact && { flexShrink: 0 }),
           px: iconOnly ? 0.25 : 0.5,
           py: 0,
-          borderRadius: 1,
+          borderRadius: RADIUS.field,
           whiteSpace: "nowrap",
           "&:hover": { bgcolor: "action.hover" },
           "&.Mui-focusVisible": {
@@ -133,8 +134,7 @@ export function AttributionDetails({
               m: 0,
               listStyle: "none",
               "& li + li": { mt: 2, pt: 2, borderTop: "1px solid", borderColor: "divider" },
-              fontSize: "0.875rem",
-              lineHeight: 1.6,
+              typography: "body2",
             }}
           >
             {entries.map((entry) => {

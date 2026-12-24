@@ -55,6 +55,7 @@ it("does not attach a newer boundary to place details from a retired database", 
   setNominatimServices(enabled);
   setPlaceLookupNominatimUrl(local, http);
   const place = await lookupByOsmRef("relation", "123", "osm:relation/123");
+  if (!place) throw new Error("no place");
   expect((await fetchOsmBoundary(place))?.boundary.type).toBe("Polygon");
   gol = "second.gol";
   expect(await fetchOsmBoundary(place)).toBeNull();
@@ -213,3 +214,14 @@ it.each([undefined, "https://operator.test"])(
     expect(http.calls).toHaveLength(0);
   },
 );
+
+it("says that there is no lookup service rather than that the place is unknown", async () => {
+  setPlaceLookupNominatimUrl(
+    undefined,
+    fakeHttpClient(() => []),
+  );
+
+  await expect(lookupByOsmRef("node", "1", "osm:node/1")).rejects.toMatchObject({
+    statusCode: 503,
+  });
+});

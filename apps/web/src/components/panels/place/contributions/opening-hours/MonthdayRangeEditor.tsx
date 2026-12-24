@@ -85,13 +85,7 @@ export function MonthdayRangeEditor({
               ))}
             </Select>
           </FormControl>
-          <Button
-            size="small"
-            color="error"
-            onClick={onRemove}
-            disabled={disabled}
-            sx={{ minHeight: 36 }}
-          >
+          <Button size="small" color="error" onClick={onRemove} disabled={disabled}>
             {t("ohRemoveMonthdayRange")}
           </Button>
         </Stack>
@@ -154,13 +148,7 @@ export function MonthdayRangeEditor({
             label={<Typography variant="caption">{t("ohDateOpenEnd")}</Typography>}
           />
 
-          <Button
-            size="small"
-            color="error"
-            onClick={onRemove}
-            disabled={disabled}
-            sx={{ minHeight: 36 }}
-          >
+          <Button size="small" color="error" onClick={onRemove} disabled={disabled}>
             {t("ohRemoveMonthdayRange")}
           </Button>
         </Stack>

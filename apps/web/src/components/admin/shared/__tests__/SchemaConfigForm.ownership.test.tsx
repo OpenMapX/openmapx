@@ -26,6 +26,9 @@ it("locks config.json winners and never sends them in a save alongside an editab
   await userEvent.type(nth(fields, 1), "new");
   await userEvent.click(screen.getByRole("button", { name: /^Save/ }));
   expect(save).toHaveBeenCalledWith({ region: "new" });
+  expect(await screen.findByText("Configuration saved.")).toBeVisible();
+  await userEvent.type(nth(fields, 1), "!");
+  expect(screen.queryByText("Configuration saved.")).toBeNull();
   expect(await screen.findByText(/Controlled by the host config file/i)).toBeInTheDocument();
 });
 

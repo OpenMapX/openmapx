@@ -14,17 +14,14 @@ import TextField from "@mui/material/TextField";
 import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
-import {
-  CALLER_SHOWS_ERRORS,
-  useCreateShare,
-  useRevokeShare,
-  useRotateShare,
-  useShares,
-} from "@openmapx/core";
+import { CALLER_SHOWS_ERRORS, useCreateShare, useShares } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { ShareLinkCreated } from "@/components/share/ShareLinkCreated";
+import { useShareLinkActions } from "@/components/share/useShareLinkActions";
 import Dialog from "@/components/ui/Dialog";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { QueryState } from "@/components/ui/QueryState";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 
 const EXPIRY_OPTIONS = [
@@ -47,15 +44,17 @@ export function ShareListDialog({ open, listId, listName, onClose }: Props) {
   const dates = useDateTimeFormat();
   const [mode, setMode] = useState<"live" | "snapshot">("live");
   const [expiresInDays, setExpiresInDays] = useState(0);
-  const [mintedToken, setMintedToken] = useState<string | null>(null);
+  /** The link just made; its address is shown only once. */
+  const [minted, setMinted] = useState<{ id: string; token: string } | null>(null);
   const [error, setError] = useState(false);
 
-  const { data: shares } = useShares(open);
+  const shares = useShares(open);
   const createShare = useCreateShare(CALLER_SHOWS_ERRORS);
-  const rotateShare = useRotateShare(CALLER_SHOWS_ERRORS);
-  const revokeShare = useRevokeShare();
+  const { ask, dialog } = useShareLinkActions((id, token) =>
+    setMinted((shown) => (token ? { id, token } : shown?.id === id ? null : shown)),
+  );
 
-  const listShares = (shares ?? []).filter((s) => s.targetId === listId);
+  const listShares = shares.data?.filter((s) => s.targetId === listId);
 
   const handleCreate = () => {
     setError(false);
@@ -67,22 +66,14 @@ export function ShareListDialog({ open, listId, listName, onClose }: Props) {
         ...(expiresInDays > 0 ? { expiresInDays } : {}),
       },
       {
-        onSuccess: (result) => setMintedToken(result.token),
+        onSuccess: (result) => setMinted({ id: result.id, token: result.token }),
         onError: () => setError(true),
       },
     );
   };
 
-  const handleRotate = (id: string) => {
-    setError(false);
-    rotateShare.mutate(id, {
-      onSuccess: (result) => setMintedToken(result.token),
-      onError: () => setError(true),
-    });
-  };
-
   const handleClose = () => {
-    setMintedToken(null);
+    setMinted(null);
     setError(false);
     onClose();
   };
@@ -100,6 +91,7 @@ export function ShareListDialog({ open, listId, listName, onClose }: Props) {
           exclusive
           fullWidth
           size="small"
+          aria-label={t("linkMode")}
           value={mode}
           onChange={(_e, value) => value && setMode(value)}
           sx={{ mb: 0.5 }}
@@ -129,7 +121,7 @@ export function ShareListDialog({ open, listId, listName, onClose }: Props) {
           variant="contained"
           onClick={handleCreate}
           disabled={createShare.isPending}
-          sx={{ mt: 1.5, textTransform: "none" }}
+          sx={{ mt: 1.5 }}
         >
           {t("createLink")}
         </Button>
@@ -138,56 +130,59 @@ export function ShareListDialog({ open, listId, listName, onClose }: Props) {
             {t("createFailed")}
           </Typography>
         )}
-        {mintedToken && <ShareLinkCreated token={mintedToken} />}
+        {minted && <ShareLinkCreated token={minted.token} />}
 
         <Divider sx={{ my: 2 }} />
         <Typography variant="subtitle2">{t("activeLinks")}</Typography>
-        {listShares.length === 0 ? (
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            {t("noLinks")}
-          </Typography>
-        ) : (
-          listShares.map((shareRow) => {
-            const expired =
-              shareRow.expiresAt !== null && new Date(shareRow.expiresAt).getTime() <= Date.now();
-            return (
-              <Box
-                key={shareRow.id}
-                sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}
-              >
-                <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography variant="body2" noWrap>
-                    {shareRow.mode === "live" ? t("modeLive") : t("modeSnapshot")}
-                    {expired && ` · ${t("expiredBadge")}`}
-                  </Typography>
-                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                    {dates.date(shareRow.createdAt)}
-                  </Typography>
+        <QueryState
+          query={shares}
+          isEmpty={() => listShares?.length === 0}
+          empty={
+            !shares.isError && !shares.isFetching && !minted && <EmptyState title={t("noLinks")} />
+          }
+        >
+          {() =>
+            listShares?.map((shareRow) => {
+              const expired =
+                shareRow.expiresAt !== null && new Date(shareRow.expiresAt).getTime() <= Date.now();
+              return (
+                <Box
+                  key={shareRow.id}
+                  sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}
+                >
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography variant="body2" noWrap>
+                      {shareRow.mode === "live" ? t("modeLive") : t("modeSnapshot")}
+                      {expired && ` · ${t("expiredBadge")}`}
+                    </Typography>
+                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                      {dates.date(shareRow.createdAt)}
+                    </Typography>
+                  </Box>
+                  <IconButton
+                    size="small"
+                    aria-label={t("rotateLink")}
+                    onClick={() => ask("rotate", shareRow.id, listName)}
+                  >
+                    <AutorenewIcon fontSize="small" />
+                  </IconButton>
+                  <IconButton
+                    size="small"
+                    aria-label={t("revokeLink")}
+                    onClick={() => ask("revoke", shareRow.id, listName)}
+                  >
+                    <DeleteIcon fontSize="small" />
+                  </IconButton>
                 </Box>
-                <IconButton
-                  size="small"
-                  aria-label={t("rotateLink")}
-                  onClick={() => handleRotate(shareRow.id)}
-                >
-                  <AutorenewIcon fontSize="small" />
-                </IconButton>
-                <IconButton
-                  size="small"
-                  aria-label={t("revokeLink")}
-                  onClick={() => revokeShare.mutate(shareRow.id)}
-                >
-                  <DeleteIcon fontSize="small" />
-                </IconButton>
-              </Box>
-            );
-          })
-        )}
+              );
+            })
+          }
+        </QueryState>
       </DialogContent>
       <DialogActions>
-        <Button onClick={handleClose} sx={{ textTransform: "none" }}>
-          {tCommon("close")}
-        </Button>
+        <Button onClick={handleClose}>{tCommon("close")}</Button>
       </DialogActions>
+      {dialog}
     </Dialog>
   );
 }

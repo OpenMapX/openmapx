@@ -7,6 +7,7 @@ import ListItemText from "@mui/material/ListItemText";
 import Typography from "@mui/material/Typography";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { ICON_SIZE } from "@/integration-api/runtime/theme";
 
 interface MenuRowProps {
   label: string;
@@ -24,13 +25,15 @@ export function MenuRow({ label, icon, hint, href, onClick }: MenuRowProps) {
   const content = (
     <>
       {icon && (
-        <ListItemIcon sx={{ minWidth: 44, color: "text.secondary", "& svg": { fontSize: 22 } }}>
+        <ListItemIcon
+          sx={{ minWidth: 44, color: "text.secondary", "& svg": { fontSize: ICON_SIZE.header } }}
+        >
           {icon}
         </ListItemIcon>
       )}
-      <ListItemText primary={label} slotProps={{ primary: { sx: { fontSize: 14 } } }} />
+      <ListItemText primary={label} slotProps={{ primary: { sx: { typography: "body2" } } }} />
       {hint && (
-        <Typography component="kbd" sx={{ fontSize: 12, color: "text.secondary", ml: 1 }}>
+        <Typography component="kbd" variant="caption" sx={{ color: "text.secondary", ml: 1 }}>
           {hint}
         </Typography>
       )}

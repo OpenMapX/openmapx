@@ -9,13 +9,14 @@ import VolumeUpIcon from "@mui/icons-material/VolumeUp";
 import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
-import Snackbar from "@mui/material/Snackbar";
 import Tooltip from "@mui/material/Tooltip";
 import { numberAt, useMapStore, useNavigationStore, useSettingsStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { useMyLocation } from "@/components/command-palette/useMyLocation";
+import { BottomNotice } from "@/components/ui/BottomNotice";
 import { useMap } from "@/integration-api/map/MapContext";
+import { ICON_SIZE, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { clearAlignAnnouncement, useAlignAnnouncement } from "@/lib/alignAnnouncement";
 import { MAP_FOOTER_OBSTRUCTION_ID, useMapFooterBox } from "@/lib/mapFooterCenter";
 import { useMapObstructionExtent, useMapObstructionInsets } from "@/lib/mapObstructions";
@@ -30,7 +31,7 @@ import {
 import { useAlignToStreets } from "@/lib/useAlignToStreets";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import { AlignToStreetsIcon, gridScreenTilt } from "./AlignToStreetsIcon";
-import { gridCeiling, resolveControlPlacement } from "./controlPlacement";
+import { gridCeiling, MAP_TOUCH_SIZE, resolveControlPlacement } from "./controlPlacement";
 import { MapControlHost } from "./MapControlHost";
 import { Pegman } from "./Pegman";
 
@@ -177,8 +178,9 @@ export function MapControls() {
           // frame it moves, and an eased transition restarted per frame would
           // trail the sheet by a few hundred pixels instead of riding on it.
           "@media (pointer: coarse)": {
-            "& .MuiIconButton-root": { width: 44, height: 44 },
+            "& .MuiIconButton-root": { width: MAP_TOUCH_SIZE, height: MAP_TOUCH_SIZE },
           },
+          "& .MuiPaper-root": { outline: "1px solid var(--omx-chip-border)" },
           "& .MuiIconButton-root.Mui-focusVisible": {
             outline: "3px solid",
             outlineColor: "primary.main",
@@ -188,9 +190,9 @@ export function MapControls() {
           // buttons a driver can hit at a glance.
           ...(navigating && {
             gap: 1.5,
-            "& .MuiPaper-root": { borderRadius: "50%" },
-            "&& .MuiIconButton-root": { width: 48, height: 48, borderRadius: "50%" },
-            "& .MuiIconButton-root svg": { fontSize: 24 },
+            "& .MuiPaper-root": { borderRadius: RADIUS.full },
+            "&& .MuiIconButton-root": { width: 48, height: 48, borderRadius: RADIUS.full },
+            "& .MuiIconButton-root svg": { fontSize: ICON_SIZE.header },
           }),
         }}
       >
@@ -208,7 +210,7 @@ export function MapControls() {
         {/* Voice guidance toggle (ground navigation only) — top of the stack. */}
         {showVoiceButton && (
           <Tooltip title={tNav(voiceEnabled ? "muteVoice" : "unmuteVoice")} placement="left">
-            <Paper elevation={2} sx={{ borderRadius: "12px", overflow: "hidden" }}>
+            <Paper elevation={2} sx={{ borderRadius: RADIUS.card, overflow: "hidden" }}>
               <IconButton
                 size="small"
                 onClick={() => void toggleVoice()}
@@ -216,9 +218,9 @@ export function MapControls() {
                 aria-label={tNav(voiceEnabled ? "muteVoice" : "unmuteVoice")}
               >
                 {voiceEnabled ? (
-                  <VolumeUpIcon sx={{ fontSize: 18, color: "primary.main" }} />
+                  <VolumeUpIcon fontSize="small" sx={{ color: "primary.main" }} />
                 ) : (
-                  <VolumeOffIcon sx={{ fontSize: 18, color: "primary.main" }} />
+                  <VolumeOffIcon fontSize="small" sx={{ color: "primary.main" }} />
                 )}
               </IconButton>
             </Paper>
@@ -234,14 +236,14 @@ export function MapControls() {
           browsing the map. */}
         {!navigating && (
           <Tooltip title={t("myLocation")} placement="left">
-            <Paper elevation={2} sx={{ borderRadius: "12px", overflow: "hidden" }}>
+            <Paper elevation={2} sx={{ borderRadius: RADIUS.card, overflow: "hidden" }}>
               <IconButton
                 size="small"
                 onClick={handleMyLocation}
                 sx={{ width: 36, height: 36 }}
                 aria-label={t("goToMyLocationAriaLabel")}
               >
-                <MyLocationIcon sx={{ fontSize: 18, color: "primary.main" }} />
+                <MyLocationIcon fontSize="small" sx={{ color: "primary.main" }} />
               </IconButton>
             </Paper>
           </Tooltip>
@@ -255,14 +257,14 @@ export function MapControls() {
           data-map-zoom-group
           elevation={2}
           sx={{
-            borderRadius: "12px",
+            borderRadius: RADIUS.card,
             overflow: "hidden",
             ...(placement.columns === 2 && {
               display: "contents",
               "& .MuiIconButton-root": {
                 bgcolor: "background.paper",
                 boxShadow: 2,
-                borderRadius: "12px",
+                borderRadius: RADIUS.card,
               },
               "& > .MuiBox-root": { display: "none" },
             }),
@@ -276,7 +278,7 @@ export function MapControls() {
               sx={{ width: 36, height: 36, borderRadius: 0 }}
               aria-label={t("zoomInAriaLabel")}
             >
-              <AddIcon sx={{ fontSize: 18 }} />
+              <AddIcon fontSize="small" />
             </IconButton>
           </Tooltip>
           <Box sx={{ height: "1px", bgcolor: "divider", mx: 1 }} />
@@ -287,7 +289,7 @@ export function MapControls() {
               sx={{ width: 36, height: 36, borderRadius: 0 }}
               aria-label={t("zoomOutAriaLabel")}
             >
-              <RemoveIcon sx={{ fontSize: 18 }} />
+              <RemoveIcon fontSize="small" />
             </IconButton>
           </Tooltip>
         </Paper>
@@ -299,7 +301,7 @@ export function MapControls() {
           on it (a live map, not navigating, zoomed in far enough). */}
         {gridAxis !== null && (
           <Tooltip title={t("alignToStreets")} placement="left">
-            <Paper elevation={2} sx={{ borderRadius: "12px", overflow: "hidden" }}>
+            <Paper elevation={2} sx={{ borderRadius: RADIUS.card, overflow: "hidden" }}>
               <IconButton
                 size="small"
                 onClick={align}
@@ -308,7 +310,8 @@ export function MapControls() {
               >
                 <AlignToStreetsIcon
                   tilt={gridScreenTilt(gridAxis, bearing)}
-                  sx={{ fontSize: 20, color: "primary.main" }}
+                  fontSize="small"
+                  sx={{ color: "primary.main" }}
                 />
               </IconButton>
             </Paper>
@@ -321,7 +324,7 @@ export function MapControls() {
           is rotated. */}
         {(navigating ? navCameraMode !== "follow" : Math.abs(bearing) > 0.5 || pitch > 0.5) && (
           <Tooltip title={navigating ? tNav("recenter") : t("resetBearing")} placement="left">
-            <Paper elevation={2} sx={{ borderRadius: "50%", overflow: "hidden" }}>
+            <Paper elevation={2} sx={{ borderRadius: RADIUS.full, overflow: "hidden" }}>
               <IconButton
                 size="medium"
                 onClick={navigating ? () => setCameraMode("follow") : resetBearing}
@@ -331,9 +334,8 @@ export function MapControls() {
                 <ExploreIcon
                   sx={{
                     transform: `rotate(${-bearing}deg)`,
-                    transition: "transform 0.2s",
+                    transition: transitionFor("transform"),
                     color: "error.main",
-                    fontSize: 22,
                   }}
                 />
               </IconButton>
@@ -344,14 +346,13 @@ export function MapControls() {
 
       {/* The snackbar carries the refusal to the eye; the live region below
         carries it to screen readers, so the snackbar itself stays silent. */}
-      <Snackbar
+      <BottomNotice
         key={alignMessage?.seq}
         open={alignMessage !== null}
         autoHideDuration={2500}
         onClose={clearAlignAnnouncement}
         message={alignMessage?.text}
         slotProps={{ content: { role: "presentation" } }}
-        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
       />
       {/* The region itself stays mounted — screen readers ignore one that
         appears with its text already in place — and only the child is swapped. */}

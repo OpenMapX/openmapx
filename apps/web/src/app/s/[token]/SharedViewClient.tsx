@@ -83,7 +83,17 @@ export function SharedViewClient({ share, token }: { share: PublicShare | null; 
 
   // The root <body> is h-dvh overflow-hidden; this page owns its own scroll.
   return (
-    <Box sx={{ height: "100dvh", display: "flex", flexDirection: "column" }}>
+    <Box
+      sx={{
+        height: "100dvh",
+        overflowY: "auto",
+        bgcolor: "background.default",
+        pt: "var(--omx-safe-top)",
+        pb: "var(--omx-safe-bottom)",
+        display: "flex",
+        flexDirection: "column",
+      }}
+    >
       <Box
         component="header"
         sx={{ display: "flex", alignItems: "center", gap: 1.5, px: 2, py: 1.25 }}
@@ -99,7 +109,7 @@ export function SharedViewClient({ share, token }: { share: PublicShare | null; 
         <Typography variant="body2" sx={{ color: "text.secondary", flex: 1 }} noWrap>
           {share ? (share.type === "list" ? t("sharedList") : t("sharedRoute")) : ""}
         </Typography>
-        <Button variant="contained" size="small" href="/" sx={{ textTransform: "none" }}>
+        <Button variant="contained" size="small" href="/">
           {t("openInApp")}
         </Button>
       </Box>
@@ -124,12 +134,12 @@ export function SharedViewClient({ share, token }: { share: PublicShare | null; 
               route={routeShare ? activeRoute : null}
             />
           </Box>
-          <Box sx={{ flex: 1, overflowY: "auto", px: 2, py: 1.5 }}>
+          <Box sx={{ flex: "1 0 auto", px: 2, py: 1.5 }}>
             {share.type === "list" ? (
               <AttributionDetailsGroup placement="footer" footerSx={{ px: 0 }}>
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                   {resolveListIcon(share.icon, 24)}
-                  <Typography variant="h6" sx={{ fontWeight: 600 }}>
+                  <Typography component="h1" variant="h5">
                     {isSystemSavedList(share.name) ? tSaved(share.name.slice(1)) : share.name}
                   </Typography>
                 </Box>
@@ -163,11 +173,7 @@ export function SharedViewClient({ share, token }: { share: PublicShare | null; 
                         variant="inline"
                       />
                     </Box>
-                    <Button
-                      size="small"
-                      href={placeAppUrl(place, token)}
-                      sx={{ textTransform: "none" }}
-                    >
+                    <Button size="small" href={placeAppUrl(place, token)}>
                       {t("openPlace")}
                     </Button>
                   </Box>
@@ -237,12 +243,7 @@ function SharedRouteContent({
           {t("routeUnavailable")}
         </Typography>
       )}
-      <Button
-        variant="outlined"
-        size="small"
-        onClick={openRoute}
-        sx={{ textTransform: "none", mt: 1 }}
-      >
+      <Button variant="outlined" size="small" onClick={openRoute} sx={{ mt: 1 }}>
         {t("openRouteInApp")}
       </Button>
       {routingAttributions.length > 0 && (

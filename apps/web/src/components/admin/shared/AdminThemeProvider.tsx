@@ -4,6 +4,11 @@ import GlobalStyles from "@mui/material/GlobalStyles";
 import { createTheme, type Theme, ThemeProvider, useTheme } from "@mui/material/styles";
 import { type ReactNode, useMemo } from "react";
 
+/** Admin controls grow on touch screens, so they drop the shared theme's overlapping area. */
+const IN_FLOW_TOUCH_AREA = {
+  "@media (pointer: coarse)": { minHeight: 44, "&::after": { content: "none" } },
+} as const;
+
 /**
  * Admin-only Material theme. The public map deliberately has a different
  * density and surface model, so dashboard defaults live in this nested theme
@@ -14,7 +19,6 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
   const adminTheme = useMemo(
     () =>
       createTheme(parentTheme, {
-        shape: { borderRadius: 10 },
         typography: {
           h5: { fontSize: "1.5rem", letterSpacing: "-0.02em", lineHeight: 1.35, fontWeight: 700 },
           h6: { fontSize: "1.125rem", lineHeight: 1.4, fontWeight: 700 },
@@ -26,82 +30,25 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
           MuiAlert: {
             defaultProps: { variant: "outlined" },
             styleOverrides: {
-              root: {
-                borderRadius: 8,
-                alignItems: "flex-start",
-                flexWrap: "wrap",
-                columnGap: 9,
-                padding: "4px 12px",
-                "&.MuiAlert-outlined, &.MuiAlert-standard": {
-                  "&.MuiAlert-colorError": { "--alert-accent": "var(--mui-palette-error-main)" },
-                  "&.MuiAlert-colorWarning": {
-                    "--alert-accent": "var(--mui-palette-warning-main)",
-                  },
-                  "&.MuiAlert-colorSuccess": {
-                    "--alert-accent": "var(--mui-palette-success-main)",
-                  },
-                  "&.MuiAlert-colorInfo": { "--alert-accent": "var(--mui-palette-info-main)" },
-                  backgroundColor: "color-mix(in srgb, var(--alert-accent) 8%, transparent)",
-                  borderColor: "color-mix(in srgb, var(--alert-accent) 32%, transparent)",
-                  color: "var(--mui-palette-text-primary)",
-                },
-              },
-              icon: { marginRight: 0, fontSize: 20, paddingBlock: 6 },
-              message: {
-                flex: "1 1 10rem",
-                paddingBlock: 6,
-                fontSize: "0.875rem",
-                lineHeight: 1.45,
-                minWidth: 0,
-                overflowWrap: "anywhere",
-                maxWidth: "78ch",
-              },
-              action: {
-                marginLeft: "auto",
-                padding: 0,
-                alignSelf: "center",
-                marginRight: 0,
-                maxWidth: "100%",
-                flexWrap: "wrap",
-              },
-            },
-          },
-          MuiButtonBase: {
-            styleOverrides: {
-              root: {
-                "&.Mui-focusVisible": {
-                  outline: "2px solid var(--mui-palette-primary-main, currentColor)",
-                  outlineOffset: -2,
-                },
-              },
+              root: { flexWrap: "wrap" },
+              message: { flex: "1 1 10rem", maxWidth: "78ch" },
+              action: { maxWidth: "100%", flexWrap: "wrap" },
             },
           },
           MuiButton: {
             defaultProps: { size: "small", disableElevation: true },
             styleOverrides: {
               root: {
-                minHeight: 32,
                 minWidth: 32,
                 maxWidth: "100%",
-                padding: "5px 10px",
-                borderRadius: 6,
-                textTransform: "none",
-                fontSize: "0.8125rem",
                 lineHeight: 1.45,
                 fontWeight: 600,
                 // Unlike "anywhere", this keeps a button in a row as wide as its words.
                 overflowWrap: "break-word",
                 "&:not(.MuiButton-fullWidth)": { width: "fit-content" },
-                "&.MuiButton-text": { paddingInline: 7 },
-                "&.MuiButton-colorWarning:not(.MuiButton-contained, .Mui-disabled)": {
-                  color: "var(--mui-palette-Alert-warningColor)",
-                },
-                "&.MuiButton-colorInfo:not(.MuiButton-contained, .Mui-disabled)": {
-                  color: "var(--mui-palette-Alert-infoColor)",
-                },
+                "&.MuiButton-text": { paddingInline: 10 },
                 "& .MuiButton-startIcon": { marginRight: 6 },
                 "& .MuiButton-endIcon": { marginLeft: 6 },
-                "& .MuiButton-icon > :first-of-type": { fontSize: 17 },
                 // Keep touch targets in normal flow. Only inset the paint, so adjacent
                 // actions never claim the same strip of pixels, even on a wrapped row.
                 "@media (pointer: coarse)": {
@@ -134,6 +81,8 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
                   },
                 },
               },
+              sizeSmall: { padding: "5px 12px", fontSize: "0.8125rem", ...IN_FLOW_TOUCH_AREA },
+              sizeMedium: { padding: "5px 12px", fontSize: "0.8125rem", ...IN_FLOW_TOUCH_AREA },
             },
           },
           MuiCard: {
@@ -141,7 +90,6 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
             styleOverrides: {
               root: ({ theme }: { theme: Theme }) => ({
                 borderColor: (theme.vars ?? theme).palette.divider,
-                borderRadius: 12,
               }),
             },
           },
@@ -153,51 +101,18 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
           MuiChip: {
             defaultProps: { size: "small" },
             styleOverrides: {
-              root: { height: 23, borderRadius: 6, fontWeight: 550, fontSize: "0.75rem" },
+              root: { fontWeight: 550 },
               filled: {
                 "&.MuiChip-colorWarning": {
-                  backgroundColor:
-                    "color-mix(in srgb, var(--mui-palette-warning-main) 15%, transparent)",
-                  color: "var(--mui-palette-Alert-warningColor)",
+                  backgroundColor: "var(--mui-palette-warning-soft)",
+                  color: "var(--mui-palette-warning-onSoft)",
                 },
                 "&.MuiChip-colorInfo": {
-                  backgroundColor:
-                    "color-mix(in srgb, var(--mui-palette-info-main) 15%, transparent)",
-                  color: "var(--mui-palette-Alert-infoColor)",
+                  backgroundColor: "var(--mui-palette-info-soft)",
+                  color: "var(--mui-palette-info-onSoft)",
                 },
-              },
-              outlined: {
-                "&.MuiChip-colorInfo": { color: "var(--mui-palette-Alert-infoColor)" },
-                "&.MuiChip-colorWarning": { color: "var(--mui-palette-Alert-warningColor)" },
-                "&.MuiChip-colorError": { color: "var(--mui-palette-Alert-errorColor)" },
-                "&.MuiChip-colorSuccess": { color: "var(--mui-palette-Alert-successColor)" },
               },
               labelSmall: { paddingInline: 8 },
-            },
-          },
-          MuiDialog: {
-            styleOverrides: {
-              paper: {
-                borderRadius: 16,
-                "@media (prefers-reduced-motion: reduce)": {
-                  transition: "none !important",
-                  animation: "none !important",
-                },
-              },
-              root: {
-                "@media (prefers-reduced-motion: reduce)": {
-                  "& *": { transition: "none !important", animation: "none !important" },
-                },
-              },
-            },
-          },
-          MuiPopover: {
-            styleOverrides: {
-              root: {
-                "@media (prefers-reduced-motion: reduce)": {
-                  "& *": { transition: "none !important", animation: "none !important" },
-                },
-              },
             },
           },
           MuiDialogActions: {
@@ -210,7 +125,6 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
             styleOverrides: { root: { padding: "18px 20px 8px", fontSize: "1.125rem" } },
           },
           MuiFormControl: {
-            defaultProps: { size: "small" },
             styleOverrides: { root: { maxWidth: "100%" } },
           },
           MuiFormHelperText: {
@@ -228,32 +142,24 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
           MuiListItemButton: {
             styleOverrides: { root: { "@media (pointer: coarse)": { minHeight: 44 } } },
           },
-          MuiDrawer: {
-            styleOverrides: {
-              paper: {
-                "@media (prefers-reduced-motion: reduce)": { transition: "none !important" },
-              },
-            },
-          },
           MuiIconButton: {
             defaultProps: { size: "small" },
             styleOverrides: {
-              root: {
-                borderRadius: 6,
-                width: "fit-content",
-                minWidth: 32,
-                minHeight: 32,
-                "& .MuiSvgIcon-root": { fontSize: 18 },
-                "@media (pointer: coarse)": { minHeight: 44, minWidth: 44 },
+              root: { width: "fit-content" },
+              sizeSmall: {
+                "--omx-icon-size": "1.125rem",
+                "@media (pointer: coarse)": {
+                  minHeight: 44,
+                  minWidth: 44,
+                  "&::after": { content: "none" },
+                },
               },
             },
           },
           MuiPaper: {
-            defaultProps: { elevation: 0 },
             styleOverrides: {
               outlined: ({ theme }: { theme: Theme }) => ({
                 borderColor: (theme.vars ?? theme).palette.divider,
-                borderRadius: 12,
               }),
             },
           },
@@ -265,9 +171,7 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
                 "@media (pointer: coarse)": { minHeight: 44 },
                 minWidth: 0,
                 padding: "8px 12px",
-                textTransform: "none",
                 fontSize: "0.8125rem",
-                fontWeight: 600,
               },
             },
           },
@@ -333,19 +237,14 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
                 minHeight: 40,
                 borderBottom: `1px solid ${(theme.vars ?? theme).palette.divider}`,
               }),
-              indicator: { height: 3, borderRadius: "3px 3px 0 0" },
             },
           },
-          MuiTextField: { defaultProps: { size: "small" } },
           MuiToggleButton: {
             defaultProps: { size: "small" },
             styleOverrides: {
-              root: {
-                minHeight: 32,
+              sizeSmall: {
                 fontSize: "0.8125rem",
-                padding: "4px 10px",
-                textTransform: "none",
-                "@media (pointer: coarse)": { minHeight: 44 },
+                "@media (pointer: coarse)": { minHeight: 44, "&::after": { content: "none" } },
               },
             },
           },

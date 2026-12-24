@@ -11,7 +11,7 @@ import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
 import { type LabeledPlace, useLabeledPlaces, useSession, useSettingsStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
 
 interface Props {
@@ -79,17 +79,14 @@ export function SearchEmptyState({ onSelectPlace, onSelectRecent, onClearRecent 
               pb: 0,
             }}
           >
-            <Typography
-              variant="body2"
-              sx={{ color: "text.secondary", fontWeight: 600, fontSize: 13 }}
-            >
+            <Typography variant="subtitle2" component="p" sx={{ color: "text.secondary" }}>
               {t("recentSearches")}
             </Typography>
             <Button
               size="small"
               onClick={onClearRecent}
               aria-label={t("clearHistory")}
-              sx={{ fontSize: 13, minWidth: 0, minHeight: 32, px: 0.5, py: 0 }}
+              sx={{ minWidth: 0, minHeight: 32, px: 0.5, py: 0 }}
             >
               {t("clearHistory")}
             </Button>
@@ -100,7 +97,7 @@ export function SearchEmptyState({ onSelectPlace, onSelectRecent, onClearRecent 
               onClick={() => onSelectRecent(query)}
               sx={{ px: 2, py: 1, gap: 2 }}
             >
-              <HistoryIcon sx={{ color: "text.secondary", fontSize: 20, ml: 1 }} />
+              <HistoryIcon fontSize="small" sx={{ color: "text.secondary", ml: 1 }} />
               <Typography variant="body2" noWrap>
                 {query}
               </Typography>
@@ -155,7 +152,7 @@ export function SearchEmptyState({ onSelectPlace, onSelectRecent, onClearRecent 
               sx={{
                 width: 36,
                 height: 36,
-                borderRadius: "50%",
+                borderRadius: RADIUS.full,
                 bgcolor: "action.hover",
                 display: "flex",
                 alignItems: "center",

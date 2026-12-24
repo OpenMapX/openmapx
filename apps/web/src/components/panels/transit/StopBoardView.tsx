@@ -11,6 +11,7 @@ import { useMemo, useState } from "react";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import type { TransitClockLocation } from "@/lib/transitTime";
 import { useNow } from "@/lib/useNow";
+import { boardAlertSeverities } from "./AlertCard";
 import { AlertsBanner } from "./AlertsBanner";
 import { DepartureRow } from "./DepartureRow";
 import { type BoardTab, TransitBoardHeader } from "./TransitBoardHeader";
@@ -52,15 +53,7 @@ export function StopBoardView({
   const alertsQuery = useStopAlerts(stopId);
   const { data: alerts } = alertsQuery;
 
-  const alertRouteIds = useMemo(
-    () =>
-      new Set(
-        (alerts ?? [])
-          .filter((alert) => alert.severity === "severe" || alert.severity === "critical")
-          .flatMap((alert) => alert.affectedRouteIds),
-      ),
-    [alerts],
-  );
+  const alertSeverities = useMemo(() => boardAlertSeverities(alerts), [alerts]);
 
   const activeQuery = tab === "departures" ? departuresQuery : arrivalsQuery;
   const uncertain = activeQuery.isError || activeQuery.freshness?.isPartial;
@@ -125,7 +118,7 @@ export function StopBoardView({
                   freshness={activeQuery.freshness}
                   queryFailed={activeQuery.isError}
                   onClick={(item) => onDepartureClick(toMergedDeparture(item))}
-                  hasAlert={alertRouteIds.has(departure.route.id)}
+                  alertSeverity={alertSeverities.get(departure.route.id)}
                   location={location}
                 />
               </Box>

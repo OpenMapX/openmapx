@@ -50,7 +50,7 @@ import { BrandLogo } from "@/components/search/BrandLogo";
 import { floatingChipSx } from "@/components/search/floatingChipSx";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { useMapOptional } from "@/integration-api/map/MapContext";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { FUEL_SOURCE_ID } from "@/lib/fuel/fuelGrades";
 import { hasRouteModifier, plannedStopIntent } from "@/lib/navigation/plannedStopIntent";
 import { routeStopCopy } from "@/lib/navigation/routeStopCopy";
@@ -368,7 +368,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
           clickable
           aria-pressed={brand !== null || chainOpen}
           variant={brand !== null || chainOpen ? "filled" : "outlined"}
-          icon={chipIcon(<StorefrontIcon sx={{ fontSize: 16 }} />)}
+          icon={chipIcon(<StorefrontIcon fontSize="inline" />)}
           label={brand ? brand.name : t("rsPlanChain")}
           onClick={toggleChain}
           sx={floatingChipSx(brand !== null || chainOpen, "category")}
@@ -392,7 +392,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
               type="button"
               startIcon={<RouteSearchGlyph path={suggestion.iconPath} size={20} />}
               onClick={() => chooseCategory(suggestion.key)}
-              sx={{ mt: 1, textTransform: "none", textAlign: "left" }}
+              sx={{ mt: 1, textAlign: "left" }}
             >
               {t("rsPlanSuggestion", { category: t(suggestion.labelKey) })}
             </Button>
@@ -406,12 +406,15 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
                   size={20}
                   render={({ mark, credits }) => (
                     <>
-                      <ListItemButton onClick={() => chooseBrand(b)} sx={{ borderRadius: 1 }}>
+                      <ListItemButton
+                        onClick={() => chooseBrand(b)}
+                        sx={{ borderRadius: RADIUS.field }}
+                      >
                         <ListItemIcon sx={{ minWidth: 32 }}>{mark}</ListItemIcon>
                         <ListItemText primary={b.name} secondary={b.description} />
                       </ListItemButton>
                       {credits && (
-                        <Box sx={{ px: 2, pb: 1, color: "text.secondary", fontSize: "0.65rem" }}>
+                        <Box sx={{ px: 2, pb: 1, color: "text.secondary", typography: "caption" }}>
                           {credits}
                         </Box>
                       )}
@@ -435,7 +438,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
                 aria-label={t("rsPlanSearching")}
                 variant="determinate"
                 value={search.totalChunks ? (100 * search.settledChunks) / search.totalChunks : 0}
-                sx={{ mt: 0.75, borderRadius: 1 }}
+                sx={{ mt: 0.75, borderRadius: RADIUS.field }}
               />
             </>
           ) : nothingAnswered ? (

@@ -180,7 +180,10 @@ function fixtureTransport(
     now: () => Date.now(),
     fetch: (url, signal) =>
       new Promise((resolve, reject) => {
-        const answer = answers[url.pathname];
+        const unrecorded = (url.searchParams.get("q") ?? evalCase.query) !== evalCase.query.trim();
+        const answer = unrecorded
+          ? { suggestions: [], attributions: [], partial: false }
+          : answers[url.pathname];
         const timer = setTimeout(
           () =>
             resolve(
@@ -381,7 +384,13 @@ async function measure(evalCase: EvalCase, transport: Transport, aiSearchEnabled
     topRows: rows.slice(0, 5).map((row) => `${row.label} (${row.type})`),
   };
   if (!LIVE_API) {
-    expect(measurement.endpoints).toEqual(["search-suggestions/search"]);
+    expect(requests.map((r) => new URL(JSON.parse(r.request)[1]).searchParams.get("q"))).toEqual(
+      expect.arrayContaining([
+        evalCase.query.trim(),
+        ...(evalCase.placeLookup ? [evalCase.placeLookup] : []),
+      ]),
+    );
+    expect(new Set(measurement.endpoints)).toEqual(new Set(["search-suggestions/search"]));
     rerender({ query: evalCase.query, submitted: true });
     await act(async () => vi.advanceTimersByTimeAsync(FIXTURE_LATENCY_MS + 5));
     const { submission } = result.current;
@@ -505,7 +514,7 @@ describe(`search query set (${LIVE_API ? `live: ${LIVE_API}` : "recorded fixture
         // for something it was not recorded with.
         expect(measurement.settledMs).not.toBeNull();
         expect(measurement.aborted).toBe(0);
-        expect(measurement.requests).toBe(1);
+        expect(measurement.requests).toBe(evalCase.placeLookup ? 2 : 1);
         if (evalCase.local?.savedPlaces) expect(measurement.firstUsefulMs).toBe(0);
       },
       LIVE_API ? LIVE_TIMEOUT_MS + 5_000 : undefined,

@@ -102,6 +102,7 @@ export default defineConfig({
       env: {
         PORT: String(webPort),
         HOSTNAME: "127.0.0.1",
+        OPENMAPX_UI_GALLERY: "1",
         NEXT_PUBLIC_API_URL: fixtureOrigin,
         INTERNAL_API_URL: fixtureOrigin,
       },

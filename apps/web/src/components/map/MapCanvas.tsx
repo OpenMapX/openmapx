@@ -27,6 +27,7 @@ import {
 import { attributedRasterRequestTransform } from "@/integration-api/overlay/rasterResponseProtocol";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import type { BasemapEnv } from "@/integration-api/runtime/env";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useBasemapEnv } from "@/integration-api/runtime/useBasemapEnv";
 import { createBasemapFallback } from "@/lib/basemapFallback";
 import { clientLog } from "@/lib/clientLog";
@@ -545,7 +546,7 @@ export function MapCanvas({
               gap: 1.5,
               maxWidth: "min(320px, calc(100% - 32px))",
               p: 2,
-              borderRadius: 2,
+              borderRadius: RADIUS.card,
               bgcolor: "background.paper",
               boxShadow: 3,
               pointerEvents: "auto",

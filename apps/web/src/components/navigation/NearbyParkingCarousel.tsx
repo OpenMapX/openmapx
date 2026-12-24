@@ -18,6 +18,7 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import { useLayoutEffect, useRef } from "react";
 import { useDataSourceI18nResolver } from "@/components/panels/place/useDataSourceI18nResolver";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { type NearbyParkingPlace, PARKING_SOURCE_ID } from "./nearbyParking";
 import { getParkingCoords } from "./parkingCoords";
 
@@ -124,7 +125,7 @@ export function NearbyParkingCarousel({
                 flex: "0 0 200px",
                 scrollSnapAlign: "start",
                 p: 1.5,
-                borderRadius: 2,
+                borderRadius: RADIUS.card,
                 borderColor: isSelected ? "primary.main" : "divider",
                 borderWidth: isSelected ? 2 : 1,
                 bgcolor: isSelected ? "action.selected" : "background.paper",

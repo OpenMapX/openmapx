@@ -115,19 +115,6 @@ vi.mock("@/components/ui/AttributionStrip", () => ({
   ),
 }));
 
-vi.mock("@/integration-api/runtime/theme", () => ({
-  BRAND: "#008080",
-}));
-
-vi.mock("@/lib/transitOccupancy", () => ({
-  OCCUPANCY_COLOR: {
-    medium: "#ff9800",
-  },
-  OCCUPANCY_KEY: {
-    medium: "occupancyMedium",
-  },
-}));
-
 vi.mock("./AlertsBanner", () => ({
   AlertsBanner: () => <div>Alerts</div>,
 }));
@@ -158,6 +145,7 @@ describe("TripDetailView", () => {
           headsign: "Thun",
           scheduledAt: "2025-02-03T14:47:00Z",
           platform: "10",
+          scheduledPlatform: "9",
           remarks: [{ text: "Bike spaces limited", type: "info" }],
         }}
         onBack={() => {}}
@@ -165,6 +153,7 @@ describe("TripDetailView", () => {
     );
 
     expect(markup).toContain("Swiss Federal Railways SBB");
+    expect(markup).toContain("9 → 10");
     expect(markup).toContain("IC6-419");
     expect(markup).toContain("SBBP");
     expect(markup).toContain("Forecast");
@@ -246,6 +235,7 @@ it("shows the departure's train number while the trip lookup has none", () => {
     );
     expect(markup).toContain("Train number");
     expect(markup).toContain("33192");
+    expect(markup).toContain("stopDetailsLater");
   } finally {
     secondaryJourney.current = null;
   }
@@ -277,3 +267,48 @@ it("names cancellation in a stop row so it is available to screen readers", () =
     secondaryJourney.current = null;
   }
 });
+
+it.each([true, false])(
+  "keeps a partial stop list distinct from an empty answer (has rows: %s)",
+  (hasRows) => {
+    secondaryJourney.current = {
+      freshness: { isPartial: true },
+      data: {
+        stops: hasRows
+          ? [
+              {
+                name: "Bern",
+                scheduledDeparture: "2025-02-03T14:47:00Z",
+                scheduledPlatform: "8",
+                platform: "10",
+              },
+            ]
+          : [],
+      },
+      refetch: vi.fn(),
+    };
+    try {
+      const markup = renderToStaticMarkup(
+        <TripDetailView
+          departure={{
+            tripId: "otdch:trip",
+            providers: ["otdch"],
+            route: { id: "otdch:route", shortName: "IC6", longName: "Thun", mode: "rail" },
+            headsign: "Thun",
+            scheduledAt: "2025-02-03T14:47:00Z",
+          }}
+          onBack={() => {}}
+        />,
+      );
+      expect(markup).toContain("partialStops");
+      expect(markup).toContain("Retry");
+      expect(markup).not.toContain("stopSequenceNotAvailable");
+      if (hasRows) {
+        expect(markup).toContain("Bern");
+        expect(markup).toContain("8 → 10");
+      }
+    } finally {
+      secondaryJourney.current = null;
+    }
+  },
+);

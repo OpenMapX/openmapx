@@ -4,6 +4,7 @@ import {
   getGeocoderJson,
   getGeorsJson,
   type HttpClient,
+  httpError,
   isGeorsActive,
 } from "@openmapx/integration-framework";
 import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
@@ -200,6 +201,11 @@ function nominatimAddressEvidence(
 // Survives place spreads during enrichment without entering the public JSON response.
 const georsDatabase = Symbol("georsDatabase");
 
+/** The version of the local index a place was read from, where the index names one. */
+export function placeIndexVersion(place: Place & { [georsDatabase]?: string }): string | undefined {
+  return place[georsDatabase];
+}
+
 interface NominatimDetailResult {
   gol?: string;
   interpolated?: boolean;
@@ -365,19 +371,20 @@ const OSM_TYPE_PREFIX: Record<string, string> = {
 
 /**
  * Fetch place details by OSM type + ID using Nominatim /lookup.
- * e.g. lookupByOsmRef("node", "12345")
+ * e.g. lookupByOsmRef("node", "12345"), or null when the service does not have
+ * the object, for example outside the region it covers.
  */
 export async function lookupByOsmRef(
   osmType: string,
   osmId: string,
   originalId: string,
   lang?: string,
-): Promise<Place> {
+): Promise<Place | null> {
   const prefix = OSM_TYPE_PREFIX[osmType];
   if (!prefix) throw new Error(`Unknown OSM type: ${osmType}`);
 
   const endpoint = lookupUrl();
-  if (!endpoint) throw new Error("Place lookup service unavailable");
+  if (!endpoint) throw httpError(503, "Place lookup service unavailable");
   const url = new URL(`${endpoint}/lookup`);
   url.searchParams.set("osm_ids", `${prefix}${osmId}`);
   url.searchParams.set("format", "jsonv2");
@@ -387,10 +394,11 @@ export async function lookupByOsmRef(
 
   // /lookup returns an array; we asked for exactly one ID
   const data = await fetchNominatim<NominatimDetailResult[]>(url, lang);
+  if (!Array.isArray(data)) throw new Error("Place lookup answered without a list");
+  if (!data[0]) return null;
   if (
-    !data[0] ||
-    (url.origin === GEORS_URL &&
-      (data[0].interpolated || data[0].osm_type !== osmType || String(data[0].osm_id) !== osmId))
+    url.origin === GEORS_URL &&
+    (data[0].interpolated || data[0].osm_type !== osmType || String(data[0].osm_id) !== osmId)
   )
     throw new Error(`Nominatim found no result for ${prefix}${osmId}`);
   return toPlace(data[0], originalId, url.origin === GEORS_URL, lang);

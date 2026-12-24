@@ -85,7 +85,7 @@ function RideStops({
           </Typography>
           {stop.alerts?.[0] && (
             <Tooltip title={stop.alerts[0].title} placement="top" arrow>
-              <WarningAmberIcon sx={{ fontSize: 15, color: "warning.main", flexShrink: 0 }} />
+              <WarningAmberIcon fontSize="inline" sx={{ color: "warning.main", flexShrink: 0 }} />
             </Tooltip>
           )}
         </Box>

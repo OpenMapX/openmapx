@@ -15,6 +15,7 @@ import { TransitLegChain } from "@/components/panels/directions/TransitLegChain"
 import { summaryChainLegs } from "@/components/panels/directions/transitSummary";
 import { NavigationSettingsDialog } from "@/components/settings/NavigationSettingsDialog";
 import { useMapOptional } from "@/integration-api/map/MapContext";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { NAV_CHROME_TOP, NAV_LANDSCAPE_PANEL_WIDTH } from "@/lib/layout";
 import { useMapObstructionExtent } from "@/lib/mapObstructions";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
@@ -25,6 +26,7 @@ import { useTransitLiveRefresh } from "@/lib/navigation/useTransitLiveRefresh";
 import { useTransitNavigationEngine } from "@/lib/navigation/useTransitNavigationEngine";
 import { useTransitWalkRepair } from "@/lib/navigation/useTransitWalkRepair";
 import { useWakeLock } from "@/lib/useWakeLock";
+import { ArrivalFrame } from "./ArrivalFrame";
 import { NavSwipeSheet } from "./NavSwipeSheet";
 import { TransitAlertBanner } from "./TransitAlertBanner";
 import { TransitAlternativesDialog } from "./TransitAlternativesDialog";
@@ -166,25 +168,13 @@ export function TransitNavigation() {
       {browserAuthority && <BrowserTransitRuntime active={active} />}
       {status === "arrived" ? (
         // A sheet on a phone's bottom edge, as the drive's arrival; centred on wider screens.
-        <Box
-          sx={{
-            pointerEvents: "auto",
-            mt: "auto",
-            mx: { xs: 0, sm: "auto" },
-            mb: { xs: 0, sm: "auto" },
-            width: { xs: "100%", sm: 440 },
-            bgcolor: "background.paper",
-            borderRadius: { xs: "16px 16px 0 0", sm: 3 },
-            boxShadow: 6,
-            pb: { xs: "var(--omx-safe-bottom)", sm: 0 },
-          }}
-        >
+        <ArrivalFrame>
           <TransitArrivalCard itinerary={itinerary} onClose={() => void completeArrival()} />
           <TransitJourneyControls
             walkRepair={walkRepair}
             onAlternatives={() => setAlternativesOpen(true)}
           />
-        </Box>
+        </ArrivalFrame>
       ) : (
         <>
           <Box
@@ -279,7 +269,7 @@ export function TransitNavigation() {
                   ml: 2,
                   mb: 2,
                   bgcolor: "background.paper",
-                  borderRadius: 3,
+                  borderRadius: RADIUS.surface,
                   boxShadow: 6,
                   // Flex column: the header stays put and the panel shrinks to
                   // the height the (shrinkable) column leaves it, so the menu

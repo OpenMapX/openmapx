@@ -13,6 +13,8 @@ import {
 } from "@/integration-api/components/StreetLevelCoverageLayer";
 import { useStreetLevelProviders } from "@/integration-api/components/useStreetLevelProviders";
 import { useMap } from "@/integration-api/map/MapContext";
+import { RADIUS } from "@/integration-api/runtime/theme";
+import { MAP_TOUCH_SIZE } from "./controlPlacement";
 
 const SEARCH_BUF = 20; // feature query buffer (px) — logic only
 const CIRCLE_R = 10; // visual indicator radius — smaller than the boy
@@ -149,7 +151,7 @@ export function Pegman() {
           aria-label={t("toggleCoverage")}
           aria-pressed={panelOpen}
           sx={{
-            borderRadius: "12px",
+            borderRadius: RADIUS.card,
             width: 36,
             height: 36,
             display: "flex",
@@ -159,7 +161,7 @@ export function Pegman() {
             touchAction: "none",
             userSelect: "none",
             flexShrink: 0,
-            "@media (pointer: coarse)": { width: 44, height: 44 },
+            "@media (pointer: coarse)": { width: MAP_TOUCH_SIZE, height: MAP_TOUCH_SIZE },
             "&:focus-visible": {
               outline: "3px solid",
               outlineColor: "primary.main",
@@ -167,7 +169,7 @@ export function Pegman() {
             },
           }}
         >
-          <BoyIcon sx={{ fontSize: 22, color: "#FB8C00" }} />
+          <BoyIcon sx={{ color: "warning.main" }} />
         </Paper>
       </Tooltip>
 
@@ -181,8 +183,8 @@ export function Pegman() {
               top: ghostPos.y - CIRCLE_R,
               width: CIRCLE_R * 2,
               height: CIRCLE_R * 2,
-              borderRadius: "50%",
-              border: "2px dashed rgba(0,0,0,0.75)",
+              borderRadius: RADIUS.full,
+              border: "2px dashed var(--omx-overlay-text)",
               bgcolor: "transparent",
               pointerEvents: "none",
               zIndex: 9998,
@@ -200,7 +202,7 @@ export function Pegman() {
               filter: "drop-shadow(0 4px 8px rgba(0,0,0,0.45))",
             }}
           >
-            <BoyIcon sx={{ fontSize: GHOST_SIZE, color: "#FB8C00" }} />
+            <BoyIcon sx={{ fontSize: GHOST_SIZE, color: "warning.main" }} />
           </Box>
         </>
       )}

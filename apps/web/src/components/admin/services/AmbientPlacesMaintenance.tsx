@@ -24,10 +24,10 @@ import type { AmbientPlacesStatus } from "@openmapx/core/api-contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { useAdminToast } from "../shared/AdminToast";
-import { ConfirmDialog } from "../shared/ConfirmDialog";
 
 type AmbientMutation =
   | { action: "build"; body: Omit<AmbientRegion, "bounds"> & { bounds: readonly number[] } }
@@ -45,6 +45,8 @@ export function AmbientPlacesMaintenance({ apiUrl }: { apiUrl: string }) {
     [apiUrl],
   );
   const [confirm, setConfirm] = useState<"rollback" | "discard" | null>(null);
+  /** The candidate the question is about, in case a refresh brings another one. */
+  const [discarding, setDiscarding] = useState("");
   const [name, setName] = useState("Aachen");
   const [bounds, setBounds] = useState([5.9, 50.65, 6.3, 50.95]);
   const [coverage, setCoverage] = useState("regional");
@@ -87,7 +89,6 @@ export function AmbientPlacesMaintenance({ apiUrl }: { apiUrl: string }) {
       setConfirm(null);
       void client.invalidateQueries({ queryKey });
     },
-    onError: (error: Error) => toast(adminErrorText(error, t("serviceRequestFailed")), "error"),
   });
   const status = query.data;
   const active = status?.active;
@@ -100,7 +101,7 @@ export function AmbientPlacesMaintenance({ apiUrl }: { apiUrl: string }) {
     >
       <Stack sx={{ gap: 1.5 }}>
         <Box>
-          <Typography component="h2" variant="h6">
+          <Typography component="h2" variant="subtitle1">
             {t("nearbyPlacesOnTheMap")}
           </Typography>
           <Typography variant="body2" sx={{ color: "text.secondary" }}>
@@ -108,6 +109,11 @@ export function AmbientPlacesMaintenance({ apiUrl }: { apiUrl: string }) {
           </Typography>
         </Box>
         {(query.isLoading || busy) && <LinearProgress aria-label={t("nearbyPlacesOnTheMap")} />}
+        {operation.error && !confirm && (
+          <Alert severity="error">
+            {adminErrorText(operation.error, t("serviceRequestFailed"))}
+          </Alert>
+        )}
         {query.error && (
           <Alert severity="error">{adminErrorText(query.error, t("serviceRequestFailed"))}</Alert>
         )}
@@ -331,7 +337,13 @@ export function AmbientPlacesMaintenance({ apiUrl }: { apiUrl: string }) {
               >
                 {t("resumePlanetBuild")}
               </Button>
-              <Button disabled={busy} onClick={() => setConfirm("discard")}>
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  setDiscarding(candidate.generation);
+                  setConfirm("discard");
+                }}
+              >
                 {t("discardCandidate")}
               </Button>
             </>
@@ -343,22 +355,31 @@ export function AmbientPlacesMaintenance({ apiUrl }: { apiUrl: string }) {
       </Stack>
       <ConfirmDialog
         open={confirm !== null}
+        confirmColor="warning"
+        error={
+          operation.error && operation.variables.action === confirm
+            ? adminErrorText(operation.error, t("serviceRequestFailed"))
+            : null
+        }
         title={
           confirm === "discard" ? t("discardUnpublishedPlanetCandidate") : t("rollBackNearbyPlaces")
         }
-        message={confirm === "discard" ? t("theSavedCandidateAndIts") : t("theMapWillUseThe")}
+        message={
+          confirm === "discard"
+            ? `${t("theSavedCandidateAndIts")} (${discarding})`
+            : t("theMapWillUseThe")
+        }
         confirmLabel={confirm === "discard" ? t("discard") : t("rollBack")}
         loading={operation.isPending}
         onConfirm={() => {
           if (confirm === "discard") {
-            if (status?.candidate)
-              operation.mutate({
-                action: "discard",
-                body: { generation: status.candidate.generation },
-              });
+            operation.mutate({ action: "discard", body: { generation: discarding } });
           } else operation.mutate({ action: "rollback", body: {} });
         }}
-        onCancel={() => setConfirm(null)}
+        onCancel={() => {
+          operation.reset();
+          setConfirm(null);
+        }}
       />
     </Box>
   );

@@ -13,20 +13,23 @@ import MenuItem from "@mui/material/MenuItem";
 import Select from "@mui/material/Select";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
-import TextField from "@mui/material/TextField";
 import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { listAdminLogs, unwrapAdminResponse } from "@openmapx/core/api-admin-sdk";
 import type { AdminLogEntry } from "@openmapx/core/api-contracts";
+import { THEME_COLORS } from "@openmapx/core/theme";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useActivityClient } from "@/lib/admin/activityQueries";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
+import { ErrorState } from "../shared/ErrorState";
+import { TableSearchField } from "../shared/TableToolbar";
 import { useServerPagination } from "../shared/tableHooks";
 
 type AppLogEntry = AdminLogEntry;
@@ -76,29 +79,30 @@ function LogLine({ entry }: { entry: AppLogEntry }) {
         px: 1,
         "&:hover": { bgcolor: "action.hover" },
         fontFamily: "monospace",
-        fontSize: 12,
-        lineHeight: 1.6,
+        typography: "caption",
         borderBottom: "1px solid",
         borderColor: "divider",
       }}
     >
       <Typography
         component="span"
-        sx={{ color: "grey.500", fontSize: 12, fontFamily: "monospace", flexShrink: 0 }}
+        variant="caption"
+        sx={{ color: "grey.500", fontFamily: "monospace", flexShrink: 0 }}
       >
         {ts}
       </Typography>
       <Typography
         component="span"
-        sx={{ color, fontWeight: 700, fontSize: 12, flexShrink: 0, width: 44 }}
+        variant="caption"
+        sx={{ color, fontWeight: 700, flexShrink: 0, width: 44 }}
       >
         {entry.level.toUpperCase()}
       </Typography>
       <Typography
         component="span"
+        variant="caption"
         sx={{
-          color: "#71D674",
-          fontSize: 12,
+          color: THEME_COLORS.dark.primary,
           flexShrink: 0,
           width: 140,
           overflow: "hidden",
@@ -111,7 +115,8 @@ function LogLine({ entry }: { entry: AppLogEntry }) {
       </Typography>
       <Typography
         component="span"
-        sx={{ color: "grey.100", fontSize: 12, fontFamily: "monospace", flexGrow: 1 }}
+        variant="caption"
+        sx={{ color: "grey.100", fontFamily: "monospace", flexGrow: 1 }}
       >
         {entry.message}
         {entry.metadata && Object.keys(entry.metadata).length > 0 && (
@@ -140,7 +145,8 @@ export function AppLogViewer() {
   const sinceMs = TIME_RANGES[timeRange];
   const since = sinceMs ? Date.now() - sinceMs : undefined;
 
-  const { data, isLoading, isFetching } = useQuery({
+  const tCommon = useTranslations("common");
+  const { data, isError, refetch, isFetching } = useQuery({
     queryKey: [
       "admin",
       "logs",
@@ -269,21 +275,20 @@ export function AppLogViewer() {
             </Select>
           </FormControl>
 
-          <TextField
-            size="small"
+          <TableSearchField
             placeholder={t("search")}
-            slotProps={{ htmlInput: { "aria-label": t("search") } }}
             value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
+            onChange={(value) => {
+              setSearch(value);
               setPage(0);
             }}
-            sx={{ minWidth: 180 }}
           />
 
           <Box sx={{ flexGrow: 1 }} />
 
-          <Chip label={t("entries", { count: data?.total ?? 0 })} size="small" variant="outlined" />
+          {data && (
+            <Chip label={t("entries", { count: data.total })} size="small" variant="outlined" />
+          )}
 
           {store === "memory" && (
             <Tooltip title={autoRefresh ? t("pauseAutoRefresh") : t("resumeAutoRefresh")}>
@@ -312,60 +317,70 @@ export function AppLogViewer() {
         </Stack>
       }
     >
-      <Box
-        sx={{
-          bgcolor: "grey.900",
-          borderRadius: 1,
-          border: "1px solid",
-          borderColor: "divider",
-          maxHeight: 520,
-          overflowY: "auto",
-          minHeight: 200,
-        }}
-      >
-        {isLoading ? (
-          <Stack
-            sx={{
-              gap: 0.5,
-              p: 1,
-            }}
-          >
-            {[1, 2, 3, 4, 5].map((i) => (
-              <Skeleton key={i} variant="text" height={20} sx={{ bgcolor: "grey.800" }} />
-            ))}
-          </Stack>
-        ) : !data?.entries.length ? (
-          <Box
-            sx={{
-              py: 6,
-              textAlign: "center",
-            }}
-          >
-            <Typography
-              variant="body2"
+      {isError && (
+        <ErrorState
+          message={tCommon(data ? "refreshFailed" : "loadFailed")}
+          onRetry={() => void refetch()}
+        />
+      )}
+      {(!isError || data) && (
+        <Box
+          sx={{
+            bgcolor: "grey.900",
+            borderRadius: RADIUS.card,
+            border: "1px solid",
+            borderColor: "divider",
+            maxHeight: 520,
+            overflowY: "auto",
+            minHeight: 200,
+          }}
+        >
+          {!data ? (
+            <Stack
               sx={{
-                color: "grey.600",
-                fontFamily: "monospace",
+                gap: 0.5,
+                p: 1,
               }}
             >
-              {t("empty")}
-            </Typography>
-          </Box>
-        ) : (
-          <>
-            {data.entries.map((entry) => (
-              <LogLine key={entry.id} entry={entry} />
-            ))}
-            <div ref={bottomRef} />
-          </>
-        )}
-      </Box>
-      <AdminTablePagination
-        {...paginationProps}
-        count={data?.total ?? 0}
-        rowsPerPageOptions={[100, 200, 500]}
-        hideSinglePage={false}
-      />
+              {[1, 2, 3, 4, 5].map((i) => (
+                <Skeleton key={i} variant="text" height={20} sx={{ bgcolor: "grey.800" }} />
+              ))}
+            </Stack>
+          ) : !data.entries.length ? (
+            <Box
+              sx={{
+                py: 6,
+                textAlign: "center",
+              }}
+            >
+              <Typography
+                variant="body2"
+                sx={{
+                  color: "grey.600",
+                  fontFamily: "monospace",
+                }}
+              >
+                {t("empty")}
+              </Typography>
+            </Box>
+          ) : (
+            <>
+              {data.entries.map((entry) => (
+                <LogLine key={entry.id} entry={entry} />
+              ))}
+              <div ref={bottomRef} />
+            </>
+          )}
+        </Box>
+      )}
+      {data && (
+        <AdminTablePagination
+          {...paginationProps}
+          count={data.total}
+          rowsPerPageOptions={[100, 200, 500]}
+          hideSinglePage={false}
+        />
+      )}
     </AdminTableSurface>
   );
 }

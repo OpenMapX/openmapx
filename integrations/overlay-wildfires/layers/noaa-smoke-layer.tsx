@@ -2,7 +2,7 @@
 
 import { captureHazardFeatures } from "@openmapx/integration-framework";
 import type * as maplibregl from "maplibre-gl";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useCallback, useEffect } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
@@ -10,6 +10,7 @@ import { repeatInForeground } from "@/integration-api/overlay/repeatInForeground
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import type { WildfirePopupController } from "../popup-controller";
 import {
   buildNoaaSmokePopupModel,
@@ -112,7 +113,8 @@ export interface NoaaSmokeLayerProps {
 export function NoaaSmokeLayer({ active, popupController }: NoaaSmokeLayerProps) {
   const mapContext = useMap();
   const env = useEnv();
-  const locale = useLocale();
+  const { dateTime } = useDateTimeFormat();
+
   const translate = useTranslations("wildfires") as WildfirePopupTranslate;
   const setSourceStatus = useWildfireStore((state) => state.setSourceStatus);
   const resetSourceStatus = useWildfireStore((state) => state.resetSourceStatus);
@@ -187,8 +189,8 @@ export function NoaaSmokeLayer({ active, popupController }: NoaaSmokeLayerProps)
 
   const popupModel = useCallback(
     (properties: Record<string, unknown>) =>
-      isNoaaSmokeProperties(properties) ? buildNoaaSmokePopupModel(properties, locale) : null,
-    [locale],
+      isNoaaSmokeProperties(properties) ? buildNoaaSmokePopupModel(properties, dateTime) : null,
+    [dateTime],
   );
   usePolygonLayerLifecycle({
     active,

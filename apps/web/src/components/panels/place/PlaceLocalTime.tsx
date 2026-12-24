@@ -56,7 +56,7 @@ export function PlaceLocalTime({ lat, lng }: Props) {
     // Laid out like the overview's other detail rows, beside which it sits as a location fact.
     <Box sx={{ display: "flex", gap: 2, alignItems: "center", py: 1.25 }}>
       <Box sx={{ color: BRAND, flexShrink: 0, display: "flex" }}>
-        <PublicOutlinedIcon sx={{ fontSize: 22 }} />
+        <PublicOutlinedIcon />
       </Box>
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Typography variant="body2">{t("localTimeAt", { time: clock })}</Typography>

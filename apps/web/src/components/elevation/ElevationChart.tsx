@@ -4,6 +4,7 @@ import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import type { ElevationPoint } from "@openmapx/core";
 import { computeGrades, downsampleLTTB, formatDecimal } from "@openmapx/core";
+import { THEME_TEXT_SIZES } from "@openmapx/core/theme";
 import { useLocale } from "next-intl";
 import { useCallback, useMemo } from "react";
 import {
@@ -16,6 +17,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { useElevationHover } from "./ElevationHoverContext";
 
 interface ElevationChartProps {
@@ -79,10 +81,10 @@ function CustomTooltip({
         bgcolor: "background.paper",
         border: "1px solid",
         borderColor: "divider",
-        borderRadius: "6px",
+        borderRadius: RADIUS.field,
         px: 1.25,
         py: 0.75,
-        boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
+        boxShadow: 2,
       }}
     >
       <Typography
@@ -252,20 +254,25 @@ export function ElevationChart({ points, mode, units }: ElevationChartProps) {
               </linearGradient>
             )}
           </defs>
-          <CartesianGrid horizontal vertical={false} strokeDasharray="3 3" stroke="#E0E0E0" />
+          <CartesianGrid
+            horizontal
+            vertical={false}
+            strokeDasharray="3 3"
+            stroke="var(--mui-palette-divider)"
+          />
           <XAxis
             dataKey="distance"
             type="number"
             domain={["dataMin", "dataMax"]}
             tickFormatter={formatXAxis}
-            tick={{ fontSize: 10, fill: "#999" }}
+            tick={{ fontSize: THEME_TEXT_SIZES.tick[0], fill: "var(--mui-palette-text-secondary)" }}
             axisLine={false}
             tickLine={false}
           />
           <YAxis
             domain={[yMin, yMax]}
             tickFormatter={formatYAxis}
-            tick={{ fontSize: 10, fill: "#999" }}
+            tick={{ fontSize: THEME_TEXT_SIZES.tick[0], fill: "var(--mui-palette-text-secondary)" }}
             axisLine={false}
             tickLine={false}
             width={40}
@@ -273,7 +280,7 @@ export function ElevationChart({ points, mode, units }: ElevationChartProps) {
           />
           <Tooltip
             content={<CustomTooltip units={units} grades={grades} locale={locale} />}
-            cursor={{ stroke: "#999", strokeDasharray: "3 3" }}
+            cursor={{ stroke: "var(--mui-palette-text-secondary)", strokeDasharray: "3 3" }}
           />
           {showSeaLevel && (
             <ReferenceLine y={0} stroke="#90CAF9" strokeDasharray="4 4" strokeWidth={1} />
@@ -285,7 +292,12 @@ export function ElevationChart({ points, mode, units }: ElevationChartProps) {
             strokeWidth={2}
             fill="url(#elevFill)"
             dot={false}
-            activeDot={{ r: 4, fill: "var(--omx-brand)", stroke: "#fff", strokeWidth: 2 }}
+            activeDot={{
+              r: 4,
+              fill: "var(--omx-brand)",
+              stroke: "var(--mui-palette-background-paper)",
+              strokeWidth: 2,
+            }}
             isAnimationActive={false}
           />
         </AreaChart>

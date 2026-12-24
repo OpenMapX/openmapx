@@ -1,10 +1,9 @@
 "use client";
 
-import CloseIcon from "@mui/icons-material/Close";
 import HotelOutlinedIcon from "@mui/icons-material/HotelOutlined";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import IconButton from "@mui/material/IconButton";
+import DialogContent from "@mui/material/DialogContent";
 import Typography from "@mui/material/Typography";
 import {
   isLodging,
@@ -16,9 +15,9 @@ import {
   useResolvedHotelProviders,
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { useId, useState } from "react";
+import { useState } from "react";
 import Dialog from "@/components/ui/Dialog";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { DialogHeader } from "@/components/ui/DialogHeader";
 import { HotelCompareList } from "./HotelCompareList";
 import { HotelPriceBadge } from "./HotelPriceBadge";
 import { HotelRateOptions } from "./HotelRateOptions";
@@ -38,7 +37,7 @@ export function PlaceHotelActions({
   onOpenPrices?: () => void;
 }) {
   const t = useTranslations("place");
-  const tc = useTranslations("common");
+
   const lodging = isLodging(place);
 
   // Resolve a country from coordinates when the place carries none, so the OTA
@@ -84,8 +83,6 @@ export function PlaceHotelActions({
     lodging && liveEnabled && open,
   );
 
-  const dialogTitleId = useId();
-
   if (!lodging) return null;
   // Booking.com (universal) always resolves for a lodging place, so the button
   // always has at least one option — no need to gate on the (now deferred) list.
@@ -98,47 +95,13 @@ export function PlaceHotelActions({
         variant="contained"
         startIcon={<HotelOutlinedIcon />}
         onClick={() => setOpen(true)}
-        sx={{
-          bgcolor: BRAND,
-          textTransform: "none",
-          fontWeight: 600,
-          borderRadius: 99,
-          py: 1,
-          "&:hover": { bgcolor: BRAND, filter: "brightness(0.92)" },
-        }}
       >
         {t("checkAvailability")}
       </Button>
 
-      <Dialog
-        open={open}
-        onClose={() => setOpen(false)}
-        maxWidth="xs"
-        fullWidth
-        aria-labelledby={dialogTitleId}
-        slotProps={{
-          paper: {
-            // Mirror DetailShell: in dark mode the default Dialog Paper picks
-            // up MUI's elevation overlay (a translucent white wash), which
-            // lightens the body and inverts the grey tones vs. the Prices tab.
-            // Pin it to background.default (#1c1c1c) so the body stays the
-            // darker grey and the inputs (background.paper) read as the
-            // lighter tone. Light mode keeps the default white.
-            sx: (theme) => ({
-              ...theme.applyStyles("dark", { bgcolor: "background.default" }),
-            }),
-          },
-        }}
-      >
-        <Box sx={{ p: 2 }}>
-          <Box sx={{ display: "flex", alignItems: "center", mb: 1.5 }}>
-            <Typography id={dialogTitleId} variant="h6" sx={{ flex: 1, fontWeight: 600 }}>
-              {t("comparePrices")}
-            </Typography>
-            <IconButton size="small" onClick={() => setOpen(false)} aria-label={tc("close")}>
-              <CloseIcon sx={{ fontSize: 20 }} />
-            </IconButton>
-          </Box>
+      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="xs" fullWidth>
+        <DialogHeader title={t("comparePrices")} onClose={() => setOpen(false)} />
+        <DialogContent>
           {offers?.best && <HotelPriceBadge offer={offers.best} />}
           <Box sx={{ mb: 2 }}>
             <HotelSearchControls />
@@ -166,12 +129,12 @@ export function PlaceHotelActions({
                 setOpen(false);
                 onOpenPrices();
               }}
-              sx={{ textTransform: "none", color: BRAND, mt: 0.5 }}
+              sx={{ mt: 0.5 }}
             >
               {t("seeAllPrices")}
             </Button>
           )}
-        </Box>
+        </DialogContent>
       </Dialog>
     </Box>
   );

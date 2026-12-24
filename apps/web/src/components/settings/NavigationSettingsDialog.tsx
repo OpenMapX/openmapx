@@ -1,13 +1,11 @@
 "use client";
 
-import CloseIcon from "@mui/icons-material/Close";
 import DialogContent from "@mui/material/DialogContent";
-import DialogTitle from "@mui/material/DialogTitle";
-import IconButton from "@mui/material/IconButton";
 import { useDirectionsStore, useNavigationStore, useSettingsStore } from "@openmapx/core";
 import type { VoiceTiming } from "@openmapx/core/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import Dialog from "@/components/ui/Dialog";
+import { DialogHeader } from "@/components/ui/DialogHeader";
 import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
@@ -32,7 +30,6 @@ export function NavigationSettingsDialog({
   const tn = useTranslations("navigationSettings");
   const ts = useTranslations("settings");
   const tnav = useTranslations("navigation");
-  const tc = useTranslations("common");
   const locale = useLocale();
   const fullScreen = useFullScreenOnMobile();
   const voices = useAvailableVoices();
@@ -73,12 +70,7 @@ export function NavigationSettingsDialog({
       fullScreen={fullScreen}
       slotProps={{ paper: { sx: mobileFullScreenDialogPaperSx } }}
     >
-      <DialogTitle sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        {tn("title")}
-        <IconButton onClick={onClose} aria-label={tc("close")} edge="end">
-          <CloseIcon />
-        </IconButton>
-      </DialogTitle>
+      <DialogHeader title={tn("title")} onClose={onClose} />
       <DialogContent dividers sx={{ px: 0, pt: 0 }}>
         <Section title={tn("sectionVoice")}>
           <SwitchRow

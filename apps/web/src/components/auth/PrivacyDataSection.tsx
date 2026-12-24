@@ -14,8 +14,9 @@ import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
 import Typography from "@mui/material/Typography";
 import { acceptsWithdrawal } from "@openmapx/core/privacy";
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { forwardRef } from "react";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { downloadPrivacyDeviceData } from "@/lib/privacyDeviceData";
 import { PENDING_EXPORT_KEY, usePrivacyData } from "./usePrivacyData";
 
@@ -29,13 +30,11 @@ export const PrivacyDataSection = forwardRef<
   }
 >(function PrivacyDataSection({ showTitle = true }, headingRef) {
   const t = useTranslations("account");
-  const format = useFormatter();
+  const format = useDateTimeFormat();
   const dateLabel = (value: string | null | undefined) => {
     if (!value) return "";
     const parsed = new Date(value);
-    return Number.isNaN(parsed.getTime())
-      ? ""
-      : format.dateTime(parsed, { dateStyle: "medium", timeStyle: "short" });
+    return Number.isNaN(parsed.getTime()) ? "" : format.dateTime(parsed);
   };
   const { requests, loading, busy, error, clearError, download, withdraw } = usePrivacyData();
 
@@ -46,7 +45,7 @@ export const PrivacyDataSection = forwardRef<
           ref={headingRef}
           tabIndex={-1}
           variant="subtitle2"
-          sx={{ fontWeight: 600, mb: 1.5, outline: "none" }}
+          sx={{ fontWeight: 600, mb: 1.5, outlineOffset: 4 }}
         >
           {t("privacyData.title")}
         </Typography>

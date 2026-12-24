@@ -177,7 +177,8 @@ describe("VehiclesDialog", () => {
     state.remove.mockResolvedValue({ ok: true, parkingCleanupFailed: true });
     renderDialog();
     await userEvent.click(screen.getByRole("button", { name: "vehicles.delete" }));
-    await userEvent.click(nth(screen.getAllByRole("button", { name: "vehicles.delete" }), 1));
+    expect(screen.getByRole("button", { name: "common.cancel" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "vehicles.delete" }));
     expect(await screen.findByText("vehicles.parkingCleanupFailed")).toBeVisible();
   });
 

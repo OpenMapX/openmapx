@@ -18,10 +18,12 @@ import { MangroveConnectDialog } from "@/components/auth/MangroveConnectDialog";
 import { MangroveSetupWizard } from "@/components/auth/MangroveSetupWizard";
 import { MangroveUnlockDialog } from "@/components/auth/MangroveUnlockDialog";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { QueryState } from "@/components/ui/QueryState";
 import { DeleteReviewDialog } from "./reviews/DeleteReviewDialog";
 import { ReportAbuseDialog } from "./reviews/ReportAbuseDialog";
 import { ReviewAggregate } from "./reviews/ReviewAggregate";
-import { ReviewList } from "./reviews/ReviewList";
+import { ReviewList, ReviewListLoading } from "./reviews/ReviewList";
 import { WriteReviewDialog } from "./reviews/WriteReviewDialog";
 
 type PendingAction =
@@ -174,14 +176,26 @@ export function PlaceReviewsTab({ place }: Props) {
           {ownReview ? t("editReview") : t("writeReview")}
         </Button>
       </Box>
-      <ReviewList
-        reviews={reviewsQuery.data}
-        isLoading={reviewsQuery.isLoading}
-        currentUserPem={publicPem}
-        onEdit={(r) => gatedAction({ kind: "edit", review: r })}
-        onDelete={(r) => gatedAction({ kind: "delete", review: r })}
-        onReport={(r) => gatedAction({ kind: "report", review: r })}
-      />
+      {reviewsQuery.isLoading ? (
+        <ReviewListLoading />
+      ) : (
+        <QueryState
+          query={reviewsQuery}
+          errorMessage={t("reviewsUnavailable")}
+          isEmpty={(reviews) => !reviews.length}
+          empty={<EmptyState title={t("noReviewsYet")} />}
+        >
+          {(reviews) => (
+            <ReviewList
+              reviews={reviews}
+              currentUserPem={publicPem}
+              onEdit={(r) => gatedAction({ kind: "edit", review: r })}
+              onDelete={(r) => gatedAction({ kind: "delete", review: r })}
+              onReport={(r) => gatedAction({ kind: "report", review: r })}
+            />
+          )}
+        </QueryState>
+      )}
       {links.length > 0 && (
         <>
           <Divider sx={{ mt: 2, mb: 1.5 }} />
@@ -219,7 +233,7 @@ export function PlaceReviewsTab({ place }: Props) {
                   ? t("searchReviewPlatform", { platform: link.platform })
                   : t("openReviewPlatform", { platform: link.platform })}
               </Typography>
-              <OpenInNewIcon sx={{ fontSize: 16, color: "text.disabled", flexShrink: 0 }} />
+              <OpenInNewIcon fontSize="inline" sx={{ color: "text.disabled", flexShrink: 0 }} />
             </Box>
           ))}
         </>

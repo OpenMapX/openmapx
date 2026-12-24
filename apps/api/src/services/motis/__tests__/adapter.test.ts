@@ -872,7 +872,7 @@ describe("getTrip", () => {
 
     expect(motisTrip).toHaveBeenCalledWith(
       expect.objectContaining({
-        query: { tripId: "trip:re1-5" },
+        query: { tripId: "trip:re1-5", language: ["en"] },
       }),
     );
   });

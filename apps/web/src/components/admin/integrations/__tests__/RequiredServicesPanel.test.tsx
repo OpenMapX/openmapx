@@ -11,6 +11,7 @@ vi.mock("@/hooks/useServices", () => ({
   useServicesList: () => ({
     data: {
       services: [
+        { id: "stopped", name: "Stopped", status: "exited", provides: [] },
         { id: "overpass", name: "Overpass", status: "running", provides: ["osm-query"] },
         { id: "regol-server", name: "regol", status: "running", provides: ["osm-query"] },
       ],
@@ -23,6 +24,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("warns about an installed service that has exited", async () => {
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      bindings: [],
+      revision: "a".repeat(64),
+      desiredRevision: "a".repeat(64),
+      runtime: null,
+      lastApplication: null,
+    }),
+  );
+  render(<RequiredServicesPanel integrationId="demo" requires={[{ service: "stopped" }]} />, {
+    wrapper: createQueryWrapper(),
+  });
+  expect((await screen.findByText("Installed — Exited")).closest(".MuiChip-root")).toHaveClass(
+    "MuiChip-colorError",
+  );
+});
 it("shows the platform's engine order for osm-query instead of a binding picker", async () => {
   const revision = "a".repeat(64);
   vi.stubGlobal("fetch", async () =>

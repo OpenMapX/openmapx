@@ -22,6 +22,7 @@ import {
 import { type IntegrationLabel, useIntegrationLabel } from "@/extension-runtime/integrationLabels";
 import { EmbeddedLegendContext } from "@/integration-api/overlay/OverlayLegend";
 import { useOpenOverlayIds } from "@/integration-api/overlay/useOverlayStoreState";
+import { RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { isPanelShiftActive, PANEL_WIDTH } from "@/lib/layout";
 import {
   LEGEND_TOGGLE_WIDTH,
@@ -193,7 +194,7 @@ export function LegendHost() {
     left: { xs: "50%", sm: shifted ? `calc(50% + ${PANEL_WIDTH / 2}px)` : "50%" },
     transform: "translateX(-50%)",
     // Matches the footer's own `left` transition as the sidebar shifts.
-    transition: "left 0.25s ease",
+    transition: transitionFor("left", "panel"),
   } as const;
   const expanded = showLegends && open.length > 0;
   const collapse = (
@@ -211,23 +212,22 @@ export function LegendHost() {
       {!expanded && open.length > 0 && (
         <Box sx={{ ...anchor, ...centred }}>
           <IconButton
+            size="small"
             onClick={() => setOverride(true)}
             aria-label={t("showLegend")}
             sx={{
               // Square tab flush with the bottom edge, rounded top — mirrors the
               // sidebar collapse toggle's flush-tab treatment.
               bgcolor: "background.paper",
-              borderRadius: "6px 6px 0 0",
               boxShadow: "0 -2px 8px var(--omx-shadow-soft)",
               width: LEGEND_TOGGLE_WIDTH,
-              height: 22,
-              padding: 0,
+              borderRadius: `${RADIUS.card} ${RADIUS.card} 0 0`,
               // Re-assert bgcolor on hover — MUI's IconButton default hover sets a
               // translucent backgroundColor that otherwise makes the tab see-through.
               "&:hover": { bgcolor: "background.paper", filter: "brightness(0.92)" },
             }}
           >
-            <KeyboardArrowUpIcon sx={{ fontSize: 18 }} />
+            <KeyboardArrowUpIcon fontSize="small" />
           </IconButton>
         </Box>
       )}
@@ -259,7 +259,7 @@ export function LegendHost() {
                 maxHeight: { xs: "45dvh", sm: "55vh" },
                 display: "flex",
                 flexDirection: "column",
-                borderRadius: "16px",
+                borderRadius: RADIUS.surface,
                 overflow: "hidden",
               }}
             >
@@ -282,17 +282,9 @@ export function LegendHost() {
                     sx={{
                       flex: 1,
                       minWidth: 0,
-                      minHeight: 44,
                       // Tabs that run past the edge fade out there, hinting at the rest.
                       "& .MuiTabs-scroller": {
                         maskImage: "linear-gradient(to right, #000 calc(100% - 16px), transparent)",
-                      },
-                      "& .MuiTab-root": {
-                        minHeight: 44,
-                        minWidth: 0,
-                        px: 1.5,
-                        textTransform: "none",
-                        fontSize: 14,
                       },
                     }}
                   >

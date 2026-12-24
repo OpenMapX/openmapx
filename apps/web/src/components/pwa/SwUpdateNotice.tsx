@@ -2,12 +2,12 @@
 
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
-import Snackbar from "@mui/material/Snackbar";
 import { useNavigationStore } from "@openmapx/core";
 import type { Serwist } from "@serwist/window";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
+import { BottomNotice } from "@/components/ui/BottomNotice";
 import { clientLog } from "@/lib/clientLog";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
 import {
@@ -124,11 +124,7 @@ export function SwUpdateNotice() {
   };
 
   return (
-    <Snackbar
-      open={updateReady && visible && graceElapsed}
-      anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
-      sx={{ zIndex: 1500, mb: "var(--omx-safe-bottom)" }}
-    >
+    <BottomNotice persistent open={updateReady && visible && graceElapsed}>
       <Alert
         severity="info"
         variant="filled"
@@ -146,6 +142,6 @@ export function SwUpdateNotice() {
       >
         {t("updateAvailable")}
       </Alert>
-    </Snackbar>
+    </BottomNotice>
   );
 }

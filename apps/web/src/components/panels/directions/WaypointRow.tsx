@@ -13,7 +13,8 @@ import Typography from "@mui/material/Typography";
 import type { Waypoint } from "@openmapx/core";
 import { WaypointInput } from "@/components/panels/directions/WaypointInput";
 import { describeSchedule } from "@/components/panels/directions/WaypointScheduleDialog";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 
 interface WaypointRowProps {
   waypoint: Waypoint;
@@ -69,10 +70,9 @@ export function WaypointRow({
   const isOrigin = index === 0;
   const isDestination = index === total - 1;
   const canRemove = total > 2;
-  // The stop's wall clock is already local to it, so it is shown verbatim
-  // rather than reformatted through the viewer's zone.
+  const { time } = useDateTimeFormat();
   const scheduleSummary = describeSchedule(waypoint.schedule, (wallClock) =>
-    wallClock.slice(11, 16),
+    time(wallClock + ":00Z", { timeZone: "UTC" }),
   );
   const waypointNumber = index; // intermediates are 1-based, but origin is 0
 
@@ -81,23 +81,23 @@ export function WaypointRow({
       sx={{
         width: 12,
         height: 12,
-        borderRadius: "50%",
+        borderRadius: RADIUS.full,
         border: "2px solid",
         borderColor: "text.secondary",
       }}
     />
   ) : isDestination ? (
-    <LocationOnIcon sx={{ fontSize: 20, color: "#EA4335" }} />
+    <LocationOnIcon fontSize="small" sx={{ color: "error.main" }} />
   ) : (
     <Box
       sx={{
         width: 20,
         height: 20,
-        borderRadius: "4px",
+        borderRadius: RADIUS.small,
         bgcolor: BRAND,
-        color: "#fff",
+        color: "primary.contrastText",
+        typography: "caption",
         fontWeight: 700,
-        fontSize: 11,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -117,11 +117,11 @@ export function WaypointRow({
           scheduleSummary ? `${scheduleEditLabel ?? ""}: ${scheduleSummary}` : (scheduleLabel ?? "")
         }
         sx={{
-          p: 0.25,
           flexShrink: 0,
           color: scheduleSummary ? BRAND : "text.secondary",
           // Inside the field and out of the way on an unconstrained trip: it
           // appears on hover, and keyboard focus still reaches it.
+          "@media (any-pointer: coarse)": { display: "inline-flex" },
           display: scheduleSummary ? "inline-flex" : "none",
           "*:hover > * > &, *:focus-within > * > &": { display: "inline-flex" },
         }}
@@ -131,7 +131,7 @@ export function WaypointRow({
             {scheduleSummary}
           </Typography>
         ) : (
-          <ScheduleOutlinedIcon sx={{ fontSize: 18 }} />
+          <ScheduleOutlinedIcon fontSize="small" />
         )}
       </IconButton>
     </Tooltip>
@@ -177,7 +177,7 @@ export function WaypointRow({
           flexShrink: 0,
           cursor: "grab",
           touchAction: "none",
-          borderRadius: 1,
+          borderRadius: RADIUS.field,
           position: "relative",
           // A dotted line joins this stop's marker to the next one.
           ...(!isDestination && {
@@ -199,7 +199,7 @@ export function WaypointRow({
           {marker}
         </Box>
         <Box className="waypoint-grip" sx={{ display: "none", color: "text.secondary" }}>
-          <DragIndicatorIcon sx={{ fontSize: 20 }} />
+          <DragIndicatorIcon fontSize="small" />
         </Box>
       </Box>
 
@@ -210,13 +210,13 @@ export function WaypointRow({
             flex: 1,
             minWidth: 0,
             border: "1px solid var(--omx-border)",
-            borderRadius: "8px",
+            borderRadius: RADIUS.field,
             bgcolor: "background.paper",
             "&:focus-within": {
               borderColor: BRAND,
               boxShadow: `inset 0 0 0 1px ${BRAND}`,
             },
-            transition: "border-color 0.15s, box-shadow 0.15s",
+            transition: transitionFor(["border-color", "box-shadow"]),
           },
         ]}
       >
@@ -240,9 +240,9 @@ export function WaypointRow({
             size="small"
             onClick={onRemove}
             aria-label={removeLabel}
-            sx={{ p: 0.5, flexShrink: 0, color: "text.secondary" }}
+            sx={{ flexShrink: 0, color: "text.secondary" }}
           >
-            <CloseIcon sx={{ fontSize: 18 }} />
+            <CloseIcon fontSize="small" />
           </IconButton>
         </Tooltip>
       )}

@@ -15,7 +15,8 @@ import {
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { ClickableRow } from "@/components/ui/ClickableRow";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { BrandMark } from "../shared/BrandMark";
 
 function Row({
@@ -30,24 +31,15 @@ function Row({
   secondary?: ReactNode;
 }) {
   return (
-    <Box
-      role="button"
-      tabIndex={0}
+    <ClickableRow
       onClick={onClick}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onClick();
-        }
-      }}
       sx={{
-        display: "flex",
-        alignItems: "center",
+        width: "calc(100% + 16px)",
         gap: 1.5,
         py: 1.25,
         px: 1,
         mx: -1,
-        borderRadius: 1.5,
+        borderRadius: RADIUS.card,
         cursor: "pointer",
         "&:hover": { bgcolor: "action.hover" },
       }}
@@ -63,8 +55,8 @@ function Row({
           </Typography>
         )}
       </Box>
-      <OpenInNewIcon sx={{ fontSize: 16, color: "text.disabled", flexShrink: 0 }} />
-    </Box>
+      <OpenInNewIcon fontSize="inline" sx={{ color: "text.disabled", flexShrink: 0 }} />
+    </ClickableRow>
   );
 }
 
@@ -119,7 +111,7 @@ export function HotelCompareList({
       {place.website && (
         <Row
           onClick={openOfficial}
-          mark={<VerifiedIcon sx={{ fontSize: 28, color: BRAND, flexShrink: 0 }} />}
+          mark={<VerifiedIcon sx={{ color: BRAND, flexShrink: 0 }} />}
           primary={place.name}
           secondary={officialUrl ? t("officialSiteDated") : t("officialSite")}
         />

@@ -53,6 +53,7 @@ import type {
 } from "@openmapx/core/api-contracts";
 import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useId, useRef, useState } from "react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import Dialog from "@/components/ui/Dialog";
 import {
   useAddExtensionSource,
@@ -149,39 +150,32 @@ function WhatsNewLink({ changelog }: { changelog: string | null | undefined }) {
 }
 
 /** Whether the store offers an extension's pre-releases; saved per extension at once. */
-function PrereleaseSwitch({
-  id,
-  checked,
-  onRefused,
-}: {
-  id: string;
-  checked: boolean;
-  onRefused: (error: unknown) => void;
-}) {
+function PrereleaseSwitch({ id, checked, name }: { id: string; checked: boolean; name: string }) {
   const t = useTranslations("adminExtensions");
   const save = useSetExtensionPrereleases();
   return (
-    <FormControlLabel
-      sx={{ ml: 0 }}
-      control={
-        <Switch
-          size="small"
-          checked={save.isPending ? (save.variables?.show ?? checked) : checked}
-          disabled={save.isPending}
-          onChange={(event) => {
-            void save
-              .mutateAsync({ id, show: event.target.checked })
-              .catch((error: unknown) => onRefused(error));
-          }}
-          slotProps={{ input: { role: "switch" } }}
-        />
-      }
-      label={
-        <Typography variant="caption" sx={{ whiteSpace: "nowrap" }}>
-          {t("showPrereleases")}
-        </Typography>
-      }
-    />
+    <>
+      <FormControlLabel
+        sx={{ ml: 0 }}
+        control={
+          <Switch
+            size="small"
+            checked={save.isPending ? (save.variables?.show ?? checked) : checked}
+            disabled={save.isPending}
+            onChange={(event) => {
+              save.mutate({ id, show: event.target.checked });
+            }}
+            slotProps={{ input: { role: "switch" } }}
+          />
+        }
+        label={
+          <Typography variant="caption" sx={{ whiteSpace: "nowrap" }}>
+            {t("showPrereleases")}
+          </Typography>
+        }
+      />
+      {save.error && <Alert severity="error">{prereleaseRefusalText(t, name, save.error)}</Alert>}
+    </>
   );
 }
 
@@ -314,6 +308,7 @@ function BrowseTab({ onInstalled }: { onInstalled: () => void }) {
   const [type, setType] = useState("");
   const { data, isLoading, isError } = useExtensionCatalog({ q, trust, type });
   const refresh = useRefreshExtensionCatalog();
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const entries = data?.entries ?? [];
   const [detailId, setDetailId] = useState<string | null>(null);
   const selected = entries.find((entry) => entry.id === detailId);
@@ -358,12 +353,13 @@ function BrowseTab({ onInstalled }: { onInstalled: () => void }) {
               onClick={() => {
                 ui.retire();
                 const current = ui.capture();
+                setRefreshError(null);
                 void refresh.mutateAsync().then(
                   (r) => {
                     if (current()) showToast(t("catalogRefreshed", { count: r.entries }));
                   },
                   (error) => {
-                    if (current()) showToast(ui.errorText(error), "error");
+                    if (current()) setRefreshError(ui.errorText(error));
                   },
                 );
               }}
@@ -388,6 +384,7 @@ function BrowseTab({ onInstalled }: { onInstalled: () => void }) {
         </Box>
       )}
       {isError && <Alert severity="error">{t("catalogUnavailable")}</Alert>}
+      {refreshError && <Alert severity="error">{refreshError}</Alert>}
       {data && <CatalogNotices catalog={data} />}
       {!isLoading && !isError && entries.length === 0 && (
         <Alert severity="info" variant="outlined">
@@ -423,7 +420,6 @@ function BrowseTab({ onInstalled }: { onInstalled: () => void }) {
                       flex: "1 1 10rem",
                       p: 0,
                       justifyContent: "flex-start",
-                      fontSize: "1rem",
                       fontWeight: 700,
                       textAlign: "left",
                       "&:hover": {
@@ -491,13 +487,7 @@ function BrowseTab({ onInstalled }: { onInstalled: () => void }) {
                   />
                 </Stack>
                 {(e.prereleaseAvailable || e.showPrereleases) && (
-                  <PrereleaseSwitch
-                    id={e.id}
-                    checked={e.showPrereleases}
-                    onRefused={(error) =>
-                      showToast(prereleaseRefusalText(t, e.name, error), "error")
-                    }
-                  />
+                  <PrereleaseSwitch id={e.id} checked={e.showPrereleases} name={e.name} />
                 )}
                 <EntryWarnings entry={e} />
               </CardContent>
@@ -699,7 +689,6 @@ function RetainedData({
 function InstalledTab() {
   const t = useTranslations("adminExtensions");
   const format = useFormatter();
-  const showToast = useAdminToast();
   const { data, isLoading, isError } = useInstalledExtensions();
   const retained = useRetainedExtensions();
   const rows = data?.extensions ?? [];
@@ -816,13 +805,7 @@ function InstalledTab() {
                 <WhatsNewLink changelog={ext.changelog} />
                 {!isError && (ext.prereleaseAvailable || ext.showPrereleases) && (
                   <Box>
-                    <PrereleaseSwitch
-                      id={ext.id}
-                      checked={ext.showPrereleases}
-                      onRefused={(error) =>
-                        showToast(prereleaseRefusalText(t, ext.name, error), "error")
-                      }
-                    />
+                    <PrereleaseSwitch id={ext.id} checked={ext.showPrereleases} name={ext.name} />
                   </Box>
                 )}
               </TableCell>
@@ -928,16 +911,14 @@ function DefaultCatalogMode() {
           }
           onChange={(event) => {
             const next = event.target.value as "latest" | "pinned";
-            void save.mutateAsync(next).then(
-              () => showToast(t("catalogSourceSaved")),
-              () => showToast(t("catalogSourceSaveFailed"), "error"),
-            );
+            save.mutate(next, { onSuccess: () => showToast(t("catalogSourceSaved")) });
           }}
         >
           <MenuItem value="latest">{t("catalogSourceLatest")}</MenuItem>
           <MenuItem value="pinned">{t("catalogSourcePinned")}</MenuItem>
         </Select>
       </FormControl>
+      {save.isError && <Alert severity="error">{t("catalogSourceSaveFailed")}</Alert>}
       <Typography variant="caption" sx={{ color: "text.secondary" }}>
         {t("catalogSourceRead", { read })}
       </Typography>
@@ -957,6 +938,9 @@ function SourcesTab() {
   const adding = useRef(false);
   const add = useAddExtensionSource();
   const remove = useRemoveExtensionSource();
+  const [removing, setRemoving] = useState<{ url: string; label: string } | null>(null);
+  const [addError, setAddError] = useState<string | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState("");
   const [label, setLabel] = useState("");
@@ -974,6 +958,7 @@ function SourcesTab() {
             variant="outlined"
             onClick={() => {
               ui.retire();
+              setAddError(null);
               setOpen(true);
             }}
           >
@@ -1025,17 +1010,10 @@ function SourcesTab() {
                             size="small"
                             color="error"
                             disabled={remove.isPendingFor(s.url)}
+                            aria-label={t("removeSource")}
                             onClick={() => {
-                              if (remove.isPendingFor(s.url)) return;
-                              const current = ui.capture();
-                              void remove.mutateAsync(s.url).then(
-                                () => {
-                                  if (current()) showToast(t("sourceRemoved"));
-                                },
-                                (error) => {
-                                  if (current()) showToast(ui.errorText(error), "error");
-                                },
-                              );
+                              setRemoveError(null);
+                              setRemoving(s);
                             }}
                           >
                             <DeleteIcon fontSize="small" />
@@ -1051,6 +1029,35 @@ function SourcesTab() {
         )}
       </AdminTableSurface>
 
+      <ConfirmDialog
+        open={!!removing}
+        title={t("removeSource")}
+        message={t("confirmCatalogRemoval", {
+          name: removing?.label ?? "",
+          url: removing?.url ?? "",
+        })}
+        confirmLabel={t("removeSource")}
+        confirmColor="error"
+        loading={!!removing && remove.isPendingFor(removing.url)}
+        error={removeError}
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => {
+          if (!removing || remove.isPendingFor(removing.url)) return;
+          const current = ui.capture();
+          setRemoveError(null);
+          void remove.mutateAsync(removing.url).then(
+            () => {
+              if (current()) {
+                setRemoving(null);
+                showToast(t("sourceRemoved"));
+              }
+            },
+            (error) => {
+              if (current()) setRemoveError(ui.errorText(error));
+            },
+          );
+        }}
+      />
       <Dialog
         open={open}
         onClose={() => {
@@ -1065,6 +1072,7 @@ function SourcesTab() {
           <Alert severity="info" sx={{ mb: 2 }}>
             {t.rich("operatorSourceTrust", { strong: (chunks) => <strong>{chunks}</strong> })}
           </Alert>
+          {addError && <Alert severity="error">{addError}</Alert>}
           <Stack sx={{ gap: 2, mt: 1 }}>
             <TextField
               label={t("label")}
@@ -1101,6 +1109,7 @@ function SourcesTab() {
             disabled={!url.trim() || !label.trim() || add.isPending}
             onClick={() => {
               if (adding.current) return;
+              setAddError(null);
               adding.current = true;
               const current = ui.capture();
               void add
@@ -1115,7 +1124,7 @@ function SourcesTab() {
                     setLabel("");
                   },
                   (error) => {
-                    if (current()) showToast(ui.errorText(error), "error");
+                    if (current()) setAddError(ui.errorText(error));
                   },
                 )
                 .finally(() => {

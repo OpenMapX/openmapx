@@ -4,6 +4,7 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { getTransitDataStatus, type TransitDataEvidence } from "@/lib/transit-data-status";
 
 /** Only show information that changes how a traveler should read the times. */
@@ -66,7 +67,7 @@ export function TransitQueryNotice({
           ? {
               bgcolor: "background.paper",
               color: "text.primary",
-              borderRadius: 2,
+              borderRadius: RADIUS.card,
               boxShadow: 2,
               pointerEvents: "auto",
             }

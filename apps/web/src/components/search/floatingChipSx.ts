@@ -1,57 +1,29 @@
-import type { SxProps, Theme } from "@mui/material/styles";
 import { BRAND } from "@/integration-api/runtime/theme";
 import { SEARCH_BAR_HEIGHT, SEARCH_BAR_INSET, topInset } from "@/lib/layout";
 
-/**
- * Shared "floating pill chip" styling used by the map-overlay chip rows
- * (category chips, the category filter bar toggles, the opening-times chip).
- *
- * Two variants exist because the rows diverge in a few precise ways:
- *  - `category` (CategoryChips): scrollable row, so chips get `flexShrink: 0`.
- *  - `toggle` (CategoryFilterBar): the row wrapper has `pointerEvents: "none"`
- *    so each chip re-enables `pointerEvents: "auto"` and adds label
- *    right-padding.
- *
- * The shared core (sizing, colors, icon styling, hover) is identical — both
- * use the theme-aware `--omx-chip-hover` so the inactive hover stays dark in
- * dark mode.
- */
 /** Height of a floating chip on wider screens; controls placed beside chips match it. */
 export const FLOATING_CHIP_HEIGHT = 32;
 /** A phone's chips are taller, for the touch target. */
 const PHONE_CHIP_HEIGHT = 36;
 
-export function floatingChipSx(active: boolean, variant: "category" | "toggle"): SxProps<Theme> {
+/** Floating chips need an opaque hover background over the map in both schemes. */
+export function floatingChipSx(active: boolean, variant: "category" | "toggle" | "action") {
   const base = {
     height: { xs: PHONE_CHIP_HEIGHT, sm: FLOATING_CHIP_HEIGHT },
-    borderRadius: 999,
-    fontWeight: 500,
-    fontSize: 14,
     bgcolor: active ? BRAND : "background.paper",
-    color: active ? "#fff" : "text.primary",
+    color: active ? "primary.contrastText" : "text.primary",
     borderColor: active ? BRAND : "var(--omx-chip-border)",
     boxShadow: 1,
     cursor: "pointer",
     userSelect: "none",
+    "&&:hover": { bgcolor: active ? "var(--omx-brand-hover)" : "var(--omx-chip-hover)" },
+    "& .MuiChip-deleteIcon": { color: "inherit" },
     "& .MuiChip-icon": { color: "inherit", ml: "10px", mr: "-4px" },
   } as const;
 
-  if (variant === "category") {
-    return {
-      ...base,
-      flexShrink: 0,
-      "&&:hover": {
-        bgcolor: active ? "var(--omx-brand-hover)" : "var(--omx-chip-hover)",
-      },
-    };
-  }
-
-  return {
-    ...base,
-    pointerEvents: "auto",
-    "& .MuiChip-label": { pr: "10px" },
-    "&&:hover": { bgcolor: active ? "var(--omx-brand-hover)" : "var(--omx-chip-hover)" },
-  };
+  if (variant === "action") return { ...base, color: "primary.main" };
+  if (variant === "category") return { ...base, flexShrink: 0 };
+  return { ...base, pointerEvents: "auto", "& .MuiChip-label": { pr: "10px" } } as const;
 }
 
 /**

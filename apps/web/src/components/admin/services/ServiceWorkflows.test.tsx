@@ -906,7 +906,7 @@ describe("wire intent, validation, polling and policy", () => {
     await screen.findByText("unsafe/name %?");
     await waitFor(async () => expect(await copyButton()).toBeEnabled());
     fireEvent.click(await copyButton());
-    await waitFor(() => expect(toast).toHaveBeenCalledWith("Invalid backup name", "error"));
+    expect(await screen.findByText("Invalid backup name")).toBeVisible();
     expect(calls.find((r) => r.init.method === "POST")?.url.pathname).toBe(
       "/api/admin/services/backups/unsafe%2Fname%20%25%3F/copy",
     );
@@ -948,7 +948,9 @@ describe("wire intent, validation, polling and policy", () => {
       mount(embedded(kind));
       await queueEmbedded(kind, !kind.startsWith("overture"));
     }
-    await waitFor(() => expect(toast).toHaveBeenCalledWith("Synthetic refused", "error"));
+    if (kind === "preview" || kind === "run")
+      await waitFor(() => expect(toast).toHaveBeenCalledWith("Synthetic refused", "error"));
+    else expect(await screen.findByText("Synthetic refused")).toBeVisible();
     // All error handling has settled; retry:false must override the client's 2 retries.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 15));
@@ -1221,6 +1223,6 @@ it("reports a copy whose acceptance lacks a job ID and tracks no job", async () 
   mount(<BackupsPage />);
   await waitFor(async () => expect(await copyButton()).toBeEnabled());
   fireEvent.click(await copyButton());
-  await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.any(String), "error"));
+  expect(await screen.findByText("The copy could not be queued.")).toBeVisible();
   expect(calls.filter((r) => r.url.pathname.includes("/jobs/"))).toHaveLength(0);
 });

@@ -351,7 +351,7 @@ it("uses the host HTTP client for both native requests, retaining SDK query/body
     }),
   );
   expect(http.postResponse).toHaveBeenCalledWith(
-    expect.stringContaining("/api/v6/refresh-itinerary?"),
+    expect.stringMatching(/\/api\/v6\/refresh-itinerary\?.*&language=en(&|$)/),
     expect.objectContaining({
       id: { legs: [expect.objectContaining({ tripId: "10935", scheduled: true })] },
     }),

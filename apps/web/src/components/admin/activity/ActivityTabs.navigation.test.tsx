@@ -17,13 +17,13 @@ it("restores the selected view from its URL and Back, keeping the job filter", (
   history.reset("/admin/activity?tab=audit&status=failed");
   render(<ActivityTabs />);
   expect(screen.getByText("Audit inventory")).toBeInTheDocument();
-  expect(screen.getByRole("tabpanel", { name: "Audit Log" })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("tab", { name: "Application Logs" }));
+  expect(screen.getByRole("tabpanel", { name: "Audit log" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("tab", { name: "Application logs" }));
   expect(screen.getByText("Application stream")).toBeInTheDocument();
   expect(history.read()).toBe("/admin/activity?tab=logs&status=failed");
   act(history.back);
   expect(screen.getByText("Audit inventory")).toBeInTheDocument();
-  expect(screen.getByRole("tabpanel", { name: "Audit Log" })).toBeInTheDocument();
+  expect(screen.getByRole("tabpanel", { name: "Audit log" })).toBeInTheDocument();
 });
 it("defaults an unknown view to Jobs", () => {
   history.reset("/admin/activity?tab=unknown");

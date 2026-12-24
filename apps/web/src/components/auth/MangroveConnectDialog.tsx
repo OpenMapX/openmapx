@@ -1,4 +1,5 @@
 "use client";
+
 import FingerprintIcon from "@mui/icons-material/Fingerprint";
 import KeyOutlinedIcon from "@mui/icons-material/KeyOutlined";
 import Alert from "@mui/material/Alert";
@@ -20,6 +21,7 @@ import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
+
 export function MangroveConnectDialog({
   open,
   onClose,
@@ -60,7 +62,8 @@ export function MangroveConnectDialog({
   return (
     <Dialog
       open={open}
-      onClose={busy ? undefined : onClose}
+      onClose={onClose}
+      busy={busy}
       fullWidth
       maxWidth="sm"
       fullScreen={fullScreen}
@@ -97,7 +100,6 @@ export function MangroveConnectDialog({
           {error && <Alert severity="error">{t("mangroveConnectFailed")}</Alert>}
           <Button
             variant="contained"
-            size="large"
             startIcon={<FingerprintIcon />}
             disabled={busy || unavailable}
             onClick={() => void login("passkey")}
@@ -106,7 +108,6 @@ export function MangroveConnectDialog({
           </Button>
           <Button
             variant="outlined"
-            size="large"
             startIcon={
               <Box component="img" src="/osm-logo.svg" alt="" sx={{ width: 20, height: 20 }} />
             }
@@ -117,7 +118,6 @@ export function MangroveConnectDialog({
           </Button>
           <Button
             variant="outlined"
-            size="large"
             startIcon={<SiBluesky size={20} color="#0560FF" aria-hidden="true" />}
             disabled={busy || unavailable}
             onClick={() => void login("bluesky")}

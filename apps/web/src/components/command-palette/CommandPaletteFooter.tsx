@@ -6,15 +6,16 @@ import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { getPlatform } from "@openmapx/command-palette";
 import { useTranslations } from "next-intl";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 const KBD_SX = {
   fontFamily: "monospace",
-  fontSize: 11,
+  typography: "caption",
   px: 0.5,
   py: 0.1,
   border: 1,
   borderColor: "divider",
-  borderRadius: 0.5,
+  borderRadius: RADIUS.small,
   color: "text.secondary",
 } as const;
 

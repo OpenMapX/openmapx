@@ -34,14 +34,22 @@ function mockNotOk() {
 const SAMPLE_STATIONS = [
   {
     id: "BE.NMBS.008814001",
-    name: "Brussels-South",
+    name: "Brussels-South/Brussels-Midi",
+    standardname: "Brussel-Zuid/Bruxelles-Midi",
     locationX: "4.336531",
     locationY: "50.835707",
   },
-  { id: "BE.NMBS.008821006", name: "Leuven", locationX: "4.71566", locationY: "50.88143" },
+  {
+    id: "BE.NMBS.008821006",
+    name: "Leuven",
+    standardname: "Leuven",
+    locationX: "4.71566",
+    locationY: "50.88143",
+  },
   {
     id: "BE.NMBS.008891009",
-    name: "Antwerpen-Centraal",
+    name: "Antwerp-Central",
+    standardname: "Antwerpen-Centraal",
     locationX: "4.421101",
     locationY: "51.2172",
   },
@@ -68,7 +76,7 @@ describe("irail provider", () => {
       expect(stops.map((stop) => stop.id)).toEqual(["ir:BE.NMBS.008814001"]);
       const bxl = stops.find((s) => s.id === "ir:BE.NMBS.008814001");
       expect(bxl).toBeDefined();
-      expect(bxl?.name).toBe("Brussels-South");
+      expect(bxl?.name).toBe("Brussel-Zuid/Bruxelles-Midi");
       expect(bxl?.lat).toBeCloseTo(50.835707);
       expect(bxl?.lng).toBeCloseTo(4.336531);
       expect(bxl?.modes).toEqual(["rail"]);
@@ -86,7 +94,7 @@ describe("irail provider", () => {
         "ir:BE.NMBS.008821006",
         "ir:BE.NMBS.008891009",
       ]);
-      expect(nth(mockFetch.mock.calls, 0)[0]).toContain("/stations/");
+      expect(nth(mockFetch.mock.calls, 0)[0]).toContain("/v1/stations?");
 
       // Should only fetch once — cache is used for second call
       expect(mockFetch).toHaveBeenCalledTimes(1);
@@ -102,7 +110,7 @@ describe("irail provider", () => {
 
       expect(stop).not.toBeNull();
       expect(stop?.id).toBe("ir:BE.NMBS.008814001");
-      expect(stop?.name).toBe("Brussels-South");
+      expect(stop?.name).toBe("Brussel-Zuid/Bruxelles-Midi");
     });
 
     it("returns null for unknown ID", async () => {
@@ -116,24 +124,21 @@ describe("irail provider", () => {
   });
 
   describe("searchByName", () => {
-    it("filters stations by name substring", async () => {
+    it.each([
+      ["part of the local name", "Zuid", "Brussel-Zuid/Bruxelles-Midi"],
+      ["the English name", "Antwerp-Central", "Antwerpen-Centraal"],
+      [
+        "both languages in the other order",
+        "Bruxelles-Midi - Brussel-Zuid",
+        "Brussel-Zuid/Bruxelles-Midi",
+      ],
+      ["other spelling", "LEUVÉN", "Leuven"],
+    ])("finds a station by %s", async (_case, query, name) => {
       mockStationsResponse();
 
       const { searchByName } = await loadModule();
-      const results = await searchByName("Brussels");
 
-      expect(results).toHaveLength(1);
-      expect(nth(results, 0).name).toBe("Brussels-South");
-    });
-
-    it("is case-insensitive", async () => {
-      mockStationsResponse();
-
-      const { searchByName } = await loadModule();
-      const results = await searchByName("LEUVEN");
-
-      expect(results).toHaveLength(1);
-      expect(nth(results, 0).name).toBe("Leuven");
+      expect((await searchByName(query)).map((stop) => stop.name)).toEqual([name]);
     });
   });
 
@@ -152,19 +157,21 @@ describe("irail provider", () => {
                 time: String(epochSeconds),
                 delay: "120", // 120 seconds
                 vehicle: "BE.NMBS.IC1234",
-                vehicleinfo: { shortname: "IC 1234" },
-                station: "Antwerpen-Centraal",
-                stationinfo: { name: "Antwerpen-Centraal" },
-                platforminfo: { name: "3" },
+                vehicleinfo: { shortname: "IC 1234", type: "IC", number: "1234" },
+                station: "Antwerp-Central",
+                stationinfo: { name: "Antwerp-Central", standardname: "Antwerpen-Centraal" },
+                platform: "3",
                 canceled: "0",
                 occupancy: { name: "low" },
               },
               {
                 time: String(epochSeconds + 60),
                 delay: "0",
-                vehicle: "BE.NMBS.IC5678",
-                station: "Brussels-South",
-                stationinfo: { name: "Brussels-South" },
+                vehicle: "BE.NMBS.S86581",
+                vehicleinfo: { shortname: "S8 6581", type: "S8", number: "6581" },
+                station: "Zottegem",
+                stationinfo: { name: "Zottegem", standardname: "Zottegem" },
+                platform: "?",
                 canceled: "1",
               },
             ],
@@ -185,9 +192,15 @@ describe("irail provider", () => {
       expect(nth(deps, 0).occupancy).toBe("low");
       expect(nth(deps, 0).route.mode).toBe("rail");
       expect(nth(deps, 0).route.id).toBe("ir:BE.NMBS.IC1234");
+      expect(nth(deps, 0).route.shortName).toBe("IC 1234");
+      expect(nth(deps, 0).headsign).toBe("Antwerpen-Centraal");
+      expect(nth(deps, 0).tripId).toBe(`ir:BE.NMBS.IC1234@${epochSeconds}`);
 
-      // Second departure: canceled
+      // Second departure: a canceled suburban train without a platform
       expect(nth(deps, 1).canceled).toBe(true);
+      expect(nth(deps, 1).platform).toBeUndefined();
+      expect(nth(deps, 1).route.shortName).toBe("S8");
+      expect(nth(deps, 1).serviceInfo?.trainNumber).toBe("6581");
       expect(nth(deps, 1).delaySeconds).toBeUndefined();
     });
 
@@ -251,20 +264,22 @@ describe("irail provider", () => {
       mockFetch.mockResolvedValueOnce(
         mockOk({
           vehicle: "BE.NMBS.IC1234",
+          vehicleinfo: { shortname: "IC 1234", type: "IC", number: "1234" },
           stops: {
             stop: [
               {
-                station: "Brussels-South",
                 stationinfo: {
                   id: "BE.NMBS.008814001",
-                  name: "Brussels-South",
+                  name: "Brussels-South/Brussels-Midi",
+                  standardname: "Brussel-Zuid/Bruxelles-Midi",
                   locationX: "4.336531",
                   locationY: "50.835707",
                 },
                 scheduledDepartureTime: String(depTime),
                 scheduledArrivalTime: String(arrTime),
                 delay: "60",
-                platforminfo: { name: "5" },
+                arrivalDelay: "180",
+                platform: "5",
                 canceled: "0",
                 left: "1",
               },
@@ -285,7 +300,7 @@ describe("irail provider", () => {
       expect(journey).not.toBeNull();
       if (!journey) throw new Error("journey was null");
       expect(journey.id).toBe("ir:BE.NMBS.IC1234");
-      expect(journey.name).toBe("BE.NMBS.IC1234");
+      expect(journey.name).toBe("IC 1234");
       expect(journey.provider).toBe("irail");
       expect(journey.occupancy).toBe("medium");
       expect(journey.stops).toHaveLength(1);
@@ -293,14 +308,49 @@ describe("irail provider", () => {
       const stop = journey.stops[0];
       if (!stop) throw new Error("stop was undefined");
       expect(stop.stopId).toBe("ir:BE.NMBS.008814001");
-      expect(stop.name).toBe("Brussels-South");
+      expect(stop.name).toBe("Brussel-Zuid/Bruxelles-Midi");
       expect(stop.platform).toBe("5");
       expect(stop.delaySeconds).toBe(60);
       expect(stop.departed).toBe(true);
       expect(stop.canceled).toBe(false);
       // Expected times should include the delay
       expect(stop.expectedDeparture).toBe(new Date((depTime + 60) * 1000).toISOString());
-      expect(stop.expectedArrival).toBe(new Date((arrTime + 60) * 1000).toISOString());
+      expect(stop.expectedArrival).toBe(new Date((arrTime + 180) * 1000).toISOString());
+    });
+
+    // Leaves Oostende at 23:09 and calls in Brussels at 00:20 the day after.
+    const run = (setsOff: string) => ({
+      vehicle: "BE.NMBS.IC522",
+      stops: {
+        stop: [
+          {
+            stationinfo: SAMPLE_STATIONS[0],
+            scheduledDepartureTime: String(Date.parse(setsOff) / 1000),
+          },
+        ],
+      },
+    });
+    it.each([
+      [
+        "that calls after midnight to the day it set off",
+        "2026-12-25T00:20:00+01:00",
+        ["251226", "241226"],
+      ],
+      ["to the day it calls on", "2026-12-25T23:59:00+01:00", ["251226"]],
+    ])("opens a train %s", async (_case, calledAt, dates) => {
+      mockFetch.mockImplementation(async (url: string) => {
+        const day = new URL(url).searchParams.get("date")?.slice(0, 2);
+        return mockOk(run(`2026-12-${day}T23:09:00+01:00`));
+      });
+      const { getVehicleJourney } = await loadModule();
+
+      const journey = await getVehicleJourney(`ir:BE.NMBS.IC522@${Date.parse(calledAt) / 1000}`);
+
+      const asked = mockFetch.mock.calls.map(([url]) => new URL(String(url)).searchParams);
+      expect(asked.map((params) => params.get("id"))).toEqual(dates.map(() => "BE.NMBS.IC522"));
+      expect(asked.map((params) => params.get("date"))).toEqual(dates);
+      const day = dates.at(-1)?.slice(0, 2);
+      expect(journey?.stops[0]?.scheduledDeparture).toBe(`2026-12-${day}T22:09:00.000Z`);
     });
 
     it("reports a failed lookup as unavailable and an unknown vehicle as none", async () => {
@@ -353,7 +403,7 @@ describe("irail provider", () => {
 
       expect(plan).not.toBeNull();
       if (!plan) throw new Error("plan was null");
-      expect(plan.from.name).toBe("Brussels-South");
+      expect(plan.from.name).toBe("Brussel-Zuid/Bruxelles-Midi");
       expect(plan.to.name).toBe("Leuven");
       expect(plan.itineraries).toHaveLength(1);
 
@@ -428,7 +478,7 @@ describe("irail provider", () => {
       expect(itin.legs).toHaveLength(2); // Brussels -> Leuven, Leuven -> Antwerpen
 
       // First leg: origin -> via
-      expect(nth(itin.legs, 0).from.name).toBe("Brussels-South");
+      expect(nth(itin.legs, 0).from.name).toBe("Brussel-Zuid/Bruxelles-Midi");
       expect(nth(itin.legs, 0).to.name).toBe("Leuven");
 
       // Second leg: via -> destination
@@ -504,7 +554,7 @@ describe("irail provider", () => {
       if (!itin) throw new Error("itin was undefined");
       expect(itin.transfers).toBe(2);
       expect(itin.legs.map((leg) => [leg.from.name, leg.to.name])).toEqual([
-        ["Brussels-South", "Leuven"],
+        ["Brussel-Zuid/Bruxelles-Midi", "Leuven"],
         ["Leuven", "Mechelen"],
         ["Mechelen", "Antwerpen-Centraal"],
       ]);

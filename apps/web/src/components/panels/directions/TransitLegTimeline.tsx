@@ -1,18 +1,12 @@
 "use client";
 
 import type { SvgIconComponent } from "@mui/icons-material";
-import CommuteIcon from "@mui/icons-material/Commute";
 import DirectionsBikeIcon from "@mui/icons-material/DirectionsBike";
-import DirectionsBoatIcon from "@mui/icons-material/DirectionsBoat";
-import DirectionsBusIcon from "@mui/icons-material/DirectionsBus";
 import DirectionsCarIcon from "@mui/icons-material/DirectionsCar";
 import DirectionsWalkIcon from "@mui/icons-material/DirectionsWalk";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import LocationOnIcon from "@mui/icons-material/LocationOn";
-import SubwayIcon from "@mui/icons-material/Subway";
-import TrainIcon from "@mui/icons-material/Train";
-import TramIcon from "@mui/icons-material/Tram";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Collapse from "@mui/material/Collapse";
@@ -33,6 +27,7 @@ import {
   nextTransferFor,
   walkStepInfo,
 } from "@openmapx/core/navigation";
+import { readableTextOn } from "@openmapx/core/theme";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import {
   captureResultContributors,
@@ -62,9 +57,10 @@ import { TransitLegStops } from "@/components/panels/transit/TransitLegStops";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { RailDot, type RailSegment, TimelineRow } from "@/components/ui/TimelineRail";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { legTransitTime } from "@/lib/transitTime";
+import { transportMode } from "../transit/transportMode";
 import { getWheelchairStatus } from "./transitAccessibility";
 
 /**
@@ -158,9 +154,9 @@ function StreetLegSummary({ leg, label }: { leg: TripLeg; label: string }) {
       >
         {text}
         {expanded ? (
-          <ExpandLessIcon sx={{ fontSize: 18, color: "text.secondary" }} />
+          <ExpandLessIcon fontSize="small" sx={{ color: "text.secondary" }} />
         ) : (
-          <ExpandMoreIcon sx={{ fontSize: 18, color: "text.secondary" }} />
+          <ExpandMoreIcon fontSize="small" sx={{ color: "text.secondary" }} />
         )}
       </ClickableRow>
       <Collapse in={expanded}>
@@ -441,7 +437,7 @@ export function TransitLegTimeline({
                           sx={{
                             width: 10,
                             height: 10,
-                            borderRadius: "2px",
+                            borderRadius: RADIUS.small,
                             bgcolor: cssHexColor(leg.rental.color),
                             flexShrink: 0,
                           }}
@@ -644,14 +640,6 @@ export function railSegment(leg: TripLeg | undefined): RailSegment | undefined {
   return { color: routeColor({ color: leg.route?.color, mode: leg.mode }), dotted: false };
 }
 
-const MODE_ICON: Partial<Record<TransportMode, SvgIconComponent>> = {
-  rail: TrainIcon,
-  subway: SubwayIcon,
-  tram: TramIcon,
-  ferry: DirectionsBoatIcon,
-  other: CommuteIcon,
-};
-
 /**
  * The marker where the trip reaches a point: the mode of the ride that leaves
  * there, a ring where a ride ends, and the trip's own start as a plain ring.
@@ -659,7 +647,7 @@ const MODE_ICON: Partial<Record<TransportMode, SvgIconComponent>> = {
 function pointNode(previous: TripLeg | undefined, leg: TripLeg, tripStart: boolean): ReactNode {
   const leaving = railSegment(leg);
   if (leaving && !leaving.dotted) {
-    const Icon = MODE_ICON[leg.mode] ?? DirectionsBusIcon;
+    const { Icon } = transportMode(leg.mode);
     return (
       <Box
         sx={{
@@ -668,14 +656,14 @@ function pointNode(previous: TripLeg | undefined, leg: TripLeg, tripStart: boole
           justifyContent: "center",
           width: 28,
           height: 28,
-          borderRadius: "50%",
+          borderRadius: RADIUS.full,
           bgcolor: leaving.color,
           border: "2px solid",
           borderColor: "background.paper",
-          color: "#fff",
+          color: readableTextOn(leaving.color),
         }}
       >
-        <Icon sx={{ fontSize: 16 }} />
+        <Icon fontSize="inline" />
       </Box>
     );
   }
@@ -686,16 +674,16 @@ function pointNode(previous: TripLeg | undefined, leg: TripLeg, tripStart: boole
 
 function StreetNode({ Icon }: { Icon: SvgIconComponent }) {
   return (
-    <Box sx={{ display: "flex", p: 0.25, borderRadius: "50%", bgcolor: "background.paper" }}>
-      <Icon sx={{ fontSize: 20, color: "text.secondary" }} />
+    <Box sx={{ display: "flex", p: 0.25, borderRadius: RADIUS.full, bgcolor: "background.paper" }}>
+      <Icon fontSize="small" sx={{ color: "text.secondary" }} />
     </Box>
   );
 }
 
 function DestinationNode() {
   return (
-    <Box sx={{ display: "flex", borderRadius: "50%", bgcolor: "background.paper" }}>
-      <LocationOnIcon sx={{ fontSize: 28, color: "#EA4335" }} />
+    <Box sx={{ display: "flex", borderRadius: RADIUS.full, bgcolor: "background.paper" }}>
+      <LocationOnIcon color="error" />
     </Box>
   );
 }
@@ -737,7 +725,11 @@ function plannedPlatform(
   event: "departure" | "arrival",
 ): LegPlatformInfo {
   const place = event === "departure" ? leg.from : leg.to;
-  return { code: place.platformCode, changed: !!changedFromPlatform(place) };
+  return {
+    code: place.platformCode,
+    scheduledCode: place.scheduledPlatformCode,
+    changed: !!changedFromPlatform(place),
+  };
 }
 
 function LegPlatform({ code, scheduledCode, changed }: LegPlatformInfo) {

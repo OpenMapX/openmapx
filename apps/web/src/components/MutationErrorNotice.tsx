@@ -75,7 +75,12 @@ export function MutationErrorNotice() {
         onClose={close}
         anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
         slotProps={{ transition: { onExited: () => setNotice(null) } }}
-        sx={{ zIndex: 1400, mb: "var(--omx-safe-bottom)" }}
+        // The other notices move up while this one is shown (see `providers.tsx`).
+        data-mutation-notice
+        sx={{
+          "&&": { bottom: "calc(var(--omx-safe-bottom) + 12px)" },
+          maxWidth: "calc(100% - var(--omx-safe-left) - var(--omx-safe-right) - 16px)",
+        }}
       >
         <Alert
           severity="error"

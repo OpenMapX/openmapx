@@ -8,7 +8,7 @@ const BG_BODY = "#f2f4f6";
 const BG_CARD = "#ffffff";
 
 /** Wraps email content in the shared OpenMapX layout. */
-function layout(content: string, locale: string = defaultLocale, footer?: string): string {
+function layout(content: string, locale: string, footer: string): string {
   return `<!DOCTYPE html>
 <html lang="${escapeHtml(resolveLocale(locale))}">
 <head>
@@ -33,7 +33,7 @@ function layout(content: string, locale: string = defaultLocale, footer?: string
     <!-- Footer -->
     <tr><td style="background-color:${BG_CARD};border-top:1px solid #e8eaed;border-radius:0 0 12px 12px;padding:20px 32px;border-left:1px solid #e8eaed;border-right:1px solid #e8eaed;border-bottom:1px solid #e8eaed;">
       <p style="margin:0;font-size:12px;line-height:18px;color:#9aa0a6;text-align:center;">
-        ${footer ?? "You received this email because an action was performed on your OpenMapX account.<br>If you didn't request this, you can safely ignore it."}
+        ${footer}
       </p>
     </td></tr>
   </table>
@@ -79,76 +79,56 @@ function otpBlock(code: string): string {
 </table>`;
 }
 
-function linkFallback(url: string): string {
-  return `<p style="margin:0 0 4px;font-size:12px;line-height:18px;color:#9aa0a6;word-break:break-all;">
-  If the button doesn't work, copy this link into your browser:<br>
-  <a href="${url}" style="color:${BRAND_COLOR_DARK};">${url}</a>
-</p>`;
-}
-
-export function resetPasswordEmail(url: string): { subject: string; text: string; html: string } {
+function accountLinkEmail(kind: "setup" | "reset" | "verify", url: string, locale: string) {
+  const accountMail = createTranslator(locale, "account.securityMail");
+  const title = accountMail(`${kind}.title`);
+  const description = accountMail(`${kind}.description`);
+  const link = escapeHtml(url);
   return {
-    subject: "Reset your password — OpenMapX",
-    text: `Reset your password\n\nClick the link below to choose a new password:\n\n${url}\n\nIf you didn't request this, you can safely ignore this email.`,
+    subject: `${title} — OpenMapX`,
+    text: [title, description, url, accountMail("footer")].join("\n\n"),
     html: layout(
-      heading("Reset your password") +
-        paragraph(
-          "We received a request to reset the password for your account. Click the button below to choose a new password.",
-        ) +
-        button("Reset Password", url) +
-        linkFallback(url),
+      heading(escapeHtml(title)) +
+        paragraph(escapeHtml(description)) +
+        button(escapeHtml(accountMail(`${kind}.action`)), link) +
+        `<p style="margin:0 0 4px;font-size:12px;line-height:18px;color:${TEXT_SECONDARY};word-break:break-all;">
+          ${escapeHtml(accountMail("fallback"))}<br>
+          <a href="${link}" style="color:${BRAND_COLOR_DARK};">${link}</a>
+        </p>`,
+      locale,
+      escapeHtml(accountMail("footer")),
     ),
   };
 }
 
-export function verifyEmailEmail(url: string): { subject: string; text: string; html: string } {
-  return {
-    subject: "Verify your email — OpenMapX",
-    text: `Welcome to OpenMapX!\n\nPlease verify your email by visiting the link below:\n\n${url}`,
-    html: layout(
-      heading("Verify your email") +
-        paragraph(
-          "Welcome to OpenMapX! Please confirm your email address by clicking the button below.",
-        ) +
-        button("Verify Email", url) +
-        linkFallback(url),
-    ),
-  };
+export function setupPasswordEmail(url: string, locale: string = defaultLocale) {
+  return accountLinkEmail("setup", url, locale);
 }
 
-export function emailOtpEmail(
-  otp: string,
-  type: string,
-): { subject: string; text: string; html: string } {
-  const config: Record<string, { subject: string; title: string; description: string }> = {
-    "sign-in": {
-      subject: "Sign in to OpenMapX",
-      title: "Sign-in code",
-      description: "Use the code below to sign in to your account. It expires in 5 minutes.",
-    },
-    "email-verification": {
-      subject: "Verify your email — OpenMapX",
-      title: "Verify your email",
-      description:
-        "Welcome to OpenMapX! Use the code below to verify your email address. It expires in 5 minutes.",
-    },
-    "forget-password": {
-      subject: "Reset your password — OpenMapX",
-      title: "Password reset code",
-      description: "Use the code below to reset your password. It expires in 5 minutes.",
-    },
-  };
+export function resetPasswordEmail(url: string, locale: string = defaultLocale) {
+  return accountLinkEmail("reset", url, locale);
+}
 
-  const c = config[type] ?? {
-    subject: "OpenMapX verification code",
-    title: "Verification code",
-    description: "Use the code below to continue. It expires in 5 minutes.",
-  };
+export function verifyEmailEmail(url: string, locale: string = defaultLocale) {
+  return accountLinkEmail("verify", url, locale);
+}
 
+export function emailOtpEmail(otp: string, type: string, locale: string = defaultLocale) {
+  const accountMail = createTranslator(locale, "account.securityMail");
+  const kind =
+    type === "sign-in" || type === "email-verification" || type === "forget-password"
+      ? type
+      : "other";
+  const title = accountMail(`code.${kind}.title`);
+  const description = accountMail(`code.${kind}.description`);
   return {
-    subject: c.subject,
-    text: `${c.title}\n\nYour code is: ${codeGroups(otp).join(" ")}\n\nThis code expires in 5 minutes.\n\nIf you didn't request this, you can safely ignore this email.`,
-    html: layout(heading(c.title) + paragraph(c.description) + otpBlock(otp)),
+    subject: `${title} — OpenMapX`,
+    text: [title, description, codeGroups(otp).join(" "), accountMail("footer")].join("\n\n"),
+    html: layout(
+      heading(escapeHtml(title)) + paragraph(escapeHtml(description)) + otpBlock(otp),
+      locale,
+      escapeHtml(accountMail("footer")),
+    ),
   };
 }
 
@@ -223,21 +203,6 @@ export function emailChangeNoticeEmail(locale: string = defaultLocale): {
         paragraph(escapeHtml(unexpected)),
       locale,
       escapeHtml(t("footer")),
-    ),
-  };
-}
-
-export function setupPasswordEmail(url: string): { subject: string; text: string; html: string } {
-  return {
-    subject: "Set your password — OpenMapX",
-    text: `An administrator invited you to set a password for your OpenMapX account.\n\nChoose your password:\n${url}\n\nSetting a password does not verify your email. Follow the separate verification email if your account is unverified.`,
-    html: layout(
-      heading("Set your password") +
-        paragraph(
-          "An administrator invited you to set a password for your OpenMapX account. Email verification is a separate step.",
-        ) +
-        button("Set Password", url) +
-        linkFallback(url),
     ),
   };
 }

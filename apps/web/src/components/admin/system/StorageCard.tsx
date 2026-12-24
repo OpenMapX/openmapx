@@ -32,7 +32,7 @@ export function StorageCard() {
   const seen = new Set<string>();
   return (
     <Box component="section" sx={{ minWidth: 0 }}>
-      <Typography component="h2" variant="h6" sx={{ mb: 2 }}>
+      <Typography component="h2" variant="subtitle1" sx={{ mb: 2 }}>
         {t("storage")}
       </Typography>
       {storage.isPending ? (

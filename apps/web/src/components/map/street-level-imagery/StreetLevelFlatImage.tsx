@@ -5,6 +5,7 @@ import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
 import type { StreetLevelArrow, StreetLevelImage } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { OVER_PHOTO } from "@/integration-api/runtime/theme";
 
 /** Half the horizontal span, in degrees, across which arrows stay visible. */
 const VISIBLE_HALF_ANGLE = 70;
@@ -47,7 +48,7 @@ export function StreetLevelFlatImage({
   const viewYaw = image.heading ?? 0;
 
   return (
-    <Box sx={{ position: "absolute", inset: 0, bgcolor: "#000" }}>
+    <Box sx={{ position: "absolute", inset: 0, bgcolor: OVER_PHOTO.scrimStrong }}>
       <Box
         component="img"
         src={src}
@@ -69,9 +70,9 @@ export function StreetLevelFlatImage({
               left: `${xPercent}%`,
               bottom: 48,
               transform: "translateX(-50%)",
-              bgcolor: "rgba(255,255,255,0.85)",
-              color: "#222",
-              "&:hover": { bgcolor: "#fff" },
+              bgcolor: OVER_PHOTO.textSecondary,
+              color: OVER_PHOTO.scrimStrong,
+              "&:hover": { bgcolor: OVER_PHOTO.text },
             }}
           >
             <NavigationIcon sx={{ transform: `rotate(${arrow.bearing - viewYaw}deg)` }} />

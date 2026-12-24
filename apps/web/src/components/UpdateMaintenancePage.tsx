@@ -6,7 +6,9 @@ import { ThemeProvider } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { PageFrame } from "@/components/ui/PageFrame";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { appTheme } from "@/lib/appTheme";
 import { createManagedTimeout } from "@/lib/timers";
 import {
@@ -144,17 +146,7 @@ export function UpdateMaintenancePage({ state, toRelease }: Omit<UpdateMaintenan
   return (
     <ThemeProvider theme={appTheme}>
       <CssBaseline />
-      <Box
-        component="main"
-        sx={{
-          display: "flex",
-          minHeight: "100dvh",
-          alignItems: "center",
-          justifyContent: "center",
-          px: 3,
-          py: 5,
-        }}
-      >
+      <PageFrame centered>
         <Box
           role={failed ? "alert" : "status"}
           sx={{ width: "100%", maxWidth: 448, textAlign: "center" }}
@@ -168,7 +160,7 @@ export function UpdateMaintenancePage({ state, toRelease }: Omit<UpdateMaintenan
               height: 64,
               alignItems: "center",
               justifyContent: "center",
-              borderRadius: "50%",
+              borderRadius: RADIUS.full,
               bgcolor: failed
                 ? "rgba(var(--mui-palette-error-mainChannel) / 0.12)"
                 : "var(--omx-brand-light)",
@@ -181,19 +173,17 @@ export function UpdateMaintenancePage({ state, toRelease }: Omit<UpdateMaintenan
             ref={heading}
             component="h1"
             tabIndex={-1}
+            variant="h5"
             sx={{
               outline: "none",
-              fontSize: 20,
-              lineHeight: "28px",
-              fontWeight: 600,
-              letterSpacing: "-0.015em",
+
               overflowWrap: "anywhere",
             }}
           >
             {sentence}
           </Typography>
         </Box>
-      </Box>
+      </PageFrame>
     </ThemeProvider>
   );
 }

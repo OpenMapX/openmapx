@@ -1,0 +1,11 @@
+language js
+
+// Corners come in five shapes with a name (THEME_RADIUS in
+// packages/core/src/theme.ts). A number in `sx` is multiplied by the theme's
+// base radius, so `2`, `"16px"` and `99` hide which shape is meant. `0`,
+// `"50%"` for a circle and `inherit` are fine.
+JsPropertyObjectMember(name=$name, value=$value) as $member where {
+  $name <: r"[\"']?borderRadius[\"']?",
+  $value <: r"(?:0?\.[0-9]*[1-9][0-9]*|[1-9][0-9]*(?:\.[0-9]+)?|[\"'][^\"']*[1-9][0-9.]*(?:px|rem)[^\"']*[\"'])",
+  register_diagnostic(span=$member, message="Name the corner shape: RADIUS.small, field, card, surface or full from @/integration-api/runtime/theme. See docs/docs/developer/ui-guide.md.")
+}

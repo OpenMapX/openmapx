@@ -2,9 +2,17 @@
 
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { ChoiceRow, SwitchRow } from "./settingsPrimitives";
+import { ChoiceRow, LinkRow, SwitchRow } from "./settingsPrimitives";
 
 describe("settings rows", () => {
+  it("renders a page destination as a single link", () => {
+    render(<LinkRow href="/settings" label="More settings" />);
+    expect(screen.getByRole("link", { name: "More settings" })).toHaveAttribute(
+      "href",
+      "/settings",
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+  });
   it("toggles a switch row from anywhere on the row and explains it in place", () => {
     const onChange = vi.fn();
     render(

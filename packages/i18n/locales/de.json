@@ -198,7 +198,7 @@
     "rsDetourChecking": "Umweg über das Straßennetz wird geprüft…",
     "rsDetourUnknown": "Umweg über das Straßennetz nicht verfügbar",
     "rsDetourUnreachable": "Keine Route zu diesem Stopp",
-    "rsDetourDistance": "+{kilometers} km",
+    "rsDetourDistance": "+{distance}",
     "rsDetourCoordinate": "Route zu den Ortskoordinaten; Eingang unbekannt",
     "rsDetourEntrance": "Route zum bekannten Eingang",
     "rsFuelPriceUnknown": "Preis unbekannt",
@@ -328,7 +328,9 @@
     "detailsPanelAriaLabel": "Ortsdetails",
     "dataModified": "Daten verändert",
     "signedOutRetry": "Du wurdest abgemeldet. Melde dich erneut an und versuche es dann noch einmal.",
-    "actionFailed": "Das hat nicht geklappt. Versuche es erneut."
+    "actionFailed": "Das hat nicht geklappt. Versuche es erneut.",
+    "loadFailed": "Das konnte nicht geladen werden. Versuche es erneut.",
+    "refreshFailed": "Aktualisierung fehlgeschlagen. Die Angaben sind möglicherweise veraltet."
   },
   "timePicker": {
     "select": "Uhrzeit auswählen",
@@ -376,6 +378,8 @@
     "directionsTooltip": "Route",
     "getDirectionsAriaLabel": "Route berechnen",
     "searchCategory": "Suchkategorie",
+    "categoryInPlace": "{category} in {place}",
+    "categoryNearPlace": "{category} nahe {place}",
     "searchBrand": "Kette",
     "resultTypeAddress": "Adresse",
     "resultTypePlace": "Ort",
@@ -460,7 +464,17 @@
     "legend": "Legende",
     "legendShowOnMap": "Auf der Karte zeigen",
     "showLegend": "Legende anzeigen",
-    "hideLegend": "Legende ausblenden"
+    "hideLegend": "Legende ausblenden",
+    "legendStatus": {
+      "loading": "Wird geladen…",
+      "unavailable": "Zurzeit nicht verfügbar",
+      "empty": "Nichts in diesem Bereich",
+      "zoom": "Zum Anzeigen hineinzoomen",
+      "partial": "Einige Quellen haben nicht geantwortet",
+      "stale": "Möglicherweise veraltet",
+      "staleSince": "Möglicherweise veraltet · aktualisiert {time}",
+      "updated": "Aktualisiert {time}"
+    }
   },
   "footer": {
     "retrieved": "Abgerufen am",
@@ -541,7 +555,9 @@
       "octi": "Metroplan",
       "orthorad": "Radial"
     },
-    "coverageNote": "Aus OpenStreetMap abgeleitet; Abdeckung und Aktualität variieren je nach Region."
+    "coverageNote": "Aus OpenStreetMap abgeleitet; Abdeckung und Aktualität variieren je nach Region.",
+    "networkLabel": "Netz",
+    "layoutLabel": "Darstellung"
   },
   "cycling": {
     "cyclingInfrastructure": "Radinfrastruktur",
@@ -564,7 +580,50 @@
     "advanced": "Schwer",
     "expert": "Experte",
     "freeride": "Freeride",
-    "attribution": "Daten"
+    "attribution": "Daten",
+    "extreme": "Extrem",
+    "unnamedPiste": "Piste ohne Namen",
+    "unnamedLift": "Lift ohne Namen",
+    "pisteType": {
+      "downhill": "Abfahrt",
+      "nordic": "Langlauf",
+      "skitour": "Skitour",
+      "sled": "Rodeln",
+      "hike": "Winterwandern",
+      "sleigh": "Schlittenfahrt",
+      "ice_skate": "Eislaufen",
+      "snow_park": "Snowpark",
+      "playground": "Ski-Übungsgelände",
+      "ski_jump": "Skisprungschanze",
+      "fatbike": "Fatbike",
+      "connection": "Verbindung"
+    },
+    "aerialway": {
+      "cable_car": "Luftseilbahn",
+      "gondola": "Gondelbahn",
+      "chair_lift": "Sessellift",
+      "mixed_lift": "Kombibahn",
+      "drag_lift": "Schlepplift",
+      "t-bar": "Ankerlift",
+      "j-bar": "Einzelbügellift",
+      "platter": "Tellerlift",
+      "rope_tow": "Seillift",
+      "magic_carpet": "Förderband"
+    },
+    "grooming": {
+      "classic": "Für klassischen Stil gespurt",
+      "skating": "Für Skating präpariert",
+      "classic+skating": "Für klassischen Stil und Skating präpariert",
+      "mogul": "Buckelpiste",
+      "scooter": "Mit Motorschlitten präpariert",
+      "backcountry": "Nicht präpariert"
+    },
+    "ref": "Nr. {ref}",
+    "lit": "Beleuchtet",
+    "snowmaking": "Künstlich beschneit",
+    "capacity": "{count, plural, one {# Person pro Stunde} other {# Personen pro Stunde}}",
+    "duration": "{minutes, number} Min.",
+    "occupancy": "{count, number} pro Sessel oder Kabine"
   },
   "hiking": {
     "trailDifficulty": "Schwierigkeitsgrad (SAC)",
@@ -574,18 +633,16 @@
     "guesthouse": "Unterkunft",
     "waterPoint": "Wasserstelle",
     "mountainPass": "Bergpass",
-    "attribution": "Daten"
+    "attribution": "Daten",
+    "unnamedShelter": "Schutzhütte",
+    "elevation": "{metres, number} m",
+    "beds": "{count, plural, one {# Schlafplatz} other {# Schlafplätze}}"
   },
   "roadConditions": {
     "title": "Straßenverhältnisse",
     "layersLabel": "Auf der Karte zeigen",
     "incidentsLayer": "Störungen & Baustellen",
     "incidentFilters": "Störungen",
-    "source": {
-      "loading": "Wird geladen …",
-      "error": "Konnte nicht geladen werden",
-      "empty": "Gerade nichts in diesem Gebiet"
-    },
     "toggleOverlay": "Straßenverhältnisse umschalten",
     "filterByType": "Typ",
     "severity": "Schwere",
@@ -607,11 +664,6 @@
         "SA": "Sa",
         "SU": "So"
       }
-    },
-    "status": {
-      "loading": "Verkehrsstörungen werden aktualisiert …",
-      "stale": "Verkehrsstörungen sind möglicherweise veraltet.",
-      "error": "Verkehrsstörungen sind nicht verfügbar."
     },
     "line": {
       "label": "Betroffene Straße",
@@ -898,8 +950,7 @@
       "freeFlowSpeed": "Geschwindigkeit bei freier Fahrt",
       "ratio": "Von freier Fahrt",
       "los": "Verkehr"
-    },
-    "unavailable": "Verkehrsflussdaten sind nicht verfügbar"
+    }
   },
   "earthquakes": {
     "earthquakes": "Erdbeben",
@@ -930,9 +981,29 @@
     "data": "Daten",
     "viewEventPage": "Ereignisseite",
     "heatmap": "Heatmap",
-    "lastUpdated": "Aktualisiert {time}",
-    "unavailable": "Erdbebendaten sind nicht verfügbar",
-    "attribution": "Erdbebendaten"
+    "attribution": "Erdbebendaten",
+    "magnitudeValue": "M {magnitude, number, ::.0}",
+    "depthValue": "{depth, number, ::.0} km ({depthClass})",
+    "severity": {
+      "micro": "Mikrobeben",
+      "minor": "Sehr leicht",
+      "light": "Leicht",
+      "moderate": "Mittelstark",
+      "strong": "Stark",
+      "major": "Groß",
+      "great": "Sehr groß"
+    },
+    "depthClass": {
+      "shallow": "flach",
+      "intermediate": "mitteltief",
+      "deep": "tief"
+    },
+    "alertLevel": {
+      "green": "Grün",
+      "yellow": "Gelb",
+      "orange": "Orange",
+      "red": "Rot"
+    }
   },
   "wildfires": {
     "wildfires": "Waldbrände",
@@ -1010,18 +1081,15 @@
     "ended": "Analyseende",
     "noaaObservedSmokeCaveat": "Satellitengestützte Analyse beobachteter Rauchfahnen; sie ist weder eine Prognose noch eine Messung der bodennahen Rauchkonzentration und ordnet den verursachenden Brand nicht zu.",
     "noaaSmokeDensityCaveat": "Die Dichte ist eine qualitative visuelle Klassifizierung, keine gemessene Rauchkonzentration oder Luftqualitätsangabe.",
-    "zoomInToLoadPolygons": "Zum Laden der Polygone hineinzoomen",
-    "loading": "Wird geladen …",
-    "updatedTime": "Aktualisiert: {time}",
-    "staleTime": "Veraltete Daten · aktualisiert: {time}",
-    "sourceUnavailable": "Quelle nicht verfügbar",
     "truncatedForView": "Ergebnisse für diese Ansicht gekürzt",
-    "noFeaturesInView": "Keine Objekte in dieser Ansicht",
     "featureCount": "{count, plural, one {1 Objekt} other {# Objekte}}",
-    "staleData": "Veraltete zwischengespeicherte Daten werden angezeigt",
     "data": "Daten",
-    "lastUpdated": "Aktualisiert {time}",
-    "attribution": "Feuerdaten"
+    "attribution": "Feuerdaten",
+    "megawatts": "{value, number, ::.0} MW",
+    "kelvin": "{value, number, ::.0} K",
+    "confidenceHigh": "Hoch",
+    "confidenceNominal": "Normal",
+    "confidenceLow": "Gering"
   },
   "directions": {
     "travelMode": "Verkehrsmittel",
@@ -1497,6 +1565,10 @@
     "sortHighest": "Höchste",
     "sortLowest": "Niedrigste",
     "noReviewsYet": "Noch keine Bewertungen. Schreiben Sie die erste!",
+    "discardReview": "Änderungen an deiner Bewertung verwerfen?",
+    "reviewsUnavailable": "Bewertungen konnten nicht geladen werden.",
+    "reportReviewFailed": "Bewertung konnte nicht gemeldet werden. Versuch es erneut.",
+    "deleteReviewFailed": "Deine Bewertung konnte nicht gelöscht werden. Versuch es erneut.",
     "reportReview": "Als unangemessen melden",
     "reportReason": "Grund (optional)",
     "youReviewed": "Ihre Bewertung",
@@ -1822,9 +1894,9 @@
     "lowFloorAccess": "Niederflur",
     "toilet": "WC",
     "couldNotLoadStops": "Haltestellendaten konnten nicht geladen werden.",
+    "partialStops": "Einige Halte fehlen möglicherweise.",
     "stopDetailsLater": "Haltestellendetails werden näher zur Abfahrt verfügbar sein.",
     "stopSequenceNotAvailable": "Haltestellenfolge für diese Verbindung nicht verfügbar.",
-    "stopDataNotAvailable": "Haltestellendaten nicht verfügbar.",
     "stopNotPlaced": "Nicht auf der Karte",
     "viewDepartures": "{mode}-Abfahrten anzeigen",
     "noDeparturesMode": "Keine {mode}-{tab} in den nächsten 60 Minuten gefunden.",
@@ -2386,6 +2458,9 @@
     "addedDate": "Hinzugefügt am {date}",
     "noPasskeys": "Noch keine Passkeys registriert.",
     "addPasskey": "Passkey hinzufügen",
+    "removePasskeyTitle": "„{name}“ entfernen?",
+    "removePasskeyWarning": "Mit diesem Passkey kannst du dich nicht mehr anmelden.",
+    "deleteAccountTitle": "Konto für {email} löschen?",
     "removePasskey": "Passkey entfernen",
     "passkeyAdded": "Passkey hinzugefügt",
     "passkeyRemoved": "Passkey entfernt",
@@ -2451,6 +2526,43 @@
       "notice": "Melden Sie sich zu Ihrer Sicherheit erneut an und wiederholen Sie dann diese Änderung. Ist die Zwei-Faktor-Authentifizierung aktiviert, melden Sie sich mit Ihrem Passwort und dem zweiten Faktor an.",
       "signInAgain": "Erneut anmelden",
       "impersonating": "Diese Änderung ist nicht möglich, während Sie als ein anderes Konto angemeldet sind (Identitätswechsel)."
+    },
+    "securityMail": {
+      "footer": "Falls du das nicht angefordert hast, kannst du diese E-Mail ignorieren.",
+      "fallback": "Falls die Schaltfläche nicht funktioniert, kopiere diesen Link in deinen Browser.",
+      "setup": {
+        "title": "Passwort festlegen",
+        "description": "Die Administration hat dich eingeladen, ein Passwort für dein OpenMapX-Konto festzulegen. Dadurch wird deine E-Mail-Adresse nicht bestätigt. Nutze dafür bei Bedarf die separate Bestätigungsmail.",
+        "action": "Passwort festlegen"
+      },
+      "reset": {
+        "title": "Passwort zurücksetzen",
+        "description": "Über diesen Link kannst du ein neues Passwort für dein OpenMapX-Konto wählen.",
+        "action": "Passwort zurücksetzen"
+      },
+      "verify": {
+        "title": "E-Mail-Adresse bestätigen",
+        "description": "Willkommen bei OpenMapX! Bitte bestätige deine E-Mail-Adresse über diesen Link.",
+        "action": "E-Mail-Adresse bestätigen"
+      },
+      "code": {
+        "sign-in": {
+          "title": "Anmeldecode",
+          "description": "Melde dich mit diesem Code an. Der Code ist 5 Minuten gültig."
+        },
+        "email-verification": {
+          "title": "E-Mail-Adresse bestätigen",
+          "description": "Bestätige deine E-Mail-Adresse mit diesem Code. Der Code ist 5 Minuten gültig."
+        },
+        "forget-password": {
+          "title": "Code zum Zurücksetzen des Passworts",
+          "description": "Setze dein Passwort mit diesem Code zurück. Der Code ist 5 Minuten gültig."
+        },
+        "other": {
+          "title": "Bestätigungscode",
+          "description": "Gib diesen Code ein, um fortzufahren. Der Code ist 5 Minuten gültig."
+        }
+      }
     },
     "emailChangeNotice": {
       "subject": "Ihre E-Mail-Adresse wurde geändert",
@@ -2716,6 +2828,7 @@
     "overview": "Übersicht",
     "overviewTitle": "Heruntergeladene Bereiche",
     "close": "Schließen",
+    "moreSettings": "Weitere Einstellungen",
     "preferencesTitle": "Voreinstellungen",
     "preferencesDescription": "App-Verhalten und Feedback.",
     "haptics": "Haptisches Feedback",
@@ -2850,7 +2963,6 @@
     "photo360": "360°-Foto",
     "unknownLocation": "Unbekannter Ort",
     "showOnMap": "Auf der Karte anzeigen",
-    "moreOptions": "Weitere Optionen",
     "providerNoticeTitle": "Bilder von {provider} laden?",
     "providerNoticeBody": "Die Straßenansichten stammen von {provider}. Wenn Sie fortfahren, verbindet sich Ihr Browser direkt mit {provider}, um die Bilder zu laden.",
     "providerNoticeData": "{provider} erhält möglicherweise Ihre IP-Adresse, Browser- und Geräteinformationen sowie das ausgewählte Bild oder den angezeigten Ort.",
@@ -3103,14 +3215,9 @@
       "ugm3": "Konzentration (µg/m³)"
     },
     "status": {
-      "loading": "Messstations-Snapshot wird geladen…",
       "quota": "Die Stationsabdeckung ist wegen eines ausgeschöpften Anfragelimits nicht verfügbar.",
-      "unavailable": "Messstationsdaten sind vorübergehend nicht verfügbar.",
       "refreshFailedRetained": "Aktualisierung fehlgeschlagen; der vorherige Stations-Snapshot bleibt sichtbar.",
-      "stale": "Mindestens ein Messwert in diesem Snapshot ist veraltet.",
-      "partial": "Einige Messdatenanbieter sind nicht verfügbar oder ausgeschlossen.",
       "truncated": "Dieser Kartenausschnitt enthält mehr geeignete Messstationen, als angezeigt werden können.",
-      "empty": "In diesem Kartenausschnitt sind keine geeigneten Messstationen verfügbar.",
       "stationCount": "{count, plural, one {# Messstation im Ausschnitt} other {# Messstationen im Ausschnitt}}"
     },
     "popup": {
@@ -3151,6 +3258,7 @@
     }
   },
   "weather": {
+    "noData": "Das Wetter ist zurzeit nicht verfügbar.",
     "weather": "Wetter",
     "weatherAt": "Wetter in {location}",
     "toggleOverlay": "Wetter-Overlay umschalten",
@@ -3174,7 +3282,6 @@
       "NW": "NW"
     },
     "cloudCover": "Bewölkung",
-    "noData": "Keine Wetterdaten verfügbar",
     "radarPlay": "Animation abspielen",
     "radarPause": "Animation anhalten",
     "currentWeather": "Aktuelles Wetter",
@@ -3223,7 +3330,8 @@
       "96": "Gewitter mit leichtem Hagel",
       "97": "Schweres Gewitter",
       "99": "Gewitter mit starkem Hagel"
-    }
+    },
+    "layer": "Wetterebene"
   },
   "appError": {
     "title": "Etwas ist schiefgelaufen",
@@ -3302,10 +3410,10 @@
     "uv": "UV",
     "noise": "Lärm",
     "stationsInView": "{count} Stationen sichtbar",
-    "noStations": "Keine Stationen sichtbar",
-    "loading": "Lade Stationen…",
     "lastUpdated": "Zuletzt aktualisiert",
-    "attribution": "Daten von"
+    "attribution": "Daten von",
+    "unnamedStation": "Station",
+    "sensorType": "Sensortyp"
   },
   "sunTime": {
     "sunTime": "Tageslicht & Zeitzonen",
@@ -3340,10 +3448,6 @@
     "alertRed": "Rote Warnung",
     "alertOrange": "Orange Warnung",
     "eventsShowing": "{count, plural, one {1 Ereignis} other {# Ereignisse}}",
-    "noEvents": "Keine Ereignisse in diesem Zeitraum",
-    "unavailable": "Daten zu Naturereignissen sind nicht verfügbar",
-    "loading": "Lade Ereignisse…",
-    "lastUpdated": "Aktualisiert {time}",
     "data": "Daten"
   },
   "weatherAlerts": {
@@ -3356,16 +3460,13 @@
     "Minor": "Gering",
     "Unknown": "Unbekannt",
     "alertsShowing": "{count, plural, one {1 Warnung} other {# Warnungen}}",
-    "loading": "Lade Warnungen…",
-    "noAlerts": "Keine aktiven Warnungen",
-    "unavailable": "Warndaten sind nicht verfügbar",
-    "lastUpdated": "Aktualisiert {time}",
     "data": "Daten",
     "viewDetails": "Details anzeigen",
     "source": "Quelle",
     "issued": "Ausgegeben",
     "issuer": "Herausgeber",
-    "moreInfo": "Weitere Informationen"
+    "moreInfo": "Weitere Informationen",
+    "untitled": "Wetterwarnung"
   },
   "liveTransit": {
     "liveTransit": "Live-Transit",
@@ -3375,11 +3476,15 @@
     "codespaces": "Codespaces",
     "vehiclesShowing": "{count, plural, one {1 Fahrzeug} other {# Fahrzeuge}}",
     "vehiclesFiltered": "{visible} von {total} Fahrzeugen",
-    "loading": "Live-Fahrzeuge werden geladen…",
-    "noVehicles": "Keine Live-Fahrzeuge im aktuellen Kartenausschnitt",
     "lastUpdated": "Aktualisiert {time}",
     "codespace": "Codespace {id}",
-    "estimatedPosition": "Geschätzte Position"
+    "estimatedPosition": "Geschätzte Position",
+    "severity": {
+      "info": "Info",
+      "warning": "Warnung",
+      "severe": "Schwerwiegend",
+      "critical": "Kritisch"
+    }
   },
   "satelliteImagery": {
     "satelliteImagery": "Satellitenbilder",
@@ -3537,7 +3642,11 @@
     "editNote": "Hinweis bearbeiten",
     "delete": "Löschen",
     "enterListName": "Listennamen eingeben",
-    "deleteListConfirm": "Diese Liste und alle Orte löschen?",
+    "emptyLists": "Noch keine Listen",
+    "listUnavailable": "Diese Liste ist nicht verfügbar.",
+    "deleteListFailed": "Liste konnte nicht gelöscht werden. Versuch es erneut.",
+    "deleteListTitle": "„{name}“ löschen?",
+    "deleteListConfirm": "Damit entfernst du auch alle Orte aus dieser Liste.",
     "saveTo": "Speichern in",
     "createNewList": "Neue Liste",
     "addLabel": "Label hinzufügen",
@@ -3623,6 +3732,10 @@
     "copyLink": "Link kopieren",
     "activeLinks": "Aktive Links",
     "noLinks": "Noch keine Links.",
+    "rotateTitle": "Link zu „{name}“ zurücksetzen?",
+    "rotateWarning": "Der alte Link funktioniert dann nicht mehr. Teile den neuen Link mit allen, die Zugriff brauchen.",
+    "revokeTitle": "Link zu „{name}“ löschen?",
+    "revokeWarning": "Alle, die diesen Link nutzen, verlieren den Zugriff.",
     "rotateLink": "Link zurücksetzen",
     "revokeLink": "Link löschen",
     "expiredBadge": "Abgelaufen",
@@ -3693,7 +3806,6 @@
     "entryDescription": "Eine Korrektur für OpenStreetMap vorschlagen",
     "dialogTitle": "Diesen Ort verbessern",
     "dialogTitleNamed": "{name} verbessern",
-    "close": "Schließen",
     "back": "Zurück",
     "cancel": "Abbrechen",
     "loading": "Aktuelle OpenStreetMap-Daten werden geladen…",
@@ -4055,6 +4167,7 @@
     "add": "Fahrzeug hinzufügen",
     "edit": "Bearbeiten",
     "delete": "Löschen",
+    "deleteTitle": "„{name}“ löschen?",
     "deleteWarning": "Beim Löschen dieses Fahrzeugs wird auch seine Parkposition auf diesem Gerät entfernt.",
     "parkingCleanupFailed": "Fahrzeug gelöscht. Die Parkposition konnte auf diesem Gerät nicht entfernt werden. Löschen Sie sie manuell.",
     "save": "Speichern",
@@ -5317,7 +5430,7 @@
     "fullName": "Vollständiger Name",
     "email": "E-Mail",
     "password": "Passwort",
-    "optionalLeaveEmptyToSend": "Optional. Leer lassen, um einen einmal verwendbaren Link zum Festlegen des Passworts zu senden. Es gilt die Passwortrichtlinie der Instanz.",
+    "optionalLeaveEmptyToSend": "Optional, {min}–128 Zeichen. Leer lassen, um einen einmal verwendbaren Link zum Festlegen des Passworts zu senden. Es gilt die Passwortrichtlinie der Instanz.",
     "role": "Rolle",
     "user": "Benutzer",
     "admin": "Administrator",
@@ -5631,6 +5744,7 @@
     "removeSource": "Quelle entfernen",
     "sourceRemoved": "Quelle entfernt",
     "addCatalogSource": "Katalogquelle hinzufügen",
+    "confirmCatalogRemoval": "„{name}“ ({url}) aus dem Erweiterungskatalog entfernen?",
     "operatorSourceTrust": "Erweiterungen aus vom Betreiber hinzugefügten Quellen werden als <strong>Community</strong> (ungeprüft) angezeigt. Einträge des Standardkatalogs behalten ihr jeweiliges Vertrauen und ihren Sperrstatus.",
     "catalogUrlHttps": "Katalog-URL (HTTPS)",
     "add": "Hinzufügen",
@@ -5752,6 +5866,7 @@
     "updatedBy": "von {updatedBy}",
     "rotate": "Erneuern",
     "set": "Setzen",
+    "confirmCredentialRemoval": "„{key}“ für {integration} aus dem Tresor löschen? Zum Wiederherstellen musst du den Zugangsschlüssel erneut eingeben.",
     "deleteFromVault": "Aus dem Tresor löschen",
     "healthCheckWasInterrupted": "Die Zustandsprüfung wurde unterbrochen",
     "healthCheckCompleted": "Zustandsprüfung abgeschlossen",
@@ -6267,6 +6382,7 @@
     "lastPromoted": "Zuletzt übernommen",
     "actions": "Aktionen",
     "failedToLoadTransitSources": "ÖPNV-Quellen konnten nicht geladen werden.",
+    "noTransitSources": "Keine ÖPNV-Quellen eingerichtet.",
     "noTransitSourcesMatch": "Keine ÖPNV-Quellen gefunden.",
     "formatWithSize": "{format} · {size}",
     "notValidated": "Nicht validiert",

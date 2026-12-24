@@ -1,23 +1,21 @@
 "use client";
 
-import AirlineSeatReclineNormalIcon from "@mui/icons-material/AirlineSeatReclineNormal";
-import RefreshIcon from "@mui/icons-material/Refresh";
 import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
-import CircularProgress from "@mui/material/CircularProgress";
-import Tooltip from "@mui/material/Tooltip";
+import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
 import { routeColor, useRouteAlerts, useVehicleJourney } from "@openmapx/core";
 import { contributorsForRecords } from "@openmapx/mobility-core/contributors";
 import type { MergedDeparture, TripRemark } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
-import { BRAND } from "@/integration-api/runtime/theme";
-import { OCCUPANCY_COLOR, OCCUPANCY_KEY } from "@/lib/transitOccupancy";
+import { ResultNotice } from "@/components/ui/ResultNotice";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { stopTransitTime, type TransitClockLocation } from "@/lib/transitTime";
 import { PanelDetailHeader } from "../shared/PanelDetailHeader";
 import { AlertsBanner } from "./AlertsBanner";
 import { DepartureTime } from "./DepartureTime";
+import { OccupancyIndicator } from "./OccupancyIndicator";
+import { PlatformBadge } from "./PlatformBadge";
 import { RemarkChip } from "./RemarkChip";
 import { RouteBadge } from "./RouteBadge";
 
@@ -32,7 +30,7 @@ export function TripDetailView({ departure, onBack, location }: TripDetailViewPr
   const t = useTranslations("transit");
   const tc = useTranslations("common");
   const journeyQuery = useVehicleJourney(departure.tripId || null, departure.tripIds);
-  const { data: journey, isLoading, isError, refetch } = journeyQuery;
+  const { data: journey } = journeyQuery;
   const alertsQuery = useRouteAlerts(departure.route.id);
   const { data: alerts } = alertsQuery;
 
@@ -76,13 +74,7 @@ export function TripDetailView({ departure, onBack, location }: TripDetailViewPr
             >
               {departure.headsign}
             </Typography>
-            {departure.occupancy && (
-              <Tooltip title={t(OCCUPANCY_KEY[departure.occupancy])}>
-                <AirlineSeatReclineNormalIcon
-                  sx={{ fontSize: 18, color: OCCUPANCY_COLOR[departure.occupancy] }}
-                />
-              </Tooltip>
-            )}
+            {departure.occupancy && <OccupancyIndicator level={departure.occupancy} size={20} />}
           </Box>
           <Box
             sx={{ display: "flex", alignItems: "center", gap: 0.75, mt: 0.25, flexWrap: "wrap" }}
@@ -106,14 +98,10 @@ export function TripDetailView({ departure, onBack, location }: TripDetailViewPr
               </Typography>
             )}
             {departure.platform && (
-              <Typography
-                variant="body2"
-                sx={{
-                  color: "text.secondary",
-                }}
-              >
-                · {t("platform")} {departure.platform}
-              </Typography>
+              <PlatformBadge
+                code={departure.platform}
+                scheduledCode={departure.scheduledPlatform}
+              />
             )}
           </Box>
         </Box>
@@ -140,7 +128,7 @@ export function TripDetailView({ departure, onBack, location }: TripDetailViewPr
               sx={{
                 border: "1px solid",
                 borderColor: "divider",
-                borderRadius: 2,
+                borderRadius: RADIUS.card,
                 p: 1.5,
                 display: "grid",
                 gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" },
@@ -207,7 +195,7 @@ export function TripDetailView({ departure, onBack, location }: TripDetailViewPr
               sx={{
                 border: "1px solid",
                 borderColor: "divider",
-                borderRadius: 2,
+                borderRadius: RADIUS.card,
                 p: 1.5,
                 display: "flex",
                 flexDirection: "column",
@@ -338,40 +326,26 @@ export function TripDetailView({ departure, onBack, location }: TripDetailViewPr
         <Typography variant="subtitle2" gutterBottom>
           {t("stops")}
         </Typography>
-        {isLoading ? (
-          <Box sx={{ display: "flex", justifyContent: "center", py: 2 }}>
-            <CircularProgress size={20} sx={{ color: BRAND }} />
+        {(journeyQuery.isError || journeyQuery.freshness?.isPartial) && (
+          <ResultNotice
+            tone={journey?.stops.length ? "info" : "error"}
+            pending={journeyQuery.isFetching}
+            action={{
+              kind: "retry",
+              label: tc("retry"),
+              onClick: () => void journeyQuery.refetch(),
+            }}
+          >
+            {journeyQuery.isError ? t("couldNotLoadStops") : t("partialStops")}
+          </ResultNotice>
+        )}
+        {journeyQuery.isLoading && !journey?.stops ? (
+          <Box role="status" aria-label={tc("loading")}>
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <Skeleton key={i} height={36} />
+            ))}
           </Box>
-        ) : isError ? (
-          <Box sx={{ textAlign: "center", py: 2 }}>
-            <Typography
-              variant="body2"
-              gutterBottom
-              sx={{
-                color: "text.secondary",
-              }}
-            >
-              {t("couldNotLoadStops")}
-            </Typography>
-            <Button
-              variant="outlined"
-              size="small"
-              startIcon={<RefreshIcon />}
-              onClick={() => refetch()}
-              sx={{
-                textTransform: "none",
-                borderColor: BRAND,
-                color: BRAND,
-                "&:hover": {
-                  borderColor: "var(--omx-brand-hover)",
-                  bgcolor: "var(--omx-hover-bg)",
-                },
-              }}
-            >
-              {tc("retry")}
-            </Button>
-          </Box>
-        ) : journey ? (
+        ) : journey?.stops.length ? (
           <Box sx={{ position: "relative", pl: 2.5 }}>
             {/* Vertical timeline line */}
             <Box
@@ -382,7 +356,7 @@ export function TripDetailView({ departure, onBack, location }: TripDetailViewPr
                 bottom: 8,
                 width: 3,
                 bgcolor: lineColor,
-                borderRadius: 1,
+                borderRadius: RADIUS.field,
               }}
             />
             {journey.stops.map((stop, i) => {
@@ -411,13 +385,18 @@ export function TripDetailView({ departure, onBack, location }: TripDetailViewPr
                       left: -16,
                       width: 10,
                       height: 10,
-                      borderRadius: "50%",
+                      borderRadius: RADIUS.full,
                       bgcolor: isCanceledStop
                         ? "error.main"
                         : isDeparted
                           ? "text.disabled"
                           : "background.paper",
-                      border: `2.5px solid ${isCanceledStop ? "#f44336" : isDeparted ? "#9e9e9e" : lineColor}`,
+                      border: "2.5px solid",
+                      borderColor: isCanceledStop
+                        ? "error.main"
+                        : isDeparted
+                          ? "text.disabled"
+                          : lineColor,
                       zIndex: 1,
                     }}
                   />
@@ -444,25 +423,17 @@ export function TripDetailView({ departure, onBack, location }: TripDetailViewPr
                         {t("canceled")}
                       </Typography>
                     )}
+                    {stop.platform && (
+                      <PlatformBadge code={stop.platform} scheduledCode={stop.scheduledPlatform} />
+                    )}
                   </Box>
-                  {stop.platform && (
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        color: "text.disabled",
-                        flexShrink: 0,
-                      }}
-                    >
-                      {t("platform")} {stop.platform}
-                    </Typography>
-                  )}
                   {!isDeparted && !isCanceledStop && (
                     <Box
                       sx={{
                         width: 5,
                         height: 5,
-                        borderRadius: "50%",
-                        bgcolor: isRealtime ? "#4caf50" : "#bdbdbd",
+                        borderRadius: RADIUS.full,
+                        bgcolor: isRealtime ? "success.main" : "text.disabled",
                         flexShrink: 0,
                       }}
                     />
@@ -471,16 +442,11 @@ export function TripDetailView({ departure, onBack, location }: TripDetailViewPr
               );
             })}
           </Box>
-        ) : (
-          <Typography
-            variant="body2"
-            sx={{
-              color: "text.secondary",
-            }}
-          >
+        ) : !journeyQuery.isError && !journeyQuery.freshness?.isPartial ? (
+          <Typography variant="body2" color="textSecondary">
             {departure.tripId ? t("stopDetailsLater") : t("stopSequenceNotAvailable")}
           </Typography>
-        )}
+        ) : null}
       </Box>
       {/* Attribution */}
       <AttributionStrip

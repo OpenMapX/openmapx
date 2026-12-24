@@ -17,7 +17,6 @@ import Divider from "@mui/material/Divider";
 import Drawer from "@mui/material/Drawer";
 import IconButton from "@mui/material/IconButton";
 import List from "@mui/material/List";
-import Snackbar from "@mui/material/Snackbar";
 import { useTheme } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
@@ -47,6 +46,8 @@ import { useSignOut } from "@/components/auth/useSignOut";
 import { InstallEntry, IosInstallHintDialog } from "@/components/pwa/InstallEntry";
 import type { SettingsDialog as SettingsDialogComponent } from "@/components/settings/SettingsDialog";
 import type { StorageDialog as StorageDialogComponent } from "@/components/settings/StorageDialog";
+import { BottomNotice } from "@/components/ui/BottomNotice";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { shareCurrentUrl } from "@/lib/deepLink";
 import { IMPORT_ACCEPT, importGeoFromFile } from "@/lib/importGeoFile";
 import { useBackDismiss } from "@/lib/useBackDismiss";
@@ -205,7 +206,7 @@ export function HamburgerMenu() {
                 component="img"
                 src="/icons/app/icon-192.png"
                 alt=""
-                sx={{ width: 32, height: 32, borderRadius: "22%", flexShrink: 0 }}
+                sx={{ width: 32, height: 32, borderRadius: RADIUS.field, flexShrink: 0 }}
               />
               <Typography variant="h6" sx={{ fontWeight: 600 }}>
                 OpenMapX
@@ -322,19 +323,17 @@ export function HamburgerMenu() {
         hidden
         onChange={(e) => void handleImportFile(e)}
       />
-      <Snackbar
+      <BottomNotice
         open={shareMessage !== null}
         autoHideDuration={2500}
         onClose={() => setShareMessage(null)}
         message={shareMessage}
-        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
       />
-      <Snackbar
+      <BottomNotice
         open={importFailed}
         autoHideDuration={3500}
         onClose={() => setImportFailed(false)}
         message={t("importFailed")}
-        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
       />
       <AuthDialog open={authOpen} onClose={() => setAuthOpen(false)} />
       {settingsLoaded && (

@@ -18,7 +18,8 @@ import {
 } from "@openmapx/mobility-core/contributors";
 import { useLocale, useTranslations } from "next-intl";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
-import { BRAND } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { EV_CHARGING_SOURCE_ID, openChargerPlace } from "@/lib/openChargerPlace";
 
 export function EvPlanCard({
@@ -238,15 +239,12 @@ function EvPlanStopRow({
     : null;
   // A member or roaming rate is what holders of that contract pay, not the price at the charger.
   const contractFmt = tariffFmt && stop.contractTariff ? t("contractTariff") : null;
+  const { time } = useDateTimeFormat();
   const availabilityTime = stop.availability?.updatedAt
     ? new Date(stop.availability.updatedAt)
     : null;
   const availabilityAsOf =
-    availabilityTime && !Number.isNaN(availabilityTime.getTime())
-      ? new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(
-          availabilityTime,
-        )
-      : null;
+    availabilityTime && !Number.isNaN(availabilityTime.getTime()) ? time(availabilityTime) : null;
   const attributions =
     stop.fieldContributors === undefined
       ? snapshotContributors(stop.contributors ?? stop.attributions)
@@ -277,7 +275,7 @@ function EvPlanStopRow({
           display: "block",
           width: "100%",
           textAlign: "left",
-          borderRadius: 1,
+          borderRadius: RADIUS.field,
           px: 0.5,
           py: 0.25,
           "&:hover": { bgcolor: "var(--omx-chip-hover)" },
@@ -290,13 +288,7 @@ function EvPlanStopRow({
             <Typography variant="body2" noWrap sx={{ fontWeight: 600 }}>
               {stop.station.name}
             </Typography>
-            {stop.isPreferredNetwork && (
-              <Chip
-                label={t("onYourNetwork")}
-                size="small"
-                sx={{ height: 18, fontSize: "0.6875rem" }}
-              />
-            )}
+            {stop.isPreferredNetwork && <Chip label={t("onYourNetwork")} size="small" />}
           </Box>
           <Typography variant="body2" sx={{ fontWeight: 600, color: BRAND, flexShrink: 0 }}>
             {`${new Intl.NumberFormat(locale).format(stop.powerKw)} kW`}
@@ -308,12 +300,7 @@ function EvPlanStopRow({
           </Typography>
         )}
         <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, mt: 0.5 }}>
-          <Chip
-            label={connectorLabel}
-            size="small"
-            variant="outlined"
-            sx={{ height: 20, fontSize: "0.6875rem" }}
-          />
+          <Chip label={connectorLabel} size="small" variant="outlined" />
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
             {t("stopArriveDepart", {
               arrive: Math.round(stop.arriveSocPct),

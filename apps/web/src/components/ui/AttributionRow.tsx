@@ -1,10 +1,14 @@
 "use client";
+
 import Box from "@mui/material/Box";
 import type { SxProps, Theme } from "@mui/material/styles";
 import type { VisibleAttribution } from "@openmapx/core/attribution";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { AttributionNotices } from "./AttributionNotices";
+
+/** The credits on the map itself, smaller than any other text so that they stay on one line. */
+const MAP_CREDIT_SIZE = "0.625rem";
 
 /** Notices and their disclosure wrap independently, without a dangling separator. */
 export function AttributionRow({
@@ -48,7 +52,7 @@ export function AttributionRow({
           px: inset ? 2 : 0,
           py: compact ? 0 : 0.5,
           color: color ?? "text.secondary",
-          fontSize: compact ? "0.625rem" : "0.75rem",
+          ...(compact ? { fontSize: MAP_CREDIT_SIZE } : { typography: "caption" }),
           lineHeight: compact ? 1.3 : 17 / 12,
           ...(divider && { borderTop: "1px solid", borderColor: "divider" }),
           ...(!compact && { "& > button": { marginInlineStart: "auto" } }),

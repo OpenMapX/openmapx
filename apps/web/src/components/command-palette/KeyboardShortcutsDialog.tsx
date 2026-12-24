@@ -19,6 +19,7 @@ import {
 import { useTranslations } from "next-intl";
 import { useMemo } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 // Built-in shortcuts that aren't backed by a Command. Pre-parsed once.
 const BUILTIN_SHORTCUTS = {
@@ -120,13 +121,13 @@ function Section({
             <Box>
               <Typography
                 component="kbd"
+                variant="caption"
                 sx={(theme) => ({
                   fontFamily: "monospace",
-                  fontSize: 12,
                   px: 0.75,
                   py: 0.25,
                   border: `1px solid ${theme.palette.divider}`,
-                  borderRadius: 0.5,
+                  borderRadius: RADIUS.small,
                   color: "text.secondary",
                 })}
               >

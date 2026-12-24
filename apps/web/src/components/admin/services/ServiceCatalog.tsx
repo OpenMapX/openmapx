@@ -172,13 +172,13 @@ function ServiceCatalogView() {
       )}
       <Box
         component="details"
-        sx={{ fontSize: "0.875rem", "& summary": { cursor: "pointer", color: "primary.main" } }}
+        sx={{ typography: "body2", "& summary": { cursor: "pointer", color: "primary.main" } }}
       >
         <summary>{t("hostInstructions")}</summary>
         <Typography variant="body2" sx={{ color: "text.secondary", overflowWrap: "anywhere" }}>
           {t.rich("lifecycleOnHostList", {
             code: (chunks) => (
-              <Box component="code" sx={{ fontFamily: "monospace", fontSize: "0.8rem" }}>
+              <Box component="code" sx={{ fontFamily: "monospace", typography: "body2" }}>
                 {chunks}
               </Box>
             ),
@@ -267,7 +267,7 @@ function ServiceCatalogView() {
             </TextField>
           </CatalogFilters>
         }
-        pagination={<AdminTablePagination {...paginationProps} />}
+        pagination={data && <AdminTablePagination {...paginationProps} />}
       >
         {summary && summary.unknown > 0 && (
           <CompactAlert severity="warning">
@@ -284,7 +284,7 @@ function ServiceCatalogView() {
               </Button>
             }
           >
-            {t("failedToLoadServicesThe")}
+            {data ? tCommon("refreshFailed") : t("failedToLoadServicesThe")}
           </CompactAlert>
         )}
         <AdminCatalogTable
@@ -298,7 +298,7 @@ function ServiceCatalogView() {
             trailing: t("enabledState"),
           }}
         >
-          {isLoading ? (
+          {!data && isError ? null : !data ? (
             <SkeletonRows />
           ) : filtered.length === 0 ? (
             <TableEmptyState

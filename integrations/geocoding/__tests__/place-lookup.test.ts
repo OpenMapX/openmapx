@@ -170,12 +170,19 @@ describe("Nominatim detail evidence", () => {
       }),
     ]);
     const place = await lookupByOsmRef("way", "42", "osm:way/42");
-    expect(place.addressEvidence).toEqual({
+    expect(place?.addressEvidence).toEqual({
       source: "geocoding-nominatim",
       method: "provider-address",
       recordId: "osm:way/42",
       components: { road: "Alexanderstraße", municipality: "Berlin", country_code: "de" },
     });
+  });
+
+  it("tells an object the service does not have from a service that fails", async () => {
+    stubResponse([]);
+    await expect(lookupByOsmRef("node", "1", "osm:node/1")).resolves.toBeNull();
+    stubResponse({ error: "index unavailable" });
+    await expect(lookupByOsmRef("node", "1", "osm:node/1")).rejects.toThrow();
   });
 
   it("marks coordinate detail lookup as reverse rather than explicit OSM tags", async () => {
@@ -224,9 +231,9 @@ describe("local name", () => {
       },
     ]);
     const place = await lookupByOsmRef("node", "2470201868", "osm:node/2470201868", "en");
-    expect(place.name).toBe("Munich Central Station");
-    expect(place.localName).toBe("München Hauptbahnhof");
-    expect(place.localAliases).toBeUndefined();
+    expect(place?.name).toBe("Munich Central Station");
+    expect(place?.localName).toBe("München Hauptbahnhof");
+    expect(place?.localAliases).toBeUndefined();
   });
 
   it.each([
@@ -258,8 +265,8 @@ describe("local name", () => {
   ])("lists %s", async (_what, namedetails, aliases) => {
     stubResponse([{ ...detail({ country_code: "xx" }), namedetails }]);
     const place = await lookupByOsmRef("node", "1", "osm:node/1", "en");
-    expect(place.localName).toBe(namedetails.name);
-    expect(place.localAliases).toEqual(aliases);
+    expect(place?.localName).toBe(namedetails.name);
+    expect(place?.localAliases).toEqual(aliases);
   });
 });
 

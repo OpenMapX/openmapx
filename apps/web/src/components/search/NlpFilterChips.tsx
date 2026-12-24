@@ -4,6 +4,7 @@ import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import { useTranslations } from "next-intl";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 /**
  * Subtle notice listing the attributes from an NLP query that could not be
@@ -27,12 +28,12 @@ export function NlpUnmappedNotice({ attributes }: { attributes: string[] }) {
         bgcolor: "background.paper",
         px: 1.25,
         py: 0.5,
-        borderRadius: 2,
+        borderRadius: RADIUS.card,
         boxShadow: 2,
         maxWidth: "100%",
       }}
     >
-      <InfoOutlinedIcon sx={{ fontSize: 16, flexShrink: 0 }} />
+      <InfoOutlinedIcon fontSize="inline" sx={{ flexShrink: 0 }} />
       <Typography variant="caption" sx={{ lineHeight: 1.3 }}>
         {t("couldNotFilterBy")} {attributes.join(", ")}
       </Typography>

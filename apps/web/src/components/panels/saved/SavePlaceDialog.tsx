@@ -5,9 +5,7 @@ import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
-import CircularProgress from "@mui/material/CircularProgress";
 import DialogContent from "@mui/material/DialogContent";
-import DialogTitle from "@mui/material/DialogTitle";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import type { Place } from "@openmapx/core";
@@ -20,8 +18,11 @@ import {
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { DialogHeader } from "@/components/ui/DialogHeader";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { QueryState } from "@/components/ui/QueryState";
 import { useManagedTimeout } from "@/hooks/useTimers";
-import { BRAND, BRAND_LIGHT } from "@/integration-api/runtime/theme";
+import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { resolveListIcon } from "@/lib/listIcon";
 import { type SavedWriteError, savedWriteError } from "@/lib/savedWriteError";
 import { usePlaceListMembership } from "./usePlaceListMembership";
@@ -37,7 +38,7 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
   const t = useTranslations("saved");
   const resolveListName = useSavedListName();
 
-  const { data: lists, isLoading: listsLoading } = useSavedLists();
+  const listsQuery = useSavedLists();
   const createListMutation = useCreateList(CALLER_SHOWS_ERRORS);
 
   const [creating, setCreating] = useState(false);
@@ -90,97 +91,81 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
   };
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      maxWidth="xs"
-      fullWidth
-      slotProps={{
-        paper: { sx: { borderRadius: "12px" } },
-      }}
-    >
-      <DialogTitle sx={{ fontWeight: 600, pb: 1 }}>{t("saveTo")}</DialogTitle>
-      <DialogContent sx={{ px: 3, pb: 3 }}>
-        {listsLoading ? (
-          <Box sx={{ display: "flex", justifyContent: "center", py: 3 }}>
-            <CircularProgress size={28} sx={{ color: BRAND }} />
-          </Box>
-        ) : (
-          <>
-            {lists?.map((list) => (
-              <Box
-                key={list.id}
-                component="label"
-                sx={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 1,
-                  py: 0.75,
-                  cursor: "pointer",
-                  borderRadius: 1,
-                  "&:hover": { bgcolor: "action.hover" },
-                }}
-              >
-                <Checkbox
-                  checked={checkedLists.has(list.id)}
-                  onChange={() => handleToggle(list.id)}
+    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogHeader title={t("saveTo")} onClose={onClose} />
+      <DialogContent>
+        <QueryState query={listsQuery}>
+          {(lists) => (
+            <>
+              {!lists.length && <EmptyState title={t("emptyLists")} />}
+              {lists.map((list) => (
+                <Box
+                  key={list.id}
+                  component="label"
                   sx={{
-                    color: "text.secondary",
-                    "&.Mui-checked": { color: BRAND },
-                  }}
-                  size="small"
-                />
-                {resolveListIcon(list.icon, 20)}
-                <Typography
-                  variant="body2"
-                  sx={{
-                    fontWeight: 500,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 1,
+                    py: 0.75,
+                    cursor: "pointer",
+                    borderRadius: RADIUS.field,
+                    "&:hover": { bgcolor: "action.hover" },
                   }}
                 >
-                  {resolveListName(list.name)}
-                </Typography>
-              </Box>
-            ))}
+                  <Checkbox
+                    checked={checkedLists.has(list.id)}
+                    onChange={() => handleToggle(list.id)}
+                    sx={{
+                      color: "text.secondary",
+                      "&.Mui-checked": { color: BRAND },
+                    }}
+                    size="small"
+                  />
+                  {resolveListIcon(list.icon, 20)}
+                  <Typography
+                    variant="body2"
+                    sx={{
+                      fontWeight: 500,
+                    }}
+                  >
+                    {resolveListName(list.name)}
+                  </Typography>
+                </Box>
+              ))}
 
-            {creating ? (
-              <TextField
-                inputRef={createInputRef}
-                fullWidth
-                size="small"
-                placeholder={t("enterListName")}
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                onBlur={handleCreateSubmit}
-                onKeyDown={handleCreateKeyDown}
-                slotProps={{ htmlInput: { maxLength: MAX_SAVED_NAME_LENGTH } }}
-                sx={{ mt: 1.5 }}
-              />
-            ) : (
-              <Button
-                ref={createButtonRef}
-                fullWidth
-                startIcon={<AddIcon />}
-                onClick={handleCreateStart}
-                sx={{
-                  mt: 1.5,
-                  borderRadius: 24,
-                  bgcolor: BRAND_LIGHT,
-                  color: BRAND,
-                  textTransform: "none",
-                  fontWeight: 500,
-                  "&:hover": { bgcolor: BRAND_LIGHT, filter: "brightness(0.95)" },
-                }}
-              >
-                {t("createNewList")}
-              </Button>
-            )}
-            {writeError && (
-              <Alert severity="error" sx={{ mt: 1.5 }} onClose={() => setWriteError(null)}>
-                {t(writeError.key, writeError.values)}
-              </Alert>
-            )}
-          </>
-        )}
+              {creating ? (
+                <TextField
+                  inputRef={createInputRef}
+                  fullWidth
+                  size="small"
+                  placeholder={t("enterListName")}
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  onBlur={handleCreateSubmit}
+                  onKeyDown={handleCreateKeyDown}
+                  slotProps={{ htmlInput: { maxLength: MAX_SAVED_NAME_LENGTH } }}
+                  sx={{ mt: 1.5 }}
+                />
+              ) : (
+                <Button
+                  ref={createButtonRef}
+                  fullWidth
+                  startIcon={<AddIcon />}
+                  onClick={handleCreateStart}
+                  variant="tonal"
+                  sx={{ mt: 1.5 }}
+                >
+                  {t("createNewList")}
+                </Button>
+              )}
+              {writeError && (
+                <Alert severity="error" sx={{ mt: 1.5 }} onClose={() => setWriteError(null)}>
+                  {t(writeError.key, writeError.values)}
+                </Alert>
+              )}
+            </>
+          )}
+        </QueryState>
       </DialogContent>
     </Dialog>
   );

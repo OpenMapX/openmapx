@@ -2,6 +2,7 @@
 
 import Box from "@mui/material/Box";
 import type { ReactNode } from "react";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 /**
  * Shared turn-by-turn banner shell: a rounded, primary-colored card with a
@@ -32,7 +33,7 @@ export function NavBannerShell({
       sx={{
         bgcolor: "primary.main",
         color: "primary.contrastText",
-        borderRadius: 3,
+        borderRadius: RADIUS.surface,
         overflow: "hidden",
       }}
     >
@@ -49,7 +50,7 @@ export function NavBannerShell({
             gap: 1,
             px: 2,
             py: 1,
-            bgcolor: "rgba(0, 0, 0, 0.18)",
+            bgcolor: "color-mix(in srgb, currentColor 12%, transparent)",
           }}
         >
           {secondary}

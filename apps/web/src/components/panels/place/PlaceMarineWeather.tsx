@@ -11,6 +11,7 @@ import {
 import { contributorsForRecordFields } from "@openmapx/mobility-core/contributors";
 import { useTranslations } from "next-intl";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
+import { RADIUS } from "@/integration-api/runtime/theme";
 
 /**
  * Sea-conditions widget for coastal place panels. Mounted by
@@ -95,8 +96,9 @@ function ConditionBlock({
   return (
     <Box sx={{ minWidth: 0 }}>
       <Typography
+        component="p"
+        variant="caption"
         sx={{
-          fontSize: 10.5,
           color: "text.secondary",
           letterSpacing: 0.4,
           textTransform: "uppercase",
@@ -113,12 +115,12 @@ function ConditionBlock({
             flip
           />
         )}
-        <Typography sx={{ fontWeight: 600, fontSize: 16, lineHeight: 1 }}>
+        <Typography component="p" variant="subtitle1" sx={{ lineHeight: 1 }}>
           {t("heightM", { m: heightM })}
         </Typography>
       </Box>
       {periodS !== undefined && (
-        <Typography sx={{ fontSize: 11, color: "text.secondary", mt: 0.2 }}>
+        <Typography component="p" variant="caption" sx={{ color: "text.secondary", mt: 0.2 }}>
           {t("period", { seconds: Math.round(periodS) })}
         </Typography>
       )}
@@ -138,8 +140,9 @@ function CurrentBlock({
   return (
     <Box sx={{ minWidth: 0 }}>
       <Typography
+        component="p"
+        variant="caption"
         sx={{
-          fontSize: 10.5,
           color: "text.secondary",
           letterSpacing: 0.4,
           textTransform: "uppercase",
@@ -149,7 +152,7 @@ function CurrentBlock({
       </Typography>
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mt: 0.2 }}>
         {directionDeg !== undefined && <Arrow direction={directionDeg} />}
-        <Typography sx={{ fontWeight: 600, fontSize: 16, lineHeight: 1 }}>
+        <Typography component="p" variant="subtitle1" sx={{ lineHeight: 1 }}>
           {t("velocityMs", { ms: velocityMs })}
         </Typography>
       </Box>
@@ -185,14 +188,16 @@ function SeaStateBadge({
         gap: 0.6,
         py: 0.3,
         px: 0.9,
-        borderRadius: 1,
+        borderRadius: RADIUS.field,
         bgcolor: `${SEA_STATE_COLOR[state]}22`,
         border: 1,
         borderColor: `${SEA_STATE_COLOR[state]}66`,
       }}
     >
-      <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: SEA_STATE_COLOR[state] }} />
-      <Typography sx={{ fontSize: 11, fontWeight: 600, color: "text.primary" }}>
+      <Box
+        sx={{ width: 8, height: 8, borderRadius: RADIUS.full, bgcolor: SEA_STATE_COLOR[state] }}
+      />
+      <Typography component="p" variant="caption" sx={{ fontWeight: 600, color: "text.primary" }}>
         {t("derivedSeaState", { state: t(`seaState-${state}`) })}
       </Typography>
     </Box>

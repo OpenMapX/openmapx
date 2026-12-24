@@ -1,15 +1,15 @@
 "use client";
 
-import CheckBoxIcon from "@mui/icons-material/CheckBox";
-import CheckBoxOutlineBlankIcon from "@mui/icons-material/CheckBoxOutlineBlank";
-import RadioButtonCheckedIcon from "@mui/icons-material/RadioButtonChecked";
-import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
 import Box from "@mui/material/Box";
+import Checkbox from "@mui/material/Checkbox";
 import Divider from "@mui/material/Divider";
 import FormControl from "@mui/material/FormControl";
+import FormControlLabel from "@mui/material/FormControlLabel";
 import FormHelperText from "@mui/material/FormHelperText";
 import InputLabel from "@mui/material/InputLabel";
 import MenuItem from "@mui/material/MenuItem";
+import Radio from "@mui/material/Radio";
+import RadioGroup from "@mui/material/RadioGroup";
 import Select from "@mui/material/Select";
 import Typography from "@mui/material/Typography";
 import {
@@ -28,23 +28,7 @@ import {
   useTransitPlanningCapabilities,
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { BRAND } from "@/integration-api/runtime/theme";
-
-function ColumnHeading({ label }: { label: string }) {
-  return (
-    <Typography
-      variant="caption"
-      sx={{
-        fontWeight: 600,
-        color: "text.secondary",
-        textTransform: "uppercase",
-        letterSpacing: 0.5,
-      }}
-    >
-      {label}
-    </Typography>
-  );
-}
+import { SectionLabel } from "../shared/SectionLabel";
 
 function CheckRow({
   label,
@@ -56,33 +40,11 @@ function CheckRow({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <Box
-      onClick={() => onChange(!checked)}
-      role="checkbox"
-      aria-checked={checked}
-      tabIndex={0}
-      onKeyDown={(event) => {
-        if (event.key === " " || event.key === "Enter") {
-          event.preventDefault();
-          onChange(!checked);
-        }
-      }}
-      sx={{
-        display: "flex",
-        alignItems: "center",
-        gap: 1,
-        py: 0.5,
-        cursor: "pointer",
-        "&:hover": { color: BRAND },
-      }}
-    >
-      {checked ? (
-        <CheckBoxIcon sx={{ fontSize: 20, color: BRAND }} />
-      ) : (
-        <CheckBoxOutlineBlankIcon sx={{ fontSize: 20, color: "text.secondary" }} />
-      )}
-      <Typography variant="body2">{label}</Typography>
-    </Box>
+    <FormControlLabel
+      sx={{ display: "flex", mr: 0 }}
+      label={<Typography variant="body2">{label}</Typography>}
+      control={<Checkbox size="small" checked={checked} onChange={(_, value) => onChange(value)} />}
+    />
   );
 }
 
@@ -98,35 +60,12 @@ function RadioRow({
   disabled?: boolean;
 }) {
   return (
-    <Box
-      onClick={disabled ? undefined : onSelect}
-      role="radio"
-      aria-checked={selected}
-      tabIndex={disabled ? -1 : 0}
-      aria-disabled={disabled}
-      onKeyDown={(event) => {
-        if (!disabled && (event.key === " " || event.key === "Enter")) {
-          event.preventDefault();
-          onSelect();
-        }
-      }}
-      sx={{
-        display: "flex",
-        alignItems: "center",
-        gap: 1,
-        py: 0.5,
-        cursor: disabled ? "not-allowed" : "pointer",
-        opacity: disabled ? 0.45 : 1,
-        "&:hover": { color: BRAND },
-      }}
-    >
-      {selected ? (
-        <RadioButtonCheckedIcon sx={{ fontSize: 20, color: BRAND }} />
-      ) : (
-        <RadioButtonUncheckedIcon sx={{ fontSize: 20, color: "text.secondary" }} />
-      )}
-      <Typography variant="body2">{label}</Typography>
-    </Box>
+    <FormControlLabel
+      sx={{ mr: 0 }}
+      label={<Typography variant="body2">{label}</Typography>}
+      disabled={disabled}
+      control={<Radio size="small" value={label} checked={selected} onChange={onSelect} />}
+    />
   );
 }
 
@@ -189,7 +128,7 @@ function TransitRouteOptions() {
     <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
       <Box sx={{ display: "flex", gap: 4 }}>
         <Box sx={{ flex: 1 }}>
-          <ColumnHeading label={t("prefer")} />
+          <SectionLabel>{t("prefer")}</SectionLabel>
           {TRANSIT_PREFER_OPTIONS.map((key) => (
             <CheckRow
               key={key}
@@ -200,15 +139,17 @@ function TransitRouteOptions() {
           ))}
         </Box>
         <Box sx={{ flex: 1 }}>
-          <ColumnHeading label={t("routes")} />
-          {ROUTE_PREFERENCE_KEYS.map(({ value, labelKey }) => (
-            <RadioRow
-              key={value}
-              label={t(labelKey)}
-              selected={transitRoutePreference === value}
-              onSelect={() => setTransitRoutePreference(value)}
-            />
-          ))}
+          <SectionLabel>{t("routes")}</SectionLabel>
+          <RadioGroup aria-label={t("routes")}>
+            {ROUTE_PREFERENCE_KEYS.map(({ value, labelKey }) => (
+              <RadioRow
+                key={value}
+                label={t(labelKey)}
+                selected={transitRoutePreference === value}
+                onSelect={() => setTransitRoutePreference(value)}
+              />
+            ))}
+          </RadioGroup>
         </Box>
       </Box>
       <Box>
@@ -256,8 +197,8 @@ function TransitRouteOptions() {
       </Box>
       <Box>
         <Divider sx={{ mb: 1, mx: -2 }} />
-        <ColumnHeading label={t("gettingThere")} />
-        <Box sx={{ display: "flex", gap: 3, flexWrap: "wrap" }}>
+        <SectionLabel>{t("gettingThere")}</SectionLabel>
+        <RadioGroup aria-label={t("gettingThere")} row sx={{ columnGap: 3 }}>
           {TRANSIT_ACCESS_OPTIONS.map((m) => (
             <RadioRow
               key={m}
@@ -279,7 +220,7 @@ function TransitRouteOptions() {
               }
             />
           ))}
-        </Box>
+        </RadioGroup>
       </Box>
       {transitAccessMode === "bike" && (
         <Box>
@@ -463,7 +404,7 @@ export function RouteOptions() {
       ) : (
         <Box sx={{ display: "flex", gap: 4 }}>
           <Box sx={{ flex: 1 }}>
-            <ColumnHeading label={t("avoid")} />
+            <SectionLabel>{t("avoid")}</SectionLabel>
             {motorised && (
               <>
                 <CheckRow
@@ -478,17 +419,19 @@ export function RouteOptions() {
             <CheckRow label={t("closures")} checked={avoidIncidents} onChange={setAvoidIncidents} />
           </Box>
           <Box sx={{ flex: 1 }}>
-            <ColumnHeading label={t("distance")} />
-            <RadioRow
-              label={t("kilometres")}
-              selected={units === "metric"}
-              onSelect={() => setUnits("metric")}
-            />
-            <RadioRow
-              label={t("miles")}
-              selected={units === "imperial"}
-              onSelect={() => setUnits("imperial")}
-            />
+            <SectionLabel>{t("distance")}</SectionLabel>
+            <RadioGroup aria-label={t("distance")}>
+              <RadioRow
+                label={t("kilometres")}
+                selected={units === "metric"}
+                onSelect={() => setUnits("metric")}
+              />
+              <RadioRow
+                label={t("miles")}
+                selected={units === "imperial"}
+                onSelect={() => setUnits("imperial")}
+              />
+            </RadioGroup>
           </Box>
         </Box>
       )}

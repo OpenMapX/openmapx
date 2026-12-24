@@ -37,7 +37,6 @@ export function ServiceStatusChip({ status }: { status: AdminServiceStatus }) {
       size="small"
       color={statusColor(status)}
       variant={status === "running" ? "filled" : "outlined"}
-      sx={{ fontSize: "0.7rem" }}
     />
   );
 }
