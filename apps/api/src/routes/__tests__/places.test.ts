@@ -1441,7 +1441,7 @@ describe("GET /places/:id", () => {
     expect(res.statusCode).toBe(400);
     const body = res.json();
     expect(body.error).toBe("Non-resolvable place ID requires lat and lng query parameters");
-    expect(res.headers["cache-control"]).toBeUndefined();
+    expect(res.headers["cache-control"]).toBe("no-store");
   });
 
   it("returns 400 when name is missing for opaque ID", async () => {
@@ -1716,7 +1716,7 @@ describe("GET /places/:id", () => {
     expect(res.statusCode).toBe(404);
     const body = res.json();
     expect(body.error).toContain("No OSM match found");
-    expect(res.headers["cache-control"]).toBeUndefined();
+    expect(res.headers["cache-control"]).toBe("no-store");
   });
 
   it("does not collide when a colon-bearing lang shifts the cache-key separator", async () => {
@@ -1802,8 +1802,37 @@ describe("GET /places/:id", () => {
     },
   );
 
+  it("answers 404 for an OSM object the place service does not have", async () => {
+    mockLookupByOsmRef.mockResolvedValue(null);
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/places/${encodeURIComponent("osm:node/12345")}`,
+    });
+
+    expect(res.statusCode).toBe(404);
+    expect(res.headers["cache-control"]).toBe("no-store");
+  });
+
+  it("answers 503 without reporting a fault when the server has no lookup service", async () => {
+    mockLookupByOsmRef.mockRejectedValue(
+      Object.assign(new Error("Place lookup service unavailable"), { statusCode: 503 }),
+    );
+    const logged = vi.spyOn(app.log, "error");
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/places/${encodeURIComponent("osm:node/12345")}`,
+    });
+
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: "Place details are unavailable" });
+    expect(logged).not.toHaveBeenCalled();
+  });
+
   it("returns 500 with generic message on unexpected error", async () => {
     mockLookupByOsmRef.mockRejectedValue(new Error("Unexpected failure"));
+    const logged = vi.spyOn(app.log, "error");
 
     const res = await app.inject({
       method: "GET",
@@ -1813,6 +1842,10 @@ describe("GET /places/:id", () => {
     expect(res.statusCode).toBe(500);
     const body = res.json();
     expect(body.error).toBe("Internal server error");
+    expect(logged).toHaveBeenCalledWith(
+      { err: expect.objectContaining({ message: "Unexpected failure" }) },
+      expect.any(String),
+    );
   });
 
   it("retains independently acquired boundary receipts in the public place response", async () => {
