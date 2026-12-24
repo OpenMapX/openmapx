@@ -859,6 +859,7 @@ function DownloadAreaDialog({
                   if (from !== undefined && to !== undefined) setZoomRange([from, to]);
                 }}
                 valueLabelDisplay="auto"
+                getAriaLabel={(index) => t(index === 0 ? "minZoom" : "maxZoom")}
                 disableSwap
               />
               {!network.online ? (

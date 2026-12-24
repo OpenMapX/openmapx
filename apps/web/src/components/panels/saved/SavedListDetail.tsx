@@ -256,7 +256,10 @@ export function SavedListDetail() {
                   onBlur={handleNameBlur}
                   onKeyDown={handleNameKeyDown}
                   slotProps={{
-                    htmlInput: { maxLength: MAX_SAVED_NAME_LENGTH },
+                    htmlInput: {
+                      maxLength: MAX_SAVED_NAME_LENGTH,
+                      "aria-label": t("importListName"),
+                    },
                     input: {
                       disableUnderline: true,
                       sx: {

@@ -387,6 +387,7 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
           <LinearProgress
             variant={progress.value === null ? "indeterminate" : "determinate"}
             value={progress.value ?? undefined}
+            aria-label={progress.label}
           />
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
             {progress.label}

@@ -374,7 +374,7 @@ export function RouteSearchControl() {
                   brand={b}
                   size={20}
                   render={({ mark, credits }) => (
-                    <>
+                    <li>
                       <ListItemButton
                         onClick={() => handleSelectBrand(b)}
                         sx={{ borderRadius: RADIUS.field }}
@@ -387,7 +387,7 @@ export function RouteSearchControl() {
                           {credits}
                         </Box>
                       )}
-                    </>
+                    </li>
                   )}
                 />
               ))}

@@ -112,7 +112,7 @@ function SuggestionList({
           during the (slow) inference instead of a frozen-looking bar. */}
       {nlpParsing && (
         <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, px: 2, py: 1.5 }}>
-          <CircularProgress size={18} />
+          <CircularProgress size={18} aria-hidden />
           <Typography variant="body2" sx={{ color: "text.secondary" }}>
             {t("aiUnderstanding")}
           </Typography>

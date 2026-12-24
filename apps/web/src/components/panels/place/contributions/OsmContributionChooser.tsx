@@ -7,6 +7,7 @@ import ReportOutlinedIcon from "@mui/icons-material/ReportOutlined";
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
 import List from "@mui/material/List";
+import ListItem from "@mui/material/ListItem";
 import ListItemButton from "@mui/material/ListItemButton";
 import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
@@ -78,25 +79,26 @@ export function OsmContributionChooser({ context, selected, onToggleField, onOpe
           const value = currentValueOf(field);
           const reason = field.disabledReason;
           return (
-            <ListItemButton
-              key={field.field}
-              disabled={!field.enabled}
-              selected={selected.includes(field.field)}
-              onClick={() => onToggleField(field.field)}
-              sx={{ minHeight: 44, borderRadius: RADIUS.field }}
-            >
-              <ListItemIcon sx={{ minWidth: 40 }}>
-                <EditOutlinedIcon fontSize="small" />
-              </ListItemIcon>
-              <ListItemText
-                primary={field.label}
-                secondary={
-                  reason
-                    ? t(DISABLED_REASON_KEY[reason])
-                    : t("chooserCurrent", { value: value ?? t("chooserEmptyValue") })
-                }
-              />
-            </ListItemButton>
+            <ListItem key={field.field} disablePadding>
+              <ListItemButton
+                disabled={!field.enabled}
+                selected={selected.includes(field.field)}
+                onClick={() => onToggleField(field.field)}
+                sx={{ minHeight: 44, borderRadius: RADIUS.field }}
+              >
+                <ListItemIcon sx={{ minWidth: 40 }}>
+                  <EditOutlinedIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText
+                  primary={field.label}
+                  secondary={
+                    reason
+                      ? t(DISABLED_REASON_KEY[reason])
+                      : t("chooserCurrent", { value: value ?? t("chooserEmptyValue") })
+                  }
+                />
+              </ListItemButton>
+            </ListItem>
           );
         })}
       </List>
@@ -115,27 +117,27 @@ export function OsmContributionChooser({ context, selected, onToggleField, onOpe
           { key: "actionMissingCategory", icon: <ReportOutlinedIcon fontSize="small" /> },
           { key: "actionSomethingElse", icon: <ReportOutlinedIcon fontSize="small" /> },
         ].map((action) => (
+          <ListItem key={action.key} disablePadding>
+            <ListItemButton onClick={onOpenNote} sx={{ minHeight: 44, borderRadius: RADIUS.field }}>
+              <ListItemIcon sx={{ minWidth: 40 }}>{action.icon}</ListItemIcon>
+              <ListItemText primary={t(action.key)} secondary={t("actionNote")} />
+            </ListItemButton>
+          </ListItem>
+        ))}
+        <ListItem disablePadding>
           <ListItemButton
-            key={action.key}
-            onClick={onOpenNote}
+            component="a"
+            href={safeHref(context.advancedEditorUrl)}
+            target="_blank"
+            rel="noopener noreferrer"
             sx={{ minHeight: 44, borderRadius: RADIUS.field }}
           >
-            <ListItemIcon sx={{ minWidth: 40 }}>{action.icon}</ListItemIcon>
-            <ListItemText primary={t(action.key)} secondary={t("actionNote")} />
+            <ListItemIcon sx={{ minWidth: 40 }}>
+              <OpenInNewIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText primary={t("actionAdvanced")} />
           </ListItemButton>
-        ))}
-        <ListItemButton
-          component="a"
-          href={safeHref(context.advancedEditorUrl)}
-          target="_blank"
-          rel="noopener noreferrer"
-          sx={{ minHeight: 44, borderRadius: RADIUS.field }}
-        >
-          <ListItemIcon sx={{ minWidth: 40 }}>
-            <OpenInNewIcon fontSize="small" />
-          </ListItemIcon>
-          <ListItemText primary={t("actionAdvanced")} />
-        </ListItemButton>
+        </ListItem>
       </List>
     </Box>
   );

@@ -1,10 +1,8 @@
 "use client";
 
-import FormControl from "@mui/material/FormControl";
-import InputLabel from "@mui/material/InputLabel";
 import MenuItem from "@mui/material/MenuItem";
-import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
+import TextField from "@mui/material/TextField";
 import {
   OSM_MONTHS,
   OSM_WEEKDAYS,
@@ -35,28 +33,28 @@ export function DateEndpointEditor({
 
   return (
     <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
-      <FormControl size="small" sx={{ minWidth: 145 }}>
-        <InputLabel>{t("ohDateEndpointKind")}</InputLabel>
-        <Select
-          label={t("ohDateEndpointKind")}
-          value={endpoint.kind}
-          disabled={disabled}
-          onChange={(e) => {
-            const nextKind = e.target.value as OsmDateEndpoint["kind"];
-            if (nextKind === "calendar") {
-              onChange({ kind: "calendar", month: "Jan", day: 1 }, offset);
-            } else if (nextKind === "nthWeekday") {
-              onChange({ kind: "nthWeekday", month: "May", weekday: "Su", nth: 1 }, offset);
-            } else {
-              onChange({ kind: "easter" }, offset);
-            }
-          }}
-        >
-          <MenuItem value="calendar">{t("ohDateKindCalendar")}</MenuItem>
-          <MenuItem value="nthWeekday">{t("ohDateKindNthWeekday")}</MenuItem>
-          <MenuItem value="easter">{t("ohDateKindEaster")}</MenuItem>
-        </Select>
-      </FormControl>
+      <TextField
+        select
+        size="small"
+        sx={{ minWidth: 145 }}
+        label={t("ohDateEndpointKind")}
+        value={endpoint.kind}
+        disabled={disabled}
+        onChange={(e) => {
+          const nextKind = e.target.value as OsmDateEndpoint["kind"];
+          if (nextKind === "calendar") {
+            onChange({ kind: "calendar", month: "Jan", day: 1 }, offset);
+          } else if (nextKind === "nthWeekday") {
+            onChange({ kind: "nthWeekday", month: "May", weekday: "Su", nth: 1 }, offset);
+          } else {
+            onChange({ kind: "easter" }, offset);
+          }
+        }}
+      >
+        <MenuItem value="calendar">{t("ohDateKindCalendar")}</MenuItem>
+        <MenuItem value="nthWeekday">{t("ohDateKindNthWeekday")}</MenuItem>
+        <MenuItem value="easter">{t("ohDateKindEaster")}</MenuItem>
+      </TextField>
 
       <NumberField
         label={t("ohDateYearOptional")}
@@ -71,21 +69,21 @@ export function DateEndpointEditor({
       />
 
       {endpoint.kind !== "easter" && (
-        <FormControl size="small" sx={{ minWidth: 95 }}>
-          <InputLabel>{t("ohDateMonth")}</InputLabel>
-          <Select
-            label={t("ohDateMonth")}
-            value={endpoint.month}
-            disabled={disabled}
-            onChange={(e) => onChange({ ...endpoint, month: e.target.value as OsmMonth }, offset)}
-          >
-            {OSM_MONTHS.map((m) => (
-              <MenuItem key={m} value={m}>
-                {m}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
+        <TextField
+          select
+          size="small"
+          sx={{ minWidth: 95 }}
+          label={t("ohDateMonth")}
+          value={endpoint.month}
+          disabled={disabled}
+          onChange={(e) => onChange({ ...endpoint, month: e.target.value as OsmMonth }, offset)}
+        >
+          {OSM_MONTHS.map((m) => (
+            <MenuItem key={m} value={m}>
+              {m}
+            </MenuItem>
+          ))}
+        </TextField>
       )}
 
       {endpoint.kind === "calendar" && (
@@ -103,40 +101,40 @@ export function DateEndpointEditor({
 
       {endpoint.kind === "nthWeekday" && (
         <>
-          <FormControl size="small" sx={{ minWidth: 90 }}>
-            <InputLabel>{t("ohWeekdayFrom")}</InputLabel>
-            <Select
-              label={t("ohWeekdayFrom")}
-              value={endpoint.weekday}
-              disabled={disabled}
-              onChange={(e) =>
-                onChange({ ...endpoint, weekday: e.target.value as OsmWeekday }, offset)
-              }
-            >
-              {OSM_WEEKDAYS.map((w) => (
-                <MenuItem key={w} value={w}>
-                  {t(WEEKDAY_LABEL_KEY[w])}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-          <FormControl size="small" sx={{ minWidth: 85 }}>
-            <InputLabel>{t("ohWeekdayNth")}</InputLabel>
-            <Select
-              label={t("ohWeekdayNth")}
-              value={endpoint.nth}
-              disabled={disabled}
-              onChange={(e) =>
-                onChange({ ...endpoint, nth: Number(e.target.value) as OsmNthValue }, offset)
-              }
-            >
-              {VALID_NTH_VALUES.map((n) => (
-                <MenuItem key={n} value={n}>
-                  {n}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
+          <TextField
+            select
+            size="small"
+            sx={{ minWidth: 90 }}
+            label={t("ohWeekdayFrom")}
+            value={endpoint.weekday}
+            disabled={disabled}
+            onChange={(e) =>
+              onChange({ ...endpoint, weekday: e.target.value as OsmWeekday }, offset)
+            }
+          >
+            {OSM_WEEKDAYS.map((w) => (
+              <MenuItem key={w} value={w}>
+                {t(WEEKDAY_LABEL_KEY[w])}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            select
+            size="small"
+            sx={{ minWidth: 85 }}
+            label={t("ohWeekdayNth")}
+            value={endpoint.nth}
+            disabled={disabled}
+            onChange={(e) =>
+              onChange({ ...endpoint, nth: Number(e.target.value) as OsmNthValue }, offset)
+            }
+          >
+            {VALID_NTH_VALUES.map((n) => (
+              <MenuItem key={n} value={n}>
+                {n}
+              </MenuItem>
+            ))}
+          </TextField>
         </>
       )}
 

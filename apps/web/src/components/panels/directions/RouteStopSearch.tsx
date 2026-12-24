@@ -405,7 +405,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
                   brand={b}
                   size={20}
                   render={({ mark, credits }) => (
-                    <>
+                    <li>
                       <ListItemButton
                         onClick={() => chooseBrand(b)}
                         sx={{ borderRadius: RADIUS.field }}
@@ -418,7 +418,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
                           {credits}
                         </Box>
                       )}
-                    </>
+                    </li>
                   )}
                 />
               ))}
@@ -492,7 +492,11 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
                 t("rsFuelPriceUnknown"),
               );
               return (
-                <Box key={poi.place.id} ref={isSelected ? selectedRowRef : undefined}>
+                <Box
+                  component="li"
+                  key={poi.place.id}
+                  ref={isSelected ? selectedRowRef : undefined}
+                >
                   <ListItemButton
                     selected={isSelected}
                     aria-expanded={isSelected}

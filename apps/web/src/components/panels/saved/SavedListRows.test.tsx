@@ -206,6 +206,8 @@ describe("saved result rows", () => {
     expect(apiClient.get).not.toHaveBeenCalled();
     show(["0", "1", "2", "3"]);
     await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(3));
+    // A row still loading its details already says which place it is.
+    expect(screen.getByRole("button", { name: "Landmark 0" })).toBeInTheDocument();
     const signals = getMock.mock.calls.map(
       (call) => (call[2] as { signal?: AbortSignal } | undefined)?.signal,
     );
