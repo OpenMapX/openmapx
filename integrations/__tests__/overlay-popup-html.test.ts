@@ -127,7 +127,7 @@ describe("integration popup HTML safety", () => {
     const relative = markupFiles.map((file) => path.relative(INTEGRATIONS_DIR, file));
     expect(relative).toContain("overlay-winter-sports/map-layer.tsx");
     expect(relative).toContain("road-conditions/popup.tsx");
-    expect(relative).toContain("overlay-wildfires/presentation.ts");
+    expect(relative).toContain("overlay-wildfires/presentation.tsx");
     expect(relative).not.toContain("overlay-nautical/map-layer.tsx");
   });
 

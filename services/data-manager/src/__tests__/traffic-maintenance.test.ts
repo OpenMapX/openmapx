@@ -111,7 +111,10 @@ it("bounds missing results and unserved successes, but waits through an admitted
   const original = JSON.parse(await readFile(request, "utf8"));
   const fence = join(graph, ".traffic-maintenance.json");
   await writeFile(fence, "{}");
-  await writeFile(request, JSON.stringify({ ...original, deadlineAt: 1 }));
+  // The pending request polls this file, so replace it whole as the service does.
+  await atomic.atomicWriteFile(request, JSON.stringify({ ...original, deadlineAt: 1 }), {
+    durability: "visibility",
+  });
   expect(await trafficRequestState(owner)).toBe("pending");
   await writeFile(join(graph, ".traffic-result.json"), "{");
   await rm(fence);
