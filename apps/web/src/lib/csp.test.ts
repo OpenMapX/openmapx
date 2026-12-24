@@ -1,3 +1,5 @@
+import { globSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildCsp, cspNonce } from "./csp";
 
@@ -75,4 +77,14 @@ describe("buildCsp in development", () => {
     expect(directive(development, "script-src")).toContain("'unsafe-eval'");
     expect(directive(buildCsp(NONCE), "script-src")).not.toContain("'unsafe-eval'");
   });
+});
+
+it("has no page that is built in advance, whose scripts would lack the nonce", () => {
+  const app = join(__dirname, "../app");
+  const pages = globSync("**/{page,layout}.tsx", { cwd: app });
+
+  expect(pages.length).toBeGreaterThan(20);
+  expect(
+    pages.filter((page) => readFileSync(join(app, page), "utf8").includes('"force-static"')),
+  ).toEqual([]);
 });

@@ -2537,7 +2537,7 @@
     "supportNavigationStops": "Guidance stops when the screen locks",
     "supportNavigationStopsBody": "The app needs background location permission to keep guiding you with the screen off. Grant \"Always\" (iOS) or \"Allow all the time\" (Android) in system settings. Without it the app still works, but guidance pauses when the screen locks.",
     "supportOfflineHeading": "The map does not load without a connection",
-    "supportOfflineBody": "The interface is served from the web, so a cold start with no connection cannot show it. A navigation session you started while online keeps running regardless, and you can still control it from the app's own screen.",
+    "supportOfflineBody": "In a browser, OpenMapX needs a connection to open. The phone app opens a built-in map with the areas you downloaded. Navigation you started while online continues on the phone, and in a browser as long as the tab stays open.",
     "supportAlertHeading": "The get-off alert did not sound",
     "supportAlertBody": "Check that notifications are allowed and that a Focus or Do Not Disturb mode is not silencing them. Some phones also restrict background apps aggressively; allowing OpenMapX to run in the background fixes it.",
     "supportLinksHeading": "Also useful",
@@ -2740,13 +2740,8 @@
     "youreOffline": "You're offline — showing cached data",
     "backOnline": "Back online",
     "pageTitle": "You're offline",
-    "pageDescription": "OpenMapX couldn't reach the network. Cached map tiles, places, and routes from earlier in your session are still available.",
-    "retry": "Try again",
-    "openMap": "Open the map",
-    "stillWorks": "What still works",
-    "stillWorksTiles": "Map tiles you've recently viewed",
-    "stillWorksRoutes": "Routes and places you've already opened",
-    "stillWorksDownloaded": "Areas you've downloaded for offline use"
+    "pageDescription": "OpenMapX needs a connection to open. If it is still open in another tab, your downloaded areas and the route you planned keep working there.",
+    "retry": "Try again"
   },
   "updateMaintenance": {
     "updating": "Updating to {toRelease}; back shortly.",

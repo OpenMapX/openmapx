@@ -16,8 +16,6 @@ import { LegalPageShell } from "@/components/legal/LegalPageShell";
  * than telling somebody to reinstall.
  */
 
-export const dynamic = "force-static";
-
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("legal");
   return {

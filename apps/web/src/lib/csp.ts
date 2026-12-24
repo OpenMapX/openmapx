@@ -5,7 +5,8 @@
  * that an injected `<script>`, an inline `onclick`, a `javascript:` URL, or an
  * `eval` of attacker-controlled text simply does not run. That is only
  * achievable with a per-request nonce, which is why this is built here rather
- * than written once into the static header config.
+ * than written once into the static header config. A page rendered at build time
+ * has no nonce, so none of its scripts run: every page renders per request.
  *
  * Two directives are deliberately not tightened, and both are worth naming:
  *
