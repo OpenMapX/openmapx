@@ -6,10 +6,13 @@ import {
   httpStatus,
   installHostCapabilities,
 } from "@openmapx/integration-framework/testing";
-import { afterEach, expect, it, vi } from "vitest";
+import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
+import type { VehicleFormFactor } from "@openmapx/mobility-core/shared-mobility";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBuiltInSharingRuntime } from "../shared-mobility-runtime.js";
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   setNominatimServices(null);
   vi.restoreAllMocks();
 });
@@ -144,4 +147,72 @@ it("refuses implicit reverse lookups and moves an existing GBFS client to geors"
   });
   expect(geocode).not.toHaveBeenCalled();
   runtime.dispose();
+});
+
+describe("what can supply shared vehicles", () => {
+  const BIKES = new Set<VehicleFormFactor>(["bicycle", "cargo_bicycle"]);
+  const source = (sourceId: string) => ({
+    sourceId,
+    name: sourceId,
+    url: "https://source.test",
+    providerCountry: "DE",
+    providerPrivacyUrl: "https://source.test/privacy",
+    licensing: licensingFromDeclaration("CC0-1.0", undefined, "Data", "data"),
+  });
+
+  function supply({
+    denied = [],
+    motis = true,
+    rentals,
+    planner = "transit-motis-local",
+  }: {
+    denied?: string[];
+    motis?: boolean;
+    rentals?: string[];
+    planner?: string;
+  }) {
+    vi.stubEnv("MOTIS_URL", "");
+    const ctx = createMockIntegrationContext({
+      id: "bike-sharing",
+      requiredServices: motis ? { motis: "https://motis.test" } : {},
+      manifest: {
+        id: "bike-sharing",
+        domains: ["data-source"],
+        dataSources: ["geors", "overpass", "overpass-kumi", "nextbike", "gbfs"].map(source),
+      },
+    });
+    ctx.getDisallowedSourceIds = async () => new Set(denied);
+    // The metadata is only right once it was refreshed, as in transit-motis.
+    let loaded: string[] = [];
+    const provider = {
+      id: planner,
+      refreshRentalFormFactors: async () => {
+        loaded = rentals ?? [];
+      },
+      get planningMetadata() {
+        return { rentalFormFactors: loaded };
+      },
+    };
+    ctx.getIntegrationsByDomain = (domain) =>
+      (domain === "transit" && rentals
+        ? [{ providers: new Map([["transit", [provider]]]) }]
+        : []) as ReturnType<typeof ctx.getIntegrationsByDomain>;
+    return createBuiltInSharingRuntime(ctx).canSupply(BIKES);
+  }
+
+  it.each([
+    ["a permitted source", { denied: ["gbfs"], motis: false }, true],
+    ["rentals in the local MOTIS", { denied: ["nextbike", "gbfs"], rentals: ["BICYCLE"] }, true],
+    ["a MOTIS nobody describes", { denied: ["nextbike", "gbfs"] }, true],
+    ["rentals of another kind", { denied: ["nextbike", "gbfs"], rentals: ["CAR"] }, false],
+    [
+      "only the local MOTIS",
+      { denied: ["nextbike", "gbfs"], rentals: ["CAR"], planner: "another-planner" },
+      true,
+    ],
+    // The remaining sources only say where a station stands.
+    ["nothing", { denied: ["nextbike", "gbfs"], motis: false }, false],
+  ])("counts %s", async (_what, setup, expected) => {
+    expect(await supply(setup)).toBe(expected);
+  });
 });
