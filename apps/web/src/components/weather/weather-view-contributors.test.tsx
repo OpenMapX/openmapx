@@ -93,7 +93,7 @@ it("widget tooltip shows the complete decoded notice with quoted greater-than at
   nth(response.contributors, 0).attributionText =
     '<a title="A > B" href="https://actual.test">A &amp; B &copy; data</a> (CC BY 4.0)';
   render(<WeatherWidget />);
-  expect(screen.getByLabelText("A & B © data (CC BY 4.0)")).toBeVisible();
+  expect(screen.getByTitle("A & B © data (CC BY 4.0)")).toBeVisible();
 });
 it("place weather credits captured receipts even when the live registry cannot identify the legacy source", () => {
   render(<PlaceWeather lat={51} lng={6} />);
@@ -214,6 +214,6 @@ it("uses the captured provider name when no explicit credit is supplied", () => 
     contributors: [{ sourceId: "actual", name: "Captured actual supplier" }],
   };
   render(<WeatherWidget />);
-  expect(screen.getByLabelText("Captured actual supplier")).toBeVisible();
+  expect(screen.getByTitle("Captured actual supplier")).toBeVisible();
   expect(screen.getByText("Captured actual supplier")).toBeVisible();
 });

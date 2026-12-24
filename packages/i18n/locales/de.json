@@ -3129,6 +3129,16 @@
     "feelsLike": "Gefühlt",
     "humidity": "Luftfeuchtigkeit",
     "windSpeed": "Wind",
+    "compass": {
+      "N": "N",
+      "NE": "NO",
+      "E": "O",
+      "SE": "SO",
+      "S": "S",
+      "SW": "SW",
+      "W": "W",
+      "NW": "NW"
+    },
     "cloudCover": "Bewölkung",
     "noData": "Keine Wetterdaten verfügbar",
     "radarPlay": "Animation abspielen",
