@@ -135,7 +135,7 @@ function sunPosition(
 
 /** "17:00+" and "12:00-18:00+", with a start that follows in the same list; else a quoted note. */
 const OPEN_ENDS =
-  /["“„][^"“”]*["“”]|(?<![\d:])(?<![\p{Pd}−]\s*)(?:(\d{1,2}:\d{2})\s*[\p{Pd}−]\s*)?(\d{1,2}:\d{2})\s*\+(?=(?:\s*,\s*(\d{1,2}:\d{2}))?)/gu;
+  /["“„][^"“„”]*["“”]|(?<![\d:])(?<![\p{Pd}−]\s*)(?:(\d{1,2}:\d{2})\s*[\p{Pd}−]\s*)?(\d{1,2}:\d{2})\s*\+(?=(?:\s*,\s*(\d{1,2}:\d{2}))?)/gu;
 
 const minutesOf = (time: string) => Number(time.split(":")[0]) * 60 + Number(time.split(":")[1]);
 
