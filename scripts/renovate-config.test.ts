@@ -4,21 +4,25 @@ import { describe, expect, it } from "vitest";
 
 const config = JSON.parse(readFileSync(join(import.meta.dirname, "..", "renovate.json"), "utf8"));
 
-describe("renovate.json", () => {
-  it("restricts Renovate to the 18 line of PostGIS", () => {
+describe.each([
+  ["postgis", 19],
+  ["dawarich-postgis", 18],
+])("renovate.json and %s", (serviceId, major) => {
+  const file = `services/${serviceId}/service.json`;
+
+  it(`restricts Renovate to the ${major} line of PostGIS`, () => {
     expect(config.packageRules).toContainEqual(
       expect.objectContaining({
+        matchFileNames: [file],
         matchPackageNames: ["ghcr.io/baosystems/postgis"],
-        allowedVersions: "/^18-/",
+        allowedVersions: `/^${major}-/`,
       }),
     );
   });
 
   it("keeps the PostGIS pin on that line", () => {
-    const manifest = JSON.parse(
-      readFileSync(join(import.meta.dirname, "..", "services", "postgis", "service.json"), "utf8"),
-    );
+    const manifest = JSON.parse(readFileSync(join(import.meta.dirname, "..", file), "utf8"));
     expect(manifest.container.image).toBe("ghcr.io/baosystems/postgis");
-    expect(manifest.container.tag).toMatch(/^18-/);
+    expect(manifest.container.tag.startsWith(`${major}-`)).toBe(true);
   });
 });

@@ -17,7 +17,8 @@ Provide working public HTTPS origins for OpenMapX and `timeline.<DOMAIN>`, corre
 
 The dedicated PostGIS database (PostgreSQL 18 / PostGIS 3.7) mounts its named
 volume at `/var/lib/postgresql`, which holds the image's `PGDATA`
-(`/var/lib/postgresql/18/docker`), as the platform database does. Prove restore
+(`/var/lib/postgresql/18/docker`). It stays on PostgreSQL 18, one major behind the
+platform database, until Dawarich supports PostgreSQL 19. Prove restore
 behavior on a disposable instance before relying on it for retained data.
 
 ## Configure and verify the bundle
@@ -122,7 +123,7 @@ location data for release drills.
 
 Read exact image references from the four `services/dawarich-*/service.json`
 files. The app and worker must share a reviewed digest. PostGIS provenance is recorded in
-`services/postgis/image-provenance.json`; do not treat its old inspection date as
+`services/dawarich-postgis/image-provenance.json`; do not treat its old inspection date as
 fresh runtime evidence.
 
 Before changing image pins, inspect the candidate indexes:
