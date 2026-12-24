@@ -21,9 +21,11 @@ const COMPONENT_KEYS = [
 /** Keep only known string components; POI names and hierarchy keys are not address parts. */
 export function sanitizeAddressComponents(value: unknown): PlaceAddressComponents {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const parts = value as Record<string, unknown>;
   const components: PlaceAddressComponents = {};
   for (const key of COMPONENT_KEYS) {
-    const part = (value as Record<string, unknown>)[key];
+    // Nominatim keeps the square of "Pariser Platz 1" apart from streets.
+    const part = key === "road" ? (parts.road ?? parts.square) : parts[key];
     if (typeof part === "string" && part.trim())
       components[key] = key === "country_code" ? part.trim().toLowerCase() : part.trim();
   }

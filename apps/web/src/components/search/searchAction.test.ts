@@ -224,6 +224,18 @@ describe("resolveGeocodeAction", () => {
       action.kind === "select" && action.target.kind === "place" && action.target.transitLookup,
     ).toEqual({ coordinates: HAMBURG, name: "Hamburg Hbf" });
   });
+
+  it("calls a match by its name rather than its full label", () => {
+    const labeled = {
+      ...result,
+      name: "Hamburg Hbf",
+      label: "Hamburg Hbf, 20099 Hamburg, Germany",
+    };
+    const action = resolveGeocodeAction(labeled, undefined, true);
+    if (action.kind !== "select" || action.target.kind !== "place") throw new Error("no place");
+    expect(action.target.place.name).toBe("Hamburg Hbf");
+    expect(action.target.transitLookup?.name).toBe("Hamburg Hbf");
+  });
 });
 
 describe("resolveLabeledPlaceAction", () => {

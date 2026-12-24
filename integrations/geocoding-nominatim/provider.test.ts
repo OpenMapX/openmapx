@@ -267,13 +267,19 @@ describe("Nominatim geocoding provider", () => {
           osm_id: 999,
           lat: "51.96",
           lon: "7.62",
-          display_name: "40, Kinderhauser Straße, Münster, Germany",
+          display_name:
+            "40, Kinderhauser Straße, Kreuzviertel, Münster, North Rhine-Westphalia, 48149, Germany",
           category: "place",
           type: "house",
           importance: 0.2,
           address: {
             road: "Kinderhauser Straße",
             house_number: "40",
+            suburb: "Kreuzviertel",
+            city: "Münster",
+            state: "North Rhine-Westphalia",
+            postcode: "48149",
+            country: "Germany",
             country_code: "de",
           },
         },
@@ -284,11 +290,83 @@ describe("Nominatim geocoding provider", () => {
 
     expect(result?.id).toBe("osm:way/999");
     expect(result?.type).toBe("address");
-    expect(result?.sublabel).toBe("40, Kinderhauser Straße, Münster, Germany");
+    expect(result?.sublabel).toBe("Kinderhauser Straße 40, Kreuzviertel, 48149 Münster, Germany");
     // formatStreetLine renders the DE house-number-after-street order rather
     // than the bare "40" that display_name.split(",")[0] would yield.
     expect(result?.label).toBe("Kinderhauser Straße 40");
     expect(result?.rawCategory).toBe("place/house");
+  });
+
+  it.each([
+    [
+      "a named building on a square",
+      {
+        name: "Berolinahaus",
+        display_name: "Berolinahaus, 1, Alexanderplatz, Mitte, Berlin, 10178, Germany",
+        address: {
+          building: "Berolinahaus",
+          house_number: "1",
+          square: "Alexanderplatz",
+          suburb: "Mitte",
+          city: "Berlin",
+          postcode: "10178",
+          country: "Germany",
+          country_code: "de",
+        },
+      },
+      "Berolinahaus",
+      "Berolinahaus, Alexanderplatz 1, Mitte, 10178 Berlin, Germany",
+    ],
+    [
+      "a house on a square",
+      {
+        display_name: "2, Pariser Platz, Berlin, 10117, Germany",
+        address: {
+          house_number: "2",
+          square: "Pariser Platz",
+          city: "Berlin",
+          postcode: "10117",
+          country: "Germany",
+          country_code: "de",
+        },
+      },
+      "Pariser Platz 2",
+      "Pariser Platz 2, 10117 Berlin, Germany",
+    ],
+    [
+      "a house with a name of its own",
+      {
+        display_name: "Rose Cottage, Church Lane, Old Town, York, United Kingdom",
+        address: {
+          house: "Rose Cottage",
+          road: "Church Lane",
+          neighbourhood: "Old Town",
+          city: "York",
+          country: "United Kingdom",
+          country_code: "gb",
+        },
+      },
+      "Rose Cottage",
+      "Rose Cottage, Church Lane, Old Town, York, United Kingdom",
+    ],
+  ])("titles %s and says where it is", async (_, record, label, sublabel) => {
+    mockFetch.mockResolvedValueOnce(
+      mockOk([
+        {
+          place_id: 6,
+          osm_type: "way",
+          osm_id: 6,
+          lat: "52.52",
+          lon: "13.41",
+          category: "building",
+          type: "yes",
+          importance: 0.2,
+          ...record,
+        },
+      ]),
+    );
+    const [result] = await nominatimService.autocomplete("query");
+    expect(result).toMatchObject({ label, sublabel });
   });
 
   it("prefers the POI name as the autocomplete label when present", async () => {
