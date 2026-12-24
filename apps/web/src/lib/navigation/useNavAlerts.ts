@@ -88,10 +88,12 @@ const NO_ALERTS: WindowAlerts = { alerts: [], range: { fromMeters: 0, toMeters: 
  * bucket, like `useNavIncidents`), attaches those the route arrives at along
  * their own road in a direction they apply to (`projectRoadAlertsOntoRoute`),
  * and picks the nearest in-range one each fix. Speed cameras are dropped unless
- * the user opted in AND the route origin's country permits them.
+ * the user opted in AND the route origin's country permits them. On foot only
+ * level crossings remain: the others tell people to slow down or give way.
  */
 export function useNavAlerts(incidentResource: NavIncidentResource): ActiveAlert | null {
   const route = useNavigationStore((s) => s.route);
+  const onFoot = useNavigationStore((s) => s.mode === "walking");
   const along = useNavigationStore((s) => s.progress?.alongMeters ?? 0);
   const speed = useNavigationStore((s) => s.progress?.speedMps ?? 0);
   const speedCameraAlerts = useSettingsStore((s) => s.speedCameraAlerts);
@@ -103,7 +105,7 @@ export function useNavAlerts(incidentResource: NavIncidentResource): ActiveAlert
   // Only worth asking when the answer can change the outcome: the camera
   // opt-in defaults off, so most drives would otherwise pay for a reverse
   // geocode whose result is thrown away.
-  const countryQueryEnabled = !!route && connectivity === "online" && speedCameraAlerts;
+  const countryQueryEnabled = !!route && !onFoot && connectivity === "online" && speedCameraAlerts;
   const { data: country } = useCountryFromCoordinates(origin, countryQueryEnabled);
   // `data` stays `undefined` until the query's first resolution (and forever
   // while disabled). Treating that gap as "permitted" — the old behaviour —
@@ -170,14 +172,15 @@ export function useNavAlerts(incidentResource: NavIncidentResource): ActiveAlert
     return projectRoadAlertsOntoRoute(raw.alerts, route.geometry, cum, raw.range);
   }, [raw, route, cum, connectivity]);
 
-  // Apply the speed-camera opt-in + legal region gate.
+  // Apply the travel mode, then the speed-camera opt-in + legal region gate.
   const alerts: RoadAlert[] = useMemo(() => {
+    if (onFoot) return projected.filter((a) => a.type === "railway_crossing");
     const cameraAllowed =
       speedCameraAlerts &&
       !countryUnknown &&
       !(country != null && CAMERA_RESTRICTED_COUNTRIES.has(country));
     return cameraAllowed ? projected : projected.filter((a) => a.type !== "speed_camera");
-  }, [projected, speedCameraAlerts, country, countryUnknown]);
+  }, [projected, onFoot, speedCameraAlerts, country, countryUnknown]);
 
   // Traffic incidents (from the road-conditions capability) merge into the same
   // selector as the OSM hazards; they carry priority 0, so an in-range incident
