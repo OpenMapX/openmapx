@@ -241,6 +241,18 @@ describe("mapChargingSiteToResult", () => {
     );
   });
 
+  it("writes a charging power in the reader's language", () => {
+    const site = makeSite({
+      evses: [evse({ connectors: [connector({ key: "e1/1", maxPowerKw: 3.7 })] })],
+    });
+    const power = (locale: string) =>
+      rowsOf(section(mapChargingSiteToDetail(site).sections, "Connectors"), locale)[0]?.[1];
+
+    expect(text(mapChargingSiteToResult(site).summary, "de")).toBe("1× Typ 2 · 3,7 kW");
+    expect(power("en")).toBe("3.7 kW");
+    expect(power("de")).toBe("3,7 kW");
+  });
+
   it("keeps the operator and credits while deferring an uncredited catalogue logo", () => {
     const result = mapChargingSiteToResult(
       makeSite({

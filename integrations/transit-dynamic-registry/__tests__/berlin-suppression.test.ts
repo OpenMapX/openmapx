@@ -102,6 +102,15 @@ describe("transit-dynamic-registry Berlin suppression", () => {
     expect(ids).toContain("de/bvg-hafas-mgate");
   });
 
+  it("leaves out entries whose endpoint does not serve their area", async () => {
+    const gone = { ...VBB_ENTRY, id: "de/hvv-hafas-mgate", slug: "hvv", prefix: "hvv:" };
+    fetchEntries.mockResolvedValue([gone, BVG_ENTRY]);
+
+    await registry.initialize();
+
+    expect(registry.listEntries().map((e) => e.id)).toEqual(["de/bvg-hafas-mgate"]);
+  });
+
   it("findByPrefix resolves bvg: and vbb: prefixes", async () => {
     fetchEntries.mockResolvedValue([VBB_ENTRY, BVG_ENTRY]);
 

@@ -283,15 +283,15 @@ describe("actual CLI service lifecycle preparation", () => {
       return { pulled: [] };
     });
     await expect(command("update", [], "api")).rejects.toThrow("exit:0");
-    // The migration stopped the old API: only its dependencies start before
-    // the new API replaces it, so the old one never runs on the new schema.
-    // Every image is present before the migration stops anything.
+    // The migration stops the old API, so everything that can fail before it
+    // does: the images are present and the dependencies run. Only the new API
+    // starts after it, so the old one never runs on the new schema.
     expect(order).toEqual([
       ["pull", "api"],
       ["ensure", "alpha"],
       ["ensure", "api"],
-      ["migrate"],
       ["up", "-d", "--no-recreate", "alpha"],
+      ["migrate"],
       ["up", "-d", "--force-recreate", "--no-deps", "api"],
     ]);
     expect(await retainedReceipt()).toMatchObject({ phase: "complete", followUp: "complete" });

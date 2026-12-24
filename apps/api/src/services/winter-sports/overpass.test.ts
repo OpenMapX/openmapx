@@ -167,4 +167,24 @@ describe("winter sports overpass", () => {
     expect(result.pistes[0]?.contributors).toEqual([{ sourceId: "osm-a", name: "Main archive" }]);
     expect(result.areas[0]?.contributors).toEqual([{ sourceId: "osm-b", name: "Area archive" }]);
   });
+
+  it("reports a failed area lookup instead of passing it off as no areas", async () => {
+    const onIncomplete = vi.fn();
+    query
+      .mockResolvedValueOnce({
+        elements: [{ type: "way", id: 10, geometry: line, tags: { "piste:type": "downhill" } }],
+      })
+      .mockRejectedValueOnce(new Error("timeout"));
+    const result = await fetchWinterSportsFeatures(51.16, 6.6, 51.24, 6.8, onIncomplete);
+    expect(result.pistes).toHaveLength(1);
+    expect(result.areas).toEqual([]);
+    expect(onIncomplete).toHaveBeenCalled();
+  });
+
+  it("reports nothing missing when both lookups answer", async () => {
+    const onIncomplete = vi.fn();
+    query.mockResolvedValue({ elements: [] });
+    await fetchWinterSportsFeatures(51.16, 6.6, 51.24, 6.8, onIncomplete);
+    expect(onIncomplete).not.toHaveBeenCalled();
+  });
 });

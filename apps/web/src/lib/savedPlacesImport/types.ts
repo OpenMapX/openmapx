@@ -21,11 +21,14 @@ export interface ImportList {
   source: string;
   systemList?: "$favorites" | "$wantToGo" | "$starredPlaces";
   places: ImportPlace[];
+  /** Rows of a table left out because they name no usable location. */
+  skippedRows?: number;
 }
 export type ImportErrorCode =
   | "unsupported"
   | "malformed"
   | "empty"
+  | "noCoordinates"
   | "emptyTracks"
   | "takeoutNoSaved"
   | "networkLink"

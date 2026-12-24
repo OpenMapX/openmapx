@@ -9,6 +9,7 @@ import IconButton from "@mui/material/IconButton";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { useLocale, useTranslations } from "next-intl";
+import { useDateInput } from "@/components/ui/useDateInput";
 
 interface TimelineDayHeaderProps {
   date: string;
@@ -54,6 +55,7 @@ export function TimelineDayHeader({
   }).format(new Date(`${date}T12:00:00.000Z`));
   const isAtOrAfterToday = date >= today;
   const isExactlyToday = date === today;
+  const dateInput = useDateInput({ value: date, max: today, onAccept: onDateChange });
 
   return (
     <Box component="header" sx={{ mb: 2 }}>
@@ -79,12 +81,10 @@ export function TimelineDayHeader({
           type="date"
           size="small"
           label={t("datePicker")}
-          value={date}
-          onChange={(event) => {
-            const next = event.target.value;
-            if (/^\d{4}-\d{2}-\d{2}$/.test(next) && next <= today) onDateChange(next);
-          }}
-          slotProps={{ htmlInput: { max: today } }}
+          value={dateInput.value}
+          onChange={dateInput.onChange}
+          onBlur={dateInput.onBlur}
+          slotProps={{ htmlInput: { max: dateInput.max } }}
           sx={{ flex: "1 1 150px", minWidth: 0, "& .MuiInputBase-root": { minHeight: 44 } }}
         />
         <IconButton

@@ -16,6 +16,7 @@ import { type AdminJobCancellationOutcome, cancelAdminDataChildren } from "./adm
 import { checkpointOwnedAdminJob } from "./admin-job-checkpoint";
 import { apiKeyedDigest } from "./admin-job-digest";
 import { AdminJobFailure, JobObservationPending, publicAdminJobResult } from "./admin-job-failure";
+import { holdAdminJobClaim } from "./admin-job-lease";
 import { type OpsProjection, readProjection } from "./admin-job-projection";
 import {
   type AdminJobProtocol,
@@ -33,7 +34,6 @@ import {
   noUnsettledManagedOperation,
   readAdminJobProtocol,
   readJobExecution,
-  renewAdminJobClaim,
   replaceJobCheckpoint,
   settleManagedOperationsProtocol,
   splitJobCheckpoint,
@@ -378,10 +378,7 @@ class AdminJobRunner {
         : controller.signal;
     this.active.set(job.id, controller);
     let value: T | undefined, failure: unknown;
-    const heartbeat = setInterval(() => {
-      void renewAdminJobClaim(job.id, execution).catch((error) => controller.abort(error));
-    }, 10000);
-    heartbeat.unref();
+    const release = holdAdminJobClaim(job.id, execution, (error) => controller.abort(error));
     try {
       await this.executeJob(
         job.id,
@@ -418,7 +415,7 @@ class AdminJobRunner {
       if (failure && !(value !== undefined && failure instanceof AdminJobFailure)) throw failure;
       return value ?? restore((settled.result ?? {}) as Record<string, unknown>, job.id);
     } finally {
-      clearInterval(heartbeat);
+      release();
       this.active.delete(job.id);
       this.schedulePump();
     }
@@ -902,25 +899,14 @@ class AdminJobRunner {
       : this.active;
     active.set(job.id, controller);
 
-    let closed = false;
-    let heartbeat: ReturnType<typeof setTimeout> | undefined;
-    const renew = async () => {
-      if (closed || controller.signal.aborted) return;
-      try {
-        await renewAdminJobClaim(job.id, readJobExecution(job.protocol));
-      } catch (error) {
-        controller.abort(error);
-        return;
-      }
-      if (!closed) {
-        heartbeat = setTimeout(() => void renew(), 10_000);
-        heartbeat.unref?.();
-      }
-    };
-    if (!observe || retainedConfiguration) {
-      heartbeat = setTimeout(() => void renew(), 10_000);
-      heartbeat.unref?.();
-    }
+    const release =
+      !observe || retainedConfiguration
+        ? holdAdminJobClaim(job.id, readJobExecution(job.protocol), (error) =>
+            controller.abort(error),
+          )
+        : undefined;
+    // An aborted job is left to whoever observes it once the lease has ended.
+    controller.signal.addEventListener("abort", () => release?.(), { once: true });
     const run = this.executeJob(
       job.id,
       job.type,
@@ -939,8 +925,7 @@ class AdminJobRunner {
       job.createdByUserId,
     )
       .finally(() => {
-        closed = true;
-        clearTimeout(heartbeat);
+        release?.();
         active.delete(job.id);
         this.activeRuns.delete(job.id);
         this.schedulePump();

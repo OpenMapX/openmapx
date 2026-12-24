@@ -42,6 +42,35 @@ describe("useCapabilities validated acquisition", () => {
     );
   });
 
+  it("knows which answers the server can supply now", async () => {
+    const service = { enabled: true, healthy: true, domains: [] };
+    response({
+      services: {
+        geocoder: { ...service, available: true, provides: ["geocoding"] },
+        // The search itself is there, but its only source is not.
+        search: { ...service, available: true },
+        source: { ...service, available: false, provides: ["poi-search"] },
+      },
+      features: { osmContributions: false },
+    });
+    const { result } = renderHook(() => useCapabilities(), { wrapper: createQueryWrapper() });
+    expect(result.current.offers("poi-search")).toBe(true);
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.offers("geocoding")).toBe(true);
+    expect(result.current.offers("poi-search")).toBe(false);
+    expect(result.current.offers("routing")).toBe(false);
+  });
+
+  it("concludes nothing from an older server that does not name what it supplies", async () => {
+    response({
+      services: { old: { enabled: true, healthy: true, available: true, domains: ["routing"] } },
+      features: { osmContributions: false },
+    });
+    const { result } = renderHook(() => useCapabilities(), { wrapper: createQueryWrapper() });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.offers("routing")).toBe(true);
+  });
+
   it("keeps ordinary services optimistic while loading and the feature off", () => {
     vi.stubGlobal("fetch", () => new Promise(() => {}));
     const { result } = renderHook(() => useCapabilities(), { wrapper: createQueryWrapper() });

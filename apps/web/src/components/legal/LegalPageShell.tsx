@@ -69,6 +69,7 @@ export function LegalPageShell({ sections, children }: Props) {
 
       {/* Content */}
       <Box
+        component="main"
         ref={contentRef}
         sx={{
           flex: 1,

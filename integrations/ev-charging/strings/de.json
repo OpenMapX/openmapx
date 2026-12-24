@@ -185,15 +185,15 @@
     "dateRange": "{from} – {to}",
     "dateFrom": "ab {from}",
     "dateUntil": "bis {to}",
-    "powerRange": "{min}–{max} kW",
-    "powerMin": "≥{min} kW",
-    "powerMax": "≤{max} kW",
-    "kwhRange": "{min}–{max} kWh",
-    "kwhMin": "≥{min} kWh",
-    "kwhMax": "≤{max} kWh",
-    "currentRange": "{min}–{max} A",
-    "currentMin": "≥{min} A",
-    "currentMax": "≤{max} A",
+    "powerRange": "{min, number}–{max, number} kW",
+    "powerMin": "≥{min, number} kW",
+    "powerMax": "≤{max, number} kW",
+    "kwhRange": "{min, number}–{max, number} kWh",
+    "kwhMin": "≥{min, number} kWh",
+    "kwhMax": "≤{max, number} kWh",
+    "currentRange": "{min, number}–{max, number} A",
+    "currentMin": "≥{min, number} A",
+    "currentMax": "≤{max, number} A",
     "durationRange": "{min} bis {max}",
     "durationMin": "ab {min}",
     "durationMax": "bis {max}",
@@ -220,10 +220,10 @@
   },
   "summary": {
     "connectorsTyped": "{count}× {types}",
-    "connectorsTypedPower": "{count}× {types} · {power} kW",
+    "connectorsTypedPower": "{count}× {types} · {power, number} kW",
     "connectorsCount": "{count, plural, =1 {1 Anschluss} other {# Anschlüsse}}",
-    "connectorsCountPower": "{count, plural, =1 {1 Anschluss} other {# Anschlüsse}} · {power} kW",
-    "powerKw": "{power} kW"
+    "connectorsCountPower": "{count, plural, =1 {1 Anschluss} other {# Anschlüsse}} · {power, number} kW",
+    "powerKw": "{power, number} kW"
   },
   "dataSources": {
     "overpass": {

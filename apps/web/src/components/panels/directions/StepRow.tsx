@@ -40,7 +40,7 @@ export function StepRow({
   country,
 }: StepRowProps) {
   const locale = useLocale();
-  const dist = formatMeasurementDistance(distance, units);
+  const dist = formatMeasurementDistance(distance, units, locale);
   const ManeuverIcon = maneuverIconFor(maneuver ?? { type: "continue" }).component;
 
   return (

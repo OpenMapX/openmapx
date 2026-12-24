@@ -30,6 +30,17 @@ it("retains the installed SDK chip default and forwards explicit options", () =>
   }
 });
 
+it("formats distances and areas for extensions in the language of the app", () => {
+  document.documentElement.lang = "de";
+  try {
+    expect(webSdkHost.formatMeasurementDistance(5300)).toBe("5,3 km");
+    expect(webSdkHost.formatArea(15_000, "metric")).toBe("1,50 ha");
+  } finally {
+    document.documentElement.lang = "";
+  }
+  expect(webSdkHost.formatMeasurementDistance(5300)).toBe("5.3 km");
+});
+
 const WEB_SRC = resolve(fileURLToPath(import.meta.url), "../..");
 
 function sourceFiles(directory: string): string[] {

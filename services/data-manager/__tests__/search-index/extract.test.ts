@@ -1,5 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { featureToSearchPlace } from "../../src/jobs/search-index/extract.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  extractSearchPlaces,
+  featureToSearchPlace,
+  type SearchPlaceRecord,
+} from "../../src/jobs/search-index/extract.js";
+import { stubCommands } from "../helpers/stub-commands.js";
 
 describe("featureToSearchPlace", () => {
   it("maps an eligible point and its terms", () => {
@@ -46,4 +54,44 @@ it("retains named cafes without inventing alias terms", () => {
       properties: { name: "喫茶店", amenity: "cafe" },
     }),
   ).toMatchObject({ osmId: "999", name: "喫茶店", terms: [] });
+});
+
+describe("extractSearchPlaces", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  function extract(exportScript: string, batches: SearchPlaceRecord[][]) {
+    const dataDir = mkdtempSync(join(tmpdir(), "openmapx-search-extract-"));
+    dirs.push(dataDir);
+    stubCommands(dataDir, { osmium: `[ "$1" = export ] || exit 0\n${exportScript}` });
+    return extractSearchPlaces({
+      dataDir,
+      region: "europe/monaco",
+      onBatch: async (records) => {
+        batches.push(records);
+      },
+    });
+  }
+  const city = JSON.stringify({
+    type: "Feature",
+    id: "n1",
+    geometry: { type: "Point", coordinates: [7.42, 43.73] },
+    properties: { name: "Monaco", place: "city" },
+  });
+
+  it("passes on the searchable features of an export", async () => {
+    const batches: SearchPlaceRecord[][] = [];
+    await expect(extract(`printf '%s\\n' '${city}' '{}'`, batches)).resolves.toEqual({
+      emitted: 2,
+      extracted: 1,
+    });
+    expect(batches.flat().map((record) => record.name)).toEqual(["Monaco"]);
+  });
+
+  it("fails when the export fails part way", async () => {
+    await expect(extract(`printf '%s\\n' '${city}'; exit 1`, [])).rejects.toThrow(/exit code 1/);
+  });
 });

@@ -159,7 +159,7 @@ export function RouteCard({
       .join(" ") || undefined;
   const roadConditionNotice = roadConditionRouteNotice(roadConditionImpact);
 
-  const dist = formatOverviewDistance(route.distance, units);
+  const dist = formatOverviewDistance(route.distance, units, locale);
 
   const ascentMeters = useMemo(() => {
     if (

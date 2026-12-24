@@ -36,6 +36,7 @@ import { type StartFailure, useStartNavigation } from "@/lib/mobile/useStartNavi
 import { ensureNotificationPermission } from "@/lib/navigation/navNotify";
 import { primeSpeechSynthesis } from "@/lib/navigation/useNavigationVoice";
 import {
+  otherDayText,
   stopTransitTime,
   type TransitClockLocation,
   type TransitTime,
@@ -303,12 +304,12 @@ export function TransitItineraryCard({
   // Plan-time robustness cue: a very short scheduled transfer buffer.
   const tightTransfer = itineraryTransferRisk(itinerary.legs) !== null;
   // Validate the zone before passing it to Intl.
-  const startTime = fmt.time(
-    itinerary.startTime,
+  const startClock =
     originTimeZone && tzOffsetLabel(new Date(itinerary.startTime), originTimeZone)
       ? { timeZone: originTimeZone }
-      : undefined,
-  );
+      : undefined;
+  const startTime = fmt.time(itinerary.startTime, startClock);
+  const startDay = otherDayText(itinerary.startTime, { locale, ...startClock });
   const { options, label: destinationOffsetLabel } = arrivalClock(itinerary.endTime, {
     originTimeZone,
     destinationTimeZone,
@@ -339,12 +340,16 @@ export function TransitItineraryCard({
   if (itinerary.transfers > 0) metaBits.push(t("transfers", { count: itinerary.transfers }));
   if (itinerary.walkDistance > 0) {
     metaBits.push(
-      t("walkDistance", { distance: formatOverviewDistance(itinerary.walkDistance, units) }),
+      t("walkDistance", {
+        distance: formatOverviewDistance(itinerary.walkDistance, units, locale),
+      }),
     );
   }
 
   const duration = formatDuration(itinerary.duration, locale);
-  const selectionLabel = [`${startTime} – ${endTime}`, duration, ...metaBits].join(", ");
+  const selectionLabel = [`${startTime} – ${endTime}`, startDay, duration, ...metaBits]
+    .filter(Boolean)
+    .join(", ");
 
   const startNavigation = async () => {
     // Unlock TTS from this gesture so board/alight cues can speak on iOS.
@@ -419,6 +424,11 @@ export function TransitItineraryCard({
           >
             {startTime} – {endTime}
           </Typography>
+          {startDay && (
+            <Typography component="span" sx={{ fontSize: 11, color: "text.secondary", ml: 0.5 }}>
+              {startDay}
+            </Typography>
+          )}
           {destinationOffsetLabel && (
             <Typography component="span" sx={{ fontSize: 11, color: "text.secondary", ml: 0.5 }}>
               {destinationOffsetLabel}

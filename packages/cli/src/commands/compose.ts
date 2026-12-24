@@ -586,7 +586,10 @@ export function registerComposeCommands(program: Command): void {
         log.err(`Start failed: ${(err as Error).message}`);
         process.exit(1);
       }
-      const code = await dockerComposeStream(["up", "-d", ...enabledServiceIds]);
+      // Compose also starts and recreates the dependencies of these services.
+      const code = await leasedHostEffect("compose.up", "all", () =>
+        dockerComposeStream(["up", "-d", ...enabledServiceIds]),
+      );
       process.exit(code);
     });
 

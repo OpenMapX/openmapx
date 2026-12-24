@@ -60,6 +60,7 @@ function setup(searchByNameRaw: TransitOrchestrator["searchByNameRaw"]) {
   const ctx = { cache: createCacheClient("transit-perf-test") } as IntegrationContext;
   const orchestrator = {
     searchByNameRaw,
+    getStopsNearbyRaw: async () => emptyResult([]),
     collectProviders: () => [],
     ...downstream,
   } as unknown as TransitOrchestrator;

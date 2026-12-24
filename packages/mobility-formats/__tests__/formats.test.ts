@@ -1,7 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, assert, describe, expect, it } from "vitest";
+import { Readable } from "node:stream";
+import { assert, describe, expect, it } from "vitest";
 import {
   buildSiriStopMonitoringRequest,
   buildSiriVehicleMonitoringRequest,
@@ -29,17 +27,9 @@ import {
   parseXmlDocument,
   resolveGbfsFeedUrl,
   resolveGbfsVehicleStatusFeedUrl,
-  streamCsvRecordsInBatches,
+  streamCsvRecords,
   xmlText,
 } from "../index.js";
-
-const tempDirs: string[] = [];
-
-afterEach(() => {
-  for (const dir of tempDirs.splice(0)) {
-    rmSync(dir, { force: true, recursive: true });
-  }
-});
 
 describe("GTFS CSV", () => {
   it("parses quoted CSV records", () => {
@@ -56,25 +46,36 @@ describe("GTFS CSV", () => {
     ]);
   });
 
-  it("streams CSV records in batches", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "openmapx-mobility-formats-"));
-    tempDirs.push(dir);
-
-    const filePath = join(dir, "stops.txt");
-    writeFileSync(filePath, "stop_id,stop_name\n1,One\n2,Two\n3,Three\n");
-
-    const batches: Array<Array<Record<string, string>>> = [];
-    for await (const batch of streamCsvRecordsInBatches(filePath, 2)) {
-      batches.push(batch);
-    }
-
-    expect(batches).toEqual([
-      [
-        { stop_id: "1", stop_name: "One" },
-        { stop_id: "2", stop_name: "Two" },
-      ],
-      [{ stop_id: "3", stop_name: "Three" }],
+  it("keeps quotation marks inside unquoted values when asked to", () => {
+    const text = 'id;name\n1;Rest. "Krone"\n2;"Bern; Bahnhof"\n';
+    expect(() => parseCsvRecords(text, { delimiter: ";" })).toThrow();
+    expect(parseCsvRecords(text, { delimiter: ";", relaxQuotes: true })).toEqual([
+      { id: "1", name: 'Rest. "Krone"' },
+      { id: "2", name: "Bern; Bahnhof" },
     ]);
+  });
+
+  it("streams the chosen columns of records split across chunks", async () => {
+    const bytes = Buffer.from("stop_id,stop_name,desc\n1,Zürich,a\n2,Two,b\n");
+    const source = Readable.from([bytes.subarray(0, 27), bytes.subarray(27)]);
+    const rows: Array<Record<string, string>> = [];
+    for await (const row of streamCsvRecords(source, { columns: ["stop_name"] })) rows.push(row);
+
+    expect(rows).toEqual([{ stop_name: "Zürich" }, { stop_name: "Two" }]);
+  });
+
+  it("fails when the streamed file breaks off", async () => {
+    const source = Readable.from(
+      (async function* () {
+        yield "stop_id\n1\n";
+        throw new Error("connection lost");
+      })(),
+    );
+    const read = async () => {
+      for await (const _ of streamCsvRecords(source));
+    };
+
+    await expect(read()).rejects.toThrow("connection lost");
   });
 });
 

@@ -146,10 +146,90 @@ describe("ECCC named-community air-quality provider", () => {
         f: "json",
         limit: 5000,
         bbox: expect.stringMatching(/^-?\d+\.\d{6},-?\d+\.\d{6},-?\d+\.\d{6},-?\d+\.\d{6}$/),
-        datetime: "2026-08-30T10:30:00.000Z/2026-08-30T13:30:00.000Z",
+        datetime: "2026-08-29T10:00:00.000Z/..",
       },
       maxBytes: 4_194_304,
     });
+  });
+
+  it("takes the corrected forecast of an hour over the original", async () => {
+    const [original] = forecastFixture.features;
+    if (!original) throw new Error("no forecast in the fixture");
+    const amendment = structuredClone(original);
+    amendment.id = `${original.id}-amendment`;
+    Object.assign(amendment.properties, {
+      id: amendment.id,
+      forecast_type: "amendment",
+      publication_datetime: "2026-08-30T10:02:00Z",
+      aqhi: 9,
+    });
+    const payload = {
+      ...forecastFixture,
+      features: [amendment, ...forecastFixture.features],
+      numberMatched: 3,
+      numberReturned: 3,
+    };
+    const ctx = createMockIntegrationContext({ http: fakeHttpClient({ forecasts: payload }) });
+    const evidence = await createEcccAirQualityProvider(ctx).getForecast?.(
+      {
+        latitude: 43.5055556,
+        longitude: -79.9177778,
+        evaluatedAt: "2026-08-30T10:30:00.000Z",
+        countryCode: "CA",
+        hours: 3,
+      },
+      call,
+    );
+    expect(evidence?.map(({ publishedAt }) => publishedAt)).toEqual([
+      "2026-08-30T10:02:00.000Z",
+      "2026-08-30T10:00:00.000Z",
+    ]);
+    expect(evidence?.[0]?.publishedIndices?.[0]?.value).toBe(9);
+  });
+
+  it("reads the hourly forecasts listed among outlooks for parts of a day", async () => {
+    const id = "AQ_FCST-FDGEM-period-202608301000";
+    const outlook = {
+      type: "Feature",
+      id,
+      geometry: forecastFixture.features[0]?.geometry,
+      properties: { id, aqhi_type: "AQHI-Forecast-Period", forecast_type: "original" },
+    };
+    const payload = {
+      ...forecastFixture,
+      features: [outlook, ...forecastFixture.features],
+      numberMatched: 3,
+      numberReturned: 3,
+    };
+    const ctx = createMockIntegrationContext({ http: fakeHttpClient({ forecasts: payload }) });
+    const evidence = await createEcccAirQualityProvider(ctx).getForecast?.(
+      {
+        latitude: 43.5055556,
+        longitude: -79.9177778,
+        evaluatedAt: "2026-08-30T10:30:00.000Z",
+        countryCode: "CA",
+        hours: 3,
+      },
+      call,
+    );
+    expect(evidence).toHaveLength(2);
+  });
+
+  it("accepts an observation the agency has amended", async () => {
+    const current = structuredClone(currentFixture);
+    for (const item of current.features) item.properties.observation_type = "amendment";
+    const ctx = createMockIntegrationContext({ http: fakeHttpClient(() => current) });
+    await expect(
+      createEcccAirQualityProvider(ctx).getCurrent?.(
+        {
+          latitude: 43.6758333,
+          longitude: -79.3969444,
+          evaluatedAt: "2026-08-30T10:30:00.000Z",
+          countryCode: "CA",
+        },
+        call,
+      ),
+    ).resolves.toHaveLength(1);
   });
 
   it("normalizes offset-equivalent frames and keeps the chronologically newest publication", async () => {

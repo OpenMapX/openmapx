@@ -6,12 +6,14 @@ import {
   type Logger,
   snapshotContributors,
 } from "@openmapx/integration-framework";
-import type { NoaaStation, NoaaStationType } from "./types.js";
+import type { NoaaStation, NoaaStationCatalog, NoaaStationType } from "./types.js";
 
 const MDAPI_BASE = "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json";
 
-const STATIONS_CACHE_KEY = "stations:catalog";
+const STATIONS_CACHE_KEY = "stations:catalog-v2";
 const STATIONS_CACHE_TTL = 7 * 24 * 60 * 60; // 7 days
+/** A catalog without one of its lists hides those stations, so it is loaded again soon. */
+const INCOMPLETE_CATALOG_TTL = 5 * 60;
 const FETCH_TIMEOUT_MS = 15_000;
 /** The largest list (current predictions) is about 4 MB. */
 const MAX_STATION_LIST_BYTES = 16 * 1024 * 1024;
@@ -42,29 +44,29 @@ interface MdapiStation {
 
 interface MdapiResponse {
   count?: number;
-  stations: MdapiStation[];
+  stations?: MdapiStation[];
 }
 
-/**
- * Fetch one MDAPI station-list response.
- */
+/** One MDAPI station list, or null when it could not be loaded. */
 async function fetchOneType(
   http: HttpClient,
   type: NoaaStationType,
   log: Logger,
-): Promise<MdapiStation[]> {
+): Promise<MdapiStation[] | null> {
   try {
     const body = await http.get<MdapiResponse>(MDAPI_BASE, {
       params: { type: TYPE_PARAM[type], units: "english", application: "OpenMapX" },
       timeoutMs: FETCH_TIMEOUT_MS,
       maxResponseBytes: MAX_STATION_LIST_BYTES,
     });
-    return body.stations ?? [];
+    // MDAPI can report a failure with HTTP 200.
+    if (!Array.isArray(body.stations)) throw new Error("answer without stations");
+    return body.stations;
   } catch (err) {
     log.warn(
       `noaa-coops: MDAPI ${type} fetch failed: ${err instanceof Error ? err.message : String(err)}`,
     );
-    return [];
+    return null;
   }
 }
 
@@ -72,7 +74,8 @@ async function fetchOneType(
  * Build a deduplicated catalog spanning every MDAPI station type that
  * OpenMapX consumes. A single station ID can appear in multiple type
  * collections (e.g. water-level + tide-predictions for the same physical
- * gauge); we union them and record every type the station offers.
+ * gauge); we union them and record every type the station offers. A list that
+ * fails is named in `unavailable`: its stations are unknown, not absent.
  */
 export async function loadStations(
   http: HttpClient,
@@ -80,31 +83,36 @@ export async function loadStations(
   log: Logger,
   types: NoaaStationType[] = DEFAULT_TYPES,
   contributors?: Readonly<NonNullable<ContributingRecord["contributors"]>>,
-): Promise<NoaaStation[]> {
-  // Receipt-aware callers cannot retrofit today's metadata onto the legacy
-  // seven-day raw catalog. Keep legacy callers compatible, invalidate only that
-  // old namespace, and never key current catalogs by mutable notice text.
+): Promise<NoaaStationCatalog> {
+  // Receipt-aware callers cannot retrofit today's metadata onto a raw catalog
+  // cached for a week, so each has its own entry. Never key a catalog by
+  // mutable notice text.
   const cacheKey =
-    contributors === undefined ? STATIONS_CACHE_KEY : `${STATIONS_CACHE_KEY}:contributors-v1`;
-  const clone = (station: NoaaStation): NoaaStation => ({
-    ...station,
-    types: [...station.types],
-    ...(station.contributors === undefined
-      ? {}
-      : { contributors: snapshotContributors(station.contributors) }),
+    contributors === undefined ? STATIONS_CACHE_KEY : `${STATIONS_CACHE_KEY}:contributors`;
+  const clone = ({ stations, unavailable }: NoaaStationCatalog): NoaaStationCatalog => ({
+    stations: stations.map((station) => ({
+      ...station,
+      types: [...station.types],
+      ...(station.contributors === undefined
+        ? {}
+        : { contributors: snapshotContributors(station.contributors) }),
+    })),
+    unavailable: [...unavailable],
   });
   const captured = contributors === undefined ? undefined : snapshotContributors(contributors);
-  const cached = await cache.get<NoaaStation[]>(cacheKey);
-  if (cached?.length) return cached.map(clone);
+  const cached = await cache.get<NoaaStationCatalog>(cacheKey);
+  if (cached) return clone(cached);
 
   const writer = await captureCacheWriter(cache);
   const responses = await Promise.all(
     types.map(async (type) => ({ type, stations: await fetchOneType(http, type, log) })),
   );
   const byId = new Map<string, NoaaStation>();
+  const unavailable: NoaaStationType[] = [];
 
   for (const { type, stations } of responses) {
-    for (const s of stations) {
+    if (!stations) unavailable.push(type);
+    for (const s of stations ?? []) {
       if (!Number.isFinite(s.lat) || !Number.isFinite(s.lng)) continue;
       const existing = byId.get(s.id);
       if (existing) {
@@ -129,10 +137,18 @@ export async function loadStations(
     }
   }
 
-  const stations = Array.from(byId.values());
-  await writer.set(cacheKey, stations.map(clone), STATIONS_CACHE_TTL);
-  log.info(`noaa-coops: cached ${stations.length} stations across ${types.length} type(s)`);
-  return stations.map(clone);
+  const catalog: NoaaStationCatalog = { stations: Array.from(byId.values()), unavailable };
+  if (catalog.stations.length > 0) {
+    await writer.set(
+      cacheKey,
+      clone(catalog),
+      unavailable.length === 0 ? STATIONS_CACHE_TTL : INCOMPLETE_CATALOG_TTL,
+    );
+    log.info(
+      `noaa-coops: cached ${catalog.stations.length} stations across ${types.length - unavailable.length} type(s)`,
+    );
+  }
+  return clone(catalog);
 }
 
 export interface NearestStation {

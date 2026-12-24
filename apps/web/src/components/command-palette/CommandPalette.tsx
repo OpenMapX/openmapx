@@ -181,6 +181,7 @@ export function CommandPalette({ commands }: Props) {
       fullWidth
       slotProps={{
         paper: {
+          "aria-label": t("inputAriaLabel"),
           sx: {
             position: (isXs ? undefined : "absolute") as "absolute" | undefined,
             top: isXs ? undefined : 80,

@@ -20,6 +20,7 @@ import {
   type AlongRoutePoi,
   type BrandSummary,
   type CategoryPlace,
+  formatDecimal,
   geoJsonBBox,
   useBrandSuggest,
   useDebounce,
@@ -29,7 +30,7 @@ import {
   contributorsForRecordFields,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useDataSourceI18nResolver } from "@/components/panels/place/useDataSourceI18nResolver";
@@ -62,6 +63,7 @@ import { routeStopFuelPriceCredits, routeStopFuelPriceText } from "./routeStopFu
  */
 export function RouteSearchControl() {
   const t = useTranslations("navigation");
+  const locale = useLocale();
   const mapCtx = useMapOptional();
   const open = useRouteSearchStore((s) => s.open);
   const categoryKey = useRouteSearchStore((s) => s.categoryKey);
@@ -259,7 +261,7 @@ export function RouteSearchControl() {
             {selected.detour?.kind === "network" && (
               <Typography variant="body2" sx={{ color: "text.secondary" }}>
                 {t("rsDetourDistance", {
-                  kilometers: (selected.detour.meters / 1000).toFixed(1),
+                  kilometers: formatDecimal(selected.detour.meters / 1000, 1, locale),
                 })}
               </Typography>
             )}

@@ -65,7 +65,7 @@ export function MultiStopRouteSummary({
             {formatDuration(route.duration, locale)}
           </Typography>
           <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            {formatOverviewDistance(route.distance, units)}
+            {formatOverviewDistance(route.distance, units, locale)}
           </Typography>
         </Box>
         {route.legs.length > 1 && (
@@ -84,7 +84,7 @@ export function MultiStopRouteSummary({
                   {" · "}
                   {formatDuration(leg.duration, locale)}
                   {" · "}
-                  {formatOverviewDistance(leg.distance, units)}
+                  {formatOverviewDistance(leg.distance, units, locale)}
                 </Typography>
               );
             })}

@@ -28,7 +28,13 @@ import {
   routeDetails,
   stoptimes,
 } from "@motis-project/motis-client";
-import { type BBox, decodePolyline, timeZoneAt, zonedWallClockToInstant } from "@openmapx/core";
+import {
+  type BBox,
+  bboxAroundPoint,
+  decodePolyline,
+  timeZoneAt,
+  zonedWallClockToInstant,
+} from "@openmapx/core";
 import { latLngOrNull } from "@openmapx/core/coordinates";
 import { type LineName, splitLineName } from "@openmapx/mobility-core/line-name";
 import { mapMotisAlert } from "@openmapx/mobility-core/motis-alerts";
@@ -147,6 +153,27 @@ export async function getStops(instance: MotisInstance, bbox: BBox): Promise<Tra
   });
   if (!Array.isArray(data)) throw new Error("MOTIS stops unavailable");
   return data.flatMap((place) => normalizeStop(instance, place) ?? []);
+}
+
+/** Stops around a point, each station once: its timetable covers all of its platforms. */
+export async function getStopsNearby(
+  instance: MotisInstance,
+  centerLat: number,
+  centerLng: number,
+  radiusMeters: number,
+): Promise<TransitStop[]> {
+  const { west, south, east, north } = bboxAroundPoint([centerLng, centerLat], radiusMeters);
+  const stations = new Map<string, TransitStop>();
+  for (const stop of await getStops(instance, [west, south, east, north])) {
+    const { parentStationId: id, name, lat, lng, provider } = stop;
+    if (!id) {
+      stations.set(stop.id, stop);
+      continue;
+    }
+    const modes = [...new Set([...(stations.get(id)?.modes ?? []), ...stop.modes])];
+    stations.set(id, { id, name, lat, lng, modes, provider });
+  }
+  return [...stations.values()];
 }
 
 /**
@@ -417,7 +444,10 @@ export function normalizeStoptime(
     ...(trainNumber ? { serviceInfo: { trainNumber } } : {}),
     // A station's board includes its platforms' stop times, each naming its own stop.
     ...(place.stopId && place.name
-      ? { stop: { id: `${instance.prefix}${place.stopId}`, name: place.name } }
+      ? {
+          stop: { id: `${instance.prefix}${place.stopId}`, name: place.name },
+          stopPosition: { lat: place.lat, lng: place.lon },
+        }
       : {}),
     provenance: {
       baselineSource: instance.provider === "ms" ? "transit-motis-local" : "transitous",

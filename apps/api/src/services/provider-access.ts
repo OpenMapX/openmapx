@@ -96,6 +96,11 @@ export function admitRemote(owner: object, url: URL, request: RequestFacts) {
   return !!purpose && remotePurposeAllowed(owner, snapshot, binding, purpose);
 }
 
+/** Whether the operator bound this installed integration to a remote server. */
+export function hasRemoteBinding(owner: object) {
+  return current?.().bindings?.has(owner) ?? false;
+}
+
 /** Reuse dispatch's current grant and catalogue checks without exposing the configured URL. */
 export function remoteQueryRecipient(owner: object) {
   const snapshot = current?.();

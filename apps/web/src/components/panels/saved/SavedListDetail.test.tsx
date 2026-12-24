@@ -68,6 +68,22 @@ describe("saved list name ownership", () => {
     expect(state.update).toHaveBeenCalledWith({ id: "list-1", name: "Trip" }, expect.any(Object));
   });
 
+  it("edits a name as long as an import may give a list", () => {
+    state.name = "n".repeat(120);
+    renderDetail();
+    const input = screen.getByRole("textbox");
+    expect(input).toHaveAttribute("maxlength", "200");
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "n".repeat(119) } });
+    expect(input).toHaveValue("n".repeat(119));
+    expect(screen.getByText("119/200")).toBeInTheDocument();
+    fireEvent.blur(input);
+    expect(state.update).toHaveBeenCalledWith(
+      { id: "list-1", name: "n".repeat(119) },
+      expect.any(Object),
+    );
+  });
+
   it("explains a rename that repeats another list's name", async () => {
     const { ApiClientError } = await import("@openmapx/core");
     renderDetail();

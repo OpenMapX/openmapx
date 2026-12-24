@@ -5,6 +5,8 @@ import { dataWorkerSignal, publishDataChange } from "./execution/worker-scope.js
 export interface CurlAtomicOptions {
   publication?: "data-output";
   signal?: AbortSignal;
+  /** False downloads the file even when the server holds no newer one. Default true. */
+  onlyIfNewer?: boolean;
   /**
    * Invoked roughly every second with the current byte count of the in-flight
    * temp file and (when available from a HEAD request) the total expected
@@ -45,9 +47,12 @@ export const CURL_STALL_ARGS = [
  * abort, etc.) the temp file is unlinked, so consumers never see a partial
  * download at the final path.
  *
- * When `targetPath` already exists, sends `If-Modified-Since: <mtime>` so
- * upstream servers (e.g. Geofabrik) can short-circuit unchanged downloads
- * with 304. On 304, the existing file is left in place and we return early.
+ * The file keeps the server's `Last-Modified` as its own time. When `targetPath`
+ * already exists that time is sent as `If-Modified-Since`, so upstream servers
+ * (e.g. Geofabrik) can answer an unchanged file with 304. The time of the
+ * download would not do: a version published while the previous one was still
+ * downloading is older than that. On 304, the existing file is left in place and
+ * we return early.
  */
 export async function curlAtomicWithResult(
   url: string,
@@ -78,12 +83,11 @@ export async function curlAtomicWithResult(
   opts.signal?.throwIfAborted();
 
   // Skip the download entirely if the upstream resource hasn't changed since
-  // we last fetched it. `curl -z <file>` adds an `If-Modified-Since` header
-  // matching the file's mtime; combined with `-f --fail-with-body` curl exits
-  // 0 with no output on 304. Best-effort: any HEAD/GET failure falls through
-  // to a normal full download below.
-  const args = ["-fSL", ...CURL_STALL_ARGS, "-o", tmpPath];
-  if (existsSync(targetPath)) {
+  // we last fetched it. `curl -R` gives the file the upstream time and
+  // `curl -z <file>` sends it back as `If-Modified-Since`. On 304 curl exits 0
+  // with no output.
+  const args = ["-fSLR", ...CURL_STALL_ARGS, "-o", tmpPath];
+  if (opts.onlyIfNewer !== false && existsSync(targetPath)) {
     args.push("-z", targetPath);
   }
   args.push(url);

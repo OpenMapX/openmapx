@@ -105,6 +105,8 @@ describe("UK DAQI 2026", () => {
   it("rounds once after averaging", () => {
     expect(calculateDaqiLevel("pm10", 50.486)).toBe(3);
     expect(calculateDaqiLevel("pm10", 50.5)).toBe(4);
+    // The average of 35.3, 35.4 and 35.8 is 35.5, which rounds to 36.
+    expect(calculateDaqiLevel("pm25", (35.3 + 35.4 + 35.8) / 3)).toBe(4);
   });
 
   it.each([

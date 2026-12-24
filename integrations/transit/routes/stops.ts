@@ -29,6 +29,12 @@ function utcDate(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+/** Whether `YYYY-MM-DD` names a day that exists; `Date` turns 30 February into 2 March. */
+function isCalendarDate(date: string): boolean {
+  const time = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(date) : Number.NaN;
+  return Number.isFinite(time) && new Date(time).toISOString().startsWith(date);
+}
+
 /** A request to one of the `/stops/:id/…` routes. */
 type StopRequest = RouteRequest<RouteParams<"/stops/:id">>;
 
@@ -179,7 +185,7 @@ export function createStopHandlers(ctx: IntegrationContext, orchestrator: Transi
 
     async timetable(req: StopRequest, reply) {
       const date = scalarQueries(req.query).date ?? utcDate();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      if (!isCalendarDate(date)) {
         reply.status(400).send({ error: "Invalid date format. Use YYYY-MM-DD." });
         return;
       }

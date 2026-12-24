@@ -72,7 +72,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@openmapx/core")>();
   return {
     ...actual,
-    useCapabilities: () => ({ data: undefined }),
+    useCapabilities: () => ({ data: undefined, offers: () => true }),
     useAutocomplete: (...args: unknown[]) => cityLookup(...args),
     useGeocoding: (...a: unknown[]) => useGeocodingMock(...a),
     useNlpSearch: (...a: unknown[]) => useNlpSearchMock(...a),

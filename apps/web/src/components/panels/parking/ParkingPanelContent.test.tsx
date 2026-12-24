@@ -1,6 +1,6 @@
 import { useDirectionsStore, useParkingStore, useSidebarStore } from "@openmapx/core";
 import type { ReactElement } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, fireEvent, render, screen, userEvent, waitFor, within } from "@/test";
 import { enterDateTime } from "@/test/dateTimeField";
 
@@ -174,6 +174,10 @@ describe("ParkingPanelContent", () => {
   });
 
   it("sets and clears the expiry from the date and time fields", async () => {
+    vi.useFakeTimers({ now: new Date(2026, 6, 4, 9, 0), toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     render(<ParkingPanelContent />);
     await enterDateTime(screen.getByRole("group", { name: "parking.expires" }), "2026-07-04T18:05");
     expect(state.update).toHaveBeenLastCalledWith({

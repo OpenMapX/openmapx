@@ -17,6 +17,7 @@ export {
   fetchWithRedirects,
 } from "./fetchWithRedirects";
 export { bareDomain } from "./httpUrl";
+export { mediaWikiError } from "./mediaWikiError";
 export { createRequestJsonScope, type RequestJsonScope } from "./requestJsonScope";
 export { type UrlWithoutCredentials, urlCredentialsAsBasicAuth } from "./url-credentials";
 export {

@@ -142,37 +142,6 @@ interface FptfRadarResponse {
   movements?: FptfMovement[] | null;
 }
 
-// Mode mappings
-
-/**
- * Maps transport-apis product IDs to the FPTF `mode` field required by
- * hafas-client profile product definitions.
- * FPTF modes: train | bus | watercraft | aircraft | gondola | bicycle | car | taxi | walking
- */
-const PRODUCT_ID_TO_FPTF_MODE: Record<string, string> = {
-  "express-train": "train",
-  "long-distance-train": "train",
-  "long-distance-train-1": "train",
-  "long-distance-train-2": "train",
-  "long-distance-train-3": "train",
-  "long-distance-train-4": "train",
-  "regional-train": "train",
-  regional: "train",
-  suburban: "train",
-  "s-bahn": "train",
-  subway: "train",
-  "u-bahn": "train",
-  tram: "train",
-  bus: "bus",
-  ferry: "watercraft",
-  "on-call": "bus",
-  "on-demand": "bus",
-  taxi: "bus",
-  gondola: "gondola",
-  funicular: "train",
-  cableCar: "gondola",
-};
-
 // Profile building
 
 interface TransportApiProduct {
@@ -180,6 +149,75 @@ interface TransportApiProduct {
   bitmasks: number[];
   name: string;
 }
+
+/** The products of the backend the Austrian regions share. */
+const VAO_PRODUCTS: readonly TransportApiProduct[] = [
+  { id: "trains", bitmasks: [1, 2], name: "Bahn & S-Bahn" },
+  { id: "subway", bitmasks: [4], name: "U-Bahn" },
+  { id: "tram", bitmasks: [16], name: "Straßenbahn" },
+  { id: "long-distance-bus", bitmasks: [32], name: "Fernbus" },
+  { id: "regional-bus", bitmasks: [64], name: "Regionalbus" },
+  { id: "city-bus", bitmasks: [128], name: "Stadtbus" },
+  { id: "aerial-lift", bitmasks: [256], name: "Seil-/Zahnradbahn" },
+  { id: "ferry", bitmasks: [512], name: "Schiff" },
+  { id: "on-call", bitmasks: [1024], name: "Anrufsammeltaxi" },
+  { id: "other-bus", bitmasks: [2048], name: "sonstige Busse" },
+];
+
+/**
+ * Products for the classes a catalogue entry leaves out or files under another
+ * vehicle, read from the networks' own boards on 2026-12-24. hafas-client asks
+ * only for the classes it is given, so one that is missing never shows:
+ * Denmark's entry has no bus, metro or light rail. Each id has to be new to its
+ * entry, and takes its classes from the entry's products.
+ */
+const PRODUCT_CORRECTIONS: Readonly<Record<string, readonly TransportApiProduct[]>> = {
+  "at/oebb-hafas-mgate": [{ id: "other-bus", bitmasks: [1024], name: "Bus" }],
+  "at/ooevv-hafas-mgate": VAO_PRODUCTS,
+  "at/vor-hafas-mgate": VAO_PRODUCTS,
+  "at/vvv-hafas-mgate": VAO_PRODUCTS,
+  "de/invg-hafas-mgate": [
+    { id: "regional-bus", bitmasks: [32], name: "Bus" },
+    { id: "on-call", bitmasks: [512], name: "Flexi" },
+  ],
+  "de/nvv-hafas-mgate": [{ id: "regional-train", bitmasks: [4], name: "Regionalzug" }],
+  "de/saarvv-hafas-mgate": [
+    { id: "regional-bus", bitmasks: [128, 1024], name: "Bus" },
+    { id: "long-distance-bus", bitmasks: [4], name: "Fernbus" },
+    { id: "stadtbahn", bitmasks: [64], name: "Saarbahn" },
+  ],
+  "dk/rejseplanen-hafas-mgate": [
+    { id: "bus", bitmasks: [32, 64, 128, 256], name: "Bus" },
+    { id: "ferry", bitmasks: [512], name: "Færge" },
+    { id: "metro", bitmasks: [1024], name: "Metro" },
+    { id: "tram", bitmasks: [2048], name: "Letbane" },
+  ],
+};
+
+/** The entry's products with {@link PRODUCT_CORRECTIONS} applied. */
+function correctedProducts(entry: RegistryEntry): TransportApiProduct[] {
+  const listed = (entry.options.products ?? []) as TransportApiProduct[];
+  const corrections = PRODUCT_CORRECTIONS[entry.id] ?? [];
+  const corrected = new Set(corrections.flatMap((product) => product.bitmasks));
+  return [
+    ...listed
+      .map((product) => ({
+        ...product,
+        bitmasks: product.bitmasks.filter((bitmask) => !corrected.has(bitmask)),
+      }))
+      .filter((product) => product.bitmasks.length > 0),
+    ...corrections,
+  ];
+}
+
+/** The FPTF mode hafas-client expects on a product, where it is not "train". */
+const FPTF_MODES: Partial<Record<TransportMode, string>> = {
+  bus: "bus",
+  ferry: "watercraft",
+  gondola: "gondola",
+  cable_car: "gondola",
+  other: "aircraft",
+};
 
 function buildProducts(rawProducts: TransportApiProduct[]): Array<{
   id: string;
@@ -191,7 +229,7 @@ function buildProducts(rawProducts: TransportApiProduct[]): Array<{
 }> {
   return rawProducts.map((p) => ({
     id: p.id,
-    mode: PRODUCT_ID_TO_FPTF_MODE[p.id] ?? "train",
+    mode: FPTF_MODES[productToMode(p.id)] ?? "train",
     bitmasks: p.bitmasks,
     name: p.name,
     short: p.id.slice(0, 6),
@@ -200,16 +238,42 @@ function buildProducts(rawProducts: TransportApiProduct[]): Array<{
 }
 
 /**
+ * Entries whose server moved its gateway from the path the catalogue lists to
+ * `/hamm/gate/`, on the same host. The old path answers "not found" or a
+ * redirect. An entry the catalogue has corrected keeps its address. Checked
+ * 2026-12-24.
+ */
+const MOVED_GATEWAY_ENTRIES: ReadonlySet<string> = new Set([
+  "at/ooevv-hafas-mgate",
+  "at/stv-hafas-mgate",
+  "at/svv-hafas-mgate",
+  "at/vkg-hafas-mgate",
+  "at/vor-hafas-mgate",
+  "at/vvv-hafas-mgate",
+]);
+
+/**
  * HAFAS protocol versions for catalogue entries that state none, where the
- * endpoint rejects hafas-client's request without one: AVV answers "Invalid
- * version", VVT the bare error "HAMM". AVV's comes from hafas-client's own
- * profile for the same endpoint. That library has no profile for VVT's current
- * endpoint, so VVT uses a version its other profiles are written for.
+ * endpoint rejects hafas-client's request without one, for example with
+ * "Invalid version" or the bare error "HAMM". They come from hafas-client's own
+ * profile for the same network. That library has no profile for GVH or for
+ * VVT's current endpoint, so these use a version its other profiles are written
+ * for.
  */
 const PROTOCOL_VERSION_FALLBACKS: Readonly<Record<string, string>> = {
+  "at/vkg-hafas-mgate": "1.39",
   "at/vvt-hafas-mgate": "1.45",
   "de/avv-hafas-mgate": "1.26",
+  "de/gvh-hafas-mgate": "1.45",
+  "de/vos-hafas-mgate": "1.42",
+  "us/bart-hafas-mgate": "1.40",
 };
+
+/**
+ * Entries whose endpoint takes a stop id as it is. It answers the HAFAS
+ * location id hafas-client builds from one ("A=1@L=…@") with an empty board.
+ */
+const PLAIN_STOP_ID_ENTRIES = new Set(["de/gvh-hafas-mgate"]);
 
 function buildProfile(entry: RegistryEntry): HafasProfile {
   const opts = entry.options;
@@ -218,13 +282,18 @@ function buildProfile(entry: RegistryEntry): HafasProfile {
   // Same third-party-catalog gate the fetcher applies; an unset endpoint makes
   // hafas-client fail fast rather than talk to an unvetted host.
   if (typeof opts.endpoint === "string" && opts.endpoint && registryEndpointIsUsable(opts)) {
-    profile.endpoint = opts.endpoint;
+    profile.endpoint = MOVED_GATEWAY_ENTRIES.has(entry.id)
+      ? opts.endpoint.replace(/\/bin\/mgate\.exe$/, "/hamm/gate/")
+      : opts.endpoint;
   }
   if (opts.auth) profile.auth = opts.auth;
   if (opts.client) profile.client = opts.client;
   // Some catalogue entries name the protocol version `version` rather than `ver`.
   const ver = opts.ver ?? opts.version ?? PROTOCOL_VERSION_FALLBACKS[entry.id];
   if (typeof ver === "string" && ver) profile.ver = ver;
+  if (PLAIN_STOP_ID_ENTRIES.has(entry.id)) {
+    profile.formatStation = (id: string) => ({ type: "S", lid: id });
+  }
   if (opts.ext) profile.ext = opts.ext;
   if (opts.checksumSalt) profile.salt = opts.checksumSalt;
   if (opts.micMacSalt) profile.micMacSalt = opts.micMacSalt;
@@ -234,10 +303,8 @@ function buildProfile(entry: RegistryEntry): HafasProfile {
   if (language) profile.defaultLanguage = language;
   profile.locale = language ? `${language}-${entry.id.replace(/\/.*/s, "").toUpperCase()}` : "en";
 
-  const rawProducts = (opts.products ?? []) as TransportApiProduct[];
-  if (rawProducts.length > 0) {
-    profile.products = buildProducts(rawProducts);
-  }
+  const products = correctedProducts(entry);
+  if (products.length > 0) profile.products = buildProducts(products);
 
   // Enable trip for journey planning and tripsByName for vehicle detail
   profile.trip = true;

@@ -97,6 +97,19 @@ describe("GroundRerouteService", () => {
     });
   });
 
+  it("asks for the new route in the language and units the session uses now", async () => {
+    const { client, calls } = fakeClient(routeAnswer());
+
+    const outcome = await service(client).request({
+      requestId: "r1",
+      session: session({ locale: "de", units: "imperial" }),
+      origin: ORIGIN,
+    });
+
+    expect(calls[0]?.params).toMatchObject({ lang: "de", units: "imperial" });
+    expect(outcome).toMatchObject({ ok: true, route: { locale: "de", units: "imperial" } });
+  });
+
   const service = (client: ApiClient) =>
     new GroundRerouteService({ apiOrigin: "https://openmapx.com", client, now: () => NOW });
 

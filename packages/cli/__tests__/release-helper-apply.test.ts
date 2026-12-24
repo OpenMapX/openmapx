@@ -942,15 +942,15 @@ it.each(["outage", "cancel"])(
   async (failure) => {
     installed();
     const g0Postgis = coreServices.readGenerationServiceVolumes(infraDir, G0).postgis?.image ?? "";
-    const candidatePostgis = `ghcr.io/baosystems/postgis:19-3.6@sha256:${"6".repeat(64)}`;
+    const candidatePostgis = `ghcr.io/baosystems/postgis:20-3.7@sha256:${"6".repeat(64)}`;
     editService(rootDir, "postgis", (manifest) => {
-      manifest.container.tag = "19-3.6";
+      manifest.container.tag = "20-3.7";
       manifest.container.digest = `sha256:${"6".repeat(64)}`;
     });
     docker.engines = {
-      majors: { [g0Postgis]: 18, [candidatePostgis]: 19 },
+      majors: { [g0Postgis]: 19, [candidatePostgis]: 20 },
       volumes: ["openmapx_openmapx-pgdata"],
-      listing: "18\n",
+      listing: "19\n",
     };
     update = { ...update, backupId: null };
     const controller = new AbortController();
@@ -973,21 +973,21 @@ it.each(["outage", "cancel"])(
 it("commits postgis held at G0's image while its volume holds only the previous major, and records the hold", async () => {
   installed();
   const g0Postgis = coreServices.readGenerationServiceVolumes(infraDir, G0).postgis?.image ?? "";
-  const candidatePostgis = `ghcr.io/baosystems/postgis:19-3.6@sha256:${"6".repeat(64)}`;
+  const candidatePostgis = `ghcr.io/baosystems/postgis:20-3.7@sha256:${"6".repeat(64)}`;
   editService(rootDir, "postgis", (manifest) => {
-    manifest.container.tag = "19-3.6";
+    manifest.container.tag = "20-3.7";
     manifest.container.digest = `sha256:${"6".repeat(64)}`;
   });
   docker.engines = {
-    majors: { [g0Postgis]: 18, [candidatePostgis]: 19 },
+    majors: { [g0Postgis]: 19, [candidatePostgis]: 20 },
     volumes: ["openmapx_openmapx-pgdata"],
-    listing: "18\n",
+    listing: "19\n",
   };
   await expect(runApply()).resolves.toBe("committed");
   const g1 = committedGeneration() ?? "";
   expect(coreServices.readGenerationServiceVolumes(infraDir, g1).postgis?.image).toBe(g0Postgis);
   expect(coreServices.readEngineHolds(infraDir)).toEqual([
-    { serviceId: "postgis", imageMajor: 19, foundMajors: [18], heldImage: g0Postgis },
+    { serviceId: "postgis", imageMajor: 20, foundMajors: [19], heldImage: g0Postgis },
   ]);
   expect(docker.recreated()).not.toContain("postgis");
 });
@@ -995,15 +995,15 @@ it("commits postgis held at G0's image while its volume holds only the previous 
 it("ends contained before the commit when postgis's new image cannot be inspected", async () => {
   installed();
   const g0Postgis = coreServices.readGenerationServiceVolumes(infraDir, G0).postgis?.image ?? "";
-  const candidatePostgis = `ghcr.io/baosystems/postgis:19-3.6@sha256:${"6".repeat(64)}`;
+  const candidatePostgis = `ghcr.io/baosystems/postgis:20-3.7@sha256:${"6".repeat(64)}`;
   editService(rootDir, "postgis", (manifest) => {
-    manifest.container.tag = "19-3.6";
+    manifest.container.tag = "20-3.7";
     manifest.container.digest = `sha256:${"6".repeat(64)}`;
   });
   docker.engines = {
-    majors: { [g0Postgis]: 18 },
+    majors: { [g0Postgis]: 19 },
     volumes: ["openmapx_openmapx-pgdata"],
-    listing: "18\n",
+    listing: "19\n",
   };
   docker.missing.add(candidatePostgis);
   await expect(runApply()).resolves.toBe("contained");

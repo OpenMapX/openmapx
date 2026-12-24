@@ -2,6 +2,7 @@ import type { OsmContributionContext, OsmContributionPreview } from "@openmapx/c
 import { describe, expect, it } from "vitest";
 import {
   emptyDraft,
+  hasDraftErrors,
   initialOsmContributionState,
   isDraftComplete,
   isDraftDirty,
@@ -292,6 +293,46 @@ describe("explicit values and removal", () => {
     ]);
   });
 
+  function addressEdit(...events: Parameters<typeof osmContributionReducer>[1][]) {
+    const state = reduce(
+      initialOsmContributionState,
+      { type: "open", intent: "edit" },
+      { type: "contextLoaded", context: CONTEXT },
+      { type: "selectField", field: "address" },
+      ...events,
+    );
+    if (state.step !== "edit") throw new Error("expected edit");
+    return state.draft;
+  }
+
+  it("keeps an emptied address part invalid while another part is edited", () => {
+    const draft = addressEdit(
+      { type: "setAddressText", component: "street", value: "" },
+      { type: "setAddressText", component: "houseNumber", value: "1a" },
+    );
+    expect(draft.addressErrors).toEqual({ street: "EMPTY" });
+    expect(hasDraftErrors(draft)).toBe(true);
+  });
+
+  it.each([
+    { type: "removeAddressValue", component: "street" },
+    { type: "undoRemoveAddress", component: "street" },
+    { type: "deselectField", field: "address" },
+  ] as const)("clears an emptied address part's error on $type", (event) => {
+    const draft = addressEdit({ type: "setAddressText", component: "street", value: "" }, event);
+    expect(hasDraftErrors(draft)).toBe(false);
+  });
+
+  it("refuses an address part longer than a tag value may be", () => {
+    const draft = addressEdit({
+      type: "setAddressText",
+      component: "street",
+      value: "a".repeat(256),
+    });
+    expect(draft.addressErrors.street).toBe("TOO_LONG");
+    expect(selectedChanges(draft)).toEqual([]);
+  });
+
   it("sends only the selected category preset id", () => {
     const state = reduce(
       initialOsmContributionState,
@@ -303,6 +344,20 @@ describe("explicit values and removal", () => {
     if (state.step !== "edit") throw new Error("expected edit");
     expect(selectedChanges(state.draft)).toEqual([
       { field: "category", action: "set", presetId: "amenity/restaurant" },
+    ]);
+  });
+
+  it("returns to an untouched field when text typed into an empty one is cleared", () => {
+    const state = reduce(
+      edited(),
+      { type: "selectField", field: "phone" },
+      { type: "setText", field: "phone", value: "+49" },
+      { type: "setText", field: "phone", value: "" },
+    );
+    if (state.step !== "edit") throw new Error("expected edit");
+    expect(hasDraftErrors(state.draft)).toBe(false);
+    expect(selectedChanges(state.draft)).toEqual([
+      { field: "name", action: "set", value: "Café Zentral" },
     ]);
   });
 

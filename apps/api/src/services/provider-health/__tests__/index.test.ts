@@ -196,6 +196,40 @@ describe("ProviderHealth", () => {
     });
   });
 
+  it("reads fields the transition has not set yet as null", async () => {
+    const redis = new FakeRedis();
+    // What Lua stores after a provider's first success.
+    redis.store.set(
+      "provider:health:new",
+      JSON.stringify({
+        schema: 2,
+        state: "healthy",
+        successCount: 1,
+        failureCount: 0,
+        countedFailureCount: 0,
+        consecutiveSuccesses: 1,
+        consecutiveFailures: 0,
+        reopenCount: 0,
+        emaLatencyMs: 10,
+        lastSuccessAt: "2026-01-01T00:00:00.000Z",
+        window: [{ outcome: "ok", at: "2026-01-01T00:00:00.000Z", latencyMs: 10 }],
+      }),
+    );
+    const health = await ProviderHealth.init({ redis: asRedis(redis) });
+
+    const unset = {
+      lastFailureAt: null,
+      lastFailureOutcome: null,
+      lastOperatorMessage: null,
+      retryAt: null,
+    };
+    expect((await health.peekMany(["new"])).get("new")).toMatchObject({
+      status: "observed",
+      snapshot: unset,
+    });
+    await expect(health.getState("new")).resolves.toMatchObject(unset);
+  });
+
   it("distinguishes invalid and unavailable provider-health records", async () => {
     const redis = new FakeRedis();
     redis.store.set("provider:health:bad", "not-json");
