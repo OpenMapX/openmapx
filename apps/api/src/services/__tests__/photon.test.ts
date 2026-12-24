@@ -55,7 +55,7 @@ describe("geocode", () => {
 
     expect(results).toHaveLength(1);
     expect(results[0]?.id).toBe("osm:node/123456");
-    expect(results[0]?.label).toBe("Berlin, Unter den Linden 1, Berlin, Germany");
+    expect(results[0]?.label).toBe("Berlin, Unter den Linden 1, 10117 Berlin, Germany");
     expect(results[0]?.coordinates).toEqual([13.37, 52.52]);
     expect(results[0]?.confidence).toBe(1);
     expect(results[0]?.rawCategory).toBe("place/city");
@@ -76,7 +76,7 @@ describe("geocode", () => {
     const { photonService } = await loadModule();
 
     const results = await photonService.geocode("Berlin");
-    expect(results[0]?.label).toBe("Berlin, Unter den Linden, Berlin, Germany");
+    expect(results[0]?.label).toBe("Berlin, Unter den Linden, 10117 Berlin, Germany");
   });
 
   it('returns "Unknown location" when no properties have values', async () => {
@@ -84,7 +84,9 @@ describe("geocode", () => {
       name: undefined,
       street: undefined,
       housenumber: undefined,
+      postcode: undefined,
       city: undefined,
+      state: undefined,
       country: undefined,
     });
     mockFetch.mockResolvedValueOnce(mockOk(makePhotonResponse([feature])));
@@ -176,7 +178,7 @@ describe("reverseGeocode", () => {
     const result = await photonService.reverseGeocode(52.52, 13.37);
 
     expect(result).not.toBeNull();
-    expect(result?.address).toBe("Berlin, Unter den Linden 1, Berlin, Germany");
+    expect(result?.address).toBe("Berlin, Unter den Linden 1, 10117 Berlin, Germany");
     expect(result?.city).toBe("Berlin, Berlin");
   });
 
@@ -201,7 +203,7 @@ describe("autocomplete", () => {
 
     expect(results).toHaveLength(1);
     expect(results[0]?.label).toBe("Berlin");
-    expect(results[0]?.sublabel).toBe("Berlin, Unter den Linden 1, Berlin, Germany");
+    expect(results[0]?.sublabel).toBe("Berlin, Unter den Linden 1, 10117 Berlin, Germany");
   });
 
   it.each([
@@ -212,7 +214,9 @@ describe("autocomplete", () => {
       name: "Germany",
       street: undefined,
       housenumber: undefined,
+      postcode: undefined,
       city: undefined,
+      state: undefined,
       country,
     });
     mockFetch.mockResolvedValueOnce(mockOk(makePhotonResponse([feature])));
@@ -224,17 +228,15 @@ describe("autocomplete", () => {
     expect(results[0]?.sublabel).toBe(sublabel);
   });
 
-  it("uses buildLabel as label when name is missing", async () => {
+  it("titles a place without a name by its street address", async () => {
     const feature = makeBerlinFeature({ name: undefined });
     mockFetch.mockResolvedValueOnce(mockOk(makePhotonResponse([feature])));
     const { photonService } = await loadModule();
 
     const results = await photonService.autocomplete("Unter");
 
-    // label should fall back to the full buildLabel
-    expect(results[0]?.label).toBe("Unter den Linden 1, Berlin, Germany");
-    // sublabel should be undefined since short === full
-    expect(results[0]?.sublabel).toBeUndefined();
+    expect(results[0]?.label).toBe("Unter den Linden 1");
+    expect(results[0]?.sublabel).toBe("Unter den Linden 1, 10117 Berlin, Germany");
   });
 
   it("sets iconPath from resolvePoiIconPath of osm_value", async () => {

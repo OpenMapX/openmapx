@@ -375,6 +375,8 @@
     "directionsTooltip": "Route",
     "getDirectionsAriaLabel": "Route berechnen",
     "searchCategory": "Suchkategorie",
+    "categoryInPlace": "{category} in {place}",
+    "categoryNearPlace": "{category} nahe {place}",
     "searchBrand": "Kette",
     "resultTypeAddress": "Adresse",
     "resultTypePlace": "Ort",

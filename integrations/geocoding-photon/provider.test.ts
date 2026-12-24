@@ -1,3 +1,4 @@
+import { mergeAutocompleteSuggestions } from "@openmapx/core";
 import {
   createMockIntegrationContext,
   fetchFixtureHttpClient,
@@ -237,6 +238,102 @@ describe("Photon geocoding provider", () => {
     expect(results[1]?.sublabel).toBeUndefined();
   });
 
+  const house = (id: number, coordinates: [number, number], properties: object) => ({
+    geometry: { coordinates },
+    properties: {
+      osm_id: id,
+      osm_type: "N",
+      osm_key: "place",
+      osm_value: "house",
+      country: "Germany",
+      countrycode: "DE",
+      ...properties,
+    },
+  });
+  const berlin = { city: "Berlin", state: "Berlin", street: "Hauptstraße", housenumber: "5" };
+
+  it("says in which postcode, district and state a result is", async () => {
+    mockFetch.mockResolvedValueOnce(
+      mockOk({
+        features: [
+          house(1, [13.35, 52.48], { ...berlin, postcode: "10827", district: "Schöneberg" }),
+          house(2, [6.92, 50.95], {
+            name: "Café Central",
+            osm_key: "amenity",
+            osm_value: "cafe",
+            district: "Ehrenfeld",
+            postcode: "50823",
+            city: "Köln",
+            state: "North Rhine-Westphalia",
+          }),
+          house(3, [8.14, 49.35], {
+            name: "Neustadt",
+            osm_value: "town",
+            state: "Rhineland-Palatinate",
+          }),
+          house(4, [-89.65, 39.8], {
+            street: "Main Street",
+            housenumber: "5",
+            postcode: "62701",
+            city: "Springfield",
+            state: "Illinois",
+            country: "United States",
+            countrycode: "US",
+          }),
+          house(5, [13.38, 52.53], { name: "10115", osm_value: "postcode", postcode: "10115" }),
+          house(6, [13.4, 52.5], { name: "Kreuzberg", district: "Kreuzberg", city: "Berlin" }),
+        ],
+      }),
+    );
+
+    const results = await photonService.geocode("test");
+    expect(results.map((result) => result.label)).toEqual([
+      "Hauptstraße 5, Schöneberg, 10827 Berlin, Germany",
+      "Café Central, Ehrenfeld, 50823 Köln, Germany",
+      // Without a postcode the state tells namesakes apart.
+      "Neustadt, Rhineland-Palatinate, Germany",
+      // Addresses in the United States name the state.
+      "Main Street 5, 62701 Springfield, Illinois, United States",
+      "10115, Germany",
+      "Kreuzberg, Berlin, Germany",
+    ]);
+  });
+
+  it("titles an address by its street, with the rest below", async () => {
+    mockFetch.mockResolvedValueOnce(
+      mockOk({
+        features: [
+          house(1, [13.35, 52.48], { ...berlin, postcode: "10827", district: "Schöneberg" }),
+        ],
+      }),
+    );
+    expect((await requiredAutocomplete("hauptstr 5"))[0]).toMatchObject({
+      label: "Hauptstraße 5",
+      sublabel: "Hauptstraße 5, Schöneberg, 10827 Berlin, Germany",
+    });
+  });
+
+  it.each(["Hauptstraße 5, 10827 Berlin", "hauptstr 5 schöneberg"])(
+    "puts the address meant by “%s” before a namesake nearer the map",
+    async (query) => {
+      mockFetch.mockImplementation(async () =>
+        mockOk({
+          features: [
+            house(1, [13.35, 52.48], { ...berlin, postcode: "10827", district: "Schöneberg" }),
+            house(2, [13.41, 52.52], { ...berlin, postcode: "13158", district: "Rosenthal" }),
+          ],
+        }),
+      );
+      const rows = await requiredAutocomplete(query);
+      const ranked = mergeAutocompleteSuggestions(rows, {
+        query,
+        proximity: [13.41, 52.52],
+        zoom: 14,
+      });
+      expect(ranked[0]?.id).toBe("osm:node/1");
+    },
+  );
+
   const params = (call: number) => new URL(String(mockFetch.mock.calls[call]?.[0])).searchParams;
   const photonFeature = (osmId: number, name: string) => ({
     geometry: { coordinates: [13.4, 52.52] },
@@ -344,6 +441,8 @@ describe("Photon geocoding provider", () => {
               osm_value: "house",
               street: "Bahnhofsvorplatz",
               housenumber: "1",
+              postcode: "50667",
+              district: "Innenstadt",
               city: "Köln",
               state: "North Rhine-Westphalia",
               country: "Germany",
@@ -356,7 +455,7 @@ describe("Photon geocoding provider", () => {
     const result = await photonService.reverseGeocode(50.94, 6.95);
 
     expect(result).toEqual({
-      address: "Bahnhofsvorplatz 1, Köln, Germany",
+      address: "Bahnhofsvorplatz 1, 50667 Köln, Germany",
       city: "Köln, North Rhine-Westphalia",
       sourceIds: ["photon"],
     });

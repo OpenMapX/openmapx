@@ -375,6 +375,8 @@
     "directionsTooltip": "Directions",
     "getDirectionsAriaLabel": "Get directions",
     "searchCategory": "Search category",
+    "categoryInPlace": "{category} in {place}",
+    "categoryNearPlace": "{category} near {place}",
     "searchBrand": "Chain",
     "resultTypeAddress": "Address",
     "resultTypePlace": "Place",

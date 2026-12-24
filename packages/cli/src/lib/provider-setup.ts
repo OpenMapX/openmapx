@@ -20,7 +20,12 @@ export interface SetupOptions {
   guided?: boolean;
   dryRun?: boolean;
   downloadTachyon?: boolean;
+  /** Undefined follows the default: yes, unless only local queries are allowed. */
+  notablePlaces?: boolean;
 }
+
+/** Builds the index when it is missing and refreshes it on the first of each month. */
+const NOTABLE_PLACES_MONTHLY = "0 2 1 * *";
 
 export function assertFreshSetup(instance: string) {
   const parent = lstatSync(join(instance, "infra"), { throwIfNoEntry: false });
@@ -79,11 +84,17 @@ async function preview(instance: string, options: SetupOptions, ask?: Question) 
   if (!["local", "hosted", "later"].includes(routing))
     throw Error("Choose --routing local, hosted or later");
   if (region && routing !== "local") throw Error("--region requires --routing local");
-  if (
-    (map === "local" || process.env.DATA_USE_LOCAL_QUERIES_ONLY === "true") &&
-    [search, routing].includes("hosted")
-  )
+  const localOnly = map === "local" || process.env.DATA_USE_LOCAL_QUERIES_ONLY === "true";
+  if (localOnly && [search, routing].includes("hosted"))
     throw Error("Local queries blocks hosted search and routing");
+  const famousAnswer =
+    options.notablePlaces === undefined
+      ? await ask?.(
+          `Famous places, so that "Matterhorn" finds the mountain? Downloads names from Wikidata through qlever.dev each month. No searches are sent there. ${localOnly ? "[y/N]" : "[Y/n]"} `,
+        )
+      : undefined;
+  const notablePlaces =
+    options.notablePlaces ?? (famousAnswer ? /^(yes|y)$/.test(famousAnswer) : !localOnly);
   const country = search !== "hosted" && search !== "later" ? search : undefined;
   if (country && !/^[a-z]{2}$/.test(country))
     throw Error("Choose --search with one two-letter country code, hosted or later");
@@ -95,7 +106,7 @@ async function preview(instance: string, options: SetupOptions, ask?: Question) 
     );
   const settings: Record<string, string> = {
     ...authority(region || undefined),
-    NOTABLE_PLACES_REFRESH_CRON: "off",
+    NOTABLE_PLACES_REFRESH_CRON: notablePlaces ? NOTABLE_PLACES_MONTHLY : "off",
   };
   if (map === "openfreemap") {
     settings.BASEMAP_PROVIDER = "openfreemap";
@@ -109,7 +120,12 @@ async function preview(instance: string, options: SetupOptions, ask?: Question) 
       "Local queries enabled. Third-party maps and requests are blocked. Prepare local tiles before use. Host downloads remain separate.",
     );
   } else log.info("Map deferred. Choose a tile provider in Admin.");
-  log.info("No satellite imagery, terrain or automatic notable places download selected.");
+  log.info("No satellite imagery or terrain selected.");
+  log.info(
+    notablePlaces
+      ? "Famous places: once started, Data Manager downloads names and positions from Wikidata through qlever.dev, then monthly. qlever.dev sees the server IP and domain, never searches."
+      : "Famous places left out: a search far from a landmark may prefer a street or shop of its name. Build the index later under Data → Search & places.",
+  );
   if (search === "hosted") {
     settings[integrationConfigEnvName("geocoding", "providerOrder")] = "geocoding-photon";
     settings[integrationConfigEnvName("geocoding-photon", "overpassChMode")] = "primary";

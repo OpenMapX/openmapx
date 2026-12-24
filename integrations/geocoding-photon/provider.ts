@@ -59,10 +59,12 @@ interface PhotonProperties {
   name?: string;
   street?: string;
   housenumber?: string;
+  district?: string;
   city?: string;
   state?: string;
   postcode?: string;
   country?: string;
+  countrycode?: string;
 }
 
 interface PhotonFeature {
@@ -117,10 +119,33 @@ function usable(features: readonly PhotonFeature[]) {
   );
 }
 
+/** Countries whose addresses name the state even beside a postcode. */
+const STATE_IN_ADDRESS = new Set(["AU", "BR", "CA", "IN", "MX", "US"]);
+
+function streetAddress({ street, housenumber }: PhotonProperties): string | undefined {
+  return street && housenumber ? `${street} ${housenumber}` : street;
+}
+
+/**
+ * Everything the place can be told apart by, since both people and the ranking
+ * read it: ten streets in Berlin are called Hauptstraße, so the postcode or the
+ * district typed has to be there to match. Beside a postcode the state adds
+ * nothing in most countries; without one it tells Neustadt from Neustadt.
+ */
 function buildLabel(p: PhotonProperties): string {
-  const street = p.housenumber && p.street ? `${p.street} ${p.housenumber}` : p.street;
-  // A square or a station entrance is often named after the street it is in.
-  const parts = [p.name, street !== p.name && street, p.city, p.country];
+  const street = streetAddress(p);
+  // On its own a postcode names nothing: it completes a street or a town.
+  const postcode = (p.street || p.city) && p.postcode !== p.name ? p.postcode : undefined;
+  const statePlaced = !postcode || STATE_IN_ADDRESS.has(p.countrycode?.toUpperCase() ?? "");
+  const parts = [
+    p.name,
+    // A square or a station entrance is often named after the street it is in.
+    street !== p.name && street,
+    p.district !== p.name && p.district !== p.city && p.district,
+    [postcode, p.city].filter(Boolean).join(" "),
+    statePlaced && p.state !== p.city && p.state !== p.name && p.state,
+    p.country,
+  ];
   return parts.filter(Boolean).join(", ") || "Unknown location";
 }
 
@@ -292,7 +317,9 @@ const single = {
 
     const p = f.properties;
     const city = [p.city, p.state].filter(Boolean).join(", ");
-    return { address: buildLabel(p), city, sourceIds: [endpoint.sourceId] };
+    // A postal address: `city` already carries the state, and nothing is searched for here.
+    const address = buildLabel({ ...p, district: undefined, state: undefined });
+    return { address, city, sourceIds: [endpoint.sourceId] };
   },
 
   async autocomplete(
@@ -358,8 +385,8 @@ const single = {
     );
     const sourceIds = [endpoint.sourceId];
     return rows.map(({ record: f, coordinates }) => {
-      const short = f.properties.name ?? buildLabel(f.properties);
       const full = buildLabel(f.properties);
+      const short = f.properties.name ?? streetAddress(f.properties) ?? full;
       const id = makeId(f, endpoint);
       const native = nativeNames.get(id);
       return {

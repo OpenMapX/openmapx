@@ -16,12 +16,15 @@ As you type, the map asks providers for suggestions and cancels outdated request
 | Try                                  | What to expect                                                                                 |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------- |
 | A business, street or address        | Suggestions near the map and matching places farther away. Add the town to narrow the results. |
-| `pharmacy`                           | Places in the visible area. Pan the map and choose **Search this area** to look elsewhere.     |
+| `pharmacy` or `pharmacy near me`     | Places in the visible area. Pan the map and choose **Search this area** to look elsewhere.     |
+| `pharmacy in Cologne`                | Places of that kind in a town, or near a station, landmark or address.                         |
 | `52.5163, 13.3777` or a Plus Code    | A pin. Enter latitude first, then longitude.                                                   |
 | A station, stop code or airport code | Matches from available transit and airport sources. Check the full name as codes can overlap.  |
 | **Home**, **Work** or a custom label | Your [labeled places](./saved-places.md) when signed in.                                       |
 
 You can type a complete category name such as `farmacia`, `apteka`, `φαρμακείο`, `supermercato` or `カフェ`. Choose the category in your interface language to search the visible area. To find a stop on a planned drive, use [Stops along the route](./directions.md#find-stops-before-you-start).
+
+To search somewhere else, type a kind of place and a town, district, station or landmark, in either order: `pharmacy Cologne`, `Köln Apotheke` or `restaurants near Alexanderplatz`. English and German words work in both languages. Choose the first suggestion or press Enter, and the map moves there and searches the visible area. If a business has exactly the name you typed, such as Hotel Berlin, it stays first. The suggestion only appears if the place is found, and states or countries are too large for it. This works with AI search turned off.
 
 <span id="keeping-distinct-places-in-the-list" />In category results, **Open now** hides places known to be closed. If the hours are unconfirmed, check with the place before you go. Missing addresses or category tags can leave places out. For more results, try a simpler term, move the map closer or remove a filter. A chain may have several nearby branches, and a station and its entrance can appear separately.
 
@@ -29,7 +32,7 @@ You can type a complete category name such as `farmacia`, `apteka`, `φαρμα�
 
 Try “vegan cafes with wifi open now”. Choose the sentence suggestion above the ordinary results if it appears. OpenMapX looks for categories, hours, location and supported attributes. Words like “quiet” may have no matching filter. Check the actual results and times.
 
-“Near me” can use the current map view. If the named area cannot be found, check the map before assuming the results are nearby. You can turn off AI search in **Settings**.
+In a sentence, “near me” can use the current map view. If the named area cannot be found, check the map before assuming the results are nearby. You can turn off AI search in **Settings**.
 
 ### Privacy and consent
 

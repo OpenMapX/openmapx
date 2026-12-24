@@ -1,4 +1,4 @@
-import type { CategoryId, Place } from "@openmapx/core";
+import type { CategoryId, LngLat, Place } from "@openmapx/core";
 import {
   bboxAroundPoint,
   PANEL,
@@ -11,6 +11,28 @@ import type * as maplibregl from "maplibre-gl";
 import { frameBoundsInstant } from "./cameraFraming";
 
 const FRAME_RADIUS_METRES = 1000;
+
+/** Where a category is searched when it is not the area on the map. */
+export interface SearchArea {
+  coordinates: LngLat;
+  radiusMetres: number;
+}
+
+/**
+ * Puts the map on the area a category is about to be searched in, as if it had
+ * been moved there by hand: the search then covers what the map shows.
+ */
+export function frameSearchArea(
+  map: maplibregl.Map | null,
+  { coordinates, radiusMetres }: SearchArea,
+): void {
+  if (!map) return;
+  const { west, south, east, north } = bboxAroundPoint(coordinates, radiusMetres);
+  frameBoundsInstant(map, [
+    [west, south],
+    [east, north],
+  ]);
+}
 
 /**
  * Launch a category search anchored on a place: frame the map on the place,

@@ -103,6 +103,20 @@ describe("openmapx init", () => {
         : "\nBASEMAP_PROVIDER=openfreemap\nBASEMAP_ONLINE_APPROVED=true\n",
     );
   });
+  it.each([
+    ["openfreemap", [], "0 2 1 * *"],
+    ["openfreemap", ["--no-notable-places"], "off"],
+    // Local queries promise little outside contact, so the download has to be asked for.
+    ["local", [], "off"],
+    ["local", ["--notable-places"], "0 2 1 * *"],
+  ])("with the %s map and %j schedules notable places as %s", async (map, flags, cron) => {
+    expect((await runCli(["init", dir, "--map", map, ...flags])).code).toBe(0);
+    const env = parseEnv(readFileSync(join(dir, "infra/docker/.env"), "utf8"));
+    expect(env.NOTABLE_PLACES_REFRESH_CRON).toBe(cron);
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringContaining(cron === "off" ? "Famous places left out" : "qlever.dev"),
+    );
+  });
   it("plans only the named country and towns without widening resource permissions", async () => {
     const catalogue = vi
       .spyOn(registry, "tachyonCatalog")
@@ -144,7 +158,7 @@ describe("openmapx init", () => {
       INTEGRATION_GEOCODING_PHOTON_OVERPASS_CH_MODE: "primary",
       INTEGRATION_ROUTING_PROVIDER_ORDER: "routing-valhalla",
       INTEGRATION_ROUTING_VALHALLA_OVERPASS_CH_MODE: "primary",
-      NOTABLE_PLACES_REFRESH_CRON: "off",
+      NOTABLE_PLACES_REFRESH_CRON: "0 2 1 * *",
     });
     expect(Object.keys(env).filter((key) => /OVERPASS_CH_(KEY|PLAN)$/.test(key))).toEqual([]);
     expect(env.DATA_USE_APPROVED_SOURCES).toBeUndefined();
@@ -156,18 +170,19 @@ describe("openmapx init", () => {
   });
 
   it.each([
-    ["yes", "no", false],
-    ["no", "yes", true],
+    ["yes", "", "no", null],
+    ["no", "", "yes", "0 2 1 * *"],
+    ["no", "no", "yes", "off"],
   ])(
-    "guided confirmation (%s, %s) never fetches an unapproved index",
-    async (download, create, created) => {
+    "guided answers (%s, %s, %s) never fetch an unapproved index and schedule famous places as %s",
+    async (download, famous, create, cron) => {
       const transfers = registryFixture({ nl: shard("nl"), world: shard("world") });
       vi.spyOn(disk, "availableBytes").mockReturnValue(10 * 1024 ** 3);
       const tty = [process.stdin, process.stdout].map((stream) => ({
         stream,
         prop: Object.getOwnPropertyDescriptor(stream, "isTTY"),
       }));
-      const answers = ["openfreemap", "NL", "later", download, create];
+      const answers = ["openfreemap", "NL", "later", famous, download, create];
       prompts.mockImplementation(async () => answers.shift());
       try {
         for (const { stream } of tty)
@@ -181,7 +196,15 @@ describe("openmapx init", () => {
       }
       expect(answers).toEqual([]);
       expect(transfers).toEqual([]);
-      expect(existsSync(join(dir, "infra/docker/.env"))).toBe(created);
+      // Hosted search may be chosen beside it, so only this download can be vouched for.
+      const question = prompts.mock.calls
+        .map(([text]) => String(text))
+        .find((t) => /Famous/.test(t));
+      expect(question).toContain("No searches are sent there");
+      const file = join(dir, "infra/docker/.env");
+      expect(existsSync(file)).toBe(cron !== null);
+      if (cron !== null)
+        expect(parseEnv(readFileSync(file, "utf8")).NOTABLE_PLACES_REFRESH_CRON).toBe(cron);
     },
   );
 
