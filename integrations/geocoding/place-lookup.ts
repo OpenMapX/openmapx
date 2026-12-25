@@ -10,6 +10,7 @@ import {
 import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
 import { snapshotContributors, withContributors } from "@openmapx/mobility-core/contributors";
 import { LRUCache } from "lru-cache";
+import { boundaryExtent } from "./boundary-extent.js";
 import { buildOsmFilterLookupQuery } from "./place-lookup-query.js";
 /**
  * Nominatim place detail lookups.
@@ -446,16 +447,14 @@ interface NominatimBoundaryResult {
   gol?: string;
   osm_type: string;
   osm_id: number;
-  /** [minlat, maxlat, minlon, maxlon] as strings. */
-  boundingbox?: [string, string, string, string];
   geojson?: { type: string; coordinates: unknown };
 }
 
 /**
  * Fetch the administrative-boundary outline for an OSM element via Nominatim
- * `/lookup?polygon_geojson=1`. Returns the boundary polygon plus its extent,
- * or null when the element has no area geometry (e.g. a point/way that isn't a
- * boundary, or Nominatim is unreachable).
+ * `/lookup?polygon_geojson=1`. Returns the boundary polygon plus the extent to
+ * show for it, or null when the element has no area geometry (e.g. a point/way
+ * that isn't a boundary, or Nominatim is unreachable).
  *
  * `polygon_threshold` applies a small Douglas-Peucker
  * simplification (~50 m) to keep city/region payloads reasonable.
@@ -496,23 +495,9 @@ export async function fetchOsmBoundary(
     }
     const boundary = geojson as AreaGeometry;
 
-    let boundingBox: BBox | undefined;
-    if (result.boundingbox?.length === 4) {
-      const [south, north, west, east] = result.boundingbox.map(Number);
-      if (
-        south !== undefined &&
-        north !== undefined &&
-        west !== undefined &&
-        east !== undefined &&
-        [south, north, west, east].every(Number.isFinite)
-      ) {
-        boundingBox = [west, south, east, north];
-      }
-    }
-
     return {
       boundary,
-      boundingBox,
+      boundingBox: boundaryExtent(boundary),
       contributors: snapshotContributors([OPENSTREETMAP_ATTRIBUTION]),
     };
   } catch (error) {
