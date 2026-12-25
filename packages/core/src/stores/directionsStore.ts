@@ -23,6 +23,7 @@ import type { ResolvedTravelPlan } from "../travel-plans/resolve";
 import type { LngLat } from "../types/geometry";
 import { coordinateId } from "../types/placeIds";
 import type { TravelMode, Waypoint, WaypointSchedule } from "../types/routing";
+import { isTimedGroundMode } from "../utils/timedGroundMode";
 import { transitItineraryKey } from "../utils/transitItineraryKey";
 
 // Route-avoidance defaults persist so a chosen preference (also editable in the
@@ -320,17 +321,21 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
     "evSocArrivalMinPct",
     "evForceNonExclusive",
   ]);
+  const tripTimeKeys = new Set(["timeMode", "tripTime"]);
   const update = (patch: Partial<DirectionsState>) => {
     const current = get();
     const release =
       (current.pendingTransitSelection || current.transitSelection) &&
       Object.keys(patch).some((key) => routingKeys.has(key));
+    // A walk or a bike ride takes the same way at any hour, so its route stays.
+    const routeEdits = Object.entries(patch).filter(
+      ([key]) => !tripTimeKeys.has(key) || isTimedGroundMode(current.mode),
+    );
     const unpin =
-      current.routingProvider !== null &&
-      Object.keys(patch).some((key) => pinnedRequestKeys.has(key));
+      current.routingProvider !== null && routeEdits.some(([key]) => pinnedRequestKeys.has(key));
     const reselect =
       !("activeRouteIndex" in patch) &&
-      Object.entries(patch).some(
+      routeEdits.some(
         ([key, value]) =>
           groundRouteKeys.has(key) &&
           !sameRequestValue(current[key as keyof DirectionsState], value),

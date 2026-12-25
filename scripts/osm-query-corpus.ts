@@ -39,9 +39,19 @@ export function buildOsmQueryCorpus(): Array<{ id: string; caller: string; ql: s
       ql: buildPresetQuery({ amenity: "fuel", brand: "*" }, bbox),
     },
     {
+      id: "poi-preset-list",
+      caller: "packages/core/src/places/overpass.service.ts",
+      ql: buildPresetQuery({ amenity: "restaurant", cuisine: "italian" }, bbox),
+    },
+    {
       id: "poi-text",
       caller: "packages/core/src/places/overpass.service.ts",
       ql: buildTextQuery("Aral", bbox),
+    },
+    {
+      id: "poi-text-punctuation",
+      caller: "packages/core/src/places/overpass.service.ts",
+      ql: buildTextQuery("Neuss (Hbf.)", bbox),
     },
     {
       id: "poi-attributes",

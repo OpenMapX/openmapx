@@ -304,14 +304,14 @@ class PreviewScreen(context: CarContext, private val routes: JSONArray, private 
       if (credit == null) {
         row.setTitle(carContext.carString(R.string.car_result_unavailable))
       } else {
-        val metrics = SpannableString("  ·  " + if (credit.title.isEmpty()) "" else " · ${credit.title}")
+        val metrics = SpannableString("  ( )" + if (credit.title.isEmpty()) "" else ", ${credit.title}")
         metrics.setSpan(
           DurationSpan.create(route.optLong("durationSeconds").coerceAtLeast(0)),
           0, 1, Spanned.SPAN_INCLUSIVE_INCLUSIVE,
         )
         metrics.setSpan(
           DistanceSpan.create(CarTripMapper.distance(route.optJSONObject("distance"))),
-          4, 5, Spanned.SPAN_INCLUSIVE_INCLUSIVE,
+          3, 4, Spanned.SPAN_INCLUSIVE_INCLUSIVE,
         )
         row.setTitle(CarText.create(metrics)).setOnClickListener { select(i) }
         if (credit.line.isNotEmpty()) row.addText(credit.line)

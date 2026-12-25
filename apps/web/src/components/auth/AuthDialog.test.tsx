@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, userEvent, waitFor } from "@/test";
+import { fireEvent, render, screen, userEvent, waitFor, within } from "@/test";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 vi.mock("@/integration-api/runtime/useFullScreenOnMobile", () => ({
@@ -221,6 +221,25 @@ describe("AuthDialog dismissal policy", () => {
 
     expect(screen.queryByRole("button", { name: "common.close" })).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("keeps the sign-in button's name while it waits for the answer", async () => {
+    const answer = Promise.withResolvers<{ data: object; error: null }>();
+    signInEmail.mockReturnValueOnce(answer.promise);
+    const { AuthDialog } = await import("./AuthDialog");
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<AuthDialog open onClose={onClose} />);
+
+    await user.type(screen.getByRole("textbox", { name: /auth\.email/ }), "ada@example.com");
+    await user.type(screen.getByLabelText(/auth\.password/), "fixture-password");
+    await user.click(screen.getByRole("button", { name: "auth.signIn" }));
+
+    const button = await screen.findByRole("button", { name: /auth\.signIn$/ });
+    expect(button).toBeDisabled();
+    expect(within(button).getByRole("progressbar")).toBeInTheDocument();
+    answer.resolve({ data: {}, error: null });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
   it("keeps successful email sign-in behavior unchanged", async () => {

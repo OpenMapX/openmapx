@@ -37,7 +37,10 @@ describe("directionsStore routing pin", () => {
 });
 
 describe("selected route alternative", () => {
-  beforeEach(reset);
+  beforeEach(() => {
+    reset();
+    useDirectionsStore.getState().setMode("driving");
+  });
   // Avoid choices persist across tests, so each change flips the current value.
   function toggle(
     key: "avoidHighways" | "avoidTolls" | "avoidFerries",
@@ -81,6 +84,19 @@ describe("selected route alternative", () => {
     expect(useDirectionsStore.getState().activeRouteIndex).toBe(2);
     s.setTripTime(new Date("2026-12-10T09:00:00Z"));
     expect(useDirectionsStore.getState().activeRouteIndex).toBe(0);
+  });
+
+  it("keeps the selection and the pin when a walk gets a time, which does not change its way", () => {
+    const s = useDirectionsStore.getState();
+    s.setMode("walking");
+    s.setRoutingProvider("routing-acme");
+    s.setActiveRouteIndex(2);
+    s.setTimeMode("arrive");
+    s.setTripTime(new Date("2026-12-10T08:00:00Z"));
+    expect(useDirectionsStore.getState()).toMatchObject({
+      activeRouteIndex: 2,
+      routingProvider: "routing-acme",
+    });
   });
 
   it("falls back to the first route when an answer holds fewer alternatives", () => {

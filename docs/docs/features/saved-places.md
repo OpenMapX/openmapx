@@ -60,17 +60,28 @@ Use HTTPS. The app restricts private lists to your account, but [the operator ca
 
 ## Sharing a list
 
-Any list can be published through a **share link**, a short URL (`https://<your-host>/s/…`) that anyone can open without an account. Open a list, press **Share**, and choose the link type:
+Open a list, press **Share** and choose the link type. **Live** and **Snapshot** publish the list through a **share link**, a short URL (`https://<your-host>/s/…`) that anyone can open without an account. An **Invitation** shares it with one account.
 
 - **Live**: viewers always see the current list, including later edits.
 - **Snapshot**: viewers see the places selected when you created the link. Later list edits do not change the snapshot. Source restrictions still apply.
+- **Invitation**: one person with an account on the same instance adds the list to their own. See [Share a list with another account](#share-a-list-with-another-account).
 
 Links can be given an optional expiry (Never, 1, 7, or 30 days), **reset** (the old URL stops working immediately and a new one is issued), or **deleted** at any time. Revocation is immediate and responses are non-cacheable (`Cache-Control: no-store`).
 
 Each account can hold 100 share links, including expired links until deleted. Snapshot lists support at most 1,000 places. Live list reads also return at most 1,000 entries, so use smaller lists when sharing a large collection.
 
-Anyone with the URL can read the shared content. The page omits account identity and asks search engines not to index it; that does not prevent recipients from copying or forwarding it. Shared places include their provider identifiers and credits when available. Notes stay private. List names, place names, addresses and locations can still identify you. Review them before creating a link.
+Anyone with a live or snapshot URL can read the shared content. The page omits account identity and asks search engines not to index it; that does not prevent recipients from copying or forwarding it. Shared places include their provider identifiers and credits when available. Notes stay private. List names, place names, addresses and locations can still identify you. Review them before creating a link.
 
 The database stores a hash of the bearer token, while the list or snapshot content remains readable to the server. A revoked link cannot retract copies a recipient already saved.
 
 Manage every link you've created under **Account settings → Shared links**.
+
+### Share a list with another account
+
+1. Create an **Invitation** and send its link to the person. Each invitation works for one account, so create another one for the next person. An expiry ends an open invitation, not the access of someone who accepted it.
+2. They open the link, sign in and choose **Add to my lists**. Anyone with the link sees the list's name and your account name.
+3. The list appears for them in **Saved → Lists** under **Shared with me**. They see its places and your later edits, but not your notes, and they cannot change it. Source restrictions apply as in a share link.
+
+Press **Share** again to see the **People with access** by their account name. Remove a person to end their access immediately. They can also leave the list themselves with **Remove from my lists** in its overflow (⋮) menu. Deleting the list or either account ends the access too. As with a link, this cannot retract copies they already saved.
+
+Lists shared with you need a connection. **Offline saved places** keeps only your own lists.

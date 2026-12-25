@@ -111,10 +111,19 @@ function LegStatusDetails({ leg, itinerary }: { leg: TripLeg; itinerary: TripIti
   if (statuses.length === 0) return null;
   return (
     <Typography
+      component="div"
       variant="caption"
-      sx={{ color: leg.cancelled ? "error.main" : "text.secondary", display: "block", mt: 0.5 }}
+      sx={{
+        color: leg.cancelled ? "error.main" : "text.secondary",
+        display: "flex",
+        flexWrap: "wrap",
+        columnGap: 1.5,
+        mt: 0.5,
+      }}
     >
-      {statuses.join(" · ")}
+      {statuses.map((status) => (
+        <span key={status}>{status}</span>
+      ))}
     </Typography>
   );
 }
@@ -168,9 +177,9 @@ function StreetLegSummary({ leg, label }: { leg: TripLeg; label: string }) {
               // biome-ignore lint/suspicious/noArrayIndexKey: steps have no stable id and identical steps repeat within a leg; the index disambiguates them
               key={`${stepIndex}-${step.instruction}-${step.fromLevel}-${step.toLevel}-${step.distanceMeters}-${step.streetName ?? ""}`}
             >
-              {composeWalkInstruction(walkStepInfo(step), tNav)} ·{" "}
+              {composeWalkInstruction(walkStepInfo(step), tNav)} (
               {formatMeasurementDistance(step.distanceMeters, units, locale)}
-              {step.accessRestriction ? ` · ${t("accessRestricted")}` : ""}
+              {step.accessRestriction ? `, ${t("accessRestricted")}` : ""})
             </Typography>
           ))}
         </Box>
@@ -499,7 +508,7 @@ export function TransitLegTimeline({
                       leg.operatorName,
                     ]
                       .filter(Boolean)
-                      .join(" · ")}
+                      .join(", ")}
                   </Typography>
                   {leg.flex && (
                     <Box
@@ -542,7 +551,7 @@ export function TransitLegTimeline({
                       </Typography>
                       {leg.alternatives.map((alt, alternativeIndex) => {
                         const candidate = composeTransitAlternative(itinerary, i, alternativeIndex);
-                        const label = `${alt.routeShortName ? `${alt.routeShortName} · ` : ""}${fmt.time(alt.startTime, originTimeZone && tzOffsetLabel(new Date(alt.startTime), originTimeZone) ? { timeZone: originTimeZone } : undefined)} – ${fmt.time(alt.endTime, destinationTimeZone && tzOffsetLabel(new Date(alt.endTime), destinationTimeZone) ? { timeZone: destinationTimeZone } : undefined)}`;
+                        const label = `${alt.routeShortName ? `${alt.routeShortName} ` : ""}${fmt.time(alt.startTime, originTimeZone && tzOffsetLabel(new Date(alt.startTime), originTimeZone) ? { timeZone: originTimeZone } : undefined)} – ${fmt.time(alt.endTime, destinationTimeZone && tzOffsetLabel(new Date(alt.endTime), destinationTimeZone) ? { timeZone: destinationTimeZone } : undefined)}`;
                         return candidate && onSelectItinerary ? (
                           <Button
                             key={`${alt.tripId}:${alt.routeShortName}:${alt.startTime}:${alt.endTime}`}

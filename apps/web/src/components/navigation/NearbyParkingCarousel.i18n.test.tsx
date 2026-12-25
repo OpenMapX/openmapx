@@ -33,7 +33,7 @@ function show(locale: "en" | "de", place: NearbyParkingPlace = garage) {
 describe("NearbyParkingCarousel wording", () => {
   it("says how long the walk to the destination takes, in whole minutes", async () => {
     const { getByText } = await show("en");
-    expect(getByText("4 min walk · 320 m")).toBeInTheDocument();
+    expect(getByText("4 min walk (320 m)")).toBeInTheDocument();
     expect(getByText("Customers only")).toBeInTheDocument();
   });
 
@@ -42,7 +42,7 @@ describe("NearbyParkingCarousel wording", () => {
       ...garage,
       walk: { seconds: 20, meters: 25, contributors: [] },
     });
-    expect(getByText("1 Min. zu Fuß · 25 m")).toBeInTheDocument();
+    expect(getByText("1 Min. zu Fuß (25 m)")).toBeInTheDocument();
     expect(getByText("Nur für Kunden")).toBeInTheDocument();
   });
 });

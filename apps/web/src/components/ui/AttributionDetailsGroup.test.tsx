@@ -1,8 +1,13 @@
-import type { Attribution } from "@openmapx/mobility-core/attribution";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  buildAttributionPresentation,
+  projectAttributionPresentations,
+} from "@openmapx/core/attribution";
+import { type Attribution, OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { StrictMode } from "react";
 import { describe, expect, it } from "vitest";
+import { useVisibleMapCredits } from "@/lib/visibleMapCredits";
 import en from "../../../../../packages/i18n/locales/en.json";
 import { AttributionDetailsGroup } from "./AttributionDetailsGroup";
 import { AttributionStrip } from "./AttributionStrip";
@@ -286,4 +291,171 @@ it("collects supplemental details and leaves only necessary text in place", () =
   fireEvent.click(screen.getByRole("button", { name: "Credits" }));
   expect(screen.getByText("Independent notice")).toBeVisible();
   expect(screen.getByText("Only a supplement")).toBeVisible();
+});
+
+it("shares the visible OSM notice and keeps distinct place suppliers and changing results", () => {
+  const osm = OPENSTREETMAP_ATTRIBUTION;
+  const mirror = {
+    ...osm,
+    sourceId: "overpass",
+    name: "Overpass",
+    url: "https://overpass-api.de/",
+  };
+  const content = (show: boolean) =>
+    intl(
+      <AttributionDetailsGroup>
+        {show && (
+          <section aria-label="First">
+            <AttributionStrip placeList attributions={[osm, source]} />
+          </section>
+        )}
+        <section aria-label="Second">
+          <AttributionStrip placeList attributions={[mirror, source]} />
+        </section>
+      </AttributionDetailsGroup>,
+    );
+  const view = render(content(true));
+  expect(screen.getAllByRole("link", { name: "OpenStreetMap contributors" })).toHaveLength(1);
+  expect(screen.getAllByText("Required adjacent notice")).toHaveLength(2);
+  expect(
+    screen.getByRole("link", { name: "OpenStreetMap contributors" }).closest("section"),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Credits" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getAllByRole("listitem")).toHaveLength(3);
+  view.rerender(content(false));
+  expect(dialog.getAllByRole("listitem")).toHaveLength(2);
+  expect(dialog.getByRole("link", { name: "Overpass" })).toHaveAttribute(
+    "href",
+    "https://overpass-api.de/",
+  );
+});
+
+it("leaves explicit per-item, branded, modified and pinned place credits in their own rows", () => {
+  const branded: Attribution = {
+    sourceId: "mapillary",
+    name: "Mapillary",
+    licensing: {
+      version: 1,
+      bindings: [
+        {
+          scope: "service",
+          subject: "API",
+          license: { kind: "unknown" },
+          attribution: {
+            placement: "visible",
+            surfaces: ["content"],
+            basis: "provider-terms",
+            reviewedAt: "2026-10-14",
+            evidenceUrls: ["https://www.mapillary.com/terms"],
+            reason: "Linked visible logo",
+            logo: "mapillary",
+            compactText: "Mapillary",
+          },
+        },
+      ],
+    },
+  };
+  const row = (id: string) => (
+    <section key={id} aria-label={id}>
+      <AttributionStrip placeList attributions={[branded]} />
+      <AttributionStrip
+        placeList
+        keepVisibleWithContent
+        attributions={[OPENSTREETMAP_ATTRIBUTION]}
+      />
+      <AttributionStrip
+        placeList
+        attributions={[{ ...OPENSTREETMAP_ATTRIBUTION, modified: true }]}
+      />
+      <AttributionStrip
+        placeList
+        attributions={[
+          {
+            sourceId: "file",
+            name: "Files",
+            licensing: {
+              version: 1,
+              bindings: [
+                {
+                  scope: "data",
+                  subject: "work",
+                  license: { kind: "per-item" },
+                  notice: "Individual credit",
+                },
+              ],
+            },
+          },
+        ]}
+      />
+    </section>
+  );
+  render(
+    intl(
+      <AttributionDetailsGroup>
+        {row("First")}
+        {row("Second")}
+      </AttributionDetailsGroup>,
+    ),
+  );
+  for (const name of ["First", "Second"]) {
+    const region = within(screen.getByRole("region", { name }));
+    expect(region.getAllByRole("link", { name: "OpenStreetMap contributors" })).toHaveLength(2);
+    expect(region.getByText(/Individual credit/)).toBeVisible();
+    expect(region.getByRole("img", { name: "Mapillary" })).toBeVisible();
+  }
+});
+
+it("borrows a visible map credit only while its wording, links and details cover the results", async () => {
+  const osm = OPENSTREETMAP_ATTRIBUTION;
+  const map = projectAttributionPresentations([buildAttributionPresentation(osm, "map")]);
+  const content = (receipt: Attribution, active = true) =>
+    intl(
+      <AttributionDetailsGroup active={active}>
+        <AttributionStrip placeList attributions={[receipt]} />
+      </AttributionDetailsGroup>,
+    );
+  const view = render(content(osm));
+  const link = () => screen.queryByRole("link", { name: "OpenStreetMap contributors" });
+  const button = () => screen.queryByRole("button", { name: "Credits" });
+  expect(link()).toBeVisible();
+  expect(button()).toBeVisible();
+  try {
+    act(() => useVisibleMapCredits.setState({ credits: map }));
+    expect(link()).toBeNull();
+    expect(button()).toBeNull();
+
+    // A full-screen view can obscure the map without unmounting it.
+    view.rerender(content(osm, false));
+    expect(link()).toBeVisible();
+    expect(button()).toBeVisible();
+
+    view.rerender(content({ ...osm, retrievedAt: "2026-10-01T00:00:00Z" }));
+    expect(link()).toBeNull();
+    expect(button()).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Credits" }));
+    view.rerender(content(osm));
+    expect(screen.getByRole("dialog")).toBeVisible();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(button()).toBeNull();
+
+    act(() =>
+      useVisibleMapCredits.setState({
+        credits: {
+          ...map,
+          visible: map.visible.map((entry) => ({
+            ...entry,
+            html: entry.html.replace("www.openstreetmap.org", "other.example"),
+          })),
+        },
+      }),
+    );
+    expect(link()).toHaveAttribute("href", osm.url);
+    expect(button()).toBeVisible();
+  } finally {
+    act(() => useVisibleMapCredits.setState({ credits: null }));
+  }
+  expect(link()).toBeVisible();
+  expect(button()).toBeVisible();
 });

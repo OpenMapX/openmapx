@@ -71,7 +71,7 @@ export function NauticalLegend() {
           <Box>
             <LegendSwitch
               icon={<MapIcon fontSize="small" />}
-              label={`${t("noaaCharts")} · ${t("noaaChartsRegion")}`}
+              label={`${t("noaaCharts")} (${t("noaaChartsRegion")})`}
               description={t("noaaChartsDescription")}
               checked={showNoaaCharts}
               onChange={setShowNoaaCharts}
@@ -87,7 +87,7 @@ export function NauticalLegend() {
         />
         <LegendSwitch
           icon={<LocationOnIcon fontSize="small" />}
-          label={`${t("tideStations")} · ${t("noaaChartsRegion")}`}
+          label={`${t("tideStations")} (${t("noaaChartsRegion")})`}
           description={t("tideStationsDescription")}
           checked={showTideStations}
           onChange={setShowTideStations}

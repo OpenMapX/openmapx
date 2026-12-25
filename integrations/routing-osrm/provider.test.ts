@@ -1,5 +1,6 @@
 import { roundaboutTurnAt } from "@openmapx/core";
 
+import { createTranslator, locales } from "@openmapx/i18n";
 import { fetchFixtureHttpClient, nth } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import roundabouts from "./__fixtures__/roundabouts.json";
@@ -198,7 +199,50 @@ describe("transformOsrmStep", () => {
 // roundabout, and the way out.
 type RawStep = Parameters<typeof transformOsrmStep>[0];
 const demo = (key: keyof typeof roundabouts) =>
-  (roundabouts[key] as unknown as RawStep[]).map(transformOsrmStep);
+  (roundabouts[key] as unknown as RawStep[]).map((step) => transformOsrmStep(step));
+
+// Every maneuver type and turn OSRM documents.
+const OSRM_TYPES = [
+  "turn",
+  "new name",
+  "depart",
+  "arrive",
+  "merge",
+  "on ramp",
+  "off ramp",
+  "fork",
+  "end of road",
+  "continue",
+  "roundabout",
+  "rotary",
+  "roundabout turn",
+  "notification",
+  "exit roundabout",
+  "exit rotary",
+];
+const OSRM_MODIFIERS = [
+  "uturn",
+  "sharp right",
+  "right",
+  "slight right",
+  "straight",
+  "slight left",
+  "left",
+  "sharp left",
+];
+
+it.each(locales)("has an instruction for every OSRM maneuver in %s", (locale) => {
+  const texts = createTranslator(locale, "directions.driveManeuvers");
+  for (const type of OSRM_TYPES)
+    for (const modifier of OSRM_MODIFIERS) {
+      const maneuver = { ...osrmStep.maneuver, type, modifier, exit: 2 };
+      const named = transformOsrmStep({ ...osrmStep, maneuver }, texts).instruction;
+      if (type !== "arrive") expect(named, `${type} ${modifier}`).toContain("Main St");
+      const unnamed = transformOsrmStep({ ...osrmStep, name: "", maneuver }, texts).instruction;
+      expect(unnamed, `${type} ${modifier}`).not.toMatch(/Main St|[{}]|\s$/);
+    }
+  expect(texts.fallbacks()).toEqual([]);
+});
 
 describe("roundabouts from the demo server", () => {
   it("carries the exit number on the step that enters the roundabout", () => {
@@ -231,6 +275,10 @@ describe("roundabouts from the demo server", () => {
     const [, rotary] = roundabouts.strausbergerPlatz as unknown as RawStep[];
     expect(transformOsrmStep({ ...(rotary as RawStep), name: "Karl-Marx-Allee" }).instruction).toBe(
       "At Strausberger Platz, take exit 2 onto Karl-Marx-Allee (B 1; B 5)",
+    );
+    const german = createTranslator("de", "directions.driveManeuvers");
+    expect(transformOsrmStep(rotary as RawStep, german).instruction).toBe(
+      "Im Kreisverkehr Strausberger Platz die 2. Ausfahrt nehmen",
     );
   });
 

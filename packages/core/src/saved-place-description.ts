@@ -1,4 +1,4 @@
-import { buildAttributionPresentation, parseAttributionHtml } from "./attribution/attribution-api";
+import { attributionNotices, attributionNoticesText } from "./attribution/attribution-notices";
 import {
   type SavedPlaceFieldContributors,
   savedPlaceContributors,
@@ -14,23 +14,18 @@ interface DescribedSavedPlace {
 
 /** Files retain full notices and links without needing the application's credit dialog. */
 export function savedPlaceAttribution(place: DescribedSavedPlace) {
-  return savedPlaceContributors(place.fieldContributors, [
-    "name",
-    ...(place.address ? ["address" as const] : []),
-    "lat",
-    "lng",
-  ]).map((receipt) =>
-    parseAttributionHtml(buildAttributionPresentation(receipt, "content").fullHtml),
+  return attributionNotices(
+    savedPlaceContributors(place.fieldContributors, [
+      "name",
+      ...(place.address ? ["address" as const] : []),
+      "lat",
+      "lng",
+    ]),
   );
 }
 
 export function savedPlaceDescriptionSuffix(place: DescribedSavedPlace): string {
-  const attribution = savedPlaceAttribution(place)
-    .map(({ text, links }) =>
-      [text, ...links.map((link) => `${link.label}: ${link.url}`)].join("\n"),
-    )
-    .join("\n");
-  return [place.address, attribution]
+  return [place.address, attributionNoticesText(savedPlaceAttribution(place))]
     .filter((part): part is string => typeof part === "string" && part.length > 0)
     .join("\n");
 }

@@ -282,7 +282,7 @@ export const TimelineConnectionSection = forwardRef<
           spacing={1}
           sx={{ minHeight: 44, alignItems: "center" }}
         >
-          <CircularProgress size={18} />
+          <CircularProgress size={18} aria-hidden />
           <Typography variant="body2">{t("loading")}</Typography>
         </Stack>
       )}

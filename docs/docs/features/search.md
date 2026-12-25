@@ -18,11 +18,15 @@ As you type, the map asks providers for suggestions and cancels outdated request
 | A business, street or address        | Suggestions near the map and matching places farther away. Add the town to narrow the results. |
 | `pharmacy` or `pharmacy near me`     | Places in the visible area. Pan the map and choose **Search this area** to look elsewhere.     |
 | `pharmacy in Cologne`                | Places of that kind in a town, or near a station, landmark or address.                         |
-| `52.5163, 13.3777` or a Plus Code    | A pin. Enter latitude first, then longitude.                                                   |
+| `52.5163, 13.3777` or a Plus Code    | A pin. Without N, S, E or W, enter latitude first, then longitude.                             |
+| `N 52° 30.976 E 013° 22.662`         | A pin. Degrees, minutes and seconds work too, as copied from Wikipedia or a GPS device.        |
+| A link from another map              | The place in a Google Maps, Apple Maps, OpenStreetMap or `geo:` link.                          |
 | A station, stop code or airport code | Matches from available transit and airport sources. Check the full name as codes can overlap.  |
 | **Home**, **Work** or a custom label | Your [labeled places](./saved-places.md) when signed in.                                       |
 
-You can type a complete category name such as `farmacia`, `apteka`, `φαρμακείο`, `supermercato` or `カフェ`. Choose the category in your interface language to search the visible area. To find a stop on a planned drive, use [Stops along the route](./directions.md#find-stops-before-you-start).
+You can type a complete category name such as `farmacia`, `apteka`, `φαρμακείο`, `supermercato` or `カフェ`. Choose the category in your interface language to search the visible area. To find a stop on a planned route, use [Stops along the route](./directions.md#find-stops-before-you-start).
+
+Shortened links such as `maps.app.goo.gl` do not say where they lead, and OpenMapX does not open them to find out. Open the link first and copy the full address, or paste the coordinates. With the installed web app on Android you can also share a place from another app to OpenMapX. If the link is shortened, OpenMapX searches for the name shared with it.
 
 To search somewhere else, type a kind of place and a town, district, station or landmark, in either order: `pharmacy Cologne`, `Köln Apotheke` or `restaurants near Alexanderplatz`. English and German words work in both languages. Choose the first suggestion or press Enter, and the map moves there and searches the visible area. If a business has exactly the name you typed, such as Hotel Berlin, it stays first. The suggestion only appears if the place is found, and states or countries are too large for it. This works with AI search turned off.
 
@@ -44,7 +48,7 @@ Choose **No thanks** to keep using search without cloud AI. To change your choic
 
 The default cloud policy requires you to sign in first. An open policy also lets signed-out visitors opt in. With a strict policy or without operator approval, cloud AI is unavailable.
 
-<span id="provider-architecture" />Even a locally parsed query can go to a hosted [geocoder](../guides/geocoders.md) or [place source](../guides/osm-data-queries.md) for results. Your browser decodes coordinates and Plus Codes locally, but opening the pin can request an address and photos from the server. See the instance's privacy page or the [parser and consent reference](../developer/natural-language-search.md#provider-architecture).
+<span id="provider-architecture" />Even a locally parsed query can go to a hosted [geocoder](../guides/geocoders.md) or [place source](../guides/osm-data-queries.md) for results. Your browser reads coordinates, Plus Codes and map links itself and does not contact the linked site. Opening the pin can request an address and photos from the server, and a link to an OpenStreetMap object is looked up there by its ID. See the instance's privacy page or the [parser and consent reference](../developer/natural-language-search.md#provider-architecture).
 
 ## Voice search
 

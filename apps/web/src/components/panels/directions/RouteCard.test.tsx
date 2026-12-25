@@ -128,11 +128,12 @@ describe("RouteCard arrival time", () => {
 
   const renderArrival = (
     arrivalContext: React.ComponentProps<typeof RouteCard>["arrivalContext"],
+    mode: Route["mode"] = "driving",
   ) =>
     render(
       <NextIntlClientProvider locale="en" messages={en} timeZone="Europe/Berlin">
         <RouteCard
-          route={{ ...baseRoute, duration: 5400 }}
+          route={{ ...baseRoute, duration: 5400, mode }}
           index={0}
           active
           onSelect={() => {}}
@@ -143,14 +144,17 @@ describe("RouteCard arrival time", () => {
       </NextIntlClientProvider>,
     );
 
-  it("shows an estimated arrival from the current time for depart-now driving", () => {
-    renderArrival({ kind: "now", destinationTimeZone: "Europe/Berlin" });
-    const arrival = screen.getByTestId("route-arrival");
-    expect(arrival).toHaveTextContent(/Arrives.*1:30\s*PM/);
-    expect(screen.getByRole("radio").getAttribute("aria-describedby")?.split(" ")).toContain(
-      arrival.id,
-    );
-  });
+  it.each(["driving", "motorcycle", "cycling", "walking"] as const)(
+    "shows when a %s trip that starts now arrives",
+    (mode) => {
+      renderArrival({ kind: "now", destinationTimeZone: "Europe/Berlin" }, mode);
+      const arrival = screen.getByTestId("route-arrival");
+      expect(arrival).toHaveTextContent(/Arrives.*1:30\s*PM/);
+      expect(screen.getByRole("radio").getAttribute("aria-describedby")?.split(" ")).toContain(
+        arrival.id,
+      );
+    },
+  );
 
   it("resolves a chosen departure in the origin zone before displaying destination time", () => {
     renderArrival({
@@ -163,14 +167,40 @@ describe("RouteCard arrival time", () => {
     expect(screen.getByTestId("route-arrival")).not.toHaveTextContent("UTC+2");
   });
 
-  it("labels an arrive-by request as a deadline instead of an exact ETA", () => {
+  it("says when to leave to keep a deadline today", () => {
     renderArrival({
       kind: "arriveBy",
-      wallClock: "2026-07-04T18:00",
+      wallClock: "2026-09-28T18:00",
+      originTimeZone: "Europe/Berlin",
       destinationTimeZone: "Europe/Berlin",
     });
-    expect(screen.getByTestId("route-arrival")).toHaveTextContent(/Arrive by.*6:00\s*PM/);
-    expect(screen.getByTestId("route-arrival")).not.toHaveTextContent("Arrives");
+    expect(screen.getByTestId("route-arrival")).toHaveTextContent(
+      /^Leave by ~04:30\sPM to arrive by 06:00\sPM$/,
+    );
+  });
+
+  it("dates the departure on another day and gives each end its own clock", () => {
+    renderArrival({
+      kind: "arriveBy",
+      wallClock: "2026-09-30T18:00",
+      originTimeZone: "Europe/London",
+      destinationTimeZone: "Europe/Berlin",
+    });
+    expect(screen.getByTestId("route-arrival")).toHaveTextContent(
+      /^Leave by ~09\/30\/2026, 03:30\sPM \(UTC\+1\) to arrive by 06:00\sPM$/,
+    );
+  });
+
+  it("dates the arrival when it falls on the day after the departure", () => {
+    renderArrival({
+      kind: "arriveBy",
+      wallClock: "2026-09-29T01:15",
+      originTimeZone: "Europe/Lisbon",
+      destinationTimeZone: "Europe/Berlin",
+    });
+    expect(screen.getByTestId("route-arrival")).toHaveTextContent(
+      /^Leave by ~10:45\sPM \(UTC\+1\) to arrive by 09\/29\/2026, 01:15\sAM$/,
+    );
   });
 
   it("uses a resolved scheduled arrival instead of adding duration to the deadline", () => {
