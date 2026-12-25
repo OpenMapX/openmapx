@@ -573,6 +573,9 @@ jobs:
           TEST_DB_GROUP: ${{ matrix.group }}
           TEST_DB_PART: ${{ matrix.part }}
           TEST_DB_TOTAL: ${{ matrix.total }}
+          # These files wait on their own containers and share only the database,
+          # so every worker gets a copy of it. The other groups run in series.
+          OPENMAPX_TEST_DATABASE_WORKERS: ${{ contains(fromJSON('["api-privacy", "ingestion"]'), matrix.group) && '4' || '1' }}
           OPENMAPX_TEST_SHARD_RECEIPT: ${{ runner.temp }}/database-${{ matrix.group }}-${{ matrix.part }}.json
           # Set for the crash-point group: a missing sandbox fails the suite
           # instead of skipping it.
