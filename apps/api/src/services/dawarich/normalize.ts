@@ -4,6 +4,7 @@ import type {
   PersonalTimelineVisitV1,
 } from "@openmapx/core";
 import type { DawarichTimelineDay, DawarichTrackFeatureCollection } from "./contracts";
+import { DAWARICH_LIMITS } from "./limits";
 
 export interface NormalizeDawarichDayInput {
   day: DawarichTimelineDay;
@@ -22,9 +23,9 @@ function toIsoString(value: string): string {
 function normalizeVisit(
   visit: Extract<DawarichTimelineDay["entries"][number], { type: "visit" }>,
 ): PersonalTimelineVisitV1 {
-  // In Dawarich's own order.
-  const position = visit.place ?? visit.area ?? visit.center;
-  const location = position ? { longitude: position.lng, latitude: position.lat } : null;
+  // In Dawarich's own order. A hidden place stays hidden instead of falling back to its area.
+  const { lat, lng } = visit.place ?? visit.area ?? visit.center ?? { lat: null, lng: null };
+  const location = lat === null || lng === null ? null : { longitude: lng, latitude: lat };
   return {
     type: "visit",
     id: String(visit.visit_id),
@@ -119,22 +120,23 @@ export function normalizeDawarichDay(input: NormalizeDawarichDayInput): Personal
         type: "FeatureCollection" as const,
         features: input.tracks.features.flatMap((feature) => {
           const id = String(feature.properties.id);
-          return journeyTrackIds.has(id)
-            ? [
-                {
-                  type: "Feature" as const,
-                  geometry: feature.geometry,
-                  properties: { id },
-                },
-              ]
-            : [];
+          if (!journeyTrackIds.has(id)) return [];
+          const { type, coordinates } = feature.geometry;
+          return (type === "LineString" ? [coordinates] : coordinates).map((line) => ({
+            type: "Feature" as const,
+            geometry: { type: "LineString" as const, coordinates: line },
+            properties: { id },
+          }));
         }),
       }
     : emptyLineCollection();
   const visits = visitCollection(entries);
   const warnings: PersonalTimelineDayV1["warnings"] = [];
   if (input.trackFetchFailed) warnings.push("TRACK_GEOMETRY_UNAVAILABLE");
-  if (input.acceptedPartialTrackPageLimit) warnings.push("PARTIAL_TRACK_PAGE_LIMIT");
+  // The pages were counted in tracks, which can hold several lines each.
+  const linesLeftOut = tracks.features.splice(DAWARICH_LIMITS.maxTrackFeaturesPerDay).length > 0;
+  if (input.acceptedPartialTrackPageLimit || linesLeftOut)
+    warnings.push("PARTIAL_TRACK_PAGE_LIMIT");
 
   return {
     version: 1,

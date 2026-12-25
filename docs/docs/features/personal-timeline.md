@@ -39,6 +39,8 @@ A calendar date is interpreted in the time zone reported by Dawarich. OpenMapX c
 
 The timeline summary and entries are required. Track geometry is optional and fetched under bounded page and feature limits. If later track pages fail or the limit is reached, OpenMapX keeps already validated geometry, marks the result as partial, and shows a warning. It never invents missing geometry. An invalid core timeline response fails the whole day.
 
+Privacy zones set in Dawarich 1.18 or later apply here as they do on Dawarich's own map. A visit inside a zone has no marker and a track stops at its edge. The list still shows those visits and journeys.
+
 ## Errors and recovery
 
 | Message/code                    | Meaning                                                    | What to do                                                                 |

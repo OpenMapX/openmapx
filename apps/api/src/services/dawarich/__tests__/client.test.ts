@@ -62,6 +62,7 @@ describe("DawarichClient", () => {
 
     expect(timeline.days[0]?.date).toBe("2026-01-02");
     expect(vi.mocked(fetchJsonResponse).mock.calls[0]?.[0]).toContain("distance_unit=km+%26+miles");
+    expect(vi.mocked(fetchJsonResponse).mock.calls[0]?.[0]).toContain("mask_privacy_zones=true");
     expect(vi.mocked(fetchJsonResponse).mock.calls[0]?.[0]).toContain(
       "start_at=2026-01-02T00%3A00%3A00%2B01%3A00",
     );
@@ -91,6 +92,30 @@ describe("DawarichClient", () => {
       maxBytes: 5 * 1024 * 1024,
       acceptedContentTypes: ["application/json", "application/geo+json"],
     });
+  });
+
+  it("asks for tracks without the parts in privacy zones and accepts the missing ones", async () => {
+    const crossing = {
+      ...trackFeatureFixture,
+      geometry: {
+        type: "MultiLineString" as const,
+        coordinates: [trackFeatureFixture.geometry.coordinates],
+      },
+    };
+    const fetchJsonResponse = vi.fn(async () =>
+      response(
+        { ...tracksPageFixture, features: [crossing] },
+        { "x-current-page": "1", "x-total-pages": "1", "x-total-count": "3" },
+      ),
+    ) as unknown as FetchJsonResponse;
+
+    const tracks = await clientWith(fetchJsonResponse).getTracksPage(
+      { startAt: "2026-01-02T00:00:00Z", endAt: "2026-01-03T00:00:00Z" },
+      1,
+    );
+
+    expect(vi.mocked(fetchJsonResponse).mock.calls[0]?.[0]).toContain("mask_privacy_zones=true");
+    expect(tracks.data.features).toEqual([crossing]);
   });
 
   it("accepts the explicit first-page empty result metadata", async () => {

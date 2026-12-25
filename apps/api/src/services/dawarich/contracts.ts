@@ -6,7 +6,10 @@ const latitude = finiteNumber.min(-90).max(90);
 const timestamp = z.iso.datetime({ offset: true });
 const identifier = z.union([z.string().min(1), z.number().int().nonnegative()]);
 
-const visitPositionSchema = z.object({ lat: latitude, lng: longitude }).nullable();
+/** Inside a privacy zone Dawarich keeps the position but nulls its coordinates. */
+const visitPositionSchema = z
+  .object({ lat: latitude.nullable(), lng: longitude.nullable() })
+  .nullable();
 
 export const currentUserSchema = z.object({
   user: z.object({
@@ -92,14 +95,17 @@ export const timelineResponseSchema = z.object({ days: z.array(timelineDaySchema
 
 const position = z.tuple([longitude, latitude]).rest(finiteNumber);
 
-export const trackLineStringSchema = z.object({
-  type: z.literal("LineString"),
-  coordinates: z.array(position).min(2),
-});
+const line = z.array(position).min(2);
+
+/** A track that crosses a privacy zone is cut into several lines. */
+export const trackGeometrySchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("LineString"), coordinates: line }),
+  z.object({ type: z.literal("MultiLineString"), coordinates: z.array(line) }),
+]);
 
 export const trackFeatureSchema = z.object({
   type: z.literal("Feature"),
-  geometry: trackLineStringSchema,
+  geometry: trackGeometrySchema,
   properties: z.object({ id: identifier }).passthrough(),
 });
 
