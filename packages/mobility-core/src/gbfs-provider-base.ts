@@ -30,6 +30,7 @@ import type {
   VehicleFormFactor,
   VehicleTypeDetail,
 } from "./types/shared-mobility.js";
+import { vehicleTypeName } from "./vehicle-type-name.js";
 
 const SYSTEM_PROBE_CONCURRENCY = 8;
 const MAX_SYSTEMS_PER_SEARCH = 64;
@@ -366,10 +367,12 @@ async function fetchSystemData(
     for (const vtId of vtIds) {
       const vt = vehicleTypes.get(vtId);
       if (!vt || !targetFormFactors.has(normalizeFormFactor(vt.formFactor))) continue;
+      const formFactor = normalizeFormFactor(vt.formFactor);
       vtDetails.push({
         id: vt.vehicleTypeId,
-        name: vt.name ?? `${vt.make ?? ""} ${vt.model ?? ""}`.trim(),
-        formFactor: normalizeFormFactor(vt.formFactor),
+        name: vehicleTypeName(vt, formFactor),
+        available: status.vehicleTypesAvailable?.find((v) => v.vehicleTypeId === vtId)?.count,
+        formFactor,
         make: vt.make,
         model: vt.model,
         propulsion: vt.propulsionType,
@@ -438,6 +441,7 @@ async function fetchSystemData(
     vehicles.push({
       id: `${source}/${v.bikeId}`,
       coordinates: [v.lon, v.lat] as LngLat,
+      typeName: vt ? vehicleTypeName(vt, formFactor) || undefined : undefined,
       formFactor,
       propulsion: vt
         ? (normalizeGbfsPropulsion(vt.propulsionType) as SharedMobilityVehicle["propulsion"])

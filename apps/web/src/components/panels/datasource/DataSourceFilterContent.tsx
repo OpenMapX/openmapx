@@ -75,9 +75,8 @@ function FormattedSummary({ text }: { text: string }) {
   return <>{parts}</>;
 }
 
-function shouldShowOperatorCaption(result: DataSourceResult): boolean {
-  if (!result.operator) return false;
-  return !result.name.toLowerCase().startsWith(result.operator.toLowerCase());
+function shouldShowOperatorCaption(title: string, operator?: string): boolean {
+  return !!operator && !title.toLowerCase().includes(operator.toLowerCase());
 }
 
 /** Derive unique operator names from raw (pre-client-filter) results. */
@@ -396,7 +395,7 @@ export function DataSourceFilterContent() {
                   >
                     <Box sx={{ flex: 1, minWidth: 0 }}>
                       <ResultItemName>{titleOf(result)}</ResultItemName>
-                      {shouldShowOperatorCaption(result) && (
+                      {shouldShowOperatorCaption(titleOf(result), result.operator) && (
                         <Typography
                           variant="caption"
                           sx={{

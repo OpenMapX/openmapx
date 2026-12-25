@@ -186,7 +186,10 @@ export interface SharedMobilityStation extends ContributingRecord {
 export interface VehicleTypeDetail {
   id?: string;
   nativeId?: string;
+  /** Empty when the source says no more than the form factor. */
   name: string;
+  /** How many of them the station has. */
+  available?: number;
   formFactor?: VehicleFormFactor;
   make?: string;
   model?: string;
@@ -220,6 +223,8 @@ export interface SharedMobilityVehicle extends ContributingRecord {
   /** Cross-reference map — native system id plus any other known refs. */
   ids?: Ids;
   coordinates: LngLat;
+  /** What the vehicle's type is called, when the source names it. */
+  typeName?: string;
   /** Vehicle form factor. */
   formFactor: VehicleFormFactor;
   /** Propulsion type. */

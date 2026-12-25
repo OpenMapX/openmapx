@@ -76,6 +76,7 @@ const STATION_METADATA_FIELDS = [
   "pricingDetails",
 ] as const;
 const VEHICLE_METADATA_FIELDS = [
+  "typeName",
   "batteryLevel",
   "rangeMeters",
   "branding",

@@ -2,9 +2,10 @@
   "name": "Carsharing",
   "description": "Carsharing-Stationen und Fahrzeugverfügbarkeit",
   "searchCategory": "Carsharing",
+  "vehicleName": "{vehicle} von {operator}",
   "section": {
     "transit": "ÖPNV in der Nähe",
-    "vehicleDetails": "Fahrzeugdetails",
+    "vehicleDetails": "Fahrzeuge",
     "vehicleClasses": "Fahrzeugklassen",
     "vehicleInfo": "Fahrzeuginfo",
     "book": "Buchen",
@@ -19,11 +20,7 @@
     "totalCapacity": "Gesamtkapazität",
     "busLines": "Buslinien",
     "nearestStops": "Nächste Haltestellen",
-    "vehicle": "Fahrzeug",
     "propulsion": "Antrieb",
-    "seats": "Sitzplätze",
-    "features": "Ausstattung",
-    "co2": "CO₂",
     "battery": "Akku",
     "range": "Reichweite",
     "web": "Web",
@@ -94,9 +91,11 @@
     "batteryRange": "{battery} %, {km, number, ::.0} km"
   },
   "format": {
+    "join": "{head}, {tail}",
     "batteryPercent": "{value} %",
     "distanceKm": "{value, number, ::.0} km",
-    "co2PerKm": "{value} g/km",
+    "seats": "{count, plural, one {1 Sitzplatz} other {# Sitzplätze}}",
+    "co2PerKm": "{value} g CO₂/km",
     "accessMethod": "Zugang: {method}"
   },
   "action": {

@@ -2,9 +2,10 @@
   "name": "Car Sharing",
   "description": "Car sharing station locations and vehicle availability",
   "searchCategory": "Car Sharing",
+  "vehicleName": "{operator} {vehicle}",
   "section": {
     "transit": "Public Transit",
-    "vehicleDetails": "Vehicle Details",
+    "vehicleDetails": "Vehicles",
     "vehicleClasses": "Vehicle Classes",
     "vehicleInfo": "Vehicle Info",
     "book": "Book",
@@ -19,11 +20,7 @@
     "totalCapacity": "Total Capacity",
     "busLines": "Bus Lines",
     "nearestStops": "Nearest Stops",
-    "vehicle": "Vehicle",
     "propulsion": "Propulsion",
-    "seats": "Seats",
-    "features": "Features",
-    "co2": "CO₂",
     "battery": "Battery",
     "range": "Range",
     "web": "Web",
@@ -94,9 +91,11 @@
     "batteryRange": "{battery}%, {km, number, ::.0} km"
   },
   "format": {
+    "join": "{head}, {tail}",
     "batteryPercent": "{value}%",
     "distanceKm": "{value, number, ::.0} km",
-    "co2PerKm": "{value} g/km",
+    "seats": "{count, plural, one {1 seat} other {# seats}}",
+    "co2PerKm": "{value} g CO₂/km",
     "accessMethod": "Access: {method}"
   },
   "action": {
