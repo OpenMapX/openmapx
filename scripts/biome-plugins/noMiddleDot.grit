@@ -1,0 +1,14 @@
+language js
+
+// A dot between facts ("2 stops · 6 min") leaves the reader to work out how
+// they belong together. Say it with words, a comma, brackets or a colon, or
+// give each fact its own line. See "Several facts together" in the UI guide.
+or {
+  JsStringLiteralExpression(),
+  JsTemplateChunkElement(),
+  JsxString(),
+  JsxText()
+} as $text where {
+  $text <: r"(?s).*[·•].*",
+  register_diagnostic(span=$text, message="Do not put a dot between facts. Use a comma, brackets, a colon or a line of its own. See docs/docs/developer/ui-guide.md.")
+}

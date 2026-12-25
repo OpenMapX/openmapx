@@ -85,10 +85,10 @@ describe("buildPopupCreditsHtml", () => {
 
   it("links a source to its site, else to its entry on the licenses page", () => {
     expect(read(renderPopupCredits([delfi], {}, "chips")).links).toEqual([
-      ["https://www.delfi.de/", "DELFI · CC-BY-4.0"],
+      ["https://www.delfi.de/", "DELFI, CC-BY-4.0"],
     ]);
     expect(read(renderPopupCredits([tfl], {}, "chips")).links).toEqual([
-      ["/licenses#source-tfl", "Transport for London · OGL-UK-3.0"],
+      ["/licenses#source-tfl", "Transport for London, OGL-UK-3.0"],
     ]);
   });
 

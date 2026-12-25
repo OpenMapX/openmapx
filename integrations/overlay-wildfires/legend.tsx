@@ -132,9 +132,9 @@ export function WildfireLegend() {
   const registry = useIntegrationRegistry();
   /** The region a layer covers, then the names of the sources behind what it last drew. */
   const coverage = (regionKey: string, status: WildfireSourceStatus) =>
-    [t(regionKey), ...status.sources.map((id) => registry.findDataSource(id)?.name ?? id)].join(
-      " · ",
-    );
+    [t(regionKey), status.sources.map((id) => registry.findDataSource(id)?.name ?? id).join(", ")]
+      .filter(Boolean)
+      .join(": ");
   const zoom = useMapStore((state) => state.zoom);
   const panelOpen = useWildfireStore((state) => state.panelOpen);
   const layerVisible = useWildfireStore((state) => state.layerVisible);

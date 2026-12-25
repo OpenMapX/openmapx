@@ -33,7 +33,7 @@ import {
 } from "@openmapx/mobility-core/contributors";
 import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useDataSourceI18nResolver } from "@/components/panels/place/useDataSourceI18nResolver";
 import { BrandLogo } from "@/components/search/BrandLogo";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
@@ -48,7 +48,7 @@ import { RouteSearchResultsLayer } from "./RouteSearchResultsLayer";
 import {
   RouteSearchGlyph as Glyph,
   PLACE_ICON_PATH,
-  ROUTE_SEARCH_CATEGORIES,
+  routeSearchCategories,
 } from "./routeSearchCategories";
 import { routeStopFuelPriceCredits, routeStopFuelPriceText } from "./routeStopFuelPrice";
 
@@ -75,16 +75,18 @@ export function RouteSearchControl() {
   const setBrand = useRouteSearchStore((s) => s.setBrand);
   const resetStore = useRouteSearchStore((s) => s.reset);
   const setCameraMode = useNavigationStore((s) => s.setCameraMode);
+  const categories = routeSearchCategories(useNavigationStore((s) => s.mode));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [addFailed, setAddFailed] = useState(false);
   const selectionIntent = useRef(0);
   const [brandQuery, setBrandQuery] = useState("");
+  const brandLabelId = useId();
   const debouncedBrandQuery = useDebounce(brandQuery, 200);
   const { data: brandSuggestData } = useBrandSuggest(debouncedBrandQuery);
   const brandMatches = brandSuggestData?.matches ?? [];
 
-  const category = ROUTE_SEARCH_CATEGORIES.find((c) => c.key === categoryKey) ?? null;
+  const category = categories.find((c) => c.key === categoryKey) ?? null;
   // A stable identity for whichever selection is active, used to gate the
   // result layer and the center/clear/card chrome below; `brand:<qid>` keeps
   // the pin-image cache in RouteSearchResultsLayer keyed per chain.
@@ -128,6 +130,8 @@ export function RouteSearchControl() {
     setAddFailed(false);
     cancelAddStop();
   }, [activeKey, route, session, cancelAddStop]);
+  // The search belongs to this navigation; the next one starts without it.
+  useEffect(() => resetStore, [resetStore]);
   const selectedTarget = selected?.place.routingEntrance ?? selected?.place.coordinates;
   const targetLng = selectedTarget?.[0];
   const targetLat = selectedTarget?.[1];
@@ -326,7 +330,7 @@ export function RouteSearchControl() {
             </Typography>
           </Box>
           <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1 }}>
-            {ROUTE_SEARCH_CATEGORIES.map((c) => (
+            {categories.map((c) => (
               <Box
                 key={c.key}
                 component="button"
@@ -356,13 +360,18 @@ export function RouteSearchControl() {
           </Box>
 
           <Divider sx={{ my: 1.5 }} />
-          <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mb: 0.5 }}>
+          <Typography
+            id={brandLabelId}
+            variant="caption"
+            sx={{ color: "text.secondary", display: "block", mb: 0.5 }}
+          >
             {t("rsBrandLabel")}
           </Typography>
           <TextField
             size="small"
             fullWidth
             placeholder={t("rsBrandPlaceholder")}
+            slotProps={{ htmlInput: { "aria-labelledby": brandLabelId } }}
             value={brandQuery}
             onChange={(e) => setBrandQuery(e.target.value)}
           />
@@ -374,7 +383,7 @@ export function RouteSearchControl() {
                   brand={b}
                   size={20}
                   render={({ mark, credits }) => (
-                    <>
+                    <li>
                       <ListItemButton
                         onClick={() => handleSelectBrand(b)}
                         sx={{ borderRadius: RADIUS.field }}
@@ -387,7 +396,7 @@ export function RouteSearchControl() {
                           {credits}
                         </Box>
                       )}
-                    </>
+                    </li>
                   )}
                 />
               ))}

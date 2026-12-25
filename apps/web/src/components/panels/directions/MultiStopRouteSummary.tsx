@@ -10,6 +10,8 @@ import {
   type Waypoint,
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
+import { RouteArrivalCaption } from "./RouteArrivalCaption";
+import type { RouteArrivalContext } from "./routeArrival";
 import {
   isInteractiveCardTarget,
   RouteCardActions,
@@ -27,6 +29,7 @@ export function MultiStopRouteSummary({
   route,
   waypoints,
   units,
+  arrivalContext,
   provider,
   roadConditionImpact,
   onDetails,
@@ -34,6 +37,7 @@ export function MultiStopRouteSummary({
   route: Route;
   waypoints: readonly Waypoint[];
   units: "metric" | "imperial";
+  arrivalContext?: RouteArrivalContext;
   /** Integration id of the routing provider that served this route, for nav attribution. */
   provider?: string;
   roadConditionImpact?: RoadConditionRouteImpact;
@@ -68,6 +72,9 @@ export function MultiStopRouteSummary({
             {formatOverviewDistance(route.distance, units, locale)}
           </Typography>
         </Box>
+        {arrivalContext && (
+          <RouteArrivalCaption context={arrivalContext} durationSeconds={route.duration} />
+        )}
         {route.legs.length > 1 && (
           <Box sx={{ mt: 1 }}>
             {route.legs.map((leg, i) => {
@@ -80,11 +87,8 @@ export function MultiStopRouteSummary({
                   variant="caption"
                   sx={{ color: "text.secondary", display: "block", lineHeight: 1.6 }}
                 >
-                  {fromLabel}→ {toLabel}
-                  {" · "}
-                  {formatDuration(leg.duration, locale)}
-                  {" · "}
-                  {formatOverviewDistance(leg.distance, units, locale)}
+                  {fromLabel} → {toLabel}: {formatDuration(leg.duration, locale)} (
+                  {formatOverviewDistance(leg.distance, units, locale)})
                 </Typography>
               );
             })}

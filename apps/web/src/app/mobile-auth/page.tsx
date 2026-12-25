@@ -24,7 +24,7 @@ const BASE64URL = /^[A-Za-z0-9_-]+$/;
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("mobileAuth");
   return {
-    title: `${t("title")} · OpenMapX`,
+    title: `${t("title")} | OpenMapX`,
     // A search result pointing at a half-finished auth handoff helps nobody.
     robots: { index: false, follow: false },
     // Nothing downstream of this page should learn the purpose or state that

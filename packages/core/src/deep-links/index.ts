@@ -10,6 +10,7 @@ export {
 } from "./deliveryProviderHosts";
 export { buildFlightOpenUrl } from "./flightLink";
 export { buildHotelOpenUrl } from "./hotelLink";
+export { GOOGLE_HOST, parseMapLink } from "./mapLink";
 export {
   formatLinkBoolean,
   MAP_INTENT_PARAMS,

@@ -163,6 +163,50 @@ describe("POST /filter route", () => {
     });
   });
 
+  it("calls a place without a name by its kind in the requested language", async () => {
+    const ctx = makeRouteCtx();
+    const tap = { coordinates: [13.4, 52.5], category: "drinking_water" };
+    const provider = {
+      id: "fake-overpass",
+      categories: [],
+      search: vi.fn(),
+      searchByFilter: vi.fn(async () => [
+        {
+          ...tap,
+          id: "osm:node/1",
+          name: "Drinking Water",
+          osmTags: { amenity: "drinking_water" },
+        },
+        {
+          ...tap,
+          id: "osm:node/2",
+          name: "Georgsbrunnen",
+          osmTags: { amenity: "drinking_water" },
+        },
+        {
+          coordinates: tap.coordinates,
+          id: "osm:node/3",
+          name: "Beach",
+          category: "bar",
+          osmTags: { amenity: "bar" },
+        },
+      ]),
+    };
+    (ctx as unknown as Record<string, unknown>).getIntegrationsByDomain = () => [
+      { providers: new Map([["poi-search", [provider]]]) },
+    ];
+    setup(ctx);
+    const reply = makeReply();
+    const body = { filter: VALID_FILTER, ...VALID_BBOX, lang: "de" };
+    await getHandler(ctx)({ query: {}, params: {}, body }, reply);
+    const { results } = reply.payload as { results: Array<{ id: string; name: string }> };
+    expect(Object.fromEntries(results.map((r) => [r.id, r.name]))).toEqual({
+      "osm:node/1": "Trinkwasser",
+      "osm:node/2": "Georgsbrunnen",
+      "osm:node/3": "Beach",
+    });
+  });
+
   it("re-evaluates a cached PH result at the response boundary", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-26T14:00:00Z"));

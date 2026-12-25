@@ -326,6 +326,28 @@ it("offers charging stations in the navigation picker", () => {
   expect(useRouteSearchStore.getState().categoryKey).toBe("ev_charging");
 });
 
+it("offers a cyclist water and bike shops instead of fuel in the navigation picker", () => {
+  useNavigationStore.setState({ mode: "cycling" });
+  try {
+    useRouteSearchStore.getState().reset();
+    useRouteSearchStore.getState().openPicker();
+    render(view());
+    expect(screen.queryByRole("button", { name: "Fuel" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Bike shops" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Drinking water" }));
+    expect(useRouteSearchStore.getState().categoryKey).toBe("drinking_water");
+  } finally {
+    useNavigationStore.setState({ mode: "driving" });
+  }
+});
+
+it("ends the search with the navigation", () => {
+  const { unmount } = render(view());
+  expect(useRouteSearchStore.getState().categoryKey).toBe("preset:amenity/fuel");
+  unmount();
+  expect(useRouteSearchStore.getState().categoryKey).toBeNull();
+});
+
 it("lines the picker and stop card up with the maneuver banner and bottom bar insets", () => {
   useRouteSearchStore.getState().reset();
   useRouteSearchStore.getState().openPicker();

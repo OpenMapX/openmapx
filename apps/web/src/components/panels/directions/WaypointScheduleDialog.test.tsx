@@ -38,7 +38,7 @@ describe("describeSchedule", () => {
 
   it("summarises a window and a dwell together", () => {
     expect(describeSchedule({ fixedAt: "2026-09-01T14:00", dwellSeconds: 1800 }, time)).toBe(
-      "14:00 · 30 min",
+      "14:00, 30 min",
     );
   });
 

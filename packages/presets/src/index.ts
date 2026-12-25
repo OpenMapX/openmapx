@@ -103,5 +103,5 @@ export type {
   SemanticCategoryLanguage,
 } from "./semantic-category-catalog";
 export { buildSemanticCategoryCatalog } from "./semantic-category-catalog";
-export { getCategoryLabel, getTagLabel } from "./tag-labels";
+export { getCategoryLabel, getExactTagLabel, getTagLabel } from "./tag-labels";
 export type { PresetMatch } from "./types";

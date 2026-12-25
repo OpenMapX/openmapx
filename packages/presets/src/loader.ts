@@ -40,7 +40,8 @@ function tokenizeTerms(terms: string[] | string | undefined): string[] {
 }
 
 let cachedRawPresets: Record<string, RawPreset> | undefined;
-function getRawPresets(): Record<string, RawPreset> {
+/** The schema's presets by id. */
+export function getRawPresets(): Record<string, RawPreset> {
   if (!cachedRawPresets) {
     cachedRawPresets = readJson<Record<string, RawPreset>>(
       "@openstreetmap/id-tagging-schema/dist/presets.min.json",

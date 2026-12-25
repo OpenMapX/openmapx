@@ -53,6 +53,7 @@ export function OverlayLegend({
   titleSx,
 }: OverlayLegendProps) {
   const t = useTranslations("map");
+  const tCommon = useTranslations("common");
   const embedded = useContext(EmbeddedLegendContext);
   if (!panelOpen) return null;
   const titleShown = !embedded?.label || embedded.label !== title;
@@ -76,6 +77,7 @@ export function OverlayLegend({
     >
       {loading && (
         <LinearProgress
+          aria-label={tCommon("loading")}
           sx={{
             position: "absolute",
             top: 0,

@@ -95,7 +95,7 @@ export function TransitConnectionRisk({
             {t("connectionAlternative", {
               time: transitClockText(fmt.time, alt.startTime, nextLeg.from),
             })}
-            {alt.routeShortName ? ` · ${alt.routeShortName}` : ""}
+            {alt.routeShortName ? `, ${alt.routeShortName}` : ""}
           </Typography>
         )}
       </Box>
