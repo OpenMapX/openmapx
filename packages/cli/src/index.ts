@@ -1,5 +1,4 @@
 #!/usr/bin/env -S node --experimental-strip-types --no-warnings
-import { services as coreServices } from "@openmapx/core/server";
 import { Command } from "commander";
 import cliPackage from "../package.json" with { type: "json" };
 import { registerAttentionCommand } from "./commands/attention";
@@ -23,7 +22,7 @@ import { assertCliExecutionAvailable, withCliExecutionDeadline } from "./lib/exe
 import { loadInfraEnv } from "./lib/infra-env";
 import { assertSupportedLauncherVersion } from "./lib/launcher-reexec";
 import { installOpenUpdateGuard } from "./lib/open-update-guard";
-import { log } from "./lib/output";
+import { failureMessage, log } from "./lib/output";
 
 // Mirror Docker Compose's behaviour: auto-load infra/docker/.env so that
 // `--domain` and `SERVICE_<ID>_<KEY>` overrides resolve consistently between
@@ -77,10 +76,10 @@ try {
   });
 } catch (error) {
   if (!process.env.OPENMAPX_CONTROL_CHILD) {
-    if (error instanceof coreServices.CommunityServiceRecordsError) {
-      log.err(error.message);
-      process.exitCode = 1;
-    } else throw error;
+    log.err(failureMessage(error));
+    if (process.env.OPENMAPX_DEBUG) console.error(error);
+    // Exits at once: a failed command can leave a timer or connection open.
+    process.exit(1);
   } else {
     // The control context has already retained its actual disposition and closed
     // local handles. Avoid forwarding exception paths/stacks to public job logs.
