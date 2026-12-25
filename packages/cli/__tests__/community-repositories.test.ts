@@ -381,6 +381,11 @@ describe("community repository store", () => {
 
   it("refuses a declared service the repository does not hold", async () => {
     const store = storeWith({ "a/service.json": manifest("alpha", "1.0.0") });
+    for (const serviceIds of [["gamma"], ["alpha", "gamma"]])
+      expect(await store.inspect({ url: URL, serviceIds }, signal())).toMatchObject({
+        valid: false,
+        problems: ['The repository contains no service "gamma"'],
+      });
     await expect(
       store.publish(
         publishOperation({ serviceIds: ["alpha", "gamma"], approvedGrants: {} }),

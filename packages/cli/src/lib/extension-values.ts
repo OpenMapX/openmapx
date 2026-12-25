@@ -10,6 +10,7 @@ import {
   collectSettings,
   readSettingFromStandardInput,
   refuseSecretsOnCommandLine,
+  SettingsInputError,
 } from "./extension-admin";
 import { keyBytes } from "./extension-overlay";
 
@@ -107,15 +108,18 @@ export async function stageHostValues(
     deltas: Values = [];
   for (const key of Object.keys(supplied)) {
     const entry = config.find((c) => c.key === key);
-    if (
-      !entry ||
-      entry.generated ||
-      (!services.hostOwnsSetting(entry) && pending.action === "settings")
-    )
-      throw Error("Setting is unknown, generated or managed by Admin");
+    if (!entry) throw new SettingsInputError(`This extension has no setting "${key}"`);
+    if (entry.generated)
+      throw new SettingsInputError(`Setting "${key}" is a generated secret and cannot be set`);
+    if (!services.hostOwnsSetting(entry) && pending.action === "settings")
+      throw new SettingsInputError(
+        `Only integrations use setting "${key}". Change it under Admin → Extensions → Installed`,
+      );
   }
   if (pending.action === "settings" && !Object.keys(supplied).length)
-    throw Error("No settings supplied");
+    throw new SettingsInputError(
+      "Pass at least one setting with --set <key>=<value> or --set-file <key>=<path>",
+    );
   if (pending.action === "settings") {
     const changed = new Set(
       config
@@ -141,15 +145,15 @@ export async function stageHostValues(
       else text = entry.default;
     }
     if (text !== undefined) {
-      if (
-        text.length >
-          (entry.secret
-            ? EXTENSION_SECRET_SETTING_VALUE_MAX_LENGTH
-            : EXTENSION_SETTING_VALUE_MAX_LENGTH) ||
-        text.includes("\0") ||
-        (!text && (entry.secret || entry.default !== ""))
-      )
-        throw Error("Invalid extension setting");
+      const limit = entry.secret
+        ? EXTENSION_SECRET_SETTING_VALUE_MAX_LENGTH
+        : EXTENSION_SETTING_VALUE_MAX_LENGTH;
+      if (text.length > limit)
+        throw new SettingsInputError(`Setting "${key}" is longer than ${limit} characters`);
+      if (text.includes("\0"))
+        throw new SettingsInputError(`Setting "${key}" must not contain a null character`);
+      if (!text && (entry.secret || entry.default !== ""))
+        throw new SettingsInputError(`Setting "${key}" must not be empty`);
       value = entry.secret
         ? {
             key,
@@ -162,11 +166,15 @@ export async function stageHostValues(
         : { key, value: text };
     }
     if (!value && services.entryRequired(next.manifest, entry, manifests, installSelection))
-      throw Error("A required extension setting is missing");
+      throw new SettingsInputError(
+        `Required setting "${key}" has no value. Pass it with ${entry.secret ? `--set-file ${key}=<path>` : `--set ${key}=<value>`}`,
+      );
     if (!value) continue;
     if ("value" in value && value.value) {
       if (value.value.length > EXTENSION_SETTING_VALUE_MAX_LENGTH)
-        throw Error("Invalid extension setting");
+        throw new SettingsInputError(
+          `Setting "${key}" is longer than ${EXTENSION_SETTING_VALUE_MAX_LENGTH} characters`,
+        );
       for (const target of entry.targets) {
         const component = services.componentTarget(target);
         if (!component) continue;
@@ -181,12 +189,17 @@ export async function stageHostValues(
             rejectSecrets: true,
           }).errors.length
         )
-          throw Error("Invalid extension setting");
+          throw new SettingsInputError(
+            `The value of setting "${key}" is not valid for ${component.kind} "${component.id}"`,
+          );
       }
     }
     for (const target of services.settingServiceTargets(id, entry.targets)) {
-      if (process.env[services.serviceConfigEnvName(target.serviceId, target.key)] !== undefined)
-        throw Error("A managed extension setting has an environment override");
+      const variable = services.serviceConfigEnvName(target.serviceId, target.key);
+      if (process.env[variable] !== undefined)
+        throw new SettingsInputError(
+          `Setting "${key}" is already set by ${variable} in the environment. Remove that variable first`,
+        );
       if (
         "value" in value &&
         value.value &&
@@ -195,7 +208,9 @@ export async function stageHostValues(
           manifests.get(target.serviceId)?.configSchema,
         )
       )
-        throw Error("Invalid extension setting");
+        throw new SettingsInputError(
+          `The value of setting "${key}" is not valid for service "${target.serviceId}"`,
+        );
     }
     if (host && !("value" in value && value.value === "")) saved.push(value);
     if (integration && (host || text !== undefined)) deltas.push(value);

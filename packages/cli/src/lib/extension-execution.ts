@@ -304,10 +304,14 @@ async function begin(
     // purge, including for standalone installs that never consult SQL.
     if (prior?.retainedClaims) next.retainedClaims = prior.retainedClaims;
   } else {
-    if (!prior)
+    if (!prior) {
+      // Only the API can tell an unknown ID from an installation without host records.
+      if (action !== "disable" || !input.offline)
+        await sendHostExtension({ action: "preflight", target: { id, operation: action } });
       throw new ExtensionChangeError(
-        "Missing extension host record. Rebuild an existing installation without records and reinstall the extension with openmapx ext install.",
+        "This host has no record of this extension. Check the ID. Nothing was changed.",
       );
+    }
     if ((prior.state === "retained") !== (action === "purge"))
       throw new ExtensionChangeError("Extension state does not allow this operation");
     if (action === "purge" && !input.confirmed)

@@ -7,7 +7,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { heldTargets } from "../../core/src/build-artifacts/__fixtures__/held-targets";
 import { renderComposeForRepo } from "../src/commands/compose";
 import { CommunityRepositoryStore } from "../src/lib/community-repositories";
-import { executeExtensionChange } from "../src/lib/extension-execution";
+import { SettingsInputError } from "../src/lib/extension-admin";
+import { ExtensionChangeError, executeExtensionChange } from "../src/lib/extension-execution";
 import {
   extensionStores,
   planExtensionInstall,
@@ -404,7 +405,7 @@ it("reviews dependencies and required inputs for optional services that will sta
   expect(() => planExtensionInstall(review, [dependent], ["other"], [svc])).toThrow(/required/);
   await expect(
     executeExtensionChange({ ...install, confirmation: enabled.preview.confirmation ?? "" }),
-  ).rejects.toThrow(/required extension setting/);
+  ).rejects.toThrow('Required setting "token" has no value. Pass it with --set-file token=<path>');
 });
 
 it("binds skipped services to confirmation and preserves optional selections across updates", async () => {
@@ -955,6 +956,68 @@ it("refuses a mixed enum mismatch and overlong plain settings before publishing"
   expect(read()?.pending).toBeNull();
 }, 60000);
 
+it("names the setting it refuses and never its value", async () => {
+  const file = (content: string) => {
+    writeFileSync(secret, content);
+    return { setFile: [`token=${secret}`] };
+  };
+  const settings = { id, action: "settings" } as const;
+  const refused = async (
+    input: Parameters<typeof executeExtensionChange>[0],
+    message: string | RegExp,
+  ) => {
+    const before = read();
+    const error = await executeExtensionChange(input).catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(SettingsInputError);
+    expect((error as Error).message).toMatch(message);
+    expect((error as Error).message).not.toContain("hidden");
+    expect(read()).toEqual(before);
+  };
+  await refused({ ...install, set: ["regoin=hidden"] }, 'no setting "regoin"');
+  await refused({ ...install, ...file("") }, 'Setting "token" must not be empty');
+  await refused({ ...install, ...file("hidden\0") }, '"token" must not contain a null character');
+  await refused(
+    { ...install, ...file("hidden".repeat(3000)) },
+    '"token" is longer than 16384 characters',
+  );
+  await refused(
+    { ...install, set: [`zone=${"hidden".repeat(1500)}`] },
+    '"zone" is longer than 8192 characters',
+  );
+  const variable = services.serviceConfigEnvName(svc, "TOKEN");
+  vi.stubEnv(variable, "hidden");
+  await refused({ ...install, ...file("hidden") }, `"token" is already set by ${variable}`);
+  vi.stubEnv(variable, undefined);
+  await executeExtensionChange(install);
+  await refused(settings, /at least one setting/);
+  await refused({ ...settings, set: ["regoin=hidden"] }, 'no setting "regoin"');
+  await refused(
+    { ...settings, set: ["zone=hidden"] },
+    `setting "zone" is not valid for integration "${client}"`,
+  );
+}, 60000);
+
+it("asks the API why an extension without a host record cannot be changed", async () => {
+  for (const action of ["enable", "disable", "remove", "settings"] as const) {
+    vi.mocked(sendHostExtension).mockRejectedValueOnce(Error("not installed"));
+    await expect(executeExtensionChange({ id, action })).rejects.toThrow("not installed");
+    expect(sendHostExtension).toHaveBeenLastCalledWith({
+      action: "preflight",
+      target: { id, operation: action },
+    });
+  }
+  vi.mocked(sendHostExtension).mockClear();
+  const error = await executeExtensionChange({ id, action: "disable", offline: true }).catch(
+    (failure: unknown) => failure,
+  );
+  expect(error).toBeInstanceOf(ExtensionChangeError);
+  expect((error as ExtensionChangeError).operatorMessage).toMatch(
+    /no record of this extension.*Nothing was changed/,
+  );
+  expect(sendHostExtension).not.toHaveBeenCalled();
+  expect(read()).toBeNull();
+});
+
 it.each([true, false])(
   "preserves a generated key after a service wrote retained data before the writer died (declared before %s)",
   async (declared) => {
@@ -1258,7 +1321,9 @@ it("rechecks the integration constraints of a stored mixed setting", async () =>
     ...(await review(...args)),
     schemas: new Map([[client, { configSchema: { properties: { region: { enum: ["us"] } } } }]]),
   }));
-  await expect(executeExtensionChange(update)).rejects.toThrow(/Invalid extension setting/);
+  await expect(executeExtensionChange(update)).rejects.toThrow(
+    `setting "zone" is not valid for integration "${client}"`,
+  );
   expect(read()).toEqual(old);
   expect(effects.backup).not.toHaveBeenCalled();
 }, 60000);
