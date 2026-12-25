@@ -6,6 +6,7 @@ export const PANEL = {
   SAVED: "saved",
   PARKING: "parking",
   TIMELINE: "timeline",
+  IMPORTED: "imported",
   PLACE_CARD: "place-card",
 } as const;
 

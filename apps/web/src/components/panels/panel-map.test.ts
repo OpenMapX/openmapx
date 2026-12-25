@@ -28,5 +28,6 @@ describe("panel-map", () => {
     expect(panel("datasource").detents).toBeUndefined();
     expect(panel("saved").detents).toBeUndefined();
     expect(panel("timeline").detents).toBeUndefined();
+    expect(panel("imported").detents).toBeUndefined();
   });
 });

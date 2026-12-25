@@ -29,6 +29,7 @@ export {
   computeElevationStats,
   computeGrades,
   downsampleLTTB,
+  measureTrack,
 } from "./elevation";
 export { ConfigurationError } from "./errors";
 export { beforeFirst, escapeHtml, isSafeHttpUrl, safeHref, sanitizeUrl } from "./format";

@@ -322,7 +322,8 @@
       "directions": "Route",
       "saved": "Gespeicherte Orte",
       "parking": "Parken",
-      "timeline": "Zeitleiste"
+      "timeline": "Zeitleiste",
+      "imported": "Importierte Datei"
     },
     "resultsPanelAriaLabel": "Suchergebnisse",
     "detailsPanelAriaLabel": "Ortsdetails",
@@ -3750,6 +3751,14 @@
   },
   "elevation": {
     "title": "Höhenprofil"
+  },
+  "importedFile": {
+    "directions": "Route zum Start",
+    "remove": "Entfernen",
+    "start": "Start von {name}",
+    "track": "Track {number}",
+    "more": "{count, plural, one {# weiterer Track ist auf der Karte} other {# weitere Tracks sind auf der Karte}}",
+    "length": "Länge"
   },
   "measurement": {
     "lineMode": "Entfernung messen",

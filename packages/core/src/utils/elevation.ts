@@ -88,6 +88,50 @@ export function buildElevationProfileFromApi(
   };
 }
 
+/** Heights of a track are averaged over this many metres, the spacing of a route's profile. */
+const TRACK_INTERVAL_M = 30;
+
+/**
+ * The length of a track and its profile from the heights in its coordinates,
+ * which is null without any. A recording's heights swing by metres between two
+ * samples, which would add up to climbs nobody made, so each stretch counts
+ * with its average. The way between two lines is not part of the track.
+ */
+export function measureTrack(lines: readonly GeoJSON.Position[][]): {
+  distance: number;
+  profile: ElevationProfile | null;
+} {
+  let start = 0;
+  const stretches = new Map<number, ElevationPoint & { sum: number; samples: number }>();
+  for (const line of lines) {
+    const geometry = line.map(([lng = 0, lat = 0]): LngLat => [lng, lat]);
+    const distances = cumulativeGeometryDistances(geometry);
+    for (const [i, lngLat] of geometry.entries()) {
+      const height = line[i]?.[2];
+      if (height === undefined) continue;
+      const distance = start + (distances[i] ?? 0);
+      const key = Math.floor(distance / TRACK_INTERVAL_M);
+      const stretch = stretches.get(key) ?? { distance, lngLat, elevation: 0, sum: 0, samples: 0 };
+      stretch.sum += height;
+      stretch.samples += 1;
+      stretch.elevation = stretch.sum / stretch.samples;
+      stretches.set(key, stretch);
+    }
+    start += distances.at(-1) ?? 0;
+  }
+  const points = [...stretches.values()].map(({ distance, elevation, lngLat }) => ({
+    distance,
+    elevation,
+    lngLat,
+  }));
+  // Some programs write one height, mostly 0, for every point.
+  const hasHeights = points.some((point) => point.elevation !== points[0]?.elevation);
+  return {
+    distance: start,
+    profile: hasHeights ? { points, stats: computeElevationStats(points) } : null,
+  };
+}
+
 /** Interpolate a point along a geometry at a given cumulative distance; none for an empty geometry. */
 function interpolateAlongGeometry(
   geometry: LngLat[],
