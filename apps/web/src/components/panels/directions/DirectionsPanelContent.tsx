@@ -19,7 +19,6 @@ import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { BottomNotice } from "@/components/ui/BottomNotice";
 import { DirectionsPanelHeader } from "./DirectionsPanelHeader";
 import { DirectionsResults } from "./DirectionsResults";
-import { isTimedGroundMode } from "./directionsRequests";
 import { GroundRouteDetails } from "./GroundRouteResults";
 import { OptimizeStopsRow } from "./OptimizeStopsRow";
 import { openTransitItinerary, TransitItineraryDetails } from "./TransitItineraryResults";
@@ -108,11 +107,14 @@ export function DirectionsPanelContent() {
       <TransitItineraryDetails transit={transit} itinerary={transitDetails} details={details} />
     );
   }
-  if (details.routeIndex !== null && ground.displayed?.routes[details.routeIndex]) {
+  const detailed = ground.evTrip ? ground.ev.data : ground.displayed;
+  if (details.routeIndex !== null && detailed?.routes[details.routeIndex]) {
     return (
       <GroundRouteDetails
-        displayed={ground.displayed}
+        displayed={detailed}
         routeIndex={details.routeIndex}
+        waypoints={ground.evTrip?.waypoints ?? waypoints}
+        stopAttributions={ground.evTrip?.stopAttributions}
         allowAlternatives={!ground.scheduleRequest && !ground.multiStop}
         onBack={details.closeRoute}
       />
@@ -134,13 +136,12 @@ export function DirectionsPanelContent() {
   // Rows that describe driving the route yourself (time picker, avoid options,
   // share, optimize) do not apply when someone else is doing the driving.
   const hidesRouteControls = mode === "flying" || mode === "ride";
-  // The depart/arrive picker is shared by transit and timed driving.
-  const showTimePicker = isTransitMode || isTimedGroundMode(mode);
   // In a phone's sheet the driving switch and the departure time share a row.
-  const timeInModeRow = inSheet && mode === "driving" && showTimePicker;
+  const timeInModeRow = inSheet && mode === "driving";
   const timeChip = (
     <TripTimeChip
       mode={time.mode}
+      travelMode={mode}
       value={time.value}
       open={time.pickerOpen}
       onToggle={time.togglePicker}
@@ -207,11 +208,12 @@ export function DirectionsPanelContent() {
           onOptimize={optimizeStops.optimize}
         />
         {/* Flight and ride modes render their own forms below, so this row is hidden. */}
-        {!hidesRouteControls && showTimePicker && !timeInModeRow && (
+        {!hidesRouteControls && !timeInModeRow && (
           <Box sx={{ display: "flex", alignItems: "center", px: 2, py: 1 }}>{timeChip}</Box>
         )}
-        {showTimePicker && time.pickerOpen && (
+        {!hidesRouteControls && time.pickerOpen && (
           <TimeModePicker
+            travelMode={mode}
             allowArrival={!isEvMode}
             timeMode={time.mode}
             value={time.value}

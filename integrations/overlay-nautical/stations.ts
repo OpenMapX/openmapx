@@ -108,7 +108,7 @@ async function loadNetwork(
   load: () => Promise<CatalogStation[]>,
 ): Promise<MergedTideStation[]> {
   // Version 1 also kept an empty list when a network was down.
-  const cacheKey = `catalog:contributors-v2:${network}`;
+  const cacheKey = `catalog:contributors-v3:${network}`;
   const cached = await cache.get<MergedTideStation[]>(cacheKey);
   if (cached) return cached;
   const writer = await captureCacheWriter(cache);

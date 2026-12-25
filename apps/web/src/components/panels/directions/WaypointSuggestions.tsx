@@ -4,6 +4,7 @@ import Box from "@mui/material/Box";
 import type { AutocompleteResult, LngLat } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { AutocompleteDropdown } from "@/components/search/AutocompleteDropdown";
+import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { servedAttributions } from "@/lib/servedAttributions";
 
@@ -44,9 +45,9 @@ export function WaypointSuggestions({
         }
       />
       {attributions.length > 0 && (
-        <Box sx={{ px: 2, py: 0.75 }}>
-          <AttributionStrip attributions={attributions} variant="plain" />
-        </Box>
+        <AttributionDetailsGroup>
+          <AttributionStrip attributions={attributions} placeList inset />
+        </AttributionDetailsGroup>
       )}
     </Box>
   );

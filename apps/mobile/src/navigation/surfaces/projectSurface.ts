@@ -57,7 +57,7 @@ export function projectSurface(
       seconds === null ? "" : `${Math.ceil(seconds / 60)} ${copy.minutes}`,
     ]
       .filter(Boolean)
-      .join(" · ");
+      .join(", ");
     if (
       s.payload.reroute.status === "failed" &&
       s.payload.reroute.lastFailureCode === REROUTE_UPDATE_REQUIRED
@@ -83,7 +83,8 @@ export function projectSurface(
     const legs = Array.isArray(itinerary.legs) ? itinerary.legs : [];
     const leg = record(legs[tick.currentLegIndex]);
     const line = surfaceText(record(leg.route).shortName);
-    title = [copy.transit, line, surfaceText(leg.headsign)].filter(Boolean).join(" · ");
+    const service = [line, surfaceText(leg.headsign)].filter(Boolean).join(" → ");
+    title = [copy.transit, service].filter(Boolean).join(": ");
     const destination = surfaceText(
       record(tick.phase === "waiting-to-board" ? leg.from : leg.to).name,
     );
@@ -113,7 +114,7 @@ export function projectSurface(
       const progressAt = finite(tick.lastProgressAtMs) ?? 0;
       freshnessAt = progressAt <= now ? progressAt : 0;
       status = freshnessAt > 0 && now - freshnessAt < SURFACE_FRESH_MS ? "active" : "stale";
-      detail = [detail, copy.schedule].filter(Boolean).join(" · ");
+      detail = [detail, copy.schedule].filter(Boolean).join(", ");
     } else if (s.payload.confidence === "stale") {
       status = "stale";
     }

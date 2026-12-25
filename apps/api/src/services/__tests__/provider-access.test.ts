@@ -3,6 +3,7 @@ import {
   fetchJson,
   installScopedRequestGuard,
 } from "@openmapx/core/http/fetchJson";
+import type { IntegrationContext, TransitProvider } from "@openmapx/integration-framework";
 import { fakeHttpClient } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -13,6 +14,9 @@ import {
 } from "../../../../../integrations/transit-dynamic-registry/pin";
 import { createMbtaClient } from "../../../../../integrations/transit-mbta/client";
 import { createMbtaProvider } from "../../../../../integrations/transit-mbta/provider";
+import exactTrip from "../../../../../integrations/transit-motis/__tests__/fixtures/re1-26839-transitous-trip.json";
+import { setupCloud } from "../../../../../integrations/transit-motis/cloud";
+import { createTransitousInstance } from "../../../../../integrations/transit-motis/instances";
 import { isAllowedHost } from "../../routes/image-hosts";
 import {
   allowProviderRequest,
@@ -87,6 +91,86 @@ describe("provider access at dispatch", () => {
       expect(check(new URL("https://api-v3.mbta.com/facilities/other"))).toBe(false);
       snapshot.approved.clear();
       expect(check(new URL("https://api-v3.mbta.com/facilities"))).toBe(false);
+    } finally {
+      dispose();
+    }
+  });
+  it("admits everything the hosted timetable asks as the transit engine", async () => {
+    const { snapshot, dispose } = fixture();
+    const http = fakeHttpClient(({ url }) => (url.includes("/api/v6/trip?") ? exactTrip : {}));
+    let provider: TransitProvider | undefined;
+    setupCloud(
+      {
+        http,
+        registerTransitProvider: (registered: TransitProvider) => {
+          provider = registered;
+        },
+      } as unknown as IntegrationContext,
+      createTransitousInstance({ transitousUrl: "https://api.transitous.org", http }),
+      "primary",
+    );
+    const [leg] = exactTrip.legs;
+    const at = { lat: 50.94, lng: 6.96 };
+    const queryTime = "2026-11-06T20:00:00Z";
+    const lookups: Record<string, () => Promise<unknown> | undefined> = {
+      "/api/v6/map/stops": () => provider?.getStopsInBbox?.([6.9, 50.9, 7, 51]),
+      "/api/v1/geocode": () => provider?.searchStopsByName?.("Köln"),
+      "/api/v6/stoptimes": () => provider?.getDepartures?.("mo:a", 60),
+      "/api/v6/plan": () => provider?.planTrip?.({ from: at, to: { lat: 50.77, lng: 6.09 } }),
+      "/api/v6/trip": () => provider?.getVehicleJourney?.("mo:a"),
+      "/api/v6/map/trips": () => provider?.getVehicleRadar?.([6.9, 50.9, 7, 51]),
+      "/api/v1/rentals": () => provider?.refreshRentalFormFactors?.(),
+      "/api/debug/transfers": () => provider?.getStopTransfers?.("mo:a"),
+      "/api/v6/one-to-all": () =>
+        provider?.getReachabilitySurface?.({
+          origin: at,
+          queryTime,
+          direction: "depart-at",
+          thresholdsMinutes: [15],
+          walkProfileId: "foot-1.2-cap-900-v1",
+        }),
+      "/api/v6/refresh-itinerary": () =>
+        provider?.resolveTrip?.({
+          reference: {
+            datasetEpoch: "",
+            legs: [
+              {
+                tripId: `mo:${leg?.tripId}`,
+                fromStopId: `mo:${leg?.from.stopId}`,
+                toStopId: `mo:${leg?.to.stopId}`,
+                scheduledDeparture: leg?.from.scheduledDeparture ?? "",
+                scheduledArrival: leg?.to.scheduledArrival ?? "",
+              },
+            ],
+          },
+        }),
+    };
+    try {
+      snapshot.enabled.add("transit-motis");
+      const allowed = (call: { url: string; method: string }) =>
+        allowProviderRequest(
+          "transit-motis",
+          new URL(call.url),
+          [{ sourceId: "transitous" }],
+          false,
+          { method: call.method.startsWith("post") ? "POST" : "GET", hasBody: "body" in call },
+        );
+      for (const [path, lookup] of Object.entries(lookups)) {
+        http.calls.length = 0;
+        await lookup()?.catch(() => null);
+        const paths = http.calls.map((call) => new URL(call.url).pathname);
+        expect(paths, path).toContain(path);
+        snapshot.approved.clear();
+        expect(http.calls.some(allowed), path).toBe(false);
+        snapshot.approved.add("transitous");
+        expect(http.calls.every(allowed), path).toBe(true);
+      }
+      const planByPost = {
+        url: "https://api.transitous.org/api/v6/plan",
+        method: "post",
+        body: {},
+      };
+      expect(allowed(planByPost)).toBe(false);
     } finally {
       dispose();
     }
@@ -280,12 +364,30 @@ it.each([
   }
 });
 
+it("lets NOAA be asked for station data in UTC alone", () => {
+  const { snapshot, dispose } = fixture();
+  const credit = "https://tidesandcurrents.noaa.gov/";
+  const allow = (timeZone: string) =>
+    allowProviderRequest(
+      "knowledge-noaa-tides",
+      new URL(
+        `https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?station=9414290&product=predictions&interval=hilo&begin_date=20261224&range=96&datum=MLLW&units=english&time_zone=${timeZone}&format=json&application=OpenMapX`,
+      ),
+      [{ sourceId: "noaa-co-ops", url: credit }],
+      false,
+      { method: "GET" },
+    );
+  try {
+    snapshot.enabled.add("knowledge-noaa-tides");
+    snapshot.approved.add("noaa-co-ops");
+    expect(allow("gmt")).toBe(true);
+    expect(allow("lst_ldt")).toBe(false);
+  } finally {
+    dispose();
+  }
+});
+
 it.each([
-  [
-    "knowledge-sun-time",
-    "sunrise-sunset",
-    "https://api.sunrise-sunset.org/json?lat=0&lng=0&formatted=0",
-  ],
   [
     "knowledge-tides-canada",
     "dfo-iwls",
@@ -394,7 +496,7 @@ it.each([
   [
     "overlay-nautical",
     "wsv-pegelonline",
-    "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json?waters=NORDSEE,OSTSEE",
+    "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json?timeseries=W&includeTimeseries=true&includeCharacteristicValues=true",
   ],
   ["knowledge-wikidata", "wikipedia", "https://de.wikipedia.org/api/rest_v1/page/summary/Kiel"],
   ["knowledge-wikipedia", "wikipedia", "https://en.wikipedia.org/api/rest_v1/page/summary/Kiel"],
@@ -422,7 +524,7 @@ it.each([
   [
     "knowledge-tides-pegelonline",
     "wsv-pegelonline",
-    "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json?waters=NORDSEE,OSTSEE",
+    "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json?timeseries=W&includeTimeseries=true&includeCharacteristicValues=true",
   ],
   ["overlay-environment", "opensensemap", "https://api.opensensemap.org/boxes?bbox=0,0,1,1"],
   [

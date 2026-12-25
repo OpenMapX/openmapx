@@ -5,20 +5,16 @@ import CircularProgress from "@mui/material/CircularProgress";
 import Divider from "@mui/material/Divider";
 import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
-import type {
-  AutocompleteResult,
-  DistanceReference,
-  LabeledPlace,
-  SearchIntent,
-} from "@openmapx/core";
+import type { AutocompleteResult, DistanceReference, LabeledPlace } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useTranslations } from "next-intl";
 import type { FocusEventHandler } from "react";
+import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { SEARCH_BAR_CLEARANCE } from "@/lib/layout";
 import { servedAttributions } from "@/lib/servedAttributions";
 import { AutocompleteDropdown } from "./AutocompleteDropdown";
-import { NlpSearchCard } from "./NlpSearchCard";
+import { NlpSearchCard, type NlpSearchCardProps } from "./NlpSearchCard";
 import { SearchCoverage } from "./SearchCoverage";
 import { SearchEmptyState } from "./SearchEmptyState";
 
@@ -32,7 +28,7 @@ export interface SuggestionListProps {
   query: string;
   idPrefix: string;
   /** The parsed natural-language search offered above the rows. */
-  nlpCard: { intent: SearchIntent; providerLabel: string; onActivate: () => void } | null;
+  nlpCard: NlpSearchCardProps | null;
   /** Whether a submitted natural-language query is still being parsed. */
   nlpParsing: boolean;
 }
@@ -99,9 +95,9 @@ function SuggestionList({
   idPrefix,
   nlpCard,
   nlpParsing,
-  creditsPy,
+  fullScreen = false,
   showCoverage,
-}: SuggestionListProps & { creditsPy: number }) {
+}: SuggestionListProps & { fullScreen?: boolean }) {
   const t = useTranslations("search");
   const registry = useIntegrationRegistry();
   // Attribution follows the visible ranked rows, not the response envelope.
@@ -112,19 +108,13 @@ function SuggestionList({
           during the (slow) inference instead of a frozen-looking bar. */}
       {nlpParsing && (
         <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, px: 2, py: 1.5 }}>
-          <CircularProgress size={18} />
+          <CircularProgress size={18} aria-hidden />
           <Typography variant="body2" sx={{ color: "text.secondary" }}>
             {t("aiUnderstanding")}
           </Typography>
         </Box>
       )}
-      {nlpCard && (
-        <NlpSearchCard
-          intent={nlpCard.intent}
-          providerLabel={nlpCard.providerLabel}
-          onActivate={nlpCard.onActivate}
-        />
-      )}
+      {nlpCard && <NlpSearchCard {...nlpCard} />}
       {showCoverage && <SearchCoverage query={query} onSelect={onSelect} />}
       <AutocompleteDropdown
         suggestions={rows}
@@ -136,8 +126,11 @@ function SuggestionList({
         idPrefix={idPrefix}
       />
       {attributions.length > 0 && (
-        <Box sx={{ display: "flex", justifyContent: "center", px: 1, py: creditsPy }}>
-          <AttributionStrip attributions={attributions} variant="inline" />
+        // Full-screen search covers the map even if its footer remains mounted.
+        <Box sx={{ position: "sticky", bottom: 0, bgcolor: "background.paper", px: 1 }}>
+          <AttributionDetailsGroup active={!fullScreen} footerSx={{ px: 0 }}>
+            <AttributionStrip attributions={attributions} placeList />
+          </AttributionDetailsGroup>
         </Box>
       )}
     </>
@@ -197,7 +190,7 @@ export function InlineSearchResults({
               overflowY: "auto",
             }}
           >
-            <SuggestionList {...list} creditsPy={0.5} />
+            <SuggestionList {...list} />
           </Box>
         </>
       )}
@@ -233,7 +226,7 @@ export function FullScreenSearchResults({
   const content = showEmpty ? (
     <SearchEmptyState {...empty} />
   ) : showSuggestions ? (
-    <SuggestionList {...list} creditsPy={1} />
+    <SuggestionList {...list} fullScreen />
   ) : showSkeleton ? (
     <Box>
       <SuggestionSkeleton />

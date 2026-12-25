@@ -170,10 +170,10 @@ export interface NavPerfMonitorDeps {
  * whatever the tester happened to do that day.
  */
 export const NAV_PERF_SCENARIOS = [
-  { key: "city", label: "city · 10 min · 14 m/s" },
-  { key: "highway", label: "highway · 10 min · 33 m/s" },
-  { key: "city-reroute", label: "city + 1 reroute · 10 min" },
-  { key: "stationary", label: "stationary follow · 5 min" },
+  { key: "city", label: "city, 10 min, 14 m/s" },
+  { key: "highway", label: "highway, 10 min, 33 m/s" },
+  { key: "city-reroute", label: "city + 1 reroute, 10 min" },
+  { key: "stationary", label: "stationary follow, 5 min" },
 ] as const;
 
 /**

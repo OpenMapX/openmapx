@@ -22,6 +22,7 @@ export {
   type RecentOrDateOptions,
   type RelativeTimeOptions,
   type TimeFormat,
+  usesTwelveHourClock,
 } from "./dateTimeFormat";
 export {
   buildElevationProfile,
@@ -98,10 +99,7 @@ export {
 } from "./mercatorFrame";
 export { numberAt } from "./numberAt";
 export { validObservedAt } from "./observationTime";
-export {
-  parseCoordinateInput,
-  parseDMSCoordinateInput,
-} from "./parseCoordinates";
+export { parseCoordinateInput } from "./parseCoordinates";
 export {
   ENDPOINT_URL_TEMPLATE,
   getOsmQueryEngineState,
@@ -141,8 +139,10 @@ export {
   type SolarPosition,
   solarAltitudeDeg,
   solarAzimuthDeg,
+  solarNoon,
   solarPosition,
   subsolarPoint,
+  sunAbove,
   type TwilightBandOptions,
   type TwilightBandProperties,
   twilightBands,
@@ -159,6 +159,7 @@ export {
 } from "./terrainProbe";
 export type { TideExtremaOptions, TideExtreme, TideSample } from "./tideExtrema";
 export { despikeSeries, findTideExtrema } from "./tideExtrema";
+export { isTimedGroundMode } from "./timedGroundMode";
 export {
   formatInTimeZone,
   isoWithOffsetInZone,

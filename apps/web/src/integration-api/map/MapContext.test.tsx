@@ -158,6 +158,23 @@ describe("MapContext camera wrappers", () => {
     });
   });
 
+  it("keeps only the last move asked for before the map is ready", () => {
+    const { fake, ctx } = setup(false);
+    act(() => {
+      ctx().flyTo([8, 50]);
+      ctx().fitBounds([
+        [0, 0],
+        [2, 2],
+      ]);
+    });
+    act(() => {
+      ctx().mapRef.current = fake.map;
+      ctx().notifyMapReady();
+    });
+    expect(fake.state.cameraTransitions).toHaveLength(1);
+    expect(last(fake)).toMatchObject({ method: "jumpTo", options: { center: [1, 1] } });
+  });
+
   it.each(["zoomIn", "zoomOut"] as const)("%s respects reduced motion", (method) => {
     reduced.current = true;
     const { fake, ctx } = setup();

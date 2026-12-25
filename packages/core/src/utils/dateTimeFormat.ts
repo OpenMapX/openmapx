@@ -37,26 +37,33 @@ function toDate(value: string | number | Date): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-/** Map the time preference to an Intl `hour12` flag (`undefined` = locale default). */
-function hour12For(timeFormat: TimeFormat | undefined): boolean | undefined {
-  if (timeFormat === "12h") return true;
-  if (timeFormat === "24h") return false;
-  return undefined;
+const twelveHourLocales = new Map<string | undefined, boolean>();
+
+/** Whether times show AM/PM: the user's time-format setting, else the locale's own convention. */
+export function usesTwelveHourClock(locale?: string, timeFormat: TimeFormat = "auto"): boolean {
+  if (timeFormat !== "auto") return timeFormat === "12h";
+  let twelveHour = twelveHourLocales.get(locale);
+  if (twelveHour === undefined) {
+    const { hour12 } = new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions();
+    twelveHour = hour12 === true;
+    twelveHourLocales.set(locale, twelveHour);
+  }
+  return twelveHour;
 }
 
-/** Format a timestamp as a short wall-clock time (hour + minute) per preference. */
+/** Format a timestamp as a short wall-clock time per preference: "5:00 PM", "05:00", "17:00". */
 export function formatClockTime(
   value: string | number | Date,
-  { locale, timeFormat = "auto", timeZone, seconds }: ClockTimeOptions = {},
+  { locale, timeFormat, timeZone, seconds }: ClockTimeOptions = {},
 ): string {
   const d = toDate(value);
   if (!d) return "";
-  const hour12 = hour12For(timeFormat);
-  return d.toLocaleTimeString(locale ?? [], {
-    hour: "2-digit",
+  const hour12 = usesTwelveHourClock(locale, timeFormat);
+  return d.toLocaleTimeString(locale, {
+    hour: hour12 ? "numeric" : "2-digit",
     minute: "2-digit",
+    hour12,
     ...(seconds ? { second: "2-digit" } : {}),
-    ...(hour12 !== undefined ? { hour12 } : {}),
     ...(timeZone ? { timeZone } : {}),
   });
 }

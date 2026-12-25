@@ -36,7 +36,7 @@ export function ShareLinkCreated({ token }: { token: string }) {
           fullWidth
           size="small"
           value={url}
-          slotProps={{ input: { readOnly: true } }}
+          slotProps={{ input: { readOnly: true }, htmlInput: { "aria-label": t("link") } }}
           onFocus={(e) => e.target.select()}
         />
         <IconButton aria-label={t("copyLink")} onClick={copy}>

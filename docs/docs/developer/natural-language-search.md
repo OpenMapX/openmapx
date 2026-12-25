@@ -11,6 +11,8 @@ The `search-nlp` integration turns query text into a validated search intent. Fo
 
 Parsing runs through one **ordered provider array**, tried from left to right. The first provider that returns a valid structured intent wins. A failed or timed-out provider advances to the next definition. A valid low-confidence intent can still stop the provider chain; the client separately decides whether to offer it as a natural-language search. If the array contains no `keyword` definition, the deterministic keyword parser is appended automatically as the final safety net.
 
+The keyword parser reads English and German. It answers only if it can explain every word of the query as a kind of place, a cuisine, a condition or a place to search near. Otherwise it returns an intent without selectors and a confidence of 0.2, and the browser searches for the text instead, so “Café Central” is still found by name. Words it knows but cannot filter by, such as “quiet” or “tonight”, are listed in `unmapped_attributes`.
+
 The default parsing chain uses only local providers. The subsequent map search can still send terms to external geocoders and place providers.
 
 ```json
@@ -170,7 +172,7 @@ JSON.stringify([
 
 The digest lets the server detect a stale choice. The client must still present the recipients and collect the user's decision before sending `consented`.
 
-The response includes the validated `intent`, its `resolvedBbox`, provider ID and label, whether that result used cloud, whether cloud is available under the current policy and needs consent, the available cloud provider labels, and whether the intent came from cache. A request rejected by the hourly limit returns `429` with `Retry-After: 3600`. The limit is counted per client network (an IPv4 address or an IPv6 /64), using the key the host derives from the trusted peer address; nothing in the request can choose or change it. With Valkey the count is atomic. If Valkey is configured but unreachable, the request is served by the keyword parser alone, since neither cloud spend nor local model time can be metered. The host dispatcher separately applies its own per-client limit. Parsing or spatial-resolution failure can return `502`. The browser falls back to plain visible-area search when parsing fails or produces no plausible intent.
+The response includes the validated `intent`, its `resolvedBbox`, provider ID and label, whether a model produced it (`ai`), whether that result used cloud, whether cloud is available under the current policy and needs consent, the available cloud provider labels, and whether the intent came from cache. A request rejected by the hourly limit returns `429` with `Retry-After: 3600`. The limit is counted per client network (an IPv4 address or an IPv6 /64), using the key the host derives from the trusted peer address; nothing in the request can choose or change it. With Valkey the count is atomic. If Valkey is configured but unreachable, the request is served by the keyword parser alone, since neither cloud spend nor local model time can be metered. The host dispatcher separately applies its own per-client limit. Parsing or spatial-resolution failure can return `502`. The browser falls back to plain visible-area search when parsing fails or produces no plausible intent.
 
 ### Intent application and area resolution
 

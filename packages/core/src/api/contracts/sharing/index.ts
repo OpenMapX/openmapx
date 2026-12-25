@@ -58,4 +58,31 @@ export const sharingOperations = {
     request: { params: s.sharingIdParamsSchema },
     responses: { ...errors, 200: json(s.sharingOkSchema, s.sharingOwnerHeadersSchema) },
   },
+  revokeListGrant: {
+    method: "DELETE",
+    path: "/api/shares/grants/:id",
+    auth: "session",
+    request: { params: s.sharingIdParamsSchema },
+    responses: { ...errors, 200: json(s.sharingOkSchema, s.sharingOwnerHeadersSchema) },
+  },
+  acceptListInvite: {
+    method: "POST",
+    path: "/api/shares/received",
+    auth: "session",
+    request: { body: s.sharingAcceptSchema },
+    responses: { ...errors, 200: json(s.sharingAcceptedSchema, s.sharingOwnerHeadersSchema) },
+  },
+  listReceivedLists: {
+    method: "GET",
+    path: "/api/shares/received",
+    auth: "session",
+    responses: { ...errors, 200: json(s.sharingReceivedListsSchema, s.sharingOwnerHeadersSchema) },
+  },
+  listReceivedListPlaces: {
+    method: "GET",
+    path: "/api/shares/received/:id/places",
+    auth: "session",
+    request: { params: s.sharingIdParamsSchema },
+    responses: { ...errors, 200: json(s.sharingReceivedPlacesSchema, s.sharingOwnerHeadersSchema) },
+  },
 } as const satisfies Record<string, ApiOperation>;

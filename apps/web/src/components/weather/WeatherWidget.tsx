@@ -8,8 +8,8 @@ import { useTheme } from "@mui/material/styles";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import { parseAttributionHtml, useSettingsStore } from "@openmapx/core";
-import { useLocale, useTranslations } from "next-intl";
+import { parseAttributionHtml } from "@openmapx/core";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { CHIP_ROW_END } from "@/components/search/floatingChipSx";
 import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
@@ -17,6 +17,7 @@ import { useWeatherCondition } from "@/integration-api/components/useWeatherCond
 import { WeatherIcon } from "@/integration-api/components/WeatherIcon";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { ICON_SIZE, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
+import { useWeatherFormat } from "@/integration-api/runtime/useWeatherFormat";
 import { SEARCH_BAR_INSET, topInset } from "@/lib/layout";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import { useMapCenterWeather } from "./useMapCenterWeather";
@@ -52,9 +53,8 @@ function Reading({
 export function WeatherWidget() {
   const condition = useWeatherCondition();
   const windDirection = useWindDirection();
-  const locale = useLocale();
+  const reading = useWeatherFormat();
   const t = useTranslations("weather");
-  const imperial = useSettingsStore((s) => s.units === "imperial");
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   // Disabled on mobile, so nothing is fetched there.
@@ -69,17 +69,10 @@ export function WeatherWidget() {
   });
   const attrText = weatherAttributions
     .map((attr) => parseAttributionHtml(attr.attributionText ?? attr.name).text)
-    .join(" · ");
+    .join(" | ");
 
   const { current } = data;
   const direction = windDirection(current.windDirection);
-  const unit = (value: number, name: string) =>
-    new Intl.NumberFormat(locale, {
-      style: "unit",
-      unit: name,
-      unitDisplay: "short",
-      maximumFractionDigits: 0,
-    }).format(value);
 
   return (
     <Box
@@ -117,10 +110,7 @@ export function WeatherWidget() {
               size={20}
             />
             <Typography component="p" variant="subtitle2" sx={{ lineHeight: 1 }}>
-              {unit(
-                imperial ? current.temperature * 1.8 + 32 : current.temperature,
-                imperial ? "fahrenheit" : "celsius",
-              )}
+              {reading.temperature(current.temperature)}
             </Typography>
             <Typography
               variant="body2"
@@ -148,17 +138,12 @@ export function WeatherWidget() {
             >
               {current.humidity != null && (
                 <Reading icon={<WaterDropOutlinedIcon />} label={t("humidity")}>
-                  {new Intl.NumberFormat(locale, { style: "percent" }).format(
-                    current.humidity / 100,
-                  )}
+                  {reading.percent(current.humidity)}
                 </Reading>
               )}
               {current.windSpeed != null && (
                 <Reading icon={<AirIcon />} label={t("windSpeed")}>
-                  {unit(
-                    imperial ? current.windSpeed / 1.609344 : current.windSpeed,
-                    imperial ? "mile-per-hour" : "kilometer-per-hour",
-                  )}
+                  {reading.windSpeed(current.windSpeed)}
                   {direction && ` ${direction}`}
                 </Reading>
               )}

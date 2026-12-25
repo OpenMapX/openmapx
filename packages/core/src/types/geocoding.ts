@@ -2,7 +2,7 @@ import type { ContributingRecord, FieldContributors } from "@openmapx/mobility-c
 import type { TransitStop } from "@openmapx/mobility-core/transit";
 import type { AddressEvidence, DirectOsmReference } from "./address";
 import type { BrandPresence, BrandSummary } from "./brand";
-import type { LngLat } from "./geometry";
+import type { BBox, LngLat } from "./geometry";
 import type { Ids } from "./identified";
 import type { SearchIntent } from "./search";
 import type { SearchSuggestionMatch } from "./searchSuggestion";
@@ -23,6 +23,8 @@ export interface SearchResult extends ContributingRecord {
   /** Settlement names containing the place; excludes broad administrative regions. */
   localities?: string[];
   coordinates: LngLat;
+  /** [west, south, east, north] extent of the place, when the geocoder knows it. */
+  boundingBox?: BBox;
   type: "address" | "poi" | "street" | "region";
   confidence: number;
   /** Raw category string from the geocoding provider (e.g. "transit_station", "railway/station"). */
@@ -66,6 +68,8 @@ export interface AutocompleteResult extends ContributingRecord {
   label: string;
   sublabel?: string;
   coordinates?: LngLat;
+  /** [west, south, east, north] extent of the place, when the geocoder knows it. */
+  boundingBox?: BBox;
   type:
     | "address"
     | "poi"

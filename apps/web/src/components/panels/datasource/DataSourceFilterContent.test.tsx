@@ -140,6 +140,18 @@ describe("data-source answers that lack results", () => {
   });
 });
 
+it("names the sorting and the operator filter and the lists they open", () => {
+  fixture.results = ["Aral", "Shell"].map((operator) => ({
+    ...station(operator, `${operator} Mitte`),
+    operator,
+  }));
+  render(view());
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Operator" }));
+  expect(screen.getByRole("listbox", { name: "Operator" })).toBeInTheDocument();
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Sort shown results" }));
+  expect(screen.getByRole("listbox", { name: "Sort shown results" })).toBeInTheDocument();
+});
+
 it("names the operator below a title that does not", () => {
   fixture.results = [
     { ...station("car", "VW up!"), operator: "Getaround" },

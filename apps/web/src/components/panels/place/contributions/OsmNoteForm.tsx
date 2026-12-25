@@ -55,7 +55,10 @@ export function OsmNoteForm({ context, note, onChange, onSubmit }: Props) {
           label={t("noteLabel")}
           value={note.text}
           disabled={note.submitting}
-          helperText={`${t("noteHelp")} · ${length}`}
+          helperText={`${t("noteHelp")} ${t("reviewCommentCount", {
+            count: length,
+            max: OSM_MAX_NOTE_CODE_POINTS,
+          })}`}
           onChange={(event) => onChange(event.target.value)}
         />
       )}

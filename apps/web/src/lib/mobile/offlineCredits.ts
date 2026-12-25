@@ -166,7 +166,7 @@ export function renderOfflineCredits(
   footer.hidden = !projection.details.length;
   if (footer.hidden) return true;
   const text = document.createElement("span");
-  text.textContent = projection.visible.join(" · ");
+  text.textContent = projection.visible.join(" | ");
   if (projection.normal) text.className = "normal";
   footer.append(text);
   for (const logo of logos) {

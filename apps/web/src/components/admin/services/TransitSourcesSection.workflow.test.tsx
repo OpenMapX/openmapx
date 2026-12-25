@@ -191,7 +191,7 @@ describe("transit source administration workflow", () => {
           }),
     );
     view();
-    expect(await screen.findByText("Disabled · active pending sync")).toBeInTheDocument();
+    expect(await screen.findByText("Disabled, active pending sync")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Enable" })).not.toBeDisabled();
     expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
   });

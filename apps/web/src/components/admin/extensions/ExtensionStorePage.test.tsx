@@ -181,7 +181,7 @@ describe("browsing the catalogue", () => {
           )
         : undefined;
     mount();
-    expect(await screen.findByText("Installed · update available")).toBeInTheDocument();
+    expect(await screen.findByText("Installed, update available")).toBeInTheDocument();
     expect(screen.getAllByText("Installed").length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /^Installed/ })).toBeNull();
   });

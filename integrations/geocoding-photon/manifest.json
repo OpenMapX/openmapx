@@ -122,7 +122,7 @@
       "sourceId": "tachyon",
       "name": "Tachyon",
       "url": "https://github.com/marselnenaj/tachyon",
-      "attribution": "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a> · <a href=\"https://github.com/OpenMapX/openmapx/blob/280fdd2111e472e64e6be162a0d0d1d11d151947/docs/docs/guides/geocoders.md#tachyon-address-registers\">Address registers where used</a>",
+      "attribution": "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a> | <a href=\"https://github.com/OpenMapX/openmapx/blob/280fdd2111e472e64e6be162a0d0d1d11d151947/docs/docs/guides/geocoders.md#tachyon-address-registers\">Address registers where used</a>",
       "notes": "Local indexes from Photon dumps or Tachyon's prebuilt catalogue. GitHub receives requests for selected downloads, without search text or coordinates.",
       "commercialUse": "yes",
       "providerCountry": "XX",

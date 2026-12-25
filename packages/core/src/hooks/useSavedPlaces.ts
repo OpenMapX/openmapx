@@ -155,9 +155,8 @@ export function useCreateList(options: MutationHookOptions = {}) {
     ...personalWrite,
     mutationFn: (data: sdk.CreateSavedListInput) =>
       sdk.createSavedList(data, expectedOwner(owner)).then(sdk.unwrapSavedResponse),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
-    },
+    // Callers open the new list next, so they wait until the lists include it.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["savedLists", owner] }),
   });
 }
 

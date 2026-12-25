@@ -84,8 +84,10 @@ describe("mapStationToResult", () => {
       observedAt: AT,
       sortValues: { roadTemperature: -1.5 },
     });
-    expect(text(result.summary)).toBe("Black ice · Road -1.5 °C · Air 0.4 °C");
-    expect(text(result.summary, "de")).toBe("Glatteis · Fahrbahn -1,5 °C · Luft 0,4 °C");
+    expect(text(result.summary)).toBe("Black ice, -1.5 °C on the road, 0.4 °C in the air");
+    expect(text(result.summary, "de")).toBe(
+      "Glatteis, -1,5 °C auf der Fahrbahn, 0,4 °C in der Luft",
+    );
   });
 
   it("ranks ice over snow over wet over dry", () => {
@@ -122,9 +124,9 @@ describe("mapStationToResult", () => {
 
   it("states only what it measures", () => {
     const air = mapStationToResult(station({ surface: [] }));
-    expect(text(air.summary)).toBe("Air 0.4 °C");
+    expect(text(air.summary)).toBe("0.4 °C in the air");
     const surface = mapStationToResult(station({ air: {} }));
-    expect(text(surface.summary)).toBe("Black ice · Road -1.5 °C");
+    expect(text(surface.summary)).toBe("Black ice, -1.5 °C on the road");
     const optical = mapStationToResult(
       station({ air: {}, surface: [{ index: 1, friction: { value: 0.82, observedAt: AT } }] }),
     );
@@ -196,10 +198,12 @@ describe("mapStationToDetail", () => {
     expect(text(detail.sections[0]?.content as I18nToken)).toMatch(/suspects a fault/);
     const result = mapStationToResult(suspected);
     expect(result).toMatchObject({ variant: "icy", status: "operational" });
-    expect(text(result.summary)).toBe("Black ice · Road -1.5 °C · Air 0.4 °C · Fault suspected");
+    expect(text(result.summary)).toBe(
+      "Black ice, -1.5 °C on the road, 0.4 °C in the air. Fault suspected",
+    );
     expect(
       text(mapStationToResult(station({ fault: { level: "confirmed" } })).summary, "de"),
-    ).toMatch(/· Störung bestätigt$/);
+    ).toMatch(/\. Störung bestätigt$/);
     // Out of service says so alone.
     const closed = station({ status: "temporarily_closed", fault: { level: "confirmed" } });
     expect(text(mapStationToResult(closed).summary)).toBe("Out of service");

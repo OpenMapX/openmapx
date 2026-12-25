@@ -43,7 +43,7 @@ it("chooses an airport by keyboard and excludes airports without a code", async 
     );
     await user.type(screen.getByRole("combobox", { name: en.directions.flightFrom }), "vie");
     expect(within(await screen.findByRole("listbox")).getByRole("option")).toHaveTextContent(
-      "VIE · Vienna International · Schwechat",
+      "VIE, Vienna International, Schwechat",
     );
     await user.keyboard("{ArrowDown}{Enter}");
     expect(screen.getByText("VIE")).toBeInTheDocument();

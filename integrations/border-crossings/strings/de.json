@@ -4,8 +4,8 @@
   "searchCategory": "Grenzübergänge",
   "fallbackName": "Grenzübergang",
   "summary": {
-    "two": "{first} · {second}",
-    "three": "{first} · {second} · {third}",
+    "two": "{first}, {second}",
+    "three": "{first}, {second}, {third}",
     "mode": "{mode}: {wait}",
     "closed": "Geschlossen",
     "unknown": "Keine aktuellen Wartezeiten"
@@ -56,7 +56,7 @@
     "closed": "Geschlossen",
     "unknown": "Nicht angegeben",
     "stale": "Keine aktuelle Wartezeit",
-    "withLanes": "{wait} · {lanes, plural, one {# Spur} other {# Spuren}} offen"
+    "withLanes": "{wait}, {lanes, plural, one {# Spur} other {# Spuren}} offen"
   },
   "row": {
     "status": "Status",

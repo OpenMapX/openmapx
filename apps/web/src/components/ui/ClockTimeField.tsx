@@ -11,27 +11,11 @@ import InputBase from "@mui/material/InputBase";
 import type { Theme } from "@mui/material/styles";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import { type TimeFormat, useSettingsStore } from "@openmapx/core";
+import { formatClockTime, useSettingsStore, usesTwelveHourClock } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { type KeyboardEvent, type PointerEvent, useId, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { RADIUS } from "@/integration-api/runtime/theme";
-
-/** Whether times should show AM/PM: the user's time-format setting, else the locale's own convention. */
-export function usesTwelveHourClock(locale: string, timeFormat: TimeFormat | undefined): boolean {
-  if (timeFormat === "12h") return true;
-  if (timeFormat === "24h") return false;
-  return new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions().hour12 === true;
-}
-
-function formatTime(locale: string, ampm: boolean, hours: number, minutes: number): string {
-  return new Intl.DateTimeFormat(locale, {
-    hour: ampm ? "numeric" : "2-digit",
-    minute: "2-digit",
-    hour12: ampm,
-    timeZone: "UTC",
-  }).format(Date.UTC(2000, 0, 1, hours, minutes));
-}
 
 function dayPeriodLabel(locale: string, hours: number): string {
   const parts = new Intl.DateTimeFormat(locale, {
@@ -115,7 +99,11 @@ export function ClockTimeField({
       ? ""
       : hours === 24 && !ampm
         ? `24:${pad(minutes)}`
-        : formatTime(locale, ampm, hours, minutes);
+        : formatClockTime(Date.UTC(2000, 0, 1, hours, minutes), {
+            locale,
+            timeFormat,
+            timeZone: "UTC",
+          });
 
   return (
     <>

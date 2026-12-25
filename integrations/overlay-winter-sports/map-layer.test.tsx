@@ -13,6 +13,9 @@ const translator = (locale: string, messages: typeof en) =>
 const t = translator("en", en);
 const german = translator("de", de);
 
+/** The fact lines of a popup. */
+const facts = (html: string) => [...html.matchAll(/__fact">([^<]*)</g)].map(([, fact]) => fact);
+
 const MARKUP = '<img src="https://tracker.example/p.gif"><meta http-equiv="refresh" content="0">';
 
 describe("pistePopupHtml", () => {
@@ -44,7 +47,11 @@ describe("winter sports popups in German", () => {
     expect(html).toContain("Piste ohne Namen");
     expect(html).toContain(">Leicht</span>");
     expect(html).toContain("Langlauf");
-    expect(html).toContain("Nr. 4 · Für klassischen Stil und Skating präpariert · Beleuchtet");
+    expect(facts(html)).toEqual([
+      "Nr. 4",
+      "Für klassischen Stil und Skating präpariert",
+      "Beleuchtet",
+    ]);
   });
 
   it("describes a lift", () => {
@@ -54,7 +61,11 @@ describe("winter sports popups in German", () => {
     );
     expect(html).toContain("Lift ohne Namen");
     expect(html).toContain("Sessellift");
-    expect(html).toContain("2.400 Personen pro Stunde · 6 Min. · 4 pro Sessel oder Kabine");
+    expect(facts(html)).toEqual([
+      "2.400 Personen pro Stunde",
+      "6 Min.",
+      "4 pro Sessel oder Kabine",
+    ]);
   });
 });
 

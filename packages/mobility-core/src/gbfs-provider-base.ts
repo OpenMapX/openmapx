@@ -452,6 +452,7 @@ async function fetchSystemData(
       systemId,
       nativeId: v.bikeId,
       vehicleTypeId: v.vehicleTypeId,
+      rentalUris: v.rentalUris,
       isReserved: v.isReserved,
       isDisabled: v.isDisabled,
       operator,

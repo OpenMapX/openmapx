@@ -9,10 +9,10 @@ import {
 } from "./sharing";
 
 describe("sharing contracts", () => {
-  it("owns all five operations and preserves public/session distinctions and creation status", () => {
-    expect(Object.keys(sharingOperations)).toHaveLength(5);
+  it("owns all nine operations and preserves public/session distinctions and creation status", () => {
+    expect(Object.keys(sharingOperations)).toHaveLength(9);
     expect(sharingOperations.resolvePublicShare.auth).toBe("public");
-    expect(Object.values(sharingOperations).filter((v) => v.auth === "session")).toHaveLength(4);
+    expect(Object.values(sharingOperations).filter((v) => v.auth === "session")).toHaveLength(8);
     expect(sharingOperations.createShare.responses).toHaveProperty("201");
     expect(sharingOperations.createShare.responses).not.toHaveProperty("200");
   });

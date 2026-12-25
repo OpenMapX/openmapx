@@ -19,6 +19,7 @@ export function ResultListItem({
   selected,
   hoverBg,
   bottomPadding,
+  label,
   children,
 }: {
   onClick: () => void;
@@ -37,6 +38,8 @@ export function ResultListItem({
   hoverBg: string;
   /** Optional bottom spacing in theme units; defaults to the normal row padding. */
   bottomPadding?: number;
+  /** Names a row whose content is still loading. */
+  label?: string;
   children: React.ReactNode;
 }) {
   const sx: SxProps<Theme> = {
@@ -58,6 +61,7 @@ export function ResultListItem({
     <Box
       component="button"
       type="button"
+      aria-label={label}
       onClick={onClick}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
