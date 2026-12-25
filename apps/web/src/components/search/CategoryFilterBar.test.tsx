@@ -17,14 +17,25 @@ vi.mock("next-intl", async () => {
     import("@/test/intl"),
   ]);
   return mockNextIntl({
-    useTranslations: (namespace: string) => (key: string, values?: Record<string, string>) => {
-      if (localeRef.current === "mock") return `${namespace}.${key}`;
-      const catalog = localeRef.current === "de" ? de : en;
-      const messages = catalog[namespace as keyof typeof catalog] as Record<string, string>;
-      return (messages[key] ?? `${namespace}.${key}`).replace(
-        /\{(\w+)\}/g,
-        (_, name: string) => values?.[name] ?? "",
-      );
+    useLocale: () => (localeRef.current === "de" ? "de" : "en"),
+    useTranslations: (namespace: string) => {
+      const message = (key: string) =>
+        `${namespace}.${key}`
+          .split(".")
+          .reduce<unknown>(
+            (node, part) => (node as Record<string, unknown> | undefined)?.[part],
+            localeRef.current === "de" ? de : en,
+          ) as string | undefined;
+      const t = (key: string, values?: Record<string, string>) => {
+        if (localeRef.current === "mock") return `${namespace}.${key}`;
+        return (message(key) ?? `${namespace}.${key}`).replace(
+          /\{(\w+)\}/g,
+          (_, name: string) => values?.[name] ?? "",
+        );
+      };
+      return Object.assign(t, {
+        has: (key: string) => localeRef.current !== "mock" && message(key) !== undefined,
+      });
     },
   });
 });
@@ -143,6 +154,7 @@ describe("CategoryFilterBar facet discovery", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    localeRef.current = "mock";
     useCategoryFacetStore.getState().reset();
     useCategorySearchStore.setState({ activeCategory: null });
     publishMapObstruction("category-filter-bar", "top", null);
@@ -174,6 +186,23 @@ describe("CategoryFilterBar facet discovery", () => {
     await user.click(screen.getByText("common.done"));
     await user.click(screen.getByRole("button", { name: /category.cuisine.*Italian/i }));
     expect(useCategoryFacetStore.getState().selections.cuisine).toBeUndefined();
+  });
+
+  it("names cuisines in the reader's language, in the order of those names", async () => {
+    localeRef.current = "de";
+    resultsRef.current = [
+      restaurant("a", "Brand", "Q1", "austrian;turkish"),
+      restaurant("b", "Brand", "Q1", "coffee_shop"),
+    ];
+    const user = userEvent.setup();
+    renderBar();
+    await user.click(screen.getByText("Küche"));
+    expect(
+      screen.getAllByText(/^(Kaffee|Österreichisch|Türkisch)$/).map((chip) => chip.textContent),
+    ).toEqual(["Kaffee", "Österreichisch", "Türkisch"]);
+    await user.click(screen.getByText("Türkisch"));
+    expect(useCategoryFacetStore.getState().selections.cuisine).toEqual(["turkish"]);
+    expect(screen.getByText("Küche: Türkisch")).toBeInTheDocument();
   });
 
   it("counts active facet groups and leaves opening times as a separate control", async () => {
@@ -265,14 +294,16 @@ describe("CategoryFilterBar natural language predicates", () => {
     expect(useCategorySearchStore.getState().adHocFilter).toEqual(filter);
   });
 
-  it("distinguishes an excluded facet from a positive one", () => {
+  it("keeps the exact value when excluding a facet", () => {
     const filter = {
       ...baseAdHocFilter,
       exclude: [{ key: "outdoor_seating", op: "=" as const, value: "yes" }],
     };
     showAdHocFilter(filter);
     renderBar();
-    expect(screen.getByText("Exclude: Outdoor seating")).toBeInTheDocument();
+    expect(
+      screen.getByText("Exclude: Outdoor seating: yes (outdoor_seating!=yes)"),
+    ).toBeInTheDocument();
     expect(useCategorySearchStore.getState().adHocFilter).toEqual(filter);
   });
 
@@ -360,6 +391,13 @@ describe("CategoryFilterBar natural language predicates", () => {
     expect(chips).toHaveLength(2);
     await user.click(nth(chips, 1).closest(".MuiChip-root")?.querySelector("svg") as SVGElement);
     expect(useCategorySearchStore.getState().adHocFilter?.require).toEqual([filter.require[0]]);
+  });
+
+  it("names a cuisine predicate in the reader's language", () => {
+    localeRef.current = "de";
+    showAdHocFilter({ ...baseAdHocFilter, require: [{ key: "cuisine", value: "coffee_shop" }] });
+    renderBar();
+    expect(screen.getByText("Küche: Kaffee (cuisine=coffee_shop)")).toBeInTheDocument();
   });
 
   it("keeps an unmapped notice when no predicate chips remain", async () => {

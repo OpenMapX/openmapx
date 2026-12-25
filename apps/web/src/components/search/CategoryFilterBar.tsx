@@ -30,12 +30,12 @@ import {
   useNlpSearchStore,
   useOpeningHoursStore,
 } from "@openmapx/core";
-import { capitalizeWords } from "@openmapx/mobility-core/capitalize-words";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import Popover from "@/components/ui/Popover";
 import { BRAND, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { useMeasuredMapObstruction } from "@/lib/mapObstructions";
+import { useOsmValueLabel } from "@/lib/useOsmValueLabel";
 import { CategoryFiltersPanel } from "./CategoryFiltersPanel";
 import { floatingChipSx, floatingToolbarSx } from "./floatingChipSx";
 import { NlpUnmappedNotice } from "./NlpFilterChips";
@@ -146,6 +146,7 @@ function predicateChipLabel(
   pred: { key: string; op?: string; value?: string },
   exclude: boolean,
   t: (key: string, values?: Record<string, string>) => string,
+  osmLabel: ReturnType<typeof useOsmValueLabel>,
 ): string {
   const facet = CATEGORY_FACETS.find((candidate) => candidate.tag === pred.key);
   const namedAttribute = predicateAttributeLabel(pred.key, t);
@@ -176,19 +177,20 @@ function predicateChipLabel(
     });
   }
 
-  const describesFacet =
+  if (
+    !exclude &&
     facet?.type === "toggle" &&
     facet.matchValues?.includes(value) &&
     (facet.id !== "wifi" || value === "wlan") &&
-    (facet.id !== "wheelchairAccessible" || value !== "limited");
-  if (describesFacet && (!exclude || facet.matchValues?.length === 1)) {
-    const label = t(facet.id);
-    return exclude ? t("predicateExcludeFacet", { label }) : label;
+    (facet.id !== "wheelchairAccessible" || value !== "limited")
+  ) {
+    return t(facet.id);
   }
 
+  const shown = facet?.id === "cuisine" ? osmLabel("cuisine", value) : value;
   const summary = exclude
-    ? t("predicateExcludeValue", { label: attribute, value })
-    : t("predicateValue", { label: attribute, value });
+    ? t("predicateExcludeValue", { label: attribute, value: shown })
+    : t("predicateValue", { label: attribute, value: shown });
   return t("predicateTechnical", {
     summary,
     detail: `${pred.key}${exclude ? "!=" : "="}${value}`,
@@ -235,6 +237,7 @@ function PickerButton({
 export function CategoryFilterBar() {
   const locale = useLocale();
   const t = useTranslations("category");
+  const osmLabel = useOsmValueLabel();
   const tc = useTranslations("common");
   const activeCategory = useCategorySearchStore((s) => s.activeCategory);
   const mode = useCategorySearchStore((s) => s.mode);
@@ -306,7 +309,7 @@ export function CategoryFilterBar() {
         facet.id === "brand"
           ? (brandOpts.find((option) => option.qid === value)?.name ?? value)
           : facet.id === "cuisine"
-            ? capitalizeWords(value.replace(/_/g, " "))
+            ? osmLabel("cuisine", value)
             : t(facet.id);
       const chipText = facet.type === "multi" ? `${t(facet.id)}: ${name}` : name;
       const remove = () => {
@@ -380,7 +383,7 @@ export function CategoryFilterBar() {
     const requireChips = (adHocFilter.require ?? []).map((pred, i) => (
       <Chip
         key={`require-${pred.key}-${pred.op ?? "="}-${pred.value ?? ""}`}
-        label={predicateChipLabel(pred, false, t)}
+        label={predicateChipLabel(pred, false, t, osmLabel)}
         onDelete={() =>
           setAdHocFilter(removeFilterPredicate(adHocFilter, "require", i), adHocLabel ?? "", {
             preserveSearch: true,
@@ -393,7 +396,7 @@ export function CategoryFilterBar() {
     const excludeChips = (adHocFilter.exclude ?? []).map((pred, i) => (
       <Chip
         key={`exclude-${pred.key}-${pred.op ?? "="}-${pred.value ?? ""}`}
-        label={predicateChipLabel(pred, true, t)}
+        label={predicateChipLabel(pred, true, t, osmLabel)}
         onDelete={() =>
           setAdHocFilter(removeFilterPredicate(adHocFilter, "exclude", i), adHocLabel ?? "", {
             preserveSearch: true,

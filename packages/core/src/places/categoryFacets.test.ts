@@ -29,6 +29,29 @@ describe("applyFacetFilters", () => {
     expect(ids).toEqual(["yes", "designated", "limited"]);
   });
 
+  it("keeps places that name their kind of outdoor seating", () => {
+    const results = [
+      place("yes", { outdoor_seating: "yes" }),
+      place("terrace", { outdoor_seating: "terrace" }),
+      place("several", { outdoor_seating: "garden;sidewalk" }),
+      place("no", { outdoor_seating: "no" }),
+      place("unknown", { outdoor_seating: "unknown" }),
+    ];
+    const ids = applyFacetFilters(results, { outdoorSeating: ["on"] }).map((p) => p.id);
+    expect(ids).toEqual(["yes", "terrace", "several"]);
+  });
+
+  it("does not take a terminal or a cable for Wi-Fi", () => {
+    const results = [
+      place("wlan", { internet_access: "wlan" }),
+      place("both", { internet_access: "terminal;wlan" }),
+      place("terminal", { internet_access: "terminal" }),
+      place("wired", { internet_access: "wired" }),
+    ];
+    const ids = applyFacetFilters(results, { wifi: ["on"] }).map((p) => p.id);
+    expect(ids).toEqual(["wlan", "both"]);
+  });
+
   it("ANDs multiple active facets together", () => {
     const results = [
       place("both", { outdoor_seating: "yes", takeaway: "yes" }),
@@ -101,6 +124,19 @@ describe("cuisineOptions", () => {
       place("d"),
     ];
     expect(cuisineOptions(results)).toEqual(["burger", "italian", "pizza"]);
+  });
+
+  it("offers and filters two tags for one cuisine as one", () => {
+    const results = [
+      place("a", { cuisine: "noodle" }),
+      place("b", { cuisine: "noodles;soup" }),
+      place("c", { cuisine: "soup" }),
+    ];
+    expect(cuisineOptions(results)).toEqual(["noodle", "soup"]);
+    expect(applyFacetFilters(results, { cuisine: ["noodle"] }).map((p) => p.id)).toEqual([
+      "a",
+      "b",
+    ]);
   });
 });
 

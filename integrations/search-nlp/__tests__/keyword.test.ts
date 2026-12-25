@@ -13,6 +13,9 @@ const parse = (query: string) => keywordProvider.parseQuery(query, ctx);
 const tagsOf = (selectors: readonly FilterSelector[]) =>
   selectors.flatMap(({ tags }) => tags.map(({ key, value }) => `${key}=${value}`));
 
+const OUTDOOR_SEATING =
+  "yes|only|sidewalk|street|parklet|pedestrian_zone|terrace|patio|veranda|balcony|roof|garden|beach";
+
 describe("keywordProvider", () => {
   it("is neither a language model nor a network service", () => {
     expect(keywordProvider).toMatchObject({ id: "keyword", isAi: false, requiresNetwork: false });
@@ -47,11 +50,11 @@ describe("keywordProvider", () => {
   });
 
   it.each([
-    ["coffee with outdoor seating", { key: "outdoor_seating", op: "~", value: "yes" }],
-    ["Cafés mit Außenplätzen", { key: "outdoor_seating", op: "~", value: "yes" }],
+    ["coffee with outdoor seating", { key: "outdoor_seating", op: "~", value: OUTDOOR_SEATING }],
+    ["Cafés mit Außenplätzen", { key: "outdoor_seating", op: "~", value: OUTDOOR_SEATING }],
     ["step-free museums", { key: "wheelchair", op: "~", value: "yes|designated|limited" }],
     ["barrierefreies Museum", { key: "wheelchair", op: "~", value: "yes|designated|limited" }],
-    ["restaurant with delivery", { key: "delivery", op: "~", value: "yes" }],
+    ["restaurant with delivery", { key: "delivery", op: "~", value: "yes|only" }],
     ["vegane Restaurants", { key: "diet:vegan", op: "~", value: "yes|only" }],
     ["hundefreundliche Cafés", { key: "dog", op: "~", value: "yes|leashed" }],
     ["campsite with showers", { key: "shower", op: "=", value: "yes" }],

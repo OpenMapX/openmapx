@@ -2,6 +2,7 @@ import { type StationPlug, stationPlugs } from "@openmapx/core";
 
 export type ResultAttribute =
   | { kind: "plugs"; plugs: StationPlug[] }
+  /** The `;`-separated OSM values. */
   | { kind: "cuisine"; value: string }
   | { kind: "outdoor_seating" }
   | { kind: "wheelchair_yes" | "wheelchair_designated" | "wheelchair_limited" };
@@ -32,13 +33,11 @@ export function selectResultAttributes(
   const cuisine = tags.cuisine
     ?.split(";")
     .map((part) => part.trim().toLowerCase())
-    .filter((part) => part && !CUISINE_PLACEHOLDERS.has(part))
-    .map((part) => part.replace(/_/g, " "));
-  if (cuisine?.length) {
-    const value = [...new Set(cuisine)].join(", ");
-    attributes.push({ kind: "cuisine", value: value.charAt(0).toUpperCase() + value.slice(1) });
-  }
-  if (tags.outdoor_seating?.trim().toLowerCase() === "yes")
+    .filter((part) => part && !CUISINE_PLACEHOLDERS.has(part));
+  if (cuisine?.length) attributes.push({ kind: "cuisine", value: cuisine.join(";") });
+  // The value may name the kind of seating, such as "terrace".
+  const seating = tags.outdoor_seating?.trim().toLowerCase();
+  if (seating && seating !== "no" && seating !== "unknown")
     attributes.push({ kind: "outdoor_seating" });
   const wheelchair = tags.wheelchair?.trim().toLowerCase();
   if (wheelchair === "yes" || wheelchair === "designated" || wheelchair === "limited") {
