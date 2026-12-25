@@ -1867,6 +1867,7 @@
     "viewDeparturesArrivals": "View departures & arrivals",
     "departures": "Departures",
     "arrivals": "Arrivals",
+    "fromOrigin": "From {origin}",
     "stops": "Stops",
     "operator": "Operator",
     "platform": "Pl.",

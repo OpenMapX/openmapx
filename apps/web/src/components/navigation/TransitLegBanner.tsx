@@ -28,6 +28,7 @@ import { notifyGetOff, playAlarmTone } from "@/lib/navigation/navNotify";
 import { claimBrowserTransitCue } from "@/lib/navigation/transitCueLedger";
 import { useNavigationVoice } from "@/lib/navigation/useNavigationVoice";
 import { useTripEndLabels } from "@/lib/navigation/useTripEndLabels";
+import { trainLabel } from "@/lib/trainLabel";
 import { useNow } from "@/lib/useNow";
 import { NavBannerShell } from "./NavBannerShell";
 import { TransitTransferCard } from "./TransitTransferCard";
@@ -102,12 +103,7 @@ export function TransitLegBanner({
   // Prefer the live vehicle's crowding, falling back to the planned leg value.
   const occupancy = journey?.occupancy ?? leg.occupancy;
   // Specific vehicle identity ("RE 10123 · DB Regio") to find the right train.
-  const identity = [
-    [leg.category, leg.tripShortName].filter(Boolean).join(" ").trim(),
-    leg.operatorName,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const identity = [trainLabel(leg), leg.operatorName].filter(Boolean).join(" · ");
   // Bus-stop signage code, shown while boarding when there's no platform.
   const boardingStopCode = leg.from.stopCode;
   // OSM floor of the board/alight platform (0 = ground, hidden as implicit).

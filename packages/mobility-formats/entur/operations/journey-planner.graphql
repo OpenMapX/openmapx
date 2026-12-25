@@ -157,6 +157,9 @@ fragment BoardCallFields on EstimatedCall {
     line {
       ...LineFields
     }
+    quays(first: 1) {
+      name
+    }
   }
   situations {
     ...SituationFields

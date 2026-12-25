@@ -245,9 +245,8 @@ export interface TransitProvider {
     minutes: number,
     time: string,
   ): Promise<MobilityResult<Departure[]>>;
-  /** Arrivals reuse the departure shape; the `direction` field
-   *  distinguishes inbound from outbound. Providers populate it with arriving
-   *  trips at the given stop within `minutes`. */
+  /** Arrivals reuse the departure shape, with the trip's origin as `headsign`.
+   *  Providers populate it with arriving trips at the given stop within `minutes`. */
   getArrivals?(stopId: string, minutes: number): Promise<MobilityResult<Departure[]>>;
 
   getRoute?(routeId: string): Promise<MobilityResult<TransitRoute | null>>;

@@ -1687,6 +1687,21 @@ describe("OJP cancellations without a GTFS-RT update", () => {
     });
   }
 
+  it("names where an arriving service comes from", async () => {
+    const provider = await loadProvider();
+    serveOjp({
+      stopEvent: STOP_EVENT_RESPONSE_XML.replace(
+        "<ServiceDeparture>",
+        "<ServiceArrival><TimetabledTime>2025-02-03T14:46:00Z</TimetabledTime></ServiceArrival><ServiceDeparture>",
+      ).replace(
+        "<DestinationText>",
+        "<OriginText><Text>Basel</Text></OriginText><DestinationText>",
+      ),
+    });
+    const arrival = nth(await provider.getArrivals("otdch:8507000", 30), 0);
+    expect(arrival).toMatchObject({ headsign: "Basel", scheduledAt: "2025-02-03T14:46:00Z" });
+  });
+
   it("marks a departure whose OJP service is cancelled", async () => {
     const provider = await loadProvider();
     serveOjp({

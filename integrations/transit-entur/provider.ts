@@ -460,7 +460,9 @@ function normalizeDeparture(
       color: line.color,
     },
     headsign:
-      call.destinationDisplay?.frontText ?? call.serviceJourney?.line?.name ?? line.longName,
+      boardMode === "arrivals"
+        ? (call.serviceJourney?.quays[0]?.name ?? "")
+        : (call.destinationDisplay?.frontText ?? call.serviceJourney?.line?.name ?? line.longName),
     scheduledAt,
     expectedAt: isTruthyString(expectedAt) && expectedAt !== scheduledAt ? expectedAt : undefined,
     delaySeconds: calculateDelaySeconds(scheduledAt, expectedAt),

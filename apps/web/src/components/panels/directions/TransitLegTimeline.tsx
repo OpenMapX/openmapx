@@ -59,6 +59,7 @@ import { ClickableRow } from "@/components/ui/ClickableRow";
 import { RailDot, type RailSegment, TimelineRow } from "@/components/ui/TimelineRail";
 import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
+import { trainLabel } from "@/lib/trainLabel";
 import { legTransitTime } from "@/lib/transitTime";
 import { transportMode } from "../transit/transportMode";
 import { getWheelchairStatus } from "./transitAccessibility";
@@ -495,7 +496,7 @@ export function TransitLegTimeline({
                       t("transitDuration", {
                         duration: formatDuration(Math.round(duration) * 60, locale),
                       }),
-                      [leg.category, leg.tripShortName].filter(Boolean).join(" ").trim(),
+                      trainLabel(leg),
                       leg.operatorName,
                     ]
                       .filter(Boolean)
