@@ -150,6 +150,7 @@ Conventions:
 ### Code style
 
 - Biome handles formatting and basic linting; configuration lives in `biome.json`. Don't reformat unrelated code in a feature PR.
+- `pnpm lint` also reads `biome.project.json`, which adds the rules that make Biome read the whole repository first: import cycles and floating promises. Leave such rules out of `biome.json`, so that `pnpm exec biome check --write <files>` answers at once while you edit.
 - Biome cannot parse Markdown or YAML, so Prettier owns exactly those two extensions and nothing else (`.prettierrc.json`, `.prettierignore`). One tool per file type, so the two never format the same file. Generated documents are excluded, because their generators compare the committed bytes.
 - TypeScript everywhere. Avoid `any`; prefer `unknown` plus a narrowing type guard at the boundary.
 - Don't add divider comments (`// ----` or `// ====`).
