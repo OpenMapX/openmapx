@@ -54,6 +54,9 @@ import type { ObservedImage } from "../src/lib/release-image-platform";
 import { copyFormatOneFixture } from "./helpers/backup-manifest";
 import { commitGeneration, emptyInstance } from "./helpers/release-helper-instance";
 
+// These tests refuse held targets; none waits for a holder to finish.
+control.rootLeaseAdmission.waitMs = 250;
+
 vi.mock("execa", async (original) => ({
   ...(await original<typeof import("execa")>()),
   execa: vi.fn(async () => {
