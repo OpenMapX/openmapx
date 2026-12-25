@@ -23,7 +23,6 @@ import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { downloadFile } from "@/lib/downloadFile";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { routeAttributions } from "@/lib/routeAttributions";
-import { isTimedGroundMode } from "./directionsRequests";
 import { MultiStopRouteSummary } from "./MultiStopRouteSummary";
 import { type RouteRecoveryActions, RouteResultStates } from "./RouteResultStates";
 import type { DirectionsDetailsNavigation } from "./useDirectionsDetailsNavigation";
@@ -114,9 +113,10 @@ export function GroundRouteResults({ ground, recovery, details }: GroundRouteRes
   }
 
   const selectedIndex = data ? selectedRouteIndex(activeRouteIndex, data.routes.length) : 0;
-  const stopSearchRoute = isTimedGroundMode(mode) && data ? data.routes[selectedIndex] : undefined;
-  // Under the route cards of a plain driving or motorcycle trip, with or
-  // without stops; the EV, scheduled and ride branches never render it.
+  const stopSearchRoute =
+    canStartGroundNavigation(mode) && data ? data.routes[selectedIndex] : undefined;
+  // Under the route cards of a plain ground trip, with or without stops; the
+  // EV, scheduled and ride branches never render it.
   const stopSearch =
     stopSearchRoute && data && (stopSearchRoute.geometry?.length ?? 0) >= 2 ? (
       <>

@@ -24,7 +24,7 @@ As you type, the map asks providers for suggestions and cancels outdated request
 | A station, stop code or airport code | Matches from available transit and airport sources. Check the full name as codes can overlap.  |
 | **Home**, **Work** or a custom label | Your [labeled places](./saved-places.md) when signed in.                                       |
 
-You can type a complete category name such as `farmacia`, `apteka`, `φαρμακείο`, `supermercato` or `カフェ`. Choose the category in your interface language to search the visible area. To find a stop on a planned drive, use [Stops along the route](./directions.md#find-stops-before-you-start).
+You can type a complete category name such as `farmacia`, `apteka`, `φαρμακείο`, `supermercato` or `カフェ`. Choose the category in your interface language to search the visible area. To find a stop on a planned route, use [Stops along the route](./directions.md#find-stops-before-you-start).
 
 Shortened links such as `maps.app.goo.gl` do not say where they lead, and OpenMapX does not open them to find out. Open the link first and copy the full address, or paste the coordinates. With the installed web app on Android you can also share a place from another app to OpenMapX. If the link is shortened, OpenMapX searches for the name shared with it.
 
