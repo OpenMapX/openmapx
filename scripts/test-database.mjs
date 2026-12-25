@@ -8,11 +8,54 @@ import { fileURLToPath } from "node:url";
 import { nightlyDatabaseGroups, shardDatabaseCommand } from "./database-test-shards.mjs";
 
 const groups = JSON.parse(readFileSync(new URL("./database-test-groups.json", import.meta.url)));
+const databaseVariables = [
+  "DATABASE_URL",
+  "OPENMAPX_ADMIN_JOB_TEST_DATABASE_URL",
+  "OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL",
+];
+
+/** How many test files run at once. CI sets it for the groups whose files share
+ * nothing but the database, which `createWorkerDatabases` gives each worker. */
+export function databaseTestWorkers(env = process.env) {
+  const value = env.OPENMAPX_TEST_DATABASE_WORKERS?.trim() || "1";
+  if (!/^[1-8]$/.test(value))
+    throw new Error("OPENMAPX_TEST_DATABASE_WORKERS must be a number from 1 to 8");
+  return Number(value);
+}
+
+/**
+ * Copies every configured database once per worker, as `<name>_w<worker>`.
+ * vitest.setup.node.ts points a worker at its own copies, so files that run at
+ * the same time never see each other's rows, locks or sessions.
+ */
+export async function createWorkerDatabases(env, workers, connect) {
+  const urls = new Set(databaseVariables.flatMap((name) => (env[name] ? [env[name]] : [])));
+  for (const url of urls) {
+    const admin = new URL(url);
+    const name = decodeURIComponent(admin.pathname.slice(1));
+    if (!/^[a-z0-9_]+$/.test(name))
+      throw new Error("A parallel database run needs a database name of a-z, 0-9 and _");
+    admin.pathname = "/postgres";
+    const sql = connect(admin.href, { max: 1, onnotice: () => {} });
+    try {
+      for (let worker = 1; worker <= workers; worker += 1) {
+        await sql.unsafe(`DROP DATABASE IF EXISTS "${name}_w${worker}" WITH (FORCE)`);
+        await sql.unsafe(`CREATE DATABASE "${name}_w${worker}" TEMPLATE "${name}"`);
+      }
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+  }
+}
 
 export function createDatabaseTestCommand(group = "all", env = process.env) {
   if (group !== "all" && !Object.hasOwn(groups, group)) {
     throw new Error(`Unknown database test group: ${group}`);
   }
+  const workers = databaseTestWorkers(env);
+  // The other groups kill processes, restore whole servers or change the host.
+  if (workers > 1 && !["api-privacy", "ingestion"].includes(group))
+    throw new Error(`The database test group ${group} runs one file at a time`);
   const runsRestoreSuites = group === "all" || group === "export-restore";
   if (
     !env.DATABASE_URL?.trim() &&
@@ -29,7 +72,7 @@ export function createDatabaseTestCommand(group = "all", env = process.env) {
       "run",
       "--project",
       "node",
-      "--maxWorkers=1",
+      `--maxWorkers=${workers}`,
       "--bail=1",
       ...(group === "all"
         ? Object.entries(groups)
@@ -89,6 +132,13 @@ if (import.meta.main) {
         },
       });
     const { args, env } = command;
+    const workers = databaseTestWorkers(env);
+    if (workers > 1) {
+      const { default: connect } = await import(
+        createRequire(new URL("../apps/api/package.json", import.meta.url)).resolve("postgres")
+      );
+      await createWorkerDatabases(env, workers, connect);
+    }
     const result = spawnSync(process.execPath, [vitest, ...args], {
       cwd: fileURLToPath(new URL("..", import.meta.url)),
       env,

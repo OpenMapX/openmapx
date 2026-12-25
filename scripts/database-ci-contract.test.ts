@@ -22,7 +22,7 @@ import {
   nightlyDatabaseShards,
   shardDatabaseCommand,
 } from "./database-test-shards.mjs";
-import { createDatabaseTestCommand } from "./test-database.mjs";
+import { createDatabaseTestCommand, createWorkerDatabases } from "./test-database.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 
@@ -612,6 +612,51 @@ describe("required database test gate", () => {
     if (!exportRestore?.length) throw new Error("No export-restore database group");
     expect(selected.args).toEqual(expect.arrayContaining(exportRestore));
     expect(selected.env.OPENMAPX_REAL_BACKUP_FIXTURE).toBeUndefined();
+  });
+
+  it("runs several files at a time only where every worker has a database of its own", async () => {
+    const url = "postgresql://postgres:secret@127.0.0.1:1/openmapx_test";
+    const parallel = { DATABASE_URL: url, OPENMAPX_TEST_DATABASE_WORKERS: "3" };
+    for (const group of ["api-privacy", "ingestion"]) {
+      expect(command(group, parallel).args).toContain("--maxWorkers=3");
+      expect(command(group).args).toContain("--maxWorkers=1");
+    }
+    for (const group of ["all", "export-restore", "crash-points", "crash-points-nightly"])
+      expect(() => command(group, parallel), group).toThrow(/one file at a time/);
+    for (const workers of ["0", "9", "many"])
+      expect(() =>
+        command("ingestion", { ...parallel, OPENMAPX_TEST_DATABASE_WORKERS: workers }),
+      ).toThrow(/number from 1 to 8/);
+
+    const statements: string[] = [];
+    const servers: string[] = [];
+    await createWorkerDatabases(command("ingestion", parallel).env, 3, (server: string) => {
+      servers.push(server);
+      return {
+        unsafe: async (statement: string) => void statements.push(statement),
+        end: async () => {},
+      };
+    });
+    // The three variables name one database here, which is copied once.
+    expect(servers).toEqual(["postgresql://postgres:secret@127.0.0.1:1/postgres"]);
+    expect(statements.filter((statement) => statement.startsWith("CREATE"))).toEqual(
+      [1, 2, 3].map((n) => `CREATE DATABASE "openmapx_test_w${n}" TEMPLATE "openmapx_test"`),
+    );
+    await expect(
+      createWorkerDatabases({ DATABASE_URL: `${url}"; DROP` }, 3, () => {
+        throw new Error("connected");
+      }),
+    ).rejects.toThrow(/a-z, 0-9 and _/);
+
+    const step = parse(read(".github/workflows/ci.yml")).jobs.database.steps.find(
+      (entry: { run?: string }) => entry.run?.startsWith("pnpm test:database"),
+    );
+    expect(step.env.OPENMAPX_TEST_DATABASE_WORKERS).toBe(
+      `\${{ contains(fromJSON('["api-privacy", "ingestion"]'), matrix.group) && '4' || '1' }}`,
+    );
+    const setup = read("vitest.setup.node.ts");
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the setup file's own template.
+    expect(setup).toContain("url.pathname += `_w${process.env.VITEST_POOL_ID}`");
   });
 
   it("runs the complete union serially with both opt-ins despite inherited disabling flags", () => {
