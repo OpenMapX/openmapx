@@ -281,6 +281,10 @@ async function begin(
   let next: services.ExtensionDecision;
   let installPlan: ReturnType<typeof planExtensionInstall> | undefined;
   if (action === "install" || action === "update") {
+    if (action === "install" && review?.resolved.installedVersion)
+      throw new ExtensionChangeError(
+        `This extension is already installed. Run openmapx ext preview ${id}, then openmapx ext update ${id}.`,
+      );
     if (
       !review ||
       review.resolved.manifest.id !== id ||

@@ -9,6 +9,7 @@
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import type { HostExtensionRequest } from "@openmapx/core/api-contracts";
+import { services } from "@openmapx/core/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adminJob } from "../../db/admin-job-schema";
 import { installedExtension } from "../../db/installed-extension-schema";
@@ -20,6 +21,7 @@ const ports = vi.hoisted(() => ({
   provider: vi.fn(),
   review: vi.fn(),
   installedRecord: vi.fn(),
+  hostRecord: vi.fn(),
   installedManifest: vi.fn(),
   activeJob: vi.fn(),
   remove: vi.fn(),
@@ -54,13 +56,18 @@ vi.mock("@openmapx/core/server", async (original) => {
       actual.safeFetchJson<T>(url, { ...options, fetchImplementation: ports.provider }),
     safeFetchText: (url: string, options = {}) =>
       actual.safeFetchText(url, { ...options, fetchImplementation: ports.provider }),
+    services: {
+      ...actual.services,
+      readExtensionRecord: (_infra: string, id: string) => ports.hostRecord(id),
+    },
   };
 });
 vi.mock("../extension-preview", () => ({
   reviewExtensionInstallRequest: (...a: unknown[]) => ports.review(...a),
 }));
 vi.mock("../extension-host-decision", () => ({ missingHostExtensionParents: async () => [] }));
-vi.mock("../extension-state", () => ({
+vi.mock("../extension-state", async (original) => ({
+  ...(await original<typeof import("../extension-state")>()),
   installedExtensionRecord: (...a: unknown[]) => ports.installedRecord(...a),
 }));
 vi.mock("../extension-settings", async (original) => ({
@@ -110,8 +117,6 @@ const manifest = {
 };
 const url = "https://example.test/extension.json";
 const JOB_ID = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
-/** The confirmation of the review every install and update here follows. */
-const CONFIRMATION = "b".repeat(64);
 const sensitive =
   "https://sentinel-user:sentinel-password@example.test/sentinel-path?token=sentinel-query /sentinel-local/file";
 const SENSITIVE = /sentinel-|example\.test|\/file/;
@@ -169,7 +174,16 @@ const updateChanges = {
   reviewRequired: false,
 };
 /** A review with nothing to enter, so resolution and admission alone decide. */
-function review(input: { manifest: typeof manifest; sourceTrust: string; sourceUrl?: string }) {
+function review(input: Parameters<typeof services.extensionReviewFingerprint>[0]) {
+  const reviewed = {
+    code: { backend: true, web: false },
+    integrations: [],
+    services: [],
+    databaseRoles: [],
+    missingHostPaths: [],
+    providedCapabilities: [],
+    settings: [],
+  };
   return {
     preview: {
       extension: {
@@ -180,17 +194,11 @@ function review(input: { manifest: typeof manifest; sourceTrust: string; sourceU
       sourceTrust: input.sourceTrust,
       sourceUrl: input.sourceUrl ?? null,
       changelog: null,
-      code: { backend: true, web: false },
-      integrations: [],
-      services: [],
-      databaseRoles: [],
-      missingHostPaths: [],
-      providedCapabilities: [],
-      settings: [],
+      ...reviewed,
       changes: ports.tx.installed.length > 0 ? updateChanges : null,
       warnings: [],
       problems: [],
-      confirmation: CONFIRMATION,
+      confirmation: services.extensionReviewFingerprint(input, reviewed),
     },
     targets: { services: new Map(), integrations: new Map() },
   };
@@ -203,13 +211,20 @@ const preview = (target: Selector) =>
     target,
     inspections: { identity: "c".repeat(64), repositories: [], integrations: [] },
   });
-/** Marks the extension installed from the catalogue, so updates are admitted for it. */
 const resolve = (target: Selector) => admitHostExtension({ action: "resolve", target });
 const resolveUpdate = (id = manifest.id) => resolve({ id });
-function installed() {
-  ports.installedRecord.mockResolvedValue({ id: manifest.id });
-  ports.installedManifest.mockResolvedValue(manifest);
-  ports.tx.installed = [{ id: manifest.id }];
+/** Marks the extension of `current` as installed in that version, so updates are admitted for it. */
+function installed(current = manifest, enabled = true) {
+  const { id, name, version } = current;
+  ports.installedRecord.mockImplementation(async (asked: string) =>
+    asked === id
+      ? { id, name, installedVersion: version, enabled, manifest: current, components: [] }
+      : null,
+  );
+  ports.installedManifest.mockImplementation(async (asked: string) =>
+    asked === id ? current : null,
+  );
+  ports.tx.installed = [{ id }];
 }
 
 const fakeTx = {
@@ -246,6 +261,7 @@ beforeEach(() => {
   catalog();
   ports.review.mockImplementation(async (input) => review(input));
   ports.installedRecord.mockResolvedValue(null);
+  ports.hostRecord.mockReturnValue(null);
   ports.installedManifest.mockResolvedValue(null);
   ports.activeJob.mockResolvedValue(null);
   ports.remove.mockResolvedValue(null);
@@ -305,7 +321,7 @@ describe("host admission over the real resolver", () => {
       expect(
         await admitHostExtension({
           action,
-          target: { id: "missing", manifestUrl: url, confirmation: CONFIRMATION },
+          target: { id: "missing", manifestUrl: url, confirmation: "b".repeat(64) },
         } as HostExtensionRequest),
       ).toEqual({ outcome: "refused", reason: "invalid" });
     }
@@ -404,6 +420,98 @@ describe("host admission over the real resolver", () => {
     expect(ports.review).not.toHaveBeenCalled();
     nothingQueued();
     expect(logged()).not.toMatch(/sentinel-/);
+  });
+});
+
+describe("an installed extension the catalogue does not offer", () => {
+  const current = { ...manifest, id: "direct-extension" };
+  const release = { ...current, version: "2.1.0" };
+  /** The host's record of the install; from a manifest URL unless `next` says otherwise. */
+  function recorded(next: Record<string, unknown> = {}) {
+    const decision = {
+      state: "enabled",
+      manifest: current,
+      sourceTrust: "community",
+      sourceUrl: url,
+      ...next,
+    };
+    if (decision.state !== "retained") installed(current, decision.state === "enabled");
+    ports.hostRecord.mockImplementation((id: string) =>
+      id === current.id ? { next: decision } : null,
+    );
+    serve(release);
+  }
+  async function confirmationOf(target: Selector) {
+    const answer = await preview(target);
+    return answer.outcome === "preview" ? answer.preview.confirmation : answer;
+  }
+
+  it.each(["enabled", "disabled"])(
+    "reviews and resolves a direct install that is %s from its manifest URL",
+    async (state) => {
+      recorded({ state });
+      expect(await resolve({ id: release.id })).toEqual({
+        outcome: "resolved",
+        manifest: release,
+        sourceUrl: url,
+        catalogUrl: undefined,
+        sourceTrust: "community",
+        installedVersion: "2.0.0",
+      });
+      expect(await preview({ id: release.id })).toMatchObject({
+        outcome: "preview",
+        preview: { extension: { id: release.id, version: "2.1.0" }, sourceUrl: url },
+      });
+    },
+  );
+
+  it("gives a review by the URL the confirmation of the update, until the manifest changes", async () => {
+    recorded();
+    const confirmation = await confirmationOf({ manifestUrl: url });
+    expect(confirmation).toMatch(/^[a-f0-9]{64}$/);
+    expect(await confirmationOf({ id: release.id })).toBe(confirmation);
+    serve({ ...release, name: "Changed after the review" });
+    expect(await confirmationOf({ id: release.id })).not.toBe(confirmation);
+  });
+
+  it("uses a catalogue's entry for the ID only when the catalogue offers it", async () => {
+    recorded();
+    catalog({ ...release, prerelease: true, manifest: url });
+    expect(await resolveUpdate(release.id)).toMatchObject({ catalogUrl: undefined });
+    catalog({ ...release, manifest: url });
+    expect(await resolveUpdate(release.id)).toMatchObject({ catalogUrl: LATEST_CATALOG_URL });
+  });
+
+  it("applies every check of an install from that URL", async () => {
+    recorded();
+    advisory = advisoryFeed({ critical: [{ id: release.id, reason: sensitive }] });
+    expect(await resolveUpdate(release.id)).toEqual({ outcome: "refused", reason: "revoked" });
+    advisory = advisoryFeed();
+    serve({ ...release, platform: "9999.0" });
+    expect(await resolveUpdate(release.id)).toEqual({ outcome: "refused", reason: "incompatible" });
+    vi.mocked(lookup).mockResolvedValue([{ address: "10.0.0.1", family: 4 }] as never);
+    ports.provider.mockClear();
+    expect(await resolveUpdate(release.id)).toEqual({ outcome: "refused", reason: "unavailable" });
+    expect(fetched()).not.toContain(url);
+  });
+
+  it("refuses the manifest of another extension at that URL", async () => {
+    recorded();
+    serve({ ...release, id: "other-extension" });
+    expect(await resolveUpdate(release.id)).toEqual({ outcome: "refused", reason: "invalid" });
+  });
+
+  it.each([
+    ["came from a catalogue", { catalogUrl: LATEST_CATALOG_URL }],
+    ["was uninstalled", { state: "retained" }],
+    ["has no recorded source", { sourceUrl: undefined }],
+  ])("does not offer an extension that %s", async (_case, next) => {
+    recorded(next);
+    expect(await resolve({ id: release.id })).toEqual({
+      outcome: "refused",
+      reason: "not-offered",
+    });
+    expect(fetched()).not.toContain(url);
   });
 });
 

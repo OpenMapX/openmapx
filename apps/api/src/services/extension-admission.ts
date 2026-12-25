@@ -10,6 +10,7 @@ import type { services as coreServices } from "@openmapx/core/server";
 import { criticalAdvisoryFor } from "./extension-critical-advisory";
 import { type ExtensionRefusalCode, REVOCATION_UNVERIFIED_MESSAGE } from "./extension-errors";
 import { extensionSettingValueProblems } from "./extension-settings";
+import { directInstallSource } from "./extension-state";
 import {
   type ExtensionCatalogEntry,
   getExtensionCatalogEntry,
@@ -20,6 +21,7 @@ import {
   resolveDirectExtensionManifest,
   resolveExtensionManifest,
 } from "./extension-store";
+import { ExtensionStoreError } from "./extension-store-error";
 
 export class ExtensionInstallRequestError extends Error {
   constructor(
@@ -138,20 +140,30 @@ export async function resolveCatalogEntry(
   };
 }
 
+async function resolveDirectInstall(manifestUrl: string): Promise<ResolvedExtensionRequest> {
+  const sourceUrl = normalizeExtensionLocator(manifestUrl);
+  const manifest = await resolveDirectExtensionManifest(sourceUrl);
+  assertManifestAdmitted(manifest, await getKillSwitch(ADMISSION_READ));
+  return { manifest, sourceUrl, sourceTrust: "community" };
+}
+
+/**
+ * The extension a review, install or update asks for. An ID names the entry a
+ * catalogue offers or, without one, the extension installed from a manifest
+ * URL, which only that URL can update.
+ */
 export async function resolveInstallRequest(
   body: AdminExtensionPreviewRequest,
 ): Promise<ResolvedExtensionRequest> {
   if (body.id) {
-    const kill = await getKillSwitch(ADMISSION_READ);
     const entry = await getExtensionCatalogEntry(body.id);
-    if (!entry) throw new ExtensionInstallRequestError("Extension not found");
-    return resolveCatalogEntry(entry, kill);
+    if (entry) return resolveCatalogEntry(entry, await getKillSwitch(ADMISSION_READ));
+    const source = directInstallSource(body.id);
+    if (!source) throw new ExtensionInstallRequestError("Extension not found");
+    const resolved = await resolveDirectInstall(source);
+    if (resolved.manifest.id !== body.id) throw new ExtensionStoreError("id_mismatch");
+    return resolved;
   }
-  if (body.manifestUrl) {
-    const sourceUrl = normalizeExtensionLocator(body.manifestUrl);
-    const manifest = await resolveDirectExtensionManifest(sourceUrl);
-    assertManifestAdmitted(manifest, await getKillSwitch(ADMISSION_READ));
-    return { manifest, sourceUrl, sourceTrust: "community" };
-  }
+  if (body.manifestUrl) return resolveDirectInstall(body.manifestUrl);
   throw new ExtensionInstallRequestError("Either `id` or `manifestUrl` is required");
 }

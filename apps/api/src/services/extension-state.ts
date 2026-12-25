@@ -110,6 +110,13 @@ export async function installedExtensionRecord(id: string): Promise<{
   };
 }
 
+/** The manifest URL an installed extension came from; null when it came from a catalogue. */
+export function directInstallSource(id: string): string | null {
+  const installed = services.readExtensionRecord(join(findRepoRoot(), "infra", "docker"), id)?.next;
+  if (!installed || installed.state === "retained" || installed.catalogUrl) return null;
+  return installed.sourceUrl ?? null;
+}
+
 /** Erasures still pending over the extension's integration components. */
 export async function extensionPendingErasures(extensionId: string): Promise<number> {
   const integrations = await db
