@@ -30,7 +30,7 @@ const routeAt = (lat: number): Route => ({
     [8.005, lat],
     [8.01, 50],
   ],
-  legs: [{ distance: 1000, duration: 60, steps: [step] }],
+  legs: [{ distance: 1000, duration: 60, geometry: [], steps: [step] }],
   steps: [step],
   mode: "driving",
 });
