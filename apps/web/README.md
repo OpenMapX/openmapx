@@ -25,7 +25,7 @@ Built-in integration frontends are imported from the repository-level `integrati
 ```bash
 pnpm lint
 pnpm check-types
-pnpm test --project web
+pnpm test --project 'web*'
 pnpm --filter @openmapx/web build
 ```
 

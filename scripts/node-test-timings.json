@@ -115,5 +115,21 @@
   "packages/core/src/services/__tests__/recoverable-lock.test.ts": 4,
   "packages/cli/__tests__/launcher-script.test.ts": 5,
   "scripts/build-cache-inputs.test.ts": 5,
-  "integrations/knowledge-overture/__tests__/provider.test.ts": 3
+  "integrations/knowledge-overture/__tests__/provider.test.ts": 3,
+  "apps/web/src/components/auth/AccountSettingsDialog.test.tsx": 25,
+  "apps/web/src/components/search/SearchBar.test.tsx": 24,
+  "apps/web/src/components/settings/VehiclesDialog.test.tsx": 17,
+  "apps/web/src/components/panels/directions/DirectionsPanelContent.test.tsx": 11,
+  "apps/web/src/extension-runtime/IntegrationSlot.test.tsx": 11,
+  "apps/web/src/extension-runtime/IntegrationPanelHost.test.tsx": 9,
+  "packages/core/src/hooks/__tests__/useExploreResults.test.tsx": 9,
+  "apps/web/src/extension-runtime/mapClickModeScope.test.tsx": 8,
+  "apps/web/src/components/search/__tests__/searchQuerySet.test.tsx": 7,
+  "apps/web/src/components/admin/integrations/__tests__/IntegrationAdminConsumers.test.tsx": 6,
+  "apps/web/src/components/panels/place/contributions/OpeningHoursControl.test.tsx": 6,
+  "apps/web/src/extension-runtime/IntegrationMessagesProvider.test.tsx": 6,
+  "apps/web/src/components/panels/category/CategoryResultsContent.test.tsx": 6,
+  "apps/web/src/components/panels/place/contributions/OsmContributionDialog.test.tsx": 6,
+  "apps/web/src/components/admin/extensions/ExtensionStorePage.test.tsx": 5,
+  "apps/web/src/components/admin/services/ServiceWorkflows.test.tsx": 5
 }
