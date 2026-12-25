@@ -93,7 +93,7 @@ function vehicleDetail(info: DegappVehicleInformation | undefined): VehicleTypeD
   const accessories = transmission ? [transmission.toLowerCase()] : undefined;
   if (!make && !model && !propulsion && !accessories) return undefined;
   return {
-    name: model || make || "Car",
+    name: model || make || "",
     formFactor: "car",
     make,
     model,

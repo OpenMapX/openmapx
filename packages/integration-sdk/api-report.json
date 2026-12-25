@@ -1569,7 +1569,7 @@
             "signature": "\"connector\" | \"pricing\" | undefined"
           },
           "rows?": {
-            "signature": "[I18nToken, Translatable | Translatable[]][] | [Translatable, Translatable, Translatable, ...Translatable[]][] | undefined"
+            "signature": "[I18nToken, Translatable | Translatable[]][] | [Translatable | Translatable[], Translatable | Translatable[], Translatable | Translatable[], ...(Translatable | Translatable[])[]][] | undefined"
           },
           "sectionIcon?": {
             "signature": "\"access_time\" | \"bolt\" | \"construction\" | \"directions_bus\" | \"directions_car\" | \"eco\" | \"fuel\" | \"info\" | \"open_in_new\" | \"payments\" | \"thermostat\" | \"videocam\" | \"warning\" | undefined"

@@ -34,6 +34,7 @@ import type {
   SharedMobilityVehicle,
   VehicleTypeDetail,
 } from "./types/shared-mobility.js";
+import { vehicleTypeName } from "./vehicle-type-name.js";
 
 function normalizeAreaGeometry(
   geometry: EnturStation["stationArea"],
@@ -228,6 +229,7 @@ const ENTUR_STATION_FIELDS = [
   "pricingSummary",
 ] as const;
 const ENTUR_VEHICLE_FIELDS = [
+  "typeName",
   "systemId",
   "nativeId",
   "vehicleTypeId",
@@ -419,13 +421,21 @@ function mapPricingPlan(plan: EnturPricingPlan | null | undefined): PricingDetai
   };
 }
 
-function mapVehicleTypeDetail(vehicleType: EnturVehicleType): VehicleTypeDetail {
+function mapVehicleTypeDetail(
+  vehicleType: EnturVehicleType,
+  available?: number | null,
+): VehicleTypeDetail {
+  const { make, model } = vehicleType;
+  const formFactor = normalizeFormFactor((vehicleType.formFactor ?? "").toLowerCase());
   return {
     id: vehicleType.id,
-    name:
-      pickTranslatedString(vehicleType.name) ??
-      ([vehicleType.make, vehicleType.model].filter(Boolean).join(" ") || "Vehicle"),
-    formFactor: normalizeFormFactor((vehicleType.formFactor ?? "").toLowerCase()),
+    nativeId: vehicleType.id,
+    name: vehicleTypeName(
+      { name: pickTranslatedString(vehicleType.name), make, model },
+      formFactor,
+    ),
+    available: available ?? undefined,
+    formFactor,
     make: vehicleType.make ?? undefined,
     model: vehicleType.model ?? undefined,
     propulsion: normalizePropulsion(vehicleType.propulsionType),
@@ -497,7 +507,9 @@ function mergeVehicleTypeDetails(
 
   const merged = new Map<string, VehicleTypeDetail>();
 
+  // MOTIS wraps the ID of a type, Entur gives the native one.
   const keyFor = (detail: VehicleTypeDetail): string =>
+    detail.nativeId ??
     detail.id ??
     `${detail.formFactor ?? "other"}:${detail.make ?? ""}:${detail.model ?? ""}:${detail.name}`;
 
@@ -511,8 +523,9 @@ function mergeVehicleTypeDetails(
     merged.set(key, {
       ...detail,
       ...existing,
-      id: detail.id ?? existing?.id,
-      name: detail.name || existing?.name || "Vehicle",
+      id: existing?.id ?? detail.id,
+      name: detail.name || existing?.name || "",
+      available: existing?.available ?? detail.available,
       formFactor: detail.formFactor ?? existing?.formFactor,
       make: detail.make ?? existing?.make,
       model: detail.model ?? existing?.model,
@@ -730,10 +743,9 @@ export async function enrichEnturMobilityItems(
         ].filter((plan): plan is PricingDetail => !!plan);
       }),
     ];
-    const vehicleTypeDetails = (enturStation.vehicleTypesAvailable ?? [])
-      .map((entry) => entry?.vehicleType)
-      .filter((vehicleType): vehicleType is EnturVehicleType => !!vehicleType)
-      .map((vehicleType) => mapVehicleTypeDetail(vehicleType));
+    const vehicleTypeDetails = (enturStation.vehicleTypesAvailable ?? []).flatMap((entry) =>
+      entry?.vehicleType ? [mapVehicleTypeDetail(entry.vehicleType, entry.count)] : [],
+    );
 
     station.systemId = station.systemId ?? enturStation.system.id;
     station.nativeId = station.nativeId ?? enturStation.id;
@@ -794,6 +806,7 @@ export async function enrichEnturMobilityItems(
     vehicle.systemId = vehicle.systemId ?? enturVehicle.system.id;
     vehicle.nativeId = vehicle.nativeId ?? enturVehicle.id;
     vehicle.vehicleTypeId = vehicle.vehicleTypeId ?? vehicleType.id;
+    vehicle.typeName ??= mapVehicleTypeDetail(vehicleType).name || undefined;
     vehicle.operator =
       branding?.name ?? vehicle.operator ?? pickTranslatedString(enturVehicle.system.name);
     vehicle.branding = mergeBranding(vehicle.branding, branding);

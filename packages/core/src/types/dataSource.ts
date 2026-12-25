@@ -182,7 +182,7 @@ export interface DataSourceDetailSection extends ContributingRecord {
    *  - Wider rows of **3 or more** cells for true multi-column tables driven
    *    by `columns` headers (e.g. EV connector tables). Each cell is a value;
    *    the "label" semantics live in the column header rather than the row, so
-   *    cells are unconstrained `Translatable`.
+   *    cells are unconstrained. A cell may be a `Translatable[]` here too.
    *
    * The ≥3-cell lower bound on the grid form is load-bearing: it prevents a
    * 2-cell row from satisfying the grid member and thereby smuggling a
@@ -192,7 +192,12 @@ export interface DataSourceDetailSection extends ContributingRecord {
    */
   rows?:
     | [I18nToken, Translatable | Translatable[]][]
-    | [Translatable, Translatable, Translatable, ...Translatable[]][];
+    | [
+        Translatable | Translatable[],
+        Translatable | Translatable[],
+        Translatable | Translatable[],
+        ...(Translatable | Translatable[])[],
+      ][];
   /**
    * How the client should lay out ≥3-cell rows. Ignored for 2-cell key/value
    * rows, which always render as label/value.

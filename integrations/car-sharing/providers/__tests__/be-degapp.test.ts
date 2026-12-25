@@ -84,7 +84,7 @@ describe("parseDegapp — Dégage shape", () => {
       operator: "Dégage",
       vehicleTypeDetails: [
         {
-          name: "Car",
+          name: "",
           formFactor: "car",
           propulsion: "combustion_diesel",
           accessories: ["manual"],

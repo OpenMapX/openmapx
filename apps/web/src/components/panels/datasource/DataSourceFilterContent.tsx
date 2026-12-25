@@ -37,7 +37,7 @@ import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup
 import { FilterChip } from "@/components/ui/FilterChip";
 import { ResultItemName, ResultList, ResultListItem } from "@/components/ui/ResultListItem";
 import { useMap } from "@/integration-api/map/MapContext";
-import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
+import { RADIUS } from "@/integration-api/runtime/theme";
 import { translateDataSourceLabel, translateDataSourceSummary } from "@/lib/dataSourceSummaryI18n";
 import { FUEL_SOURCE_ID, fuelComparisonGrade, selectedFuelGrades } from "@/lib/fuel/fuelGrades";
 import { BrandMark } from "../shared/BrandMark";
@@ -75,9 +75,8 @@ function FormattedSummary({ text }: { text: string }) {
   return <>{parts}</>;
 }
 
-function shouldShowOperatorCaption(result: DataSourceResult): boolean {
-  if (!result.operator) return false;
-  return !result.name.toLowerCase().startsWith(result.operator.toLowerCase());
+function shouldShowOperatorCaption(title: string, operator?: string): boolean {
+  return !!operator && !title.toLowerCase().includes(operator.toLowerCase());
 }
 
 /** Derive unique operator names from raw (pre-client-filter) results. */
@@ -391,7 +390,7 @@ export function DataSourceFilterContent() {
                   >
                     <Box sx={{ flex: 1, minWidth: 0 }}>
                       <ResultItemName>{titleOf(result)}</ResultItemName>
-                      {shouldShowOperatorCaption(result) && (
+                      {shouldShowOperatorCaption(titleOf(result), result.operator) && (
                         <Typography
                           variant="caption"
                           sx={{

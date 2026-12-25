@@ -394,26 +394,30 @@ describe("mapVehicleToResult", () => {
       expect(result.operator).toBe("Lime");
     });
 
-    it("name includes operator and English form factor fallback label", () => {
-      // The vehicle `name` is a plain string used as both display and OSM
-      // identity input, so it carries an English fallback rather than a
-      // token. Tokenization of vehicle name follows in Task 4.1.
+    it("names a vehicle by its operator and form factor in the reader's language", () => {
       const result = mapVehicleToResult(
-        makeVehicle({ operator: "Lime", formFactor: "scooter_standing" }),
+        makeVehicle({ operator: "Lime", formFactor: "scooter_standing", typeName: "Lime 4" }),
       );
-      expect(result.name).toBe("Lime E-Scooter");
+      expect(result.name).toBe("");
+      expect(result.fallbackName).toEqual({
+        $t: "vehicleName",
+        values: { operator: "Lime", vehicle: { $t: "value.formFactor.scooter_standing" } },
+      });
     });
 
-    it("name is just form factor fallback when no operator", () => {
+    it("names a vehicle without an operator by its form factor", () => {
       const result = mapVehicleToResult(
         makeVehicle({ operator: undefined, formFactor: "bicycle" }),
       );
-      expect(result.name).toBe("Bicycle");
+      expect(result.name).toBe("");
+      expect(result.fallbackName).toEqual({ $t: "value.formFactor.bicycle" });
     });
 
-    it("name uses 'Vehicle' for unknown form factor", () => {
-      const result = mapVehicleToResult(makeVehicle({ operator: undefined, formFactor: "other" }));
-      expect(result.name).toBe("Vehicle");
+    it("names a car by its model", () => {
+      const car = makeVehicle({ operator: "Getaround", formFactor: "car", typeName: "VW up!" });
+      expect(mapVehicleToResult(car)).toMatchObject({ name: "VW up!", operator: "Getaround" });
+      expect(mapVehicleToResult(car)).not.toHaveProperty("fallbackName");
+      expect(mapVehicleToDetail(car).name).toBe("VW up!");
     });
 
     it("includes battery in sortValues when present", () => {
@@ -614,69 +618,71 @@ describe("mapStationToDetail", () => {
     expect(findSection(detail.sections, "section.transit")).toBeUndefined();
   });
 
-  it("includes Vehicle Details section for vehicleTypeDetails", () => {
+  it("lists the kinds of vehicles at the station, the most available first", () => {
     const detail = mapStationToDetail(
       makeStation({
+        vehicleTypes: ["car"],
         vehicleTypeDetails: [
+          { id: "1", name: "Renault Trafic", formFactor: "car", available: 0 },
           {
-            name: "E-Bike",
-            make: "Bosch",
-            model: "CX",
-            propulsion: "electric_assist",
-            riderCapacity: 1,
-            accessories: ["navigation"],
+            id: "2",
+            name: "VW up!",
+            formFactor: "car",
+            available: 1,
+            propulsion: "electric",
+            riderCapacity: 4,
+            accessories: ["air_conditioning", "heated_seats"],
             co2PerKm: 0,
           },
+          { id: "3", name: "", formFactor: "car", co2PerKm: 120 },
         ],
       }),
     );
     const section = findSection(detail.sections, "section.vehicleDetails");
-    expect(section).toBeDefined();
-    expect(section?.sectionIcon).toBe("directions_car");
-    expect(section?.collapsed).toBe(true);
-    // Make+model takes precedence over the structured name — emitted as a
-    // pass-through string since the value is operator-provided.
-    expect(findRow(section, "row.vehicle")?.[1]).toBe("Bosch CX");
-    expect(findRow(section, "row.propulsion")?.[1]).toEqual({
-      $t: "value.propulsionKind.electric_assist",
-    });
-    expect(findRow(section, "row.seats")?.[1]).toBe(1);
-    // Accessories emit one token per entry (resolved + joined client-side).
-    expect(findRow(section, "row.features")?.[1]).toEqual([{ $t: "value.accessory.navigation" }]);
-    expect(findRow(section, "row.co2")?.[1]).toEqual({ $t: "value.zeroEmissions" });
-  });
-
-  it("emits accessory tokens for known enums and English fallback for unknown", () => {
-    const detail = mapStationToDetail(
-      makeStation({
-        vehicleTypeDetails: [
-          {
-            name: "Car",
-            formFactor: "car",
-            accessories: ["air_conditioning", "heated_seats"],
-          },
+    expect(section).toMatchObject({ rowLayout: "pricing", sectionIcon: "directions_car" });
+    expect(section?.rows).toEqual([
+      [
+        "VW up!",
+        { $t: "summary.available", values: { count: 1 } },
+        [
+          { $t: "value.propulsionKind.electric" },
+          { $t: "format.seats", values: { count: 4 } },
+          { $t: "value.accessory.air_conditioning" },
+          // An accessory the catalog does not know stays readable.
+          "heated seats",
+          { $t: "value.zeroEmissions" },
         ],
-      }),
-    );
-    const section = findSection(detail.sections, "section.vehicleDetails");
-    // Known enum → catalog token; unknown enum → readable English fallback.
-    expect(findRow(section, "row.features")?.[1]).toEqual([
-      { $t: "value.accessory.air_conditioning" },
-      "heated seats",
+      ],
+      ["Renault Trafic", { $t: "summary.available", values: { count: 0 } }, []],
+      [{ $t: "value.formFactor.car" }, "", [{ $t: "format.co2PerKm", values: { value: 120 } }]],
     ]);
   });
 
-  it("shows CO2 value in g/km when > 0", () => {
+  it("adds up the vehicles of one kind that a source lists under several IDs", () => {
+    const type = { name: "VW up!", formFactor: "car", propulsion: "electric" } as const;
     const detail = mapStationToDetail(
       makeStation({
-        vehicleTypeDetails: [{ name: "Car", co2PerKm: 120 }],
+        vehicleTypeDetails: [
+          { ...type, id: "1", available: 2 },
+          { ...type, id: "2" },
+          { ...type, id: "3", available: 1 },
+        ],
       }),
     );
-    const section = findSection(detail.sections, "section.vehicleDetails");
-    expect(findRow(section, "row.co2")?.[1]).toEqual({
-      $t: "format.co2PerKm",
-      values: { value: 120 },
-    });
+    expect(findSection(detail.sections, "section.vehicleDetails")?.rows).toEqual([
+      [
+        "VW up!",
+        { $t: "summary.available", values: { count: 3 } },
+        [{ $t: "value.propulsionKind.electric" }],
+      ],
+    ]);
+  });
+
+  it("leaves out a single kind of vehicle the source says nothing about", () => {
+    const detail = mapStationToDetail(
+      makeStation({ vehicleTypeDetails: [{ name: "", formFactor: "bicycle", available: 4 }] }),
+    );
+    expect(findSection(detail.sections, "section.vehicleDetails")).toBeUndefined();
   });
 
   it("falls back to Vehicle Classes list when no vehicleTypeDetails", () => {
@@ -906,37 +912,13 @@ describe("mapVehicleToDetail", () => {
     );
     expect(detail.id).toBe("v:vehicle-1");
     expect(detail.sources).toEqual(["gbfs/lime"]);
-    expect(detail.name).toBe("Lime E-Scooter");
+    expect(detail.name).toBe("");
+    expect(detail.fallbackName).toEqual({
+      $t: "vehicleName",
+      values: { operator: "Lime", vehicle: { $t: "value.formFactor.scooter_standing" } },
+    });
     expect(detail.coordinates).toEqual([13.41, 52.52]);
     expect(detail.operator).toEqual({ name: "Lime" });
-  });
-
-  it("name uses English form factor fallback alone when no operator", () => {
-    const detail = mapVehicleToDetail(makeVehicle({ operator: undefined, formFactor: "bicycle" }));
-    expect(detail.name).toBe("Bicycle");
-    expect(detail.operator).toBeUndefined();
-  });
-
-  it("name fallbacks cover every known form factor", () => {
-    const factors: Record<string, string> = {
-      bicycle: "Bicycle",
-      cargo_bicycle: "Cargo Bicycle",
-      scooter_standing: "E-Scooter",
-      scooter_seated: "Seated Scooter",
-      car: "Car",
-      moped: "Moped",
-      other: "Vehicle",
-    };
-
-    for (const [formFactor, expectedLabel] of Object.entries(factors)) {
-      const detail = mapVehicleToDetail(
-        makeVehicle({
-          operator: undefined,
-          formFactor: formFactor as SharedMobilityVehicle["formFactor"],
-        }),
-      );
-      expect(detail.name).toBe(expectedLabel);
-    }
   });
 
   it("propulsion row emits the corresponding propulsionKind token for every known kind", () => {
@@ -969,7 +951,7 @@ describe("mapVehicleToDetail", () => {
         rangeMeters: undefined,
       }),
     );
-    expect(detail.name).toBe("E-Scooter");
+    expect(detail.fallbackName).toEqual({ $t: "value.formFactor.scooter_standing" });
     expect(detail.operator).toBeUndefined();
     const section = findSection(detail.sections, "section.vehicleInfo");
     expect(findRow(section, "row.propulsion")).toBeUndefined();

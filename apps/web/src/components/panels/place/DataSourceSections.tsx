@@ -148,10 +148,7 @@ export function translateStructuredSection(
       : typeof cell === "number"
         ? cell
         : resolveT(cell);
-  const translatedRows: (string | number)[][] | undefined =
-    section.type === "table" && section.rows?.every((row) => row.length === 2)
-      ? section.rows.map(([label, value]) => [resolveT(label), resolveCell(value)])
-      : section.rows?.map((row) => row.map((cell) => resolveCell(cell)));
+  const translatedRows = section.rows?.map((row) => row.map((cell) => resolveCell(cell)));
   const translatedColumns = section.columns?.map((column) => resolveT(column));
   // Re-build the StructuredSection explicitly (no spread) so the narrowed
   // resolved field types win over `DataSourceDetailSection`'s wider

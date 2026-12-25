@@ -203,10 +203,14 @@ describe("complete MOTIS rental mapping", () => {
         ios: "app://ios/station",
       },
     });
+    expect(snapshot.stations[0]?.vehicleTypeDetails).toEqual([
+      expect.objectContaining({ nativeId: "bike/type:ä", available: 2 }),
+    ]);
     expect(snapshot.stations[0]?.stationArea?.coordinates[0]).toHaveLength(2);
     expect(snapshot.vehicles).toHaveLength(1);
     expect(snapshot.vehicles[0]).toMatchObject({
       nativeId: "same/native:id",
+      typeName: "provider/ä vehicle",
       returnConstraint: "roundtrip_station",
       stationId: expect.stringContaining("/station/"),
       homeStationId: expect.stringContaining("/station/"),
