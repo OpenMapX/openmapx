@@ -127,9 +127,14 @@ describe("OSM alias index_state TTL cache", () => {
       cache: {
         get: async () => null,
         set: async () => {},
-        withCache: async <T>(key: string, _ttl: number, fn: () => Promise<T>) => {
+        del: async () => {},
+        withCache: async <T>(
+          key: string,
+          _ttl: number,
+          fn: (operationSignal: AbortSignal) => Promise<T>,
+        ) => {
           if (cacheStore.has(key)) return cacheStore.get(key) as T;
-          const value = await fn();
+          const value = await fn(new AbortController().signal);
           cacheStore.set(key, value);
           return value;
         },
@@ -205,9 +210,14 @@ describe("OSM alias index_state TTL cache", () => {
       cache: {
         get: async () => null,
         set: async () => {},
-        withCache: async <T>(key: string, _ttl: number, fn: () => Promise<T>) => {
+        del: async () => {},
+        withCache: async <T>(
+          key: string,
+          _ttl: number,
+          fn: (operationSignal: AbortSignal) => Promise<T>,
+        ) => {
           seenKeys.push(key);
-          return fn();
+          return fn(new AbortController().signal);
         },
       },
     });
