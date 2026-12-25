@@ -89,7 +89,7 @@ export function WeatherLegend() {
             `${t("cloudCover")}: ${reading.percent(currentWeather.cloudCover)}`,
         ],
       ]
-        .map((readings) => readings.filter(Boolean).join(" · "))
+        .map((readings) => readings.filter(Boolean).join(", "))
         .filter(Boolean)
     : [];
 

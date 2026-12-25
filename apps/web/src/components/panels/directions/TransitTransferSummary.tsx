@@ -83,7 +83,7 @@ export function TransitTransferSummary({
             variant="caption"
             sx={{ color: "text.secondary", display: "block", mt: 0.25 }}
           >
-            {extras.join(" · ")}
+            {extras.join(", ")}
           </Typography>
         )}
       </Box>

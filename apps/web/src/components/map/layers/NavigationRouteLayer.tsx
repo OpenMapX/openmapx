@@ -14,6 +14,7 @@ import { useNavigationSceneStore } from "@/integration-api/map/navigationScene";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
+import { useGroundRouteChange } from "@/lib/mobile/useGroundRouteChange";
 import { useNavRouteWidthLatitude } from "@/lib/navigation/useNavRouteWidthLatitude";
 import { navRouteWidths, ROUTE_COLORS, ROUTE_WIDTHS } from "@/lib/routeStyle";
 import { buildNavRouteLine, navRouteProgressFraction } from "./navRouteSplit";
@@ -80,6 +81,7 @@ function progressGradient(
 
 export function NavigationRouteLayer() {
   const mapContext = useMap();
+  const { selectRoute } = useGroundRouteChange();
   const status = useNavigationStore((s) => s.status);
   const route = useNavigationStore((s) => s.route);
   const routes = useNavigationStore((s) => s.routes);
@@ -344,28 +346,32 @@ export function NavigationRouteLayer() {
 
   // Tap an alternative to switch to it; show a pointer cursor over one.
   // Bound once the map is ready (it is created after this component mounts)
-  // and again if the map instance is replaced.
-  useMapStyleEffect(mapContext, (map) => {
-    const onClick = (e: maplibregl.MapLayerMouseEvent) => {
-      if (getMapClickOwner(e)) return;
-      const idx = e.features?.[0]?.properties?.routeIndex;
-      if (typeof idx === "number") useNavigationStore.getState().selectRoute(idx);
-    };
-    const onEnter = () => {
-      map.getCanvas().style.cursor = "pointer";
-    };
-    const onLeave = () => {
-      map.getCanvas().style.cursor = "";
-    };
-    map.on("click", ALT, onClick);
-    map.on("mouseenter", ALT, onEnter);
-    map.on("mouseleave", ALT, onLeave);
-    return () => {
-      map.off("click", ALT, onClick);
-      map.off("mouseenter", ALT, onEnter);
-      map.off("mouseleave", ALT, onLeave);
-    };
-  });
+  // and again if the map instance is replaced or the installed app connects.
+  useMapStyleEffect(
+    mapContext,
+    (map) => {
+      const onClick = (e: maplibregl.MapLayerMouseEvent) => {
+        if (getMapClickOwner(e)) return;
+        const idx = e.features?.[0]?.properties?.routeIndex;
+        if (typeof idx === "number") void selectRoute(idx);
+      };
+      const onEnter = () => {
+        map.getCanvas().style.cursor = "pointer";
+      };
+      const onLeave = () => {
+        map.getCanvas().style.cursor = "";
+      };
+      map.on("click", ALT, onClick);
+      map.on("mouseenter", ALT, onEnter);
+      map.on("mouseleave", ALT, onLeave);
+      return () => {
+        map.off("click", ALT, onClick);
+        map.off("mouseenter", ALT, onEnter);
+        map.off("mouseleave", ALT, onLeave);
+      };
+    },
+    { deps: [selectRoute] },
+  );
 
   return null;
 }

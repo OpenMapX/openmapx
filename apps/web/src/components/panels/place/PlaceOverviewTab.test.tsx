@@ -1,5 +1,5 @@
 import { computePlusCode, type Place } from "@openmapx/core";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryWrapper } from "@/test/query";
@@ -63,9 +63,11 @@ vi.stubGlobal("IntersectionObserver", StubIntersectionObserver);
 // forecast or crawled menu (204), no delivery platform serves it, and the
 // current weather is still loading when a test looks.
 const marineRequests: string[] = [];
+const alertRequests: string[] = [];
 const unmockedFetch = globalThis.fetch;
 beforeEach(() => {
   marineRequests.length = 0;
+  alertRequests.length = 0;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const { pathname } = new URL(String(input), "http://localhost");
     if (/\/(tides|marine)$/.test(pathname)) marineRequests.push(pathname);
@@ -74,6 +76,17 @@ beforeEach(() => {
       pathname === "/api/integrations/restaurants/menu"
     ) {
       return new Response(null, { status: 204 });
+    }
+    if (pathname === "/api/capabilities") {
+      const alerts = { enabled: true, healthy: true, available: true, domains: ["map-overlay"] };
+      return Response.json({
+        services: { "overlay-weather-alerts": alerts },
+        features: { osmContributions: false },
+      });
+    }
+    if (pathname === "/api/integrations/overlay-weather-alerts/at") {
+      alertRequests.push(pathname);
+      return Response.json({ alerts: [] });
     }
     if (pathname === "/api/integrations/food-delivery/providers") {
       return Response.json({ providers: [] });
@@ -119,6 +132,20 @@ function renderOverview(place: Place) {
     { wrapper: createQueryWrapper() },
   );
 }
+
+it.each([
+  ["a business", { amenity: "cafe" }, 1],
+  ["a town", { boundary: "administrative", admin_level: "8" }, 1],
+  ["a state", { boundary: "administrative", admin_level: "4" }, 0],
+  ["a country", { place: "country" }, 0],
+])(
+  "asks for the weather alerts at a point that stands for the place: %s",
+  async (_, osmTags, asked) => {
+    renderOverview({ ...ENRICHED, osmTags } as unknown as Place);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(alertRequests).toHaveLength(asked);
+  },
+);
 
 it("credits only the two quick facts actually displayed in the overview", () => {
   const shown = { sourceId: "shown", name: "Shown fact supplier" };
@@ -260,27 +287,37 @@ describe("uncertain opening hours", () => {
     );
     expect(screen.queryByText(/checkedOn/)).not.toBeInTheDocument();
   });
-  it("shows a neutral disclosure and keeps the reported value and comment reachable", async () => {
+  it("names the note on the hours and keeps the week and the reported value reachable", async () => {
     const user = userEvent.setup();
     renderOverview({
       ...ENRICHED,
-      openingHours: 'Mo-Fr 09:00-17:00 "by appointment"',
+      openingHours: 'Mo 09:00-17:00 || "by appointment"',
       openingHoursInfo: {
         status: {
           isOpen: false,
           isUnknown: true,
           text: "by appointment",
           comment: "by appointment",
+          weekSchedule: [
+            { weekday: 1, intervals: [{ from: "09:00", to: "17:00" }], isToday: true },
+            {
+              weekday: 2,
+              intervals: [{ from: "00:00", to: "24:00", unknown: { comment: "by appointment" } }],
+              isToday: false,
+            },
+          ],
         },
       },
     } as unknown as Place);
 
-    const disclosure = screen.getByRole("button", { name: "unconfirmed" });
+    const disclosure = screen.getByRole("button", { name: "by appointment" });
     expect(disclosure).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByText('Mo-Fr 09:00-17:00 "by appointment"')).not.toBeInTheDocument();
+    expect(screen.queryByText('Mo 09:00-17:00 || "by appointment"')).not.toBeInTheDocument();
     await user.click(disclosure);
     expect(disclosure).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText('Mo-Fr 09:00-17:00 "by appointment"')).toBeVisible();
+    expect(screen.getByText("Monday").nextSibling).toHaveTextContent(/^9:00.*5:00/);
+    expect(screen.getByText("Tuesday").nextSibling).toHaveTextContent("by appointment");
+    expect(screen.getByText('Mo 09:00-17:00 || "by appointment"')).toBeVisible();
   });
 
   it("does not suggest an hours verdict when no hours were reported", () => {
@@ -388,6 +425,18 @@ describe("visit order", () => {
       />,
     );
     expect(screen.getAllByRole("link", { name: "info@example.org" })).toHaveLength(1);
+  });
+
+  it("gives each phone number a link of its own", () => {
+    renderOverview({ ...ENRICHED, phone: "+49 (0)30 1234; +49 157 88948011" } as unknown as Place);
+    expect(screen.getByRole("link", { name: "+49 (0)30 1234" })).toHaveAttribute(
+      "href",
+      "tel:+49301234",
+    );
+    expect(screen.getByRole("link", { name: "+49 157 88948011" })).toHaveAttribute(
+      "href",
+      "tel:+4915788948011",
+    );
   });
 
   it("does not render an empty prominent address row for a sparse place", () => {

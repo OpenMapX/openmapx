@@ -1,6 +1,6 @@
 {
-  "id": "ae0748d8-c3f6-4917-8b4c-28974f233479",
-  "prevId": "e6e5e291-649a-4aa7-a12b-9536aec5b2bf",
+  "id": "ffc7f06f-a1be-4f8b-aa1e-6531472033f8",
+  "prevId": "1d8f317a-0b5d-4bca-9098-a69c131aa8d1",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7605,6 +7605,97 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.saved_list_grant": {
+      "name": "saved_list_grant",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "list_id": {
+          "name": "list_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recipient_user_id": {
+          "name": "recipient_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "saved_list_grant_recipient_user_id_idx": {
+          "name": "saved_list_grant_recipient_user_id_idx",
+          "columns": [
+            {
+              "expression": "recipient_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "saved_list_grant_list_id_fkey": {
+          "name": "saved_list_grant_list_id_fkey",
+          "tableFrom": "saved_list_grant",
+          "columnsFrom": [
+            "list_id"
+          ],
+          "tableTo": "saved_list",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "saved_list_grant_recipient_user_id_fkey": {
+          "name": "saved_list_grant_recipient_user_id_fkey",
+          "tableFrom": "saved_list_grant",
+          "columnsFrom": [
+            "recipient_user_id"
+          ],
+          "tableTo": "user",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "saved_list_grant_list_id_recipient_user_id_key": {
+          "name": "saved_list_grant_list_id_recipient_user_id_key",
+          "columns": [
+            "list_id",
+            "recipient_user_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.saved_place": {
       "name": "saved_place",
       "schema": "",
@@ -8176,7 +8267,7 @@
         },
         "share_link_mode_check": {
           "name": "share_link_mode_check",
-          "value": "\"share_link\".\"mode\" in ('live','snapshot')"
+          "value": "\"share_link\".\"mode\" in ('live','snapshot','invite')"
         },
         "share_link_route_shape_check": {
           "name": "share_link_route_shape_check",

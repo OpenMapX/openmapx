@@ -1,4 +1,10 @@
-import type { AutocompleteResult, BrandSummary, LabeledPlace, SearchResult } from "@openmapx/core";
+import type {
+  AutocompleteResult,
+  BBox,
+  BrandSummary,
+  LabeledPlace,
+  SearchResult,
+} from "@openmapx/core";
 import { encodeJourneyIntent, writeJourneyParams } from "@openmapx/core";
 import type { TransitStop } from "@openmapx/mobility-core/transit";
 import { describe, expect, it } from "vitest";
@@ -147,6 +153,57 @@ describe("resolveSearchAction", () => {
     expect(action).toEqual(expected);
   });
 
+  it.each<[string, Partial<AutocompleteResult>, BBox | undefined]>([
+    [
+      "a square with its extent",
+      { id: "osm:way/1", rawCategory: "place/square", boundingBox: [9.9, 53.5, 10.1, 53.6] },
+      [9.9, 53.5, 10.1, 53.6],
+    ],
+    [
+      "an extent from another record together with the result's own position",
+      { id: "osm:way/1", rawCategory: "place/square", boundingBox: [10.1, 53.5, 10.2, 53.6] },
+      [10.007, 53.5, 10.2, 53.6],
+    ],
+    [
+      "a village mapped as a point with its usual size",
+      { id: "osm:node/1", rawCategory: "place/village" },
+      [9.984, 53.539, 10.029, 53.566],
+    ],
+    [
+      "no extent of a country, which can reach across an ocean",
+      { id: "osm:relation/1", rawCategory: "place/country", boundingBox: [-68.6, 11.8, 7.2, 53.7] },
+      undefined,
+    ],
+    [
+      "an area of unknown extent",
+      { id: "osm:relation/1", rawCategory: "place/village" },
+      undefined,
+    ],
+  ])("shows %s", (_, extra, expected) => {
+    const row = { label: "Altona", type: "region", coordinates: HAMBURG, ...extra };
+    const action = resolveSearchAction(row as AutocompleteResult, context);
+    if (action.kind !== "select" || action.target.kind !== "place") throw new Error("no place");
+    const { boundingBox } = action.target.place;
+    expect(boundingBox?.map((edge) => Math.round(edge * 1000) / 1000)).toEqual(expected);
+  });
+
+  it("credits the record an extent came from", () => {
+    const row: AutocompleteResult = {
+      id: "osm:way/1",
+      label: "Rathausmarkt",
+      type: "region",
+      coordinates: HAMBURG,
+      boundingBox: [10, 53.5, 10.1, 53.6],
+      contributors: [{ sourceId: "photon", name: "Photon" }],
+      fieldContributors: { boundingBox: [{ sourceId: "nominatim", name: "Nominatim" }] },
+    };
+    const action = resolveSearchAction(row, context);
+    if (action.kind !== "select" || action.target.kind !== "place") throw new Error("no place");
+    expect(action.target.place.contributors).toEqual(
+      expect.arrayContaining([expect.objectContaining({ sourceId: "nominatim" })]),
+    );
+  });
+
   it("records the row and its destination in the history when asked", () => {
     const row: AutocompleteResult = {
       id: "osm:node/1",
@@ -223,6 +280,18 @@ describe("resolveGeocodeAction", () => {
     expect(
       action.kind === "select" && action.target.kind === "place" && action.target.transitLookup,
     ).toEqual({ coordinates: HAMBURG, name: "Hamburg Hbf" });
+  });
+
+  it("calls a match by its name rather than its full label", () => {
+    const labeled = {
+      ...result,
+      name: "Hamburg Hbf",
+      label: "Hamburg Hbf, 20099 Hamburg, Germany",
+    };
+    const action = resolveGeocodeAction(labeled, undefined, true);
+    if (action.kind !== "select" || action.target.kind !== "place") throw new Error("no place");
+    expect(action.target.place.name).toBe("Hamburg Hbf");
+    expect(action.target.transitLookup?.name).toBe("Hamburg Hbf");
   });
 });
 

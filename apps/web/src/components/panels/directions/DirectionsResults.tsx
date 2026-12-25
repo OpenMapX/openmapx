@@ -5,6 +5,7 @@ import Typography from "@mui/material/Typography";
 import { useDirectionsStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useShallow } from "zustand/react/shallow";
+import { EvPlanActions } from "@/components/panels/directions/EvPlanActions";
 import { EvPlanCard } from "@/components/panels/directions/EvPlanCard";
 import { EvVehiclePanel } from "@/components/panels/directions/EvVehiclePanel";
 import { FlightPanel } from "@/components/panels/directions/FlightPanel";
@@ -85,6 +86,15 @@ export function DirectionsResults({
             {ground.ev.data && (
               <EvPlanCard
                 result={ground.ev.data}
+                actions={
+                  ground.evTrip && (
+                    <EvPlanActions
+                      plan={ground.ev.data}
+                      trip={ground.evTrip}
+                      onDetails={() => details.openRoute(0)}
+                    />
+                  )
+                }
                 onRetryWithoutNetworkRestriction={() =>
                   useDirectionsStore.getState().setEvForceNonExclusive(true)
                 }

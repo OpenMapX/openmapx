@@ -12,7 +12,8 @@ import {
 import { registerBuiltinIdSchemeViews } from "@openmapx/place-ids";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
+import { useEffect, useMemo, useState } from "react";
 import { AdminDraftRoot } from "@/components/admin/AdminDraftProvider";
 import { ImpersonationBanner } from "../components/admin/ImpersonationBanner";
 import { AccountCleanupNotice } from "../components/auth/AccountCleanupNotice";
@@ -22,7 +23,7 @@ import { SavedPlacesMirror } from "../components/pwa/SavedPlacesMirror";
 import { ThemeColorSync } from "../components/pwa/ThemeColorSync";
 import { UpdateMaintenanceGate } from "../components/UpdateMaintenancePage";
 import { createAppQueryClient } from "../lib/appQueryClient";
-import { appTheme } from "../lib/appTheme";
+import { localizedAppTheme } from "../lib/appTheme";
 import { CarDestinationsPublisher } from "../lib/mobile/CarDestinationsPublisher";
 import { MobileRuntimeProvider } from "../lib/mobile/MobileRuntimeProvider";
 import { installHighCardinalityQueryCacheBudget } from "../lib/queryCacheBudget";
@@ -71,6 +72,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
 function PhoneProviders({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(() => createAppQueryClient());
+  const t = useTranslations("common");
+  const theme = useMemo(() => localizedAppTheme(t), [t]);
 
   // Persister is created lazily client-side so SSR doesn't touch storage. Backed
   // by IndexedDB (not localStorage) so the persisted cache has real headroom.
@@ -95,7 +98,7 @@ function PhoneProviders({ children }: { children: React.ReactNode }) {
   useEffect(() => installHighCardinalityQueryCacheBudget(queryClient), [queryClient]);
 
   const inner = (
-    <ThemeProvider theme={appTheme}>
+    <ThemeProvider theme={theme}>
       <CssBaseline />
       <ThemeColorSync />
       {/*

@@ -50,7 +50,6 @@ import { useWatchPosition } from "../useWatchPosition";
 import { isConnectivityFailure } from "./navigationConnectivity";
 import { useNavRecordingStore } from "./navRecordingStore";
 import { useNavSimStore } from "./navSimStore";
-import { useFasterRoute } from "./useFasterRoute";
 import { useNavigationVoice } from "./useNavigationVoice";
 import { useNavRecorder } from "./useNavRecorder";
 import { useReplayPosition } from "./useReplayPosition";
@@ -204,6 +203,7 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
       fetchDirections({
         waypoints,
         mode: request.mode,
+        units: useSettingsStore.getState().units,
         lang: locale,
         ...request.routeOptions,
         ...(request.trigger === "closure" ? { avoidClosures: true } : {}),
@@ -414,7 +414,6 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
   // navigation session doesn't inherit the previous one's spoken-cue keys.
   const activeRoute = useNavigationStore((s) => s.route);
   const { incidents, status: incidentStatus, successfulRevision } = incidentResource;
-  useFasterRoute();
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset is keyed on route identity, not tickRef.
   useEffect(() => {
     tickRef.current = freshTick();

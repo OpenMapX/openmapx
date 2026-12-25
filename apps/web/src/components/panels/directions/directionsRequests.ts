@@ -2,6 +2,7 @@ import {
   type BikeRoutingOptions,
   type DirectionsQueryParams,
   honoursRoadAvoidance,
+  isTimedGroundMode,
   type LngLat,
   type TravelMode,
   toDateTimeLocalString,
@@ -22,24 +23,29 @@ export function tripComplete(waypoints: readonly Waypoint[]): boolean {
   return waypoints.length >= 2 && waypoints.every((wp) => wp.coords !== null);
 }
 
-/** Driving and motorcycle honour a departure or arrival time; other ground modes do not. */
-export function isTimedGroundMode(mode: TravelMode): boolean {
-  return mode === "driving" || mode === "motorcycle";
+export interface TripWallClocks {
+  departAt?: string;
+  arriveBy?: string;
 }
 
-/**
- * The wall-clock departure or arrival a timed ground mode asks for: the trip
- * time as `YYYY-MM-DDTHH:mm`, under the chosen time mode.
- */
+/** The trip time as `YYYY-MM-DDTHH:mm`, under the chosen time mode. */
+export function tripWallClocks(
+  timeMode: "now" | "depart" | "arrive",
+  tripTime: Date | null,
+): TripWallClocks {
+  if (!(tripTime instanceof Date)) return {};
+  if (timeMode === "depart") return { departAt: toDateTimeLocalString(tripTime) };
+  if (timeMode === "arrive") return { arriveBy: toDateTimeLocalString(tripTime) };
+  return {};
+}
+
+/** The wall clock a route request states: the trip's for a timed ground mode, else none. */
 export function drivingWallClocks(
   mode: TravelMode,
   timeMode: "now" | "depart" | "arrive",
   tripTime: Date | null,
-): { departAt?: string; arriveBy?: string } {
-  if (!isTimedGroundMode(mode) || !(tripTime instanceof Date)) return {};
-  if (timeMode === "depart") return { departAt: toDateTimeLocalString(tripTime) };
-  if (timeMode === "arrive") return { arriveBy: toDateTimeLocalString(tripTime) };
-  return {};
+): TripWallClocks {
+  return isTimedGroundMode(mode) ? tripWallClocks(timeMode, tripTime) : {};
 }
 
 export interface GroundRequestInput extends BikeRoutingOptions {

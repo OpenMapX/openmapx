@@ -17,7 +17,7 @@ export function useScrollSelectedRouteStop({
   scrollRequest: number;
   inSheet: boolean;
   detent: Detent;
-  rowRef: RefObject<HTMLDivElement | null>;
+  rowRef: RefObject<HTMLElement | null>;
 }) {
   const scrolledFor = useRef(0);
 

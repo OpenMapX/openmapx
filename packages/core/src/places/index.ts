@@ -4,7 +4,7 @@ export {
   formatAddressLocality,
   sanitizeAddressComponents,
 } from "./addressEvidence";
-export { isCityOrSmaller } from "./administrativePlace";
+export { isCityOrSmaller, isLargerThanCity } from "./administrativePlace";
 export {
   BRAND_QID_KEYS,
   brandForPlaceLogo,
@@ -23,6 +23,7 @@ export {
 } from "./categoryFacets";
 export { applyHoursFilter } from "./categoryFilter";
 export { connectorStandardOf } from "./connector-standard";
+export { contactsFromOsmTags, contactValues, phoneHref } from "./contacts";
 export { isFoodPlace, resolveOsmMenuUrl } from "./foodPlace";
 export { isLodging } from "./lodgingPlace";
 export { matchesAnyOperator, normalizeOperator, operatorKeyMatches } from "./normalize-operator";
@@ -50,11 +51,13 @@ export type { OsmFilter } from "./overpass.service";
 export {
   buildCategoryWithAttributesQuery,
   CATEGORY_FILTERS,
+  operatorName,
   POI_CATEGORY_KEYS,
   searchByCategory,
   searchByCategoryWithAttributes,
   searchByOsmTags,
   searchByText,
+  unnamedPlaceName,
 } from "./overpass.service";
 export type { FilterSelector, OverpassFilter, TagOp, TagPredicate } from "./overpassFilter";
 export {
