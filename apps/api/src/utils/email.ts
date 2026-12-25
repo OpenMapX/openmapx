@@ -227,7 +227,8 @@ async function sendViaSmtp(opts: MailOptions, config: EmailConfig): Promise<void
     connectionTimeout: 30000,
     greetingTimeout: 30000,
     socketTimeout: 30000,
-    auth: { user: config.smtp.user, pass: config.smtp.pass },
+    // Nodemailer logs in whenever the relay offers AUTH, and empty credentials fail there.
+    ...(config.smtp.user ? { auth: { user: config.smtp.user, pass: config.smtp.pass } } : {}),
   });
 
   try {
