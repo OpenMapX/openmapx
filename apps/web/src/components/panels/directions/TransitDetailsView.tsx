@@ -247,13 +247,8 @@ export function TransitDetailsView({
       />
       {/* Fare */}
       {(() => {
-        const fareSummary = extractFareSummary(itinerary.fare);
+        const fareSummary = extractFareSummary(itinerary);
         if (!fareSummary) return null;
-        const mediaNames = [
-          ...new Set(
-            fareSummary.products.map((p) => p.media?.name).filter((n): n is string => Boolean(n)),
-          ),
-        ];
         return (
           <>
             <Divider />
@@ -280,9 +275,9 @@ export function TransitDetailsView({
                   })}
                 </Typography>
               </Box>
-              {fareSummary.byCategory.length > 1 && (
+              {fareSummary.reduced.length > 0 && (
                 <Box sx={{ mt: 0.75, display: "flex", flexDirection: "column", gap: 0.25 }}>
-                  {fareSummary.byCategory.map((cat) => (
+                  {fareSummary.reduced.map((cat) => (
                     <Box key={cat.name} sx={{ display: "flex", justifyContent: "space-between" }}>
                       <Typography
                         variant="caption"
@@ -304,7 +299,7 @@ export function TransitDetailsView({
                   ))}
                 </Box>
               )}
-              {mediaNames.length > 0 && (
+              {fareSummary.media.length > 0 && (
                 <Typography
                   variant="caption"
                   sx={{
@@ -313,7 +308,7 @@ export function TransitDetailsView({
                     display: "block",
                   }}
                 >
-                  {mediaNames.join(", ")}
+                  {fareSummary.media.join(", ")}
                 </Typography>
               )}
             </Box>
