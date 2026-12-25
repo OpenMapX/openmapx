@@ -3,12 +3,17 @@
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
 import {
+  isTimedGroundMode,
   selectedRouteIndex,
   timeZoneAt,
   useDirectionsStore,
   useSettingsStore,
+  type Waypoint,
 } from "@openmapx/core";
+import { routeToGpx } from "@openmapx/core/route-gpx";
+import { EXPORT_CONTENT_TYPE } from "@openmapx/core/saved-place-export";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
+import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { useTranslations } from "next-intl";
 import { useShallow } from "zustand/react/shallow";
 import { DetailsView } from "@/components/panels/directions/DetailsView";
@@ -18,8 +23,9 @@ import { RouteStopSearch } from "@/components/panels/directions/RouteStopSearch"
 import { TripScheduleCard } from "@/components/panels/directions/TripScheduleCard";
 import { useMobileSheet } from "@/components/panels/sheet/sheetState";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
+import { downloadFile } from "@/lib/downloadFile";
+import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { routeAttributions } from "@/lib/routeAttributions";
-import { isTimedGroundMode } from "./directionsRequests";
 import { MultiStopRouteSummary } from "./MultiStopRouteSummary";
 import { type RouteRecoveryActions, RouteResultStates } from "./RouteResultStates";
 import type { DirectionsDetailsNavigation } from "./useDirectionsDetailsNavigation";
@@ -110,9 +116,10 @@ export function GroundRouteResults({ ground, recovery, details }: GroundRouteRes
   }
 
   const selectedIndex = data ? selectedRouteIndex(activeRouteIndex, data.routes.length) : 0;
-  const stopSearchRoute = isTimedGroundMode(mode) && data ? data.routes[selectedIndex] : undefined;
-  // Under the route cards of a plain driving or motorcycle trip, with or
-  // without stops; the EV, scheduled and ride branches never render it.
+  const stopSearchRoute =
+    canStartGroundNavigation(mode) && data ? data.routes[selectedIndex] : undefined;
+  // Under the route cards of a plain ground trip, with or without stops; the
+  // EV, scheduled and ride branches never render it.
   const stopSearch =
     stopSearchRoute && data && (stopSearchRoute.geometry?.length ?? 0) >= 2 ? (
       <>
@@ -136,6 +143,7 @@ export function GroundRouteResults({ ground, recovery, details }: GroundRouteRes
               route={data.routes[0]}
               waypoints={waypoints}
               units={units}
+              arrivalContext={ground.arrivalContext}
               provider={data.provider}
               roadConditionImpact={data.roadConditionImpact}
               onDetails={() => details.openRoute(0)}
@@ -184,6 +192,10 @@ interface GroundRouteDetailsProps {
   displayed: DisplayedRoutes;
   routeIndex: number;
   allowAlternatives?: boolean;
+  /** The stops of the route; an electric plan adds its charging stops to the entered ones. */
+  waypoints: readonly Waypoint[];
+  /** The sources of stops that were planned rather than entered. */
+  stopAttributions?: readonly Attribution[];
   onBack: () => void;
 }
 
@@ -192,13 +204,13 @@ export function GroundRouteDetails({
   displayed,
   routeIndex,
   allowAlternatives = false,
+  waypoints,
+  stopAttributions,
   onBack,
 }: GroundRouteDetailsProps) {
   const registry = useIntegrationRegistry();
   const units = useSettingsStore((s) => s.units);
-  const { waypoints, mode } = useDirectionsStore(
-    useShallow((s) => ({ waypoints: s.waypoints, mode: s.mode })),
-  );
+  const mode = useDirectionsStore((s) => s.mode);
   const route = displayed.routes[routeIndex];
   if (!route) return null;
 
@@ -215,6 +227,7 @@ export function GroundRouteDetails({
       mode={mode}
       units={units}
       attributions={routeAttributions(registry, displayed.provider, route)}
+      stopAttributions={stopAttributions}
       onBack={onBack}
     />
   );
@@ -230,6 +243,7 @@ function GroundRouteDetailsBody({
   mode,
   units,
   attributions,
+  stopAttributions,
   onBack,
 }: {
   route: DisplayedRoutes["routes"][number];
@@ -237,12 +251,15 @@ function GroundRouteDetailsBody({
   alternatives: DisplayedRoutes["routes"];
   provider: DisplayedRoutes["provider"] | undefined;
   roadConditionImpact: DisplayedRoutes["roadConditionImpact"] | undefined;
-  waypoints: ReturnType<typeof useDirectionsStore.getState>["waypoints"];
+  waypoints: readonly Waypoint[];
   mode: ReturnType<typeof useDirectionsStore.getState>["mode"];
   units: "metric" | "imperial";
   attributions: ReturnType<typeof routeAttributions>;
+  stopAttributions?: readonly Attribution[];
   onBack: () => void;
 }) {
+  const t = useTranslations("directions");
+  const { isInstalledShell } = useMobileRuntime();
   const { canStart, start, starting, startError } = useGroundRouteStart({
     route,
     waypoints,
@@ -253,10 +270,27 @@ function GroundRouteDetailsBody({
     units,
   });
 
+  const exportGpx = () => {
+    const origin = waypoints[0]?.label || t("origin");
+    const destination = waypoints.at(-1)?.label || t("destination");
+    const name = `${origin} – ${destination}`;
+    const gpx = routeToGpx(
+      { ...route, contributors: route.contributors ?? attributions },
+      {
+        name,
+        stops: waypoints.flatMap(({ label, coords }) =>
+          coords ? [{ name: label, position: coords }] : [],
+        ),
+      },
+    );
+    downloadFile(new Blob([gpx], { type: EXPORT_CONTENT_TYPE.gpx }), `${name}.gpx`);
+  };
+
   return (
     <DetailsView
       route={route}
       attributions={attributions}
+      stopAttributions={stopAttributions}
       originLabel={waypoints[0]?.label ?? ""}
       destinationLabel={waypoints.at(-1)?.label ?? ""}
       waypointLabels={waypoints.map((wp) => wp.label)}
@@ -266,6 +300,8 @@ function GroundRouteDetailsBody({
       onStart={canStart && canStartGroundNavigation(mode) ? () => void start() : undefined}
       startDisabled={starting}
       startError={startError}
+      // The phone app's web view has no downloads.
+      onExportGpx={isInstalledShell ? undefined : exportGpx}
     />
   );
 }

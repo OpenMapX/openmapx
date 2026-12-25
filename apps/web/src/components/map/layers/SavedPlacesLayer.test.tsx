@@ -1,5 +1,6 @@
 import {
   PANEL,
+  type ReceivedPlace,
   type SavedPlace,
   useMapClickStore,
   useParkingStore,
@@ -44,6 +45,7 @@ const originalPlaces: [SavedPlace] = [
 ];
 let places: SavedPlace[] = originalPlaces;
 let listIcon: string | null = "heart";
+let receivedPlaces: ReceivedPlace[] | null = null;
 let fake = createFakeMap({ zoom: 16 });
 const mapRef = { current: fake.map };
 vi.mock("@/integration-api/map/MapContext", () => ({
@@ -53,6 +55,8 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
   useSavedListPlaces: () => ({ data: places }),
   useSavedLists: () => ({ data: [{ id: "list", icon: listIcon }] }),
+  useReceivedLists: () => ({ data: [{ id: "received", icon: "flag" }] }),
+  useReceivedListPlaces: (listId: string | null) => ({ data: listId ? receivedPlaces : undefined }),
 }));
 beforeEach(() => {
   listIcon = "heart";
@@ -72,6 +76,19 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+it("marks the places of a list another account shares until it no longer does", () => {
+  const { note: _note, sortOrder: _order, createdAt: _at, ...place } = originalPlaces[0];
+  receivedPlaces = [{ ...place, id: "theirs", listId: "received", name: "Their point" }];
+  useSavedPlacesStore.getState().selectList("received");
+  const view = render(<SavedPlacesLayer />);
+  const source = () => fake.state.sources.get("saved-places-source");
+  expect((source()?.data as GeoJSON.FeatureCollection).features).toMatchObject([
+    { properties: { id: "theirs", imageId: "saved-list-marker-flag" } },
+  ]);
+  receivedPlaces = null;
+  view.rerender(<SavedPlacesLayer />);
+  expect(source()).toBeUndefined();
 });
 it("credits only painted saved coordinates and releases ownership on unmount", () => {
   vi.useFakeTimers();

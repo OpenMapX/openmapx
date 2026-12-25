@@ -5,6 +5,8 @@ import { createContext, type ReactNode, useContext, useEffect } from "react";
 export const FloatingHandleContext = createContext<((floating: boolean) => void) | null>(null);
 
 interface DetailChromeApi {
+  /** Separate from the actions owned by a route or detail card. */
+  listCreditsOutlet?: HTMLDivElement | null;
   setHeader: (node: ReactNode) => void;
   setFooter: (node: ReactNode) => void;
 }

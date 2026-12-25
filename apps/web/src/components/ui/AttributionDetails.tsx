@@ -9,7 +9,7 @@ import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import type { AttributionDetail, AttributionLogoRef } from "@openmapx/core/attribution";
 import { useTranslations } from "next-intl";
-import { type RefObject, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useId, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useCreditFocus } from "@/hooks/useCreditFocus";
 import { RADIUS } from "@/integration-api/runtime/theme";
@@ -25,6 +25,7 @@ export function AttributionDetails({
   iconOnly = false,
   compact = false,
   fallbackFocusTarget,
+  renderTrigger,
 }: {
   entries: readonly AttributionDetail[];
   label?: string;
@@ -33,6 +34,8 @@ export function AttributionDetails({
   iconOnly?: boolean;
   compact?: boolean;
   fallbackFocusTarget?: RefObject<HTMLElement | null>;
+  /** The trigger can move between a list and a sheet footer without remounting its dialog. */
+  renderTrigger?: (trigger: ReactNode, open: boolean) => ReactNode;
 }) {
   const t = useTranslations("footer");
   const tc = useTranslations("common");
@@ -45,59 +48,62 @@ export function AttributionDetails({
   const occurrences = new Map<string, number>();
   if (entries.length === 0 && !hasLogos) return null;
   const title = label ?? t("attributions");
+  const trigger = (
+    <ButtonBase
+      type="button"
+      ref={triggerRef}
+      onClick={(event) => {
+        event.stopPropagation();
+        event.preventDefault();
+        // The modal hides its siblings before its focus trap mounts. Release
+        // focus first so Chromium can hide it from assistive technology.
+        event.currentTarget.blur();
+        setOpen(true);
+      }}
+      aria-label={title}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      title={iconOnly ? title : undefined}
+      sx={{
+        color: "inherit",
+        font: "inherit",
+        fontWeight: 500,
+        lineHeight: "inherit",
+        cursor: "pointer",
+        display: "inline-flex",
+        verticalAlign: "middle",
+        gap: 0.5,
+        position: "relative",
+        // A single map line is 13px plus 2px padding on either side.
+        // Enlarge the hit target without pushing the map or sheet up.
+        minHeight: compact ? "1.3em" : iconOnly ? 24 : 32,
+        "&::after": {
+          content: '""',
+          position: "absolute",
+          inset: compact ? (iconOnly ? "-6px 0 -5px" : "-9px 0 -2px") : iconOnly ? 0 : "-4px 0",
+        },
+        minWidth: iconOnly || compact ? 24 : 32,
+        ...(compact && { flexShrink: 0 }),
+        px: iconOnly ? 0.25 : 0.5,
+        py: 0,
+        borderRadius: RADIUS.field,
+        whiteSpace: "nowrap",
+        "&:hover": { bgcolor: "action.hover" },
+        "&.Mui-focusVisible": {
+          outline: "2px solid currentColor",
+          outlineOffset: 2,
+        },
+      }}
+    >
+      <InfoOutlinedIcon
+        sx={{ fontSize: compact && iconOnly ? "1.3em" : "1.15em", flexShrink: 0 }}
+      />
+      {!iconOnly && title}
+    </ButtonBase>
+  );
   return (
     <>
-      <ButtonBase
-        type="button"
-        ref={triggerRef}
-        onClick={(event) => {
-          event.stopPropagation();
-          event.preventDefault();
-          // The modal hides its siblings before its focus trap mounts. Release
-          // focus first so Chromium can hide it from assistive technology.
-          event.currentTarget.blur();
-          setOpen(true);
-        }}
-        aria-label={title}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title={iconOnly ? title : undefined}
-        sx={{
-          color: "inherit",
-          font: "inherit",
-          fontWeight: 500,
-          lineHeight: "inherit",
-          cursor: "pointer",
-          display: "inline-flex",
-          verticalAlign: "middle",
-          gap: 0.5,
-          position: "relative",
-          // A single map line is 13px plus 2px padding on either side.
-          // Enlarge the hit target without pushing the map or sheet up.
-          minHeight: compact ? "1.3em" : iconOnly ? 24 : 32,
-          "&::after": {
-            content: '""',
-            position: "absolute",
-            inset: compact ? (iconOnly ? "-6px 0 -5px" : "-9px 0 -2px") : iconOnly ? 0 : "-4px 0",
-          },
-          minWidth: iconOnly || compact ? 24 : 32,
-          ...(compact && { flexShrink: 0 }),
-          px: iconOnly ? 0.25 : 0.5,
-          py: 0,
-          borderRadius: RADIUS.field,
-          whiteSpace: "nowrap",
-          "&:hover": { bgcolor: "action.hover" },
-          "&.Mui-focusVisible": {
-            outline: "2px solid currentColor",
-            outlineOffset: 2,
-          },
-        }}
-      >
-        <InfoOutlinedIcon
-          sx={{ fontSize: compact && iconOnly ? "1.3em" : "1.15em", flexShrink: 0 }}
-        />
-        {!iconOnly && title}
-      </ButtonBase>
+      {renderTrigger ? renderTrigger(trigger, open) : trigger}
       <Dialog
         open={open}
         onClose={() => setOpen(false)}

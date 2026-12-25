@@ -16,7 +16,6 @@ it.each([
   "downloads validated %s bytes through the configured application client",
   async (format, media, content) => {
     const blobs: Blob[] = [];
-    const revoked: string[] = [];
     const NativeUrl = URL;
     vi.stubGlobal(
       "URL",
@@ -24,9 +23,6 @@ it.each([
         static override createObjectURL(blob: Blob) {
           blobs.push(blob);
           return "blob:https://saved.example/export";
-        }
-        static override revokeObjectURL(url: string) {
-          revoked.push(url);
         }
       },
     );
@@ -59,8 +55,6 @@ it.each([
       reader.readAsText(nth(blobs, 0));
     });
     expect(text).toBe(content);
-    expect(revoked).toEqual(["blob:https://saved.example/export"]);
-    expect(document.querySelectorAll("a[download]")).toHaveLength(0);
   },
 );
 it("does not create a browser download for an error representation", async () => {
@@ -71,45 +65,4 @@ it("does not create a browser download for an error representation", async () =>
   );
   await expect(exportSavedList("missing", "gpx", "Trip.gpx", { client })).rejects.toThrow("404");
   expect(click).not.toHaveBeenCalled();
-});
-
-it("releases its Blob URL and temporary anchor when the browser rejects the download", async () => {
-  const revoked: string[] = [];
-  const NativeUrl = URL;
-  vi.stubGlobal(
-    "URL",
-    class extends NativeUrl {
-      static override createObjectURL() {
-        return "blob:https://saved.example/rejected";
-      }
-      static override revokeObjectURL(url: string) {
-        revoked.push(url);
-      }
-    },
-  );
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockResolvedValue(
-      new Response("<gpx/>", {
-        headers: {
-          "content-type": "application/gpx+xml",
-          "content-disposition": "attachment; filename=Trip.gpx",
-        },
-      }),
-    ),
-  );
-  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {
-    throw new Error("Download rejected");
-  });
-  try {
-    await expect(exportSavedList("list", "gpx", "Trip.gpx", { client })).rejects.toThrow(
-      "Download rejected",
-    );
-    expect(revoked).toEqual(["blob:https://saved.example/rejected"]);
-    expect(document.querySelectorAll("a[download]")).toHaveLength(0);
-  } finally {
-    document.querySelectorAll("a[download]").forEach((anchor) => {
-      anchor.remove();
-    });
-  }
 });

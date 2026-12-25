@@ -88,10 +88,10 @@ it("lists every recorded integration read-only, whatever owns it", async () => {
   await screen.findByText("legacy-map");
   for (const id of ["hand-copied", "catalog-map", "clash"])
     expect(screen.getByText(id)).toBeInTheDocument();
-  expect(screen.getByText(/Ownership: standalone/)).toBeInTheDocument();
-  expect(screen.getByText(/Version: unknown · Ownership: unmanaged/)).toBeInTheDocument();
-  expect(screen.getByText(/Ownership: extension/)).toBeInTheDocument();
-  expect(screen.getByText(/Ownership: conflict/)).toBeInTheDocument();
+  expect(screen.getByText(/ownership: standalone/)).toBeInTheDocument();
+  expect(screen.getByText(/Version: unknown, ownership: unmanaged/)).toBeInTheDocument();
+  expect(screen.getByText(/ownership: extension/)).toBeInTheDocument();
+  expect(screen.getByText(/ownership: conflict/)).toBeInTheDocument();
   expect(screen.getByText("Part of the extension catalog-ext.")).toBeInTheDocument();
   expect(screen.getByText("Source: artifact")).toBeInTheDocument();
   expect(screen.getAllByText("Source: not recorded")).toHaveLength(3);

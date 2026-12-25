@@ -42,7 +42,7 @@ function instructionRepeatsSignHeadline(instruction: string, sign?: ManeuverSign
     const normalizedName = normalize(name);
     if (!normalizedName) return false;
     const escapedName = normalizedName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    // Separators such as /, · and commas delimit names. Letters, marks, numbers,
+    // Separators such as slashes and commas delimit names. Letters, marks, numbers,
     // hyphens and apostrophes do not: Aachen-West must not match just Aachen.
     return new RegExp(
       `(?:^|[^\\p{L}\\p{M}\\p{N}\\p{Pd}'’])${escapedName}(?=$|[^\\p{L}\\p{M}\\p{N}\\p{Pd}'’])`,

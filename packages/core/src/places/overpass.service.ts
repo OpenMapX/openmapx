@@ -7,6 +7,7 @@ import { openingHoursSourceFromOsm } from "../opening-hours/openingHoursSource";
 import type { PoiSearchOutcome } from "../types/category";
 import type { BoundingBox } from "../types/geometry";
 import type { PlaceProvenance } from "../types/place";
+import { contactsFromOsmTags } from "./contacts";
 import type { OsmFilter } from "./osmCategoryFilters";
 import { isOverpassRuntimeLimit, OverpassTimeoutError, overpassQuery } from "./overpass";
 import type { OverpassElement } from "./overpass/types";
@@ -97,15 +98,14 @@ export async function overpassPoiSearch(
   };
 }
 
+/**
+ * Like every place query, this asks for relations too: many parks, hospitals and
+ * museums with several buildings or an inner courtyard are mapped as one.
+ */
 export function buildCategoryQuery(filters: OsmFilter[], bbox: BoundingBox): string {
   const { south, west, north, east } = bbox;
   const bboxStr = `${south},${west},${north},${east}`;
-  const lines = filters
-    .flatMap((f) => [
-      `node["${f.key}"="${f.value}"](${bboxStr});`,
-      `way["${f.key}"="${f.value}"](${bboxStr});`,
-    ])
-    .join("\n  ");
+  const lines = filters.map((f) => `nwr["${f.key}"="${f.value}"](${bboxStr});`).join("\n  ");
   return `[out:json][timeout:15];\n(\n  ${lines}\n);\n${overpassOutStatement()}`;
 }
 
@@ -119,16 +119,13 @@ export function buildPresetQuery(tags: Record<string, string>, bbox: BoundingBox
   const { south, west, north, east } = bbox;
   const bboxStr = `${south},${west},${north},${east}`;
   const tagPredicates = Object.entries(tags)
-    .map(([key, value]) => (value === "*" ? `["${key}"]` : `["${key}"="${value}"]`))
+    .map(([key, value]) => (value === "*" ? `["${key}"]` : tagPredicate(key, value)))
     .join("");
   if (tagPredicates.length === 0) {
     // Defensive: empty tag-set would otherwise match every node/way in the bbox.
     return `[out:json][timeout:15];\n(\n);\n${overpassOutStatement()}`;
   }
-  const lines = [`node${tagPredicates}(${bboxStr});`, `way${tagPredicates}(${bboxStr});`].join(
-    "\n  ",
-  );
-  return `[out:json][timeout:15];\n(\n  ${lines}\n);\n${overpassOutStatement()}`;
+  return `[out:json][timeout:15];\n(\n  nwr${tagPredicates}(${bboxStr});\n);\n${overpassOutStatement()}`;
 }
 
 // OSM tag keys surfaced on results for client-side facet filters (wheelchair,
@@ -208,10 +205,10 @@ export const POI_CATEGORY_KEYS = [
   "emergency",
   "shop",
   "sport",
-  "building",
   "natural",
   "aeroway",
   "healthcare",
+  "building",
 ] as const;
 
 type CategoryTag = { key: string; value: string };
@@ -224,15 +221,43 @@ function getCategoryTag(tags: Record<string, string>): CategoryTag | undefined {
   return undefined;
 }
 
+/** Amenities that people know by who runs them, and the tags that say so. */
+const OPERATOR_KEYS: Readonly<Record<string, readonly string[] | undefined>> = {
+  atm: ["brand", "operator"],
+  bicycle_rental: ["brand", "operator", "network"],
+  car_sharing: ["brand", "operator", "network"],
+  charging_station: ["brand", "operator", "network"],
+  fuel: ["brand", "operator"],
+  parcel_locker: ["brand", "operator"],
+};
+
 /**
- * Fuel and charging stations are often mapped without `name`, identified only
- * by who runs them. Naming them after that keeps them in results instead of
- * dropping every unnamed one; other unnamed POIs stay excluded.
+ * Such places are often mapped without `name`, identified only by who runs
+ * them. Naming them after that keeps them in results instead of dropping every
+ * unnamed one.
  */
-function stationName(tags: Record<string, string>): string | undefined {
-  if (tags.amenity === "charging_station") return tags.brand ?? tags.operator ?? tags.network;
-  if (tags.amenity === "fuel") return tags.brand ?? tags.operator;
-  return undefined;
+export function operatorName(tags: Readonly<Record<string, string>>): string | undefined {
+  const key = OPERATOR_KEYS[tags.amenity ?? ""]?.find((candidate) => tags[candidate]);
+  return key && tags[key];
+}
+
+/** Kinds of place that rarely have a name and stay in results without one, called by their kind. */
+const UNNAMED_PLACE_NAMES: readonly (CategoryTag & { name: string })[] = [
+  { key: "emergency", value: "defibrillator", name: "Defibrillator" },
+  { key: "amenity", value: "toilets", name: "Toilet" },
+  { key: "amenity", value: "recycling", name: "Recycling" },
+  { key: "amenity", value: "drinking_water", name: "Drinking Water" },
+  { key: "natural", value: "beach", name: "Beach" },
+  { key: "tourism", value: "viewpoint", name: "Viewpoint" },
+  { key: "leisure", value: "dog_park", name: "Dog Park" },
+  { key: "healthcare", value: "blood_donation", name: "Blood Donation" },
+  { key: "aeroway", value: "aerodrome", name: "Airport" },
+  { key: "aeroway", value: "terminal", name: "Airport Terminal" },
+];
+
+/** What a result with these tags is called, in English, when OpenStreetMap has no name for it. */
+export function unnamedPlaceName(tags: Readonly<Record<string, string>>): string | undefined {
+  return UNNAMED_PLACE_NAMES.find(({ key, value }) => tags[key] === value)?.name;
 }
 
 /**
@@ -251,19 +276,7 @@ export function mapOverpassElements(
   const results: CategoryPlaceResult[] = [];
   for (const el of elements) {
     const tags = el.tags ?? {};
-    const name =
-      tags.name ??
-      stationName(tags) ??
-      (tags.emergency === "defibrillator" ? "Defibrillator" : undefined) ??
-      (tags.amenity === "toilets" ? "Toilet" : undefined) ??
-      (tags.amenity === "recycling" ? "Recycling" : undefined) ??
-      (tags.amenity === "drinking_water" ? "Drinking Water" : undefined) ??
-      (tags.natural === "beach" ? "Beach" : undefined) ??
-      (tags.tourism === "viewpoint" ? "Viewpoint" : undefined) ??
-      (tags.leisure === "dog_park" ? "Dog Park" : undefined) ??
-      (tags.healthcare === "blood_donation" ? "Blood Donation" : undefined) ??
-      (tags.aeroway === "aerodrome" ? "Airport" : undefined) ??
-      (tags.aeroway === "terminal" ? "Airport Terminal" : undefined);
+    const name = tags.name ?? operatorName(tags) ?? unnamedPlaceName(tags);
     if (!name) continue;
 
     let lat: number;
@@ -271,7 +284,7 @@ export function mapOverpassElements(
     if (el.type === "node") {
       lat = el.lat;
       lon = el.lon;
-    } else if (el.type === "way" && el.center) {
+    } else if (el.center) {
       lat = el.center.lat;
       lon = el.center.lon;
     } else {
@@ -285,8 +298,7 @@ export function mapOverpassElements(
       coordinates: [lon, lat],
       category: category?.value,
       address: formatAddress(tags),
-      phone: tags.phone ?? tags["contact:phone"] ?? undefined,
-      website: tags.website ?? tags["contact:website"] ?? undefined,
+      ...contactsFromOsmTags(tags),
       openingHours: tags.opening_hours ?? undefined,
       openingHoursSource: tags.opening_hours
         ? openingHoursSourceFromOsm(`osm:${el.type}/${el.id}`, tags)
@@ -332,12 +344,42 @@ export function escapeOverpassLiteral(s: string): string {
   return s.replace(/[\\"]/g, "\\$&");
 }
 
+/** Tags that often name several things at once, such as `cuisine=pizza;italian`. */
+const LIST_TAG_KEYS: ReadonlySet<string> = new Set([
+  "athletics",
+  "beauty",
+  "clothes",
+  "cuisine",
+  "fitness_station",
+  "healthcare:speciality",
+  "museum",
+  "piste:type",
+  "produce",
+  "product",
+  "social_facility:for",
+  "sport",
+  "studio",
+  "vending",
+  "waste",
+]);
+
+/**
+ * The Overpass QL condition for a tag with this value. A tag that may hold a
+ * `;`-separated list also matches when the value is one of several.
+ */
+export function tagPredicate(key: string, value: string, negate = false): string {
+  const k = escapeOverpassLiteral(key);
+  return LIST_TAG_KEYS.has(key)
+    ? `["${k}"${negate ? "!~" : "~"}"(^|;) *${escapeOverpassRegex(value)} *(;|$)"]`
+    : `["${k}"${negate ? "!=" : "="}"${escapeOverpassLiteral(value)}"]`;
+}
+
 function buildAttributePredicates(attributes: Record<string, string>): string {
   return Object.entries(attributes)
     .map(([key, value]) =>
       key === "cuisine"
         ? `["${escapeOverpassLiteral(key)}"~"${escapeOverpassRegex(value)}"]`
-        : `["${escapeOverpassLiteral(key)}"="${escapeOverpassLiteral(value)}"]`,
+        : tagPredicate(key, value),
     )
     .join("");
 }
@@ -351,10 +393,7 @@ export function buildCategoryWithAttributesQuery(
   const bboxStr = `${south},${west},${north},${east}`;
   const attrs = buildAttributePredicates(attributes);
   const lines = filters
-    .flatMap((f) => [
-      `node["${f.key}"="${f.value}"]${attrs}(${bboxStr});`,
-      `way["${f.key}"="${f.value}"]${attrs}(${bboxStr});`,
-    ])
+    .map((f) => `nwr["${f.key}"="${f.value}"]${attrs}(${bboxStr});`)
     .join("\n  ");
   return `[out:json][timeout:15];\n(\n  ${lines}\n);\n${overpassOutStatement()}`;
 }
@@ -379,22 +418,22 @@ export async function searchByCategoryWithAttributes(
 const TEXT_SEARCH_KEYS = ["amenity", "shop", "tourism", "leisure", "office", "healthcare"] as const;
 
 /**
- * Escape regex metacharacters + the quote so text embeds safely inside `~"..."`.
- * All metacharacters including `|` are escaped so user-supplied strings match
- * literally — callers that need alternation must use their own escaper.
+ * Escape text so it matches literally inside `~"..."`. Overpass decodes the string's
+ * own backslashes before it reads the pattern, so a pattern escape is written twice.
+ * All metacharacters including `|` are escaped — callers that need alternation must
+ * use their own escaper.
  */
 export function escapeOverpassRegex(value: string): string {
-  return value.replace(/[\\.*+?()[\]{}^$|"]/g, "\\$&");
+  return escapeOverpassLiteral(value.replace(/[\\.*+?()[\]{}^$|]/g, "\\$&"));
 }
 
 export function buildTextQuery(query: string, bbox: BoundingBox): string {
   const { south, west, north, east } = bbox;
   const bboxStr = `${south},${west},${north},${east}`;
   const escaped = escapeOverpassRegex(query.trim());
-  const lines = TEXT_SEARCH_KEYS.flatMap((key) => [
-    `node["name"~"${escaped}",i]["${key}"](${bboxStr});`,
-    `way["name"~"${escaped}",i]["${key}"](${bboxStr});`,
-  ]).join("\n  ");
+  const lines = TEXT_SEARCH_KEYS.map(
+    (key) => `nwr["name"~"${escaped}",i]["${key}"](${bboxStr});`,
+  ).join("\n  ");
   return `[out:json][timeout:25];\n(\n  ${lines}\n);\n${overpassOutStatement()}`;
 }
 

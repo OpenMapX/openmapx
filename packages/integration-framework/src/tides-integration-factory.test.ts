@@ -12,7 +12,7 @@ import {
   fakeHttpClient,
   httpStatus,
 } from "./testing";
-import { createTidesIntegration } from "./tides-integration-factory";
+import { createTidesIntegration, tidePredictionWindow } from "./tides-integration-factory";
 
 /**
  * The adapters share one stubbed global fetch. Station catalogs come through
@@ -87,7 +87,6 @@ it.each([
       curve: [],
       datum: "MLLW",
       units: "english",
-      timeZone: "lst_ldt",
       heightSource: "prediction",
       contributors,
     }),
@@ -107,7 +106,6 @@ const cases = [
     id: "s",
     sourceId: "kartverket-sehavniva",
     datum: "chart_datum",
-    timeZone: "iso_offset",
     heightSource: "prediction",
     catalog: '<location name="Station" code="s" latitude="54" longitude="10" type="PERM"/>',
     data: '<waterlevel value="100" time="2026-10-15T12:00:00Z" flag="pre"/><waterlevel value="100" time="2026-10-15T12:00:00Z" flag="high"/>',
@@ -118,7 +116,6 @@ const cases = [
     id: "s",
     sourceId: "dfo-iwls",
     datum: "chart_datum",
-    timeZone: "iso_offset",
     heightSource: "prediction",
     catalog: [
       {
@@ -142,7 +139,6 @@ const cases = [
     id: "s",
     sourceId: "ioc-sealevel",
     datum: "sensor_reference",
-    timeZone: "iso_offset",
     heightSource: "observation",
     catalog: [{ Code: "s", Location: "Station", Lat: 54, Lon: 10, status: 1 }],
     data: [
@@ -156,15 +152,22 @@ const cases = [
     id: "s",
     sourceId: "wsv-pegelonline",
     datum: "gauge_zero",
-    timeZone: "iso_offset",
     heightSource: "observation",
-    catalog: [{ uuid: "s", shortname: "Station", latitude: 54, longitude: 10 }],
+    catalog: [
+      {
+        uuid: "s",
+        shortname: "Station",
+        latitude: 54,
+        longitude: 10,
+        water: { shortname: "OSTSEE" },
+      },
+    ],
     data: [{ timestamp: "2026-10-15T12:00:00Z", value: 100 }],
   },
 ];
 
 describe.each(cases)("$name acquisition", (adapter) => {
-  it("names the reference its heights are measured from and its timestamp form", async () => {
+  it("names the reference its heights are measured from and gives exact times", async () => {
     const h = host();
     vi.stubGlobal("fetch", async (input: string | URL | Request) => {
       const url = String(input);
@@ -180,7 +183,6 @@ describe.each(cases)("$name acquisition", (adapter) => {
     const nearest = await h.read({ lat: "54", lng: "10" });
     for (const payload of [direct, nearest]) {
       expect(payload.datum).toBe(adapter.datum);
-      expect(payload.timeZone).toBe(adapter.timeZone);
       expect(payload.heightSource).toBe(adapter.heightSource);
       for (const event of payload.events) expect(event.time).toMatch(/(Z|[+-]\d{2}:\d{2})$/);
     }
@@ -386,6 +388,37 @@ it("remembers that a station publishes nothing", async () => {
   expect(remembered(h.values)).toHaveLength(2);
 });
 
+it("passes over a nearer station whose own reach ends before the place", async () => {
+  const h = host();
+  const stations = [
+    { id: "river", lat: 54.1, lng: 10, reachKm: 10 },
+    { id: "sea", lat: 54.2, lng: 10 },
+  ];
+  createTidesIntegration(h.ctx, {
+    scheme: "test-reach",
+    sourceId: "wrapper",
+    loadStations: async () => stations,
+    findStationById: (all, id) => all.find((station) => station.id === id),
+    createPlace: () => null,
+    buildTidesResponse: async (_ctx, station) => ({
+      station: { ...station, name: station.id },
+      events: [],
+      curve: [],
+      datum: "gauge_zero",
+      units: "english",
+      heightSource: "observation",
+    }),
+    maxStationDistanceKm: 25,
+    nearestCacheTtl: 60,
+    cacheControlMaxAge: 60,
+    unavailableMessage: "empty",
+  });
+
+  // 11 km south of the river gauge, 22 km south of the one by the sea.
+  expect((await h.read({ lat: "54", lng: "10" })).station.id).toBe("sea");
+  expect((await h.read({ lat: "54.05", lng: "10" })).station.id).toBe("river");
+});
+
 it("rebuilds IOC levels cached before sea-level sensor selection, in metres", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-10-31T12:00:00Z"));
@@ -449,6 +482,36 @@ it("refreshes Canadian current-level ownership without relabelling predictions o
   expect(predictionCaches()).toEqual(retained);
 });
 
+it.each([
+  ["Pacific/Kiritimati", 14],
+  ["America/Chicago", -6],
+  ["Pacific/Pago_Pago", -11],
+])(
+  "predicts today and tomorrow in %s all through the UTC day and six hours on",
+  (_zone, offsetHours) => {
+    vi.useFakeTimers();
+    const hours = (count: number) => count * 3_600_000;
+    for (const [time, age] of [
+      ["00:00:00", 0],
+      ["23:59:59", 0],
+      ["23:59:59", 6],
+    ] as const) {
+      const asked = Date.parse(`2026-10-15T${time}Z`);
+      vi.setSystemTime(asked);
+      const now = asked + hours(age);
+      const today = new Date(now + hours(offsetHours)).setUTCHours(0, 0, 0, 0) - hours(offsetHours);
+
+      const events = tidePredictionWindow("events");
+      expect(events.from.getTime()).toBeLessThanOrEqual(today);
+      expect(events.to.getTime()).toBeGreaterThanOrEqual(today + hours(48));
+
+      const curve = tidePredictionWindow("curve");
+      expect(curve.from.getTime()).toBeLessThanOrEqual(now - hours(12));
+      expect(curve.to.getTime()).toBeGreaterThanOrEqual(now + hours(12));
+    }
+  },
+);
+
 it("does not refill a cache cleared while the station response is in flight", async () => {
   const ctx = createMockIntegrationContext();
   const cache = createFencedMemoryCache();
@@ -475,7 +538,6 @@ it("does not refill a cache cleared while the station response is in flight", as
         curve: [],
         datum: "MLLW",
         units: "english",
-        timeZone: "lst_ldt",
         heightSource: "prediction",
       };
     },

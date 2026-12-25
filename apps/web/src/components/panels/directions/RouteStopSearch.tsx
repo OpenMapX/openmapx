@@ -38,8 +38,8 @@ import { type ReactElement, useMemo, useRef, useState } from "react";
 import { RouteSearchResultsLayer } from "@/components/navigation/RouteSearchResultsLayer";
 import {
   PLACE_ICON_PATH,
-  ROUTE_SEARCH_CATEGORIES,
   RouteSearchGlyph,
+  routeSearchCategories,
 } from "@/components/navigation/routeSearchCategories";
 import {
   routeStopFuelPriceCredits,
@@ -115,6 +115,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
   const activeRouteIndex = useDirectionsStore((s) => s.activeRouteIndex);
   const insertWaypoint = useDirectionsStore((s) => s.insertWaypoint);
 
+  const categories = routeSearchCategories(route.mode);
   const [categoryKey, setCategoryKey] = useState<string | null>(null);
   const [brand, setBrand] = useState<BrandSummary | null>(null);
   const [chainOpen, setChainOpen] = useState(false);
@@ -123,10 +124,10 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [addFailed, setAddFailed] = useState(false);
   const [scrollRequest, setScrollRequest] = useState(0);
-  const selectedRowRef = useRef<HTMLDivElement | null>(null);
+  const selectedRowRef = useRef<HTMLLIElement | null>(null);
 
   const intent = chainOpen && route.geometry.length >= 2 ? plannedStopIntent(brandQuery) : null;
-  const suggestion = intent && ROUTE_SEARCH_CATEGORIES.find((c) => c.key === intent.category);
+  const suggestion = intent && categories.find((c) => c.key === intent.category);
   // A stop suggestion is local. Show no stale chain matches while the text changes.
   const unsupported = !suggestion && hasRouteModifier(brandQuery);
   const chainText = chainOpen && !suggestion && !unsupported ? brandQuery : "";
@@ -137,19 +138,20 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
   });
   const brandMatches = showChains ? (brandSuggestData?.matches ?? []) : [];
 
-  const category = ROUTE_SEARCH_CATEGORIES.find((c) => c.key === categoryKey) ?? null;
+  // Null too after a switch to a mode of travel that does not offer the chosen kind.
+  const category = categories.find((c) => c.key === categoryKey) ?? null;
   const activeKey = category?.key ?? (brand ? `brand:${brand.qid}` : null);
   const iconPath = category?.iconPath ?? PLACE_ICON_PATH;
   const query = useMemo(
     () =>
-      categoryKey
-        ? routeSearchQueryFor({ category: categoryKey })
+      category
+        ? routeSearchQueryFor({ category: category.key })
         : brand
           ? routeSearchQueryFor({ brand })
           : null,
-    [categoryKey, brand],
+    [category, brand],
   );
-  const search = usePlannedRouteSearch(route.geometry, query, locale);
+  const search = usePlannedRouteSearch(route.geometry, query, locale, route.mode);
 
   const waypointCoords = useMemo(() => placedCoordinates(waypoints), [waypoints]);
   // A selection belongs to one drawn route; another alternative or a replan
@@ -358,7 +360,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
         {t("rsPlanTitle")}
       </Typography>
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, px: 2 }}>
-        {ROUTE_SEARCH_CATEGORIES.map((c) => {
+        {categories.map((c) => {
           const active = c.key === categoryKey;
           return (
             <Chip
@@ -414,7 +416,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
                   brand={b}
                   size={20}
                   render={({ mark, credits }) => (
-                    <>
+                    <li>
                       <ListItemButton
                         onClick={() => chooseBrand(b)}
                         sx={{ borderRadius: RADIUS.field }}
@@ -427,7 +429,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
                           {credits}
                         </Box>
                       )}
-                    </>
+                    </li>
                   )}
                 />
               ))}
@@ -502,7 +504,11 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
               );
               const plugs = station.plugsSummary(stationPlugs(poi.place.osmTags ?? {}));
               return (
-                <Box key={poi.place.id} ref={isSelected ? selectedRowRef : undefined}>
+                <Box
+                  component="li"
+                  key={poi.place.id}
+                  ref={isSelected ? selectedRowRef : undefined}
+                >
                   <ListItemButton
                     selected={isSelected}
                     aria-expanded={isSelected}
@@ -521,7 +527,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
                         t(copy.key, "values" in copy ? copy.values : undefined),
                         ...(price ? [price] : []),
                         ...(plugs ? [plugs] : []),
-                      ].join(" · ")}
+                      ].join(", ")}
                     />
                   </ListItemButton>
                   {isSelected && selected && renderSelectedCard(selected)}
@@ -537,7 +543,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
             </Box>
           )}
           <Box sx={{ px: 2, pt: 0.5 }}>
-            <AttributionStrip attributions={listAttributions} variant="plain" />
+            <AttributionStrip attributions={listAttributions} variant="plain" placeList />
           </Box>
         </>
       )}

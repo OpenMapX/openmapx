@@ -101,13 +101,13 @@ export function TransitLegBanner({
   const headsign = leg.headsign && leg.headsign !== leg.to.name ? leg.headsign : undefined;
   // Prefer the live vehicle's crowding, falling back to the planned leg value.
   const occupancy = journey?.occupancy ?? leg.occupancy;
-  // Specific vehicle identity ("RE 10123 · DB Regio") to find the right train.
+  // Specific vehicle identity ("RE 10123, DB Regio") to find the right train.
   const identity = [
     [leg.category, leg.tripShortName].filter(Boolean).join(" ").trim(),
     leg.operatorName,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
   // Bus-stop signage code, shown while boarding when there's no platform.
   const boardingStopCode = leg.from.stopCode;
   // OSM floor of the board/alight platform (0 = ground, hidden as implicit).
@@ -183,11 +183,11 @@ export function TransitLegBanner({
     leg.mode === "walking"
       ? t("walkTo", { place: tripPlaceName(leg.to, endLabels.destination) })
       : leg.cancelled
-        ? `${leg.route?.shortName ?? leg.route?.longName ?? ""} · ${tt("canceled")}`
+        ? [line, tt("canceled")].filter(Boolean).join(": ")
         : riding
           ? t("alightAt", { place: leg.to.name })
           : t(departed ? "ride" : "boardSelectedLine", {
-              line: leg.route?.shortName ?? leg.route?.longName ?? "",
+              line,
               to: !departed ? (leg.headsign ?? leg.to.name) : leg.to.name,
             });
 
@@ -335,7 +335,7 @@ export function TransitLegBanner({
             {transfer?.nextLeg.cancelled && (
               <Typography variant="body2" sx={{ fontWeight: 700 }}>
                 {tt("nextServiceCanceled")}
-                {transfer.nextLeg.route?.shortName ? ` · ${transfer.nextLeg.route.shortName}` : ""}
+                {transfer.nextLeg.route?.shortName ? `: ${transfer.nextLeg.route.shortName}` : ""}
               </Typography>
             )}
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, minWidth: 0 }}>

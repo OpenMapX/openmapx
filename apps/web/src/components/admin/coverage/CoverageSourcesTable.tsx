@@ -136,7 +136,7 @@ function SourceRow({
               variant="caption"
               sx={{ color: "text.secondary", display: "block" }}
             >
-              {source.owner.id} · {source.sourceId}
+              {source.owner.id}, {source.sourceId}
             </Typography>
           </Box>
         </Button>
@@ -193,7 +193,7 @@ function SourceRow({
             {reasons
               .slice(0, 3)
               .map((reason) => t(`reason.${reason}`))
-              .join(" · ")}
+              .join("; ")}
             {reasons.length > 3 ? ` (+${reasons.length - 3})` : ""}
           </Typography>
         ) : (

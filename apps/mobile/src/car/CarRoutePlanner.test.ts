@@ -252,7 +252,7 @@ it("uses only the reviewed OSM data credit in native rows and refuses a changed 
   const osm = "© OpenStreetMap contributors (https://www.openstreetmap.org/copyright)";
   expect(carRowCredit({ contributors: [photon] }, ["label"], "en")).toBe(osm);
   expect(carRowCredit({ contributors: [valhalla] }, ["duration", "distance"], "de")).toBe(
-    "Valhalla · © OpenStreetMap | openstreetmap.org/copyright",
+    "Valhalla, © OpenStreetMap | openstreetmap.org/copyright",
   );
   const { carCreditText, buildAttributionPresentation } = require("@openmapx/core/attribution");
   const { OPENSTREETMAP_ATTRIBUTION } = require("@openmapx/mobility-core/attribution");

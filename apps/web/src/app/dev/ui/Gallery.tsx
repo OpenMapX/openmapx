@@ -38,14 +38,14 @@ import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
 import { RADIUS } from "@/integration-api/runtime/theme";
 
 const TEXT = [
-  ["h5", "Page title · 24"],
-  ["h6", "Panel and dialog title · 22"],
-  ["subtitle1", "Section heading · 16"],
-  ["body1", "Row title · 16"],
-  ["subtitle2", "Emphasis · 14"],
-  ["body2", "Default text and controls · 14"],
-  ["caption", "Secondary detail · 12"],
-  ["overline", "Scale ticks · 11"],
+  ["h5", "Page title, 24"],
+  ["h6", "Panel and dialog title, 22"],
+  ["subtitle1", "Section heading, 16"],
+  ["body1", "Row title, 16"],
+  ["subtitle2", "Emphasis, 14"],
+  ["body2", "Default text and controls, 14"],
+  ["caption", "Secondary detail, 12"],
+  ["overline", "Scale ticks, 11"],
 ] as const;
 const ROLES = ["primary", "success", "warning", "error", "info"] as const;
 const SEVERITIES = ["minor", "moderate", "major", "critical"] as const;

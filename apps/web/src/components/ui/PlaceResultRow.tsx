@@ -14,8 +14,10 @@ import type {
 import {
   brandForPlaceLogo,
   categoryPlaceToPlace,
+  contactValues,
   formatMeasurementDistance,
   isDisplayablePhoto,
+  phoneHref,
   proxyImageUrl,
   resultDistanceMetres,
   safeHref,
@@ -87,6 +89,7 @@ export function categoryCardContributors(
 function ResultQuickActions({ place }: { place: CategoryPlace }) {
   const tp = useTranslations("place");
   const website = place.website ? safeHref(place.website) : undefined;
+  const [phone] = contactValues(place.phone);
   const pill = { flexShrink: 0, whiteSpace: "nowrap" } as const;
   return (
     <Box
@@ -112,12 +115,12 @@ function ResultQuickActions({ place }: { place: CategoryPlace }) {
       >
         {tp("directions")}
       </Button>
-      {place.phone && (
+      {phone && (
         <Button
           size="small"
           variant="tonal"
           startIcon={<PhoneIcon />}
-          href={`tel:${place.phone}`}
+          href={phoneHref(phone)}
           sx={pill}
         >
           {tp("call")}
@@ -176,9 +179,11 @@ export function PlaceResultRow({
   const hoursText = useTranslations("openingHours");
   const distanceMetres = resultDistanceMetres(distanceReference, place.coordinates);
   const attributes = selectResultAttributes(place.osmTags);
-  const tagLabel =
+  const kind =
     place.categoryLabel ??
     (place.category ? capitalizeWords(place.category.replace(/_/g, " ")) : undefined);
+  // A place without a name already goes by its kind.
+  const tagLabel = kind === place.name ? undefined : kind;
   const brandIdentity = placeBrandIdentity(place);
   const photo = summary?.photo && isDisplayablePhoto(summary.photo) ? summary.photo : undefined;
   const photoUrl = photo?.thumbnailUrl ?? photo?.url;
@@ -199,6 +204,7 @@ export function PlaceResultRow({
         selected={isHovered}
         hoverBg="var(--omx-hover-bg)"
         bottomPadding={showPhoto ? 0.25 : undefined}
+        label={loading ? place.name : undefined}
       >
         {loading ? (
           <ResultRowSkeleton />
@@ -234,16 +240,7 @@ export function PlaceResultRow({
                   }}
                 >
                   {tagLabel}
-                </Typography>
-              )}
-              {tagLabel && place.address && (
-                <Typography
-                  variant="caption"
-                  sx={{
-                    color: "text.secondary",
-                  }}
-                >
-                  ·
+                  {place.address && ","}
                 </Typography>
               )}
               {place.address && (
@@ -264,7 +261,7 @@ export function PlaceResultRow({
                 sx={{ color: "text.secondary", display: "block", mb: 0.25 }}
               >
                 ★ {new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(rating.stars)}{" "}
-                · {rating.count} {tp("ratedReviews")} · {categoryRatingSourceName(rating, registry)}
+                ({rating.count} {tp("ratedReviews")}, {categoryRatingSourceName(rating, registry)})
               </Typography>
             )}
             {(distanceMetres !== null || attributes.length > 0) && (
@@ -309,12 +306,7 @@ export function PlaceResultRow({
               if (hours) {
                 if (hours.isUnknown) {
                   return (
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        color: "text.secondary",
-                      }}
-                    >
+                    <Typography variant="body2" sx={{ color: "text.secondary" }}>
                       {ohText.state(hours)}
                     </Typography>
                   );
@@ -325,7 +317,12 @@ export function PlaceResultRow({
                     <Box component="span" sx={{ color: openingHoursTone(hours), fontWeight: 700 }}>
                       {ohText.state(hours)}
                     </Box>
-                    {detail && <> · {detail}</>}
+                    {detail && (
+                      <Box component="span" sx={{ ml: 0.75 }}>
+                        {" "}
+                        {detail}
+                      </Box>
+                    )}
                   </Typography>
                 );
               }
@@ -355,6 +352,7 @@ export function PlaceResultRow({
       {footer && <Box sx={{ px: 2, pb: 0.75 }}>{footer}</Box>}
       <Box sx={{ px: 2 }}>
         <AttributionStrip
+          placeList
           attributions={categoryCardContributors(place, summary, distanceReference)}
           variant="inline"
         />

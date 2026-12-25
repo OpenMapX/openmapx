@@ -281,7 +281,7 @@ export function disambiguateLabels(list: GeneratedVehicle[]): GeneratedVehicle[]
     if (group.length < 2) return vehicle;
     const batteryDiffers = group.some((other) => other.batteryKwh !== group[0]?.batteryKwh);
     const suffix = batteryDiffers ? `${vehicle.batteryKwh} kWh` : `${vehicle.maxDcKw} kW`;
-    return { ...vehicle, label: `${vehicle.label} · ${suffix}` };
+    return { ...vehicle, label: `${vehicle.label}, ${suffix}` };
   });
 }
 

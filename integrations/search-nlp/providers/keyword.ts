@@ -1,188 +1,200 @@
-import { categoriesToFilter } from "@openmapx/core";
-import type { NlpProvider, ParseContext, SearchIntent } from "../types";
+import {
+  CATEGORY_DEFINITIONS,
+  categoriesToFilter,
+  categoryNamed,
+  type FilterSelector,
+  facetsForCategory,
+  type NamedCategory,
+  normalizeSearchTerm,
+  splitWhatAndWhere,
+  type TagPredicate,
+  validateOverpassFilter,
+} from "@openmapx/core";
+import { cuisineNamed, getPresetById, presetNamed } from "@openmapx/presets";
+import type { NlpProvider, SearchIntent } from "../types";
+import {
+  ATTRIBUTES,
+  BEST,
+  HOURS,
+  NEAREST,
+  OPEN_NOW,
+  REQUEST,
+  UNCHECKED_EXTRA,
+  UNCHECKED_QUALITY,
+  UNCHECKED_TIME,
+  WANTED,
+} from "./keyword-phrases";
 
-const CATEGORY_KEYWORDS: Array<[RegExp, string]> = [
-  [/\b(coffee|cafe|café|espresso|latte)\b/i, "cafes"],
-  [/\b(restaurant|food|eat|dinner|lunch|dining)\b/i, "restaurants"],
-  [/\b(bar|pub|beer|wine|drinks?)\b/i, "bars"],
-  [/\b(pharmacy|chemist|drugstore)\b/i, "pharmacies"],
-  [/\b(hotel|hostel|motel|accommodation)\b/i, "hotels"],
-  [/\b(museum|gallery)\b/i, "museums"],
-  [/\b(hospital|emergency room|er)\b/i, "hospitals"],
-  [/\b(park|garden)\b/i, "parks"],
-  [/\b(supermarket|grocery|groceries)\b/i, "supermarkets"],
-  [/\b(atm|cash machine)\b/i, "atms"],
-  [/\b(fuel|petrol|gas station|gasoline)\b/i, "fuel"],
-  [/\b(charging|ev charger|charge my (car|ev))\b/i, "ev_charging"],
-  [/\b(parking|car park)\b/i, "parking"],
+/** Categories that integrations add to search, by the preset their places are tagged as. */
+const INTEGRATION_CATEGORIES: Readonly<Record<string, string>> = {
+  fuel: "amenity/fuel",
+  ev_charging: "amenity/charging_station",
+};
+const CATEGORIES: readonly NamedCategory[] = [
+  ...CATEGORY_DEFINITIONS,
+  { id: "fuel", label: "Gas Stations" },
+  { id: "ev_charging", label: "EV Charging" },
 ];
+const FOOD_PRESET =
+  /^amenity\/(?:bar|biergarten|cafe|fast_food|food_court|pub|restaurant)(?:\/|$)/u;
+/** Longer texts are no searches, and trying every way to read them takes time. */
+const MAX_WORDS = 20;
+/** In "Berlin with a pool" the place ends before it. */
+const WITH = / (?:with|mit) /iu;
+const ALTERNATIVES = new Set(["or", "and", "oder", "und"]);
 
-const ATTRIBUTE_KEYWORDS: Array<[RegExp, [string, string]]> = [
-  [/\b(outdoor|terrace|patio|outside seating)\b/i, ["outdoor_seating", "yes"]],
-  [/\b(wifi|wi-fi|internet)\b/i, ["internet_access", "wlan"]],
-  [/\b(wheelchair|accessible|step.?free)\b/i, ["wheelchair", "yes"]],
-  [/\bvegan\b/i, ["diet:vegan", "yes"]],
-  [/\bvegetarian\b/i, ["diet:vegetarian", "yes"]],
-  [/\bhalal\b/i, ["diet:halal", "yes"]],
-  [/\b(takeaway|take.?out)\b/i, ["takeaway", "yes"]],
-  [/\bdelivery\b/i, ["delivery", "yes"]],
-];
+/** The category or else the preset a phrase names. */
+function kindNamed(phrase: string): string | undefined {
+  return WANTED[phrase] ?? categoryNamed(phrase, CATEGORIES) ?? presetNamed(phrase);
+}
 
-// Generic nouns that commonly appear in category phrases; Title-case versions of these
-// do NOT indicate a proper name (e.g. "Coffee Shop", "Gas Station").
-const GENERIC_NOUNS = new Set([
-  "shop",
-  "store",
-  "station",
-  "market",
-  "hall",
-  "house",
-  "lot",
-  "centre",
-  "center",
-  "court",
-  "square",
-  "park",
-  "bar",
-  "pub",
-  "club",
-  "place",
-  "spot",
-  "area",
-  "point",
-]);
+function selectorsOf(kind: string): FilterSelector[] {
+  const category = categoriesToFilter([kind], {});
+  if (category) return category.selectors;
+  const tags = getPresetById(INTEGRATION_CATEGORIES[kind] ?? kind)?.tags ?? {};
+  return [{ tags: Object.entries(tags).map(([key, value]) => ({ key, op: "=", value })) }];
+}
 
-// Common function words that add no name-signal.
-const STOPWORDS = new Set([
-  "the",
-  "a",
-  "an",
-  "near",
-  "nearest",
-  "closest",
-  "by",
-  "with",
-  "and",
-  "or",
-  "in",
-  "on",
-  "at",
-  "me",
-  "my",
-  "open",
-  "now",
-  "to",
-  "of",
-  "for",
-  "around",
-  "close",
-]);
+const servesFood = (kind: string) =>
+  FOOD_PRESET.test(kind) || facetsForCategory(kind).some(({ id }) => id === "cuisine");
 
-/**
- * Collect all character index ranges in `text` that are covered by any of
- * the given patterns (using global exec loop to find all matches).
- */
-function coveredRanges(text: string, patterns: RegExp[]): Array<[number, number]> {
-  const ranges: Array<[number, number]> = [];
-  for (const pattern of patterns) {
-    const globalRe = new RegExp(
-      pattern.source,
-      pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`,
-    );
-    let m = globalRe.exec(text);
-    while (m !== null) {
-      ranges.push([m.index, m.index + m[0].length]);
-      if (m[0].length === 0) globalRe.lastIndex++;
-      m = globalRe.exec(text);
-    }
+interface KindsAndPlace {
+  kinds: string[];
+  /** The place to search around, null for "nearby", undefined when nothing says where. */
+  where?: string | null;
+}
+
+/** Reads "cafés", "cafés or bakeries" and "cafés near the Louvre"; nothing else may be left. */
+function kindsAndPlace(words: readonly string[]): KindsAndPlace | undefined {
+  const text = words.join(" ");
+  const kind = kindNamed(normalizeSearchTerm(text));
+  if (kind) return { kinds: [kind] };
+  const split = splitWhatAndWhere(text, kindNamed);
+  // Without a preposition the rest may as well be a name: "Café Einstein".
+  if (split && (split.where === null || (split.explicit && !WITH.test(split.where))))
+    return { kinds: [split.categoryId], where: split.where };
+  const or = words.findIndex((word) => ALTERNATIVES.has(normalizeSearchTerm(word)));
+  const first = or > 0 && kindNamed(normalizeSearchTerm(words.slice(0, or).join(" ")));
+  const rest = first ? kindsAndPlace(words.slice(or + 1)) : undefined;
+  return first && rest ? { ...rest, kinds: [first, ...rest.kinds] } : undefined;
+}
+
+/** The words of a search, from which each condition takes the ones that say it. */
+class Words {
+  constructor(public left: string[]) {}
+
+  /**
+   * Takes the words a pattern matches, and returns those of its group `what`.
+   * They have to be whole words as typed: the "free" in "alcohol-free" is none.
+   */
+  take(pattern: RegExp): string | undefined {
+    const keys = this.left.map(normalizeSearchTerm);
+    const match = pattern.exec(keys.join(" "));
+    const what = match?.indices?.groups?.what;
+    if (!match || !what) return undefined;
+    const starts = keys.map((_, i) => keys.slice(0, i).join(" ").length + (i > 0 ? 1 : 0));
+    const from = starts.indexOf(match.index + (match[0].startsWith(" ") ? 1 : 0));
+    const end = match.index + match[0].length;
+    const to = keys.findIndex((key, i) => (starts[i] ?? 0) + key.length === end);
+    if (from < 0 || to < 0) return undefined;
+    const wordAt = (offset: number) => starts.findLastIndex((start) => start <= offset);
+    const taken = this.left.slice(wordAt(what[0]), wordAt(what[1] - 1) + 1).join(" ");
+    this.left = this.left.filter((_, i) => i < from || i > to);
+    return taken;
   }
-  return ranges;
+
+  /** Takes the first word that names a cuisine: "italienische", "pizza". */
+  takeCuisine(): string | undefined {
+    for (const [i, word] of this.left.entries()) {
+      const cuisine = cuisineNamed(normalizeSearchTerm(word));
+      if (!cuisine) continue;
+      this.left = this.left.filter((_, at) => at !== i);
+      return cuisine;
+    }
+    return undefined;
+  }
 }
 
 /**
- * Returns true when the query looks like a proper name (e.g. "Cafe Central", "Hotel Adlon")
- * rather than a generic category phrase (e.g. "Coffee Shop", "Gas Station").
- *
- * A query is treated as a proper name only when, after excluding tokens whose
- * positions are covered by a keyword match in the full query, or whose
- * lowercased form is a generic noun or stopword, at least one Title-case token
- * remains unaccounted for. Single-word queries are never suppressed.
+ * Understands a search only when every word of it does something: it names a
+ * kind of place, a condition or a place to search around. A word left over is
+ * probably part of a name, which the search by name finds: "Café Central".
  */
-export function looksLikeProperName(originalQuery: string): boolean {
-  const q = originalQuery.trim();
-  const tokens = q
-    .split(/\s+/)
-    .map((w) => w.replace(/^\p{P}+|\p{P}+$/gu, ""))
-    .filter(Boolean);
+function understand(query: string): Omit<SearchIntent, "confidence" | "explanation"> | undefined {
+  const words = new Words(query.split(/[\s,;]+/u).filter((word) => normalizeSearchTerm(word)));
+  if (words.left.length > MAX_WORDS) return undefined;
+  for (const pattern of REQUEST) words.take(pattern);
 
-  if (tokens.length < 2) return false;
+  const hours = HOURS.find(([pattern]) => words.take(pattern) !== undefined)?.[1];
+  const unchecked: string[] = [];
+  const time = words.take(UNCHECKED_TIME);
+  if (time) unchecked.push(time);
+  const openNow = !hours && !time && words.take(OPEN_NOW) !== undefined;
 
-  const titleCaseTokens = tokens.filter((w) => /^\p{Lu}/u.test(w));
-  if (titleCaseTokens.length === 0) return false;
+  const require: TagPredicate[] = ATTRIBUTES.filter(
+    ([pattern]) => words.take(pattern) !== undefined,
+  ).map(([, predicate]) => predicate);
+  const nearest = words.take(NEAREST) !== undefined;
+  const best = words.take(BEST) !== undefined;
+  const cuisine = words.takeCuisine();
+  if (cuisine) require.push({ key: "cuisine", op: "~", value: cuisine });
 
-  const lower = q.toLowerCase();
-  const categoryPatterns = CATEGORY_KEYWORDS.map(([re]) => re);
-  const attributePatterns = ATTRIBUTE_KEYWORDS.map(([re]) => re);
-  const covered = coveredRanges(lower, [...categoryPatterns, ...attributePatterns]);
+  // "Pizza in Köln" means the restaurants there, "emergency room" a hospital.
+  const emergency = require.some(({ key }) => key === "emergency");
+  const implied = cuisine ? "restaurant" : emergency ? "hospital" : undefined;
+  const read = () =>
+    kindsAndPlace(words.left) ?? (implied ? kindsAndPlace([implied, ...words.left]) : undefined);
+  let found = read();
+  // One at a time: the cheap in "cheap hotels near Big Ben", but not the Big.
+  for (const pattern of [UNCHECKED_QUALITY, UNCHECKED_QUALITY, UNCHECKED_EXTRA]) {
+    const quality = found ? undefined : words.take(pattern);
+    if (!quality) continue;
+    unchecked.push(quality);
+    found = read();
+  }
+  if (!found || (cuisine && !found.kinds.every(servesFood))) return undefined;
 
-  const unrecognized = titleCaseTokens.filter((w) => {
-    const wLower = w.toLowerCase();
-    if (STOPWORDS.has(wLower) || GENERIC_NOUNS.has(wLower)) return false;
-    const idx = lower.indexOf(wLower);
-    if (idx !== -1 && covered.some(([s, e]) => idx >= s && idx + wLower.length <= e)) return false;
-    return true;
-  });
-
-  return unrecognized.length > 0;
+  const { kinds, where } = found;
+  const selectors = new Map(
+    kinds.flatMap(selectorsOf).map((selector) => [JSON.stringify(selector), selector]),
+  );
+  const filter = {
+    selectors: [...selectors.values()],
+    ...(require.length > 0 ? { require } : {}),
+  };
+  // A long list of kinds is more than the search takes.
+  if (!validateOverpassFilter(filter).ok) return undefined;
+  return {
+    filter,
+    spatial_constraint: where
+      ? { type: "near_place", place_name: where }
+      : { type: "current_view" },
+    time_constraint: hours ?? (openNow ? { type: "open_now" } : null),
+    sort_by: nearest ? "distance" : best ? "rating" : where === null ? "distance" : "relevance",
+    unmapped_attributes: unchecked,
+  };
 }
 
 export const keywordProvider: NlpProvider = {
   id: "keyword",
   label: "Keyword parser",
-  cacheKey: "keyword:v1",
+  cacheKey: "keyword:v2",
   isAi: false,
   requiresNetwork: false,
   cloudProcessors: [],
-  async parseQuery(query: string, _ctx: ParseContext): Promise<SearchIntent> {
-    const q = query.toLowerCase();
-
-    const categories = [
-      ...new Set(CATEGORY_KEYWORDS.filter(([re]) => re.test(q)).map(([, id]) => id)),
-    ];
-
-    const attributes: Record<string, string> = {};
-    for (const [re, [k, v]] of ATTRIBUTE_KEYWORDS) {
-      if (re.test(q)) attributes[k] = v;
-    }
-
-    let time_constraint: SearchIntent["time_constraint"] = null;
-    if (/\bopen now\b/.test(q)) {
-      time_constraint = { type: "open_now" };
-    } else if (/\b(24.?hours?|24h|all night)\b/.test(q)) {
-      time_constraint = { type: "open_24h" };
-    }
-
-    const sort_by: SearchIntent["sort_by"] = /\b(nearest|closest|near me)\b/.test(q)
-      ? "distance"
-      : "relevance";
-
-    const hasMatch = categories.length > 0;
-    const suppressed = looksLikeProperName(query);
-    const confidence = hasMatch && !suppressed ? 0.6 : 0.2;
-
-    const effectiveCategories = suppressed ? [] : categories;
+  async parseQuery(query: string): Promise<SearchIntent> {
+    const understood = understand(query);
+    // The search in its own words, so that it reads the same in every language.
+    const explanation = query.trim();
+    if (understood) return { ...understood, confidence: 0.6, explanation };
     return {
-      filter: categoriesToFilter(effectiveCategories, attributes) ?? { selectors: [] },
+      filter: { selectors: [] },
       spatial_constraint: { type: "current_view" },
-      time_constraint,
-      sort_by,
+      time_constraint: null,
+      sort_by: "relevance",
       unmapped_attributes: [],
-      confidence,
-      explanation: suppressed
-        ? "Looks like a specific place name"
-        : hasMatch
-          ? `${categories.join(", ")} search`
-          : "No clear category detected",
+      confidence: 0.2,
+      explanation,
     };
   },
 };
