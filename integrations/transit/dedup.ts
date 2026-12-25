@@ -59,7 +59,7 @@ export function normalizeName(name: string): string {
  * runs it: "Bus 73", "Stadtbus 69A", "X Bus 912X", "Länstrafik tunnelbana 17".
  */
 const SHORT_NAME_MODE_PREFIX_RE =
-  /^(?:[\p{L}-]+\s+){0,2}(?:[\p{L}-]*bus|buss|tram|str|straßenbahn|spårvagn|letbane|u-bahn|s-bahn|metro|subway|tunnelbana|tåg|sneltrein|sprinter|ferry|fähre|färja)\s+/iu;
+  /^(?:[\p{L}-]+\s+){0,2}(?:[\p{L}-]*bus|buss|tram?|str|straßenbahn|spårvagn|letbane|u-bahn|s-bahn|metro|subway|tunnelbana|tåg|sneltrein|sprinter|ferry|fähre|färja)\s+/iu;
 
 /**
  * A railway operator's code before a line designation: the "DB" in ÖBB's
@@ -122,13 +122,28 @@ export function bucketTimestamps(ts: string): [string, string] {
   }
 }
 
+/** Station words that {@link normalizeName} keeps: "S+U Gesundbrunnen Bhf", "Kall Bf". */
+const HEADSIGN_STATION_TOKENS = new Set(["bf", "bhf", "s", "u", "s+u"]);
+
+/** The words of a headsign that name its place; none for a bare "Hauptbahnhof". */
+function headsignTokens(headsign: string): Set<string> {
+  const words = normalizeName(headsign).split(/[\s-]+/);
+  return new Set(words.filter((word) => word && !HEADSIGN_STATION_TOKENS.has(word)));
+}
+
 /**
  * Normalise a headsign for dedup comparison.
  * Sorts tokens alphabetically so "Koniglicher Hof, Moers" and
  * "Moers Koniglicher Hof" produce the same key.
  */
 export function normalizeHeadsign(headsign: string): string {
-  return normalizeName(headsign).split(" ").sort().join(" ");
+  return [...headsignTokens(headsign)].sort().join(" ");
+}
+
+/** Whether one headsign has all the words of the other: "Düsseldorf Flughafen" and "Düsseldorf". */
+export function headsignsNested(a: string, b: string): boolean {
+  const [fewer, more] = [headsignTokens(a), headsignTokens(b)].sort((x, y) => x.size - y.size);
+  return !!fewer?.size && !!more && [...fewer].every((token) => more.has(token));
 }
 
 /** Bigram similarity at which differently written headsigns still name one destination. */
@@ -144,11 +159,7 @@ export function headsignsCompatible(a: string | undefined, b: string | undefined
   if (!a || !b) return true;
   const na = normalizeHeadsign(a);
   const nb = normalizeHeadsign(b);
-  if (!na || !nb || na === nb) return true;
-  const ta = new Set(na.split(" "));
-  const tb = new Set(nb.split(" "));
-  const [fewer, more] = ta.size <= tb.size ? [ta, tb] : [tb, ta];
-  if ([...fewer].every((token) => more.has(token))) return true;
+  if (!na || !nb || headsignsNested(a, b)) return true;
   return diceSimilarity(na, nb) >= HEADSIGN_SIMILARITY_MIN;
 }
 
@@ -164,6 +175,13 @@ export function lineNamesCompatible(a: string | undefined, b: string | undefined
   if (!na || !nb || na === nb) return true;
   const [shorter, longer] = na.length <= nb.length ? [na, nb] : [nb, na];
   return /^\p{L}+$/u.test(shorter) && longer.startsWith(shorter) && /\d/.test(longer);
+}
+
+/** Whether two names are different lines of one kind: "S1" and "S2", but not "ICE 5" and "ICE 901". */
+export function areTwoLines(a: string, b: string): boolean {
+  const [na, nb] = [normalizeShortName(a), normalizeShortName(b)];
+  const kind = (name: string) => /^(\p{L}+)\d{1,2}$/u.exec(name)?.[1];
+  return na !== nb && kind(na) !== undefined && kind(na) === kind(nb);
 }
 
 // Trip number detection

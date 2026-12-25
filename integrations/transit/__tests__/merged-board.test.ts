@@ -319,6 +319,134 @@ describe("the platform a merged row shows", () => {
   });
 });
 
+describe("a train sources name differently", () => {
+  const at = (platform: string) => ({ platform });
+
+  it("folds long-distance trains that leave one track at the same time", async () => {
+    const rows = await board({
+      "mo:central": [dep("mo:x1", "ICE 901", "Stuttgart Hbf", "10:12:00", at("4"))],
+      "db:central": [dep("db:1", "ICE 3760", "Stuttgart Hbf", "10:12:00", at("4 A-C"))],
+      "rmv:central": [dep("rmv:1", "ICE 40", "Stuttgart Hauptbahnhof", "10:13:00", at("4A-C"))],
+    });
+    expect(rows.map((row) => [row.route.shortName, row.tripIds])).toEqual([
+      ["ICE 901", ["mo:x1", "db:1", "rmv:1"]],
+    ]);
+    expect(rows[0]?.providers).toEqual(["mo", "db", "rmv"]);
+  });
+
+  it("folds trains of one number when a source knows no track", async () => {
+    const rows = await board({
+      "mo:central": [dep("mo:x1", "EST 9426", "Paris-Nord", "10:39:00")],
+      "oebb:central": [dep("oebb:1", "EUR 9426", "Paris Nord", "10:39:00", at("8"))],
+    });
+    expect(rows.map((row) => row.tripIds)).toEqual([["mo:x1", "oebb:1"]]);
+    expect(rows[0]?.platform).toBe("8");
+  });
+
+  it("shows the line most sources know a train by", async () => {
+    const rows = await board({
+      "mo:central": [dep("mo:x1", "REX 22319", "Wiener Neustadt Hbf", "10:59:00", at("3"))],
+      "oebb:central": [dep("oebb:1", "REX1", "Wiener Neustadt Hbf", "10:59:00", at("3A-B"))],
+      "vor:central": [dep("vor:1", "REX1", "Wiener Neustadt Hbf", "10:59:00", at("3A-B"))],
+    });
+    expect(rows.map((row) => [row.route.shortName, row.tripId])).toEqual([["REX1", "oebb:1"]]);
+  });
+
+  it("keeps trains to other destinations, from other tracks or listed by one source apart", async () => {
+    const rows = await board({
+      "mo:central": [
+        dep("mo:x1", "ICE 1", "Berlin Hbf", "10:00:00", at("4")),
+        dep("mo:x2", "EN 407", "München Hbf", "10:20:00", at("3")),
+        dep("mo:x3", "IC 407", "München Hbf", "10:20:00", at("3")),
+      ],
+      "oebb:central": [
+        dep("oebb:1", "RE 2", "Hamburg Hbf", "10:00:00", at("4")),
+        dep("oebb:2", "RE 3", "Berlin Hbf", "10:00:00", at("5")),
+      ],
+    });
+    expect(rows.map((row) => row.route.shortName)).toEqual([
+      "ICE 1",
+      "RE 2",
+      "RE 3",
+      "EN 407",
+      "IC 407",
+    ]);
+  });
+
+  it("keeps a cancelled train beside the one that replaces it", async () => {
+    const cancelled = { ...at("4"), canceled: true };
+    const rows = await board({
+      "mo:central": [dep("mo:x1", "ICE 901", "Stuttgart Hbf", "10:12:00", cancelled)],
+      "bvg:central": [dep("bvg:1", "ICE 901", "Stuttgart Hbf", "10:12:00", at("4"))],
+      "db:central": [dep("db:1", "ICE 2901", "Stuttgart Hbf", "10:12:00", at("4"))],
+    });
+    expect(rows.map((row) => row.canceled ?? false)).toEqual([true, false]);
+  });
+
+  it("keeps buses to one destination at a shared bay apart", async () => {
+    const bus = (id: string, line: string) =>
+      dep(id, line, "Airport", "10:00:00", {
+        ...at("1"),
+        route: { id, shortName: line, longName: "", mode: "bus" },
+      });
+    const rows = await board({ "a:central": [bus("a:1", "73")], "b:central": [bus("b:1", "173")] });
+    expect(rows).toHaveLength(2);
+  });
+
+  it("writes a line without the vehicle word one source puts before it", async () => {
+    const tram = (id: string, line: string) =>
+      dep(id, line, "Heumarkt", "10:09:00", {
+        route: { id, shortName: line, longName: "", mode: "tram" },
+      });
+    const rows = await board({
+      "avv:central": [tram("avv:1", "Tra 5")],
+      "kvb:central": [tram("kvb:1", "5")],
+    });
+    expect(rows.map((row) => [row.route.shortName, row.tripIds])).toEqual([
+      ["5", ["avv:1", "kvb:1"]],
+    ]);
+  });
+});
+
+describe("the destination a merged row shows", () => {
+  const headsign = async (...headsigns: string[]) => {
+    const rows = await board(
+      Object.fromEntries(
+        headsigns.map((to, i) => [
+          `p${i}:central`,
+          [dep(`p${i}:1`, "RB25", to, "10:00:00", { serviceInfo: { trainNumber: "1025" } })],
+        ]),
+      ),
+    );
+    expect(rows).toHaveLength(1);
+    return rows[0]?.headsign;
+  };
+
+  it.each([
+    [["Lüd., Bahnhof", "Lüdenscheid", "Lüdenscheid Bahnhof"], "Lüdenscheid"],
+    [
+      [
+        "MG Hbf /Europaplatz",
+        "Mönchengladbach Hauptbahnhof",
+        "Mönchengladbach Hbf",
+        "Mönchengladbach Hbf",
+      ],
+      "Mönchengladbach Hbf",
+    ],
+    [["Hauptbahnhof", "Stuttgart Hbf"], "Stuttgart Hbf"],
+  ])("is not one that only the first source uses: %j", async (stated, shown) => {
+    expect(await headsign(...stated)).toBe(shown);
+  });
+
+  it.each([
+    [["Neugraben", "Hamburg-Neugraben", "Hamburg-Neugraben"]],
+    [["S+U Gesundbrunnen Bhf (Berlin)", "Berlin Gesundbrunnen", "Berlin Gesundbrunnen"]],
+    [["Kortrijk", "Courtrai"]],
+  ])("is the first source's when another confirms it or none agree: %j", async (stated) => {
+    expect(await headsign(...stated)).toBe(stated[0]);
+  });
+});
+
 describe("place stop linking", () => {
   it("keeps a stop abbreviating the station name when another source spells it out", async () => {
     const rows = await board(
