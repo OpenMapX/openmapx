@@ -269,7 +269,7 @@ export function Recipients({
                   url={row.privacy}
                   locale={locale}
                 />{" "}
-                {row.endUserExposure && `· ${row.endUserExposure}`}
+                {row.endUserExposure && `(${row.endUserExposure})`}
                 {row.purpose && (
                   <>
                     <br />

@@ -248,6 +248,10 @@
     "./attribution-placement": {
       "types": "./src/attribution-placement.ts",
       "default": "./src/attribution-placement.ts"
+    },
+    "./vehicle-type-name": {
+      "types": "./src/vehicle-type-name.ts",
+      "default": "./src/vehicle-type-name.ts"
     }
   },
   "dependencies": {

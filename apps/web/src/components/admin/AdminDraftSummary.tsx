@@ -73,7 +73,7 @@ export function AdminDraftSummary() {
               sx={{ overflowWrap: "anywhere", whiteSpace: "normal" }}
             >
               {t(`destinations.${destination.id}.label`)}
-              {destination.id === "integrations" && ` · ${path.split("/").at(-1)}`}
+              {destination.id === "integrations" && `: ${path.split("/").at(-1)}`}
             </MenuItem>
           );
         })}

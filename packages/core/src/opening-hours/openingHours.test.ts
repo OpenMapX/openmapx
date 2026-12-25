@@ -229,6 +229,257 @@ describe("parseOpeningHours — unevaluable values", () => {
   });
 });
 
+describe("parseOpeningHours — hours without a closing time", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  // Tuesday 14 July 2026 in Berlin (UTC+2).
+  const at = (utc: string) => vi.setSystemTime(new Date(`2026-07-14T${utc}:00Z`));
+
+  it("opens at the given time and stays open without a closing time", () => {
+    const raw = "Tu-Sa 17:00+";
+    at("10:00");
+    expect(parseOpeningHours(raw, BERLIN)).toMatchObject({
+      isOpen: false,
+      nextChange: { kind: "opens", at: "17:00", day: "today" },
+    });
+    at("18:30");
+    const info = buildOpeningHoursInfo(raw, BERLIN);
+    expect(info).toMatchObject({ isAlwaysOpen: false, status: { isOpen: true, openEnd: true } });
+    expect(info?.status?.nextChange).toBeUndefined();
+    expect(info?.status?.isUnknown).toBeUndefined();
+    expect(info?.status?.comment).toBeUndefined();
+    expect(isOpenNow(raw, BERLIN)).toBe(true);
+    expect(isOpenAtBitmap(info?.weekBitmap, 3, 21)).toBe(true);
+    // Listed on the day it opens, not again for the hours after midnight.
+    expect(info?.status?.weekSchedule?.slice(0, 2)).toEqual([
+      { weekday: 2, isToday: true, intervals: [{ from: "17:00", to: "17:00", openEnd: true }] },
+      { weekday: 3, isToday: false, intervals: [{ from: "17:00", to: "17:00", openEnd: true }] },
+    ]);
+    expect(info?.status?.weekSchedule?.[5]?.intervals).toEqual([]);
+  });
+
+  it("closes at the given time or later", () => {
+    const raw = "Mo-Su 12:00-14:00,17:30-22:00+";
+    at("16:00");
+    const status = parseOpeningHours(raw, BERLIN);
+    expect(status).toMatchObject({
+      isOpen: true,
+      openEnd: true,
+      nextChange: { kind: "closes", at: "22:00", day: "today" },
+    });
+    expect(status?.weekSchedule?.[0]?.intervals).toEqual([
+      { from: "12:00", to: "14:00" },
+      { from: "17:30", to: "22:00", openEnd: true },
+    ]);
+    at("20:30"); // 22:30 in Berlin
+    expect(parseOpeningHours(raw, BERLIN)).toMatchObject({ isOpen: true, openEnd: true });
+    at("10:30"); // 12:30: the lunch hours do end
+    expect(parseOpeningHours(raw, BERLIN)?.openEnd).toBeUndefined();
+    at("13:00");
+    expect(parseOpeningHours(raw, BERLIN)).toMatchObject({ isOpen: false });
+  });
+
+  it("counts as open into the night, and until midnight for daytime hours", () => {
+    const openAt = (raw: string, hour: number, day = 3) =>
+      isOpenAtBitmap(buildOpeningHoursInfo(raw, BERLIN)?.weekBitmap, day, hour);
+    at("10:00");
+    expect([openAt("Mo-Su 17:00+", 2), openAt("Mo-Su 17:00+", 3)]).toEqual([true, false]);
+    expect([openAt("Mo-Su 18:00-02:00+", 5), openAt("Mo-Su 18:00-02:00+", 6)]).toEqual([
+      true,
+      false,
+    ]);
+    expect([openAt("Mo-Su 09:00+", 23), openAt("Mo-Su 09:00+", 0)]).toEqual([true, false]);
+  });
+
+  it("keeps the closing time of the hours that follow an open end", () => {
+    const evenings = parseOpeningHours("Mo-Su 12:00-14:00+,17:00+", BERLIN);
+    expect(evenings?.weekSchedule?.[0]?.intervals).toEqual([
+      { from: "12:00", to: "14:00", openEnd: true },
+      { from: "17:00", to: "17:00", openEnd: true },
+    ]);
+    const raw = "Mo-Su 12:00-14:00+,17:00-22:00";
+    at("13:00"); // 15:00 in Berlin
+    const status = parseOpeningHours(raw, BERLIN);
+    expect(status).toMatchObject({ isOpen: true, openEnd: true });
+    expect(status?.weekSchedule?.[0]?.intervals).toEqual([
+      { from: "12:00", to: "14:00", openEnd: true },
+      { from: "17:00", to: "22:00" },
+    ]);
+    at("17:00");
+    const evening = parseOpeningHours(raw, BERLIN);
+    expect(evening).toMatchObject({ isOpen: true, nextChange: { kind: "closes", at: "22:00" } });
+    expect(evening?.openEnd).toBeUndefined();
+    at("21:00");
+    expect(isOpenNow(raw, BERLIN)).toBe(false);
+  });
+
+  it("keeps an open end beside a fallback, a note or doubt", () => {
+    const fallback = 'Tu 17:00+ || "by appointment"';
+    at("10:00");
+    expect(parseOpeningHours(fallback, BERLIN)).toMatchObject({
+      isUnknown: true,
+      weekSchedule: [
+        { intervals: [{ from: "17:00", to: "17:00", openEnd: true }] },
+        ...Array.from({ length: 6 }, () => ({
+          intervals: [{ from: "00:00", to: "24:00", unknown: { comment: "by appointment" } }],
+        })),
+      ],
+    });
+    at("17:00");
+    expect(parseOpeningHours(fallback, BERLIN)).toMatchObject({ isOpen: true, openEnd: true });
+    expect(parseOpeningHours('Tu 12:00-18:00+ open "kitchen until 17:00+"', BERLIN)).toMatchObject({
+      isOpen: true,
+      openEnd: true,
+      comment: "kitchen until 17:00+",
+    });
+    expect(parseOpeningHours("Tu 17:00+ unknown", BERLIN)).toMatchObject({ isUnknown: true });
+  });
+
+  it("never closes before the stated time", () => {
+    at("10:00");
+    const closing = (raw: string) => parseOpeningHours(raw, BERLIN)?.weekSchedule?.[0]?.intervals;
+    expect(closing("Tu 12:00-18:00+,18:00-22:00")).toEqual([{ from: "12:00", to: "22:00" }]);
+    expect(closing("Tu 18:00—22:00+")).toEqual([{ from: "18:00", to: "22:00", openEnd: true }]);
+    const info = buildOpeningHoursInfo("Mo 09:00-34:00+", BERLIN);
+    expect(isOpenAtBitmap(info?.weekBitmap, 2, 9)).toBe(true);
+    expect(isOpenAtBitmap(info?.weekBitmap, 2, 10)).toBe(false);
+  });
+
+  it("is always open when open from midnight", () => {
+    const info = buildOpeningHoursInfo("Mo-Su,PH 00:00+", BERLIN);
+    expect(info?.isAlwaysOpen).toBe(true);
+    expect(info?.status?.weekSchedule?.[1]?.intervals).toEqual([{ from: "00:00", to: "24:00" }]);
+  });
+});
+
+describe("parseOpeningHours — hours that follow the sun", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    ["Berlin in summer", "2026-06-21T18:00:00Z", BERLIN, "04:43", "21:33"],
+    ["Berlin in winter", "2026-12-21T12:00:00Z", BERLIN, "08:14", "15:54"],
+    ["Auckland", "2026-06-21T03:00:00Z", { lat: -36.85, lon: 174.76 }, "07:33", "17:11"],
+    ["Honolulu", "2026-06-21T20:00:00Z", { lat: 21.3, lon: -157.86 }, "05:50", "19:16"],
+  ])("reads sunrise and sunset off the clock in %s", (_place, now, location, rise, set) => {
+    vi.setSystemTime(new Date(now));
+    const status = parseOpeningHours("sunrise-sunset", location);
+    const today = status?.weekSchedule?.[0]?.intervals[0];
+    expect(status).toMatchObject({ isOpen: true, nextChange: { kind: "closes", at: today?.to } });
+    // The position's rounding moves the times by up to a minute.
+    const minutes = (time = "") => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+    expect(Math.abs(minutes(today?.from) - minutes(rise))).toBeLessThanOrEqual(1);
+    expect(Math.abs(minutes(today?.to) - minutes(set))).toBeLessThanOrEqual(1);
+  });
+
+  it("states no hours where the sun does not set", () => {
+    vi.setSystemTime(new Date("2026-06-21T12:00:00Z"));
+    const status = parseOpeningHours("sunrise-sunset", { lat: 69.65, lon: 18.96 });
+    expect(status).toMatchObject({ isUnknown: true, text: "sunrise-sunset" });
+  });
+});
+
+describe("parseOpeningHours — the week", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-07-14T16:30:00Z")); // Tuesday 18:30 in Berlin
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const week = (raw: string) => parseOpeningHours(raw, BERLIN)?.weekSchedule;
+
+  it("lists a night on the day it starts", () => {
+    expect(week("Mo-We 18:00-02:00")?.slice(0, 3)).toEqual([
+      { weekday: 2, isToday: true, intervals: [{ from: "18:00", to: "02:00" }] },
+      { weekday: 3, isToday: false, intervals: [{ from: "18:00", to: "02:00" }] },
+      { weekday: 4, isToday: false, intervals: [] },
+    ]);
+  });
+
+  it("gives each day its part of hours that last for days", () => {
+    const hours = week("We 09:00-24:00; Th 00:00-24:00; Fr 00:00-15:00")?.map((d) => d.intervals);
+    expect(hours?.slice(1, 4)).toEqual([
+      [{ from: "09:00", to: "24:00" }],
+      [{ from: "00:00", to: "24:00" }],
+      [{ from: "00:00", to: "15:00" }],
+    ]);
+  });
+
+  it("keeps the certain hours of a week with hours by appointment", () => {
+    const status = parseOpeningHours('Tu,We 08:00-12:00 || "nach Vereinbarung"', BERLIN);
+    expect(status).toMatchObject({ isUnknown: true, comment: "nach Vereinbarung" });
+    expect(status?.weekSchedule?.slice(0, 3)).toEqual([
+      { weekday: 2, isToday: true, intervals: [{ from: "08:00", to: "12:00" }] },
+      { weekday: 3, isToday: false, intervals: [{ from: "08:00", to: "12:00" }] },
+      {
+        weekday: 4,
+        isToday: false,
+        intervals: [{ from: "00:00", to: "24:00", unknown: { comment: "nach Vereinbarung" } }],
+      },
+    ]);
+    expect(week('"nach Vereinbarung"')).toBeUndefined();
+  });
+
+  it("lists hours by appointment with their times, also beside definite hours", () => {
+    const unknown = { comment: "by appointment" };
+    const hours = week(
+      'Tu 09:00-12:00, Tu 14:00-18:00 "by appointment"; We 19:00+ "by appointment"; Th 10:00-12:00,14:00-16:00 || closed',
+    )?.map((day) => day.intervals);
+    expect(hours?.slice(0, 3)).toEqual([
+      [
+        { from: "09:00", to: "12:00" },
+        { from: "14:00", to: "18:00", unknown },
+      ],
+      [{ from: "19:00", to: "19:00", openEnd: true, unknown }],
+      [
+        { from: "10:00", to: "12:00" },
+        { from: "14:00", to: "16:00" },
+      ],
+    ]);
+    // Between two shifts, a fallback adds nothing.
+    expect(week('Tu 08:00-12:00,14:00-18:00 || "by appointment"')?.[0]?.intervals).toEqual([
+      { from: "08:00", to: "12:00" },
+      { from: "14:00", to: "18:00" },
+    ]);
+  });
+});
+
+describe("parseOpeningHours — notes", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-24T18:00:00Z")); // Thursday 19:00 in Berlin
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("does not take a holiday's name for a note on its unknown hours", () => {
+    const raw = "Mo-Fr 09:00-17:00; PH unknown";
+    // Nor does it promise an opening then.
+    const eve = parseOpeningHours(raw, BERLIN);
+    expect(eve).toMatchObject({ isOpen: false });
+    expect(eve?.nextChange).toBeUndefined();
+    vi.setSystemTime(new Date("2026-12-25T11:00:00Z"));
+    const holiday = parseOpeningHours(raw, BERLIN);
+    expect(holiday).toMatchObject({ isUnknown: true, text: raw });
+    expect(holiday?.comment).toBeUndefined();
+    expect(holiday?.weekSchedule?.[0]?.intervals).toEqual([
+      { from: "00:00", to: "24:00", unknown: { comment: undefined } },
+    ]);
+  });
+
+  it("names the note on hours that are next but not definite", () => {
+    expect(
+      parseOpeningHours('We 09:00-17:00; Mo 14:00-16:00 "nur nach Anmeldung"', BERLIN),
+    ).toMatchObject({
+      isOpen: false,
+      nextChange: { kind: "opens", at: "14:00", weekday: 1 },
+      comment: "nur nach Anmeldung",
+    });
+    const wholeDay = parseOpeningHours('We 09:00-17:00; Fr "nur nach Anmeldung"', BERLIN);
+    expect(wholeDay).toMatchObject({ isOpen: false });
+    expect(wholeDay?.nextChange).toBeUndefined();
+  });
+});
+
 describe("isOpenNow", () => {
   afterEach(() => vi.useRealTimers());
 

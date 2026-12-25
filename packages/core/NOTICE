@@ -14,3 +14,13 @@ contributors: https://www.openstreetmap.org/copyright
 
 The lookup is approximate. Timezone offset rules are supplied by the runtime,
 separately from this geographic lookup data.
+
+
+Offline country lookup
+
+@rapideditor/country-coder is distributed under the ISC License:
+https://github.com/rapideditor/country-coder
+
+Copyright (c) 2026, country-coder contributors
+
+The lookup is approximate close to a border.

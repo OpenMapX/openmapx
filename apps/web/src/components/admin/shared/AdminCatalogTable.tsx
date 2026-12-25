@@ -191,7 +191,7 @@ export function AdminCatalogIdentity({
         <span>{id}</span>
         {version && (
           <>
-            {" · v"}
+            {", v"}
             <span>{version}</span>
           </>
         )}

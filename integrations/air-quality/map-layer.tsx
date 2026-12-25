@@ -170,7 +170,7 @@ export function buildMonitorPopupHtml(
     {
       title: stringValue(properties.name) || labels.unknown,
       figure: { text: `${value} ${unitText(stringValue(properties.unit))}` },
-      subtitle: `${pollutantSymbol(stringValue(properties.pollutant))} · ${labels.concentration}`,
+      subtitle: `${pollutantSymbol(stringValue(properties.pollutant))}, ${labels.concentration}`,
       rows: [
         {
           label: labels.observed,
@@ -185,12 +185,12 @@ export function buildMonitorPopupHtml(
           label: labels.quality,
           value: knownValue(properties.qualityStatus, labels.qualityValues, labels.unknown),
         },
-        { label: labels.stationClass, value: `${stationClass} · ${mobile}` },
+        { label: labels.stationClass, value: `${stationClass}, ${mobile}` },
         {
           label: labels.completeness,
           value: Number.isFinite(completeness) ? `${completeness}%` : labels.unknown,
         },
-        { label: labels.quality, value: evidenceFlags.join(" · ") },
+        { label: labels.quality, value: evidenceFlags.join(", ") },
         { label: labels.provider, value: stringValue(properties.providerId) || labels.unknown },
         { label: labels.owner, value: stringValue(properties.owner) || labels.unknown },
         {

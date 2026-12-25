@@ -195,6 +195,107 @@ describe("useFasterRoute", () => {
     },
   );
 
+  describe("in the installed app", () => {
+    const snapshot = (revision: number) =>
+      useNavigationStore.getState().applyNativeFullSnapshot({
+        sessionId: "trip",
+        revision,
+        fingerprint: "followed",
+        kind: "ground",
+        status: "navigating",
+        mode: "driving",
+        route: { ...routeOf(3600, 0), legs: [{} as never] },
+        journey: {
+          version: 2,
+          mode: "driving",
+          waypoints: [
+            { lng: 0, lat: 0 },
+            { lng: 0.18, lat: 0 },
+          ],
+          avoidTolls: true,
+        },
+        progress: {
+          snapped: [0.045, 0],
+          alongMeters: 5_000,
+          etaEpochMs: Date.now() + 4_500_000,
+          speedMps: 30,
+        } as never,
+      });
+    const detour = [
+      [0.045, 0],
+      [0.09, 0],
+      [0.11, 0.009],
+      [0.18, 0],
+    ];
+    beforeEach(() => {
+      useSettingsStore.setState({ units: "imperial" });
+      snapshot(1);
+    });
+    afterEach(() => {
+      useSettingsStore.setState({ units: "metric" });
+      vi.restoreAllMocks();
+      useNavigationStore.getState().clearNativeReadModel();
+      useNavigationStore.setState({ navigationAuthority: "browser" });
+    });
+
+    it("offers a route planned with the journey's stops and options", async () => {
+      fetchDirections.mockResolvedValue({
+        routes: [{ ...routeOf(2_700, 0), geometry: detour }],
+        waypoints: [],
+        activeRouteIndex: 0,
+        provider: "other",
+      });
+      renderHook(() => useFasterRoute());
+      await act(async () => vi.advanceTimersByTimeAsync(301_000));
+      expect(fetchDirections).toHaveBeenCalledWith(
+        expect.objectContaining({
+          waypoints: [
+            [0.045, 0],
+            [0.18, 0],
+          ],
+          avoidTolls: true,
+          avoidHighways: false,
+          units: "imperial",
+        }),
+      );
+      expect(useNavigationStore.getState().fasterRoute?.provider).toBe("other");
+    });
+
+    it("neither checks nor keeps an offer while the page is hidden", async () => {
+      useNavigationStore.getState().proposeFasterRoute({
+        route: routeOf(2700, 0),
+        alternatives: [],
+        savedSeconds: 900,
+        proposedAtMs: Date.now(),
+      });
+      vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+      renderHook(() => useFasterRoute());
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(useNavigationStore.getState().fasterRoute).toBeNull();
+      await act(async () => vi.advanceTimersByTimeAsync(310_000));
+      expect(fetchDirections).not.toHaveBeenCalled();
+    });
+
+    it("drops an answer that arrives after the page was hidden", async () => {
+      let answer!: (value: unknown) => void;
+      fetchDirections.mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      renderHook(() => useFasterRoute());
+      await act(async () => vi.advanceTimersByTimeAsync(301_000));
+      expect(fetchDirections).toHaveBeenCalledTimes(1);
+      vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+      await act(async () => {
+        answer({ routes: [{ ...routeOf(2_700, 0), geometry: detour }], provider: "other" });
+      });
+      expect(useNavigationStore.getState().fasterRoute).toBeNull();
+    });
+  });
+
   it("does not check while replaying a recording", async () => {
     useNavRecordingStore.setState({ replaying: true });
     renderHook(() => useFasterRoute());

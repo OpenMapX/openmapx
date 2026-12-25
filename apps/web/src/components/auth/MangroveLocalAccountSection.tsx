@@ -280,6 +280,7 @@ export function MangroveLocalAccountSection() {
                           <Tooltip title={t("mangroveChangePassphrase")}>
                             <span>
                               <IconButton
+                                aria-label={t("mangroveChangePassphrase")}
                                 size="small"
                                 disabled={needsUnlock || changePassphrase.isPending}
                                 onClick={() => {
@@ -303,6 +304,7 @@ export function MangroveLocalAccountSection() {
                         >
                           <span>
                             <IconButton
+                              aria-label={t("mangroveRemoveWrap")}
                               edge="end"
                               size="small"
                               disabled={wraps.length === 1 || removeWrap.isPending}

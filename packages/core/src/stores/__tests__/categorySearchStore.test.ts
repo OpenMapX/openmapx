@@ -117,14 +117,7 @@ describe("search ordering identity", () => {
 });
 
 describe("useCategorySearchStore — brand facet lifecycle", () => {
-  // Regression coverage for a stale `brand:wikidata` facet selection (written by
-  // nlpSearchStore.applyFacets whenever an NLP query resolves a chain name)
-  // silently surviving into the next, unrelated search. That selection has no
-  // query scope of its own and no visible UI once it does — the brand chip row
-  // only renders at 2+ brands, and the facet is `placement: "inline"` so it
-  // never reaches the Filters panel badge — so before the fix a place that
-  // does NOT belong to the stale chain would be silently dropped from later
-  // results with no indication why.
+  // A brand picked from one search's results must not drop places from the next.
   beforeEach(() => {
     useCategorySearchStore.getState().clearCategory();
     useOpeningHoursStore.getState().reset();
@@ -132,7 +125,6 @@ describe("useCategorySearchStore — brand facet lifecycle", () => {
   });
 
   it("a stale brand facet selection no longer narrows the results of the next text search", () => {
-    // Simulates nlpSearchStore.applyFacets after an "aldi open now" query resolved.
     useCategoryFacetStore.getState().setMultiFacet("brand", ["Q41171373"]);
 
     // User starts an unrelated free-text search — the same transition

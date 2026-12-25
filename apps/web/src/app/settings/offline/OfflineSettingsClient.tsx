@@ -431,7 +431,7 @@ function PackageList({
                           component="span"
                           sx={{ color: "text.secondary" }}
                         >
-                          {formatBytes(record.manifest.archive.byteLength, locale)} · z
+                          {formatBytes(record.manifest.archive.byteLength, locale)}, z
                           {record.manifest.coverage.minZoom}–{record.manifest.coverage.maxZoom}
                         </Typography>
                         <OfflinePackageStatus record={record} />
@@ -456,7 +456,7 @@ function PackageList({
                 height={420}
               />
               <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                {formatBytes(viewing.manifest.archive.byteLength, locale)} · z
+                {formatBytes(viewing.manifest.archive.byteLength, locale)}, z
                 {viewing.manifest.coverage.minZoom}–{viewing.manifest.coverage.maxZoom}
               </Typography>
             </Stack>
@@ -844,7 +844,7 @@ function DownloadAreaDialog({
                 {t("moveToSelect")}
               </Typography>
               <Typography variant="body2">
-                {t("minZoom")}: {zoomRange[0]} · {t("maxZoom")}: {zoomRange[1]}
+                {t("minZoom")}: {zoomRange[0]}, {t("maxZoom")}: {zoomRange[1]}
                 {capability?.sourceMaxZoom !== undefined
                   ? ` (${t("sourceMaxZoom")}: ${capability.sourceMaxZoom})`
                   : ""}
@@ -859,6 +859,7 @@ function DownloadAreaDialog({
                   if (from !== undefined && to !== undefined) setZoomRange([from, to]);
                 }}
                 valueLabelDisplay="auto"
+                getAriaLabel={(index) => t(index === 0 ? "minZoom" : "maxZoom")}
                 disableSwap
               />
               {!network.online ? (

@@ -129,7 +129,7 @@ class CarCreditTest {
   @Config(qualifiers = "w800dp-h480dp")
   fun nativeRouteCreditFitsTwoLinesBesideTheMap() {
     val context = TestCarContext.createCarContext(org.robolectric.RuntimeEnvironment.getApplication())
-    val credit = "Valhalla · © OpenStreetMap | openstreetmap.org/copyright"
+    val credit = "Valhalla, © OpenStreetMap | openstreetmap.org/copyright"
     val routes = JSONArray().put(JSONObject().put("index",0).put("durationSeconds",3).put("credit",credit))
     val preview = PreviewScreen(context, routes, "p").onGetTemplate() as MapWithContentTemplate
     val items = requireNotNull((preview.contentTemplate as ListTemplate).singleList).items

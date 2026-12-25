@@ -2,19 +2,17 @@
 
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
-import FormControl from "@mui/material/FormControl";
 import FormControlLabel from "@mui/material/FormControlLabel";
-import InputLabel from "@mui/material/InputLabel";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
-import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
+import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { OSM_MONTHS, type OsmMonth, type OsmMonthdayRange } from "@openmapx/core";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { NumberField } from "@/components/ui/NumberField";
 import { DateEndpointEditor } from "./DateEndpointEditor";
-import { isYear } from "./helpers";
+import { isYear, monthLabel } from "./helpers";
 
 interface MonthdayRangeEditorProps {
   range: OsmMonthdayRange;
@@ -30,6 +28,7 @@ export function MonthdayRangeEditor({
   onRemove,
 }: MonthdayRangeEditorProps) {
   const t = useTranslations("osmContributions");
+  const locale = useLocale();
 
   if (range.kind === "months") {
     return (
@@ -50,41 +49,41 @@ export function MonthdayRangeEditor({
               onChange(year === null ? rest : { ...rest, year });
             }}
           />
-          <FormControl size="small" sx={{ minWidth: 110 }}>
-            <InputLabel>{t("ohMonthFrom")}</InputLabel>
-            <Select
-              label={t("ohMonthFrom")}
-              value={range.from}
-              disabled={disabled}
-              onChange={(e) => onChange({ ...range, from: e.target.value as OsmMonth })}
-            >
-              {OSM_MONTHS.map((m) => (
-                <MenuItem key={m} value={m}>
-                  {m}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-          <FormControl size="small" sx={{ minWidth: 110 }}>
-            <InputLabel>{t("ohMonthTo")}</InputLabel>
-            <Select
-              label={t("ohMonthTo")}
-              value={range.to ?? ""}
-              disabled={disabled}
-              onChange={(e) => {
-                const val = e.target.value as OsmMonth | "";
-                const { to: _dropped, ...rest } = range;
-                onChange(val ? { ...rest, to: val } : rest);
-              }}
-            >
-              <MenuItem value="">{t("ohWeekdayNone")}</MenuItem>
-              {OSM_MONTHS.map((m) => (
-                <MenuItem key={m} value={m}>
-                  {m}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
+          <TextField
+            select
+            size="small"
+            sx={{ minWidth: 110 }}
+            label={t("ohMonthFrom")}
+            value={range.from}
+            disabled={disabled}
+            onChange={(e) => onChange({ ...range, from: e.target.value as OsmMonth })}
+          >
+            {OSM_MONTHS.map((m) => (
+              <MenuItem key={m} value={m}>
+                {monthLabel(m, locale)}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            select
+            size="small"
+            sx={{ minWidth: 110 }}
+            label={t("ohMonthTo")}
+            value={range.to ?? ""}
+            disabled={disabled}
+            onChange={(e) => {
+              const val = e.target.value as OsmMonth | "";
+              const { to: _dropped, ...rest } = range;
+              onChange(val ? { ...rest, to: val } : rest);
+            }}
+          >
+            <MenuItem value="">{t("ohWeekdayNone")}</MenuItem>
+            {OSM_MONTHS.map((m) => (
+              <MenuItem key={m} value={m}>
+                {monthLabel(m, locale)}
+              </MenuItem>
+            ))}
+          </TextField>
           <Button size="small" color="error" onClick={onRemove} disabled={disabled}>
             {t("ohRemoveMonthdayRange")}
           </Button>

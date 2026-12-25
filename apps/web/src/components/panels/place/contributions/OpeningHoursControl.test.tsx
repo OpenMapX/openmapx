@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { useReducer } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { OsmContributionForm } from "./OsmContributionForm";
+import { monthLabel } from "./opening-hours/helpers";
 import {
   initialOsmContributionState,
   osmContributionReducer,
@@ -169,6 +170,24 @@ describe("OpeningHoursControl", () => {
     expect(screen.getByTestId("opening-hours-live-preview").textContent).toBe(
       'Mo-Fr 08:00-10:00,09:00-17:00 "kitchen until 22:00"',
     );
+  });
+
+  it("names every choice of a rule", () => {
+    render(<Harness currentOpeningHours="Apr-Oct Mo-Fr sunrise-17:00; PH off" />);
+    const choices = screen.getAllByRole("combobox");
+    expect(choices.length).toBeGreaterThan(5);
+    for (const choice of choices) expect(choice).toHaveAccessibleName(/osmContributions\.oh/);
+    expect(
+      screen.getByRole("combobox", { name: /^osmContributions.ohStartTime/ }),
+    ).toHaveTextContent("osmContributions.ohPointTypeSolar");
+  });
+
+  it("shows months in the reader's language", () => {
+    expect(["Mar", "May", "Oct"].map((month) => monthLabel(month as "Mar", "de"))).toEqual([
+      "Mär",
+      "Mai",
+      "Okt",
+    ]);
   });
 
   it.each(["Mo-Fr 09:00-17:00", "Fr 18:00-02:00"])("offers no next day (+24h) for %s", (value) => {

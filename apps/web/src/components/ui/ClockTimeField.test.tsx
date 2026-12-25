@@ -2,21 +2,9 @@ import { useSettingsStore } from "@openmapx/core";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ClockTimeField, usesTwelveHourClock } from "./ClockTimeField";
+import { ClockTimeField } from "./ClockTimeField";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
-
-describe("usesTwelveHourClock", () => {
-  it("follows the time-format setting before the locale", () => {
-    expect(usesTwelveHourClock("de", "12h")).toBe(true);
-    expect(usesTwelveHourClock("en-US", "24h")).toBe(false);
-  });
-
-  it("uses the locale's convention on auto", () => {
-    expect(usesTwelveHourClock("en-US", "auto")).toBe(true);
-    expect(usesTwelveHourClock("de", "auto")).toBe(false);
-  });
-});
 
 describe("ClockTimeField", () => {
   afterEach(() => useSettingsStore.setState({ timeFormat: "auto" }));

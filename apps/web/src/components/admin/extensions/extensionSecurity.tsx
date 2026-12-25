@@ -34,7 +34,7 @@ export function SecurityChip({ rating }: { rating: AdminExtensionSecurityRating 
   const t = useTranslations("adminExtensions");
   return (
     <Tooltip
-      title={ratingLabels(rating, translate).join(" · ") || t("noSpecialPrivileges")}
+      title={ratingLabels(rating, translate).join(", ") || t("noSpecialPrivileges")}
       describeChild
     >
       <Chip

@@ -215,7 +215,7 @@ export function TransitDetailsView({
               display: "block",
             }}
           >
-            {summaryBits.join(" · ")}
+            {summaryBits.join(", ")}
           </Typography>
         )}
         {itinerary.invalidRequirements && itinerary.invalidRequirements.length > 0 && (
@@ -308,7 +308,7 @@ export function TransitDetailsView({
                 <Typography
                   variant="caption"
                   sx={{
-                    color: "text.disabled",
+                    color: "text.secondary",
                     mt: 0.5,
                     display: "block",
                   }}

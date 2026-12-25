@@ -10,6 +10,7 @@ import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
+import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
 import { speakOnce, useAvailableVoices } from "@/lib/navigation/useNavigationVoice";
 import { ActionRow, ChoiceRow, Section, SwitchRow } from "./settingsPrimitives";
@@ -35,6 +36,7 @@ export function NavigationSettingsDialog({
   const voices = useAvailableVoices();
 
   const voiceEnabled = useNavigationStore((s) => s.voiceEnabled);
+  const { features } = useMobileRuntime();
   const { toggleVoice, toggleKeepScreenOn, setVoiceTiming } = useNavigationMutations();
   const keepScreenOn = useNavigationStore((s) => s.keepScreenOn);
 
@@ -84,19 +86,24 @@ export function NavigationSettingsDialog({
             choices={VOICE_TIMING_OPTIONS.map((o) => ({ value: o.value, label: ts(o.labelKey) }))}
             onChange={(next) => void setVoiceTiming(next)}
           />
-          <ChoiceRow
-            label={tn("voice")}
-            value={voiceName ?? ""}
-            choices={[
-              { value: "", label: tn("voiceDefault") },
-              ...voices.map((v) => ({ value: v.name, label: `${v.name} (${v.lang})` })),
-            ]}
-            onChange={(next) => setVoiceName(next || null)}
-          />
-          <ActionRow
-            label={tn("voiceTest")}
-            onClick={() => speakOnce(tn("voiceTestSample"), locale, voiceName)}
-          />
+          {/* The installed app speaks with the voice of the phone. */}
+          {features.browserSpeech && (
+            <>
+              <ChoiceRow
+                label={tn("voice")}
+                value={voiceName ?? ""}
+                choices={[
+                  { value: "", label: tn("voiceDefault") },
+                  ...voices.map((v) => ({ value: v.name, label: `${v.name} (${v.lang})` })),
+                ]}
+                onChange={(next) => setVoiceName(next || null)}
+              />
+              <ActionRow
+                label={tn("voiceTest")}
+                onClick={() => speakOnce(tn("voiceTestSample"), locale, voiceName)}
+              />
+            </>
+          )}
         </Section>
 
         <Section title={tn("sectionAlerts")}>

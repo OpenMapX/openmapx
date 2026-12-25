@@ -34,7 +34,7 @@ function cue(overrides: Partial<VoiceCue> = {}): VoiceCue {
 describe("groundCueEffect", () => {
   it.each([
     ["en", "metric", "In 100 metres, Turn left now"],
-    ["de", "metric", "In 100 Meter, Turn left now"],
+    ["de", "metric", "In 100 Metern, Turn left now"],
     ["en", "imperial", "In 350 feet, Turn left now"],
     ["de", "imperial", "In 350 Fuß, Turn left now"],
   ] as const)("formats %s advance speech with %s units", (locale, units, expected) => {

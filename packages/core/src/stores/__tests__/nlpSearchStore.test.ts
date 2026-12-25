@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { OverpassFilter } from "../../places/overpassFilter";
+import type { OverpassFilter, TagPredicate } from "../../places/overpassFilter";
 import type { BoundingBox } from "../../types/geometry";
 import type { SearchIntent } from "../../types/search";
 import { useCategoryFacetStore } from "../categoryFacetStore";
@@ -112,84 +112,15 @@ describe("useNlpSearchStore", () => {
       });
     });
 
-    describe("facet population from filter.require", () => {
-      it("require [{key:'outdoor_seating',op:'=',value:'yes'}] → outdoorSeating facet activated", () => {
-        const intent = makeIntent({
-          filter: makeFilter({
-            require: [{ key: "outdoor_seating", op: "=", value: "yes" }],
-          }),
-        });
-        useNlpSearchStore.getState().activate(intent, bbox, "openai");
-        expect(useCategoryFacetStore.getState().selections.outdoorSeating).toEqual(["on"]);
-      });
-
-      it("require [{key:'wheelchair',op:'=',value:'yes'}] → wheelchairAccessible toggle facet activated", () => {
-        const intent = makeIntent({
-          filter: makeFilter({
-            require: [{ key: "wheelchair", op: "=", value: "yes" }],
-          }),
-        });
-        useNlpSearchStore.getState().activate(intent, bbox, "openai");
-        expect(useCategoryFacetStore.getState().selections.wheelchairAccessible).toEqual(["on"]);
-      });
-
-      it("require [{key:'diet:vegan',op:'=',value:'yes'}] → vegan toggle facet activated", () => {
-        const intent = makeIntent({
-          filter: makeFilter({
-            require: [{ key: "diet:vegan", op: "=", value: "yes" }],
-          }),
-        });
-        useNlpSearchStore.getState().activate(intent, bbox, "openai");
-        expect(useCategoryFacetStore.getState().selections.vegan).toEqual(["on"]);
-      });
-
-      it("require [{key:'cuisine',op:'~',value:'italian'}] → cuisine multi facet set to ['italian']", () => {
-        const intent = makeIntent({
-          filter: makeFilter({
-            require: [{ key: "cuisine", op: "~", value: "italian" }],
-          }),
-        });
-        useNlpSearchStore.getState().activate(intent, bbox, "openai");
-        expect(useCategoryFacetStore.getState().selections.cuisine).toEqual(["italian"]);
-      });
-
-      it("require with unknown key → no facet applied, no crash", () => {
-        const intent = makeIntent({
-          filter: makeFilter({
-            require: [{ key: "unknown_key", op: "=", value: "foo" }],
-          }),
-        });
-        expect(() => useNlpSearchStore.getState().activate(intent, bbox, "openai")).not.toThrow();
-        expect(Object.keys(useCategoryFacetStore.getState().selections)).toHaveLength(0);
-      });
-
-      it("require [{key:'wheelchair',op:'=',value:'no'}] → toggle not activated (value not in matchValues)", () => {
-        const intent = makeIntent({
-          filter: makeFilter({
-            require: [{ key: "wheelchair", op: "=", value: "no" }],
-          }),
-        });
-        useNlpSearchStore.getState().activate(intent, bbox, "openai");
-        expect(useCategoryFacetStore.getState().selections.wheelchairAccessible).toBeUndefined();
-      });
-
-      it("no require predicates → no facets applied", () => {
-        const intent = makeIntent({
-          filter: makeFilter({ require: undefined }),
-        });
-        useNlpSearchStore.getState().activate(intent, bbox, "openai");
-        expect(Object.keys(useCategoryFacetStore.getState().selections)).toHaveLength(0);
-      });
-
-      it("require with wheelchair=limited → wheelchairAccessible toggle activated (limited is a matchValue)", () => {
-        const intent = makeIntent({
-          filter: makeFilter({
-            require: [{ key: "wheelchair", op: "=", value: "limited" }],
-          }),
-        });
-        useNlpSearchStore.getState().activate(intent, bbox, "openai");
-        expect(useCategoryFacetStore.getState().selections.wheelchairAccessible).toEqual(["on"]);
-      });
+    it("leaves the facets alone, which also filter later searches", () => {
+      useCategoryFacetStore.getState().toggleFacet("wheelchairAccessible");
+      const require: TagPredicate[] = [
+        { key: "outdoor_seating", op: "=", value: "yes" },
+        { key: "cuisine", op: "~", value: "italian" },
+      ];
+      const intent = makeIntent({ filter: makeFilter({ require }) });
+      useNlpSearchStore.getState().activate(intent, bbox, "openai");
+      expect(useCategoryFacetStore.getState().selections).toEqual({ wheelchairAccessible: ["on"] });
     });
   });
 
@@ -206,10 +137,7 @@ describe("useNlpSearchStore", () => {
 
   describe("clear", () => {
     it("resets own state", () => {
-      const intent = makeIntent({
-        time_constraint: { type: "open_now" },
-        filter: makeFilter({ require: [{ key: "wheelchair", op: "=", value: "yes" }] }),
-      });
+      const intent = makeIntent({ time_constraint: { type: "open_now" } });
       useNlpSearchStore.getState().activate(intent, bbox, "openai");
       useNlpSearchStore.getState().setError("unavailable");
       useNlpSearchStore.getState().clear();
@@ -221,7 +149,6 @@ describe("useNlpSearchStore", () => {
       expect(s.error).toBeNull();
 
       expect(useOpeningHoursStore.getState().openingHoursFilter).toBe("any");
-      expect(useCategoryFacetStore.getState().selections).toEqual({});
     });
   });
 });

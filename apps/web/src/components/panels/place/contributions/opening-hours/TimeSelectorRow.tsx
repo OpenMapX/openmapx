@@ -2,13 +2,11 @@
 
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
-import FormControl from "@mui/material/FormControl";
 import FormControlLabel from "@mui/material/FormControlLabel";
-import InputLabel from "@mui/material/InputLabel";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
-import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
+import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import type { OsmTimeSelector } from "@openmapx/core";
 import { useTranslations } from "next-intl";
@@ -63,19 +61,19 @@ export function TimeSelectorRow({ selector, disabled, onChange, onRemove }: Time
             rowGap: 1,
           }}
         >
-          <FormControl size="small" sx={{ minWidth: 165 }}>
-            <InputLabel>{t("ohTimeKindLabel")}</InputLabel>
-            <Select
-              label={t("ohTimeKindLabel")}
-              value={timeKind}
-              disabled={disabled}
-              onChange={(e) => handleTimeKindChange(e.target.value as "span" | "openEnd" | "point")}
-            >
-              <MenuItem value="span">{t("ohTimeKindSpan")}</MenuItem>
-              <MenuItem value="openEnd">{t("ohTimeKindOpenEnd")}</MenuItem>
-              <MenuItem value="point">{t("ohTimeKindPoint")}</MenuItem>
-            </Select>
-          </FormControl>
+          <TextField
+            select
+            size="small"
+            sx={{ minWidth: 165 }}
+            label={t("ohTimeKindLabel")}
+            value={timeKind}
+            disabled={disabled}
+            onChange={(e) => handleTimeKindChange(e.target.value as "span" | "openEnd" | "point")}
+          >
+            <MenuItem value="span">{t("ohTimeKindSpan")}</MenuItem>
+            <MenuItem value="openEnd">{t("ohTimeKindOpenEnd")}</MenuItem>
+            <MenuItem value="point">{t("ohTimeKindPoint")}</MenuItem>
+          </TextField>
 
           <Button size="small" color="error" onClick={onRemove} disabled={disabled}>
             {t("ohRemoveTimeSpan")}

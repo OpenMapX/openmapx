@@ -15,6 +15,10 @@ export const transitPaths: Record<string, readonly string[]> = {
     "/api/v1/map/stops",
     "/api/v1/geocode",
     "/api/v1/reverse-geocode",
+    "/api/v6/map/trips",
+    "/api/v6/one-to-all",
+    "/api/v1/rentals",
+    "/api/debug/transfers",
   ],
   "live-transit-motis": [
     "/api/v6/map/trips",
@@ -173,7 +177,7 @@ export function matchFeed(
     if (
       !/^[A-Za-z0-9_-]{1,24}$/.test(q.get("station") ?? "") ||
       q.get("application") !== "OpenMapX" ||
-      q.get("time_zone") !== "lst_ldt" ||
+      q.get("time_zone") !== "gmt" ||
       q.get("format") !== "json" ||
       q.get("units") !== "english"
     )
@@ -202,7 +206,6 @@ export function matchFeed(
 // Additional built-in feeds whose publishers also host the operation. Treat
 // their public credit and a declared apiHosts entry as documentation only.
 const readPaths: Record<string, [string, string, RegExp]> = {
-  "sunrise-sunset": ["knowledge-sun-time", "api.sunrise-sunset.org", /^\/json$/],
   "dfo-iwls": [
     "knowledge-tides-canada",
     "api-iwls.dfo-mpo.gc.ca",
