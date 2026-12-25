@@ -557,6 +557,12 @@ export async function getStopTimetable(
   }
 }
 
+/**
+ * MOTIS answers with every event in the window, or this many when there are
+ * fewer. A larger number fills a station's board with hours of later departures.
+ */
+const QUIET_STOP_EVENTS = 20;
+
 /** Fetch departures for a stop. */
 export async function getDepartures(
   instance: MotisInstance,
@@ -572,7 +578,7 @@ export async function getDepartures(
       query: {
         stopId: id,
         time: time ?? new Date().toISOString(),
-        n: Math.min(200, Math.max(20, minutes * 2)),
+        n: QUIET_STOP_EVENTS,
         window: minutes * 60,
         arriveBy: false,
         direction: "LATER",
@@ -600,7 +606,7 @@ export async function getArrivals(
       query: {
         stopId: id,
         time: new Date().toISOString(),
-        n: Math.min(200, Math.max(20, minutes * 2)),
+        n: QUIET_STOP_EVENTS,
         window: minutes * 60,
         arriveBy: true,
         // With arriveBy, MOTIS searches EARLIER by default, which would list the

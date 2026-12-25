@@ -59,7 +59,7 @@ export function normalizeName(name: string): string {
  * runs it: "Bus 73", "Stadtbus 69A", "X Bus 912X", "Länstrafik tunnelbana 17".
  */
 const SHORT_NAME_MODE_PREFIX_RE =
-  /^(?:[\p{L}-]+\s+){0,2}(?:[\p{L}-]*bus|buss|tram|str|straßenbahn|spårvagn|letbane|u-bahn|s-bahn|metro|subway|tunnelbana|tåg|sneltrein|sprinter|ferry|fähre|färja)\s+/iu;
+  /^(?:[\p{L}-]+\s+){0,2}(?:[\p{L}-]*bus|buss|tram?|str|straßenbahn|spårvagn|letbane|u-bahn|s-bahn|metro|subway|tunnelbana|tåg|sneltrein|sprinter|ferry|fähre|färja)\s+/iu;
 
 /**
  * A railway operator's code before a line designation: the "DB" in ÖBB's
@@ -152,6 +152,21 @@ export function headsignsCompatible(a: string | undefined, b: string | undefined
   return diceSimilarity(na, nb) >= HEADSIGN_SIMILARITY_MIN;
 }
 
+/** Station words that {@link normalizeName} keeps: "S+U Gesundbrunnen Bhf", "Kall Bf". */
+const STATION_TOKENS = new Set(["bf", "bhf", "s", "u", "s+u"]);
+
+/** The words of a headsign that name a place; none for a bare "Hauptbahnhof" or "Bf". */
+export function headsignPlace(headsign: string): Set<string> {
+  const words = normalizeName(headsign).split(/[\s-]+/);
+  return new Set(words.filter((word) => word && !STATION_TOKENS.has(word)));
+}
+
+/** Whether one headsign has all the place words of the other: "Düsseldorf Flughafen" and "Düsseldorf". */
+export function headsignsNested(a: string, b: string): boolean {
+  const [fewer, more] = [headsignPlace(a), headsignPlace(b)].sort((x, y) => x.size - y.size);
+  return !!fewer?.size && !!more && [...fewer].every((word) => more.has(word));
+}
+
 /**
  * Whether two route short names can name the same line. Spacing differs between
  * providers ("RE 1", "RE1"), and some give only the product ("ICE" for
@@ -164,6 +179,13 @@ export function lineNamesCompatible(a: string | undefined, b: string | undefined
   if (!na || !nb || na === nb) return true;
   const [shorter, longer] = na.length <= nb.length ? [na, nb] : [nb, na];
   return /^\p{L}+$/u.test(shorter) && longer.startsWith(shorter) && /\d/.test(longer);
+}
+
+/** Whether two names are different lines of one kind: "S1" and "S2", but not "ICE 5" and "ICE 901". */
+export function areTwoLines(a: string, b: string): boolean {
+  const [na, nb] = [normalizeShortName(a), normalizeShortName(b)];
+  const kind = (name: string) => /^(\p{L}+)\d{1,2}$/u.exec(name)?.[1];
+  return na !== nb && kind(na) !== undefined && kind(na) === kind(nb);
 }
 
 // Trip number detection
