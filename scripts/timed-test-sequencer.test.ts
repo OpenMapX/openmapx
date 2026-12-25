@@ -24,7 +24,7 @@ async function parts(count: number) {
 
 describe("test shards", () => {
   it("run every file in exactly one part", async () => {
-    const selected = (await parts(3)).flat();
+    const selected = (await parts(4)).flat();
 
     expect(selected).toHaveLength(files.length);
     expect(new Set(selected)).toEqual(new Set(files));
@@ -34,7 +34,7 @@ describe("test shards", () => {
     const recorded = new Map<string, number>(
       Object.entries(timings).map(([path, seconds]) => [resolve(root, path), seconds]),
     );
-    const seconds = (await parts(3)).map((part) =>
+    const seconds = (await parts(4)).map((part) =>
       part.reduce((sum, file) => sum + (recorded.get(file.moduleId) ?? 1), 0),
     );
 

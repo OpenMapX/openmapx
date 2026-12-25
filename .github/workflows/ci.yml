@@ -204,7 +204,7 @@ jobs:
   test-node:
     needs: select
     if: needs.select.outputs.code == 'true' && needs.select.outputs['test-node'] == 'true'
-    name: test (node, ${{ matrix.part }}/3)
+    name: test (node, ${{ matrix.part }}/4)
     concurrency:
       group: ci-validation-test-node-${{ github.run_attempt == 1 && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref || format('run-{0}-attempt-{1}', github.run_id, github.run_attempt) }}-${{ matrix.part }}
       cancel-in-progress: true
@@ -217,7 +217,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -229,7 +229,7 @@ jobs:
       # coverage.yml workflow, not the PR gate. No OPENMAPX_SKIP_SLOW_CRYPTO:
       # that flag only compensates for v8 coverage instrumentation, so the
       # gate exercises the real crypto path.
-      - run: pnpm test --project node --shard=${{ matrix.part }}/3
+      - run: pnpm test --project node --shard=${{ matrix.part }}/4
 
   # Exercise the release CLI in its runtime image.
   test-cli-image:
