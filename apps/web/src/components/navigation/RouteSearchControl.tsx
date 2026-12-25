@@ -33,7 +33,7 @@ import {
 } from "@openmapx/mobility-core/contributors";
 import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useDataSourceI18nResolver } from "@/components/panels/place/useDataSourceI18nResolver";
 import { BrandLogo } from "@/components/search/BrandLogo";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
@@ -80,6 +80,7 @@ export function RouteSearchControl() {
   const [addFailed, setAddFailed] = useState(false);
   const selectionIntent = useRef(0);
   const [brandQuery, setBrandQuery] = useState("");
+  const brandLabelId = useId();
   const debouncedBrandQuery = useDebounce(brandQuery, 200);
   const { data: brandSuggestData } = useBrandSuggest(debouncedBrandQuery);
   const brandMatches = brandSuggestData?.matches ?? [];
@@ -356,13 +357,18 @@ export function RouteSearchControl() {
           </Box>
 
           <Divider sx={{ my: 1.5 }} />
-          <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mb: 0.5 }}>
+          <Typography
+            id={brandLabelId}
+            variant="caption"
+            sx={{ color: "text.secondary", display: "block", mb: 0.5 }}
+          >
             {t("rsBrandLabel")}
           </Typography>
           <TextField
             size="small"
             fullWidth
             placeholder={t("rsBrandPlaceholder")}
+            slotProps={{ htmlInput: { "aria-labelledby": brandLabelId } }}
             value={brandQuery}
             onChange={(e) => setBrandQuery(e.target.value)}
           />
@@ -374,7 +380,7 @@ export function RouteSearchControl() {
                   brand={b}
                   size={20}
                   render={({ mark, credits }) => (
-                    <>
+                    <li>
                       <ListItemButton
                         onClick={() => handleSelectBrand(b)}
                         sx={{ borderRadius: RADIUS.field }}
@@ -387,7 +393,7 @@ export function RouteSearchControl() {
                           {credits}
                         </Box>
                       )}
-                    </>
+                    </li>
                   )}
                 />
               ))}

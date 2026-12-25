@@ -212,6 +212,7 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
             <LinearProgress
               variant={data.progress == null ? "indeterminate" : "determinate"}
               value={data.progress ?? undefined}
+              aria-label={label(data)}
             />
           </Box>
         )}

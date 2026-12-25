@@ -5,7 +5,6 @@ import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
-import CircularProgress from "@mui/material/CircularProgress";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import Divider from "@mui/material/Divider";
@@ -412,10 +411,11 @@ export function AuthDialog({
               type="submit"
               variant="contained"
               fullWidth
-              disabled={loading || !email}
+              loading={loading}
+              disabled={!email}
               sx={{ mb: 2 }}
             >
-              {loading ? <CircularProgress size={22} color="inherit" /> : t("sendResetCode")}
+              {t("sendResetCode")}
             </Button>
             <Box sx={{ textAlign: "center" }}>
               <Link
@@ -458,10 +458,11 @@ export function AuthDialog({
               type="submit"
               variant="contained"
               fullWidth
-              disabled={loading || !resetOtp || !newPassword}
+              loading={loading}
+              disabled={!resetOtp || !newPassword}
               sx={{ mb: 2 }}
             >
-              {loading ? <CircularProgress size={22} color="inherit" /> : t("resetPassword")}
+              {t("resetPassword")}
             </Button>
             <Box sx={{ textAlign: "center" }}>
               <Link
@@ -499,10 +500,11 @@ export function AuthDialog({
               type="submit"
               variant="contained"
               fullWidth
-              disabled={loading || !totpCode}
+              loading={loading}
+              disabled={!totpCode}
               sx={{ mb: 2 }}
             >
-              {loading ? <CircularProgress size={22} color="inherit" /> : t("verify")}
+              {t("verify")}
             </Button>
             <Box sx={{ textAlign: "center" }}>
               <Link
@@ -609,16 +611,11 @@ export function AuthDialog({
                 type="submit"
                 variant="contained"
                 fullWidth
-                disabled={loading || signupBlocked}
+                loading={loading}
+                disabled={signupBlocked}
                 sx={{ mt: 1, mb: 2 }}
               >
-                {loading ? (
-                  <CircularProgress size={22} color="inherit" />
-                ) : mode === "sign-in" ? (
-                  t("signIn")
-                ) : (
-                  t("createAccount")
-                )}
+                {mode === "sign-in" ? t("signIn") : t("createAccount")}
               </Button>
             </Box>
 

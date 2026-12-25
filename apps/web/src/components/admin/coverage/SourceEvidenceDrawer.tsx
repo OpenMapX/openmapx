@@ -56,8 +56,12 @@ export function SourceEvidenceDrawer({
       open={Boolean(key)}
       onClose={onClose}
       ModalProps={{ keepMounted: true }}
-      aria-labelledby="coverage-source-drawer-title"
-      slotProps={{ paper: { sx: { width: { xs: "100%", sm: 480 }, maxWidth: "100vw" } } }}
+      slotProps={{
+        paper: {
+          "aria-labelledby": "coverage-source-drawer-title",
+          sx: { width: { xs: "100%", sm: 480 }, maxWidth: "100vw" },
+        },
+      }}
     >
       <Stack sx={{ height: "100%", overflowY: "auto", p: 2, gap: 2 }}>
         <Stack direction="row" sx={{ alignItems: "flex-start", gap: 1 }}>

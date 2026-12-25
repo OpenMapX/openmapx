@@ -192,13 +192,13 @@ const SOCIAL_PLATFORMS: Array<{
   {
     tagKey: "contact:tiktok",
     label: "TikTok",
-    icon: <SiTiktok size={18} />,
+    icon: <SiTiktok size={18} aria-hidden />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://www.tiktok.com/@${v.replace(/^@/, "")}`),
   },
   {
     tagKey: "contact:mastodon",
     label: "Mastodon",
-    icon: <SiMastodon size={18} />,
+    icon: <SiMastodon size={18} aria-hidden />,
     toUrl: (v) =>
       v.startsWith("http")
         ? v
@@ -207,31 +207,31 @@ const SOCIAL_PLATFORMS: Array<{
   {
     tagKey: "contact:bluesky",
     label: "Bluesky",
-    icon: <SiBluesky size={18} />,
+    icon: <SiBluesky size={18} aria-hidden />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://bsky.app/profile/${v.replace(/^@/, "")}`),
   },
   {
     tagKey: "contact:threads",
     label: "Threads",
-    icon: <SiThreads size={18} />,
+    icon: <SiThreads size={18} aria-hidden />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://www.threads.net/@${v.replace(/^@/, "")}`),
   },
   {
     tagKey: "contact:vk",
     label: "VK",
-    icon: <SiVk size={18} />,
+    icon: <SiVk size={18} aria-hidden />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://vk.com/${v}`),
   },
   {
     tagKey: "contact:flickr",
     label: "Flickr",
-    icon: <SiFlickr size={18} />,
+    icon: <SiFlickr size={18} aria-hidden />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://www.flickr.com/photos/${v}`),
   },
   {
     tagKey: "contact:vimeo",
     label: "Vimeo",
-    icon: <SiVimeo size={18} />,
+    icon: <SiVimeo size={18} aria-hidden />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://vimeo.com/${v}`),
   },
 ];

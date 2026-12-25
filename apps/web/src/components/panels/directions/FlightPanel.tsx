@@ -149,7 +149,7 @@ function AirportField({
           />
         ) : loading ? (
           <Box sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.75 }}>
-            <CircularProgress size={14} sx={{ color: "text.disabled" }} />
+            <CircularProgress size={14} sx={{ color: "text.disabled" }} aria-hidden />
             <Typography variant="body2" sx={{ color: "text.secondary" }}>
               {t("nearestAirport")}…
             </Typography>

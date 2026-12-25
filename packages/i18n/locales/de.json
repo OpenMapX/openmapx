@@ -330,7 +330,12 @@
     "signedOutRetry": "Du wurdest abgemeldet. Melde dich erneut an und versuche es dann noch einmal.",
     "actionFailed": "Das hat nicht geklappt. Versuche es erneut.",
     "loadFailed": "Das konnte nicht geladen werden. Versuche es erneut.",
-    "refreshFailed": "Aktualisierung fehlgeschlagen. Die Angaben sind möglicherweise veraltet."
+    "refreshFailed": "Aktualisierung fehlgeschlagen. Die Angaben sind möglicherweise veraltet.",
+    "clearField": "Leeren",
+    "showOptions": "Optionen anzeigen",
+    "noOptions": "Keine Treffer",
+    "stars": "{count, plural, one {# Stern} other {# Sterne}}",
+    "noStars": "Keine Sterne"
   },
   "timePicker": {
     "select": "Uhrzeit auswählen",
@@ -1675,6 +1680,7 @@
     "minAge": "Mindestalter {age}",
     "source": "Quelle",
     "dataSources": "Datenquellen",
+    "reviewPhoto": "Foto zur Bewertung",
     "removeReviewPhoto": "Foto entfernen",
     "directionsTo": "Route zu {name}",
     "call": "Anrufen",
@@ -3768,6 +3774,7 @@
     "expiryWeek": "Nach 7 Tagen",
     "expiryMonth": "Nach 30 Tagen",
     "linkReady": "Link erstellt. Kopiere ihn jetzt — er wird nicht noch einmal angezeigt.",
+    "link": "Link",
     "copyLink": "Link kopieren",
     "activeLinks": "Aktive Links",
     "noLinks": "Noch keine Links.",
@@ -5908,6 +5915,7 @@
     "noConfigurationKeysFound": "Keine Konfigurationsschlüssel gefunden.",
     "key": "Schlüssel",
     "value": "Wert",
+    "showValue": "Wert anzeigen",
     "source": "Quelle",
     "failedToDeleteKey": "„{key}“ konnte nicht gelöscht werden",
     "thisIntegrationHasNoExternal": "Diese Integration hat keine externen Zugangsdaten oder Umgebungsvariablen.",

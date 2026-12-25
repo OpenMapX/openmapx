@@ -196,6 +196,7 @@ export function PlaceResultRow({
         selected={isHovered}
         hoverBg="var(--omx-hover-bg)"
         bottomPadding={showPhoto ? 0.25 : undefined}
+        label={loading ? place.name : undefined}
       >
         {loading ? (
           <ResultRowSkeleton />

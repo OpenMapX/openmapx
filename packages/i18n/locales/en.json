@@ -330,7 +330,12 @@
     "signedOutRetry": "You've been signed out. Sign in again, then try once more.",
     "actionFailed": "That didn't go through. Try again.",
     "loadFailed": "Couldn't load this. Try again.",
-    "refreshFailed": "Couldn't refresh. This may be out of date."
+    "refreshFailed": "Couldn't refresh. This may be out of date.",
+    "clearField": "Clear",
+    "showOptions": "Show options",
+    "noOptions": "No matches",
+    "stars": "{count, plural, one {# star} other {# stars}}",
+    "noStars": "No stars"
   },
   "timePicker": {
     "select": "Select time",
@@ -1675,6 +1680,7 @@
     "minAge": "Min. age {age}",
     "source": "Source",
     "dataSources": "Data sources",
+    "reviewPhoto": "Review photo",
     "removeReviewPhoto": "Remove photo",
     "directionsTo": "Directions to {name}",
     "call": "Call",
@@ -3768,6 +3774,7 @@
     "expiryWeek": "After 7 days",
     "expiryMonth": "After 30 days",
     "linkReady": "Link created. Copy it now — it won't be shown again.",
+    "link": "Link",
     "copyLink": "Copy link",
     "activeLinks": "Active links",
     "noLinks": "No links yet.",
@@ -5908,6 +5915,7 @@
     "noConfigurationKeysFound": "No configuration keys found.",
     "key": "Key",
     "value": "Value",
+    "showValue": "Show value",
     "source": "Source",
     "failedToDeleteKey": "Failed to delete \"{key}\"",
     "thisIntegrationHasNoExternal": "This integration has no external credentials or environment variables.",
