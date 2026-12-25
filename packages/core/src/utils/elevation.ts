@@ -88,6 +88,26 @@ export function buildElevationProfileFromApi(
   };
 }
 
+/**
+ * The elevation at every vertex of a geometry, read from its regular samples.
+ * They are spread from the start to the end rather than placed by their
+ * interval: engines measure the route a little differently, and a route with
+ * stops repeats the sample where two legs meet.
+ */
+export function elevationAtVertices(geometry: LngLat[], elevation: number[]): number[] {
+  const last = elevation.at(-1);
+  if (last === undefined) return [];
+  const distances = cumulativeGeometryDistances(geometry);
+  const total = distances.at(-1) ?? 0;
+  return distances.map((distance) => {
+    const position = total > 0 ? (distance / total) * (elevation.length - 1) : 0;
+    const index = Math.floor(position);
+    const before = elevation[index] ?? last;
+    const after = elevation[index + 1] ?? last;
+    return before + (after - before) * (position - index);
+  });
+}
+
 /** Interpolate a point along a geometry at a given cumulative distance; none for an empty geometry. */
 function interpolateAlongGeometry(
   geometry: LngLat[],

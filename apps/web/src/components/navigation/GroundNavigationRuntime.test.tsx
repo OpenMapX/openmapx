@@ -3,7 +3,7 @@ import { render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHANNEL_GLOBAL } from "@/lib/mobile/mobileShellEnvironment";
 
-const calls = { engine: 0, camera: 0, wakeLock: [] as boolean[], incidentResource: 0 };
+const calls = { engine: 0, camera: 0, offers: 0, wakeLock: [] as boolean[], incidentResource: 0 };
 
 vi.mock("@/lib/navigation/useNavigationEngine", () => ({
   useNavigationEngine: () => {
@@ -13,6 +13,11 @@ vi.mock("@/lib/navigation/useNavigationEngine", () => ({
 vi.mock("@/lib/navigation/useNavCamera", () => ({
   useNavCamera: () => {
     calls.camera += 1;
+  },
+}));
+vi.mock("@/lib/navigation/useFasterRoute", () => ({
+  useFasterRoute: () => {
+    calls.offers += 1;
   },
 }));
 vi.mock("@/lib/navigation/useNavLaneGuidance", () => ({
@@ -55,6 +60,7 @@ describe("GroundNavigationRuntime", () => {
   beforeEach(() => {
     calls.engine = 0;
     calls.camera = 0;
+    calls.offers = 0;
     calls.wakeLock = [];
     calls.incidentResource = 0;
   });
@@ -92,5 +98,15 @@ describe("GroundNavigationRuntime", () => {
     // the store still says where the puck is, it just did not decide it.
     expect(inBrowser).toBeGreaterThan(0);
     expect(calls.camera).toBeGreaterThan(0);
+  });
+
+  it("offers faster routes in both runtimes", () => {
+    mount({});
+    const inBrowser = calls.offers;
+    calls.offers = 0;
+    mount(shellScope());
+
+    expect(inBrowser).toBeGreaterThan(0);
+    expect(calls.offers).toBeGreaterThan(0);
   });
 });

@@ -1,4 +1,4 @@
-import { indexAt } from "@openmapx/core";
+import { GOOGLE_HOST, indexAt } from "@openmapx/core";
 import { validCoordinates } from "./types";
 
 export function decodeUrl(value: string): string {
@@ -20,7 +20,7 @@ export function isGoogleMapsUrl(value: string): boolean {
   const host = url.hostname;
   if (host === "maps.app.goo.gl") return url.pathname.length > 1;
   if (host === "goo.gl") return /^\/maps\//i.test(url.pathname);
-  if (!/^(?:www\.|maps\.)?google\.(?:[a-z]{2,}|(?:com|co)\.[a-z]{2})$/i.test(host)) return false;
+  if (!GOOGLE_HOST.test(host)) return false;
   return (
     /^\/maps(?:\/|$)/i.test(url.pathname) ||
     (url.pathname === "/" &&

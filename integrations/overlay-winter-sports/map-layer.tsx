@@ -83,20 +83,16 @@ export function pistePopupHtml(
   const difficultyLabel = difficultyColor ? t(difficulty) : difficulty;
   const typeLabel = osmLabel(t, "pisteType", String(props.pisteType || ""));
 
-  const details = [
-    props.ref && t("ref", { ref: String(props.ref) }),
-    osmLabel(t, "grooming", String(props.grooming || "")),
-    (props.lit === true || props.lit === "true") && t("lit"),
-    (props.snowmaking === true || props.snowmaking === "true") && t("snowmaking"),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
   return buildPopup({
     title: name,
     subtitle: typeLabel,
     tags: [{ text: difficultyLabel, color: difficultyColor }],
-    facts: [details],
+    facts: [
+      props.ref ? t("ref", { ref: String(props.ref) }) : "",
+      osmLabel(t, "grooming", String(props.grooming || "")),
+      props.lit === true || props.lit === "true" ? t("lit") : "",
+      props.snowmaking === true || props.snowmaking === "true" ? t("snowmaking") : "",
+    ],
   });
 }
 
@@ -106,15 +102,16 @@ export function liftPopupHtml(
 ): string {
   const name = String(props.name || t("unnamedLift"));
   const typeLabel = osmLabel(t, "aerialway", String(props.aerialway || ""));
-  const details = [
-    props.capacity && t("capacity", { count: Number(props.capacity) }),
-    props.duration && t("duration", { minutes: Number(props.duration) }),
-    props.occupancy && t("occupancy", { count: Number(props.occupancy) }),
-  ]
-    .filter(Boolean)
-    .join(" · ");
 
-  return buildPopup({ title: name, subtitle: typeLabel, facts: [details] });
+  return buildPopup({
+    title: name,
+    subtitle: typeLabel,
+    facts: [
+      props.capacity ? t("capacity", { count: Number(props.capacity) }) : "",
+      props.duration ? t("duration", { minutes: Number(props.duration) }) : "",
+      props.occupancy ? t("occupancy", { count: Number(props.occupancy) }) : "",
+    ],
+  });
 }
 
 export function WinterSportsLayer() {

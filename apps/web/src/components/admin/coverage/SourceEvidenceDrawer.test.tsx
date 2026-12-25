@@ -177,11 +177,11 @@ it("names why bindings were not routed, labelling an unknown reason plainly", ()
   expect(screen.getByText("roadConditions.binding.ambiguous")).toBeInTheDocument();
   expect(
     screen.getByText(
-      "RoadConditions.bindingReason.direction_undecided · adminCoverage.roadConditions.reasonCounts",
+      "RoadConditions.bindingReason.direction_undecided: adminCoverage.roadConditions.reasonCounts",
     ),
   ).toBeInTheDocument();
   expect(
-    screen.getByText("A reason from tomorrow · adminCoverage.roadConditions.reasonCounts"),
+    screen.getByText("A reason from tomorrow: adminCoverage.roadConditions.reasonCounts"),
   ).toBeInTheDocument();
   expect(screen.queryByText(/bindingReason\.a_reason_from_tomorrow/)).toBeNull();
 });

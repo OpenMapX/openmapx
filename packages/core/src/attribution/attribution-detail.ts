@@ -114,7 +114,7 @@ export function attributionDetailParts(
           (atom) => binding.licenses?.length !== 1 || atom.url !== binding.url,
         );
         const grant = service
-          ? escapeHtml(label) + " · " + link(labels.termsOfUse ?? "Terms of use", binding.url)
+          ? escapeHtml(label) + ", " + link(labels.termsOfUse ?? "Terms of use", binding.url)
           : link(label, binding.url);
         const html =
           grant +

@@ -155,7 +155,7 @@ function resultDescription(s: AutocompleteResult, t: (key: string) => string): s
   if (s.type === "category") return s.sublabel;
   if (s.type === "brand") {
     const action = t("searchBrand");
-    return s.sublabel && s.sublabel !== action ? `${action} · ${s.sublabel}` : action;
+    return s.sublabel && s.sublabel !== action ? `${action}, ${s.sublabel}` : action;
   }
   if (s.type === "recent_search") return t("recentSearch");
   if (s.type === "text_search") return undefined;
@@ -178,7 +178,7 @@ function resultDescription(s: AutocompleteResult, t: (key: string) => string): s
   const address = conciseAddress(s.label, s.sublabel);
   // "Place" says nothing a place's own address doesn't; other types still name themselves.
   if (typeKey === "resultTypePlace" && address) return address;
-  return address ? `${t(typeKey)} · ${address}` : t(typeKey);
+  return address ? `${t(typeKey)}, ${address}` : t(typeKey);
 }
 
 /** Diameter of the circle behind each suggestion's icon. */

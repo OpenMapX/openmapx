@@ -349,14 +349,14 @@ export function CoveragePage() {
               sx={{ color: "text.secondary" }}
             >
               {authority.authority}: {t(`collection.${authority.status}`)}
-              {authority.message ? ` · ${authority.message}` : ""}
+              {authority.message ? ` (${authority.message})` : ""}
             </Typography>
           ))}
         </Stack>
 
         {warningReasons.length > 0 && (
           <CompactAlert severity="warning">
-            {warningReasons.map((reason) => t(`reason.${reason}`)).join(" · ")}
+            {warningReasons.map((reason) => t(`reason.${reason}`)).join("; ")}
           </CompactAlert>
         )}
 

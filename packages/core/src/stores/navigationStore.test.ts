@@ -98,6 +98,7 @@ describe("navigationStore", () => {
     useNavigationStore.getState().proposeFasterRoute({
       route: { ...route, duration: 5 },
       alternatives: [],
+      provider: "routing-osrm",
       savedSeconds: 5,
       proposedAtMs: Date.now(),
     });
@@ -105,6 +106,7 @@ describe("navigationStore", () => {
     useNavigationStore.getState().acceptFasterRoute();
 
     expect(useNavigationStore.getState().roadConditionImpact).toBeNull();
+    expect(useNavigationStore.getState().routeProvider).toBe("routing-osrm");
   });
 
   it("carries alternatives and switches the active route", () => {
@@ -920,6 +922,26 @@ describe("navigationStore native read model", () => {
     useNavigationStore.getState().applyNativeFullSnapshot(projection());
 
     expect(useNavigationStore.getState().applyNativeFullSnapshot(projection())).toBe("duplicate");
+  });
+
+  it("keeps what the driver did on the page through snapshots of the same trip", () => {
+    const store = useNavigationStore.getState();
+    store.applyNativeFullSnapshot(projection());
+    store.setCameraMode("free");
+    store.dismissFasterRoute();
+
+    store.applyNativeFullSnapshot(projection({ revision: 5 }));
+    store.applyNativeFullSnapshot(projection({ revision: 6, fingerprint: "route-b" }));
+    expect(useNavigationStore.getState()).toMatchObject({
+      cameraMode: "free",
+      fasterRouteSuppressed: true,
+    });
+
+    store.applyNativeFullSnapshot(projection({ sessionId: "another-trip" }));
+    expect(useNavigationStore.getState()).toMatchObject({
+      cameraMode: "follow",
+      fasterRouteSuppressed: false,
+    });
   });
 
   it("refreshes the device receipt without resetting the same transit revision", () => {

@@ -91,9 +91,10 @@ export function TripScheduleCard({
       <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
         {t("scheduleTimeline")}
       </Typography>
-      <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mb: 1 }}>
+      <Typography variant="body2" sx={{ fontVariantNumeric: "tabular-nums" }}>
         {clockOf(schedule.departure)} – {clockOf(schedule.arrival)}
-        {" · "}
+      </Typography>
+      <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mb: 1 }}>
         {t("scheduleTotals", {
           travel: formatDuration(schedule.totalTravelSeconds, locale),
           stops: formatDuration(stopSeconds, locale),
@@ -142,7 +143,7 @@ export function TripScheduleCard({
               >
                 {stop.dwellSeconds > 0 &&
                   t("scheduleStay", { duration: formatDuration(stop.dwellSeconds, locale) })}
-                {stop.dwellSeconds > 0 && stop.waitSeconds > 0 ? " · " : ""}
+                {stop.dwellSeconds > 0 && stop.waitSeconds > 0 ? ", " : ""}
                 {stop.waitSeconds > 0 &&
                   t("scheduleWait", { duration: formatDuration(stop.waitSeconds, locale) })}
               </Typography>

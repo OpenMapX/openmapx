@@ -26,14 +26,13 @@ vi.mock("../overpass", async (importOriginal) => ({
 }));
 
 describe("validateOverpassFilter", () => {
-  it("accepts a minimal single-selector filter and applies op/element defaults", () => {
+  it("accepts a minimal single-selector filter and applies the op default", () => {
     const r = validateOverpassFilter({
       selectors: [{ tags: [{ key: "amenity", value: "cafe" }] }],
     });
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(r.filter.selectors[0]?.tags[0]).toEqual({ key: "amenity", op: "=", value: "cafe" });
-      expect(r.filter.elementTypes).toEqual(["node", "way"]);
     }
   });
 
@@ -86,7 +85,7 @@ describe("validateOverpassFilter", () => {
 const BBOX = { south: 48.85, west: 2.33, north: 48.87, east: 2.37 };
 
 describe("buildFilterQuery", () => {
-  it("ORs selectors and ANDs require + exclude across each, for node and way", () => {
+  it("ORs selectors and ANDs require + exclude across each", () => {
     const filter = validateOverpassFilter({
       selectors: [
         { tags: [{ key: "amenity", value: "cafe" }] },
@@ -102,10 +101,10 @@ describe("buildFilterQuery", () => {
     if (!filter.ok) return;
     const q = buildFilterQuery(filter.filter, BBOX);
     expect(q).toContain(
-      'node["amenity"="cafe"]["diet:vegan"~"yes|only"]["internet_access"]["brand"!~"."](48.85,2.33,48.87,2.37);',
+      'nwr["amenity"="cafe"]["diet:vegan"~"yes|only"]["internet_access"]["brand"!~"."](48.85,2.33,48.87,2.37);',
     );
     expect(q).toContain(
-      'way["shop"="bakery"]["diet:vegan"~"yes|only"]["internet_access"]["brand"!~"."](48.85,2.33,48.87,2.37);',
+      'nwr["shop"="bakery"]["diet:vegan"~"yes|only"]["internet_access"]["brand"!~"."](48.85,2.33,48.87,2.37);',
     );
     expect(q.startsWith("[out:json][timeout:15];")).toBe(true);
     expect(q.trimEnd().endsWith(`out center ${OVERPASS_FETCH_LIMIT + 1};`)).toBe(true);
@@ -124,8 +123,20 @@ describe("buildFilterQuery", () => {
     });
     if (!filter.ok) throw new Error("expected ok");
     const q = buildFilterQuery(filter.filter, BBOX);
-    expect(q).toContain('["name"~"a\\.b"]');
+    expect(q).toContain(String.raw`["name"~"a\\.b"]`);
     expect(q).toContain('["operator"="A \\"B\\""]');
+  });
+
+  it("matches or excludes a value within a list, for tags that hold lists", () => {
+    const filter = validateOverpassFilter({
+      selectors: [{ tags: [{ key: "amenity", value: "doctors" }] }],
+      require: [{ key: "healthcare:speciality", value: "cardiology" }],
+      exclude: [{ key: "cuisine", value: "pizza" }],
+    });
+    if (!filter.ok) throw new Error("expected ok");
+    expect(buildFilterQuery(filter.filter, BBOX)).toContain(
+      'nwr["amenity"="doctors"]["healthcare:speciality"~"(^|;) *cardiology *(;|$)"]["cuisine"!~"(^|;) *pizza *(;|$)"]',
+    );
   });
 
   it("honors elementTypes override", () => {
@@ -227,7 +238,7 @@ describe("searchByFilter", () => {
     const { results, truncated } = await searchByFilter(filter.filter, BBOX, signal);
     const { overpassQuery } = await import("../overpass");
     expect(overpassQuery).toHaveBeenLastCalledWith(
-      expect.stringContaining('node["amenity"="cafe"](48.85,2.33,48.87,2.37);'),
+      expect.stringContaining('nwr["amenity"="cafe"](48.85,2.33,48.87,2.37);'),
       { signal, area: BBOX },
     );
     expect(vi.mocked(overpassQuery).mock.lastCall?.[1]?.signal).toBe(signal);

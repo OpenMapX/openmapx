@@ -110,13 +110,14 @@ function RestoreTestFact({
         variant="caption"
         sx={{ display: "block", color: "text.secondary", overflowWrap: "anywhere" }}
       >
-        {test
-          ? t("backupsPage.status.restoreTestOf", {
+        {test && (
+          <Box component="span" sx={{ display: "block" }}>
+            {t("backupsPage.status.restoreTestOf", {
               backup: test.backup,
               duration: format.duration(test.durationMs),
-            })
-          : null}
-        {test ? " · " : null}
+            })}
+          </Box>
+        )}
         {verifyWeekly
           ? t("backupsPage.status.restoreTestWeekly")
           : t("backupsPage.status.restoreTestWeeklyOff")}
@@ -235,7 +236,7 @@ function BackupStatusView({
               : t("backupsPage.status.unknown")}
           {latest && (
             <Typography component="span" variant="body2" sx={{ display: "block", fontWeight: 600 }}>
-              {latest.name} · {format.bytes(latest.totalBytes)} ·{" "}
+              {latest.name} ({format.bytes(latest.totalBytes)}){", "}
               {t("backupsPage.table.componentCounts", {
                 services: latest.serviceCount,
                 volumes: latest.volumeCount,
@@ -380,8 +381,8 @@ function BackupStatusView({
       </Box>
       {status.backupsFilesystem && status.backupsFilesystem.level !== "ok" && (
         <Alert severity={status.backupsFilesystem.level === "critical" ? "error" : "warning"}>
-          {t("backupsPage.status.storage")} ·{" "}
-          {t("backupsPage.status.level", { level: status.backupsFilesystem.level })} ·{" "}
+          {t("backupsPage.status.storage")}:{" "}
+          {t("backupsPage.status.level", { level: status.backupsFilesystem.level })},{" "}
           {t("backupsPage.status.free", {
             free: format.bytes(status.backupsFilesystem.freeBytes),
             capacity: format.bytes(status.backupsFilesystem.totalBytes),

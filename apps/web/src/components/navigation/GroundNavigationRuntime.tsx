@@ -3,6 +3,7 @@
 import { isLiveNavigationStatus, useNavigationStore } from "@openmapx/core";
 import { useNavIncidentResource } from "@openmapx/integration-framework/react";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
+import { useFasterRoute } from "@/lib/navigation/useFasterRoute";
 import { useNavCamera } from "@/lib/navigation/useNavCamera";
 import { useNavigationEngine } from "@/lib/navigation/useNavigationEngine";
 import { useNavLandmarks } from "@/lib/navigation/useNavLandmarks";
@@ -36,6 +37,9 @@ export function GroundNavigationRuntime() {
   useNavCamera();
   useNavLaneGuidance();
   useNavLandmarks();
+  // An offer waits for an answer on the page. Native only learns of the route
+  // the driver accepts.
+  useFasterRoute();
 
   return browserAuthority ? <BrowserGroundRuntime /> : null;
 }

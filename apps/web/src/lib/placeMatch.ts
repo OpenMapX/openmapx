@@ -54,6 +54,28 @@ function significantTokens(s: string): string[] {
     .filter((t) => t.length >= 2 && !STOPWORDS.has(t));
 }
 
+/** The numbers in a text. House numbers are often one digit, which `significantTokens` drops. */
+function numberTokens(s: string): string[] {
+  return normalize(s)
+    .split(/\s+/)
+    .filter((token) => /\d/u.test(token));
+}
+
+/**
+ * Whether an address can have the numbers typed. Either side may leave some
+ * out, such as the postal code, but "Torstraße 1" is not "Torstraße 3". The
+ * letter of a house number may differ, since maps often lack it.
+ */
+function numbersAgree(query: string, label: string): boolean {
+  const [typed, shown] = [query, label].map((text) =>
+    numberTokens(text).map((token) => token.replace(/\p{L}+$/u, "")),
+  ) as [string[], string[]];
+  return (
+    typed.every((number) => shown.includes(number)) ||
+    shown.every((number) => typed.includes(number))
+  );
+}
+
 /**
  * Whether a geocode result confidently answers the query — i.e. its label
  * accounts for most of what the user typed, so navigating straight to it is
@@ -61,8 +83,8 @@ function significantTokens(s: string): string[] {
  * unreliable (Photon hardcodes 1, Nominatim reports popularity), so we measure
  * query→label token coverage with substring matching (covers German compounds
  * like "Hauptbahnhof" ⊇ "bahnhof"). A single-word query must name the whole
- * place, and a region query must cover its primary name with no unsupported
- * qualifier. Used to gate auto-navigation on submit; a low-coverage match
+ * place, a region query must cover its primary name with no unsupported
+ * qualifier, and an address must not have another number. Used to gate auto-navigation on submit; a low-coverage match
  * (e.g. "Glen Park, Indiana" for "Park mit See in Aachen") is rejected so
  * the search falls back to NL instead of teleporting.
  */
@@ -82,6 +104,7 @@ export function isConfidentPlaceMatch(query: string, result: SearchResult): bool
   ) {
     return false;
   }
+  if (result.type === "address" && !numbersAgree(query, result.label)) return false;
   const haystack = normalize(`${result.label} ${result.rawCategory ?? ""}`);
   if (result.type === "region") return qTokens.every((token) => haystack.includes(token));
   const covered = qTokens.filter((t) => haystack.includes(t)).length;
@@ -96,10 +119,7 @@ export function isConfidentPlaceMatch(query: string, result: SearchResult): bool
  * shows it in no part that carries the query's words.
  */
 export function typedAddressIn(query: string, label: string): string | undefined {
-  // House numbers are often one digit, which `significantTokens` drops.
-  const numbers = normalize(query)
-    .split(/\s+/)
-    .filter((token) => /\d/u.test(token));
+  const numbers = numberTokens(query);
   if (numbers.length === 0) return undefined;
   const words = significantTokens(query).filter((token) => !/\d/u.test(token));
   return label

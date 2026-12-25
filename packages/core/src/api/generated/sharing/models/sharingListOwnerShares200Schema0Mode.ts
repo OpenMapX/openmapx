@@ -7,4 +7,5 @@ export type SharingListOwnerShares200Schema0Mode =
 export const SharingListOwnerShares200Schema0Mode = {
   live: "live",
   snapshot: "snapshot",
+  invite: "invite",
 } as const;

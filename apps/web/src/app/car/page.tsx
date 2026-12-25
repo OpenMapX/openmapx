@@ -162,7 +162,7 @@ export default function CarPage() {
     });
   }, []);
   if (!environment || (!environment.host && !environment.harness))
-    return <main style={{ padding: 32 }}>OpenMapX car surface · waiting for the car host</main>;
+    return <main style={{ padding: 32 }}>OpenMapX car surface, waiting for the car host</main>;
   const config =
     process.env.NODE_ENV === "development" && environment.harness
       ? {

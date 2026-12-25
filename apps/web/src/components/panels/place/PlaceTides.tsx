@@ -313,7 +313,7 @@ function CurrentLevelBlock({
       {trend && (
         <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
           {t(trend)}
-          {preliminary ? ` · ${t("preliminary")}` : ""}
+          {preliminary ? ` (${t("preliminary")})` : ""}
         </Typography>
       )}
     </Box>
@@ -342,7 +342,7 @@ function MetBlock({ met, t }: { met: MetObservation; t: ReturnType<typeof useTra
         {t("metTitle")}
       </Typography>
       <Typography variant="caption" component="p" sx={{ color: "text.primary" }}>
-        {parts.join(" · ")}
+        {parts.join(", ")}
       </Typography>
     </Box>
   );

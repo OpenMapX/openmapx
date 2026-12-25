@@ -138,7 +138,7 @@ describe("journey and navigation use the same transit evidence", () => {
         source="ms"
       />,
     );
-    expect(screen.getByText("RE1 · transit.canceled")).toBeInTheDocument();
+    expect(screen.getByText("RE1: transit.canceled")).toBeInTheDocument();
     expect(state.speak).not.toHaveBeenCalled();
   });
   it("keeps browser live queries disabled in the installed shell", () => {
