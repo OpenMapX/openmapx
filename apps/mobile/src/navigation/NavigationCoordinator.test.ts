@@ -1391,6 +1391,25 @@ describe("transit refresh answers", () => {
     }
   });
 
+  // The phone's clock can be ahead of the server's, by which the next itinerary is dated.
+  it.each([
+    ["the server's time of the itinerary they came with", false, "2026-08-09T08:20:00Z"],
+    ["the phone's time when they came alone", true, null],
+  ])("dates the captured stops by %s", async (_label, capturesOnly, refreshedAt) => {
+    const { context } = await awaitingRefresh();
+    const itinerary = { ...transitItineraryFixture(), refreshedAt: "2026-08-09T08:20:00Z" };
+    const stops = nth(transitStartPackageFixture().captures, 0).stops;
+    try {
+      await context.coordinator.applyTransitRefresh(
+        answer({ itinerary, journeys: { "trip-1": stops }, capturesOnly }),
+      );
+      const capture = nth((await saved(context)).payload.startPackage.captures, 0);
+      expect(capture.capturedAtMs).toBe(refreshedAt ? Date.parse(refreshedAt) : NOW);
+    } finally {
+      await context.close();
+    }
+  });
+
   it("refuses an itinerary for a different journey and keeps the one being followed", async () => {
     const { context, session: before } = await awaitingRefresh();
     const itinerary = transitItineraryFixture();

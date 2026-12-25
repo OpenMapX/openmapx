@@ -18,19 +18,23 @@ import { boundedName } from "./transitCue";
  * Because it is a backup, it is deliberately conservative:
  *
  *  - it uses the *captured* stop times first, which were fetched while the
- *    connection worked, and falls back to the itinerary's own arrival minus a
- *    few minutes only when there is no capture;
+ *    connection worked, and the itinerary's own arrival when there is no capture;
+ *  - it warns a few minutes before the arrival, however long the ride from the
+ *    stop before is, and on a shorter hop not before that stop is left;
  *  - it schedules one alert, for the leg being ridden, under a stable identifier
  *    so a live update replaces rather than duplicates it;
  *  - it never schedules for a leg already finished, cancelled or in the past.
  */
 
-/** How far before the itinerary's arrival to warn, when no capture exists. */
-export const SCHEDULE_FALLBACK_LEAD_MS = 3 * 60_000;
+/** How far before the expected arrival to warn, at most. */
+export const ALIGHT_LEAD_MS = 3 * 60_000;
 /** A trigger closer than this is not worth scheduling; it has effectively passed. */
 export const MIN_LEAD_MS = 5_000;
-/** Allow a pending inexact alarm to finish, without retaining it into the next stop. */
-const DELIVERY_GRACE_MS = 30_000;
+/**
+ * How soon to warn when the right moment is already over but the stop is still
+ * ahead: long enough to hand the request to the operating system.
+ */
+export const CATCH_UP_DELAY_MS = 15_000;
 
 export interface AlightAlert extends ScheduledNotification {
   legIndex: number;
@@ -57,32 +61,63 @@ function parseTime(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+/** When the server planned or last refreshed an itinerary. */
+export function itineraryTimeMs(itinerary: unknown): number | null {
+  const { refreshedAt, plannedAt } = itinerary as { refreshedAt?: string; plannedAt?: string };
+  return parseTime(refreshedAt ?? plannedAt);
+}
+
 /**
  * When to warn, and on what evidence.
  *
- * The penultimate captured stop's departure is the best signal available: once
- * the train leaves it, the next stop is the rider's. Without a capture the plan's
- * own arrival is all there is, and the wording says so.
+ * Once the train leaves the penultimate captured stop, the next stop is the
+ * rider's. That alone says little on a long last hop, and nothing on a nonstop
+ * ride, where the penultimate stop is the one the rider boarded at. So the
+ * warning waits until the arrival is near as well.
  */
 function triggerFor(
   session: TransitMobileSession,
   leg: LegLike,
   legIndex: number,
-): { atMs: number; basis: AlightAlert["basis"] } | null {
+): { atMs: number; arrivalMs: number; basis: AlightAlert["basis"] } | null {
   const capture = session.payload.startPackage.captures.find(
     (entry) => entry.legIndex === legIndex,
   );
+  const stops = capture?.status === "captured" ? capture.stops : [];
+  const last = stops.at(-1);
+  const penultimate = stops.at(-2);
 
-  const penultimate = capture?.status === "captured" ? capture.stops.at(-2) : undefined;
-  if (penultimate) {
-    const atMs =
-      parseTime(penultimate.expectedDeparture) ?? parseTime(penultimate.scheduledDeparture);
-    if (atMs !== null) return { atMs, basis: "captured" };
-  }
-
-  const arrivalMs = parseTime(leg.endTime) ?? parseTime(leg.scheduledEndTime);
+  // Itinerary and stops are renewed by separate requests, and either can fail:
+  // the arrival comes from whichever is newer.
+  const stopsAreCurrent =
+    (capture?.capturedAtMs ?? 0) >= (itineraryTimeMs(session.payload.startPackage.itinerary) ?? 0);
+  const arrivalMs =
+    (stopsAreCurrent ? parseTime(last?.expectedArrival) : null) ??
+    parseTime(leg.endTime) ??
+    parseTime(last?.scheduledArrival) ??
+    parseTime(leg.scheduledEndTime);
   if (arrivalMs === null) return null;
-  return { atMs: arrivalMs - SCHEDULE_FALLBACK_LEAD_MS, basis: "schedule" };
+  const leftMs =
+    parseTime(penultimate?.expectedDeparture) ?? parseTime(penultimate?.scheduledDeparture);
+  const departureMs = leftMs !== null && leftMs < arrivalMs ? leftMs : null;
+
+  const atMs = Math.max(departureMs ?? 0, arrivalMs - ALIGHT_LEAD_MS);
+  // Boarding can be confirmed after that moment, on a short hop or a late tap.
+  const catchUpMs = session.payload.tickState.legEnteredAtMs + CATCH_UP_DELAY_MS;
+  return {
+    atMs: atMs < catchUpMs && catchUpMs < arrivalMs ? catchUpMs : atMs,
+    arrivalMs,
+    basis: departureMs === null ? "schedule" : "captured",
+  };
+}
+
+/** Stable across a live update, so a new expected time replaces the alert rather than adding one. */
+function alertIdFor(session: TransitMobileSession, legIndex: number): string {
+  return notificationIdFor(
+    session.sessionId,
+    "alight",
+    `${session.payload.startPackage.itineraryFingerprint}:${legIndex}`,
+  );
 }
 
 export interface AlightAlertCopy {
@@ -96,12 +131,15 @@ export interface AlightAlertCopy {
  * Content is composed here from the validated itinerary, never from anything a
  * bridge command supplied — a scheduler that accepted arbitrary text would let
  * the page post any notification it liked under the app's name.
+ *
+ * `delivered` is the alert the rider has already received, if any.
  */
 export function computeAlightAlert(
   session: TransitMobileSession,
   nowMs: number,
   copy: AlightAlertCopy,
   pending: readonly AlertTrigger[] = [],
+  delivered?: AlertTrigger,
 ): AlightAlert | null {
   if (!session.payload.startPackage.settings.alightAlertsEnabled) return null;
   if (session.status !== "active" && session.status !== "preparing") return null;
@@ -121,18 +159,14 @@ export function computeAlightAlert(
 
   const trigger = triggerFor(session, leg, legIndex);
   if (!trigger) return null;
+  const { arrivalMs } = trigger;
+  if (nowMs >= arrivalMs) return null;
   if (nowMs >= session.expiresAtMs || trigger.atMs >= session.expiresAtMs) return null;
 
   const platform = boundedName(leg.to?.platformCode, 64);
 
   const alert: AlightAlert = {
-    // Stable across a live update, so a new expected time replaces the alert
-    // rather than adding a second one.
-    id: notificationIdFor(
-      session.sessionId,
-      "alight",
-      `${session.payload.startPackage.itineraryFingerprint}:${legIndex}`,
-    ),
+    id: alertIdFor(session, legIndex),
     category: "alight",
     legIndex,
     basis: trigger.basis,
@@ -140,16 +174,31 @@ export function computeAlightAlert(
     title: copy.title(stop),
     body: copy.body(stop, trigger.basis, platform ?? undefined),
   };
-  // Insignificant shifts keep the actual alarm time. A fix may arrive after
-  // the latest estimate, or while Android is still delivering an inexact
-  // alarm. Only an existing matching request qualifies for that grace.
-  const held = pending.find((entry) => !alertHasChanged(entry, alert));
-  if (held?.triggerAtMs !== undefined) {
-    if (held.triggerAtMs + DELIVERY_GRACE_MS <= nowMs || held.triggerAtMs >= session.expiresAtMs)
-      return null;
-    return { ...alert, triggerAtMs: held.triggerAtMs };
-  }
-  return trigger.atMs - nowMs >= MIN_LEAD_MS ? alert : null;
+  // A shift smaller than the scheduling floor keeps the actual alarm time. A fix
+  // may arrive after the latest estimate, or while Android is still to deliver
+  // an inexact alarm, which is worth waiting for until the stop is reached.
+  const heldMs = pending.find((entry) => entry.alertId === alert.id)?.triggerAtMs;
+  if (heldMs !== undefined && heldMs < arrivalMs && Math.abs(heldMs - trigger.atMs) < MIN_LEAD_MS)
+    return heldMs < session.expiresAtMs ? { ...alert, triggerAtMs: heldMs } : null;
+  // An arrival that slips a minute at a time must not repeat the warning with
+  // every estimate. Only one that moved on by a whole lead makes it stale.
+  if (
+    delivered?.alertId === alert.id &&
+    delivered.triggerAtMs !== undefined &&
+    trigger.atMs < delivered.triggerAtMs + ALIGHT_LEAD_MS
+  )
+    return null;
+  if (trigger.atMs - nowMs >= MIN_LEAD_MS) return alert;
+
+  // A live update can bring the arrival forward past the warning still pending,
+  // or make an earlier stop the one to warn of.
+  const catchUpMs = nowMs + CATCH_UP_DELAY_MS;
+  const warned = pending.some(({ alertId }) =>
+    legsOf(session).some((_, index) => alertId === alertIdFor(session, index)),
+  );
+  if (!warned) return null;
+  const triggerAtMs = Math.min(heldMs ?? catchUpMs, catchUpMs);
+  return triggerAtMs < arrivalMs ? { ...alert, triggerAtMs } : null;
 }
 
 /**
@@ -157,6 +206,8 @@ export function computeAlightAlert(
  *
  * Rescheduling on every tick would cancel and re-add an operating-system request
  * once a second, which some platforms rate-limit and all of them treat as churn.
+ * `computeAlightAlert` keeps the held time through small shifts, so any
+ * difference left here is meant.
  */
 export function alertHasChanged(
   current: AlertTrigger | undefined,
@@ -164,7 +215,5 @@ export function alertHasChanged(
 ): boolean {
   if (!current && !next) return false;
   if (!current || !next) return true;
-  if (current.alertId !== next.id || current.triggerAtMs === undefined) return true;
-  // A shift smaller than the scheduling floor is not worth a round trip.
-  return Math.abs(current.triggerAtMs - next.triggerAtMs) >= MIN_LEAD_MS;
+  return current.alertId !== next.id || current.triggerAtMs !== next.triggerAtMs;
 }

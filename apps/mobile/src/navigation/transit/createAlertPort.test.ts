@@ -9,6 +9,7 @@ import { groundSessionFixture } from "../../storage/testing/sessionFixture";
 import { nth } from "../../testing/nth";
 import { createPublishPort } from "../snapshots/createPublishPort";
 import { createFakePhone, startForegroundHarness } from "../testing/foregroundHarness";
+import { ALIGHT_LEAD_MS, CATCH_UP_DELAY_MS } from "./AlightAlertPolicy";
 import { createAlertPort } from "./createAlertPort";
 import { transitSessionFixture } from "./testing/transitFixture";
 
@@ -122,9 +123,10 @@ async function harness() {
   };
   const shift = (at: number) =>
     update((session) => {
-      nth(nth(session.payload.startPackage.captures, 0).stops, 2).expectedDeparture = new Date(
-        at,
-      ).toISOString();
+      const { captures, itinerary } = session.payload.startPackage;
+      const { legs } = itinerary as { legs: Array<{ endTime: string }> };
+      nth(nth(captures, 0).stops, 2).expectedDeparture = new Date(at).toISOString();
+      nth(legs, 1).endTime = new Date(at + ALIGHT_LEAD_MS).toISOString();
     });
   return {
     database,
@@ -369,15 +371,60 @@ describe("alighting alerts through the Expo scheduler", () => {
     await context.reconcile();
     const before = nth(await context.rows(), 0);
     await context.shift(before.triggerAtMs - 4_000);
-    for (const offset of [-3_000, 0, 10_000]) {
+    for (const offset of [-3_000, 0, 10_000, 120_000]) {
       context.clock.value = before.triggerAtMs + offset;
       await context.reconcile();
       expect(context.held.has(before.alertId)).toBe(true);
     }
-    context.clock.value = before.triggerAtMs + 60_000;
+    context.clock.value = ARRIVAL_MS;
     await context.reconcile();
     expect(context.held.has(before.alertId)).toBe(false);
     expect(schedule).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves a held alarm that an earlier arrival leaves behind, by however little", async () => {
+    const context = await harness();
+    await context.repository.createPreparing(riding());
+    await context.reconcile();
+    const first = nth(await context.rows(), 0);
+    expect(first.triggerAtMs).toBe(ARRIVAL_MS - ALIGHT_LEAD_MS);
+    context.clock.value = first.triggerAtMs - 18_000;
+    await context.update((session) => {
+      const { legs } = session.payload.startPackage.itinerary as {
+        legs: Array<{ endTime: string }>;
+      };
+      nth(legs, 1).endTime = new Date(first.triggerAtMs - 2_000).toISOString();
+      nth(session.payload.startPackage.captures, 0).stops = [];
+    });
+    await context.reconcile();
+
+    const triggerAtMs = context.clock.value + CATCH_UP_DELAY_MS;
+    expect(context.held.get(first.alertId)?.trigger).toMatchObject({ date: new Date(triggerAtMs) });
+    expect(await context.rows()).toEqual([{ ...first, triggerAtMs }]);
+    expect(await context.snapshot()).toMatchObject({ alightAlertAvailability: "scheduled" });
+  });
+
+  it("does not repeat a delivered alert with every small change of the arrival", async () => {
+    const context = await harness();
+    await context.repository.createPreparing(riding());
+    await context.reconcile();
+    const first = nth(await context.rows(), 0);
+    // The platform drops a request once it has shown it.
+    context.held.clear();
+    context.clock.value = first.triggerAtMs + 5_000;
+    for (const slip of [30_000, 60_000, 90_000]) {
+      await context.shift(first.triggerAtMs + slip);
+      await context.reconcile();
+    }
+    expect(schedule).toHaveBeenCalledTimes(1);
+    expect(await context.snapshot()).toMatchObject({ alightAlertAvailability: "unavailable" });
+
+    const delayed = first.triggerAtMs + 20 * 60_000;
+    await context.shift(delayed);
+    await context.reconcile();
+    expect(context.held.get(first.alertId)?.trigger).toMatchObject({ date: new Date(delayed) });
+    await context.port.cancelSession("session-t1");
+    expect(await context.rows()).toEqual([]);
   });
 
   it("updates platform text without drifting a retained trigger or replacing it during delivery", async () => {

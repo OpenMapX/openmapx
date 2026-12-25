@@ -38,7 +38,7 @@ If a refresh fails, the last times may remain on screen with a warning. A partia
 
 Follow the walking directions to your stop. Choose **I'm on board** when you board and **I've got off** when you leave. You can undo the last confirmation for two minutes. Choose **Stay on board** if the itinerary continues on the same vehicle.
 
-Your location alone cannot identify the service you boarded. When the signal drops, check the next stop yourself. A scheduled reminder in the installed app is a time estimate. Reloading a browser page ends web navigation.
+Your location alone cannot identify the service you boarded. When the signal drops, check the next stop yourself. The installed app also schedules a get-off reminder for about three minutes before arrival, or for the departure from the stop before yours if that is later. It is a time estimate. Reloading a browser page ends web navigation.
 
 For a missed connection, choose **Find alternatives**. While riding, this previews onward connections from the planned stop. After getting off, search from your current location. Choose **Use this journey** to switch. This also keeps accessibility requirements when a walking leg needs to change.
 

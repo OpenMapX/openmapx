@@ -57,9 +57,20 @@ export function createAlertPort(deps: AlertPortDeps): AlertPort & {
           clear = false;
           continue;
         }
+        // A request that is due and no longer held by the platform has been shown.
+        const delivered = recorded.find(
+          (row) =>
+            row.triggerAtMs <= now() && !pending.some(({ alertId }) => alertId === row.alertId),
+        );
         const desired =
           !clear && session?.kind === "transit" && deps.isAvailable()
-            ? computeAlightAlert(session, now(), alightAlertCopy(session.locale), pending)
+            ? computeAlightAlert(
+                session,
+                now(),
+                alightAlertCopy(session.locale),
+                pending,
+                delivered,
+              )
             : null;
 
         const held = pending.find(({ alertId }) => alertId === desired?.id);
@@ -106,7 +117,9 @@ export function createAlertPort(deps: AlertPortDeps): AlertPort & {
         const receipt =
           keep && desired
             ? { alertId: desired.id, legIndex: desired.legIndex, triggerAtMs: desired.triggerAtMs }
-            : null;
+            : clear
+              ? null
+              : delivered;
         const previous = recorded[0];
         if (
           !mutated &&
