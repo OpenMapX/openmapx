@@ -194,10 +194,29 @@ describe("CI scheduling and context preservation", () => {
     expect(
       build.find((step) => step.name === "Prune Turbo build outputs this build did not use")?.if,
     ).toBe(main);
-    const docker: Step[] = ci.jobs["docker-build"].steps;
-    const image = docker.find((step) => step.uses?.startsWith("docker/build-push-action@"));
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a JS template
-    expect(image?.with?.["cache-to"]).toBe("type=gha,mode=min,scope=${{ matrix.app }}");
+    // A pull request reads the image caches main publishes and saves none.
+    const imageOf = (job: string) =>
+      (ci.jobs[job].steps as Step[]).find((step) =>
+        step.uses?.startsWith("docker/build-push-action@"),
+      )?.with ?? {};
+    for (const job of ["docker-build", "test-cli-image"])
+      expect(imageOf(job)["cache-to"], job).toBeUndefined();
+    const cacheFrom = (app: string) =>
+      evaluate(imageOf("docker-build")["cache-from"] ?? "", {
+        ...event(1),
+        matrix: { app },
+      }).trim();
+    const release = readFileSync(
+      new URL("../.github/workflows/docker.yml", import.meta.url),
+      "utf8",
+    );
+    expect(cacheFrom("api")).toBe("type=registry,ref=ghcr.io/openmapx/api:buildcache");
+    expect(release).toMatch(/cache-to: type=registry,ref=\S+ env\.IMAGE_PREFIX .*:buildcache,/);
+    expect(imageOf("test-cli-image")["cache-from"]).toBe(cacheFrom("cli"));
+    expect(cacheFrom("docs")).toBe("type=gha,scope=docs");
+    expect(
+      readFileSync(new URL("../.github/workflows/docs.yml", import.meta.url), "utf8"),
+    ).toContain("cache-to: type=gha,mode=max,scope=docs");
   });
   it("reports every required check for a merge-queue entry", () => {
     const load = (name: string) =>

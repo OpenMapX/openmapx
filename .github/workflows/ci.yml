@@ -256,12 +256,17 @@ jobs:
         id: buildx
         continue-on-error: true
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # The runner is thrown away; removing its builder first took up to 40 s.
+          cleanup: false
 
       - name: Retry Docker Buildx setup
         if: steps.buildx.outcome == 'failure'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cleanup: false
 
-      # Reads the cache the CLI Docker build writes; writes none itself.
+      # Reads the layer cache main publishes with the released image.
       - name: Build the CLI image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -271,7 +276,7 @@ jobs:
           push: false
           load: true
           tags: ${{ env.OPENMAPX_TEST_CLI_IMAGE }}
-          cache-from: type=gha,scope=cli
+          cache-from: type=registry,ref=ghcr.io/openmapx/cli:buildcache
 
       - run: pnpm exec vitest run --project node scripts/cli-image.test.ts
 
@@ -697,6 +702,9 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+    env:
+      # Nobody reads the build records these jobs would upload.
+      DOCKER_BUILD_RECORD_UPLOAD: "false"
     strategy:
       fail-fast: false
       matrix:
@@ -725,10 +733,15 @@ jobs:
         id: buildx
         continue-on-error: true
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # The runner is thrown away; removing its builder first took up to 40 s.
+          cleanup: false
 
       - name: Retry Docker Buildx setup
         if: steps.buildx.outcome == 'failure'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cleanup: false
 
       - name: Build deployable target without publishing
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -741,11 +754,11 @@ jobs:
           load: true
           tags: openmapx-ci:${{ matrix.app }}
           pull: ${{ matrix.app == 'docs' }}
-          cache-from: type=gha,scope=${{ matrix.app }}
-          # Minimal export: a pull request's cache serves only that pull
-          # request, and full exports of every stage evicted each other
-          # before reuse while costing up to minutes per build.
-          cache-to: type=gha,mode=min,scope=${{ matrix.app }}
+          # Main publishes these caches: the release workflow to the registry,
+          # the documentation workflow to the Actions cache. A pull request
+          # saves none. Only its own later runs could read it, while the copies
+          # of all open pull requests pushed every shared cache out of the 10 GB.
+          cache-from: ${{ matrix.app == 'docs' && 'type=gha,scope=docs' || format('type=registry,ref=ghcr.io/openmapx/{0}:buildcache', matrix.app) }}
 
       - name: Boot the built API image
         if: matrix.app == 'api'
