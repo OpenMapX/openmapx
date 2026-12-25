@@ -54,6 +54,7 @@ import {
   notifyOfflinePackageChanged,
   OFFLINE_PACKAGE_CHANGED_EVENT,
   type OfflinePackageApi,
+  OfflinePackageApiError,
   type OfflinePackageDownloadProgress,
   type OfflinePackageEntry,
   type OfflinePackageRecord,
@@ -766,9 +767,14 @@ function DownloadAreaDialog({
           : packageId && packageId !== "pending"
             ? await createOfflinePackageStorage().get(packageId)
             : undefined;
-      return record
-        ? await downloadManifest(record.manifest, record.name, signal)
-        : await prepareAndDownload(submitted, signal);
+      if (!record) return await prepareAndDownload(submitted, signal);
+      try {
+        return await downloadManifest(record.manifest, record.name, signal);
+      } catch (reason) {
+        // The server makes room by deleting archives nobody asked for in a while.
+        if (!(reason instanceof OfflinePackageApiError && reason.status === 404)) throw reason;
+        return await prepareAndDownload(submitted, signal);
+      }
     });
   };
 

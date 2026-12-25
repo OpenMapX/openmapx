@@ -148,6 +148,8 @@ For **MapTiler**, verify that your written agreement covers forwarding satellite
 
 [Offline maps](../features/offline-maps.md) require local glyphs and either `tiles.mbtiles` or the active worldwide PMTiles archive. Packages contain checksummed vector data, fonts, coverage and attribution. They omit terrain, street detail and forests. Existing downloads keep their original data after a server rebuild. Prepare and download the area again to refresh it.
 
+The server stores up to 32 prepared packages or 20 GB. When it needs room, it deletes the oldest ones that nobody requested in the last 24 hours. Areas already on a device stay there. Change the limits with `OFFLINE_PACKAGE_MAX_COUNT` and `OFFLINE_PACKAGE_MAX_TOTAL_BYTES` in `infra/docker/.env`.
+
 ## Martin overlays
 
 Martin serves traffic-flow tiles from PostGIS independently of the base map. You need a flow provider such as [OpenConditions](../administration/community-extensions.md#example-openconditions) to get traffic data.
