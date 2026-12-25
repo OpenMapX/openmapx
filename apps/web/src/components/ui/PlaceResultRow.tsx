@@ -173,9 +173,11 @@ export function PlaceResultRow({
   const hoursText = useTranslations("openingHours");
   const distanceMetres = resultDistanceMetres(distanceReference, place.coordinates);
   const attributes = selectResultAttributes(place.osmTags);
-  const tagLabel =
+  const kind =
     place.categoryLabel ??
     (place.category ? capitalizeWords(place.category.replace(/_/g, " ")) : undefined);
+  // A place without a name already goes by its kind.
+  const tagLabel = kind === place.name ? undefined : kind;
   const brandIdentity = placeBrandIdentity(place);
   const photo = summary?.photo && isDisplayablePhoto(summary.photo) ? summary.photo : undefined;
   const photoUrl = photo?.thumbnailUrl ?? photo?.url;

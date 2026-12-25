@@ -203,10 +203,10 @@ export const POI_CATEGORY_KEYS = [
   "emergency",
   "shop",
   "sport",
-  "building",
   "natural",
   "aeroway",
   "healthcare",
+  "building",
 ] as const;
 
 type CategoryTag = { key: string; value: string };
@@ -222,12 +222,31 @@ function getCategoryTag(tags: Record<string, string>): CategoryTag | undefined {
 /**
  * Fuel and charging stations are often mapped without `name`, identified only
  * by who runs them. Naming them after that keeps them in results instead of
- * dropping every unnamed one; other unnamed POIs stay excluded.
+ * dropping every unnamed one.
  */
 function stationName(tags: Record<string, string>): string | undefined {
   if (tags.amenity === "charging_station") return tags.brand ?? tags.operator ?? tags.network;
   if (tags.amenity === "fuel") return tags.brand ?? tags.operator;
   return undefined;
+}
+
+/** Kinds of place that rarely have a name and stay in results without one, called by their kind. */
+const UNNAMED_PLACE_NAMES: readonly (CategoryTag & { name: string })[] = [
+  { key: "emergency", value: "defibrillator", name: "Defibrillator" },
+  { key: "amenity", value: "toilets", name: "Toilet" },
+  { key: "amenity", value: "recycling", name: "Recycling" },
+  { key: "amenity", value: "drinking_water", name: "Drinking Water" },
+  { key: "natural", value: "beach", name: "Beach" },
+  { key: "tourism", value: "viewpoint", name: "Viewpoint" },
+  { key: "leisure", value: "dog_park", name: "Dog Park" },
+  { key: "healthcare", value: "blood_donation", name: "Blood Donation" },
+  { key: "aeroway", value: "aerodrome", name: "Airport" },
+  { key: "aeroway", value: "terminal", name: "Airport Terminal" },
+];
+
+/** What a result with these tags is called, in English, when OpenStreetMap has no name for it. */
+export function unnamedPlaceName(tags: Readonly<Record<string, string>>): string | undefined {
+  return UNNAMED_PLACE_NAMES.find(({ key, value }) => tags[key] === value)?.name;
 }
 
 /**
@@ -246,19 +265,7 @@ export function mapOverpassElements(
   const results: CategoryPlaceResult[] = [];
   for (const el of elements) {
     const tags = el.tags ?? {};
-    const name =
-      tags.name ??
-      stationName(tags) ??
-      (tags.emergency === "defibrillator" ? "Defibrillator" : undefined) ??
-      (tags.amenity === "toilets" ? "Toilet" : undefined) ??
-      (tags.amenity === "recycling" ? "Recycling" : undefined) ??
-      (tags.amenity === "drinking_water" ? "Drinking Water" : undefined) ??
-      (tags.natural === "beach" ? "Beach" : undefined) ??
-      (tags.tourism === "viewpoint" ? "Viewpoint" : undefined) ??
-      (tags.leisure === "dog_park" ? "Dog Park" : undefined) ??
-      (tags.healthcare === "blood_donation" ? "Blood Donation" : undefined) ??
-      (tags.aeroway === "aerodrome" ? "Airport" : undefined) ??
-      (tags.aeroway === "terminal" ? "Airport Terminal" : undefined);
+    const name = tags.name ?? stationName(tags) ?? unnamedPlaceName(tags);
     if (!name) continue;
 
     let lat: number;
