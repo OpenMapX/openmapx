@@ -169,7 +169,13 @@ export function SavedListDetail() {
   };
 
   const handleNoteKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter") {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) {
+      // The key belongs to the input method, for example to confirm a word; the panel ignores it too.
+      e.stopPropagation();
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
       handleNoteSubmit();
     } else if (e.key === "Escape") {
       // Ends the edit only; the panel stays open.
@@ -321,6 +327,8 @@ export function SavedListDetail() {
                 noteEdit?.placeId === place.id ? (
                   <TextField
                     fullWidth
+                    multiline
+                    maxRows={8}
                     size="small"
                     placeholder={t("note")}
                     value={noteEdit.value}
