@@ -51,6 +51,23 @@ function decodeEntity(entity: string, name: string): string {
   return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
 }
 
+/** What a formatting tag leaves in the text. Any other tag stays. */
+const TAG_TEXT: Readonly<Record<string, string>> = {
+  br: "\n",
+  ...Object.fromEntries(
+    ["p", "div", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6"].flatMap((tag) => [
+      [tag, ""],
+      [`/${tag}`, "\n\n"],
+    ]),
+  ),
+  ...Object.fromEntries(
+    ["a", "b", "i", "u", "em", "strong", "span", "font", "img"].flatMap((tag) => [
+      [tag, ""],
+      [`/${tag}`, ""],
+    ]),
+  ),
+};
+
 /**
  * An alert's text without the markup some operators publish. Only formatting
  * tags are removed, so that a name in angle brackets ("Laplace <RER>") stays.
@@ -60,9 +77,7 @@ function plainText(text: string | undefined): string {
     (text ?? "")
       // Line breaks wrap the text; only an empty line separates paragraphs.
       .replace(/\s+/g, (space) => (space.split("\n").length > 2 ? "\n\n" : " "))
-      .replace(/<br\b[^<>]*>/gi, "\n")
-      .replace(/<\/(?:p|div|li|ul|ol|h[1-6])\s*>/gi, "\n\n")
-      .replace(/<\/?(?:p|div|li|ul|ol|h[1-6]|a|b|i|u|em|strong|span|font|img)\b[^<>]*>/gi, "")
+      .replace(/<(\/?[a-z]+[1-6]?)\b[^<>]*>/gi, (tag, name) => TAG_TEXT[name.toLowerCase()] ?? tag)
       .replace(/&(#x[\da-f]{1,6}|#\d{1,7}|[a-z]{2,6});/gi, decodeEntity)
       .split("\n")
       .map((line) => line.trim())
