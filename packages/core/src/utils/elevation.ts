@@ -108,6 +108,57 @@ export function elevationAtVertices(geometry: LngLat[], elevation: number[]): nu
   });
 }
 
+/** Heights of a track are averaged over this many metres, the spacing of a route's profile. */
+const TRACK_INTERVAL_M = 30;
+
+/**
+ * The length of a track and its profile from the heights in its coordinates,
+ * which is null without any. A recording's heights swing by metres between two
+ * samples, which would add up to climbs nobody made, so they are averaged. The
+ * way between two lines is not part of the track.
+ */
+export function measureTrack(lines: readonly GeoJSON.Position[][]): {
+  distance: number;
+  profile: ElevationProfile | null;
+} {
+  let distance = 0;
+  const profiles: ElevationPoint[][] = [];
+  for (const line of lines) {
+    const geometry = line.map(([lng = 0, lat = 0]): LngLat => [lng, lat]);
+    const distances = cumulativeGeometryDistances(geometry);
+    const samples = geometry.flatMap((lngLat, i) => {
+      const elevation = line[i]?.[2];
+      return elevation === undefined
+        ? []
+        : [{ distance: distance + (distances[i] ?? 0), elevation, lngLat }];
+    });
+    profiles.push(averageHeights(samples));
+    distance += distances.at(-1) ?? 0;
+  }
+  const points = profiles.flat();
+  // Some programs write one height, mostly 0, for every point.
+  const hasHeights = points.some((point) => point.elevation !== points[0]?.elevation);
+  return { distance, profile: hasHeights ? { points, stats: statsOfLines(profiles) } : null };
+}
+
+/**
+ * One point per 30 m with the average height of its stretch and the ones next
+ * to it. The corners of a planned track are further apart and keep their heights.
+ */
+function averageHeights(samples: ElevationPoint[]): ElevationPoint[] {
+  const stretches = new Map<number, { first: ElevationPoint; heights: number[] }>();
+  for (const sample of samples) {
+    const key = Math.floor(sample.distance / TRACK_INTERVAL_M);
+    const stretch = stretches.get(key) ?? { first: sample, heights: [] };
+    stretch.heights.push(sample.elevation);
+    stretches.set(key, stretch);
+  }
+  return [...stretches].map(([key, { first }]) => {
+    const near = [key - 1, key, key + 1].flatMap((k) => stretches.get(k)?.heights ?? []);
+    return { ...first, elevation: near.reduce((sum, height) => sum + height, 0) / near.length };
+  });
+}
+
 /** Interpolate a point along a geometry at a given cumulative distance; none for an empty geometry. */
 function interpolateAlongGeometry(
   geometry: LngLat[],
@@ -151,13 +202,15 @@ export function computeElevationStats(points: ElevationPoint[]): ElevationStats 
     points.map((p) => p.elevation),
     3,
   );
-  const samples = points.map((point, i) => ({
-    distance: point.distance,
-    elevation: smoothed[i] ?? point.elevation,
-  }));
-  const first = samples[0];
-  const last = samples.at(-1);
-  if (!first || !last) {
+  return statsOfLines([
+    points.map((point, i) => ({ ...point, elevation: smoothed[i] ?? point.elevation })),
+  ]);
+}
+
+/** The statistics of a way in one or several lines, without the steps from one line to the next. */
+function statsOfLines(lines: ElevationPoint[][]): ElevationStats {
+  const first = lines.flat()[0];
+  if (!first) {
     return {
       totalAscent: 0,
       totalDescent: 0,
@@ -173,24 +226,29 @@ export function computeElevationStats(points: ElevationPoint[]): ElevationStats 
   let maxElevation = first.elevation;
   let minElevation = first.elevation;
   let maxGrade = 0;
+  let totalDist = 0;
 
-  let previous = first;
-  for (const sample of samples.slice(1)) {
-    const diff = sample.elevation - previous.elevation;
-    if (diff > 0) totalAscent += diff;
-    else totalDescent += Math.abs(diff);
-    if (sample.elevation > maxElevation) maxElevation = sample.elevation;
-    if (sample.elevation < minElevation) minElevation = sample.elevation;
+  for (const line of lines) {
+    let previous = line[0];
+    for (const sample of line) {
+      if (sample.elevation > maxElevation) maxElevation = sample.elevation;
+      if (sample.elevation < minElevation) minElevation = sample.elevation;
+      if (!previous) continue;
 
-    const segDist = sample.distance - previous.distance;
-    if (segDist > 0) {
-      const grade = Math.abs(diff / segDist) * 100;
-      if (grade > maxGrade) maxGrade = grade;
+      const diff = sample.elevation - previous.elevation;
+      if (diff > 0) totalAscent += diff;
+      else totalDescent += Math.abs(diff);
+
+      const segDist = sample.distance - previous.distance;
+      totalDist += segDist;
+      if (segDist > 0) {
+        const grade = Math.abs(diff / segDist) * 100;
+        if (grade > maxGrade) maxGrade = grade;
+      }
+      previous = sample;
     }
-    previous = sample;
   }
 
-  const totalDist = last.distance - first.distance;
   const averageGrade = totalDist > 0 ? (totalAscent / totalDist) * 100 : 0;
 
   return {
@@ -248,28 +306,19 @@ export function downsampleLTTB(points: ElevationPoint[], targetCount: number): E
 
   let previous = first;
   for (let i = 0; i < targetCount - 2; i++) {
-    const bucketStart = Math.floor((i + 1) * bucketSize) + 1;
-    const bucketEnd = Math.min(Math.floor((i + 2) * bucketSize) + 1, points.length - 1);
+    const bucketStart = Math.floor(i * bucketSize) + 1;
+    const bucketEnd = Math.floor((i + 1) * bucketSize) + 1;
 
-    // Average of next bucket for reference point (use last point if bucket is empty)
-    const nextStart = Math.floor((i + 2) * bucketSize) + 1;
-    const nextEnd = Math.min(Math.floor((i + 3) * bucketSize) + 1, points.length - 1);
-    let avgX: number;
-    let avgY: number;
-    if (nextStart > nextEnd || nextStart >= points.length) {
-      avgX = last.distance;
-      avgY = last.elevation;
-    } else {
-      avgX = 0;
-      avgY = 0;
-      const nextBucket = points.slice(nextStart, nextEnd + 1);
-      for (const point of nextBucket) {
-        avgX += point.distance;
-        avgY += point.elevation;
-      }
-      avgX /= nextBucket.length;
-      avgY /= nextBucket.length;
+    // Average of the next bucket for the reference point; the last one holds only the last point.
+    const nextBucket = points.slice(bucketEnd, Math.floor((i + 2) * bucketSize) + 1);
+    let avgX = 0;
+    let avgY = 0;
+    for (const point of nextBucket) {
+      avgX += point.distance;
+      avgY += point.elevation;
     }
+    avgX /= nextBucket.length;
+    avgY /= nextBucket.length;
 
     // Find point in current bucket with max triangle area
     let maxArea = -1;
@@ -277,7 +326,7 @@ export function downsampleLTTB(points: ElevationPoint[], targetCount: number): E
     const px = previous.distance;
     const py = previous.elevation;
 
-    for (const point of points.slice(bucketStart, bucketEnd + 1)) {
+    for (const point of points.slice(bucketStart, bucketEnd)) {
       const area = Math.abs(
         (px - avgX) * (point.elevation - py) - (px - point.distance) * (avgY - py),
       );

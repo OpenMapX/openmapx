@@ -53,6 +53,7 @@ import {
   useCategorySearchStore,
   useDataSourceStore,
   useDirectionsStore,
+  useImportedGeometryStore,
   useLayerStore,
   useMapStore,
   useOverlayRegistryReady,
@@ -617,6 +618,8 @@ function applyPanels(
   applyTextSearch(parsed.textSearch, map);
   if (parsed.dataSource || parsed.panel === PANEL.DATASOURCE) applyDataSource(parsed.dataSource);
   if (parsed.saved || parsed.panel === PANEL.SAVED) applySaved(parsed.saved);
+  if (parsed.panel === PANEL.IMPORTED && useImportedGeometryStore.getState().imported)
+    useSidebarStore.getState().openSidebar(PANEL.IMPORTED);
   if (parsed.place) applyPlace(parsed.place);
   applyMeasurement(parsed.measurement);
   applyTravelTime(parsed.travelTime);

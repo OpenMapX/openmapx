@@ -325,7 +325,8 @@
       "directions": "Directions",
       "saved": "Saved places",
       "parking": "Parking",
-      "timeline": "Timeline"
+      "timeline": "Timeline",
+      "imported": "Imported file"
     },
     "resultsPanelAriaLabel": "Search results",
     "detailsPanelAriaLabel": "Place details",
@@ -3855,6 +3856,14 @@
   },
   "elevation": {
     "title": "Elevation Profile"
+  },
+  "importedFile": {
+    "directions": "Directions to the start",
+    "remove": "Remove",
+    "start": "Start of {name}",
+    "track": "Track {number}",
+    "more": "{count, plural, one {Show # more track} other {Show # more tracks}}",
+    "length": "Length"
   },
   "measurement": {
     "lineMode": "Measure distance",
