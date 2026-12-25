@@ -8,6 +8,7 @@ import { nth } from "@/test";
 interface FakeMarkerShape {
   element: HTMLElement;
   anchor?: string;
+  draggable?: boolean;
   lngLat: [number, number];
   removed: boolean;
   handlers: Map<string, Array<() => void>>;
@@ -28,8 +29,10 @@ vi.mock("maplibre-gl", () => {
     lngLat: [number, number] = [0, 0];
     removed = false;
     handlers = new Map<string, Array<() => void>>();
-    constructor(options: { element: HTMLElement; anchor?: string }) {
+    draggable?: boolean;
+    constructor(options: { element: HTMLElement; anchor?: string; draggable?: boolean }) {
       this.element = options.element;
+      this.draggable = options.draggable;
       this.anchor = options.anchor;
       fake.markers.push(this);
     }
@@ -60,7 +63,7 @@ vi.mock("maplibre-gl", () => {
   return { Marker: FakeMarker };
 });
 
-import { useDirectionsStore } from "@openmapx/core";
+import { useDirectionsStore, useNavigationStore } from "@openmapx/core";
 import * as mapContext from "@/integration-api/map/MapContext";
 import { WaypointMarkers } from "./WaypointMarkers";
 
@@ -240,6 +243,37 @@ describe("WaypointMarkers", () => {
       expect(rebuilt.element.querySelector("svg")).toBeNull();
       expect(rebuilt.anchor).toBe("center");
     });
+  });
+
+  it("marks the stops of the trip under way, which cannot be moved", async () => {
+    setUp([
+      [A, "A"],
+      [D, "D"],
+    ]);
+    render(<WaypointMarkers />);
+    await waitFor(() => expect(live()).toHaveLength(2));
+
+    const [start, stop, end] = [A, B, D].map(([lng, lat]) => ({ lng, lat }));
+    assert(start && stop && end);
+    act(() =>
+      useNavigationStore
+        .getState()
+        .startGroundNavigation(
+          { mode: "driving", distance: 1, duration: 1, geometry: [A, B, D], legs: [], steps: [] },
+          "driving",
+          [A, B, D],
+          [],
+          undefined,
+          { journey: { version: 2, mode: "driving", waypoints: [start, stop, end] } },
+        ),
+    );
+    await waitFor(() => expect(live()).toHaveLength(3));
+    expect(markerAt(B).element.textContent).toBe("1");
+    expect(live().map((marker) => marker.draggable)).toEqual([false, false, false]);
+
+    act(() => useNavigationStore.getState().stopNavigation());
+    await waitFor(() => expect(live()).toHaveLength(2));
+    expect(live().map((marker) => marker.draggable)).toEqual([true, true]);
   });
 
   it("moves the existing marker when only the coordinates change", async () => {

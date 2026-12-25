@@ -13,7 +13,8 @@ import {
 import { user } from "./auth-schema";
 
 /**
- * A revocable public share link for a saved list or a route.
+ * A revocable public share link for a saved list or a route, or an invitation
+ * that gives one account access to a list and is deleted when it is accepted.
  *
  * The raw token (returned once at mint/rotate) is never stored — only its
  * SHA-256. Revocation is a hard DELETE: a missing row is indistinguishable
@@ -29,13 +30,13 @@ export const shareLink = pgTable(
     tokenHash: text("token_hash").notNull().unique("share_link_token_hash_key"),
     targetType: text("target_type").notNull(), // "list" | "route"
     /**
-     * saved_list.id for list shares (both modes — owner-side grouping only;
-     * snapshot resolution never reads it); null for routes. Deliberately no
+     * saved_list.id for list shares (every mode — for a snapshot only to group
+     * it for its owner, resolving never reads it); null for routes. Deliberately no
      * FK: a deleted list makes a live share resolve 404 while a snapshot
      * share keeps serving its frozen payload.
      */
     targetId: uuid("target_id"),
-    mode: text("mode").notNull(), // "live" | "snapshot"
+    mode: text("mode").notNull(), // "live" | "snapshot" | "invite"
     /** Owner-facing label captured at mint (list name / "A → B"). */
     label: text("label").notNull(),
     /** Frozen public payload for snapshot shares. */
@@ -61,7 +62,7 @@ export const shareLink = pgTable(
       .on(table.expiresAt)
       .where(sql`${table.expiresAt} is not null`),
     check("share_link_target_type_check", sql`${table.targetType} in ('list','route')`),
-    check("share_link_mode_check", sql`${table.mode} in ('live','snapshot')`),
+    check("share_link_mode_check", sql`${table.mode} in ('live','snapshot','invite')`),
     // A route share is always a frozen snapshot with no target; a list share
     // always names its list; only a snapshot share carries a payload.
     check(

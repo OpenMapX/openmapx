@@ -6,19 +6,28 @@ import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import {
+  formatDecimal,
+  formatOverviewDistance,
+  localDateInZone,
   type MetObservation,
-  numberAt,
   type TideCurvePoint,
   type TideDatum,
   type TideEvent,
   type TidesResponse,
+  timeZoneAt,
+  tzOffsetLabel,
+  useSettingsStore,
+  viewerTimeZone,
   type WaterLevelObservation,
 } from "@openmapx/core";
 import { contributorsForRecordFields } from "@openmapx/mobility-core/contributors";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { useMemo } from "react";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import { useWindDirection } from "@/components/weather/useWindDirection";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
+import { useWeatherFormat } from "@/integration-api/runtime/useWeatherFormat";
+import { useNow } from "@/lib/useNow";
 import { SectionLabel } from "../shared/SectionLabel";
 
 const DATUM_NOTE: Record<TideDatum, string> = {
@@ -28,28 +37,55 @@ const DATUM_NOTE: Record<TideDatum, string> = {
   sensor_reference: "datumNoteSensorReference",
 };
 
+const HOUR_MS = 3_600_000;
+const METRES_PER_FOOT = 0.3048;
+
+/** Writes heights, which the API reports in feet, in the reader's language and units. */
+function useTideHeight() {
+  const locale = useLocale();
+  const imperial = useSettingsStore((s) => s.units === "imperial");
+  return (feet: number) => {
+    const decimals = imperial ? 1 : 2;
+    // Adding zero turns the "-0" of a rounded -0.001 into "0".
+    const height = Number((imperial ? feet : feet * METRES_PER_FOOT).toFixed(decimals)) + 0;
+    return `${formatDecimal(height, decimals, locale)} ${imperial ? "ft" : "m"}`;
+  };
+}
+
+interface Props {
+  lat: number;
+  lng: number;
+  data: TidesResponse;
+}
+
 /**
- * Presentation-only tide content. Mounted inside an `ExpandableSection`
+ * Presentation-only tide content, in the local time of the place. Mounted inside an `ExpandableSection`
  * in `PlaceOverviewTab` (mirroring the weather + sunrise rows). The hook
  * call and "no nearby station" gating happen in the parent so the whole
  * row can be hidden for inland users instead of just collapsing empty.
  */
-export function PlaceTidesContent({ data }: { data: TidesResponse }) {
+export function PlaceTidesContent({ lat, lng, data }: Props) {
   const t = useTranslations("tides");
+  const locale = useLocale();
+  const units = useSettingsStore((s) => s.units);
+  const now = useNow(60_000);
 
-  const now = Date.now();
-  const enriched = data.events.map((e) => ({ ...e, parsed: parseLocalTime(e.time) }));
-  const upcoming = enriched.filter((e) => e.parsed.getTime() > now);
+  const placeZone = useMemo(() => timeZoneAt(lat, lng), [lat, lng]);
+  // An older browser may not know a new zone.
+  const timeZone =
+    placeZone && tzOffsetLabel(new Date(now), placeZone) !== null ? placeZone : viewerTimeZone();
+
+  const enriched = data.events.map((e) => ({ ...e, at: Date.parse(e.time) }));
+  const upcoming = enriched.filter((e) => e.at > now);
   const nextHigh = upcoming.find((e) => e.type === "H") ?? null;
   const nextLow = upcoming.find((e) => e.type === "L") ?? null;
 
-  const today = todayLocalDate();
-  const tomorrow = addDays(today, 1);
-  const todayKey = isoDate(today);
-  const tomorrowKey = isoDate(tomorrow);
-
-  const eventsToday = enriched.filter((e) => isoDate(e.parsed) === todayKey);
-  const eventsTomorrow = enriched.filter((e) => isoDate(e.parsed) === tomorrowKey);
+  const today = localDateInZone(new Date(now), timeZone);
+  const tomorrow = new Date(Date.parse(today) + 24 * HOUR_MS).toISOString().slice(0, 10);
+  const eventsOn = (date: string) =>
+    enriched.filter((e) => localDateInZone(new Date(e.at), timeZone) === date);
+  const eventsToday = eventsOn(today);
+  const eventsTomorrow = eventsOn(tomorrow);
   const displayedFields = ["station"];
   if (data.currentLevel) displayedFields.push("currentLevel");
   if (data.curve.length > 1) displayedFields.push("curve");
@@ -83,8 +119,8 @@ export function PlaceTidesContent({ data }: { data: TidesResponse }) {
             t={t}
           />
         )}
-        {nextHigh && <NextEventBlock label={t("nextHigh")} event={nextHigh} t={t} />}
-        {nextLow && <NextEventBlock label={t("nextLow")} event={nextLow} t={t} />}
+        {nextHigh && <NextEventBlock label={t("nextHigh")} event={nextHigh} timeZone={timeZone} />}
+        {nextLow && <NextEventBlock label={t("nextLow")} event={nextLow} timeZone={timeZone} />}
       </Box>
       {/* Met readings — wind / temp / pressure */}
       {data.met && <MetBlock met={data.met} t={t} />}
@@ -94,16 +130,29 @@ export function PlaceTidesContent({ data }: { data: TidesResponse }) {
           curve={data.curve}
           events={enriched}
           currentLevel={data.currentLevel}
+          measured={data.heightSource === "observation"}
           now={now}
           t={t}
         />
       )}
       {/* Today + tomorrow schedule */}
       {eventsToday.length > 0 && (
-        <DaySection title={t("todayTitle")} events={eventsToday} now={now} t={t} />
+        <DaySection
+          title={t("todayTitle")}
+          events={eventsToday}
+          now={now}
+          timeZone={timeZone}
+          t={t}
+        />
       )}
       {eventsTomorrow.length > 0 && (
-        <DaySection title={t("tomorrowTitle")} events={eventsTomorrow} now={now} t={t} />
+        <DaySection
+          title={t("tomorrowTitle")}
+          events={eventsTomorrow}
+          now={now}
+          timeZone={timeZone}
+          t={t}
+        />
       )}
       {/* Station label — hide the "(0.0 km)" suffix when the place IS the
           station (e.g. clicking a station marker directly), since the distance
@@ -119,7 +168,10 @@ export function PlaceTidesContent({ data }: { data: TidesResponse }) {
       >
         {data.station.distanceKm < 0.05
           ? t("stationLabelHere", { name: data.station.name })
-          : t("stationLabel", { name: data.station.name, distance: data.station.distanceKm })}
+          : t("stationLabel", {
+              name: data.station.name,
+              distance: formatOverviewDistance(data.station.distanceKm * 1000, units, locale),
+            })}
       </Typography>
       {/* Measured levels already include wind and surge, so only predictions carry this note. */}
       {data.heightSource === "prediction" && (
@@ -145,18 +197,21 @@ export function PlaceTidesContent({ data }: { data: TidesResponse }) {
   );
 }
 
+type TimedEvent = TideEvent & { at: number };
+
 function NextEventBlock({
   label,
   event,
-  t,
+  timeZone,
 }: {
   label: string;
-  event: TideEvent & { parsed: Date };
-  t: ReturnType<typeof useTranslations>;
+  event: TimedEvent;
+  timeZone: string;
 }) {
   const isHigh = event.type === "H";
   const Icon = isHigh ? KeyboardArrowUpIcon : KeyboardArrowDownIcon;
   const fmt = useDateTimeFormat();
+  const height = useTideHeight();
   return (
     <Box>
       <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
@@ -165,11 +220,11 @@ function NextEventBlock({
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.25 }}>
         <Icon fontSize="small" sx={{ color: isHigh ? "success.main" : "text.secondary" }} />
         <Typography component="p" variant="subtitle1">
-          {fmt.time(event.parsed)}
+          {fmt.time(event.at, { timeZone })}
         </Typography>
       </Box>
       <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
-        {t("heightFt", { ft: event.valueFt })}
+        {height(event.valueFt)}
       </Typography>
     </Box>
   );
@@ -179,11 +234,13 @@ function DaySection({
   title,
   events,
   now,
+  timeZone,
   t,
 }: {
   title: string;
-  events: Array<TideEvent & { parsed: Date }>;
+  events: TimedEvent[];
   now: number;
+  timeZone: string;
   t: ReturnType<typeof useTranslations>;
 }) {
   return (
@@ -195,12 +252,18 @@ function DaySection({
           gridTemplateColumns: "max-content minmax(0, 1fr) max-content",
           columnGap: 1.25,
           rowGap: 0.25,
-          alignItems: "baseline",
+          alignItems: "center",
           mt: 0.25,
         }}
       >
         {events.map((e) => (
-          <EventRow key={`${e.time}-${e.type}`} event={e} isPast={e.parsed.getTime() < now} t={t} />
+          <EventRow
+            key={`${e.time}-${e.type}`}
+            event={e}
+            isPast={e.at < now}
+            timeZone={timeZone}
+            t={t}
+          />
         ))}
       </Box>
     </Box>
@@ -210,14 +273,17 @@ function DaySection({
 function EventRow({
   event,
   isPast,
+  timeZone,
   t,
 }: {
-  event: TideEvent & { parsed: Date };
+  event: TimedEvent;
   isPast: boolean;
+  timeZone: string;
   t: ReturnType<typeof useTranslations>;
 }) {
   const isHigh = event.type === "H";
   const fmt = useDateTimeFormat();
+  const height = useTideHeight();
   return (
     <>
       <Box
@@ -226,7 +292,7 @@ function EventRow({
           display: "inline-flex",
           alignItems: "center",
           gap: 0.25,
-          color: isPast ? "text.disabled" : isHigh ? "success.main" : "text.secondary",
+          color: isHigh && !isPast ? "success.main" : "text.secondary",
           typography: "caption",
           fontWeight: 600,
         }}
@@ -245,10 +311,10 @@ function EventRow({
             "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
           fontVariantNumeric: "tabular-nums",
           typography: "caption",
-          color: isPast ? "text.disabled" : "text.primary",
+          color: isPast ? "text.secondary" : "text.primary",
         }}
       >
-        {fmt.time(event.parsed)}
+        {fmt.time(event.at, { timeZone })}
       </Box>
       <Box
         component="span"
@@ -257,11 +323,11 @@ function EventRow({
             "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
           fontVariantNumeric: "tabular-nums",
           typography: "caption",
-          color: isPast ? "text.disabled" : "text.secondary",
+          color: "text.secondary",
           justifySelf: "end",
         }}
       >
-        {t("heightFt", { ft: event.valueFt })}
+        {height(event.valueFt)}
       </Box>
     </>
   );
@@ -274,17 +340,18 @@ function CurrentLevelBlock({
   t,
 }: {
   level: WaterLevelObservation;
-  nextHigh: (TideEvent & { parsed: Date }) | null;
-  nextLow: (TideEvent & { parsed: Date }) | null;
+  nextHigh: TimedEvent | null;
+  nextLow: TimedEvent | null;
   t: ReturnType<typeof useTranslations>;
 }) {
+  const height = useTideHeight();
   // Rising vs. falling — compare the current value against the next event:
   // if the next event is a High and is later than the next Low (or no Low),
   // the water is rising; otherwise falling. Heuristic only — accurate enough
   // for a single arrow indicator without re-deriving from the curve.
   let trend: "rising" | "falling" | null = null;
   if (nextHigh && nextLow) {
-    trend = nextHigh.parsed.getTime() < nextLow.parsed.getTime() ? "rising" : "falling";
+    trend = nextHigh.at < nextLow.at ? "rising" : "falling";
   } else if (nextHigh) {
     trend = "rising";
   } else if (nextLow) {
@@ -307,13 +374,13 @@ function CurrentLevelBlock({
           />
         )}
         <Typography component="p" variant="subtitle1">
-          {t("heightFt", { ft: level.valueFt })}
+          {height(level.valueFt)}
         </Typography>
       </Box>
       {trend && (
         <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
           {t(trend)}
-          {preliminary ? ` · ${t("preliminary")}` : ""}
+          {preliminary ? ` (${t("preliminary")})` : ""}
         </Typography>
       )}
     </Box>
@@ -322,6 +389,8 @@ function CurrentLevelBlock({
 
 function MetBlock({ met, t }: { met: MetObservation; t: ReturnType<typeof useTranslations> }) {
   const windDirection = useWindDirection();
+  const reading = useWeatherFormat();
+  const temperature = (fahrenheit: number) => reading.temperature((fahrenheit - 32) / 1.8);
   const parts: string[] = [];
   if (met.windKnots !== undefined) {
     // The message reads without a direction when there is none to name.
@@ -332,9 +401,10 @@ function MetBlock({ met, t }: { met: MetObservation; t: ReturnType<typeof useTra
         : t("windKnots", { speed: met.windKnots, dir }),
     );
   }
-  if (met.waterTempF !== undefined) parts.push(t("waterTempF", { temp: met.waterTempF }));
-  if (met.airTempF !== undefined) parts.push(t("airTempF", { temp: met.airTempF }));
-  if (met.pressureMb !== undefined) parts.push(t("pressureMb", { mb: met.pressureMb }));
+  if (met.waterTempF !== undefined)
+    parts.push(t("waterTemp", { temp: temperature(met.waterTempF) }));
+  if (met.airTempF !== undefined) parts.push(t("airTemp", { temp: temperature(met.airTempF) }));
+  if (met.pressureMb !== undefined) parts.push(reading.pressure(met.pressureMb));
   if (parts.length === 0) return null;
   return (
     <Box sx={{ mt: 1 }}>
@@ -342,7 +412,7 @@ function MetBlock({ met, t }: { met: MetObservation; t: ReturnType<typeof useTra
         {t("metTitle")}
       </Typography>
       <Typography variant="caption" component="p" sx={{ color: "text.primary" }}>
-        {parts.join(" · ")}
+        {parts.join(", ")}
       </Typography>
     </Box>
   );
@@ -357,30 +427,33 @@ function TideChart({
   curve,
   events,
   currentLevel,
+  measured,
   now,
   t,
 }: {
   curve: TideCurvePoint[];
-  events: Array<TideEvent & { parsed: Date }>;
+  events: TimedEvent[];
   currentLevel?: WaterLevelObservation;
+  measured: boolean;
   now: number;
   t: ReturnType<typeof useTranslations>;
 }) {
   if (curve.length < 2) return null;
-  // Window the curve to a 24h slice centred on "now" so the chart is
-  // legible regardless of how wide a window NOAA returned.
-  const halfWindowMs = 12 * 60 * 60 * 1000;
-  const windowStart = now - halfWindowMs;
-  const windowEnd = now + halfWindowMs;
+  // A 24 h slice keeps the chart legible however long the curve is: around "now"
+  // for a prediction, up to "now" for measured levels, which know no future.
+  const windowEnd = measured ? now : now + 12 * HOUR_MS;
+  const windowStart = windowEnd - 24 * HOUR_MS;
   const points = curve
-    .map((p) => ({ t: parseLocalTime(p.time).getTime(), v: p.valueFt }))
+    .map((p) => ({ t: Date.parse(p.time), v: p.valueFt }))
     .filter((p) => p.t >= windowStart && p.t <= windowEnd);
   const first = points[0];
   const last = points.at(-1);
   if (points.length < 2 || !first || !last) return null;
 
-  const minV = Math.min(...points.map((p) => p.v));
-  const maxV = Math.max(...points.map((p) => p.v));
+  // Wind can push the measured level beyond the predicted range.
+  const values = points.map((p) => p.v).concat(currentLevel ? currentLevel.valueFt : []);
+  const minV = Math.min(...values);
+  const maxV = Math.max(...values);
   const vRange = Math.max(0.5, maxV - minV);
   const innerW = CHART_W - CHART_PAD_X * 2;
   const innerH = CHART_H - CHART_PAD_Y * 2;
@@ -396,9 +469,7 @@ function TideChart({
     1,
   )} L${xFor(first.t).toFixed(1)} ${(CHART_PAD_Y + innerH).toFixed(1)} Z`;
 
-  const visibleEvents = events.filter(
-    (e) => e.parsed.getTime() >= windowStart && e.parsed.getTime() <= windowEnd,
-  );
+  const visibleEvents = events.filter((e) => e.at >= windowStart && e.at <= windowEnd);
 
   return (
     <Box sx={{ mt: 1 }}>
@@ -419,11 +490,11 @@ function TideChart({
           {visibleEvents.map((e) => (
             <circle
               key={`${e.time}-${e.type}`}
-              cx={xFor(e.parsed.getTime())}
+              cx={xFor(e.at)}
               cy={yFor(e.valueFt)}
               r={2.2}
-              fill={e.type === "H" ? "#16a34a" : "#94a3b8"}
-              stroke="#fff"
+              fill={`var(--mui-palette-${e.type === "H" ? "success-main" : "text-secondary"})`}
+              stroke="var(--mui-palette-background-paper)"
               strokeWidth={1}
             />
           ))}
@@ -433,7 +504,7 @@ function TideChart({
             x2={xFor(now)}
             y1={CHART_PAD_Y}
             y2={CHART_PAD_Y + innerH}
-            stroke="#0f172a"
+            stroke="var(--mui-palette-text-primary)"
             strokeWidth={0.75}
             strokeDasharray="2 2"
           />
@@ -443,8 +514,8 @@ function TideChart({
               cx={xFor(now)}
               cy={yFor(currentLevel.valueFt)}
               r={3}
-              fill="#0f172a"
-              stroke="#fff"
+              fill="var(--mui-palette-text-primary)"
+              stroke="var(--mui-palette-background-paper)"
               strokeWidth={1}
             />
           )}
@@ -452,44 +523,4 @@ function TideChart({
       </Box>
     </Box>
   );
-}
-
-/**
- * Parse a tide-event timestamp. Two formats are supported:
- *
- * - NOAA's `lst_ldt` form `YYYY-MM-DD HH:mm` — already in the station's local
- *   zone, with no offset marker. We treat it as wall-clock in the browser
- *   zone (US coastal users are usually in the station's zone).
- * - ISO-8601 with explicit offset, e.g. Canada's `2026-05-18T03:20:00Z` —
- *   parsed via the standard `Date` constructor and displayed in the user's
- *   browser-local time. Without this branch the Z-suffixed string would fall
- *   into the wall-clock path and shift events by the user's UTC offset.
- */
-function parseLocalTime(timeStr: string): Date {
-  if (/T\d{2}:\d{2}/.test(timeStr) && /Z|[+-]\d{2}:?\d{2}$/.test(timeStr)) {
-    return new Date(timeStr);
-  }
-  const space = timeStr.indexOf(" ");
-  const datePart = space === -1 ? timeStr : timeStr.slice(0, space);
-  const timePart = space === -1 ? "00:00" : timeStr.slice(space + 1);
-  const dateFields = datePart.split("-").map(Number);
-  const [, m, d] = dateFields;
-  const [hh, mm] = timePart.split(":").map(Number);
-  // `split` always yields a first field; an unparsable year is NaN, an Invalid Date.
-  return new Date(numberAt(dateFields, 0), (m ?? 1) - 1, d ?? 1, hh ?? 0, mm ?? 0);
-}
-
-function todayLocalDate(): Date {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-}
-
-function addDays(d: Date, days: number): Date {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
-}
-
-function isoDate(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate(),
-  ).padStart(2, "0")}`;
 }

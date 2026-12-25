@@ -45,16 +45,15 @@ function provider(id: string, formFactor: "BICYCLE" | "SCOOTER_STANDING") {
     purchaseUrl: `https://${id}.example.test/join`,
     color: "#123456",
     bbox: [13.3, 52.4, 13.5, 52.6] as [number, number, number, number],
-    vehicleTypes: [
-      {
-        id: typeId,
-        name: `${id} vehicle`,
-        formFactor,
-        propulsionType: formFactor === "BICYCLE" ? ("HUMAN" as const) : ("ELECTRIC" as const),
-        returnConstraint: "ANY_STATION" as const,
-        returnConstraintGuessed: false,
-      },
-    ],
+    // The second type is at none of the stations.
+    vehicleTypes: [typeId, `${typeId}/other`].map((vehicleTypeId) => ({
+      id: vehicleTypeId,
+      name: `${id} vehicle`,
+      formFactor,
+      propulsionType: formFactor === "BICYCLE" ? ("HUMAN" as const) : ("ELECTRIC" as const),
+      returnConstraint: "ANY_STATION" as const,
+      returnConstraintGuessed: false,
+    })),
     formFactors: [formFactor],
     defaultRestrictions: {
       vehicleTypeIdxs: [],
@@ -203,10 +202,14 @@ describe("complete MOTIS rental mapping", () => {
         ios: "app://ios/station",
       },
     });
+    expect(snapshot.stations[0]?.vehicleTypeDetails).toEqual([
+      expect.objectContaining({ nativeId: "bike/type:ä", available: 2 }),
+    ]);
     expect(snapshot.stations[0]?.stationArea?.coordinates[0]).toHaveLength(2);
     expect(snapshot.vehicles).toHaveLength(1);
     expect(snapshot.vehicles[0]).toMatchObject({
       nativeId: "same/native:id",
+      typeName: "provider/ä vehicle",
       returnConstraint: "roundtrip_station",
       stationId: expect.stringContaining("/station/"),
       homeStationId: expect.stringContaining("/station/"),
@@ -237,7 +240,10 @@ describe("complete MOTIS rental mapping", () => {
     (origin) => {
       const primary = { sourceId: "primary", name: "Primary" };
       const gbfs = { sourceId: "gbfs", name: "GBFS" };
-      const snapshot = mapMotisRentalSnapshot(fixture(), origin, ["bicycle"], [], () => [primary]);
+      const response = fixture();
+      // A station listed here would count the bike.
+      for (const vehicle of response.vehicles ?? []) vehicle.stationId = "elsewhere";
+      const snapshot = mapMotisRentalSnapshot(response, origin, ["bicycle"], [], () => [primary]);
       const direct = {
         systemId: "provider/ä",
         coordinates: [13, 51] as [number, number],

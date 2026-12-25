@@ -44,6 +44,10 @@ export const PANEL_REGISTRY: Record<string, PanelDefinition> = {
     layer: "sidebar",
     onDeactivate: () => usePersonalTimelineStore.getState().clearPanelSelection(),
   },
+  [PANEL.IMPORTED]: {
+    id: PANEL.IMPORTED,
+    layer: "sidebar",
+  },
   [PANEL.PLACE_CARD]: {
     id: PANEL.PLACE_CARD,
     layer: "detail",

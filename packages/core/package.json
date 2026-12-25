@@ -160,6 +160,10 @@
       "types": "./src/types/placeIds.ts",
       "default": "./src/types/placeIds.ts"
     },
+    "./route-gpx": {
+      "types": "./src/route-gpx.ts",
+      "default": "./src/route-gpx.ts"
+    },
     "./saved-place-export": {
       "types": "./src/saved-place-export.ts",
       "default": "./src/saved-place-export.ts"
@@ -509,6 +513,7 @@
     "@openmapx/motis-feed-proxy-config": "workspace:^",
     "@openmapx/transitous-core": "workspace:^",
     "@photostructure/tz-lookup": "^11.8.0",
+    "@rapideditor/country-coder": "^6.0.0",
     "@tanstack/react-query": "^5.108.7",
     "@turf/helpers": "^7.5.1",
     "@turf/nearest-point-on-line": "^7.5.1",

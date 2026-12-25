@@ -21,7 +21,7 @@ const { station, fetchTideCurve, loadStations } = vi.hoisted(() => {
 
 vi.mock("@openmapx/noaa-coops-data", async (importActual) => ({
   ...(await importActual<typeof import("@openmapx/noaa-coops-data")>()),
-  fetchHighLowPredictions: async () => [{ time: "2026-10-31 04:12", type: "H", valueFt: 4.9 }],
+  fetchHighLowPredictions: async () => [{ time: "2026-10-31T04:12Z", type: "H", valueFt: 4.9 }],
   fetchTideCurve,
   fetchLatestWaterLevel: async () => null,
   fetchLatestMet: async () => null,
@@ -32,7 +32,7 @@ import { setup } from "../index";
 
 beforeEach(() => {
   loadStations.mockReset().mockResolvedValue({ stations: [station], unavailable: [] });
-  fetchTideCurve.mockReset().mockResolvedValue([{ time: "2026-10-31 04:00", valueFt: 4.8 }]);
+  fetchTideCurve.mockReset().mockResolvedValue([{ time: "2026-10-31T04:00Z", valueFt: 4.8 }]);
 });
 
 afterEach(() => {
@@ -59,22 +59,24 @@ async function readTides(query: Record<string, string>, values?: Map<string, unk
 }
 
 describe("NOAA tides route", () => {
-  it("rebuilds coordinate lookups cached before heights named their source", async () => {
+  it("rebuilds coordinate lookups cached with the station's wall-clock times", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-31T12:00:00Z"));
     const values = new Map<string, unknown>([
-      ["tides:contributors-v1:40.7006,-74.0142:2026-10-31", { station, datum: "MLLW" }],
+      [
+        "tides:height-source-v1:40.7006,-74.0142:2026-10-31",
+        { station, events: [{ time: "2026-10-31 00:12", type: "H", valueFt: 4.9 }] },
+      ],
     ]);
 
     const payload = await readTides({ lat: "40.7006", lng: "-74.0142" }, values);
 
-    expect(payload.heightSource).toBe("prediction");
+    expect(payload.events[0]?.time).toBe("2026-10-31T04:12Z");
   });
 
-  it("labels heights with the MLLW datum and station-local wall time it requests", async () => {
+  it("labels heights with the MLLW datum it requests", async () => {
     const payload = await readTides({ station: station.id });
     expect(payload.datum).toBe("MLLW");
-    expect(payload.timeZone).toBe("lst_ldt");
     expect(payload.heightSource).toBe("prediction");
   });
 

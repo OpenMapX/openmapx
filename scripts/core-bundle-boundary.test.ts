@@ -42,6 +42,7 @@ const BROWSER = [
   "./place-ids",
   "./privacy",
   "./retry-after",
+  "./route-gpx",
   "./saved-lists",
   "./saved-place-contributors",
   "./saved-place-description",

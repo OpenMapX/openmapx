@@ -25,7 +25,7 @@ interface Props {
    */
   menuToggle?: ReactNode;
   /**
-   * Overrides the default secondary line ("{distance} · {time}"). Transit passes
+   * Overrides the default secondary line (distance and arrival time). Transit passes
    * its own "Arrive {time}" here since it shows no distance.
    */
   secondary?: ReactNode;
@@ -55,11 +55,16 @@ export function NavBottomBar({
   const fmt = useDateTimeFormat();
   // Just the arrival time — no "ETA"/"Ankunft" label, to keep the bar terse.
   const etaTime = fmt.time(etaEpochMs);
-  const secondaryLine =
-    secondary ??
-    (distanceRemaining != null
-      ? `${formatMeasurementDistance(distanceRemaining, units, locale)} · ${etaTime}`
-      : etaTime);
+  const secondaryLine = secondary ?? (
+    <>
+      {distanceRemaining != null && (
+        <Box component="span" sx={{ mr: 1 }}>
+          {formatMeasurementDistance(distanceRemaining, units, locale)}{" "}
+        </Box>
+      )}
+      {etaTime}
+    </>
+  );
 
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: 1, px: 2, py: 1.5 }}>

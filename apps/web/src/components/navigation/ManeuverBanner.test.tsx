@@ -116,7 +116,7 @@ describe("ManeuverBanner", () => {
   it("keeps the whole headline when only some destinations are repeated", () => {
     const container = bannerWithSign("Take exit 20 toward Heinsberg/Aachen.", exit20);
     expect(container.querySelector('[data-testid="exit-sign-strip"]')?.textContent).toContain(
-      "Heinsberg · Aachen · Neuss-Holzheim",
+      "Heinsberg, Aachen, Neuss-Holzheim",
     );
   });
 

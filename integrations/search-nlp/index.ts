@@ -66,7 +66,7 @@ export function __buildProviders(
         ...keywordProvider,
         id: definition.id,
         label: providerLabel(definition),
-        cacheKey: JSON.stringify(definition),
+        cacheKey: `${keywordProvider.cacheKey}:${JSON.stringify(definition)}`,
       });
       continue;
     }
@@ -466,6 +466,7 @@ export function setup(ctx: HostIntegrationContext): void {
           resolvedBbox,
           provider: result.provider.id,
           providerLabel: result.provider.label,
+          ai: result.provider.ai,
           cloud: result.provider.cloud,
           cloudAvailable: cloudOffered,
           cloudConsentRequired: cloudOffered && disclosure.cloudConsentRequired,

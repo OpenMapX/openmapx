@@ -311,7 +311,7 @@ export function TripDetailView({ departure, onBack, location }: TripDetailViewPr
                           vehicle.hasToilet ? t("toilet") : null,
                         ]
                           .filter(Boolean)
-                          .join(" · ")}
+                          .join(", ")}
                       </Typography>
                     </Box>
                   ))}

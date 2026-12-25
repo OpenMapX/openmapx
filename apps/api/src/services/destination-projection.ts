@@ -232,10 +232,14 @@ export function projectDestination(input: Destination, facts: SourceFacts, audie
   };
 }
 
-export function projectSavedRow<T extends Destination>(row: T, facts: SourceFacts) {
+export function projectSavedRow<T extends Destination>(
+  row: T,
+  facts: SourceFacts,
+  audience: Audience = "private",
+) {
   // A newer contributor or identity format must not hide the rest of the
   // list. Retain the owner's coordinates and annotations without rewriting it.
-  const projected = projectDestination(row, facts, "private") ?? {
+  const projected = projectDestination(row, facts, audience) ?? {
     lat: row.lat,
     lng: row.lng,
     name: "",

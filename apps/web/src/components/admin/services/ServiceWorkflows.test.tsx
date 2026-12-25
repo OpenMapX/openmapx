@@ -1001,11 +1001,11 @@ describe("wire intent, validation, polling and policy", () => {
       );
       mount(<DataWorkspace topic="osm" />);
       await act(async () => vi.advanceTimersByTimeAsync(1));
-      expect(screen.getByText(/^poll-1 · /)).toBeInTheDocument();
+      expect(screen.getByText(/^poll-1, /)).toBeInTheDocument();
       await act(async () => vi.advanceTimersByTimeAsync(29_999));
-      expect(screen.queryByText(/^poll-2 · /)).toBeNull();
+      expect(screen.queryByText(/^poll-2, /)).toBeNull();
       await act(async () => vi.advanceTimersByTimeAsync(1));
-      expect(screen.getByText(/^poll-2 · /)).toBeInTheDocument();
+      expect(screen.getByText(/^poll-2, /)).toBeInTheDocument();
     } finally {
       cleanup();
       vi.useRealTimers();
@@ -1150,8 +1150,8 @@ it("refreshes embedded status displayed on the data page after a catalogue opera
     </>,
   );
   await screen.findByText("catalogue-before");
-  fireEvent.click(await screen.findByRole("button", { name: "Update data" }));
-  fireEvent.click(screen.getByRole("button", { name: "Queue Update data" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Download OSM" }));
+  fireEvent.click(screen.getByRole("button", { name: "Queue Download OSM" }));
   fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
   await waitFor(() => expect(calls.some((r) => r.url.pathname.endsWith("/jobs/job-1"))).toBe(true));
   terminal = true;

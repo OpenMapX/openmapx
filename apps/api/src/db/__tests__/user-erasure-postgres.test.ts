@@ -108,6 +108,7 @@ describe.skipIf(skipDatabase)("user erasure constraints with PostgreSQL", () => 
       "personal_vehicle.user_id:c",
       "saved_journey.user_id:c",
       "saved_list.user_id:c",
+      "saved_list_grant.recipient_user_id:c",
       "session.user_id:c",
       "session_auth_assurance.user_id:n",
       "share_link.user_id:c",

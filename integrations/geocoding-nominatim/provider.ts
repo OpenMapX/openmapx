@@ -17,7 +17,7 @@ import {
   beforeFirst,
   coordinateId,
   type LngLat,
-  osmHighwayResultType,
+  osmResultType,
   type PlaceAddressComponents,
   type ReverseGeocodingResult,
   resolvePoiIconPath,
@@ -26,7 +26,9 @@ import {
   USER_AGENT,
 } from "@openmapx/core";
 import {
+  boundingBoxOf,
   formatAddress,
+  formatResultLabel,
   formatStreetLine,
   type GeocodingBias,
   type GeocodingProvider as GeocodingProviderImpl,
@@ -41,6 +43,8 @@ interface NominatimResult {
   osm_id: number;
   lat: string;
   lon: string;
+  /** South, north, west, east. */
+  boundingbox?: string[];
   display_name: string;
   /** Empty for unnamed address/building features; a POI name otherwise. */
   name?: string;
@@ -51,7 +55,42 @@ interface NominatimResult {
   addresstype?: string;
   /** Wikipedia-based for places with an article, else derived from the place's rank. */
   importance: number;
-  address?: PlaceAddressComponents;
+  address?: PlaceAddressComponents & {
+    suburb?: string;
+    city_district?: string;
+    quarter?: string;
+    neighbourhood?: string;
+  };
+}
+
+/** What a result is called: its name, else its address. */
+function titleOf({ name, address, display_name }: NominatimResult): string {
+  const components = sanitizeAddressComponents(address);
+  return (
+    name?.trim() ||
+    components.house ||
+    // Unnamed address/building features lead display_name with the bare house
+    // number in DE/AT/CH, so derive a proper street line ("Kinderhauser
+    // Straße 40") instead of splitting off "40".
+    formatStreetLine(components) ||
+    beforeFirst(display_name, ",").trim()
+  );
+}
+
+/**
+ * The result's name and address. `display_name` lists every area around it and
+ * sets the house number apart: "80, Prinzenallee, Soldiner Kiez, …". Where there
+ * is no street it says where a town or a mountain is, so it stays.
+ */
+function labelOf({ name, address, display_name }: NominatimResult): string {
+  const components = sanitizeAddressComponents(address);
+  if (!components.road) return display_name;
+  return formatResultLabel({
+    ...components,
+    name: name?.trim() || components.house,
+    district:
+      address?.suburb ?? address?.city_district ?? address?.quarter ?? address?.neighbourhood,
+  });
 }
 
 function mapType(record: NominatimResult): SearchResult["type"] {
@@ -62,10 +101,12 @@ function mapType(record: NominatimResult): SearchResult["type"] {
     const { road, house_number } = sanitizeAddressComponents(record.address);
     if (road && house_number) return "address";
   }
-  if (cls === "highway") return osmHighwayResultType(type);
-  if (cls === "place" && (type === "house" || type === "building")) return "address";
-  if (cls === "amenity" || cls === "shop" || cls === "tourism" || cls === "leisure") return "poi";
-  return "region";
+  return osmResultType(cls, type);
+}
+
+function extentOf({ boundingbox }: NominatimResult) {
+  const [south, north, west, east] = boundingbox?.map(Number) ?? [];
+  return boundingBoxOf([west, south, east, north]);
 }
 
 interface NominatimReverseResult {
@@ -204,8 +245,9 @@ export function createNominatimService(http: HttpClient, endpoint?: string | (()
           method: "provider-address",
           recordId: makeId(r),
         },
-        label: r.display_name,
+        label: labelOf(r),
         coordinates,
+        boundingBox: extentOf(r),
         type: mapType(r),
         confidence: r.importance,
         rawCategory: rawCategoryOf(r),
@@ -265,13 +307,8 @@ export function createNominatimService(http: HttpClient, endpoint?: string | (()
       const geors = isGeorsActive();
       const data = await fetchNominatim(params, lang, context?.signal);
       return usable(data).map(({ record: r, coordinates }) => {
-        // Unnamed address/building features lead display_name with the bare house
-        // number in DE/AT/CH, so derive a proper street line ("Kinderhauser
-        // Straße 40") instead of splitting off "40".
-        const short =
-          r.name?.trim() ||
-          (r.address && formatStreetLine(r.address)) ||
-          beforeFirst(r.display_name, ",").trim();
+        const short = titleOf(r);
+        const full = labelOf(r);
         return {
           id: makeId(r),
           sourceIds: [geors ? "geors" : "nominatim"],
@@ -282,8 +319,9 @@ export function createNominatimService(http: HttpClient, endpoint?: string | (()
             recordId: makeId(r),
           },
           label: short,
-          sublabel: r.display_name,
+          sublabel: full !== short ? full : undefined,
           coordinates,
+          boundingBox: extentOf(r),
           type: mapType(r),
           iconPath: resolvePoiIconPath(r.type),
           rawCategory: rawCategoryOf(r),

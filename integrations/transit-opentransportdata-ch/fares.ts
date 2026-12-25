@@ -48,50 +48,47 @@ export function mapOjpFareBundle(
 ): SwissMappedFareBundle | undefined {
   if (!fareResult?.trips.length) return undefined;
 
+  // The service lists the tickets for one section separately, such as first and second class.
+  const sections = new Map<string, NonNullable<TripFare["results"]>[number]>();
+  for (const { fromLegId, toLegId, products } of fareResult.trips) {
+    const key = JSON.stringify([fromLegId, toLegId]);
+    const section = sections.get(key) ?? { fromLegId, products: [], toLegId };
+    section.products.push(
+      ...products
+        .map(mapOjpFareProduct.bind(null, runtime))
+        .filter((value): value is FareProduct => Boolean(value)),
+    );
+    if (section.products.length) sections.set(key, section);
+  }
+  const results = [...sections.values()];
+  if (!results.length) return undefined;
+
   const tripLegIds = trip.legs.map((leg) => leg.id);
   const legAssignments = new Map<string, SwissFareAssignment>();
-  const results: NonNullable<TripFare["results"]> = [];
-  for (const [effectiveFareLegIndex, fareTrip] of fareResult.trips.entries()) {
-    const products = fareTrip.products
-      .map(mapOjpFareProduct.bind(null, runtime))
-      .filter((value): value is FareProduct => Boolean(value));
-    if (!products.length) continue;
-
-    const startIndex = fareTrip.fromLegId ? tripLegIds.indexOf(fareTrip.fromLegId) : -1;
-    const endIndex = fareTrip.toLegId ? tripLegIds.indexOf(fareTrip.toLegId) : startIndex;
+  for (const [effectiveFareLegIndex, section] of results.entries()) {
+    const startIndex = section.fromLegId ? tripLegIds.indexOf(section.fromLegId) : -1;
+    const endIndex = section.toLegId ? tripLegIds.indexOf(section.toLegId) : startIndex;
     if (startIndex >= 0) {
       const finalIndex = endIndex >= startIndex ? endIndex : startIndex;
       for (let legIndex = startIndex; legIndex <= finalIndex; legIndex += 1) {
         const legId = tripLegIds[legIndex];
         if (!legId) continue;
+        // Overlapping sections do not tell which of the tickets a rider needs.
+        if (legAssignments.has(legId)) return undefined;
         legAssignments.set(legId, {
           effectiveFareLegIndex,
           fareTransferIndex: 0,
         });
       }
     }
-
-    results.push({
-      fromLegId: fareTrip.fromLegId,
-      products,
-      toLegId: fareTrip.toLegId,
-    });
   }
-  if (!results.length) return undefined;
 
-  const transferProducts = results.flatMap((result) => result.products);
   return {
     fare: {
       contributors: swissContributors(runtime, "ojp-fare"),
       results,
       source: "ojpfare",
-      transfers: [
-        {
-          legProducts: results.map((result) => [result.products]),
-          rule: fareResult.id,
-          transferProducts: transferProducts.length ? transferProducts : undefined,
-        },
-      ],
+      transfers: [{ legProducts: results.map((section) => [section.products]) }],
     },
     legAssignments,
   };

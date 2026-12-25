@@ -36,6 +36,7 @@ import {
   personalVehicle,
   savedJourney,
   savedList,
+  savedListGrant,
   savedPlace,
   session,
   sessionAuthAssurance,
@@ -690,6 +691,31 @@ export async function* streamOpenMapxRegistrationRecords(
         { portable: true },
       );
       return;
+    case "list-grants":
+      // The other account belongs to someone else, so only the subject's side is named.
+      yield* emit(
+        database
+          .select({
+            id: savedListGrant.id,
+            listId: savedListGrant.listId,
+            role: sql<string>`case when ${savedListGrant.recipientUserId} = ${context.userId} then 'recipient' else 'owner' end`,
+            createdAt: savedListGrant.createdAt,
+          })
+          .from(savedListGrant)
+          .innerJoin(savedList, eq(savedListGrant.listId, savedList.id))
+          .where(
+            and(
+              or(
+                eq(savedListGrant.recipientUserId, context.userId),
+                eq(savedList.userId, context.userId),
+              ),
+              lte(savedListGrant.createdAt, cutoff),
+            ),
+          )
+          .orderBy(asc(savedListGrant.id)),
+        { portable: true, policyCodes: ["foreign-content-redacted"] },
+      );
+      return;
     case "share-links":
       yield* emit(
         database
@@ -1336,6 +1362,7 @@ const PRIMARY_ARTICLE_TARGETS: Readonly<Record<string, string>> = {
   "saved-places": "saved-content",
   "labeled-places": "saved-content",
   "personal-vehicles": "vehicles",
+  "list-grants": "sharing",
   "share-links": "sharing",
   "timeline-connections": "timeline-connections",
   "admin-audit-attribution": "activity",
@@ -1352,6 +1379,7 @@ const PRIMARY_PORTABLE_TARGETS: Readonly<Record<string, string>> = {
   "saved-places": "portable-places",
   "labeled-places": "portable-places",
   "personal-vehicles": "portable-vehicles",
+  "list-grants": "preferences",
   "share-links": "preferences",
   "timeline-connections": "preferences",
 };

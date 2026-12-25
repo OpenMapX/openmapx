@@ -1174,7 +1174,7 @@ export function createEnturTransitProvider(
           provider: "entur",
           sourceId: rawId,
           displayName: requestedPlatform.publicCode
-            ? `${canonicalStop.name} · Platform ${requestedPlatform.publicCode}`
+            ? `${canonicalStop.name}, Platform ${requestedPlatform.publicCode}`
             : canonicalStop.name,
           focusLevel: "platform",
           requestedStop,
