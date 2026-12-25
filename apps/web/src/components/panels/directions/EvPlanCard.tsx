@@ -17,6 +17,7 @@ import {
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import { useLocale, useTranslations } from "next-intl";
+import type { ReactNode } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
@@ -24,9 +25,12 @@ import { EV_CHARGING_SOURCE_ID, openChargerPlace } from "@/lib/openChargerPlace"
 
 export function EvPlanCard({
   result,
+  actions,
   onRetryWithoutNetworkRestriction,
 }: {
   result: EvDirectionsResult;
+  /** Shown under the totals; a plan that ends before the destination has none. */
+  actions?: ReactNode;
   /** Re-requests the plan with `exclusiveNetworks: false` — the "no-allowed-network" recovery action. */
   onRetryWithoutNetworkRestriction?: () => void;
 }) {
@@ -140,6 +144,7 @@ export function EvPlanCard({
         }
         variant="plain"
       />
+      {actions}
       <Divider />
 
       {hasNoChargers && (

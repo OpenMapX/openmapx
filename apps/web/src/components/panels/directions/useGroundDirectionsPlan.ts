@@ -19,6 +19,7 @@ import { useLocale } from "next-intl";
 import { useMemo } from "react";
 import { MODES } from "@/components/panels/directions/ModeSelector";
 import { routeAttributions } from "@/lib/routeAttributions";
+import { evPlanTrip } from "./evPlanTrip";
 import { planState } from "./RouteResultStates";
 import { buildArrivalContext } from "./routeArrival";
 import { useCachedQueryData } from "./useCachedQueryData";
@@ -114,6 +115,8 @@ export function useGroundDirectionsPlan() {
     );
   }, [registry, displayed, scheduleRequest, multiStop]);
 
+  const evTrip = evQuery.data ? evPlanTrip(evQuery.data, waypoints) : null;
+
   const impactRoutes = displayed?.routes ?? [];
   const fastestRouteIndex = useMemo(
     () =>
@@ -175,6 +178,7 @@ export function useGroundDirectionsPlan() {
     directions: planState<DirectionsResult>(directionsQuery, hasNoRoutes),
     scheduled: planState<ScheduledDirectionsResult>(scheduledQuery, hasNoRoutes),
     ev: planState<EvDirectionsResult>(evQuery, hasNoRoutes),
+    evTrip,
     displayed,
     routingAttributions,
     fastestRouteIndex,

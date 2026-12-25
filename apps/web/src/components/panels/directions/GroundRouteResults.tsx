@@ -7,6 +7,7 @@ import {
   timeZoneAt,
   useDirectionsStore,
   useSettingsStore,
+  type Waypoint,
 } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useTranslations } from "next-intl";
@@ -184,6 +185,8 @@ interface GroundRouteDetailsProps {
   displayed: DisplayedRoutes;
   routeIndex: number;
   allowAlternatives?: boolean;
+  /** The stops of the route; an electric plan adds its charging stops to the entered ones. */
+  waypoints: readonly Waypoint[];
   onBack: () => void;
 }
 
@@ -192,13 +195,12 @@ export function GroundRouteDetails({
   displayed,
   routeIndex,
   allowAlternatives = false,
+  waypoints,
   onBack,
 }: GroundRouteDetailsProps) {
   const registry = useIntegrationRegistry();
   const units = useSettingsStore((s) => s.units);
-  const { waypoints, mode } = useDirectionsStore(
-    useShallow((s) => ({ waypoints: s.waypoints, mode: s.mode })),
-  );
+  const mode = useDirectionsStore((s) => s.mode);
   const route = displayed.routes[routeIndex];
   if (!route) return null;
 
@@ -237,7 +239,7 @@ function GroundRouteDetailsBody({
   alternatives: DisplayedRoutes["routes"];
   provider: DisplayedRoutes["provider"] | undefined;
   roadConditionImpact: DisplayedRoutes["roadConditionImpact"] | undefined;
-  waypoints: ReturnType<typeof useDirectionsStore.getState>["waypoints"];
+  waypoints: readonly Waypoint[];
   mode: ReturnType<typeof useDirectionsStore.getState>["mode"];
   units: "metric" | "imperial";
   attributions: ReturnType<typeof routeAttributions>;
