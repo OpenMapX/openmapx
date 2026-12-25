@@ -484,6 +484,7 @@ it("refreshes Canadian current-level ownership without relabelling predictions o
 
 it.each([
   ["Pacific/Kiritimati", 14],
+  ["America/Chicago", -6],
   ["Pacific/Pago_Pago", -11],
 ])(
   "predicts today and tomorrow in %s all through the UTC day and six hours on",

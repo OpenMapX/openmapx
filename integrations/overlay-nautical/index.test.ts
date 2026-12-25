@@ -276,7 +276,7 @@ describe("nautical routes", () => {
 
     it("drops a station without any capability, which has no type to draw", async () => {
       const cache = createFencedMemoryCache();
-      cache.values.set("catalog:contributors-v2:ioc", [
+      cache.values.set("catalog:contributors-v3:ioc", [
         { network: "ioc", id: "no-types", name: "Empty", lat: 42.2, lng: -71.2, types: [] },
         {
           network: "ioc",
@@ -376,7 +376,7 @@ describe("nautical routes", () => {
       expect(second.body.features.map((f) => f.properties.id)).toContain("ca-1");
       const keys = stationKeys();
       expect(keys).toHaveLength(1);
-      expect(keys[0]).toMatch(/^stations:bbox-merged-contributors-v1/);
+      expect(keys[0]).toMatch(/^stations:bbox-merged-contributors-v2/);
       expect(cache.ttls.get(nth(keys, 0))).toBe(7 * 24 * 60 * 60);
     });
   });

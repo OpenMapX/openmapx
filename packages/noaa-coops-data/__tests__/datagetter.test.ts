@@ -180,7 +180,7 @@ describe("fetchHighLowPredictions", () => {
     expect(url.searchParams.get("station")).toBe("9410230");
     expect(url.searchParams.get("product")).toBe("predictions");
     expect(url.searchParams.get("interval")).toBe("hilo");
-    expect(url.searchParams.get("range")).toBe("96");
+    expect(url.searchParams.get("range")).toBe("102");
     expect(url.searchParams.get("time_zone")).toBe("gmt");
     expect(url.searchParams.get("format")).toBe("json");
   });

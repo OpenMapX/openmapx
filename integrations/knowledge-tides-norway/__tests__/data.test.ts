@@ -70,7 +70,7 @@ describe("fetchHilo", () => {
     await fetchHilo(http, STATION).finally(() => vi.useRealTimers());
     const query = new URL(String(http.calls[0]?.url)).searchParams;
     expect(query.get("fromtime")).toBe("2026-05-17T00:00");
-    expect(query.get("totime")).toBe("2026-05-21T00:00");
+    expect(query.get("totime")).toBe("2026-05-21T06:00");
     expect(query.get("tzone")).toBe("0");
   });
 

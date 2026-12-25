@@ -39,7 +39,7 @@ export type TideStationResponse = Omit<TidesPayload, "station"> & {
  */
 export function tidePredictionWindow(series: "events" | "curve"): { from: Date; to: Date } {
   const midnight = new Date().setUTCHours(0, 0, 0, 0);
-  const [before, after] = series === "events" ? [24, 72] : [12, 42];
+  const [before, after] = series === "events" ? [24, 78] : [12, 42];
   return {
     from: new Date(midnight - before * 3_600_000),
     to: new Date(midnight + after * 3_600_000),

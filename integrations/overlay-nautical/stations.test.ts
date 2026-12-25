@@ -283,8 +283,8 @@ describe("loadAllTideStations", () => {
     const { unavailable } = await loadAllTideStations(http, cache, log, "test-ua");
 
     expect(unavailable).toEqual(["ioc", "emodnet"]);
-    expect(cache.values.has("catalog:contributors-v2:ioc")).toBe(false);
-    expect(cache.values.has("catalog:contributors-v2:emodnet")).toBe(false);
-    expect(cache.values.get("catalog:contributors-v2:pegel")).toMatchObject([{ id: "kiel" }]);
+    expect(cache.values.has("catalog:contributors-v3:ioc")).toBe(false);
+    expect(cache.values.has("catalog:contributors-v3:emodnet")).toBe(false);
+    expect(cache.values.get("catalog:contributors-v3:pegel")).toMatchObject([{ id: "kiel" }]);
   });
 });
