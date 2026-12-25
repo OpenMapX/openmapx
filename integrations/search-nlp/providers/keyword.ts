@@ -8,6 +8,7 @@ import {
   normalizeSearchTerm,
   splitWhatAndWhere,
   type TagPredicate,
+  validateOverpassFilter,
 } from "@openmapx/core";
 import { cuisineNamed, getPresetById, presetNamed } from "@openmapx/presets";
 import type { NlpProvider, SearchIntent } from "../types";
@@ -38,6 +39,8 @@ const FOOD_PRESET =
   /^amenity\/(?:bar|biergarten|cafe|fast_food|food_court|pub|restaurant)(?:\/|$)/u;
 /** Longer texts are no searches, and trying every way to read them takes time. */
 const MAX_WORDS = 20;
+/** In "Berlin with a pool" the place ends before it. */
+const WITH = / (?:with|mit) /iu;
 const ALTERNATIVES = new Set(["or", "and", "oder", "und"]);
 
 /** The category or else the preset a phrase names. */
@@ -68,7 +71,7 @@ function kindsAndPlace(words: readonly string[]): KindsAndPlace | undefined {
   if (kind) return { kinds: [kind] };
   const split = splitWhatAndWhere(text, kindNamed);
   // Without a preposition the rest may as well be a name: "Café Einstein".
-  if (split && (split.where === null || split.explicit))
+  if (split && (split.where === null || (split.explicit && !WITH.test(split.where))))
     return { kinds: [split.categoryId], where: split.where };
   const or = words.findIndex((word) => ALTERNATIVES.has(normalizeSearchTerm(word)));
   const first = or > 0 && kindNamed(normalizeSearchTerm(words.slice(0, or).join(" ")));
@@ -80,16 +83,21 @@ function kindsAndPlace(words: readonly string[]): KindsAndPlace | undefined {
 class Words {
   constructor(public left: string[]) {}
 
-  /** Takes the words a pattern matches, and returns those of its group `what`. */
+  /**
+   * Takes the words a pattern matches, and returns those of its group `what`.
+   * They have to be whole words as typed: the "free" in "alcohol-free" is none.
+   */
   take(pattern: RegExp): string | undefined {
     const keys = this.left.map(normalizeSearchTerm);
     const match = pattern.exec(keys.join(" "));
     const what = match?.indices?.groups?.what;
     if (!match || !what) return undefined;
     const starts = keys.map((_, i) => keys.slice(0, i).join(" ").length + (i > 0 ? 1 : 0));
+    const from = starts.indexOf(match.index + (match[0].startsWith(" ") ? 1 : 0));
+    const end = match.index + match[0].length;
+    const to = keys.findIndex((key, i) => (starts[i] ?? 0) + key.length === end);
+    if (from < 0 || to < 0) return undefined;
     const wordAt = (offset: number) => starts.findLastIndex((start) => start <= offset);
-    const from = wordAt(match.index + (match[0].startsWith(" ") ? 1 : 0));
-    const to = wordAt(match.index + match[0].length - 1);
     const taken = this.left.slice(wordAt(what[0]), wordAt(what[1] - 1) + 1).join(" ");
     this.left = this.left.filter((_, i) => i < from || i > to);
     return taken;
@@ -119,7 +127,7 @@ function understand(query: string): Omit<SearchIntent, "confidence" | "explanati
 
   const hours = HOURS.find(([pattern]) => words.take(pattern) !== undefined)?.[1];
   const unchecked: string[] = [];
-  const time = hours ? undefined : words.take(UNCHECKED_TIME);
+  const time = words.take(UNCHECKED_TIME);
   if (time) unchecked.push(time);
   const openNow = !hours && !time && words.take(OPEN_NOW) !== undefined;
 
@@ -131,10 +139,11 @@ function understand(query: string): Omit<SearchIntent, "confidence" | "explanati
   const cuisine = words.takeCuisine();
   if (cuisine) require.push({ key: "cuisine", op: "~", value: cuisine });
 
-  // "Pizza in Köln" means the restaurants there.
+  // "Pizza in Köln" means the restaurants there, "emergency room" a hospital.
+  const emergency = require.some(({ key }) => key === "emergency");
+  const implied = cuisine ? "restaurant" : emergency ? "hospital" : undefined;
   const read = () =>
-    kindsAndPlace(words.left) ??
-    (cuisine ? kindsAndPlace(["restaurant", ...words.left]) : undefined);
+    kindsAndPlace(words.left) ?? (implied ? kindsAndPlace([implied, ...words.left]) : undefined);
   let found = read();
   // One at a time: the cheap in "cheap hotels near Big Ben", but not the Big.
   for (const pattern of [UNCHECKED_QUALITY, UNCHECKED_QUALITY, UNCHECKED_EXTRA]) {
@@ -146,16 +155,22 @@ function understand(query: string): Omit<SearchIntent, "confidence" | "explanati
   if (!found || (cuisine && !found.kinds.every(servesFood))) return undefined;
 
   const { kinds, where } = found;
+  const selectors = new Map(
+    kinds.flatMap(selectorsOf).map((selector) => [JSON.stringify(selector), selector]),
+  );
+  const filter = {
+    selectors: [...selectors.values()],
+    ...(require.length > 0 ? { require } : {}),
+  };
+  // A long list of kinds is more than the search takes.
+  if (!validateOverpassFilter(filter).ok) return undefined;
   return {
-    filter: {
-      selectors: [...new Set(kinds)].flatMap(selectorsOf),
-      ...(require.length > 0 ? { require } : {}),
-    },
+    filter,
     spatial_constraint: where
       ? { type: "near_place", place_name: where }
       : { type: "current_view" },
     time_constraint: hours ?? (openNow ? { type: "open_now" } : null),
-    sort_by: nearest || where === null ? "distance" : best ? "rating" : "relevance",
+    sort_by: nearest ? "distance" : best ? "rating" : where === null ? "distance" : "relevance",
     unmapped_attributes: unchecked,
   };
 }

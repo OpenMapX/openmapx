@@ -83,18 +83,21 @@ export const HOURS: readonly (readonly [RegExp, TimeConstraint])[] = [
 /** "Open" on its own, once nothing around it says when. */
 export const OPEN_NOW = condition(OPEN);
 
+const CLOCK_TIME =
+  "(?:at|until|till|after|before|from|um|bis|nach|vor|ab) \\d{1,2}(?: \\d{2}(?: ?(?:am|pm|uhr))?| ?(?:am|pm|uhr|o clock))";
 /** Times no filter covers. The search names them instead of dropping them. */
 export const UNCHECKED_TIME = condition(
-  `(?:${OPEN} )?(?:late|early|today|tonight|this (?:morning|afternoon|evening)|heute(?: (?:fruh|mittag|nachmittag|abend|nacht))?|${adjective("lange?|spat|fruh")})(?: ${OPEN})?`,
+  `(?:${OPEN} )?(?:${CLOCK_TIME}|late|early|today|tonight|this (?:morning|afternoon|evening)|heute(?: (?:fruh|mittag|nachmittag|abend|nacht))?|${adjective("lange?|spat|fruh")})(?: ${OPEN})?`,
 );
 /** Qualities no filter covers. */
 export const UNCHECKED_QUALITY = condition(
-  `cheap|affordable|good|nice|quiet|co[sz]y|romantic|popular|modern|small|big|(?:family|kid|child) friendly|beautiful|${adjective(
+  `cheap|affordable|outdoors?|im freien|drau(?:ß|ss)en|good|nice|quiet|co[sz]y|romantic|popular|modern|small|big|(?:family|kid|child) friendly|beautiful|${adjective(
     "gunstig|billig|preiswert|gut|nett|schon|ruhig|gemutlich|romantisch|beliebt|modern|klein|gro(?:ß|ss)|familienfreundlich|kinderfreundlich",
   )}|for \\d+(?: people)?|fur \\d+(?: personen)?`,
 );
-/** "Campsite with a lake": what a place should have, in the words after "with". */
-export const UNCHECKED_EXTRA = /(?:^| )(?:with|mit) (?:an? |eine[mrn]? )?(?<what>.+)$/du;
+/** "Campsite with a lake": what a place should have, up to the words that say where. */
+export const UNCHECKED_EXTRA =
+  /(?:^| )(?:with|mit) (?:an? |eine[mrn]? )?(?<what>.+?)(?= (?:in|near|around|close|nahe|bei|um)(?: |$)|$)/du;
 
 export const NEAREST = condition(
   `closest to me|nearest|closest|next(?! to )|${adjective("nachst|nachstgelegen")}`,
@@ -105,13 +108,14 @@ const FREE = adjective("kostenlos|kostenfrei");
 /** Words for the filters of the result list, by the ID of the filter. */
 const FACET_WORDS: Readonly<Record<string, string>> = {
   wheelchairAccessible: `(?:wheelchair|step free)(?: (?:accessible|access|friendly))?|accessible|${adjective("barrierefrei|rollstuhlgerecht")}(?: zugang)?`,
+  // An outdoor market or pool has no seats to filter by.
   outdoorSeating:
-    "outdoor(?: seating)?|(?:outside seating|seating outside)|terrace|patio|terrasse|au(?:ß|ss)enplatzen?|(?:sitzplatzen? )?(?:im freien|drau(?:ß|ss)en)",
+    "outdoor(?: seating|(?= (?:bars?|cafes?|pubs?|restaurants?)))|(?:outside seating|seating outside)|terrace|patio|terrasse|au(?:ß|ss)enplatzen?|sitzplatzen? (?:im freien|drau(?:ß|ss)en)",
   takeaway: "take ?(?:away|out)|to go|zum mitnehmen",
   delivery: "delivery|lieferung|lieferservice",
   wifi: `(?:free |${FREE} )?(?:wi ?fi|wlan|internet(?! cafe))(?: access)?`,
-  vegetarian: adjective("vegetarian|vegetarisch"),
-  vegan: adjective("vegan"),
+  vegetarian: `vegetarian friendly|${adjective("vegetarian|vegetarisch")}`,
+  vegan: `vegan friendly|${adjective("vegan")}`,
   halal: "halal",
   kosher: adjective("kosher|koscher"),
   glutenFree: `gluten free|${adjective("glutenfrei")}`,
@@ -127,6 +131,10 @@ export const ATTRIBUTES: readonly (readonly [RegExp, TagPredicate])[] = [
   [
     condition(`dogs? (?:friendly|allowed)|hunde erlaubt|${adjective("hundefreundlich")}`),
     { key: "dog", op: "~", value: "yes|leashed" },
+  ],
+  [
+    condition("emergency (?:department|room|ward)|notaufnahmen?"),
+    { key: "emergency", op: "=", value: "yes" },
   ],
   // Without "with" these are what is searched.
   [condition("(?:with|mit) (?:toilets?|toiletten?|wc)"), { key: "toilets", op: "=", value: "yes" }],

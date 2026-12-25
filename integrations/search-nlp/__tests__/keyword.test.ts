@@ -1,4 +1,4 @@
-import { categoriesToFilter, type FilterSelector } from "@openmapx/core";
+import { categoriesToFilter, type FilterSelector, validateOverpassFilter } from "@openmapx/core";
 import { isPlausibleNlSearch } from "@openmapx/integration-framework";
 import { describe, expect, it } from "vitest";
 import { SEMANTIC_TAXONOMY_CASES } from "../eval/corpus";
@@ -59,6 +59,9 @@ describe("keywordProvider", () => {
     ["Italian restaurants", { key: "cuisine", op: "~", value: "italian" }],
     ["italienisches Restaurant", { key: "cuisine", op: "~", value: "italian" }],
     ["Döner", { key: "cuisine", op: "~", value: "kebab" }],
+    ["vegan-friendly cafés", { key: "diet:vegan", op: "~", value: "yes|only" }],
+    // Not every hospital takes emergencies.
+    ["nächste Notaufnahme", { key: "emergency", op: "=", value: "yes" }],
   ])("requires what %j asks for", async (query, predicate) => {
     expect((await parse(query)).filter.require).toEqual([predicate]);
   });
@@ -96,6 +99,7 @@ describe("keywordProvider", () => {
     ["Apotheken in der Nähe", "distance"],
     ["best restaurants", "rating"],
     ["die besten Restaurants", "rating"],
+    ["best restaurants near me", "rating"],
   ])("sorts %j by %s", async (query, order) => {
     const intent = await parse(query);
     expect(intent.sort_by).toBe(order);
@@ -108,6 +112,8 @@ describe("keywordProvider", () => {
     ["Italian restaurants in Köln", "Köln"],
     ["Pizza in Neapel", "Neapel"],
     ["hotels near Big Ben", "Big Ben"],
+    ["hotels in Berlin with a pool", "Berlin"],
+    ["Hotels mit Sauna in Berlin", "Berlin"],
   ])("searches around the place in %j", async (query, place) => {
     expect((await parse(query)).spatial_constraint).toEqual({
       type: "near_place",
@@ -116,10 +122,11 @@ describe("keywordProvider", () => {
   });
 
   it("lists every kind asked for, once", async () => {
-    const intent = await parse("bars or cafés or coffee shops in Vienna");
+    const intent = await parse("restaurants or bars or hotels in Vienna");
     const tags = tagsOf(intent.filter.selectors);
-    expect(tags).toEqual(expect.arrayContaining(["amenity=bar", "amenity=cafe"]));
-    expect(tags.filter((tag) => tag === "amenity=cafe")).toHaveLength(1);
+    expect(tags).toEqual(expect.arrayContaining(["amenity=bar", "tourism=hotel"]));
+    expect(new Set(tags).size).toBe(tags.length);
+    expect(validateOverpassFilter(intent.filter).ok).toBe(true);
   });
 
   it.each([
@@ -127,6 +134,11 @@ describe("keywordProvider", () => {
     ["günstige Hotels in Rom", ["günstige"]],
     ["restaurants tonight", ["tonight"]],
     ["campsite with a lake", ["lake"]],
+    ["hotels with a pool in Berlin", ["pool"]],
+    ["restaurants open at 19:00", ["open at 19:00"]],
+    ["supermarkets open on Sunday until 10 pm", ["until 10 pm"]],
+    // It has no outdoor seating.
+    ["outdoor swimming pool", ["outdoor"]],
   ])("names what no filter covers in %j", async (query, unchecked) => {
     const intent = await parse(query);
     expect(intent.unmapped_attributes).toEqual(unchecked);
@@ -149,6 +161,11 @@ describe("keywordProvider", () => {
     // Nobody searches like this, and it would take long to read.
     "bar or ".repeat(70),
     "10 Downing Street",
+    // Not free of charge, and not vegan.
+    "alcohol-free bars",
+    "non-vegan restaurants",
+    // More kinds than one search takes.
+    "restaurants or hotels or supermarkets or parking",
     // A cuisine only says something about places that serve food.
     "Italian pharmacy",
   ])("leaves %j to the search by name", async (query) => {
@@ -158,7 +175,7 @@ describe("keywordProvider", () => {
   });
 
   describe("on the searches of the evaluation", () => {
-    it("understands most that describe a place, none of them wrongly", async () => {
+    it("understands most that describe a place, and finds that kind of place", async () => {
       const described = SEMANTIC_TAXONOMY_CASES.filter(
         ({ strata }) => strata.kind === "structured",
       );
