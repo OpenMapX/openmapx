@@ -96,11 +96,9 @@ async function refreshLiveReadings(
 }
 
 /**
- * `@openmapx/noaa-coops-data` requests `datum=MLLW&time_zone=lst_ldt`, which
+ * `@openmapx/noaa-coops-data` requests `datum=MLLW`, which
  * https://api.tidesandcurrents.noaa.gov/api/prod/ documents as "heights
- * relative to Mean Lower Low Water (MLLW) for the station" and "Local Standard
- * Time, corrected for Daylight Saving Time when appropriate, local to the
- * requested station".
+ * relative to Mean Lower Low Water (MLLW) for the station".
  *
  * `complete` is false when the curve is missing because its request failed.
  */
@@ -115,7 +113,7 @@ async function buildTidesResponse(
 
   // Curve + live observations run in parallel; the latter is cached
   // separately because it has a shorter TTL.
-  const curveCached = await cache.get<TideCurvePoint[]>(`curve:${station.id}:${todayKey()}`);
+  const curveCached = await cache.get<TideCurvePoint[]>(`curve:utc-v1:${station.id}:${todayKey()}`);
   const curvePromise: Promise<TideCurvePoint[] | null> = curveCached
     ? Promise.resolve(curveCached)
     : captureCacheWriter(cache).then(async (writer) => {
@@ -123,7 +121,11 @@ async function buildTidesResponse(
         if (!c) return null;
         const compact = c.map((e) => ({ time: e.time, valueFt: e.valueFt }));
         if (compact.length) {
-          void writer.set(`curve:${station.id}:${todayKey()}`, compact, PREDICTIONS_CACHE_TTL);
+          void writer.set(
+            `curve:utc-v1:${station.id}:${todayKey()}`,
+            compact,
+            PREDICTIONS_CACHE_TTL,
+          );
         }
         return compact;
       });
@@ -145,7 +147,6 @@ async function buildTidesResponse(
       curve: curve ?? [],
       datum: "MLLW",
       units: "english",
-      timeZone: "lst_ldt",
       heightSource: "prediction",
       currentLevel: live.currentLevel,
       met: live.met,
@@ -216,7 +217,7 @@ export function setup(ctx: IntegrationContext): void {
         return;
       }
 
-      const cacheKey = `tides:height-source-v1:${round4(latNum)},${round4(lngNum)}:${todayKey()}`;
+      const cacheKey = `tides:utc-v1:${round4(latNum)},${round4(lngNum)}:${todayKey()}`;
       const cached = await ctx.cache.get<TidesResponse | { notFound: true }>(cacheKey);
       if (cached) {
         if ("notFound" in cached) {

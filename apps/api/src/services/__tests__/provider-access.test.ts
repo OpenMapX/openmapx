@@ -364,6 +364,29 @@ it.each([
   }
 });
 
+it("lets NOAA be asked for station data in UTC alone", () => {
+  const { snapshot, dispose } = fixture();
+  const credit = "https://tidesandcurrents.noaa.gov/";
+  const allow = (timeZone: string) =>
+    allowProviderRequest(
+      "knowledge-noaa-tides",
+      new URL(
+        `https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?station=9414290&product=predictions&interval=hilo&begin_date=20261224&range=96&datum=MLLW&units=english&time_zone=${timeZone}&format=json&application=OpenMapX`,
+      ),
+      [{ sourceId: "noaa-co-ops", url: credit }],
+      false,
+      { method: "GET" },
+    );
+  try {
+    snapshot.enabled.add("knowledge-noaa-tides");
+    snapshot.approved.add("noaa-co-ops");
+    expect(allow("gmt")).toBe(true);
+    expect(allow("lst_ldt")).toBe(false);
+  } finally {
+    dispose();
+  }
+});
+
 it.each([
   [
     "knowledge-sun-time",
@@ -478,7 +501,7 @@ it.each([
   [
     "overlay-nautical",
     "wsv-pegelonline",
-    "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json?waters=NORDSEE,OSTSEE",
+    "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json?timeseries=W&includeTimeseries=true&includeCharacteristicValues=true",
   ],
   ["knowledge-wikidata", "wikipedia", "https://de.wikipedia.org/api/rest_v1/page/summary/Kiel"],
   ["knowledge-wikipedia", "wikipedia", "https://en.wikipedia.org/api/rest_v1/page/summary/Kiel"],
@@ -506,7 +529,7 @@ it.each([
   [
     "knowledge-tides-pegelonline",
     "wsv-pegelonline",
-    "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json?waters=NORDSEE,OSTSEE",
+    "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json?timeseries=W&includeTimeseries=true&includeCharacteristicValues=true",
   ],
   ["overlay-environment", "opensensemap", "https://api.opensensemap.org/boxes?bbox=0,0,1,1"],
   [

@@ -177,7 +177,7 @@ export function matchFeed(
     if (
       !/^[A-Za-z0-9_-]{1,24}$/.test(q.get("station") ?? "") ||
       q.get("application") !== "OpenMapX" ||
-      q.get("time_zone") !== "lst_ldt" ||
+      q.get("time_zone") !== "gmt" ||
       q.get("format") !== "json" ||
       q.get("units") !== "english"
     )

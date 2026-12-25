@@ -327,7 +327,6 @@ export type {
   TideResponseStation,
   TidesPayload,
   TidesResponse,
-  TideTimeZone,
   WaterLevelObservation,
 } from "./tides";
 export type {

@@ -245,7 +245,11 @@ function WaterConditions({ place }: { place: Place }) {
             </Typography>
           }
         >
-          <PlaceTidesContent data={tidesData} />
+          <PlaceTidesContent
+            lat={place.coordinates[1]}
+            lng={place.coordinates[0]}
+            data={tidesData}
+          />
         </ExpandableSection>
       )}
 

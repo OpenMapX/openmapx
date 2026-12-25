@@ -21,9 +21,9 @@ Choose **Layers → Weather**. Radar can still appear when the instance has no k
 
 At coastal places, check **Marine weather** for available waves, swell and currents. Current speed is in metres per second. The Douglas sea state is estimated from wave height. Open **Credits** to see the model and source for each displayed reading. Waves and currents can have different coverage.
 
-Open **Tides** for the responding gauge and times.
+Open **Tides** for the responding gauge, the heights and the times. Times are in the local time of the place, and heights follow your **Units** setting.
 
-NOAA, Fisheries and Oceans Canada and Norway's Kartverket can supply predictions. Pegelonline and the IOC network supply observations. A recent high or low describes a past event. Check whether a future tide is actually predicted.
+NOAA, Fisheries and Oceans Canada and Norway's Kartverket can supply predictions. Pegelonline, for Germany's coast and tidal rivers, and the IOC network supply observations. A recent high or low describes a past event. Check whether a future tide is actually predicted.
 
 ## Configure a source {/* #configuring-providers */}
 
