@@ -108,6 +108,7 @@ export type {
   LocationContext,
   OpeningHoursInfo,
   OpeningHoursStatus,
+  OpeningInterval,
 } from "./openingHoursInfo";
 export type {
   OsmAddressField,

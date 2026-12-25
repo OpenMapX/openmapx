@@ -260,27 +260,37 @@ describe("uncertain opening hours", () => {
     );
     expect(screen.queryByText(/checkedOn/)).not.toBeInTheDocument();
   });
-  it("shows a neutral disclosure and keeps the reported value and comment reachable", async () => {
+  it("names the note on the hours and keeps the week and the reported value reachable", async () => {
     const user = userEvent.setup();
     renderOverview({
       ...ENRICHED,
-      openingHours: 'Mo-Fr 09:00-17:00 "by appointment"',
+      openingHours: 'Mo 09:00-17:00 || "by appointment"',
       openingHoursInfo: {
         status: {
           isOpen: false,
           isUnknown: true,
           text: "by appointment",
           comment: "by appointment",
+          weekSchedule: [
+            { weekday: 1, intervals: [{ from: "09:00", to: "17:00" }], isToday: true },
+            {
+              weekday: 2,
+              intervals: [{ from: "00:00", to: "24:00", unknown: { comment: "by appointment" } }],
+              isToday: false,
+            },
+          ],
         },
       },
     } as unknown as Place);
 
-    const disclosure = screen.getByRole("button", { name: "unconfirmed" });
+    const disclosure = screen.getByRole("button", { name: "by appointment" });
     expect(disclosure).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByText('Mo-Fr 09:00-17:00 "by appointment"')).not.toBeInTheDocument();
+    expect(screen.queryByText('Mo 09:00-17:00 || "by appointment"')).not.toBeInTheDocument();
     await user.click(disclosure);
     expect(disclosure).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText('Mo-Fr 09:00-17:00 "by appointment"')).toBeVisible();
+    expect(screen.getByText("Monday").nextSibling).toHaveTextContent(/^09:00.*05:00/);
+    expect(screen.getByText("Tuesday").nextSibling).toHaveTextContent("by appointment");
+    expect(screen.getByText('Mo 09:00-17:00 || "by appointment"')).toBeVisible();
   });
 
   it("does not suggest an hours verdict when no hours were reported", () => {
