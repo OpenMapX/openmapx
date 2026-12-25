@@ -1,4 +1,5 @@
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import type { ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -61,6 +62,54 @@ it("keeps the existing target when the server answers 304 Not Modified", async (
   expect(locked).toBe(false);
   expect(await readFile(target, "utf8")).toBe("previous");
   await onlyTarget();
+});
+
+it("starts no download that would use up the reserve, unless nothing is newer", async () => {
+  const methods: Array<string | undefined> = [];
+  const download = (notModified: boolean) =>
+    withLoopbackServer(
+      (request, response) => {
+        methods.push(request.method);
+        if (notModified) response.writeHead(304, { "content-length": "9" }).end();
+        else response.writeHead(200, { "content-length": "9" }).end("new bytes");
+      },
+      (url) => curlAtomicWithResult(url, target, { reserveBytes: Number.MAX_SAFE_INTEGER / 2 }),
+    );
+  await expect(download(false)).rejects.toThrow("Insufficient disk for snapshot");
+  expect(methods).toEqual(["HEAD"]);
+  await onlyTarget();
+  expect(await download(true)).toEqual({ published: false });
+});
+
+it.each([
+  ["while it runs", (response: ServerResponse) => response.write("endless ".repeat(5000))],
+  ["when it is already complete", (response: ServerResponse) => response.end("new bytes")],
+])("drops a download of unknown size that uses up the reserve %s", async (_, answer) => {
+  await expect(
+    withLoopbackServer(
+      (request, response) => {
+        if (request.method === "HEAD") response.writeHead(405).end();
+        else answer(response.writeHead(200));
+      },
+      (url) => curlAtomicWithResult(url, target, { reserveBytes: Number.MAX_SAFE_INTEGER / 2 }),
+    ),
+  ).rejects.toThrow("Discarded the download of snapshot");
+  expect(await readFile(target, "utf8")).toBe("previous");
+  await onlyTarget();
+});
+
+it("takes the size from the file, not from a redirect to it", async () => {
+  const totals: Array<number | undefined> = [];
+  await withLoopbackServer(
+    (request, response) => {
+      if (request.url === "/file")
+        response.writeHead(200, { "content-length": "9" }).end("new bytes");
+      else response.writeHead(302, { location: "/file", "content-length": "4" }).end("gone");
+    },
+    (url) =>
+      curlAtomicWithResult(url, target, { onProgress: (_bytes, total) => totals.push(total) }),
+  );
+  expect(totals.at(-1)).toBe("new bytes".length);
 });
 
 it("asks for a newer file by the server's time, not by the time of the download", async () => {

@@ -1,4 +1,4 @@
-import { mkdirSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -66,6 +66,9 @@ export function osmPbfName(region: string): string {
 export function resolveOsmMd5Url(osmUrl: string): string {
   return `${osmUrl}.md5`;
 }
+
+/** The PostgreSQL volume often shares the disk, so a download must not fill it. */
+const DISK_RESERVE_BYTES = 5 * 1024 ** 3;
 
 const MD5_RETRY_DELAYS_MS = [2_000, 5_000] as const;
 
@@ -197,6 +200,12 @@ export async function downloadOsm(opts: DownloadOsmOptions): Promise<DownloadOsm
   mkdirSync(targetDir, { recursive: true, mode: 0o700 });
   const targetPath = join(targetDir, fileName);
 
+  // A killed download leaves its partial file behind. Data jobs run one at a
+  // time, so none of them can still be written.
+  for (const name of readdirSync(targetDir)) {
+    if (/\.osm\.pbf\.tmp\.[a-z0-9]+$/.test(name)) rmSync(join(targetDir, name), { force: true });
+  }
+
   let md5: string | undefined;
   let sha256: string | undefined;
   let source: DataFileIdentity | undefined;
@@ -218,6 +227,7 @@ export async function downloadOsm(opts: DownloadOsmOptions): Promise<DownloadOsm
   const downloadOptions: CurlAtomicOptions = {
     signal: opts.signal,
     publication: "data-output",
+    reserveBytes: DISK_RESERVE_BYTES,
     onProgress: opts.onProgress,
     withPublishLock: async (publish) => {
       const commit = () => {

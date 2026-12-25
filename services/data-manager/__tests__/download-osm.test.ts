@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -116,7 +117,7 @@ describe("downloadOsm extract time", () => {
       downloadImpl: (_url, target, options) =>
         withLoopbackServer(
           (_request, response) => response.end(readFileSync(STAMPED_PBF)),
-          (url) => curlAtomicWithResult(url, target, options),
+          (url) => curlAtomicWithResult(url, target, { ...options, reserveBytes: 0 }),
         ),
     });
     expect(statSync(source).mode & 0o022).toBe(0);
@@ -224,6 +225,38 @@ describe("downloadOsm extract time", () => {
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("downloadOsm disk space", () => {
+  it("keeps 5 GiB free and removes what killed downloads left behind", async ({
+    onTestFinished,
+  }) => {
+    const dataDir = mkdtempSync(join(tmpdir(), "openmapx-osm-space-"));
+    onTestFinished(() => rmSync(dataDir, { recursive: true, force: true }));
+    const osmDir = join(dataDir, "osm");
+    mkdirSync(osmDir, { mode: 0o755 });
+    for (const name of [
+      "europe-germany.osm.pbf",
+      "europe-germany.osm.pbf.tmp.x1y2z3a4",
+      "europe-monaco.osm.pbf.tmp.k9",
+    ])
+      writeFileSync(join(osmDir, name), "data");
+    let reserveBytes: number | undefined;
+    await downloadOsm({
+      boundaryImpl: noBoundary,
+      region: "europe/monaco",
+      dataDir,
+      store: new StateStore(dataDir),
+      verifyChecksum: false,
+      downloadImpl: async (_url, targetPath, options) => {
+        reserveBytes = options.reserveBytes;
+        writeFileSync(targetPath, "not a pbf");
+        return { published: true };
+      },
+    });
+    expect(reserveBytes).toBe(5 * 1024 ** 3);
+    expect(readdirSync(osmDir).sort()).toEqual(["europe-germany.osm.pbf", "europe-monaco.osm.pbf"]);
   });
 });
 
