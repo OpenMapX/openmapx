@@ -98,6 +98,15 @@ function successfulBody(url: string): unknown {
   if (url.includes("/health")) return { rt: true };
   if (url.includes("/map/initial")) return { lat: 1, lon: 2, zoom: 3, serverConfig: {} };
   if (url.includes("/map/stops")) return [];
+  if (url.includes("/stoptimes"))
+    return {
+      stopTimes: [
+        {
+          place: { stopId: "a", lat: 1, lon: 2, departure: "2026-05-01T06:00:00Z" },
+          nextStops: [{ stopId: "b", lat: 1.1, lon: 2.1 }],
+        },
+      ],
+    };
   return { itineraries: [{}], direct: [], requestParameters: {}, debugOutput: {} };
 }
 
@@ -136,17 +145,26 @@ describe("motis-health stage", () => {
 
     const result = await motisHealthRun(ctxFor(dataDir));
     expect(result.status).toBe("succeeded");
-    expect(calls.length).toBe(7);
+    expect(calls.length).toBe(8);
     expect(calls[0]).toMatch(/\/api\/v1\/health$/);
     expect(calls[1]).toMatch(/\/api\/v1\/health$/);
     expect(calls[2]).toMatch(/\/api\/v1\/map\/initial$/);
-    expect(calls[3]).toMatch(/\/api\/v1\/map\/stops\?/);
+    expect(calls[3]).toMatch(/\/api\/v1\/stoptimes\?/);
     expect(calls[4]).toMatch(/\/api\/v1\/plan\?/);
-    expect(calls[5]).toMatch(/\/api\/v1\/plan\?/);
+    expect(calls[5]).toMatch(/\/api\/v1\/map\/stops\?/);
     expect(calls[6]).toMatch(/\/api\/v1\/plan\?/);
+    expect(calls[7]).toMatch(/\/api\/v1\/plan\?/);
     expect(
       (result.artifacts as { probes?: Array<{ name: string }> }).probes?.map((p) => p.name),
-    ).toEqual(["health", "initial", "stops", "plan", "plan-routed-transfers", "plan-elevation"]);
+    ).toEqual([
+      "health",
+      "initial",
+      "departures",
+      "plan",
+      "stops",
+      "plan-routed-transfers",
+      "plan-elevation",
+    ]);
   });
 
   it("records the catalog lock prepare enforced in the capability snapshot", async () => {
@@ -202,8 +220,8 @@ describe("motis-health stage", () => {
 
     const result = await motisHealthRun(ctxFor(dataDir));
     expect(result.status).toBe("succeeded");
-    // Two liveness attempts precede the six functional probes.
-    expect(n).toBe(8);
+    // Two liveness attempts precede the seven functional probes.
+    expect(n).toBe(9);
   }, 12_000);
 
   it("fails when a probe responds with a non-JSON content-type", async () => {

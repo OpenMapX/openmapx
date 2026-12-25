@@ -92,7 +92,16 @@ it.skipIf(!enabled)(
             ? { lat: 52.525, lon: 13.369, zoom: 10, serverConfig: {} }
             : request.url.includes("/map/stops")
               ? []
-              : { itineraries: [{}], direct: [], requestParameters: {}, debugOutput: {} },
+              : request.url.includes("/stoptimes")
+                ? {
+                    stopTimes: [
+                      {
+                        place: { stopId: "a", lat: 52.525, lon: 13.369 },
+                        nextStops: [{ stopId: "b", lat: 52.521, lon: 13.413 }],
+                      },
+                    ],
+                  }
+                : { itineraries: [{}], direct: [], requestParameters: {}, debugOutput: {} },
       );
       const fetchOriginal = globalThis.fetch;
       vi.stubGlobal(
@@ -115,8 +124,6 @@ it.skipIf(!enabled)(
         ...environment,
         MOTIS_URL: `${motisUrl}/primary`,
         MOTIS_STAGING_URL: `${motisUrl}/staging`,
-        MOTIS_HEALTH_PLAN_TO_LAT: "52.521",
-        MOTIS_HEALTH_PLAN_TO_LNG: "13.413",
         MOTIS_IMPORT_TIMEOUT_MS: "60000",
         GIT_ALLOW_PROTOCOL: "file",
         CATALOG_PINS_DIR: catalogPinsDirectory(infra),
