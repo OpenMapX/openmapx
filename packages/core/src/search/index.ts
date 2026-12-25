@@ -43,6 +43,7 @@ export {
   rankAutocompleteRows,
 } from "./suggestionRanking";
 export {
+  categoryNamed,
   type FoundWhere,
   findWhere,
   type NamedCategory,

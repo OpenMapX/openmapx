@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CATEGORY_DEFINITIONS } from "../../types/category";
 import type { AutocompleteResult } from "../../types/geocoding";
-import { findWhere, placeCategoryAnswer, splitWhatAndWhere } from "../whatAndWhere";
+import { categoryNamed, findWhere, placeCategoryAnswer, splitWhatAndWhere } from "../whatAndWhere";
 
 /** The names the German app gives some categories, one of them owned by an integration. */
 const GERMAN: Record<string, string> = {
@@ -17,7 +17,8 @@ const categories = [
   { id: "parking", label: "Parking", name: "Parken" },
   ...CATEGORY_DEFINITIONS.map((category) => ({ ...category, name: GERMAN[category.id] })),
 ];
-const split = (query: string) => splitWhatAndWhere(query, categories);
+const split = (query: string) =>
+  splitWhatAndWhere(query, (phrase) => categoryNamed(phrase, categories));
 
 describe("splitWhatAndWhere", () => {
   it.each([
@@ -73,7 +74,8 @@ describe("splitWhatAndWhere", () => {
   });
 
   it("knows German words in an app shown in English, without any integration", () => {
-    expect(splitWhatAndWhere("Parken in Köln", CATEGORY_DEFINITIONS)).toEqual({
+    const named = (phrase: string) => categoryNamed(phrase, CATEGORY_DEFINITIONS);
+    expect(splitWhatAndWhere("Parken in Köln", named)).toEqual({
       categoryId: "parking",
       where: "Köln",
       explicit: true,

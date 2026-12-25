@@ -3,6 +3,7 @@
 import type { AutocompleteResult, LngLat } from "@openmapx/core";
 import {
   CATEGORY_DEFINITIONS,
+  categoryNamed,
   compareSearchSuggestions,
   coordinateId,
   DEFAULT_AUTOCOMPLETE_ROW_LIMITS,
@@ -183,7 +184,10 @@ export function useSuggestionRows({
     [dataSourceCategories, builtInCategories],
   );
   const asked = useMemo(
-    () => (remoteQuery && !stopSearch ? splitWhatAndWhere(remoteQuery, allCategories) : null),
+    () =>
+      remoteQuery && !stopSearch
+        ? splitWhatAndWhere(remoteQuery, (phrase) => categoryNamed(phrase, allCategories))
+        : null,
     [remoteQuery, stopSearch, allCategories],
   );
   const {

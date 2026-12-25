@@ -5,12 +5,7 @@ import CircularProgress from "@mui/material/CircularProgress";
 import Divider from "@mui/material/Divider";
 import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
-import type {
-  AutocompleteResult,
-  DistanceReference,
-  LabeledPlace,
-  SearchIntent,
-} from "@openmapx/core";
+import type { AutocompleteResult, DistanceReference, LabeledPlace } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useTranslations } from "next-intl";
 import type { FocusEventHandler } from "react";
@@ -18,7 +13,7 @@ import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { SEARCH_BAR_CLEARANCE } from "@/lib/layout";
 import { servedAttributions } from "@/lib/servedAttributions";
 import { AutocompleteDropdown } from "./AutocompleteDropdown";
-import { NlpSearchCard } from "./NlpSearchCard";
+import { NlpSearchCard, type NlpSearchCardProps } from "./NlpSearchCard";
 import { SearchCoverage } from "./SearchCoverage";
 import { SearchEmptyState } from "./SearchEmptyState";
 
@@ -32,7 +27,7 @@ export interface SuggestionListProps {
   query: string;
   idPrefix: string;
   /** The parsed natural-language search offered above the rows. */
-  nlpCard: { intent: SearchIntent; providerLabel: string; onActivate: () => void } | null;
+  nlpCard: NlpSearchCardProps | null;
   /** Whether a submitted natural-language query is still being parsed. */
   nlpParsing: boolean;
 }
@@ -118,13 +113,7 @@ function SuggestionList({
           </Typography>
         </Box>
       )}
-      {nlpCard && (
-        <NlpSearchCard
-          intent={nlpCard.intent}
-          providerLabel={nlpCard.providerLabel}
-          onActivate={nlpCard.onActivate}
-        />
-      )}
+      {nlpCard && <NlpSearchCard {...nlpCard} />}
       {showCoverage && <SearchCoverage query={query} onSelect={onSelect} />}
       <AutocompleteDropdown
         suggestions={rows}

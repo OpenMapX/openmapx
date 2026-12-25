@@ -98,6 +98,7 @@ export type {
   EditorPresetText,
   OsmEditorGeometry,
 } from "./editor-types";
+export { cuisineNamed, presetNamed } from "./named-presets";
 export type {
   SemanticCategoryDocument,
   SemanticCategoryLanguage,
