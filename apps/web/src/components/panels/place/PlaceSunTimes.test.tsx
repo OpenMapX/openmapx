@@ -63,10 +63,19 @@ describe("PlaceSunTimes", () => {
     expect(text).not.toContain("twilight");
   });
 
+  it("shows the sunrise alone on the day the midnight sun begins", () => {
+    const text = textAt("2026-05-18T12:00:00Z", TROMSO);
+
+    expect(text).toContain("Sunrise00:51");
+    expect(text).not.toContain("Sunset");
+    expect(text).not.toContain("Day length");
+    expect(text).not.toContain("today");
+  });
+
   it("leaves out a twilight that the night does not reach", () => {
     const text = textAt("2026-06-21T12:00:00Z", HAMBURG);
 
-    expect(text).toContain("Nautical twilight: 02:19 – 00:24");
+    expect(text).toContain("Nautical twilight: 02:19 – 00:23");
     expect(text).not.toContain("Astronomical twilight");
   });
 

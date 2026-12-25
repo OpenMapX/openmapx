@@ -44,19 +44,21 @@ export function PlaceSunTimes({ lat, lng }: Props) {
 
   const midday = zonedWallClockToInstant(timeZone, `${localDateInZone(now, timeZone)}T12:00`);
   const noon = solarNoon(midday ?? now, lng);
-  const daylight = sunAbove(noon, HORIZON_DEG, lat, lng);
+  const { from: sunrise, to: sunset } = sunAbove(noon, HORIZON_DEG, lat);
   const time = (at: Date) => dtf.time(at, { timeZone });
 
   return (
     <Box sx={{ py: 1 }}>
-      {daylight ? (
+      {sunrise || sunset ? (
         <Box sx={{ display: "flex", gap: 3 }}>
-          <Reading label={t("sunrise")} value={time(daylight.from)} />
-          <Reading label={t("sunset")} value={time(daylight.to)} />
-          <Reading
-            label={t("dayLength")}
-            value={formatDuration((daylight.to.getTime() - daylight.from.getTime()) / 1000, locale)}
-          />
+          {sunrise && <Reading label={t("sunrise")} value={time(sunrise)} />}
+          {sunset && <Reading label={t("sunset")} value={time(sunset)} />}
+          {sunrise && sunset && (
+            <Reading
+              label={t("dayLength")}
+              value={formatDuration((sunset.getTime() - sunrise.getTime()) / 1000, locale)}
+            />
+          )}
         </Box>
       ) : (
         <Typography variant="body2">
@@ -70,16 +72,17 @@ export function PlaceSunTimes({ lat, lng }: Props) {
 
       <Box sx={{ mt: 0.5 }}>
         {TWILIGHTS.map(({ key, altitudeDeg }) => {
-          const light = sunAbove(noon, altitudeDeg, lat, lng);
+          const { from, to } = sunAbove(noon, altitudeDeg, lat);
           return (
-            light && (
+            from &&
+            to && (
               <Typography
                 key={key}
                 component="p"
                 variant="caption"
                 sx={{ color: "text.secondary" }}
               >
-                {t(key)}: {time(light.from)} – {time(light.to)}
+                {t(key)}: {time(from)} – {time(to)}
               </Typography>
             )
           );

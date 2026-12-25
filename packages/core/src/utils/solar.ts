@@ -89,45 +89,41 @@ export function solarAzimuthDeg(date: Date, lat: number, lng: number): number {
   return norm360(azimuth);
 }
 
-/** The moment closest to `at` when the sun's hour angle seen from `lng` is `hourAngleDeg`. */
-function atHourAngle(at: Date, lng: number, hourAngleDeg: number): Date {
-  const { greenwichHourAngleDeg } = solarPosition(at);
-  const turnDeg = normalizeLongitude(hourAngleDeg - greenwichHourAngleDeg - lng);
-  return new Date(at.getTime() + (turnDeg / 360) * 86_400_000);
-}
-
 /** When the sun is highest over `lng`, for the noon closest to `at`. */
 export function solarNoon(at: Date, lng: number): Date {
-  return atHourAngle(at, lng, 0);
+  return turnLater(at, normalizeLongitude(-solarPosition(at).greenwichHourAngleDeg - lng));
+}
+
+function turnLater(at: Date, turnDeg: number): Date {
+  return new Date(at.getTime() + (turnDeg / 360) * 86_400_000);
 }
 
 /**
  * When the sun climbs above `altitudeDeg` before `noon` and sinks below it
- * afterwards, or null on a day it stays on one side.
+ * afterwards. Either is null when it does not happen: both while the sun stays on
+ * one side, and one on the days near the poles when such a time begins or ends.
  */
 export function sunAbove(
   noon: Date,
   altitudeDeg: number,
   lat: number,
-  lng: number,
-): { from: Date; to: Date } | null {
+): { from: Date | null; to: Date | null } {
   const phi = lat * DEG;
   const crossing = (side: -1 | 1): Date | null => {
     let at = noon;
-    // The declination changes on the way there; four rounds settle to a second.
+    let cosHourAngle = 0;
+    // The declination changes on the way there, so ask again with the one found there.
     for (let round = 0; round < 4; round++) {
       const dec = solarPosition(at).declinationDeg * DEG;
-      const cosHourAngle =
+      cosHourAngle =
         (Math.sin(altitudeDeg * DEG) - Math.sin(phi) * Math.sin(dec)) /
         (Math.cos(phi) * Math.cos(dec));
-      if (Math.abs(cosHourAngle) > 1) return null;
-      at = atHourAngle(at, lng, side * Math.acos(cosHourAngle) * RAD);
+      const hourAngleDeg = Math.acos(Math.max(-1, Math.min(1, cosHourAngle))) * RAD;
+      at = turnLater(noon, side * hourAngleDeg);
     }
-    return at;
+    return Math.abs(cosHourAngle) > 1 ? null : at;
   };
-  const from = crossing(-1);
-  const to = crossing(1);
-  return from && to && { from, to };
+  return { from: crossing(-1), to: crossing(1) };
 }
 
 export type ContourBranch = "pole" | "cap";

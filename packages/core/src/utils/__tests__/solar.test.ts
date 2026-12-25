@@ -53,7 +53,8 @@ describe("antisolarPoint", () => {
 
 describe("sunAbove", () => {
   const HORIZON = -0.833;
-  const minutes = (at: Date | undefined, iso: string) =>
+  const TROMSO = { lat: 69.65, lng: 18.96 };
+  const minutes = (at: Date | null, iso: string) =>
     Math.abs((at?.getTime() ?? Number.NaN) - Date.parse(iso)) / 60_000;
 
   // Sunrise, noon and sunset as published by sunrise-sunset.org.
@@ -79,16 +80,28 @@ describe("sunAbove", () => {
     // Three hours off, as clocks can be in a wide time zone.
     const at = solarNoon(new Date(Date.parse(noon) + 3 * 3_600_000), lng);
     expect(minutes(at, noon)).toBeLessThan(0.5);
-    const day = sunAbove(at, HORIZON, lat, lng);
-    expect(minutes(day?.from, sunrise)).toBeLessThan(1);
-    expect(minutes(day?.to, sunset)).toBeLessThan(1);
+    const day = sunAbove(at, HORIZON, lat);
+    expect(minutes(day.from, sunrise)).toBeLessThan(1);
+    expect(minutes(day.to, sunset)).toBeLessThan(1);
   });
 
   it("finds none where the sun stays up or down all day", () => {
-    const tromso = [69.65, 18.96] as const;
-    expect(sunAbove(solarNoon(JUN_SOLSTICE, tromso[1]), HORIZON, ...tromso)).toBeNull();
-    expect(sunAbove(solarNoon(DEC_SOLSTICE, tromso[1]), HORIZON, ...tromso)).toBeNull();
-    expect(sunAbove(solarNoon(DEC_SOLSTICE, 0), HORIZON, 90, 0)).toBeNull();
+    const never = { from: null, to: null };
+    expect(sunAbove(solarNoon(JUN_SOLSTICE, TROMSO.lng), HORIZON, TROMSO.lat)).toEqual(never);
+    expect(sunAbove(solarNoon(DEC_SOLSTICE, TROMSO.lng), HORIZON, TROMSO.lat)).toEqual(never);
+    expect(sunAbove(solarNoon(DEC_SOLSTICE, 0), HORIZON, 90)).toEqual(never);
+  });
+
+  it("finds one of the two on the days when the midnight sun begins and ends", () => {
+    const on = (day: string) =>
+      sunAbove(solarNoon(new Date(`${day}T11:00:00Z`), TROMSO.lng), HORIZON, TROMSO.lat);
+
+    const first = on("2026-05-18");
+    expect(minutes(first.from, "2026-05-17T22:52:00Z")).toBeLessThan(1);
+    expect(first.to).toBeNull();
+    const last = on("2026-07-25");
+    expect(last.from).toBeNull();
+    expect(minutes(last.to, "2026-07-25T22:37:00Z")).toBeLessThan(1);
   });
 });
 
