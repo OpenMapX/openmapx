@@ -3,7 +3,6 @@
 import DirectionsBikeIcon from "@mui/icons-material/DirectionsBike";
 import DirectionsCarIcon from "@mui/icons-material/DirectionsCar";
 import DirectionsWalkIcon from "@mui/icons-material/DirectionsWalk";
-import ScheduleIcon from "@mui/icons-material/Schedule";
 import TwoWheelerIcon from "@mui/icons-material/TwoWheeler";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
@@ -20,10 +19,7 @@ import {
   formatDuration,
   formatOverviewDistance,
   roadConditionRouteNotice,
-  tzDiffMinutes,
-  tzOffsetLabel,
   useDirectionsStore,
-  viewerTimeZone,
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { useId, useMemo, useState } from "react";
@@ -34,13 +30,12 @@ import {
   RouteImpactDetailsDialog,
 } from "@/components/panels/directions/RouteImpactDetailsDialog";
 import { BRAND, RADIUS, TRAFFIC_TEXT_COLOR } from "@/integration-api/runtime/theme";
-import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { formatCo2Emission } from "@/lib/formatCo2";
-import { useNow } from "@/lib/useNow";
 import { useRouteTrafficPresentation } from "@/lib/useRouteTrafficPresentation";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
+import { RouteArrivalCaption } from "./RouteArrivalCaption";
 import { RouteTrafficStatus } from "./RouteTrafficStatus";
-import { type RouteArrivalContext, resolveRouteArrival } from "./routeArrival";
+import type { RouteArrivalContext } from "./routeArrival";
 import {
   onRouteCardClick,
   RouteCardActions,
@@ -49,47 +44,6 @@ import {
   routeCardFrameSx,
 } from "./routeCardChrome";
 import { useGroundRouteStart } from "./useGroundRouteStart";
-
-function RouteArrivalCaption({
-  context,
-  durationSeconds,
-  id,
-}: {
-  context: RouteArrivalContext;
-  durationSeconds: number;
-  id: string;
-}) {
-  const t = useTranslations("directions");
-  const fmt = useDateTimeFormat();
-  const nowMs = useNow(60_000);
-  const resolved = resolveRouteArrival(context, durationSeconds, nowMs);
-  if (!resolved) return null;
-
-  const viewerZone = viewerTimeZone();
-  const destinationZone = context.destinationTimeZone;
-  const destinationOffset = destinationZone ? tzOffsetLabel(resolved.at, destinationZone) : null;
-  const displayZone = destinationOffset ? (destinationZone as string) : viewerZone;
-  const zoneOption = { timeZone: displayZone };
-  const time =
-    fmt.date(resolved.at, zoneOption) === fmt.date(nowMs, zoneOption)
-      ? fmt.time(resolved.at, zoneOption)
-      : fmt.dateTime(resolved.at, zoneOption);
-  const showOffset = destinationOffset && tzDiffMinutes(resolved.at, viewerZone, displayZone) !== 0;
-
-  return (
-    <Box
-      id={id}
-      data-testid="route-arrival"
-      sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.25, color: "text.secondary" }}
-    >
-      <ScheduleIcon aria-hidden fontSize="inline" />
-      <Typography variant="caption" sx={{ fontVariantNumeric: "tabular-nums" }}>
-        {t(resolved.isDeadline ? "arrivalDeadline" : "estimatedArrival", { time })}
-        {showOffset ? ` (${destinationOffset})` : ""}
-      </Typography>
-    </Box>
-  );
-}
 
 export interface RouteCardProps {
   route: Route;
@@ -151,7 +105,7 @@ export function RouteCard({
   const traffic = useRouteTrafficPresentation(route);
   const selectionDescription =
     [
-      route.mode === "driving" && arrivalContext ? arrivalCaptionId : null,
+      arrivalContext ? arrivalCaptionId : null,
       (route.mode === "driving" || route.mode === "motorcycle") && traffic.kind !== "clear"
         ? trafficCaptionId
         : null,
@@ -242,7 +196,7 @@ export function RouteCard({
           {dist}
         </Typography>
       </Box>
-      {route.mode === "driving" && arrivalContext && (
+      {arrivalContext && (
         <RouteArrivalCaption
           context={arrivalContext}
           durationSeconds={route.duration}

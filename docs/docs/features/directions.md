@@ -25,7 +25,7 @@ Each account can hold 500 trips. A trip that OpenMapX cannot open still takes up
 
 ## Route options
 
-To compare alternatives, start with just two points. Adding intermediate stops removes alternatives. You can avoid ferries and closures where supported, and highways and tolls when driving. Choose a departure or arrival time for driving or motorcycle trips to account for scheduled restrictions where available.
+To compare alternatives, start with just two points. Adding intermediate stops removes alternatives. You can avoid ferries and closures where supported, and highways and tolls when driving. Choose when to leave or when to arrive. With an arrival time, the route cards say when to leave. For a trip with timed stops the timeline shows it. Driving and motorcycle routes also take scheduled restrictions at that time into account where available.
 
 When cycling, select a touring, road, mountain or gravel profile. Preferences for hills, road surfaces and speed depend on the provider. On cycling and walking routes with elevation data, move over the profile to locate a climb on the map.
 

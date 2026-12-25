@@ -1354,7 +1354,7 @@ describe("the panel and the map plan the same journey", () => {
   });
 
   it.each(["cycling", "walking"] as const)(
-    "drops the previous driving clock on %s requests, including scheduled via stops",
+    "plans a timed %s trip without a clock and gives the clock to its scheduled stops",
     (mode) => {
       seedOriginDestination();
       const store = useDirectionsStore.getState();
@@ -1374,7 +1374,7 @@ describe("the panel and the map plan the same journey", () => {
       });
       const scheduled = useScheduledDirectionsMock.mock.calls.map(([r]) => r).filter(Boolean);
       expect(scheduled.length).toBeGreaterThanOrEqual(2);
-      for (const plan of scheduled) expect(plan.arriveBy).toBeUndefined();
+      for (const plan of scheduled) expect(plan.arriveBy).toBe("2026-09-01T09:30");
     },
   );
 });
@@ -1764,6 +1764,44 @@ it("shows another mode's duration as soon as its plan lands in the cache", () =>
 
   expect(screen.getByText(formatDuration(900, "de"))).toBeTruthy();
 });
+
+it.each(["walking", "ride"] as const)(
+  "shows the driving duration planned for the trip's time while %s is open",
+  (mode) => {
+    seedOriginDestination();
+    const store = useDirectionsStore.getState();
+    store.setTimeMode("arrive");
+    store.setTripTime(new Date(2026, 8, 1, 9, 30));
+    store.setAvoidTolls(true);
+    store.setMode(mode);
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(
+      directionsQueryKey({
+        waypoints: [
+          [13.3, 52.5],
+          [11.5, 48.1],
+        ],
+        mode: "driving",
+        arriveBy: "2026-09-01T09:30",
+        avoidHighways: store.avoidHighways,
+        avoidTolls: true,
+        avoidFerries: store.avoidFerries,
+        avoidClosures: useSettingsStore.getState().avoidIncidents,
+        units: useSettingsStore.getState().units,
+        lang: "de",
+      }),
+      {
+        routes: [
+          { mode: "driving", duration: 900, distance: 5000, geometry: [], legs: [], steps: [] },
+        ],
+        waypoints: [],
+        activeRouteIndex: 0,
+      } satisfies DirectionsResult,
+    );
+    render(<DirectionsPanelContent />, { wrapper: createQueryWrapper(queryClient) });
+    expect(screen.getByText(formatDuration(900, "de"))).toBeTruthy();
+  },
+);
 
 it("does not update while another component creates a query during its render", () => {
   seedOriginDestination();

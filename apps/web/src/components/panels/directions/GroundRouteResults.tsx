@@ -3,6 +3,7 @@
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
 import {
+  isTimedGroundMode,
   selectedRouteIndex,
   timeZoneAt,
   useDirectionsStore,
@@ -140,6 +141,7 @@ export function GroundRouteResults({ ground, recovery, details }: GroundRouteRes
               route={data.routes[0]}
               waypoints={waypoints}
               units={units}
+              arrivalContext={ground.arrivalContext}
               provider={data.provider}
               roadConditionImpact={data.roadConditionImpact}
               onDetails={() => details.openRoute(0)}
