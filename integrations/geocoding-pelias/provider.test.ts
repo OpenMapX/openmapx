@@ -67,6 +67,7 @@ describe("Pelias geocoding provider", () => {
           },
           {
             geometry: { coordinates: [6.9583, 50.9413] },
+            bbox: [6.7725, 50.8304, 7.1621, 51.085],
             properties: {
               gid: "whosonfirst:locality:101748073",
               label: "Köln, Germany",
@@ -93,6 +94,7 @@ describe("Pelias geocoding provider", () => {
         id: "pelias-whosonfirst:101748073",
         label: "Köln, Germany",
         coordinates: [6.9583, 50.9413],
+        boundingBox: [6.7725, 50.8304, 7.1621, 51.085],
         type: "region",
         confidence: 0.8,
       },

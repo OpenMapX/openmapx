@@ -22,12 +22,15 @@ import type {
 } from "@openmapx/mobility-core/transit";
 import { expandSearchQuery, getQueryVariants } from "@openmapx/provider-kit/geocoding";
 import {
+  areTwoLines,
   bucketTimestamps,
+  headsignPlace,
   headsignsCompatible,
-  isTripNumber,
+  headsignsNested,
   lineNamesCompatible,
   normalizeHeadsign,
   normalizeShortName,
+  stationLineName,
 } from "./dedup.js";
 import type { LookupOptions, TransitOrchestrator } from "./orchestrator.js";
 import { emptyResult, mergeFreshness } from "./result-merge.js";
@@ -161,6 +164,8 @@ interface FoldedDeparture {
   stop: RowStop;
   /** The linked stop's provider. */
   provider: string;
+  /** Whom the row credits for it: the feed, then the provider. */
+  providers: string[];
   tripId: string;
   scheduledMs: number;
   line: string;
@@ -275,6 +280,120 @@ function choosePlatform(row: MergedDeparture, parts: readonly FoldedDeparture[])
     retainFieldReceipt(row, "scheduledPlatform", []);
     delete row.scheduledPlatform;
   }
+}
+
+type Parts = readonly FoldedDeparture[];
+
+type Sameness = (part: FoldedDeparture, other: FoldedDeparture) => boolean;
+
+/** A regional line, whose digits are no train number: "RE 200". */
+const REGIONAL_LINE_RE = /^(?:re|rb|r|s)\s?\d{3}$/i;
+
+/** The number a train runs under: "2204" for "IC 2204". */
+function trainNumber({ departure, line }: FoldedDeparture): string | undefined {
+  const name = departure.serviceInfo?.trainNumber ?? line.trim();
+  return REGIONAL_LINE_RE.test(name) ? undefined : /\d{3,}$/.exec(name)?.[0];
+}
+
+/** The track a train leaves from, without the platform's sections: "8" for "8 D-G". */
+function track({ platform }: FoldedDeparture): string | undefined {
+  return platform && (/^\d+/.exec(platform)?.[0] ?? platform);
+}
+
+const sameNumber: Sameness = (part, other) => {
+  const number = trainNumber(part);
+  return number !== undefined && number === trainNumber(other);
+};
+
+const sameTrack: Sameness = (part, other) => {
+  const own = track(part);
+  return own !== undefined && own === track(other);
+};
+
+const sameDestination: Sameness = (part, other) =>
+  !!part.headsign &&
+  !!other.headsign &&
+  (headsignsNested(part.headsign, other.headsign) ||
+    headsignsCompatible(part.headsign, other.headsign));
+
+/**
+ * Whether two rows can be one train under two names: they leave at the same time,
+ * are not two lines of one kind ("S1", "S2"), and no source lists both as trains
+ * of their own. Sources number a long-distance train differently ("ICE 901",
+ * "ICE 3760") and call a regional one by its line or by its number ("REX1",
+ * "REX 22319"); one that combines several feeds can list a train under both.
+ */
+function canBeOneTrain(a: Parts, b: Parts): boolean {
+  return a.every((part) =>
+    b.every(
+      (other) =>
+        Math.abs(part.scheduledMs - other.scheduledMs) <= MAX_TIMETABLE_DRIFT_MS &&
+        (part.provider !== other.provider ||
+          (sameNumber(part, other) && sameDestination(part, other))) &&
+        !areTwoLines(part.line, other.line),
+    ),
+  );
+}
+
+/**
+ * One train number. The destinations can differ: some sources end a train at the
+ * border ("ICE 148" to Hengelo rather than Amsterdam).
+ */
+function haveOneNumber(a: Parts, b: Parts): boolean {
+  return a.some((part) => b.some((other) => sameNumber(part, other)));
+}
+
+/** One track and destination. A cancelled train stays beside the one that replaces it. */
+function leaveOneTrack(a: Parts, b: Parts): boolean {
+  return (
+    ![...a, ...b].some((part) => part.departure.canceled) &&
+    a.some((part) => b.some((other) => sameTrack(part, other) && sameDestination(part, other)))
+  );
+}
+
+function sourceCount(parts: Parts): number {
+  return new Set(parts.map((part) => part.provider)).size;
+}
+
+/**
+ * Set the destination a merged row shows. The row keeps its own unless no other
+ * source's has the same words, as for "MG Hbf /Europaplatz", "Lüd., Bahnhof" and
+ * a "Hauptbahnhof" without its town. Then it is the one the most sources state of
+ * those that another source confirms.
+ */
+function chooseHeadsign(row: MergedDeparture, parts: Parts): void {
+  const confirmed = parts.filter((part) =>
+    parts.some(
+      (other) => other.provider !== part.provider && headsignsNested(part.headsign, other.headsign),
+    ),
+  );
+  if (confirmed.some((part) => part.headsign === row.headsign)) return;
+  const named = parts.filter((part) => headsignPlace(part.headsign).size > 0);
+  const candidates =
+    confirmed.length > 0 || headsignPlace(row.headsign).size > 0 ? confirmed : named;
+  const chosen = mostStated(candidates, (departure) => departure.headsign);
+  if (!chosen) return;
+  retainFieldReceipt(row, "headsign", contributorsForField(chosen.departure, "headsign"));
+  row.headsign = chosen.value;
+  row.contributors = snapshotContributors(
+    row.contributors ?? [],
+    chosen.departure.contributors ?? [],
+  );
+}
+
+/**
+ * Show a row's line without a vehicle word ("Tra 5", "Tram 5") when a source
+ * writes it that way ("5"). The row's icon already tells the vehicle.
+ */
+function chooseLineName(row: MergedDeparture, parts: Parts): void {
+  const line = normalizeShortName(row.route.shortName);
+  const isBare = (name: string) => name.replace(/\s+/g, "").toLowerCase() === line;
+  if (isBare(row.route.shortName)) return;
+  const bare = parts.find((part) => isBare(part.line))?.departure;
+  if (!bare) return;
+  retainFieldReceipt(row, "route.shortName", contributorsForField(bare, "route.shortName"));
+  row.route = { ...row.route, shortName: bare.route.shortName };
+  row.contributors = snapshotContributors(row.contributors ?? [], bare.contributors ?? []);
 }
 
 /** Extended Departure with optional feedTag (set by some providers like MOTIS). */
@@ -795,8 +914,9 @@ export function createPlaceTransit(
     }
 
     // Fetch routes for all stops in parallel
+    const askedStops = lineStops(stops);
     const routeResults = await Promise.allSettled(
-      stops.map((s) => orchestrator.getRoutesForStop(s.id, DERIVED_IDS)),
+      askedStops.map((s) => orchestrator.getRoutesForStop(s.id, DERIVED_IDS)),
     );
     const partialRoutes = partialLookups(routeResults, "route");
 
@@ -807,7 +927,7 @@ export function createPlaceTransit(
     // operator catalog) regardless of whether they contribute displayed lines.
     const allFresh: Freshness[] = [stopsRes.freshness];
 
-    for (const [i, stop] of stops.entries()) {
+    for (const [i, stop] of askedStops.entries()) {
       const result = routeResults[i];
       if (result?.status !== "fulfilled") continue;
       const providerName = stop.provider;
@@ -817,14 +937,16 @@ export function createPlaceTransit(
         result.value.data,
         result.value.attributions,
       )) {
-        if (isTripNumber(route.shortName)) continue;
-        const k = `${route.mode}:${normalizeShortName(route.shortName)}`;
+        const shortName = stationLineName(route.shortName, route.mode);
+        if (!shortName) continue;
+        const k = `${route.mode}:${normalizeShortName(shortName)}`;
         const existing = byKey.get(k);
 
         if (!existing) {
           // First time seeing this route
           byKey.set(k, {
             ...route,
+            shortName,
             providers: [providerName],
             hintStopId: stop.id,
           } as MergedRoute);
@@ -862,7 +984,7 @@ export function createPlaceTransit(
     // Sort by mode then shortName for stable display order
     merged.sort((a, b) => {
       if (a.mode !== b.mode) return a.mode.localeCompare(b.mode);
-      return a.shortName.localeCompare(b.shortName);
+      return a.shortName.localeCompare(b.shortName, "en", { numeric: true });
     });
 
     // Resolve provider ids to human-readable names for the line-badge tooltip.
@@ -932,6 +1054,42 @@ export function createPlaceTransit(
   }
 
   /**
+   * The stops whose board tells the lines of a station: those of sources that have
+   * one, and only one of the stops that share a station's (see
+   * `TransitCapabilities.stationBoards`).
+   */
+  function boardStops(stops: TransitStop[], board: "getDepartures" | "getArrivals"): TransitStop[] {
+    const providers = orchestrator.collectProviders();
+    const asked: TransitStop[] = [];
+    for (const stop of stops) {
+      const provider = providers.find((p) => stop.id.startsWith(p.prefix));
+      if (!provider?.[board]) continue;
+      const isAnswered =
+        provider.capabilities.stationBoards &&
+        asked.some(
+          (other) =>
+            other.provider === stop.provider &&
+            other.name === stop.name &&
+            isBesideStop(other, stop),
+        );
+      if (!isAnswered) asked.push(stop);
+    }
+    // Without any such source, asking anyway reports that there is no board.
+    return asked.length > 0 ? asked : stops;
+  }
+
+  /** The stops to ask for lines, which a source without a line lookup reads off its boards. */
+  function lineStops(stops: TransitStop[]): TransitStop[] {
+    const lookups = orchestrator.collectProviders().filter((p) => p.getRoutesForStop);
+    const hasLookup = (stop: TransitStop) => lookups.some((p) => stop.id.startsWith(p.prefix));
+    const boards = boardStops(
+      stops.filter((stop) => !hasLookup(stop)),
+      "getDepartures",
+    );
+    return stops.filter((stop) => hasLookup(stop) || boards.includes(stop));
+  }
+
+  /**
    * Merge departures/arrivals from all linked stops, folding each provider's
    * copy of one departure into a single row.
    *
@@ -945,11 +1103,13 @@ export function createPlaceTransit(
    * match also needs the same train number or a compatible headsign so the two
    * directions stay apart, and a headsign match needs a compatible line. Of
    * several candidates, the one closest in time wins, so a frequent line keeps
-   * one row per departure.
+   * one row per departure. Rows that are one train under two names are folded
+   * afterwards (see {@link canBeOneTrain}).
    *
    * Each row names the stop it leaves from, and is marked when that is not the
-   * place's main stop (see {@link nameRowStops}), and the platform most likely
-   * right (see {@link choosePlatform}).
+   * place's main stop (see {@link nameRowStops}), the platform most likely
+   * right (see {@link choosePlatform}), and a destination that riders can
+   * recognise (see {@link chooseHeadsign}).
    *
    * Not cached — caller refetches every 30s for real-time data.
    */
@@ -965,7 +1125,7 @@ export function createPlaceTransit(
       boards.map(({ result }) => result),
       "timetable",
     );
-    const rows: MergedDeparture[] = [];
+    let rows: MergedDeparture[] = [];
     const byKey = new Map<string, MergedDeparture[]>();
     // The stop, linked-stop provider and trip id of every departure folded into a row.
     const folded = new Map<MergedDeparture, FoldedDeparture[]>();
@@ -1081,6 +1241,41 @@ export function createPlaceTransit(
         );
     }
 
+    /**
+     * Fold rail rows that are one train into the row of more sources, each into the
+     * one closest in time. Expects and keeps the rows in order of time.
+     */
+    function foldTrains(isOne: (a: Parts, b: Parts) => boolean): void {
+      const kept: { row: MergedDeparture; parts: Parts; ms: number }[] = [];
+      let from = 0;
+      for (const row of rows) {
+        const next = { row, parts: folded.get(row) ?? [], ms: Date.parse(row.scheduledAt) };
+        while ((kept[from]?.ms ?? next.ms) < next.ms - MAX_TIMETABLE_DRIFT_MS) from++;
+        const match =
+          row.route.mode === "rail"
+            ? kept
+                .slice(from)
+                .findLast(
+                  (other) =>
+                    other.row.route.mode === "rail" &&
+                    isOne(other.parts, next.parts) &&
+                    canBeOneTrain(other.parts, next.parts),
+                )
+            : undefined;
+        if (!match) {
+          kept.push(next);
+          continue;
+        }
+        const [into, joins] =
+          sourceCount(next.parts) > sourceCount(match.parts) ? [next, match] : [match, next];
+        for (const part of joins.parts) mergeInto(into.row, part.departure, part.providers);
+        match.row = into.row;
+        match.parts = [...into.parts, ...joins.parts];
+        folded.set(match.row, [...match.parts]);
+      }
+      rows = kept.map((entry) => entry.row);
+    }
+
     for (const { stop, result } of boards) {
       if (result.status !== "fulfilled") continue;
       const stopProvider = stop.provider;
@@ -1127,6 +1322,7 @@ export function createPlaceTransit(
         const part: FoldedDeparture = {
           stop: departureStop(dep, stop),
           provider: stopProvider,
+          providers: feedProviders.length ? feedProviders : [providerName],
           tripId: dep.tripId ?? "",
           scheduledMs: scheduled,
           line: dep.route.shortName,
@@ -1138,7 +1334,7 @@ export function createPlaceTransit(
           const entry: MergedDeparture = {
             ...dep,
             stopPosition: undefined, // the row can name another source's stop
-            providers: feedProviders.length ? [...feedProviders] : [providerName],
+            providers: [...part.providers],
             tripIds: dep.tripId ? [dep.tripId] : [],
           };
           rows.push(entry);
@@ -1147,23 +1343,28 @@ export function createPlaceTransit(
         } else {
           register(existing, keys);
           folded.get(existing)?.push(part);
-          mergeInto(existing, dep, feedProviders.length ? feedProviders : [providerName]);
+          mergeInto(existing, dep, part.providers);
         }
       }
     }
 
-    for (const row of rows) choosePlatform(row, folded.get(row) ?? []);
+    rows.sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt));
+    foldTrains(haveOneNumber);
+    foldTrains(leaveOneTrack);
+    for (const row of rows) {
+      const parts = folded.get(row) ?? [];
+      choosePlatform(row, parts);
+      chooseHeadsign(row, parts);
+      chooseLineName(row, parts);
+    }
     nameRowStops(
       rows.map((row) => ({ row, stops: (folded.get(row) ?? []).map((part) => part.stop) })),
       placeName,
       openedFor,
     );
-    const unique = rows.sort(
-      (a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime(),
-    );
     return {
-      data: unique,
-      attributions: contributorsForRecords(unique),
+      data: rows,
+      attributions: contributorsForRecords(rows),
       freshness: withPartial(mergeFreshness(...allFresh), partial),
     };
   }

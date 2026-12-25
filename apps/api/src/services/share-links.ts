@@ -32,7 +32,7 @@ export type {
   StoredListSnapshot,
 };
 export { MAX_EXPIRES_IN_DAYS, MAX_SHARES_PER_USER, MAX_SNAPSHOT_PLACES, SHARE_TOKEN_PATTERN };
-export type ShareMode = "live" | "snapshot";
+export type ShareMode = OwnerShare["mode"];
 export type ShareTargetType = "list" | "route";
 export function generateShareToken(): string {
   return randomBytes(32).toString("base64url");
@@ -189,7 +189,10 @@ export function parseStoredListSnapshot(value: unknown): StoredListSnapshot | nu
   return result.success ? result.data : null;
 }
 
-export function toPublicListShare(mode: ShareMode, snap: StoredListSnapshot): PublicListShare {
+export function toPublicListShare(
+  mode: PublicListShare["mode"],
+  snap: StoredListSnapshot,
+): PublicListShare {
   return { type: "list", mode, name: snap.name, icon: snap.icon, places: snap.places };
 }
 

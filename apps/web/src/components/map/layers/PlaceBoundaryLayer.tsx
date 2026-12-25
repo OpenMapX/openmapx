@@ -46,8 +46,10 @@ export function PlaceBoundaryLayer() {
   const locale = useLocale();
   const selectedPlace = usePlaceStore((s) => s.selectedPlace);
 
-  // SearchBar suppresses its fixed-zoom fly for area results (`type: "region"`,
-  // carried onto the place as `category`) and defers camera framing to us.
+  // The search shows a place of known extent itself. For another area result
+  // (`type: "region"`, carried onto the place as `category`) it leaves the camera
+  // to us.
+  const isFramed = selectedPlace?.boundingBox !== undefined;
   const isAreaSelection = selectedPlace?.category === "region";
   const selectedCoords = selectedPlace?.coordinates ?? null;
 
@@ -120,6 +122,10 @@ export function PlaceBoundaryLayer() {
   // Camera behaviour is independent of drawing. Keep the once-per-selection
   // guard so a render or style rebuild cannot fight subsequent user panning.
   useEffect(() => {
+    if (isFramed) {
+      lastFittedId.current = placeDetailsId;
+      return;
+    }
     if (!boundary) {
       // Area selection whose admin boundary couldn't be fetched: SearchBar
       // skipped its fly, so move the camera here once so the search still lands.
@@ -152,6 +158,7 @@ export function PlaceBoundaryLayer() {
     boundingBox,
     placeDetailsId,
     data,
+    isFramed,
     isAreaSelection,
     selectedCoords,
     fitBounds,

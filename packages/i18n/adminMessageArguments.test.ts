@@ -87,13 +87,6 @@ describe.each(Object.keys(messages) as (keyof typeof messages)[])(
         .map(([path, text]) => `${path}: ${text}`);
       expect(handFormatted).toEqual([]);
     });
-
-    it("space the middle-dot separator on both sides", () => {
-      const unspaced = adminMessages(locale)
-        .filter(([, text]) => /·\S|\S·/.test(text))
-        .map(([path, text]) => `${path}: ${text}`);
-      expect(unspaced).toEqual([]);
-    });
   },
 );
 
@@ -110,7 +103,7 @@ describe("admin message argument check", () => {
 
   it("rejects a count passed as a plain argument", () => {
     expect(check("{count} total")).toHaveLength(1);
-    expect(check("{running} running · {stopped} stopped")).toHaveLength(2);
+    expect(check("{running} running, {stopped} stopped")).toHaveLength(2);
   });
 
   it("accepts selects, their raw fallback, numbers, plurals and translated labels", () => {

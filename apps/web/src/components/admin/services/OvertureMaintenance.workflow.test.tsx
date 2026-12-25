@@ -84,7 +84,7 @@ it("drops a pending confirmation if a refresh takes the lease away", async () =>
   const client = mount();
   const button = await screen.findByRole("button", { name: "Resume links" });
   await waitFor(() => expect(button).toBeEnabled());
-  expect(screen.getByText("Next for europe/germany · Full sync")).toBeVisible();
+  expect(screen.getByText("Next for europe/germany: Full sync")).toBeVisible();
   fireEvent.click(button);
   await screen.findByText(/Server-authored preview/);
   mocks.busy = true;

@@ -13,7 +13,7 @@ import {
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { scheduleObjectUrlRevoke } from "@/lib/timers";
+import { downloadFile } from "@/lib/downloadFile";
 
 /** Set before the fresh sign-in so the download continues on return. It holds
  * only a timestamp and whether the one retry has happened, and expires with
@@ -57,18 +57,7 @@ function filenameFrom(response: Response): string {
 }
 
 async function saveResponse(response: Response): Promise<void> {
-  const url = URL.createObjectURL(await response.blob());
-  try {
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = filenameFrom(response);
-    anchor.rel = "noopener";
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-  } finally {
-    scheduleObjectUrlRevoke(url);
-  }
+  downloadFile(await response.blob(), filenameFrom(response));
 }
 
 /**

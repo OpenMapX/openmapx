@@ -60,9 +60,8 @@ function platformTitle(
   platform: TransitPlatformDetail,
   parentName?: string,
 ): string {
-  if (platform.publicCode)
-    return `${parentName ?? platform.name} · ${label} ${platform.publicCode}`;
-  if (platform.privateCode) return `${parentName ?? platform.name} · ${platform.privateCode}`;
+  if (platform.publicCode) return `${parentName ?? platform.name}, ${label} ${platform.publicCode}`;
+  if (platform.privateCode) return `${parentName ?? platform.name} (${platform.privateCode})`;
   return parentName ?? platform.name;
 }
 
@@ -108,7 +107,7 @@ function fareZoneDisplayName(zone: TransitFareZoneSummary): string {
 
 function fareZoneSummaryBits(zone: TransitFareZoneSummary): string | undefined {
   const bits = [zone.authorityName, zone.privateCode].filter(Boolean);
-  return bits.length > 0 ? bits.join(" · ") : undefined;
+  return bits.length > 0 ? bits.join(", ") : undefined;
 }
 
 function buildFareZoneExplanation(
@@ -176,7 +175,7 @@ function buildStationSummary(
   } else if (intelligence.hasParking) {
     bits.push(t("stationSummaryAttachedParking"));
   }
-  return bits.join(" · ");
+  return bits.join(", ");
 }
 
 function parkingFacts(
@@ -319,7 +318,7 @@ function buildStructuredSections(
     areaRows.push([
       t("topographicPlace"),
       placeType
-        ? `${infrastructure.topographicPlace.name} · ${placeType}`
+        ? `${infrastructure.topographicPlace.name} (${placeType})`
         : infrastructure.topographicPlace.name,
     ]);
   }
@@ -594,7 +593,7 @@ export function StopInfrastructureSection({
                               display: "block",
                             }}
                           >
-                            {detailBits.join(" · ")}
+                            {detailBits.join(", ")}
                           </Typography>
                         )}
                         <Box sx={{ display: "flex", gap: 0.5, flexWrap: "wrap", mt: 0.5 }}>
@@ -701,7 +700,7 @@ export function StopInfrastructureSection({
                         display: "block",
                       }}
                     >
-                      {detailBits.join(" · ")}
+                      {detailBits.join(", ")}
                     </Typography>
                   )}
                   <Box sx={{ display: "flex", gap: 0.5, flexWrap: "wrap", mt: 0.5 }}>

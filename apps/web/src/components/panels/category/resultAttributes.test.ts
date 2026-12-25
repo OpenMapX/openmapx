@@ -12,6 +12,13 @@ describe("result attribute selection", () => {
     ).toEqual([{ kind: "cuisine", value: "Italian, pizza" }, { kind: "outdoor_seating" }]);
   });
 
+  it("leads with the plugs of a charging station", () => {
+    expect(selectResultAttributes({ "socket:type2": "2", wheelchair: "yes" })).toEqual([
+      { kind: "plugs", plugs: [{ tags: ["socket:type2"], socket: "type2", count: 2 }] },
+      { kind: "wheelchair_yes" },
+    ]);
+  });
+
   it("preserves the distinct limited accessibility meaning", () => {
     expect(selectResultAttributes({ wheelchair: "limited", outdoor_seating: "no" })).toEqual([
       { kind: "wheelchair_limited" },

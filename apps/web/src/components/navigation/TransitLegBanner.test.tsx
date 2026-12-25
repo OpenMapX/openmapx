@@ -199,3 +199,16 @@ it("never sounds an alight alarm for a cancelled current service, even with ridi
   view.rerender(<TransitLegBanner leg={leg} legIndex={0} transitProgress={approaching} />);
   expect(playAlarmTone).toHaveBeenCalledTimes(1);
 });
+
+it("names a cancelled service by its long name when the source leaves the short one empty", () => {
+  const leg = freshLeg();
+  if (leg.route) leg.route.shortName = "";
+  render(
+    <TransitLegBanner
+      leg={{ ...leg, cancelled: true }}
+      legIndex={0}
+      transitProgress={progressAt(0.0035)}
+    />,
+  );
+  expect(screen.getByText("Twelve: canceled")).toBeInTheDocument();
+});

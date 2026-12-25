@@ -1,4 +1,5 @@
 import { PREFERENCE_KEYS, takeLocalGarage } from "@openmapx/core";
+import { downloadFile } from "./downloadFile";
 import { readNavigationSession } from "./navigation/navigationSessionStorage";
 import { createOfflinePackageStorage, type OfflinePackageEntry } from "./offlineAreas";
 
@@ -246,14 +247,5 @@ export async function collectPrivacyDeviceData(now = new Date()): Promise<Privac
 export async function downloadPrivacyDeviceData(): Promise<void> {
   const data = await collectPrivacyDeviceData();
   const blob = new Blob([`${JSON.stringify(data, null, 2)}\n`], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  try {
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `openmapx-device-data-${new Date().toISOString().slice(0, 10)}.json`;
-    link.rel = "noopener";
-    link.click();
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  downloadFile(blob, `openmapx-device-data-${new Date().toISOString().slice(0, 10)}.json`);
 }

@@ -34,7 +34,7 @@
       "sourceId": "open-meteo-marine",
       "name": "Open-Meteo Marine",
       "url": "https://open-meteo.com/en/docs/marine-weather-api",
-      "attribution": "<a href=\"https://open-meteo.com/\">Open-Meteo</a> · Generated using E.U. Copernicus Marine Service Information",
+      "attribution": "<a href=\"https://open-meteo.com/\">Open-Meteo</a> | Generated using E.U. Copernicus Marine Service Information",
       "commercialUse": "no",
       "notes": "Open-Meteo's free tier is licensed for non-commercial use only; commercial use requires a paid Open-Meteo API plan.",
       "providerCountry": "CH",
@@ -78,7 +78,7 @@
                 "https://help.marine.copernicus.eu/en/articles/4444611-citing-copernicus-marine-products-and-services"
               ],
               "reason": "Display the Open-Meteo link and the acknowledgement shared by both Copernicus Marine products beside their readings.",
-              "compactText": "<a href=\"https://open-meteo.com/\">Open-Meteo</a> · Generated using E.U. Copernicus Marine Service Information"
+              "compactText": "<a href=\"https://open-meteo.com/\">Open-Meteo</a> | Generated using E.U. Copernicus Marine Service Information"
             }
           }
         ],

@@ -1,21 +1,21 @@
 "use client";
 
-import type { DaySchedule, OpeningHoursStatus } from "@openmapx/core";
+import type { DaySchedule, OpeningHoursStatus, OpeningInterval } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo } from "react";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 
 export interface OpeningHoursText {
-  /** Translated open, closed, or neutral unconfirmed state. */
+  /** Translated open or closed state, else the note on the hours ("by appointment"). */
   state: (status: OpeningHoursStatus) => string;
   /**
    * e.g. "Closes at 17:00", "Opens Mon at 09:00", "Opens Sat, Jun 6 at 09:00",
-   * "Open 24 hours".
+   * "Open 24 hours", "No set closing time". Empty when the state says it all.
    */
   detail: (status: OpeningHoursStatus) => string;
   /** Localized weekday name for the expanded schedule, e.g. "Mittwoch". */
   weekday: (weekday: number) => string;
-  /** One day's hours, e.g. "09:00–17:00", "Open 24 hours", "Closed". */
+  /** One day's hours, e.g. "09:00–17:00", "from 17:00", "Open 24 hours", "Closed". */
   dayHours: (day: DaySchedule) => string;
 }
 
@@ -73,8 +73,11 @@ export function useOpeningHoursText(): OpeningHoursText {
     // checker can see every key statically.
     const changeText = (status: OpeningHoursStatus) => {
       const next = status.nextChange;
-      // Nothing ahead within a year: open forever, or closed forever.
-      if (!next) return status.isOpen ? t("open24Hours") : tc("closed");
+      if (!next) {
+        if (status.openEnd) return t("noClosingTime");
+        // Nothing ahead within a year: open forever, or closed forever.
+        return status.isOpen ? t("open24Hours") : "";
+      }
       const day = next.date ? dateLabel(next.date, next.weekday) : shortName(next.weekday);
       const values = { time: at(next.at), day };
       if (next.kind === "closes") {
@@ -89,20 +92,37 @@ export function useOpeningHoursText(): OpeningHoursText {
 
     const detail = (status: OpeningHoursStatus) => {
       if (status.isUnknown) return "";
-      const text = changeText(status);
-      return status.comment ? `${text} (${status.comment})` : text;
+      const change = changeText(status);
+      const text = status.nextChange && status.openEnd ? t("orLater", { text: change }) : change;
+      if (!text || !status.comment) return text || (status.comment ?? "");
+      return `${text} (${status.comment})`;
     };
 
     return {
       state: (status) =>
-        status.isUnknown ? t("unconfirmed") : status.isOpen ? tc("open") : tc("closed"),
+        status.isUnknown
+          ? (status.comment ?? t("unconfirmed"))
+          : status.isOpen
+            ? tc("open")
+            : tc("closed"),
       detail,
       weekday: longName,
       dayHours: (day) => {
         if (day.intervals.length === 0) return tc("closed");
-        const allDay = day.intervals.some((i) => i.from === "00:00" && i.to === "24:00");
-        if (allDay) return t("open24Hours");
-        return day.intervals.map((i) => `${at(i.from)}–${at(i.to)}`).join(", ");
+        const allDay = ({ from, to }: OpeningInterval) => from === "00:00" && to === "24:00";
+        if (day.intervals.some((i) => allDay(i) && !i.unknown)) return t("open24Hours");
+        return day.intervals
+          .map((interval) => {
+            const { from, to, openEnd, unknown } = interval;
+            const note = unknown && (unknown.comment ?? t("unconfirmed"));
+            if (note && allDay(interval)) return note;
+            let span = `${at(from)}–${at(to)}`;
+            if (openEnd) {
+              span = from === to ? t("fromTime", { time: at(from) }) : t("orLater", { text: span });
+            }
+            return note ? `${span} (${note})` : span;
+          })
+          .join(", ");
       },
     };
   }, [t, tc, locale, time]);

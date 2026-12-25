@@ -35,6 +35,7 @@ export const DIRECT_USER_FK_CLASSIFICATIONS: Record<string, string> = {
   "personal_vehicle.user_id": "personal-vehicles",
   "saved_journey.user_id": "saved-journeys",
   "saved_list.user_id": "saved-lists",
+  "saved_list_grant.recipient_user_id": "list-grants",
   "system_secret.updated_by_user_id": "secret-update-attribution",
   "configuration_migration_preview.actor_user_id": "secret-update-attribution",
   "session.user_id": "auth-sessions",

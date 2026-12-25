@@ -137,7 +137,7 @@ describe("useNavigationEngine", () => {
 
   it.each([
     ["en", "metric", "In 100 metres, Advance alert"],
-    ["de", "metric", "In 100 Meter, Advance alert"],
+    ["de", "metric", "In 100 Metern, Advance alert"],
     ["en", "imperial", "In 350 feet, Advance alert"],
     ["de", "imperial", "In 350 Fuß, Advance alert"],
   ] as const)("formats advance speech in %s with %s units", (language, units, expected) => {
@@ -280,6 +280,7 @@ describe("useNavigationEngine", () => {
         // that raw GPS position, not its projection onto the obsolete route.
         waypoints: [nth(offFixes, 4).coords, [0.004, 0]],
         avoidClosures: false,
+        units: "metric",
       }),
     );
     expect(useNavigationStore.getState().route?.distance).toBe(999);

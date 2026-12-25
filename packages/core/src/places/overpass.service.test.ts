@@ -25,18 +25,27 @@ describe("searchByOsmTags", () => {
   it("ANDs multi-tag preset tag-sets onto a single element selector", async () => {
     await searchByOsmTags({ waterway: "stream", intermittent: "yes" }, bbox);
     const query = sentQuery();
-    expect(query).toContain('node["waterway"="stream"]["intermittent"="yes"]');
-    expect(query).toContain('way["waterway"="stream"]["intermittent"="yes"]');
+    expect(query).toContain('nwr["waterway"="stream"]["intermittent"="yes"](');
     // Must NOT split into separate union members (which would be OR)
-    expect(query).not.toMatch(/node\["waterway"="stream"\]\(.*\);\s*node\["intermittent"="yes"\]/);
+    expect(query).not.toMatch(/\["waterway"="stream"\]\(/);
   });
 
   it("renders wildcard '*' as a key-existence predicate, not literal equality", async () => {
     await searchByOsmTags({ shop: "*" }, bbox);
     const query = sentQuery();
-    expect(query).toContain('node["shop"](');
-    expect(query).toContain('way["shop"](');
+    expect(query).toContain('nwr["shop"](');
     expect(query).not.toContain('"shop"="*"');
+  });
+
+  it("finds a value within a list, for tags that hold lists", async () => {
+    await searchByOsmTags({ amenity: "restaurant", cuisine: "pizza" }, bbox);
+    const condition = /\["amenity"="restaurant"\]\["cuisine"~"(.*)"\]\(/.exec(sentQuery())?.[1];
+    assert(condition, "the cuisine is not matched by a pattern");
+    const pattern = new RegExp(condition);
+    for (const cuisine of ["pizza", "italian;pizza", "pizza;pasta", "italian; pizza ;kebab"])
+      expect(cuisine).toMatch(pattern);
+    for (const cuisine of ["italian_pizza", "pizza_slice", "italian;pizzeria", "italian"])
+      expect(cuisine).not.toMatch(pattern);
   });
 
   it("asks nothing for an empty tag-set, which would otherwise match every element in the area", async () => {
@@ -111,6 +120,35 @@ describe("searchByOsmTags", () => {
       access: "private",
       fee: "no",
       parking_space: "disabled",
+    });
+  });
+
+  it("carries the plugs of a charging station and no other tag of them", async () => {
+    mockOverpassQuery.mockResolvedValue({
+      elements: [
+        {
+          type: "node",
+          id: 9,
+          lat: 52.5,
+          lon: 13.4,
+          tags: {
+            amenity: "charging_station",
+            operator: "Stadtwerke",
+            "socket:type2": "2",
+            "socket:type2:output": "22 kW",
+            "socket:type2:current": "32",
+            "socket:chademo": "no",
+          },
+        },
+      ],
+    });
+
+    const result = await searchByOsmTags({ amenity: "charging_station" }, bbox);
+    expect(result.results[0]?.osmTags).toEqual({
+      amenity: "charging_station",
+      operator: "Stadtwerke",
+      "socket:type2": "2",
+      "socket:type2:output": "22 kW",
     });
   });
 });

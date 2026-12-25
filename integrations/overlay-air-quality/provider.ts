@@ -292,7 +292,7 @@ function evidenceFromSeries(
     }
   }
   const licensing = parseLicensing({ version: 1, bindings, declarations });
-  const attribution = [...notices].join(" · ");
+  const attribution = [...notices].join(" | ");
   if (!licensing || attribution.length > 1024) return null;
   const spatialSupportId = `openaq-location-${location.id}`;
   const originRecords = series.flatMap((item) =>

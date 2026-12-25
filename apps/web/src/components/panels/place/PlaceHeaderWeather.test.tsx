@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { render, screen } from "@/test";
 
 vi.mock("next-intl", () => ({
+  useLocale: () => "en",
   useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
 }));
 let response = {

@@ -137,7 +137,7 @@ function AttentionRow({
               sx={{ color: "text.secondary", overflowWrap: "anywhere" }}
             >
               {t("attentionSource", { source })}
-              {" · "}
+              {", "}
               <Box
                 component="time"
                 dateTime={item.raisedAt}
@@ -177,7 +177,7 @@ function AttentionRow({
             )}
             {item.acknowledgedAt ? (
               <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                {item.severity === "critical" && <strong>{t("stillActive")} · </strong>}
+                {item.severity === "critical" && <strong>{t("stillActive")}. </strong>}
                 {t("attentionAcknowledgedAt", { time: format.timestamp(item.acknowledgedAt) })}
               </Typography>
             ) : (

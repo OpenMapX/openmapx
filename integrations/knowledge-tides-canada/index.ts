@@ -10,6 +10,7 @@ import {
   type TideCurvePoint,
   type TideEvent,
   type TideStationResponse,
+  tidePredictionWindow,
   type WaterLevelObservation,
   withContributors,
 } from "@openmapx/integration-framework";
@@ -64,14 +65,16 @@ interface IwlsDataPoint {
 }
 
 export function normalizeIwlsTimestamp(iso: string): string {
-  // IWLS returns ISO-8601 UTC like "2026-05-18T03:20:00Z". Keep the `T` and
-  // trailing `Z` so the place panel's parser can detect the UTC marker and
-  // display the event in the user's browser-local time. Stripping the `Z`
-  // made the widget treat the UTC numbers as wall-clock in the browser zone,
-  // shifting events by the user's offset and sometimes onto the wrong day.
+  // IWLS returns ISO-8601 UTC like "2026-05-18T03:20:00Z"; without its marker
+  // the time would be read in the zone of whoever parses it.
   const m = iso.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?)Z?/);
   if (!m) return iso;
   return `${m[1]}Z`;
+}
+
+/** IWLS takes no milliseconds. */
+function iwlsTime(at: Date): string {
+  return at.toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
 async function fetchJson<T>(url: string): Promise<T> {
@@ -106,14 +109,8 @@ async function loadStations(ctx: IntegrationContext): Promise<CachedStation[]> {
 }
 
 export async function fetchHiloEvents(stationId: string): Promise<TideEvent[]> {
-  // 48-hour window starting at today UTC midnight is enough to populate the
-  // "today" + "tomorrow" sections of the place-panel widget.
-  const start = new Date();
-  start.setUTCHours(0, 0, 0, 0);
-  const end = new Date(start.getTime() + 48 * 60 * 60 * 1000);
-  const fromIso = start.toISOString().replace(/\.\d{3}Z$/, "Z");
-  const toIso = end.toISOString().replace(/\.\d{3}Z$/, "Z");
-  const url = `${IWLS_BASE}/stations/${encodeURIComponent(stationId)}/data?time-series-code=wlp-hilo&from=${fromIso}&to=${toIso}`;
+  const { from, to } = tidePredictionWindow("events");
+  const url = `${IWLS_BASE}/stations/${encodeURIComponent(stationId)}/data?time-series-code=wlp-hilo&from=${iwlsTime(from)}&to=${iwlsTime(to)}`;
   const raw = await fetchJson<IwlsDataPoint[]>(url);
   // The IWLS hilo endpoint doesn't tag points as H or L — they alternate
   // chronologically. Tag by comparison with adjacent values: a point is H
@@ -142,13 +139,9 @@ export async function fetchHiloEvents(stationId: string): Promise<TideEvent[]> {
 }
 
 export async function fetchCurve(stationId: string): Promise<TideCurvePoint[]> {
-  // Curve over the next 24h. IWLS offers no 30-min resolution.
-  const start = new Date();
-  start.setUTCHours(0, 0, 0, 0);
-  const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
-  const fromIso = start.toISOString().replace(/\.\d{3}Z$/, "Z");
-  const toIso = end.toISOString().replace(/\.\d{3}Z$/, "Z");
-  const url = `${IWLS_BASE}/stations/${encodeURIComponent(stationId)}/data?time-series-code=wlp&resolution=FIFTEEN_MINUTES&from=${fromIso}&to=${toIso}`;
+  // IWLS offers no 30-min resolution.
+  const { from, to } = tidePredictionWindow("curve");
+  const url = `${IWLS_BASE}/stations/${encodeURIComponent(stationId)}/data?time-series-code=wlp&resolution=FIFTEEN_MINUTES&from=${iwlsTime(from)}&to=${iwlsTime(to)}`;
   const raw = await fetchJson<IwlsDataPoint[]>(url);
   return raw.map((p) => ({
     time: normalizeIwlsTimestamp(p.eventDate),
@@ -163,9 +156,7 @@ export async function fetchLatestObservation(
   // sample the newest point.
   const end = new Date();
   const start = new Date(end.getTime() - 60 * 60 * 1000);
-  const fromIso = start.toISOString().replace(/\.\d{3}Z$/, "Z");
-  const toIso = end.toISOString().replace(/\.\d{3}Z$/, "Z");
-  const url = `${IWLS_BASE}/stations/${encodeURIComponent(stationId)}/data?time-series-code=wlo&from=${fromIso}&to=${toIso}`;
+  const url = `${IWLS_BASE}/stations/${encodeURIComponent(stationId)}/data?time-series-code=wlo&from=${iwlsTime(start)}&to=${iwlsTime(end)}`;
   // The prediction stands without an observation, which is asked for again soon.
   const raw = await fetchJson<IwlsDataPoint[]>(url).catch(() => null);
   const last = raw?.at(-1);
@@ -231,7 +222,7 @@ async function buildTidesResponse(
 ): Promise<TideStationResponse | null> {
   const dayKey = new Date().toISOString().slice(0, 10);
   // High/low events + curve are deterministic; cache 6h.
-  const cacheKey = `tides:height-source-v1:${station.id}:${dayKey}`;
+  const cacheKey = `tides:window-v1:${station.id}:${dayKey}`;
   const cached = await ctx.cache.get<TideStationResponse>(cacheKey);
   if (cached) {
     return station.hasWlo
@@ -273,7 +264,6 @@ async function buildTidesResponse(
     curve,
     datum: "chart_datum",
     units: "english",
-    timeZone: "iso_offset",
     heightSource: "prediction",
     currentLevel,
   };
