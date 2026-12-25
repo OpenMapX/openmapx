@@ -90,6 +90,8 @@ const ALLOWED: Record<string, string[]> = {
   "components/ui/AttributionStrip.tsx": ["link.href"],
   // A `safeHref(...)` result held in a const so the Website pill can be conditional.
   "components/ui/PlaceResultRow.tsx": ["website"],
+  // A `safeHref(...)` result held in a const so the link of an alert can be conditional.
+  "components/panels/transit/AlertCard.tsx": ["href"],
 };
 
 function collectTsxFiles(dir: string): string[] {
