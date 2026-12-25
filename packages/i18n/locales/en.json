@@ -3386,12 +3386,13 @@
     "sunriseSunset": "Sunrise & sunset",
     "sunrise": "Sunrise",
     "sunset": "Sunset",
+    "sunStaysUp": "The sun does not set today",
+    "sunStaysDown": "The sun does not rise today",
     "solarNoon": "Solar noon",
     "dayLength": "Day length",
     "civilTwilight": "Civil twilight",
     "nauticalTwilight": "Nautical twilight",
     "astronomicalTwilight": "Astronomical twilight",
-    "noData": "Sun times data unavailable",
     "timesInUtc": "Times in UTC"
   },
   "localTime": {

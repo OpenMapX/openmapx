@@ -282,11 +282,6 @@ it.each([
 
 it.each([
   [
-    "knowledge-sun-time",
-    "sunrise-sunset",
-    "https://api.sunrise-sunset.org/json?lat=0&lng=0&formatted=0",
-  ],
-  [
     "knowledge-tides-canada",
     "dfo-iwls",
     "https://api-iwls.dfo-mpo.gc.ca/api/v1/stations?time-series-code=wlp",

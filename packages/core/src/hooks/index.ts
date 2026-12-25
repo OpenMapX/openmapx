@@ -223,5 +223,4 @@ export {
   useRotateShare,
   useShares,
 } from "./useShares";
-export { type SunTimesResponse, useSunTimes } from "./useSunTimes";
 export { useTides } from "./useTides";

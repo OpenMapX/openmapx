@@ -3386,12 +3386,13 @@
     "sunriseSunset": "Sonnenauf- & -untergang",
     "sunrise": "Sonnenaufgang",
     "sunset": "Sonnenuntergang",
+    "sunStaysUp": "Die Sonne geht heute nicht unter",
+    "sunStaysDown": "Die Sonne geht heute nicht auf",
     "solarNoon": "Sonnenhöchststand",
     "dayLength": "Tageslänge",
     "civilTwilight": "Bürgerliche Dämmerung",
     "nauticalTwilight": "Nautische Dämmerung",
     "astronomicalTwilight": "Astronomische Dämmerung",
-    "noData": "Sonnenzeitdaten nicht verfügbar",
     "timesInUtc": "Zeiten in UTC"
   },
   "localTime": {

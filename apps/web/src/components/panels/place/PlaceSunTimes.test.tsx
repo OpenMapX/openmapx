@@ -1,107 +1,78 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useSettingsStore } from "@openmapx/core";
+import { render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const timeZoneAt = vi.fn();
-const sunTimes = vi.fn();
+const { zone } = vi.hoisted(() => ({ zone: { override: undefined as string | null | undefined } }));
 vi.mock("@openmapx/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@openmapx/core")>();
   return {
     ...actual,
-    timeZoneAt: (...args: unknown[]) => timeZoneAt(...args),
-    useSunTimes: () => sunTimes(),
+    timeZoneAt: (lat: number, lng: number) =>
+      zone.override === undefined ? actual.timeZoneAt(lat, lng) : zone.override,
   };
 });
-vi.mock("next-intl", () => ({
-  useTranslations: () => (key: string) => key,
-  useLocale: () => "en",
-}));
-vi.mock("@/components/ui/SectionAttribution", () => ({ SectionAttribution: () => null }));
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 
-import { PlaceSunTimes, sunTimesZone } from "./PlaceSunTimes";
+import { PlaceSunTimes } from "./PlaceSunTimes";
 
-const AT = new Date("2026-07-15T10:00:00Z");
+const TROMSO = { lat: 69.65, lng: 18.96 };
+const HAMBURG = { lat: 53.55, lng: 10 };
 
-const DATA = {
-  sunrise: "2026-07-15T03:30:00Z",
-  sunset: "2026-07-15T19:30:00Z",
-  solarNoon: "2026-07-15T11:30:00Z",
-  dayLength: 57_600,
-  civilTwilightBegin: "2026-07-15T02:50:00Z",
-  civilTwilightEnd: "2026-07-15T20:10:00Z",
-  nauticalTwilightBegin: "2026-07-15T01:50:00Z",
-  nauticalTwilightEnd: "2026-07-15T21:10:00Z",
-  astronomicalTwilightBegin: "2026-07-15T00:30:00Z",
-  astronomicalTwilightEnd: "2026-07-15T22:30:00Z",
-  contributors: [],
-};
-
-describe("sunTimesZone", () => {
-  beforeEach(() => timeZoneAt.mockReset());
-
-  it("uses the server's zone when the platform knows it", () => {
-    timeZoneAt.mockReturnValue("Europe/Paris");
-    expect(sunTimesZone("Europe/Berlin", 52.5, 13.4, AT)).toEqual({
-      timeZone: "Europe/Berlin",
-      labelled: false,
-    });
-  });
-
-  it("falls back to the offline lookup when the server's zone is unknown here", () => {
-    timeZoneAt.mockReturnValue("Europe/Berlin");
-    expect(sunTimesZone("Mars/Olympus_Mons", 52.5, 13.4, AT)).toEqual({
-      timeZone: "Europe/Berlin",
-      labelled: false,
-    });
-  });
-
-  it("labels UTC when neither zone is known", () => {
-    timeZoneAt.mockReturnValue(null);
-    expect(sunTimesZone("Mars/Olympus_Mons", 0, 0, AT)).toEqual({
-      timeZone: "UTC",
-      labelled: true,
-    });
-  });
-});
+function textAt(now: string, place: { lat: number; lng: number }): string {
+  vi.setSystemTime(new Date(now));
+  const { container, unmount } = render(<PlaceSunTimes {...place} />);
+  const text = container.textContent ?? "";
+  unmount();
+  return text;
+}
 
 describe("PlaceSunTimes", () => {
   beforeEach(() => {
-    timeZoneAt.mockReset();
-    sunTimes.mockReset();
+    zone.override = undefined;
+    useSettingsStore.setState({ timeFormat: "24h" });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    useSettingsStore.setState(useSettingsStore.getInitialState());
   });
 
-  it("offers a retry on failure and retains the last sun times on refresh failure", () => {
-    const refetch = vi.fn();
-    sunTimes.mockReturnValue({ isError: true, refetch });
-    const view = <PlaceSunTimes lat={0} lng={0} />;
-    const { rerender } = render(view);
-    expect(screen.getByText("noData")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "retry" }));
-    expect(refetch).toHaveBeenCalledOnce();
-    sunTimes.mockReturnValue({ isError: true, data: DATA, refetch });
-    rerender(<PlaceSunTimes lat={0} lng={0} />);
-    expect(screen.getByText("refreshFailed")).toBeVisible();
-    expect(screen.getByText("sunrise")).toBeVisible();
+  it("shows today's times in the place's own time zone", () => {
+    const text = textAt("2026-12-25T20:00:00Z", { lat: 35.68, lng: 139.77 });
+
+    // It is already the 26th in Tokyo.
+    expect(text).toContain("Sunrise06:48");
+    expect(text).toContain("Sunset16:33");
+    expect(text).toContain("Day length9 hr 45 min");
+    expect(text).toContain("Civil twilight: 06:20 – 17:02");
+    expect(text).not.toContain("Times in UTC");
   });
 
-  it("renders in UTC with a caption instead of throwing for an unknown zone", () => {
-    timeZoneAt.mockReturnValue(null);
-    sunTimes.mockReturnValue({
-      data: { ...DATA, timezone: "Mars/Olympus_Mons" },
-      isLoading: false,
-    });
+  it("says that the sun does not rise in the polar night, which still has twilight", () => {
+    const text = textAt("2026-12-25T12:00:00Z", TROMSO);
 
-    render(<PlaceSunTimes lat={0} lng={0} />);
-
-    expect(screen.getByText("timesInUtc")).toBeInTheDocument();
-    expect(screen.getByText("16h 0m")).toBeInTheDocument();
+    expect(text).toContain("The sun does not rise today");
+    expect(text).not.toContain("Sunrise");
+    expect(text).toContain("Solar noon: 11:44");
+    expect(text).toContain("Civil twilight: 09:32 – 13:56");
   });
 
-  it("shows no caption in the place's own zone", () => {
-    sunTimes.mockReturnValue({ data: { ...DATA, timezone: "Europe/Berlin" }, isLoading: false });
+  it("says that the sun does not set at midsummer in the north", () => {
+    const text = textAt("2026-06-21T12:00:00Z", TROMSO);
 
-    render(<PlaceSunTimes lat={52.5} lng={13.4} />);
+    expect(text).toContain("The sun does not set today");
+    expect(text).not.toContain("twilight");
+  });
 
-    expect(screen.queryByText("timesInUtc")).not.toBeInTheDocument();
-    expect(screen.getByText("sunrise")).toBeInTheDocument();
+  it("leaves out a twilight that the night does not reach", () => {
+    const text = textAt("2026-06-21T12:00:00Z", HAMBURG);
+
+    expect(text).toContain("Nautical twilight: 02:19 – 00:24");
+    expect(text).not.toContain("Astronomical twilight");
+  });
+
+  it.each([null, "Mars/Olympus_Mons"])("labels UTC when the zone %s is no help", (override) => {
+    zone.override = override;
+
+    expect(textAt("2026-12-25T12:00:00Z", HAMBURG)).toContain("Times in UTC");
   });
 });

@@ -136,10 +136,6 @@ export function embeddedBuiltInIntegrationManifests(): BuiltInManifestSource | n
       "../../../../integrations/knowledge-overture/manifest.json",
       import.meta.url,
     ),
-    "knowledge-sun-time": new URL(
-      "../../../../integrations/knowledge-sun-time/manifest.json",
-      import.meta.url,
-    ),
     "knowledge-tides-canada": new URL(
       "../../../../integrations/knowledge-tides-canada/manifest.json",
       import.meta.url,
