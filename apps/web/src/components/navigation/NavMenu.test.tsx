@@ -8,13 +8,14 @@ const overlays = vi.hoisted(() => ({
   registry: [] as { id: string; serviceId?: string }[],
   unavailable: "",
 }));
+const trip = vi.hoisted(() => ({ journey: null as { waypoints: unknown[] } | null }));
 vi.mock("@openmapx/core", () => ({
   get OVERLAY_REGISTRY() {
     return overlays.registry;
   },
   useCapabilities: () => ({ isAvailable: (id?: string) => id !== overlays.unavailable }),
   useNavigationStore: (sel: (s: unknown) => unknown) =>
-    sel({ keepScreenOn: false, toggleKeepScreenOn: () => {} }),
+    sel({ journey: trip.journey, keepScreenOn: false, toggleKeepScreenOn: () => {} }),
   useLayerStore: (sel: (s: unknown) => unknown) =>
     sel({ activeLayer: "default", setActiveLayer: () => {} }),
 }));
@@ -28,6 +29,7 @@ import { NavMenu } from "./NavMenu";
 
 const baseProps = {
   onOpenDirections: () => {},
+  onOpenStops: () => {},
   onOverview: () => {},
   onOpenSettings: () => {},
 };
@@ -48,6 +50,17 @@ describe("NavMenu", () => {
     } finally {
       overlays.registry = [];
       overlays.unavailable = "";
+    }
+  });
+
+  it("offers the stops on a trip that has some", () => {
+    try {
+      trip.journey = { waypoints: ["start", "destination"] };
+      expect(renderToStaticMarkup(<NavMenu {...baseProps} />)).not.toContain("menu.stops");
+      trip.journey = { waypoints: ["start", "stop", "destination"] };
+      expect(renderToStaticMarkup(<NavMenu {...baseProps} />)).toContain("menu.stops");
+    } finally {
+      trip.journey = null;
     }
   });
 
