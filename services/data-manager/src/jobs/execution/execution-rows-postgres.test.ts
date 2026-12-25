@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as control from "@openmapx/core/build-artifacts";
@@ -12,8 +12,16 @@ import {
   installationState,
   writePrivateRecord,
 } from "../../../../../packages/core/src/build-artifacts/private-records";
+import { reconcileBeforeAdmission } from "../../startup.js";
+import { aliasSlot, ensureMotisSlotLayout, requestMotisSlot } from "../transitous/slot-state.js";
+import { createDataConfigurationMaintenance } from "./configuration-maintenance.js";
 import { createDataExecutionRuntime } from "./runtime.js";
-import { createPostgresDataExecutionStore, dataControlAdmission } from "./store.js";
+import {
+  createPostgresDataExecutionStore,
+  DataConfigurationMaintenanceBusy,
+  dataControlAdmission,
+} from "./store.js";
+import { endWorkerSessions } from "./worker-scope.js";
 
 /** A data-manager process over `root` and the shared database: its own installation, journal, store and runtime. */
 function dataManagerProcess(
@@ -21,6 +29,7 @@ function dataManagerProcess(
   root: string,
   dispatch: Parameters<typeof createDataExecutionRuntime>[0]["dispatch"],
   serviceIds = ["data-manager"],
+  endSessions = (executionId: string) => endWorkerSessions(sql, executionId),
 ) {
   const installation = control.openControlInstallation({
       infraDir: root,
@@ -29,12 +38,20 @@ function dataManagerProcess(
     }),
     journal = control.createDataExecutionControlJournal(installation, sql),
     store = createPostgresDataExecutionStore(sql, { controlJournal: journal });
-  return { installation, journal, store, runtime: createDataExecutionRuntime({ store, dispatch }) };
+  const runtime = createDataExecutionRuntime({ store, dispatch, endSessions });
+  return { installation, journal, store, runtime };
 }
 /** Files data-manager left in its private observation directory. */
 function observationFiles(root: string): string[] {
   const directory = join(root, "state/data-manager/control/observations");
   return existsSync(directory) ? readdirSync(directory) : [];
+}
+function deferred() {
+  let resolve = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
 }
 const HOUR = 3600_000;
 
@@ -113,31 +130,41 @@ describe.skipIf(
     }
   }, 60000);
 
-  it("reads the row back after a restart and never dispatches an attempted execution again", async () => {
+  it("ends a job whose process died as failed after a restart and never dispatches it again", async () => {
     const url = process.env.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL;
     if (!url) throw Error("Owned PostgreSQL required");
     const sql = postgres(url, { max: 4 }),
+      dead = postgres(url, { max: 4 }),
       root = mkdtempSync(join(tmpdir(), "omx-dm-rows-restart-"));
     mkdirSync(join(root, "data"), { mode: 0o700 });
     await control.provisionControlDirectories(root);
-    let started = () => {};
-    const running = new Promise<void>((resolve) => {
-      started = resolve;
-    });
-    // The first process's worker is still running when the next process starts.
-    const first = dataManagerProcess(sql, root, async (_input, context) => {
-      started();
-      await new Promise((resolve) =>
-        context.signal.addEventListener("abort", resolve, { once: true }),
-      );
+    const running = deferred(),
+      gone = deferred(),
+      sessions = deferred();
+    // The first process's worker had begun and never records how it ended.
+    const first = dataManagerProcess(dead, root, async (_input, context) => {
+      await context.checkpoint({
+        diagnostics: { tail: [{ stream: "stdout", message: "Fetching fonts" }], truncated: false },
+      });
+      running.resolve();
+      await gone.promise;
       throw Error("Interrupted");
     });
     let dispatches = 0;
-    const next = dataManagerProcess(sql, root, async () => {
-      dispatches++;
-      return { kind: "download-fonts", completed: true };
-    });
-    let id: string | undefined;
+    const next = dataManagerProcess(
+      sql,
+      root,
+      async () => {
+        dispatches++;
+        return { kind: "download-fonts", completed: true };
+      },
+      undefined,
+      async (executionId) => {
+        await sessions.promise;
+        await endWorkerSessions(sql, executionId);
+      },
+    );
+    let id: string | undefined, orphaned: postgres.Sql | undefined;
     try {
       const deadline = Date.now() + 60000,
         key = createControlRootOperationKey({ notAfter: deadline, nonce: randomBytes(16) }),
@@ -146,30 +173,289 @@ describe.skipIf(
           { operationKey: key, requestedDeadlineAt: deadline, trigger: "cli" },
         );
       id = admitted.id;
-      await running;
-      const execution = (await first.store.inspect(id))?.execution;
+      await running.promise;
+      // As after a kill, the first process reaches the database no more.
+      await dead.end({ timeout: 0 });
+      const execution = (await next.store.inspect(id))?.execution;
       if (!execution) throw Error("Execution missing");
       // The next process finds the attempted row on the job table.
       const restored = await control.restoreAdmittedControlExecution(next.installation, execution);
       expect(await control.executionEffectStarted(restored)).toBe(true);
+      // PostgreSQL still runs a statement of the dead worker.
+      orphaned = postgres(url, {
+        max: 1,
+        connection: { application_name: `openmapx-data-worker-${id}` },
+      });
+      await orphaned`SELECT 1`;
+      const statement = orphaned`SELECT pg_sleep(50)`.then(
+        () => "finished",
+        () => "ended",
+      );
+      // Startup does not wait for the settlement, and no job can start before it.
       await next.runtime.reconcile();
+      const refused = Date.now() + 60000;
+      await expect(
+        next.runtime.admit(
+          { kind: "download-fonts" },
+          {
+            operationKey: createControlRootOperationKey({
+              notAfter: refused,
+              nonce: randomBytes(16),
+            }),
+            requestedDeadlineAt: refused,
+            trigger: "cli",
+          },
+        ),
+      ).rejects.toThrow(DataConfigurationMaintenanceBusy);
+      sessions.resolve();
+      await next.runtime.settled(id);
+      expect(await statement).toBe("ended");
       expect(dispatches).toBe(0);
       const recovered = await next.store.inspect(id);
-      expect(recovered?.status).toMatchObject({ status: "interrupted", publication: "unknown" });
-      expect(recovered?.finishedAt).toBeNull();
-      // Its outcome is unknown, so its targets stay held.
-      expect(heldTargets(dirname(join(root, "data"))).includes("data-manager")).toBe(true);
-      const [stored] = await sql`SELECT execution_progress FROM data_manager.job WHERE id=${id}`;
-      expect(stored?.execution_progress).toMatchObject({
-        phase: "cancel_pending",
-        settlement: null,
+      expect(recovered?.status).toMatchObject({
+        status: "failed",
+        publication: "committed",
+        diagnostics: {
+          tail: [
+            { stream: "stdout", message: "Fetching fonts" },
+            {
+              stream: "stderr",
+              message: "Data Manager stopped or restarted before this job finished.",
+            },
+          ],
+        },
       });
+      expect(recovered?.finishedAt).not.toBeNull();
+      // Nothing of the dead job blocks the next one.
+      expect(heldTargets(dirname(join(root, "data")))).toEqual([]);
+      const [stored] =
+        await sql`SELECT execution_progress,released_at FROM data_manager.job WHERE id=${id}`;
+      expect(stored?.execution_progress).toMatchObject({
+        phase: "settled",
+        settlement: { outcome: "committed", publication: "committed" },
+      });
+      expect(stored?.released_at).not.toBeNull();
     } finally {
+      sessions.resolve();
+      gone.resolve();
+      await orphaned?.end({ timeout: 0 });
       await first.runtime.close();
       await next.runtime.close();
       if (id) await sql`DELETE FROM data_manager.job WHERE id=${id}`;
       control.closeControlInstallation(first.installation);
       control.closeControlInstallation(next.installation);
+      await sql.end();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60000);
+
+  it("ends a job that could not start and accepts the next one", async () => {
+    const url = process.env.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL;
+    if (!url) throw Error("Owned PostgreSQL required");
+    const sql = postgres(url, { max: 4 }),
+      root = mkdtempSync(join(tmpdir(), "omx-dm-rows-start-"));
+    mkdirSync(join(root, "data"), { mode: 0o700 });
+    await control.provisionControlDirectories(root);
+    const dm = dataManagerProcess(sql, root, async () => ({
+      kind: "download-fonts",
+      completed: true,
+    }));
+    const keys: string[] = [];
+    const admit = (adopt?: () => Promise<undefined>) => {
+      const deadline = Date.now() + 60000,
+        operationKey = createControlRootOperationKey({
+          notAfter: deadline,
+          nonce: randomBytes(16),
+        });
+      keys.push(operationKey);
+      return dm.runtime.admit(
+        { kind: "download-fonts" },
+        { operationKey, requestedDeadlineAt: deadline, trigger: "cli", adopt },
+      );
+    };
+    try {
+      await expect(
+        admit(async () => {
+          throw Error("Synthetic start failure");
+        }),
+      ).rejects.toThrow("Data admission requires ownership recovery");
+      expect(await dm.runtime.lookup(keys[0] ?? "")).toMatchObject({
+        status: "failed",
+        publication: "not_started",
+        diagnostics: { tail: [{ message: "Synthetic start failure" }] },
+      });
+      const { id } = await admit();
+      await dm.runtime.settled(id);
+      expect(await dm.runtime.inspect(id)).toMatchObject({ status: "succeeded" });
+    } finally {
+      await dm.runtime.close();
+      await sql`DELETE FROM data_manager.job WHERE operation_key=ANY(${keys})`;
+      control.closeControlInstallation(dm.installation);
+      await sql.end();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60000);
+
+  it.each(["never began", "was refused its targets", "had recorded its end"])(
+    "ends a transit job that %s although MOTIS confirms nothing",
+    async (state) => {
+      const url = process.env.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL;
+      if (!url) throw Error("Owned PostgreSQL required");
+      const sql = postgres(url, { max: 4 }),
+        root = mkdtempSync(join(tmpdir(), "omx-dm-rows-transit-"));
+      mkdirSync(join(root, "data"), { mode: 0o700 });
+      await control.provisionControlDirectories(root);
+      const input = { kind: "transit-sync" as const, countries: ["de"] },
+        result = { ...input, finalStatus: "succeeded" as const, sourceRevision: "fixture" };
+      const dm = dataManagerProcess(sql, root, async () => result, [
+        "data-manager",
+        "motis",
+        "motis-staging",
+        "motis-feed-proxy",
+      ]);
+      // What a removed staging container reported last.
+      const layout = ensureMotisSlotLayout(join(root, "data"));
+      requestMotisSlot(layout, "staging", "B", "import-1");
+      writeFileSync(
+        join(layout.root, "serving-staging.json"),
+        JSON.stringify({
+          version: 1,
+          role: "staging",
+          slot: "B",
+          request: "import-1",
+          phase: "importing",
+          at: "",
+        }),
+      );
+      const deadline = Date.now() + 60000,
+        operationKey = createControlRootOperationKey({
+          notAfter: deadline,
+          nonce: randomBytes(16),
+        }),
+        admission = { operationKey, requestedDeadlineAt: deadline, trigger: "cli" as const };
+      try {
+        const recorded = state === "had recorded its end",
+          refused = state === "was refused its targets";
+        if (refused) {
+          await control.admitRootLease(control.agentStoreLeases(root, "host-cli"), {
+            owner: {
+              executor: "host-cli",
+              principal: "host-cli",
+              executionId: randomUUID(),
+              operationKey: createControlRootOperationKey({
+                notAfter: deadline,
+                nonce: randomBytes(16),
+              }),
+              operationFingerprint: "a".repeat(64),
+              deadlineAt: deadline,
+              fingerprint: "b".repeat(64),
+            },
+            ownerKind: "control.rollback",
+            targets: ["motis"],
+          });
+          dm.journal.contain = async (_authority, worker) => {
+            await worker.catch(() => {});
+            throw Error("Synthetic process end");
+          };
+        }
+        if (recorded) {
+          const { finalize } = dm.store;
+          dm.store.finalize = async () => {
+            dm.store.finalize = finalize;
+            throw Error("Synthetic lost connection");
+          };
+        }
+        const { id } =
+          recorded || refused
+            ? await dm.runtime.admit(input, admission)
+            : (await dm.store.admit(input, admission)).record.status;
+        if (!recorded && !refused) await dm.runtime.reconcile();
+        await dm.runtime.settled(id);
+        expect(await dm.runtime.inspect(id)).toMatchObject(
+          recorded
+            ? { status: "succeeded", publication: "committed", result }
+            : { status: "failed", publication: "not_started" },
+        );
+        expect(aliasSlot(layout, "staging")).toBe("B");
+      } finally {
+        await dm.runtime.close();
+        await sql`DELETE FROM data_manager.job WHERE operation_key=${operationKey}`;
+        control.closeControlInstallation(dm.installation);
+        await sql.end();
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+    60000,
+  );
+
+  it("refuses new jobs until a failed startup scan was repeated and settles what it finds", async () => {
+    const url = process.env.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL;
+    if (!url) throw Error("Owned PostgreSQL required");
+    const sql = postgres(url, { max: 4 }),
+      root = mkdtempSync(join(tmpdir(), "omx-dm-rows-scan-"));
+    mkdirSync(join(root, "data"), { mode: 0o700 });
+    await control.provisionControlDirectories(root);
+    const earlier = dataManagerProcess(sql, root, async () => {
+      throw Error("Never dispatched");
+    });
+    const fence = createDataConfigurationMaintenance(sql, earlier.installation),
+      store = createPostgresDataExecutionStore(sql, {
+        controlJournal: earlier.journal,
+        configurationFence: fence,
+      }),
+      runtime = createDataExecutionRuntime({
+        store,
+        dispatch: async () => {
+          throw Error("Never dispatched");
+        },
+      });
+    const { listUnsettled } = store,
+      failed = deferred(),
+      repeat = deferred(),
+      opened = deferred(),
+      keys: string[] = [];
+    const admit = async (to: typeof store, kind: "download-fonts" | "traffic-live") => {
+      const deadline = Date.now() + 60000,
+        operationKey = createControlRootOperationKey({
+          notAfter: deadline,
+          nonce: randomBytes(16),
+        });
+      keys.push(operationKey);
+      return to.admit({ kind }, { operationKey, requestedDeadlineAt: deadline, trigger: "cli" });
+    };
+    store.listUnsettled = async () => {
+      store.listUnsettled = async () => {
+        await repeat.promise;
+        return listUnsettled();
+      };
+      throw Error("Synthetic database start");
+    };
+    try {
+      const { record } = await admit(earlier.store, "download-fonts");
+      await reconcileBeforeAdmission(
+        {
+          reconcile: runtime.reconcile,
+          openAdmission: () => fence.startup().then(opened.resolve),
+          onError: failed.resolve,
+        },
+        50,
+      );
+      await failed.promise;
+      // The job left behind does not refuse live traffic; the closed admission does.
+      await expect(admit(store, "traffic-live")).rejects.toThrow("configuration_maintenance_busy");
+      repeat.resolve();
+      await opened.promise;
+      await runtime.settled(record.status.id);
+      expect((await store.inspect(record.status.id))?.status).toMatchObject({
+        status: "failed",
+        publication: "not_started",
+      });
+      expect((await admit(store, "traffic-live")).created).toBe(true);
+    } finally {
+      repeat.resolve();
+      await runtime.close();
+      await sql`DELETE FROM data_manager.job WHERE operation_key=ANY(${keys})`;
+      control.closeControlInstallation(earlier.installation);
       await sql.end();
       rmSync(root, { recursive: true, force: true });
     }
@@ -276,6 +562,59 @@ describe.skipIf(
           progress.children = cells(30);
         }),
       ).rejects.toThrow(/Execution row capacity/);
+    } finally {
+      await dm.runtime.close();
+      if (id) await sql`DELETE FROM data_manager.job WHERE id=${id}`;
+      control.closeControlInstallation(dm.installation);
+      await sql.end();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60000);
+
+  it("ends a job as recorded when it is cancelled before its row commits that end", async () => {
+    const url = process.env.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL;
+    if (!url) throw Error("Owned PostgreSQL required");
+    const sql = postgres(url, { max: 4 }),
+      root = mkdtempSync(join(tmpdir(), "omx-dm-rows-cancel-"));
+    mkdirSync(join(root, "data"), { mode: 0o700 });
+    await control.provisionControlDirectories(root);
+    const dm = dataManagerProcess(sql, root, async () => {
+      throw Error("Synthetic download failure");
+    });
+    const { prepareTerminal } = dm.journal;
+    dm.journal.prepareTerminal = async (completion, status, terminalAt) => {
+      dm.journal.prepareTerminal = prepareTerminal;
+      const prepared = await prepareTerminal(completion, status, terminalAt);
+      const cancelled = await dm.store.requestCancel(status);
+      expect(cancelled?.status.status).toBe("cancel_pending");
+      return prepared;
+    };
+    let id: string | undefined;
+    try {
+      const deadline = Date.now() + 60000;
+      ({ id } = await dm.runtime.admit(
+        { kind: "download-fonts" },
+        {
+          operationKey: createControlRootOperationKey({
+            notAfter: deadline,
+            nonce: randomBytes(16),
+          }),
+          requestedDeadlineAt: deadline,
+          trigger: "cli",
+        },
+      ));
+      await dm.runtime.settled(id);
+      expect(dm.journal.prepareTerminal).toBe(prepareTerminal);
+      const ended = await dm.store.inspect(id);
+      expect(ended?.status).toMatchObject({
+        status: "failed",
+        publication: "not_started",
+        cancellationRequestedAt: null,
+        diagnostics: { tail: [{ message: "Synthetic download failure" }] },
+      });
+      if (!ended) throw Error("Execution missing");
+      await dm.journal.verifyContainedTerminal(ended.execution);
+      expect(heldTargets(dirname(join(root, "data")))).toEqual([]);
     } finally {
       await dm.runtime.close();
       if (id) await sql`DELETE FROM data_manager.job WHERE id=${id}`;
@@ -457,7 +796,15 @@ describe.skipIf(
       // the next startup finds the lease gone and records that.
       await sql`UPDATE data_manager.job SET released_at=NULL WHERE id=${finished}`;
       expect(await listed()).toEqual([finished]);
+      const { recordReleased } = dm.store;
+      dm.store.recordReleased = async (id) => {
+        dm.store.recordReleased = recordReleased;
+        throw Error(`Synthetic lost release of ${id}`);
+      };
+      // The database fails during the first attempt, so a second one follows.
       await dm.runtime.reconcile();
+      await dm.runtime.settled(finished);
+      expect(dm.store.recordReleased).toBe(recordReleased);
       expect(await listed()).toEqual([]);
 
       // A job a backup restore closed has no execution row; the control prune

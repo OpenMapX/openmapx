@@ -12,6 +12,7 @@ import {
   closeArtifactTargetLeaseHandle,
   dataExecutionHoldsLease,
   type ExecutionHandle,
+  executionEffectStarted,
   releaseArtifactTargetLease,
   restoreAdmittedControlExecution,
   restoreArtifactTargetLeaseForSettlement,
@@ -35,7 +36,7 @@ import { services } from "@openmapx/core/server";
 import type postgres from "postgres";
 import { jobChildLogger } from "../../logger.js";
 import { trafficRequestState } from "../traffic/maintenance.js";
-import { cancelAndSettleRetainedTransitousScripts } from "../transitous/script-runner.js";
+import { settleInterruptedTransit } from "../transitous/interrupted.js";
 import { ScheduledJobDeferred } from "./admission.js";
 import { dataExecutionDiagnostic } from "./diagnostics.js";
 import {
@@ -102,9 +103,13 @@ export interface DataExecutionRuntime {
   lookup(key: string): Promise<DataExecutionStatus | null>;
   lookupByIdempotencyKey?(key: string): Promise<DataExecutionRecord | null>;
   requestCancel(identity: DataExecutionIdentity): Promise<DataExecutionStatus>;
+  /** Finds the executions an earlier process left and settles them in the
+   * background. Must succeed before this process admits any. */
   reconcile(): Promise<void>;
   close(): Promise<void>;
 }
+/** Why a job failed whose worker is gone, as its last message. */
+const WORKER_GONE = "Data Manager stopped or restarted before this job finished.";
 /** Settles the execution's own lease after its terminal record, checks the
  * terminal while the lease still shows how its children settled, then releases
  * the lease. An execution without a lease of its own only checks its terminal:
@@ -138,7 +143,9 @@ export function createDataExecutionRuntime(deps: {
   dispatch(input: DataExecutionInput, context: DataExecutionContext): Promise<DataExecutionResult>;
   now?: () => number;
   /** Opens a worker's database handle; its queries are cancelled when the signal aborts. */
-  openSql?: (signal: AbortSignal) => CancellableSql;
+  openSql?: (signal: AbortSignal, executionId: string) => CancellableSql;
+  /** Ends the database sessions that outlived an execution's worker. */
+  endSessions?: (executionId: string) => Promise<void>;
 }): DataExecutionRuntime {
   const { store } = deps,
     journal = store.controlJournal,
@@ -152,6 +159,7 @@ export function createDataExecutionRuntime(deps: {
   };
   const active = new Map<string, LiveEntry>();
   const recovering = new Map<string, Promise<void>>();
+  const starting = new Set<string>();
   let closed = false;
   const closing = new AbortController();
   function requireJournal() {
@@ -214,102 +222,122 @@ export function createDataExecutionRuntime(deps: {
     };
     return context;
   }
-  function cancelRecovered(record: DataExecutionRecord): void {
-    if (recovering.has(record.status.id)) return;
-    const task = Promise.resolve()
-      .then(async () => {
-        let context: DataExecutionContext | undefined;
-        try {
-          context = await observationContext(record);
-          // A stale or contended forward writer is not containment evidence.
-          // It must not prevent authenticated cancellation of an already live child.
-          const owned = context;
-          const cancelOwnership = async () => {
-            const signal = AbortSignal.timeout(15000);
-            for (;;) {
-              let executionCanceled = false,
-                leaseCanceled = false;
-              try {
-                await cancelControlExecution(owned.authority);
-                executionCanceled = true;
-              } catch {}
-              try {
-                if (owned.targetAuthority) await cancelArtifactTargetLease(owned.targetAuthority);
-                leaseCanceled = true;
-              } catch {}
-              if (executionCanceled && leaseCanceled) return;
-              // Retry only cancellation; never steal a busy writer or renew time.
-              await settleDelay(50, undefined, { signal });
-            }
-          };
-          await Promise.allSettled([
-            cancelOwnership(),
-            cancelAndSettleRetainedTransitousScripts(context),
-          ]);
-          // Remote containment cannot manufacture the dead local worker's proof.
-          await context.checkpoint({ publication: "unknown" });
-        } catch {
-          /* Original identity/lease gaps retain the durable cancellation intent. */
-        } finally {
-          if (context?.targetAuthority) closeArtifactTargetLeaseHandle(context.targetAuthority);
-        }
-      })
-      .finally(() => recovering.delete(record.status.id));
-    recovering.set(record.status.id, task);
-  }
-  /** Keep the Valhalla lease until the watchdog settles the original request.
-   * The interrupted local worker itself cannot claim a successful execution. */
-  function recoverAbandoned(record: DataExecutionRecord): void {
-    if (recovering.has(record.status.id)) return;
-    const owner = requireJournal();
-    const task = (async () => {
-      for (let pause = 0; !closed; pause = 10_000) {
-        let context: DataExecutionContext | undefined, lease: ArtifactTargetLease | undefined;
-        try {
-          if (pause) await settleDelay(pause, undefined, { signal: closing.signal });
-          context = await observationContext(record);
-          const traffic =
-            record.input.kind === "traffic-maintenance" || record.input.kind === "traffic-predicted"
-              ? await trafficRequestState(context)
-              : "absent";
-          if (traffic === "pending") continue;
-          const current = await context.record();
-          if (isDataExecutionTerminal(current.status)) return;
-          const publication =
-            current.status.publication !== "not_started" || traffic !== "absent"
-              ? "committed"
-              : "not_started";
-          let completion: Awaited<ReturnType<typeof owner.containAbandoned>>["completion"];
-          const restored = await owner.restoreCompletion(record.execution);
-          if (restored) ({ completion, lease } = restored);
-          else
-            ({ completion, lease } = await owner.containAbandoned(record.execution, publication));
-          const saved = await store.finalize(
-            current.status.id,
-            current.version,
-            { status: "failed", publication },
-            completion,
-          );
-          if (!saved) throw new DataExecutionOwnershipLost("Recovery terminal CAS lost");
-          await releaseOwnLease(owner, store, record.execution, lease);
-          return;
-        } catch (error) {
-          if (closed) return;
-          jobChildLogger({ job: "data-execution-recovery", jobId: record.status.id }).warn(
-            {
-              reason: dataExecutionDiagnostic(
-                error instanceof Error ? error.message : "Recovery evidence unavailable",
-              ).message,
-            },
-            "Interrupted in-process execution remains fenced",
-          );
-        } finally {
-          if (lease) closeArtifactTargetLeaseHandle(lease);
-          if (context?.targetAuthority) closeArtifactTargetLeaseHandle(context.targetAuthority);
-        }
+  /**
+   * Ends an execution that has no worker: its process died, or this process
+   * could not record how it ended. Whatever can outlive a worker is settled
+   * first: the statements of its database sessions, the request a traffic job
+   * left for Valhalla and what a transit job left on MOTIS and the runner.
+   * Throws while the end of that work is not confirmed.
+   */
+  async function settleWithoutWorker(record: DataExecutionRecord, reason: string): Promise<void> {
+    const owner = requireJournal(),
+      context = await observationContext(record);
+    let lease: ArtifactTargetLease | undefined;
+    try {
+      if (isDataExecutionTerminal((await context.record()).status)) {
+        await releaseOwnLease(owner, store, record.execution, context.targetAuthority);
+        return;
       }
-    })().finally(() => recovering.delete(record.status.id));
-    recovering.set(record.status.id, task);
+      await deps.endSessions?.(record.status.id);
+      const ended = await owner.restoreCompletion(record.execution);
+      lease = ended?.lease;
+      let completion = ended?.completion,
+        publication = ended?.publication ?? "unknown";
+      // A worker that recorded its publication had waited for all of its work.
+      if (!completion || publication === "unknown") {
+        // A job whose start was never recorded did nothing. One that had begun
+        // may have changed data, whatever it recorded before it died.
+        const begun = await executionEffectStarted(context.authority);
+        if (begun) {
+          await settleInterruptedTransit(context);
+          if (
+            (record.input.kind === "traffic-maintenance" ||
+              record.input.kind === "traffic-predicted") &&
+            (await trafficRequestState(context)) === "pending"
+          )
+            throw Error("Waiting for valhalla to finish the traffic maintenance of this job");
+        }
+        const { diagnostics } = (await context.record()).status;
+        if (!ended)
+          await context.checkpoint({
+            diagnostics: {
+              ...diagnostics,
+              tail: [
+                ...diagnostics.tail.filter((entry) => entry.message !== reason).slice(-1),
+                { stream: "stderr", message: reason },
+              ],
+            },
+          });
+        publication = begun ? "committed" : "not_started";
+        ({ completion, lease } = await owner.containAbandoned(record.execution, publication));
+      }
+      const current = await context.record();
+      const saved = await store.finalize(
+        current.status.id,
+        current.version,
+        {
+          status: dataExecutionTerminalStatus(ended?.result, {
+            partial: ended?.partial === true,
+            cancelled: current.status.cancellationRequestedAt !== null,
+          }),
+          publication,
+          ...(ended?.result ? { result: ended.result, progress: 1 } : {}),
+        },
+        completion,
+      );
+      if (!saved) throw new DataExecutionOwnershipLost("Recovery terminal CAS lost");
+      await releaseOwnLease(owner, store, record.execution, lease);
+    } finally {
+      if (lease) closeArtifactTargetLeaseHandle(lease);
+      if (context.targetAuthority) closeArtifactTargetLeaseHandle(context.targetAuthority);
+    }
+  }
+  /** Settles an execution without a worker, trying again until it succeeds.
+   * Resolves after the first attempt. While one fails, the row says that the
+   * outcome is unknown, so that operators see that it blocks new jobs. */
+  async function recover(record: DataExecutionRecord, reason = WORKER_GONE): Promise<void> {
+    const { id } = record.status;
+    if (closed || active.has(id) || starting.has(id) || recovering.has(id)) return;
+    let reported: string | undefined;
+    const attempt = async () => {
+      try {
+        await settleWithoutWorker(record, reason);
+        return true;
+      } catch (error) {
+        const { message } = dataExecutionDiagnostic(
+          error instanceof Error ? error.message : "Recovery evidence unavailable",
+        );
+        if (message !== reported)
+          jobChildLogger({ job: "data-execution-recovery", jobId: id }).warn(
+            { reason: message },
+            "Data job cannot be settled yet; trying again about every 10 seconds",
+          );
+        reported = message;
+        try {
+          const latest = await store.inspect(id);
+          if (latest && !isDataExecutionTerminal(latest.status))
+            await store.checkpoint(id, latest.version, {
+              status: latest.status.cancellationRequestedAt ? "cancel_pending" : "interrupted",
+              publication: "unknown",
+            });
+        } catch {}
+        return false;
+      }
+    };
+    const first = attempt();
+    recovering.set(
+      id,
+      (async () => {
+        let settled = await first;
+        while (!settled) {
+          await settleDelay(10_000, undefined, { signal: closing.signal });
+          settled = await attempt();
+        }
+      })()
+        .catch(() => {})
+        .finally(() => recovering.delete(id)),
+    );
+    await first;
   }
   async function start(
     record: DataExecutionRecord,
@@ -338,7 +366,7 @@ export function createDataExecutionRuntime(deps: {
     // lease, and live traffic under none. Other executions claim their
     // targets first: a held target, or a lease store whose lock stays busy,
     // ends the execution as failed before any effect, with its publication
-    // unchanged.
+    // unchanged and no start recorded.
     let lease: ArtifactTargetLease | undefined;
     let refusal: unknown;
     if (leased)
@@ -349,7 +377,7 @@ export function createDataExecutionRuntime(deps: {
           throw error;
         refusal = error;
       }
-    await owner.begin(authority);
+    if (!refusal) await owner.begin(authority);
     const controller = new AbortController();
     let entry: LiveEntry, database: CancellableSql | undefined;
     const context: DataExecutionContext = {
@@ -360,7 +388,7 @@ export function createDataExecutionRuntime(deps: {
       signal: controller.signal,
       get sql() {
         if (!deps.openSql) throw Error("Worker database handle unavailable");
-        database ??= deps.openSql(controller.signal);
+        database ??= deps.openSql(controller.signal, record.status.id);
         return database.sql;
       },
       targetAuthority: lease,
@@ -427,6 +455,7 @@ export function createDataExecutionRuntime(deps: {
     }, 250);
     ancestry.unref();
     entry.task = (async () => {
+      let unsettled: string | undefined = "The outcome of this job is unknown.";
       try {
         await context.checkpoint({});
         await context.write(async (current) => {
@@ -458,13 +487,18 @@ export function createDataExecutionRuntime(deps: {
                 const diagnostic = dataExecutionDiagnostic(
                   error instanceof Error ? error.message : "Data worker failed",
                 );
-                await context.checkpoint({
-                  diagnostics: {
-                    tail: [{ stream: "stderr", message: diagnostic.message }],
-                    truncated: diagnostic.truncated,
-                  },
-                });
-                await settleChildren();
+                try {
+                  await context.checkpoint({
+                    diagnostics: {
+                      tail: [{ stream: "stderr", message: diagnostic.message }],
+                      truncated: diagnostic.truncated,
+                    },
+                  });
+                } finally {
+                  // Also when the message cannot be stored: the end recorded
+                  // next must not precede the end of the job's request.
+                  await settleChildren();
+                }
                 throw error;
               },
             ),
@@ -508,13 +542,7 @@ export function createDataExecutionRuntime(deps: {
             ...(result ? { result } : {}),
             progress: result ? 1 : current.status.progress,
           };
-          if (patch.publication === "unknown") {
-            const saved = await store.checkpoint(current.status.id, current.version, {
-              publication: "unknown",
-            });
-            if (!saved) throw new DataExecutionOwnershipLost("Data unknown-outcome CAS lost");
-            return { record: saved, value: undefined };
-          }
+          if (patch.publication === "unknown") return { record: current, value: undefined };
           const saved = await store.finalize(
             current.status.id,
             current.version,
@@ -526,15 +554,17 @@ export function createDataExecutionRuntime(deps: {
         });
         if (isDataExecutionTerminal(entry.record.status)) {
           if (!refusal) await releaseOwnLease(owner, store, record.execution, lease);
+          unsettled = undefined;
         }
       } catch (error) {
         // An I/O/CAS/containment gap is not a terminal receipt or permission to
         // release. Keep original identities and reconcile by observation only.
+        unsettled = dataExecutionDiagnostic(
+          error instanceof Error ? error.message : "Unknown containment failure",
+        ).message;
         jobChildLogger({ job: "data-execution", jobId: record.status.id }).error(
           {
-            reason: dataExecutionDiagnostic(
-              error instanceof Error ? error.message : "Unknown containment failure",
-            ).message,
+            reason: unsettled,
             trace: dataExecutionDiagnostic(
               error instanceof Error
                 ? (error.stack ?? error.message)
@@ -543,15 +573,13 @@ export function createDataExecutionRuntime(deps: {
           },
           "Data execution requires original receipt reconciliation",
         );
-        try {
-          await context.checkpoint({ publication: "unknown" });
-        } catch {}
       } finally {
         clearTimeout(timer);
         clearInterval(ancestry);
         if (lease) closeArtifactTargetLeaseHandle(lease);
-        active.delete(record.status.id);
         await database?.close().catch(() => {});
+        active.delete(record.status.id);
+        if (unsettled !== undefined) await recover(record, unsettled);
       }
     })();
   }
@@ -564,14 +592,13 @@ export function createDataExecutionRuntime(deps: {
         Object.assign(e, { statusCode: 404 });
         throw e;
       }
+      if (!entry) {
+        if (!isDataExecutionTerminal(saved.status)) void recover(saved);
+        return saved;
+      }
       if (!isDataExecutionTerminal(saved.status)) {
-        const owner = requireJournal(),
-          authority =
-            entry?.context.authority ??
-            (await restoreAdmittedControlExecution(owner.installation, saved.execution));
-        if (entry) await cancelControlExecution(authority);
-        else cancelRecovered(saved);
-        const own = entry?.context.targetAuthority;
+        await cancelControlExecution(entry.context.authority);
+        const own = entry.context.targetAuthority;
         if (own) {
           const until = now() + 15000;
           for (;;) {
@@ -584,11 +611,9 @@ export function createDataExecutionRuntime(deps: {
             }
           }
         }
-        if (entry)
-          entry.controller.abort(
-            new DOMException("Execution cancellation requested", "AbortError"),
-          );
       }
+      // Also when another process settled the execution: this worker lost it.
+      entry.controller.abort(new DOMException("Execution cancellation requested", "AbortError"));
       return saved;
     };
     if (entry)
@@ -617,9 +642,17 @@ export function createDataExecutionRuntime(deps: {
       const { created, record } = await store.admit(input, options);
       if (created)
         try {
+          starting.add(record.status.id);
           await start(record, options.adopt, options.parent, options.work, options.refused);
+          starting.delete(record.status.id);
         } catch (cause) {
-          await store.checkpoint(record.status.id, record.version, { publication: "unknown" });
+          starting.delete(record.status.id);
+          await recover(
+            record,
+            dataExecutionDiagnostic(
+              cause instanceof Error ? cause.message : "Data worker could not start",
+            ).message,
+          );
           throw new DataExecutionRuntimeUnavailable("Data admission requires ownership recovery", {
             cause,
           });
@@ -634,100 +667,10 @@ export function createDataExecutionRuntime(deps: {
     lookupByIdempotencyKey: async (key) => (await store.lookupByIdempotencyKey?.(key)) ?? null,
     requestCancel: cancel,
     async reconcile() {
-      const owner = requireJournal();
-      for (const record of await store.listUnsettled()) {
-        if (active.has(record.status.id) || recovering.has(record.status.id)) continue;
-        if (isDataExecutionTerminal(record.status)) {
-          try {
-            await owner.verifyContainedTerminal(record.execution);
-            const authority = await restoreAdmittedControlExecution(
-                owner.installation,
-                record.execution,
-              ),
-              lease = dataExecutionHoldsLease(record.input)
-                ? restoreArtifactTargetLeaseForSettlement(authority)
-                : undefined;
-            try {
-              await releaseOwnLease(owner, store, record.execution, lease);
-            } finally {
-              if (lease) closeArtifactTargetLeaseHandle(lease);
-            }
-          } catch {
-            /* Original absent proof or released lease grants no new authority. */
-          }
-          continue;
-        }
-        let recovered: Awaited<ReturnType<typeof owner.restoreCompletion>> | undefined,
-          observation: DataExecutionContext | undefined;
-        try {
-          // Recover authentic observation authority without assuming that the
-          // killed local producer ever reached worker completion publication.
-          observation = await observationContext(record);
-          recovered = await owner.restoreCompletion(record.execution);
-          if (!recovered) {
-            if (LOCAL_DATA_EXECUTION_KINDS.includes(record.input.kind as never)) {
-              recoverAbandoned(record);
-              continue;
-            }
-            throw Error("Original worker completion missing");
-          }
-          await cancelControlExecution(recovered.authority);
-          if (recovered.lease) await cancelArtifactTargetLease(recovered.lease);
-          const context = observation;
-          if (recovered.publication === "unknown")
-            throw Error("Original containment/publication remains unknown");
-          const current = await context.record(),
-            result = recovered.result,
-            status = dataExecutionTerminalStatus(result, {
-              partial: recovered.partial === true,
-              cancelled: current.status.cancellationRequestedAt !== null,
-            });
-          const saved = await store.finalize(
-            current.status.id,
-            current.version,
-            {
-              status,
-              publication: recovered.publication,
-              ...(result ? { result, progress: 1 } : {}),
-            },
-            recovered.completion,
-          );
-          if (!saved) throw new DataExecutionOwnershipLost("Recovery terminal CAS lost");
-          await releaseOwnLease(owner, store, record.execution, recovered.lease);
-        } catch (error) {
-          jobChildLogger({ job: "data-execution-recovery", jobId: record.status.id }).warn(
-            {
-              reason: dataExecutionDiagnostic(
-                error instanceof Error ? error.message : "Original recovery evidence unavailable",
-              ).message,
-              trace: dataExecutionDiagnostic(
-                error instanceof Error ? (error.stack ?? error.message) : "",
-              ).message,
-            },
-            "Original execution remains fenced",
-          );
-          try {
-            const latest = await store.inspect(record.status.id);
-            if (latest && !isDataExecutionTerminal(latest.status)) {
-              try {
-                await cancelControlExecution(
-                  await restoreAdmittedControlExecution(owner.installation, record.execution),
-                );
-              } catch {}
-              await store.checkpoint(latest.status.id, latest.version, {
-                status: latest.status.cancellationRequestedAt ? "cancel_pending" : "interrupted",
-                publication: "unknown",
-              });
-              if (latest.status.cancellationRequestedAt || now() >= latest.status.deadlineAt)
-                cancelRecovered(latest);
-            }
-          } catch {}
-        } finally {
-          if (recovered?.lease) closeArtifactTargetLeaseHandle(recovered.lease);
-          if (observation?.targetAuthority)
-            closeArtifactTargetLeaseHandle(observation.targetAuthority);
-        }
-      }
+      requireJournal();
+      // An unfinished row refuses other jobs by itself, and a held lease its
+      // targets, so nobody has to wait for the settlement.
+      for (const record of await store.listUnsettled()) void recover(record);
     },
     async close() {
       closed = true;

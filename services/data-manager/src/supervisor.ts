@@ -23,12 +23,22 @@ const maintenancePause = createMaintenancePauseReporter({
 let worker: ChildProcess | undefined;
 let stopping = false;
 let fenced = false;
+/** Kills the worker and the tools it started. They share its process group; one
+ * that outlived a killed worker would go on writing files of a job that ended. */
+const killWorkerGroup = (child: ChildProcess) => {
+  try {
+    if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
+  } catch (error) {
+    // Nothing of the group is left.
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+  }
+};
 const stopWorker = async () => {
   const child = worker;
   if (!child) return;
   const exited =
     child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : once(child, "exit");
-  child.kill("SIGKILL");
+  killWorkerGroup(child);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
@@ -94,9 +104,11 @@ while (!stopping) {
       worker = spawn(process.execPath, [...entryExecArgv(entry), fileURLToPath(entry)], {
         stdio: "inherit",
         env: process.env,
+        detached: true,
       });
       const child = worker;
       child.once("exit", () => {
+        killWorkerGroup(child);
         if (worker === child) worker = undefined;
       });
       child.once("error", () => {

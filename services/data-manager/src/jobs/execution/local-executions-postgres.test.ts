@@ -358,8 +358,13 @@ describe.skipIf(
         );
       try {
         await next.reconcile();
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        expect((await h.store.inspect(admitted.id))?.finishedAt).toBeNull();
+        // Visible as waiting at once, also while Valhalla still has time left.
+        await expect
+          .poll(() => h.store.inspect(admitted.id), { timeout: 5_000 })
+          .toMatchObject({
+            finishedAt: null,
+            status: { status: "interrupted", publication: "unknown" },
+          });
         expect((await h.leases())[0]?.targets).toEqual(["valhalla"]);
         if (expired) rmSync(fence);
         else
@@ -374,7 +379,7 @@ describe.skipIf(
         if (outcome === "missing")
           expect(JSON.parse(readFileSync(request, "utf8")).withdrawn).toBe(true);
         else expect(readFileSync(request, "utf8")).toBe(original);
-        await expect.poll(() => h.leases()).toEqual([]);
+        await expect.poll(() => h.leases(), { timeout: 20_000 }).toEqual([]);
       } finally {
         gone.resolve();
       }
@@ -382,6 +387,47 @@ describe.skipIf(
     },
     60000,
   );
+
+  it("records no end while Valhalla has the job's request, even when its message cannot be stored", async () => {
+    const h = await harness(),
+      runtime = h.runtime(),
+      graph = join(h.root, "data", "valhalla", "osm-pbf"),
+      { checkpoint } = h.store;
+    mkdirSync(graph, { recursive: true });
+    let refused = 0;
+    h.store.checkpoint = async (id, version, patch) => {
+      if (patch.diagnostics && !refused++) throw Error("Synthetic lost message");
+      return checkpoint(id, version, patch);
+    };
+    let operationId = "";
+    const admitted = await h.admit(runtime, inputs["traffic-maintenance"], async () => {
+      const plan = "rebuild-extract";
+      operationId = createHash("sha256")
+        .update(`${dataExecutionWorkerContext()?.execution.fingerprint}${plan}`)
+        .digest("hex");
+      writeFileSync(
+        join(graph, ".traffic-request.json"),
+        JSON.stringify({
+          operationId,
+          plan,
+          expectedGeneration: null,
+          deadlineAt: Date.now() + 60000,
+        }),
+      );
+      throw Error("Synthetic work failure");
+    });
+    await expect.poll(() => refused, { timeout: 20_000 }).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const [row] =
+      await h.sql`SELECT finished_at,execution_completion FROM data_manager.job WHERE id=${admitted.id}`;
+    expect(row).toEqual({ finished_at: null, execution_completion: null });
+    writeFileSync(join(graph, ".traffic-result.json"), JSON.stringify({ operationId, ok: false }));
+    expect(await h.terminal(runtime, admitted.id)).toMatchObject({
+      status: "failed",
+      publication: "committed",
+    });
+    await expect.poll(() => h.leases(), { timeout: 20_000 }).toEqual([]);
+  }, 60000);
 
   it("keeps the records of many short runs bounded by the prune", async () => {
     const h = await harness(),

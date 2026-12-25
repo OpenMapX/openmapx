@@ -1,6 +1,16 @@
-import { verifyTransitousCapability } from "@openmapx/core/transitous-runner";
-import { describe, expect, it } from "vitest";
-import { createTransitousScriptRunner, TransitousScriptError } from "./script-runner.js";
+import {
+  mintTransitousCapability,
+  TRANSITOUS_RUNNER_PROTOCOL_VERSION,
+  type TransitousRunnerRequest,
+  verifyTransitousCapability,
+} from "@openmapx/core/transitous-runner";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DataExecutionContext } from "../execution/runtime.js";
+import {
+  cancelAndSettleRetainedTransitousScripts,
+  createTransitousScriptRunner,
+  TransitousScriptError,
+} from "./script-runner.js";
 
 const KEY = Buffer.alloc(32, 9);
 const NOW = 1_760_000_000_000;
@@ -164,5 +174,83 @@ describe("Transitous script runner client", () => {
       now: () => NOW,
     });
     await expect(run({ script: "garbage-collect" })).rejects.toThrow(/not configured/i);
+  });
+});
+
+describe("scripts a dead worker left on the runner", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+  const MINUTE = 60_000;
+  const unknown = () => Response.json({ ok: false, error: "unknown" }, { status: 404 });
+
+  it.each([
+    { name: "that may still start", age: 4, reply: unknown, ended: false },
+    { name: "a slow clock may still accept", age: 5.5, reply: unknown, ended: false },
+    { name: "the runner does not know any more", age: 6.5, reply: unknown, ended: true },
+    {
+      name: "another server answers for",
+      age: 6.5,
+      reply: () => Response.json({ error: "Not Found" }, { status: 404 }),
+      ended: false,
+    },
+    {
+      name: "whose runner never answers",
+      age: 24 * 60,
+      reply: () => {
+        throw new TypeError("fetch failed");
+      },
+      ended: false,
+    },
+    {
+      name: "last looked up before its token expired",
+      age: 6 - 1 / 60,
+      reply: (url: string) => {
+        // The answer to the lookup arrives after the token expired.
+        if (url.endsWith("/inspect")) vi.setSystemTime(Date.now() + 2000);
+        return unknown();
+      },
+      ended: false,
+    },
+    {
+      name: "unknown before its token expired and unreachable since",
+      age: 6 - 1 / 60,
+      reply: (url: string) => {
+        if (url.endsWith("/inspect")) throw new TypeError("fetch failed");
+        vi.setSystemTime(Date.now() + 2000);
+        return unknown();
+      },
+      ended: false,
+    },
+  ])("settles a run $name: $ended", async ({ age, reply, ended }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.stubEnv("TRANSITOUS_RUNNER_URL", "http://runner.test");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => reply(url)),
+    );
+    const run = { script: "garbage-collect" } as const;
+    const request: TransitousRunnerRequest = {
+      version: TRANSITOUS_RUNNER_PROTOCOL_VERSION,
+      capability: mintTransitousCapability(KEY, { now: Date.now() - age * MINUTE, run }),
+      run,
+    };
+    const completeRunnerAttempt = vi.fn();
+    const context = {
+      authority: {},
+      store: { controlJournal: { pendingRunnerAttempts: () => [request], completeRunnerAttempt } },
+    } as unknown as DataExecutionContext;
+    expect(await cancelAndSettleRetainedTransitousScripts(context)).toBe(
+      ended ? "settled" : "pending",
+    );
+    if (ended)
+      expect(completeRunnerAttempt).toHaveBeenCalledExactlyOnceWith(
+        context.authority,
+        request,
+        expect.objectContaining({ ok: false }),
+      );
+    else expect(completeRunnerAttempt).not.toHaveBeenCalled();
   });
 });

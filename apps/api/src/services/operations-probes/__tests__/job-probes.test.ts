@@ -112,6 +112,30 @@ describe("jobReadings", () => {
       ).readings,
     ).toMatchObject([{ key: "job-recovery-required:j1" }]);
   });
+  it("keeps a data job in recovery after its cancellation and says what Data Manager waits for", () => {
+    const readings = ["interrupted", "cancel_pending"].flatMap(
+      (status) =>
+        jobReadings(
+          [row({ source: "data-manager", type: "transit-sync", status, finishedAt: null })],
+          NOW,
+          new Set(),
+        ).readings,
+    );
+    expect(readings).toHaveLength(2);
+    for (const reading of readings) {
+      expect(reading).toMatchObject({
+        key: "job-recovery-required:j1",
+        kind: "bad",
+        item: {
+          code: "job-recovery-required",
+          params: { type: "transit-sync", source: "data-manager" },
+          detail: expect.stringContaining("openmapx services logs data-manager"),
+        },
+      });
+      // Data Manager refuses `control resolve` for its own jobs.
+      expect(JSON.stringify(reading)).not.toContain("control resolve");
+    }
+  });
   it("raises recovery per job, for parked admin jobs and interrupted data jobs", () => {
     const out = jobReadings(
       [

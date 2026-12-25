@@ -69,6 +69,18 @@ it("keeps the operation key placeholder literal in recovery instructions", async
   expect(await screen.findByText(/resolve --op <key> --as committed/)).toBeVisible();
 });
 
+it("gives a data job its own recovery instructions", async () => {
+  mount([
+    item({
+      code: "job-recovery-required",
+      params: { type: "transit-sync", source: "data-manager" },
+    }),
+  ]);
+  await userEvent.click(screen.getByRole("button", { name: /^A job needs recovery/ }));
+  expect(await screen.findByText(/openmapx services logs data-manager/)).toBeVisible();
+  expect(screen.queryByText(/control resolve/)).not.toBeInTheDocument();
+});
+
 it("translates backup titles in German and falls back for future codes", async () => {
   const intl = await import("next-intl");
   const { default: de } = await import("@openmapx/i18n/locales/de.json");

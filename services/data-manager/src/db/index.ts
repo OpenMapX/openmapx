@@ -11,6 +11,7 @@ import {
 } from "@openmapx/db-schema";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
+import { namedDatabaseUrl } from "../jobs/execution/worker-scope.js";
 
 const connectionString = resolveDatabaseUrl(
   "postgresql://postgres:postgres@openmapx-postgis:5432/openmapx",
@@ -23,9 +24,9 @@ assertProductionDatabaseUrlSecret(connectionString, process.env.NODE_ENV);
  * its queries. Sessions run in the shared session time zone whatever the
  * database's default, as the API's do. */
 export function connectDatabase(applicationName: string): postgres.Sql {
-  return postgres(connectionString, {
+  return postgres(namedDatabaseUrl(connectionString, applicationName), {
     max: 4,
-    connection: { application_name: applicationName, TimeZone: DATABASE_SESSION_TIME_ZONE },
+    connection: { TimeZone: DATABASE_SESSION_TIME_ZONE },
   });
 }
 

@@ -146,12 +146,18 @@ export const OPERATIONS_ITEM_TEXT = {
     source: "application" | "data-manager";
   }): OperationsItemText => ({
     code: "job-recovery-required",
-    params: { type },
+    params: { type, source },
     title: `A job needs recovery: ${type}`,
     detail:
-      "Its outcome is unknown. On the host, run `openmapx control status` to see the open " +
-      "operation, then `openmapx control resolve --op <key> --as committed|failed` once you " +
-      "know whether it took effect.",
+      source === "data-manager"
+        ? "Its outcome is unknown. Data Manager tries to settle it about every 10 seconds and " +
+          "accepts no other data job until then. On the host, `openmapx services logs " +
+          "data-manager` shows what it waits for. Make sure that service runs: " +
+          "`transitous-runner`, `motis` and `motis-staging` for transit jobs, `valhalla` for " +
+          "traffic jobs."
+        : "Its outcome is unknown. On the host, run `openmapx control status` to see the open " +
+          "operation, then `openmapx control resolve --op <key> --as committed|failed` once you " +
+          "know whether it took effect.",
     action: openJob(jobId, source),
   }),
   "integration-load-failed": ({ integrationId }: { integrationId: string }): OperationsItemText => {

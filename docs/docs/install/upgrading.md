@@ -121,7 +121,11 @@ An open update blocks other host changes. If you skipped the pre-update backup, 
 
 ### Operations whose outcome is unknown
 
-Run `openmapx control status` to identify the operation holding a service. Check **Activity**, the live containers, configuration, logs and any running helper before intervening. Wait for Data Manager to settle its own interrupted jobs.
+Run `openmapx control status` to identify the operation holding a service. Check **Activity**, the live containers, configuration, logs and any running helper before intervening.
+
+Data Manager settles its own interrupted jobs. After a restart it marks such a job as failed, or as cancelled if you had cancelled it, and accepts new ones. While it cannot confirm that the job's work has ended, the job stays under **Needs attention** and blocks other data jobs and updates. Data Manager tries again about every 10 seconds. Run `openmapx services logs data-manager` to see which service it waits for, and make sure that service runs. If Valhalla reported a failed rebuild and still pauses routing, the job stays open until you have followed [Graph maintenance pauses](../administration/monitoring.md#graph-maintenance-pauses).
+
+Start an interrupted job again if you still need its result. Before you repeat an interrupted rollback of nearby places, check the active generation under **Admin → Data → Search & places → Nearby places**. The rollback may already have taken effect, and a second one switches back.
 
 For a stopped operation whose effect you have verified, record the actual outcome against the **owning** operation key. Use `openmapx control resolve --op OPERATION_KEY --as committed` if it completed or `--as failed` if it did not. Resolving a configuration operation also releases Data Manager's block on new work. If the result is still uncertain, preserve the records and investigate.
 

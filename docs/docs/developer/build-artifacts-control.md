@@ -39,7 +39,7 @@ The host selects services and renders configuration. For an Admin sync or the la
 
 The host CLI prepares the release fence directly in PostgreSQL under the advisory lock used to admit jobs. An outstanding or unknown publication blocks preparation. A prepared fence blocks new jobs. An exact repeated prepare or settle returns the recorded answer. A different body or settlement outcome must conflict.
 
-A restarted data-manager can determine that its own old in-process worker is gone. A partially written publication can count as committed because data may have changed. Link plans must therefore be repeatable and confined to their intended data roots.
+A restarted data-manager knows that its old worker is gone and ends the worker's job as failed. It first settles what can outlive the worker: the request at Valhalla, the scripts on the transit runner, the slots MOTIS serves and imports, and the sessions in PostgreSQL. Until each of them has confirmed its end, the job stays open and keeps its targets. The publication of a job that had begun counts as committed because data may have changed. Link plans must therefore be repeatable and confined to their intended data roots.
 
 ## Release pins and rollback
 

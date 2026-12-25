@@ -30,6 +30,29 @@ export interface RequiredStartupResult {
   stopControlPrune?: () => Promise<void>;
 }
 
+/**
+ * Finds the jobs an earlier process left and opens the admission of new ones
+ * only after that. A failed attempt, for example while the database restarts,
+ * is repeated about every 10 seconds in the background, so that the rest of the
+ * service starts meanwhile.
+ */
+export async function reconcileBeforeAdmission(
+  steps: {
+    reconcile: () => Promise<void>;
+    openAdmission: () => Promise<void>;
+    onError: (error: unknown) => void;
+  },
+  pause = 10_000,
+): Promise<void> {
+  try {
+    await steps.reconcile();
+    await steps.openAdmission();
+  } catch (error) {
+    steps.onError(error);
+    setTimeout(() => void reconcileBeforeAdmission(steps, pause), pause).unref();
+  }
+}
+
 /** Initialize every subsystem required by the advertised data-manager routes. */
 export async function initializeRequiredSubsystems(
   dependencies: RequiredStartupDependencies,

@@ -4,6 +4,7 @@ import { assertSupportedOvertureContributors } from "@openmapx/core/places/overt
 import { OVERTURE_PLACES_SCHEMA_VERSION } from "@openmapx/core/published-data";
 import { resolveDatabaseUrl } from "@openmapx/core/service-secret-files";
 import type postgres from "postgres";
+import { workerDatabaseUrl } from "../execution/worker-scope.js";
 import {
   type LockRetry,
   PUBLICATION_LOCK_RETRY,
@@ -196,8 +197,8 @@ export async function ingestOverture(opts: IngestOvertureOptions): Promise<void>
       estimateOvertureIngestBytes(pullContract.rowCount, activeSchemaBytes),
   });
 
-  const databaseUrl = resolveDatabaseUrl(
-    "postgresql://postgres:postgres@openmapx-postgis:5432/openmapx",
+  const databaseUrl = workerDatabaseUrl(
+    resolveDatabaseUrl("postgresql://postgres:postgres@openmapx-postgis:5432/openmapx"),
   );
 
   opts.onProgress?.("Creating staging schema...");

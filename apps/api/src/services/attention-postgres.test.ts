@@ -801,6 +801,7 @@ dbDescribe("stored attention list", () => {
         status: string;
         minutesAgo: number | null;
         metadata?: unknown;
+        state?: unknown;
       }): Promise<string> => {
         dataJobs += 1;
         const execution = job.minutesAgo === null ? "{}" : null;
@@ -813,7 +814,8 @@ dbDescribe("stored attention list", () => {
             ${`opk1_readjobrowscase${String(dataJobs).padStart(4, "0")}`},
             ${"a".repeat(64)}, ${"b".repeat(64)}, now() - interval '1 day', now() + interval '1 day',
             now() - ${job.minutesAgo === null ? null : `${job.minutesAgo} minutes`}::interval,
-            '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, ${execution}::jsonb, ${execution}::jsonb)
+            '{}'::jsonb, ${JSON.stringify(job.state ?? {})}::jsonb, '{}'::jsonb,
+            ${execution}::jsonb, ${execution}::jsonb)
           RETURNING id`;
         if (!row) throw new Error("no data job");
         return row.id;
@@ -835,6 +837,19 @@ dbDescribe("stored attention list", () => {
           status: "interrupted",
           minutesAgo: null,
         });
+        const cancelled = await insertDataJob({
+          kind: "overture-sync",
+          status: "cancel_pending",
+          minutesAgo: null,
+          state: { publication: "unknown" },
+        });
+        // A cancellation its worker still handles needs no recovery.
+        await insertDataJob({
+          kind: "download-osm",
+          status: "cancel_pending",
+          minutesAgo: null,
+          state: { publication: "not_started" },
+        });
         await insertDataJob({ kind: "download-osm", status: "running", minutesAgo: null });
         await insertDataJob({ kind: "transit-sync", status: "succeeded", minutesAgo: 8 * 24 * 60 });
 
@@ -844,7 +859,7 @@ dbDescribe("stored attention list", () => {
           source: "data-manager",
           type,
           status,
-          finishedAt: status === "interrupted" ? null : expect.any(Date),
+          finishedAt: ["interrupted", "cancel_pending"].includes(status) ? null : expect.any(Date),
           error,
           initiator: null,
           observationReason: null,
@@ -862,6 +877,7 @@ dbDescribe("stored attention list", () => {
           },
           dataRow(interrupted, "download-osm", "interrupted", null),
           dataRow(partial, "overture-import", "partially_succeeded", null),
+          dataRow(cancelled, "overture-sync", "cancel_pending", null),
           {
             id: failed,
             source: "application",
@@ -887,6 +903,7 @@ dbDescribe("stored attention list", () => {
           [
             ["job-failed:data-manager:overture-import", "good"],
             [`job-recovery-required:${interrupted}`, "bad"],
+            [`job-recovery-required:${cancelled}`, "bad"],
             [`job-recovery-required:${parked}`, "bad"],
           ].sort(),
         );

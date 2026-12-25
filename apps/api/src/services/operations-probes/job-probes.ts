@@ -40,13 +40,13 @@ const inRecovery = (row: JobRow) =>
   row.source === "application"
     ? (row.status === "running" || row.status === "cancel_pending") &&
       row.observationReason === "recovery_required"
-    : row.status === "interrupted";
+    : row.status === "interrupted" || row.status === "cancel_pending";
 
 /**
  * The job probe's readings. Per source and type, the newest finished job of
  * the last seven days decides `job-failed`: a failure is bad, a success or
  * partial success good, a cancellation gives no reading. Each job parked for
- * recovery, or each interrupted data job, raises its own
+ * recovery, or each data job with an unknown outcome, raises its own
  * `job-recovery-required` until it leaves that state.
  */
 export function jobReadings(
@@ -128,7 +128,7 @@ type JobRowRecord = Omit<JobRow, "finishedAt" | "observationReason"> & {
 /**
  * The application and data jobs the job probe reads: every job finished in
  * the window, every running or cancel-pending application job with an observation and every
- * interrupted data job.
+ * interrupted data job, also once its cancellation was requested.
  */
 export async function readJobRows(now: Date, database: typeof db = db): Promise<JobRow[]> {
   const since = new Date(now.getTime() - JOB_FAILURE_WINDOW_MS).toISOString();
@@ -146,7 +146,8 @@ export async function readJobRows(now: Date, database: typeof db = db): Promise<
     FROM data_manager.job
     WHERE (finished_at >= ${since}::timestamptz
         AND status IN ('succeeded', 'partially_succeeded', 'failed', 'cancelled'))
-      OR status = 'interrupted'`);
+      OR status = 'interrupted'
+      OR (status = 'cancel_pending' AND execution_state ->> 'publication' = 'unknown')`);
   return [...rows].map((row) => {
     const finishedMs = row.finished_ms === null ? Number.NaN : Number(row.finished_ms);
     return {

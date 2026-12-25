@@ -150,7 +150,9 @@ out.mkdir(parents=True, exist_ok=True)
 `;
 
 /** Authenticated lookup/cancel only returns the exact previously consumed
- * capability's process. Absence after runner restart is unknown. */
+ * capability's process. Absence proves that no process runs only when the
+ * lookup began after the capability had expired: until then the run may still
+ * start. */
 export const transitousRunnerStatusSchema = z
   .strictObject({
     version: z.literal(1),

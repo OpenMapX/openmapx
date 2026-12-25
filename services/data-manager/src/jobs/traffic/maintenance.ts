@@ -9,6 +9,7 @@ import { boundedJson } from "./graph-generation.js";
 
 const REQUEST = ".traffic-request.json";
 const RESULT = ".traffic-result.json";
+const WAY_MAP_BACKUP = ".traffic-way-edges.previous";
 const ADMISSION_MARGIN_MS = 30_000;
 type Plan =
   | { plan: "refreshWaysToEdges" | "rebuild-extract" }
@@ -89,6 +90,10 @@ export async function trafficRequestState(
     return "absent";
   let result = await readResult(directory);
   if (await optionalStat(fence)) return "pending";
+  // An online refresh has no fence. Its backup of the way map stays until the
+  // watchdog has kept the new map or put the old one back, at its next start
+  // at the latest.
+  if (await optionalStat(join(directory, WAY_MAP_BACKUP))) return "pending";
   if (!result || result.operationId !== request.operationId) {
     if (!expired(request)) return "pending";
     // Replace the offer by durable rename, retaining its identity for settlement.
@@ -99,7 +104,8 @@ export async function trafficRequestState(
         JSON.stringify({ ...request, withdrawn: true }),
         { durability: "full" },
       );
-    if (await optionalStat(fence)) return "pending";
+    if ((await optionalStat(fence)) || (await optionalStat(join(directory, WAY_MAP_BACKUP))))
+      return "pending";
     result = await readResult(directory);
     if (!result || result.operationId !== request.operationId) return "failed";
   }

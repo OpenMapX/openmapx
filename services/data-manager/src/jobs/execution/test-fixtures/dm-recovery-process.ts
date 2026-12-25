@@ -15,7 +15,7 @@ import { createDataExecutionDispatcher } from "../dispatch.js";
 import { createDataExecutionReceiver } from "../receiver.js";
 import { createDataExecutionRuntime } from "../runtime.js";
 import { createPostgresDataExecutionStore } from "../store.js";
-import { openCancellableSql } from "../worker-scope.js";
+import { endWorkerSessions, openCancellableSql } from "../worker-scope.js";
 
 // Python mode isolates the actual owned script producer, so SIGKILL lands during its remote process.
 // Admission, PostgreSQL, retained authority and HTTP cancellation are real.
@@ -82,7 +82,8 @@ const runtime = createDataExecutionRuntime({
       sourceRevision: "public-fixture",
     };
   },
-  openSql: (signal) => openCancellableSql(connectDatabase, sql, signal),
+  openSql: (signal, executionId) => openCancellableSql(connectDatabase, sql, signal, executionId),
+  endSessions: (executionId) => endWorkerSessions(sql, executionId),
 });
 const receiver = createDataExecutionReceiver({
   runtime,
