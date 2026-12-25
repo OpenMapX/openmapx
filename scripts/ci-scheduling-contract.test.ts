@@ -182,13 +182,6 @@ describe("CI scheduling and context preservation", () => {
       "needs.select.result == 'success' && needs.select.outputs.code == 'false' && needs.select.outputs.reason == 'merge-queue-validated'",
     );
     expect(ci.jobs.release.needs).toBe("ci");
-
-    const warm = ci.jobs["warm-dependency-cache"];
-    expect(warm.if).toBe(
-      "github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.select.outputs.reason == 'merge-queue-validated'",
-    );
-    expect(warm.permissions).toEqual({ contents: "read" });
-    expect(ci.jobs.ci.needs).not.toContain("warm-dependency-cache");
   });
   it("saves Actions caches only where another run can restore them", () => {
     type Step = { name?: string; if?: string; uses?: string; with?: Record<string, string> };

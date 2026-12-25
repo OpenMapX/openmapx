@@ -856,33 +856,6 @@ jobs:
           CI_NEEDS: ${{ toJSON(needs) }}
         run: node scripts/ci-impact-plan.mjs verify-merge-queue
 
-  # A push that reuses the merge queue's validation installs nothing, so main
-  # would stop saving the dependency store pull requests restore. Installs only
-  # when the store for the current lockfile is missing.
-  warm-dependency-cache:
-    name: keep main's dependency cache
-    needs: select
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.select.outputs.reason == 'merge-queue-validated'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - id: node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-
-      - if: steps.node.outputs.cache-hit != 'true'
-        run: pnpm install --frozen-lockfile
-
   release:
     name: build, scan, and publish Docker release
     needs: ci
