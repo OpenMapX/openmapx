@@ -109,3 +109,10 @@ export {
 export { fusePoiResults } from "./poiFusion";
 export type { RankedPoiResults } from "./poiRanking";
 export { MAX_POI_SEARCH_RESULTS, rankAndLimitPoiResults, rankPoiResults } from "./poiRanking";
+export {
+  type StationFuel,
+  type StationPlug,
+  stationFuels,
+  stationPlugs,
+  stationPowerKw,
+} from "./stationTags";

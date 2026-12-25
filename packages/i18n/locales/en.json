@@ -1676,6 +1676,34 @@
       "street": "Street"
     }
   },
+  "station": {
+    "connectors": "{count, plural, one {# connector} other {# connectors}}",
+    "power": "{power, number, ::.#} kW",
+    "powerUpTo": "Up to {power, number, ::.#} kW",
+    "plugPower": "{plug} ({power, number, ::.#} kW)",
+    "withCable": "{plug} with cable",
+    "cee": "CEE socket",
+    "household": "Household socket",
+    "fuel": {
+      "diesel": "Diesel",
+      "premiumDiesel": "Premium diesel",
+      "truckDiesel": "Truck diesel",
+      "hvo100": "HVO100",
+      "biodiesel": "Biodiesel",
+      "petrol": "Petrol",
+      "e5": "E5",
+      "e10": "E10",
+      "octane": "{octane} octane",
+      "e85": "E85",
+      "lpg": "LPG",
+      "cng": "CNG",
+      "lng": "LNG",
+      "hydrogen": "Hydrogen",
+      "hydrogen350": "Hydrogen (350 bar)",
+      "hydrogen700": "Hydrogen (700 bar)",
+      "adblue": "AdBlue"
+    }
+  },
   "airportsOverlay": {
     "title": "Airports",
     "toggleOverlay": "Toggle airports overlay",

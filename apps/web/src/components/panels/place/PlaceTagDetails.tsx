@@ -10,12 +10,14 @@ import DeckIcon from "@mui/icons-material/Deck";
 import DriveEtaIcon from "@mui/icons-material/DriveEta";
 import EmailIcon from "@mui/icons-material/Email";
 import EventIcon from "@mui/icons-material/Event";
+import EvStationIcon from "@mui/icons-material/EvStation";
 import FacebookIcon from "@mui/icons-material/Facebook";
 import GroupIcon from "@mui/icons-material/Group";
 import HeightIcon from "@mui/icons-material/Height";
 import InstagramIcon from "@mui/icons-material/Instagram";
 import LandscapeIcon from "@mui/icons-material/Landscape";
 import LinkedInIcon from "@mui/icons-material/LinkedIn";
+import LocalGasStationIcon from "@mui/icons-material/LocalGasStation";
 import LocalShippingIcon from "@mui/icons-material/LocalShipping";
 import LockIcon from "@mui/icons-material/Lock";
 import LockOpenIcon from "@mui/icons-material/LockOpen";
@@ -48,10 +50,18 @@ import IconButton from "@mui/material/IconButton";
 import Link from "@mui/material/Link";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import { type Place, safeHref } from "@openmapx/core";
+import {
+  type Place,
+  type StationFuel,
+  type StationPlug,
+  safeHref,
+  stationFuels,
+  stationPlugs,
+  stationPowerKw,
+} from "@openmapx/core";
 import { contributorsForRecordFields } from "@openmapx/mobility-core/contributors";
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import {
   SiBluesky,
   SiFlickr,
@@ -63,7 +73,10 @@ import {
 } from "react-icons/si";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import { BRAND } from "@/integration-api/runtime/theme";
+import { FUEL_SOURCE_ID } from "@/lib/fuel/fuelGrades";
 import { humanizeOsmTagValue } from "@/lib/humanizeOsmTagValue";
+import { EV_CHARGING_SOURCE_ID } from "@/lib/openChargerPlace";
+import { useStationText } from "@/lib/useStationText";
 
 /** Language code → country code for emoji flag rendering. */
 const LANG_TO_COUNTRY: Record<string, string> = {
@@ -456,6 +469,8 @@ interface TagSpec {
   keys: readonly string[];
   section: "practical" | "remaining";
   layout: "list" | "grid";
+  /** The data source whose live details tell the same, and replace the row. */
+  liveSource?: string;
   render: (tags: Record<string, string>, t: Translate, representedEmail?: string) => TagRow | null;
 }
 
@@ -568,8 +583,73 @@ const TOILETS_WHEELCHAIR: Record<string, string> = {
   no: "toiletsWheelchairNo",
 };
 
+function StationPlugs({ plugs, powerKw }: { plugs: StationPlug[]; powerKw?: number }) {
+  const station = useStationText();
+  return (
+    <>
+      <Box
+        component="dl"
+        sx={{ display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 1.5, m: 0 }}
+      >
+        {plugs.map((plug) => (
+          <Fragment key={plug.tags[0]}>
+            <Typography component="dt" variant="body2">
+              {station.plugName(plug)}
+            </Typography>
+            <Typography component="dd" variant="body2" sx={{ color: "text.secondary" }}>
+              {station.plugDetail(plug)}
+            </Typography>
+          </Fragment>
+        ))}
+      </Box>
+      {powerKw && text(station.powerUpTo(powerKw))}
+    </>
+  );
+}
+
+function StationFuels({ fuels }: { fuels: StationFuel[] }) {
+  const station = useStationText();
+  return text(fuels.map(station.fuelName).join(", "));
+}
+
 /** Every detail row this component knows, in the order they are shown. */
 const TAG_SPECS: readonly TagSpec[] = [
+  {
+    id: "plugs",
+    keys: [],
+    section: "practical",
+    layout: "list",
+    liveSource: EV_CHARGING_SOURCE_ID,
+    render: (tags) => {
+      const plugs = stationPlugs(tags);
+      const powerKw = plugs.some((plug) => plug.powerKw) ? undefined : stationPowerKw(tags);
+      if (plugs.length === 0 && !powerKw) return null;
+      return {
+        icon: <EvStationIcon sx={ICON} />,
+        content: <StationPlugs plugs={plugs} {...(powerKw ? { powerKw } : {})} />,
+        credits: [
+          ...plugs.flatMap((plug) => plug.tags),
+          ...(powerKw ? ["charging_station:output"] : []),
+        ],
+      };
+    },
+  },
+  {
+    id: "fuels",
+    keys: [],
+    section: "practical",
+    layout: "list",
+    liveSource: FUEL_SOURCE_ID,
+    render: (tags) => {
+      const fuels = stationFuels(tags);
+      if (fuels.length === 0) return null;
+      return {
+        icon: <LocalGasStationIcon sx={ICON} />,
+        content: <StationFuels fuels={fuels} />,
+        credits: fuels.map(({ tag }) => tag),
+      };
+    },
+  },
   {
     id: "operator",
     keys: ["operator", "operator:wikidata", "operator:wikipedia"],
@@ -1028,7 +1108,7 @@ interface Props {
   /** Off when the details continue a section that already opened with a divider. */
   divider?: boolean;
   representedEmail?: string;
-  place?: Pick<Place, "contributors" | "fieldContributors">;
+  place?: Pick<Place, "contributors" | "fieldContributors" | "dataSourceDetail">;
 }
 
 export function PlaceTagDetails({
@@ -1041,7 +1121,13 @@ export function PlaceTagDetails({
   const t = useTranslations("place");
   const shows = (rowSection: TagSpec["section"]) => section === "all" || section === rowSection;
 
-  const rows = TAG_SPECS.filter((spec) => shows(spec.section)).flatMap((spec) => {
+  const live = place?.dataSourceDetail?.sections.length
+    ? place.dataSourceDetail.providerId
+    : undefined;
+
+  const rows = TAG_SPECS.filter(
+    (spec) => shows(spec.section) && !(spec.liveSource && spec.liveSource === live),
+  ).flatMap((spec) => {
     const row = spec.render(osmTags, t, representedEmail);
     return row ? [{ ...row, id: spec.id, layout: spec.layout }] : [];
   });

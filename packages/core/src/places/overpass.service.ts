@@ -10,6 +10,7 @@ import type { PlaceProvenance } from "../types/place";
 import type { OsmFilter } from "./osmCategoryFilters";
 import { isOverpassRuntimeLimit, OverpassTimeoutError, overpassQuery } from "./overpass";
 import type { OverpassElement } from "./overpass/types";
+import { stationPlugs } from "./stationTags";
 
 export type { OsmFilter } from "./osmCategoryFilters";
 export { CATEGORY_FILTERS } from "./osmCategoryFilters";
@@ -180,6 +181,10 @@ function pickFilterableTags(
   for (const key of FILTERABLE_TAG_KEYS) {
     const value = tags[key];
     if (value) picked[key] = value;
+  }
+  // The plugs a charging station's row shows.
+  for (const plug of stationPlugs(tags)) {
+    for (const key of plug.tags) picked[key] = tags[key] ?? "";
   }
   return Object.keys(picked).length > 0 ? picked : undefined;
 }
