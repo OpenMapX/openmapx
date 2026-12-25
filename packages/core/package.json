@@ -513,6 +513,7 @@
     "@openmapx/motis-feed-proxy-config": "workspace:^",
     "@openmapx/transitous-core": "workspace:^",
     "@photostructure/tz-lookup": "^11.8.0",
+    "@rapideditor/country-coder": "^6.0.0",
     "@tanstack/react-query": "^5.108.7",
     "@turf/helpers": "^7.5.1",
     "@turf/nearest-point-on-line": "^7.5.1",
