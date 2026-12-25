@@ -38,7 +38,10 @@ export function NavMenu({
   onOpenSettings,
 }: NavMenuProps) {
   const t = useTranslations("navigation");
-  const hasStops = useNavigationStore((s) => (s.journey?.waypoints.length ?? 0) > 2);
+  // The way to a car park starts where the journey ended, with every stop behind.
+  const hasStops = useNavigationStore(
+    (s) => !s.parkingLeg && (s.journey?.waypoints.length ?? 0) > 2,
+  );
   const keepScreenOn = useNavigationStore((s) => s.keepScreenOn);
   const { toggleKeepScreenOn } = useNavigationMutations();
   const satellite = useSatelliteToggle();

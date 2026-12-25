@@ -8,14 +8,17 @@ const overlays = vi.hoisted(() => ({
   registry: [] as { id: string; serviceId?: string }[],
   unavailable: "",
 }));
-const trip = vi.hoisted(() => ({ journey: null as { waypoints: unknown[] } | null }));
+const trip = vi.hoisted(() => ({
+  journey: null as { waypoints: unknown[] } | null,
+  parkingLeg: false,
+}));
 vi.mock("@openmapx/core", () => ({
   get OVERLAY_REGISTRY() {
     return overlays.registry;
   },
   useCapabilities: () => ({ isAvailable: (id?: string) => id !== overlays.unavailable }),
   useNavigationStore: (sel: (s: unknown) => unknown) =>
-    sel({ journey: trip.journey, keepScreenOn: false, toggleKeepScreenOn: () => {} }),
+    sel({ ...trip, keepScreenOn: false, toggleKeepScreenOn: () => {} }),
   useLayerStore: (sel: (s: unknown) => unknown) =>
     sel({ activeLayer: "default", setActiveLayer: () => {} }),
 }));
@@ -59,8 +62,12 @@ describe("NavMenu", () => {
       expect(renderToStaticMarkup(<NavMenu {...baseProps} />)).not.toContain("menu.stops");
       trip.journey = { waypoints: ["start", "stop", "destination"] };
       expect(renderToStaticMarkup(<NavMenu {...baseProps} />)).toContain("menu.stops");
+      // On the way to a car park every stop is behind.
+      trip.parkingLeg = true;
+      expect(renderToStaticMarkup(<NavMenu {...baseProps} />)).not.toContain("menu.stops");
     } finally {
       trip.journey = null;
+      trip.parkingLeg = false;
     }
   });
 
