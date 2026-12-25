@@ -40,16 +40,21 @@ export async function publishOsmPoisSnapshot(
   await publishTableSwap(sql, { schema, live: "osm_pois", staging: "osm_pois__staging", retry });
 }
 
+type FilterOfCategory = { catId: string; filter: CategoryFilter };
+
 /** The filters that ask for each `key=value`, those of the later categories first. */
-const filtersByTag = new Map<string, { catId: string; filter: CategoryFilter }[]>();
-for (const [catId, filters] of Object.entries(CATEGORY_FILTERS).reverse()) {
-  for (const filter of filters) {
-    const tag = `${filter.key}=${filter.value}`;
-    const others = filtersByTag.get(tag);
-    if (others) others.push({ catId, filter });
-    else filtersByTag.set(tag, [{ catId, filter }]);
+function indexFiltersByTag(): Map<string, FilterOfCategory[]> {
+  const byTag = new Map<string, FilterOfCategory[]>();
+  for (const [catId, filters] of Object.entries(CATEGORY_FILTERS).reverse()) {
+    for (const filter of filters) {
+      const tag = `${filter.key}=${filter.value}`;
+      byTag.set(tag, [...(byTag.get(tag) ?? []), { catId, filter }]);
+    }
   }
+  return byTag;
 }
+
+const filtersByTag = indexFiltersByTag();
 
 /**
  * Maps a set of OSM tags to the first matching OpenMapX category, using the
