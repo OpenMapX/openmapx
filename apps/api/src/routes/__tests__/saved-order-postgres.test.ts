@@ -149,5 +149,53 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         "0193e4a0-0000-7000-8000-0000000000c3",
       ]);
     });
+
+    const listNames = async () =>
+      (await app.inject({ method: "GET", url: "/api/saved/lists" }))
+        .json()
+        .lists.map((l: { name: string }) => l.name);
+    const placeNames = async (listId: string) =>
+      (await app.inject({ method: "GET", url: `/api/saved/lists/${listId}/places` }))
+        .json()
+        .places.map((p: { name: string }) => p.name);
+
+    it("puts a created and an imported list after the existing lists", async () => {
+      await fixture.db.delete(savedList);
+      const builtIn = ["$favorites", "$wantToGo", "$starredPlaces"];
+      expect(await listNames()).toEqual(builtIn);
+      const created = await app.inject({
+        method: "POST",
+        url: "/api/saved/lists",
+        payload: { name: "Created" },
+      });
+      expect(created.statusCode).toBe(200);
+      const imported = await app.inject({
+        method: "POST",
+        url: "/api/saved/lists/import",
+        payload: { target: { name: "Imported" }, places: [{ name: "Cafe", lat: 52, lng: 13 }] },
+      });
+      expect(imported.statusCode).toBe(200);
+      expect(await listNames()).toEqual([...builtIn, "Created", "Imported"]);
+    });
+
+    it("puts a saved place after the places already in its list", async () => {
+      const imported = await app.inject({
+        method: "POST",
+        url: "/api/saved/lists/import",
+        payload: {
+          target: { name: "Places" },
+          places: ["First", "Second", "Third"].map((name, i) => ({ name, lat: 50 + i, lng: 13 })),
+        },
+      });
+      expect(imported.statusCode).toBe(200);
+      const { listId } = imported.json();
+      const saved = await app.inject({
+        method: "POST",
+        url: `/api/saved/lists/${listId}/places`,
+        payload: { name: "Saved", lat: 40, lng: 13 },
+      });
+      expect(saved.statusCode).toBe(200);
+      expect(await placeNames(listId)).toEqual(["First", "Second", "Third", "Saved"]);
+    });
   },
 );

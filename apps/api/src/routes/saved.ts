@@ -204,6 +204,16 @@ async function countSavedPlaces(tx: SavedTransaction, userId: string): Promise<n
   return row?.count ?? 0;
 }
 
+// The position after an account's last list or a list's last place. Hold
+// lockSavedQuota, or two inserts can get the same one.
+function nextListPosition(userId: string) {
+  return sql`(SELECT COALESCE(MAX(sort_order) + 1, 0) FROM saved_list WHERE user_id = ${userId})`;
+}
+
+function nextPlacePosition(listId: string) {
+  return sql`(SELECT COALESCE(MAX(sort_order) + 1, 0) FROM saved_place WHERE list_id = ${listId})`;
+}
+
 type TripRow = Omit<typeof savedJourney.$inferSelect, "userId">;
 
 function readTrip(row: TripRow) {
@@ -389,6 +399,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
             name: body.name,
             icon: body.icon ?? null,
             isPrivate: body.isPrivate ?? true,
+            sortOrder: nextListPosition(userId),
             createdAt: now,
             updatedAt: now,
           })
@@ -448,7 +459,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
               // ON CONFLICT permits concurrent imports and ordinary list creation to race safely.
               const [inserted] = await tx
                 .insert(savedList)
-                .values({ userId, name })
+                .values({ userId, name, sortOrder: nextListPosition(userId) })
                 .onConflictDoNothing({ target: [savedList.userId, savedList.name] })
                 .returning({ id: savedList.id });
               if (inserted) {
@@ -711,6 +722,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
           listId,
           ...fieldContributorsColumns(place.fieldContributors),
           note: body.note ?? null,
+          sortOrder: nextPlacePosition(listId),
         })
         .returning({ id: savedPlace.id });
       if (!created) throw new Error("Saved place was not created");
