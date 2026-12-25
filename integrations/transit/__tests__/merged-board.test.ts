@@ -1,4 +1,5 @@
 import type { IntegrationContext } from "@openmapx/integration-framework";
+import { contributorsForField } from "@openmapx/mobility-core/contributors";
 import { freshnessNow } from "@openmapx/mobility-core/freshness";
 import type { MobilityResult } from "@openmapx/mobility-core/result";
 import type { Departure, TransitStop } from "@openmapx/mobility-core/transit";
@@ -321,6 +322,7 @@ describe("the platform a merged row shows", () => {
 
 describe("a train sources name differently", () => {
   const at = (platform: string) => ({ platform });
+  const credit = (id: string) => ({ sourceId: id, name: id, url: "https://example.org/" });
 
   it("folds long-distance trains that leave one track at the same time", async () => {
     const rows = await board({
@@ -354,6 +356,45 @@ describe("a train sources name differently", () => {
     ]);
   });
 
+  it("folds a train one source lists twice under its number, from two of its feeds", async () => {
+    const rows = await board({
+      "mo:central": [
+        dep("mo:x1", "RJX 162", "Zürich HB", "10:28:00", at("7")),
+        dep("mo:x2", "xpress 162", "Zürich HB", "10:28:00"),
+      ],
+    });
+    expect(rows.map((row) => [row.route.shortName, row.tripIds])).toEqual([
+      ["RJX 162", ["mo:x1", "mo:x2"]],
+    ]);
+  });
+
+  it("folds a train into the one closest in time", async () => {
+    const rows = await board({
+      "mo:central": [
+        dep("mo:x1", "IC 123", "Berlin Hbf", "10:00:00", at("8 A-C")),
+        dep("mo:x2", "IC 456", "Berlin Hbf", "10:01:15", at("8 D-F")),
+      ],
+      "oebb:central": [dep("oebb:1", "IC 789", "Berlin Hbf", "10:01:15", at("8"))],
+    });
+    expect(rows.map((row) => row.tripIds)).toEqual([["mo:x1"], ["mo:x2", "oebb:1"]]);
+  });
+
+  it("keeps regional lines apart whose name ends like a train number", async () => {
+    const rows = await board({
+      "mo:central": [dep("mo:x1", "RE 200", "Ulm Hbf", "10:00:00", at("1"))],
+      "oebb:central": [dep("oebb:1", "RE 200", "Wendlingen", "10:00:00", at("3"))],
+    });
+    expect(rows).toHaveLength(2);
+  });
+
+  it("keeps trains on one track apart when a source gives no destination", async () => {
+    const rows = await board({
+      "mo:central": [dep("mo:x1", "IC 555", "", "10:00:00", at("8"))],
+      "oebb:central": [dep("oebb:1", "ICE 126", "Berlin Hbf", "10:00:00", at("8"))],
+    });
+    expect(rows).toHaveLength(2);
+  });
+
   it("shows the line most sources know a train by", async () => {
     const rows = await board({
       "mo:central": [dep("mo:x1", "REX 22319", "Wiener Neustadt Hbf", "10:59:00", at("3"))],
@@ -367,7 +408,7 @@ describe("a train sources name differently", () => {
     const rows = await board({
       "mo:central": [
         dep("mo:x1", "ICE 1", "Berlin Hbf", "10:00:00", at("4")),
-        dep("mo:x2", "EN 407", "München Hbf", "10:20:00", at("3")),
+        dep("mo:x2", "EN 40407", "München Hbf", "10:20:00", at("3")),
         dep("mo:x3", "IC 407", "München Hbf", "10:20:00", at("3")),
       ],
       "oebb:central": [
@@ -379,7 +420,7 @@ describe("a train sources name differently", () => {
       "ICE 1",
       "RE 2",
       "RE 3",
-      "EN 407",
+      "EN 40407",
       "IC 407",
     ]);
   });
@@ -404,10 +445,23 @@ describe("a train sources name differently", () => {
     expect(rows).toHaveLength(2);
   });
 
+  it("keeps buses of one line to the station and elsewhere apart", async () => {
+    const bus = (id: string, headsign: string) =>
+      dep(id, "5", headsign, "10:00:00", {
+        route: { id, shortName: "5", longName: "", mode: "bus" },
+      });
+    const rows = await board({
+      "a:central": [bus("a:1", "Bf")],
+      "b:central": [bus("b:1", "Flughafen")],
+    });
+    expect(rows).toHaveLength(2);
+  });
+
   it("writes a line without the vehicle word one source puts before it", async () => {
     const tram = (id: string, line: string) =>
       dep(id, line, "Heumarkt", "10:09:00", {
-        route: { id, shortName: line, longName: "", mode: "tram" },
+        route: { id, shortName: line, longName: "", mode: "tram", color: "ff0000" },
+        contributors: [credit(id)],
       });
     const rows = await board({
       "avv:central": [tram("avv:1", "Tra 5")],
@@ -416,6 +470,10 @@ describe("a train sources name differently", () => {
     expect(rows.map((row) => [row.route.shortName, row.tripIds])).toEqual([
       ["5", ["avv:1", "kvb:1"]],
     ]);
+    const credited = (field: string) =>
+      rows.flatMap((row) => contributorsForField(row, field).map((source) => source.sourceId));
+    expect(credited("route.shortName")).toEqual(["kvb:1"]);
+    expect(credited("route.color")).toEqual(["avv:1"]);
   });
 });
 

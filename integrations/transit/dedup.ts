@@ -122,28 +122,13 @@ export function bucketTimestamps(ts: string): [string, string] {
   }
 }
 
-/** Station words that {@link normalizeName} keeps: "S+U Gesundbrunnen Bhf", "Kall Bf". */
-const HEADSIGN_STATION_TOKENS = new Set(["bf", "bhf", "s", "u", "s+u"]);
-
-/** The words of a headsign that name its place; none for a bare "Hauptbahnhof". */
-function headsignTokens(headsign: string): Set<string> {
-  const words = normalizeName(headsign).split(/[\s-]+/);
-  return new Set(words.filter((word) => word && !HEADSIGN_STATION_TOKENS.has(word)));
-}
-
 /**
  * Normalise a headsign for dedup comparison.
  * Sorts tokens alphabetically so "Koniglicher Hof, Moers" and
  * "Moers Koniglicher Hof" produce the same key.
  */
 export function normalizeHeadsign(headsign: string): string {
-  return [...headsignTokens(headsign)].sort().join(" ");
-}
-
-/** Whether one headsign has all the words of the other: "Düsseldorf Flughafen" and "Düsseldorf". */
-export function headsignsNested(a: string, b: string): boolean {
-  const [fewer, more] = [headsignTokens(a), headsignTokens(b)].sort((x, y) => x.size - y.size);
-  return !!fewer?.size && !!more && [...fewer].every((token) => more.has(token));
+  return normalizeName(headsign).split(" ").sort().join(" ");
 }
 
 /** Bigram similarity at which differently written headsigns still name one destination. */
@@ -159,8 +144,27 @@ export function headsignsCompatible(a: string | undefined, b: string | undefined
   if (!a || !b) return true;
   const na = normalizeHeadsign(a);
   const nb = normalizeHeadsign(b);
-  if (!na || !nb || headsignsNested(a, b)) return true;
+  if (!na || !nb || na === nb) return true;
+  const ta = new Set(na.split(" "));
+  const tb = new Set(nb.split(" "));
+  const [fewer, more] = ta.size <= tb.size ? [ta, tb] : [tb, ta];
+  if ([...fewer].every((token) => more.has(token))) return true;
   return diceSimilarity(na, nb) >= HEADSIGN_SIMILARITY_MIN;
+}
+
+/** Station words that {@link normalizeName} keeps: "S+U Gesundbrunnen Bhf", "Kall Bf". */
+const STATION_TOKENS = new Set(["bf", "bhf", "s", "u", "s+u"]);
+
+/** The words of a headsign that name a place; none for a bare "Hauptbahnhof" or "Bf". */
+export function headsignPlace(headsign: string): Set<string> {
+  const words = normalizeName(headsign).split(/[\s-]+/);
+  return new Set(words.filter((word) => word && !STATION_TOKENS.has(word)));
+}
+
+/** Whether one headsign has all the place words of the other: "Düsseldorf Flughafen" and "Düsseldorf". */
+export function headsignsNested(a: string, b: string): boolean {
+  const [fewer, more] = [headsignPlace(a), headsignPlace(b)].sort((x, y) => x.size - y.size);
+  return !!fewer?.size && !!more && [...fewer].every((word) => more.has(word));
 }
 
 /**
