@@ -269,7 +269,15 @@ describe("loadAllTideStations", () => {
         };
       }
       if (url.includes("ioc-sealevelmonitoring")) return httpStatus(503);
-      return [{ id: "halifax", uuid: "kiel", latitude: 54.4, longitude: 10.2 }];
+      return [
+        {
+          id: "halifax",
+          uuid: "kiel",
+          latitude: 54.4,
+          longitude: 10.2,
+          water: { shortname: "OSTSEE" },
+        },
+      ];
     });
 
     const { unavailable } = await loadAllTideStations(http, cache, log, "test-ua");

@@ -143,7 +143,7 @@ async function buildTidesResponse(
   onIncomplete: () => void,
 ): Promise<TideStationResponse | null> {
   const dayKey = new Date().toISOString().slice(0, 10);
-  const cacheKey = `tides:height-source-v1:${station.code}:${dayKey}`;
+  const cacheKey = `tides:window-v1:${station.code}:${dayKey}`;
   const cached = await ctx.cache.get<TideStationResponse>(cacheKey);
   if (cached) return cached;
   const captured = resolveIntegrationContributors(ctx, ["kartverket-sehavniva"]);

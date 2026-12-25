@@ -222,7 +222,7 @@ async function buildTidesResponse(
 ): Promise<TideStationResponse | null> {
   const dayKey = new Date().toISOString().slice(0, 10);
   // High/low events + curve are deterministic; cache 6h.
-  const cacheKey = `tides:height-source-v1:${station.id}:${dayKey}`;
+  const cacheKey = `tides:window-v1:${station.id}:${dayKey}`;
   const cached = await ctx.cache.get<TideStationResponse>(cacheKey);
   if (cached) {
     return station.hasWlo

@@ -317,7 +317,15 @@ describe("nautical routes", () => {
         if (url.includes("api-iwls.dfo")) return iwls;
         return url.includes("ioc-sealevelmonitoring")
           ? [{ Code: "bres", Location: "Brest", Lat: 48.4, Lon: -4.5, status: 1 }]
-          : [{ uuid: "p-1", shortname: "Kiel", latitude: 54.4, longitude: 10.2 }];
+          : [
+              {
+                uuid: "p-1",
+                shortname: "Kiel",
+                latitude: 54.4,
+                longitude: 10.2,
+                water: { shortname: "OSTSEE" },
+              },
+            ];
       });
       ctx = createMockIntegrationContext({ cache, http });
       setup(ctx);

@@ -406,7 +406,6 @@ it("passes over a nearer station whose own reach ends before the place", async (
       curve: [],
       datum: "gauge_zero",
       units: "english",
-      timeZone: "iso_offset",
       heightSource: "observation",
     }),
     maxStationDistanceKm: 25,
@@ -486,23 +485,31 @@ it("refreshes Canadian current-level ownership without relabelling predictions o
 it.each([
   ["Pacific/Kiritimati", 14],
   ["Pacific/Pago_Pago", -11],
-])("predicts today and tomorrow in %s all through the UTC day", (_zone, offsetHours) => {
-  vi.useFakeTimers();
-  const hours = (count: number) => count * 3_600_000;
-  for (const time of ["00:00:00", "23:59:59"]) {
-    const now = Date.parse(`2026-10-15T${time}Z`);
-    vi.setSystemTime(now);
-    const today = new Date(now + hours(offsetHours)).setUTCHours(0, 0, 0, 0) - hours(offsetHours);
+])(
+  "predicts today and tomorrow in %s all through the UTC day and six hours on",
+  (_zone, offsetHours) => {
+    vi.useFakeTimers();
+    const hours = (count: number) => count * 3_600_000;
+    for (const [time, age] of [
+      ["00:00:00", 0],
+      ["23:59:59", 0],
+      ["23:59:59", 6],
+    ] as const) {
+      const asked = Date.parse(`2026-10-15T${time}Z`);
+      vi.setSystemTime(asked);
+      const now = asked + hours(age);
+      const today = new Date(now + hours(offsetHours)).setUTCHours(0, 0, 0, 0) - hours(offsetHours);
 
-    const events = tidePredictionWindow("events");
-    expect(events.from.getTime()).toBeLessThanOrEqual(today);
-    expect(events.to.getTime()).toBeGreaterThanOrEqual(today + hours(48));
+      const events = tidePredictionWindow("events");
+      expect(events.from.getTime()).toBeLessThanOrEqual(today);
+      expect(events.to.getTime()).toBeGreaterThanOrEqual(today + hours(48));
 
-    const curve = tidePredictionWindow("curve");
-    expect(curve.from.getTime()).toBeLessThanOrEqual(now - hours(12));
-    expect(curve.to.getTime()).toBeGreaterThanOrEqual(now + hours(12) - 1000);
-  }
-});
+      const curve = tidePredictionWindow("curve");
+      expect(curve.from.getTime()).toBeLessThanOrEqual(now - hours(12));
+      expect(curve.to.getTime()).toBeGreaterThanOrEqual(now + hours(12));
+    }
+  },
+);
 
 it("does not refill a cache cleared while the station response is in flight", async () => {
   const ctx = createMockIntegrationContext();

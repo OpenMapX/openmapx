@@ -21,7 +21,7 @@ At coastal places, check **Marine weather** for available waves, swell and curre
 
 Open **Tides** for the responding gauge, the heights and the times. Times are in the local time of the place, and heights follow your **Units** setting.
 
-NOAA, Fisheries and Oceans Canada and Norway's Kartverket can supply predictions. Pegelonline and the IOC network supply observations. A recent high or low describes a past event. Check whether a future tide is actually predicted.
+NOAA, Fisheries and Oceans Canada and Norway's Kartverket can supply predictions. Pegelonline, for Germany's coast and tidal rivers, and the IOC network supply observations. A recent high or low describes a past event. Check whether a future tide is actually predicted.
 
 ## Configure a source {/* #configuring-providers */}
 

@@ -224,14 +224,14 @@ describe("fetchTideCurve", () => {
     expect(result?.map((e) => e.valueFt)).toEqual([2, 3]);
   });
 
-  it("asks for a point every half hour until noon of the next day", async () => {
+  it("asks for a point every half hour until the evening of the next day", async () => {
     mockFetch.mockResolvedValue(okJson({ predictions: [] }));
 
     await fetchTideCurve(http, "9410230", makeLogger());
 
     const url = requestUrl(mockFetch.mock.calls[0]);
     expect(url.searchParams.get("interval")).toBe("30");
-    expect(url.searchParams.get("range")).toBe("60");
+    expect(url.searchParams.get("range")).toBe("66");
   });
 
   it("tells a station without a curve from a failed request", async () => {
