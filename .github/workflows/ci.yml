@@ -356,12 +356,18 @@ jobs:
   test-web:
     needs: select
     if: needs.select.outputs.code == 'true' && needs.select.outputs['test-web'] == 'true'
-    name: test (web)
+    name: test (web, ${{ matrix.part }}/2)
     concurrency:
-      group: ci-validation-test-web-${{ github.run_attempt == 1 && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref || format('run-{0}-attempt-{1}', github.run_id, github.run_attempt) }}
+      group: ci-validation-test-web-${{ github.run_attempt == 1 && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref || format('run-{0}-attempt-{1}', github.run_id, github.run_attempt) }}-${{ matrix.part }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # One runner needed nine minutes and held up every run. The parts are split
+    # like those of the node project.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -369,7 +375,7 @@ jobs:
 
       - uses: ./.github/actions/setup-workspace # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form
 
-      - run: pnpm test --project web
+      - run: pnpm test --project 'web*' --shard=${{ matrix.part }}/2
 
   mobile:
     needs: select

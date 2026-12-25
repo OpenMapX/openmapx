@@ -87,17 +87,20 @@ describe("CI scheduling and context preservation", () => {
       expect(new Set(keys).size).toBe(parts.length);
     }
   });
-  it("runs each partition of the complete Node project exactly once", () => {
-    const job = ci.jobs["test-node"];
+  it.each([
+    ["test-node", 4, "node"],
+    ["test-web", 2, "'web*'"],
+  ])("runs each partition of the complete project exactly once (%s)", (id, total, project) => {
+    const job = ci.jobs[id];
     const parts: number[] = job.strategy.matrix.part;
     const commands = job.steps.flatMap((step: { run?: string }) => (step.run ? [step.run] : []));
     expect(commands).toHaveLength(1);
-    expect(parts.map((part) => evaluate(commands[0], { matrix: { part } }))).toEqual([
-      "pnpm test --project node --shard=1/4",
-      "pnpm test --project node --shard=2/4",
-      "pnpm test --project node --shard=3/4",
-      "pnpm test --project node --shard=4/4",
-    ]);
+    expect(parts.map((part) => evaluate(commands[0], { matrix: { part } }))).toEqual(
+      Array.from(
+        { length: total },
+        (_, n) => `pnpm test --project ${project} --shard=${n + 1}/${total}`,
+      ),
+    );
   });
   it("queues edits behind the PR validation and always runs the required gate", () => {
     const context = event(1, "edited");

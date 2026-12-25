@@ -3,10 +3,10 @@ import { localTestWorkers } from "./scripts/local-test-workers";
 import { TimedTestSequencer } from "./scripts/timed-test-sequencer";
 import { createRepoVitestAliases } from "./vitest.aliases";
 
-// Single source of truth for the whole repo's test run. Two projects split the
-// suite by environment: `node` for backend/lib code, `web` (jsdom) for the
-// Next.js app and the React-bound packages. Scope a run with
-// `pnpm test --project web` / `--project node`, or filter by path/name
+// Single source of truth for the whole repo's test run. The projects split the
+// suite by environment: `node` for backend/lib code, `web` and `web-own-process`
+// (jsdom) for the Next.js app and the React-bound packages. Scope a run with
+// `pnpm test --project 'web*'` / `--project node`, or filter by path/name
 // (`pnpm vitest run <substring>`). There are intentionally no per-package
 // vitest configs — this file owns discovery for every workspace.
 const alias = createRepoVitestAliases(__dirname);
@@ -32,6 +32,42 @@ const shared = {
     hookTimeout: 30_000,
     server: { deps: { inline: [/@mui\/material/] } },
   },
+};
+
+// The `web` project loads jsdom once per worker and gives each test file a fresh
+// VM context, which runs the suite about twice as fast as a process per file.
+// Such a context lacks some of what Node adds to a process (`crypto.subtle`,
+// `ReadableStream`, decompression) and keeps `window` and `location` fixed. A
+// test that needs one of these belongs here and runs in a process of its own.
+const webOwnProcess = [
+  "apps/web/src/app/auth/confirm/page.test.tsx",
+  "apps/web/src/app/mobile-auth/MobileAuthPage.test.tsx",
+  "apps/web/src/components/admin/activity/__tests__/ActivityConsumers.test.tsx",
+  "apps/web/src/components/admin/integrations/__tests__/IntegrationAdminConsumers.test.tsx",
+  "apps/web/src/components/auth/PrivacyDataSection.test.tsx",
+  "apps/web/src/components/map/CategoryResultMarkers.test.tsx",
+  "apps/web/src/components/panels/place/PlaceReviewsTab.signing.test.tsx",
+  "apps/web/src/components/panels/place/reviews/WriteReviewDialog.privacy.test.tsx",
+  "apps/web/src/components/panels/place/reviews/WriteReviewDialog.signing.test.tsx",
+  "apps/web/src/hooks/useExtensions.test.tsx",
+  "apps/web/src/integration-api/overlay/rasterResponseProtocol.test.ts",
+  "apps/web/src/lib/admin/integrationAdmin.test.tsx",
+  "apps/web/src/lib/admin/serviceAdmin.test.tsx",
+  "apps/web/src/lib/navigation/useNavigationVoice.test.ts",
+  "apps/web/src/lib/offlineAreas/packageDownload.test.ts",
+  "apps/web/src/lib/offlineAreas/pmtilesReader.test.ts",
+  "apps/web/src/lib/platformCapabilities.test.ts",
+  "apps/web/src/lib/setLocale.test.ts",
+  "apps/web/src/proxy.test.ts",
+  "integrations/fuel/__tests__/map-contributors.test.tsx",
+  "integrations/overlay-live-transit/__tests__/popup.test.tsx",
+  "packages/mangrove-react/src/useKeypair.test.tsx",
+  "packages/mangrove-react/src/useSubmitReview.test.tsx",
+];
+const web = {
+  ...shared.test,
+  environment: "jsdom",
+  setupFiles: ["./apps/web/src/test/setup.ts"],
 };
 
 export default defineConfig({
@@ -112,10 +148,9 @@ export default defineConfig({
       {
         ...shared,
         test: {
-          ...shared.test,
+          ...web,
           name: "web",
-          environment: "jsdom",
-          setupFiles: ["./apps/web/src/test/setup.ts"],
+          pool: "vmForks",
           include: [
             "apps/web/src/**/*.test.ts?(x)",
             "packages/core/src/hooks/**/*.test.ts?(x)",
@@ -125,8 +160,12 @@ export default defineConfig({
             // than in the plain-node `integrations/**/*.test.ts` suite above.
             "integrations/**/*.test.tsx",
           ],
-          exclude: ["**/node_modules/**"],
+          exclude: ["**/node_modules/**", ...webOwnProcess],
         },
+      },
+      {
+        ...shared,
+        test: { ...web, name: "web-own-process", include: webOwnProcess },
       },
     ],
   },

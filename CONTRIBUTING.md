@@ -96,11 +96,11 @@ For upstream schema refreshes, see the Entur [GraphQL](packages/mobility-formats
 
 Give each contract a clear test owner. Prefer a real public entry point with controlled external dependencies; a fake should not implement the behavior the test claims to verify. Keep distinct security, persistence, lifecycle, wire and platform risks, including static checks that enforce operational contracts. Combine repeated scenarios and carry their unique assertions into the surviving owner before deleting them. For repaired or transferred regression coverage, confirm that a temporary production defect makes the intended assertion fail, restore the source, and rerun the owner. Test size and coverage overlap alone do not establish redundancy.
 
-Run the repository suite from the root. `vitest.config.ts` defines two projects. `node` covers the API, integrations, packages, services and scripts. `web` covers the Next.js app and React packages in jsdom. Check individual package scripts for additional suites.
+Run the repository suite from the root. `vitest.config.ts` defines the projects. `node` covers the API, integrations, packages, services and scripts. `web` covers the Next.js app and React packages in jsdom, with one shared process per worker. A web test that needs Node's own `crypto.subtle`, `ReadableStream` or decompression, or that redefines `window` or `location`, fails there. Add it to the `webOwnProcess` list in that file. Check individual package scripts for additional suites.
 
 ```bash
 pnpm test                            # whole suite
-pnpm test --project web              # scope to one environment (web | node)
+pnpm test --project 'web*'           # scope to one environment ('web*' | node)
 pnpm exec vitest run packages/core   # scope by path or test-name substring
 pnpm test:database api-privacy       # migrated disposable PostGIS + Docker required
 pnpm test:database ingestion         # isolated ingestion fixtures + Docker required
