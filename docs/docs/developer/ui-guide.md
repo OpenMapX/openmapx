@@ -53,6 +53,7 @@ Import `RADIUS` from `@/integration-api/runtime/theme`, or from `@openmapx/web-s
 
 Use palette names, such as `text.secondary`, `error.main` or `divider`. They have a light and a dark value, and a test checks that each pair is readable.
 
+- Details take `text.secondary`. `text.disabled` is too faint to read: use it only for controls that are off and for decoration.
 - Text on a filled colour takes its `contrastText`. The brand green is light in dark mode, so white on it is unreadable.
 - A quiet background takes a `soft` colour with its `onSoft` text, for example `warning.soft` with `warning.onSoft`.
 - How bad something is takes `severity.minor`, `moderate`, `major` or `critical`, each with `text` and `soft`.

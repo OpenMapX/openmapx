@@ -446,7 +446,6 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
               "& input": {
                 padding: 0,
                 paddingLeft: "8px",
-                "&::placeholder": { color: "text.secondary", opacity: 1 },
               },
             }}
           />
