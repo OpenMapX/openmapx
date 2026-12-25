@@ -61,6 +61,8 @@
         "ev-vehicles/generate.ts",
         // Regenerates the 3D view's embedded left-hand-traffic regions on demand.
         "map-details/generate-driving-side.mjs",
+        // Regenerates the outlines of states with public holidays of their own on demand.
+        "opening-hours/generate-holiday-states.ts",
         // The Install smoke pipes this into `node` inside the API container.
         "smoke/installed-code-loading.mjs"
       ],
