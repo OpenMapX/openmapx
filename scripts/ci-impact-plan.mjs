@@ -253,7 +253,7 @@ export function verifyMergeQueueResults(plan, needs) {
     needs.select?.result !== "success"
   )
     throw Error("Missing merge-queue validation receipt");
-  const expected = ["select", ...validationJobs, "docker-changes", "docker-build"];
+  const expected = ["select", ...validationJobs, "docker-build"];
   if (JSON.stringify(Object.keys(needs).sort()) !== JSON.stringify(expected.sort()))
     throw Error("Unknown or missing merge-queue gate dependency");
   for (const id of expected.filter((id) => id !== "select"))
@@ -270,7 +270,7 @@ export function verifyMetadataResults(plan, needs) {
     needs.select?.result !== "success"
   )
     throw Error("Missing metadata validation receipt");
-  const expected = ["select", ...validationJobs, "docker-changes", "docker-build"];
+  const expected = ["select", ...validationJobs, "docker-build"];
   if (JSON.stringify(Object.keys(needs).sort()) !== JSON.stringify(expected.sort()))
     throw Error("Unknown or missing metadata gate dependency");
   for (const id of expected.filter((id) => id !== "select"))
@@ -290,7 +290,7 @@ export function verifyResults(plan, needs, event) {
   )
     throw new Error("Missing or invalid CI selection receipt");
   const unknown = Object.keys(needs).filter(
-    (id) => !["select", ...validationJobs, "docker-changes", "docker-build"].includes(id),
+    (id) => !["select", ...validationJobs, "docker-build"].includes(id),
   );
   if (unknown.length) throw new Error(`Unknown aggregate dependencies: ${unknown.join(", ")}`);
   if (event !== "pull_request" && plan.scope !== "full")
@@ -308,14 +308,15 @@ export function verifyResults(plan, needs, event) {
       throw new Error(`${id}: expected ${expected}, got ${needs[id]?.result}`);
   }
   if (event === "pull_request") {
-    if (needs["docker-changes"]?.result !== "success") throw new Error("Missing Docker selection");
-    const apps = JSON.parse(needs["docker-changes"].outputs?.apps ?? "null");
+    const selection = needs.select?.outputs?.["docker-apps"];
+    if (!selection) throw new Error("Missing Docker selection");
+    const apps = JSON.parse(selection);
     if (!Array.isArray(apps) || apps.some((app) => typeof app !== "string"))
       throw new Error("Invalid Docker selection");
     const expected = apps.length ? "success" : "skipped";
     if (needs["docker-build"]?.result !== expected)
       throw new Error(`Docker validation must be ${expected}`);
-  } else if (["docker-changes", "docker-build"].some((id) => needs[id]?.result !== "skipped")) {
+  } else if (needs["docker-build"]?.result !== "skipped") {
     throw new Error("Trusted main must skip PR-only Docker validation");
   }
 }

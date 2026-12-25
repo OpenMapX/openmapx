@@ -190,7 +190,6 @@ function fixture(approvedScopes = ["docs", "web", "mobile"]) {
               "mobile",
               "database",
               "build",
-              "docker-changes",
               "docker-build",
             ].map((id) => [id, { result: id === "select" ? "success" : "skipped" }]),
           ),
@@ -369,7 +368,6 @@ describe("main push reusing a merge-queue run", () => {
     "mobile",
     "database",
     "build",
-    "docker-changes",
     "docker-build",
   ];
   function scenario(queueExtra = {}, pushExtra = {}) {

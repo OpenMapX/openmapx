@@ -356,7 +356,6 @@ describe("required database test gate", () => {
       Object.keys(plan.jobs).map((id) => [id, { result: "success" }]),
     );
     needs.database = { result };
-    needs["docker-changes"] = { result: "skipped" };
     needs["docker-build"] = { result: "skipped" };
     if (shouldFail) expect(() => verifyResults(plan, needs, "push")).toThrow();
     else expect(() => verifyResults(plan, needs, "push")).not.toThrow();

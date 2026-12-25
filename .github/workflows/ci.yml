@@ -61,6 +61,7 @@ jobs:
       mobile: ${{ steps.select.outputs['mobile'] }}
       database: ${{ steps.select.outputs['database'] }}
       build: ${{ steps.select.outputs['build'] }}
+      docker-apps: ${{ steps.docker.outputs.apps }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,6 +76,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci-impact-plan.mjs select
+      # Here rather than in a job of its own, which would wait for another
+      # runner before the image builds can even queue for theirs.
+      - name: Select deployable targets affected by this pull request
+        id: docker
+        if: github.event_name == 'pull_request' && steps.select.outputs.code == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/docker-release-plan.mjs changed "$BASE_SHA" "$HEAD_SHA"
       - name: CI source v1 ${{ steps.select.outputs.source }}
         run: echo "Source binding recorded in the provider-owned step name."
 
@@ -644,38 +654,10 @@ jobs:
       - name: Install and exercise the packed public extension packages
         run: pnpm check-packed-packages
 
-  docker-changes:
-    name: select Docker targets
-    needs: select
-    if: github.event_name == 'pull_request' && needs.select.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      apps: ${{ steps.select.outputs.apps }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
-
-      - name: Select deployable targets affected by this pull request
-        id: select
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node scripts/docker-release-plan.mjs changed "$BASE_SHA" "$HEAD_SHA"
-
   docker-build:
     name: build Docker (${{ matrix.app }})
-    needs: [select, docker-changes]
-    if: github.event_name == 'pull_request' && needs.select.outputs.code == 'true' && needs.docker-changes.outputs.apps != '[]' && needs.docker-changes.outputs.apps != ''
+    needs: select
+    if: github.event_name == 'pull_request' && needs.select.outputs.code == 'true' && needs.select.outputs['docker-apps'] != '[]' && needs.select.outputs['docker-apps'] != ''
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -683,7 +665,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: ${{ fromJSON(needs.docker-changes.outputs.apps) }}
+        app: ${{ fromJSON(needs.select.outputs['docker-apps']) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -775,7 +757,6 @@ jobs:
         mobile,
         database,
         build,
-        docker-changes,
         docker-build,
       ]
     if: always() && github.event.pull_request.state != 'closed' && (github.event_name == 'pull_request' || needs.select.result != 'success' || needs.select.outputs.code != 'false' || needs.select.outputs.reason == 'merge-queue-validated')
