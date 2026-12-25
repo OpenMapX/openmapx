@@ -17,7 +17,7 @@ Start with the exact commit, event and attempt. Inspect **select required valida
 
 A title or description edit waits for running code checks on the same pull request. The required gate still runs. It can reuse a successful result only for the same pull request, head, target branch, base commit, trusted policy contents and workflow. An edit replaced in the queue before any job starts does not invalidate a successful result. If the base advanced or the evidence is missing at selection, expect fresh validation. If the base or selected run changes during verification, the gate fails. Check the latest head and base, then request fresh validation for that pair. The separate metadata check validates the current title and release information.
 
-An `application` change, such as a geocoder implementation or API route, keeps both client suites, Node tests, database checks, types, lint and the production build. It leaves the Linux deployment-user and CLI image tests to the merge queue. Changes to shared packages, integration manifests, the operations client or lockfiles still select the full scope. Check Docker targets separately. The Node suite runs in three parts, so use all three results when diagnosing a failure.
+An `application` change, such as a geocoder implementation or API route, keeps both client suites, Node tests, database checks, types, lint and the production build. It leaves the Linux deployment-user and CLI image tests to the merge queue. Changes to shared packages, integration manifests, the operations client or lockfiles still select the full scope. Check Docker targets separately. The Node suite runs in three parts, so use all three results when diagnosing a failure. The parts are balanced by the seconds in [the recorded test times](https://github.com/OpenMapX/openmapx/blob/main/scripts/node-test-timings.json). When one part regularly takes longer than the others, take the times of its slowest files from the job log and update that file. The times decide only which part runs a test, never whether it runs.
 
 ## Merge queue and deferred database groups
 
@@ -43,9 +43,9 @@ The [OpenConditions replay harness](https://github.com/OpenMapX/openmapx/blob/ma
 
 ```sh
 pnpm exec vitest run --config scripts/self-hosting-replay-vitest.config.ts --maxWorkers=1
-pnpm exec tsc --noEmit --strict --target esnext --module esnext \
+pnpm -C scripts exec tsc --ignoreConfig --noEmit --strict --target esnext --module esnext \
   --moduleResolution bundler --skipLibCheck \
-  --typeRoots scripts/node_modules/@types --types node scripts/self-hosting-replay.ts
+  --typeRoots node_modules/@types --types node self-hosting-replay.ts
 pnpm -C scripts exec tsx self-hosting-replay.ts \
   --baseline-oc-root /absolute/isolated/oc-baseline \
   --candidate-oc-root /absolute/isolated/oc-candidate \

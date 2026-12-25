@@ -2,18 +2,20 @@
 
 import { useNavigationStore } from "@openmapx/core";
 import { act, render, screen } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Handler = () => void;
 const map = vi.hoisted(() => {
   const handlers = new Map<string, Set<Handler>>();
-  return {
+  const fake = {
     handlers,
+    // 64 px span ≈ 73 m, which reads as a 50 m bar.
+    metresPerPixel: 73 / 64,
     instance: {
       getContainer: () => ({ clientHeight: 800 }),
-      // 64 px span ≈ 73 m, which reads as a 50 m bar.
       unproject: ([x]: [number, number]) => ({
-        distanceTo: (other: { x: number }) => Math.abs(other.x - x) * (73 / 64),
+        distanceTo: (other: { x: number }) => Math.abs(other.x - x) * fake.metresPerPixel,
         x,
       }),
       on: (event: string, handler: Handler) => {
@@ -26,6 +28,7 @@ const map = vi.hoisted(() => {
       for (const handler of handlers.get(event) ?? []) handler();
     },
   };
+  return fake;
 });
 const screenSize = vi.hoisted(() => ({ phone: true }));
 // One context object, as MapProvider keeps one ref for the map's lifetime.
@@ -43,6 +46,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   screenSize.phone = true;
   map.handlers.clear();
+  map.metresPerPixel = 73 / 64;
 });
 
 afterEach(() => {
@@ -71,10 +75,36 @@ describe("MapScaleBar", () => {
     expect(overlayOpacity()).toBe("0");
   });
 
+  it("renders again only when the scale changes", () => {
+    const onRender = vi.fn();
+    render(
+      <Profiler id="scale" onRender={onRender}>
+        <MapScaleBar />
+      </Profiler>,
+    );
+    const move = () =>
+      act(() => {
+        map.emit("move");
+        vi.advanceTimersByTime(20);
+      });
+    onRender.mockClear();
+
+    move();
+    move();
+    expect(onRender).not.toHaveBeenCalled();
+
+    map.metresPerPixel = 1.5;
+    move();
+    expect(onRender).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("map-scale").textContent).toBe("50 m");
+    expect(screen.getByTestId("map-scale").querySelector("span")?.style.width).toBe("33px");
+  });
+
   it("has no overlay on wider screens or during turn-by-turn guidance", () => {
     screenSize.phone = false;
     const { unmount } = render(<MapScaleBar variant="overlay" />);
     expect(screen.queryByTestId("map-scale")).toBeNull();
+    expect([...map.handlers.values()].every((handlers) => handlers.size === 0)).toBe(true);
     unmount();
 
     screenSize.phone = true;

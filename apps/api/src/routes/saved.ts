@@ -92,6 +92,9 @@ function labelIs(label: string) {
 const LIST_ORDER = [savedList.sortOrder, savedList.createdAt, savedList.id] as const;
 export const PLACE_ORDER = [savedPlace.sortOrder, savedPlace.createdAt, savedPlace.id] as const;
 
+/** How many places a selected list holds. */
+export const PLACE_COUNT = sql<number>`(SELECT COUNT(*) FROM saved_place WHERE saved_place.list_id = saved_list.id)::int`;
+
 const DEFAULT_LISTS: { name: string; icon: string; sortOrder: number }[] = [
   { name: "$favorites", icon: "heart", sortOrder: 0 },
   { name: "$wantToGo", icon: "flag", sortOrder: 1 },
@@ -329,8 +332,6 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
   registerSavedRoute(fastify, "listSavedLists", async (req, _reply) => {
     const userId = getUserId(req);
 
-    const placeCount = sql<number>`(SELECT COUNT(*) FROM saved_place WHERE saved_place.list_id = saved_list.id)::int`;
-
     const readLists = () =>
       db
         .select({
@@ -341,7 +342,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
           sortOrder: savedList.sortOrder,
           createdAt: savedList.createdAt,
           updatedAt: savedList.updatedAt,
-          placeCount,
+          placeCount: PLACE_COUNT,
         })
         .from(savedList)
         .where(eq(savedList.userId, userId))

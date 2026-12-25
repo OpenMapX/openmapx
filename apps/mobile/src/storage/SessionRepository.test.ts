@@ -1,4 +1,8 @@
-import { type MobileNavigationSession, parseMobileSession } from "@openmapx/core/navigation";
+import {
+  type MobileNavigationSession,
+  parseMobileSession,
+  parseMobileSessionState,
+} from "@openmapx/core/navigation";
 import { selectInstance } from "../instances/instances";
 import type { Database } from "./database";
 import { migrateSessionSchema } from "./migrations";
@@ -9,15 +13,20 @@ import {
   type RepositoryMutation,
   SessionRepository,
 } from "./SessionRepository";
-import { DELETE_ACTIVE, INSERT_SCHEDULED_ALERT, UPSERT_ACTIVE } from "./sql";
+import { DELETE_ACTIVE, INSERT_SCHEDULED_ALERT, INSERT_START_PACKAGE, UPSERT_ACTIVE } from "./sql";
 import { openTestDatabase } from "./testing/nodeSqliteDatabase";
 import { groundSessionFixture, nextRevision } from "./testing/sessionFixture";
 
 jest.mock("@openmapx/core/navigation", () => {
   const actual = jest.requireActual("@openmapx/core/navigation");
-  return { ...actual, parseMobileSession: jest.fn(actual.parseMobileSession) };
+  return {
+    ...actual,
+    parseMobileSession: jest.fn(actual.parseMobileSession),
+    parseMobileSessionState: jest.fn(actual.parseMobileSessionState),
+  };
 });
-const parseSpy = jest.mocked(parseMobileSession);
+const completeParse = jest.mocked(parseMobileSession);
+const stateParse = jest.mocked(parseMobileSessionState);
 
 const INSTANCE = "https://openmapx.com";
 const NOW = 1_700_000_100_000;
@@ -31,6 +40,26 @@ async function freshRepository(): Promise<{ database: Database; repository: Sess
   databases.push(database);
   await migrateSessionSchema(database, 1_000);
   return { database, repository: new SessionRepository(database, INSTANCE) };
+}
+
+/** Writes the active row as another context would, without this repository knowing. */
+async function writeRow(
+  database: Database,
+  text: string,
+  { sessionId, revision, packageId }: { sessionId: string; revision: number; packageId?: number },
+): Promise<void> {
+  await database.runAsync(UPSERT_ACTIVE, [
+    sessionId,
+    revision,
+    "ground",
+    "active",
+    1,
+    1,
+    2,
+    text,
+    INSTANCE,
+    packageId ?? null,
+  ]);
 }
 
 /** Bumps the revision and marks the session active, the common committed shape. */
@@ -233,17 +262,7 @@ describe("SessionRepository", () => {
   describe("corruption", () => {
     async function withCorruptRow(json: string) {
       const { database, repository } = await freshRepository();
-      await database.runAsync(UPSERT_ACTIVE, [
-        "session-1",
-        3,
-        "ground",
-        "active",
-        1,
-        1,
-        2,
-        json,
-        INSTANCE,
-      ]);
+      await writeRow(database, json, { sessionId: "session-1", revision: 3 });
       return { database, repository };
     }
 
@@ -499,8 +518,121 @@ describe("SessionRepository", () => {
     });
   });
 
+  describe("start package", () => {
+    async function storedPackages(database: Database): Promise<string[]> {
+      const rows = await database.getAllAsync<{ id: number; package_json: string }>(
+        "SELECT id, package_json FROM start_packages",
+      );
+      return rows.map((row) => `${row.id}:${row.package_json}`);
+    }
+
+    it("is written once and left alone by every commit that keeps it", async () => {
+      const { database, repository } = await freshRepository();
+      await repository.createPreparing(groundSessionFixture());
+      const written = await storedPackages(database);
+      expect(written).toEqual([`1:${JSON.stringify(groundSessionFixture().payload.startPackage)}`]);
+
+      for (let revision = 1; revision < 4; revision += 1) {
+        expect((await repository.compareAndSwap("session-1", revision, activate)).ok).toBe(true);
+      }
+
+      expect(await storedPackages(database)).toEqual(written);
+      const row = await database.getFirstAsync<{ session_json: string }>(
+        "SELECT session_json FROM active_navigation",
+      );
+      expect(row?.session_json).not.toContain("startPackage");
+      const session = await repository.loadActive(NOW);
+      expect(session).toMatchObject({ revision: 4, status: "active" });
+      expect(await new SessionRepository(database, INSTANCE).loadActive(NOW)).toEqual(session);
+    });
+
+    it("is replaced when the route changes, for every context that reads the trip", async () => {
+      const { database, repository } = await freshRepository();
+      const elsewhere = new SessionRepository(database, INSTANCE);
+      await repository.createPreparing(groundSessionFixture());
+      await elsewhere.loadActive(NOW);
+
+      await repository.compareAndSwap("session-1", 1, (current) => {
+        if (current.kind !== "ground") throw new Error("expected a ground session");
+        const { startPackage } = current.payload;
+        const route = { ...startPackage.route, distance: 900 };
+        return {
+          session: nextRevision(current, {
+            payload: { ...current.payload, startPackage: { ...startPackage, route } },
+          }),
+        };
+      });
+
+      expect(await storedPackages(database)).toEqual([expect.stringMatching(/^2:/)]);
+      for (const reader of [repository, elsewhere]) {
+        expect(await reader.loadActive(NOW)).toMatchObject({
+          revision: 2,
+          payload: { startPackage: { route: { distance: 900 } } },
+        });
+      }
+    });
+
+    it("rolls back with the commit that replaced it", async () => {
+      const { database, repository } = await freshRepository();
+      await repository.createPreparing(groundSessionFixture());
+      const written = await storedPackages(database);
+      await database.execAsync(
+        "CREATE TRIGGER refuse BEFORE UPDATE ON active_navigation BEGIN SELECT RAISE(ABORT, 'full'); END",
+      );
+
+      await expect(
+        repository.compareAndSwap("session-1", 1, (current) => ({
+          session: nextRevision(structuredClone(current)),
+        })),
+      ).rejects.toThrow("full");
+
+      expect(await storedPackages(database)).toEqual(written);
+      expect(await repository.loadActive(NOW)).toEqual(groundSessionFixture());
+    });
+
+    it("leaves with the trip, however the trip ends", async () => {
+      const { database, repository } = await freshRepository();
+
+      await repository.createPreparing(groundSessionFixture());
+      await repository.terminate("session-1", "stopped", NOW);
+      expect(await storedPackages(database)).toEqual([]);
+
+      await repository.createPreparing(groundSessionFixture({ status: "stopped" }));
+      await repository.createPreparing(groundSessionFixture({ sessionId: "session-2" }));
+      expect(await storedPackages(database)).toHaveLength(1);
+
+      await repository.quarantineCorruptSession("session-2", "invalid-session", NOW);
+      expect(await storedPackages(database)).toEqual([]);
+    });
+
+    it.each([
+      ["missing", null],
+      ["unreadable", "{bad"],
+      ["invalid", '{"kind":"ground"}'],
+    ])("quarantines a trip whose package is %s", async (_case, text) => {
+      const { database, repository } = await freshRepository();
+      const { startPackage: _dropped, ...payload } = groundSessionFixture().payload;
+      const packageId = text
+        ? (await database.runAsync(INSERT_START_PACKAGE, [text])).lastInsertRowId
+        : undefined;
+      await writeRow(database, JSON.stringify({ ...groundSessionFixture(), payload }), {
+        sessionId: "session-1",
+        revision: 1,
+        packageId,
+      });
+
+      await expect(repository.inspectActive(NOW)).resolves.toEqual({ kind: "quarantined" });
+      expect((await repository.listQuarantined())[0]?.reason).toBe("invalid-session");
+      expect(await storedPackages(database)).toEqual([]);
+    });
+  });
+
   describe("parse memo", () => {
-    beforeEach(() => parseSpy.mockClear());
+    beforeEach(() => {
+      completeParse.mockClear();
+      stateParse.mockClear();
+    });
+    const parses = () => [completeParse.mock.calls.length, stateParse.mock.calls.length];
 
     it("validates unchanged stored text once and returns independent copies", async () => {
       const { repository } = await freshRepository();
@@ -513,11 +645,10 @@ describe("SessionRepository", () => {
         session: first,
       });
 
-      expect(parseSpy).toHaveBeenCalledTimes(1);
+      expect(parses()).toEqual([1, 0]);
       expect(second).toEqual(first);
       expect(second).not.toBe(first);
-      const fresh = parseMobileSession(JSON.stringify(groundSessionFixture({ status: "active" })));
-      expect(fresh.ok && fresh.session).toEqual(first);
+      expect(first).toEqual(groundSessionFixture({ status: "active" }));
     });
 
     it("keeps a caller's mutation out of the next read", async () => {
@@ -529,83 +660,73 @@ describe("SessionRepository", () => {
         const session = await repository.loadActive(NOW);
         if (session?.kind !== "ground") throw new Error("expected a ground session");
         session.status = "stopped";
-        session.payload.startPackage.route.geometry.push([9, 51]);
         session.cueLedger.spoken.push("mutated");
+        const { route } = session.payload.startPackage;
+        expect(() => route.geometry.push([9, 51])).toThrow(TypeError);
       }
 
-      const next = await repository.loadActive(NOW);
-      expect(parseSpy).toHaveBeenCalledTimes(1);
-      const fresh = parseMobileSession(JSON.stringify(groundSessionFixture({ status: "active" })));
-      expect(fresh.ok && fresh.session).toEqual(next);
+      expect(await repository.loadActive(NOW)).toEqual(groundSessionFixture({ status: "active" }));
+      expect(parses()).toEqual([1, 0]);
     });
 
-    it("reuses the read parse inside compare-and-swap and reflects every new write", async () => {
+    it("validates only the state of a new write, and all of another trip", async () => {
       const { database, repository } = await freshRepository();
       await repository.createPreparing(groundSessionFixture());
-      await repository.loadActive(NOW);
+      const before = await repository.loadActive(NOW);
 
       const committed = await repository.compareAndSwap("session-1", 1, (current) => {
         current.locale = "de";
         return activate(current);
       });
       expect(committed.ok).toBe(true);
-      expect(parseSpy).toHaveBeenCalledTimes(1);
+      expect(parses()).toEqual([1, 0]);
 
       const afterWrite = await repository.loadActive(NOW);
       expect(afterWrite).toMatchObject({ revision: 2, status: "active", locale: "de" });
-      expect(parseSpy).toHaveBeenCalledTimes(2);
+      expect(afterWrite?.payload.startPackage).toBe(before?.payload.startPackage);
+      expect(parses()).toEqual([1, 1]);
 
-      // Another context replacing the row is seen on the next read.
-      const elsewhere = groundSessionFixture({ sessionId: "session-9", revision: 7 });
-      await database.runAsync(UPSERT_ACTIVE, [
-        "session-9",
-        7,
-        "ground",
-        "preparing",
-        elsewhere.startedAtMs,
-        elsewhere.updatedAtMs,
-        elsewhere.expiresAtMs,
-        JSON.stringify(elsewhere),
-        INSTANCE,
-      ]);
-      expect(await repository.loadActive(NOW)).toMatchObject({
-        sessionId: "session-9",
-        revision: 7,
-      });
-      expect(parseSpy).toHaveBeenCalledTimes(3);
+      // Another context replacing the trip is seen on the next read.
+      const elsewhere = new SessionRepository(database, INSTANCE);
+      await elsewhere.terminate("session-1", "stopped", NOW);
+      await elsewhere.createPreparing(groundSessionFixture({ locale: "en" }));
+      expect(await repository.loadActive(NOW)).toEqual(groundSessionFixture());
+      expect(parses()).toEqual([2, 1]);
+    });
+
+    it("keeps overlapping reads apart when the trip changes between them", async () => {
+      const { database, repository } = await freshRepository();
+      await repository.createPreparing(groundSessionFixture());
+      await repository.loadActive(NOW);
+
+      // The row leaves out the package this repository has, and the repository
+      // forgets it before the row arrives.
+      const read = database.getFirstAsync.bind(database);
+      const spy = jest
+        .spyOn(database, "getFirstAsync")
+        .mockImplementationOnce(async (sql, args) => {
+          const row = await read(sql, args);
+          await repository.terminate("session-1", "stopped", NOW);
+          return row as never;
+        });
+      expect(await repository.loadActive(NOW)).toEqual(groundSessionFixture());
+      spy.mockRestore();
+
+      expect(await repository.loadActive(NOW)).toBeNull();
+      expect(await repository.listQuarantined()).toEqual([]);
     });
 
     it("never remembers a corrupt row and still quarantines it", async () => {
       const { database, repository } = await freshRepository();
-      await database.runAsync(UPSERT_ACTIVE, [
-        "session-1",
-        3,
-        "ground",
-        "active",
-        1,
-        1,
-        2,
-        "{bad",
-        INSTANCE,
-      ]);
+      await writeRow(database, "{bad", { sessionId: "session-1", revision: 3 });
 
       expect(await repository.loadActive(NOW)).toBeNull();
       expect(await repository.listQuarantined()).toHaveLength(1);
 
-      await database.runAsync(UPSERT_ACTIVE, [
-        "session-1",
-        3,
-        "ground",
-        "active",
-        1,
-        1,
-        2,
-        "{bad",
-        INSTANCE,
-      ]);
+      await writeRow(database, "{bad", { sessionId: "session-1", revision: 3 });
       expect(await repository.loadActive(NOW)).toBeNull();
       expect(await repository.listQuarantined()).toHaveLength(2);
-      expect(parseSpy).toHaveBeenCalledTimes(2);
+      expect(parses()).toEqual([2, 0]);
     });
 
     it("returns nothing once the row is gone, then reads the next session afresh", async () => {
@@ -622,9 +743,9 @@ describe("SessionRepository", () => {
 
       // The same text again is decoded afresh: nothing survived the deletes.
       await repository.createPreparing(groundSessionFixture({ status: "active" }));
-      parseSpy.mockClear();
+      completeParse.mockClear();
       expect(await repository.loadActive(NOW)).toMatchObject({ sessionId: "session-1" });
-      expect(parseSpy).toHaveBeenCalledTimes(1);
+      expect(completeParse).toHaveBeenCalledTimes(1);
     });
   });
 

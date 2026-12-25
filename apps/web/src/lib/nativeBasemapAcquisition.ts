@@ -1,7 +1,7 @@
 import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import type { StyleSpecification } from "maplibre-gl";
 import type { NativeBasemapCandidate } from "@/integration-api/overlay/nativeBasemap";
-import type { ClientEnv } from "@/integration-api/runtime/env";
+import type { BasemapEnv } from "@/integration-api/runtime/env";
 import {
   baseMapVectorCredits,
   MAPTILER_ATTRIBUTION,
@@ -15,7 +15,7 @@ export const NATIVE_BASEMAP_GENERATION = "openmapx:native-basemap-generation";
 /** Capture at request ENTRY, before runtime/style/connectivity awaits. Only the
  * supported owned and MapTiler Bright/Streets openmaptiles source has the OSM
  * contract. Raster/DEM/unknown sources cannot inherit its data licence. */
-export function captureNativeBasemapRequest(input: ClientEnv) {
+export function captureNativeBasemapRequest(input: BasemapEnv) {
   const env = structuredClone(input);
   const hostedStyle = env.styleProvider !== "openmapx";
   const online = snapshotContributors(

@@ -53,6 +53,7 @@ apps/web/src/generated/open-source-licenses.json
 apps/web/public/sw.js
 apps/web/public/icons/maki
 apps/web/public/icons/temaki
+apps/web/public/icons/meteocons
 **/*.tsbuildinfo
 pnpm-debug.log*
 npm-debug.log*

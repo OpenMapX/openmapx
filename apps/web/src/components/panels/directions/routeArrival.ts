@@ -1,4 +1,11 @@
-import { viewerTimeZone, zonedWallClockToInstant } from "@openmapx/core";
+import {
+  type LngLat,
+  type TravelMode,
+  timeZoneAt,
+  viewerTimeZone,
+  zonedWallClockToInstant,
+} from "@openmapx/core";
+import { isTimedGroundMode } from "./directionsRequests";
 
 export type RouteArrivalContext =
   | { kind: "now"; destinationTimeZone?: string | null }
@@ -10,6 +17,34 @@ export type RouteArrivalContext =
     }
   | { kind: "arriveBy"; wallClock: string; destinationTimeZone?: string | null }
   | { kind: "scheduled"; arrival: string; destinationTimeZone?: string | null };
+
+/**
+ * How a route card states its arrival: from now, from a departure or as a
+ * deadline, each in the zones of the trip's ends. Untimed modes state none.
+ */
+export function buildArrivalContext(input: {
+  mode: TravelMode;
+  timeMode: "now" | "depart" | "arrive";
+  departAt?: string;
+  arriveBy?: string;
+  origin: LngLat | null;
+  destination: LngLat | null;
+}): RouteArrivalContext | undefined {
+  if (!isTimedGroundMode(input.mode)) return undefined;
+  const destinationTimeZone = input.destination
+    ? timeZoneAt(input.destination[1], input.destination[0])
+    : null;
+  if (input.timeMode === "now") return { kind: "now", destinationTimeZone };
+  if (input.departAt)
+    return {
+      kind: "departAt",
+      wallClock: input.departAt,
+      originTimeZone: input.origin ? timeZoneAt(input.origin[1], input.origin[0]) : null,
+      destinationTimeZone,
+    };
+  if (input.arriveBy) return { kind: "arriveBy", wallClock: input.arriveBy, destinationTimeZone };
+  return undefined;
+}
 
 /** A deadline is a constraint, not an engine-reported arrival instant. */
 export function resolveRouteArrival(

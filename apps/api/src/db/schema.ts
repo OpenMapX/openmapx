@@ -131,6 +131,7 @@ export {
   labeledPlaceRelations,
   savedJourney,
   savedList,
+  savedListGrant,
   savedListRelations,
   savedPlace,
   savedPlaceRelations,

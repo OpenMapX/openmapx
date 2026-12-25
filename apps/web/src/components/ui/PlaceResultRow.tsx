@@ -346,6 +346,7 @@ export function PlaceResultRow({
       {footer && <Box sx={{ px: 2, pb: 0.75 }}>{footer}</Box>}
       <Box sx={{ px: 2 }}>
         <AttributionStrip
+          placeList
           attributions={categoryCardContributors(place, summary, distanceReference)}
           variant="inline"
         />

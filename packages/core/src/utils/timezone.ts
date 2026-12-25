@@ -1,19 +1,5 @@
-import tzLookup from "@photostructure/tz-lookup";
-
+export { timeZoneAt } from "./timeZoneAt";
 export { localDateInZone, zonedWallClockToInstant } from "./wallClock";
-
-/**
- * Approximate IANA timezone for a coordinate, or `null` for invalid input.
- * Uses compact offline boundary data from `@photostructure/tz-lookup`;
- * timezone offset rules still come from the platform's Intl data.
- */
-export function timeZoneAt(lat: number, lng: number): string | null {
-  try {
-    return tzLookup(lat, lng);
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Minutes east of UTC for `timeZone` at `date`, or `null` when `timeZone`

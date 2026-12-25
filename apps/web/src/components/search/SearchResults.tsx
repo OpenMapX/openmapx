@@ -14,6 +14,7 @@ import type {
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useTranslations } from "next-intl";
 import type { FocusEventHandler } from "react";
+import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { SEARCH_BAR_CLEARANCE } from "@/lib/layout";
 import { servedAttributions } from "@/lib/servedAttributions";
@@ -99,9 +100,9 @@ function SuggestionList({
   idPrefix,
   nlpCard,
   nlpParsing,
-  creditsPy,
+  fullScreen = false,
   showCoverage,
-}: SuggestionListProps & { creditsPy: number }) {
+}: SuggestionListProps & { fullScreen?: boolean }) {
   const t = useTranslations("search");
   const registry = useIntegrationRegistry();
   // Attribution follows the visible ranked rows, not the response envelope.
@@ -136,8 +137,11 @@ function SuggestionList({
         idPrefix={idPrefix}
       />
       {attributions.length > 0 && (
-        <Box sx={{ display: "flex", justifyContent: "center", px: 1, py: creditsPy }}>
-          <AttributionStrip attributions={attributions} variant="inline" />
+        // Full-screen search covers the map even if its footer remains mounted.
+        <Box sx={{ position: "sticky", bottom: 0, bgcolor: "background.paper", px: 1 }}>
+          <AttributionDetailsGroup active={!fullScreen} footerSx={{ px: 0 }}>
+            <AttributionStrip attributions={attributions} placeList />
+          </AttributionDetailsGroup>
         </Box>
       )}
     </>
@@ -197,7 +201,7 @@ export function InlineSearchResults({
               overflowY: "auto",
             }}
           >
-            <SuggestionList {...list} creditsPy={0.5} />
+            <SuggestionList {...list} />
           </Box>
         </>
       )}
@@ -233,7 +237,7 @@ export function FullScreenSearchResults({
   const content = showEmpty ? (
     <SearchEmptyState {...empty} />
   ) : showSuggestions ? (
-    <SuggestionList {...list} creditsPy={1} />
+    <SuggestionList {...list} fullScreen />
   ) : showSkeleton ? (
     <Box>
       <SuggestionSkeleton />

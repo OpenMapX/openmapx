@@ -21,7 +21,7 @@ interface CodeEntry {
 
 /**
  * WMO weather interpretation codes mapped to Basmilius Meteocons (fill variant).
- * Icon names match the `meteocons` iconify set.
+ * Icon names match the `@iconify-json/meteocons` package.
  * @see https://github.com/basmilius/weather-icons
  */
 const WMO_CODES: Record<number, CodeEntry> = {

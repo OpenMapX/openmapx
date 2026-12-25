@@ -193,6 +193,7 @@ export const PUBLIC_CACHEABLE_API_PATH_TEMPLATES = [
   "/api/integrations/landmark-models/coverage",
   "/api/integrations/landmark-models/cells/{x}/{y}",
   "/api/integrations/landmark-models/models/{provider}/{sha256}.glb",
+  "/api/integrations/overlay-sun-time/timezones",
   "/api/integration-files/{id}/{digest}/{wildcard}",
 ] as const;
 
@@ -212,10 +213,19 @@ export function isLandmarkModelsApiPath(pathname: string): boolean {
   );
 }
 
+/**
+ * The packaged time zone outlines, the same file for every user. No worker rule
+ * stores them: the browser keeps them for as long as their answer allows.
+ */
+export function isTimeZoneOutlinesPath(pathname: string): boolean {
+  return pathname === "/api/integrations/overlay-sun-time/timezones";
+}
+
 export function isPublicCacheableApiPath(pathname: string): boolean {
   return (
     offlineGlyphVersionFromPath(pathname) !== undefined ||
     isLandmarkModelsApiPath(pathname) ||
+    isTimeZoneOutlinesPath(pathname) ||
     isIntegrationFilePath(pathname)
   );
 }

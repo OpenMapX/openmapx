@@ -63,25 +63,73 @@ function startsLaterWord(name: string, qn: string): boolean {
   return false;
 }
 
+/** An entry's names as they are matched, normalized once per catalog. */
+interface SearchNames {
+  canonical: string;
+  candidates: readonly string[];
+}
+
+interface SearchIndex {
+  names: readonly SearchNames[];
+  /**
+   * Positions in `BrandIndex.entries`, ascending, of the entries with a word
+   * starting with a given one- or two-character prefix.
+   */
+  byWordStart: ReadonlyMap<string, readonly number[]>;
+}
+
+const WORD_START_LENGTH = 2;
+
+// Built once per catalog, so a keystroke scores the few entries that can match
+// instead of normalizing and scanning every catalogued name.
+const searchIndexes = new WeakMap<BrandIndex, SearchIndex>();
+
+/** The search lookup for `index`, built once and reused. */
+export function brandSearchIndex(index: BrandIndex): SearchIndex {
+  const cached = searchIndexes.get(index);
+  if (cached) return cached;
+
+  const byWordStart = new Map<string, number[]>();
+  const names = index.entries.map((entry, position): SearchNames => {
+    // `entry.matchNames` is generated in plain alphabetical order (see
+    // `generate.ts`), not canonical-name-first, and is not guaranteed to hold
+    // the display name at all, so that is added as its own candidate.
+    const canonical = normalize(entry.name);
+    const candidates = entry.matchNames.includes(canonical)
+      ? entry.matchNames
+      : [canonical, ...entry.matchNames];
+    for (const name of candidates) {
+      for (let start = 0; ; ) {
+        for (let length = 1; length <= WORD_START_LENGTH; length += 1) {
+          const prefix = name.slice(start, start + length);
+          if (prefix.length < length) break;
+          const positions = byWordStart.get(prefix);
+          if (!positions) byWordStart.set(prefix, [position]);
+          else if (positions.at(-1) !== position) positions.push(position);
+        }
+        const space = name.indexOf(" ", start);
+        if (space === -1) break;
+        start = space + 1;
+      }
+    }
+    return { canonical, candidates };
+  });
+  const built = { names, byWordStart };
+  searchIndexes.set(index, built);
+  return built;
+}
+
 /**
  * Scores `entry` against the normalized query `qn`.
  *
  * Only word starts count: a query inside a word ("rewe" in "brewery") is a
  * coincidence of spelling, not a reference to the chain.
- *
- * `entry.matchNames` is generated in plain alphabetical order (see
- * `generate.ts`), not canonical-name-first, so `matchNames[0]` cannot be
- * trusted to identify the display name. Classify against the normalized
- * display name explicitly instead — and note it is not guaranteed to appear
- * in `matchNames` at all, so it is scored as its own candidate rather than
- * filtered for.
  */
-function scoreEntry(entry: BrandEntry, qn: string): ScoredHit | undefined {
-  const canonical = normalize(entry.name);
-  const candidates = entry.matchNames.includes(canonical)
-    ? entry.matchNames
-    : [canonical, ...entry.matchNames];
-
+function scoreEntry(
+  entry: BrandEntry,
+  { canonical, candidates }: SearchNames,
+  qn: string,
+): ScoredHit | undefined {
   let best: ScoredHit | undefined;
   for (const name of candidates) {
     let base: number;
@@ -103,10 +151,14 @@ export function searchBrands(index: BrandIndex, opts: BrandSearchOptions): Brand
   const qn = normalize(opts.q);
   if (qn.length === 0) return [];
 
+  const { names, byWordStart } = brandSearchIndex(index);
   const hits: (ScoredHit & { presence: BrandPresence })[] = [];
-  for (const entry of index.entries) {
+  for (const position of byWordStart.get(qn.slice(0, WORD_START_LENGTH)) ?? []) {
+    const entry = index.entries[position];
+    const searchNames = names[position];
+    if (!entry || !searchNames) continue;
     if (opts.kind && !entry.kind.includes(opts.kind)) continue;
-    const hit = scoreEntry(entry, qn);
+    const hit = scoreEntry(entry, searchNames, qn);
     if (!hit) continue;
     hits.push({ ...hit, presence: presenceOf(entry, opts.country) });
   }

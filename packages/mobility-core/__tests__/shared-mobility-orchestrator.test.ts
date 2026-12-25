@@ -268,6 +268,23 @@ describe("orchestrateSharedMobility", () => {
     });
   });
 
+  it("asks the adapters while MOTIS is still answering", async () => {
+    const motis = Promise.withResolvers<ReturnType<typeof snapshot>>();
+    const direct = vi
+      .fn()
+      .mockResolvedValue({ stations: [station({ id: "direct" })], vehicles: [] });
+    const pending = orchestrateSharedMobility(bbox, {
+      category: "bike",
+      motisFormFactors: ["bicycle"],
+      fetchMotis: () => motis.promise,
+      adapters: [{ id: "direct-gbfs", fetch: direct }],
+    });
+    expect(direct).toHaveBeenCalledTimes(1);
+
+    motis.resolve(snapshot({ stations: [], vehicles: [] }));
+    expect((await pending).stations.map((entry) => entry.id)).toEqual(["direct"]);
+  });
+
   it("adds direct inventory to an empty but complete local result", async () => {
     const direct = vi
       .fn()

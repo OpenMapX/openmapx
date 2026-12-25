@@ -66,6 +66,35 @@ export const CREATE_ACTIVE_NAVIGATION_INDEX = `CREATE INDEX idx_active_navigatio
   ON active_navigation (session_id)`;
 
 /**
+ * The package a trip was started with: its route, alternatives and settings.
+ *
+ * Kept apart from `active_navigation` because the package can take megabytes
+ * and rarely changes, while the rest of the session is small and is committed
+ * with every location fix. `AUTOINCREMENT` never reuses an ID, not even after a
+ * delete, so a package with a known ID is known to be unchanged.
+ */
+export const CREATE_START_PACKAGES = `CREATE TABLE start_packages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  package_json TEXT NOT NULL
+)`;
+
+export const ADD_ACTIVE_START_PACKAGE = `ALTER TABLE active_navigation
+  ADD COLUMN start_package_id INTEGER REFERENCES start_packages (id)`;
+
+/**
+ * Moves the package out of a trip that version 1 stored as one text. A text that
+ * is not a session stays as it is, for the next read to quarantine.
+ */
+export const EXTRACT_START_PACKAGE = `INSERT INTO start_packages (package_json)
+  SELECT json_extract(session_json, '$.payload.startPackage') FROM active_navigation
+  WHERE CASE WHEN json_valid(session_json)
+    THEN json_type(session_json, '$.payload.startPackage') = 'object' ELSE 0 END`;
+export const LINK_START_PACKAGE = `UPDATE active_navigation SET
+  start_package_id = (SELECT id FROM start_packages),
+  session_json = json_remove(session_json, '$.payload.startPackage')
+  WHERE EXISTS (SELECT 1 FROM start_packages)`;
+
+/**
  * The only record that outlives a finished session. Carries no route, fix, stop
  * name, cue text or token, so it is safe to keep after cleanup.
  */
@@ -151,6 +180,7 @@ export const CREATE_CAR_DESTINATIONS = `CREATE TABLE car_destinations (
 export const SESSION_TABLES = [
   "schema_migrations",
   "active_navigation",
+  "start_packages",
   "terminal_ack",
   "processed_commands",
   "scheduled_alerts",
@@ -196,12 +226,26 @@ export const STARTUP_INSTANCE = `SELECT origin, (SELECT origin FROM selected_ins
   ELSE (SELECT origin FROM selected_instance) END`;
 export const HAS_FOREIGN_TRIP = "SELECT 1 FROM active_navigation WHERE instance IS NOT ?";
 export const HAS_TRIP = "SELECT 1 FROM active_navigation WHERE id = 1";
-export const SELECT_ACTIVE =
-  "SELECT session_id, revision, session_json FROM active_navigation WHERE id = 1 AND instance = ?";
+export const SELECT_ACTIVE_IDENTITY =
+  "SELECT session_id, revision, kind FROM active_navigation WHERE id = 1 AND instance = ?";
+/**
+ * One statement, so the session and its package always belong together. The
+ * package text is left out when its ID is the bound one, which the caller has.
+ */
+export const SELECT_ACTIVE = `SELECT a.session_id, a.revision, a.session_json, a.start_package_id,
+  CASE WHEN a.start_package_id = ?1 THEN NULL ELSE p.package_json END AS package_json
+  FROM active_navigation a LEFT JOIN start_packages p ON p.id = a.start_package_id
+  WHERE a.id = 1 AND a.instance = ?2`;
+
+export const INSERT_START_PACKAGE = "INSERT INTO start_packages (package_json) VALUES (?)";
+export const DELETE_UNUSED_START_PACKAGES = `DELETE FROM start_packages WHERE NOT EXISTS (
+  SELECT 1 FROM active_navigation WHERE start_package_id = start_packages.id
+)`;
 
 export const UPSERT_ACTIVE = `INSERT INTO active_navigation (
-  id, session_id, revision, kind, status, started_at_ms, updated_at_ms, expires_at_ms, session_json, instance
-) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  id, session_id, revision, kind, status, started_at_ms, updated_at_ms, expires_at_ms, session_json, instance,
+  start_package_id
+) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   session_id = excluded.session_id,
   revision = excluded.revision,
@@ -210,7 +254,8 @@ ON CONFLICT(id) DO UPDATE SET
   started_at_ms = excluded.started_at_ms,
   updated_at_ms = excluded.updated_at_ms,
   expires_at_ms = excluded.expires_at_ms,
-  session_json = excluded.session_json WHERE active_navigation.instance = excluded.instance`;
+  session_json = excluded.session_json,
+  start_package_id = excluded.start_package_id WHERE active_navigation.instance = excluded.instance`;
 
 export const DELETE_ACTIVE = "DELETE FROM active_navigation WHERE id = 1 AND instance = ?";
 

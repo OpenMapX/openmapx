@@ -62,7 +62,7 @@ vi.mock("./administrative-configuration-writer-owner", () => ({
     }
   },
 }));
-const { computeCredentialStatus } = await import("./integration-credential-status");
+const { listIntegrationCredentials } = await import("./integration-credential-status");
 const roots: string[] = [];
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -85,21 +85,26 @@ it("uses the actual env > file > vault cascade and keeps separate vault audit wi
     } as IntegrationManifest,
   };
   installed = integration;
+  const stateOf = async () => (await listIntegrationCredentials([integration])).get("fixture");
   vi.stubEnv("OPENMAPX_SECRETS_KEY", Buffer.alloc(32, 0x71).toString("base64url"));
   vi.stubEnv("INTEGRATION_FIXTURE_API_KEY", "synthetic-env");
   writeFileSync(join(directory, "config.json"), JSON.stringify({ apiKey: "synthetic-file" }));
-  expect((await computeCredentialStatus(integration))[0]).toMatchObject({
+  expect((await stateOf())?.credentials[0]).toMatchObject({
     source: "env",
     updatedBy: "fixture-actor",
   });
   vi.stubEnv("INTEGRATION_FIXTURE_API_KEY", "");
-  expect((await computeCredentialStatus(integration))[0]?.source).toBe("config.json");
+  expect((await stateOf())?.credentials[0]?.source).toBe("config.json");
   rmSync(join(directory, "config.json"));
-  const status = await computeCredentialStatus(integration);
-  expect(status[0]).toMatchObject({ source: "vault", updatedAt: "2026-10-20T00:00:00.000Z" });
+  const status = await stateOf();
+  expect(status?.credentials[0]).toMatchObject({
+    source: "vault",
+    updatedAt: "2026-10-20T00:00:00.000Z",
+  });
+  expect(status?.storedSecrets).toBe(1);
   expect(JSON.stringify(status)).not.toContain("synthetic-");
   writeFileSync(join(directory, "config.json"), JSON.stringify({ apiKey: "" }));
-  expect((await computeCredentialStatus(integration))[0]).toMatchObject({
+  expect((await stateOf())?.credentials[0]).toMatchObject({
     source: "missing",
     updatedBy: "fixture-actor",
   });

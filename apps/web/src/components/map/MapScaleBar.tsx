@@ -17,11 +17,15 @@ const MAX_WIDTH = 64;
 /** How long the phone overlay stays after the zoom settles. */
 const OVERLAY_LINGER_MS = 1500;
 
+function sameScale(a: MapScale | null, b: MapScale | null): boolean {
+  return a?.value === b?.value && a?.unit === b?.unit && a?.width === b?.width;
+}
+
 /** Keeps a scale measured across the middle of the map while it moves. */
-function useMapScale(): MapScale | null {
+function useMapScale(enabled = true): MapScale | null {
   const mapContext = useMapOptional();
   const mapRef = mapContext?.mapRef;
-  const mapReady = mapContext?.mapReady ?? false;
+  const mapReady = enabled && (mapContext?.mapReady ?? false);
   const units = useSettingsStore((s) => s.units);
   const [scale, setScale] = useState<MapScale | null>(null);
 
@@ -29,10 +33,15 @@ function useMapScale(): MapScale | null {
     const map = mapRef?.current;
     if (!map || !mapReady) return;
     const frame = createManagedAnimationFrame();
+    let measured: MapScale | null | undefined;
     const measure = () => {
       const y = map.getContainer().clientHeight / 2;
       const metres = map.unproject([0, y]).distanceTo(map.unproject([MAX_WIDTH, y]));
-      setScale(mapScale(metres, MAX_WIDTH, units));
+      const next = mapScale(metres, MAX_WIDTH, units);
+      // Panning and turning mostly keep the scale, so most frames change nothing.
+      if (measured !== undefined && sameScale(measured, next)) return;
+      measured = next;
+      setScale(next);
     };
     const schedule = () => {
       frame.scheduleIfIdle(measure);
@@ -59,8 +68,9 @@ function ScaleReadout({ scale }: { scale: MapScale }) {
       <Box
         component="span"
         aria-hidden
+        // Changes with every frame of a zoom, which as `sx` would add a style rule each time.
+        style={{ width: scale.width }}
         sx={{
-          width: scale.width,
           height: 5,
           border: "1.5px solid currentColor",
           borderTop: "none",
@@ -75,23 +85,28 @@ function ScaleReadout({ scale }: { scale: MapScale }) {
  * appears under the chip row only while the map zooms, then fades away.
  */
 export function MapScaleBar({ variant = "footer" }: { variant?: "footer" | "overlay" }) {
-  const scale = useMapScale();
-  if (!scale) return null;
-  return variant === "footer" ? <ScaleReadout scale={scale} /> : <ZoomScaleOverlay scale={scale} />;
+  return variant === "footer" ? <FooterScale /> : <ZoomScaleOverlay />;
 }
 
-function ZoomScaleOverlay({ scale }: { scale: MapScale }) {
+function FooterScale() {
+  const scale = useMapScale();
+  return scale && <ScaleReadout scale={scale} />;
+}
+
+function ZoomScaleOverlay() {
   const mapContext = useMapOptional();
   const mapRef = mapContext?.mapRef;
   const mapReady = mapContext?.mapReady ?? false;
   const phone = useMediaQuery(useTheme().breakpoints.down("sm"));
   // Turn-by-turn guidance has no use for a distance scale.
   const groundNavigating = useNavigationStore((s) => s.status !== "idle" && s.kind === "ground");
+  const enabled = phone && !groundNavigating;
+  const scale = useMapScale(enabled);
   const [zooming, setZooming] = useState(false);
 
   useEffect(() => {
     const map = mapRef?.current;
-    if (!map || !mapReady || !phone) return;
+    if (!map || !mapReady || !enabled) return;
     const timer = createManagedTimeout();
     const onZoom = () => {
       timer.cancel();
@@ -107,9 +122,9 @@ function ZoomScaleOverlay({ scale }: { scale: MapScale }) {
       map.off("zoom", onZoom);
       map.off("zoomend", onZoomEnd);
     };
-  }, [mapRef, mapReady, phone]);
+  }, [mapRef, mapReady, enabled]);
 
-  if (!phone || groundNavigating) return null;
+  if (!enabled || !scale) return null;
   return (
     <Box
       aria-hidden

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
+import { maplibreVersion } from "./scripts/maplibre-runtime.mjs";
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
@@ -62,6 +63,12 @@ const privateNoStoreRouteSources = [
   "/s/:path*",
 ] as const;
 const privateNoStoreHeaders = [{ key: "Cache-Control", value: "private, no-store" }];
+// Names the exact version this build ships: a server without these files must
+// not have its 404 remembered for a year.
+const mapRuntimeCacheRule = {
+  source: `/runtime/maplibre-gl/${maplibreVersion}/:file`,
+  headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+};
 const privateRootResetCallbackRules = [
   {
     source: "/",
@@ -131,6 +138,7 @@ const nextConfig: NextConfig = {
         headers: privateNoStoreHeaders,
       })),
       ...privateRootResetCallbackRules,
+      mapRuntimeCacheRule,
     ];
   },
 };

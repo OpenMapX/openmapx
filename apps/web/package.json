@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "NODE_OPTIONS='--max-old-space-size=16384' pnpm build:maplibre-runtime && pnpm build:licenses && next dev",
+    "dev": "NODE_OPTIONS='--max-old-space-size=16384' pnpm build:prepare && next dev",
     "prebuild": "pnpm build:prepare",
     "build": "next build && pnpm build:sw && pnpm build:copy-assets",
     "build:maplibre-runtime": "node scripts/copy-maplibre-runtime.mjs",
@@ -35,7 +35,6 @@
     "@emotion/styled": "^11.14.1",
     "@fontsource-variable/plus-jakarta-sans": "5.3.1",
     "@iconify-json/meteocons": "^1.2.5",
-    "@iconify/react": "^6.0.5",
     "@mui/icons-material": "^9.6.0",
     "@mui/material": "^9.6.0",
     "@mui/material-nextjs": "^9.6.0",
@@ -99,12 +98,13 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "babel-plugin-react-compiler": "1.0.0",
     "esbuild": "^0.28.2",
     "fake-indexeddb": "6.2.9",
     "jsdom": "^31.3.0",
     "playwright": "1.66.0",
     "sharp": "0.35.5",
-    "typescript": "^6.0.3"
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
   }
 }

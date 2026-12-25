@@ -24,6 +24,7 @@
     "../vitest.config.ts",
     "../vitest.setup.node.ts",
     "../services/brouter/tests/**/*.ts",
+    "../services/redis/tests/**/*.ts",
     "../services/valhalla/tests/**/*.ts",
     "../services/dawarich-*/*.ts"
   ],

@@ -129,7 +129,7 @@ try {
           `Backend SDK consumer must not install browser peer ${peer}`,
         );
       }
-      const compiler = createRequire(import.meta.url).resolve("typescript/bin/tsc");
+      const compiler = createRequire(import.meta.url).resolve("typescript/bin/tsc6");
       checkExternalConsumer({ consumer: backendConsumer, compiler });
     }),
     runAsync(
@@ -148,7 +148,7 @@ try {
     ),
   ]);
   for (const result of installs) if (result.status === "rejected") throw result.reason;
-  const compiler = createRequire(import.meta.url).resolve("typescript/bin/tsc");
+  const compiler = createRequire(import.meta.url).resolve("typescript/bin/tsc6");
   checkExternalConsumer({ consumer, compiler, packageName: "@openmapx/web-sdk" });
   writeFileSync(
     join(consumer, "smoke.mjs"),

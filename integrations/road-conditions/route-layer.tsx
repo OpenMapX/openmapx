@@ -17,6 +17,7 @@ import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSour
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
 import { useOverlayMinZoom } from "@/integration-api/overlay/overlayZoomGate";
+import { repeatInForeground } from "@/integration-api/overlay/repeatInForeground";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
@@ -134,7 +135,7 @@ export function RouteConditionsLayer() {
     let cancelled = false;
     let inFlight = false;
     let activeRequest: ReturnType<typeof beginRequest> | null = null;
-    let timer: ReturnType<typeof setInterval> | undefined;
+    let stopRefreshing: (() => void) | undefined;
     const refreshOpenPopup = (needsRefresh: boolean) => {
       if (popupRef.current && popupInputRef.current) {
         popupRef.current.setHTML(
@@ -183,10 +184,8 @@ export function RouteConditionsLayer() {
       }
     };
     const stopPolling = () => {
-      if (timer !== undefined) {
-        clearInterval(timer);
-        timer = undefined;
-      }
+      stopRefreshing?.();
+      stopRefreshing = undefined;
     };
     // This layer only ever draws below the overlay's min zoom (`maxzoom`
     // mirrors that same threshold), so polling at or above it would repeat a
@@ -197,9 +196,9 @@ export function RouteConditionsLayer() {
     // with a fresh fetch firing immediately then.
     const syncPolling = () => {
       if (map.getZoom() < minZoom) {
-        if (timer === undefined) {
+        if (!stopRefreshing) {
           void load();
-          timer = setInterval(() => void load(), REFRESH_MS);
+          stopRefreshing = repeatInForeground(() => void load(), REFRESH_MS);
         }
       } else {
         stopPolling();

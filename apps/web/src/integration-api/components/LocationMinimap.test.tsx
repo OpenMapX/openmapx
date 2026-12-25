@@ -3,13 +3,14 @@
 import { useSettingsStore } from "@openmapx/core";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { basemapEnvOf, type ClientEnv } from "@/integration-api/runtime/env";
 
 const testState = (vi as unknown as { hoisted<T>(factory: () => T): T }).hoisted(() => ({
   env: {
     apiUrl: "",
     mapStyleUrl: "",
     tilesUrl: "",
-    styleProvider: "openmapx" as "openmapx" | "maptiler",
+    styleProvider: "openmapx",
     trafficTileUrlTemplate: "",
     cyclOsmTileUrlTemplate: "",
     terrainDemTilejsonUrl: "",
@@ -21,7 +22,7 @@ const testState = (vi as unknown as { hoisted<T>(factory: () => T): T }).hoisted
     terrainAttributionUrl: "https://www.maptiler.com/copyright/",
     martinBaseUrl: "",
     streetDetailTilesUrl: "",
-  },
+  } as ClientEnv,
   scheme: { mode: "light", systemMode: "light" },
   loadMaptilerStyle: vi.fn(),
   loadOpenMapXStyle: vi.fn(),
@@ -190,13 +191,24 @@ describe("LocationMinimap", () => {
     view.rerender(<LocationMinimap lng={1} lat={2} />);
     await waitFor(() => expect(maplibreTest.maps).toHaveLength(2));
     expect(maplibreTest.maps[0]?.remove).toHaveBeenCalledTimes(1);
-    expect(testState.loadOpenMapXStyle).toHaveBeenLastCalledWith(testState.env, "dark");
+    expect(testState.loadOpenMapXStyle).toHaveBeenLastCalledWith(
+      basemapEnvOf(testState.env),
+      "dark",
+    );
 
     testState.env = { ...testState.env, styleProvider: "maptiler" };
     view.rerender(<LocationMinimap lng={1} lat={2} />);
     await waitFor(() => expect(maplibreTest.maps).toHaveLength(3));
     expect(maplibreTest.maps[1]?.remove).toHaveBeenCalledTimes(1);
-    expect(testState.loadMaptilerStyle).toHaveBeenCalledWith("streets-v2-dark", testState.env);
+    expect(testState.loadMaptilerStyle).toHaveBeenCalledWith(
+      "streets-v2-dark",
+      basemapEnvOf(testState.env),
+    );
+
+    testState.env = { ...testState.env, localQueriesOnly: true };
+    view.rerender(<LocationMinimap lng={1} lat={2} />);
+    expect(maplibreTest.maps).toHaveLength(3);
+    expect(maplibreTest.maps[2]?.remove).not.toHaveBeenCalled();
   });
 
   it("re-localizes an already-loaded minimap on showLocalScript toggle and removes style listeners on unmount", async () => {

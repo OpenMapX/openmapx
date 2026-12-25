@@ -5,7 +5,8 @@ import {
   useNavigationStore,
   useSettingsStore,
 } from "@openmapx/core";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@/test";
 
 vi.mock("@openmapx/core", async (original) => ({
@@ -24,6 +25,7 @@ vi.mock("./MobileRuntimeProvider", () => ({
 }));
 
 import { providerPlanSelection } from "../../../../../packages/core/src/travel-plans/__fixtures__/providerPlan";
+import { NavigationViewLoadersContext } from "../navigation/navigationViewLoaders";
 import { useStartNavigation } from "./useStartNavigation";
 
 const route = {
@@ -74,6 +76,55 @@ it.each([
     }
   },
 );
+
+describe("useStartNavigation in a browser that shows trips", () => {
+  const input = {
+    route,
+    mode: "driving" as const,
+    destinationWaypoints: [[8.7, 50.13]] as [number, number][],
+    routeSelectionIntent: "automatic" as const,
+    routeOptions: {} as never,
+    locale: "en" as const,
+    units: "metric" as const,
+  };
+  beforeEach(() => {
+    runtime.browserAuthority = true;
+  });
+  afterEach(() => {
+    useNavigationStore.getState().stopNavigation();
+    runtime.browserAuthority = false;
+  });
+  const mount = (ground: () => Promise<unknown>) =>
+    renderHook(() => useStartNavigation(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <NavigationViewLoadersContext.Provider value={{ ground, transit: async () => {} }}>
+          {children}
+        </NavigationViewLoadersContext.Provider>
+      ),
+    });
+
+  it("fetches the trip's screen before Start is pressed and starts once it is there", async () => {
+    const screenLoad = Promise.withResolvers<void>();
+    const ground = vi.fn(() => screenLoad.promise);
+    const { result } = mount(ground);
+    expect(ground).toHaveBeenCalled();
+
+    const started = result.current.startGround(input);
+    await Promise.resolve();
+    expect(useNavigationStore.getState().status).toBe("idle");
+    screenLoad.resolve();
+    await act(async () => expect(await started).toEqual({ ok: true }));
+    expect(useNavigationStore.getState().status).not.toBe("idle");
+  });
+
+  it("does not start a trip whose screen cannot be fetched", async () => {
+    const { result } = mount(() => Promise.reject(new Error("offline")));
+    await act(async () =>
+      expect(await result.current.startGround(input)).toEqual({ ok: false, code: "unavailable" }),
+    );
+    expect(useNavigationStore.getState().status).toBe("idle");
+  });
+});
 
 describe("useStartNavigation.startGround under native authority", () => {
   const initialTiming = useSettingsStore.getState().voiceGuidanceTiming;

@@ -16,7 +16,7 @@ import {
 import type { Route } from "@openmapx/provider-kit/routing";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OfflineRouteCoverage } from "@/lib/navigation/offlineRouteCoverage";
 import { createQueryWrapper, nth } from "@/test";
 import type { NavMenuProps } from "./NavMenu";
@@ -203,7 +203,12 @@ vi.mock("./OfflineNavigationBanner", () => ({ OfflineNavigationBanner: () => nul
 vi.mock("./NavPerfControl", () => ({ NavPerfControl: () => null }));
 vi.mock("./NavSimControl", () => ({ NavSimControl: () => null }));
 
+// Fetched on demand. Transforming it with the test file keeps that out of the test timeouts.
+import "./GroundNavigation";
 import { NavigationView } from "./NavigationView";
+import { groundNavigationView } from "./navigationViews";
+
+beforeAll(() => groundNavigationView.load().then(() => {}));
 
 const INCIDENT_RESOURCE: NavIncidentResource = {
   incidents: [],

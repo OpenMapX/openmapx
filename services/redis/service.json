@@ -17,6 +17,7 @@
     "tag": "9.2.2-alpine",
     "digest": "sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c",
     "expose": [6379],
+    "entrypoint": ["/bin/sh", "/opt/openmapx/openmapx-entrypoint.sh"],
     "command": ["--aclfile", "/etc/valkey/users.acl"],
     "memory": "512m",
     "restart": "unless-stopped",
@@ -30,6 +31,11 @@
   },
   "provides": ["cache"],
   "bindMounts": [
+    {
+      "source": "scripts/openmapx-entrypoint.sh",
+      "target": "/opt/openmapx/openmapx-entrypoint.sh",
+      "readOnly": true
+    },
     {
       "source": "@infra:secrets/redis-password",
       "target": "/run/secrets/redis-password",

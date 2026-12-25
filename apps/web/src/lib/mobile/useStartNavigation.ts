@@ -22,6 +22,7 @@ import {
 import type { ApiClient } from "@openmapx/core/navigation/api";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { useCallback } from "react";
+import { useNavigationViewReady } from "../navigation/navigationViewLoaders";
 import { useMobileRuntimeContext } from "./MobileRuntimeProvider";
 import { degradedLegIndices, prepareTransitStart } from "./transitCapture";
 
@@ -112,12 +113,15 @@ function referencesFor(route: Route): {
 export function useStartNavigation() {
   const runtime = useMobileRuntimeContext();
   const ownerId = sessionOwner(useSession());
+  const viewReady = useNavigationViewReady();
 
   const startGround = useCallback(
     async (input: StartGroundInput): Promise<StartResult> => {
       const store = useNavigationStore.getState();
 
       if (runtime.browserAuthority) {
+        // Without its screen a started trip would leave a bare map.
+        if (!(await viewReady("ground"))) return { ok: false, code: "unavailable" };
         store.startGroundNavigation(
           input.route,
           input.mode,
@@ -184,7 +188,7 @@ export function useStartNavigation() {
         return { ok: false, code: code ?? "rejected" };
       }
     },
-    [runtime, ownerId],
+    [runtime, ownerId, viewReady],
   );
 
   const startTransit = useCallback(
@@ -211,6 +215,7 @@ export function useStartNavigation() {
       const journey =
         draft.mode === "transit" ? (encodeJourneyIntent(draft) ?? undefined) : undefined;
       if (runtime.browserAuthority) {
+        if (!(await viewReady("transit"))) return { ok: false, code: "unavailable" };
         store.startTransitNavigation(input.itinerary, input.replanOptions, journey);
         return { ok: true };
       }
@@ -252,7 +257,7 @@ export function useStartNavigation() {
         return { ok: false, code: code ?? "rejected" };
       }
     },
-    [runtime],
+    [runtime, viewReady],
   );
 
   return { startGround, startTransit, browserAuthority: runtime.browserAuthority } as const;

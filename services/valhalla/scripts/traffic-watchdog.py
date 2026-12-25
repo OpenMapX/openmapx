@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 
 
 MAX_JOURNAL_BYTES = 64 * 1024 * 1024
+JOURNAL_SETTLED_NS = 1_000_000_000
 MAX_EVIDENCE_BYTES = 64 * 1024
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024
@@ -170,6 +171,38 @@ def clear_offline(path):
         os.fsync(traffic.fileno())
 
 
+_journal_lock = threading.Lock()
+_journal_known = (None, None)
+
+
+def journal_header(path):
+    """The writer's journal with at most one entry of its edge list, which can
+    name hundreds of thousands. The serving loop asks every two seconds and the
+    proxy twice for each route, so an unchanged file is not parsed again. ``None``
+    when it exceeds the size limit."""
+    global _journal_known
+    with open(path, "rb") as source, _journal_lock:
+        found = os.fstat(source.fileno())
+        version = (
+            str(path),
+            found.st_dev,
+            found.st_ino,
+            found.st_size,
+            found.st_mtime_ns,
+            found.st_ctime_ns,
+        )
+        if _journal_known[0] == version:
+            return _journal_known[1]
+        raw = source.read(MAX_JOURNAL_BYTES + 1)
+        journal = json.loads(raw) if len(raw) <= MAX_JOURNAL_BYTES else None
+        if isinstance(journal, dict) and isinstance(journal.get("identities"), list):
+            journal["identities"] = journal["identities"][:1]
+        # A later write within the clock's resolution would look the same.
+        if time.time_ns() - found.st_mtime_ns > JOURNAL_SETTLED_NS:
+            _journal_known = (version, journal)
+        return journal
+
+
 def lease_allows_serving(path, now_ms=None):
     return lease_state(path, now_ms) == "serve"
 
@@ -180,11 +213,9 @@ def lease_state(path, now_ms=None):
     for a missing, unreadable, malformed or impossible journal."""
     now_ms = time.time() * 1000 if now_ms is None else now_ms
     try:
-        with open(path, "rb") as source:
-            raw = source.read(MAX_JOURNAL_BYTES + 1)
-        if len(raw) > MAX_JOURNAL_BYTES:
-            return False
-        journal = json.loads(raw)
+        journal = journal_header(path)
+        if journal is None:
+            return "expired"  # Too large to check; a clear replaces it.
         deadline = journal["validUntil"]
         identities = journal["identities"]
         phase = journal.get("phase")
@@ -744,7 +775,7 @@ def iso_timestamp(milliseconds):
 
 def proof_journal(path, now_ms):
     try:
-        value = read_json(path, MAX_JOURNAL_BYTES)
+        value = journal_header(path)
         if not isinstance(value, dict):
             return None
         deadline = value.get("validUntil")

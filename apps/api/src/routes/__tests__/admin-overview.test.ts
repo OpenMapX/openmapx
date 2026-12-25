@@ -27,7 +27,7 @@ vi.mock("../../services/attention.js", () => ({ listAttention: async () => [] })
 vi.mock("../../services/deployment-mode.js", () => ({ isSelfHostedDeployment: () => false }));
 vi.mock("../../services/service-inventory.js", () => ({ readServiceInventory: async () => null }));
 vi.mock("../../services/integration-credential-status.js", () => ({
-  computeCredentialStatus: async () => [],
+  listIntegrationCredentials: async () => new Map(),
 }));
 vi.mock("../../services/integration-health.js", () => ({
   getCachedHealthStatus: (id: string) => (id === "down" ? { status: "down", error: "500" } : null),

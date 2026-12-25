@@ -7,7 +7,7 @@ import { sdkConsumerPrograms } from "./sdk-consumer-programs.mjs";
 
 export function checkExternalConsumer({
   consumer,
-  compiler = createRequire(import.meta.url).resolve("typescript/bin/tsc"),
+  compiler = createRequire(import.meta.url).resolve("typescript/bin/tsc6"),
   packageName = "@openmapx/integration-sdk",
   report = JSON.parse(
     readFileSync(

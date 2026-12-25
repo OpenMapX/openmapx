@@ -10,7 +10,7 @@ Reusable inputs from [#430](https://github.com/OpenMapX/openmapx/issues/430). Se
 
 ```sh
 pnpm exec vitest run scripts/discovery-eval/business-name-address/evidence.test.ts
-pnpm exec tsc -p scripts/discovery-eval/business-name-address/tsconfig.json
+pnpm -C scripts exec tsc -p discovery-eval/business-name-address/tsconfig.json
 pnpm -C scripts exec tsx discovery-eval/business-name-address/replay.ts \
   --out /tmp/business-retrieval-replay.json
 ```

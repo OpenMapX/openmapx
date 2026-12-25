@@ -54,6 +54,22 @@ const localConsumers = new Set([
   "overlay-sun-time",
 ]);
 const links = new Set(["ride-deeplink", "flights", "food-delivery", "hotels"]);
+// Routes that answer from packaged data, or from a catalogue this server holds
+// and the files that catalogue names by their hash. Browsers may keep these for
+// as long as the route says: coverage stops listing a withdrawn catalogue
+// within minutes, and its models are never requested again. An answer that
+// depends on a live provider must not outlive that provider's approval, so
+// every other integration route stays out of browser caches. The service
+// worker's own allowlist, `PUBLIC_CACHEABLE_API_PATH_TEMPLATES`, needs the same
+// review. An answer whose address shows what someone viewed, such as a landmark
+// cell or model, must also be requested with `cache: "no-store"`, so that only
+// the worker keeps it and the recent-map-data setting decides.
+const browserCacheable = new Set([
+  "landmark-models /coverage",
+  "landmark-models /cells/:x/:y",
+  "landmark-models /models/:provider/:sha256.glb",
+  "overlay-sun-time /timezones",
+]);
 type Source = { sourceId: string; commercialUse?: string; endUserExposure?: string; url?: string };
 type Owner = { id: string; config?: Record<string, unknown>; hostedTransitousAllowed?: boolean };
 export type ProviderSelection = { localOnly: boolean; approved: Set<string> };
@@ -67,6 +83,10 @@ export function localOrLink(owner: Owner, source: Source) {
     local.has(source.sourceId) ||
     (links.has(owner.id) && source.endUserExposure === "direct")
   );
+}
+
+export function browserMayCache(owner: { id: string; isBuiltIn?: boolean }, routePath: string) {
+  return owner.isBuiltIn === true && browserCacheable.has(`${owner.id} ${routePath}`);
 }
 
 // The receipt is deployment-specific and only meaningful for this product,

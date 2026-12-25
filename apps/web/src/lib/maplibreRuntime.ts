@@ -1,12 +1,7 @@
 import type * as MapLibre from "maplibre-gl";
+import { mapLibreWorkerUrl } from "./maplibreWorkerUrl";
 
 export type MapLibreRuntime = typeof MapLibre;
-
-const MAPLIBRE_RUNTIME_BASE = "/runtime/maplibre-gl";
-
-export function mapLibreWorkerUrl(maplibre: MapLibreRuntime): string {
-  return `${MAPLIBRE_RUNTIME_BASE}/${maplibre.getVersion()}/maplibre-gl-worker.mjs`;
-}
 
 /**
  * MapLibre 6 resolves its split ESM worker relative to `import.meta.url`.
@@ -15,7 +10,7 @@ export function mapLibreWorkerUrl(maplibre: MapLibreRuntime): string {
  * Always point MapLibre at the version-matched pair copied to `public/runtime`.
  */
 export function configureMapLibreRuntime(maplibre: MapLibreRuntime): MapLibreRuntime {
-  const workerUrl = mapLibreWorkerUrl(maplibre);
+  const workerUrl = mapLibreWorkerUrl(maplibre.getVersion());
   if (maplibre.getWorkerUrl() !== workerUrl) maplibre.setWorkerUrl(workerUrl);
   return maplibre;
 }

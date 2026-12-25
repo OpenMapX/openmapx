@@ -4,6 +4,7 @@
 // to the shapes without pulling in this runtime.
 
 import tzLookup from "@photostructure/tz-lookup";
+import { LRUCache } from "lru-cache";
 import type { nominatim_object } from "opening_hours";
 import opening_hours from "opening_hours";
 import type {
@@ -39,6 +40,35 @@ function buildNominatim(loc?: LocationContext): nominatim_object | undefined {
   };
 }
 
+function timeZoneOf(location: LocationContext | undefined): string | undefined {
+  if (!location) return undefined;
+  try {
+    return tzLookup(location.lat, location.lon);
+  } catch {
+    return undefined; // invalid coordinates
+  }
+}
+
+const clockFormats = new Map<string, Intl.DateTimeFormat>();
+
+function clockFormat(timeZone: string): Intl.DateTimeFormat {
+  let format = clockFormats.get(timeZone);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    });
+    clockFormats.set(timeZone, format);
+  }
+  return format;
+}
+
 /**
  * "Now" expressed in the place's local wall-clock, encoded so that the
  * `opening_hours` library — which reads a Date's *local* fields (getHours/
@@ -52,25 +82,10 @@ function buildNominatim(loc?: LocationContext): nominatim_object | undefined {
  *
  * Falls back to the real `new Date()` when the timezone can't be resolved.
  */
-function placeNow(location?: LocationContext): Date {
+function placeNow(timeZone: string | undefined): Date {
   const real = new Date();
-  if (!location) return real;
-  let tz: string;
-  try {
-    tz = tzLookup(location.lat, location.lon);
-  } catch {
-    return real; // invalid coordinates
-  }
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: tz,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).formatToParts(real);
+  if (!timeZone) return real;
+  const parts = clockFormat(timeZone).formatToParts(real);
   const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
   const hour = get("hour") % 24; // Intl can emit "24" at midnight
   const wallClockUtc = Date.UTC(
@@ -82,6 +97,45 @@ function placeNow(location?: LocationContext): Date {
     get("second"),
   );
   return new Date(wallClockUtc + real.getTimezoneOffset() * 60_000);
+}
+
+const MINUTE_MS = 60_000;
+
+/**
+ * A parsed schedule with its latest verdicts. Parsing and evaluating a week
+ * take milliseconds, while a result list repeats a few schedules many times
+ * and is evaluated again every minute. The status depends on the place's
+ * current minute and the forward week on its current hour, so each verdict is
+ * reused for exactly that long.
+ */
+interface Schedule {
+  raw: string;
+  timeZone: string | undefined;
+  /** Absent for malformed hours and for rules this place's jurisdiction cannot settle. */
+  hours: opening_hours | undefined;
+  status?: { minute: number; value: OpeningHoursStatus };
+  week?: { hour: number; bitmap: string };
+}
+
+// A parsed schedule holds about 30 KB.
+const schedules = new LRUCache<string, Schedule>({ max: 500 });
+
+function scheduleFor(raw: string, location: LocationContext | undefined): Schedule {
+  const timeZone = timeZoneOf(location);
+  const key = JSON.stringify([raw, timeZone, location?.countryCode, location?.state]);
+  let schedule = schedules.get(key);
+  if (!schedule) {
+    let hours: opening_hours | undefined;
+    try {
+      hours = new opening_hours(raw, buildNominatim(location));
+    } catch {
+      // Malformed syntax, or a selector we can't resolve here (a `PH` rule
+      // needs a country code we may not have).
+    }
+    schedule = { raw, timeZone, hours };
+    schedules.set(key, schedule);
+  }
+  return schedule;
 }
 
 function fmt(d: Date): string {
@@ -195,19 +249,28 @@ export function parseOpeningHours(
   location?: LocationContext,
 ): OpeningHoursStatus | null {
   if (!raw) return null;
+  const schedule = scheduleFor(raw, location);
+  return statusAt(schedule, placeNow(schedule.timeZone));
+}
 
+/**
+ * The status at `now`. An unevaluable schedule shows its raw value rather than
+ * a definite "Closed" we can't stand behind.
+ */
+function statusAt(schedule: Schedule, now: Date): OpeningHoursStatus {
+  const minute = Math.floor(now.getTime() / MINUTE_MS);
+  if (schedule.status?.minute === minute) return schedule.status.value;
+
+  const { hours, raw } = schedule;
+  let value: OpeningHoursStatus = { isOpen: false, isUnknown: true, text: raw };
   try {
-    return evaluateStatus(
-      new opening_hours(raw, buildNominatim(location)),
-      placeNow(location),
-      raw,
-    );
+    if (hours) value = evaluateStatus(hours, now, raw);
   } catch {
-    // Unevaluable opening_hours value — malformed syntax, or a selector we
-    // can't resolve here (a `PH` rule needs a country code we may not have).
-    // Show the raw value rather than a definite "Closed" we can't stand behind.
-    return { isOpen: false, isUnknown: true, text: raw };
+    // A failed interval or next-change calculation need not invalidate
+    // every independently evaluated hour in the forward week.
   }
+  schedule.status = { minute, value };
+  return value;
 }
 
 function evaluateStatus(oh: opening_hours, now: Date, raw: string): OpeningHoursStatus {
@@ -243,9 +306,9 @@ function evaluateStatus(oh: opening_hours, now: Date, raw: string): OpeningHours
  */
 export function isOpenAt(raw: string | undefined, date: Date, location?: LocationContext): boolean {
   if (!raw) return false;
+  const { hours } = scheduleFor(raw, location);
   try {
-    const oh = new opening_hours(raw, buildNominatim(location));
-    return oh.getState(date) && !oh.getUnknown(date);
+    return hours?.getState(date) === true && !hours.getUnknown(date);
   } catch {
     return false;
   }
@@ -261,10 +324,10 @@ export function isOpenNow(
   location?: LocationContext,
 ): boolean | undefined {
   if (!raw) return undefined;
+  const { hours, timeZone } = scheduleFor(raw, location);
   try {
-    const oh = new opening_hours(raw, buildNominatim(location));
-    const now = placeNow(location);
-    return oh.getUnknown(now) ? undefined : oh.getState(now);
+    const now = placeNow(timeZone);
+    return !hours || hours.getUnknown(now) ? undefined : hours.getState(now);
   } catch {
     return undefined;
   }
@@ -275,9 +338,9 @@ export function isOpenNow(
  */
 export function isAlwaysOpen(raw: string | undefined, location?: LocationContext): boolean {
   if (!raw) return false;
+  const { hours, timeZone } = scheduleFor(raw, location);
   try {
-    const oh = new opening_hours(raw, buildNominatim(location));
-    return alwaysOpen(oh, placeNow(location));
+    return hours !== undefined && alwaysOpen(hours, placeNow(timeZone));
   } catch {
     return false;
   }
@@ -356,6 +419,15 @@ function buildWeekBitmap(oh: opening_hours, now: Date, raw: string): string {
   return hex;
 }
 
+/** The forward week from `now`; empty when the schedule cannot be evaluated. */
+function weekBitmapAt(schedule: Schedule, now: Date): string {
+  const hour = new Date(now).setMinutes(0, 0, 0);
+  if (schedule.week?.hour === hour) return schedule.week.bitmap;
+  const bitmap = schedule.hours ? buildWeekBitmap(schedule.hours, now, schedule.raw) : "";
+  schedule.week = { hour, bitmap };
+  return bitmap;
+}
+
 /**
  * Server-side builder for the precomputed `OpeningHoursInfo` attached to API
  * responses. Always evaluated on the server so the LGPL-3 `opening_hours`
@@ -366,21 +438,13 @@ export function buildOpeningHoursInfo(
   location?: LocationContext,
 ): OpeningHoursInfo | undefined {
   if (!raw) return undefined;
-  let status: OpeningHoursStatus = { isOpen: false, isUnknown: true, text: raw };
-  let weekBitmap = "";
-  try {
-    const oh = new opening_hours(raw, buildNominatim(location));
-    const now = placeNow(location);
-    try {
-      status = evaluateStatus(oh, now, raw);
-    } catch {
-      // A failed interval or next-change calculation need not invalidate
-      // every independently evaluated hour in the forward week.
-    }
-    weekBitmap = buildWeekBitmap(oh, now, raw);
-  } catch {
-    // Invalid schedule or missing jurisdiction. Keep the raw hours visible.
-  }
-  // The status already checked for a change over the same one-year horizon.
-  return { status, isAlwaysOpen: status.isOpen && !status.nextChange, weekBitmap };
+  const schedule = scheduleFor(raw, location);
+  const now = placeNow(schedule.timeZone);
+  const status = statusAt(schedule, now);
+  return {
+    status,
+    // The status already checked for a change over the same one-year horizon.
+    isAlwaysOpen: status.isOpen && !status.nextChange,
+    weekBitmap: weekBitmapAt(schedule, now),
+  };
 }

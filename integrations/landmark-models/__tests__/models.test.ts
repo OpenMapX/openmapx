@@ -59,6 +59,14 @@ describe("ModelStore", () => {
     store.dispose();
   });
 
+  it("keeps viewed models out of the browser's own cache", () => {
+    const { fetchImpl } = controlledFetch();
+    const store = new ModelStore({ apiUrl: "", fetch: fetchImpl as never });
+    store.request("a", "low", "/low.glb", 0);
+    expect(fetchImpl.mock.calls[0]?.[1]?.cache).toBe("no-store");
+    store.dispose();
+  });
+
   it("drops queued and active detail independently of low meshes and ignores a late error after recovery", async () => {
     const { fetchImpl, pending } = controlledFetch();
     const store = new ModelStore({ apiUrl: "", fetch: fetchImpl as never, maxInFlight: 2 });

@@ -180,19 +180,6 @@ export async function getSecret(integrationId: string, key: string): Promise<str
   }
 }
 
-export async function listSecrets(
-  integrationId: string,
-): Promise<Array<{ key: string; updatedAt: Date; updatedBy: string | null }>> {
-  return db
-    .select({
-      key: integrationSecret.key,
-      updatedAt: integrationSecret.updatedAt,
-      updatedBy: integrationSecret.updatedByUserId,
-    })
-    .from(integrationSecret)
-    .where(eq(integrationSecret.integrationId, integrationId));
-}
-
 /** Resolve all decrypted vault secrets for an integration in a single DB query. */
 export async function resolveVaultSecrets(integrationId: string): Promise<Record<string, string>> {
   if (!isSecretsConfigured()) return {};

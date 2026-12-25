@@ -73,6 +73,16 @@ describe("createRequestJsonScope", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("shares with a caller that passes the scope's own signal, but not another one", async () => {
+    const controller = new AbortController();
+    const scope = createRequestJsonScope({ signal: controller.signal });
+    await scope.getJson(URL_A);
+    await scope.getJson(URL_A, { signal: controller.signal });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await scope.getJson(URL_A, { signal: new AbortController().signal });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("never shares scopes with each other", async () => {
     await createRequestJsonScope().getJson(URL_A);
     await createRequestJsonScope().getJson(URL_A);

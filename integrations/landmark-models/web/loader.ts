@@ -75,9 +75,11 @@ export class LandmarkCatalogue {
 
   private async readCell(cell: string, revision: string, signal: AbortSignal) {
     try {
+      // A cell shows which area was viewed, so only the service worker may keep
+      // it: that copy follows the recent-map-data setting and can be cleared.
       const response = await this.fetchImpl(
         `${this.options.apiUrl}${ROUTE}/cells/${cell}?r=${encodeURIComponent(revision)}`,
-        { signal },
+        { signal, cache: "no-store" },
       );
       signal.throwIfAborted();
       if (!response.ok) {

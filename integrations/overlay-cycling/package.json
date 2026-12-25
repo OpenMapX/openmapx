@@ -8,13 +8,11 @@
     "@openmapx/core": "workspace:^"
   },
   "peerDependencies": {
-    "@mui/material": "^9.6.0",
     "maplibre-gl": "^6.23.1",
     "next-intl": "^4.17.3",
     "react": ">=19"
   },
   "devDependencies": {
-    "@mui/material": "^9.6.0",
     "@types/react": "^19.3.4",
     "jsdom": "^31.3.0",
     "maplibre-gl": "^6.23.1",

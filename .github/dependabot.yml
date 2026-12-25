@@ -70,8 +70,9 @@ updates:
       # ahead of the runtime — bump it deliberately when the Node version moves.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
-      # TypeScript 7 removes compiler APIs used by the build and OpenAPI tools;
-      # move compiler majors as an explicit repository-wide migration.
+      # The published extension CLI and the OTP code generator use the compiler
+      # API of TypeScript 6, which TypeScript 7 removes; move compiler majors
+      # as an explicit repository-wide migration.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
       # The OTP code generator stays on graphql 16: the upstream OTP schemas
@@ -124,11 +125,6 @@ updates:
         applies-to: version-updates
         update-types: [minor, patch]
         patterns: ["*"]
-    ignore:
-      # TypeScript 7 is not supported by this workspace yet; upgrade it with
-      # the compiler API migration rather than as a transitive update.
-      - dependency-name: "typescript"
-        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     # The root covers the workflows; the composite actions pin their own steps.

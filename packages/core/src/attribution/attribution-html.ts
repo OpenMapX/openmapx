@@ -1,6 +1,8 @@
 import { isSafeAttributionUrl, type Licensing } from "@openmapx/mobility-core/licensing";
 import escapeHtml from "escape-html";
-import { type DefaultTreeAdapterTypes, parseFragment } from "parse5";
+import { parseHtmlFragment } from "#html-fragment";
+import type { HtmlElement, HtmlNode } from "./html-tree";
+
 export function safeExternalUrl(value: string | undefined, baseUrl?: string): string | undefined {
   if (!value) return undefined;
   try {
@@ -11,30 +13,18 @@ export function safeExternalUrl(value: string | undefined, baseUrl?: string): st
   }
 }
 
-type HtmlNode = DefaultTreeAdapterTypes.Node;
-
-function attributionFragment(html: string): DefaultTreeAdapterTypes.DocumentFragment {
-  let incompleteTag = false;
-  const fragment = parseFragment(html, {
-    onParseError: (error) => {
-      if (error.code === "eof-in-tag") incompleteTag = true;
-    },
-  });
+function attributionNodes(html: string): HtmlNode[] {
+  const { nodes, endsInsideTag } = parseHtmlFragment(html);
   // The HTML parser drops dangling tags. Keep malformed notices in full as
   // literal text, rather than silently losing their trailing source wording.
-  return incompleteTag ? parseFragment(escapeHtml(html)) : fragment;
+  return endsInsideTag ? [html] : nodes;
 }
 
-function children(node: HtmlNode): HtmlNode[] {
-  if ("content" in node) return node.content.childNodes;
-  return "childNodes" in node ? node.childNodes : [];
-}
-
-function hiddenSpan(node: HtmlNode): boolean {
-  if (!("tagName" in node) || node.tagName !== "span") return false;
-  const style = node.attrs.find((attr) => attr.name === "style")?.value;
+function hiddenSpan({ tagName, attributes }: HtmlElement): boolean {
+  if (tagName !== "span") return false;
   return (
-    style
+    attributes
+      .get("style")
       ?.split(";")
       .some((declaration) => /^\s*display\s*:\s*none\s*(?:!important)?\s*$/i.test(declaration)) ??
     false
@@ -48,31 +38,25 @@ export function parseAttributionHtml(
 ): { text: string; links: { label: string; url: string }[] } {
   const parts: string[] = [];
   const links: { label: string; url: string }[] = [];
-  const pending: ({ node: HtmlNode } | { url: string; start: number })[] = [
-    { node: attributionFragment(html) },
-  ];
-  while (pending.length) {
-    const item = pending.pop();
-    if (!item) break;
+  const pending: ({ node: HtmlNode } | { url: string; start: number })[] = attributionNodes(html)
+    .reverse()
+    .map((node) => ({ node }));
+  for (let item = pending.pop(); item; item = pending.pop()) {
     if ("url" in item) {
       links.push({ label: parts.slice(item.start).join("").trim(), url: item.url });
       continue;
     }
-    const node = item.node;
-    if (options.omitHiddenSpans && hiddenSpan(node)) continue;
-    if ("value" in node) {
-      parts.push(node.value.replace(/\u00a0/g, " "));
+    const { node } = item;
+    if (typeof node === "string") {
+      parts.push(node.replace(/\u00a0/g, " "));
       continue;
     }
-    if ("tagName" in node && node.tagName === "a") {
-      const url = safeExternalUrl(
-        node.attrs.find((attr) => attr.name === "href")?.value,
-        options.linkBaseUrl,
-      );
+    if (options.omitHiddenSpans && hiddenSpan(node)) continue;
+    if (node.tagName === "a") {
+      const url = safeExternalUrl(node.attributes.get("href"), options.linkBaseUrl);
       if (url) pending.push({ url, start: parts.length });
     }
-    const childNodes = children(node);
-    for (const child of [...childNodes].reverse()) pending.push({ node: child });
+    for (const child of [...node.children].reverse()) pending.push({ node: child });
   }
   return { text: parts.join("").trim(), links };
 }
@@ -83,18 +67,18 @@ export function parseAttributionHtml(
  */
 export function sanitizeAttributionHtml(html: string, options: { urlLabel?: string } = {}): string {
   const out: string[] = [];
-  const pending: (HtmlNode | "</a>" | "</code>")[] = [attributionFragment(html)];
-  while (pending.length) {
-    const node = pending.pop();
-    if (!node) break;
-    if (typeof node === "string") {
-      out.push(node);
+  const pending: ({ node: HtmlNode; linked: boolean } | { close: "</a>" | "</code>" })[] =
+    attributionNodes(html)
+      .reverse()
+      .map((node) => ({ node, linked: false }));
+  for (let item = pending.pop(); item; item = pending.pop()) {
+    if ("close" in item) {
+      out.push(item.close);
       continue;
     }
-    if ("value" in node) {
-      const text = node.value.replace(/\u00a0/g, " ");
-      const parent = node.parentNode;
-      const linked = parent && "tagName" in parent && parent.tagName === "a";
+    const { node, linked } = item;
+    if (typeof node === "string") {
+      const text = node.replace(/\u00a0/g, " ");
       if (options.urlLabel && linked && /^https?:\/\/\S+$/.test(text.trim())) {
         out.push(escapeHtml(options.urlLabel));
       } else if (options.urlLabel && !linked) {
@@ -114,18 +98,18 @@ export function sanitizeAttributionHtml(html: string, options: { urlLabel?: stri
       } else out.push(escapeHtml(text));
       continue;
     }
-    if ("tagName" in node && node.tagName === "a") {
-      const href = safeExternalUrl(node.attrs.find((attr) => attr.name === "href")?.value);
+    if (node.tagName === "a") {
+      const href = safeExternalUrl(node.attributes.get("href"));
       if (href) {
         out.push(`<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">`);
-        pending.push("</a>");
+        pending.push({ close: "</a>" });
       }
-    } else if ("tagName" in node && node.tagName === "code") {
+    } else if (node.tagName === "code") {
       out.push("<code>");
-      pending.push("</code>");
+      pending.push({ close: "</code>" });
     }
-    const childNodes = children(node);
-    for (const child of [...childNodes].reverse()) pending.push(child);
+    for (const child of [...node.children].reverse())
+      pending.push({ node: child, linked: node.tagName === "a" });
   }
   return out.join("");
 }
@@ -146,27 +130,28 @@ export function isUnstatedLicence(license: Licensing["bindings"][number]["licens
 export function staticAttributionText(html: string): string {
   const seen = new Set<string>();
   const out: string[] = [];
-  const pending: (HtmlNode | { destination: string; start: number })[] = [
-    attributionFragment(html),
-  ];
-  while (pending.length) {
-    const node = pending.pop();
-    if (!node) break;
-    if ("destination" in node) {
-      if (!seen.has(node.destination) && out.slice(node.start).join("") !== node.destination)
-        out.push(" (" + node.destination + ")");
-      seen.add(node.destination);
+  const pending: ({ node: HtmlNode } | { destination: string; start: number })[] = attributionNodes(
+    html,
+  )
+    .reverse()
+    .map((node) => ({ node }));
+  for (let item = pending.pop(); item; item = pending.pop()) {
+    if ("destination" in item) {
+      if (!seen.has(item.destination) && out.slice(item.start).join("") !== item.destination)
+        out.push(" (" + item.destination + ")");
+      seen.add(item.destination);
       continue;
     }
-    if ("value" in node) {
-      out.push(node.value);
+    const { node } = item;
+    if (typeof node === "string") {
+      out.push(node);
       continue;
     }
-    if ("tagName" in node && node.tagName === "a") {
-      const href = safeExternalUrl(node.attrs.find((a) => a.name === "href")?.value);
+    if (node.tagName === "a") {
+      const href = safeExternalUrl(node.attributes.get("href"));
       if (href) pending.push({ destination: href, start: out.length });
     }
-    for (const child of [...children(node)].reverse()) pending.push(child);
+    for (const child of [...node.children].reverse()) pending.push({ node: child });
   }
   return out.join("");
 }

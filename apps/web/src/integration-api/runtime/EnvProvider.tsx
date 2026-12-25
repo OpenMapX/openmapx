@@ -2,7 +2,7 @@
 
 import { mapConfigSchema } from "@openmapx/core/map-config";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
-import { buildClientEnv, type ClientEnv } from "./env";
+import { buildClientEnv, type ClientEnv, withdrawHostedSources } from "./env";
 
 const EnvContext = createContext<ClientEnv | null>(null);
 
@@ -21,7 +21,7 @@ export function EnvProvider({ config, children }: { config: ClientEnv; children:
     async function refresh() {
       if (document.hidden) return;
       const version = ++generation;
-      let next = buildClientEnv(undefined, runtime);
+      let fresh: ClientEnv | undefined;
       try {
         const response = await fetch(`${config.apiUrl}/api/map-config`, {
           cache: "no-store",
@@ -29,12 +29,15 @@ export function EnvProvider({ config, children }: { config: ClientEnv; children:
           signal: AbortSignal.timeout(2000),
         });
         if (response.ok)
-          next = buildClientEnv(mapConfigSchema.parse(await response.json()), runtime);
+          fresh = buildClientEnv(mapConfigSchema.parse(await response.json()), runtime);
       } catch {
         // A failed refresh withdraws hosted sources until the API recovers.
       }
-      if (version === generation)
-        setCurrent((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      if (version !== generation) return;
+      setCurrent((prev) => {
+        const next = fresh ?? withdrawHostedSources(prev);
+        return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+      });
     }
     const timer = window.setInterval(refresh, 60000);
     window.addEventListener("online", refresh);

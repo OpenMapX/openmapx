@@ -32,7 +32,10 @@ export interface WaypointSchedule {
   fixedAt?: string;
   /** Time spent at this waypoint before departing, in seconds. */
   dwellSeconds?: number;
-  /** IANA zone the wall clocks above are expressed in, e.g. "Europe/Berlin". */
+  /**
+   * IANA zone the wall clocks above are expressed in, e.g. "Europe/Berlin".
+   * The waypoint's own zone when absent.
+   */
   timeZone?: string;
 }
 

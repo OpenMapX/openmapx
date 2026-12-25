@@ -36,9 +36,11 @@ minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: false
 trustPolicy: no-downgrade
 
-# TypeScript 7 replaces the compiler API that the build, policy and OpenAPI
-# tools use; keep this workspace's direct compiler dependencies on TypeScript 6
-# while allowing other dependencies to move.
+# `tsc` is TypeScript 7 in every package that checks types. TypeScript 7 has no
+# `typescript` compiler API, so a package whose code or tools import it takes
+# `typescript` from Microsoft's TypeScript 6 compatibility package and `tsc`
+# from the `@typescript/native` alias. Move compiler majors by hand: the published
+# extension CLI and the OTP code generator still depend on TypeScript 6.
 update:
   ignoreDeps:
     - typescript

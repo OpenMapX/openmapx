@@ -44,6 +44,20 @@ export interface ClientEnv {
   streetDetailTilesUrl: string;
 }
 
+/** What a basemap style, its credits and its hosted fallback are built from. */
+export type BasemapEnv = Pick<
+  ClientEnv,
+  "apiUrl" | "basemapFallback" | "basemapProvider" | "mapStyleUrl" | "styleProvider" | "tilesUrl"
+>;
+
+export function basemapEnvOf(env: ClientEnv): BasemapEnv {
+  const { apiUrl, basemapFallback, basemapProvider, mapStyleUrl, styleProvider, tilesUrl } = env;
+  return { apiUrl, basemapFallback, basemapProvider, mapStyleUrl, styleProvider, tilesUrl };
+}
+
+const LOCAL_TILES_URL = "/tiles/data/openmapx.json";
+const LOCAL_STYLE_URL = "/tiles";
+
 /**
  * Build the client environment config from runtime.
  * Must only be called from server components (where process.env is real).
@@ -68,10 +82,10 @@ export function buildClientEnv(
   const local =
     mapConfig?.selfHostedTilesUrl || (legacyTiles === "/tiles/data/world.json" ? legacyTiles : "");
   const hosted = online && !local && !legacyTiles;
-  const tilesUrl = hosted ? "" : local || "/tiles/data/openmapx.json";
+  const tilesUrl = hosted ? "" : local || LOCAL_TILES_URL;
   const fallbackCoverage =
     online &&
-    tilesUrl === "/tiles/data/openmapx.json" &&
+    tilesUrl === LOCAL_TILES_URL &&
     tilesUrl === mapConfig?.selfHostedTilesUrl &&
     (!legacyTiles || legacyTiles === tilesUrl)
       ? mapConfig?.fallbackCoverage
@@ -82,12 +96,9 @@ export function buildClientEnv(
     apiUrl: apiBase,
     localQueriesOnly,
     legacyTileOverride: Boolean(legacyTiles && legacyTiles !== mapConfig?.selfHostedTilesUrl),
-    imagery:
-      localQueriesOnly && mapConfig?.imagery.available && mapConfig.imagery.endpoint === "maptiler"
-        ? undefined
-        : mapConfig?.imagery,
+    imagery: localQueriesOnly ? localImagery(mapConfig?.imagery) : mapConfig?.imagery,
     basemapUnavailable: !hosted && !local,
-    mapStyleUrl: hosted ? "" : "/tiles",
+    mapStyleUrl: hosted ? "" : LOCAL_STYLE_URL,
     tilesUrl,
     basemapProvider: hosted ? "openfreemap" : "selfhosted",
     // This snapshot only selects tiles. The uncached revision check supplies
@@ -115,5 +126,32 @@ export function buildClientEnv(
     terrainAttributionUrl: "",
     martinBaseUrl: `${apiBase}/martin`,
     streetDetailTilesUrl: mapConfig?.streetDetailTilesUrl ?? "",
+  };
+}
+
+function localImagery(imagery: ClientEnv["imagery"]): ClientEnv["imagery"] {
+  return imagery?.available && imagery.endpoint === "maptiler" ? undefined : imagery;
+}
+
+/**
+ * The same configuration without anything a hosted provider serves, for when
+ * the API can no longer confirm that hosted access is still allowed. What this
+ * installation serves itself does not depend on that answer and stays.
+ */
+export function withdrawHostedSources(env: ClientEnv): ClientEnv {
+  const { basemapFallback: _withdrawn, ...local } = env;
+  return {
+    ...local,
+    localQueriesOnly: true,
+    imagery: localImagery(env.imagery),
+    trafficTileUrlTemplate: "",
+    ...(env.basemapProvider === "selfhosted"
+      ? {}
+      : {
+          basemapUnavailable: true,
+          mapStyleUrl: LOCAL_STYLE_URL,
+          tilesUrl: LOCAL_TILES_URL,
+          basemapProvider: "selfhosted" as const,
+        }),
   };
 }

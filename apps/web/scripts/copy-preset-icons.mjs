@@ -44,14 +44,6 @@ for (const { name, iconsDir } of SOURCES) {
 
 const weatherCodesPath = resolve(webRoot, "../../packages/core/src/utils/weatherCodes.ts");
 const meteoconsPath = require.resolve("@iconify-json/meteocons/icons.json");
-const weatherIconOutputPath = join(
-  webRoot,
-  "src",
-  "integration-api",
-  "components",
-  "meteocons.json",
-);
-
 const weatherCodes = readFileSync(weatherCodesPath, "utf8");
 const weatherIconNames = [
   ...new Set(
@@ -66,14 +58,17 @@ if (missingWeatherIcons.length > 0) {
   process.exit(1);
 }
 
-const weatherIconSubset = {
-  prefix: meteocons.prefix,
-  width: meteocons.width,
-  height: meteocons.height,
-  icons: Object.fromEntries(weatherIconNames.map((name) => [name, meteocons.icons[name]])),
-};
-
-writeFileSync(weatherIconOutputPath, `${JSON.stringify(weatherIconSubset, null, 2)}\n`);
+// One file per icon: a page shows only one or two of them at a time.
+const weatherIconsDir = join(destBase, "meteocons");
+rmSync(weatherIconsDir, { recursive: true, force: true });
+mkdirSync(weatherIconsDir, { recursive: true });
+for (const name of weatherIconNames) {
+  const { body, width = meteocons.width, height = meteocons.height } = meteocons.icons[name];
+  writeFileSync(
+    join(weatherIconsDir, `${name}.svg`),
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}">${body}</svg>\n`,
+  );
+}
 console.log(
-  `[copy-preset-icons] meteocons: wrote ${weatherIconNames.length} icons to ${weatherIconOutputPath}`,
+  `[copy-preset-icons] meteocons: wrote ${weatherIconNames.length} svgs to ${weatherIconsDir}`,
 );

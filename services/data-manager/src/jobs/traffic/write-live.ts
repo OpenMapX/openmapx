@@ -8,7 +8,7 @@ import {
   readSync,
   writeSync,
 } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { envString } from "@openmapx/core/server-env";
 import { atomicWriteFile } from "../../utils/atomic-write.js";
@@ -856,6 +856,29 @@ async function readJournal(statePath: string): Promise<TrafficJournal | null> {
     throw new Error("Corrupt traffic journal");
   return value;
 }
+
+/** A later write within the clock's resolution could look the same. */
+const JOURNAL_SETTLED_MS = 1_000;
+/** The last settled journal that was found committed, by state path. */
+const committedLeases = new Map<string, { version: string; validUntil: number }>();
+
+/**
+ * When the committed journal's lease ends, `null` without such a journal. The
+ * supervisor asks every few seconds and the journal lists every written edge,
+ * so an unchanged file is not parsed again. Needs the traffic lock.
+ */
+async function committedLeaseEnd(statePath: string): Promise<number | null> {
+  const file = await stat(`${statePath}.journal.json`).catch(() => null);
+  const version = file && [file.dev, file.ino, file.size, file.mtimeMs, file.ctimeMs].join(":");
+  const known = committedLeases.get(statePath);
+  if (known && known.version === version) return known.validUntil;
+  const journal = await readJournal(statePath);
+  if (journal?.phase !== "committed") return null;
+  if (file && version && Date.now() - file.mtimeMs > JOURNAL_SETTLED_MS)
+    committedLeases.set(statePath, { version, validUntil: journal.validUntil });
+  return journal.validUntil;
+}
+
 async function saveJournal(statePath: string, journal: TrafficJournal): Promise<void> {
   await atomicWriteFile(`${statePath}.journal.json`, JSON.stringify(journal), {
     durability: "full",
@@ -895,9 +918,8 @@ export async function expireLiveTraffic(deps: {
 }): Promise<boolean> {
   return withTrafficLock(deps.statePath, async () => {
     try {
-      const journal = await readJournal(deps.statePath);
-      if (journal?.phase === "committed" && journal.validUntil > (deps.now ?? Date.now()))
-        return false;
+      const leaseEnd = await committedLeaseEnd(deps.statePath);
+      if (leaseEnd !== null && leaseEnd > (deps.now ?? Date.now())) return false;
     } catch {
       /* Corrupt journal forces a complete, bounds-checked clear. */
     }

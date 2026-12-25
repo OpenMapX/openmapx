@@ -299,12 +299,8 @@ function startJob(job: ScheduledJob, log: CronLogger): Cron | null {
 export async function getInstalledOvertureRelease(): Promise<string | null> {
   try {
     const rows = await db.execute<{ release: string }>(
-      `SELECT places.release
-       FROM overture_places.places
-       JOIN overture_places.conflation_state AS state
-         ON state.singleton = 1 AND state.schema_version = ${OVERTURE_PLACES_SCHEMA_VERSION}
-       ORDER BY places.imported_at DESC
-       LIMIT 1`,
+      `SELECT release FROM overture_places.conflation_state
+       WHERE singleton = 1 AND schema_version = ${OVERTURE_PLACES_SCHEMA_VERSION}`,
     );
     return rows[0]?.release ?? null;
   } catch {

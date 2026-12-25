@@ -6,7 +6,7 @@ afterEach(() => {
   session.role = "user";
   vi.unstubAllGlobals();
 });
-vi.mock("../db/index.js", () => ({ sql: {} }));
+vi.mock("../db/index.js", () => ({ sql: {}, ambientTileSql: {} }));
 vi.mock("../auth.js", () => ({
   auth: {
     api: { getSession: async () => ({ user: { role: session.role, id: "fixture-admin" } }) },
@@ -130,15 +130,15 @@ describe("ambient HTTP budgets", () => {
       throw new Error("offline");
     });
     await app.register(ambientPlacesRoute, { readTile: read });
-    const requests = Array.from({ length: 9 }, (_, i) =>
+    const requests = Array.from({ length: 33 }, (_, i) =>
       app.inject(path.replace("33874", String(33874 + i))),
     );
-    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(8));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(32));
     release();
     const responses = await Promise.all(requests);
     expect(responses.filter((r) => r.statusCode === 429)).toHaveLength(1);
     expect((await app.inject(path)).statusCode).toBe(503);
-    expect(read).toHaveBeenCalledTimes(9);
+    expect(read).toHaveBeenCalledTimes(33);
     await app.close();
   });
   it("accepts planet and protects validated resume/discard actions", async () => {

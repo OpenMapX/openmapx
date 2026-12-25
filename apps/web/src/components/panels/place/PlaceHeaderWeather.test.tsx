@@ -28,10 +28,6 @@ vi.mock("@/integration-api/runtime/useDateTimeFormat", () => ({
     },
   }),
 }));
-vi.mock("@iconify/react/offline", () => ({
-  addCollection: vi.fn(),
-  Icon: ({ icon }: { icon: string }) => <svg data-icon={icon} />,
-}));
 
 import { PlaceHeaderWeather } from "./PlaceHeaderWeather";
 
@@ -43,9 +39,9 @@ it.each([
 ])("header weather uses its place coordinates for the icon at %s", (time, variant) => {
   response = { ...response, current: { weatherCode: 0, temperature: 20, time } };
   const { container } = render(<PlaceHeaderWeather lat={51} lng={6} />);
-  expect(container.querySelector("[data-icon]")).toHaveAttribute(
-    "data-icon",
-    `meteocons:clear-${variant}-fill`,
+  expect(container.querySelector("img")).toHaveAttribute(
+    "src",
+    `/icons/meteocons/clear-${variant}-fill.svg`,
   );
 });
 
