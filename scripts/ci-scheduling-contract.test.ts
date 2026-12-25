@@ -200,6 +200,20 @@ describe("CI scheduling and context preservation", () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a JS template
     expect(image?.with?.["cache-to"]).toBe("type=gha,mode=min,scope=${{ matrix.app }}");
   });
+  it("scans everything but tests for security problems", () => {
+    const codeql = parse(
+      readFileSync(new URL("../.github/workflows/codeql.yml", import.meta.url), "utf8"),
+    );
+    const init = codeql.jobs.analyze.steps.find((step: { uses?: string }) =>
+      step.uses?.startsWith("github/codeql-action/init@"),
+    );
+    expect(init.with.queries).toBe("security-extended");
+    const config = parse(
+      readFileSync(new URL(`../${init.with["config-file"]}`, import.meta.url), "utf8"),
+    );
+    expect(Object.keys(config).sort()).toEqual(["name", "paths-ignore"]);
+    expect(config["paths-ignore"]).toEqual(["**/*.test.ts", "**/*.test.tsx", "**/__tests__/**"]);
+  });
   it("reports every required check for a merge-queue entry", () => {
     const load = (name: string) =>
       parse(readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8"));
