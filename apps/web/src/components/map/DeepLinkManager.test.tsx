@@ -982,16 +982,7 @@ describe("session map state", () => {
             runRecent: vi.fn(),
           });
         } else if (source === "saved list") {
-          openSavedPlace(
-            {
-              ...home,
-              listId: "list",
-              note: null,
-              sortOrder: 0,
-              createdAt: "2026-01-01T00:00:00Z",
-            },
-            flyTo,
-          );
+          openSavedPlace({ ...home, listId: "list" }, flyTo);
         } else {
           openLabeledPlace(home, flyTo);
           const selection = usePlaceStore.getState();

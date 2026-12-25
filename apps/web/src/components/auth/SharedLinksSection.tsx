@@ -11,6 +11,7 @@ import { useTranslations } from "next-intl";
 import { forwardRef, useState } from "react";
 import { useSavedListName } from "@/components/panels/saved/useSavedListName";
 import { ShareLinkCreated } from "@/components/share/ShareLinkCreated";
+import { SHARE_MODES } from "@/components/share/shareModes";
 import { useShareLinkActions } from "@/components/share/useShareLinkActions";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { QueryState } from "@/components/ui/QueryState";
@@ -73,7 +74,7 @@ export const SharedLinksSection = forwardRef<HTMLHeadingElement>(
                     </IconButton>
                   </Box>
                   <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                    {share.mode === "live" ? t("modeLive") : t("modeSnapshot")}
+                    {t(SHARE_MODES[share.mode].label)}
                     {" · "}
                     {dates.date(share.createdAt)}
                     {" · "}
