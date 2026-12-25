@@ -72,20 +72,26 @@ const DAYS: { key: string; idx: number }[] = [
   { key: "sunday", idx: 0 },
 ];
 
-const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** The short name of a JS day index; 7 January 2024 was a Sunday. */
+function shortDay(day: number, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(
+    Date.UTC(2024, 0, 7 + day),
+  );
+}
 
 function chipLabel(
   filter: OpeningHoursFilter,
   openAtDay: number | null,
   openAtHour: number | null,
   t: (key: string) => string,
+  locale: string,
 ): string {
   if (filter === "open_now") return t("openNow");
   if (filter === "open_24h") return t("open24h");
   if (filter === "open_at") {
-    const d = openAtDay !== null ? DAY_SHORT[openAtDay] : null;
+    const d = openAtDay !== null ? shortDay(openAtDay, locale) : null;
     const h = openAtHour !== null ? `${String(openAtHour).padStart(2, "0")}:00` : null;
-    if (d && h) return `${d} · ${h}`;
+    if (d && h) return `${d} ${h}`;
     if (d) return d;
     if (h) return h;
   }
@@ -227,6 +233,7 @@ function PickerButton({
 }
 
 export function CategoryFilterBar() {
+  const locale = useLocale();
   const t = useTranslations("category");
   const tc = useTranslations("common");
   const activeCategory = useCategorySearchStore((s) => s.activeCategory);
@@ -269,7 +276,7 @@ export function CategoryFilterBar() {
   const setAdHocFilter = useCategorySearchStore((s) => s.setAdHocFilter);
   const isAdHocMode = activeCategory === AD_HOC_CATEGORY_ID;
 
-  const { rawResults, dominantCategory } = useExploreResults(useLocale());
+  const { rawResults, dominantCategory } = useExploreResults(locale);
   // In text mode there is no active category chip — reuse the facets of the
   // category that the results predominantly belong to (e.g. "McDonald's" →
   // restaurants), so a text search shows the same filters as that category.
@@ -423,7 +430,7 @@ export function CategoryFilterBar() {
   const hasHours = !!effectiveCategory && HOURS_FILTER_CATEGORY_IDS.has(effectiveCategory);
   if (!hasHours && panelFacets.length === 0 && !unmappedNotice) return null;
   const isFiltered = openingHoursFilter !== "any";
-  const label = chipLabel(openingHoursFilter, openAtDay, openAtHour, t);
+  const label = chipLabel(openingHoursFilter, openAtDay, openAtHour, t, locale);
 
   const handleApply = () => {
     if (pendingMode === "open_at") {

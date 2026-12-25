@@ -535,7 +535,7 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
           ...(prepared?.preview.preview ?? []),
         ]
           .filter(Boolean)
-          .join(" · ")}
+          .map((line) => <div key={line}>{line}</div>)}
         confirmLabel={
           confirmOperation === "overture-restart"
             ? t("restartLinks")

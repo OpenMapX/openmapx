@@ -167,7 +167,7 @@ describe("saved result rows", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByText("Landmark one")).toBeInTheDocument();
-    expect(screen.getByText("Bare Rock")).toBeInTheDocument();
+    expect(screen.getByText("Bare Rock,")).toBeInTheDocument();
     expect(screen.getAllByText("Saved publisher").length).toBeGreaterThan(0);
   });
   it.each(["absent", "error", "broken"])(
@@ -191,7 +191,7 @@ describe("saved result rows", () => {
     useMapStore.setState({ userLocation: [8, 50.99] });
     setup([saved("one")]);
     show();
-    await waitFor(() => expect(screen.getByText("Bare Rock")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Bare Rock,")).toBeInTheDocument());
     expect(screen.getByText("Coordinate publisher")).toBeInTheDocument();
     expect(screen.getByText("Saved publisher")).toBeInTheDocument();
     expect(screen.getByText(/1.1.*km/)).toBeInTheDocument();

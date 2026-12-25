@@ -510,7 +510,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
                         }),
                         t(copy.key, "values" in copy ? copy.values : undefined),
                         ...(price ? [price] : []),
-                      ].join(" · ")}
+                      ].join(", ")}
                     />
                   </ListItemButton>
                   {isSelected && selected && renderSelectedCard(selected)}

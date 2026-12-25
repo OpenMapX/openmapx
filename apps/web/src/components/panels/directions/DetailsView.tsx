@@ -330,7 +330,7 @@ function LegByLegView({
                     color: "text.secondary",
                   }}
                 >
-                  {formatDuration(leg.duration, locale)} · {legDist}
+                  {formatDuration(leg.duration, locale)} ({legDist})
                 </Typography>
               </Box>
             </ClickableRow>

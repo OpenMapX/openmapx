@@ -150,7 +150,7 @@
     "distance": "Distance",
     "plus": "{head} + {tail}",
     "tariffN": "Tariff {n}",
-    "tariffFor": "{connectors} · {tariff}",
+    "tariffFor": "{connectors}: {tariff}",
     "allConnectors": "All connectors",
     "tariffDetails": "View tariff details",
     "note": "Direct payment price at this charger — your provider's roaming or subscription price may differ.",
@@ -176,7 +176,7 @@
     "distance": "{amount}/km"
   },
   "qualifier": {
-    "and": "{head} · {tail}",
+    "and": "{head}, {tail}",
     "list": "{head}, {tail}",
     "dayRange": "{from}–{to}",
     "timeRange": "{from}–{to}",
@@ -219,10 +219,10 @@
     "SU": "Sun"
   },
   "summary": {
-    "connectorsTyped": "{count}x {types}",
-    "connectorsTypedPower": "{count}x {types} · {power, number} kW",
+    "connectorsTyped": "{count, plural, =1 {1 connector} other {# connectors}}: {types}",
+    "connectorsTypedPower": "{count, plural, =1 {1 connector} other {# connectors}} up to {power, number} kW: {types}",
     "connectorsCount": "{count, plural, =1 {1 connector} other {# connectors}}",
-    "connectorsCountPower": "{count, plural, =1 {1 connector} other {# connectors}} · {power, number} kW",
+    "connectorsCountPower": "{count, plural, =1 {1 connector} other {# connectors}} up to {power, number} kW",
     "powerKw": "{power, number} kW"
   },
   "dataSources": {

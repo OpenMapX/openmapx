@@ -98,7 +98,7 @@ export function DataOperationLauncher({
         >
           {t("operationAcceptedInspectItsOutcome")}
           <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
-            {t("operationId", { id: lastJob.operation })} · <samp>{lastJob.id}</samp>
+            {t("operationId", { id: lastJob.operation })} (<samp>{lastJob.id}</samp>)
           </Typography>
         </Alert>
       )}

@@ -17,7 +17,7 @@ For example, the routing integration can ask Valhalla for driving directions. It
 flowchart TD
     accTitle: Application request path
     accDescr: The browser can request OpenFreeMap tiles directly. Traefik routes other browser requests to the web app and API. The API uses PostGIS, Valkey, enabled local engines, and configured hosted providers.
-    Browser["Browser"] --> Proxy["Traefik · TLS"]
+    Browser["Browser"] --> Proxy["Traefik (TLS)"]
     Browser -.-> Tiles["OpenFreeMap tiles"]
     Proxy --> Web["Web app"]
     Proxy --> API["API + integration host"]

@@ -329,7 +329,7 @@ function collectMultilingualEntries(tags: Record<string, string>): MultilingualE
 
 function formatKey(key: string): string {
   return key
-    .replace(/^[^:]+:/, (prefix) => `${prefix.slice(0, -1).replace(/_/g, " ")} · `)
+    .replace(/^[^:]+:/, (prefix) => `${prefix.slice(0, -1).replace(/_/g, " ")}: `)
     .replace(/_/g, " ")
     .replace(/^\w/, (c) => c.toUpperCase());
 }
@@ -678,7 +678,7 @@ const TAG_SPECS: readonly TagSpec[] = [
       return {
         icon: fee === "no" ? <MoneyOffIcon sx={ICON} /> : <AttachMoneyIcon sx={ICON} />,
         content: text(
-          fee === "no" ? t("feeNo") : charge ? `${t("feeYes")} · ${charge}` : t("feeYes"),
+          fee === "no" ? t("feeNo") : charge ? `${t("feeYes")} (${charge})` : t("feeYes"),
         ),
         credits: [...(fee ? ["fee"] : []), ...(charge && fee !== "no" ? ["charge"] : [])],
       };
@@ -705,7 +705,7 @@ const TAG_SPECS: readonly TagSpec[] = [
           [religion, denomination]
             .filter((value): value is string => Boolean(value))
             .map(capitalize)
-            .join(" · "),
+            .join(", "),
         ),
         credits: [...(religion ? ["religion"] : []), ...(denomination ? ["denomination"] : [])],
       };
@@ -918,7 +918,7 @@ const TAG_SPECS: readonly TagSpec[] = [
                         : "success.main",
                 }}
               >
-                {" · "}
+                {", "}
                 {t(wheelchairKey)}
               </Typography>
             )}
@@ -982,7 +982,7 @@ const TAG_SPECS: readonly TagSpec[] = [
       if (!manufacturer && !model) return null;
       return {
         icon: <PrecisionManufacturingIcon sx={ICON} />,
-        content: text([manufacturer, model].filter(Boolean).join(" · "), "text.primary", true),
+        content: text([manufacturer, model].filter(Boolean).join(" "), "text.primary", true),
         credits: [...(manufacturer ? ["manufacturer"] : []), ...(model ? ["model"] : [])],
       };
     },

@@ -74,10 +74,8 @@ export const SharedLinksSection = forwardRef<HTMLHeadingElement>(
                     </IconButton>
                   </Box>
                   <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                    {t(SHARE_MODES[share.mode].label)}
-                    {" · "}
-                    {dates.date(share.createdAt)}
-                    {" · "}
+                    {t(SHARE_MODES[share.mode].label)}, {dates.date(share.createdAt)}
+                    <br />
                     {expired
                       ? t("expiredBadge")
                       : `${t("expiry")}: ${share.expiresAt ? dates.date(share.expiresAt) : t("expiryNever")}`}

@@ -80,11 +80,8 @@ export function MultiStopRouteSummary({
                   variant="caption"
                   sx={{ color: "text.secondary", display: "block", lineHeight: 1.6 }}
                 >
-                  {fromLabel}→ {toLabel}
-                  {" · "}
-                  {formatDuration(leg.duration, locale)}
-                  {" · "}
-                  {formatOverviewDistance(leg.distance, units, locale)}
+                  {fromLabel} → {toLabel}: {formatDuration(leg.duration, locale)} (
+                  {formatOverviewDistance(leg.distance, units, locale)})
                 </Typography>
               );
             })}

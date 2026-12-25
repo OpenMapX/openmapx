@@ -100,10 +100,12 @@ export function FasterRouteBanner() {
       <AltRouteIcon fontSize="small" color="success" />
       <Box>
         <Typography variant="body2" sx={{ fontWeight: 600 }}>
-          {t("fasterRouteTitle")} · {t("fasterRouteSaving", { saving: savedText })}
+          {t("fasterRouteTitle")} {t("fasterRouteSaving", { saving: savedText })}
         </Typography>
-        <Typography variant="caption" sx={{ color: "text.secondary" }}>
-          {proposal.route.summary ? `${proposal.route.summary} · ` : ""}
+        {proposal.route.summary && (
+          <Typography variant="body2">{proposal.route.summary}</Typography>
+        )}
+        <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
           {autoSwitch ? t("fasterRouteCountdown", { seconds: remaining }) : t("fasterRouteManual")}
         </Typography>
       </Box>

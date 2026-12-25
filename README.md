@@ -6,7 +6,7 @@ Self-hosted maps, search, directions, and public transit.
 
 [![CI](https://github.com/OpenMapX/openmapx/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenMapX/openmapx/actions/workflows/ci.yml) [![CodeQL](https://github.com/OpenMapX/openmapx/actions/workflows/codeql.yml/badge.svg)](https://github.com/OpenMapX/openmapx/actions/workflows/codeql.yml) [![Docker](https://github.com/OpenMapX/openmapx/actions/workflows/docker.yml/badge.svg)](https://github.com/OpenMapX/openmapx/actions/workflows/docker.yml)
 
-[Documentation](https://docs.openmapx.org) · [Self-hosting](https://docs.openmapx.org/install/getting-started/) · [Contributing](CONTRIBUTING.md) · [Get help](SUPPORT.md)
+[Documentation](https://docs.openmapx.org) | [Self-hosting](https://docs.openmapx.org/install/getting-started/) | [Contributing](CONTRIBUTING.md) | [Get help](SUPPORT.md)
 
 </div>
 

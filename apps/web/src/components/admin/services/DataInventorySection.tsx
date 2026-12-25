@@ -157,8 +157,8 @@ export function DataInventorySection({
               {build.reason ?? t("recordedOutputsAndSourceEvidence")}
             </Typography>
             <Typography variant="caption" component="p">
-              {build.region ?? t("regionNotRecorded")} ·{" "}
-              {build.sizeBytes === null ? t("sizeUnknown") : format.bytes(build.sizeBytes)} ·{" "}
+              {build.region ?? t("regionNotRecorded")},{" "}
+              {build.sizeBytes === null ? t("sizeUnknown") : format.bytes(build.sizeBytes)},{" "}
               {build.buildRecordVersion === null
                 ? t("noBuildRecord")
                 : t("buildRecordVersion", {

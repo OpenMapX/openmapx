@@ -61,7 +61,7 @@ export function PlaceLocalTime({ lat, lng }: Props) {
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Typography variant="body2">{t("localTimeAt", { time: clock })}</Typography>
         <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
-          {label} · {formatLead(t, diff)}
+          {label}, {formatLead(t, diff)}
         </Typography>
       </Box>
     </Box>

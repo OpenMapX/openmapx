@@ -85,7 +85,7 @@ function RouteArrivalCaption({
       <ScheduleIcon aria-hidden fontSize="inline" />
       <Typography variant="caption" sx={{ fontVariantNumeric: "tabular-nums" }}>
         {t(resolved.isDeadline ? "arrivalDeadline" : "estimatedArrival", { time })}
-        {showOffset ? ` · ${destinationOffset}` : ""}
+        {showOffset ? ` (${destinationOffset})` : ""}
       </Typography>
     </Box>
   );
