@@ -45,10 +45,10 @@ export const scopeSkippedJobs = {
   application: ["test-linux-user", "test-cli-image"],
 };
 export const selectiveScopes = Object.keys(scopeSkippedJobs).filter((scope) => scope !== "full");
-/** Database groups a pull request may leave to the merge queue. They take over
- * half of a full run's job time and still run on every merge-queue entry, on
- * main and on the daily schedule, so nothing reaches a release untested. */
-export const mergeQueueDatabaseGroups = ["crash-points"];
+/** Database groups a pull request may leave to the merge queue: long, and rarely
+ * the only check that fails. They still run on every merge-queue entry, on main
+ * and on the daily schedule, so nothing reaches a release untested. */
+export const mergeQueueDatabaseGroups = ["crash-points", "export-restore"];
 const deferredGroups = (value) =>
   Array.isArray(value) &&
   new Set(value).size === value.length &&

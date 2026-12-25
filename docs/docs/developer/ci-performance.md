@@ -21,7 +21,7 @@ An `application` change, such as a geocoder implementation or API route, keeps b
 
 ## Merge queue and deferred database groups
 
-Only the trusted `mergeQueueDatabaseGroups` list can defer database groups from a pull request to the merge queue. It covers crash points, configuration recovery and coordinator recovery. The plan records the deferred groups. A green PR can still fail one of them in the queue. Empty the list before removing a queue requirement.
+Only the trusted `mergeQueueDatabaseGroups` list can defer database groups from a pull request to the merge queue. It covers crash points, and the export and restore of backups. The plan records the deferred groups. A green PR can still fail one of them in the queue. For a change to backups, restore or updates, run the complete validation on the branch first with `gh workflow run ci.yml --ref <branch>`. Empty the list before removing a queue requirement.
 
 The queue tests the combined commit. A push to main can reuse a successful merge-group validation for that exact commit and workflow. Inspect `validationSource` and the aggregate's readback. A different commit, missing result or failed lookup needs full validation. Scheduled and manual runs remain independent.
 
