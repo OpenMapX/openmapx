@@ -13,6 +13,7 @@ import type { HostIntegrationContext, PointAirQualityQuery } from "@openmapx/int
 
 import {
   canonicalPointCacheKey,
+  createSingleflight,
   readCanonicalPointCache,
   writeCanonicalPointCache,
 } from "./cache-policy.js";
@@ -276,6 +277,7 @@ function reselectCachedCurrent(
 
 export function createCurrentService(ctx: HostIntegrationContext) {
   const orchestrator = createAirQualityOrchestrator(ctx);
+  const inFlight = createSingleflight<AirQualityCurrentResponse>();
 
   return async function current(
     query: ParsedPointQuery,
@@ -331,163 +333,174 @@ export function createCurrentService(ctx: HostIntegrationContext) {
       }
     }
 
-    const orchestration = await orchestrator.current(point, signal, preflight);
-    const raw = orchestration.results.flatMap(({ evidence }) => evidence);
-    const validatedCommunityCandidates = raw.flatMap((value) => {
-      try {
-        return [
-          normalizeProviderEvidence(value, {
-            targetAt: query.evaluatedAt,
-            mode: "current",
-            localStandardId: null,
-            comparisonStandardId: null,
-            subdivisionCode: initialJurisdiction.subdivisionCode,
-          }).evidence,
-        ];
-      } catch {
-        return [];
-      }
-    });
-    const jurisdiction = resolvePointJurisdiction(query, {
-      ecccCommunityMatch: hasEcccCommunityMatch(validatedCommunityCandidates),
-    });
-    const localResolution = jurisdiction.localStandardId
-      ? resolveStandard(jurisdiction.localStandardId, query.evaluatedAt)
-      : null;
-    const priorities = preflight.providerPriorities;
-    const normalized: AirQualityEvidence[] = [];
-    const calculationRejections = new Map<string, CalculationRejection[]>();
-    const normalizationFailures: Array<{
-      providerId: string;
-      code: "invalid_schema" | "invalid_time";
-    }> = [];
-    for (const result of orchestration.results) {
-      for (const value of result.evidence) {
+    const fetchLive = async (fetchSignal?: AbortSignal): Promise<AirQualityCurrentResponse> => {
+      const orchestration = await orchestrator.current(point, fetchSignal, preflight);
+      const raw = orchestration.results.flatMap(({ evidence }) => evidence);
+      const validatedCommunityCandidates = raw.flatMap((value) => {
         try {
-          const item = normalizeProviderEvidence(value, {
-            targetAt: query.evaluatedAt,
-            mode: "current",
-            localStandardId: jurisdiction.localStandardId,
-            comparisonStandardId: query.comparisonStandard ?? null,
-            subdivisionCode: jurisdiction.subdivisionCode,
-          });
-          normalized.push(item.evidence);
-          calculationRejections.set(item.evidence.observationId, item.calculationRejections);
-        } catch (error) {
-          normalizationFailures.push({
-            providerId: result.provider.id,
-            code:
-              error instanceof ProviderNormalizationError && error.reason === "invalid_time"
-                ? "invalid_time"
-                : "invalid_schema",
-          });
+          return [
+            normalizeProviderEvidence(value, {
+              targetAt: query.evaluatedAt,
+              mode: "current",
+              localStandardId: null,
+              comparisonStandardId: null,
+              subdivisionCode: initialJurisdiction.subdivisionCode,
+            }).evidence,
+          ];
+        } catch {
+          return [];
+        }
+      });
+      const jurisdiction = resolvePointJurisdiction(query, {
+        ecccCommunityMatch: hasEcccCommunityMatch(validatedCommunityCandidates),
+      });
+      const localResolution = jurisdiction.localStandardId
+        ? resolveStandard(jurisdiction.localStandardId, query.evaluatedAt)
+        : null;
+      const priorities = preflight.providerPriorities;
+      const normalized: AirQualityEvidence[] = [];
+      const calculationRejections = new Map<string, CalculationRejection[]>();
+      const normalizationFailures: Array<{
+        providerId: string;
+        code: "invalid_schema" | "invalid_time";
+      }> = [];
+      for (const result of orchestration.results) {
+        for (const value of result.evidence) {
+          try {
+            const item = normalizeProviderEvidence(value, {
+              targetAt: query.evaluatedAt,
+              mode: "current",
+              localStandardId: jurisdiction.localStandardId,
+              comparisonStandardId: query.comparisonStandard ?? null,
+              subdivisionCode: jurisdiction.subdivisionCode,
+            });
+            normalized.push(item.evidence);
+            calculationRejections.set(item.evidence.observationId, item.calculationRejections);
+          } catch (error) {
+            normalizationFailures.push({
+              providerId: result.provider.id,
+              code:
+                error instanceof ProviderNormalizationError && error.reason === "invalid_time"
+                  ? "invalid_time"
+                  : "invalid_schema",
+            });
+          }
         }
       }
-    }
-    const deduplicated = deduplicateCanonicalEvidence(normalized);
-    let bounded = deduplicated.evidence.slice(0, MAX_CURRENT_EVIDENCE);
-    let truncated =
-      orchestration.diagnostics.truncated || deduplicated.evidence.length > MAX_CURRENT_EVIDENCE;
-    const failed = [...orchestration.diagnostics.providersFailed, ...normalizationFailures].sort(
-      (a, b) => a.providerId.localeCompare(b.providerId),
-    );
-
-    const build = (evidence: AirQualityEvidence[]): AirQualityCurrentResponse => {
-      const selected = selectAirQuality({
-        evidence,
-        localStandardId: jurisdiction.localStandardId,
-        localStandardRevision: localResolution?.ok ? localResolution.resolvedRevision : null,
-        targetAt: query.evaluatedAt,
-        providerPriorities: priorities,
-        allowStale: true,
-      });
-      const comparisonIndexIds = query.comparisonStandard
-        ? evidence
-            .flatMap(({ indices }) => indices)
-            .filter(({ standardId }) => standardId === query.comparisonStandard)
-            .map(({ indexId }) => indexId)
-            .sort()
-        : [];
-      const warnings = warningsFor({
-        jurisdiction,
-        failed,
-        policyExcluded: orchestration.diagnostics.providersPolicyExcluded,
-        truncated,
-        conflicts: deduplicated.conflictingIds,
-        comparisonRequested: query.comparisonStandard !== undefined,
-        comparisonFound: comparisonIndexIds.length > 0,
-      });
-      for (const warning of selected.warnings) warnings.push(warning);
-      const uniqueWarnings = [...new Set(warnings)].sort();
-      const primary = evidence.find(
-        ({ observationId }) => observationId === selected.primaryEvidenceId,
+      const deduplicated = deduplicateCanonicalEvidence(normalized);
+      let bounded = deduplicated.evidence.slice(0, MAX_CURRENT_EVIDENCE);
+      let truncated =
+        orchestration.diagnostics.truncated || deduplicated.evidence.length > MAX_CURRENT_EVIDENCE;
+      const failed = [...orchestration.diagnostics.providersFailed, ...normalizationFailures].sort(
+        (a, b) => a.providerId.localeCompare(b.providerId),
       );
-      const degraded =
-        failed.length > 0 ||
-        orchestration.diagnostics.providersPolicyExcluded.length > 0 ||
-        truncated ||
-        deduplicated.conflictingIds.length > 0 ||
-        selected.primaryEvidenceId === null ||
-        primary?.freshness === "stale" ||
-        uniqueWarnings.includes("comparison_unavailable");
-      return {
-        status: evidence.length === 0 ? "unavailable" : degraded ? "partial" : "ok",
-        jurisdiction,
-        primaryEvidenceId: selected.primaryEvidenceId,
-        primaryIndexId: selected.primaryIndexId,
-        comparisonStandardId: query.comparisonStandard ?? null,
-        comparisonIndexIds,
-        evidence,
-        selection: compactSelection(selected, calculationRejections, deduplicated.conflictingIds),
-        meta: {
-          generatedAt: new Date().toISOString(),
-          cache: "miss",
-          providersCandidate: orchestration.diagnostics.providersCandidate,
-          providersServed: orchestration.diagnostics.providersServed,
-          providersFailed: failed,
-          providersPolicyExcluded: orchestration.diagnostics.providersPolicyExcluded,
-          truncated,
-          warnings: uniqueWarnings,
-        },
-      };
-    };
 
-    let response = build(bounded);
-    while (bounded.length > 1 && responseBytes(response) > MAX_RESPONSE_BYTES) {
-      bounded = bounded.slice(0, -1);
-      truncated = true;
-      response = build(bounded);
-    }
-    if (responseBytes(response) > MAX_RESPONSE_BYTES) throw new NormalizedResponseTooLargeError();
-    const parsed = airQualityCurrentResponseSchema.parse(response);
-    const allLiveFailed = raw.length === 0 && failed.length > 0;
-    if (allLiveFailed && cached.state !== "miss") {
-      const stale = airQualityCurrentResponseSchema.safeParse(cached.value);
-      if (stale.success) {
-        const cacheState = cached.state === "fresh" ? "fresh" : "stale";
-        const refreshed = reselectCachedCurrent(
-          stale.data,
-          query,
-          cacheState,
-          preflight.providerPriorities,
+      const build = (evidence: AirQualityEvidence[]): AirQualityCurrentResponse => {
+        const selected = selectAirQuality({
+          evidence,
+          localStandardId: jurisdiction.localStandardId,
+          localStandardRevision: localResolution?.ok ? localResolution.resolvedRevision : null,
+          targetAt: query.evaluatedAt,
+          providerPriorities: priorities,
+          allowStale: true,
+        });
+        const comparisonIndexIds = query.comparisonStandard
+          ? evidence
+              .flatMap(({ indices }) => indices)
+              .filter(({ standardId }) => standardId === query.comparisonStandard)
+              .map(({ indexId }) => indexId)
+              .sort()
+          : [];
+        const warnings = warningsFor({
+          jurisdiction,
+          failed,
+          policyExcluded: orchestration.diagnostics.providersPolicyExcluded,
+          truncated,
+          conflicts: deduplicated.conflictingIds,
+          comparisonRequested: query.comparisonStandard !== undefined,
+          comparisonFound: comparisonIndexIds.length > 0,
+        });
+        for (const warning of selected.warnings) warnings.push(warning);
+        const uniqueWarnings = [...new Set(warnings)].sort();
+        const primary = evidence.find(
+          ({ observationId }) => observationId === selected.primaryEvidenceId,
         );
-        const fallback = withCacheState(refreshed, cacheState, [
-          ...(cacheState === "stale" ? (["stale_cache"] as const) : []),
-          "partial_providers",
-        ]);
+        const degraded =
+          failed.length > 0 ||
+          orchestration.diagnostics.providersPolicyExcluded.length > 0 ||
+          truncated ||
+          deduplicated.conflictingIds.length > 0 ||
+          selected.primaryEvidenceId === null ||
+          primary?.freshness === "stale" ||
+          uniqueWarnings.includes("comparison_unavailable");
         return {
-          ...fallback,
+          status: evidence.length === 0 ? "unavailable" : degraded ? "partial" : "ok",
+          jurisdiction,
+          primaryEvidenceId: selected.primaryEvidenceId,
+          primaryIndexId: selected.primaryIndexId,
+          comparisonStandardId: query.comparisonStandard ?? null,
+          comparisonIndexIds,
+          evidence,
+          selection: compactSelection(selected, calculationRejections, deduplicated.conflictingIds),
           meta: {
-            ...fallback.meta,
+            generatedAt: new Date().toISOString(),
+            cache: "miss",
             providersCandidate: orchestration.diagnostics.providersCandidate,
+            providersServed: orchestration.diagnostics.providersServed,
             providersFailed: failed,
             providersPolicyExcluded: orchestration.diagnostics.providersPolicyExcluded,
+            truncated,
+            warnings: uniqueWarnings,
           },
         };
+      };
+
+      let response = build(bounded);
+      while (bounded.length > 1 && responseBytes(response) > MAX_RESPONSE_BYTES) {
+        bounded = bounded.slice(0, -1);
+        truncated = true;
+        response = build(bounded);
       }
+      if (responseBytes(response) > MAX_RESPONSE_BYTES) throw new NormalizedResponseTooLargeError();
+      const parsed = airQualityCurrentResponseSchema.parse(response);
+      const allLiveFailed = raw.length === 0 && failed.length > 0;
+      if (allLiveFailed && cached.state !== "miss") {
+        const stale = airQualityCurrentResponseSchema.safeParse(cached.value);
+        if (stale.success) {
+          const cacheState = cached.state === "fresh" ? "fresh" : "stale";
+          const refreshed = reselectCachedCurrent(
+            stale.data,
+            query,
+            cacheState,
+            preflight.providerPriorities,
+          );
+          const fallback = withCacheState(refreshed, cacheState, [
+            ...(cacheState === "stale" ? (["stale_cache"] as const) : []),
+            "partial_providers",
+          ]);
+          return {
+            ...fallback,
+            meta: {
+              ...fallback.meta,
+              providersCandidate: orchestration.diagnostics.providersCandidate,
+              providersFailed: failed,
+              providersPolicyExcluded: orchestration.diagnostics.providersPolicyExcluded,
+            },
+          };
+        }
+      }
+      if (parsed.evidence.length > 0)
+        await writeCanonicalPointCache(ctx.upstreamRuntime, key, parsed);
+      return parsed;
+    };
+
+    const canCoalesce =
+      preflight.providersProbe.length === 0 &&
+      preflight.providersUnhealthy.length === 0 &&
+      preflight.providersRunnable.length > 0;
+    if (canCoalesce) {
+      return inFlight.run(key, () => fetchLive(undefined), signal);
     }
-    if (parsed.evidence.length > 0)
-      await writeCanonicalPointCache(ctx.upstreamRuntime, key, parsed);
-    return parsed;
+    return fetchLive(signal);
   };
 }
