@@ -58,11 +58,14 @@ export {
 } from "./deadReckon";
 export { eta } from "./eta";
 export {
-  evaluateFasterRoute,
+  compareWithRouteAhead,
+  type DivergentRoute,
   FASTER_ROUTE_DEFAULTS,
   type FasterRouteCandidate,
-  type FasterRouteEvaluation,
   type FasterRouteOptions,
+  pointAheadAwayFrom,
+  type RouteAheadComparison,
+  selectFasterRoute,
 } from "./fasterRoute";
 export {
   flowSeverityRank,
@@ -380,6 +383,7 @@ export {
   routeStopInsertIndex,
   routeStopWaypointPositions,
 } from "./routeStopDetours";
+export { type RouteTiming, timedDurationRemaining, withRouteTiming } from "./routeTiming";
 export { metresToPixels, type RouteWidthExpression, routeWidthExpression } from "./routeWidth";
 export {
   type AlongRouteOptions,

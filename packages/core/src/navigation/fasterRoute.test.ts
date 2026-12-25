@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Route } from "../types/routing";
-import { evaluateFasterRoute, FASTER_ROUTE_DEFAULTS } from "./fasterRoute";
+import {
+  compareWithRouteAhead,
+  FASTER_ROUTE_DEFAULTS,
+  type FasterRouteOptions,
+  pointAheadAwayFrom,
+  selectFasterRoute,
+} from "./fasterRoute";
 
 // A straight west-east line at the equator; 0.001 deg lon is ~111 m, so these
 // coordinates give round, easy-to-reason-about distances.
@@ -48,12 +54,28 @@ const divergent = (duration: number, divergeAfterM: number) =>
     duration,
   );
 
-const opts = (speedMps: number) => ({ ...FASTER_ROUTE_DEFAULTS, speedMps });
+const opts = (speedMps: number, travelledMeters = 0) => ({
+  ...FASTER_ROUTE_DEFAULTS,
+  speedMps,
+  travelledMeters,
+});
 
-describe("evaluateFasterRoute", () => {
+/** Both steps of a check, as the navigation screen runs them. */
+function evaluateFasterRoute(
+  followed: Route,
+  alongMeters: number,
+  remainingSeconds: number,
+  candidates: Route[],
+  options: FasterRouteOptions,
+) {
+  const { refreshed, divergent } = compareWithRouteAhead(followed, alongMeters, candidates);
+  return { refreshed, faster: selectFasterRoute(divergent, remainingSeconds, options) };
+}
+
+describe("a faster route check", () => {
   it("treats a corridor-following candidate as an ETA refresh, not a switch", () => {
     const r = evaluateFasterRoute(current, 5_000, 1500, [sameCorridor(1400)], opts(30));
-    expect(r.refreshedRemainingSeconds).toBe(1400);
+    expect(r.refreshed?.duration).toBe(1400);
     expect(r.faster).toBeNull();
   });
 
@@ -63,7 +85,7 @@ describe("evaluateFasterRoute", () => {
     const r = evaluateFasterRoute(current, 5_000, 4500, [divergent(3600, 2_000)], opts(30));
     expect(r.faster).not.toBeNull();
     expect(r.faster?.savedSeconds).toBe(900);
-    expect(r.faster?.divergenceMeters).toBeGreaterThanOrEqual(2_000);
+    expect(r.faster?.divergenceMeters).toBeCloseTo(2_000, -2);
   });
 
   it("rejects a saving under the absolute floor", () => {
@@ -90,6 +112,19 @@ describe("evaluateFasterRoute", () => {
     expect(r.faster).not.toBeNull();
   });
 
+  it("counts the way driven since the candidates were asked for", () => {
+    // The candidate leaves 2 km ahead of where it was asked for. 300 m later,
+    // less than the 1800 m of lead are left.
+    const r = evaluateFasterRoute(current, 5_000, 4500, [divergent(3600, 2_000)], opts(30, 300));
+    expect(r.faster).toBeNull();
+  });
+
+  it("measures the lead to the junction, not to the first point past it", () => {
+    // 300 m to the turn-off, about 1.7 km to the next vertex, 1200 m of lead.
+    const r = evaluateFasterRoute(current, 5_000, 4500, [divergent(3600, 300)], opts(20));
+    expect(r.faster).toBeNull();
+  });
+
   it("compares divergent candidates with the active route ETA", () => {
     // A fresh same-corridor answer must not make the active route look like the
     // fastest newly fetched candidate. The active route still has 4500 s left,
@@ -101,7 +136,7 @@ describe("evaluateFasterRoute", () => {
       [sameCorridor(3800), divergent(3600, 2_000)],
       opts(30),
     );
-    expect(r.refreshedRemainingSeconds).toBe(3800);
+    expect(r.refreshed?.duration).toBe(3800);
     expect(r.faster?.savedSeconds).toBe(900);
   });
 
@@ -118,7 +153,7 @@ describe("evaluateFasterRoute", () => {
 
   it("returns nothing for an empty candidate list", () => {
     const r = evaluateFasterRoute(current, 5_000, 4500, [], opts(30));
-    expect(r).toEqual({ refreshedRemainingSeconds: null, faster: null });
+    expect(r).toEqual({ refreshed: null, faster: null });
   });
 
   it("does not throw on a degenerate current geometry", () => {
@@ -129,7 +164,7 @@ describe("evaluateFasterRoute", () => {
   });
 });
 
-describe("evaluateFasterRoute — shortcuts that hug the corridor", () => {
+describe("a faster route check — shortcuts that hug the corridor", () => {
   // A route that overshoots to 12 km, doubles back to 6 km, then runs to 20 km.
   // Every point of it lies on the same straight line, which is exactly what a
   // missed-turn reroute or a service-road loop looks like: a candidate cutting
@@ -168,7 +203,33 @@ describe("evaluateFasterRoute — shortcuts that hug the corridor", () => {
     expect(r.faster?.divergenceMeters).toBeCloseTo(8_000, -2);
     expect(r.faster?.divergenceMeters ?? 0).toBeLessThan(12_000);
 
-    expect(r.refreshedRemainingSeconds).toBeNull();
+    expect(r.refreshed).toBeNull();
+  });
+
+  it("takes no time from a candidate that skips the end of a road driven twice", () => {
+    const outAndBack = routeOf(
+      [
+        [0, 0],
+        [lon(5_000), 0],
+        [lon(10_000), 0],
+        [lon(5_000), 0],
+      ],
+      1200,
+    );
+    const straightThere = routeOf(
+      [
+        [0, 0],
+        [lon(5_000), 0],
+      ],
+      400,
+    );
+    const r = evaluateFasterRoute(outAndBack, 0, 1200, [straightThere], opts(30));
+    expect(r).toEqual({ refreshed: null, faster: null });
+  });
+
+  it("takes no time from a candidate that drives a stretch twice", () => {
+    const r = evaluateFasterRoute(current, 0, 1800, [doublesBack], opts(30));
+    expect(r).toEqual({ refreshed: null, faster: null });
   });
 
   it("still treats a genuinely coincident candidate as the same corridor", () => {
@@ -182,7 +243,36 @@ describe("evaluateFasterRoute — shortcuts that hug the corridor", () => {
       3400,
     );
     const r = evaluateFasterRoute(doublesBack, 0, 3600, [identical], opts(30));
-    expect(r.refreshedRemainingSeconds).toBe(3400);
+    expect(r.refreshed?.duration).toBe(3400);
     expect(r.faster).toBeNull();
+  });
+});
+
+describe("pointAheadAwayFrom", () => {
+  const winding = routeOf(
+    [
+      [0, 0],
+      [lon(2_000), -0.02],
+      [lon(5_000), 0],
+      [lon(8_000), -0.005],
+      [lon(10_000), -0.01],
+      [lon(20_000), 0],
+    ],
+    1800,
+  );
+  const straight = routeOf(
+    [
+      [0, 0],
+      [lon(20_000), 0],
+    ],
+    1500,
+  );
+
+  it("finds the point ahead that is furthest from the other route", () => {
+    expect(pointAheadAwayFrom(winding, 6_000, straight)).toEqual([lon(10_000), -0.01]);
+  });
+
+  it("finds none where both follow the same road", () => {
+    expect(pointAheadAwayFrom(current, 5_000, sameCorridor(1400))).toBeNull();
   });
 });

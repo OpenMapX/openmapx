@@ -11,6 +11,7 @@ import {
   useNavigationStore,
   useSettingsStore,
 } from "@openmapx/core";
+import { timedDurationRemaining } from "@openmapx/core/navigation";
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { groundTripPlan } from "./groundTripPlan";
@@ -41,6 +42,7 @@ export function useTripStops(): TripStopAhead[] {
     })),
   );
   const progress = useNavigationStore((s) => s.progress);
+  const routeTiming = useNavigationStore((s) => s.routeTiming);
   const avoidClosures = useSettingsStore((s) => s.avoidIncidents);
   const { journey, route } = trip;
 
@@ -50,14 +52,17 @@ export function useTripStops(): TripStopAhead[] {
     const { route } = trip;
     if (!plan || !route) return [];
     return routeStopWaypointPositions(prepareRouteMatcher(route.geometry), plan.waypoints).map(
-      (stop) => ({
-        ...stop,
-        left: stop.final
-          ? { distanceRemaining: 0, durationRemaining: 0 }
-          : computeProgress(route, stop.alongMeters),
-      }),
+      (stop) => {
+        if (stop.final) return { ...stop, left: { distanceRemaining: 0, durationRemaining: 0 } };
+        const { distanceRemaining, durationRemaining } = computeProgress(route, stop.alongMeters);
+        const timed = routeTiming && timedDurationRemaining(route, routeTiming, stop.alongMeters);
+        return {
+          ...stop,
+          left: { distanceRemaining, durationRemaining: timed ?? durationRemaining },
+        };
+      },
     );
-  }, [trip, avoidClosures]);
+  }, [trip, avoidClosures, routeTiming]);
   const constraints = useMemo(() => {
     if (!journey?.schedules) return null;
     const waypoints = journey.waypoints.map(({ lng, lat }, i) => ({

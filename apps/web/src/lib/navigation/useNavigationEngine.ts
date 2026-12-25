@@ -39,6 +39,7 @@ import {
   spokenInstructionFor,
   VOICE_TIMING_MULTIPLIER,
   withheldReroute,
+  withRouteTiming,
 } from "@openmapx/core/navigation";
 import { resolveLocale } from "@openmapx/i18n/locale";
 import { formatNavigationCue, NavigationCueError } from "@openmapx/i18n/navigationCuesCompact";
@@ -362,7 +363,9 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
       // store update. A coasted fix leaves `coasting` alone to keep the coast
       // running; a real fix clears it in the same update.
       store.applyGroundFix({
-        progress: result.progress,
+        progress: store.routeTiming
+          ? withRouteTiming(result.progress, route, store.routeTiming)
+          : result.progress,
         weakGps: result.weakGps,
         offRoute: result.offRoute,
         currentSpeedLimit,

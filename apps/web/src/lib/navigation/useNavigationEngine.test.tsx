@@ -265,6 +265,25 @@ describe("useNavigationEngine", () => {
     },
   );
 
+  it("shows the arrival of the latest answer for the road", () => {
+    useNavigationStore.getState().startGroundNavigation(route, "driving", [
+      [0, 0],
+      [0.004, 0],
+    ]);
+    renderHook(() => useNavigationEngine(disabledResource));
+    const fix = { coords: [0.002, 0] as [number, number], accuracy: 5, speed: 15 };
+    act(() => fixHandler?.({ ...fix, timestampMs: 1000 }));
+    expect(useNavigationStore.getState().progress?.etaEpochMs).toBeCloseTo(31_000, -2);
+
+    const steps = route.steps.map((step) => ({ ...step, duration: 300 }));
+    useNavigationStore
+      .getState()
+      .setRouteTiming({ route: { ...route, steps, duration: 600 }, fromMeters: 0 });
+    act(() => fixHandler?.({ ...fix, timestampMs: 2000 }));
+    expect(useNavigationStore.getState().progress?.durationRemaining).toBeCloseTo(300, 0);
+    expect(useNavigationStore.getState().progress?.etaEpochMs).toBeCloseTo(302_000, -2);
+  });
+
   it("requests a reroute and applies the new route when off-route", async () => {
     useNavigationStore.getState().startGroundNavigation(route, "driving", [
       [0, 0],
