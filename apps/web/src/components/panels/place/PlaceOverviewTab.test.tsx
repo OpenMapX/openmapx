@@ -91,7 +91,7 @@ beforeEach(() => {
     if (pathname === "/api/integrations/food-delivery/providers") {
       return Response.json({ providers: [] });
     }
-    if (pathname === "/api/integrations/weather/current") return new Promise<Response>(() => {});
+    if (pathname.startsWith("/api/integrations/weather/")) return new Promise<Response>(() => {});
     return unmockedFetch(input, init);
   });
 });
@@ -215,10 +215,10 @@ describe("OSM contribution entry placement", () => {
 
     const conditions = screen.getByRole("button", { name: "conditions" });
     expect(conditions).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("button", { name: "currentWeather" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "weather" })).not.toBeInTheDocument();
     fireEvent.click(conditions);
 
-    const weather = screen.getByRole("button", { name: "currentWeather" });
+    const weather = screen.getByRole("button", { name: "weather" });
     const airQuality = screen.getByRole("button", { name: "section" });
     expect(weather).toHaveAttribute("aria-expanded", "false");
     expect(airQuality).toHaveAttribute("aria-expanded", "false");
@@ -384,7 +384,7 @@ describe("visit order", () => {
       const view = renderOverview({ ...ENRICHED, osmTags: tags } as unknown as Place);
       expect(
         isBefore(
-          screen.getByRole("button", { name: "currentWeather" }),
+          screen.getByRole("button", { name: "weather" }),
           screen.getByText("wifiAvailable"),
         ),
       ).toBe(true);
@@ -394,7 +394,7 @@ describe("visit order", () => {
 
   it("keeps marine conditions prominent for a harbor", () => {
     renderOverview({ ...ENRICHED, primaryScheme: "openseamap-harbour" } as unknown as Place);
-    expect(screen.getByRole("button", { name: "currentWeather" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "weather" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "conditions" })).not.toBeInTheDocument();
     expect(marineRequests.some((path) => path.endsWith("/tides"))).toBe(true);
     expect(marineRequests.some((path) => path.endsWith("/marine"))).toBe(true);

@@ -235,3 +235,4 @@ export {
   type PlaceWeatherAlert,
   useWeatherAlertsAt,
 } from "./useWeatherAlertsAt";
+export { useWeatherForecast } from "./useWeatherForecast";

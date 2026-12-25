@@ -34,7 +34,8 @@ interface OpenMeteoResponse {
     wind_gusts_10m?: number | null;
   };
   hourly?: {
-    time: string[];
+    /** Unix seconds: a local time without its offset is ambiguous for the reader. */
+    time: number[];
     temperature_2m?: (number | null)[] | null;
     precipitation_probability?: (number | null)[] | null;
     precipitation?: (number | null)[] | null;
@@ -126,7 +127,7 @@ function parseHourly(data: OpenMeteoResponse): HourlyForecastPoint[] {
     const temperature = h.temperature_2m?.[i];
     const weatherCode = h.weather_code?.[i];
     if (
-      !time ||
+      !Number.isFinite(time) ||
       temperature == null ||
       weatherCode == null ||
       !Number.isFinite(temperature) ||
@@ -135,7 +136,7 @@ function parseHourly(data: OpenMeteoResponse): HourlyForecastPoint[] {
       return [];
     return [
       {
-        time,
+        time: new Date(time * 1000).toISOString(),
         temperature,
         weatherCode,
         ...(h.precipitation_probability?.[i] == null
@@ -198,14 +199,14 @@ const openMeteoProvider: WeatherProvider = {
     hours: number,
     options?: WeatherOptions,
   ): Promise<WeatherForecastResponse<HourlyForecastPoint>> {
-    const forecastDays = Math.min(Math.ceil(hours / 24), 7);
     const url = buildUrl(
       coords[1],
       coords[0],
       options,
       `&hourly=temperature_2m,precipitation_probability,precipitation,` +
         `weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,pressure_msl` +
-        `&forecast_days=${forecastDays}`,
+        // Counted from the current hour, unlike `forecast_days`, which starts at midnight.
+        `&forecast_hours=${hours}&timeformat=unixtime`,
     );
     const data = await fetchOpenMeteo(url);
     const points = parseHourly(data).slice(0, hours);

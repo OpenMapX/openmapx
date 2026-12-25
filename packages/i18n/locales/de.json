@@ -3329,7 +3329,6 @@
     "cloudCover": "Bewölkung",
     "radarPlay": "Animation abspielen",
     "radarPause": "Animation anhalten",
-    "currentWeather": "Aktuelles Wetter",
     "radarBy": "Radar von",
     "tilesBy": "Kacheln von",
     "now": "Jetzt",
@@ -3376,7 +3375,15 @@
       "97": "Schweres Gewitter",
       "99": "Gewitter mit starkem Hagel"
     },
-    "layer": "Wetterebene"
+    "layer": "Wetterebene",
+    "today": "Heute",
+    "nextHours": "Nächste Stunden",
+    "nextDays": "Nächste Tage",
+    "precipitationProbability": "Niederschlagswahrscheinlichkeit",
+    "high": "Höchstwert",
+    "low": "Tiefstwert",
+    "forecastUnavailable": "Die Vorhersage ist zurzeit nicht verfügbar.",
+    "currentUnavailable": "Das aktuelle Wetter ist zurzeit nicht verfügbar."
   },
   "appError": {
     "title": "Etwas ist schiefgelaufen",

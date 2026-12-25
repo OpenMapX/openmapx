@@ -5,7 +5,7 @@ description: Check conditions at a place, see radar coverage and tell tide predi
 
 # Weather and tides
 
-On desktop, zoom in until the temperature appears near the top left. It describes the center of the map and changes as you pan. Hover to see the source. Open a [place](./places.md) for conditions at that location. A missing measurement means the source did not supply it.
+On desktop, zoom in until the temperature appears near the top left. It describes the center of the map and changes as you pan. Hover to see the source. Open a [place](./places.md) and expand **Weather**, which some places list under **Conditions**, for the current weather, the coming hours and the seven days from today in the place's local time. Some sources forecast fewer days. A percentage under an hour is the chance of rain or snow. A missing measurement means the source did not supply it.
 
 Your instance sends the requested location to its selected weather provider. Check the credit to see which one. Bright Sky reports measurements in and near Germany and the forecast for the nearest hour elsewhere. A forecast can describe a larger area than the point you chose.
 

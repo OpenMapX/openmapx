@@ -10,6 +10,7 @@ import { useWeatherCondition } from "@/integration-api/components/useWeatherCond
 import { WeatherIcon } from "@/integration-api/components/WeatherIcon";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
+import { useWeatherFormat } from "@/integration-api/runtime/useWeatherFormat";
 
 interface Props {
   lat: number;
@@ -27,6 +28,7 @@ interface Props {
 export function PlaceHeaderWeather({ lat, lng, clearCloseButton = false }: Props) {
   const condition = useWeatherCondition();
   const fmt = useDateTimeFormat();
+  const reading = useWeatherFormat();
   const { data } = useCurrentWeather(lat, lng);
   const resolve = useContributorResolver();
   const [now, setNow] = useState(() => new Date());
@@ -69,7 +71,7 @@ export function PlaceHeaderWeather({ lat, lng, clearCloseButton = false }: Props
           size={40}
         />
         <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.25 }}>
-          {condition(current.weatherCode)}, {Math.round(current.temperature)}°C
+          {condition(current.weatherCode)}, {reading.temperature(current.temperature)}
         </Typography>
         {localTime !== null && (
           <Typography variant="body2" sx={{ color: "text.secondary", whiteSpace: "nowrap" }}>
