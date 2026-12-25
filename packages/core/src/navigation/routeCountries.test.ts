@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { MatchResult } from "../types/routing";
-import { appendCountrySpans, countryAtMeters, matchCountriesByPoint } from "./routeCountries";
+import {
+  appendCountrySpans,
+  countriesNearMeters,
+  countryAtMeters,
+  matchCountriesByPoint,
+} from "./routeCountries";
 
 describe("route countries", () => {
   it("reads each matched point's country from its edge", () => {
@@ -40,5 +45,17 @@ describe("route countries", () => {
     expect(countryAtMeters(spans, 50)).toBe("NL");
     expect(countryAtMeters(spans, 399)).toBe("NL");
     expect(countryAtMeters(spans, 1200)).toBe("DE");
+  });
+
+  it("answers every country within a margin of a distance", () => {
+    const spans = [
+      { fromMeters: 500, countryCode: "NL" },
+      { fromMeters: 4_000, countryCode: "DE" },
+    ];
+    expect(countriesNearMeters(spans, 2_500, 1_000)).toEqual(["NL"]);
+    expect(countriesNearMeters(spans, 3_200, 1_000)).toEqual(["NL", "DE"]);
+    expect(countriesNearMeters(spans, 4_900, 1_000)).toEqual(["NL", "DE"]);
+    expect(countriesNearMeters(spans, 5_000, 1_000)).toEqual(["DE"]);
+    expect(countriesNearMeters(spans, 0, 100)).toEqual([]);
   });
 });

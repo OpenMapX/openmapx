@@ -58,3 +58,16 @@ export function countryAtMeters(spans: RouteCountrySpan[], meters: number): stri
   }
   return found;
 }
+
+/** Every country the route passes through within `marginMeters` of `meters`. */
+export function countriesNearMeters(
+  spans: RouteCountrySpan[],
+  meters: number,
+  marginMeters: number,
+): string[] {
+  const near = spans.filter((span, i) => {
+    const end = spans[i + 1]?.fromMeters ?? Number.POSITIVE_INFINITY;
+    return span.fromMeters <= meters + marginMeters && end > meters - marginMeters;
+  });
+  return near.map((span) => span.countryCode);
+}

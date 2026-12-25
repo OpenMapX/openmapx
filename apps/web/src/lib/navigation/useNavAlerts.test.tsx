@@ -397,6 +397,78 @@ describe("useNavAlerts — speed-camera country gate", () => {
     rerender();
     expect(result.current?.alert.id).toBe("cam1");
   });
+
+  it("stays silent where no country is found", async () => {
+    useSettingsStore.setState({ speedCameraAlerts: true });
+    countryValue = null;
+    const { result } = renderHook(() => useNavAlerts(noIncidents));
+    await flush();
+    expect(result.current).toBeNull();
+  });
+
+  it("asks for the country the camera stands in, not the one the trip starts in", async () => {
+    useSettingsStore.setState({ speedCameraAlerts: true });
+    renderHook(() => useNavAlerts(noIncidents));
+    await flush();
+    expect(useCountryFromCoordinatesSpy.mock.calls.at(-1)).toEqual([[0.01, 0], true]);
+  });
+
+  describe("with the countries along the route", () => {
+    const show = async (
+      countries: [fromMeters: number, countryCode: string][],
+      matchedTo = 2226,
+    ) => {
+      useSettingsStore.setState({ speedCameraAlerts: true });
+      useNavigationStore.setState({
+        routeCountries: countries.map(([fromMeters, countryCode]) => ({ fromMeters, countryCode })),
+        signalSpans: [{ from: 0, to: matchedTo }],
+      });
+      const { result } = renderHook(() => useNavAlerts(noIncidents));
+      await flush();
+      return result.current?.alert.id;
+    };
+
+    it("warns after a border into a country that permits it", async () => {
+      expect(
+        await show([
+          [0, "DE"],
+          [50, "NL"],
+        ]),
+      ).toBe("cam1");
+      expect(useCountryFromCoordinatesSpy.mock.calls.at(-1)?.[1]).toBe(false);
+    });
+
+    it("stays silent after a border into a country that restricts it", async () => {
+      expect(
+        await show([
+          [0, "NL"],
+          [50, "DE"],
+        ]),
+      ).toBeUndefined();
+      expect(useCountryFromCoordinatesSpy.mock.calls.at(-1)?.[1]).toBe(false);
+    });
+
+    it("stays silent close to a border when either country restricts it", async () => {
+      expect(
+        await show([
+          [0, "DE"],
+          [500, "NL"],
+        ]),
+      ).toBeUndefined();
+      expect(
+        await show([
+          [0, "NL"],
+          [1500, "DE"],
+        ]),
+      ).toBeUndefined();
+    });
+
+    it("looks the country up where the route was not matched as far as the camera", async () => {
+      countryValue = "de";
+      expect(await show([[0, "NL"]], 800)).toBeUndefined();
+      expect(useCountryFromCoordinatesSpy.mock.calls.at(-1)?.[1]).toBe(true);
+    });
+  });
 });
 
 describe("useNavAlerts — acquisition covers the selector's approach windows", () => {
