@@ -10,6 +10,7 @@ import {
   type Waypoint,
 } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
+import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { useTranslations } from "next-intl";
 import { useShallow } from "zustand/react/shallow";
 import { DetailsView } from "@/components/panels/directions/DetailsView";
@@ -187,6 +188,8 @@ interface GroundRouteDetailsProps {
   allowAlternatives?: boolean;
   /** The stops of the route; an electric plan adds its charging stops to the entered ones. */
   waypoints: readonly Waypoint[];
+  /** The sources of stops that were planned rather than entered. */
+  stopAttributions?: readonly Attribution[];
   onBack: () => void;
 }
 
@@ -196,6 +199,7 @@ export function GroundRouteDetails({
   routeIndex,
   allowAlternatives = false,
   waypoints,
+  stopAttributions,
   onBack,
 }: GroundRouteDetailsProps) {
   const registry = useIntegrationRegistry();
@@ -217,6 +221,7 @@ export function GroundRouteDetails({
       mode={mode}
       units={units}
       attributions={routeAttributions(registry, displayed.provider, route)}
+      stopAttributions={stopAttributions}
       onBack={onBack}
     />
   );
@@ -232,6 +237,7 @@ function GroundRouteDetailsBody({
   mode,
   units,
   attributions,
+  stopAttributions,
   onBack,
 }: {
   route: DisplayedRoutes["routes"][number];
@@ -243,6 +249,7 @@ function GroundRouteDetailsBody({
   mode: ReturnType<typeof useDirectionsStore.getState>["mode"];
   units: "metric" | "imperial";
   attributions: ReturnType<typeof routeAttributions>;
+  stopAttributions?: readonly Attribution[];
   onBack: () => void;
 }) {
   const { canStart, start, starting, startError } = useGroundRouteStart({
@@ -259,6 +266,7 @@ function GroundRouteDetailsBody({
     <DetailsView
       route={route}
       attributions={attributions}
+      stopAttributions={stopAttributions}
       originLabel={waypoints[0]?.label ?? ""}
       destinationLabel={waypoints.at(-1)?.label ?? ""}
       waypointLabels={waypoints.map((wp) => wp.label)}

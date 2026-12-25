@@ -115,6 +115,7 @@ export function DirectionsPanelContent() {
         displayed={detailed}
         routeIndex={details.routeIndex}
         waypoints={ground.evTrip?.waypoints ?? waypoints}
+        stopAttributions={ground.evTrip?.stopAttributions}
         allowAlternatives={!ground.scheduleRequest && !ground.multiStop}
         onBack={details.closeRoute}
       />

@@ -43,6 +43,14 @@ describe("evPlanTrip", () => {
     ]);
   });
 
+  it("credits the sources of the charging stops", () => {
+    const planned = plan(1);
+    const [stop] = planned.stops;
+    const register = { sourceId: "register", name: "Charging register" };
+    if (stop) stop.attributions = [register];
+    expect(evPlanTrip(planned, waypoints)?.stopAttributions).toEqual([register]);
+  });
+
   it("is the plain drive when no charging is needed", () => {
     expect(evPlanTrip(plan(0), waypoints)?.waypoints).toEqual(waypoints);
   });

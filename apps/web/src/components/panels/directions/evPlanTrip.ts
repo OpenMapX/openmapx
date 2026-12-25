@@ -4,11 +4,18 @@ import {
   type Route,
   type Waypoint,
 } from "@openmapx/core";
+import type { Attribution } from "@openmapx/mobility-core/attribution";
+import {
+  contributorsForRecordFields,
+  snapshotContributors,
+} from "@openmapx/mobility-core/contributors";
 
 export interface EvPlanTrip {
   route: Route;
   /** The start, each charging stop and the destination. */
   waypoints: readonly Waypoint[];
+  /** The sources of the names of the charging stops. */
+  stopAttributions: Attribution[];
 }
 
 /**
@@ -40,5 +47,12 @@ export function evPlanTrip(
       })),
       destination,
     ],
+    stopAttributions: snapshotContributors(
+      ...plan.stops.map((stop) =>
+        stop.fieldContributors === undefined
+          ? (stop.contributors ?? stop.attributions)
+          : contributorsForRecordFields(stop, ["station.name"]),
+      ),
+    ),
   };
 }

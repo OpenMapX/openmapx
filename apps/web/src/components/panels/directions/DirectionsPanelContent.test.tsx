@@ -1417,7 +1417,7 @@ describe("EV and chained transit recovery", () => {
           departSocPct: 80,
           chargeSeconds: 1500,
           addedKwh: 45,
-          attributions: [],
+          attributions: [{ sourceId: "register", name: "Charging register" }],
         },
       ],
       totals: { driveSeconds: 21_600, chargeSeconds: 1500, energyKwh: 110 },
@@ -1428,6 +1428,7 @@ describe("EV and chained transit recovery", () => {
     try {
       fireEvent.click(screen.getByRole("button", { name: "common.details" }));
       expect(screen.getAllByText(/Autohof Hof/).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/Charging register/).length).toBeGreaterThan(0);
       fireEvent.click(screen.getByRole("button", { name: "common.back" }));
       fireEvent.click(screen.getByRole("button", { name: "navigation.start" }));
       await waitFor(() =>
