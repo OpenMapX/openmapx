@@ -72,10 +72,9 @@ describe("groundTripPlan", () => {
     ]);
   });
 
-  it("keeps every stop of an electric route with charging legs", () => {
-    expect(groundTripPlan({ ...native, route: routeWithLegs(5) }, false)?.waypoints).toHaveLength(
-      4,
-    );
+  it("keeps every stop when the legs do not say how many are ahead", () => {
+    const { legs: _, ...route } = routeWithLegs(1);
+    expect(groundTripPlan({ ...native, route: route as Route }, false)?.waypoints).toHaveLength(4);
   });
 
   it("ends a trip led to a car park there", () => {

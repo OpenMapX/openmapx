@@ -501,6 +501,29 @@ describe("useRouteSearch route index ownership", () => {
       expect(statuses).toEqual(new Set());
     });
 
+    it("does not add a stop the driver has given up on", async () => {
+      directions.mockResolvedValue(answer);
+      let release!: (value: boolean) => void;
+      replaceNativeRoute.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      );
+      const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
+      let pending!: Promise<boolean>;
+      await act(async () => {
+        pending = result.current.addStop(places[1]);
+      });
+      const { wanted } = nth(replaceNativeRoute.mock.calls, 0)[0] as { wanted: () => boolean };
+      snapshot(2, "followed");
+      expect(wanted()).toBe(true);
+      act(() => result.current.cancelAddStop());
+      expect(wanted()).toBe(false);
+      release(false);
+      await expect(pending).resolves.toBe(false);
+    });
+
     it("says when the app keeps its route", async () => {
       directions.mockResolvedValue(answer);
       replaceNativeRoute.mockResolvedValue(false);

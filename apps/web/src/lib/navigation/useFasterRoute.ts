@@ -11,6 +11,7 @@ import {
 } from "@openmapx/core";
 import { useLocale } from "next-intl";
 import { useEffect } from "react";
+import { groundTripPlan } from "./groundTripPlan";
 import { useNavRecordingStore } from "./navRecordingStore";
 
 /** How often to ask whether a better route exists. */
@@ -76,6 +77,10 @@ export function useFasterRoute(): void {
       if (useNavRecordingStore.getState().replaying) return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       if (inFlight) return;
+      // The app guides on behind a hidden page, where nobody sees an offer.
+      if (s.navigationAuthority === "native" && document.hidden) return;
+      const trip = groundTripPlan(s, useSettingsStore.getState().avoidIncidents);
+      if (!trip) return;
 
       const active = s.route;
       const { progress } = s;
@@ -89,7 +94,7 @@ export function useFasterRoute(): void {
           // A route swap that has not yet retriggered the effect falls back to
           // its own geometry rather than reusing an index built for the old one.
           active === route ? matcher : active.geometry,
-          s.destinationWaypoints,
+          trip.waypoints,
           progress.snapped,
           progress.alongMeters,
         );
@@ -98,8 +103,9 @@ export function useFasterRoute(): void {
         void fetchDirections({
           waypoints,
           mode: "driving",
+          units: useSettingsStore.getState().units,
           lang: locale,
-          ...s.routeOptions,
+          ...trip.options,
         })
           .then((res) => {
             if (cancelled) return;

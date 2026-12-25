@@ -116,7 +116,8 @@ export function RouteSearchControl() {
       )
     : [];
   // A new search or route must retire any pending selection in this sheet.
-  const route = useNavigationStore((s) => s.route);
+  // The installed app sends the route it follows anew with every full snapshot.
+  const route = useNavigationStore((s) => s.nativeRouteFingerprint ?? s.route);
   const session = useNavigationStore((s) => s.navigationStartedAtMs);
   useEffect(() => {
     void activeKey;

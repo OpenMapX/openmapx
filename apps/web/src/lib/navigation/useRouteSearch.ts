@@ -112,6 +112,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const startedAt = useNavigationStore((s) => s.navigationStartedAtMs);
   const navigationAuthority = useNavigationStore((s) => s.navigationAuthority);
   const avoidClosures = useSettingsStore((s) => s.avoidIncidents);
+  const units = useSettingsStore((s) => s.units);
   const { replaceNativeRoute } = useGroundRouteChange();
   const status = useNavigationStore((s) => s.status);
   const live = status === "navigating";
@@ -305,10 +306,11 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
         provider: provider ?? undefined,
         signal: controller.signal,
         requestRoute: ({ waypoints, provider, signal }) =>
-          fetchDirections({ waypoints, provider, mode, ...options, lang: locale }, undefined, {
-            signal,
-            timeoutMs: 15_000,
-          }),
+          fetchDirections(
+            { waypoints, provider, mode, ...options, units, lang: locale },
+            undefined,
+            { signal, timeoutMs: 15_000 },
+          ),
       })
         .then((results) => {
           if (controller.signal.aborted) return;
@@ -330,7 +332,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
       controller.abort();
       if (expiry) clearTimeout(expiry);
     };
-  }, [evaluation, matcher, provider, mode, options, locale, bucket]);
+  }, [evaluation, matcher, provider, mode, options, units, locale, bucket]);
   const results = useMemo(() => {
     const current =
       verified?.key === evaluation?.key && verified && verified.expiresAt > Date.now()
@@ -469,6 +471,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
           mode,
           provider: requestedProvider,
           ...trip.options,
+          units,
           lang: locale,
         },
         undefined,
@@ -497,6 +500,8 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
           options: trip.options,
           provider: res.provider ?? store.routeProvider,
           journey: store.journey && journeyWithStop(store.journey, nextWaypoints, insertion),
+          intent: "userSelected",
+          wanted: stillNavigating,
         });
       useNavigationStore.getState().addStop(next, nextWaypoints, res.provider, insertion);
       return true;

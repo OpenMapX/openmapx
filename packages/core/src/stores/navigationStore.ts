@@ -1033,9 +1033,17 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
       return "duplicate";
     }
     // A full snapshot replaces whatever browser read model a stale session
-    // left behind.
+    // left behind. What the driver did on the page during this trip stays:
+    // native does not know of it.
     const patch = nativeStatePatch(projection);
-    resetSession(set, () => patch);
+    const kept = sameSession && {
+      cameraMode: current.cameraMode,
+      fasterRouteSuppressed: current.fasterRouteSuppressed,
+      ...(current.nativeRouteFingerprint === projection.fingerprint && {
+        fasterRoute: current.fasterRoute,
+      }),
+    };
+    resetSession(set, () => ({ ...kept, ...patch }));
     return "applied";
   },
 

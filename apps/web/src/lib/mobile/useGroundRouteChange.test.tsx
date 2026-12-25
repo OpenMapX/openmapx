@@ -4,18 +4,24 @@ import { act, renderHook } from "@/test";
 
 const runtime = vi.hoisted(() => ({
   browserAuthority: false,
-  commands: null as null | {
-    replace: ReturnType<typeof vi.fn>;
-    requestSnapshot: ReturnType<typeof vi.fn>;
-  },
+  commands: null as null | { replaceRoute: ReturnType<typeof vi.fn> },
 }));
 
 vi.mock("next-intl", () => ({ useLocale: () => "de" }));
 vi.mock("./MobileRuntimeProvider", () => ({ useMobileRuntimeContext: () => runtime }));
 
-import { CommandError } from "./navigationCommands";
 import { useGroundRouteChange } from "./useGroundRouteChange";
 
+const step = {
+  distance: 1000,
+  duration: 60,
+  instruction: "Drive east.",
+  geometry: [
+    [8, 50],
+    [8.01, 50],
+  ],
+  maneuver: { type: "depart", location: [8, 50] },
+} as unknown as Route["steps"][number];
 const routeAt = (lat: number): Route => ({
   distance: 1000,
   duration: 60,
@@ -24,8 +30,8 @@ const routeAt = (lat: number): Route => ({
     [8.005, lat],
     [8.01, 50],
   ],
-  legs: [{ distance: 1000, duration: 60, steps: [] } as never],
-  steps: [],
+  legs: [{ distance: 1000, duration: 60, steps: [step] }],
+  steps: [step],
   mode: "driving",
 });
 const [followed, scenic, quiet] = [routeAt(50), routeAt(50.01), routeAt(50.02)];
@@ -51,15 +57,13 @@ const snapshot = (revision: number, fingerprint = "followed") =>
     routeProvider: "routing-fixture",
     journey,
   });
-const conflict = () => new CommandError("rejected", "revision-conflict");
 
 describe("useGroundRouteChange", () => {
   beforeEach(() => {
     useNavigationStore.getState().clearNativeReadModel();
     runtime.browserAuthority = false;
     runtime.commands = {
-      replace: vi.fn(async () => ({ sessionId: "trip", revision: 9 })),
-      requestSnapshot: vi.fn(async () => undefined),
+      replaceRoute: vi.fn(async () => ({ sessionId: "trip", revision: 9 })),
     };
     snapshot(1);
   });
@@ -72,7 +76,7 @@ describe("useGroundRouteChange", () => {
     await act(() => result.current.selectRoute(1));
 
     expect(selectRoute).toHaveBeenCalledWith(1);
-    expect(runtime.commands?.replace).not.toHaveBeenCalled();
+    expect(runtime.commands?.replaceRoute).not.toHaveBeenCalled();
     selectRoute.mockRestore();
   });
 
@@ -81,8 +85,8 @@ describe("useGroundRouteChange", () => {
 
     await act(() => result.current.selectRoute(1));
 
-    expect(runtime.commands?.replace).toHaveBeenCalledTimes(1);
-    expect(runtime.commands?.replace.mock.calls[0]?.[0]).toMatchObject({
+    expect(runtime.commands?.replaceRoute).toHaveBeenCalledTimes(1);
+    expect(runtime.commands?.replaceRoute.mock.calls[0]?.[0]).toMatchObject({
       kind: "ground",
       mode: "driving",
       route: { geometry: scenic.geometry },
@@ -105,36 +109,64 @@ describe("useGroundRouteChange", () => {
 
     await act(() => result.current.selectRoute(0));
 
-    expect(runtime.commands?.replace).not.toHaveBeenCalled();
+    expect(runtime.commands?.replaceRoute).not.toHaveBeenCalled();
   });
 
-  it("offers the route again when a position overtook the command", async () => {
-    runtime.commands?.replace.mockRejectedValueOnce(conflict());
-    runtime.commands?.requestSnapshot.mockImplementation(async () => snapshot(2));
+  it("sends the route only while the app follows the one it replaces", async () => {
     const { result } = renderHook(() => useGroundRouteChange());
-
     await act(() => result.current.selectRoute(1));
+    const wanted = runtime.commands?.replaceRoute.mock.calls[0]?.[1] as () => boolean;
 
-    expect(runtime.commands?.replace).toHaveBeenCalledTimes(2);
+    snapshot(2);
+    expect(wanted()).toBe(true);
+    snapshot(3, "rerouted");
+    expect(wanted()).toBe(false);
   });
 
-  it("gives up when the app follows another route meanwhile", async () => {
-    runtime.commands?.replace.mockRejectedValue(conflict());
-    runtime.commands?.requestSnapshot.mockImplementation(async () => snapshot(2, "rerouted"));
+  it("follows an accepted faster route and withdraws the offer", async () => {
+    useNavigationStore.getState().proposeFasterRoute({
+      route: scenic,
+      alternatives: [quiet],
+      destinationWaypoints: [
+        [8.004, 50],
+        [8.01, 50],
+      ],
+      savedSeconds: 600,
+      proposedAtMs: 1,
+    });
     const { result } = renderHook(() => useGroundRouteChange());
 
-    await act(() => result.current.selectRoute(1));
+    await act(() => result.current.acceptFasterRoute("automatic"));
 
-    expect(runtime.commands?.replace).toHaveBeenCalledTimes(1);
+    expect(runtime.commands?.replaceRoute.mock.calls[0]?.[0]).toMatchObject({
+      route: { geometry: scenic.geometry },
+      alternatives: [{ geometry: quiet.geometry }],
+      destinationWaypoints: [
+        [8.004, 50],
+        [8.01, 50],
+      ],
+      routeSelectionIntent: "automatic",
+      journey,
+    });
+    expect(useNavigationStore.getState()).toMatchObject({ route: followed, fasterRoute: null });
   });
 
-  it("asks for the trip's state after any other refusal", async () => {
-    runtime.commands?.replace.mockRejectedValue(new CommandError("timeout"));
+  it("says whether the app took the route, and stops when it is no longer wanted", async () => {
     const { result } = renderHook(() => useGroundRouteChange());
+    const next = {
+      route: scenic,
+      alternatives: [],
+      waypoints: [[8, 50]] as [number, number][],
+      options: {} as never,
+      provider: null,
+      journey,
+      intent: "userSelected" as const,
+      wanted: () => false,
+    };
 
-    await act(() => result.current.selectRoute(1));
-
-    expect(runtime.commands?.replace).toHaveBeenCalledTimes(1);
-    expect(runtime.commands?.requestSnapshot).toHaveBeenCalledTimes(1);
+    await expect(result.current.replaceNativeRoute(next)).resolves.toBe(true);
+    expect(runtime.commands?.replaceRoute.mock.calls[0]?.[1]()).toBe(false);
+    runtime.commands?.replaceRoute.mockRejectedValue(new Error("refused"));
+    await expect(result.current.replaceNativeRoute(next)).resolves.toBe(false);
   });
 });

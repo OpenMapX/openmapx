@@ -60,7 +60,7 @@ export function groundTripPlan(trip: Trip, avoidClosures: boolean): GroundTripPl
     .waypoints.slice(1)
     .map(routeTarget)
     .filter((stop) => stop !== null)
-    .slice(-route.legs.length);
+    .slice(-(route.legs?.length ?? 0));
   // A trip led to a car park ends there, not at the journey's destination.
   if (trip.parkingLeg) stops.splice(-1, 1, end);
   return {

@@ -5,6 +5,7 @@ import {
   type LngLat,
   type NavigationRouteOptions,
   type Route,
+  type RouteSelectionIntent,
   useNavigationStore,
   useSettingsStore,
 } from "@openmapx/core";
@@ -13,10 +14,6 @@ import { useCallback } from "react";
 import { groundTripPlan } from "../navigation/groundTripPlan";
 import { useMobileRuntimeContext } from "./MobileRuntimeProvider";
 import { nativeGroundPackage } from "./nativeGroundPackage";
-import { CommandError } from "./navigationCommands";
-
-/** How often a new route is offered to a native session that moved on meanwhile. */
-const REPLACE_ATTEMPTS = 3;
 
 /** A route for the trip under way, with the trip it belongs to. */
 export interface GroundRouteReplacement {
@@ -26,6 +23,9 @@ export interface GroundRouteReplacement {
   options: NavigationRouteOptions;
   provider: string | null;
   journey: JourneyIntent | null;
+  intent: RouteSelectionIntent;
+  /** Whether the change is still asked for when its turn to be sent comes. */
+  wanted?: () => boolean;
 }
 
 /** Changing the route of the ground trip under way, under whichever authority owns it. */
@@ -34,12 +34,9 @@ export function useGroundRouteChange() {
   const locale = useLocale() === "de" ? "de" : "en";
 
   /**
-   * Has the native session follow another route, and says whether it does. Its
-   * snapshot then brings the new route to the page.
-   *
-   * Every position moves the session's revision on, so a command sent just as
-   * one arrives is refused. It is sent again while the route it replaces is
-   * still the one being followed.
+   * Has the native session follow another route instead of the one it follows
+   * now, and says whether it does. Its snapshot then brings the new route to
+   * the page.
    */
   const replaceNativeRoute = useCallback(
     async (next: GroundRouteReplacement): Promise<boolean> => {
@@ -53,27 +50,24 @@ export function useGroundRouteChange() {
         mode,
         destinationWaypoints: next.waypoints,
         routeProvider: next.provider ?? undefined,
-        routeSelectionIntent: "userSelected",
+        routeSelectionIntent: next.intent,
         routeOptions: next.options,
         locale,
         units: useSettingsStore.getState().units,
       });
       if (!commands || !built.ok) return false;
-      for (let attempt = 1; ; attempt++) {
-        try {
-          await commands.replace(built.startPackage);
-          return true;
-        } catch (error) {
-          await commands.requestSnapshot();
-          const current = useNavigationStore.getState();
-          const movedOn =
-            error instanceof CommandError &&
-            error.nativeCode === "revision-conflict" &&
-            current.nativeSessionId === nativeSessionId &&
-            current.nativeRouteFingerprint === nativeRouteFingerprint;
-          if (!movedOn || attempt === REPLACE_ATTEMPTS) return false;
-        }
-      }
+      const wanted = () => {
+        const current = useNavigationStore.getState();
+        return (
+          current.nativeSessionId === nativeSessionId &&
+          current.nativeRouteFingerprint === nativeRouteFingerprint &&
+          (next.wanted?.() ?? true)
+        );
+      };
+      return commands.replaceRoute(built.startPackage, wanted).then(
+        () => true,
+        () => false,
+      );
     },
     [commands, locale],
   );
@@ -95,10 +89,36 @@ export function useGroundRouteChange() {
         alternatives: store.routes.filter((_, i) => i !== index),
         provider: store.routeProvider,
         journey: store.journey,
+        intent: "userSelected",
       });
     },
     [browserAuthority, replaceNativeRoute],
   );
 
-  return { selectRoute, replaceNativeRoute } as const;
+  /** Follows the faster route on offer. */
+  const acceptFasterRoute = useCallback(
+    async (intent: RouteSelectionIntent) => {
+      const store = useNavigationStore.getState();
+      if (browserAuthority) {
+        store.acceptFasterRoute(intent);
+        return;
+      }
+      const { fasterRoute } = store;
+      const plan = groundTripPlan(store, useSettingsStore.getState().avoidIncidents);
+      store.clearFasterRoute();
+      if (!fasterRoute || !plan) return;
+      await replaceNativeRoute({
+        route: fasterRoute.route,
+        alternatives: fasterRoute.alternatives,
+        waypoints: fasterRoute.destinationWaypoints ?? plan.waypoints,
+        options: plan.options,
+        provider: store.routeProvider,
+        journey: store.journey,
+        intent,
+      });
+    },
+    [browserAuthority, replaceNativeRoute],
+  );
+
+  return { selectRoute, acceptFasterRoute, replaceNativeRoute } as const;
 }
