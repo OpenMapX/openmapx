@@ -6,8 +6,8 @@ import {
   type Place,
   type PlaceSelection,
   presentOpeningHoursInfo,
+  type ReceivedPlace,
   resolveDistanceReference,
-  type SavedPlace,
   useMapStore,
   useOpeningHoursClock,
 } from "@openmapx/core";
@@ -61,14 +61,15 @@ function rowPlace(saved: Place, details: Place | null | undefined, now: number):
   };
 }
 
-export function SavedListRows({
+export function SavedListRows<T extends ReceivedPlace>({
   places,
   onSelect,
   renderNote,
 }: {
-  places: SavedPlace[];
-  onSelect: (place: SavedPlace) => void;
-  renderNote: (place: SavedPlace) => ReactNode;
+  places: T[];
+  onSelect: (place: T) => void;
+  /** Notes belong to the owner of the list; a list shared by someone else has none. */
+  renderNote?: (place: T) => ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [settled, setSettled] = useState<Map<string, Place | null | undefined>>(() => new Map());
@@ -143,7 +144,7 @@ export function SavedListRows({
                 onSelect={() => onSelect(row.saved)}
                 distanceReference={distanceReference}
                 loading={online && nearby.has(row.key) && !settled.has(row.key)}
-                footer={renderNote(row.saved)}
+                footer={renderNote?.(row.saved)}
               />
             </Box>
           );

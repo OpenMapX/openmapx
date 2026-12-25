@@ -1602,7 +1602,7 @@
             "url": "https://github.com/marselnenaj/tachyon/pkgs/container/tachyon%2Fshards"
           }
         ],
-        "credit": "© OpenStreetMap contributors · Address registers where used",
+        "credit": "© OpenStreetMap contributors | Address registers where used",
         "sent": "Search text or coordinates, optional map center and zoom, location bias, result limit and language",
         "exposure": "server-only",
         "commercial": "yes",
@@ -1790,7 +1790,7 @@
             "url": "https://open-meteo.com/en/terms"
           }
         ],
-        "credit": "Open-Meteo · Generated using E.U. Copernicus Marine Service Information",
+        "credit": "Open-Meteo | Generated using E.U. Copernicus Marine Service Information",
         "sent": "Latitude and longitude rounded to two decimal places in a single request to Open-Meteo.",
         "exposure": "server-only",
         "commercial": "no",

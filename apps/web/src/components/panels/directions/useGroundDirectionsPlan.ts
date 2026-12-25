@@ -5,6 +5,7 @@ import {
   directionsQueryKey,
   type EvDirectionsResult,
   formatDuration,
+  isTimedGroundMode,
   type ScheduledDirectionsResult,
   type TravelMode,
 } from "@openmapx/core";
@@ -19,6 +20,7 @@ import { useLocale } from "next-intl";
 import { useMemo } from "react";
 import { MODES } from "@/components/panels/directions/ModeSelector";
 import { routeAttributions } from "@/lib/routeAttributions";
+import { evPlanTrip } from "./evPlanTrip";
 import { planState } from "./RouteResultStates";
 import { buildArrivalContext } from "./routeArrival";
 import { useCachedQueryData } from "./useCachedQueryData";
@@ -51,17 +53,16 @@ export function useGroundDirectionsPlan() {
   const registry = useIntegrationRegistry();
   const {
     waypoints,
-    mode,
     routeMode,
     timeMode,
+    tripClocks,
     origin,
     destination,
     routeWaypoints,
     allWaypointsFilled,
-    departAt,
-    arriveBy,
     settings,
     garageVehicles,
+    options,
     groundRequest,
     scheduleRequest,
     evRequest,
@@ -69,14 +70,7 @@ export function useGroundDirectionsPlan() {
     scheduledQuery,
     evQuery,
   } = useGroundRouteQueries();
-  const arrivalContext = buildArrivalContext({
-    mode,
-    timeMode,
-    departAt,
-    arriveBy,
-    origin,
-    destination,
-  });
+  const arrivalContext = buildArrivalContext({ timeMode, ...tripClocks, origin, destination });
 
   const displayed: DirectionsResult | ScheduledDirectionsResult | undefined = scheduleRequest
     ? scheduledQuery.data
@@ -114,6 +108,8 @@ export function useGroundDirectionsPlan() {
     );
   }, [registry, displayed, scheduleRequest, multiStop]);
 
+  const evTrip = evQuery.data ? evPlanTrip(evQuery.data, waypoints) : null;
+
   const impactRoutes = displayed?.routes ?? [];
   const fastestRouteIndex = useMemo(
     () =>
@@ -141,13 +137,13 @@ export function useGroundDirectionsPlan() {
   // soon as its plan lands.
   const cachedPlanKeys = DURATION_MODES.map((candidate) =>
     directionsQueryKey({
-      ...groundRequest,
+      ...options,
       waypoints: routeWaypoints,
       mode: candidate,
       // The pin belongs to the shown mode; the other modes were planned unpinned.
       provider: candidate === routeMode ? groundRequest.provider : undefined,
-      departAt: candidate === "driving" ? departAt : undefined,
-      arriveBy: candidate === "driving" ? arriveBy : undefined,
+      departAt: isTimedGroundMode(candidate) ? tripClocks.departAt : undefined,
+      arriveBy: isTimedGroundMode(candidate) ? tripClocks.arriveBy : undefined,
     }),
   );
   const cachedPlans = useCachedQueryData<DirectionsResult>(cachedPlanKeys);
@@ -175,6 +171,7 @@ export function useGroundDirectionsPlan() {
     directions: planState<DirectionsResult>(directionsQuery, hasNoRoutes),
     scheduled: planState<ScheduledDirectionsResult>(scheduledQuery, hasNoRoutes),
     ev: planState<EvDirectionsResult>(evQuery, hasNoRoutes),
+    evTrip,
     displayed,
     routingAttributions,
     fastestRouteIndex,

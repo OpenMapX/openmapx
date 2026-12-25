@@ -1,5 +1,6 @@
 import type { TravelMode } from "@openmapx/core";
 import {
+  isTimedGroundMode,
   useCapabilities,
   useDirectionsStore,
   useSettingsStore,
@@ -13,7 +14,6 @@ import {
   useRoutingEngineCatalog,
   useRoutingEngines,
 } from "@/lib/useRoutingEngines";
-import { isTimedGroundMode } from "./directionsRequests";
 import {
   GROUND_FALLBACK_MODES,
   type GroundFallbackMode,

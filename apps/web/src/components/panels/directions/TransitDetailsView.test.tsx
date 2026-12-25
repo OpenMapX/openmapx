@@ -400,7 +400,7 @@ it("shows legacy compact alternatives by train name without offering an unsafe s
       onSelectItinerary={vi.fn()}
     />,
   );
-  expect(screen.getByText(/RE42 ·/)).toBeInTheDocument();
+  expect(screen.getByText(/RE42 \d/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /RE42/ })).toBeNull();
 });
 

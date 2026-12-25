@@ -17,7 +17,7 @@ import { ForgetCallbackQuery } from "./ForgetCallbackQuery";
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("mobileAuth");
   return {
-    title: `${t("callbackTitle")} · OpenMapX`,
+    title: `${t("callbackTitle")} | OpenMapX`,
     robots: { index: false, follow: false },
     referrer: "no-referrer",
   };

@@ -44,8 +44,8 @@ it("shows every reading the provider reported", () => {
     cloudCover: 40,
   });
   expect(container).toHaveTextContent("feelsLike 18°C");
-  expect(container).toHaveTextContent("windSpeed: 14 km/h · humidity: 60%");
-  expect(container).toHaveTextContent("pressure: 1012 hPa · cloudCover: 40%");
+  expect(container).toHaveTextContent("windSpeed: 14 km/h, humidity: 60%");
+  expect(container).toHaveTextContent("pressure: 1012 hPa, cloudCover: 40%");
 });
 
 it("omits readings the provider did not report instead of showing zero", () => {
@@ -55,9 +55,9 @@ it("omits readings the provider did not report instead of showing zero", () => {
   expect(container).not.toHaveTextContent("windSpeed");
   expect(container).not.toHaveTextContent("pressure");
   expect(container).toHaveTextContent("humidity: 60%");
-  expect(container).not.toHaveTextContent("· humidity");
+  expect(container).not.toHaveTextContent(", humidity");
   expect(container).toHaveTextContent("cloudCover: 40%");
-  expect(container).not.toHaveTextContent("· cloudCover");
+  expect(container).not.toHaveTextContent(", cloudCover");
 });
 
 it("omits absent cloud cover while preserving reported pressure", () => {

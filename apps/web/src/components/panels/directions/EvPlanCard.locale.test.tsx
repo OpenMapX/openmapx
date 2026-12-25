@@ -75,11 +75,11 @@ const exactly = (text: string) => (_: string, el: Element | null) =>
 describe("EvPlanCard prices", () => {
   it("writes the tariff price and the stop cost in the reader's locale", async () => {
     const english = await cardIn("en");
-    english.getByText(exactly("€15.56 · €0.389/kWh"));
+    english.getByText(exactly("€15.56, €0.389/kWh"));
     english.unmount();
 
     const german = await cardIn("de");
-    german.getByText(exactly(`15,56${NB}€ · 0,389${NB}€/kWh`));
+    german.getByText(exactly(`15,56${NB}€, 0,389${NB}€/kWh`));
     expect(german.queryByText(/EUR/)).toBeNull();
   });
 

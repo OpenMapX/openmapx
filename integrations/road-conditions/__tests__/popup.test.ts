@@ -124,7 +124,7 @@ describe("incident card content", () => {
     ]);
     expect(shown).toMatchObject({
       title: "type.works",
-      where: "B19 · direction.toward(Künzelsau)",
+      where: "B19, direction.toward(Künzelsau)",
       impact: "impactLevel.minor",
       headline: "Bauphase",
       description: "Erneuerung an der Decke",
@@ -393,7 +393,7 @@ describe("incident card impacts", () => {
     expect(shown?.impacts).toEqual([
       "impact.closed(scope.road)",
       "Effect.lanesClosedOf(1,3)",
-      "effect.dimension_limit: dimension.height operator.lte 4 m · vehicle.truck",
+      "effect.dimension_limit: dimension.height operator.lte 4 m vehicles.for(vehicle.truck)",
       "effect.detour: Kupferzeller Straße",
     ]);
   });
@@ -444,7 +444,7 @@ describe("incident card impacts", () => {
       }),
     ]);
     expect(shown?.impacts).toEqual([
-      "impact.closed(scope.road) · state.scheduled(datetime:2026-09-20T08:15:00Z)",
+      "impact.closed(scope.road), state.scheduled(datetime:2026-09-20T08:15:00Z)",
     ]);
   });
 
@@ -467,7 +467,9 @@ describe("incident card impacts", () => {
         ],
       }),
     ]);
-    expect(shown?.impacts).toEqual(["effect.access: Prohibited · vehicles.unspecified"]);
+    expect(shown?.impacts).toEqual([
+      "effect.access: Prohibited vehicles.for(vehicles.unspecified)",
+    ]);
   });
 });
 

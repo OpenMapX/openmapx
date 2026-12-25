@@ -72,7 +72,7 @@ export function OsmContributionGate({
   if (isLoading) {
     return (
       <Stack spacing={2} sx={{ py: 4, alignItems: "center" }}>
-        <CircularProgress size={28} />
+        <CircularProgress size={28} aria-hidden />
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
           {t("loading")}
         </Typography>

@@ -272,7 +272,7 @@ function staticSourceReview(binding: RemoteBinding) {
       .join("&");
     return fields ? `${path}?${fields}` : path;
   });
-  return `${extensionId ?? integrationId} ${version} · ${binding.sourceId} · ${binding.base} · GET ${reads.join(", ")}`;
+  return `${extensionId ?? integrationId} ${version}: ${binding.sourceId}, ${binding.base}, GET ${reads.join(", ")}`;
 }
 
 export function providerSettingsPreview(
@@ -337,7 +337,7 @@ export function providerSettingsPreview(
       choices.set(id, {
         id,
         code: catalog.get(id) ?? "",
-        name: `${owner.id} · ${binding.base} · GET ${paths}`,
+        name: `${owner.id}: ${binding.base}, GET ${paths}`,
         reason: !owner.enabled ? "disabled" : approved.has(id) ? "permitted" : "approval",
         effective: effective.allowed && !awaiting,
         effectiveReason: effective.allowed && awaiting ? "catalogue" : publicReason(effective),

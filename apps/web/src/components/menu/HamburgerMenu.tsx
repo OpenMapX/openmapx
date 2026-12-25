@@ -89,6 +89,7 @@ const DRAWER_WIDTH = 280;
 export function HamburgerMenu() {
   const t = useTranslations("menu");
   const tCommon = useTranslations("common");
+  const tSearch = useTranslations("search");
   const tFooter = useTranslations("footer");
   const tAccount = useTranslations("account");
   const tm = useTranslations("mapContextMenu");
@@ -174,6 +175,7 @@ export function HamburgerMenu() {
         onClose={close}
         slotProps={{
           paper: {
+            "aria-label": tSearch("menuAriaLabel"),
             sx: { width: isPhone ? "100%" : DRAWER_WIDTH },
           },
         }}

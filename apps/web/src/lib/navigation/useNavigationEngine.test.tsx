@@ -280,6 +280,7 @@ describe("useNavigationEngine", () => {
         // that raw GPS position, not its projection onto the obsolete route.
         waypoints: [nth(offFixes, 4).coords, [0.004, 0]],
         avoidClosures: false,
+        units: "metric",
       }),
     );
     expect(useNavigationStore.getState().route?.distance).toBe(999);

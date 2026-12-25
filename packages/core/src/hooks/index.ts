@@ -218,7 +218,12 @@ export { useSearchSuggestions } from "./useSearchSuggestions";
 export {
   SHARES_QUERY_KEY,
   sharedListIds,
+  useAcceptListInvite,
   useCreateShare,
+  useListGrants,
+  useReceivedListPlaces,
+  useReceivedLists,
+  useRevokeListGrant,
   useRevokeShare,
   useRotateShare,
   useShares,

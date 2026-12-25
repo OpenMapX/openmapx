@@ -206,9 +206,11 @@ describe("PlaceDetailContent per detent", () => {
     const peek = container.querySelector("[data-omx-peek]") as HTMLElement;
     expect(screen.queryByTestId("place-rating-row")).toBeNull();
     const summary = within(peek).getByTestId("place-peek-summary");
-    expect(summary.textContent).toBe(
-      "A very long restaurant category that needs truncation · open · closesAt",
-    );
+    expect(Array.from(summary.children, (part) => part.textContent)).toEqual([
+      "A very long restaurant category that needs truncation",
+      "open",
+      "closesAt",
+    ]);
     expect(within(peek).getAllByTestId("place-peek-summary")).toHaveLength(1);
     expect(
       summary.compareDocumentPosition(within(peek).getByText("directions")) &
@@ -230,11 +232,13 @@ describe("PlaceDetailContent per detent", () => {
       isOpen: false,
       openingHoursInfo: { status: { isOpen: false, isUnknown: true, text: "by appointment" } },
     } as Place);
-    expect(screen.getByTestId("place-peek-summary").textContent).toBe("Cafe · unconfirmed");
+    expect(
+      Array.from(screen.getByTestId("place-peek-summary").children, (part) => part.textContent),
+    ).toEqual(["Cafe", "unconfirmed"]);
     unknown.unmount();
 
     renderAtDetent("peek", { ...place, category: "Cafe", isOpen: false } as Place);
-    expect(screen.getByTestId("place-peek-summary").textContent).toBe("Cafe");
+    expect(screen.getByTestId("place-peek-summary")).toHaveTextContent(/^Cafe$/);
   });
 
   it("shows a known opening state beside category below the title and before actions", () => {

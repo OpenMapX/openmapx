@@ -9,6 +9,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useMapAttributionStore } from "@/integration-api/overlay/mapAttributionStore";
 import { getMapObstructionInsets } from "@/lib/mapObstructions";
+import { useVisibleMapCredits } from "@/lib/visibleMapCredits";
 import { nth } from "@/test";
 import { MapFooter } from "./MapFooter";
 
@@ -27,6 +28,60 @@ vi.mock("@/lib/sheetFollow", async (importOriginal) => ({
 
 beforeEach(() => {
   useMapAttributionStore.setState({ byLayer: {} });
+});
+
+it("shares only fully exposed footer credits and withdraws them when the footer leaves", () => {
+  const receipt = buildAttributionPresentation({ sourceId: "agency", name: "Agency" }, "map");
+  useMapAttributionStore.getState().setLayer("base", [receipt]);
+  const observers = new Map<Element, IntersectionObserverCallback>();
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(private callback: IntersectionObserverCallback) {}
+      observe(element: Element) {
+        observers.set(element, this.callback);
+      }
+      disconnect() {
+        for (const [element, callback] of observers)
+          if (callback === this.callback) observers.delete(element);
+      }
+    },
+  );
+  const published = () => useVisibleMapCredits.getState().credits;
+  try {
+    const view = render(<MapFooter />);
+    const expose = (ratio: number) =>
+      act(() => {
+        const strip = screen.getByTestId("map-attributions");
+        const entry: IntersectionObserverEntry = {
+          target: strip,
+          boundingClientRect: new DOMRect(0, 0, 320, 20),
+          rootBounds: null,
+          time: 0,
+          isIntersecting: ratio > 0,
+          intersectionRatio: ratio,
+          intersectionRect: new DOMRect(0, 0, 320, ratio * 20),
+        };
+        observers.get(strip)?.([entry], {} as IntersectionObserver);
+      });
+    expect(published()).toBeNull();
+    expose(1);
+    expect(published()?.visible[0]?.html).toBe("Agency");
+    expose(0.5);
+    expect(published()).toBeNull();
+    expose(1);
+    act(() => useMapAttributionStore.getState().clearLayer("base"));
+    expect(published()).toBeNull();
+    act(() => useMapAttributionStore.getState().setLayer("base", [receipt]));
+    expect(published()).toBeNull();
+    expose(1);
+    expect(published()).not.toBeNull();
+    view.unmount();
+    expect(published()).toBeNull();
+    expect(observers.size).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("shows one captured MapTiler credit across owners while earlier basemap credits change", () => {

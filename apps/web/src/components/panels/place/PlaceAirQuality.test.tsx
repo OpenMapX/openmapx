@@ -4,6 +4,7 @@ import type {
   AirQualityForecastResponse,
   AirQualityIndex,
 } from "@openmapx/core";
+import { formatClockTime, formatDateAndTime, useSettingsStore } from "@openmapx/core";
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -232,6 +233,7 @@ function renderSection() {
 }
 
 beforeEach(() => {
+  useSettingsStore.setState({ timeFormat: "auto", dateFormat: "auto" });
   hooks.useCurrent.mockReset();
   hooks.useForecast.mockReset();
   hooks.current = { data: response(), isLoading: false, isError: false, error: null };
@@ -565,6 +567,22 @@ describe("PlaceAirQuality", () => {
     expect(within(frames).getByText("airQuality.frame.unavailable")).toBeVisible();
     fireEvent.click(nth(screen.getAllByRole("button", { name: "footer.attributions" }), 0));
     expect(screen.getAllByText(/Fixture authority attribution/).length).toBeGreaterThan(0);
+  });
+
+  it("writes its times in the date and time format of the settings", () => {
+    const format = { locale: "en", timeFormat: "24h", dateFormat: "ymd" } as const;
+    useSettingsStore.setState(format);
+    hooks.forecast = { data: forecast(), isLoading: false, isError: false, error: null };
+    renderSection();
+    const at = formatDateAndTime(AT, format);
+    expect(at).toMatch(/^2026-08-\d\d, \d\d:\d\d$/);
+    expect(screen.getAllByText(`airQuality.observedAt: ${at}`).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "airQuality.forecast.show" }));
+    expect(screen.getByTestId("air-quality-forecast-ground-series")).toHaveTextContent(at);
+    expect(screen.getByTestId("air-quality-forecast-frames")).toHaveTextContent(
+      formatClockTime(AT, format),
+    );
   });
 
   it("shows community, distance, and non-coverage context for secondary forecasts", () => {
