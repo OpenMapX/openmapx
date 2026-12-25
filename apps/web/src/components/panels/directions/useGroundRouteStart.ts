@@ -109,7 +109,11 @@ export function useGroundRouteStart({
     flight.set({ starting: true, error: null, errorRoute: null });
     let nextError: StartFailure | null = null;
     try {
-      const journey = encodeJourneyIntent(journeyDraft(useDirectionsStore.getState(), waypoints));
+      const journey = encodeJourneyIntent({
+        ...journeyDraft(useDirectionsStore.getState(), waypoints),
+        // An electric plan is followed as a drive by way of its charging stops.
+        isEvMode: undefined,
+      });
       if (!journey) {
         nextError = "invalid-route";
         return;

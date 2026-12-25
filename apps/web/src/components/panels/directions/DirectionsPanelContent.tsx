@@ -107,11 +107,14 @@ export function DirectionsPanelContent() {
       <TransitItineraryDetails transit={transit} itinerary={transitDetails} details={details} />
     );
   }
-  if (details.routeIndex !== null && ground.displayed?.routes[details.routeIndex]) {
+  const detailed = ground.evTrip ? ground.ev.data : ground.displayed;
+  if (details.routeIndex !== null && detailed?.routes[details.routeIndex]) {
     return (
       <GroundRouteDetails
-        displayed={ground.displayed}
+        displayed={detailed}
         routeIndex={details.routeIndex}
+        waypoints={ground.evTrip?.waypoints ?? waypoints}
+        stopAttributions={ground.evTrip?.stopAttributions}
         allowAlternatives={!ground.scheduleRequest && !ground.multiStop}
         onBack={details.closeRoute}
       />

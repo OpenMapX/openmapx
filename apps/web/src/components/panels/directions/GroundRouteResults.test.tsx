@@ -42,6 +42,7 @@ function renderDetails(wrap: (view: ReactNode) => ReactNode = (view) => view) {
             activeRouteIndex: 0,
           }}
           routeIndex={0}
+          waypoints={useDirectionsStore.getState().waypoints}
           onBack={() => {}}
         />,
       )}

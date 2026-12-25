@@ -56,6 +56,7 @@ function stepCountries(
 export function DetailsView({
   route,
   attributions,
+  stopAttributions = [],
   originLabel,
   destinationLabel,
   waypointLabels,
@@ -68,6 +69,8 @@ export function DetailsView({
 }: {
   route: Route;
   attributions?: readonly Attribution[];
+  /** The sources of stop names that were planned rather than entered. */
+  stopAttributions?: readonly Attribution[];
   originLabel: string;
   destinationLabel: string;
   waypointLabels?: string[];
@@ -123,6 +126,7 @@ export function DetailsView({
     );
   const routeCredits = snapshotContributors(
     headerCredits,
+    stopAttributions,
     hasLegs
       ? snapshotContributors(
           ...route.legs.map((leg, index) =>

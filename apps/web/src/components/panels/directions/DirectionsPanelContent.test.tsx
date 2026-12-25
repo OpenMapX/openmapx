@@ -234,7 +234,8 @@ beforeEach(() => {
   useAutocompleteMock.mockReset().mockReturnValue({ data: [] });
   optimizeMutate.mockReset();
   // Background loads the panel makes on its own: the transit planners' features,
-  // the destination's country and the fuel prices around it. None is known here.
+  // the destination's country, the fuel prices around it and the data sources of
+  // the charging stops. None is known here.
   const unmocked = globalThis.fetch;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const { pathname } = new URL(String(input), "http://localhost");
@@ -243,6 +244,9 @@ beforeEach(() => {
     }
     if (pathname === "/api/integrations/geocoding/geocode/country") {
       return Response.json({ countryCode: null });
+    }
+    if (pathname === "/api/integrations/data-source") {
+      return Response.json({ sources: [] });
     }
     if (pathname === "/api/integrations/data-source/fuel/search") {
       return Response.json({ data: [], attributions: [] });
@@ -1398,6 +1402,84 @@ describe("EV and chained transit recovery", () => {
     screen.getByRole("progressbar");
     expect(screen.queryByText("directions.noRoutesFound")).toBeNull();
     expect(screen.queryByText("directions.routeRequestFailed")).toBeNull();
+  });
+
+  it("follows an electric plan as a drive by way of its charging stops", async () => {
+    seedOriginDestination();
+    act(() => {
+      useSettingsStore.getState().setEvVehicleId("test-vehicle");
+      useDirectionsStore.getState().setEvMode(true);
+    });
+    const start: [number, number] = [13.3, 52.5];
+    const charger: [number, number] = [12.1, 50.4];
+    const end: [number, number] = [11.5, 48.1];
+    const route = {
+      mode: "driving",
+      distance: 584_000,
+      duration: 21_600,
+      geometry: [start, charger, end],
+      legs: [
+        { distance: 260_000, duration: 9_600, geometry: [start, charger], steps: [] },
+        { distance: 324_000, duration: 12_000, geometry: [charger, end], steps: [] },
+      ],
+      steps: [],
+    };
+    const plan = {
+      waypoints: [start, end],
+      routes: [route],
+      activeRouteIndex: 0,
+      provider: "routing-valhalla",
+      stops: [
+        {
+          station: { id: "charger", name: "Autohof Hof", coordinates: charger },
+          connector: "ccs2",
+          powerKw: 300,
+          arriveSocPct: 14,
+          departSocPct: 80,
+          chargeSeconds: 1500,
+          addedKwh: 45,
+          attributions: [{ sourceId: "register", name: "Charging register" }],
+        },
+      ],
+      totals: { driveSeconds: 21_600, chargeSeconds: 1500, energyKwh: 110 },
+      warnings: [] as object[],
+    };
+    useEvDirectionsMock.mockReturnValue({ data: plan, isLoading: false, isError: false });
+    const view = renderPanel();
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "common.details" }));
+      expect(screen.getAllByText(/Autohof Hof/).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/Charging register/).length).toBeGreaterThan(0);
+      fireEvent.click(screen.getByRole("button", { name: "common.back" }));
+      fireEvent.click(screen.getByRole("button", { name: "navigation.start" }));
+      await waitFor(() =>
+        expect(useNavigationStore.getState()).toMatchObject({
+          status: "navigating",
+          mode: "driving",
+          route,
+          routeProvider: "routing-valhalla",
+          destinationWaypoints: [start, charger, end],
+        }),
+      );
+      const { journey } = useNavigationStore.getState();
+      expect(journey?.waypoints.map(({ label }) => label)).toEqual([
+        "Berlin",
+        "Autohof Hof",
+        "Munich",
+      ]);
+      expect(journey?.isEvMode).toBeUndefined();
+    } finally {
+      act(() => useNavigationStore.getState().stopNavigation());
+    }
+
+    useEvDirectionsMock.mockReturnValue({
+      data: { ...plan, warnings: [{ kind: "unreachable", afterStopIndex: 0 }] },
+      isLoading: false,
+      isError: false,
+    });
+    view.rerender(<DirectionsPanelContent />);
+    screen.getByText("directions.ev.unreachable");
+    expect(screen.queryByRole("button", { name: "navigation.start" })).toBeNull();
   });
 
   it("keeps an active chained transit request pending without reporting no route", () => {
