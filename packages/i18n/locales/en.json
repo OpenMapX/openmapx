@@ -6804,13 +6804,7 @@
     "restartLinks": "Restart links",
     "runOperation": "Run operation",
     "queueTitle": "Queue {title}",
-    "refreshSourceData": "Refresh source data",
-    "refreshDescription": "Preview the sources required by the applied configuration. Enter a region or countries to request those downloads explicitly.",
     "refreshPreview": "Preview refresh",
-    "refreshRegion": "Enter a region to request an OSM download.",
-    "refreshCountries": "Countries",
-    "refreshCountryHint": "Enter comma-separated ISO country codes to request a transit refresh.",
-    "refreshFailFast": "Stop at the first error",
     "refreshEmpty": "The applied configuration and your request require no source downloads.",
     "refreshMissing": "This preview is incompatible. Update the API and reload the page.",
     "refreshOsm": "Download OSM for {region}",
@@ -6830,8 +6824,6 @@
     "refreshRevision": "Applied revision: {revision}",
     "hostBuild": "Build prepared service data on the host with openmapx services build SERVICE_ID.",
     "sourceRefreshed": "Source data refreshed.",
-    "confirmCleanup": "Confirm data cleanup",
-    "cleanupWarning": "Stop services that use this data before cleanup. This removes files and may require a full rebuild. Choosing “all” keeps operational records, retained generations and transit slots.",
     "thisJobWill": "This job will:",
     "operationAcceptedInspectItsOutcome": "Operation accepted. Inspect its outcome in Activity.",
     "inspectJob": "Inspect job",
@@ -6938,6 +6930,50 @@
     "buildEvidence": "Source fingerprints and runtime images",
     "useRegion": "Use {region}",
     "operationId": "Operation ID: {id}",
+    "operations": {
+      "download-osm": {
+        "title": "Download OSM",
+        "description": "Downloads the OSM extract for a region into the data directory.",
+        "regionPlaceholder": "e.g. europe/germany",
+        "regionHelp": "Leave empty to use the configured default region.",
+        "preview": "Download the OSM extract for {region, select, default {the configured default region} other {{region}}}"
+      },
+      "convert-overpass": {
+        "title": "Convert for Overpass",
+        "description": "Converts the OSM extract into the compressed XML that Overpass imports.",
+        "regionPlaceholder": "e.g. europe/germany",
+        "regionHelp": "Leave empty to use the configured default region.",
+        "preview": "Convert the OSM extract for {region, select, default {the configured default region} other {{region}}} for Overpass"
+      },
+      "download-fonts": {
+        "title": "Download map glyphs",
+        "description": "Downloads the font glyphs the tile server needs to render labels.",
+        "preview": "Download map glyphs into the data directory"
+      },
+      "update": {
+        "title": "Refresh source data",
+        "description": "Preview the sources required by the applied configuration. Enter a region or countries to request those downloads explicitly.",
+        "regionPlaceholder": "e.g. europe/germany",
+        "regionHelp": "Enter a region to request an OSM download.",
+        "countriesLabel": "Countries",
+        "countriesHelp": "Enter comma-separated ISO country codes to request a transit refresh.",
+        "failFastLabel": "Stop at the first error"
+      },
+      "link": {
+        "title": "Sync hardlinks",
+        "description": "Applies and prunes the hardlink plan that shares data between services.",
+        "preview": "Apply the hardlink plan and prune stale links"
+      },
+      "clean": {
+        "title": "Clean up data",
+        "description": "Removes downloaded and generated data files for a data type.",
+        "targetLabel": "Target",
+        "targetHelp": "Data type to remove, or all.",
+        "confirmTitle": "Confirm data cleanup",
+        "confirmMessage": "Stop services that use this data before cleanup. This removes files and may require a full rebuild. Choosing “all” keeps operational records, retained generations and transit slots.",
+        "preview": "Remove local data files for {target, select, all {every data type} tiles {map tiles and font glyphs} other {the target {target}}}. Services that depend on this data need a rebuild afterwards."
+      }
+    },
     "downloadImpact": "A new download can replace the existing extract for this region. Check the region and free space first.",
     "osmWorkflow": "Prepare a region",
     "glyphs": "Map labels",
