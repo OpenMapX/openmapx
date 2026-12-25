@@ -3466,7 +3466,13 @@
     "issued": "Ausgegeben",
     "issuer": "Herausgeber",
     "moreInfo": "Weitere Informationen",
-    "untitled": "Wetterwarnung"
+    "untitled": "Wetterwarnung",
+    "until": "Bis {end}",
+    "since": "Seit {start}",
+    "from": "Ab {start}",
+    "fromUntil": "Von {start} bis {end}",
+    "issuedBy": "Herausgegeben von {issuer} am {time}",
+    "issuedOn": "Herausgegeben am {time}"
   },
   "liveTransit": {
     "liveTransit": "Live-Transit",
