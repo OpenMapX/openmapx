@@ -3055,7 +3055,11 @@
     "viewPhotosAccessible": "View photos of {placeName}",
     "showPhoto": "Show photo {number}",
     "showOnMap": "Show on map",
-    "imageLoadFailed": "Image could not be loaded"
+    "imageLoadFailed": "Image could not be loaded",
+    "nearbyPhotos": "Photos from nearby",
+    "nearbyPhoto": "Photo from nearby",
+    "nearbyDistance": "Photo from nearby, {distance} away",
+    "photoNear": "Photo taken near {placeName}"
   },
   "sidebar": {
     "showSidebar": "Show sidebar",
