@@ -17,17 +17,20 @@ import {
   fetchRouteMatchWindow,
 } from "@openmapx/core/navigation/api";
 import { createNativeApiClient } from "../../api/nativeApiClient";
+import { alongMeters, coveredMeters } from "./groundReferences";
 
 /**
  * The evidence for "At the second traffic light" and "At the Aral petrol
- * station" prompts, fetched by the native session for the route it follows.
+ * station" prompts and the speed limits of engines that attach none to the
+ * route, fetched by the native session for the route it follows.
  *
  * A page that already knows the signals and landmarks hands them over in the
  * start package; this covers a start without them and every native reroute,
  * whose new route has none. Like a reroute it runs outside the coordinator's
  * queue, and its answer re-enters bound to the session and route it was asked
- * for. It fetches the route's first match window (as the browser does first)
- * and the landmarks of the eligible manoeuvres inside it, in parallel.
+ * for. It fetches one match window, from the end of what the package covers or
+ * from the driver when that is further, and the landmarks of the eligible
+ * manoeuvres inside it, in parallel.
  *
  * The requests go to the compiled API origin with `credentials: "omit"`: road
  * attributes need no identity.
@@ -43,6 +46,8 @@ export type ReferenceOutcome =
       routeFingerprint: string;
       signalsAlong?: number[];
       signalSpans?: { from: number; to: number }[];
+      /** Limits by point of the route's geometry, from `startIndex` on. */
+      speedLimits?: { startIndex: number; byPoint: (number | null)[] };
       landmarkReferences?: LandmarkReference[];
     }
   | { ok: false; requestId: string; sessionId: string; code: ReferenceFailureCode };
@@ -90,9 +95,18 @@ export class GroundReferenceService {
     const route = startPackage.route as unknown as Route;
     const geometry = route.geometry;
     const cum = cumulativeDistances(geometry);
-    const window = windowGeometry(geometry, 0, MAX_TRACE_POINTS, cum, MAX_TRACE_METERS);
+    const reached = Math.max(coveredMeters(startPackage), alongMeters(session) ?? 0);
+    const startIndex = cum.findLastIndex((along) => along <= reached);
+    const startMeters = cum[startIndex];
+    if (startMeters === undefined || startIndex >= geometry.length - 1) {
+      return { ...base, ok: false, code: "unsupported" };
+    }
+    const window = windowGeometry(geometry, startIndex, MAX_TRACE_POINTS, cum, MAX_TRACE_METERS);
     const maneuvers = eligibleLandmarkManeuvers(route)
-      .filter((stepIndex) => maneuverStartMeters(route, stepIndex) <= window.endMeters)
+      .filter((stepIndex) => {
+        const along = maneuverStartMeters(route, stepIndex);
+        return along >= startMeters && along <= window.endMeters;
+      })
       .slice(0, MAX_LANDMARK_POINTS)
       .flatMap((stepIndex) => {
         const maneuver = landmarkManeuverAt(route, stepIndex);
@@ -124,7 +138,13 @@ export class GroundReferenceService {
 
       const signalsAlong = match.failed
         ? null
-        : signalAlongDistances(match.signals, geometry, cum, 0, window.trace.length - 1);
+        : signalAlongDistances(
+            match.signals,
+            geometry,
+            cum,
+            startIndex,
+            startIndex + window.trace.length - 1,
+          );
       const landmarkReferences = (landmarks ?? []).flatMap((result, i) => {
         const maneuver = maneuvers[i];
         if (!maneuver || result.unavailable) return [];
@@ -138,8 +158,11 @@ export class GroundReferenceService {
         ...(signalsAlong !== null &&
           signalsAlong.length <= MAX_SIGNALS && {
             signalsAlong,
-            signalSpans: [{ from: 0, to: window.endMeters }],
+            signalSpans: [{ from: startMeters, to: window.endMeters }],
           }),
+        ...(match.speedLimitsByPoint.some((limit) => limit !== null) && {
+          speedLimits: { startIndex, byPoint: match.speedLimitsByPoint },
+        }),
         ...(landmarkReferences.length > 0 && { landmarkReferences }),
       };
     } catch {

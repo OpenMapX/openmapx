@@ -1,6 +1,10 @@
 import { type GroundMobileSession, routeFingerprint } from "@openmapx/core/navigation";
 import { groundSessionFixture } from "../../storage/testing/sessionFixture";
-import { applyGroundReferences, referenceRequestEffects } from "./groundReferences";
+import {
+  applyGroundReferences,
+  nextReferenceRequestEffects,
+  referenceRequestEffects,
+} from "./groundReferences";
 
 const PAGE_LANDMARKS = [{ stepIndex: 0, category: "pharmacy" as const }];
 
@@ -38,6 +42,54 @@ describe("referenceRequestEffects", () => {
   });
 });
 
+describe("nextReferenceRequestEffects", () => {
+  // One degree of latitude is about 111 km.
+  const route = {
+    ...groundSessionFixture().payload.startPackage.route,
+    geometry: [
+      [8, 50],
+      [8, 51],
+      [8, 52],
+    ],
+  };
+  const at = (alongMeters: number | null, extra: Record<string, unknown> = {}) => {
+    const s = session({
+      route,
+      signalsAlong: [],
+      signalSpans: [{ from: 0, to: 111_000 }],
+      ...extra,
+    });
+    s.payload.progress = alongMeters === null ? null : { alongMeters };
+    return s;
+  };
+
+  it("asks for the next stretch shortly before the known one ends", () => {
+    const near = at(106_100);
+    expect(nextReferenceRequestEffects(at(105_900), near)).toEqual([
+      { kind: "request-references", requestId: fingerprint(near) },
+    ]);
+    expect(nextReferenceRequestEffects(at(103_900), at(104_100))).toEqual([]);
+  });
+
+  it("asks again only after more progress while the answer is missing", () => {
+    expect(nextReferenceRequestEffects(at(106_100), at(107_900))).toEqual([]);
+    expect(nextReferenceRequestEffects(at(107_900), at(108_100))).toHaveLength(1);
+    expect(nextReferenceRequestEffects(at(108_100), at(107_900))).toEqual([]);
+    expect(nextReferenceRequestEffects(at(null), at(106_500))).toHaveLength(1);
+  });
+
+  it("asks nothing when no stretch is known, the whole route is, or the rider cycles", () => {
+    const before = at(105_900);
+    expect(nextReferenceRequestEffects(before, at(106_100, { signalSpans: undefined }))).toEqual(
+      [],
+    );
+    expect(
+      nextReferenceRequestEffects(before, at(222_000, { signalSpans: [{ from: 0, to: 223_000 }] })),
+    ).toEqual([]);
+    expect(nextReferenceRequestEffects(before, at(106_100, { mode: "cycling" }))).toEqual([]);
+  });
+});
+
 describe("applyGroundReferences", () => {
   it("fills only what the package lacks, keeping the page's landmarks", () => {
     const s = session({ landmarkReferences: PAGE_LANDMARKS });
@@ -58,5 +110,64 @@ describe("applyGroundReferences", () => {
     if (next?.kind !== "ground") throw new Error("no mutation");
     expect(next.payload.startPackage.signalsAlong).toEqual([400]);
     expect(next.payload.startPackage.landmarkReferences).toEqual(PAGE_LANDMARKS);
+  });
+
+  const LONG_ROUTE = {
+    ...groundSessionFixture().payload.startPackage.route,
+    geometry: Array.from({ length: 5 }, (_, i) => [8 + i * 0.01, 50]),
+  };
+
+  it("adds a later stretch to what is known", () => {
+    const s = session({
+      route: LONG_ROUTE,
+      signalsAlong: [400],
+      signalSpans: [{ from: 0, to: 1_000 }],
+      landmarkReferences: PAGE_LANDMARKS,
+      capturedLiveSpeedLimits: [50, 50, null, null],
+    });
+    const next = applyGroundReferences(
+      s,
+      {
+        ok: true,
+        requestId: fingerprint(s),
+        sessionId: s.sessionId,
+        routeFingerprint: fingerprint(s),
+        signalsAlong: [1_500],
+        signalSpans: [{ from: 1_000, to: 2_000 }],
+        speedLimits: { startIndex: 1, byPoint: [null, 70, 80] },
+        landmarkReferences: [{ stepIndex: 3, category: "fuel" }],
+      },
+      2_000,
+    )?.session;
+    if (next?.kind !== "ground") throw new Error("no mutation");
+    expect(next.payload.startPackage).toMatchObject({
+      signalsAlong: [400, 1_500],
+      signalSpans: [
+        { from: 0, to: 1_000 },
+        { from: 1_000, to: 2_000 },
+      ],
+      landmarkReferences: [...PAGE_LANDMARKS, { stepIndex: 3, category: "fuel" }],
+      // The last point's 80 is the limit of the road before it.
+      capturedLiveSpeedLimits: [50, 50, 70, null],
+    });
+  });
+
+  it("keeps the signals when the same stretch is answered twice", () => {
+    const s = session({ signalsAlong: [400], signalSpans: [{ from: 0, to: 1_000 }] });
+    const next = applyGroundReferences(
+      s,
+      {
+        ok: true,
+        requestId: fingerprint(s),
+        sessionId: s.sessionId,
+        routeFingerprint: fingerprint(s),
+        signalsAlong: [400],
+        signalSpans: [{ from: 0, to: 1_000 }],
+      },
+      2_000,
+    )?.session;
+    if (next?.kind !== "ground") throw new Error("no mutation");
+    expect(next.payload.startPackage.signalsAlong).toEqual([400]);
+    expect(next.payload.startPackage.signalSpans).toHaveLength(1);
   });
 });

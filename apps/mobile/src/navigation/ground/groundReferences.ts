@@ -1,15 +1,30 @@
-import { type MobileNavigationSession, routeFingerprint } from "@openmapx/core/navigation";
+import {
+  cumulativeDistances,
+  type GroundMobileSession,
+  type GroundNavigationStartPackage,
+  type MobileNavigationSession,
+  routeFingerprint,
+} from "@openmapx/core/navigation";
 import type { SessionEffect } from "../../storage/SessionRepository";
 import type { ProcessorMutation } from "../processor";
 import type { ReferenceOutcome } from "./GroundReferenceService";
 import { validateGroundStartPackage } from "./groundSession";
 
 /**
- * Voice references for the route a native ground session follows: when to ask
- * for them, and how an answer is committed.
+ * Voice references and speed limits for the route a native ground session
+ * follows: when to ask for them, and how an answer is committed.
  */
 
 const REFERENCE_MODES: ReadonlySet<string> = new Set(["driving", "motorcycle"]);
+/** Ask for the next stretch once the driver is this close to its start. */
+const PREFETCH_METERS = 5_000;
+/** While that stretch is missing, ask again after this much progress. */
+const RETRY_METERS = 2_000;
+
+/** How far along the route the package's traffic signals are known. */
+export function coveredMeters({ signalSpans }: GroundNavigationStartPackage): number {
+  return signalSpans?.at(-1)?.to ?? 0;
+}
 
 /**
  * The request for a driving session whose start package carries no traffic
@@ -22,6 +37,50 @@ export function referenceRequestEffects(session: MobileNavigationSession): Sessi
   if (!REFERENCE_MODES.has(startPackage.mode)) return [];
   if (startPackage.signalsAlong !== undefined) return [];
   return [{ kind: "request-references", requestId: routeFingerprint(startPackage.route.geometry) }];
+}
+
+/** The request for the stretch behind the known one, on a route longer than one answer. */
+export function nextReferenceRequestEffects(
+  before: GroundMobileSession,
+  after: GroundMobileSession,
+): SessionEffect[] {
+  const { startPackage } = after.payload;
+  if (!REFERENCE_MODES.has(startPackage.mode)) return [];
+  const covered = coveredMeters(startPackage);
+  const along = alongMeters(after);
+  if (covered === 0 || along === null || along < covered - PREFETCH_METERS) return [];
+  const previous = alongMeters(before);
+  if (
+    previous !== null &&
+    Math.floor(along / RETRY_METERS) <= Math.floor(previous / RETRY_METERS)
+  ) {
+    return [];
+  }
+  const { geometry } = startPackage.route;
+  if (covered >= (cumulativeDistances(geometry).at(-1) ?? 0)) return [];
+  return [{ kind: "request-references", requestId: routeFingerprint(geometry) }];
+}
+
+/** How far along the route the driver was last seen. */
+export function alongMeters({ payload }: GroundMobileSession): number | null {
+  const along = payload.progress?.alongMeters;
+  return typeof along === "number" ? along : null;
+}
+
+/** The package's limits, one per segment of the route, with an answer's added. */
+function withSpeedLimits(
+  { route, capturedLiveSpeedLimits }: GroundNavigationStartPackage,
+  { startIndex, byPoint }: { startIndex: number; byPoint: (number | null)[] },
+): (number | null)[] {
+  const limits = capturedLiveSpeedLimits
+    ? [...capturedLiveSpeedLimits]
+    : new Array<number | null>(route.geometry.length - 1).fill(null);
+  // The last point carries the limit of the road before it: the segment it
+  // starts belongs to the next answer.
+  byPoint.slice(0, -1).forEach((limit, i) => {
+    if (limit !== null) limits[startIndex + i] = limit;
+  });
+  return limits;
 }
 
 /**
@@ -40,16 +99,21 @@ export function applyGroundReferences(
   const { startPackage } = session.payload;
   if (routeFingerprint(startPackage.route.geometry) !== outcome.routeFingerprint) return null;
 
+  const { signalsAlong, signalSpans, speedLimits } = outcome;
+  const known = startPackage.landmarkReferences ?? [];
+  const landmarks = (outcome.landmarkReferences ?? []).filter(
+    ({ stepIndex }) => !known.some((landmark) => landmark.stepIndex === stepIndex),
+  );
   const validated = validateGroundStartPackage({
     ...startPackage,
-    ...(startPackage.signalsAlong === undefined &&
-      outcome.signalsAlong &&
-      outcome.signalSpans && {
-        signalsAlong: outcome.signalsAlong,
-        signalSpans: outcome.signalSpans,
+    ...(speedLimits && { capturedLiveSpeedLimits: withSpeedLimits(startPackage, speedLimits) }),
+    ...(signalsAlong &&
+      signalSpans?.[0] &&
+      signalSpans[0].from >= coveredMeters(startPackage) && {
+        signalsAlong: [...(startPackage.signalsAlong ?? []), ...signalsAlong],
+        signalSpans: [...(startPackage.signalSpans ?? []), ...signalSpans],
       }),
-    ...(startPackage.landmarkReferences === undefined &&
-      outcome.landmarkReferences && { landmarkReferences: outcome.landmarkReferences }),
+    ...(landmarks.length > 0 && { landmarkReferences: [...known, ...landmarks] }),
   });
   if (!validated.ok) return null;
   return {

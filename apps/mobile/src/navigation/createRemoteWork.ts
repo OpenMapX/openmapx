@@ -67,6 +67,8 @@ export interface RemoteWork {
 
 export function createRemoteWork(deps: RemoteWorkDeps): RemoteWork {
   const inFlight = new Set<Promise<void>>();
+  /** The session and route whose references are being fetched. */
+  let pendingReferences: string | null = null;
 
   const track = (work: Promise<void>) => {
     inFlight.add(work);
@@ -83,14 +85,20 @@ export function createRemoteWork(deps: RemoteWorkDeps): RemoteWork {
       const session = await deps.repository.loadActive(deps.now());
       if (session?.kind !== "ground" || session.status !== "active") return;
       if (routeFingerprint(session.payload.startPackage.route.geometry) !== requestId) return;
+      const key = `${session.sessionId}:${requestId}`;
+      if (pendingReferences === key) return;
       // Only the latest route's references matter.
       references.abortAll();
+      pendingReferences = key;
       track(
         references
           .request({ requestId, session })
           .then((outcome) => applyReferences(outcome))
           .catch(() => {
             deps.diagnostics.record("typed.error", { scope: "reference-request" });
+          })
+          .finally(() => {
+            if (pendingReferences === key) pendingReferences = null;
           }),
       );
     },

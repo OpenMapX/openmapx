@@ -581,6 +581,24 @@ describe("GroundNavigationProcessor", () => {
     });
   });
 
+  it("shows the matched limit and asks for the next stretch as the known one ends", () => {
+    const current = session();
+    const { route } = current.payload.startPackage;
+    current.payload.startPackage.capturedLiveSpeedLimits = route.geometry
+      .slice(1)
+      .map((_, index) => (index < 10 ? 50 : 30));
+    current.payload.startPackage.signalsAlong = [];
+    current.payload.startPackage.signalSpans = [{ from: 0, to: 1_000 }];
+
+    const mutation = processor().processFixes(current, [fixAt(5.5, NOW)], NOW);
+
+    expect((mutation.session as GroundMobileSession).payload.currentSpeedLimit).toBe(50);
+    expect(mutation.effects).toContainEqual({
+      kind: "request-references",
+      requestId: routeFingerprint(route.geometry),
+    });
+  });
+
   it("sends no second request while one is open", () => {
     const current = session();
     current.payload.reroute = {

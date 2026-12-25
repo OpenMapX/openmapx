@@ -14,18 +14,21 @@ const MAX_PACKAGE_SIGNAL_SPANS = 100;
 const MAX_PACKAGE_LANDMARKS = 400;
 
 /**
- * The traffic signals and landmarks this page already knows for `route`, for
- * the native session's voice prompts. Usually nothing on a fresh start; the
- * native session then fetches its own. Evidence beyond the package bounds is
- * left out whole: half a signal list would make traffic-light counts wrong.
+ * The traffic signals, landmarks and speed limits this page already knows for
+ * `route`, for the native session's voice prompts and speed limit sign. Usually
+ * nothing on a fresh start; the native session then fetches its own. Evidence
+ * beyond the package bounds is left out whole: half a signal list would make
+ * traffic-light counts wrong.
  */
 function referencesFor(route: Route): {
   signalsAlong?: number[];
   signalSpans?: { from: number; to: number }[];
   landmarkReferences?: LandmarkReference[];
+  capturedLiveSpeedLimits?: (number | null)[];
 } {
   const {
     route: active,
+    liveSpeedLimits,
     signalsAlong,
     signalSpans,
     landmarkReferences,
@@ -40,6 +43,10 @@ function referencesFor(route: Route): {
     landmarkReferences?.route === route ? Object.values(landmarkReferences.byStep) : [];
   return {
     ...(signalsFit && { signalsAlong, signalSpans }),
+    // The page keeps one limit per point, the package one per segment.
+    ...(liveSpeedLimits && {
+      capturedLiveSpeedLimits: liveSpeedLimits.slice(0, route.geometry.length - 1),
+    }),
     ...(landmarks.length > 0 && { landmarkReferences: landmarks.slice(0, MAX_PACKAGE_LANDMARKS) }),
   };
 }

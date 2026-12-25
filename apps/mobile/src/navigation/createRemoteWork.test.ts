@@ -156,4 +156,19 @@ describe("createRemoteWork voice references", () => {
 
     expect(request).not.toHaveBeenCalled();
   });
+
+  it("does not start over while the same route is being answered", async () => {
+    const session = activeGround(undefined);
+    if (session.kind !== "ground") throw new Error("not ground");
+    const fingerprint = routeFingerprint(session.payload.startPackage.route.geometry);
+    const { work, request } = referenceHarness(session);
+
+    await Promise.all([work.port.references?.(fingerprint), work.port.references?.(fingerprint)]);
+    await work.idle();
+    expect(request).toHaveBeenCalledTimes(1);
+
+    await work.port.references?.(fingerprint);
+    await work.idle();
+    expect(request).toHaveBeenCalledTimes(2);
+  });
 });
