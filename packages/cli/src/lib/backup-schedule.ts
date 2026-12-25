@@ -23,6 +23,8 @@ export interface DueBackupEffects {
   discover(): Promise<{ id: string }[]>;
   /** Deletes one local backup. The caller holds the store lock. */
   remove(name: string): void;
+  /** Deletes the expired local backups except those `reading` names. The caller holds the store lock. */
+  prune(reading: readonly (string | null)[]): Promise<void>;
   /** Tests and records one backup, or returns null when interrupted. The caller holds the restore-test lock. */
   restoreTest(name: string): Promise<services.RestoreTestResult | null>;
 }
@@ -406,10 +408,35 @@ async function dailyBackup(
   return existing ? "existing" : "created";
 }
 
+/** Deletes expired local backups, then those beyond the local count, except the ones an off-host copy reads. */
+async function applyRetention(
+  infraDir: string,
+  ctx: ComposeContext,
+  instanceId: string,
+  keepLocal: number,
+  host: DueBackupEffects,
+) {
+  const { reading } = await adminWork(ctx);
+  await host.prune(reading);
+  const backups = localBackups(infraDir, instanceId);
+  // An open update defers the whole check, so none names a backup to keep here.
+  for (const name of services.planLocalCountRetention({ backups, keepLocal })) {
+    if (reading.includes(name)) continue;
+    try {
+      host.remove(name);
+    } catch {
+      log.warn(
+        `Could not delete backup ${name} beyond the local count. The next check tries again.`,
+      );
+    }
+  }
+  return { reading, backups };
+}
+
 /**
- * One check of the host timer: the due daily backup, then local count
- * retention, all under the store lock, then the weekly restore test under its
- * own lock. Anything busy defers the whole check to the next one.
+ * One check of the host timer: the due daily backup, then the retention of
+ * local backups, all under the store lock, then the weekly restore test under
+ * its own lock. Anything busy defers the whole check to the next one.
  */
 export async function runDueBackup(
   rootDir: string,
@@ -431,26 +458,19 @@ export async function runDueBackup(
         if (!(await listRunningServices(ctx)).has(services.CORE_SERVICE_ID.postgis)) return busy;
         const instanceId = services.readInstanceId(infraDir);
         if (!instanceId) throw Error("Render this instance before scheduling backups");
-        const daily = await dailyBackup(infraDir, ctx, instanceId, policy, host.create, now());
-        if (daily === "busy") return busy;
-        const work = await adminWork(ctx);
-
-        const { reading } = work;
-        const backups = localBackups(infraDir, instanceId);
-        // An open update defers the whole check, so none names a backup to keep here.
-        for (const name of services.planLocalCountRetention({
-          backups,
-          keepLocal: policy.keepLocal,
-        })) {
-          if (reading.includes(name)) continue;
-          try {
-            host.remove(name);
-          } catch {
-            log.warn(
-              `Could not delete backup ${name} beyond the local count. The next check tries again.`,
-            );
-          }
+        const retain = () => applyRetention(infraDir, ctx, instanceId, policy.keepLocal, host);
+        let daily: Status;
+        try {
+          daily = await dailyBackup(infraDir, ctx, instanceId, policy, host.create, now());
+        } catch (error) {
+          // Expired backups can be what fills the disk, so a failure must not keep them.
+          await retain().catch((problem: unknown) =>
+            log.warn(`Could not delete old backups: ${(problem as Error).message}`),
+          );
+          throw error;
         }
+        if (daily === "busy") return busy;
+        const { reading, backups } = await retain();
         if (!policy.verifyWeekly || reading.length > 0) return { status: daily };
         const newest = backups
           .filter(

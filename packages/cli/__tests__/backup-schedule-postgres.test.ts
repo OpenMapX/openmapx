@@ -45,7 +45,13 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
     const run = (now = "2026-03-16T06:00:00Z") =>
       runDueBackup(
         root,
-        { create, discover: async () => [{ id: "postgis" }], remove, restoreTest },
+        {
+          create,
+          discover: async () => [{ id: "postgis" }],
+          remove,
+          prune: async () => {},
+          restoreTest,
+        },
         () => new Date(now),
       );
     const jobs =

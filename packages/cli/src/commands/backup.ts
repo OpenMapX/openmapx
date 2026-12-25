@@ -320,7 +320,7 @@ export async function assertBackupPreflight(input: {
   });
   if (level === "critical")
     throw new BackupPreflightError(
-      `Not enough free space for a backup: ${formatBytes(backups.freeBytes)} free on the backups filesystem, about ${formatBytes(input.estimateBytes)} needed`,
+      `Not enough free space for a backup: ${formatBytes(backups.freeBytes)} free on the backups filesystem, about ${formatBytes(input.estimateBytes)} needed. Run openmapx backup prune to delete expired backups, or free space elsewhere`,
     );
 }
 
@@ -898,8 +898,8 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
       for (const problem of pruned.problems)
         log.warn(`Backup created but the retention prune left ${problem}`);
     } catch (error) {
-      // The completed backup remains valid; the scheduled operations-agent
-      // prune will retry instead of rolling back the new backup.
+      // The completed backup remains valid. The next backup, the host timer or
+      // `openmapx backup prune` tries again.
       log.warn(`Backup created but retention prune failed: ${(error as Error).message}`);
     }
 
@@ -1214,6 +1214,8 @@ export function formatBackupsTable(listing: BackupInventoryListing): string {
 export interface PruneExpiredBackupsOptions {
   rootDir?: string;
   retentionDays: number;
+  /** Backups an off-host copy reads, kept until a later prune. */
+  reading?: readonly (string | null)[];
   now?: Date;
   onWarning?: (message: string) => void;
 }
@@ -1287,7 +1289,7 @@ export async function pruneExpiredBackups(
     for (const entry of readdirSync(backupsRoot, { withFileTypes: true })) {
       if (!isValidBackupName(entry.name) || !entry.isDirectory() || skipped.has(entry.name))
         continue;
-      if (!candidates.has(entry.name)) {
+      if (!candidates.has(entry.name) || opts.reading?.includes(entry.name)) {
         retained.push(entry.name);
         continue;
       }
@@ -1500,7 +1502,7 @@ export function registerBackupCommands(program: Command): void {
   backup
     .command("run-due")
     .description(
-      "Take the due daily instance backup, delete local backups beyond the count and run the weekly restore test",
+      "Take the due daily instance backup, delete expired local backups and those beyond the count, and run the weekly restore test",
     )
     .action(async () => {
       try {
@@ -1509,6 +1511,12 @@ export function registerBackupCommands(program: Command): void {
           create: createBackup,
           discover: discoverBackupableServices,
           remove: (name) => deleteBackup({ name }),
+          prune: async (reading) => {
+            const retentionDays = backupRetentionDays(infraDir);
+            const { deleted, problems } = await pruneExpiredBackups({ retentionDays, reading });
+            if (deleted.length > 0) log.info(`Pruned ${deleted.length} expired backup(s)`);
+            for (const problem of problems) log.warn(`Could not prune ${problem}`);
+          },
           restoreTest: async (name) => {
             // A stopped timer removes the throwaway container and records nothing.
             const controller = new AbortController();

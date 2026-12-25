@@ -444,6 +444,7 @@ it.each([true, false])(
           create: createBackup,
           discover: discoverBackupableServices,
           remove: vi.fn(),
+          prune: vi.fn(),
           restoreTest: async () => null,
         });
       }

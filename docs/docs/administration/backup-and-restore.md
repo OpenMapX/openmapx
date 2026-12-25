@@ -91,7 +91,7 @@ After a rollback, check `openmapx data overture-status` before [resuming Overtur
 
 ## Scheduled backups
 
-Set up **one timer on the host** to run `openmapx backup run-due` every five minutes. Each check takes the daily backup when it is due, deletes local backups beyond the [count to keep](#count-retention) and runs the [weekly restore test](#weekly-restore-test), even when the API is down. It needs a running PostGIS service. The API still handles off-host copies and alerts.
+Set up **one timer on the host** to run `openmapx backup run-due` every five minutes. Each check takes the daily backup when it is due, deletes local backups that have expired or exceed the [count to keep](#count-retention) and runs the [weekly restore test](#weekly-restore-test), even when the API is down. It needs a running PostGIS service. The API still handles off-host copies and alerts.
 
 See **System → Backups → Schedule and retention** for the schedule and copy limits applied to the API. Only the host operator can change them. Configuration transfer leaves them out. An enabled schedule and a next run time do not confirm a timer is installed.
 
@@ -99,7 +99,7 @@ To change the schedule, edit the existing `infra/docker/.env` as the deployment 
 
 | Variable                   | Default | Effect                                                                                                                                      |
 | -------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BACKUPS_SCHEDULE_ENABLED` | `true`  | Set to `false` to stop daily instance backups. The timer still applies the local count and runs weekly tests.                               |
+| `BACKUPS_SCHEDULE_ENABLED` | `true`  | Set to `false` to stop daily instance backups. The timer still deletes old backups and runs weekly tests.                                   |
 | `BACKUPS_SCHEDULE_TIME`    | Blank   | Enter `HH:MM` in UTC, for example `03:15`. A blank value selects a fixed time for this instance between 04:00 and 04:59 UTC.                |
 | `BACKUPS_KEEP_LOCAL`       | `3`     | Keep 1 to 1,000 daily backups on this host.                                                                                                 |
 | `BACKUPS_KEEP_OFF_HOST`    | `14`    | Keep 1 to 1,000 daily copies on the [off-host target](#off-host-copies-and-encryption).                                                     |
@@ -161,7 +161,7 @@ The host records one attempt per scheduled time. After an interruption, let the 
 
 The defaults keep three local scheduled backups and fourteen scheduled copies off-host. Locally, two backups before an update and two per extension before extension updates are also retained. Manual backups expire by age only.
 
-The host timer deletes local backups beyond these counts on each check. It leaves imports from another instance, backups that failed verification and entries it cannot read. It waits while Admin installs or removes an extension or applies configuration, and skips a backup that an off-host copy is reading. A deletion that fails is logged and tried again on the next check. A download in progress of a backup beyond the count can fail when a check removes that backup. Start the download again from a newer backup. Without the timer, only the age limit removes local backups.
+On each check, the host timer deletes local backups that are past the age limit or beyond these counts. It does so after trying the daily backup, even if that backup fails. The counts leave out imports from another instance, backups that failed verification and entries the timer cannot read. The timer waits while Admin installs or removes an extension or applies configuration, and skips a backup that an off-host copy is reading. A deletion that fails is logged and tried again on the next check. A download in progress can fail when a check removes that backup. Start the download again from a newer backup. Without the timer, `openmapx backup prune` and each completed `openmapx backup create` delete expired backups. Nothing applies the counts.
 
 The age limit applies to manual backups and off-host copies too. Only the host operator can change it. Pruning and ordinary restore use the earlier of the recorded expiry and the current limit.
 
