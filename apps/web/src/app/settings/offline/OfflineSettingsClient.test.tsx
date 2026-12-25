@@ -30,6 +30,8 @@ const mocks = (
     api,
     storage,
     downloadOfflinePackage: vi.fn(),
+    prepareOfflineNames: vi.fn(),
+    deleteStoredNames: vi.fn(),
     requestPersistentStorage: vi.fn(),
     setRecentMapDataCacheEnabled: vi.fn(),
     session: { data: { user: { id: "user-a" } } as unknown, isPending: false },
@@ -75,6 +77,11 @@ vi.mock("@/lib/offlineAreas", () => ({
   notifyOfflinePackageChanged: vi.fn(),
   OFFLINE_PACKAGE_CHANGED_EVENT: "openmapx:offline-package-changed",
   validateOfflineStyleAssets: vi.fn(),
+}));
+
+vi.mock("@/lib/offlineSearch", () => ({
+  prepareOfflineNames: mocks.prepareOfflineNames,
+  deleteStoredNames: mocks.deleteStoredNames,
 }));
 
 vi.mock("./AreaPickerMap", () => ({
@@ -194,6 +201,7 @@ describe("OfflineSettingsClient download dialog", () => {
     await user.click(screen.getByRole("button", { name: en.settings.remove }));
     expect(await screen.findByText(en.settings.noAreas)).toBeInTheDocument();
     expect(mocks.storage.delete).toHaveBeenCalledWith(id);
+    expect(mocks.deleteStoredNames).toHaveBeenCalledExactlyOnceWith(id);
   });
 
   it("keeps local areas available but never opens remote preparation while signed out", async () => {
@@ -354,6 +362,23 @@ describe("OfflineSettingsClient download dialog", () => {
     await user.click(await screen.findByRole("button", { name: "Close" }));
 
     await waitFor(() => expect(mocks.storage.list).toHaveBeenCalledTimes(2));
+  });
+
+  it("gets a finished download ready for search without a connection", async () => {
+    const user = userEvent.setup();
+    const manifest = { packageId: "fixture" };
+    mocks.api.prepare.mockResolvedValue({ status: "ready-to-download", manifest });
+    mocks.downloadOfflinePackage.mockResolvedValue({ id: "fixture", manifest, status: "ready" });
+    renderSettings();
+
+    const open = await screen.findByRole("button", { name: "Download a new area" });
+    await waitFor(() => expect((open as HTMLButtonElement).disabled).toBe(false));
+    await user.click(open);
+    await user.click(screen.getByRole("button", { name: "Choose fixture area" }));
+    expect(mocks.prepareOfflineNames).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Start download" }));
+
+    await waitFor(() => expect(mocks.prepareOfflineNames).toHaveBeenCalledOnce());
   });
 
   it("keeps the immutable transfer view and reports a failed preparation", async () => {

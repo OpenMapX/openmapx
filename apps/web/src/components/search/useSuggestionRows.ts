@@ -25,8 +25,11 @@ import {
 import { savedMatchKeys } from "@openmapx/core/place-ids";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useTranslations } from "next-intl";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { useOfflineSuggestions } from "@/hooks/useOfflineSuggestions";
+import { isUnanswered } from "@/lib/navigation/navigationConnectivity";
 import { useCategoryName, useSearchCategoryName } from "@/lib/useCategoryNames";
+import { useNetworkStatus } from "@/lib/useNetworkStatus";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
 import { categoryAnswerRow } from "./categoryAnswer";
 import { savedSuggestion, useCachedSavedPlaces } from "./localSuggestions";
@@ -63,7 +66,8 @@ export interface SuggestionRowsInput {
  * The search box's rows for the typed text: saved, recent, category, preset,
  * brand and place rows ranked together, or a single row for coordinates, plus
  * codes and map links, and the plain search of the visible area last. `settled` tells
- * when they describe the text as typed, so Enter can act on them.
+ * when they describe the text as typed, so Enter can act on them. Without a
+ * connection the place rows come from the areas downloaded to this device.
  */
 export function useSuggestionRows({
   query,
@@ -79,19 +83,20 @@ export function useSuggestionRows({
   const tSaved = useTranslations("saved");
   const categoryName = useCategoryName();
   const searchCategoryName = useSearchCategoryName();
+  const { online } = useNetworkStatus();
   const q = query.trim();
   // Coordinates, plus codes and map links name one point, shown as a single row.
   const typedPoint = useTypedPoint({
     text: nearbyMode ? "" : q,
     locale,
-    enabled: suggesting,
+    enabled: online && suggesting,
     mapCenter,
   });
   const syntheticResult = typedPoint.row;
   const remoteQuery = nearbyMode || typedPoint.isPoint ? "" : query;
   const debouncedQuery = useAdaptiveDebounce(remoteQuery, 150, 50);
   // Drop the previous key immediately so TanStack cancels unobserved work.
-  const suggestQuery = suggesting && debouncedQuery === remoteQuery ? remoteQuery : "";
+  const suggestQuery = online && suggesting && debouncedQuery === remoteQuery ? remoteQuery : "";
   const { data: viewportCountry } = useCountryFromCoordinates(mapCenter, false);
   const { data: chipTranslations = {} } = useChipTranslations(locale);
   const recentSearches = useRecentSearchStore((s) => s.entries);
@@ -170,6 +175,7 @@ export function useSuggestionRows({
   );
   const {
     data: aggregateSearchData,
+    error: aggregateSearchError,
     isFetching: aggregateSearchFetching,
     isPlaceholderData: aggregateSearchPlaceholder,
   } = useSearchSuggestions(
@@ -180,6 +186,22 @@ export function useSuggestionRows({
     mapZoom,
     viewportCountry ?? undefined,
   );
+  // The server stays out of reach until it answers again, so the next letter
+  // does not wait for another failed request.
+  const [unanswered, setUnanswered] = useState(false);
+  const failed = isUnanswered(aggregateSearchError);
+  const answered = aggregateSearchData !== undefined && !aggregateSearchPlaceholder;
+  if (failed !== unanswered && (failed || answered)) setUnanswered(failed);
+  const serverReachable = online && !unanswered;
+  const deviceSearch = useOfflineSuggestions({
+    query: suggesting && remoteQuery && !serverReachable ? debouncedQuery : "",
+    locale,
+    proximity: mapCenter,
+    zoom: mapZoom,
+  });
+  // A server that does not answer leaves everything as it is unless this device can stand in.
+  const offline = !online || (!serverReachable && deviceSearch.status.kind !== "no-areas");
+  const foundPlaces = offline ? deviceSearch.suggestions : aggregateSearchData?.suggestions;
   const categoryAnswer = useMemo<AutocompleteResult | null>(() => {
     const category = asked && allCategories.find(({ id }) => id === asked.categoryId);
     // Rows still shown for an earlier text may hold a place that only starts like this one.
@@ -247,8 +269,8 @@ export function useSuggestionRows({
       {
         saved: local,
         recents: [...recent, ...texts],
-        categories: categorySuggestions,
-        places: (aggregateSearchData?.suggestions ?? [])
+        categories: offline ? [] : categorySuggestions,
+        places: (foundPlaces ?? [])
           .filter((row) => !matchesLocal(row) && (!stopSearch || row.coordinates))
           .map((row) => {
             if (row.type === "category") return { ...row, sublabel: t("searchCategory") };
@@ -259,7 +281,7 @@ export function useSuggestionRows({
       },
       context,
     );
-    return categoryAnswer
+    return categoryAnswer && !offline
       ? placeCategoryAnswer(ranked, categoryAnswer, context, allCategories).slice(
           0,
           DEFAULT_AUTOCOMPLETE_ROW_LIMITS.total,
@@ -273,7 +295,8 @@ export function useSuggestionRows({
     categorySuggestions,
     stopSearch,
     t,
-    aggregateSearchData,
+    offline,
+    foundPlaces,
     mapCenter,
     mapZoom,
     categoryAnswer,
@@ -283,7 +306,7 @@ export function useSuggestionRows({
   // names a kind of place rather than one of the rows above.
   const displaySuggestions: AutocompleteResult[] = syntheticResult
     ? [syntheticResult]
-    : q.length >= 2 && mapCenter
+    : q.length >= 2 && mapCenter && !offline
       ? [
           ...rankedSuggestions,
           { id: "text-search", label: t("searchQueryInArea", { query: q }), type: "text_search" },
@@ -316,15 +339,18 @@ export function useSuggestionRows({
   const settled =
     suggesting &&
     debouncedQuery === remoteQuery &&
-    typedPoint.ready &&
-    !aggregateSearchFetching &&
-    !aggregateSearchPlaceholder &&
-    !whereFetching &&
-    !wherePlaceholder;
+    (typedPoint.ready || !online) &&
+    (offline
+      ? !remoteQuery || deviceSearch.settled
+      : !aggregateSearchFetching &&
+        !aggregateSearchPlaceholder &&
+        !whereFetching &&
+        !wherePlaceholder);
   // Only an explicit submission with weak suggestion evidence needs a full
   // forward lookup. Wait for it inside the existing bounded Enter lifetime.
   const decision =
     settled &&
+    !offline &&
     !stopSearch &&
     !syntheticResult &&
     q.length >= 3 &&
@@ -354,8 +380,12 @@ export function useSuggestionRows({
     syntheticResult,
     namesPoint: typedPoint.isPoint,
     dataSourceCategories,
-    /** Whether any place-row request is in flight. */
-    fetching: typedPoint.fetching || aggregateSearchFetching || whereFetching,
+    /** What this device can search, while it stands in for the server. */
+    offline: offline
+      ? { status: deviceSearch.status, hasResults: Boolean(deviceSearch.suggestions?.length) }
+      : undefined,
+    /** Whether any place-row request is in flight whose answer the rows wait for. */
+    fetching: typedPoint.fetching || (!offline && (aggregateSearchFetching || whereFetching)),
     /** Whether the rows describe the text as typed: debounced and answered, not stand-ins. */
     settled,
     submitReady: settled && (!needsGeocode || (submitted && !geocode.isFetching)),

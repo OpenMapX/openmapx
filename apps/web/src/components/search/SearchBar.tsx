@@ -131,6 +131,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     query: q,
     rows,
     fetching: suggestions.fetching,
+    offline: suggestions.offline !== undefined,
     syntheticResult: suggestions.syntheticResult,
     nlpShowCard: nlp.showCard,
     nlpPending: nlp.pending,
@@ -242,6 +243,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     syntheticResult: suggestions.syntheticResult,
     namesPoint: suggestions.namesPoint,
     settled: submitReady,
+    offline: suggestions.offline !== undefined,
     mapCenter,
     mapZoom,
     geocodeQuery: suggestions.geocodeQuery,
@@ -339,6 +341,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     },
     list: {
       showCoverage: !nearbyMode && !stopSearch && !suggestions.syntheticResult && q.length >= 3,
+      offline: nearbyMode || suggestions.syntheticResult ? undefined : suggestions.offline,
       rows,
       highlightedIndex,
       onHighlight: keyboard.highlightAt,

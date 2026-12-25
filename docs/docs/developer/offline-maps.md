@@ -1,11 +1,11 @@
 ---
 title: Offline map packages and route snapshots
-description: Offline preparation, archive validation, storage, rendering, and route-snapshot contracts.
+description: Offline preparation, archive validation, storage, rendering, search, and route-snapshot contracts.
 ---
 
 # Offline map packages and route snapshots
 
-Offline packages retain selected OpenMapX map coverage and support continuation of a ground route planned online. For the user workflow and limits, see [Offline maps and navigation](../features/offline-maps.md).
+Offline packages retain selected OpenMapX map coverage, can be searched by name and address, and support continuation of a ground route planned online. For the user workflow and limits, see [Offline maps and navigation](../features/offline-maps.md).
 
 ## What a package contains
 
@@ -58,6 +58,17 @@ All compatible ready areas are exposed as one MapLibre vector source and reuse t
 
 A local archive is compatible when it uses the OpenMapTiles tile schema the bundled OpenMapX style expects. Dataset refreshes do not make already verified tiles structurally unreadable. Corrupt or missing archives are excluded and can be downloaded again from Settings.
 
+## Offline search
+
+Offline search reads the ready archives. Packages contain no search index, so every downloaded area can be searched, including areas in the installed app. The code is in `apps/web/src/lib/offlineSearch/`.
+
+- **Names:** `tileNames.ts` extracts the features of the OpenMapTiles name layers from the most detailed tiles, up to zoom 14. A result keeps the OpenStreetMap ID that Planetiler encodes in the feature ID. Streets have none that covers all their pieces and are identified by their position. The number of languages that name a place gives its `fame` for ranking.
+- **Index:** `nameIndex.ts` stores the names in blocks of 16 × 16 tiles as searchable lines under the `openmapx:offline:search-index:` prefix in the key-value IndexedDB. It is a cache: a missing block, or one with another `INDEX_VERSION`, is built from the archive again. Raise the version when the stored form or `matchKey` changes. Removing an area deletes its blocks.
+- **Matching:** `searchNames.ts` finds names whose words start with the words typed, folded with `matchKey`, and ranks them with the same `suggestionScore` as the server. A word that is not in the name has to name a settlement nearby. Settlements are found in every area. Other names are read from up to 32 blocks around the map and around the named settlements.
+- **House numbers:** tiles list house numbers without their street. `findTileHouse` takes the closest house with that number, unless it stands clearly closer to another named street. A wrong address is worse than none, so an ambiguous house is left out and the street is offered.
+
+The search bar uses these results while the browser reports no connection. It also uses them when a search request cannot reach the server and at least one area is ready. The results credit the sources in the package manifest. Enter never starts a server search in this state.
+
 ## Offline navigation
 
 In a browser, OpenMapX can continue a ground route that was planned online. It stores one bounded, schema-versioned snapshot containing the starting account ID (or `null` for signed out), route geometry, maneuvers, alternatives, waypoints, options, progress, and intersecting offline package IDs. Route-to-package matching checks complete line segments, including a segment that crosses a package even when neither endpoint lies inside it.
@@ -70,7 +81,7 @@ After reload, wait for the session lookup before offering to resume. Discard a s
 
 Reconnection does not silently replace the route. The user can deliberately retry rerouting when connectivity returns. Snapshots expire after 24 hours and exclude raw GPS history, live responses, and transient route proposals.
 
-Planning a new route, arbitrary rerouting, live traffic, live transit, search, and network-backed overlays are not offline capabilities.
+Planning a new route, arbitrary rerouting, live traffic, live transit, category search, and network-backed overlays are not offline capabilities.
 
 ## Source and attribution boundary
 

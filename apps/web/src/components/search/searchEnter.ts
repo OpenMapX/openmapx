@@ -22,6 +22,8 @@ export interface SearchEnterContext {
   namesPoint: boolean;
   /** Whether the rows answer exactly the typed text. */
   settled: boolean;
+  /** Whether the server cannot be asked; Enter then never starts a search of the area. */
+  offline: boolean;
   mapCenter: LngLat | null;
   mapZoom: number | undefined;
   geocodeQuery: string;
@@ -83,6 +85,7 @@ export function finishSubmit(nlpContext: NlpSubmissionContext, ctx: SearchEnterC
     zoom: ctx.mapZoom,
     geocodeQuery: ctx.geocodeQuery,
     geocodeResults: ctx.geocodeResults,
+    offline: ctx.offline,
   });
   switch (action.kind) {
     case "open-row":

@@ -1,0 +1,266 @@
+import {
+  haversineDistance,
+  type LngLat,
+  matchKey,
+  type OfflinePackageBbox,
+  prefixedStorageKey,
+} from "@openmapx/core";
+import { locales } from "@openmapx/i18n/locale";
+import type { Attribution } from "@openmapx/mobility-core/attribution";
+import { snapshotContributors } from "@openmapx/mobility-core/contributors";
+import { idbDelete, idbGet, idbKeys, idbSet } from "../idbStore";
+import { offlineMapCredits } from "../map";
+import type { OfflinePackageResolver } from "../offlineAreas/packageResolver";
+import { readTileNames, type TileAddress, type TileName } from "./tileNames";
+
+/** Raise the number when the stored form or `matchKey` changes; older blocks are then built again. */
+const INDEX_VERSION = `1:${locales.join()}`;
+/** OpenMapTiles has every name and house number in its zoom-14 tiles, and in those below them. */
+const NAME_ZOOM = 14;
+/** A block holds the tiles below one tile this many levels up: 16 × 16 of them. */
+const BLOCK_LEVELS = 4;
+/** Blocks whose names stay in memory, and tiles kept while a house number is typed. */
+const RECENT_BLOCKS = 48;
+const RECENT_TILES = 24;
+
+/** A name with the folded forms it is searched by: `| brandenburger tor| brandenburg gate|`. */
+export interface IndexedName extends TileName {
+  key: string;
+}
+
+export interface IndexBlock {
+  packageId: string;
+  /** Who supplied the names. */
+  contributors: Attribution[];
+  /** The tile this block's names lie in. */
+  area: TileAddress;
+  nameZoom: number;
+  center: LngLat;
+  /** Settlements and districts, which also say where the other names are. */
+  places: IndexedName[];
+}
+
+/** Names as lines of `key TAB json`, so a search scans one string and parses only its matches. */
+interface StoredBlock {
+  version: string;
+  places: string;
+  names: string;
+}
+
+export interface PrepareProgress {
+  done: number;
+  total: number;
+}
+
+export interface PrepareOptions {
+  onProgress?: (progress: PrepareProgress) => void;
+  signal?: AbortSignal;
+}
+
+type Resolver = Pick<OfflinePackageResolver, "compatiblePackageIds" | "get" | "openReader">;
+
+function encodeName({ id, type, rawCategory, coordinates, names, fame }: TileName): string {
+  const keys = new Set(Object.values(names).map(matchKey));
+  keys.delete("");
+  if (keys.size === 0) return "";
+  const key = `${[...keys].map((folded) => `| ${folded}`).join("")}|`;
+  return `${key}\t${JSON.stringify([id, type, rawCategory, coordinates, names, fame])}\n`;
+}
+
+/** The name on the line that starts at `start`. */
+export function decodeName(lines: string, start: number): IndexedName {
+  const tab = lines.indexOf("\t", start);
+  const [id, type, rawCategory, coordinates, names, fame] = JSON.parse(
+    lines.slice(tab + 1, lines.indexOf("\n", tab)),
+  );
+  return { key: lines.slice(start, tab), id, type, rawCategory, coordinates, names, fame };
+}
+
+function decodeAll(lines: string): IndexedName[] {
+  const names: IndexedName[] = [];
+  for (let start = 0; start < lines.length; start = lines.indexOf("\n", start) + 1)
+    names.push(decodeName(lines, start));
+  return names;
+}
+
+export function tileAt([lng, lat]: LngLat, z: number): TileAddress {
+  const size = 2 ** z;
+  const clamp = (value: number) => Math.min(size - 1, Math.max(0, Math.floor(value)));
+  const sine = Math.sin((lat * Math.PI) / 180);
+  return {
+    z,
+    x: clamp(((lng + 180) / 360) * size),
+    y: clamp((0.5 - Math.log((1 + sine) / (1 - sine)) / (4 * Math.PI)) * size),
+  };
+}
+
+function centerOf({ z, x, y }: TileAddress): LngLat {
+  const size = 2 ** z;
+  const mercator = Math.PI * (1 - (2 * (y + 0.5)) / size);
+  return [((x + 0.5) / size) * 360 - 180, (Math.atan(Math.sinh(mercator)) * 180) / Math.PI];
+}
+
+function tilesOf({ west, south, east, north }: OfflinePackageBbox, z: number): TileAddress[] {
+  const first = tileAt([west, north], z);
+  const last = tileAt([east, south], z);
+  const tiles: TileAddress[] = [];
+  for (let y = first.y; y <= last.y; y++)
+    for (let x = first.x; x <= last.x; x++) tiles.push({ z, x, y });
+  return tiles;
+}
+
+const packagePrefix = (packageId: string) =>
+  prefixedStorageKey("offlineSearchIndex", `${packageId}/`);
+const blockKey = (packageId: string, { z, x, y }: TileAddress) =>
+  `${packagePrefix(packageId)}${z}/${x}/${y}`;
+
+/** Keeps the `limit` most recently used values of a map. */
+function remember<T>(recent: Map<string, T>, key: string, value: T, limit: number): T {
+  recent.delete(key);
+  recent.set(key, value);
+  const [oldest] = recent.keys();
+  if (recent.size > limit && oldest !== undefined) recent.delete(oldest);
+  return value;
+}
+
+/** Frees the storage of a removed area's names. */
+export async function deleteStoredNames(packageId: string): Promise<void> {
+  for (const key of await idbKeys(packagePrefix(packageId))) await idbDelete(key);
+}
+
+/** Frees what a removed area left behind, for example because another tab was still reading its names. */
+export async function deleteOrphanedNames(packageIds: readonly string[]): Promise<void> {
+  const kept = packageIds.map(packagePrefix);
+  for (const key of await idbKeys(prefixedStorageKey("offlineSearchIndex", "")))
+    if (!kept.some((prefix) => key.startsWith(prefix))) await idbDelete(key);
+}
+
+/**
+ * The names in the downloaded areas, read from their map tiles and kept in
+ * IndexedDB. A stored block only saves reading the tiles again: a missing,
+ * outdated or evicted one is built from the archive when it is needed.
+ */
+export class OfflineNameIndex {
+  private readonly blocks = new Map<string, Promise<IndexBlock>>();
+  private readonly ready = new Map<string, IndexBlock>();
+  private readonly recentNames = new Map<string, string>();
+  private readonly recentTiles = new Map<string, Uint8Array | undefined>();
+
+  constructor(private readonly resolver: Resolver) {}
+
+  /** The blocks that can be searched now. */
+  readyBlocks(): IndexBlock[] {
+    return [...this.ready.values()];
+  }
+
+  /**
+   * Makes every downloaded area searchable, starting with `near`. Returns
+   * whether all of them could be read.
+   */
+  async prepare(
+    near: LngLat | null,
+    { onProgress, signal }: PrepareOptions = {},
+  ): Promise<boolean> {
+    const packageIds = this.resolver.compatiblePackageIds();
+    for (const [key, { packageId }] of this.ready)
+      if (!packageIds.includes(packageId)) {
+        this.ready.delete(key);
+        this.blocks.delete(key);
+        this.recentNames.delete(key);
+      }
+
+    const wanted = packageIds.flatMap((packageId) => {
+      const manifest = this.resolver.get(packageId)?.manifest;
+      if (!manifest) return [];
+      const { coverage } = manifest;
+      const contributors = snapshotContributors(offlineMapCredits([{ manifest }]));
+      const nameZoom = Math.min(Math.max(coverage.minZoom, NAME_ZOOM), coverage.maxZoom);
+      return tilesOf(coverage.bbox, Math.max(0, nameZoom - BLOCK_LEVELS)).map((area) => ({
+        packageId,
+        contributors,
+        area,
+        nameZoom,
+        center: centerOf(area),
+      }));
+    });
+    if (near)
+      wanted.sort((a, b) => haversineDistance(a.center, near) - haversineDistance(b.center, near));
+
+    const unreadable = new Set<string>();
+    let done = 0;
+    for (const block of wanted) {
+      if (signal?.aborted) return false;
+      done++;
+      if (this.ready.has(blockKey(block.packageId, block.area))) continue;
+      if (!unreadable.has(block.packageId)) {
+        try {
+          await this.load(block);
+        } catch {
+          unreadable.add(block.packageId);
+        }
+      }
+      onProgress?.({ done, total: wanted.length });
+    }
+    return unreadable.size === 0;
+  }
+
+  /** The searchable lines of a block; see {@link StoredBlock}. */
+  async names(block: IndexBlock): Promise<string> {
+    const key = blockKey(block.packageId, block.area);
+    const names = this.recentNames.get(key) ?? (await this.read(block)).names;
+    return remember(this.recentNames, key, names, RECENT_BLOCKS);
+  }
+
+  /** The map tile that holds a name of the block. */
+  async tile(block: IndexBlock, coordinates: LngLat) {
+    const address = tileAt(coordinates, block.nameZoom);
+    const { z, x, y } = address;
+    const key = `${block.packageId}/${z}/${x}/${y}`;
+    const reader = await this.resolver.openReader(block.packageId);
+    const bytes = this.recentTiles.get(key) ?? (await reader.tile(z, x, y));
+    return { address, bytes: remember(this.recentTiles, key, bytes, RECENT_TILES) };
+  }
+
+  private load(block: Omit<IndexBlock, "places">): Promise<IndexBlock> {
+    const key = blockKey(block.packageId, block.area);
+    const existing = this.blocks.get(key);
+    if (existing) return existing;
+    const loading = this.read(block).then(({ places, names }) => {
+      const loaded = { ...block, places: decodeAll(places) };
+      remember(this.recentNames, key, names, RECENT_BLOCKS);
+      this.ready.set(key, loaded);
+      return loaded;
+    });
+    this.blocks.set(key, loading);
+    loading.catch(() => this.blocks.delete(key));
+    return loading;
+  }
+
+  private async read(block: Omit<IndexBlock, "places">): Promise<StoredBlock> {
+    const { packageId, area, nameZoom } = block;
+    const key = blockKey(packageId, area);
+    const stored = await idbGet<StoredBlock>(key);
+    if (stored?.version === INDEX_VERSION) return stored;
+
+    const coverage = this.resolver.get(packageId)?.manifest.coverage;
+    if (!coverage) throw new Error("offline package is gone");
+    const reader = await this.resolver.openReader(packageId);
+    const built: StoredBlock = { version: INDEX_VERSION, places: "", names: "" };
+    const levels = nameZoom - area.z;
+    const first = tileAt([coverage.bbox.west, coverage.bbox.north], nameZoom);
+    const last = tileAt([coverage.bbox.east, coverage.bbox.south], nameZoom);
+    const from = (start: number, limit: number) => Math.max(start << levels, limit);
+    const to = (start: number, limit: number) => Math.min(((start + 1) << levels) - 1, limit);
+    for (let y = from(area.y, first.y); y <= to(area.y, last.y); y++)
+      for (let x = from(area.x, first.x); x <= to(area.x, last.x); x++) {
+        const bytes = await reader.tile(nameZoom, x, y);
+        if (!bytes) continue;
+        for (const name of readTileNames(bytes, { z: nameZoom, x, y }))
+          built[name.type === "region" ? "places" : "names"] += encodeName(name);
+      }
+    // An area removed meanwhile must not leave its names behind.
+    if (!this.resolver.get(packageId)) throw new Error("offline package is gone");
+    await idbSet(key, built);
+    return built;
+  }
+}

@@ -27,6 +27,7 @@ export function decideSearchSubmission({
   zoom,
   geocodeQuery,
   geocodeResults,
+  offline = false,
 }: {
   query: string;
   rankedSuggestions: readonly AutocompleteResult[];
@@ -34,11 +35,13 @@ export function decideSearchSubmission({
   zoom: number | undefined;
   geocodeQuery: string;
   geocodeResults: readonly SearchResult[] | undefined;
+  /** The rows are all there is: nothing can search the area. */
+  offline?: boolean;
 }): SubmissionDecision {
   const context = { query: query.trim(), proximity, zoom };
   const action = enterAction(rankedSuggestions, context);
   if (action.kind === "open") return { kind: "open-row", row: action.row };
-  if (action.kind === "choose") return { kind: "choose-row", row: rankedSuggestions[0] };
+  if (action.kind === "choose" || offline) return { kind: "choose-row", row: rankedSuggestions[0] };
   const first = action.weak && geocodeQuery === query ? geocodeResults?.[0] : undefined;
   if (first) {
     const isTransit = Boolean(first.rawCategory && isTransitRawCategory(first.rawCategory));

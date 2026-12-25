@@ -60,6 +60,7 @@ import {
   validateOfflineStyleAssets,
 } from "@/lib/offlineAreas";
 import { withOfflinePackageLock } from "@/lib/offlineAreas/packageLock";
+import { deleteStoredNames, prepareOfflineNames } from "@/lib/offlineSearch";
 import { requestPersistentStorage } from "@/lib/persistentStorage";
 import {
   isRecentMapDataCacheEnabled,
@@ -203,6 +204,7 @@ export function OfflineSettingsClient() {
           await deleteOfflineGlyphCacheIfUnused(record.manifest, remaining);
       }
     });
+    await deleteStoredNames(record.id);
     notifyOfflinePackageChanged(record.id);
     await getDefaultResolverRefresh();
     refresh();
@@ -704,6 +706,7 @@ function DownloadAreaDialog({
         return;
       }
       if (result.status !== "ready") throw new Error(t("offlinePackageNotReady"));
+      void prepareOfflineNames();
       haptics.success();
       onSaved();
     } catch (reason) {

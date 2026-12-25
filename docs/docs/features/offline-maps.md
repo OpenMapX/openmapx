@@ -1,11 +1,11 @@
 ---
 title: Offline maps and navigation
-description: Download selected map coverage to this device and continue a ground route planned online.
+description: Download map areas to this device, search them without a connection and continue a ground route planned online.
 ---
 
 # Offline maps and navigation
 
-Download an area while online to keep its map available on this device. You can also continue a ground route that was planned online. Offline mode does not provide new route planning, arbitrary rerouting, live traffic, live transit, new provider searches, or network-backed overlays.
+Download an area while online to keep its map available on this device. Without a connection you can [search the area](#search-downloaded-areas) by name and address and continue a ground route that was planned online. Offline mode does not provide new route planning, arbitrary rerouting, live traffic, live transit, category searches such as `restaurants`, or network-backed overlays.
 
 Your instance must provide compatible self-hosted map data and use the OpenMapX style. A deployment using MapTiler's complete hosted style cannot prepare these packages. If downloading is unavailable, ask the operator to check [the map-tile setup](../guides/map-tiles.md).
 
@@ -51,6 +51,16 @@ Deleting your account also cancels pending saves of offline labels and lists in 
 ### Use several areas {/* #rendering-one-or-many-areas */}
 
 Compatible ready areas appear together on the same map, including adjacent and overlapping downloads. The map keeps the configured OpenMapX light or dark presentation. A package's coverage and zoom range still limit the detail available at a particular location.
+
+## Search downloaded areas
+
+When the connection is gone, type in the search bar as usual. Results come from the names on your downloaded maps: towns and districts, streets, addresses, stops, shops, sights and other places. Towns are found in all your areas, everything else only around the visible map. To search farther away, add the town, as in `Hauptstraße 5 Potsdam`, or move the map there.
+
+- **What is missing:** a house number appears only if the map has it. Without one you get the street. Postcodes are not on the map, so type the town instead. Places the map does not name cannot be found, and there are no category searches or opening hours.
+- **First search:** the app reads the names from a new area once, right after the download or at the first search without a connection. The search bar shows the progress. The part closest to the map comes first, so you can choose a result before it finishes. The names stay on this device and are deleted with the area.
+- **Privacy:** the search itself runs on this device. Text that is still in the search bar when the connection returns goes to the server as usual.
+
+The phone app's built-in map, which opens when the server cannot be loaded, has no search.
 
 ## Continue a route offline {/* #offline-navigation */}
 

@@ -9,7 +9,7 @@ Type in the search bar and choose a suggestion to open the [place panel](./place
 
 Matching [saved places](./saved-places.md) already on this device, labels, recent destinations and past searches can appear while the map is still waiting for suggestions. Choose a recent destination to return to its pin. Choose a past search to run it again. These suggestions work with AI search turned off.
 
-As you type, the map asks providers for suggestions and cancels outdated requests when you edit the text. If suggestions do not give a clear match, pressing Enter can request a full address lookup.
+As you type, the map asks providers for suggestions and cancels outdated requests when you edit the text. If suggestions do not give a clear match, pressing Enter can request a full address lookup. Without a connection, the search bar looks in your [downloaded areas](./offline-maps.md#search-downloaded-areas).
 
 ## What you can search for
 

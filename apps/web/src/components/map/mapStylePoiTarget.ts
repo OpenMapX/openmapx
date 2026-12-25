@@ -2,8 +2,8 @@ import type { CategoryPlace } from "@openmapx/core";
 import { coordinateId, haversineDistance } from "@openmapx/core";
 import type * as maplibregl from "maplibre-gl";
 import type { FilterSpecification, MapGeoJSONFeature, StyleSpecification } from "maplibre-gl";
+import { resolveLabelName } from "@/lib/labelNames";
 import { getAmbientIdentity } from "./ambientPlaceIdentity";
-import { resolveLabelName } from "./localizeTextField";
 import { STOP_LABEL_LAYER_ID } from "./stopLabelPoints";
 
 const POI_SOURCE_LAYERS = new Set(["poi"]);
