@@ -2,7 +2,7 @@
 
 import Box from "@mui/material/Box";
 import { useVehicleJourney } from "@openmapx/core";
-import type { TripItinerary, TripLeg, VehicleJourneyStop } from "@openmapx/mobility-core/transit";
+import type { TripItinerary, VehicleJourneyStop } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
@@ -25,7 +25,7 @@ type JourneyStopArrival = Pick<
 >;
 
 /**
- * Live arrival delay (ms) for the current transit leg, relative to what the plan
+ * Live arrival delay (ms) for a transit leg, relative to what the plan
  * assumed: the alight stop's realtime `expectedArrival` minus the leg's planned
  * `endTime`. Positive = running late, negative = ahead. Measuring against the
  * plan (not the GTFS schedule) means any delay already baked into the itinerary
@@ -57,17 +57,16 @@ export function liveArrivalDelayMs(
  * the scheduled arrival time, keep-screen-on, and End. Distance / voice /
  * overview are omitted — they don't apply to transit.
  *
- * The arrival is delay-aware: it tracks the realtime delay of the vehicle the
- * traveller is on (via the live journey for `currentLeg.tripId`) so the
- * countdown grows as the bus runs late, with a "+N min" chip on the arrival line.
+ * The arrival is delay-aware: it tracks the realtime delay of the last vehicle
+ * of the trip, with a "+N min" chip on the arrival line. A delay before a change
+ * does not move the arrival while the connection holds, and
+ * {@link TransitConnectionRisk} warns when it does not.
  */
 export function TransitNavBottomBar({
   itinerary,
-  currentLeg,
   menuToggle,
 }: {
   itinerary: TripItinerary;
-  currentLeg?: TripLeg;
   /** Trailing control that reveals the menu (a chevron on desktop; omitted on
    * mobile, where the sheet is dragged up instead). */
   menuToggle?: ReactNode;
@@ -77,11 +76,10 @@ export function TransitNavBottomBar({
   const { endNavigation } = useNavigationMutations();
   const now = useNow(1000);
   const { browserAuthority } = useMobileRuntime();
-  const { data: journey } = useVehicleJourney(
-    browserAuthority ? (currentLeg?.tripId ?? null) : null,
-  );
+  const lastRide = itinerary.legs.findLast((leg) => leg.tripId);
+  const { data: journey } = useVehicleJourney(browserAuthority ? (lastRide?.tripId ?? null) : null);
 
-  const delayMs = liveArrivalDelayMs(journey?.stops, currentLeg?.to.stopId, currentLeg?.endTime);
+  const delayMs = liveArrivalDelayMs(journey?.stops, lastRide?.to.stopId, lastRide?.endTime);
   const arrivalMs = new Date(itinerary.endTime).getTime() + delayMs;
   const durationRemaining = transitRemainingSeconds(arrivalMs, now);
   const delayMinutes = delayMs >= 60_000 ? Math.round(delayMs / 60_000) : 0;

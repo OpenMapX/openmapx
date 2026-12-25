@@ -1,5 +1,28 @@
-import { describe, expect, it } from "vitest";
-import { liveArrivalDelayMs, transitRemainingSeconds } from "./TransitNavBottomBar";
+// @vitest-environment jsdom
+
+import type { TripItinerary, VehicleJourneyStop } from "@openmapx/mobility-core/transit";
+import { render, screen } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  liveArrivalDelayMs,
+  TransitNavBottomBar,
+  transitRemainingSeconds,
+} from "./TransitNavBottomBar";
+
+const journeys = vi.hoisted(() => new Map<string | null, Partial<VehicleJourneyStop>[]>());
+vi.mock("@openmapx/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core")>()),
+  useVehicleJourney: (tripId: string | null) => ({
+    data: journeys.has(tripId) ? { stops: journeys.get(tripId) } : undefined,
+  }),
+}));
+vi.mock("@/lib/mobile/useMobileRuntime", () => ({
+  useMobileRuntime: () => ({ browserAuthority: true }),
+}));
+vi.mock("@/lib/mobile/useNavigationMutations", () => ({
+  useNavigationMutations: () => ({ endNavigation: vi.fn() }),
+}));
 
 describe("transitRemainingSeconds", () => {
   const arrivalMs = new Date("2026-06-18T12:00:00.000Z").getTime();
@@ -64,5 +87,60 @@ describe("liveArrivalDelayMs", () => {
 
   it("returns 0 when the alight stop has no realtime fields", () => {
     expect(liveArrivalDelayMs([{ stopId: alight }], alight, plannedEnd)).toBe(0);
+  });
+});
+
+describe("TransitNavBottomBar", () => {
+  const at = (minutes: number) => new Date(Date.UTC(2026, 5, 18, 12, minutes)).toISOString();
+  const ride = (tripId: string, to: string, startTime: string, endTime: string) => ({
+    mode: "rail",
+    tripId,
+    from: { name: "From" },
+    to: { name: to, stopId: to },
+    startTime,
+    endTime,
+  });
+  const itinerary = {
+    startTime: at(0),
+    endTime: at(50),
+    legs: [
+      ride("first", "change", at(0), at(20)),
+      { mode: "walking", from: { name: "change" }, to: { name: "change" } },
+      ride("second", "end", at(30), at(45)),
+      { mode: "walking", from: { name: "end" }, to: { name: "Home" } },
+    ],
+  } as unknown as TripItinerary;
+
+  beforeEach(() => vi.useFakeTimers({ now: new Date(at(10)) }));
+  afterEach(() => {
+    vi.useRealTimers();
+    journeys.clear();
+  });
+
+  const show = () =>
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        messages={{
+          navigation: { end: "End", arriveAt: "Arrive {time}", delayMinutes: "+{minutes} min" },
+        }}
+      >
+        <TransitNavBottomBar itinerary={itinerary} />
+      </NextIntlClientProvider>,
+    );
+
+  it("keeps the arrival when a change absorbs the delay of an earlier vehicle", () => {
+    journeys.set("first", [{ stopId: "change", expectedArrival: at(26) }]);
+    show();
+    expect(screen.getByRole("status")).toHaveTextContent("40 min");
+    expect(screen.getByRole("status")).not.toHaveTextContent("+");
+  });
+
+  it("moves the arrival with the last vehicle, walks after it included", () => {
+    journeys.set("second", [{ stopId: "end", expectedArrival: at(52) }]);
+    show();
+    expect(screen.getByRole("status")).toHaveTextContent("47 min");
+    expect(screen.getByRole("status")).toHaveTextContent("+7 min");
   });
 });
