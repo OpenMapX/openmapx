@@ -23,6 +23,7 @@ import type {
   RoutingProvider,
 } from "@openmapx/provider-kit/routing";
 import { drivingSideIn } from "./driving-side.js";
+import { correctGermanGuidance } from "./german-guidance.js";
 import { requestValhallaIsochrone } from "./isochrone.js";
 import { type CoverageTraceResponse, traceRouteCoverage } from "./live-coverage.js";
 import { viaSummaries } from "./route-names.js";
@@ -391,6 +392,8 @@ interface ValhallaTrip {
   };
   legs: ValhallaLeg[];
   units?: "miles" | "mi" | "kilometers" | "km";
+  /** The language of the directions, as it was asked for. */
+  language?: string;
   locations?: ValhallaLocation[];
 }
 
@@ -657,7 +660,14 @@ export function transformTrip(
         : requestedUnits === "imperial";
   const distanceMetresPerUnit = miles ? 1609.344 : 1000;
   const elevationMetresPerUnit = miles ? 0.3048 : 1;
-  const legs = trip.legs.map((leg) => transformLeg(leg, distanceMetresPerUnit, lang));
+  const german = trip.language?.startsWith("de") ?? false;
+  const legs = trip.legs.map((leg) =>
+    transformLeg(
+      german ? { ...leg, maneuvers: correctGermanGuidance(leg.maneuvers) } : leg,
+      distanceMetresPerUnit,
+      lang,
+    ),
+  );
 
   const allCoords = legs.flatMap((leg) => leg.geometry);
   const steps: RouteStep[] = legs.flatMap((leg) => leg.steps);
