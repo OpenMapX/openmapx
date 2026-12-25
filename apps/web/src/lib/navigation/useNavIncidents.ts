@@ -87,11 +87,10 @@ export function useNavIncidents(): NavIncidentResource {
   const connectivity = useNavigationStore((s) => s.connectivity);
   const setLiveDataUnavailable = useNavigationStore((s) => s.setLiveDataUnavailable);
   const reportLiveDataSource = useNavigationStore((s) => s.reportLiveDataSource);
-  // Under native authority the shell already fetches road conditions for the
-  // route it is guiding, and acts on them. A second poller here would fetch the
-  // same data to feed a reroute decision this page does not get to make.
+  // In the installed app the page warns of incidents, but a new closure does
+  // not change the route the shell guides on, so it is no reason to ask there.
   const browserAuthority = useNavigationStore((s) => s.navigationAuthority) === "browser";
-  const fetchEnabled = browserAuthority && (incidentAlerts || avoidIncidents);
+  const fetchEnabled = incidentAlerts || (browserAuthority && avoidIncidents);
   // Transit and post-arrival sessions keep `route` populated for other UI, but
   // road conditions are a driving/cycling/walking concern — never fetch for them.
   const active = kind === "ground" && isLiveNavigationStatus(navStatus);

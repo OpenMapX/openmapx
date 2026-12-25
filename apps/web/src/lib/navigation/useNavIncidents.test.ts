@@ -64,6 +64,30 @@ describe("useNavIncidents — fetch-gate matrix", () => {
     expect(fetchRoadConditionsWithStatus).toHaveBeenCalledTimes(1);
   });
 
+  it("warns in the installed app, where closures alone are no reason to ask", async () => {
+    const snapshot = {
+      sessionId: "trip",
+      revision: 1,
+      fingerprint: "followed",
+      kind: "ground",
+      status: "navigating",
+      route,
+    } as const;
+    useNavigationStore.getState().applyNativeFullSnapshot(snapshot);
+    try {
+      useSettingsStore.setState({ incidentAlerts: false, avoidIncidents: true });
+      renderHook(() => useNavIncidents());
+      await flush();
+      expect(fetchRoadConditionsWithStatus).not.toHaveBeenCalled();
+      act(() => useSettingsStore.setState({ incidentAlerts: true }));
+      await flush();
+      expect(fetchRoadConditionsWithStatus).toHaveBeenCalledTimes(1);
+    } finally {
+      useNavigationStore.getState().clearNativeReadModel();
+      useNavigationStore.setState({ navigationAuthority: "browser" });
+    }
+  });
+
   it("returns status=disabled and no incidents when both settings are OFF", async () => {
     useSettingsStore.setState({ incidentAlerts: false, avoidIncidents: false });
     startNav();
