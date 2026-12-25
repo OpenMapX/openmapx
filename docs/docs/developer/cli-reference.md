@@ -162,7 +162,7 @@ For the [local worldwide basemap](../guides/map-tiles.md#host-a-worldwide-basema
 
 For [Tachyon indexes](../guides/geocoders.md#refreshing-and-sizing), use `data tachyon download [indexes...] [--dry-run]`, `data tachyon status` and `data tachyon rollback <indexes...>`. The [daily host timer](../guides/geocoders.md#refreshing-and-sizing) runs `data tachyon refresh` to update managed files and add new countries for worldwide installations. Set `TACHYON_AUTO_REFRESH=false` in `infra/docker/.env` to pause it.
 
-`data download osm` and `data convert` fall back to `$OPENMAPX_REGION`. The selected refresh uses the applied region when it needs street data. Use Geofabrik paths such as `europe/germany`, `north-america/us/california` or `planet`.
+`data download osm`, `data convert` and the `data overture-*` commands fall back to `$OPENMAPX_REGION`. The download and Overture commands stop if you set neither. The selected refresh uses the applied region when it needs street data. Use Geofabrik paths such as `europe/germany`, `north-america/us/california` or `planet`.
 
 The search-index build requires the region's PBF to be registered with the data-manager first. It supports one active region (or `planet`) and never runs implicitly during API startup. Downloading a newer PBF marks the published index stale; run the build command again when you are ready to pay the CPU, database, and temporary-disk cost.
 
