@@ -108,6 +108,24 @@ describe("import coordinate resolution", () => {
     });
     expect(firstPlace(input).fieldContributors?.lat).toEqual([old]);
   });
+  it.each([
+    ["credited", [{ sourceId: "geo", name: "Coordinate publisher" }]],
+    ["uncredited", undefined],
+  ])(
+    "marks a file's own name and address as needing no credit beside a %s match",
+    async (_, geo) => {
+      vi.spyOn(apiClient, "get").mockResolvedValue([result({ contributors: geo })]);
+      const input = lists();
+      Object.assign(firstPlace(input), { address: "Main Street 1", note: "Try the cake" });
+      expect(firstPlace(await resolveImportPlaces(input))).toMatchObject({
+        name: "Cafe West",
+        address: "Main Street 1",
+        note: "Try the cake",
+        placeId: "osm:node:1",
+        fieldContributors: { name: [], address: [], ...(geo && { lat: geo, lng: geo }) },
+      });
+    },
+  );
   it("clears old coordinate receipts when a new match has unknown ownership", async () => {
     vi.spyOn(apiClient, "get").mockResolvedValue([result()]);
     const input = lists();
