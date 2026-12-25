@@ -215,15 +215,24 @@ function getCategoryTag(tags: Record<string, string>): CategoryTag | undefined {
   return undefined;
 }
 
+/** Amenities that people know by who runs them, and the tags that say so. */
+const OPERATOR_KEYS: Readonly<Record<string, readonly string[] | undefined>> = {
+  atm: ["brand", "operator"],
+  bicycle_rental: ["brand", "operator", "network"],
+  car_sharing: ["brand", "operator", "network"],
+  charging_station: ["brand", "operator", "network"],
+  fuel: ["brand", "operator"],
+  parcel_locker: ["brand", "operator"],
+};
+
 /**
- * Fuel and charging stations are often mapped without `name`, identified only
- * by who runs them. Naming them after that keeps them in results instead of
- * dropping every unnamed one.
+ * Such places are often mapped without `name`, identified only by who runs
+ * them. Naming them after that keeps them in results instead of dropping every
+ * unnamed one.
  */
-function stationName(tags: Record<string, string>): string | undefined {
-  if (tags.amenity === "charging_station") return tags.brand ?? tags.operator ?? tags.network;
-  if (tags.amenity === "fuel") return tags.brand ?? tags.operator;
-  return undefined;
+export function operatorName(tags: Readonly<Record<string, string>>): string | undefined {
+  const key = OPERATOR_KEYS[tags.amenity ?? ""]?.find((candidate) => tags[candidate]);
+  return key && tags[key];
 }
 
 /** Kinds of place that rarely have a name and stay in results without one, called by their kind. */
@@ -261,7 +270,7 @@ export function mapOverpassElements(
   const results: CategoryPlaceResult[] = [];
   for (const el of elements) {
     const tags = el.tags ?? {};
-    const name = tags.name ?? stationName(tags) ?? unnamedPlaceName(tags);
+    const name = tags.name ?? operatorName(tags) ?? unnamedPlaceName(tags);
     if (!name) continue;
 
     let lat: number;
