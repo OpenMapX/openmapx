@@ -16,8 +16,10 @@ export interface SearchEnterContext {
   /** The place a nearby search is anchored to. */
   anchor: Place | null;
   rankedSuggestions: readonly AutocompleteResult[];
-  /** A row the typed text names outright, such as coordinates. */
+  /** The row of the point the text names outright, such as coordinates. */
   syntheticResult: AutocompleteResult | null;
+  /** Whether the text names such a point, even while its row is still looked up. */
+  namesPoint: boolean;
   /** Whether the rows answer exactly the typed text. */
   settled: boolean;
   mapCenter: LngLat | null;
@@ -45,9 +47,7 @@ export function submitSearch(ctx: SearchEnterContext): void {
     return;
   }
   if (ctx.syntheticResult) {
-    useRecentSearchStore.getState().add(q);
-    ctx.inputRef.current?.blur();
-    ctx.select(ctx.syntheticResult, false);
+    openTypedPoint(q, ctx.syntheticResult, ctx);
     return;
   }
   // Act on the suggestions for exactly this text: wait for them to arrive
@@ -59,9 +59,22 @@ export function submitSearch(ctx: SearchEnterContext): void {
   ctx.runSubmission(nlpContext);
 }
 
+function openTypedPoint(q: string, row: AutocompleteResult, ctx: SearchEnterContext): void {
+  useRecentSearchStore.getState().add(q);
+  ctx.inputRef.current?.blur();
+  ctx.select(row, false);
+}
+
 /** Enter once the rows answer the typed text: open, choose, parse or search the area. */
 export function finishSubmit(nlpContext: NlpSubmissionContext, ctx: SearchEnterContext): void {
   const q = ctx.query.trim();
+  // The point was still being looked up when Enter was pressed.
+  if (ctx.syntheticResult) {
+    openTypedPoint(q, ctx.syntheticResult, ctx);
+    return;
+  }
+  // Searching for a link or code as words finds nothing; its row still appears once found.
+  if (ctx.namesPoint) return;
   useRecentSearchStore.getState().add(q);
   const action = decideSearchSubmission({
     query: ctx.query,

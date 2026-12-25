@@ -295,11 +295,15 @@ export type {
 } from "./searchSuggestion";
 export type {
   CreateShareInput,
+  ListGrant,
   OwnerShare,
+  PublicInvite,
   PublicListShare,
   PublicRouteShare,
   PublicShare,
   PublicSharePlace,
+  ReceivedList,
+  ReceivedPlace,
   RouteSharePayload,
   RouteShareWaypoint,
 } from "./share";

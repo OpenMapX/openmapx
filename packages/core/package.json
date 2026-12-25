@@ -160,6 +160,10 @@
       "types": "./src/types/placeIds.ts",
       "default": "./src/types/placeIds.ts"
     },
+    "./route-gpx": {
+      "types": "./src/route-gpx.ts",
+      "default": "./src/route-gpx.ts"
+    },
     "./saved-place-export": {
       "types": "./src/saved-place-export.ts",
       "default": "./src/saved-place-export.ts"

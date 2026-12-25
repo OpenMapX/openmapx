@@ -28,15 +28,9 @@ export function PlaceVisitSummary({
   const kind = PLACE_KINDS.find((candidate) => candidate === place.category?.toLowerCase());
   const category = place.categoryLabel ?? (kind ? t(kind) : place.category);
   const detail = status ? hoursText.detail(status) : "";
-  // One line: category · hours state · detail. The compact (peek) form keeps it
-  // to a single line and truncates; the full form wraps.
+  // One line: category, hours state and detail, told apart by space and colour.
+  // The compact (peek) form keeps it to a single line and truncates; the full form wraps.
   const part = { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" } as const;
-  const separator = (
-    <Box component="span" sx={{ flexShrink: 0 }}>
-      {" "}
-      ·{" "}
-    </Box>
-  );
   return (
     <Typography
       data-testid={compact ? "place-peek-summary" : "place-visit-summary"}
@@ -46,7 +40,7 @@ export function PlaceVisitSummary({
         color: "text.secondary",
         display: "flex",
         flexWrap: compact ? "nowrap" : "wrap",
-        columnGap: "0.25em",
+        columnGap: 1,
         minWidth: 0,
         maxWidth: "100%",
       }}
@@ -55,8 +49,7 @@ export function PlaceVisitSummary({
         <Box component="span" sx={part}>
           {category}
         </Box>
-      )}
-      {category && status && separator}
+      )}{" "}
       {status && (
         <Box
           component="span"
@@ -69,8 +62,7 @@ export function PlaceVisitSummary({
         >
           {hoursText.state(status)}
         </Box>
-      )}
-      {detail && separator}
+      )}{" "}
       {detail && (
         <Box component="span" sx={part}>
           {detail}

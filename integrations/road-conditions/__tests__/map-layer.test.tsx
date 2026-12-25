@@ -799,7 +799,7 @@ describe("RoadConditionsLayer viewport scheduler", () => {
     });
     expect(popupHtml).toHaveBeenCalledTimes(1);
     expect(nth(popupHtml.mock.calls, -1)[0]).toContain("roadConditions.effect.dimension_limit");
-    expect(nth(popupHtml.mock.calls, -1)[0]).toContain("roadConditions.vehicle.truck");
+    expect(nth(popupHtml.mock.calls, -1)[0]).toContain("roadConditions.vehicles.for");
 
     fetchMock.mockRejectedValueOnce(new Error("temporary outage"));
     await flush(FRESHNESS_DEADLINE_MS);

@@ -496,6 +496,27 @@ describe("DirectionsPanelContent", () => {
     ]);
   });
 
+  it.each([
+    ["52.5163, 13.3777", "52.5163, 13.3777"],
+    ["9F4MG98G+HV", "9F4MG98G+HV"],
+    ["geo:0,0?q=52.5163,13.3777(Brandenburger Tor)", "Brandenburger Tor"],
+  ])("fills a stop from the point %s names", async (typed, label) => {
+    seedOriginDestination();
+    renderPanel();
+    const destination = screen.getByDisplayValue("Munich");
+    fireEvent.focus(destination);
+    fireEvent.change(destination, { target: { value: typed } });
+
+    fireEvent.click(await screen.findByRole("option", { name: (name) => name.includes(label) }));
+
+    const { label: stop, coords } = nth(useDirectionsStore.getState().waypoints, 1);
+    expect(stop).toBe(label);
+    expect(coords).toEqual([expect.closeTo(13.3777, 2), expect.closeTo(52.5163, 2)]);
+    // The text is a point, so no place is searched for under it, also once the field is left.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
+    expect(useAutocompleteMock.mock.calls.map(([query]) => query)).not.toContain(typed);
+  });
+
   it("credits displayed waypoint suggestions and removes the credit when selected", async () => {
     seedOriginDestination();
     const supplier = { sourceId: "waypoint", name: "Waypoint supplier" };
@@ -1956,17 +1977,22 @@ describe("stops along the route", () => {
     isError: false,
   });
 
-  it.each(["driving", "motorcycle"] as const)("is offered under %s routes before Start", (mode) => {
-    seedOriginDestination();
-    act(() => useDirectionsStore.getState().setMode(mode));
-    useDirectionsMock.mockReturnValue(routesResult(mode));
-    renderPanel();
-    const section = screen.getByTestId("route-stop-search");
-    expect(section).toHaveAttribute("data-mode", mode);
-    expect(section).toHaveAttribute("data-provider", "valhalla");
-    const routes = screen.getByRole("radiogroup", { name: "directions.routes" });
-    expect(routes.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
+  it.each(["driving", "motorcycle", "walking", "cycling"] as const)(
+    "is offered under %s routes before Start",
+    (mode) => {
+      seedOriginDestination();
+      act(() => useDirectionsStore.getState().setMode(mode));
+      useDirectionsMock.mockReturnValue(routesResult(mode));
+      renderPanel();
+      const section = screen.getByTestId("route-stop-search");
+      expect(section).toHaveAttribute("data-mode", mode);
+      expect(section).toHaveAttribute("data-provider", "valhalla");
+      const routes = screen.getByRole("radiogroup", { name: "directions.routes" });
+      expect(
+        routes.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    },
+  );
 
   it("stays available after a stop was added, so a second stop can be found", () => {
     seedOriginDestination();
@@ -1995,10 +2021,10 @@ describe("stops along the route", () => {
     expect(screen.getByTestId("route-stop-search")).toHaveAttribute("data-mode", "driving");
   });
 
-  it.each(["walking", "cycling", "transit"] as const)("is not offered for %s", (mode) => {
+  it("is not offered for transit", () => {
     seedOriginDestination();
-    act(() => useDirectionsStore.getState().setMode(mode));
-    useDirectionsMock.mockReturnValue(routesResult(mode));
+    act(() => useDirectionsStore.getState().setMode("transit"));
+    useDirectionsMock.mockReturnValue(routesResult("transit"));
     renderPanel();
     expect(screen.queryByTestId("route-stop-search")).toBeNull();
   });
@@ -2095,7 +2121,7 @@ it("keeps real details and active selection across result object replacement and
   publishReviewTransit([{ ...parent }]);
   view.rerender(<DirectionsPanelContent />);
   await waitFor(() => expect(screen.queryByTestId("transit-itinerary-card")).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: /RE1 ·/ }));
+  fireEvent.click(screen.getByRole("button", { name: /RE1 \d/ }));
   const selected = nth(useDirectionsStore.getState().transitItineraries, 1);
   expect(nth(selected.legs, 0).tripId).toBe("mo:re1");
   expect(useDirectionsStore.getState().activeItineraryIndex).toBe(1);

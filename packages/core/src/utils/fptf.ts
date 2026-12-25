@@ -160,7 +160,7 @@ export function normalizeRemarks(raw: unknown[] | undefined): TripRemark[] | und
 /**
  * Map an FPTF `loadFactor` (hafas-client occupancy, derived
  * from DB `auslastungsmeldungen` stufe 1–4) to our `OccupancyLevel`:
- * low-to-medium → low · high → medium · very-high → high · exceptionally-high → overcrowded.
+ * low-to-medium → low, high → medium, very-high → high, exceptionally-high → overcrowded.
  */
 export function mapFptfLoadFactor(loadFactor: string | undefined): OccupancyLevel | undefined {
   switch (loadFactor) {

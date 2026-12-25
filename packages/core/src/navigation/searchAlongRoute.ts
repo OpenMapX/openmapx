@@ -1,4 +1,5 @@
 import type { BoundingBox, LngLat } from "../types/geometry";
+import type { TravelMode } from "../types/routing";
 import { cumulativeDistances, distanceAtVertex, positionAt } from "./deadReckon";
 import { asRouteMatcher, type RouteMatcherInput, snapPreparedRoute } from "./routeMatcher";
 import type { RouteStopDetour } from "./routeStopDetours";
@@ -33,6 +34,19 @@ export interface AlongRouteOptions {
 export const ROUTE_SEARCH_CORRIDOR_METERS = 1200;
 const DEFAULT_LOOKAHEAD_M = 25_000;
 const DEFAULT_SPEED_MPS = 14;
+
+/**
+ * How far off the route a stop may lie on a trip by this mode, and the speed
+ * its detour is estimated with. A stop 1,200 m away is half an hour's detour
+ * on foot, so walking looks closer to the route.
+ */
+export function routeSearchReach(
+  mode: TravelMode,
+): Required<Pick<AlongRouteOptions, "corridorMeters" | "speedMps">> {
+  if (mode === "walking") return { corridorMeters: 500, speedMps: 1.4 };
+  if (mode === "cycling") return { corridorMeters: ROUTE_SEARCH_CORRIDOR_METERS, speedMps: 4.5 };
+  return { corridorMeters: ROUTE_SEARCH_CORRIDOR_METERS, speedMps: DEFAULT_SPEED_MPS };
+}
 
 /** Geometry-dependent projection retained across progress and speed updates. */
 export type ProjectedRoutePoi<T> = Omit<AlongRoutePoi<T>, "detourSeconds">;

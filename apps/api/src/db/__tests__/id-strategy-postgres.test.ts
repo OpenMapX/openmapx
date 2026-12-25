@@ -24,6 +24,7 @@ const RANDOM_PRIMARY_KEYS = [
   ["public", "personal_vehicle"],
   ["public", "saved_journey"],
   ["public", "saved_list"],
+  ["public", "saved_list_grant"],
   ["public", "saved_place"],
   ["public", "share_link"],
   ["data_manager", "job_stage"],

@@ -173,9 +173,11 @@ export function PlaceResultRow({
   const hoursText = useTranslations("openingHours");
   const distanceMetres = resultDistanceMetres(distanceReference, place.coordinates);
   const attributes = selectResultAttributes(place.osmTags);
-  const tagLabel =
+  const kind =
     place.categoryLabel ??
     (place.category ? capitalizeWords(place.category.replace(/_/g, " ")) : undefined);
+  // A place without a name already goes by its kind.
+  const tagLabel = kind === place.name ? undefined : kind;
   const brandIdentity = placeBrandIdentity(place);
   const photo = summary?.photo && isDisplayablePhoto(summary.photo) ? summary.photo : undefined;
   const photoUrl = photo?.thumbnailUrl ?? photo?.url;
@@ -196,6 +198,7 @@ export function PlaceResultRow({
         selected={isHovered}
         hoverBg="var(--omx-hover-bg)"
         bottomPadding={showPhoto ? 0.25 : undefined}
+        label={loading ? place.name : undefined}
       >
         {loading ? (
           <ResultRowSkeleton />
@@ -231,16 +234,7 @@ export function PlaceResultRow({
                   }}
                 >
                   {tagLabel}
-                </Typography>
-              )}
-              {tagLabel && place.address && (
-                <Typography
-                  variant="caption"
-                  sx={{
-                    color: "text.secondary",
-                  }}
-                >
-                  ·
+                  {place.address && ","}
                 </Typography>
               )}
               {place.address && (
@@ -261,7 +255,7 @@ export function PlaceResultRow({
                 sx={{ color: "text.secondary", display: "block", mb: 0.25 }}
               >
                 ★ {new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(rating.stars)}{" "}
-                · {rating.count} {tp("ratedReviews")} · {categoryRatingSourceName(rating, registry)}
+                ({rating.count} {tp("ratedReviews")}, {categoryRatingSourceName(rating, registry)})
               </Typography>
             )}
             {(distanceMetres !== null || attributes.length > 0) && (
@@ -320,7 +314,12 @@ export function PlaceResultRow({
                     <Box component="span" sx={{ color: openingHoursTone(hours), fontWeight: 700 }}>
                       {ohText.state(hours)}
                     </Box>
-                    {detail && <> · {detail}</>}
+                    {detail && (
+                      <Box component="span" sx={{ ml: 0.75 }}>
+                        {" "}
+                        {detail}
+                      </Box>
+                    )}
                   </Typography>
                 );
               }
@@ -350,6 +349,7 @@ export function PlaceResultRow({
       {footer && <Box sx={{ px: 2, pb: 0.75 }}>{footer}</Box>}
       <Box sx={{ px: 2 }}>
         <AttributionStrip
+          placeList
           attributions={categoryCardContributors(place, summary, distanceReference)}
           variant="inline"
         />

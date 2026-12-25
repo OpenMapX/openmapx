@@ -24,25 +24,25 @@ function source(overrides: Partial<TransitSource>): TransitSource {
 
 describe("transit source state labels", () => {
   it("makes desired, active, and pending states explicit", () => {
-    expect(sourceStateLabel(source({}), t)).toBe("Requested · active");
+    expect(sourceStateLabel(source({}), t)).toBe("Requested, active");
     expect(sourceStateLabel(source({ lifecycle: "failed" }), t)).toBe(
-      "Update failed · still active",
+      "Update failed, still active",
     );
-    expect(sourceStateLabel(source({ lifecycle: "stale" }), t)).toBe("Stale · still active");
+    expect(sourceStateLabel(source({ lifecycle: "stale" }), t)).toBe("Stale, still active");
     expect(sourceStateLabel(source({ lifecycle: "update-pending" }), t)).toBe(
-      "Update pending · active",
+      "Update pending, active",
     );
     expect(sourceStateLabel(source({ lifecycle: "removal-pending", requested: false }), t)).toBe(
-      "Removal pending · active",
+      "Removal pending, active",
     );
     expect(
       sourceStateLabel(source({ lifecycle: "add-pending", active: false, requested: true }), t),
-    ).toBe("Add pending · not active");
+    ).toBe("Add pending, not active");
     expect(sourceStateLabel(source({ lifecycle: "failed", active: false }), t)).toBe(
-      "Requested · failed",
+      "Requested, failed",
     );
     expect(
       sourceStateLabel(source({ lifecycle: "disabled", active: false, requested: false }), t),
-    ).toBe("Disabled · not active");
+    ).toBe("Disabled, not active");
   });
 });

@@ -98,10 +98,7 @@ export {
 } from "./mercatorFrame";
 export { numberAt } from "./numberAt";
 export { validObservedAt } from "./observationTime";
-export {
-  parseCoordinateInput,
-  parseDMSCoordinateInput,
-} from "./parseCoordinates";
+export { parseCoordinateInput } from "./parseCoordinates";
 export {
   ENDPOINT_URL_TEMPLATE,
   getOsmQueryEngineState,

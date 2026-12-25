@@ -9,6 +9,8 @@ import {
   useDirectionsStore,
   useSettingsStore,
 } from "@openmapx/core";
+import { routeToGpx } from "@openmapx/core/route-gpx";
+import { EXPORT_CONTENT_TYPE } from "@openmapx/core/saved-place-export";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useTranslations } from "next-intl";
 import { useShallow } from "zustand/react/shallow";
@@ -19,6 +21,8 @@ import { RouteStopSearch } from "@/components/panels/directions/RouteStopSearch"
 import { TripScheduleCard } from "@/components/panels/directions/TripScheduleCard";
 import { useMobileSheet } from "@/components/panels/sheet/sheetState";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
+import { downloadFile } from "@/lib/downloadFile";
+import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { routeAttributions } from "@/lib/routeAttributions";
 import { MultiStopRouteSummary } from "./MultiStopRouteSummary";
 import { type RouteRecoveryActions, RouteResultStates } from "./RouteResultStates";
@@ -110,9 +114,10 @@ export function GroundRouteResults({ ground, recovery, details }: GroundRouteRes
   }
 
   const selectedIndex = data ? selectedRouteIndex(activeRouteIndex, data.routes.length) : 0;
-  const stopSearchRoute = isTimedGroundMode(mode) && data ? data.routes[selectedIndex] : undefined;
-  // Under the route cards of a plain driving or motorcycle trip, with or
-  // without stops; the EV, scheduled and ride branches never render it.
+  const stopSearchRoute =
+    canStartGroundNavigation(mode) && data ? data.routes[selectedIndex] : undefined;
+  // Under the route cards of a plain ground trip, with or without stops; the
+  // EV, scheduled and ride branches never render it.
   const stopSearch =
     stopSearchRoute && data && (stopSearchRoute.geometry?.length ?? 0) >= 2 ? (
       <>
@@ -244,6 +249,8 @@ function GroundRouteDetailsBody({
   attributions: ReturnType<typeof routeAttributions>;
   onBack: () => void;
 }) {
+  const t = useTranslations("directions");
+  const { isInstalledShell } = useMobileRuntime();
   const { canStart, start, starting, startError } = useGroundRouteStart({
     route,
     waypoints,
@@ -253,6 +260,22 @@ function GroundRouteDetailsBody({
     roadConditionImpact,
     units,
   });
+
+  const exportGpx = () => {
+    const origin = waypoints[0]?.label || t("origin");
+    const destination = waypoints.at(-1)?.label || t("destination");
+    const name = `${origin} – ${destination}`;
+    const gpx = routeToGpx(
+      { ...route, contributors: route.contributors ?? attributions },
+      {
+        name,
+        stops: waypoints.flatMap(({ label, coords }) =>
+          coords ? [{ name: label, position: coords }] : [],
+        ),
+      },
+    );
+    downloadFile(new Blob([gpx], { type: EXPORT_CONTENT_TYPE.gpx }), `${name}.gpx`);
+  };
 
   return (
     <DetailsView
@@ -267,6 +290,8 @@ function GroundRouteDetailsBody({
       onStart={canStart && canStartGroundNavigation(mode) ? () => void start() : undefined}
       startDisabled={starting}
       startError={startError}
+      // The phone app's web view has no downloads.
+      onExportGpx={isInstalledShell ? undefined : exportGpx}
     />
   );
 }

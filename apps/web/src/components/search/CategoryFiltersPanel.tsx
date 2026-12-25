@@ -171,7 +171,7 @@ export function CategoryFiltersPanel({
                   return (
                     <FilterChip
                       key={qid}
-                      label={count > 0 ? `${name} · ${count}` : name}
+                      label={count > 0 ? `${name} (${count})` : name}
                       size="small"
                       onClick={() => toggleBrand(qid)}
                       selected={selected}

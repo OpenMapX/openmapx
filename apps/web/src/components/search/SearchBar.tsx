@@ -50,6 +50,7 @@ import {
 import type { NlpSubmissionContext, SearchBarSurface } from "./searchSubmission";
 import { useSearchSubmission } from "./useSearchSubmission";
 import { useSuggestionRows } from "./useSuggestionRows";
+import { searchTextOf } from "./useTypedPoint";
 import { VoiceSearchButton } from "./VoiceSearchButton";
 
 export type { SearchBarSurface } from "./searchSubmission";
@@ -180,7 +181,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    updateQuery(e.target.value);
+    updateQuery(searchTextOf(e.target.value));
     // Typing again after Escape reopens the list.
     setIsFocused(true);
   };
@@ -238,6 +239,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     anchor,
     rankedSuggestions: suggestions.rankedSuggestions,
     syntheticResult: suggestions.syntheticResult,
+    namesPoint: suggestions.namesPoint,
     settled: submitReady,
     mapCenter,
     mapZoom,

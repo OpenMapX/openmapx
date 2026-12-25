@@ -64,9 +64,11 @@ export const PrivacyDataSection = forwardRef<
           size="small"
           startIcon={<PrivacyTipIcon />}
           onClick={() => void download()}
+          loading={busy === "export"}
+          loadingPosition="start"
           disabled={busy !== null}
         >
-          {busy === "export" ? <CircularProgress size={16} /> : t("privacyData.downloadExport")}
+          {t("privacyData.downloadExport")}
         </Button>
         <Button
           variant="outlined"

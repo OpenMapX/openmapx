@@ -105,7 +105,7 @@ describe("escapeOverpassRegex (shared, strict escaper)", () => {
   });
 });
 
-describe("mapOverpassElements station names", () => {
+describe("mapOverpassElements names", () => {
   const node = (id: number, tags: Record<string, string>) =>
     ({ type: "node", id, lat: 48.7, lon: 9.1, tags }) as const;
   const names = (tags: Record<string, string>) =>
@@ -121,7 +121,15 @@ describe("mapOverpassElements station names", () => {
     [{ amenity: "fuel", network: "Ladenetz" }, []],
     [{ amenity: "charging_station" }, []],
     [{ amenity: "cafe", brand: "Starbucks" }, []],
+    [{ amenity: "drinking_water" }, ["Drinking Water"]],
+    [{ amenity: "drinking_water", name: "Georgsbrunnen" }, ["Georgsbrunnen"]],
+    [{ amenity: "parking" }, []],
   ])("names %o as %o", (tags, expected) => {
     expect(names(tags)).toEqual(expected);
+  });
+
+  it("takes the kind of a place before the building it is in", () => {
+    const [terminal] = mapOverpassElements([node(1, { building: "yes", aeroway: "terminal" })]);
+    expect(terminal).toMatchObject({ category: "terminal", osmTags: { aeroway: "terminal" } });
   });
 });
