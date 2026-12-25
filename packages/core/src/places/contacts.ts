@@ -11,7 +11,7 @@ export function contactValues(...tags: (string | undefined)[]): string[] {
 /** The link that dials a number, without the zero that "+49 (0)30 1234" only has at home. */
 export function phoneHref(number: string): string {
   const dialed = /^(?:\+|00)/.test(number) ? number.replace("(0)", "") : number;
-  return `tel:${dialed.replace(/\s*(?:x|ext\.?)\s*\d+$/i, "").replace(/[\s()./-]/g, "")}`;
+  return `tel:${dialed.replace(/[\s()./-]/g, "").replace(/(?:ext|x)\d+$/i, "")}`;
 }
 
 /** The address of a website, which some tags give without "https://"; a word such as "no" is none. */
