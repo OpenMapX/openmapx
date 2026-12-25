@@ -25,6 +25,17 @@ function pinnedArtifacts() {
   return pinned;
 }
 
+/** The generated files another administrator family owns, without the bindings all families share. */
+function filesOutsideFamily(files: { filename: string; content: string }[], family: string) {
+  const outside = files.filter(
+    ({ filename }) =>
+      filename !== "admin/operation-bindings.generated.ts" &&
+      !filename.startsWith(`admin/${family}-`),
+  );
+  if (outside.length === files.length - 1) throw new Error(`No committed ${family} family`);
+  return outside;
+}
+
 it("binds native JSON attachment downloads, and no other binary JSON, to the byte transport", () => {
   const binaryJson = {
     200: { content: { "application/json": { schema: { type: "string", format: "binary" } } } },
@@ -662,7 +673,7 @@ describe("SDK artifact gate", () => {
 });
 
 describe("activity generation", () => {
-  // Both full generations run a real Biome batch with its own 90s limit.
+  // Each full generation runs a real Biome batch with its own 90s limit.
   it("generates all six operations and an honest EventSource target using the generated URL", async () => {
     const input = JSON.parse(
       await readFile(new URL("../../apps/api/openapi.json", import.meta.url), "utf8"),
@@ -674,10 +685,6 @@ describe("activity generation", () => {
       ["getAdminActivityJobStreamMetrics", "get", "/api/admin/jobs/stream-metrics"],
       ["streamAdminActivityJobEvents", "get", "/api/admin/jobs/{id}/events"],
     ];
-    const previousInput = structuredClone(input);
-    // Once Activity is adopted, the committed spec also contains its full schemas.
-    // Compare the other families against a baseline without this fixture family.
-    for (const [, method, path] of ids) delete previousInput.paths[path]?.[method];
     for (const [id, method, path] of ids) {
       const stream = id === "streamAdminActivityJobEvents";
       input.paths[path] ??= {};
@@ -738,14 +745,12 @@ describe("activity generation", () => {
     });
     try {
       const files = await generateArtifacts({ document: input });
-      // Every other committed family/model stays byte-stable when adding Activity.
-      const previous = await generateArtifacts({ document: previousInput });
-      for (const file of previous.filter(
-        (f: { filename: string }) => f.filename !== "admin/operation-bindings.generated.ts",
-      ))
-        expect(files.find((f: { filename: string }) => f.filename === file.filename)?.content).toBe(
-          file.content,
-        );
+      // Every other committed family/model stays byte-stable with this Activity.
+      for (const file of filesOutsideFamily(await pinnedArtifacts(), "activity"))
+        expect(
+          files.find((f: { filename: string }) => f.filename === file.filename)?.content,
+          file.filename,
+        ).toBe(file.content);
       const activity = files.find(
         (f: { filename: string }) => f.filename === "admin/activity-admin.generated.ts",
       );
@@ -843,16 +848,9 @@ describe("integration administration generation", () => {
       "../../packages/core/src/api/contracts/integration-admin"
     );
     const { routeJsonSchema } = await import("../../packages/core/src/api/schema");
-    const previousInput = JSON.parse(
+    const input = JSON.parse(
       await readFile(new URL("../../apps/api/openapi.json", import.meta.url), "utf8"),
     );
-    const input = structuredClone(previousInput);
-    // Keep the synthetic emitter probe; compare old families to a document without
-    // this family now that actual producers are adopted and separately qualified.
-    for (const operation of Object.values(integrationAdminOperations)) {
-      const path = operation.path.replace(/:([^/]+)/g, "{$1}");
-      delete previousInput.paths[path]?.[operation.method.toLowerCase()];
-    }
     input.components ??= {};
     input.components.schemas ??= {};
     const definitions = input.components.schemas;
@@ -944,13 +942,12 @@ describe("integration administration generation", () => {
         (file: { filename: string }) => file.filename === "admin/integration-admin.generated.ts",
       );
       expect(integration).toBeDefined();
-      const previous = await generateArtifacts({ document: previousInput });
-      for (const file of previous.filter(
-        (file: { filename: string }) => file.filename !== "admin/operation-bindings.generated.ts",
-      ))
+      // Every other committed family/model stays byte-stable with this synthetic one.
+      for (const file of filesOutsideFamily(await pinnedArtifacts(), "integration"))
         expect(
           files.find((candidate: { filename: string }) => candidate.filename === file.filename)
             ?.content,
+          file.filename,
         ).toBe(file.content);
       expect(
         files.some((file: { filename: string }) =>
