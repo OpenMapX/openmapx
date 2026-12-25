@@ -1,7 +1,8 @@
+import { useImportedGeometryStore } from "@openmapx/core";
 import { placesToGeoJson, placesToGpx, placesToKml } from "@openmapx/core/saved-place-export";
 import { assert, expect, it } from "vitest";
 import { nth } from "@/test";
-import { parseGeoFile } from "./importGeoFile";
+import { importGeoFromFile, parseGeoFile } from "./importGeoFile";
 
 const name = { sourceId: "names", name: "Name supplier", attributionText: "Name notice" };
 const coordinates = {
@@ -83,4 +84,13 @@ it.each([
     }),
   );
   expect(parsed?.features[0]?.properties?.name).toBe(kept);
+});
+
+it("shows the names of a file that is not UTF-8", async () => {
+  const gpx =
+    '<?xml version="1.0" encoding="ISO-8859-1"?><gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><wpt lat="50" lon="8"><name>Café Müller</name></wpt></gpx>';
+  const bytes = Uint8Array.from(gpx, (char) => char.charCodeAt(0));
+  expect(await importGeoFromFile(new File([bytes], "places.gpx"))).toBe(true);
+  const { imported } = useImportedGeometryStore.getState();
+  expect(imported?.geojson.features[0]?.properties?.name).toBe("Café Müller");
 });
