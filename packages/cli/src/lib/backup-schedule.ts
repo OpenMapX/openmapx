@@ -9,6 +9,7 @@ import {
   ctxFromRepo,
   dockerCompose,
   listRunningServices,
+  stoppedDatabases,
 } from "./backup-common";
 import { RestoreTestBusyError, withRestoreTestLock } from "./backup-restore-test";
 import { forgetBackupService, readBackupService, recoverBackupServices } from "./backup-service";
@@ -20,7 +21,7 @@ import { repoPaths } from "./paths";
 /** What a check changes on the host. No name or path reaches it from the command line. */
 export interface DueBackupEffects {
   create(options: { name: string; labels: Record<string, string> }): Promise<unknown>;
-  discover(): Promise<{ id: string }[]>;
+  discover(): Promise<{ id: string; volumes: { mode: string }[] }[]>;
   /** Deletes one local backup. The caller holds the store lock. */
   remove(name: string): void;
   /** Tests and records one backup, or returns null when interrupted. The caller holds the restore-test lock. */
@@ -58,6 +59,8 @@ function schedule(infraDir: string) {
 }
 
 type DiscoverServices = DueBackupEffects["discover"];
+/** "deferred" is a due daily backup that waits for a stopped database. */
+type DueBackupStatus = "busy" | "idle" | "deferred" | "created" | "existing";
 
 /** Leases that stop every host timer: an update, a restore or a backup holds the host. */
 const MAINTENANCE_LEASE_KINDS = [
@@ -179,7 +182,12 @@ async function previousAttempt(ctx: ComposeContext): Promise<Attempt | null | "b
   return previous.data;
 }
 
-async function claim(ctx: ComposeContext, slot: string): Promise<Attempt | "busy" | "idle"> {
+/** Claims a due slot. Without `databasesRunning` a due slot stays free and reads "busy". */
+async function claim(
+  ctx: ComposeContext,
+  slot: string,
+  databasesRunning: boolean,
+): Promise<Attempt | "busy" | "idle"> {
   const at = literal(slot);
   const result = await apiDatabaseQuery(
     ctx,
@@ -194,7 +202,7 @@ async function claim(ctx: ComposeContext, slot: string): Promise<Attempt | "busy
     ), claimed AS (
       INSERT INTO public.admin_job(type,status,payload,started_at)
       SELECT 'backup.schedule.run','running',jsonb_build_object('slot',${at}::text),now()
-      FROM due WHERE ${ready}
+      FROM due WHERE ${databasesRunning ? ready : "false"}
       ON CONFLICT DO NOTHING RETURNING id
     )
     SELECT COALESCE((SELECT id::text FROM claimed), CASE WHEN EXISTS(SELECT FROM due) THEN 'busy' ELSE 'idle' END)`,
@@ -365,9 +373,10 @@ async function dailyBackup(
   ctx: ComposeContext,
   instanceId: string,
   policy: ReturnType<typeof schedule>,
-  create: DueBackupEffects["create"],
+  running: ReadonlySet<string>,
+  { create, discover }: Pick<DueBackupEffects, "create" | "discover">,
   now: Date,
-): Promise<"busy" | "idle" | "created" | "existing"> {
+): Promise<DueBackupStatus> {
   const prior = await previousAttempt(ctx);
   if (prior === "busy") return "busy";
   if (prior) {
@@ -384,7 +393,14 @@ async function dailyBackup(
   }
   const slot = services.mostRecentSlot({ ...policy, now, instanceId });
   if (!slot) return "idle";
-  const job = await claim(ctx, slot.toISOString());
+  const stopped = stoppedDatabases(await discover(), running);
+  const job = await claim(ctx, slot.toISOString(), stopped.length === 0);
+  if (job === "busy" && stopped.length > 0) {
+    log.warn(
+      `Daily backup deferred: ${stopped.join(", ")} not running. Run openmapx services start ${stopped.join(" ")}.`,
+    );
+    return "deferred";
+  }
   if (typeof job === "string") return job;
   const name = services.defaultBackupName(slot);
   let existing: boolean;
@@ -415,11 +431,10 @@ export async function runDueBackup(
   rootDir: string,
   host: DueBackupEffects,
   now = () => new Date(),
-): Promise<"busy" | "idle" | "created" | "existing"> {
+): Promise<DueBackupStatus> {
   const { infraDir } = repoPaths(rootDir);
   mkdirSync(join(infraDir, "backups"), { recursive: true, mode: 0o700 });
-  type Status = "busy" | "idle" | "created" | "existing";
-  let checked: { status: Status; test?: string };
+  let checked: { status: DueBackupStatus; test?: string };
   try {
     checked = await services.withBackupStoreLock(
       infraDir,
@@ -428,10 +443,11 @@ export async function runDueBackup(
         if (await hostBusy(infraDir, host.discover)) return busy;
         const policy = schedule(infraDir);
         const ctx = ctxFromRepo(rootDir);
-        if (!(await listRunningServices(ctx)).has(services.CORE_SERVICE_ID.postgis)) return busy;
+        const running = await listRunningServices(ctx);
+        if (!running.has(services.CORE_SERVICE_ID.postgis)) return busy;
         const instanceId = services.readInstanceId(infraDir);
         if (!instanceId) throw Error("Render this instance before scheduling backups");
-        const daily = await dailyBackup(infraDir, ctx, instanceId, policy, host.create, now());
+        const daily = await dailyBackup(infraDir, ctx, instanceId, policy, running, host, now());
         if (daily === "busy") return busy;
         const work = await adminWork(ctx);
 

@@ -1139,7 +1139,11 @@ describe("backup volume modes", () => {
         });
       }
       if (command === "docker" && args.includes("ps")) {
-        return Promise.resolve({ exitCode: 0, stdout: '{"Service":"timeline"}\n', stderr: "" });
+        return Promise.resolve({
+          exitCode: 0,
+          stdout: '{"Service":"timeline"}\n{"Service":"postgis"}\n',
+          stderr: "",
+        });
       }
       if (command === "docker" && args.includes("config")) {
         return Promise.resolve({
@@ -2474,7 +2478,11 @@ describe("backup create command", () => {
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) =>
       command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
         ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f|\n", stderr: "" })
-        : Promise.resolve({ exitCode: 0, stdout: "", stderr: "" })) as never);
+        : Promise.resolve({
+            exitCode: 0,
+            stdout: args.includes("ps") ? '{"Service":"postgis"}\n' : "",
+            stderr: "",
+          })) as never);
     try {
       const result = await runCli([
         "backup",
@@ -2523,7 +2531,11 @@ describe("backup create command", () => {
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) =>
       command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
         ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f|\n", stderr: "" })
-        : Promise.resolve({ exitCode: 0, stdout: "", stderr: "" })) as never);
+        : Promise.resolve({
+            exitCode: 0,
+            stdout: args.includes("ps") ? '{"Service":"postgis"}\n' : "",
+            stderr: "",
+          })) as never);
     try {
       const created = await createBackup(extensionBackupOptions("maps", [], tmp));
       expect(created.name).toMatch(/^pre-extension-update-maps-\d{4}-\d{2}-\d{2}T/);
@@ -2628,7 +2640,11 @@ describe("backup create command", () => {
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) =>
       command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
         ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f|\n", stderr: "" })
-        : Promise.resolve({ exitCode: 0, stdout: "", stderr: "" })) as never);
+        : Promise.resolve({
+            exitCode: 0,
+            stdout: args.includes("ps") ? '{"Service":"postgis"}\n' : "",
+            stderr: "",
+          })) as never);
   }
 
   /** A backup of the platform database whose file matches its manifest. */

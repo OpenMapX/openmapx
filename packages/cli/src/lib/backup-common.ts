@@ -449,3 +449,13 @@ export async function listRunningServices(ctx: ComposeContext): Promise<Set<stri
   }
   return running;
 }
+
+/** The backup targets whose database has to run for its dump and does not. */
+export function stoppedDatabases(
+  targets: ReadonlyArray<{ id: string; volumes: ReadonlyArray<{ mode: string }> }>,
+  running: ReadonlySet<string>,
+): string[] {
+  return targets
+    .filter(({ id, volumes }) => !running.has(id) && volumes.some(({ mode }) => mode === "pg_dump"))
+    .map(({ id }) => id);
+}

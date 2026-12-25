@@ -42,12 +42,9 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
     const restoreTest = vi.fn(
       async (_name: string): Promise<services.RestoreTestResult | null> => null,
     );
+    const discover = vi.fn(async () => [{ id: "postgis", volumes: [{ mode: "pg_dump" }] }]);
     const run = (now = "2026-03-16T06:00:00Z") =>
-      runDueBackup(
-        root,
-        { create, discover: async () => [{ id: "postgis" }], remove, restoreTest },
-        () => new Date(now),
-      );
+      runDueBackup(root, { create, discover, remove, restoreTest }, () => new Date(now));
     const jobs =
       () => db.sql`SELECT id, payload, result, status, error, created_by_user_id, started_at IS NOT NULL AS started, finished_at IS NOT NULL AS finished
       FROM admin_job WHERE type='backup.schedule.run'`;
@@ -193,6 +190,24 @@ describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1")(
       expect(await jobs()).toEqual([]);
       await run();
       expect(create).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the slot free while another database to dump is stopped, and warns only when it is due", async () => {
+      const warnings = vi.spyOn(console, "error").mockImplementation(() => {});
+      const databases = ["postgis", "dawarich-postgis"];
+      discover.mockResolvedValue(databases.map((id) => ({ id, volumes: [{ mode: "pg_dump" }] })));
+      try {
+        await expect(run("2026-03-16T04:22:59Z")).resolves.toBe("idle");
+        expect(warnings).not.toHaveBeenCalled();
+        await expect(run()).resolves.toBe("deferred");
+        expect(warnings.mock.calls.flat().join()).toContain("dawarich-postgis not running");
+        expect(await jobs()).toEqual([]);
+        vi.mocked(listRunningServices).mockResolvedValue(new Set(databases));
+        await expect(run()).resolves.toBe("created");
+      } finally {
+        discover.mockResolvedValue([{ id: "postgis", volumes: [{ mode: "pg_dump" }] }]);
+        warnings.mockRestore();
+      }
     });
 
     it("defers for a store writer without clearing its lock", async () => {
