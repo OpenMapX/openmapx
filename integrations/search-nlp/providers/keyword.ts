@@ -36,6 +36,8 @@ const CATEGORIES: readonly NamedCategory[] = [
 ];
 const FOOD_PRESET =
   /^amenity\/(?:bar|biergarten|cafe|fast_food|food_court|pub|restaurant)(?:\/|$)/u;
+/** Longer texts are no searches, and trying every way to read them takes time. */
+const MAX_WORDS = 20;
 const ALTERNATIVES = new Set(["or", "and", "oder", "und"]);
 
 /** The category or else the preset a phrase names. */
@@ -112,6 +114,7 @@ class Words {
  */
 function understand(query: string): Omit<SearchIntent, "confidence" | "explanation"> | undefined {
   const words = new Words(query.split(/[\s,;]+/u).filter((word) => normalizeSearchTerm(word)));
+  if (words.left.length > MAX_WORDS) return undefined;
   for (const pattern of REQUEST) words.take(pattern);
 
   const hours = HOURS.find(([pattern]) => words.take(pattern) !== undefined)?.[1];

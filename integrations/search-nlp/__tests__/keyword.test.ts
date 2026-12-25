@@ -146,6 +146,8 @@ describe("keywordProvider", () => {
     "Burger King",
     "Hauptbahnhof Hamburg",
     "In with the Lemurs",
+    // Nobody searches like this, and it would take long to read.
+    "bar or ".repeat(70),
     "10 Downing Street",
     // A cuisine only says something about places that serve food.
     "Italian pharmacy",
