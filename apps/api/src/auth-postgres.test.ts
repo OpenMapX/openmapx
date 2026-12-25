@@ -102,6 +102,8 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
       authHandler: auth.handler,
       authUiOrigin: "http://localhost:3000",
     });
+    const { accountSessionsRoute } = await import("./routes/account-sessions");
+    await server.register(accountSessionsRoute, { prefix: "/api" });
     await server.ready();
   }, 90_000);
 
@@ -744,6 +746,28 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     expect(await sessions(userId)).toHaveLength(1);
   });
 
+  it("signs out another device, whose cookie is refused from then on", async () => {
+    const email = "signed-in-devices@example.test";
+    const { userId, cookie } = await verifiedUser(email);
+    const [own] = await sessions(userId);
+    const other = await request("/api/auth/sign-in/email", { email, password: PASSWORD });
+    const otherCookie = cookies(other);
+    expect((await request("/api/me/sessions", undefined, otherCookie)).statusCode).toBe(200);
+
+    const otherId = (await sessions(userId)).find(({ id }) => id !== own?.id)?.id;
+    const ended = await server.inject({
+      method: "DELETE",
+      url: `/api/me/sessions/${otherId}`,
+      headers: { host: "localhost:3001", origin: "http://localhost:3000", cookie },
+    });
+    expect(ended.statusCode, ended.body).toBe(200);
+
+    expect((await request("/api/me/sessions", undefined, otherCookie)).statusCode).toBe(401);
+    const list = await request("/api/me/sessions", undefined, cookie);
+    expect(list.statusCode, list.body).toBe(200);
+    expect(list.json().sessions).toEqual([expect.objectContaining({ id: own?.id, current: true })]);
+  });
+
   it("ends the sessions an administrator impersonates when that administrator loses access", async () => {
     const operator = await verifiedUser("impersonation-operator@example.test");
     const support = await verifiedUser("impersonation-support@example.test");
@@ -963,6 +987,10 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
       ["/api/auth/refresh-token", body],
       [`/api/auth/account-info?accountId=${linked.id}`, undefined],
       ["/api/auth/token", undefined],
+      ["/api/auth/list-sessions", undefined],
+      ["/api/auth/revoke-session", { token: "any" }],
+      ["/api/auth/revoke-sessions", {}],
+      ["/api/auth/revoke-other-sessions", {}],
     ] as const) {
       const response = await request(path, payload, cookie);
       expect(response.statusCode, `${path}: ${response.body}`).toBe(404);

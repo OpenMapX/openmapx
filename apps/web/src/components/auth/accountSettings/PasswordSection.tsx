@@ -1,7 +1,7 @@
 import LockIcon from "@mui/icons-material/Lock";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import { authClient } from "@openmapx/core";
+import { authClient, useRefreshAccountSessions } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { PasswordField } from "@/components/auth/PasswordField";
@@ -10,6 +10,7 @@ import { AccountSectionTitle, type SetAccountMessage } from "./shared";
 export function PasswordSection({ setMessage }: { setMessage: SetAccountMessage }) {
   const t = useTranslations("account");
   const tc = useTranslations("common");
+  const refreshAccountSessions = useRefreshAccountSessions();
   const [changing, setChanging] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -30,6 +31,8 @@ export function PasswordSection({ setMessage }: { setMessage: SetAccountMessage 
       }
       setMessage({ type: "success", text: t("passwordChanged") });
       stopChanging();
+      // The change signed out the other devices.
+      void refreshAccountSessions();
     } catch {
       setMessage({ type: "error", text: t("failedChangePassword") });
     }

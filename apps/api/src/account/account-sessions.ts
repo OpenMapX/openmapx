@@ -3,32 +3,44 @@ import { and, arrayContains, eq, inArray, isNull, ne, not, or, type SQL } from "
 import { oauthAccessToken, oauthRefreshToken, session } from "../db/schema";
 import { type AuthDatabase, currentAuthDatabase } from "./auth-database";
 
-type SessionDatabase = Pick<AuthDatabase, "delete" | "select" | "update">;
+type SessionDatabase = Pick<AuthDatabase, "select" | "transaction">;
 
 /**
  * Deletes sessions and revokes what a connected service got through them, as
  * Better Auth does on its own routes. Deleting the session alone clears it from
  * those tokens, which then pass as tokens that never had one. Access a person
  * granted beyond the session (`offline_access`) stays.
+ *
+ * The sessions are locked first. That waits for a token still being issued
+ * through one of them, so it is revoked too, and refuses any later one. The
+ * order keeps two devices that sign each other out from blocking each other.
  */
 async function endSessions(database: SessionDatabase, ending: SQL | undefined): Promise<void> {
-  const ids = database.select({ id: session.id }).from(session).where(ending);
-  const revoked = new Date();
-  await database
-    .update(oauthAccessToken)
-    .set({ revoked })
-    .where(and(inArray(oauthAccessToken.sessionId, ids), isNull(oauthAccessToken.revoked)));
-  await database
-    .update(oauthRefreshToken)
-    .set({ revoked })
-    .where(
-      and(
-        inArray(oauthRefreshToken.sessionId, ids),
-        isNull(oauthRefreshToken.revoked),
-        not(arrayContains(oauthRefreshToken.scopes, ["offline_access"])),
-      ),
-    );
-  await database.delete(session).where(ending);
+  await database.transaction(async (tx) => {
+    const locked = await tx
+      .select({ id: session.id })
+      .from(session)
+      .where(ending)
+      .orderBy(session.id)
+      .for("update");
+    const ids = locked.map(({ id }) => id);
+    const revoked = new Date();
+    await tx
+      .update(oauthAccessToken)
+      .set({ revoked })
+      .where(and(inArray(oauthAccessToken.sessionId, ids), isNull(oauthAccessToken.revoked)));
+    await tx
+      .update(oauthRefreshToken)
+      .set({ revoked })
+      .where(
+        and(
+          inArray(oauthRefreshToken.sessionId, ids),
+          isNull(oauthRefreshToken.revoked),
+          not(arrayContains(oauthRefreshToken.scopes, ["offline_access"])),
+        ),
+      );
+    await tx.delete(session).where(inArray(session.id, ids));
+  });
 }
 
 /**
@@ -52,6 +64,25 @@ export async function endAccountSessions(
 }
 
 /**
+ * Ends one session of an account, and with it every session the account opened
+ * by impersonation. A session that is not the account's changes nothing.
+ */
+export async function endAccountSession(
+  database: SessionDatabase,
+  userId: string,
+  sessionId: string,
+): Promise<void> {
+  const own = and(eq(session.userId, userId), eq(session.id, sessionId));
+  const [ending] = await database
+    .select({ userId: session.userId, expiresAt: session.expiresAt })
+    .from(session)
+    .where(own);
+  if (!ending) return;
+  await endSessions(database, own);
+  await endImpersonationsWithSession(ending, database);
+}
+
+/**
  * Database hook that lets an impersonated session last no longer than the
  * administrator's own. It could otherwise outlive that session, and nothing
  * that ends the administrator's sessions later would find one to end it with.
@@ -66,8 +97,9 @@ export function limitImpersonatedSession(
 }
 
 /**
- * Database hook for the sessions Better Auth itself ends: a ban, a password
- * reset, a sign-out and every revoke route. Removing an expired row says
+ * Ends an account's impersonations with one of its sessions. Also the database
+ * hook for the sessions Better Auth itself ends: a ban, a password reset, a
+ * sign-out and the administrator's revoke routes. Removing an expired row says
  * nothing about the account's access, so it ends no impersonation.
  */
 export async function endImpersonationsWithSession(

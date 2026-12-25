@@ -12,6 +12,9 @@ vi.mock("@/integration-api/runtime/useDateTimeFormat", () => ({
 }));
 vi.mock("./MangroveAccountSection", () => ({ MangroveAccountSection: () => null }));
 vi.mock("./PrivacyDataSection", () => ({ PrivacyDataSection: () => null }));
+vi.mock("./accountSettings/SignedInDevicesSection", () => ({
+  SignedInDevicesSection: () => null,
+}));
 vi.mock("./SharedLinksSection", () => ({ SharedLinksSection: () => null }));
 vi.mock("./TimelineConnectionSection", async () => {
   const { forwardRef, useState } = await import("react");

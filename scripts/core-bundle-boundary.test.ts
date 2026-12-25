@@ -22,6 +22,7 @@ function exportTarget(key: string): string {
 /** Exports that browser code (web client components, the mobile app, integration UI) imports. */
 const BROWSER = [
   ".",
+  "./account-sessions-sdk",
   "./ambient-places",
   "./api-admin-sdk",
   "./api-contracts",
