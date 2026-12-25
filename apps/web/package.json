@@ -23,8 +23,8 @@
     "build:deploy": "pnpm build:sw && pnpm build:copy-assets"
   },
   "dependencies": {
-    "@better-auth/core": "1.7.30",
-    "@better-auth/passkey": "1.7.30",
+    "@better-auth/core": "1.7.31",
+    "@better-auth/passkey": "1.7.31",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/modifiers": "^9.0.0",
     "@dnd-kit/sortable": "^10.0.0",
@@ -39,7 +39,7 @@
     "@mui/material": "^9.6.0",
     "@mui/material-nextjs": "^9.6.0",
     "@mui/system": "^9.6.0",
-    "@noble/hashes": "2.5.0",
+    "@noble/hashes": "2.5.1",
     "@openmapx/command-palette": "workspace:^",
     "@openmapx/core": "workspace:^",
     "@openmapx/ev-charge-planner": "workspace:^",
@@ -64,7 +64,7 @@
     "@turf/helpers": "^7.5.1",
     "@turf/length": "^7.5.1",
     "@turf/line-slice-along": "^7.5.1",
-    "better-auth": "1.7.30",
+    "better-auth": "1.7.31",
     "emoji-mart": "^5.6.0",
     "fflate": "0.8.4",
     "hls.js": "^1.7.5",
@@ -103,7 +103,7 @@
     "esbuild": "^0.28.2",
     "fake-indexeddb": "6.2.9",
     "jsdom": "^31.3.0",
-    "playwright": "1.66.0",
+    "playwright": "1.66.1",
     "sharp": "0.35.5",
     "typescript": "npm:@typescript/typescript6@^6.0.2"
   }

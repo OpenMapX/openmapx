@@ -23,6 +23,6 @@
     "@openmapx/place-ids": "workspace:^",
     "@openmapx/presets": "workspace:^",
     "@openmapx/provider-kit": "workspace:^",
-    "lru-cache": "11.6.0"
+    "lru-cache": "11.6.2"
   }
 }
