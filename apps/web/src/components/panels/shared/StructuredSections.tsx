@@ -143,7 +143,7 @@ function ConnectorRow({ row }: { row: (string | number)[] }) {
       <Typography
         variant="caption"
         sx={{
-          color: STATUS_KIND_COLOR[String(kind ?? "")] ?? "text.disabled",
+          color: STATUS_KIND_COLOR[String(kind ?? "")] ?? "text.secondary",
           fontWeight: 500,
           flexShrink: 0,
           ml: 1,
@@ -198,7 +198,7 @@ function PricingRow({ row }: { row: (string | number)[] }) {
           {label}
         </Typography>
         {conditionsStr && (
-          <Typography variant="caption" sx={{ color: "text.disabled", display: "block" }}>
+          <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
             {conditionsStr}
           </Typography>
         )}

@@ -226,7 +226,7 @@ function EventRow({
           display: "inline-flex",
           alignItems: "center",
           gap: 0.25,
-          color: isPast ? "text.disabled" : isHigh ? "success.main" : "text.secondary",
+          color: isHigh && !isPast ? "success.main" : "text.secondary",
           typography: "caption",
           fontWeight: 600,
         }}
@@ -245,7 +245,7 @@ function EventRow({
             "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
           fontVariantNumeric: "tabular-nums",
           typography: "caption",
-          color: isPast ? "text.disabled" : "text.primary",
+          color: isPast ? "text.secondary" : "text.primary",
         }}
       >
         {fmt.time(event.parsed)}
@@ -257,7 +257,7 @@ function EventRow({
             "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
           fontVariantNumeric: "tabular-nums",
           typography: "caption",
-          color: isPast ? "text.disabled" : "text.secondary",
+          color: "text.secondary",
           justifySelf: "end",
         }}
       >

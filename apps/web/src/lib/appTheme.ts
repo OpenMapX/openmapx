@@ -259,6 +259,14 @@ export const appTheme = createTheme({
     MuiTabs: {
       styleOverrides: { indicator: { height: 3, borderRadius: "3px 3px 0 0" } },
     },
+    MuiInputBase: {
+      styleOverrides: {
+        // MUI fades a placeholder until it is hard to read.
+        input: {
+          "&::placeholder": { color: "var(--mui-palette-text-secondary)", opacity: 1 },
+        },
+      },
+    },
     MuiTextField: { defaultProps: { size: "small" } },
     MuiFormControl: { defaultProps: { size: "small" } },
     MuiAutocomplete: { defaultProps: { size: "small" } },
