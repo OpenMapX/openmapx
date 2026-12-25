@@ -526,7 +526,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
             </Box>
           )}
           <Box sx={{ px: 2, pt: 0.5 }}>
-            <AttributionStrip attributions={listAttributions} variant="plain" />
+            <AttributionStrip attributions={listAttributions} variant="plain" placeList />
           </Box>
         </>
       )}

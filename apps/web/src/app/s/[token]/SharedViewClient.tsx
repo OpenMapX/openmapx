@@ -166,6 +166,7 @@ export function SharedViewClient({ share, token }: { share: PublicShare | null; 
                         </Typography>
                       )}
                       <AttributionStrip
+                        placeList
                         attributions={savedPlaceContributors(place.fieldContributors, [
                           "name",
                           ...(place.address ? ["address" as const] : []),
