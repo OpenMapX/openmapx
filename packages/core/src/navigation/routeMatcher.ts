@@ -537,6 +537,25 @@ export function routeMatcherFor(
   return prepareRouteMatcher(geometry);
 }
 
+/** The closest point of one edge, by the Turf primitive every exact result comes from. */
+function projectOntoEdge(
+  idx: MatcherIndex,
+  edge: number,
+  inputPoint: ReturnType<typeof point>,
+): SnapResult | null {
+  if (counting) counters.evaluatedEdges++;
+  const start = idx.coords[edge];
+  const end = idx.coords[edge + 1];
+  if (!start || !end) return null;
+  const local = nearestPointOnLine(lineString([start, end]), inputPoint, METERS);
+  return {
+    snapped: local.geometry.coordinates as LngLat,
+    alongMeters: numberAt(idx.prefix, edge) + (local.properties.location as number),
+    deviationMeters: local.properties.dist as number,
+    segmentIndex: edge + (local.properties.index as number),
+  };
+}
+
 /**
  * Project a raw fix onto a prepared route. Identical in every field to
  * the Turf reference that scans the whole line on the same geometry.
@@ -582,14 +601,9 @@ export function snapWithProgress(
   let bestIndex = -1;
 
   const evaluate = (edge: number): void => {
-    if (counting) counters.evaluatedEdges++;
-    const start = coords[edge];
-    const end = coords[edge + 1];
-    if (!start || !end) return;
-    const local = nearestPointOnLine(lineString([start, end]), inputPoint, METERS);
-    const dist = local.properties.dist as number;
-    const along = numberAt(idx.prefix, edge) + (local.properties.location as number);
-    const index = edge + (local.properties.index as number);
+    const projection = projectOntoEdge(idx, edge, inputPoint);
+    if (!projection) return;
+    const { deviationMeters: dist, alongMeters: along, segmentIndex: index } = projection;
     // Turf's strict comparison in route order keeps the earliest edge on a tie.
     let better = dist < bestDist || (bestEdge >= 0 && dist === bestDist && edge < bestEdge);
     if (progressDistance && Math.abs(dist - bestDist) <= PRUNE_ABS_METERS) {
@@ -602,7 +616,7 @@ export function snapWithProgress(
     if (better) {
       bestDist = dist;
       bestEdge = edge;
-      bestSnapped = local.geometry.coordinates as LngLat;
+      bestSnapped = projection.snapped;
       bestIndex = index;
       bestAlong = along;
     }
@@ -700,6 +714,48 @@ export function snapWithProgress(
     deviationMeters: bestDist,
     segmentIndex: bestIndex,
   };
+}
+
+/** Length of the route in the metric of every `alongMeters` measured on it. */
+export function routeLengthMeters(prepared: PreparedRouteMatcher): number {
+  return (prepared as IndexedMatcher)[INTERNALS].prefix.at(-1) ?? 0;
+}
+
+/**
+ * The closest projection whose distance along the route lies between
+ * `fromMeters` and `toMeters`, or null when that stretch has none. Looks only at
+ * the edges of the stretch.
+ */
+export function snapWithinStretch(
+  prepared: PreparedRouteMatcher,
+  raw: LngLat,
+  fromMeters: number,
+  toMeters: number,
+): SnapResult | null {
+  const idx = (prepared as IndexedMatcher)[INTERNALS];
+  if (!idx) throw new Error("not a prepared route matcher");
+  const inputPoint = point(raw);
+  // The last edge that starts before the stretch, which can end inside it.
+  let first = 0;
+  let end = idx.edges;
+  while (first + 1 < end) {
+    const mid = (first + end) >> 1;
+    if (numberAt(idx.prefix, mid) < fromMeters) first = mid;
+    else end = mid;
+  }
+  let best: SnapResult | null = null;
+  for (let edge = first; edge < idx.edges && numberAt(idx.prefix, edge) <= toMeters; edge++) {
+    const projection = projectOntoEdge(idx, edge, inputPoint);
+    if (
+      projection &&
+      projection.alongMeters >= fromMeters &&
+      projection.alongMeters <= toMeters &&
+      (!best || projection.deviationMeters < best.deviationMeters)
+    ) {
+      best = projection;
+    }
+  }
+  return best;
 }
 
 /**

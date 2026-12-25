@@ -893,6 +893,225 @@ describe("processFix on a retraced road", () => {
   });
 });
 
+describe("processFix on a route that passes one place twice", () => {
+  /** Degrees per metre at the equator. */
+  const M = 1 / 111_195;
+  type Meters = [x: number, y: number];
+  const lngLat = ([x, y]: Meters): LngLat => [x * M, y * M];
+
+  /** A route with a manoeuvre at every point. */
+  function routeThrough(...points: Meters[]): Route {
+    const line = points.map(lngLat);
+    const cum = cumulativeDistances(line);
+    const distance = distanceAtVertex(cum, line.length - 1);
+    return {
+      mode: "driving",
+      geometry: line,
+      distance,
+      duration: distance / 10,
+      legs: [],
+      steps: line.map((point, i) => {
+        const end = line[i + 1];
+        const length = end ? distanceAtVertex(cum, i + 1) - distanceAtVertex(cum, i) : 0;
+        return {
+          instruction: `Step ${i}`,
+          maneuver: { type: end ? "turn" : "arrive" },
+          coordinates: end ? [point, end] : [point],
+          distance: length,
+          duration: length / 10,
+        };
+      }),
+    };
+  }
+
+  /** Feeds one fix per second at 10 m/s; the returned function takes metres. */
+  function drive(trip: Route, options = opts) {
+    let state = emptyState;
+    let timestampMs = 0;
+    return (x: number, y: number, extra: Partial<FixInput> = {}) => {
+      timestampMs += 1000;
+      const fix = { coords: lngLat([x, y]), timestampMs, accuracy: 5, speed: 10, ...extra };
+      const result = processFix(trip, fix, state, options);
+      state = result.nextState;
+      return result;
+    };
+  }
+
+  // North over a junction, then three rights around the block and west over it.
+  const block = routeThrough([0, 0], [0, 400], [100, 400], [100, 300], [-500, 300]);
+
+  it("keeps guiding around the block when a fix at the junction lies on the crossing road", () => {
+    const fix = drive(block);
+    for (const y of [270, 280, 290]) fix(0, y);
+    for (const y of [300, 303]) {
+      const tick = fix(14, y);
+      expect(tick.progress?.currentStepIndex).toBe(0);
+      expect(tick.progress?.alongMeters).toBeCloseTo(y, 0);
+    }
+    const cues = [310, 320, 330, 340, 350, 360, 370].map((y) => fix(0, y).voiceCue?.key);
+    expect(cues).toContain("1:now");
+  });
+
+  it("follows a traveller who turns off at the junction instead of going around the block", () => {
+    const fix = drive(block);
+    for (const y of [270, 280, 290, 300]) fix(0, y);
+    const ticks = [-10, -20, -30, -40].map((x) => fix(x, 300));
+    expect(ticks.at(-1)?.progress).toMatchObject({
+      currentStepIndex: 3,
+      alongMeters: expect.closeTo(740, 0),
+    });
+    expect(ticks.some((tick) => tick.offRoute)).toBe(false);
+  });
+
+  // Out on one carriageway, back on the other one 14 m beside it.
+  const carriageways = routeThrough([0, 0], [0, 700], [-14, 700], [-14, 100], [-400, 100]);
+
+  it("stays on its carriageway while the noise is nearer to the opposite one", () => {
+    const fix = drive(carriageways);
+    for (let y = 0; y <= 600; y += 10) {
+      const tick = fix(y % 40 === 0 ? 0 : -9, y);
+      expect(tick.progress?.alongMeters, `at ${y} m`).toBeCloseTo(y, 0);
+    }
+  });
+
+  it("changes to the opposite carriageway after an early U-turn", () => {
+    const fix = drive(carriageways);
+    for (let y = 100; y <= 400; y += 10) fix(0, y);
+    const ticks = [390, 380, 370, 360].map((y) => fix(-14, y));
+    expect(ticks.at(-1)?.progress?.alongMeters).toBeCloseTo(700 + 14 + 340, 0);
+    expect(ticks.some((tick) => tick.needsReroute)).toBe(false);
+  });
+
+  // A round trip whose last road ends where the first one starts.
+  const roundTrip = routeThrough([0, 0], [0, 400], [300, 400], [300, 0], [0, 0]);
+
+  it.each(["driving", "walking"] as const)(
+    "starts a %s round trip when the first fix is nearer to its last road",
+    (mode) => {
+      const fix = drive(roundTrip, navOptionsForMode(mode));
+      const first = fix(6, 2);
+      expect(first.arrived).toBe(false);
+      expect(first.progress?.alongMeters).toBeCloseTo(2, 0);
+      expect(fix(0, 10).progress).toMatchObject({ currentStepIndex: 0 });
+    },
+  );
+
+  it("arrives at the end of a round trip", () => {
+    const fix = drive(roundTrip);
+    for (let y = 0; y <= 400; y += 10) expect(fix(0, y).arrived).toBe(false);
+    for (let x = 10; x <= 300; x += 10) expect(fix(x, 400).arrived).toBe(false);
+    for (let y = 390; y >= 0; y -= 10) expect(fix(300, y).arrived).toBe(false);
+    const last = Array.from({ length: 30 }, (_, i) => fix(290 - i * 10, 0));
+    expect(last.findIndex((tick) => tick.arrived)).toBe(26); // Within 35 m.
+  });
+
+  it("does not arrive when a round trip is taken the wrong way round", () => {
+    const fix = drive(roundTrip);
+    const ticks = Array.from({ length: 20 }, (_, i) => fix(i * 10, 0, { heading: 90 }));
+    expect(ticks.some((tick) => tick.arrived)).toBe(false);
+    expect(ticks.some((tick) => tick.needsReroute)).toBe(true);
+  });
+
+  it("starts where the traveller is when that is far from the start", () => {
+    expect(drive(roundTrip)(300, 200).progress).toMatchObject({
+      currentStepIndex: 2,
+      alongMeters: expect.closeTo(900, 0),
+    });
+  });
+
+  it("returns to the turn ahead when an estimated position had passed it", () => {
+    const fix = drive(block);
+    fix(0, 350);
+    expect(fix(30, 400, { coasted: true, accuracy: 1 }).progress?.currentStepIndex).toBe(1);
+    expect(fix(0, 360).progress?.currentStepIndex).toBe(0);
+    expect(fix(20, 400).progress?.currentStepIndex).toBe(1);
+  });
+
+  it("does not complete steps with a fix off the route", () => {
+    const fix = drive(block);
+    fix(0, 200);
+    expect(fix(200, 340).offRoute).toBe(true);
+    expect(fix(0, 210).progress?.currentStepIndex).toBe(0);
+  });
+
+  it("goes on from before a fix off the route or an estimate at the start of a round trip", () => {
+    for (const between of [
+      { at: [65, 55], offRoute: true },
+      { at: [40, 0], offRoute: false, coasted: true, accuracy: 1 },
+    ] as const) {
+      const fix = drive(roundTrip);
+      fix(0, 10);
+      const { at, offRoute, ...extra } = between;
+      expect(fix(at[0], at[1], extra).offRoute).toBe(offRoute);
+      const tick = fix(5, 10);
+      expect(tick.arrived).toBe(false);
+      expect(tick.progress?.alongMeters).toBeCloseTo(10, 0);
+    }
+  });
+
+  it("begins at the start when the traveller first reaches a round trip there", () => {
+    const fix = drive(roundTrip);
+    expect(fix(-10, -80).offRoute).toBe(true);
+    expect(fix(5, -30).progress?.alongMeters).toBeCloseTo(0, 0);
+  });
+
+  it.each<{ place: string; trip: Route; accuracy: number; fixes: Meters[] }>([
+    {
+      place: "the start of a round trip",
+      trip: roundTrip,
+      accuracy: 25,
+      fixes: [
+        [0, 0],
+        [24, 1],
+        [2, 1],
+      ],
+    },
+    {
+      place: "a junction the route crosses again",
+      trip: block,
+      accuracy: 12,
+      fixes: [
+        [0, 300],
+        [11, 301],
+        [-11, 301],
+      ],
+    },
+  ])("does not take drift at $place for a change of road", ({ trip, accuracy, fixes }) => {
+    for (const speed of [0, null]) {
+      const fix = drive(trip);
+      const ticks = fixes.map(([x, y]) => fix(x, y, { speed, accuracy }));
+      expect(ticks.map((tick) => tick.progress?.currentStepIndex)).toEqual([0, 0, 0]);
+      expect(ticks.some((tick) => tick.arrived)).toBe(false);
+    }
+  });
+
+  it("arrives by a shortcut that ends a few metres after it", () => {
+    const fix = drive(routeThrough([0, 0], [0, 400], [100, 400], [100, 300], [-18, 300]));
+    for (let y = 200; y <= 300; y += 10) expect(fix(0, y).arrived).toBe(false);
+    expect([-6, -12, -18].map((x) => fix(x, 300).arrived).at(-1)).toBe(true);
+  });
+
+  it("does not ask for a reroute while a walker returns on the other side", () => {
+    const fix = drive(carriageways, navOptionsForMode("walking"));
+    const walk = { speed: 1.4 };
+    for (let y = 0; y <= 400; y += 1.4) fix(0, y, { ...walk, heading: 0 });
+    for (let x = 0; x >= -14; x -= 1.4) fix(x, 400, { ...walk, heading: 270 });
+    const ticks = Array.from({ length: 30 }, (_, i) =>
+      fix(-14, 400 - 1.4 * i, { ...walk, heading: 180 }),
+    );
+    expect(ticks.some((tick) => tick.needsReroute)).toBe(false);
+    expect(ticks.at(-1)?.progress?.currentStepIndex).toBe(2);
+  });
+
+  it("stays on the first of two passes that run side by side in one direction", () => {
+    const fix = drive(routeThrough([0, 0], [0, 500], [100, 500], [100, 0], [10, 0], [10, 500]));
+    for (let y = 0; y <= 100; y += 10) fix(0, y);
+    for (let y = 110; y <= 300; y += 10) {
+      expect(fix(6, y, { accuracy: 8 }).progress?.alongMeters).toBeCloseTo(y, 0);
+    }
+  });
+});
+
 describe("multi-stop route progression", () => {
   it("announces and passes an intermediate stop without triggering final arrival", () => {
     // Straight eastbound two-leg trip: A (0 m) → Stop 1 (300 m) → Destination (600 m).

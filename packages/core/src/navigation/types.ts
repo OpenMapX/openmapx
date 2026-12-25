@@ -137,6 +137,14 @@ export interface NavigationSpeedState {
   speedMps: number;
 }
 
+/** A position on the route, m along it, with the place and time it was measured at. */
+export interface RoutePosition {
+  alongMeters: number;
+  coords: LngLat;
+  /** Unknown for a position restored after a reload. */
+  timestampMs?: number;
+}
+
 export interface NavTickState {
   /**
    * Accrued off-route evidence: +2 per off-route fix while moving, +1 while
@@ -150,6 +158,13 @@ export interface NavTickState {
   spokenCues: string[];
   /** Snapped arc-length of the previous fix, m. */
   lastAlongMeters?: number;
+  /** The last position measured on the route, which the next measured one is matched against. */
+  onRoute?: RoutePosition;
+  /**
+   * Set while another pass of the route is nearer than the one the trip follows:
+   * where the traveller was on both, m along the route, when that began.
+   */
+  otherPass?: { nearestMeters: number; currentMeters: number };
   /** Best recent approach, retained only across a short retreat on the route. */
   approachMeters?: number;
   /** Timestamp of the previous fix, ms. */

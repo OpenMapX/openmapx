@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  createNavigationSessionSnapshot,
   type FixInput,
   type IncidentAlert,
   type RouteStep,
@@ -724,6 +725,85 @@ describe("useNavigationEngine fix publications", () => {
     // Weak GPS is already flagged; a second bad fix must not publish again.
     expect(publicationsForFix({ ...rejected, timestampMs: 3000 })).toBe(0);
     expect(useNavigationStore.getState().progress).toBe(accepted);
+  });
+});
+
+describe("useNavigationEngine after a reload", () => {
+  it("resumes on the return leg of a trip that goes back along the same road", () => {
+    const outAndBack = {
+      ...route,
+      geometry: [geometry[0], geometry[2], geometry[0]],
+      distance: 888,
+      steps: [
+        {
+          instruction: "Head east",
+          distance: 444,
+          duration: 60,
+          coordinates: [
+            [0, 0],
+            [0.004, 0],
+          ],
+        },
+        {
+          instruction: "Turn around",
+          distance: 444,
+          duration: 60,
+          coordinates: [
+            [0.004, 0],
+            [0, 0],
+          ],
+        },
+      ],
+    } as unknown as Route;
+    const waypoints: [number, number][] = [
+      [0, 0],
+      [0.004, 0],
+      [0, 0],
+    ];
+    const store = useNavigationStore.getState();
+    store.stopNavigation();
+    store.startGroundNavigation(outAndBack, "driving", waypoints);
+    const { unmount } = renderHook(() => useNavigationEngine(disabledResource));
+    act(() => {
+      for (const [i, longitude] of [0.0038, 0.0039, 0.004, 0.0039, 0.0038, 0.0037].entries()) {
+        fixHandler?.({
+          coords: [longitude, 0],
+          accuracy: 5,
+          speed: 11,
+          heading: i < 3 ? 90 : 270,
+          timestampMs: 1000 * (i + 1),
+        });
+      }
+    });
+    const before = useNavigationStore.getState();
+    expect(before.progress?.currentStepIndex).toBe(1);
+    unmount();
+
+    act(() =>
+      store.restoreGroundNavigation(
+        createNavigationSessionSnapshot({
+          ownerId: null,
+          route: outAndBack,
+          routes: [outAndBack],
+          activeRouteIndex: 0,
+          routeSelectionIntent: "automatic",
+          mode: "driving",
+          routeOptions: before.routeOptions,
+          routeProvider: null,
+          destinationWaypoints: waypoints,
+          progress: before.progress,
+          packageIds: [],
+          startedAtMs: 1000,
+          updatedAtMs: 6000,
+        }),
+      ),
+    );
+    renderHook(() => useNavigationEngine(disabledResource));
+    act(() => fixHandler?.({ coords: [0.0035, 0], accuracy: 5, timestampMs: 60_000 }));
+
+    const { progress } = useNavigationStore.getState();
+    expect(progress?.currentStepIndex).toBe(1);
+    expect(progress?.distanceRemaining).toBeCloseTo(0.0035 * 111_195, -1);
   });
 });
 
