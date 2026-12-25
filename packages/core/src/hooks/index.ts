@@ -230,3 +230,8 @@ export {
 } from "./useShares";
 export { type SunTimesResponse, useSunTimes } from "./useSunTimes";
 export { useTides } from "./useTides";
+export {
+  ALERT_DISPLAY_MAX_AGE_MS,
+  type PlaceWeatherAlert,
+  useWeatherAlertsAt,
+} from "./useWeatherAlertsAt";

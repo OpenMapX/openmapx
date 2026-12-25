@@ -4,7 +4,7 @@ export {
   formatAddressLocality,
   sanitizeAddressComponents,
 } from "./addressEvidence";
-export { isCityOrSmaller } from "./administrativePlace";
+export { isCityOrSmaller, isLargerThanCity } from "./administrativePlace";
 export {
   BRAND_QID_KEYS,
   brandForPlaceLogo,

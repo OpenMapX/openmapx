@@ -154248,6 +154248,23 @@
         "x-openmapx-source": "integrations/overlay-sun-time/index.ts"
       }
     },
+    "/api/integrations/overlay-weather-alerts/at": {
+      "get": {
+        "operationId": "getApiIntegrationsOverlayWeatherAlertsAt",
+        "responses": {
+          "default": {
+            "description": "Integration response"
+          }
+        },
+        "summary": "GET /at (overlay-weather-alerts)",
+        "tags": [
+          "integrations"
+        ],
+        "x-openmapx-auth": "public",
+        "x-openmapx-integration": "overlay-weather-alerts",
+        "x-openmapx-source": "integrations/overlay-weather-alerts/index.ts"
+      }
+    },
     "/api/integrations/overlay-weather-alerts/events": {
       "get": {
         "operationId": "getApiIntegrationsOverlayWeatherAlertsEvents",

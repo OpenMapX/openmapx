@@ -36,6 +36,7 @@ import {
   contactValues,
   isCityOrSmaller,
   isFoodPlace,
+  isLargerThanCity,
   isLodging,
   isSystemSavedList,
   matchesSavedPlace,
@@ -95,6 +96,7 @@ import { PlaceSunTimes } from "./PlaceSunTimes";
 import { PlaceTagDetails } from "./PlaceTagDetails";
 import { PlaceTidesContent } from "./PlaceTides";
 import { PlaceWeather } from "./PlaceWeather";
+import { PlaceWeatherAlerts } from "./PlaceWeatherAlerts";
 import { usePlaceFactLabel } from "./usePlaceFactLabel";
 
 interface Props {
@@ -585,6 +587,10 @@ export function PlaceOverviewTab({
             sheet they render once above the tabs instead, where they can form
             the collapsed peek layout. */}
         {!inSheet && <PlaceActionButtons place={place} />}
+
+        {!isLoading && !isLargerThanCity(place) && (
+          <PlaceWeatherAlerts lat={place.coordinates[1]} lng={place.coordinates[0]} />
+        )}
 
         {/* City-only sections: Quick facts, Hotels, Neighborhoods */}
         {isCity && <PlaceCitySections place={place} onNavigateToInfo={onNavigateToInfo} />}

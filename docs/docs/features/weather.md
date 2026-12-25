@@ -13,7 +13,9 @@ Your instance sends the requested location to its selected weather provider. Che
 
 Choose **Layers → Weather**. Radar can still appear when the instance has no key for temperature, clouds, wind or pressure tiles. If the selected tiles are unavailable, check the legend to see whether you are viewing RainViewer radar instead.
 
-[Weather alerts](./map-layers.md#weather-and-hazards) need a separate source. [Air quality](./air-quality.md) uses its own observations and standards.
+[Weather alerts](./map-layers.md#weather-and-hazards) need a separate source. With one, the panel of a [place](./places.md) starts with the official warnings that are in force or announced there, the most severe first. Choose a warning to read the full text, its issuer and when it was issued. Times are local to the place. Countries and states show none, because warnings apply to smaller areas. If no warning appears, the source may be unavailable, so check the issuing agency before you rely on it.
+
+[Air quality](./air-quality.md) uses its own observations and standards.
 
 ## Marine weather and tides
 

@@ -3511,7 +3511,13 @@
     "issued": "Issued",
     "issuer": "Issued by",
     "moreInfo": "More information",
-    "untitled": "Weather alert"
+    "untitled": "Weather alert",
+    "until": "Until {end}",
+    "since": "Since {start}",
+    "from": "From {start}",
+    "fromUntil": "From {start} until {end}",
+    "issuedBy": "Issued by {issuer} on {time}",
+    "issuedOn": "Issued on {time}"
   },
   "liveTransit": {
     "liveTransit": "Live transit",

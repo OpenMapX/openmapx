@@ -1,6 +1,6 @@
 "use client";
 
-import { sanitizeUrl, useOverlayExclusion } from "@openmapx/core";
+import { ALERT_DISPLAY_MAX_AGE_MS, sanitizeUrl, useOverlayExclusion } from "@openmapx/core";
 import { captureHazardFeatures, readCapturedContributors } from "@openmapx/integration-framework";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import * as maplibregl from "maplibre-gl";
@@ -33,13 +33,6 @@ const LINE_LAYER_ID = "openmapx-weather-alerts-outline";
 const CIRCLE_LAYER_ID = "openmapx-weather-alerts-points";
 const ALL_LAYER_IDS = [FILL_LAYER_ID, LINE_LAYER_ID, CIRCLE_LAYER_ID] as const;
 const REFRESH_INTERVAL_MS = 120_000;
-/**
- * How long the layer shows alerts after its last successful load. MeteoAlarm's
- * terms allow a redistributor ten minutes behind its site: the provider
- * serves at most 300 s behind, the route caches 60 s, and the layer keeps the
- * remaining 240 s.
- */
-export const ALERT_DISPLAY_MAX_AGE_MS = 240_000;
 
 /** The route's answer: the alerts as GeoJSON, and the feed ids behind them. */
 type AlertCollection = GeoJSON.FeatureCollection & { sources?: unknown };

@@ -1,5 +1,5 @@
 import { computePlusCode, type Place } from "@openmapx/core";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryWrapper } from "@/test/query";
@@ -63,9 +63,11 @@ vi.stubGlobal("IntersectionObserver", StubIntersectionObserver);
 // forecast or crawled menu (204), no delivery platform serves it, and the
 // current weather is still loading when a test looks.
 const marineRequests: string[] = [];
+const alertRequests: string[] = [];
 const unmockedFetch = globalThis.fetch;
 beforeEach(() => {
   marineRequests.length = 0;
+  alertRequests.length = 0;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const { pathname } = new URL(String(input), "http://localhost");
     if (/\/(tides|marine)$/.test(pathname)) marineRequests.push(pathname);
@@ -74,6 +76,17 @@ beforeEach(() => {
       pathname === "/api/integrations/restaurants/menu"
     ) {
       return new Response(null, { status: 204 });
+    }
+    if (pathname === "/api/capabilities") {
+      const alerts = { enabled: true, healthy: true, available: true, domains: ["map-overlay"] };
+      return Response.json({
+        services: { "overlay-weather-alerts": alerts },
+        features: { osmContributions: false },
+      });
+    }
+    if (pathname === "/api/integrations/overlay-weather-alerts/at") {
+      alertRequests.push(pathname);
+      return Response.json({ alerts: [] });
     }
     if (pathname === "/api/integrations/food-delivery/providers") {
       return Response.json({ providers: [] });
@@ -119,6 +132,20 @@ function renderOverview(place: Place) {
     { wrapper: createQueryWrapper() },
   );
 }
+
+it.each([
+  ["a business", { amenity: "cafe" }, 1],
+  ["a town", { boundary: "administrative", admin_level: "8" }, 1],
+  ["a state", { boundary: "administrative", admin_level: "4" }, 0],
+  ["a country", { place: "country" }, 0],
+])(
+  "asks for the weather alerts at a point that stands for the place: %s",
+  async (_, osmTags, asked) => {
+    renderOverview({ ...ENRICHED, osmTags } as unknown as Place);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(alertRequests).toHaveLength(asked);
+  },
+);
 
 it("credits only the two quick facts actually displayed in the overview", () => {
   const shown = { sourceId: "shown", name: "Shown fact supplier" };
