@@ -2172,6 +2172,7 @@ describe("SearchBar", () => {
               resolvedBbox: null,
               provider: "gemini",
               providerLabel: "Gemini · gemini-3.5-flash-lite",
+              ai: true,
             },
             isFetching: false,
           }
@@ -2596,6 +2597,7 @@ describe("SearchBar NLP submission ownership", () => {
     resolvedBbox: { west: 0, south: 0, east: 1, north: 1 },
     provider: "local",
     providerLabel: "Local",
+    ai: true,
     cloud: false,
     cloudAvailable: false,
     cloudConsentRequired: false,
