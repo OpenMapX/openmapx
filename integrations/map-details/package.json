@@ -18,7 +18,7 @@
     "react": ">=19"
   },
   "devDependencies": {
-    "@maplibre/maplibre-gl-style-spec": "27.4.0",
+    "@maplibre/maplibre-gl-style-spec": "27.6.0",
     "@types/react": "^19.3.4",
     "@types/three": "0.187.0",
     "maplibre-gl": "^6.23.1",
