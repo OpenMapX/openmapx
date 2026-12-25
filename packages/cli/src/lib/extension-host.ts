@@ -31,10 +31,12 @@ import { loadRegistryWithSelection } from "./service-selection";
 
 /** Only locally authored messages may reach the terminal. */
 export class HostExtensionError extends Error {}
+const CATALOG_OUTDATED =
+  "Select Refresh catalogue under Admin → Extensions and review the extension again. If that does not help, the catalog's maintainer has to update the entry.";
 const REFUSALS = {
   invalid: "The extension request is invalid.",
-  "manifest-digest":
-    "The downloaded extension.json does not match the catalog's manifestSha256. Refresh the catalog and review the extension again.",
+  "manifest-digest": `The downloaded extension.json does not match the catalog's manifestSha256. ${CATALOG_OUTDATED}`,
+  "catalog-version": `The catalog lists another version than the downloaded extension.json. ${CATALOG_OUTDATED}`,
   "already-enabled": "This extension is already enabled.",
   "erasures-pending":
     "This extension has pending erasure requests. Resolve them before removing it.",

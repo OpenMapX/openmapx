@@ -43,14 +43,17 @@ interface RefusalBody {
  */
 export const ADMISSION_READ = { maxAgeMs: 0 };
 
-function assertAdmission(entry: ExtensionCatalogEntry, kill: KillSwitch): void {
+function assertListed(id: string, kill: KillSwitch): void {
   if (kill.unverified)
     throw new ExtensionInstallRequestError(
       REVOCATION_UNVERIFIED_MESSAGE,
       "EXTENSION_REVOCATION_UNVERIFIED",
     );
-  if (kill.removed.has(entry.id))
+  if (kill.removed.has(id))
     throw new ExtensionInstallRequestError("Extension delisted", "EXTENSION_REVOKED");
+}
+
+function assertVersionAdmitted(entry: ExtensionCatalogEntry, kill: KillSwitch): void {
   if (criticalAdvisoryFor(kill, entry.id, entry.version))
     throw new ExtensionInstallRequestError("Extension flagged critical", "EXTENSION_REVOKED");
   if (!isExtensionCompatible(entry))
@@ -58,6 +61,21 @@ function assertAdmission(entry: ExtensionCatalogEntry, kill: KillSwitch): void {
       "Extension requires a newer platform version",
       "EXTENSION_PLATFORM_UNSUPPORTED",
     );
+}
+
+/** A manifest admitted by what it says itself, whatever selected it or listed it before. */
+function assertManifestAdmitted(manifest: coreServices.ExtensionManifest, kill: KillSwitch): void {
+  assertListed(manifest.id, kill);
+  assertVersionAdmitted(
+    {
+      id: manifest.id,
+      name: manifest.name,
+      version: manifest.version,
+      minPlatform: manifest.platform,
+      minWebPlatform: manifest.webPlatform,
+    },
+    kill,
+  );
 }
 
 /**
@@ -101,15 +119,19 @@ export interface ResolvedExtensionRequest {
 
 /**
  * A catalogue entry the revocation feed and the platform admit, resolved to
- * its validated manifest. The trust is the catalogue's, never a caller's.
+ * its validated manifest. The trust is the catalogue's, never a caller's. The
+ * manifest can be newer than the entry's cached version, so it is checked too.
  */
 export async function resolveCatalogEntry(
   entry: ExtensionCatalogEntry,
   kill: KillSwitch,
 ): Promise<ResolvedExtensionRequest> {
-  assertAdmission(entry, kill);
+  assertListed(entry.id, kill);
+  if (!entry.versionFromManifest) assertVersionAdmitted(entry, kill);
+  const manifest = await resolveExtensionManifest(entry);
+  assertManifestAdmitted(manifest, kill);
   return {
-    manifest: await resolveExtensionManifest(entry),
+    manifest,
     ...catalogSource(entry),
     sourceTrust: entry.trust === "verified" ? "verified" : "community",
     ...(entry.changelog ? { catalogChangelog: entry.changelog } : {}),
@@ -128,17 +150,7 @@ export async function resolveInstallRequest(
   if (body.manifestUrl) {
     const sourceUrl = normalizeExtensionLocator(body.manifestUrl);
     const manifest = await resolveDirectExtensionManifest(sourceUrl);
-    // The validated identity, never a selector sentinel or supplied trust, owns denial.
-    assertAdmission(
-      {
-        id: manifest.id,
-        name: manifest.name,
-        version: manifest.version,
-        minPlatform: manifest.platform,
-        minWebPlatform: manifest.webPlatform,
-      },
-      await getKillSwitch(ADMISSION_READ),
-    );
+    assertManifestAdmitted(manifest, await getKillSwitch(ADMISSION_READ));
     return { manifest, sourceUrl, sourceTrust: "community" };
   }
   throw new ExtensionInstallRequestError("Either `id` or `manifestUrl` is required");

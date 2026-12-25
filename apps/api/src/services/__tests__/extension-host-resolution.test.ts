@@ -490,16 +490,13 @@ describe("safe acquisition and validation", () => {
 
 describe("catalogue binding and trust", () => {
   it.each([
-    ["id", { id: "different-id" }, "different-id"],
-    ["version", { version: "2.0.1" }, manifest.id],
-    ["digest", { manifestSha256: "b".repeat(64) }, manifest.id],
-    ["verified-without-digest", { trust: "verified" }, manifest.id],
-  ])("refuses a manifest that breaks the entry's %s binding", async (kind, entry, id) => {
+    ["id", { id: "different-id" }, "different-id", "invalid"],
+    ["version", { version: "2.0.1" }, manifest.id, "catalog-version"],
+    ["digest", { manifestSha256: "b".repeat(64) }, manifest.id, "manifest-digest"],
+    ["verified-without-digest", { trust: "verified" }, manifest.id, "invalid"],
+  ])("refuses a manifest that breaks the entry's %s binding", async (_kind, entry, id, reason) => {
     catalog(entry);
-    expect(await resolve({ id })).toEqual({
-      outcome: "refused",
-      reason: kind === "digest" ? "manifest-digest" : "invalid",
-    });
+    expect(await resolve({ id })).toEqual({ outcome: "refused", reason });
     expect(ports.review).not.toHaveBeenCalled();
     nothingQueued();
   });
@@ -518,6 +515,61 @@ describe("catalogue binding and trust", () => {
       manifestSha256: createHash("sha256").update(JSON.stringify(manifest)).digest("hex"),
     });
     expect(await resolve({ id: manifest.id })).toMatchObject({ sourceTrust: "verified" });
+  });
+});
+
+describe("a version published after the catalogue was cached", () => {
+  /** The entry of an older version, as the store cached it from the same manifest URL. */
+  const listed = { version: "1.9.0", minPlatform: "1.0", versionFromManifest: true };
+
+  it("reviews and resolves the version the manifest has now", async () => {
+    catalog(listed);
+    installed();
+    expect(await preview({ id: manifest.id })).toMatchObject({
+      outcome: "preview",
+      preview: { extension: { version: "2.0.0" } },
+    });
+    expect(await resolveUpdate()).toMatchObject({
+      outcome: "resolved",
+      manifest,
+      sourceUrl: url,
+      catalogUrl: LATEST_CATALOG_URL,
+      sourceTrust: "community",
+    });
+  });
+
+  it("checks the advisories and the protocol of that version, not of the cached one", async () => {
+    catalog({ ...listed, minPlatform: "9999.0" });
+    advisory = advisoryFeed({
+      critical: [{ id: manifest.id, reason: "Fixed in 2.0.0", maxVersion: "1.9.9" }],
+    });
+    expect(await resolve({ id: manifest.id })).toMatchObject({ outcome: "resolved" });
+
+    advisory = advisoryFeed({
+      critical: [{ id: manifest.id, reason: "Fixed in 2.0.1", maxVersion: "2.0.0" }],
+    });
+    expect(await resolve({ id: manifest.id })).toEqual({ outcome: "refused", reason: "revoked" });
+
+    advisory = advisoryFeed();
+    catalog(listed);
+    serve({ ...manifest, platform: "9999.0" });
+    expect(await resolve({ id: manifest.id })).toEqual({
+      outcome: "refused",
+      reason: "incompatible",
+    });
+  });
+
+  it("still refuses another extension's manifest and bytes other than the pinned ones", async () => {
+    catalog({ ...listed, id: "different-id" });
+    expect(await resolve({ id: "different-id" })).toEqual({
+      outcome: "refused",
+      reason: "invalid",
+    });
+    catalog({ ...listed, manifestSha256: "b".repeat(64) });
+    expect(await resolve({ id: manifest.id })).toEqual({
+      outcome: "refused",
+      reason: "manifest-digest",
+    });
   });
 });
 
