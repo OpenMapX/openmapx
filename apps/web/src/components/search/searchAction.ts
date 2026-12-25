@@ -283,7 +283,7 @@ export function resolveGeocodeAction(
     ...idsFromPrimaryOrCoords(result.id, result.coordinates),
     ids: { ...result.ids, ...idsFromPrimaryOrCoords(result.id, result.coordinates).ids },
     ...searchSelectionContributors(result, "label", result.address ? "address" : "label"),
-    name: address ?? result.label,
+    name: address ?? result.name ?? result.label,
     address: result.address ?? result.label,
     addressEvidence: result.addressEvidence,
     directOsmReference: result.directOsmReference,
@@ -300,7 +300,7 @@ export function resolveGeocodeAction(
       place,
       flyTo: flightTo(result.type, result.coordinates),
       ...(isTransit
-        ? { transitLookup: { coordinates: result.coordinates, name: result.label } }
+        ? { transitLookup: { coordinates: result.coordinates, name: result.name ?? result.label } }
         : {}),
     },
   };

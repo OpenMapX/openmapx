@@ -312,8 +312,8 @@ describe("Photon geocoding provider", () => {
       "Café Central, Ehrenfeld, 50823 Köln, Germany",
       // Without a postcode the state tells namesakes apart.
       "Neustadt, Rhineland-Palatinate, Germany",
-      // Addresses in the United States name the state.
-      "Main Street 5, 62701 Springfield, Illinois, United States",
+      // The order is the one of the country, which here also names the state.
+      "5 Main Street, Springfield, Illinois 62701, United States",
       "10115, Germany",
       "Kreuzberg, Berlin, Germany",
     ]);
