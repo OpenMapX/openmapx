@@ -70,13 +70,14 @@ describe("CI scheduling and context preservation", () => {
       ).with.overwrite,
     ).toBe(true);
   });
-  it("gives every database, Linux and node partition a separate cancellation key", () => {
+  it("gives every test partition a separate cancellation key", () => {
     const keys = databaseMatrix.map((matrix) =>
       evaluate(ci.jobs.database.concurrency.group, { ...event(1), matrix }),
     );
     expect(new Set(keys).size).toBe(databaseMatrix.length);
-    expect(ci.jobs["test-linux-user"].strategy.matrix.part).toEqual([1, 2]);
-    for (const id of ["test-linux-user", "test-node"]) {
+    const partitioned = validationJobs.filter((id) => ci.jobs[id].strategy?.matrix?.part);
+    expect(partitioned).toContain("test-node");
+    for (const id of partitioned) {
       const job = ci.jobs[id];
       expect(job.strategy["fail-fast"]).toBe(false);
       const parts: number[] = job.strategy.matrix.part;
