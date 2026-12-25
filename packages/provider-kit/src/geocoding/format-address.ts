@@ -40,6 +40,8 @@ const FORMATTER_KEYS = [
  * as "County Durham", can begin a street's name as well.
  */
 const STREET = "\u00a7";
+/** Stands for the house number where a comma of its own, as in "12,14", has to stay. */
+const NUMBER = "\u00b6";
 
 function runFormatter(
   input: AddressComponents,
@@ -109,12 +111,17 @@ export function formatStreetLine(components: AddressComponents): string {
   const { road, house_number, country_code } = sanitizeAddressComponents(components);
   if (!road) return "";
   return (
-    runFormatter({ road, house_number, country_code }, { appendCountry: false })
+    runFormatter(
+      { road: STREET, house_number: house_number && NUMBER, country_code },
+      { appendCountry: false },
+    )
       // A few templates write the number on a line of its own, and those of
       // overseas territories name the territory.
-      .filter((line) => line.includes(road) || line === house_number)
+      .filter((line) => line.includes(STREET) || line.includes(NUMBER))
       .join(" ")
       .replace(",", "")
+      .replace(NUMBER, () => house_number ?? "")
+      .replace(STREET, () => road)
   );
 }
 

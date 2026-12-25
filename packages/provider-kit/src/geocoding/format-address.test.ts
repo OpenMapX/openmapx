@@ -122,6 +122,15 @@ describe("formatStreetLine", () => {
     expect(line("re")).toBe("12 Main Street");
   });
 
+  it("keeps a comma within the number or the street", () => {
+    expect(formatStreetLine({ road: "Broadway", house_number: "12,14", country_code: "us" })).toBe(
+      "12,14 Broadway",
+    );
+    expect(
+      formatStreetLine({ road: "Rua Augusta, loja 2", house_number: "165", country_code: "br" }),
+    ).toBe("Rua Augusta, loja 2 165");
+  });
+
   it("keeps a street's name whole", () => {
     expect(formatStreetLine({ road: "County Road", house_number: "10", country_code: "gb" })).toBe(
       "10 County Road",
