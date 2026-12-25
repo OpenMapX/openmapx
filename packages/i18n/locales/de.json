@@ -73,6 +73,7 @@
     "voiceBoardPlatform": "Steig in die {line} Richtung {destination} auf Gleis {platform}",
     "voiceAlight": "Steig am nächsten Halt aus, {stop}",
     "voiceTransfer": "Steig an {stop} aus und in die {line} um",
+    "voiceStayAboard": "Bleib an {stop} sitzen, die Fahrt geht als {line} weiter",
     "stepFree": "Barrierefrei ({minutes} Min.)",
     "stepFreeElevator": "Barrierefrei per Aufzug ({minutes} Min.)",
     "tightTransfer": "Knapper Umstieg",

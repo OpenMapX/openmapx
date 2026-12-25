@@ -189,6 +189,55 @@ describe("computeAlightAlert", () => {
   });
 });
 
+describe("a vehicle that continues as the next ride", () => {
+  /** The fixture ride to Messe, which goes on to Zoo and arrives there `minutes` later. */
+  function continuing(minutes: number, overrides: Record<string, unknown> = {}) {
+    const session = riding();
+    const itinerary = session.payload.startPackage.itinerary as {
+      legs: Array<Record<string, unknown>>;
+    };
+    itinerary.legs = [
+      ...itinerary.legs.slice(0, 2),
+      {
+        ...itinerary.legs[1],
+        tripId: "trip-2",
+        to: { stopId: "stop-z", name: "Zoo", lat: 50.11, lng: 8.6 },
+        endTime: new Date(ARRIVAL_MS + minutes * 60_000).toISOString(),
+        interlineWithPrevious: true,
+        ...overrides,
+      },
+    ];
+    return session;
+  }
+
+  it("warns only of the stop where the rider leaves it", () => {
+    const session = continuing(20);
+    const alert = computeAlightAlert(session, NOW, COPY);
+    expect(alert).toMatchObject({ legIndex: 2, title: "Get off at Zoo" });
+    expect(alert?.triggerAtMs).toBe(ARRIVAL_MS + 17 * 60_000);
+
+    // Confirming that they stayed aboard leaves the same alert in place.
+    session.payload.tickState.currentLegIndex = 2;
+    expect(computeAlightAlert(session, NOW, COPY)).toEqual(alert);
+  });
+
+  it("warns of no stop when the ride the rider is on is cancelled", () => {
+    const session = continuing(20);
+    const { legs } = session.payload.startPackage.itinerary as {
+      legs: Array<Record<string, unknown>>;
+    };
+    Object.assign(legs[1] ?? {}, { cancelled: true });
+    expect(computeAlightAlert(session, NOW, COPY)).toBeNull();
+  });
+
+  it("warns of the stop before a cancelled onward ride", () => {
+    expect(computeAlightAlert(continuing(20, { cancelled: true }), NOW, COPY)).toMatchObject({
+      legIndex: 1,
+      title: "Get off at Messe",
+    });
+  });
+});
+
 describe("alertHasChanged", () => {
   const alert = () => computeAlightAlert(riding(), NOW, COPY);
 

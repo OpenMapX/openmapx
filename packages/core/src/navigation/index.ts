@@ -425,6 +425,7 @@ export {
   changedFromPlatform,
   collectActiveAlerts,
   connectionRisk,
+  continuingRideFor,
   itineraryTransferRisk,
   nextTransferFor,
   SEVERITY_PRIORITY,

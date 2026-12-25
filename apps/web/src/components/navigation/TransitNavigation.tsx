@@ -8,7 +8,7 @@ import IconButton from "@mui/material/IconButton";
 import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { geoJsonBBox, useNavigationStore, useSettingsStore, useSidebarStore } from "@openmapx/core";
-import { nextTransferFor } from "@openmapx/core/navigation";
+import { continuingRideFor, nextTransferFor } from "@openmapx/core/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { TransitLegChain } from "@/components/panels/directions/TransitLegChain";
@@ -215,6 +215,7 @@ export function TransitNavigation() {
                   legIndex={currentLegIndex}
                   transitProgress={transitProgress}
                   transfer={transfer}
+                  continuesAs={continuingRideFor(legs, currentLegIndex)}
                 />
               ))}
             <TransitAlertBanner

@@ -24,6 +24,7 @@ import type { TransitLegCapture } from "@openmapx/core/navigation";
 import {
   changedFromPlatform,
   composeWalkInstruction,
+  continuingRideFor,
   nextTransferFor,
   walkStepInfo,
 } from "@openmapx/core/navigation";
@@ -369,6 +370,7 @@ export function TransitLegTimeline({
   legPlatform?: (leg: TripLeg, index: number, event: "departure" | "arrival") => LegPlatformInfo;
 }) {
   const t = useTranslations("directions");
+  const tn = useTranslations("navigation");
   const locale = useLocale();
   const fmt = useDateTimeFormat();
   const liveTrip = (tripId: string | undefined) => (live ? tripId : undefined);
@@ -604,6 +606,14 @@ export function TransitLegTimeline({
                   nextLeg={transfer.nextLeg}
                   walkSeconds={legs[i + 1]?.mode === "walking" ? 0 : transfer.walkSeconds}
                 />
+              </TimelineRow>
+            )}
+            {/* The same vehicle continues as the next ride */}
+            {continuingRideFor(legs, i) && (
+              <TimelineRow through={segment} divider>
+                <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                  {tn("stayOnBoard")}
+                </Typography>
               </TimelineRow>
             )}
             {/* Arrival at the trip's end */}

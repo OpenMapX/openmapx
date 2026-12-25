@@ -5,8 +5,9 @@ import {
   type TransitTransfer,
 } from "@openmapx/core/navigation";
 import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
-import { act, render } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { notifyGetOff, playAlarmTone } from "@/lib/navigation/navNotify";
 import { nth } from "@/test";
 import { TransitAlertBanner } from "./TransitAlertBanner";
 import { TransitLegBanner } from "./TransitLegBanner";
@@ -82,13 +83,19 @@ function banner(
   leg: TripLeg,
   legIndex: number,
   phase: TransitProgress["phase"],
-  extra: { lng?: number; transfer?: TransitTransfer; offPlan?: boolean } = {},
+  extra: {
+    lng?: number;
+    transfer?: TransitTransfer;
+    offPlan?: boolean;
+    continuesAs?: TripLeg;
+  } = {},
 ) {
   return (
     <TransitLegBanner
       leg={leg}
       legIndex={legIndex}
       transfer={extra.transfer}
+      continuesAs={extra.continuesAs}
       transitProgress={progressAt(legIndex, phase, extra)}
     />
   );
@@ -115,6 +122,7 @@ function speechQueue() {
 
 beforeEach(() => {
   state.speak.mockReset();
+  vi.mocked(playAlarmTone).mockClear();
   useNavigationStore.setState({
     navigationAuthority: "browser",
     kind: "transit",
@@ -312,6 +320,67 @@ describe("spoken transit prompts", () => {
     const { rerender } = render(trip(before));
     rerender(trip(after));
     expect(queue()).toEqual([S1, "S1: platform 3 (was 2)"]);
+  });
+
+  it("asks the rider to stay aboard where the vehicle continues as another line", () => {
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const continuesAs: TripLeg = {
+      ...ride,
+      tripId: "trip-2",
+      from: ride.to,
+      route: { shortName: "S8", longName: "" },
+      headsign: "Hanau",
+      interlineWithPrevious: true,
+    };
+    const { rerender } = render(banner(ride, 1, "riding", { continuesAs }));
+    expect(screen.queryByText(/Get off/)).not.toBeInTheDocument();
+    rerender(banner(ride, 1, "riding", { continuesAs, lng: 8.641 }));
+    expect(spoken()).toEqual(["Stay on board at Messe, this service continues as the S8"]);
+    expect(screen.getByText("Stay on board").closest('[role="status"]')).toHaveTextContent(
+      "Stay on boardS8towards Hanau",
+    );
+    expect(screen.queryByText(/Get off/)).not.toBeInTheDocument();
+    expect(playAlarmTone).not.toHaveBeenCalled();
+    expect(notifyGetOff).not.toHaveBeenCalled();
+
+    // The onward ride is cancelled, so this stop is the last one after all.
+    const transfer = { nextLeg: { ...continuesAs, cancelled: true }, walkSeconds: 0 };
+    rerender(banner(ride, 1, "riding", { transfer, lng: 8.641 }));
+    rerender(banner(ride, 1, "riding", { transfer, lng: 8.6405 }));
+    expect(spoken().slice(1)).toEqual(["Get off at the next stop, Messe"]);
+    expect(playAlarmTone).toHaveBeenCalledTimes(1);
+    expect(notifyGetOff).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  it("warns of the final stop when the onward ride is so short that it is near at once", () => {
+    const zoo = { name: "Zoo", stopId: "c", lat: 50.11, lng: 8.634 };
+    const onward: TripLeg = {
+      ...ride,
+      tripId: "trip-2",
+      from: ride.to,
+      to: zoo,
+      route: { shortName: "S8", longName: "" },
+      interlineWithPrevious: true,
+    };
+    useNavigationStore.setState(({ transitCaptures }) => ({
+      transitCaptures: [
+        ...transitCaptures,
+        {
+          legIndex: 2,
+          tripId: "trip-2",
+          status: "captured",
+          capturedAtMs: 0,
+          stops: [{ stopId: "b", name: "Messe", lat: 50.11, lng: 8.64 }, zoo],
+        },
+      ],
+    }));
+    const { rerender } = render(banner(ride, 1, "riding", { continuesAs: onward, lng: 8.64 }));
+    expect(playAlarmTone).not.toHaveBeenCalled();
+    rerender(banner(onward, 2, "riding", { lng: 8.64 }));
+    rerender(banner(onward, 2, "riding", { lng: 8.639 }));
+    expect(spoken().slice(1)).toEqual(["Get off at the next stop, Zoo"]);
+    expect(playAlarmTone).toHaveBeenCalledTimes(1);
   });
 
   it("does not catch up on a boarding prompt when voice is turned on later", () => {

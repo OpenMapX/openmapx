@@ -231,3 +231,48 @@ it.each([
   expect(screen.getByText("navigation.delayMinutes")).toBeInTheDocument();
   if (unavailable) expect(screen.queryByText("navigation.departureLive")).toBeNull();
 });
+
+it.each([
+  { cancelled: false, offered: true },
+  { cancelled: true, offered: false },
+])(
+  "near the stop offers to stay aboard, not to get off, while the vehicle goes on ($cancelled)",
+  ({ cancelled, offered }) => {
+    const ride = {
+      mode: "bus",
+      tripId: "bus",
+      route: { shortName: "12" },
+      from: { name: "A", lat: 0, lng: 0 },
+      to: { name: "B", lat: 0, lng: 0.01 },
+      startTime: "",
+      endTime: "",
+    };
+    useNavigationStore.getState().startTransitNavigation({
+      duration: 1200,
+      startTime: "",
+      endTime: "",
+      transfers: 0,
+      walkDistance: 0,
+      legs: [ride, { ...ride, tripId: "bus-2", interlineWithPrevious: true, cancelled }],
+    } as TripItinerary);
+    useNavigationStore.setState({
+      transitProgress: {
+        currentLegIndex: 0,
+        phase: "riding",
+        position: [0.01, 0],
+        snapped: [0.01, 0],
+        fractionAlongLeg: 1,
+        deviationMeters: 0,
+        arrived: false,
+        confidence: "gps",
+      },
+    });
+    render(<TransitJourneyControls onAlternatives={() => {}} />);
+    const stay = screen.queryByRole("button", { name: "navigation.stayOnBoard" });
+    const alight = screen.getByRole("button", { name: "navigation.confirmAlight" });
+    expect(stay !== null).toBe(offered);
+    expect(stay ?? alight).toHaveClass("MuiButton-contained");
+    expect(alight.classList.contains("MuiButton-contained")).toBe(!offered);
+    expect(screen.queryByText("navigation.alightPrompt") === null).toBe(offered);
+  },
+);

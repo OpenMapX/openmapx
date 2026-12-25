@@ -354,6 +354,10 @@ describe("processTransitBatch speech", () => {
         current = applyTransitReplacement(current, current.payload.startPackage, nowMs)
           .session as TransitMobileSession;
       },
+      /** What a live update brings for the last ride. */
+      refresh(changes: Partial<TripLeg>) {
+        Object.assign(nth(legs, legs.length - 1), changes);
+      },
       /** Time that passes without a position. */
       pass(ms: number) {
         nowMs += ms;
@@ -396,6 +400,17 @@ describe("processTransitBatch speech", () => {
     rider.tap("board");
     rider.at(8.64);
     expect(rider.tap("alight")).toEqual([U4]);
+  });
+
+  it("corrects the prompt to stay aboard when the onward ride is then cancelled", () => {
+    const rider = trip("nothing", true);
+    rider.refresh({ interlineWithPrevious: true });
+    rider.at(8.68);
+    rider.tap("board");
+    expect(rider.at(8.641)).toEqual(["Stay on board at Messe, this service continues as the U4"]);
+    rider.refresh({ cancelled: true });
+    expect(rider.at(8.6405)).toEqual(["Get off at the next stop, Messe"]);
+    expect(rider.at(8.64)).toEqual([]);
   });
 
   it("keeps the next ride's prompt through a tap well before the stop", () => {
