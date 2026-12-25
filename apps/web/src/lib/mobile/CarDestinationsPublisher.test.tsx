@@ -1,7 +1,15 @@
-import { configureStorage, getStorage, STORAGE_KEYS, useDirectionsStore } from "@openmapx/core";
+import {
+  configureStorage,
+  getStorage,
+  STORAGE_KEYS,
+  useDirectionsStore,
+  useNavigationStore,
+  useSettingsStore,
+} from "@openmapx/core";
 import { type CarDestination, carDestinationSchema } from "@openmapx/core/navigation";
 import { act, render } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { Profiler } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { savedSuggestion } from "@/components/search/localSuggestions";
 import { resolveSearchAction } from "@/components/search/searchAction";
 
@@ -19,6 +27,7 @@ const state = vi.hoisted(() => ({
     handshake: { capabilities: { carDestinations: true } } as unknown,
   },
 }));
+const client = { request: state.request };
 vi.mock("@openmapx/core", async (original) => ({
   ...(await original<typeof import("@openmapx/core")>()),
   useSession: () => ({
@@ -30,12 +39,6 @@ vi.mock("@openmapx/core", async (original) => ({
     state.carEnabled(enabled);
     return { data: enabled && !state.loading ? state.places : undefined };
   },
-  useSettingsStore: () => ({
-    units: "imperial",
-    voiceGuidanceTiming: "normal",
-    avoidIncidents: true,
-  }),
-  useNavigationStore: () => ({ voiceEnabled: true, keepScreenOn: true }),
 }));
 vi.mock("next-intl", () => ({ useLocale: () => "de" }));
 vi.mock("@/stores/recentSearchStore", () => ({
@@ -45,16 +48,28 @@ vi.mock("@/stores/recentSearchStore", () => ({
 vi.mock("./MobileRuntimeProvider", () => ({
   useMobileRuntimeContext: () => ({
     ...state.runtime,
-    client: { request: state.request },
+    client,
   }),
 }));
 
 import { CarDestinationsPublisher } from "./CarDestinationsPublisher";
 
+const initialSettings = {
+  units: useSettingsStore.getState().units,
+  voiceGuidanceTiming: useSettingsStore.getState().voiceGuidanceTiming,
+  avoidIncidents: useSettingsStore.getState().avoidIncidents,
+};
+const initialNavigation = {
+  voiceEnabled: useNavigationStore.getState().voiceEnabled,
+  keepScreenOn: useNavigationStore.getState().keepScreenOn,
+  progress: useNavigationStore.getState().progress,
+};
+
 beforeEach(() => {
   state.account = "a";
   state.loading = false;
   state.error = null;
+  state.places = [{ id: "p", name: "Place", lng: 13, lat: 52 }];
   state.scope.mockClear();
   state.recent = [];
   state.request.mockReset().mockResolvedValue({ type: "destinations.updated" });
@@ -63,6 +78,22 @@ beforeEach(() => {
     state: "native-compatible",
     handshake: { capabilities: { carDestinations: true } },
   };
+  useSettingsStore.setState({
+    units: "imperial",
+    voiceGuidanceTiming: "normal",
+    avoidIncidents: true,
+  });
+  useNavigationStore.setState({
+    voiceEnabled: true,
+    keepScreenOn: true,
+    progress: null,
+  });
+});
+
+afterEach(() => {
+  useSettingsStore.setState(initialSettings);
+  useNavigationStore.setState(initialNavigation);
+  vi.restoreAllMocks();
 });
 it("publishes only bounded coordinates and settings, and explicitly clears on sign-out", () => {
   const view = render(<CarDestinationsPublisher />);
@@ -226,5 +257,98 @@ it("retries a failed native write and records only confirmed ownership", async (
   await act(async () => vi.advanceTimersByTimeAsync(2000));
   expect(state.request).toHaveBeenCalledTimes(2);
   expect(setString).toHaveBeenCalledWith(STORAGE_KEYS.carDestinationsAccount.key, "a");
+  view.unmount();
+});
+
+it("ignores GPS progress updates while immediately publishing voiceEnabled, keepScreenOn, and saved-place changes", () => {
+  let renders = 0;
+  const view = render(
+    <Profiler
+      id="car-dest"
+      onRender={() => {
+        renders += 1;
+      }}
+    >
+      <CarDestinationsPublisher />
+    </Profiler>,
+  );
+  expect(state.request).toHaveBeenCalledTimes(1);
+  renders = 0;
+  state.request.mockClear();
+
+  act(() => {
+    for (let i = 0; i < 10; i++) {
+      useNavigationStore.setState({
+        progress: {
+          alongMeters: i * 10,
+          remainingMeters: 1000 - i * 10,
+          remainingSeconds: 120 - i,
+          currentStepIndex: 0,
+          distanceToNextManeuver: 200,
+          snappedCoordinate: [13, 52],
+          heading: 90,
+          offRoute: false,
+        } as never,
+      });
+    }
+  });
+  expect(renders).toBe(0);
+  expect(state.request).not.toHaveBeenCalled();
+
+  act(() => useNavigationStore.setState({ voiceEnabled: false }));
+  expect(state.request).toHaveBeenLastCalledWith(
+    "destinations.update",
+    expect.objectContaining({ voiceEnabled: false, keepScreenOn: true }),
+  );
+
+  act(() => useNavigationStore.setState({ keepScreenOn: false }));
+  expect(state.request).toHaveBeenLastCalledWith(
+    "destinations.update",
+    expect.objectContaining({ voiceEnabled: false, keepScreenOn: false }),
+  );
+
+  state.places = [{ id: "p2", name: "Updated", lng: 14, lat: 53 }];
+  view.rerender(
+    <Profiler
+      id="car-dest"
+      onRender={() => {
+        renders += 1;
+      }}
+    >
+      <CarDestinationsPublisher />
+    </Profiler>,
+  );
+  expect(state.request).toHaveBeenLastCalledWith(
+    "destinations.update",
+    expect.objectContaining({
+      saved: [{ id: "p2", label: "Updated", coordinates: [14, 53] }],
+    }),
+  );
+  view.unmount();
+});
+
+it("stops validating saved places once 50 valid car destinations have been collected", () => {
+  const safeParseSpy = vi.spyOn(carDestinationSchema, "safeParse");
+  state.places = [
+    // Two invalid entries followed by 200 valid entries
+    { id: "bad-1", name: "", lng: 999, lat: 52 },
+    { id: "bad-2", name: "", lng: 13, lat: 999 },
+    ...Array.from({ length: 200 }, (_, i) => ({
+      id: `p-${i}`,
+      name: `Place ${i}`,
+      lng: 13 + i * 0.0001,
+      lat: 52,
+    })),
+  ];
+  const view = render(<CarDestinationsPublisher />);
+  expect(safeParseSpy).toHaveBeenCalledTimes(52);
+  expect(state.request).toHaveBeenCalledWith(
+    "destinations.update",
+    expect.objectContaining({
+      saved: expect.arrayContaining([expect.objectContaining({ id: "p-0" })]),
+    }),
+  );
+  const published = state.request.mock.calls[0]?.[1] as { saved: CarDestination[] };
+  expect(published.saved).toHaveLength(50);
   view.unmount();
 });
