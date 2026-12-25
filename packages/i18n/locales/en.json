@@ -3284,7 +3284,6 @@
     "cloudCover": "Cloud cover",
     "radarPlay": "Play animation",
     "radarPause": "Pause animation",
-    "currentWeather": "Current weather",
     "radarBy": "Radar by",
     "tilesBy": "Tiles by",
     "now": "Now",
@@ -3331,7 +3330,15 @@
       "97": "Heavy thunderstorm",
       "99": "Thunderstorm with heavy hail"
     },
-    "layer": "Weather layer"
+    "layer": "Weather layer",
+    "today": "Today",
+    "nextHours": "Next hours",
+    "nextDays": "Next days",
+    "precipitationProbability": "Chance of precipitation",
+    "high": "High",
+    "low": "Low",
+    "forecastUnavailable": "The forecast is not available right now.",
+    "currentUnavailable": "The current weather is not available right now."
   },
   "appError": {
     "title": "Something went wrong",

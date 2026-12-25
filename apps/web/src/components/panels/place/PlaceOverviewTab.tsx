@@ -474,7 +474,7 @@ export function PlaceOverviewTab({
               color: "text.primary",
             }}
           >
-            {tWeather("currentWeather")}
+            {tWeather("weather")}
           </Typography>
         }
       >

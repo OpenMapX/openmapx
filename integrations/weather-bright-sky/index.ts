@@ -17,6 +17,7 @@ import {
 } from "@openmapx/provider-kit/weather";
 
 const BASE_URL = "https://api.brightsky.dev";
+const HOUR_MS = 60 * 60 * 1000;
 
 type Intensity = "slight" | "moderate" | "heavy";
 
@@ -174,11 +175,13 @@ const brightSkyProvider: WeatherProvider = {
   ): Promise<WeatherForecastResponse<HourlyForecastPoint>> {
     const lat = round4(coords[1]);
     const lon = round4(coords[0]);
-    const now = new Date();
-    const end = new Date(now.getTime() + hours * 60 * 60 * 1000);
+    const fullHour = (time: number) => `${new Date(time).toISOString().slice(0, 13)}:00Z`;
+    const now = Date.now();
+    const first = fullHour(now);
+    const last = fullHour(now + (hours - 1) * HOUR_MS);
 
     const data = await fetchBrightSky<{ weather: BrightSkyHourly[] }>(
-      `${BASE_URL}/weather?lat=${lat}&lon=${lon}&date=${now.toISOString().slice(0, 10)}&last_date=${end.toISOString().slice(0, 10)}`,
+      `${BASE_URL}/weather?lat=${lat}&lon=${lon}&date=${first}&last_date=${last}`,
     );
 
     if (!data.weather?.length) throw new ProviderDeclinedError("no-data");

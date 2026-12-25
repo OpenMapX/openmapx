@@ -304,6 +304,19 @@ describe("Bright Sky weather provider", () => {
     expect(hourly.points[1]?.weatherCode).toBe(61); // 1.2 mm in the hour: slight rain
   });
 
+  it("asks for the hours from the current one", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-10T18:37:00Z") });
+    try {
+      mockFetch.mockResolvedValueOnce(mockOk(hourlyResponse()));
+      await getProvider().getHourlyForecast(COORDS, 24);
+      const { searchParams } = new URL(String(mockFetch.mock.calls[0]?.[0]));
+      expect(searchParams.get("date")).toBe("2026-03-10T18:00Z");
+      expect(searchParams.get("last_date")).toBe("2026-03-11T17:00Z");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("throws when no hourly forecast rows are returned", async () => {
     mockFetch.mockResolvedValueOnce(mockOk({ weather: [] }));
     await expect(getProvider().getHourlyForecast(COORDS, 12)).rejects.toMatchObject({

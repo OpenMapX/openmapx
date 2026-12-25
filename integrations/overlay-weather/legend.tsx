@@ -14,6 +14,7 @@ import { useWeatherCondition } from "@/integration-api/components/useWeatherCond
 import { WeatherIcon } from "@/integration-api/components/WeatherIcon";
 import { LegendChoice, LegendStatus } from "@/integration-api/overlay/legendKit";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
+import { useWeatherFormat } from "@/integration-api/runtime/useWeatherFormat";
 import { effectiveWeatherSubLayer, useWeatherStore, WEATHER_SUB_LAYERS } from "./store";
 
 /** Minutes or hours from now with their sign ("-10m", "+2h"), or null for the current frame. */
@@ -39,6 +40,7 @@ export function WeatherLegend() {
   const t = useTranslations("weather");
   const locale = useLocale();
   const condition = useWeatherCondition();
+  const reading = useWeatherFormat();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const panelOpen = useWeatherStore((s) => s.panelOpen);
@@ -76,13 +78,15 @@ export function WeatherLegend() {
     ? [
         [
           currentWeather.windSpeed != null &&
-            `${t("windSpeed")}: ${Math.round(currentWeather.windSpeed)} km/h`,
-          currentWeather.humidity != null && `${t("humidity")}: ${currentWeather.humidity}%`,
+            `${t("windSpeed")}: ${reading.windSpeed(currentWeather.windSpeed)}`,
+          currentWeather.humidity != null &&
+            `${t("humidity")}: ${reading.percent(currentWeather.humidity)}`,
         ],
         [
           currentWeather.pressure != null &&
-            `${t("pressure")}: ${new Intl.NumberFormat(locale, { useGrouping: false }).format(currentWeather.pressure)} hPa`,
-          currentWeather.cloudCover != null && `${t("cloudCover")}: ${currentWeather.cloudCover}%`,
+            `${t("pressure")}: ${reading.pressure(currentWeather.pressure)}`,
+          currentWeather.cloudCover != null &&
+            `${t("cloudCover")}: ${reading.percent(currentWeather.cloudCover)}`,
         ],
       ]
         .map((readings) => readings.filter(Boolean).join(" · "))
@@ -118,7 +122,7 @@ export function WeatherLegend() {
           <Box sx={{ minWidth: 0 }}>
             <Box sx={{ display: "flex", alignItems: "baseline", gap: 0.75 }}>
               <Typography component="p" variant="h6" sx={{ lineHeight: 1 }}>
-                {Math.round(currentWeather.temperature)}°C
+                {reading.temperature(currentWeather.temperature)}
               </Typography>
               <Typography variant="body2" sx={{ color: "text.secondary" }}>
                 {condition(currentWeather.weatherCode)}
@@ -132,7 +136,7 @@ export function WeatherLegend() {
                   variant="caption"
                   sx={{ color: "text.secondary", mt: 0.25 }}
                 >
-                  {t("feelsLike")} {Math.round(currentWeather.feelsLike)}°C
+                  {t("feelsLike")} {reading.temperature(currentWeather.feelsLike)}
                 </Typography>
               )}
               {detailLines.map((line) => (

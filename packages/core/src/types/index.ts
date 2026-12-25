@@ -337,6 +337,7 @@ export type {
   RadarFrame,
   RadarMeta,
   TemperatureUnit,
+  WeatherForecast,
   WeatherForecastResponse,
   WeatherOptions,
   WeatherResponse,

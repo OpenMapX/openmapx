@@ -225,3 +225,4 @@ export {
 } from "./useShares";
 export { type SunTimesResponse, useSunTimes } from "./useSunTimes";
 export { useTides } from "./useTides";
+export { useWeatherForecast } from "./useWeatherForecast";
