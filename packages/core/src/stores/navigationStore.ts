@@ -25,7 +25,7 @@ import { getStorage } from "../platform/storage";
 import { STORAGE_KEYS } from "../platform/storageKeys";
 import { expireRoadConditionRouteImpact } from "../road-conditions/roadConditionRouteImpact";
 import type { BikeRoutingOptions } from "../routing/bicycleOptions";
-import type { JourneyIntent } from "../routing/journeyIntent";
+import { type JourneyIntent, journeyWithStop } from "../routing/journeyIntent";
 import type { LngLat } from "../types/geometry";
 import type { RoadConditionRouteImpact, Route, TravelMode } from "../types/routing";
 
@@ -179,6 +179,8 @@ export interface FasterRouteProposal {
   alternatives: Route[];
   /** Exact requested itinerary for this replacement, including its captured origin. */
   destinationWaypoints?: LngLat[];
+  /** The routing source that planned it. */
+  provider?: string;
   savedSeconds: number;
   proposedAtMs: number;
 }
@@ -715,30 +717,18 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
       };
     }),
   addStop: (route, waypoints, provider, insertion) =>
-    transitionRoute(set, (s) => {
-      let journey = s.journey;
-      if (journey && insertion) {
-        // The active route starts at the current fix. Count back from the final
-        // stop so the frozen plan keeps every stop already passed.
-        const index = journey.waypoints.length + 1 - waypoints.length + insertion.index;
-        const stops = [...journey.waypoints];
-        const schedules = journey.schedules?.slice();
-        stops.splice(index, 0, insertion.waypoint);
-        schedules?.splice(index, 0, null);
-        journey = { ...journey, waypoints: stops, schedules };
-      }
-      return {
-        journey,
-        status: "navigating",
-        route,
-        routes: [route],
-        activeRouteIndex: 0,
-        destinationWaypoints: waypoints,
-        routeProvider: provider ?? s.routeProvider,
-        routeSelectionIntent: "userSelected",
-        roadConditionImpact: null,
-      };
-    }),
+    transitionRoute(set, (s) => ({
+      journey:
+        s.journey && insertion ? journeyWithStop(s.journey, waypoints, insertion) : s.journey,
+      status: "navigating",
+      route,
+      routes: [route],
+      activeRouteIndex: 0,
+      destinationWaypoints: waypoints,
+      routeProvider: provider ?? s.routeProvider,
+      routeSelectionIntent: "userSelected",
+      roadConditionImpact: null,
+    })),
   startTransitNavigation: (itinerary, replanOptions, journey) => {
     if (refuseBrowserStart(get().navigationAuthority, "startTransitNavigation")) return;
     resetSession(set, (current) => ({
@@ -988,6 +978,7 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
         route: proposal.route,
         destinationWaypoints: proposal.destinationWaypoints ?? s.destinationWaypoints,
         routes: [proposal.route, ...proposal.alternatives],
+        routeProvider: proposal.provider ?? s.routeProvider,
         activeRouteIndex: 0,
         routeSelectionIntent: routeIntent ?? s.routeSelectionIntent,
         roadConditionImpact: null,
@@ -1045,9 +1036,14 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
       return "duplicate";
     }
     // A full snapshot replaces whatever browser read model a stale session
-    // left behind.
+    // left behind. What the driver did on the page during this trip stays:
+    // native does not know of it.
     const patch = nativeStatePatch(projection);
-    resetSession(set, () => patch);
+    const kept = sameSession && {
+      cameraMode: current.cameraMode,
+      fasterRouteSuppressed: current.fasterRouteSuppressed,
+    };
+    resetSession(set, () => ({ ...kept, ...patch }));
     return "applied";
   },
 
