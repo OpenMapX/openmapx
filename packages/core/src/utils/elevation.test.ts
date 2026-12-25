@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { measureTrack } from "./elevation";
+import { downsampleLTTB, measureTrack } from "./elevation";
 
 /** About 111 m of latitude per step. */
 const STEP = 0.001;
@@ -16,7 +16,12 @@ describe("measureTrack", () => {
       elevation: 120,
       lngLat: [8, 50.007],
     });
-    expect(profile?.stats.totalAscent).toBeGreaterThan(100);
+    expect(profile?.stats).toMatchObject({
+      totalAscent: 200,
+      totalDescent: 180,
+      maxElevation: 300,
+      minElevation: 100,
+    });
   });
 
   it("does not add up the noise of a recording", () => {
@@ -32,12 +37,20 @@ describe("measureTrack", () => {
         [8, 50 + STEP, 110],
       ],
       [
-        [9, 51, 110],
-        [9, 51 + STEP, 120],
+        [9, 51, 510],
+        [9, 51 + STEP, 520],
       ],
     ]);
     expect(distance).toBeCloseTo(222, 0);
-    expect(profile?.points.map((point) => Math.round(point.distance))).toEqual([0, 111, 222]);
+    expect(
+      profile?.points.map(({ distance, elevation }) => [Math.round(distance), elevation]),
+    ).toEqual([
+      [0, 100],
+      [111, 110],
+      [111, 510],
+      [222, 520],
+    ]);
+    expect(profile?.stats).toMatchObject({ totalAscent: 20, averageGrade: 9, maxGrade: 9 });
   });
 
   it.each([
@@ -53,5 +66,19 @@ describe("measureTrack", () => {
       distance: expect.closeTo(222, 0),
       profile: null,
     });
+  });
+});
+
+describe("downsampleLTTB", () => {
+  it.each([1, 300, 599])("keeps a peak at sample %i", (peak) => {
+    const points = Array.from({ length: 601 }, (_, i) => ({
+      distance: i * 30,
+      elevation: i === peak ? 500 : 100,
+      lngLat: [8, 50 + i / 1000] as [number, number],
+    }));
+    const sampled = downsampleLTTB(points, 100);
+    expect(sampled).toHaveLength(100);
+    expect(new Set(sampled).size).toBe(100);
+    expect(sampled).toContain(points[peak]);
   });
 });

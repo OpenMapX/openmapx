@@ -3757,7 +3757,7 @@
     "remove": "Entfernen",
     "start": "Start von {name}",
     "track": "Track {number}",
-    "more": "{count, plural, one {# weiterer Track ist auf der Karte} other {# weitere Tracks sind auf der Karte}}",
+    "more": "{count, plural, one {# weiteren Track anzeigen} other {# weitere Tracks anzeigen}}",
     "length": "Länge"
   },
   "measurement": {

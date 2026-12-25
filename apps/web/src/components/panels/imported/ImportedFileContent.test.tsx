@@ -2,6 +2,7 @@ import {
   PANEL,
   useDirectionsStore,
   useImportedGeometryStore,
+  useNavigationStore,
   useSettingsStore,
   useSidebarStore,
 } from "@openmapx/core";
@@ -49,6 +50,7 @@ beforeEach(() => {
   useSettingsStore.setState({ units: "metric" });
   useSidebarStore.setState({ activeSidebarId: null });
   useImportedGeometryStore.setState({ imported: null });
+  useNavigationStore.setState({ status: "idle" });
 });
 
 it("opens with the length and the heights of the track in a file", async () => {
@@ -100,6 +102,24 @@ it("leaves an open panel alone and leads to the tracks from the name of the file
   await userEvent.click(screen.getByRole("button", { name: "hike.gpx" }));
   expect(useSidebarStore.getState().activeSidebarId).toBe(PANEL.IMPORTED);
   expect(screen.queryByText("hike.gpx")).toBeNull();
+});
+
+it("only names the file during navigation, whose directions the panel would close", async () => {
+  useSidebarStore.setState({ activeSidebarId: PANEL.DIRECTIONS });
+  useNavigationStore.setState({ status: "navigating" });
+  show(track("", 8, [100, 200]));
+  render(<ImportedGeometryBanner />);
+  await userEvent.click(screen.getByText("hike.gpx"));
+  expect(useSidebarStore.getState().activeSidebarId).toBe(PANEL.DIRECTIONS);
+});
+
+it("lists the tracks of a large file in parts", async () => {
+  show(...Array.from({ length: 101 }, () => track("", 8, [undefined, undefined])));
+  render(<ImportedFileContent />);
+  expect(screen.queryByText("Track 101")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Show 1 more track" }));
+  expect(screen.getByText("Track 101")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /more/ })).toBeNull();
 });
 
 it("has no panel for a file of points", () => {

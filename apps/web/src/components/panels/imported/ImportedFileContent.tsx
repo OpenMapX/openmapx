@@ -3,6 +3,7 @@
 import ClearIcon from "@mui/icons-material/Clear";
 import DirectionsIcon from "@mui/icons-material/Directions";
 import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import {
   type ElevationProfile,
@@ -31,8 +32,8 @@ const ElevationChart = dynamic(
   { ssr: false, loading: () => <Box sx={{ width: "100%", height: 160 }} /> },
 );
 
-/** Rows in the list of tracks. A file of thousands of lines is a map, not a choice of tracks. */
-const MAX_LISTED = 100;
+/** Tracks listed at a time. */
+const PAGE_SIZE = 100;
 
 /** The tracks of an imported file with their length, their heights and the way to their start. */
 export function ImportedFileContent() {
@@ -42,12 +43,13 @@ export function ImportedFileContent() {
   const imported = useImportedGeometryStore((s) => s.imported);
   const { fitBounds } = useMap();
   const all = useMemo(() => (imported ? importedTracks(imported) : []), [imported]);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const tracks = useMemo(
-    () => all.slice(0, MAX_LISTED).map((track) => ({ ...track, ...measureTrack(track.lines) })),
-    [all],
+    () => all.slice(0, visibleCount).map((track) => ({ track, ...measureTrack(track.lines) })),
+    [all, visibleCount],
   );
-  const [chosen, setChosen] = useState<(typeof tracks)[number] | null>(null);
-  const current = chosen && tracks.includes(chosen) ? chosen : tracks[0];
+  const [chosen, setChosen] = useState<ImportedTrack | null>(null);
+  const current = tracks.find(({ track }) => track === chosen) ?? tracks[0];
 
   if (!imported || !current) return null;
 
@@ -55,7 +57,7 @@ export function ImportedFileContent() {
   const nameOf = (track: ImportedTrack, index: number) =>
     track.name || (several ? t("track", { number: index + 1 }) : imported.name);
 
-  const handleChoose = (track: (typeof tracks)[number]) => {
+  const handleChoose = (track: ImportedTrack) => {
     setChosen(track);
     const box = geoJsonBBox({ type: "MultiLineString", coordinates: track.lines });
     if (box) {
@@ -70,9 +72,9 @@ export function ImportedFileContent() {
   };
 
   const handleDirections = () => {
-    const [lng, lat] = current.lines[0]?.[0] ?? [];
+    const [lng, lat] = current.track.lines[0]?.[0] ?? [];
     if (lng === undefined || lat === undefined) return;
-    const name = nameOf(current, tracks.indexOf(current));
+    const name = nameOf(current.track, tracks.indexOf(current));
     useDirectionsStore.getState().openJourney({
       mode: useDirectionsStore.getState().mode,
       waypoints: [
@@ -106,8 +108,8 @@ export function ImportedFileContent() {
       </Box>
 
       <Box>
-        {tracks.map((track, i) => {
-          const isCurrent = track === current;
+        {tracks.map(({ track, distance, profile }, i) => {
+          const isCurrent = track === current.track;
           const heading = (
             <>
               <Typography
@@ -117,7 +119,7 @@ export function ImportedFileContent() {
                 {several || track.name ? nameOf(track, i) : t("length")}
               </Typography>
               <Typography variant="body2" sx={{ fontWeight: 500, flexShrink: 0, ml: 2 }}>
-                {formatOverviewDistance(track.distance, units, locale)}
+                {formatOverviewDistance(distance, units, locale)}
               </Typography>
             </>
           );
@@ -138,14 +140,14 @@ export function ImportedFileContent() {
               ) : (
                 <Box sx={{ display: "flex", py: 1 }}>{heading}</Box>
               )}
-              {isCurrent && track.profile && <TrackHeights profile={track.profile} units={units} />}
+              {isCurrent && profile && <TrackHeights profile={profile} units={units} />}
             </Box>
           );
         })}
         {all.length > tracks.length && (
-          <Typography variant="caption" sx={{ color: "text.secondary" }}>
-            {t("more", { count: all.length - tracks.length })}
-          </Typography>
+          <Button size="small" onClick={() => setVisibleCount((n) => n + PAGE_SIZE)}>
+            {t("more", { count: Math.min(PAGE_SIZE, all.length - tracks.length) })}
+          </Button>
         )}
       </Box>
     </Box>
