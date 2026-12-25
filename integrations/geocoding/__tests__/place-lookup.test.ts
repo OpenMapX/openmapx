@@ -221,6 +221,29 @@ describe("name and coordinate lookup", () => {
   });
 });
 
+describe("contact details", () => {
+  it("reads every phone number and a website without its scheme", async () => {
+    stubResponse([
+      {
+        ...detail({ country_code: "de" }),
+        extratags: {
+          phone: "+49 30 1234",
+          "contact:mobile": "+49 157 88948011",
+          "contact:website": "www.example.de",
+          cuisine: "pizza",
+        },
+      },
+    ]);
+    const place = await lookupByOsmRef("node", "2470201868", "osm:node/2470201868", "en");
+    expect(place).toMatchObject({
+      phone: "+49 30 1234; +49 157 88948011",
+      website: "https://www.example.de",
+      osmTags: { cuisine: "pizza" },
+    });
+    expect(place?.osmTags).not.toHaveProperty("phone");
+  });
+});
+
 describe("local name", () => {
   it("keeps OSM's own name when Nominatim translates the shown one", async () => {
     stubResponse([

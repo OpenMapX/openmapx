@@ -48,7 +48,7 @@ import IconButton from "@mui/material/IconButton";
 import Link from "@mui/material/Link";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import { type Place, safeHref } from "@openmapx/core";
+import { contactValues, type Place, safeHref } from "@openmapx/core";
 import { contributorsForRecordFields } from "@openmapx/mobility-core/contributors";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
@@ -614,24 +614,25 @@ const TAG_SPECS: readonly TagSpec[] = [
     section: "practical",
     layout: "list",
     render: (tags, _t, representedEmail) => {
-      const email = tags.email ?? tags["contact:email"];
-      // The card's own contact row may already show this address.
-      if (!email || email.trim().toLowerCase() === representedEmail?.trim().toLowerCase()) {
-        return null;
-      }
+      // The card's own contact row may already show one of the addresses.
+      const emails = contactValues(tags.email, tags["contact:email"]).filter(
+        (email) => email.toLowerCase() !== representedEmail?.trim().toLowerCase(),
+      );
+      if (emails.length === 0) return null;
       return {
         icon: <EmailIcon sx={ICON} />,
-        content: (
+        content: emails.map((email) => (
           <Link
+            key={email}
             href={`mailto:${email}`}
             variant="body2"
             underline="hover"
-            sx={{ color: "text.primary" }}
+            sx={{ color: "text.primary", display: "block", width: "fit-content" }}
           >
             {email}
           </Link>
-        ),
-        credits: [tags.email !== undefined ? "email" : "contact:email"],
+        )),
+        credits: ["email", "contact:email"].filter((key) => tags[key] !== undefined),
       };
     },
   },
@@ -995,6 +996,8 @@ const TAG_SPECS: readonly TagSpec[] = [
  */
 const SHOWN_ELSEWHERE_KEYS = [
   "contact:phone",
+  "contact:mobile",
+  "mobile",
   "contact:website",
   "contact:tripadvisor",
   "contact:yelp",

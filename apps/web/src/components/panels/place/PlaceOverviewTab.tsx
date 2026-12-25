@@ -33,11 +33,13 @@ import Typography from "@mui/material/Typography";
 import type { Place } from "@openmapx/core";
 import {
   computePlusCode,
+  contactValues,
   isCityOrSmaller,
   isFoodPlace,
   isLodging,
   isSystemSavedList,
   matchesSavedPlace,
+  phoneHref,
   plusCodeUrl,
   safeHref,
   savedPlaceIds,
@@ -780,18 +782,23 @@ export function PlaceOverviewTab({
               <Skeleton variant="text" width="45%" />
             </DetailRow>
           ) : (
-            place.phone && (
-              <DetailRow icon={<PhoneIcon />} copyValue={place.phone} copyLabel={t("copyPhone")}>
+            contactValues(place.phone).map((phone) => (
+              <DetailRow
+                key={phone}
+                icon={<PhoneIcon />}
+                copyValue={phone}
+                copyLabel={t("copyPhone")}
+              >
                 <Link
-                  href={`tel:${place.phone}`}
+                  href={phoneHref(phone)}
                   variant="body2"
                   underline="hover"
                   sx={{ color: "text.primary" }}
                 >
-                  {place.phone}
+                  {phone}
                 </Link>
               </DetailRow>
-            )
+            ))
           )}
 
           {/* Website */}
