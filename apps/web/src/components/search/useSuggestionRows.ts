@@ -5,27 +5,19 @@ import {
   CATEGORY_DEFINITIONS,
   categoryNamed,
   compareSearchSuggestions,
-  coordinateId,
   DEFAULT_AUTOCOMPLETE_ROW_LIMITS,
-  decodeShortPlusCode,
-  detectShortPlusCodeCity,
   enterAction,
   findWhere,
   matchCategorySuggestions,
   matchRecentSearches,
   normalizeSearchTerm,
-  parseCoordinateInput,
-  parseDMSCoordinateInput,
-  parsePlusCodeInput,
   placeCategoryAnswer,
   rankAutocompleteRows,
   splitWhatAndWhere,
   useAdaptiveDebounce,
-  useAutocomplete,
   useChipTranslations,
   useCountryFromCoordinates,
   useDataSources,
-  useDebounce,
   useGeocoding,
   useLabeledPlaces,
   useSearchSuggestions,
@@ -38,6 +30,7 @@ import { useCategoryName, useSearchCategoryName } from "@/lib/useCategoryNames";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
 import { categoryAnswerRow } from "./categoryAnswer";
 import { savedSuggestion, useCachedSavedPlaces } from "./localSuggestions";
+import { useTypedPoint } from "./useTypedPoint";
 
 /** A category an integration's data source answers, offered among the search rows. */
 export interface DataSourceCategory {
@@ -68,8 +61,8 @@ export interface SuggestionRowsInput {
 
 /**
  * The search box's rows for the typed text: saved, recent, category, preset,
- * brand and place rows ranked together, or a single row for coordinates and
- * plus codes, and the plain search of the visible area last. `settled` tells
+ * brand and place rows ranked together, or a single row for coordinates, plus
+ * codes and map links, and the plain search of the visible area last. `settled` tells
  * when they describe the text as typed, so Enter can act on them.
  */
 export function useSuggestionRows({
@@ -86,43 +79,16 @@ export function useSuggestionRows({
   const tSaved = useTranslations("saved");
   const categoryName = useCategoryName();
   const searchCategoryName = useSearchCategoryName();
-  // A short plus code with a city decodes against the city suggestion.
   const q = query.trim();
-  const shortPlusCity = detectShortPlusCodeCity(q);
-  const debouncedCity = useDebounce(shortPlusCity?.city ?? "", 400);
-  const {
-    data: cityRefData,
-    isFetching: cityFetching,
-    isPlaceholderData: cityPlaceholder,
-  } = useAutocomplete(
-    suggesting && !nearbyMode && debouncedCity === shortPlusCity?.city ? debouncedCity : "",
+  // Coordinates, plus codes and map links name one point, shown as a single row.
+  const typedPoint = useTypedPoint({
+    text: nearbyMode ? "" : q,
     locale,
-  );
-  const cityReady =
-    !shortPlusCity || (debouncedCity === shortPlusCity.city && !cityFetching && !cityPlaceholder);
-
-  // Coordinates and plus codes name one point, shown as a single row.
-  let syntheticResult: AutocompleteResult | null = null;
-  if (q.length >= 2) {
-    let parsed = parseCoordinateInput(q) ?? parseDMSCoordinateInput(q);
-    if (!parsed && shortPlusCity && cityReady && cityRefData?.[0]?.coordinates) {
-      const lngLat = decodeShortPlusCode(shortPlusCity.code, cityRefData[0].coordinates);
-      if (lngLat) parsed = { lngLat, label: `${shortPlusCity.code} ${shortPlusCity.city}` };
-    }
-    // A full plus code, or a short one without a city, decodes against the map centre.
-    if (!parsed) parsed = parsePlusCodeInput(q, mapCenter ?? undefined);
-    if (parsed) {
-      syntheticResult = {
-        id: `coordinate:${coordinateId(parsed.lngLat)}`,
-        label: parsed.label,
-        coordinates: parsed.lngLat,
-        type: "address",
-      };
-    }
-  }
-
-  // City-qualified Plus Codes use the city lookup above, never a second search.
-  const remoteQuery = nearbyMode || syntheticResult || shortPlusCity ? "" : query;
+    enabled: suggesting,
+    mapCenter,
+  });
+  const syntheticResult = typedPoint.row;
+  const remoteQuery = nearbyMode || typedPoint.isPoint ? "" : query;
   const debouncedQuery = useAdaptiveDebounce(remoteQuery, 150, 50);
   // Drop the previous key immediately so TanStack cancels unobserved work.
   const suggestQuery = suggesting && debouncedQuery === remoteQuery ? remoteQuery : "";
@@ -350,7 +316,7 @@ export function useSuggestionRows({
   const settled =
     suggesting &&
     debouncedQuery === remoteQuery &&
-    cityReady &&
+    typedPoint.ready &&
     !aggregateSearchFetching &&
     !aggregateSearchPlaceholder &&
     !whereFetching &&
@@ -386,9 +352,10 @@ export function useSuggestionRows({
     rows,
     rankedSuggestions,
     syntheticResult,
+    namesPoint: typedPoint.isPoint,
     dataSourceCategories,
     /** Whether any place-row request is in flight. */
-    fetching: cityFetching || aggregateSearchFetching || whereFetching,
+    fetching: typedPoint.fetching || aggregateSearchFetching || whereFetching,
     /** Whether the rows describe the text as typed: debounced and answered, not stand-ins. */
     settled,
     submitReady: settled && (!needsGeocode || (submitted && !geocode.isFetching)),

@@ -68,7 +68,7 @@ export function UpdatePreview({
           </Stack>
           {update.steps.length > 1 && (
             <Typography variant="body2">
-              {failFast ? t("refreshFailFast") : t("refreshContinue")}
+              {failFast ? t("operations.update.failFastLabel") : t("refreshContinue")}
             </Typography>
           )}
           <Typography variant="body2" sx={{ color: "text.secondary" }}>

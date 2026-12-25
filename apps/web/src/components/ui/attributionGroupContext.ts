@@ -6,6 +6,8 @@ import { createContext, useContext, useId, useLayoutEffect } from "react";
 export interface AttributionGroupContribution {
   entries: readonly AttributionDetail[];
   logos: readonly AttributionLogoRef[];
+  listNotices?: readonly string[];
+  mapEligible?: boolean;
 }
 export type AttributionGroupPlacement = "details" | "footer";
 export const AttributionGroupContext = createContext<{

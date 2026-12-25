@@ -221,7 +221,10 @@ export interface FoundWhere {
   radiusMetres: number;
 }
 
-function areaRadius(row: AutocompleteResult): number | undefined {
+/** How far around its centre a settlement reaches, or undefined for other rows. */
+export function areaRadius(
+  row: Pick<AutocompleteResult, "type" | "rawCategory">,
+): number | undefined {
   if (row.type !== "region" || row.rawCategory?.startsWith("boundary/")) return undefined;
   return AREA_RADIUS_METRES[row.rawCategory?.split("/").pop() ?? ""];
 }

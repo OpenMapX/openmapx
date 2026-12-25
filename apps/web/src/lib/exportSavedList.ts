@@ -6,6 +6,7 @@ import {
   type OperationRequestOptions,
   unwrapSavedResponse,
 } from "@openmapx/core/saved-places-sdk";
+import { downloadFile } from "./downloadFile";
 
 export type { ExportFormat } from "@openmapx/core/saved-place-export";
 export { SAVED_EXPORT_FORMATS as EXPORT_FORMATS } from "@openmapx/core/saved-place-export";
@@ -28,15 +29,5 @@ export async function exportSavedList(
       { ...options, timeoutMs: options.timeoutMs ?? 60_000 },
     ),
   );
-  const anchor = document.createElement("a");
-  const href = URL.createObjectURL(blob);
-  try {
-    anchor.href = href;
-    anchor.download = filename;
-    document.body.appendChild(anchor);
-    anchor.click();
-  } finally {
-    anchor.remove();
-    URL.revokeObjectURL(href);
-  }
+  downloadFile(blob, filename);
 }

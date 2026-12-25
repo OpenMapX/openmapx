@@ -156,10 +156,10 @@ Save the fields together, then choose **Test saved settings** to send a message 
 
 Register the exact public callback for each provider, replacing `maps.example.org`. Set the corresponding ID and secret together. OpenMapX offers a provider for sign-in only when both are set.
 
-| Provider                                                           | Callback and credentials                                                                                     |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| [OpenStreetMap](https://www.openstreetmap.org/oauth2/applications) | `https://maps.example.org/api/auth/callback/openstreetmap` · `OSM_CLIENT_ID` and `OSM_CLIENT_SECRET`         |
-| [Mapillary](https://www.mapillary.com/dashboard/developers)        | `https://maps.example.org/api/auth/callback/mapillary` · `MAPILLARY_CLIENT_ID` and `MAPILLARY_CLIENT_SECRET` |
+| Provider                                                           | Callback and credentials                                                                                        |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| [OpenStreetMap](https://www.openstreetmap.org/oauth2/applications) | `https://maps.example.org/api/auth/callback/openstreetmap` with `OSM_CLIENT_ID` and `OSM_CLIENT_SECRET`         |
+| [Mapillary](https://www.mapillary.com/dashboard/developers)        | `https://maps.example.org/api/auth/callback/mapillary` with `MAPILLARY_CLIENT_ID` and `MAPILLARY_CLIENT_SECRET` |
 
 For a standalone development API use its `BETTER_AUTH_URL`, typically `http://127.0.0.1:3001`, as the origin. A redirect mismatch or a 404 after authorization often means the public origin or callback path is wrong.
 

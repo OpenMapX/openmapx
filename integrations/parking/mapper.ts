@@ -429,10 +429,10 @@ function pricingSection(site: ParkingSite): DataSourceDetailSection | null {
       ...base,
       type: "table",
       rows,
-      ...(texts.length > 0 ? { caption: texts.join(" · ") } : {}),
+      ...(texts.length > 0 ? { caption: texts.join("; ") } : {}),
     };
   }
-  if (texts.length > 0) return { ...base, type: "text", content: texts.join(" · ") };
+  if (texts.length > 0) return { ...base, type: "text", content: texts.join("; ") };
   if (site.free === true) return { ...base, type: "text", content: token("value.freeParking") };
   if (site.free === false) return { ...base, type: "text", content: token("value.paidParking") };
   return null;

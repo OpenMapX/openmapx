@@ -18,10 +18,11 @@ import type {
   AirQualityStandardId,
 } from "@openmapx/core";
 import { airQualityCredits, safeHref, useAirQuality, useAirQualityForecast } from "@openmapx/core";
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import { RADIUS } from "@/integration-api/runtime/theme";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import {
   categoryPresentation,
@@ -161,7 +162,7 @@ function EvidenceSources({
 
 function EvidenceContext({ evidence }: { evidence: AirQualityEvidence }) {
   const t = useTranslations();
-  const format = useFormatter();
+  const { dateTime } = useDateTimeFormat();
   const index = evidence.indices[0] ?? null;
   const timestamp = evidence.forecastFor ?? evidence.observedAt ?? evidence.publishedAt;
   const classKey = stationClassLabelKey(evidence.spatial.stationClass);
@@ -174,25 +175,21 @@ function EvidenceContext({ evidence }: { evidence: AirQualityEvidence }) {
     <Stack spacing={0.35} sx={{ mt: 0.75 }}>
       <Typography variant="caption" sx={{ color: "text.secondary" }}>
         {t(spatialLabelKey(evidence.spatial.kind))}
-        {evidence.spatial.name ? ` · ${evidence.spatial.name}` : ""}
+        {evidence.spatial.name ? `: ${evidence.spatial.name}` : ""}
         {evidence.spatial.distanceMeters !== null
-          ? ` · ${Math.round(evidence.spatial.distanceMeters)} ${t("airQuality.metersAway")}`
+          ? `, ${Math.round(evidence.spatial.distanceMeters)} ${t("airQuality.metersAway")}`
           : ""}
-        {classKey ? ` · ${t(classKey)}` : ""}
+        {classKey ? `, ${t(classKey)}` : ""}
       </Typography>
       {timestamp && (
         <Typography variant="caption" sx={{ color: "text.secondary" }}>
           {evidence.forecastFor ? t("airQuality.forecastFor") : t("airQuality.observedAt")}:{" "}
-          {format.dateTime(new Date(timestamp), { dateStyle: "medium", timeStyle: "short" })}
+          {dateTime(timestamp)}
         </Typography>
       )}
       {evidence.validUntil && (
         <Typography variant="caption" sx={{ color: "text.secondary" }}>
-          {t("airQuality.validUntil")}:{" "}
-          {format.dateTime(new Date(evidence.validUntil), {
-            dateStyle: "medium",
-            timeStyle: "short",
-          })}
+          {t("airQuality.validUntil")}: {dateTime(evidence.validUntil)}
         </Typography>
       )}
       {index && index.dominantPollutants.length > 0 && (
@@ -252,15 +249,15 @@ function EvidenceCard({
       </Typography>
       <Typography variant="body2">{t(provenance.labelKey)}</Typography>
       <Typography variant="caption" sx={{ color: "text.secondary" }}>
-        {t(qualityPresentation(evidence.qualityStatus).labelKey)} ·{" "}
+        {t(qualityPresentation(evidence.qualityStatus).labelKey)},{" "}
         {t(freshnessPresentation(evidence.freshness).labelKey)}
       </Typography>
       <Stack spacing={0.3} sx={{ mt: 0.75 }}>
         {evidence.pollutants.length === 0 &&
           evidence.indices.map((index) => (
             <Typography key={index.indexId} variant="body2">
-              {t(standardLabelKey(index.standardId))}: {index.displayValue} ·{" "}
-              {t(categoryPresentation(index.standardId, index.categoryId).labelKey)}
+              {t(standardLabelKey(index.standardId))}: {index.displayValue} (
+              {t(categoryPresentation(index.standardId, index.categoryId).labelKey)})
             </Typography>
           ))}
         {evidence.pollutants.map((pollutant) => (
@@ -355,12 +352,12 @@ function Headline({ response }: { response: AirQualityCurrentResponse }) {
         </Typography>
       </Stack>
       <Typography variant="body2">
-        {t(programLabelKey(response.jurisdiction.programId))} ·{" "}
+        {t(programLabelKey(response.jurisdiction.programId))},{" "}
         {t(standardLabelKey(selected.index.standardId))}
       </Typography>
       <Typography variant="body2">{t(provenance.labelKey)}</Typography>
       <Typography variant="caption" sx={{ color: "text.secondary" }}>
-        {t(qualityPresentation(selected.index.qualityStatus).labelKey)} ·{" "}
+        {t(qualityPresentation(selected.index.qualityStatus).labelKey)},{" "}
         {t(freshnessPresentation(selected.evidence.freshness).labelKey)}
       </Typography>
       <EvidenceContext evidence={selected.evidence} />
@@ -393,8 +390,8 @@ function Comparison({ response }: { response: AirQualityCurrentResponse }) {
         indices.map((index) => (
           <Box key={index.indexId}>
             <Typography variant="body2">
-              {t(standardLabelKey(index.standardId))}: {index.displayValue} ·{" "}
-              {t(categoryPresentation(index.standardId, index.categoryId).labelKey)}
+              {t(standardLabelKey(index.standardId))}: {index.displayValue} (
+              {t(categoryPresentation(index.standardId, index.categoryId).labelKey)})
             </Typography>
             <SectionAttribution
               keepVisibleWithContent
@@ -444,7 +441,7 @@ function forecastCreditGroups(items: AirQualityEvidence[], all: AirQualityEviden
 
 function ForecastContent({ response }: { response: AirQualityForecastResponse }) {
   const t = useTranslations();
-  const format = useFormatter();
+  const { time, dateTime } = useDateTimeFormat();
   return (
     <Stack spacing={1.25} sx={{ mt: 1 }}>
       <Box data-testid="air-quality-forecast-frames">
@@ -454,9 +451,7 @@ function ForecastContent({ response }: { response: AirQualityForecastResponse })
         <Stack direction="row" useFlexGap sx={{ gap: 0.75, flexWrap: "wrap" }}>
           {response.frames.map((frame) => (
             <Box key={frame.frameAt} sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-              <Typography variant="caption">
-                {format.dateTime(new Date(frame.frameAt), { timeStyle: "short" })}
-              </Typography>
+              <Typography variant="caption">{time(frame.frameAt)}</Typography>
               <Chip
                 size="small"
                 variant="outlined"
@@ -495,17 +490,14 @@ function ForecastContent({ response }: { response: AirQualityForecastResponse })
                     <Box key={item.observationId} sx={{ mt: 0.75 }}>
                       <Typography variant="body2">
                         {item.forecastFor
-                          ? format.dateTime(new Date(item.forecastFor), {
-                              dateStyle: "short",
-                              timeStyle: "short",
-                            })
+                          ? dateTime(item.forecastFor)
                           : t("airQuality.timeUnknown")}
-                        {" · "}
+                        {": "}
                         {itemIndex
-                          ? `${itemIndex.displayValue} · ${t(
+                          ? `${itemIndex.displayValue} (${t(
                               categoryPresentation(itemIndex.standardId, itemIndex.categoryId)
                                 .labelKey,
-                            )}`
+                            )})`
                           : raw
                             ? `${pollutantPresentation(raw.pollutant).symbol}: ${raw.value} ${unitDisplay(raw.unit)}`
                             : t("airQuality.unavailable")}
@@ -522,9 +514,9 @@ function ForecastContent({ response }: { response: AirQualityForecastResponse })
                             authority: itemIndex?.authority ?? null,
                           }).labelKey,
                         )}
-                        {" · "}
+                        {", "}
                         {t(qualityPresentation(item.qualityStatus).labelKey)}
-                        {" · "}
+                        {", "}
                         {t(freshnessPresentation(item.freshness).labelKey)}
                       </Typography>
                       {!itemIndex && (

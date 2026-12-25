@@ -33,11 +33,13 @@ import Typography from "@mui/material/Typography";
 import type { Place } from "@openmapx/core";
 import {
   computePlusCode,
+  contactValues,
   isCityOrSmaller,
   isFoodPlace,
   isLodging,
   isSystemSavedList,
   matchesSavedPlace,
+  phoneHref,
   plusCodeUrl,
   safeHref,
   savedPlaceIds,
@@ -310,13 +312,41 @@ export function PlaceOverviewTab({
         hoursSource.name
       )}
       {hoursSource.checkedAt &&
-        ` · ${tHours("checkedOn", {
+        ` (${tHours("checkedOn", {
           date: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(
             new Date(`${hoursSource.checkedAt}T12:00:00Z`),
           ),
-        })}`}
+        })})`}
     </Typography>
   ) : null;
+  const weekHours = hours?.weekSchedule && (
+    <Box sx={{ mt: 1, mb: 0.5 }}>
+      {hours.weekSchedule.map((entry) => (
+        <Box key={entry.weekday} sx={{ display: "flex", gap: 2, py: 0.4 }}>
+          <Typography
+            variant="body2"
+            sx={{
+              color: entry.isToday ? "text.primary" : "text.secondary",
+              fontWeight: entry.isToday ? 600 : 400,
+              width: 96,
+              flexShrink: 0,
+            }}
+          >
+            {ohText.weekday(entry.weekday)}
+          </Typography>
+          <Typography
+            variant="body2"
+            sx={{
+              color: entry.isToday ? "text.primary" : "text.secondary",
+              fontWeight: entry.isToday ? 600 : 400,
+            }}
+          >
+            {ohText.dayHours(entry)}
+          </Typography>
+        </Box>
+      ))}
+    </Box>
+  );
   const plusCode = computePlusCode(place.coordinates);
   const shortCode = shortenPlusCode(plusCode);
   const city = place.city ?? null;
@@ -660,6 +690,7 @@ export function PlaceOverviewTab({
                     </Typography>
                   }
                 >
+                  {weekHours}
                   <Box sx={{ mt: 1, mb: 1 }}>
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>
                       {tHours("reportedHours")}
@@ -698,41 +729,17 @@ export function PlaceOverviewTab({
                         component="span"
                         sx={{
                           color: "text.secondary",
+                          ml: 0.75,
                         }}
                       >
-                        {" · "}
+                        {" "}
                         {ohText.detail(hours)}
                       </Typography>
                     )}
                   </>
                 }
               >
-                <Box sx={{ mt: 1, mb: 0.5 }}>
-                  {hours.weekSchedule.map((entry) => (
-                    <Box key={entry.weekday} sx={{ display: "flex", gap: 2, py: 0.4 }}>
-                      <Typography
-                        variant="body2"
-                        sx={{
-                          color: entry.isToday ? "text.primary" : "text.secondary",
-                          fontWeight: entry.isToday ? 600 : 400,
-                          width: 96,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {ohText.weekday(entry.weekday)}
-                      </Typography>
-                      <Typography
-                        variant="body2"
-                        sx={{
-                          color: entry.isToday ? "text.primary" : "text.secondary",
-                          fontWeight: entry.isToday ? 600 : 400,
-                        }}
-                      >
-                        {ohText.dayHours(entry)}
-                      </Typography>
-                    </Box>
-                  ))}
-                </Box>
+                {weekHours}
                 {hoursSourceContext}
               </ExpandableSection>
             ) : (
@@ -753,9 +760,10 @@ export function PlaceOverviewTab({
                     component="span"
                     sx={{
                       color: "text.secondary",
+                      ml: 0.75,
                     }}
                   >
-                    {" · "}
+                    {" "}
                     {ohText.detail(hours)}
                   </Typography>
                 )}
@@ -774,18 +782,23 @@ export function PlaceOverviewTab({
               <Skeleton variant="text" width="45%" />
             </DetailRow>
           ) : (
-            place.phone && (
-              <DetailRow icon={<PhoneIcon />} copyValue={place.phone} copyLabel={t("copyPhone")}>
+            contactValues(place.phone).map((phone) => (
+              <DetailRow
+                key={phone}
+                icon={<PhoneIcon />}
+                copyValue={phone}
+                copyLabel={t("copyPhone")}
+              >
                 <Link
-                  href={`tel:${place.phone}`}
+                  href={phoneHref(phone)}
                   variant="body2"
                   underline="hover"
                   sx={{ color: "text.primary" }}
                 >
-                  {place.phone}
+                  {phone}
                 </Link>
               </DetailRow>
-            )
+            ))
           )}
 
           {/* Website */}

@@ -19,7 +19,7 @@ export function NlpSearchCard({ intent, aiLabel, onActivate }: NlpSearchCardProp
   const t = useTranslations("search");
   // A place in the sentence already says where.
   const area = intent.spatial_constraint?.type === "near_place" ? undefined : t("searchInArea");
-  const caption = aiLabel ? `${t("aiPoweredSearch")} · ${aiLabel}` : area;
+  const caption = aiLabel ? `${t("aiPoweredSearch")}: ${aiLabel}` : area;
 
   return (
     <ListItemButton

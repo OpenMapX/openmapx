@@ -19,7 +19,7 @@ describe("NlpSearchCard", () => {
   it("names the language model that read the search", () => {
     render(<NlpSearchCard intent={intent} aiLabel="Gemini" onActivate={() => {}} />);
     expect(screen.getByRole("button")).toHaveTextContent(
-      "AIcafés with wifisearch.aiPoweredSearch · Gemini",
+      "AIcafés with wifisearch.aiPoweredSearch: Gemini",
     );
   });
 

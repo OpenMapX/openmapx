@@ -16,6 +16,7 @@ import { RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { isPanelShiftActive, PANEL_WIDTH } from "@/lib/layout";
 import { coversFooterCenter, publishMapFooterCenterCovered } from "@/lib/mapFooterCenter";
 import { planSheetFollow, sheetFollowSx, useSheetFollowTrack } from "@/lib/sheetFollow";
+import { usePublishVisibleMapCredits } from "@/lib/visibleMapCredits";
 import { CREDITS_SX } from "./MapCredits";
 import { MapScaleBar } from "./MapScaleBar";
 import { useMapFooterSurface } from "./useMapFooterSurface";
@@ -57,6 +58,7 @@ export function MapFooter() {
   }, []);
   const linksRef = useRef<HTMLDivElement>(null);
   const creditsRef = useRef<HTMLDivElement>(null);
+  usePublishVisibleMapCredits(footerEl, creditsRef, credits);
   // Read live, docking included: a footer docked into a sheet leaves the map
   // edge clear, whatever its own content does.
   const centerCovered = useCallback(() => {

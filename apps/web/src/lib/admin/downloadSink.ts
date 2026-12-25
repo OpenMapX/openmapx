@@ -1,4 +1,5 @@
 import { ApiNativeDownloadUnavailableError } from "@openmapx/core";
+import { downloadFile } from "../downloadFile";
 
 export interface DownloadSink {
   write(chunk: Uint8Array, signal: AbortSignal): Promise<void>;
@@ -116,19 +117,9 @@ export function createBlobSink(filename: string, mediaType: string): DownloadSin
       chunks.push(chunk.slice());
     },
     async close() {
-      const url = URL.createObjectURL(new Blob(chunks as BlobPart[], { type: mediaType }));
+      const file = new Blob(chunks as BlobPart[], { type: mediaType });
       chunks = [];
-      try {
-        const anchor = document.createElement("a");
-        anchor.href = url;
-        anchor.download = filename;
-        anchor.rel = "noopener";
-        document.body.append(anchor);
-        anchor.click();
-        anchor.remove();
-      } finally {
-        setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      }
+      downloadFile(file, filename);
     },
     async abort() {
       chunks = [];

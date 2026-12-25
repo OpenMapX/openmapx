@@ -14,6 +14,7 @@ import {
   OverpassUnavailableError,
   type PlacePhoto,
   presetSuggestionRows,
+  unnamedPlaceName,
   validateOverpassFilter,
 } from "@openmapx/core";
 import { currentOpeningHoursInfo } from "@openmapx/core/server";
@@ -73,17 +74,25 @@ async function forDisplay(
   return {
     ...result,
     results: await Promise.all(
-      result.results.map(async (place) => ({
-        ...place,
-        categoryLabel:
+      result.results.map(async (place) => {
+        const categoryLabel =
           place.categoryLabel ??
-          (place.category && getCategoryLabel(place.category, place.osmTags, lang)),
-        openingHoursInfo: await currentOpeningHoursInfo(place.openingHours, {
-          lat: place.coordinates[1],
-          lon: place.coordinates[0],
-          countryCode: place.countryCode,
-        }),
-      })),
+          (place.category && getCategoryLabel(place.category, place.osmTags, lang));
+        return {
+          ...place,
+          // A place without a name goes by its kind, which has a name in every language.
+          name:
+            categoryLabel && place.osmTags && place.name === unnamedPlaceName(place.osmTags)
+              ? categoryLabel
+              : place.name,
+          categoryLabel,
+          openingHoursInfo: await currentOpeningHoursInfo(place.openingHours, {
+            lat: place.coordinates[1],
+            lon: place.coordinates[0],
+            countryCode: place.countryCode,
+          }),
+        };
+      }),
     ),
   };
 }

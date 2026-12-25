@@ -221,6 +221,29 @@ describe("name and coordinate lookup", () => {
   });
 });
 
+describe("contact details", () => {
+  it("reads every phone number and a website without its scheme", async () => {
+    stubResponse([
+      {
+        ...detail({ country_code: "de" }),
+        extratags: {
+          phone: "+49 30 1234",
+          "contact:mobile": "+49 157 88948011",
+          "contact:website": "www.example.de",
+          cuisine: "pizza",
+        },
+      },
+    ]);
+    const place = await lookupByOsmRef("node", "2470201868", "osm:node/2470201868", "en");
+    expect(place).toMatchObject({
+      phone: "+49 30 1234; +49 157 88948011",
+      website: "https://www.example.de",
+      osmTags: { cuisine: "pizza" },
+    });
+    expect(place?.osmTags).not.toHaveProperty("phone");
+  });
+});
+
 describe("local name", () => {
   it("keeps OSM's own name when Nominatim translates the shown one", async () => {
     stubResponse([
@@ -267,6 +290,68 @@ describe("local name", () => {
     const place = await lookupByOsmRef("node", "1", "osm:node/1", "en");
     expect(place?.localName).toBe(namedetails.name);
     expect(place?.localAliases).toEqual(aliases);
+  });
+});
+
+describe("a place without a name", () => {
+  const unnamed = {
+    ...detail({ road: "Gormannstraße", house_number: "14", country_code: "de" }),
+    name: "",
+    display_name: "14, Gormannstraße, Berlin",
+    category: "amenity",
+  };
+
+  it.each([
+    ["an ATM", { type: "atm", ref: "49001407", extratags: { operator: "CashZone" } }, "CashZone"],
+    ["an ATM of nobody known", { type: "atm", ref: "49001407" }, "Geldautomat"],
+    ["a post box", { type: "post_box", ref: "Burgstr. 29, 10178 Berlin" }, "Briefkasten"],
+    [
+      "a table tennis table",
+      { category: "leisure", type: "pitch", extratags: { sport: "table_tennis" } },
+      "Tischtennisplatte",
+    ],
+    ["a numbered car park", { type: "parking", ref: "P9" }, "P9"],
+    ["a numbered pier", { type: "ferry_terminal", ref: "F3" }, "F3"],
+    ["a numbered stop", { category: "highway", type: "bus_stop", ref: "12" }, "12"],
+    ["a building", { category: "building", type: "yes" }, "Gormannstraße 14"],
+  ])(
+    "goes by what people call it: %s",
+    async (_what, { ref, ...tags }: { type: string; ref?: string }, name) => {
+      stubResponse([
+        {
+          ...unnamed,
+          ...tags,
+          ...(ref ? { name: ref, namedetails: { ref } } : { namedetails: null }),
+        },
+      ]);
+      const place = await lookupByOsmRef("node", "1", "osm:node/1", "de");
+      expect(place?.name).toBe(name);
+    },
+  );
+
+  it("knows a reference that the local lookup lists among the tags", async () => {
+    stubResponse([
+      {
+        ...unnamed,
+        type: "atm",
+        name: "49001407",
+        namedetails: {},
+        extratags: { amenity: "atm", ref: "49001407", operator: "CashZone" },
+      },
+    ]);
+    const place = await lookupByOsmRef("node", "1", "osm:node/1", "de");
+    expect(place?.name).toBe("CashZone");
+  });
+
+  it("does not name the point it is nearest to", async () => {
+    stubResponse({
+      ...unnamed,
+      type: "atm",
+      name: "49001407",
+      namedetails: { ref: "49001407" },
+    });
+    const place = await lookupByCoords(52.52, 13.41, "coordinate:13.41-52.52", "de");
+    expect(place?.name).toBe("Gormannstraße 14");
   });
 });
 

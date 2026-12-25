@@ -36,15 +36,17 @@ describe("classifySharedText", () => {
   it("searches ordinary addresses without choosing another server", () => {
     expect(params("  Bahnhofstraße 12, München ").get("query")).toBe("Bahnhofstraße 12, München");
   });
-  it.each(["50.11,8.68", "geo:50.11,8.68", "geo:0,0?q=50.11,8.68(Station)"])(
-    "recognizes an explicit point: %s",
-    (value) => {
-      const p = params(value);
-      expect(p.get("placeLocation")).toBe("50.11,8.68");
-      expect(p.get("panel")).toBe("place");
-      expect(p.get("place")).toBe("coordinate:50.110000,8.680000");
-    },
-  );
+  it.each([
+    "50.11,8.68",
+    "N 50° 6.6' E 8° 40.8'",
+    "geo:50.11,8.68",
+    "geo:0,0?q=50.11,8.68(Station)",
+  ])("recognizes an explicit point: %s", (value) => {
+    const p = params(value);
+    expect(p.get("placeLocation")).toBe("50.11,8.68");
+    expect(p.get("panel")).toBe("place");
+    expect(p.get("place")).toBe("coordinate:50.110000,8.680000");
+  });
   it("uses an address query in geo URIs", () =>
     expect(params("geo:0,0?q=Frankfurt+Hauptbahnhof").get("query")).toBe("Frankfurt Hauptbahnhof"));
   it.each([

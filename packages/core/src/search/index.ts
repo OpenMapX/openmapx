@@ -23,7 +23,7 @@ export {
   mergeAutocompleteSuggestions,
   nearSpellingEdits,
   normalizeSearchTerm,
-  osmHighwayResultType,
+  osmResultType,
   type SuggestionScoreContext,
   suggestionScore,
   textMatchScore,
@@ -43,6 +43,7 @@ export {
   rankAutocompleteRows,
 } from "./suggestionRanking";
 export {
+  areaRadius,
   categoryNamed,
   type FoundWhere,
   findWhere,

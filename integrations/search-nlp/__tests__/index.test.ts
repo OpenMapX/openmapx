@@ -440,7 +440,7 @@ function cloudScope(user: string | null, consent = true, name = "Anthropic (Clau
         user,
         consent,
         consent,
-        ["Claude · claude-haiku-4-5"],
+        ["Claude (claude-haiku-4-5)"],
         [["anthropic", name, "US", "https://www.anthropic.com/legal/privacy"]],
       ]),
     )
