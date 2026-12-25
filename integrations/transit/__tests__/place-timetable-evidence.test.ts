@@ -1,4 +1,5 @@
 import type { IntegrationContext, TransitProvider } from "@openmapx/integration-framework";
+import { nth } from "@openmapx/integration-framework/testing";
 import type { MobilityResult } from "@openmapx/mobility-core/result";
 import type { Departure, TransitStop } from "@openmapx/mobility-core/transit";
 import { describe, expect, it, vi } from "vitest";
@@ -260,7 +261,11 @@ describe("linked stop line, alert and facility failures", () => {
     getMergedFacilities: ["getFacilities", "facility"],
   } as const;
 
-  function linked(lookup: (id: string) => Promise<MobilityResult<unknown[]>>) {
+  function linked(
+    lookup: (id: string) => Promise<MobilityResult<unknown[]>>,
+    discovered = stops,
+    providers: Partial<TransitProvider>[] = [],
+  ) {
     const ctx = {
       cache: {
         get: async () => null,
@@ -269,15 +274,40 @@ describe("linked stop line, alert and facility failures", () => {
       },
     } as unknown as IntegrationContext;
     const orchestrator = {
-      searchByNameRaw: vi.fn(async () => result(stops)),
+      searchByNameRaw: vi.fn(async () => result(discovered)),
       getStopsNearbyRaw: async () => result([]),
-      collectProviders: () => [],
+      collectProviders: () => providers,
       getRoutesForStop: lookup,
       getStopAlerts: lookup,
       getFacilities: lookup,
     } as unknown as TransitOrchestrator;
     return createPlaceTransit(ctx, orchestrator);
   }
+
+  it("lists the lines of a station once, asking a shared board for one of its stops", async () => {
+    const line = (shortName: string) => ({ id: shortName, shortName, longName: "", mode: "rail" });
+    const lines = ["S11", "ICE 859", "ICE 16", "RE 9", "26416", ""].map(line);
+    const lookup = vi.fn(async (id: string) =>
+      result(id.startsWith("mo:") ? lines : [line("RE9"), line("S1 59418")]),
+    );
+    const at = ["mo:1", "mo:2", "ms:1", "ms:2"].map((id) => ({ ...nth(stops, 0), id }));
+    const source = {
+      attribution: [],
+      capabilities: { stationBoards: true },
+      getDepartures: vi.fn(),
+    };
+    const api = linked(
+      lookup,
+      at.map((stop) => ({ ...stop, provider: stop.id.slice(0, 2) })),
+      [
+        { ...source, prefix: "mo:" },
+        { ...source, prefix: "ms:", getRoutesForStop: vi.fn() },
+      ] as unknown as TransitProvider[],
+    );
+    const { data } = await api.getMergedRoutes({ lat: 50.775, lng: 6.084, name: "Aachen Central" });
+    expect(lookup.mock.calls.map(([id]) => id).sort()).toEqual(["mo:1", "ms:1", "ms:2"]);
+    expect(data.map((route) => route.shortName)).toEqual(["ICE", "RE 9", "S1", "S11"]);
+  });
 
   it.each(Object.keys(panels) as (keyof typeof panels)[])(
     "%s keeps what one stop answered and marks the panel incomplete when another stop failed",

@@ -14,13 +14,21 @@ import type {
 } from "@openmapx/mobility-core/transit";
 
 /**
+ * What HAFAS endpoints write before a line to say what runs on it: "Bus 132",
+ * "Straßenbahn 62", "Tra 18", "Vienna Airport Bus VAB 1", "BusRE22X".
+ */
+const VEHICLE_WORDS =
+  /^(?!flix)(?:(?:\p{L}+ ){0,2}[\p{L}-]*(?:bus|buss|tram|tra|str|stb|straßenbahn|metro) (?=\p{L}$|.*\d)|bus(?=\p{L}{0,3} ?\d))/iu;
+
+/**
  * The line riders know and the train number from an FPTF line. HAFAS
- * endpoints write the number and their operator into the name ("DB S11
- * (Zug-Nr. 33192)"); the operator is hafas-client's `productName`.
+ * endpoints write the number, the vehicle or their operator into the name ("DB
+ * S11 (Zug-Nr. 33192)"); the operator is hafas-client's `productName`.
  */
 // biome-ignore lint/suspicious/noExplicitAny: FPTF line shape varies by provider
 export function fptfLineName(line: any): LineName {
-  return splitLineName(String(line?.name ?? line?.fahrtNr ?? ""), line?.productName);
+  const parts = splitLineName(String(line?.name ?? line?.fahrtNr ?? ""), line?.productName);
+  return { ...parts, name: parts.name.replace(VEHICLE_WORDS, "") };
 }
 
 /**

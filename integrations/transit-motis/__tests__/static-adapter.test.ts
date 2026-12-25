@@ -965,6 +965,7 @@ describe("MOTIS timetable transport evidence", () => {
       arriveBy,
       direction: "LATER",
       window: 3600,
+      withAlerts: false,
     });
   });
   it("accepts a successfully empty timetable", async () => {

@@ -1,5 +1,6 @@
 import { diceSimilarity, haversineMeters, indexAt, itemAt } from "@openmapx/core";
-import type { TransitStop } from "@openmapx/mobility-core/transit";
+import { trainNumberOf } from "@openmapx/mobility-core/scheduled-journey";
+import type { TransitStop, TransportMode } from "@openmapx/mobility-core/transit";
 
 export { diceSimilarity, haversineMeters };
 
@@ -169,29 +170,19 @@ export function lineNamesCompatible(a: string | undefined, b: string | undefined
 // Trip number detection
 
 /**
- * Returns true if `shortName` looks like an internal trip number rather than a
- * passenger-facing line name. These should not appear in the routes list.
- *
- * Heuristics (applied after stripping parenthetical suffixes):
- *   - 5+ pure digits: "26416", "30021"
- *   - Known train-type prefix + 4+ digit suffix: "RB 10325", "RE18935"
- *     (real line names use short numbers: "RB33", "RE4", "RE18", "IC2")
+ * The name under which a station lists a line. Timetables name many trains one
+ * by one, so "FR 6105", "S1 59418", "EIC 1410/1 Ondraszek" and "TER17615" are
+ * listed as "FR", "S1", "EIC" and "TER". Lines have at most three digits, and
+ * three only without a space, as in "RB113". Undefined for a mere trip number,
+ * such as "26416".
  */
-export function isTripNumber(shortName: string): boolean {
-  // Strip parenthetical suffix and whitespace
-  const n = withoutTrailingBracket(shortName.trim()).replace(/\s+/g, "");
-
-  // 5+ pure digits
-  if (/^\d{5,}$/.test(n)) return true;
-
-  // Train-type prefix + 4+ digit number
-  const m = n.match(/^(RB|RE|IC|ICE|EC|EN|IRE|MEX|TGV|THA|EIC|EX|CNL|NJ|RJ|RJX|EST)\d+$/i);
-  if (m) {
-    const digits = n.replace(/^[A-Za-z]+/, "");
-    if (digits.length >= 4) return true;
-  }
-
-  return false;
+export function stationLineName(shortName: string, mode: TransportMode): string | undefined {
+  const name = withoutTrailingBracket(shortName.trim());
+  if (mode !== "rail") return /\d{5}/.test(name) ? undefined : name || undefined;
+  const [product, number] = name.split(" ", 2);
+  if (trainNumberOf(`${product} ${number}`)) return product;
+  const at = name.search(/ \d{3}|\d{4}/);
+  return (at < 0 ? name : name.slice(0, at).trimEnd()) || undefined;
 }
 
 // Deduplication
