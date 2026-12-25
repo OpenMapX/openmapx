@@ -78,7 +78,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
   const { setQuery, setIsFocused } = useSearchStore.getState();
   const { selectWithEnrichment, cancelEnrichment } = usePlaceEnrichment();
   const directionsOpen = useDirectionsStore((s) => s.isOpen);
-  const { flyTo, mapRef } = useMap();
+  const { flyTo, fitBounds, mapRef } = useMap();
   const userLocation = useMapStore((s) => s.userLocation);
   const inputRef = useRef<HTMLInputElement>(null);
   const isComposingRef = useRef(false);
@@ -214,6 +214,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
       input: inputRef.current,
       mapRef,
       flyTo,
+      fitBounds,
       selectWithEnrichment,
       stopSearch,
       finishStopSearch,

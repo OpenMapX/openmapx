@@ -157,6 +157,26 @@ describe("Photon geocoding provider", () => {
     expect(results.map(({ type }) => type)).toEqual(["poi", "poi", "street"]);
   });
 
+  it("gives the extent of a place mapped as an area", async () => {
+    const feature = (osm_type: string, name: string, extent?: number[]) => ({
+      geometry: { coordinates: [2.9, 39.6] },
+      properties: { osm_id: 1, osm_type, osm_key: "place", osm_value: "island", name, extent },
+    });
+    const features = [
+      feature("R", "Mallorca", [2.3447252, 39.9625085, 3.4787522, 39.2643359]),
+      feature("N", "Cabrera"),
+      // Both sides of the 180th meridian, so the extent goes around the world.
+      feature("R", "Taveuni", [-180, -16.7, 180, -17]),
+    ];
+    mockFetch.mockImplementation(async () => mockOk({ features }));
+
+    const expected = [[2.3447252, 39.2643359, 3.4787522, 39.9625085], undefined, undefined];
+    const found = await photonService.geocode("island");
+    expect(found.map((result) => result.boundingBox)).toEqual(expected);
+    const suggested = await photonService.autocomplete("island");
+    expect(suggested.map((result) => result.boundingBox)).toEqual(expected);
+  });
+
   it("builds a label with house number after street and falls back when empty", async () => {
     mockFetch.mockResolvedValueOnce(
       mockOk({
@@ -189,7 +209,7 @@ describe("Photon geocoding provider", () => {
 
     const results = await photonService.geocode("test");
     expect(results[0]?.label).toBe("Kinderhauser Straße 40, Münster, Germany");
-    expect(results[0]?.type).toBe("region");
+    expect(results[0]?.type).toBe("address");
     expect(results[1]?.label).toBe("Unknown location");
   });
 

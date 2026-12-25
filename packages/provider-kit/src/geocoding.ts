@@ -12,4 +12,4 @@ export {
   fetchWithVariants,
   getQueryVariants,
 } from "./geocoding/query-expansion.js";
-export { lngLatOrNull, usableGeocoderRecords } from "./geocoding/records.js";
+export { boundingBoxOf, lngLatOrNull, usableGeocoderRecords } from "./geocoding/records.js";
