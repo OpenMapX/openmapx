@@ -112,7 +112,7 @@ export function useGroundRouteChange() {
         alternatives: fasterRoute.alternatives,
         waypoints: fasterRoute.destinationWaypoints ?? plan.waypoints,
         options: plan.options,
-        provider: store.routeProvider,
+        provider: fasterRoute.provider ?? store.routeProvider,
         journey: store.journey,
         intent,
       });

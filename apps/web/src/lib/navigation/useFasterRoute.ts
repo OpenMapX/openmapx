@@ -17,6 +17,11 @@ import { useNavRecordingStore } from "./navRecordingStore";
 /** How often to ask whether a better route exists. */
 const CHECK_INTERVAL_MS = 300_000;
 
+/** The installed app guides on behind a hidden page, where nobody sees an offer. */
+function offerUnseen(): boolean {
+  return useNavigationStore.getState().navigationAuthority === "native" && document.hidden;
+}
+
 /**
  * Periodically re-plans from the driver's current position and offers a
  * materially faster route when traffic has made one available.
@@ -43,6 +48,15 @@ export function useFasterRoute(): void {
       useNavigationStore.getState().clearFasterRoute();
     }
   }, [offRoute, connectivity]);
+
+  // Otherwise an offer could be taken automatically without having been seen.
+  useEffect(() => {
+    const withdraw = () => {
+      if (offerUnseen()) useNavigationStore.getState().clearFasterRoute();
+    };
+    document.addEventListener("visibilitychange", withdraw);
+    return () => document.removeEventListener("visibilitychange", withdraw);
+  }, []);
 
   useEffect(() => {
     if (!enabled || !route || route.geometry.length < 2) return;
@@ -77,8 +91,7 @@ export function useFasterRoute(): void {
       if (useNavRecordingStore.getState().replaying) return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       if (inFlight) return;
-      // The app guides on behind a hidden page, where nobody sees an offer.
-      if (s.navigationAuthority === "native" && document.hidden) return;
+      if (offerUnseen()) return;
       const trip = groundTripPlan(s, useSettingsStore.getState().avoidIncidents);
       if (!trip) return;
 
@@ -120,6 +133,7 @@ export function useFasterRoute(): void {
               return;
             }
             if (now.offRoute || now.coasting || now.weakGps || now.fasterRoute) return;
+            if (offerUnseen()) return;
             const candidates = res.routes ?? [];
             const { faster } = evaluateFasterRoute(
               active,
@@ -133,6 +147,7 @@ export function useFasterRoute(): void {
               route: faster.route,
               destinationWaypoints: waypoints,
               alternatives: candidates.filter((r) => r !== faster.route),
+              provider: res.provider,
               savedSeconds: faster.savedSeconds,
               proposedAtMs: Date.now(),
             });

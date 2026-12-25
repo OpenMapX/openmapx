@@ -179,6 +179,8 @@ export interface FasterRouteProposal {
   alternatives: Route[];
   /** Exact requested itinerary for this replacement, including its captured origin. */
   destinationWaypoints?: LngLat[];
+  /** The routing source that planned it. */
+  provider?: string;
   savedSeconds: number;
   proposedAtMs: number;
 }
@@ -976,6 +978,7 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
         route: proposal.route,
         destinationWaypoints: proposal.destinationWaypoints ?? s.destinationWaypoints,
         routes: [proposal.route, ...proposal.alternatives],
+        routeProvider: proposal.provider ?? s.routeProvider,
         activeRouteIndex: 0,
         routeSelectionIntent: routeIntent ?? s.routeSelectionIntent,
         roadConditionImpact: null,
@@ -1039,9 +1042,6 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
     const kept = sameSession && {
       cameraMode: current.cameraMode,
       fasterRouteSuppressed: current.fasterRouteSuppressed,
-      ...(current.nativeRouteFingerprint === projection.fingerprint && {
-        fasterRoute: current.fasterRoute,
-      }),
     };
     resetSession(set, () => ({ ...kept, ...patch }));
     return "applied";

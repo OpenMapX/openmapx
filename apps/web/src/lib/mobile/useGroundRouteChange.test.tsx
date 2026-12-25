@@ -131,6 +131,7 @@ describe("useGroundRouteChange", () => {
         [8.004, 50],
         [8.01, 50],
       ],
+      provider: "other",
       savedSeconds: 600,
       proposedAtMs: 1,
     });
@@ -145,6 +146,7 @@ describe("useGroundRouteChange", () => {
         [8.004, 50],
         [8.01, 50],
       ],
+      routeProvider: "other",
       routeSelectionIntent: "automatic",
       journey,
     });
