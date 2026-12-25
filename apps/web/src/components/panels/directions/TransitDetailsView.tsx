@@ -215,7 +215,7 @@ export function TransitDetailsView({
               display: "block",
             }}
           >
-            {summaryBits.join(" · ")}
+            {summaryBits.join(", ")}
           </Typography>
         )}
         {itinerary.invalidRequirements && itinerary.invalidRequirements.length > 0 && (

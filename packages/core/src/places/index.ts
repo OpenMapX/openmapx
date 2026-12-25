@@ -51,11 +51,13 @@ export type { OsmFilter } from "./overpass.service";
 export {
   buildCategoryWithAttributesQuery,
   CATEGORY_FILTERS,
+  operatorName,
   POI_CATEGORY_KEYS,
   searchByCategory,
   searchByCategoryWithAttributes,
   searchByOsmTags,
   searchByText,
+  unnamedPlaceName,
 } from "./overpass.service";
 export type { FilterSelector, OverpassFilter, TagOp, TagPredicate } from "./overpassFilter";
 export {

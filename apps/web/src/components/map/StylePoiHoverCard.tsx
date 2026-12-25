@@ -215,7 +215,7 @@ export function StylePoiHoverCard({
                 <Typography
                   variant="body2"
                   noWrap
-                  sx={{ color: "text.secondary", display: "flex", alignItems: "center", gap: 0.5 }}
+                  sx={{ color: "text.secondary", display: "flex", alignItems: "center", gap: 0.75 }}
                 >
                   {category && (
                     <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis" }}>
@@ -223,14 +223,11 @@ export function StylePoiHoverCard({
                     </Box>
                   )}
                   {wheelchair && WHEELCHAIR_OK.has(wheelchair) && (
-                    <>
-                      {category && <span aria-hidden>·</span>}
-                      <AccessibleIcon
-                        titleAccess={t("wheelchairAccessible")}
-                        fontSize="inline"
-                        sx={{ color: "info.main" }}
-                      />
-                    </>
+                    <AccessibleIcon
+                      titleAccess={t("wheelchairAccessible")}
+                      fontSize="inline"
+                      sx={{ color: "info.main" }}
+                    />
                   )}
                 </Typography>
               )}
@@ -245,7 +242,12 @@ export function StylePoiHoverCard({
                   >
                     {hoursText.state(status)}
                   </Box>
-                  {hoursDetail && ` · ${hoursDetail}`}
+                  {hoursDetail && (
+                    <Box component="span" sx={{ ml: 0.75 }}>
+                      {" "}
+                      {hoursDetail}
+                    </Box>
+                  )}
                 </Typography>
               )}
             </>

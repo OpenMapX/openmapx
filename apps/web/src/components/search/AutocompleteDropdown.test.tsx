@@ -64,9 +64,9 @@ describe("AutocompleteDropdown", () => {
       />,
     );
 
-    screen.getByText("search.resultTypeStop · Lagerhausstrasse, Aachen, Germany");
+    screen.getByText("search.resultTypeStop, Lagerhausstrasse, Aachen, Germany");
     screen.getByText("Main Street, Frankfurt, Germany");
-    screen.getByText("search.resultTypeStop · Aachen, Germany");
+    screen.getByText("search.resultTypeStop, Aachen, Germany");
     screen.getByText("Aachen, Germany");
   });
 
@@ -100,8 +100,8 @@ describe("AutocompleteDropdown", () => {
       />,
     );
 
-    screen.getByText("search.resultTypeAddress · Illinois, USA");
-    screen.getByText("search.resultTypeAddress · Missouri, USA");
+    screen.getByText("search.resultTypeAddress, Illinois, USA");
+    screen.getByText("search.resultTypeAddress, Missouri, USA");
   });
 
   it("shows a distance from the known user location without changing the address", () => {
@@ -193,7 +193,7 @@ describe("AutocompleteDropdown", () => {
     );
 
     screen.getByText("search.searchCategory");
-    screen.getByText("search.searchBrand · Coffee shops");
+    screen.getByText("search.searchBrand, Coffee shops");
     screen.getByText("Main Street, Aachen");
   });
 
@@ -216,7 +216,7 @@ describe("AutocompleteDropdown", () => {
     );
     expect(screen.getAllByRole("option")).toHaveLength(2);
     expect(screen.getByText("Berlin")).toBeVisible();
-    expect(screen.getByText("search.resultTypeArea · Germany")).toBeInTheDocument();
+    expect(screen.getByText("search.resultTypeArea, Germany")).toBeInTheDocument();
     expect(screen.getByText("Lagerhausstrasse, Aachen, Germany")).toBeInTheDocument();
     expect(screen.queryByText(/Aachen Hauptbahnhof, Lagerhausstrasse/)).toBeNull();
 
@@ -317,7 +317,7 @@ describe("AutocompleteDropdown", () => {
       />,
     );
 
-    screen.getByText("search.resultTypeAirport · Egegik, US");
+    screen.getByText("search.resultTypeAirport, Egegik, US");
   });
 
   it("labels recent searches and leaves the area-search row undescribed", () => {

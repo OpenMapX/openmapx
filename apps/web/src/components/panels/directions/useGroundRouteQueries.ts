@@ -22,9 +22,9 @@ import { buildScheduleRequest } from "@/lib/directions/scheduleRequest";
 import {
   buildGroundRequest,
   drivingWallClocks,
-  isTimedGroundMode,
   placedCoordinates,
   tripComplete,
+  tripWallClocks,
 } from "./directionsRequests";
 
 /** The panel, map and charge pins must all observe the same journey and query keys. */
@@ -67,7 +67,8 @@ export function useGroundRouteQueries(enabled = true) {
   );
   const { data: garageVehicles } = useVehicles();
   const { waypoints, mode, isEvMode } = directions;
-  const timeMode = isTimedGroundMode(mode) ? directions.timeMode : "now";
+  // A ride sets off when the driver comes, so it has no picker for the time.
+  const timeMode = mode === "ride" ? "now" : directions.timeMode;
   const { units, avoidIncidents } = settings;
 
   // Ride mode still needs the real road route: it draws on the map and gives
@@ -81,6 +82,7 @@ export function useGroundRouteQueries(enabled = true) {
 
   // Debounced so dragging the time picker does not plan per change.
   const tripTime = useDebounce(directions.tripTime, 500);
+  const tripClocks = tripWallClocks(directions.timeMode, tripTime);
   const { departAt, arriveBy } = drivingWallClocks(mode, timeMode, tripTime);
   const options = useMemo(
     () => ({
@@ -201,14 +203,14 @@ export function useGroundRouteQueries(enabled = true) {
     mode,
     routeMode,
     timeMode,
+    tripClocks,
     origin,
     destination,
     routeWaypoints,
     allWaypointsFilled,
-    departAt,
-    arriveBy,
     settings,
     garageVehicles,
+    options,
     groundRequest,
     scheduleRequest,
     evRequest,

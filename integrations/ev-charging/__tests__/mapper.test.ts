@@ -234,10 +234,10 @@ describe("mapChargingSiteToResult", () => {
     });
 
     expect(text(mapChargingSiteToResult(site).summary)).toBe(
-      "4x CCS (Type 2), CHAdeMO, Type 2 · 150 kW",
+      "4 connectors up to 150 kW: CCS (Type 2), CHAdeMO, Type 2",
     );
     expect(text(mapChargingSiteToResult(site).summary, "de")).toBe(
-      "4× CCS (Typ 2), CHAdeMO, Typ 2 · 150 kW",
+      "4 Anschlüsse bis 150 kW: CCS (Typ 2), CHAdeMO, Typ 2",
     );
   });
 
@@ -248,7 +248,7 @@ describe("mapChargingSiteToResult", () => {
     const power = (locale: string) =>
       rowsOf(section(mapChargingSiteToDetail(site).sections, "Connectors"), locale)[0]?.[1];
 
-    expect(text(mapChargingSiteToResult(site).summary, "de")).toBe("1× Typ 2 · 3,7 kW");
+    expect(text(mapChargingSiteToResult(site).summary, "de")).toBe("1 Anschluss bis 3,7 kW: Typ 2");
     expect(power("en")).toBe("3.7 kW");
     expect(power("de")).toBe("3,7 kW");
   });
@@ -402,10 +402,10 @@ describe("mapChargingSiteToDetail", () => {
     const pricing = section(detail.sections, "Pricing");
 
     expect(rowsOf(pricing)).toEqual([
-      ["Energy", "€0.39/kWh", "Mon–Fri · 18:00–08:00"],
+      ["Energy", "€0.39/kWh", "Mon–Fri, 18:00–08:00"],
       ["Energy", "€0.59/kWh", ""],
     ]);
-    expect(rowsOf(pricing, "de")[0]).toEqual(["Energie", "0,39 €/kWh", "Mo–Fr · 18:00–08:00"]);
+    expect(rowsOf(pricing, "de")[0]).toEqual(["Energie", "0,39 €/kWh", "Mo–Fr, 18:00–08:00"]);
     expect(pricing?.rowLayout).toBe("pricing");
   });
 
@@ -462,9 +462,9 @@ describe("mapChargingSiteToDetail", () => {
       [
         "Charging time, Flat fee",
         "€6.00/h + €1.00/session",
-        "Sat, Sun · 2026-12-24 – 2026-12-26 · ≥50 kW · ≤30 kWh · ≤32 A · from 2 h · excl. VAT",
+        "Sat, Sun, 2026-12-24 – 2026-12-26, ≥50 kW, ≤30 kWh, ≤32 A, from 2 h, excl. VAT",
       ],
-      ["Parking", "€0.10/h parking", "Mon, Wed · from 22:00 · from 90 min · excl. VAT"],
+      ["Parking", "€0.10/h parking", "Mon, Wed, from 22:00, from 90 min, excl. VAT"],
     ]);
   });
 
@@ -506,8 +506,8 @@ describe("mapChargingSiteToDetail", () => {
     );
 
     expect(rowsOf(section(detail.sections, "Pricing"))).toEqual([
-      ["CCS (Type 2) · DC · 150 kW", "€0.69/kWh + €6.00/h parking", ""],
-      ["Type 2 · AC · 22 kW", "€0.49/kWh", ""],
+      ["CCS (Type 2), DC, 150 kW", "€0.69/kWh + €6.00/h parking", ""],
+      ["Type 2, AC, 22 kW", "€0.49/kWh", ""],
     ]);
   });
 
@@ -635,10 +635,10 @@ describe("mapChargingSiteToDetail", () => {
         ],
       ),
     ).toEqual([
-      "CCS (Type 2) · DC · 150 kW · Ad hoc",
-      "CCS (Type 2) · DC · 150 kW · Member",
+      "CCS (Type 2), DC, 150 kW: Ad hoc",
+      "CCS (Type 2), DC, 150 kW: Member",
       "",
-      "Type 2 · AC · 22 kW",
+      "Type 2, AC, 22 kW",
     ]);
     expect(pricing([tariff({ id: "A", type: "ad_hoc" })])).toEqual(["Energy"]);
   });

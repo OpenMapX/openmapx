@@ -8,6 +8,7 @@ import {
   SAVED_PLACE_XML_NAMESPACE,
   savedPlaceAttribution,
 } from "./saved-place-description";
+import { escapeXml } from "./utils/format";
 
 /**
  * Pure converters that turn saved places into the three file formats the app
@@ -36,16 +37,6 @@ export interface ExportPlace {
   note?: string | null;
   placeId?: string | null;
   fieldContributors?: SavedPlaceFieldContributors;
-}
-
-/** Escape the five XML predefined entities for use in element text and attributes. */
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 function captureForPlace(place: ExportPlace) {

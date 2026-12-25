@@ -192,13 +192,13 @@ const SOCIAL_PLATFORMS: Array<{
   {
     tagKey: "contact:tiktok",
     label: "TikTok",
-    icon: <SiTiktok size={18} />,
+    icon: <SiTiktok size={18} aria-hidden />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://www.tiktok.com/@${v.replace(/^@/, "")}`),
   },
   {
     tagKey: "contact:mastodon",
     label: "Mastodon",
-    icon: <SiMastodon size={18} />,
+    icon: <SiMastodon size={18} aria-hidden />,
     toUrl: (v) =>
       v.startsWith("http")
         ? v
@@ -207,31 +207,31 @@ const SOCIAL_PLATFORMS: Array<{
   {
     tagKey: "contact:bluesky",
     label: "Bluesky",
-    icon: <SiBluesky size={18} />,
+    icon: <SiBluesky size={18} aria-hidden />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://bsky.app/profile/${v.replace(/^@/, "")}`),
   },
   {
     tagKey: "contact:threads",
     label: "Threads",
-    icon: <SiThreads size={18} />,
+    icon: <SiThreads size={18} aria-hidden />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://www.threads.net/@${v.replace(/^@/, "")}`),
   },
   {
     tagKey: "contact:vk",
     label: "VK",
-    icon: <SiVk size={18} />,
+    icon: <SiVk size={18} aria-hidden />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://vk.com/${v}`),
   },
   {
     tagKey: "contact:flickr",
     label: "Flickr",
-    icon: <SiFlickr size={18} />,
+    icon: <SiFlickr size={18} aria-hidden />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://www.flickr.com/photos/${v}`),
   },
   {
     tagKey: "contact:vimeo",
     label: "Vimeo",
-    icon: <SiVimeo size={18} />,
+    icon: <SiVimeo size={18} aria-hidden />,
     toUrl: (v) => (v.startsWith("http") ? v : `https://vimeo.com/${v}`),
   },
 ];
@@ -329,7 +329,7 @@ function collectMultilingualEntries(tags: Record<string, string>): MultilingualE
 
 function formatKey(key: string): string {
   return key
-    .replace(/^[^:]+:/, (prefix) => `${prefix.slice(0, -1).replace(/_/g, " ")} · `)
+    .replace(/^[^:]+:/, (prefix) => `${prefix.slice(0, -1).replace(/_/g, " ")}: `)
     .replace(/_/g, " ")
     .replace(/^\w/, (c) => c.toUpperCase());
 }
@@ -679,7 +679,7 @@ const TAG_SPECS: readonly TagSpec[] = [
       return {
         icon: fee === "no" ? <MoneyOffIcon sx={ICON} /> : <AttachMoneyIcon sx={ICON} />,
         content: text(
-          fee === "no" ? t("feeNo") : charge ? `${t("feeYes")} · ${charge}` : t("feeYes"),
+          fee === "no" ? t("feeNo") : charge ? `${t("feeYes")} (${charge})` : t("feeYes"),
         ),
         credits: [...(fee ? ["fee"] : []), ...(charge && fee !== "no" ? ["charge"] : [])],
       };
@@ -706,7 +706,7 @@ const TAG_SPECS: readonly TagSpec[] = [
           [religion, denomination]
             .filter((value): value is string => Boolean(value))
             .map(capitalize)
-            .join(" · "),
+            .join(", "),
         ),
         credits: [...(religion ? ["religion"] : []), ...(denomination ? ["denomination"] : [])],
       };
@@ -919,7 +919,7 @@ const TAG_SPECS: readonly TagSpec[] = [
                         : "success.main",
                 }}
               >
-                {" · "}
+                {", "}
                 {t(wheelchairKey)}
               </Typography>
             )}
@@ -983,7 +983,7 @@ const TAG_SPECS: readonly TagSpec[] = [
       if (!manufacturer && !model) return null;
       return {
         icon: <PrecisionManufacturingIcon sx={ICON} />,
-        content: text([manufacturer, model].filter(Boolean).join(" · "), "text.primary", true),
+        content: text([manufacturer, model].filter(Boolean).join(" "), "text.primary", true),
         credits: [...(manufacturer ? ["manufacturer"] : []), ...(model ? ["model"] : [])],
       };
     },

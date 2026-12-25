@@ -19,7 +19,6 @@ import { useState } from "react";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { ClickableRow } from "@/components/ui/ClickableRow";
-import { EmptyState } from "@/components/ui/EmptyState";
 import Menu from "@/components/ui/Menu";
 import { QueryState } from "@/components/ui/QueryState";
 import { useMap } from "@/integration-api/map/MapContext";
@@ -187,8 +186,9 @@ function LabelRow({
         </IconButton>
       </Box>
       {label.address && (
-        <Box sx={{ pl: 5.5, pr: 1, pb: 1, mt: -1 }}>
+        <Box sx={{ pl: 5.5, pr: 1, pb: 1, mt: -1, "&:empty": { display: "none" } }}>
           <AttributionStrip
+            placeList
             attributions={savedPlaceContributors(label.fieldContributors, ["address"])}
             variant="inline"
           />

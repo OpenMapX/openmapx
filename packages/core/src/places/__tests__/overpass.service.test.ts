@@ -11,7 +11,7 @@ import {
 const bbox = { south: 48.85, west: 2.33, north: 48.87, east: 2.37 };
 
 describe("buildCategoryWithAttributesQuery", () => {
-  it("emits node and way selectors with ANDed attributes", () => {
+  it("asks for each kind of place with ANDed attributes", () => {
     const query = buildCategoryWithAttributesQuery(
       [
         { key: "amenity", value: "cafe" },
@@ -21,10 +21,10 @@ describe("buildCategoryWithAttributesQuery", () => {
       bbox,
     );
     expect(query).toContain(
-      'node["amenity"="cafe"]["outdoor_seating"="yes"]["wheelchair"="yes"](48.85,2.33,48.87,2.37);',
+      'nwr["amenity"="cafe"]["outdoor_seating"="yes"]["wheelchair"="yes"](48.85,2.33,48.87,2.37);',
     );
     expect(query).toContain(
-      'way["amenity"="restaurant"]["outdoor_seating"="yes"]["wheelchair"="yes"](48.85,2.33,48.87,2.37);',
+      'nwr["amenity"="restaurant"]["outdoor_seating"="yes"]["wheelchair"="yes"](48.85,2.33,48.87,2.37);',
     );
   });
 
@@ -39,7 +39,7 @@ describe("buildCategoryWithAttributesQuery", () => {
 
   it("omits attribute predicates when attributes is empty", () => {
     const query = buildCategoryWithAttributesQuery([{ key: "amenity", value: "cafe" }], {}, bbox);
-    expect(query).toContain('node["amenity"="cafe"](48.85,2.33,48.87,2.37);');
+    expect(query).toContain('nwr["amenity"="cafe"](48.85,2.33,48.87,2.37);');
     expect(query).not.toMatch(/\["amenity"="cafe"\]\[/);
   });
 
@@ -59,8 +59,18 @@ describe("buildCategoryWithAttributesQuery", () => {
       { cuisine: "italian.fusion" },
       bbox,
     );
-    expect(query).not.toMatch(/~"italian\.fusion"/);
-    expect(query).toContain('["cuisine"~"italian\\.fusion"]');
+    expect(query).toContain(String.raw`["cuisine"~"italian\\.fusion"]`);
+  });
+
+  it("finds a further value within a list, for tags that hold lists", () => {
+    const query = buildCategoryWithAttributesQuery(
+      [{ key: "amenity", value: "doctors" }],
+      { "healthcare:speciality": "cardiology", wheelchair: "yes" },
+      bbox,
+    );
+    expect(query).toContain(
+      'nwr["amenity"="doctors"]["healthcare:speciality"~"(^|;) *cardiology *(;|$)"]["wheelchair"="yes"]',
+    );
   });
 });
 
@@ -69,13 +79,13 @@ describe("query length", () => {
   const facets = { cuisine: "italian", outdoor_seating: "yes", takeaway: "yes", wheelchair: "yes" };
 
   it.each([
-    ["text", () => searchByText("a".repeat(2_000), bbox, undefined, dispatch)],
+    ["text", () => searchByText("a".repeat(3_000), bbox, undefined, dispatch)],
     [
       "tags",
       () =>
         searchByCategoryWithAttributes(
           [{ key: "amenity", value: "cafe" }],
-          { name: "a".repeat(10_000) },
+          { name: "a".repeat(16_000) },
           bbox,
           undefined,
           dispatch,
@@ -96,16 +106,37 @@ describe("query length", () => {
 
 describe("escapeOverpassRegex (shared, strict escaper)", () => {
   it("escapes pipe so a user-supplied value with | becomes a literal match, not alternation", () => {
-    expect(escapeOverpassRegex("yes|only")).toBe("yes\\|only");
+    expect(escapeOverpassRegex("yes|only")).toBe(String.raw`yes\\|only`);
   });
 
   it("escapes other metacharacters", () => {
-    expect(escapeOverpassRegex("a.b*c+d?")).toBe("a\\.b\\*c\\+d\\?");
-    expect(escapeOverpassRegex('say "hi"')).toBe('say \\"hi\\"');
+    expect(escapeOverpassRegex("a.b*c+d?")).toBe(String.raw`a\\.b\\*c\\+d\\?`);
+    expect(escapeOverpassRegex('say "hi"')).toBe(String.raw`say \"hi\"`);
+  });
+
+  it("leaves a pattern that matches the text once Overpass has decoded the string", () => {
+    const text = String.raw`Café (am Tor) "C++" \ [A|B] {1}^$?.*`;
+    const decoded = escapeOverpassRegex(text).replace(/\\(.)/g, "$1");
+    expect(text.replace(new RegExp(decoded), "")).toBe("");
   });
 });
 
-describe("mapOverpassElements station names", () => {
+describe("mapOverpassElements positions", () => {
+  it("places ways and relations at their center and leaves out what has none", () => {
+    const center = { lat: 52.51, lon: 13.35 };
+    const results = mapOverpassElements([
+      { type: "way", id: 1, center, tags: { leisure: "park", name: "Wiesenpark" } },
+      { type: "relation", id: 2, center, tags: { leisure: "park", name: "Großer Tiergarten" } },
+      { type: "relation", id: 3, tags: { leisure: "park", name: "Nowhere" } },
+    ]);
+    expect(results).toMatchObject([
+      { id: "osm:way/1", name: "Wiesenpark", coordinates: [13.35, 52.51] },
+      { id: "osm:relation/2", name: "Großer Tiergarten", coordinates: [13.35, 52.51] },
+    ]);
+  });
+});
+
+describe("mapOverpassElements names", () => {
   const node = (id: number, tags: Record<string, string>) =>
     ({ type: "node", id, lat: 48.7, lon: 9.1, tags }) as const;
   const names = (tags: Record<string, string>) =>
@@ -120,8 +151,22 @@ describe("mapOverpassElements station names", () => {
     [{ amenity: "fuel", operator: "Raiffeisen" }, ["Raiffeisen"]],
     [{ amenity: "fuel", network: "Ladenetz" }, []],
     [{ amenity: "charging_station" }, []],
+    [{ amenity: "atm", brand: "Euronet", operator: "Euronet Worldwide" }, ["Euronet"]],
+    [{ amenity: "atm", operator: "Berliner Sparkasse" }, ["Berliner Sparkasse"]],
+    [{ amenity: "atm", network: "Cash Group" }, []],
+    [{ amenity: "parcel_locker", brand: "DHL Packstation", ref: "208" }, ["DHL Packstation"]],
+    [{ amenity: "bicycle_rental", network: "nextbike Berlin" }, ["nextbike Berlin"]],
+    [{ amenity: "car_sharing", operator: "Cambio" }, ["Cambio"]],
     [{ amenity: "cafe", brand: "Starbucks" }, []],
+    [{ amenity: "drinking_water" }, ["Drinking Water"]],
+    [{ amenity: "drinking_water", name: "Georgsbrunnen" }, ["Georgsbrunnen"]],
+    [{ amenity: "parking" }, []],
   ])("names %o as %o", (tags, expected) => {
     expect(names(tags)).toEqual(expected);
+  });
+
+  it("takes the kind of a place before the building it is in", () => {
+    const [terminal] = mapOverpassElements([node(1, { building: "yes", aeroway: "terminal" })]);
+    expect(terminal).toMatchObject({ category: "terminal", osmTags: { aeroway: "terminal" } });
   });
 });

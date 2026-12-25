@@ -6,6 +6,7 @@ export function plannedStopIntent(text: string): { category: string } | null {
   switch (normalizeSearchTerm(text)) {
     case "coffee on my route":
     case "coffee shop on my route":
+    case "cafe an der route":
       return { category: "cafes" };
     case "tankstelle an der route":
       return { category: ROUTE_FUEL_CATEGORY };

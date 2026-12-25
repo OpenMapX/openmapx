@@ -612,7 +612,7 @@ function BackupsView() {
                             <BackupName backup={backup} />
                             {!backup.corrupt && (
                               <Typography variant="caption" color="textSecondary">
-                                {t("release")} · <span>{backup.release ?? "—"}</span>
+                                {t("release")}: <span>{backup.release ?? "—"}</span>
                               </Typography>
                             )}
                           </TableCell>
@@ -620,7 +620,7 @@ function BackupsView() {
                             <BackupCreated backup={backup} format={format} />
                             {!backup.corrupt && (
                               <Typography variant="caption" color="textSecondary">
-                                <span>{backupPurpose(backup, t)}</span> ·{" "}
+                                <span>{backupPurpose(backup, t)}</span>,{" "}
                                 {format.bytes(backup.totalBytes)}
                               </Typography>
                             )}

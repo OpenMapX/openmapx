@@ -496,6 +496,27 @@ describe("DirectionsPanelContent", () => {
     ]);
   });
 
+  it.each([
+    ["52.5163, 13.3777", "52.5163, 13.3777"],
+    ["9F4MG98G+HV", "9F4MG98G+HV"],
+    ["geo:0,0?q=52.5163,13.3777(Brandenburger Tor)", "Brandenburger Tor"],
+  ])("fills a stop from the point %s names", async (typed, label) => {
+    seedOriginDestination();
+    renderPanel();
+    const destination = screen.getByDisplayValue("Munich");
+    fireEvent.focus(destination);
+    fireEvent.change(destination, { target: { value: typed } });
+
+    fireEvent.click(await screen.findByRole("option", { name: (name) => name.includes(label) }));
+
+    const { label: stop, coords } = nth(useDirectionsStore.getState().waypoints, 1);
+    expect(stop).toBe(label);
+    expect(coords).toEqual([expect.closeTo(13.3777, 2), expect.closeTo(52.5163, 2)]);
+    // The text is a point, so no place is searched for under it, also once the field is left.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
+    expect(useAutocompleteMock.mock.calls.map(([query]) => query)).not.toContain(typed);
+  });
+
   it("credits displayed waypoint suggestions and removes the credit when selected", async () => {
     seedOriginDestination();
     const supplier = { sourceId: "waypoint", name: "Waypoint supplier" };
@@ -1333,7 +1354,7 @@ describe("the panel and the map plan the same journey", () => {
   });
 
   it.each(["cycling", "walking"] as const)(
-    "drops the previous driving clock on %s requests, including scheduled via stops",
+    "plans a timed %s trip without a clock and gives the clock to its scheduled stops",
     (mode) => {
       seedOriginDestination();
       const store = useDirectionsStore.getState();
@@ -1353,7 +1374,7 @@ describe("the panel and the map plan the same journey", () => {
       });
       const scheduled = useScheduledDirectionsMock.mock.calls.map(([r]) => r).filter(Boolean);
       expect(scheduled.length).toBeGreaterThanOrEqual(2);
-      for (const plan of scheduled) expect(plan.arriveBy).toBeUndefined();
+      for (const plan of scheduled) expect(plan.arriveBy).toBe("2026-09-01T09:30");
     },
   );
 });
@@ -1744,6 +1765,44 @@ it("shows another mode's duration as soon as its plan lands in the cache", () =>
   expect(screen.getByText(formatDuration(900, "de"))).toBeTruthy();
 });
 
+it.each(["walking", "ride"] as const)(
+  "shows the driving duration planned for the trip's time while %s is open",
+  (mode) => {
+    seedOriginDestination();
+    const store = useDirectionsStore.getState();
+    store.setTimeMode("arrive");
+    store.setTripTime(new Date(2026, 8, 1, 9, 30));
+    store.setAvoidTolls(true);
+    store.setMode(mode);
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(
+      directionsQueryKey({
+        waypoints: [
+          [13.3, 52.5],
+          [11.5, 48.1],
+        ],
+        mode: "driving",
+        arriveBy: "2026-09-01T09:30",
+        avoidHighways: store.avoidHighways,
+        avoidTolls: true,
+        avoidFerries: store.avoidFerries,
+        avoidClosures: useSettingsStore.getState().avoidIncidents,
+        units: useSettingsStore.getState().units,
+        lang: "de",
+      }),
+      {
+        routes: [
+          { mode: "driving", duration: 900, distance: 5000, geometry: [], legs: [], steps: [] },
+        ],
+        waypoints: [],
+        activeRouteIndex: 0,
+      } satisfies DirectionsResult,
+    );
+    render(<DirectionsPanelContent />, { wrapper: createQueryWrapper(queryClient) });
+    expect(screen.getByText(formatDuration(900, "de"))).toBeTruthy();
+  },
+);
+
 it("does not update while another component creates a query during its render", () => {
   seedOriginDestination();
   // A walking plan for this trip, created with data while it renders.
@@ -1918,17 +1977,22 @@ describe("stops along the route", () => {
     isError: false,
   });
 
-  it.each(["driving", "motorcycle"] as const)("is offered under %s routes before Start", (mode) => {
-    seedOriginDestination();
-    act(() => useDirectionsStore.getState().setMode(mode));
-    useDirectionsMock.mockReturnValue(routesResult(mode));
-    renderPanel();
-    const section = screen.getByTestId("route-stop-search");
-    expect(section).toHaveAttribute("data-mode", mode);
-    expect(section).toHaveAttribute("data-provider", "valhalla");
-    const routes = screen.getByRole("radiogroup", { name: "directions.routes" });
-    expect(routes.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
+  it.each(["driving", "motorcycle", "walking", "cycling"] as const)(
+    "is offered under %s routes before Start",
+    (mode) => {
+      seedOriginDestination();
+      act(() => useDirectionsStore.getState().setMode(mode));
+      useDirectionsMock.mockReturnValue(routesResult(mode));
+      renderPanel();
+      const section = screen.getByTestId("route-stop-search");
+      expect(section).toHaveAttribute("data-mode", mode);
+      expect(section).toHaveAttribute("data-provider", "valhalla");
+      const routes = screen.getByRole("radiogroup", { name: "directions.routes" });
+      expect(
+        routes.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    },
+  );
 
   it("stays available after a stop was added, so a second stop can be found", () => {
     seedOriginDestination();
@@ -1957,10 +2021,10 @@ describe("stops along the route", () => {
     expect(screen.getByTestId("route-stop-search")).toHaveAttribute("data-mode", "driving");
   });
 
-  it.each(["walking", "cycling", "transit"] as const)("is not offered for %s", (mode) => {
+  it("is not offered for transit", () => {
     seedOriginDestination();
-    act(() => useDirectionsStore.getState().setMode(mode));
-    useDirectionsMock.mockReturnValue(routesResult(mode));
+    act(() => useDirectionsStore.getState().setMode("transit"));
+    useDirectionsMock.mockReturnValue(routesResult("transit"));
     renderPanel();
     expect(screen.queryByTestId("route-stop-search")).toBeNull();
   });
@@ -2057,7 +2121,7 @@ it("keeps real details and active selection across result object replacement and
   publishReviewTransit([{ ...parent }]);
   view.rerender(<DirectionsPanelContent />);
   await waitFor(() => expect(screen.queryByTestId("transit-itinerary-card")).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: /RE1 ·/ }));
+  fireEvent.click(screen.getByRole("button", { name: /RE1 \d/ }));
   const selected = nth(useDirectionsStore.getState().transitItineraries, 1);
   expect(nth(selected.legs, 0).tripId).toBe("mo:re1");
   expect(useDirectionsStore.getState().activeItineraryIndex).toBe(1);

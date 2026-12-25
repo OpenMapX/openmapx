@@ -116,16 +116,18 @@ function view({
   units = "metric" as "metric" | "imperial",
   sheet = false,
   detent = "mid",
+  mode = "motorcycle",
 }: {
+  mode?: Route["mode"];
   units?: "metric" | "imperial";
   sheet?: boolean;
   detent?: "peek" | "mid" | "full";
 } = {}) {
   const content: ReactNode = (
     <RouteStopSearch
-      route={route}
+      route={{ ...route, mode }}
       provider="valhalla"
-      request={{ mode: "motorcycle", lang: "en" }}
+      request={{ mode, lang: "en" }}
       units={units}
     />
   );
@@ -170,6 +172,7 @@ describe("RouteStopSearch", () => {
   it.each([
     ["coffee on my route", "cafes", "Cafés", "Café Park"],
     ["coffee shop on my route", "cafes", "Cafés", "Café Park"],
+    ["Café an der Route", "cafes", "Cafés", "Café Park"],
     ["tankstelle an der route", "preset:amenity/fuel", "Fuel", "Aral"],
     ["supermarché sur l’itinéraire", "supermarkets", "Supermarkets", "Marché"],
     ["supermarché sur l'itinéraire", "supermarkets", "Supermarkets", "Marché"],
@@ -263,6 +266,28 @@ describe("RouteStopSearch", () => {
     expect(fixture.queries.at(-1)).toBeNull();
     fireEvent.click(chip("Charging"));
     expect(fixture.queries.at(-1)).toEqual({ category: "ev_charging" });
+  });
+
+  it.each([
+    ["walking", ["Drinking water", "Toilets", "Cafés"], ["Fuel", "Parking", "Bike shops"]],
+    ["cycling", ["Drinking water", "Toilets", "Bike shops"], ["Fuel", "Parking"]],
+    ["driving", ["Fuel", "Charging", "Parking"], ["Drinking water", "Bike shops"]],
+  ] as const)("offers the kinds of stop that suit %s", (mode, offered, missing) => {
+    render(view({ mode }));
+    for (const name of offered) expect(chip(name)).toBeVisible();
+    for (const name of missing) expect(screen.queryByRole("button", { name })).toBeNull();
+  });
+
+  it("keeps a search over a change of mode only while the mode offers that kind", () => {
+    const { rerender } = render(view({ mode: "driving" }));
+    fireEvent.click(chip("Cafés"));
+    rerender(view({ mode: "cycling" }));
+    expect(fixture.queries.at(-1)).toEqual({ category: "cafes" });
+    fireEvent.click(chip("Bike shops"));
+    expect(fixture.queries.at(-1)).toEqual({ category: "preset:shop/bicycle" });
+    rerender(view({ mode: "driving" }));
+    expect(fixture.queries.at(-1)).toBeNull();
+    expect(screen.queryByText("Station a")).toBeNull();
   });
 
   it("shows each fuel station's price and age, or that it is unknown, and credits the price", () => {
@@ -438,7 +463,7 @@ describe("RouteStopSearch", () => {
       "aria-valuenow",
       "25",
     );
-    expect(screen.getByText("12 km from start · ~+1 min")).toBeInTheDocument();
+    expect(screen.getByText("12 km from start, ~+1 min")).toBeInTheDocument();
     fixture.search = {
       ...baseSearch(),
       capped: true,

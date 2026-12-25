@@ -61,8 +61,8 @@ export function OverviewHeader({ systemHealth }: Pick<InstanceData, "systemHealt
           textAlign: "left",
         }}
       >
-        {t("systemHealth")} · {label}
-        {unhealthyCount > 0 && ` · ${t("issueCount", { count: unhealthyCount })}`}
+        {t("systemHealth")}: {label}
+        {unhealthyCount > 0 && `, ${t("issueCount", { count: unhealthyCount })}`}
       </Button>
       <Box
         sx={{
@@ -97,7 +97,7 @@ function SummaryLink({ href, label, details }: { href: string; label: string; de
           variant="body2"
           sx={{ color: "text.secondary", fontVariantNumeric: "tabular-nums" }}
         >
-          {details.filter(Boolean).join(" · ")}
+          {details.filter(Boolean).join(", ")}
         </Typography>
       </Box>
       <ChevronRightIcon fontSize="small" color="action" />

@@ -139,6 +139,18 @@ describe("data-source answers that lack results", () => {
   });
 });
 
+it("names the sorting and the operator filter and the lists they open", () => {
+  fixture.results = ["Aral", "Shell"].map((operator) => ({
+    ...station(operator, `${operator} Mitte`),
+    operator,
+  }));
+  render(view());
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Operator" }));
+  expect(screen.getByRole("listbox", { name: "Operator" })).toBeInTheDocument();
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Sort shown results" }));
+  expect(screen.getByRole("listbox", { name: "Sort shown results" })).toBeInTheDocument();
+});
+
 it("explains broad parking rules beside the results and never assumes a missing permission", () => {
   fixture.results = [
     { ...station("one", "Central Station"), mapContext: { systemIds: ["sample"] } },

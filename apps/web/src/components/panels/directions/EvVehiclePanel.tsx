@@ -78,7 +78,7 @@ function VehicleRow({ index, rows, style }: RowComponentProps<{ rows: ListboxRow
   const rowStyle = { ...style, top: (Number(style.top) || 0) + LISTBOX_PADDING };
   if (isGroupRow(row)) {
     return (
-      <ListSubheader component="div" style={rowStyle}>
+      <ListSubheader role="presentation" style={rowStyle}>
         {row.group}
       </ListSubheader>
     );
@@ -140,6 +140,8 @@ const VehicleListbox = forwardRef<HTMLDivElement, VehicleListboxProps>(function 
         style={{ height, width: "100%" }}
         overscanCount={5}
         tagName="ul"
+        // The wrapper is the listbox; its options belong to it directly.
+        role="presentation"
       />
     </div>
   );

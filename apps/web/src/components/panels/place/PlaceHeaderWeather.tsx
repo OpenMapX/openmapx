@@ -19,7 +19,7 @@ interface Props {
 
 /**
  * Compact weather + local-time readout shown in the header of a city place
- * panel (sun icon, "Clear · 14°C", local time). Renders
+ * panel (sun icon, "Clear, 14°C", local time). Renders
  * nothing until weather data is available, so it never reserves empty space.
  * The parent header grid places the readings beside the title and the credit
  * across both columns, so provider wording cannot squeeze the title/category.
@@ -69,7 +69,7 @@ export function PlaceHeaderWeather({ lat, lng, clearCloseButton = false }: Props
           size={40}
         />
         <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.25 }}>
-          {condition(current.weatherCode)} · {Math.round(current.temperature)}°C
+          {condition(current.weatherCode)}, {Math.round(current.temperature)}°C
         </Typography>
         {localTime !== null && (
           <Typography variant="body2" sx={{ color: "text.secondary", whiteSpace: "nowrap" }}>

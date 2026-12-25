@@ -35,7 +35,7 @@ export function NlpSearchCard({ intent, providerLabel, onActivate }: NlpSearchCa
           </Typography>
         </Box>
         <Typography variant="caption" sx={{ color: "text.secondary" }}>
-          {t("aiPoweredSearch")} · {providerLabel}
+          {t("aiPoweredSearch")}: {providerLabel}
         </Typography>
       </Box>
     </ListItemButton>

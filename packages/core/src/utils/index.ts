@@ -98,10 +98,7 @@ export {
 } from "./mercatorFrame";
 export { numberAt } from "./numberAt";
 export { validObservedAt } from "./observationTime";
-export {
-  parseCoordinateInput,
-  parseDMSCoordinateInput,
-} from "./parseCoordinates";
+export { parseCoordinateInput } from "./parseCoordinates";
 export {
   ENDPOINT_URL_TEMPLATE,
   getOsmQueryEngineState,
@@ -159,6 +156,7 @@ export {
 } from "./terrainProbe";
 export type { TideExtremaOptions, TideExtreme, TideSample } from "./tideExtrema";
 export { despikeSeries, findTideExtrema } from "./tideExtrema";
+export { isTimedGroundMode } from "./timedGroundMode";
 export {
   formatInTimeZone,
   isoWithOffsetInZone,

@@ -16,6 +16,16 @@ export function escapeHtml(str: string): string {
   return str.replace(/[&<>"']/g, (ch) => ESCAPE_MAP[ch] ?? ch);
 }
 
+/** Escape the five predefined XML entities for use in element text and attributes. */
+export function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
 /** Whether `value` is an absolute http(s) URL, the only kind an upstream link may carry. */
 export function isSafeHttpUrl(value: string | null | undefined): value is string {
   if (!value) return false;

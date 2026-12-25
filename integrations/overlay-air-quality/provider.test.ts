@@ -488,7 +488,7 @@ describe("OpenAQ interval permissions", () => {
     {
       utc: "2026-08-30T00:00:00+02:00",
       licenses: [early, later],
-      credit: "Original owner · Network",
+      credit: "Original owner | Network",
     },
   ])(
     "matches the latest measurement at $utc against every plausible date ($credit)",

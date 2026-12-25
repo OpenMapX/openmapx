@@ -457,7 +457,7 @@ function BrowseTab({ onInstalled }: { onInstalled: () => void }) {
                 <Typography variant="caption" sx={{ color: "text.secondary" }}>
                   {[e.version ? `v${e.version}` : t("versionUnknown"), e.author]
                     .filter(Boolean)
-                    .join(" · ")}
+                    .join(", ")}
                   <WhatsNewLink changelog={e.changelog} />
                 </Typography>
                 <Typography
@@ -516,7 +516,7 @@ function BrowseTab({ onInstalled }: { onInstalled: () => void }) {
                     selected.version ? `v${selected.version}` : t("versionUnknown"),
                   ]
                     .filter(Boolean)
-                    .join(" · ")}
+                    .join(", ")}
                 </Typography>
                 <WhatsNewLink changelog={selected.changelog} />
               </Stack>
@@ -535,7 +535,7 @@ function BrowseTab({ onInstalled }: { onInstalled: () => void }) {
                   })}
                   {selected.hasUpdate &&
                     selected.version &&
-                    ` · ${t("latestVersion", { latestVersion: selected.version })}`}
+                    ` ${t("latestVersion", { latestVersion: selected.version })}`}
                 </Typography>
               )}
               {data && <CatalogNotices catalog={data} />}

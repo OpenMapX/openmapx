@@ -211,6 +211,7 @@ export {
   routeAheadBounds,
   routeFingerprint,
   routeSearchChunks,
+  routeSearchReach,
   routeWidthExpression,
   SIGNAL_LOST_GAP_MS,
   type SpokenLandmarkCategory,
