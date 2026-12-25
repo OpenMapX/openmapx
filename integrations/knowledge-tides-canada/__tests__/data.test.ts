@@ -118,6 +118,15 @@ describe("fetchCurve", () => {
     expect(url.searchParams.get("resolution")).toBe("FIFTEEN_MINUTES");
   });
 
+  it("asks for the twelve hours before and after the UTC day", async () => {
+    vi.useFakeTimers({ now: new Date("2026-05-18T17:42:10.123Z") });
+    mockFetch.mockResolvedValueOnce(mockOk([]));
+    await fetchCurve("s1").finally(() => vi.useRealTimers());
+    const url = new URL(String(mockFetch.mock.calls[0]?.[0]));
+    expect(url.searchParams.get("from")).toBe("2026-05-17T12:00:00Z");
+    expect(url.searchParams.get("to")).toBe("2026-05-19T12:00:00Z");
+  });
+
   it("rejects when the upstream call fails", async () => {
     mockFetch.mockResolvedValueOnce({ ok: false, status: 503 } as Response);
     await expect(fetchCurve("s1")).rejects.toThrow("503");

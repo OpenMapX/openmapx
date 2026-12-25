@@ -62,11 +62,8 @@ interface CachedStation extends ContributingRecord {
 }
 
 export function reformatPegelTime(stamp: string): string {
-  // Pegelonline returns "2026-05-18T06:15:00+02:00" (German local with
-  // offset). Preserve the offset so the place-panel parser detects the ISO
-  // form and renders in the viewer's browser-local zone. Stripping it left
-  // wall-clock numbers that the widget read as the viewer's local time —
-  // events would shift by the user's UTC offset outside Germany.
+  // Pegelonline returns "2026-05-18T06:15:00+02:00"; without the offset the
+  // time would be read in the zone of whoever parses it.
   const [, iso] =
     stamp.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2}))/) ?? [];
   return iso ?? stamp;
@@ -161,7 +158,6 @@ async function buildTidesResponse(
     curve,
     datum: "gauge_zero",
     units: "english",
-    timeZone: "iso_offset",
     heightSource: "observation",
     currentLevel: {
       time: last.time,

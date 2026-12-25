@@ -10,6 +10,7 @@ import {
   type TideCurvePoint,
   type TideEvent,
   type TideStationResponse,
+  tidePredictionWindow,
   withContributors,
 } from "@openmapx/integration-framework";
 import { loadKartverketStations } from "./catalog.js";
@@ -25,7 +26,7 @@ import { loadKartverketStations } from "./catalog.js";
  * `refcode=CD`. The API form at https://vannstand.kartverket.no/tideapi_en.html
  * labels that choice "Chart datum" (alongside "Mean sea level" and "NN2000"),
  * and responses echo `<reflevelcode>CD</reflevelcode>`. Timestamps carry
- * their UTC offset, e.g. `time="2026-10-31T09:14:00+01:00"` with `dst=0`.
+ * their UTC offset, e.g. `time="2026-10-31T08:14:00+00:00"` with `tzone=0`.
  *
  * Free + commercial use under NLOD 2.0.
  *
@@ -49,11 +50,8 @@ export interface CachedStation extends ContributingRecord {
 }
 
 export function isoTimeFromKartverket(stamp: string): string {
-  // Kartverket returns "2026-05-18T05:24:00+01:00" — keep the offset so the
-  // place-panel parser picks the ISO branch in `parseLocalTime` and renders
-  // the event in the user's browser-local zone. Dropping the offset made the
-  // widget treat Norway-local numbers as the viewer's wall-clock, shifting
-  // events by the user's UTC offset for anyone outside Norway.
+  // Kartverket returns "2026-05-18T05:24:00+00:00"; without the offset the time
+  // would be read in the zone of whoever parses it.
   const [, iso] =
     stamp.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2}))/) ?? [];
   return iso ?? stamp;
@@ -89,23 +87,18 @@ async function loadStations(ctx: IntegrationContext): Promise<CachedStation[]> {
   return acquired;
 }
 
-function buildDateWindow(): { from: string; to: string } {
-  const start = new Date();
-  start.setUTCHours(0, 0, 0, 0);
-  const end = new Date(start.getTime() + 48 * 60 * 60 * 1000);
-  return {
-    from: start.toISOString().slice(0, 16),
-    to: end.toISOString().slice(0, 16),
-  };
+/** The requested time as query parameters; `tzone=0` makes them and the answer UTC. */
+function timeParameters(series: "events" | "curve"): string {
+  const { from, to } = tidePredictionWindow(series);
+  const minute = (at: Date) => encodeURIComponent(at.toISOString().slice(0, 16));
+  return `&fromtime=${minute(from)}&totime=${minute(to)}&tzone=0&dst=0`;
 }
 
 export async function fetchHilo(http: HttpClient, station: CachedStation): Promise<TideEvent[]> {
-  const { from, to } = buildDateWindow();
   const url =
     `${BASE}?lat=${station.lat}&lon=${station.lng}` +
-    `&fromtime=${encodeURIComponent(from)}&totime=${encodeURIComponent(to)}` +
-    `&datatype=TAB&refcode=CD&place=${encodeURIComponent(station.name)}` +
-    `&lang=en&dst=0&tide_request=locationdata`;
+    `${timeParameters("events")}&datatype=TAB&refcode=CD&place=${encodeURIComponent(station.name)}` +
+    `&lang=en&tide_request=locationdata`;
   const xml = await fetchText(http, url);
   const events: TideEvent[] = [];
   // <waterlevel value="14.3" time="2026-05-18T05:24:00+01:00" flag="low"/>
@@ -126,12 +119,10 @@ export async function fetchCurve(
   http: HttpClient,
   station: CachedStation,
 ): Promise<TideCurvePoint[]> {
-  const { from, to } = buildDateWindow();
   const url =
     `${BASE}?lat=${station.lat}&lon=${station.lng}` +
-    `&fromtime=${encodeURIComponent(from)}&totime=${encodeURIComponent(to)}` +
-    `&datatype=PRE&refcode=CD&place=${encodeURIComponent(station.name)}` +
-    `&lang=en&interval=30&dst=0&tide_request=locationdata`;
+    `${timeParameters("curve")}&datatype=PRE&refcode=CD&place=${encodeURIComponent(station.name)}` +
+    `&lang=en&interval=30&tide_request=locationdata`;
   const xml = await fetchText(http, url);
   const curve: TideCurvePoint[] = [];
   const re = /<waterlevel\s+value="([\d.-]+)"\s+time="([^"]+)"\s+flag="pre"\s*\/>/g;
@@ -187,7 +178,6 @@ async function buildTidesResponse(
     curve,
     datum: "chart_datum",
     units: "english",
-    timeZone: "iso_offset",
     heightSource: "prediction",
   };
   if (failure) onIncomplete();

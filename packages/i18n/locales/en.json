@@ -1765,8 +1765,7 @@
     "tomorrowTitle": "Tomorrow",
     "high": "High",
     "low": "Low",
-    "heightFt": "{ft, number, ::.0} ft",
-    "stationLabel": "Station: {name} ({distance, number, ::.0} km)",
+    "stationLabel": "Station: {name} ({distance})",
     "stationLabelHere": "Station: {name}",
     "datumNoteMllw": "Heights above mean lower low water (MLLW).",
     "datumNoteChartDatum": "Heights above chart datum.",
@@ -1781,9 +1780,8 @@
     "metTitle": "Conditions",
     "windKnots": "Wind {speed, number, ::.0} kt {dir}",
     "windWithGust": "Wind {speed, number, ::.0} kt (gust {gust, number, ::.0} kt) {dir}",
-    "waterTempF": "Water {temp, number, ::.0}°F",
-    "airTempF": "Air {temp, number, ::.0}°F",
-    "pressureMb": "{mb, number, ::.0} mb",
+    "waterTemp": "Water {temp}",
+    "airTemp": "Air {temp}",
     "chartTitle": "24-hour curve"
   },
   "airport": {

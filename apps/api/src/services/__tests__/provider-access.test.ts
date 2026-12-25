@@ -280,6 +280,29 @@ it.each([
   }
 });
 
+it("lets NOAA be asked for station data in UTC alone", () => {
+  const { snapshot, dispose } = fixture();
+  const credit = "https://tidesandcurrents.noaa.gov/";
+  const allow = (timeZone: string) =>
+    allowProviderRequest(
+      "knowledge-noaa-tides",
+      new URL(
+        `https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?station=9414290&product=predictions&interval=hilo&begin_date=20261224&range=96&datum=MLLW&units=english&time_zone=${timeZone}&format=json&application=OpenMapX`,
+      ),
+      [{ sourceId: "noaa-co-ops", url: credit }],
+      false,
+      { method: "GET" },
+    );
+  try {
+    snapshot.enabled.add("knowledge-noaa-tides");
+    snapshot.approved.add("noaa-co-ops");
+    expect(allow("gmt")).toBe(true);
+    expect(allow("lst_ldt")).toBe(false);
+  } finally {
+    dispose();
+  }
+});
+
 it.each([
   [
     "knowledge-sun-time",

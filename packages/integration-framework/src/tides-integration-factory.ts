@@ -31,6 +31,20 @@ export type TideStationResponse = Omit<TidesPayload, "station"> & {
   station: Omit<TideResponseStation, "distanceKm">;
 };
 
+/**
+ * The time a prediction cached for the current UTC day has to cover: today and
+ * tomorrow in every time zone for the high and low events, and the twelve hours
+ * around any moment of the day for the curve.
+ */
+export function tidePredictionWindow(series: "events" | "curve"): { from: Date; to: Date } {
+  const midnight = new Date().setUTCHours(0, 0, 0, 0);
+  const [before, after] = series === "events" ? [24, 72] : [12, 36];
+  return {
+    from: new Date(midnight - before * 3_600_000),
+    to: new Date(midnight + after * 3_600_000),
+  };
+}
+
 /** A station record carrying at least coordinates — provider types extend this. */
 export interface TideStationBase {
   lat: number;

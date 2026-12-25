@@ -1,6 +1,6 @@
 import type { ResponseOptions } from "@openmapx/integration-framework";
 import { fakeHttpClient, httpStatus } from "@openmapx/integration-framework/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type CachedStation, fetchCurve, fetchHilo, isoTimeFromKartverket } from "../index.js";
 
 // Kartverket Sehavnivå returns tide data as XML with values in centimetres
@@ -20,7 +20,7 @@ function xmlAnswer(xml: string) {
 }
 
 describe("isoTimeFromKartverket", () => {
-  it("keeps the UTC offset so the place panel renders browser-local time", () => {
+  it("keeps the UTC offset", () => {
     expect(isoTimeFromKartverket("2026-05-18T05:24:00+01:00")).toBe("2026-05-18T05:24:00+01:00");
   });
 
@@ -62,6 +62,16 @@ describe("fetchHilo", () => {
       "text/xml",
       "application/xml",
     ]);
+  });
+
+  it("asks in UTC for yesterday to tomorrow", async () => {
+    vi.useFakeTimers({ now: new Date("2026-05-18T17:42:10Z") });
+    const http = xmlAnswer("<tide/>");
+    await fetchHilo(http, STATION).finally(() => vi.useRealTimers());
+    const query = new URL(String(http.calls[0]?.url)).searchParams;
+    expect(query.get("fromtime")).toBe("2026-05-17T00:00");
+    expect(query.get("totime")).toBe("2026-05-21T00:00");
+    expect(query.get("tzone")).toBe("0");
   });
 
   it("handles negative levels (below chart datum)", async () => {
