@@ -1,0 +1,234 @@
+import { type TransitProgress, useNavigationStore } from "@openmapx/core";
+import {
+  type FixInput,
+  freshTransitTickState,
+  type TransitTransfer,
+} from "@openmapx/core/navigation";
+import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
+import { act, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TransitLegBanner } from "./TransitLegBanner";
+
+const state = vi.hoisted(() => ({ speak: vi.fn() }));
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
+vi.mock("@/integration-api/runtime/useDateTimeFormat", () => ({
+  useDateTimeFormat: () => ({ time: (v: string) => v.slice(11, 16) }),
+}));
+vi.mock("@/lib/mobile/useMobileRuntime", () => ({
+  useMobileRuntime: () => ({ browserAuthority: true }),
+}));
+vi.mock("@/lib/navigation/useNavigationVoice", () => ({ useNavigationVoice: () => state.speak }));
+vi.mock("@/lib/navigation/navNotify", () => ({ notifyGetOff: vi.fn(), playAlarmTone: vi.fn() }));
+vi.mock("./TransitTransferCard", () => ({ TransitTransferCard: () => null }));
+vi.mock("@openmapx/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core")>()),
+  useVehicleJourney: () => ({ data: undefined, isError: false, isFetching: false }),
+}));
+
+const ride: TripLeg = {
+  mode: "rail",
+  tripId: "trip-1",
+  startTime: "2026-10-07T08:05:00Z",
+  endTime: "2026-10-07T08:20:00Z",
+  from: { name: "Hauptbahnhof", stopId: "a", lat: 50.11, lng: 8.68, platformCode: "3" },
+  to: { name: "Messe", stopId: "b", lat: 50.11, lng: 8.64 },
+  route: { shortName: "S1", longName: "" },
+  headsign: "Wiesbaden",
+  geometry: { type: "LineString", coordinates: [] },
+};
+const walk: TripLeg = {
+  mode: "walking",
+  startTime: "2026-10-07T08:00:00Z",
+  endTime: "2026-10-07T08:05:00Z",
+  from: { name: "Home", lat: 50.11, lng: 8.69 },
+  to: ride.from,
+  geometry: { type: "LineString", coordinates: [] },
+};
+const S1 = "Board the S1 towards Wiesbaden on platform 3";
+
+function banner(
+  leg: TripLeg,
+  legIndex: number,
+  phase: TransitProgress["phase"],
+  extra: { lng?: number; transfer?: TransitTransfer; offPlan?: boolean } = {},
+) {
+  return (
+    <TransitLegBanner
+      leg={leg}
+      legIndex={legIndex}
+      transfer={extra.transfer}
+      transitProgress={{
+        currentLegIndex: legIndex,
+        snapped: [extra.lng ?? 8.68, 50.11],
+        position: [extra.lng ?? 8.68, 50.11],
+        fractionAlongLeg: 0,
+        phase,
+        confidence: "gps",
+        stopCursor: 1,
+        deviationMeters: 0,
+        arrived: false,
+        offPlan: extra.offPlan,
+      }}
+    />
+  );
+}
+const spoken = () => state.speak.mock.calls.map(([text]) => text);
+
+beforeEach(() => {
+  state.speak.mockReset();
+  useNavigationStore.setState({
+    navigationAuthority: "browser",
+    kind: "transit",
+    status: "navigating",
+    voiceEnabled: true,
+    transitTickState: freshTransitTickState(0),
+    transitCaptures: [
+      {
+        legIndex: 1,
+        tripId: "trip-1",
+        status: "captured",
+        capturedAtMs: 0,
+        stops: [
+          { stopId: "a", name: "Hauptbahnhof", lat: 50.11, lng: 8.68, platform: "3" },
+          { stopId: "b", name: "Messe", lat: 50.11, lng: 8.64 },
+        ],
+      },
+    ],
+  });
+});
+
+describe("spoken transit prompts", () => {
+  it("prompts for a ride once it is the current leg and stays silent on the rider's taps", () => {
+    const transfer = {
+      nextLeg: { ...ride, tripId: "trip-2", route: { shortName: "U4", longName: "" } },
+      walkSeconds: 60,
+    };
+    const { rerender } = render(banner(walk, 0, "walking"));
+    expect(spoken()).toEqual([]);
+    rerender(banner(ride, 1, "waiting-to-board", { transfer }));
+    expect(spoken()).toEqual([S1]);
+    rerender(banner(ride, 1, "riding", { transfer }));
+    expect(spoken()).toEqual([S1]);
+    rerender(banner(ride, 1, "riding", { transfer, lng: 8.641 }));
+    expect(spoken()).toEqual([S1, "Get off at Messe and change to the U4"]);
+    rerender(banner({ ...walk, from: ride.to }, 2, "walking", { lng: 8.641 }));
+    expect(state.speak).toHaveBeenCalledTimes(2);
+  });
+
+  it("prompts for a ride without a trip id after a walk", () => {
+    const { rerender } = render(banner(walk, 0, "walking"));
+    rerender(banner({ ...ride, tripId: undefined }, 1, "waiting-to-board"));
+    expect(spoken()).toEqual([S1]);
+  });
+
+  it("does not prompt for boarding after a ride the rider boarded before the walk to it ended", () => {
+    const { rerender } = render(banner(walk, 0, "walking"));
+    rerender(banner(ride, 1, "riding"));
+    rerender(banner(ride, 1, "transferring"));
+    expect(spoken()).toEqual([]);
+  });
+
+  it("keeps the next ride's prompt through a tap well before the stop", () => {
+    const next: TripLeg = {
+      ...ride,
+      tripId: "trip-2",
+      from: ride.to,
+      route: { shortName: "U4", longName: "" },
+      headsign: "Bockenheim",
+    };
+    const { rerender } = render(banner(ride, 1, "riding"));
+    rerender(banner(next, 2, "waiting-to-board", { offPlan: true }));
+    rerender(banner(ride, 1, "riding"));
+    expect(spoken()).toEqual([]);
+    rerender(banner(next, 2, "waiting-to-board", { offPlan: false }));
+    expect(spoken()).toEqual(["Board the U4 towards Bockenheim"]);
+  });
+
+  describe("with the rider's own taps", () => {
+    const next: TripLeg = {
+      ...ride,
+      tripId: "trip-2",
+      from: ride.to,
+      route: { shortName: "U4", longName: "" },
+      headsign: "Bockenheim",
+    };
+    const U4 = "Board the U4 towards Bockenheim";
+    const itinerary: TripItinerary = {
+      startTime: ride.startTime,
+      endTime: ride.endTime,
+      duration: 900,
+      transfers: 1,
+      walkDistance: 0,
+      legs: [ride, next],
+    };
+    const START = Date.parse(ride.startTime);
+    const OLD_FIX: FixInput = {
+      coords: [8.67, 50.11],
+      accuracy: 10,
+      timestampMs: START - 60_000,
+    };
+
+    function Trip() {
+      const progress = useNavigationStore((s) => s.transitProgress);
+      const index = progress?.currentLegIndex ?? 0;
+      const leg = itinerary.legs[index];
+      return leg ? (
+        <TransitLegBanner leg={leg} legIndex={index} transitProgress={progress} />
+      ) : null;
+    }
+    const tap = (type: "board" | "alight" | "undo") =>
+      act(() => {
+        vi.advanceTimersByTime(5_000);
+        const { applyTransitAction, transitTickState } = useNavigationStore.getState();
+        const undone = type === "undo" ? transitTickState?.lastAction?.legIndex : undefined;
+        const legIndex = undone ?? transitTickState?.currentLegIndex ?? 0;
+        expect(applyTransitAction({ type, legIndex })).toBe(true);
+      });
+
+    beforeEach(() => {
+      vi.useFakeTimers({ now: START });
+      useNavigationStore.setState({
+        itinerary,
+        transitCaptures: [],
+        transitProgress: null,
+        transitTickState: freshTransitTickState(START, itinerary),
+      });
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it.each([
+      ["without a position", {}],
+      ["with an old position", { lastAcceptedFix: OLD_FIX }],
+    ])("prompts again at the real change after an undone early tap %s", (_, position) => {
+      useNavigationStore.setState({
+        transitTickState: { ...freshTransitTickState(START, itinerary), ...position },
+      });
+      render(<Trip />);
+      tap("board");
+      tap("alight");
+      expect(spoken()).toEqual([U4]);
+      tap("undo");
+      tap("alight");
+      expect(spoken()).toEqual([U4, U4]);
+    });
+
+    it("does not repeat the prompt when the tap on board is undone", () => {
+      render(<Trip />);
+      tap("board");
+      tap("alight");
+      tap("board");
+      tap("undo");
+      expect(spoken()).toEqual([U4]);
+    });
+  });
+
+  it("does not catch up on a boarding prompt when voice is turned on later", () => {
+    useNavigationStore.setState({ voiceEnabled: false });
+    const { rerender, unmount } = render(banner(ride, 1, "waiting-to-board"));
+    act(() => useNavigationStore.setState({ voiceEnabled: true }));
+    rerender(banner(ride, 1, "waiting-to-board"));
+    unmount();
+    render(banner(ride, 1, "waiting-to-board"));
+    expect(spoken()).toEqual([]);
+  });
+});

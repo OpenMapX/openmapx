@@ -1,10 +1,13 @@
 import type { TransitNavigationEvent } from "@openmapx/core/navigation";
+import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { MAX_CUE_ID_LENGTH } from "../../audio/navigationAudio";
+import { nth } from "../../testing/nth";
 import { transitSessionFixture } from "./testing/transitFixture";
 import {
   boundedName,
   MAX_ALERT_TEXT_LENGTH,
   speakableAlertText,
+  transitBoardCueEffect,
   transitCueEffect,
   transitCueId,
   transitWalkCueEffect,
@@ -12,8 +15,18 @@ import {
 
 const session = (overrides = {}) => transitSessionFixture(overrides);
 
-function event(overrides: Partial<TransitNavigationEvent> = {}): TransitNavigationEvent {
-  return { id: "ev-1", type: "board", legIndex: 1, ...overrides } as TransitNavigationEvent;
+function legsOf(of: ReturnType<typeof session>): TripLeg[] {
+  return (of.payload.startPackage.itinerary as unknown as { legs: TripLeg[] }).legs;
+}
+
+function approaching(overrides: { id?: string } = {}): TransitNavigationEvent {
+  return {
+    id: "ev-1",
+    type: "approaching-alight",
+    legIndex: 1,
+    stopsRemaining: 1,
+    ...overrides,
+  };
 }
 
 describe("boundedName", () => {
@@ -60,57 +73,69 @@ describe("transitCueId", () => {
   });
 });
 
-describe("transitCueEffect", () => {
-  it("announces boarding with the line, destination and platform", () => {
-    const cue = transitCueEffect(session(), event({ type: "board", legIndex: 1 }));
+describe("transitBoardCueEffect", () => {
+  const waitingFor = (legIndex: number) => ({ currentLegIndex: legIndex, legEnteredAtMs: 0 });
 
-    expect(cue?.effect.text).toContain("S1");
-    expect(cue?.effect.text).toContain("Wiesbaden");
-    expect(cue?.effect.text).toContain("3");
+  it("announces boarding with the line, destination and platform", () => {
+    const cue = transitBoardCueEffect(session(), waitingFor(1));
+
+    expect(cue?.effect.text).toBe("Board the S1 towards Wiesbaden on platform 3");
     expect(cue?.critical).toBe(true);
   });
 
   it("announces boarding without a platform when the feed has none", () => {
     const noPlatform = session();
-    const legs = (
-      noPlatform.payload.startPackage.itinerary as { legs: Array<Record<string, never>> }
-    ).legs;
-    (legs[1] as unknown as { from: { platformCode?: string } }).from.platformCode = undefined;
+    nth(nth(noPlatform.payload.startPackage.captures, 0).stops, 0).platform = undefined;
 
-    const cue = transitCueEffect(noPlatform, event({ type: "board", legIndex: 1 }));
-
-    expect(cue?.effect.text).toContain("S1");
-    expect(cue?.effect.text).not.toMatch(/platform|undefined/i);
+    expect(transitBoardCueEffect(noPlatform, waitingFor(1))?.effect.text).toBe(
+      "Board the S1 towards Wiesbaden",
+    );
   });
 
-  it("names the stop when alighting", () => {
-    const cue = transitCueEffect(session(), event({ type: "alight", legIndex: 1 }));
+  it("says nothing rather than half a sentence when a name is missing", () => {
+    const nameless = session();
+    nth(legsOf(nameless), 1).route = undefined;
 
-    expect(cue?.effect.text).toContain("Messe");
-    expect(cue?.critical).toBe(true);
+    // "Board the" is worse than silence.
+    expect(transitBoardCueEffect(nameless, waitingFor(1))).toBeNull();
+  });
+
+  it("says nothing for a walk or a leg that does not exist", () => {
+    expect(transitBoardCueEffect(session(), waitingFor(0))).toBeNull();
+    expect(transitBoardCueEffect(session(), waitingFor(9))).toBeNull();
+  });
+});
+
+describe("transitCueEffect", () => {
+  it.each<TransitNavigationEvent>([
+    { id: "ev-1", type: "board", legIndex: 1 },
+    { id: "ev-1", type: "alight", legIndex: 1 },
+    { id: "ev-1", type: "transfer", fromLegIndex: 0, toLegIndex: 1 },
+  ])("stays silent on what the rider has just done ($type)", (event) => {
+    expect(transitCueEffect(session(), event)).toBeNull();
   });
 
   it("warns while approaching the alighting stop", () => {
-    const cue = transitCueEffect(session(), {
-      id: "ev-2",
-      type: "approaching-alight",
-      legIndex: 1,
-      stopsRemaining: 1,
-    });
+    const cue = transitCueEffect(session(), approaching());
 
-    expect(cue?.effect.text).toContain("Messe");
+    expect(cue?.effect.text).toBe("Get off at the next stop, Messe");
+    expect(cue?.critical).toBe(true);
   });
 
-  it("names both the stop and the onward line at a transfer", () => {
-    const cue = transitCueEffect(session(), {
-      id: "ev-3",
-      type: "transfer",
-      fromLegIndex: 1,
-      toLegIndex: 1,
-    });
+  it("names both the stop and the onward line while approaching a transfer", () => {
+    const changing = session();
+    const legs = legsOf(changing);
+    legs.push({ ...nth(legs, 1), tripId: "trip-2", route: { shortName: "U4", longName: "" } });
 
-    expect(cue?.effect.text).toContain("Messe");
-    expect(cue?.effect.text).toContain("S1");
+    expect(transitCueEffect(changing, approaching())?.effect.text).toBe(
+      "Get off at Messe and change to the U4",
+    );
+
+    // Getting off is still announced when the onward line cannot be spoken.
+    nth(legs, -1).route = { shortName: "x".repeat(500), longName: "" };
+    expect(transitCueEffect(changing, approaching())?.effect.text).toBe(
+      "Get off at the next stop, Messe",
+    );
   });
 
   it("announces a platform change", () => {
@@ -136,42 +161,32 @@ describe("transitCueEffect", () => {
   });
 
   it("speaks German for a German session", () => {
-    const cue = transitCueEffect(session({ locale: "de" }), event({ type: "alight", legIndex: 1 }));
+    const cue = transitCueEffect(session({ locale: "de" }), approaching());
 
     expect(cue?.effect.locale).toBe("de");
     expect(cue?.effect.text).toMatch(/aussteigen|Steig/i);
   });
 
-  it("says nothing rather than half a sentence when a name is missing", () => {
-    const nameless = session();
-    const legs = (nameless.payload.startPackage.itinerary as { legs: unknown[] }).legs;
-    (legs[1] as { route?: unknown; headsign?: unknown }).route = undefined;
-    (legs[1] as { headsign?: unknown }).headsign = undefined;
-    (legs[1] as { to?: { name?: string } }).to = { name: undefined };
-
-    // "Board the" is worse than silence.
-    expect(transitCueEffect(nameless, event({ type: "board", legIndex: 1 }))).toBeNull();
-  });
-
   it("says nothing for a name a feed made absurdly long", () => {
     const long = session();
-    const legs = (long.payload.startPackage.itinerary as { legs: unknown[] }).legs;
-    (legs[1] as { to: { name: string } }).to = { name: "x".repeat(500) };
+    nth(legsOf(long), 1).to.name = "x".repeat(500);
 
-    expect(transitCueEffect(long, event({ type: "alight", legIndex: 1 }))).toBeNull();
+    expect(transitCueEffect(long, approaching())).toBeNull();
   });
 
   it("uses a stable identifier per session and event for durable deduplication", () => {
-    const first = transitCueEffect(session(), event());
-    const second = transitCueEffect(session(), event());
+    const first = transitCueEffect(session(), approaching());
+    const second = transitCueEffect(session(), approaching());
 
     expect(first).not.toBeNull();
     expect(first?.cueId).toMatch(/\S/);
     expect(first?.cueId).toBe(second?.cueId);
-    expect(transitCueEffect(session(), event({ id: "other-event" }))?.cueId).not.toBe(first?.cueId);
-    expect(transitCueEffect(session({ sessionId: "other-session" }), event())?.cueId).not.toBe(
+    expect(transitCueEffect(session(), approaching({ id: "other-event" }))?.cueId).not.toBe(
       first?.cueId,
     );
+    expect(
+      transitCueEffect(session({ sessionId: "other-session" }), approaching())?.cueId,
+    ).not.toBe(first?.cueId);
   });
 });
 

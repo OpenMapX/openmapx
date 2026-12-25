@@ -445,6 +445,7 @@ export {
   stopsUntilAlight,
   type TransitProgress,
 } from "./transitProgress";
+export { type TransitPrompt, transitAlightPrompt, transitBoardPrompt } from "./transitPrompt";
 export { mergeTransitRefresh } from "./transitRefresh";
 export {
   convexHull,

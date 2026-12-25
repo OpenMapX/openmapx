@@ -163,7 +163,21 @@ export class NavigationCoordinator {
   }
 
   async dispatch(command: WebToNativeMessage): Promise<CommandResponse | null> {
-    return this.queue.run(() => handleCoordinatorCommand(this.deps, this.sessionOps, command));
+    const response = await this.queue.run(() =>
+      handleCoordinatorCommand(this.deps, this.sessionOps, command),
+    );
+    if (response?.type === "session.started" || response?.type === "session.replaced") {
+      const session = await this.deps.repository.loadActive(this.deps.clock());
+      // A public transport trip can begin underground, where the first position is a long wait.
+      // A repeated command gets its old reply, whose revision the trip has left behind.
+      if (
+        session?.kind === "transit" &&
+        session.sessionId === response.sessionId &&
+        session.revision === response.revision
+      )
+        await this.handleLocationBatch({ locations: [] });
+    }
+    return response;
   }
 
   /** Car starts enter the same executor; authorization is checked again after planning. */

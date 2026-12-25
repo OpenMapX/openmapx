@@ -4,6 +4,7 @@ import {
   processTransitFix,
   type TransitMobileSession,
 } from "@openmapx/core/navigation";
+import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { nth } from "../../testing/nth";
 import { FIXTURE_FINGERPRINT, transitSessionFixture } from "./testing/transitFixture";
 import { processTransitBatch, TransitItineraryCache } from "./transitBatch";
@@ -280,6 +281,164 @@ describe("processTransitBatch events", () => {
     });
     expect(later.arrived).toBe(false);
     expect(later.session.status).toBe("arrived");
+  });
+});
+
+describe("processTransitBatch speech", () => {
+  type Rider = import("@openmapx/core/navigation").TransitRiderAction["type"];
+  const S1 = "Board the S1 towards Wiesbaden on platform 3";
+  const U4 = "Board the U4 towards Bockenheim";
+
+  /** A walk to the S1, then the U4 from the stop where the S1 is left, after `between`. */
+  function trip(between: "walk" | "nothing", startsWithRide = false) {
+    const base = session();
+    const { startPackage } = base.payload;
+    const [access, ride] = structuredClone(
+      (startPackage.itinerary as unknown as { legs: [TripLeg, TripLeg] }).legs,
+    );
+    const at = (place: TripLeg["to"], lng: number) => ({ ...place, lng });
+    const line = (from: number, to: number): TripLeg["geometry"] => ({
+      type: "LineString",
+      coordinates: [
+        [from, 50.11],
+        [to, 50.11],
+      ],
+    });
+    const messe = at(ride.to, 8.64);
+    const changeAt = between === "walk" ? { ...messe, name: "Messe U", lng: 8.63 } : messe;
+    const legs: TripLeg[] = [
+      { ...access, from: at(access.from, 8.69), geometry: line(8.69, 8.68) },
+      { ...ride, to: messe, geometry: line(8.68, 8.64) },
+      ...(between === "walk"
+        ? [{ ...access, from: messe, to: changeAt, geometry: line(8.64, 8.63) }]
+        : []),
+      {
+        ...ride,
+        tripId: "trip-2",
+        route: { shortName: "U4", longName: "" },
+        headsign: "Bockenheim",
+        from: changeAt,
+        to: { ...ride.to, stopId: "stop-z", name: "Zoo", lng: 8.6 },
+        geometry: line(changeAt.lng, 8.6),
+      },
+    ];
+    const first = startsWithRide ? 1 : 0;
+    let current = {
+      ...base,
+      payload: {
+        ...base.payload,
+        startPackage: {
+          ...startPackage,
+          itinerary: { ...startPackage.itinerary, legs: legs.slice(first) },
+          captures: startPackage.captures.map((c) => ({ ...c, legIndex: 1 - first })),
+        },
+      },
+    } as TransitMobileSession;
+    let nowMs = NOW;
+    const spoken = (input: Omit<Parameters<typeof run>[0], "session" | "nowMs">) => {
+      const outcome = run({ ...input, session: current, nowMs });
+      current = outcome.session as TransitMobileSession;
+      return (outcome.effects ?? []).flatMap((e) => (e.kind === "speak" ? [e.text] : []));
+    };
+    return {
+      /** Time that passes without a position. */
+      pass(ms: number) {
+        nowMs += ms;
+        return spoken({});
+      },
+      at(lng: number) {
+        nowMs += 420_000;
+        return spoken({ fixes: [fixAt(nowMs, { coords: [lng, 50.11] })] });
+      },
+      tap(type: Rider) {
+        const { currentLegIndex: index, phase, lastAction } = current.payload.tickState;
+        const onWalk = type === "board" && phase === "walking";
+        const undone = type === "undo" ? lastAction?.legIndex : undefined;
+        return spoken({ action: { type, legIndex: undone ?? (onWalk ? index + 1 : index) } });
+      },
+    };
+  }
+
+  it("prompts for each ride as it comes up and stays silent on the rider's taps", () => {
+    const rider = trip("walk");
+    expect(rider.at(8.69)).toEqual([]);
+    expect(rider.at(8.68)).toEqual([S1]);
+    expect(rider.at(8.68)).toEqual([]);
+    expect(rider.tap("board")).toEqual([]);
+    expect([8.67, 8.66, 8.65].flatMap((lng) => rider.at(lng))).toEqual([]);
+    expect(rider.at(8.641)).toEqual(["Get off at Messe and change to the U4"]);
+    expect(rider.tap("alight")).toEqual([]);
+    expect(rider.at(8.63)).toEqual([U4]);
+    expect(rider.tap("board")).toEqual([]);
+  });
+
+  it("prompts for the ride a trip starts with", () => {
+    const rider = trip("walk", true);
+    expect(rider.at(8.68)).toEqual([S1]);
+  });
+
+  it("prompts for the next ride at once when it leaves from the same stop", () => {
+    const rider = trip("nothing", true);
+    rider.at(8.68);
+    rider.tap("board");
+    rider.at(8.64);
+    expect(rider.tap("alight")).toEqual([U4]);
+  });
+
+  it("keeps the next ride's prompt through a tap well before the stop", () => {
+    const rider = trip("nothing", true);
+    rider.at(8.68);
+    rider.tap("board");
+    rider.at(8.67);
+    expect(rider.tap("alight")).toEqual([]);
+    expect(rider.tap("undo")).toEqual([]);
+    expect([8.66, 8.65].flatMap((lng) => rider.at(lng))).toEqual([]);
+    expect(rider.at(8.641)).toEqual(["Get off at Messe and change to the U4"]);
+    rider.at(8.64);
+    expect(rider.tap("alight")).toEqual([U4]);
+  });
+
+  it.each([
+    ["without a position", () => []],
+    ["with an old position", (rider: ReturnType<typeof trip>) => rider.at(8.67)],
+  ])("prompts again at the real change after an undone early tap %s", (_, before) => {
+    const rider = trip("nothing", true);
+    expect(rider.pass(60_000)).toEqual([S1]);
+    rider.tap("board");
+    before(rider);
+    rider.pass(60_000);
+    // Nothing says that the rider is still on the way, so the prompt comes now.
+    expect(rider.tap("alight")).toEqual([U4]);
+    expect(rider.tap("undo")).toEqual([]);
+    rider.pass(60_000);
+    expect(rider.tap("alight")).toEqual([U4]);
+  });
+
+  it("does not repeat the prompt when the tap on board is undone", () => {
+    const rider = trip("nothing", true);
+    expect(rider.at(8.68)).toEqual([S1]);
+    rider.tap("board");
+    rider.pass(5_000);
+    expect(rider.tap("undo")).toEqual([]);
+    expect(rider.at(8.68)).toEqual([]);
+  });
+
+  it("does not prompt for a ride elsewhere when boarding after an early alight is undone", () => {
+    const rider = trip("nothing", true);
+    rider.at(8.68);
+    rider.tap("board");
+    rider.at(8.66);
+    expect(rider.tap("alight")).toEqual([]);
+    expect(rider.tap("board")).toEqual([]);
+    expect(rider.tap("undo")).toEqual([]);
+    expect(rider.pass(5_000)).toEqual([]);
+  });
+
+  it("does not prompt for a ride the rider boarded before the walk to it ended", () => {
+    const rider = trip("walk");
+    rider.at(8.69);
+    expect(rider.tap("board")).toEqual([]);
+    expect(rider.at(8.68)).toEqual([]);
   });
 });
 

@@ -1,9 +1,14 @@
-import type {
-  TransitMobileSession,
-  TransitNavigationEvent,
-  VoiceCue,
+import {
+  nextTransferFor,
+  type TransitMobileSession,
+  type TransitNavigationEvent,
+  type TransitTickState,
+  transitAlightPrompt,
+  transitBoardPrompt,
+  type VoiceCue,
 } from "@openmapx/core/navigation";
-import { formatNavigationCue } from "@openmapx/i18n";
+import { formatNavigationCue, type NavigationCueIntent } from "@openmapx/i18n";
+import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { MAX_CUE_ID_LENGTH, MAX_SPEECH_TEXT_LENGTH } from "../../audio/navigationAudio";
 import type { SessionEffect } from "../../storage/SessionRepository";
 
@@ -66,26 +71,66 @@ export function boundedName(value: unknown, limit = MAX_NAME_LENGTH): string | n
   return cleaned;
 }
 
-interface LegLike {
-  route?: { shortName?: string; longName?: string };
-  headsign?: string;
-  from?: { name?: string; platformCode?: string };
-  to?: { name?: string; platformCode?: string };
-}
-
-function legAt(session: TransitMobileSession, index: number): LegLike | undefined {
-  const legs = (session.payload.startPackage.itinerary as { legs?: LegLike[] }).legs;
-  return legs?.[index];
-}
-
-function lineName(leg: LegLike | undefined): string | null {
-  return boundedName(leg?.route?.shortName ?? leg?.route?.longName);
+function legsOf(session: TransitMobileSession): TripLeg[] {
+  return (session.payload.startPackage.itinerary as unknown as { legs?: TripLeg[] }).legs ?? [];
 }
 
 export interface TransitCueEffect {
   cueId: string;
   critical: boolean;
   effect: Extract<SessionEffect, { kind: "speak" }>;
+}
+
+function cueEffect(
+  session: TransitMobileSession,
+  cueKey: string,
+  intent: NavigationCueIntent,
+): TransitCueEffect | null {
+  const { locale, units } = session;
+  const cueId = transitCueId(
+    session.sessionId,
+    session.payload.startPackage.itineraryFingerprint,
+    cueKey,
+  );
+  let text: string;
+  try {
+    text = formatNavigationCue(intent, locale, { units });
+  } catch {
+    // A malformed name costs one announcement, never the committed batch.
+    return null;
+  }
+  if (text.length === 0 || text.length > MAX_SPEECH_TEXT_LENGTH) return null;
+  return { cueId, critical: true, effect: { kind: "speak", cueId, text, locale } };
+}
+
+/**
+ * The cue to board the ride at `legIndex`, for while the rider waits for it.
+ *
+ * Its identifier belongs to the leg rather than to an event, because the prompt
+ * is due as soon as the ride is the current leg: after the walk to the stop,
+ * after a change, or from the start of the trip. The time of that entry is part
+ * of it, so the prompt is due again when an undone tap or a replaced trip leads
+ * the rider to the ride anew.
+ */
+export function transitBoardCueEffect(
+  session: TransitMobileSession,
+  {
+    currentLegIndex: legIndex,
+    legEnteredAtMs,
+  }: Pick<TransitTickState, "currentLegIndex" | "legEnteredAtMs">,
+): TransitCueEffect | null {
+  const leg = legsOf(session)[legIndex];
+  const prompt = leg && transitBoardPrompt(leg, legIndex, session.payload.startPackage.captures);
+  const line = boundedName(prompt?.line);
+  const destination = boundedName(prompt?.destination);
+  if (!line || !destination) return null;
+  const platform = boundedName(prompt?.platform, 64);
+  return cueEffect(session, `boarding:${legIndex}:${legEnteredAtMs}`, {
+    kind: "board",
+    line,
+    destination,
+    ...(platform ? { platform } : {}),
+  });
 }
 
 /**
@@ -99,64 +144,40 @@ export function transitCueEffect(
   session: TransitMobileSession,
   event: TransitNavigationEvent,
 ): TransitCueEffect | null {
-  const fingerprint = session.payload.startPackage.itineraryFingerprint;
-  const cueId = transitCueId(session.sessionId, fingerprint, event.id);
-  const locale = session.locale;
-  const units = session.units;
-
-  const speak = (
-    intent: Parameters<typeof formatNavigationCue>[0],
-    critical: boolean,
-  ): TransitCueEffect | null => {
-    let text: string;
-    try {
-      text = formatNavigationCue(intent, locale, { units });
-    } catch {
-      // A malformed name costs one announcement, never the committed batch.
-      return null;
-    }
-    if (text.length === 0 || text.length > MAX_SPEECH_TEXT_LENGTH) return null;
-    return { cueId, critical, effect: { kind: "speak", cueId, text, locale } };
-  };
-
   switch (event.type) {
-    case "board": {
-      const leg = legAt(session, event.legIndex);
-      const line = lineName(leg);
-      const destination = boundedName(leg?.headsign ?? leg?.to?.name);
-      if (!line || !destination) return null;
-      const platform = boundedName(leg?.from?.platformCode, 64);
-      return speak({ kind: "board", line, destination, ...(platform ? { platform } : {}) }, true);
-    }
+    // The rider's own confirmations, and the change of leg that follows one or
+    // ends a walk. Telling them to do what they have just done helps nobody.
+    case "board":
+    case "alight":
+    case "transfer":
+      return null;
 
     case "platform-change": {
       const platform = boundedName(event.platform, 64);
       if (!platform) return null;
-      return speak({ kind: "platform-change", platform }, true);
+      return cueEffect(session, event.id, { kind: "platform-change", platform });
     }
 
-    case "approaching-alight":
-    case "alight": {
-      const stop = boundedName(legAt(session, event.legIndex)?.to?.name);
+    case "approaching-alight": {
+      const legs = legsOf(session);
+      const leg = legs[event.legIndex];
+      const prompt = leg && transitAlightPrompt(leg, nextTransferFor(legs, event.legIndex));
+      const stop = boundedName(prompt?.stop);
       if (!stop) return null;
+      const line = prompt?.kind === "transfer" ? boundedName(prompt.line) : null;
       // Getting off is the one thing a rider cannot recover from missing.
-      return speak({ kind: "alight", stop }, true);
-    }
-
-    case "transfer": {
-      const from = legAt(session, event.fromLegIndex);
-      const onto = legAt(session, event.toLegIndex);
-      const stop = boundedName(from?.to?.name);
-      const line = lineName(onto);
-      if (!stop || !line) return null;
-      return speak({ kind: "transfer", stop, line }, true);
+      return cueEffect(
+        session,
+        event.id,
+        line ? { kind: "transfer", stop, line } : { kind: "alight", stop },
+      );
     }
 
     case "missed-connection":
-      return speak({ kind: "schedule-fallback" }, true);
+      return cueEffect(session, event.id, { kind: "schedule-fallback" });
 
     case "arrival":
-      return speak({ kind: "arrival" }, true);
+      return cueEffect(session, event.id, { kind: "arrival" });
   }
 }
 
