@@ -25,7 +25,7 @@ import { getStorage } from "../platform/storage";
 import { STORAGE_KEYS } from "../platform/storageKeys";
 import { expireRoadConditionRouteImpact } from "../road-conditions/roadConditionRouteImpact";
 import type { BikeRoutingOptions } from "../routing/bicycleOptions";
-import type { JourneyIntent } from "../routing/journeyIntent";
+import { type JourneyIntent, journeyWithStop } from "../routing/journeyIntent";
 import type { LngLat } from "../types/geometry";
 import type { RoadConditionRouteImpact, Route, TravelMode } from "../types/routing";
 
@@ -715,30 +715,18 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
       };
     }),
   addStop: (route, waypoints, provider, insertion) =>
-    transitionRoute(set, (s) => {
-      let journey = s.journey;
-      if (journey && insertion) {
-        // The active route starts at the current fix. Count back from the final
-        // stop so the frozen plan keeps every stop already passed.
-        const index = journey.waypoints.length + 1 - waypoints.length + insertion.index;
-        const stops = [...journey.waypoints];
-        const schedules = journey.schedules?.slice();
-        stops.splice(index, 0, insertion.waypoint);
-        schedules?.splice(index, 0, null);
-        journey = { ...journey, waypoints: stops, schedules };
-      }
-      return {
-        journey,
-        status: "navigating",
-        route,
-        routes: [route],
-        activeRouteIndex: 0,
-        destinationWaypoints: waypoints,
-        routeProvider: provider ?? s.routeProvider,
-        routeSelectionIntent: "userSelected",
-        roadConditionImpact: null,
-      };
-    }),
+    transitionRoute(set, (s) => ({
+      journey:
+        s.journey && insertion ? journeyWithStop(s.journey, waypoints, insertion) : s.journey,
+      status: "navigating",
+      route,
+      routes: [route],
+      activeRouteIndex: 0,
+      destinationWaypoints: waypoints,
+      routeProvider: provider ?? s.routeProvider,
+      routeSelectionIntent: "userSelected",
+      roadConditionImpact: null,
+    })),
   startTransitNavigation: (itinerary, replanOptions, journey) => {
     if (refuseBrowserStart(get().navigationAuthority, "startTransitNavigation")) return;
     resetSession(set, (current) => ({

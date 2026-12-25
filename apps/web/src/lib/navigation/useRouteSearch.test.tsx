@@ -2,6 +2,7 @@
 
 import {
   type DirectionsResult,
+  type JourneyIntent,
   type OverpassFilter,
   readRouteMatcherCounters,
   resetRouteMatcherCounters,
@@ -20,6 +21,10 @@ vi.mock("./useRouteFuelPrices", async (importOriginal) => ({
   useRouteFuelPrices: () => null,
 }));
 const directions = vi.hoisted(() => vi.fn());
+const replaceNativeRoute = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/mobile/useGroundRouteChange", () => ({
+  useGroundRouteChange: () => ({ replaceNativeRoute }),
+}));
 
 // POIs along the corridor, standing in for the category search response.
 type Poi = { id: string; name: string; coordinates: [number, number] };
@@ -426,11 +431,130 @@ describe("useRouteSearch route index ownership", () => {
     }
   });
 
-  it("does not evaluate or add stops in a native-owned session", async () => {
-    useNavigationStore.setState({ navigationAuthority: "native" });
-    const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
-    expect(await result.current.addStop(places[1])).toBe(false);
-    expect(directions).not.toHaveBeenCalled();
+  describe("in the installed app", () => {
+    const journey: JourneyIntent = {
+      version: 2,
+      mode: "driving",
+      waypoints: [
+        { lng: 0, lat: 0 },
+        { lng: 0.004, lat: 0, label: "Museum" },
+      ],
+      avoidTolls: true,
+    };
+    const snapshot = (revision: number, fingerprint: string) =>
+      useNavigationStore.getState().applyNativeFullSnapshot({
+        sessionId: "trip",
+        revision,
+        fingerprint,
+        kind: "ground",
+        status: "navigating",
+        mode: "driving",
+        route: { ...freshRoute(), legs: [{} as never] },
+        journey,
+      });
+    const answer: DirectionsResult = {
+      waypoints,
+      activeRouteIndex: 0,
+      provider: "routing-fixture",
+      routes: [freshRoute()],
+    };
+    beforeEach(() => {
+      replaceNativeRoute.mockReset().mockResolvedValue(true);
+      snapshot(1, "followed");
+    });
+    afterEach(() => useNavigationStore.getState().clearNativeReadModel());
+
+    it("measures detours and hands the new route to the app", async () => {
+      directions.mockResolvedValue(answer);
+      const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
+      await waitFor(() => expect(nth(result.current.results, 0).detour?.kind).toBe("network"));
+      const before = useNavigationStore.getState();
+      const statuses = new Set<string>();
+      const unsubscribe = useNavigationStore.subscribe((s) => statuses.add(s.status));
+      await act(async () => {
+        expect(await result.current.addStop(places[1])).toBe(true);
+      });
+      unsubscribe();
+
+      expect(directions.mock.calls.at(-1)?.[0]).toMatchObject({
+        waypoints: [[0, 0], places[1].coordinates, [0.004, 0]],
+        avoidTolls: true,
+        provider: "routing-fixture",
+      });
+      expect(replaceNativeRoute).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          route: answer.routes[0],
+          alternatives: [],
+          waypoints: [[0, 0], places[1].coordinates, [0.004, 0]],
+          provider: "routing-fixture",
+          journey: expect.objectContaining({
+            waypoints: [
+              journey.waypoints[0],
+              expect.objectContaining({ label: "B", lng: 0.002, lat: -0.0003 }),
+              journey.waypoints[1],
+            ],
+          }),
+        }),
+      );
+      // The app says itself what it follows; the page only shows it.
+      expect(useNavigationStore.getState().route).toBe(before.route);
+      expect(statuses).toEqual(new Set());
+    });
+
+    it("says when the app keeps its route", async () => {
+      directions.mockResolvedValue(answer);
+      replaceNativeRoute.mockResolvedValue(false);
+      const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
+      await act(async () => {
+        expect(await result.current.addStop(places[1])).toBe(false);
+      });
+      expect(useNavigationStore.getState().rerouteFailedNonce).toBe(0);
+    });
+
+    it("drops the stop when the app has rerouted meanwhile", async () => {
+      const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
+      await act(async () => {});
+      let finish!: (value: DirectionsResult) => void;
+      directions.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+      let pending!: Promise<boolean>;
+      act(() => {
+        pending = result.current.addStop(places[1]);
+      });
+      const finishStop = finish;
+      act(() => {
+        snapshot(2, "rerouted");
+      });
+      await act(async () => {
+        finishStop(answer);
+        expect(await pending).toBe(false);
+      });
+      expect(replaceNativeRoute).not.toHaveBeenCalled();
+    });
+
+    it("keeps an added stop through position updates", async () => {
+      const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
+      await act(async () => {});
+      directions.mockResolvedValue(answer);
+      let pending!: Promise<boolean>;
+      act(() => {
+        pending = result.current.addStop(places[1]);
+        useNavigationStore.getState().applyNativeDelta({
+          sessionId: "trip",
+          revision: 2,
+          fingerprint: "followed",
+          kind: "ground",
+          status: "navigating",
+        });
+      });
+      await act(async () => {
+        expect(await pending).toBe(true);
+      });
+    });
   });
 
   it("aborts evaluation on unmount and never issues remaining candidate requests", async () => {
