@@ -30,36 +30,44 @@ const ORDINALS = [
   "zehnte",
 ];
 
-/** The maneuver with its German texts corrected. */
-export function correctGermanGuidance<T extends GuidedManeuver>(maneuver: T): T {
+function correct(text: string, maneuver: GuidedManeuver): string {
   const toward = maneuver.sign?.exit_toward_elements?.[0]?.text;
-  const correct = (text: string) =>
-    text
-      .replace(
-        / über die Ausfahrt {2}(links|geradeaus|rechts) halten/,
-        (_, side: string) => ` ${side} halten${toward ? ` Richtung ${toward}` : ""}`,
-      )
-      .replace(/(?<= nach )(?:Links|Rechts)(?= (?:abbiegen|einfädeln)\b)/g, (side) =>
-        side.toLowerCase(),
-      )
-      .replace(/(?<=halten|abbiegen|machen)(?= um (?:auf|die Ausfahrt) )/g, ",");
+  return text
+    .replace(
+      / über die Ausfahrt {2}(links|geradeaus|rechts) halten/,
+      (_, side: string) => ` ${side} halten${toward ? ` Richtung ${toward}` : ""}`,
+    )
+    .replace(/(?<= nach )(?:Links|Rechts)(?= (?:abbiegen|einfädeln)\b)/g, (side) =>
+      side.toLowerCase(),
+    )
+    .replace(/(?<=halten|abbiegen|machen)(?= um (?:auf|die Ausfahrt) )/g, ",");
+}
 
-  const ordinal = ORDINALS[(maneuver.roundabout_exit_count ?? 0) - 1];
-  const speak = (text: string | undefined) => {
-    if (text === undefined) return undefined;
-    const spoken = correct(text).replace(/(?<= Dann, in [^,]+ Meter)(?=, )/g, "n");
-    return ordinal
-      ? spoken.replace(
-          /^(Auf (?:(?! Dann\b).)+ fahren)(?= Dann\b|$)/,
-          `$1 und die ${ordinal} Ausfahrt nehmen.`,
-        )
-      : spoken;
-  };
+function correctSpoken(text: string, maneuver: GuidedManeuver): string {
+  const spoken = correct(text, maneuver).replace(/(?<= Dann, in [^,]+ Meter)(?=, )/, "n");
+  const exit = ORDINALS[(maneuver.roundabout_exit_count ?? 0) - 1];
+  return exit
+    ? spoken.replace(/^(Auf .+ fahren)(?= Dann\b|$)/, `$1 und die ${exit} Ausfahrt nehmen.`)
+    : spoken;
+}
 
-  return {
-    ...maneuver,
-    instruction: correct(maneuver.instruction),
-    verbal_transition_alert_instruction: speak(maneuver.verbal_transition_alert_instruction),
-    verbal_pre_transition_instruction: speak(maneuver.verbal_pre_transition_instruction),
-  };
+/** The maneuvers of a leg with their German texts corrected. */
+export function correctGermanGuidance<T extends GuidedManeuver>(maneuvers: readonly T[]): T[] {
+  return maneuvers.map((maneuver, i) => {
+    const alert = maneuver.verbal_transition_alert_instruction;
+    const spoken = maneuver.verbal_pre_transition_instruction;
+    const next = maneuvers[i + 1];
+    const nextAlert = next?.verbal_transition_alert_instruction;
+    return {
+      ...maneuver,
+      instruction: correct(maneuver.instruction, maneuver),
+      verbal_transition_alert_instruction: alert && correctSpoken(alert, maneuver),
+      // Two maneuvers close together are spoken as one: "… Dann …" and the next one's alert.
+      verbal_pre_transition_instruction:
+        next && nextAlert && spoken?.endsWith(` ${nextAlert}`)
+          ? correctSpoken(spoken.slice(0, -nextAlert.length), maneuver) +
+            correctSpoken(nextAlert, next)
+          : spoken && correctSpoken(spoken, maneuver),
+    };
+  });
 }

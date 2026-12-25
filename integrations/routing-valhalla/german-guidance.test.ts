@@ -1,13 +1,16 @@
+import { nth } from "@openmapx/integration-framework/testing";
 import { describe, expect, it } from "vitest";
 import { correctGermanGuidance } from "./german-guidance.js";
 import { transformTrip } from "./provider.js";
 
-/** Texts as Valhalla 3.9.3 answers them. */
-const guided = (
-  instruction: string,
-  pre = instruction,
-  fields: Partial<Parameters<typeof correctGermanGuidance>[0]> = {},
-) => correctGermanGuidance({ instruction, verbal_pre_transition_instruction: pre, ...fields });
+type Maneuver = Parameters<typeof correctGermanGuidance>[0][number];
+
+/** One maneuver with texts as Valhalla 3.9.3 answers them, corrected. */
+const guided = (instruction: string, pre = instruction, fields: Partial<Maneuver> = {}) =>
+  nth(
+    correctGermanGuidance([{ instruction, verbal_pre_transition_instruction: pre, ...fields }]),
+    0,
+  );
 
 describe("correctGermanGuidance", () => {
   it("does not send a driver who stays on the road to an exit", () => {
@@ -57,6 +60,24 @@ describe("correctGermanGuidance", () => {
     expect(
       guided(toward, toward, { roundabout_exit_count: 4 }).verbal_pre_transition_instruction,
     ).toBe(toward);
+  });
+
+  it("names the exit when two maneuvers are spoken together", () => {
+    const [turn] = correctGermanGuidance([
+      {
+        instruction: "Links abbiegen.",
+        verbal_pre_transition_instruction:
+          "Links abbiegen. Dann, in 90 Meter, Auf Rodenkirchener Straße fahren",
+      },
+      {
+        instruction: "Auf Rodenkirchener Straße fahren und die 3. Ausfahrt nehmen.",
+        verbal_transition_alert_instruction: "Auf Rodenkirchener Straße fahren",
+        roundabout_exit_count: 3,
+      },
+    ]);
+    expect(turn?.verbal_pre_transition_instruction).toBe(
+      "Links abbiegen. Dann, in 90 Metern, Auf Rodenkirchener Straße fahren und die dritte Ausfahrt nehmen.",
+    );
   });
 
   it.each([

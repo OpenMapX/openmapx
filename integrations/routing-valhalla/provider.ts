@@ -658,7 +658,7 @@ export function transformTrip(
   const german = trip.language?.startsWith("de") ?? false;
   const legs = trip.legs.map((leg) =>
     transformLeg(
-      german ? { ...leg, maneuvers: leg.maneuvers.map(correctGermanGuidance) } : leg,
+      german ? { ...leg, maneuvers: correctGermanGuidance(leg.maneuvers) } : leg,
       distanceMetresPerUnit,
     ),
   );
