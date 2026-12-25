@@ -289,6 +289,22 @@ export function onRerouteFailed(
 }
 
 /**
+ * Off route, a request whose answer is overdue has failed. The user would
+ * otherwise read that a route is on its way until the engine asks again, which
+ * it does not do for someone who has stopped. It failed at its deadline, so
+ * noticing it late does not put off the next request.
+ */
+export function onStillOffRoute(
+  runtime: RerouteRuntime,
+  nowMs: number,
+  jitter01: number,
+): RerouteRuntime {
+  if (runtime.status !== "in-flight" || awaitingReroute(runtime, nowMs)) return runtime;
+  const deadlineMs = (runtime.requestedAtMs ?? nowMs) + REROUTE_IN_FLIGHT_STALE_MS;
+  return onRerouteFailed(runtime, "timeout", Math.min(deadlineMs, nowMs), jitter01);
+}
+
+/**
  * The user asked for a reroute again. Their request skips the failure delay,
  * but not an open request or the churn pause.
  */

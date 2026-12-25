@@ -68,13 +68,17 @@ export function GroundNavigationChrome({ coverage }: Props) {
   useNavChromeObstructions("ground", { isMobile, arrived: status === "arrived", bannerEl });
 
   const [rerouteToastOpen, setRerouteToastOpen] = useState(false);
+  // A reloaded page gets the last failure of a session that went on without it.
+  const [knownRerouteFailure] = useState(rerouteFailedNonce);
   const [menuOpen, setMenuOpen] = useState(false);
   const [directionsOpen, setDirectionsOpen] = useState(false);
   const [stopsOpen, setStopsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
-    if (rerouteFailedNonce > 0) setRerouteToastOpen(true);
-  }, [rerouteFailedNonce]);
+    if (rerouteFailedNonce > 0 && rerouteFailedNonce !== knownRerouteFailure) {
+      setRerouteToastOpen(true);
+    }
+  }, [rerouteFailedNonce, knownRerouteFailure]);
 
   // The mobile sheet is a fixed-position host (it lives above the map, not in
   // this column's flow), so nothing here reserves space for it any more —

@@ -1,7 +1,7 @@
 import { useDirectionsStore, useNavigationStore } from "@openmapx/core";
 import type { Route } from "@openmapx/provider-kit/routing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -149,5 +149,26 @@ describe("GroundNavigationChrome arrival metadata", () => {
     mount();
 
     expect(arrivalProps.destinationName).toBeNull();
+  });
+});
+
+describe("GroundNavigationChrome reroute failures", () => {
+  const FAILED = "navigation.rerouteFailed";
+
+  beforeEach(() => {
+    useNavigationStore.setState({ status: "navigating", kind: "ground", route });
+  });
+  afterEach(() => {
+    cleanup();
+    useNavigationStore.getState().stopNavigation();
+  });
+
+  it("reports each failure, but none from before the page was loaded", () => {
+    useNavigationStore.setState({ rerouteFailedNonce: 1_000 });
+    const view = mount();
+    expect(view.queryByText(FAILED)).toBeNull();
+
+    act(() => useNavigationStore.setState({ rerouteFailedNonce: 2_000 }));
+    expect(view.getByText(FAILED)).toBeTruthy();
   });
 });

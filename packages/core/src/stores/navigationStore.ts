@@ -108,6 +108,8 @@ export interface NativeNavigationProjection {
   confidence?: NativeConfidence;
   alertAvailability?: AlertAvailability;
   rerouteUnavailable?: boolean;
+  /** Differs for each failed reroute; absent while none has failed. */
+  rerouteFailedNonce?: number;
   liveDataUnavailable?: boolean;
   transitRerouteNeeded?: boolean;
 }
@@ -487,6 +489,7 @@ function nativeStatePatch(projection: NativeNavigationProjection): Partial<Navig
   copy("connectivity");
   copy("permissionMode");
   copy("rerouteUnavailable");
+  copy("rerouteFailedNonce");
   copy("liveDataUnavailable");
   copy("transitRerouteNeeded");
   if (projection.confidence !== undefined) patch.nativeConfidence = projection.confidence;

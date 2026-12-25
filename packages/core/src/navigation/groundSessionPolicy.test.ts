@@ -17,6 +17,7 @@ import {
   onRerouteRequested,
   onRerouteRetryRequested,
   onRerouteSucceeded,
+  onStillOffRoute,
   REROUTE_CHURN_COOLDOWN_MS,
   REROUTE_CHURN_LIMIT,
   REROUTE_CHURN_WINDOW_MS,
@@ -353,6 +354,19 @@ describe("reroute transitions", () => {
     expect(onRerouteSucceeded()).toEqual(IDLE_REROUTE);
     expect(onBackOnRoute({ status: "failed", attempts: 5 }, NOW)).toEqual(IDLE_REROUTE);
     expect(onBackOnRoute(inFlight, NOW + REROUTE_IN_FLIGHT_STALE_MS - 1)).toBe(inFlight);
+  });
+
+  it("counts an overdue reroute as failed while still off route", () => {
+    const inFlight = onRerouteRequested({ status: "pending", attempts: 1 }, "r1", NOW);
+    const overdue = NOW + REROUTE_IN_FLIGHT_STALE_MS;
+
+    expect(onStillOffRoute(inFlight, overdue - 1, 0)).toBe(inFlight);
+    const timedOut = onRerouteFailed(inFlight, "timeout", overdue, 0);
+    expect(onStillOffRoute(inFlight, overdue, 0)).toEqual(timedOut);
+    // Noticed a minute late, for example after a restart: the wait is long over.
+    expect(onStillOffRoute(inFlight, overdue + 60_000, 0)).toEqual(timedOut);
+    const failed = onRerouteFailed(IDLE_REROUTE, "network", NOW, 0);
+    expect(onStillOffRoute(failed, overdue, 0)).toBe(failed);
   });
 
   it("retires an unanswered reroute once its bounded wait ends on route", () => {

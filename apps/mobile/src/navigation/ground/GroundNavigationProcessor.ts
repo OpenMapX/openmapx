@@ -7,6 +7,7 @@ import {
   onBackOnRoute,
   onRerouteOffline,
   onRerouteRequested,
+  onStillOffRoute,
 } from "@openmapx/core/navigation";
 import type { NavigationProcessor, ProcessorMutation, ProcessorPreparation } from "../processor";
 import { GroundRouteCache, processGroundBatch } from "./groundBatch";
@@ -81,9 +82,18 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
 
     if (arrived) return mutation;
     if (!needsReroute) {
-      const settled = advanced.payload.offRoute ? current : onBackOnRoute(current, nowMs);
+      const settled = advanced.payload.offRoute
+        ? onStillOffRoute(current, nowMs, Math.random())
+        : onBackOnRoute(current, nowMs);
       if (settled === current) return mutation;
-      return { ...mutation, session: withReroute(advanced, settled) };
+      return {
+        ...mutation,
+        session: withReroute(advanced, settled),
+        // The page may be showing the request, and this fix may be the last.
+        effects: mutation.effects?.map((effect) =>
+          effect.kind === "publish-snapshot" ? { ...effect, immediate: true } : effect,
+        ),
+      };
     }
 
     if (!decision.allow) {

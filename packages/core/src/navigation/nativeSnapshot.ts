@@ -210,7 +210,14 @@ export const groundSnapshotWireSchema = z
     offRoute: z.boolean().optional(),
     coasting: z.boolean().optional(),
     currentSpeedLimit: z.number().finite().nullable().optional(),
-    reroute: recordSchema.optional(),
+    reroute: z
+      .object({
+        status: openText.optional(),
+        nextAttemptAtMs: z.number().finite().optional(),
+        lastFailureCode: openText.optional(),
+      })
+      .passthrough()
+      .optional(),
   })
   .passthrough();
 

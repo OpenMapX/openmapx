@@ -176,6 +176,40 @@ describe("applyNativeSnapshot", () => {
   });
 });
 
+describe("projectionOf for a reroute", () => {
+  const during = (reroute: Record<string, unknown>, connectivity = "online") => {
+    const outcome = applyNativeSnapshot(
+      seeded(),
+      envelope(progressSnapshot({ offRoute: true, connectivity, reroute })),
+    );
+    if (!outcome.ok) throw new Error("not applied");
+    return projectionOf(outcome.model, "progress");
+  };
+
+  it("says that a new route is being calculated", () => {
+    expect(during({ status: "in-flight", requestId: "r1", attempts: 0 })).toMatchObject({
+      status: "rerouting",
+      rerouteUnavailable: false,
+    });
+    expect(during({ status: "idle", attempts: 0 }).status).toBe("navigating");
+  });
+
+  it("reports each failure once", () => {
+    const failure = { status: "pending", lastFailureCode: "no-route" };
+    const first = during({ ...failure, attempts: 1, nextAttemptAtMs: 5_000 });
+    const second = during({ ...failure, attempts: 2, nextAttemptAtMs: 15_000 });
+    expect(first).toMatchObject({ status: "navigating", rerouteFailedNonce: 5_000 });
+    expect(second.rerouteFailedNonce).toBe(15_000);
+    expect(during({ status: "in-flight", attempts: 2 })).not.toHaveProperty("rerouteFailedNonce");
+  });
+
+  it("says that rerouting waits for a connection only while offline", () => {
+    const waiting = { status: "unavailable", attempts: 0 };
+    expect(during(waiting, "offline").rerouteUnavailable).toBe(true);
+    expect(during(waiting).rerouteUnavailable).toBe(false);
+  });
+});
+
 describe("projectionOf for transit", () => {
   it("hands the shell engine's leg and phase to the page as transitProgress", () => {
     const transitProgress = {

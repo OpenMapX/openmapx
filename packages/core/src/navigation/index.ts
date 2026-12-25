@@ -95,6 +95,7 @@ export {
   onRerouteRequested,
   onRerouteRetryRequested,
   onRerouteSucceeded,
+  onStillOffRoute,
   REROUTE_CHURN_COOLDOWN_MS,
   REROUTE_CHURN_LIMIT,
   REROUTE_CHURN_WINDOW_MS,

@@ -67,7 +67,7 @@ export async function commitRerouteOutcome(
           reroute: onRerouteFailed(reroute, code, now, Math.random()),
         },
       },
-      effects: [{ kind: "publish-snapshot", immediate: false }],
+      effects: [{ kind: "publish-snapshot", immediate: true }],
     };
   }
 

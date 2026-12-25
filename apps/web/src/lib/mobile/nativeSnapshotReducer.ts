@@ -209,6 +209,19 @@ export function projectionOf(
     assign("weakGps", ground.weakGps);
     assign("coasting", ground.coasting);
     assign("currentSpeedLimit", ground.currentSpeedLimit);
+    const { reroute } = ground;
+    if (reroute) {
+      if (reroute.status === "in-flight" && projection.status === "navigating") {
+        projection.status = "rerouting";
+      }
+      // Online again, the shell retries by itself.
+      assign(
+        "rerouteUnavailable",
+        reroute.status === "unavailable" && projection.connectivity === "offline",
+      );
+      // Each failure sets a new time for the next attempt.
+      if (reroute.lastFailureCode) assign("rerouteFailedNonce", reroute.nextAttemptAtMs);
+    }
     // A coasting ground session makes the same claim as transit's dead reckoning.
     if (ground.coasting !== undefined) assign("confidence", ground.coasting ? "coasting" : "live");
 
