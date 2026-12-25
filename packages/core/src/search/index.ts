@@ -44,6 +44,7 @@ export {
 } from "./suggestionRanking";
 export {
   areaRadius,
+  categoryNamed,
   type FoundWhere,
   findWhere,
   type NamedCategory,

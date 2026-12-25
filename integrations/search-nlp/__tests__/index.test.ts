@@ -175,11 +175,13 @@ describe("search-nlp setup / POST /parse", () => {
     expect(reply.statusCode).toBe(200);
     const payload = reply.payload as {
       provider: string;
+      ai: boolean;
       cached: boolean;
       intent: { filter: { selectors: { tags: { key: string; value?: string }[] }[] } };
       resolvedBbox: { south: number };
     };
     expect(payload.provider).toBe("keyword");
+    expect(payload.ai).toBe(false);
     expect(
       payload.intent.filter.selectors.some((s) =>
         s.tags.some((t) => t.key === "amenity" && t.value === "cafe"),

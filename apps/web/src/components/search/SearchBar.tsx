@@ -355,7 +355,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
         visible.showNlpCard && nlpData
           ? {
               intent: nlpData.intent,
-              providerLabel: nlpData.providerLabel,
+              aiLabel: nlpData.ai ? nlpData.providerLabel : undefined,
               onActivate: nlp.activate,
             }
           : null,

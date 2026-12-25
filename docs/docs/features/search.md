@@ -34,7 +34,9 @@ To search somewhere else, type a kind of place and a town, district, station or 
 
 ## Search in a sentence {/* #natural-language-search */}
 
-Try “vegan cafes with wifi open now”. Choose the sentence suggestion above the ordinary results if it appears. OpenMapX looks for categories, hours, location and supported attributes. Words like “quiet” may have no matching filter. Check the actual results and times.
+Try “vegan cafes with wifi open now” or “Italian restaurants near the Louvre” and press Enter. Choose the sentence suggestion above the ordinary results if it appears. OpenMapX looks for categories, hours, location and supported attributes. Words like “quiet” may have no matching filter, and the results say so. Check the actual results and times.
+
+An instance without an AI model reads English and German sentences with a fixed vocabulary: a kind of place, a cuisine, opening times, a place to search near and attributes such as wheelchair access, outdoor seating or vegan food. If it does not know a word, it searches for the text as a name instead. The **AI** badge appears only when a model read the sentence.
 
 In a sentence, “near me” can use the current map view. If the named area cannot be found, check the map before assuming the results are nearby. You can turn off AI search in **Settings**.
 
