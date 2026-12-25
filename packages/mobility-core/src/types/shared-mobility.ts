@@ -99,7 +99,7 @@ export interface MotisRentalSnapshot {
   stations: SharedMobilityStation[];
   vehicles: SharedMobilityVehicle[];
   /** Reserved or disabled in this snapshot. Only exact direct matches are excluded. */
-  unavailableVehicles?: { systemId: string; nativeId: string }[];
+  unavailableVehicles?: SharedMobilityVehicle[];
   zones: SharedMobilityZone[];
   completeness: MotisRentalSnapshotCompleteness;
 }
@@ -344,4 +344,5 @@ export interface GbfsVehicleStatus {
   currentRangeMeters?: number;
   currentFuelPercent?: number;
   stationId?: string;
+  rentalUris?: { web?: string; android?: string; ios?: string };
 }

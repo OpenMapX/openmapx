@@ -79,7 +79,7 @@ export function mergeMotisFirstInventory(
   // A station already counts the vehicles that stand at it. Some feeds name the
   // station of a vehicle and publish a count of zero there.
   const counting = new Set(
-    mergedStations.filter((station) => station.availableVehicles).map((station) => station.id),
+    stations.filter((station) => station.availableVehicles).map((station) => station.id),
   );
   return {
     stations: mergedStations,

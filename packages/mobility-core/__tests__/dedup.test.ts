@@ -479,15 +479,28 @@ describe("dedupVehicles", () => {
     expect(dedupVehicles([{ ...oslo }, sandvika, direct])).toEqual([{ ...oslo, batteryLevel: 83 }]);
   });
 
-  it("keeps the vehicles of one system that share the operator's link and point", () => {
+  it("recognizes a vehicle that a second feed of its system lists under another ID", () => {
+    const rentalUris = { web: "https://nxtb.it/p/7" };
+    const place = { ...direct, id: "nextbike/7", nativeId: "7", rentalUris };
+    const rotating = { ...place, id: "gbfs/x", nativeId: "x", sources: ["gbfs/nextbike"] };
+    expect(dedupVehicles([{ ...motis, rentalUris }, place, rotating])).toEqual([
+      { ...motis, rentalUris },
+    ]);
+  });
+
+  it("keeps the vehicles that share the operator's link and point, in any order", () => {
     const shared = { ...motis, rentalUris: { ios: "https://operator.example/app" } };
     const second = { ...shared, id: "second", nativeId: "two" };
-    const elsewhere = {
-      ...shared,
-      id: "elsewhere",
-      systemId: "b",
-      coordinates: [13, 53] as [number, number],
-    };
-    expect(dedupVehicles([shared, second, elsewhere])).toHaveLength(3);
+    const other = { ...shared, id: "other", systemId: "b" };
+    expect(dedupVehicles([other, shared, second])).toEqual([other, shared, second]);
+    expect(dedupVehicles([shared, second, other])).toEqual([shared, second, other]);
+  });
+
+  it("leaves out an unavailable vehicle that another system lists as available", () => {
+    const rentalUris = { web: "https://nxtb.it/p/7" };
+    const reserved = { ...motis, rentalUris, isReserved: true };
+    const listed = { ...direct, id: "nextbike/7", systemId: "nextbike", nativeId: "7", rentalUris };
+    const next = { ...listed, id: "nextbike/8", nativeId: "8", rentalUris: { web: "https://b" } };
+    expect(dedupVehicles([listed, next], [reserved])).toEqual([next]);
   });
 });

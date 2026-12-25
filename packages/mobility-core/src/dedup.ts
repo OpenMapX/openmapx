@@ -2,7 +2,6 @@ import { contributionState, retainContributions } from "./contribution-merge.js"
 import { diceSimilarity, haversineMeters } from "./geo.js";
 import { STATION_DEDUP } from "./policy.js";
 import type {
-  MotisRentalSnapshot,
   PricingDetail,
   SharedMobilityStation,
   SharedMobilityVehicle,
@@ -26,30 +25,40 @@ function rentalIdentity(record: RentalIdentifiers): string | undefined {
     : undefined;
 }
 
+function bookingKey({ rentalUris, coordinates }: Rental): string | undefined {
+  const link = rentalUris?.web || rentalUris?.ios || rentalUris?.android;
+  return link ? JSON.stringify([link, ...coordinates]) : undefined;
+}
+
 /**
- * The records of one inventory by booking link and point. Systems can list the
- * same record under names and IDs of their own; the same link at exactly the
- * same point identifies it then. Within one system only the ID counts, because
- * every vehicle can carry the operator's general link.
+ * Finds a record that systems and sources list under names and IDs of their own
+ * by its booking link and point. A link that one source gives to several records
+ * of a system at a point is the operator's general link and identifies none.
  */
 class BookingIndex<T extends Rental> {
-  private readonly records = new Map<string, T>();
+  private readonly general = new Set<string>();
+  private readonly listed = new Map<string, T>();
 
-  private key({ rentalUris, coordinates }: T): string | undefined {
-    const link = rentalUris?.web || rentalUris?.ios || rentalUris?.android;
-    return link ? JSON.stringify([link, ...coordinates]) : undefined;
+  constructor(records: readonly T[]) {
+    const identities = new Map<string, string | undefined>();
+    for (const record of records) {
+      const key = bookingKey(record);
+      if (!key) continue;
+      const identity = rentalIdentity(record);
+      const inFeed = JSON.stringify([key, rentalScope(record), record.sources]);
+      if (!identities.has(inFeed)) identities.set(inFeed, identity);
+      else if (!identity || identities.get(inFeed) !== identity) this.general.add(key);
+    }
   }
 
   add(record: T): void {
-    const key = this.key(record);
-    if (key && !this.records.has(key)) this.records.set(key, record);
+    const key = bookingKey(record);
+    if (key && !this.general.has(key) && !this.listed.has(key)) this.listed.set(key, record);
   }
 
-  /** The record another system lists for the same booking. */
   find(record: T): T | undefined {
-    const key = this.key(record);
-    const listed = key ? this.records.get(key) : undefined;
-    return listed && rentalScope(listed) !== rentalScope(record) ? listed : undefined;
+    const key = bookingKey(record);
+    return key ? this.listed.get(key) : undefined;
   }
 }
 
@@ -274,7 +283,7 @@ export function dedupStations(
   const byScope = new Map<string, SharedMobilityStation[]>();
   const byCoordKey = new Map<string, SharedMobilityStation>();
   const byIdentity = new Map<string, SharedMobilityStation>();
-  const byBooking = new BookingIndex<SharedMobilityStation>();
+  const byBooking = new BookingIndex(stations);
   const result: SharedMobilityStation[] = [];
 
   for (const station of stations) {
@@ -318,24 +327,27 @@ export function dedupStations(
   return result;
 }
 
-/** First-seen operational state wins. Every exact match may fill missing metadata. */
+/**
+ * First-seen operational state wins. Every exact match may fill missing
+ * metadata. A match of an unavailable vehicle is left out.
+ */
 export function dedupVehicles(
   vehicles: SharedMobilityVehicle[],
-  unavailable?: MotisRentalSnapshot["unavailableVehicles"],
+  unavailable: SharedMobilityVehicle[] = [],
 ): SharedMobilityVehicle[] {
-  const excluded = unavailable && new Set(unavailable.map(rentalIdentity));
+  const records = [...unavailable, ...vehicles];
+  const excluded = new Set(unavailable);
   const byIdentity = new Map<string, SharedMobilityVehicle>();
-  const byBooking = new BookingIndex<SharedMobilityVehicle>();
+  const byBooking = new BookingIndex(records);
   const result: SharedMobilityVehicle[] = [];
-  for (const vehicle of vehicles) {
+  for (const vehicle of records) {
     const identity = rentalIdentity(vehicle);
-    if (identity && excluded?.has(identity)) continue;
     const match = (identity ? byIdentity.get(identity) : undefined) ?? byBooking.find(vehicle);
-    if (match) {
-      fillMetadata(match, vehicle, VEHICLE_METADATA_FIELDS);
-    } else {
+    if (!match) {
       byBooking.add(vehicle);
-      result.push(vehicle);
+      if (!excluded.has(vehicle)) result.push(vehicle);
+    } else if (!excluded.has(match)) {
+      fillMetadata(match, vehicle, VEHICLE_METADATA_FIELDS);
     }
     if (identity) byIdentity.set(identity, match ?? vehicle);
   }

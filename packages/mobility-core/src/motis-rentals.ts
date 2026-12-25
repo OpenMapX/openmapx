@@ -584,14 +584,11 @@ export function mapMotisRentalSnapshot(
     )
     .filter((station): station is SharedMobilityStation => station !== null);
   const vehicles: SharedMobilityVehicle[] = [];
-  const unavailableVehicles: NonNullable<MotisRentalSnapshot["unavailableVehicles"]> = [];
+  const unavailableVehicles: SharedMobilityVehicle[] = [];
   for (const vehicle of response.vehicles ?? []) {
     if (filters && !filters.has(mapFormFactor(vehicle.formFactor))) continue;
-    if (vehicle.isReserved || vehicle.isDisabled) {
-      unavailableVehicles.push({ systemId: vehicle.providerId, nativeId: vehicle.id });
-      continue;
-    }
-    vehicles.push(
+    const list = vehicle.isReserved || vehicle.isDisabled ? unavailableVehicles : vehicles;
+    list.push(
       mapVehicle(
         vehicle,
         providerById.get(vehicle.providerId),
