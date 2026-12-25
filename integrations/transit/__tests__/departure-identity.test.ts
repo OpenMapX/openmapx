@@ -5,9 +5,9 @@ import type { VehicleJourney } from "@openmapx/mobility-core/transit";
 import { describe, expect, it, vi } from "vitest";
 import {
   headsignsCompatible,
-  isTripNumber,
   lineNamesCompatible,
   normalizeShortName,
+  stationLineName,
 } from "../dedup.js";
 import { createTransitOrchestrator } from "../orchestrator.js";
 
@@ -67,6 +67,31 @@ describe("lineNamesCompatible", () => {
   });
 });
 
+describe("stationLineName", () => {
+  it.each([
+    ["S11", "rail", "S11"],
+    ["RE 9", "rail", "RE 9"],
+    ["RB113 (16671)", "rail", "RB113"],
+    ["Elizabeth line", "rail", "Elizabeth line"],
+    ["305", "rail", "305"],
+    ["ICE 859", "rail", "ICE"],
+    ["EC 71", "rail", "EC"],
+    ["IC 55 Odra (Px51)", "rail", "IC"],
+    ["FR 6105", "rail", "FR"],
+    ["TGV INOUI 9246", "rail", "TGV INOUI"],
+    ["TER17615", "rail", "TER"],
+    ["S1 59418", "rail", "S1"],
+    ["EIC 1410/1 Ondraszek (Ex04)", "rail", "EIC"],
+    ["6102", "rail", undefined],
+    ["", "rail", undefined],
+    ["16", "tram", "16"],
+    ["FlixBus 1360", "bus", "FlixBus 1360"],
+    ["Bu102806", "bus", undefined],
+  ] as const)("lists %j (%s) as %j", (name, mode, line) => {
+    expect(stationLineName(name, mode)).toBe(line);
+  });
+});
+
 describe("line keys of overlong names", () => {
   it("are computed in linear time", () => {
     const started = performance.now();
@@ -75,9 +100,10 @@ describe("line keys of overlong names", () => {
       `${"!(".repeat(50_000)}x`,
       "bus-".repeat(50_000),
       "a ".repeat(50_000),
+      `IC${" ".repeat(50_000)}x`,
     ]) {
       normalizeShortName(name);
-      isTripNumber(name);
+      stationLineName(name, "rail");
     }
     expect(performance.now() - started).toBeLessThan(200);
   });

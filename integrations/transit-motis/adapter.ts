@@ -558,6 +558,7 @@ export async function getStopTimetable(
           direction: "LATER",
           n: 200,
           language: DISPLAY_LANGUAGE,
+          withAlerts: false,
           ...(pageCursor ? { pageCursor } : {}),
         },
       });
@@ -619,6 +620,7 @@ export async function getDepartures(
         arriveBy: false,
         direction: "LATER",
         language: DISPLAY_LANGUAGE,
+        withAlerts: false,
       },
     });
     if (error || !Array.isArray(data?.stopTimes)) throw new Error("MOTIS timetable unavailable");
@@ -649,6 +651,7 @@ export async function getArrivals(
         // arrivals of the hour before `time` instead of the upcoming ones.
         direction: "LATER",
         language: DISPLAY_LANGUAGE,
+        withAlerts: false,
       },
     });
     if (error || !Array.isArray(data?.stopTimes)) throw new Error("MOTIS timetable unavailable");

@@ -18,7 +18,7 @@ import {
   type TripPlanRequest,
   type TripRefreshRequest,
 } from "@openmapx/integration-framework";
-import { contributorsForRecords } from "@openmapx/mobility-core/contributors";
+import { contributorsForRecords, snapshotContributors } from "@openmapx/mobility-core/contributors";
 import { freshnessNow } from "@openmapx/mobility-core/freshness";
 import type { TravelTimeField } from "@openmapx/mobility-core/isoline";
 import type { MobilityResult } from "@openmapx/mobility-core/result";
@@ -47,7 +47,7 @@ import type {
   TransitReachabilitySurfaceRequest,
 } from "@openmapx/mobility-core/transit-reachability";
 import { pMapSettled } from "p-map";
-import { deduplicateStops, isTripNumber } from "./dedup.js";
+import { deduplicateStops, stationLineName } from "./dedup.js";
 import { enrichJourneyPlatforms } from "./journey-platforms";
 import { transitProviderSources } from "./provider-sources.js";
 import { enrichDeparturesWithRealtime } from "./realtime.js";
@@ -63,6 +63,36 @@ import {
 const EARTH_RADIUS = 6_371_000;
 
 export class AnchoredDeparturesUnsupported extends Error {}
+
+/** How far ahead a stop's departures are read for the lines that serve it. */
+const LINES_WINDOW_MINUTES = 12 * 60;
+
+/**
+ * Departures of a source that doesn't list a stop's lines. Where it takes a
+ * start time it is asked in two halves: half a day of departures at a large
+ * station (13 MB for Paris Saint-Lazare) is more than one response may hold.
+ */
+async function departuresForLines(
+  provider: TransitProvider,
+  stopId: string,
+): Promise<MobilityResult<Departure[]>> {
+  if (!provider.getDepartures) return emptyResult<Departure[]>([]);
+  if (!provider.getDeparturesAt) return provider.getDepartures(stopId, LINES_WINDOW_MINUTES);
+  const half = LINES_WINDOW_MINUTES / 2;
+  const answers = await Promise.allSettled([
+    provider.getDepartures(stopId, half),
+    provider.getDeparturesAt(stopId, half, new Date(Date.now() + half * 60_000).toISOString()),
+  ]);
+  const halves = answers.flatMap((answer) => (answer.status === "fulfilled" ? [answer.value] : []));
+  const failure = answers.find((answer) => answer.status === "rejected");
+  if (failure && halves.length === 0) throw failure.reason;
+  const freshness = mergeFreshness(...halves.map((result) => result.freshness));
+  return {
+    data: halves.flatMap((result) => captureTransitContributors(result.data, result.attributions)),
+    attributions: snapshotContributors(...halves.map((result) => result.attributions)),
+    freshness: failure ? { ...freshness, isPartial: true } : freshness,
+  };
+}
 
 export function bboxToCenter(bbox: BBox): { lat: number; lng: number; radiusMeters: number } {
   const [west, south, east, north] = bbox;
@@ -1185,17 +1215,13 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
       return emptyResult<TransitRoute[]>([]);
     }
 
-    // Compatibility fallback: derive routes from a 12-hour departures window.
     // Several providers expose departures but no route-by-stop endpoint.
-    const depFn = provider.getDepartures;
-    if (!depFn) return emptyResult<TransitRoute[]>([]);
-    const boundDep = depFn.bind(provider);
     const depOutcome = await timed(
       providerHealth,
       metricsRecorder,
       provider.id,
       "getRoutesForStop.viaDepartures",
-      () => boundDep(stopId, 720),
+      () => departuresForLines(provider, stopId),
       lookupTimed,
     );
     if (!depOutcome.ok) {
@@ -1206,14 +1232,17 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     const depRes = depOutcome.value;
     const departures = depRes?.data;
     if (!departures) return emptyResult<TransitRoute[]>([]);
-    const byRouteId = new Map<string, TransitRoute>();
+    const lines = new Map<string, TransitRoute>();
     for (const dep of departures) {
-      if (byRouteId.has(dep.route.id)) continue;
-      if (isTripNumber(dep.route.shortName)) continue;
-      byRouteId.set(dep.route.id, {
+      const shortName = stationLineName(dep.route.shortName, dep.route.mode);
+      const key = `${dep.route.mode}:${shortName}`;
+      if (!shortName) continue;
+      // A numbered train's route is its own: the last one can still be looked up after the next left.
+      if (lines.has(key) && shortName === dep.route.shortName) continue;
+      lines.set(key, {
         contributors: dep.route.contributors ?? dep.contributors,
         id: dep.route.id,
-        shortName: dep.route.shortName,
+        shortName,
         longName: dep.route.longName,
         mode: dep.route.mode,
         color: dep.route.color,
@@ -1221,8 +1250,8 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
       });
     }
     return {
-      data: Array.from(byRouteId.values()),
-      attributions: contributorsForRecords(byRouteId.values()),
+      data: Array.from(lines.values()),
+      attributions: contributorsForRecords(lines.values()),
       freshness: depRes?.freshness ?? freshnessNow(),
     };
   }
@@ -1284,7 +1313,9 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
     routeId: string,
     hintStopId?: string,
   ): Promise<MobilityResult<RouteStop[]>> {
-    const provider = await resolveByPrefix(routeId);
+    // The hosted timetable's line references name no provider of their own; its stops do.
+    const provider =
+      (await resolveByPrefix(routeId)) ?? (hintStopId ? await resolveByPrefix(hintStopId) : null);
     if (!provider) return emptyResult<RouteStop[]>([]);
 
     if (provider.getRouteStops) {
@@ -1315,17 +1346,15 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
 
     // Compatibility fallback (pre-refactor behavior):
     // derive route stop sequence via a departure trip detail.
-    const depFn = provider.getDepartures;
     const journeyFn = provider.getVehicleJourney;
-    if (!depFn || !journeyFn || !hintStopId) return emptyResult<RouteStop[]>([]);
+    if (!journeyFn || !hintStopId) return emptyResult<RouteStop[]>([]);
 
-    const boundDep = depFn.bind(provider);
     const depOutcome = await timed(
       providerHealth,
       metricsRecorder,
       provider.id,
       "getRouteStops.viaDepartures",
-      () => boundDep(hintStopId, 720),
+      () => departuresForLines(provider, hintStopId),
     );
     if (!depOutcome.ok) return emptyResult<RouteStop[]>([]);
     const depRes = depOutcome.value;

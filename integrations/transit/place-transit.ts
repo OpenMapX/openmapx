@@ -27,10 +27,10 @@ import {
   headsignPlace,
   headsignsCompatible,
   headsignsNested,
-  isTripNumber,
   lineNamesCompatible,
   normalizeHeadsign,
   normalizeShortName,
+  stationLineName,
 } from "./dedup.js";
 import type { LookupOptions, TransitOrchestrator } from "./orchestrator.js";
 import { emptyResult, mergeFreshness } from "./result-merge.js";
@@ -906,8 +906,9 @@ export function createPlaceTransit(
     }
 
     // Fetch routes for all stops in parallel
+    const askedStops = lineStops(stops);
     const routeResults = await Promise.allSettled(
-      stops.map((s) => orchestrator.getRoutesForStop(s.id, DERIVED_IDS)),
+      askedStops.map((s) => orchestrator.getRoutesForStop(s.id, DERIVED_IDS)),
     );
     const partialRoutes = partialLookups(routeResults, "route");
 
@@ -918,7 +919,7 @@ export function createPlaceTransit(
     // operator catalog) regardless of whether they contribute displayed lines.
     const allFresh: Freshness[] = [stopsRes.freshness];
 
-    for (const [i, stop] of stops.entries()) {
+    for (const [i, stop] of askedStops.entries()) {
       const result = routeResults[i];
       if (result?.status !== "fulfilled") continue;
       const providerName = stop.provider;
@@ -928,14 +929,16 @@ export function createPlaceTransit(
         result.value.data,
         result.value.attributions,
       )) {
-        if (isTripNumber(route.shortName)) continue;
-        const k = `${route.mode}:${normalizeShortName(route.shortName)}`;
+        const shortName = stationLineName(route.shortName, route.mode);
+        if (!shortName) continue;
+        const k = `${route.mode}:${normalizeShortName(shortName)}`;
         const existing = byKey.get(k);
 
         if (!existing) {
           // First time seeing this route
           byKey.set(k, {
             ...route,
+            shortName,
             providers: [providerName],
             hintStopId: stop.id,
           } as MergedRoute);
@@ -973,7 +976,7 @@ export function createPlaceTransit(
     // Sort by mode then shortName for stable display order
     merged.sort((a, b) => {
       if (a.mode !== b.mode) return a.mode.localeCompare(b.mode);
-      return a.shortName.localeCompare(b.shortName);
+      return a.shortName.localeCompare(b.shortName, "en", { numeric: true });
     });
 
     // Resolve provider ids to human-readable names for the line-badge tooltip.
@@ -1013,6 +1016,17 @@ export function createPlaceTransit(
     }
     // Without any such source, asking anyway reports that there is no board.
     return asked.length > 0 ? asked : stops;
+  }
+
+  /** The stops to ask for lines, which a source without a line lookup reads off its boards. */
+  function lineStops(stops: TransitStop[]): TransitStop[] {
+    const lookups = orchestrator.collectProviders().filter((p) => p.getRoutesForStop);
+    const hasLookup = (stop: TransitStop) => lookups.some((p) => stop.id.startsWith(p.prefix));
+    const boards = boardStops(
+      stops.filter((stop) => !hasLookup(stop)),
+      "getDepartures",
+    );
+    return stops.filter((stop) => hasLookup(stop) || boards.includes(stop));
   }
 
   /**
