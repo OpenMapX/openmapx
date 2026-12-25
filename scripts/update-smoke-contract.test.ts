@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, matchesGlob, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
@@ -124,6 +124,22 @@ describe("update smoke workflow", () => {
     expect(smokeRun(workflow.jobs["update-smoke-lifecycle"])?.env).toHaveProperty(
       "UPDATE_SMOKE_LIFECYCLE",
     );
+  });
+
+  it("runs on main and pull requests only for paths an update executes, each of which exists", () => {
+    const { push, pull_request: pullRequest } = workflow.on as Record<string, { paths: string[] }>;
+    expect(push?.paths).toEqual(pullRequest?.paths);
+    const tracked = spawnSync("git", ["ls-files"], {
+      cwd: root,
+      encoding: "utf8",
+      maxBuffer: 32 * 1024 * 1024,
+    }).stdout.split("\n");
+    // A renamed file would otherwise stop triggering the test unnoticed.
+    for (const pattern of push?.paths ?? [])
+      expect(
+        tracked.some((path) => matchesGlob(path, pattern)),
+        pattern,
+      ).toBe(true);
   });
 
   it("keeps the pull-request job on the default cases", () => {

@@ -2,8 +2,8 @@ name: Install smoke
 
 # Builds the default application images from the checkout and follows the
 # documented fresh install against them (scripts/ci/install-smoke.sh). The job
-# is expensive, so pull requests run it only when they touch what the install
-# path executes; main and a nightly run cover everything else.
+# is expensive, so pull requests and main run it only when they touch what the
+# install path executes; the nightly run covers everything else.
 on:
   workflow_dispatch:
     inputs:
@@ -24,9 +24,19 @@ on:
         default: ""
   push:
     branches: [main]
+    paths:
+      - packages/core/src/services/**
+      - packages/core/src/build-artifacts/**
+      - packages/cli/**
+      - services/**
+      - infra/docker/**
+      - apps/*/Dockerfile
+      - scripts/ci/install-smoke.sh
+      - .github/workflows/install-smoke.yml
   schedule:
     - cron: "41 3 * * *"
   pull_request:
+    # The same paths as on main.
     paths:
       - packages/core/src/services/**
       - packages/core/src/build-artifacts/**

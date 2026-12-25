@@ -4,9 +4,9 @@ name: Update smoke
 # updates it to later releases with `update apply` on the host, also
 # through the failures the update system must contain
 # (scripts/ci/update-smoke.sh). It is expensive and not a required check, so
-# pull requests run it only when they touch what an update executes; main and
-# a nightly run cover everything else. Only the nightly and manual runs add the
-# lifecycle cases (migrations, failed and slow migrations, revert, changed
+# pull requests and main run it only when they touch what an update executes;
+# the nightly run covers everything else. Only the nightly and manual runs add
+# the lifecycle cases (migrations, failed and slow migrations, revert, changed
 # definitions, the launcher, the PostgreSQL major guard, the published release)
 # in a job of their own, so no pull request or main run takes longer for them.
 on:
@@ -18,15 +18,42 @@ on:
         required: false
   push:
     branches: [main]
-  schedule:
-    - cron: "17 4 * * *"
-  pull_request:
     paths:
       - packages/core/src/services/**
       - packages/core/src/build-artifacts/**
       - packages/core/src/ops/**
       - packages/cli/**
-      - apps/api/src/services/**
+      # The host applies the update. Of the API, the smoke test runs its
+      # migrations and reads what it reports about services and extensions.
+      - apps/api/src/db/migrations/**
+      - apps/api/src/services/attention*.ts
+      - apps/api/src/services/extension-*.ts
+      - apps/api/src/services/host-*.ts
+      - apps/api/src/services/release-status.ts
+      - apps/api/src/services/system-maintenance.ts
+      - apps/api/src/services/update-*.ts
+      - services/**
+      - infra/docker/**
+      - apps/*/Dockerfile
+      - scripts/ci/install-smoke.sh
+      - scripts/ci/update-smoke.sh
+      - .github/workflows/update-smoke.yml
+  schedule:
+    - cron: "17 4 * * *"
+  pull_request:
+    # The same paths as on main.
+    paths:
+      - packages/core/src/services/**
+      - packages/core/src/build-artifacts/**
+      - packages/core/src/ops/**
+      - packages/cli/**
+      - apps/api/src/db/migrations/**
+      - apps/api/src/services/attention*.ts
+      - apps/api/src/services/extension-*.ts
+      - apps/api/src/services/host-*.ts
+      - apps/api/src/services/release-status.ts
+      - apps/api/src/services/system-maintenance.ts
+      - apps/api/src/services/update-*.ts
       - services/**
       - infra/docker/**
       - apps/*/Dockerfile
