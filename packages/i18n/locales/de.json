@@ -1965,6 +1965,7 @@
     "alertWarning": "Warnung",
     "alertSevere": "Betriebsstörung",
     "alertCritical": "Schwere Störung",
+    "alertMoreInfo": "Weitere Informationen",
     "platformChanged": "geändert",
     "dataStatus": {
       "scheduled": "Laut Fahrplan",

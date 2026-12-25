@@ -28,6 +28,8 @@ For a trip with intermediate stops, set each stop's time or stay duration. Check
 
 Open a station to see departures and arrivals. The board may combine nearby stops with related names. Check the stop printed beside each line. If your bus is missing, search for its stop directly. Open a departure to see the service details.
 
+Alerts that operators publish for the next departures appear above a station's lines, unless they start more than a day later. They keep the operator's language. Select an alert's text to read all of it. A journey shows the alerts that apply while you ride. Many operators publish none, so a missing alert does not confirm normal service.
+
 **Scheduled time** means the time comes from the timetable. A prediction can be earlier or later. **Times may have changed** means the reported live data was over 90 seconds old when fetched. Some providers supply no update time. An absent warning cannot confirm freshness.
 
 If a refresh fails, the last times may remain on screen with a warning. A partial board can omit departures. Retry or check the operator's board. Check the station signs if platform numbers differ. In the Rhine-Ruhr region, an optional live feed can add assignments to journey details and navigation even when the planning card has none.

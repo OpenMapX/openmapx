@@ -37,7 +37,7 @@ import {
 } from "@openmapx/core";
 import { latLngOrNull } from "@openmapx/core/coordinates";
 import { type LineName, splitLineName } from "@openmapx/mobility-core/line-name";
-import { mapMotisAlert } from "@openmapx/mobility-core/motis-alerts";
+import { appliesBetween, mapMotisAlert } from "@openmapx/mobility-core/motis-alerts";
 import type { MotisInstance } from "@openmapx/mobility-core/motis-client";
 import { motisMode } from "@openmapx/mobility-core/motis-radar";
 import type {
@@ -616,6 +616,72 @@ export async function getArrivals(
   }
 }
 
+/** Where an alert comes from, as {@link mapMotisAlert} takes it. */
+function alertSource(instance: MotisInstance) {
+  return {
+    idPrefix: `${instance.prefix}alert:`,
+    providers: [instance.provider === "ms" ? "transit-motis-local" : "transitous"],
+  };
+}
+
+/** A stop shows the alerts of the day ahead. */
+const STOP_ALERT_HORIZON_MS = 24 * 60 * 60_000;
+
+/**
+ * The alerts of the next departures at a stop. MOTIS lists none for the stop
+ * itself, but repeats each at all the departures it concerns. They name no
+ * line: a train that runs on as another line also brings the alerts of the line
+ * it arrives as.
+ */
+export async function getStopAlerts(
+  instance: MotisInstance,
+  stopId: string,
+): Promise<ServiceAlert[]> {
+  const now = Date.now();
+  let departures: StopTime[];
+  try {
+    const { data, error } = await stoptimes({
+      client: instance.client,
+      query: {
+        stopId: rawId(instance, stopId),
+        time: new Date(now).toISOString(),
+        n: 60,
+        window: 30 * 60,
+        arriveBy: false,
+        direction: "LATER",
+        withAlerts: true,
+        language: DISPLAY_LANGUAGE,
+      },
+    });
+    if (error || !Array.isArray(data?.stopTimes)) throw new Error("MOTIS alerts unavailable");
+    departures = data.stopTimes;
+  } catch {
+    throw new Error("MOTIS alerts unavailable");
+  }
+
+  const byId = new Map<string, ServiceAlert>();
+  // An untitled note of a single departure is a remark on that train, and doesn't say on which.
+  const remarks = new Set<string>();
+  for (const { place } of departures) {
+    for (const source of place.alerts ?? []) {
+      const alert = mapMotisAlert(source, {
+        ...alertSource(instance),
+        affectedStopIds: place.stopId ? [`${instance.prefix}${place.stopId}`] : [],
+      });
+      if (!appliesBetween(alert, now, now + STOP_ALERT_HORIZON_MS)) continue;
+      const known = byId.get(alert.id);
+      if (!known) {
+        byId.set(alert.id, alert);
+        if (!source.headerText.trim() && alert.severity === "info") remarks.add(alert.id);
+      } else {
+        remarks.delete(alert.id);
+        known.affectedStopIds = [...new Set([...known.affectedStopIds, ...alert.affectedStopIds])];
+      }
+    }
+  }
+  return [...byId.values()].filter(({ id }) => !remarks.has(id));
+}
+
 function stopMatchesRequested(place: Place | undefined, requestedIds: Set<string>): boolean {
   return (
     !!place &&
@@ -910,28 +976,27 @@ function mapFlex(leg: Leg): TransitFlexInfo | null {
  * Collect the service alerts affecting a leg — from the leg itself plus its
  * board/alight `Place.alerts` — into a deduped list. MOTIS attaches the same
  * alert to the leg and its endpoint places, so we key by id and keep the first.
+ * It also attaches those of other days, which don't concern this trip.
  */
 function mapLegAlerts(
   instance: MotisInstance,
   leg: Leg,
   datasetEpoch?: string,
 ): ServiceAlert[] | undefined {
-  const idPrefix = `${instance.prefix}alert:`;
-  const providers = [instance.provider === "ms" ? "transit-motis-local" : "transitous"];
   const routeId =
     leg.routeId && datasetEpoch ? encodeMotisLineReference(datasetEpoch, leg.routeId) : undefined;
+  const start = Date.parse(leg.startTime);
+  const end = Date.parse(leg.endTime);
   const byId = new Map<string, ServiceAlert>();
   const add = (alerts: Leg["alerts"], affectedStopId?: string) => {
-    (alerts ?? []).forEach((alert, index) => {
+    for (const alert of alerts ?? []) {
       const mapped = mapMotisAlert(alert, {
-        index,
-        idPrefix,
-        providers,
+        ...alertSource(instance),
         affectedRouteIds: routeId ? [routeId] : [],
         affectedStopIds: affectedStopId ? [affectedStopId] : [],
       });
-      if (!byId.has(mapped.id)) byId.set(mapped.id, mapped);
-    });
+      if (!byId.has(mapped.id) && appliesBetween(mapped, start, end)) byId.set(mapped.id, mapped);
+    }
   };
   add(leg.alerts);
   add(leg.from.alerts, leg.from.stopId ? `${instance.prefix}${leg.from.stopId}` : undefined);
@@ -1064,7 +1129,7 @@ function mapLeg(instance: MotisInstance, leg: Leg, datasetEpoch?: string): TripL
       : undefined,
     fareTransferIndex: leg.fareTransferIndex,
     effectiveFareLegIndex: leg.effectiveFareLegIndex,
-    alerts: mapLegAlerts(instance, leg, datasetEpoch),
+    alerts: mapLegAlerts(instance, { ...leg, startTime: legStart, endTime: legEnd }, datasetEpoch),
   };
 }
 
@@ -1421,6 +1486,16 @@ export function motisPlaceToJourneyStop(
     const diff = (new Date(actual).getTime() - new Date(scheduled).getTime()) / 1000;
     if (Number.isFinite(diff)) delaySec = Math.round(diff);
   }
+  const arrival = actual ?? scheduled ?? "";
+  const departure = place.departure ?? place.scheduledDeparture ?? arrival;
+  const alerts = (place.alerts ?? [])
+    .map((alert) =>
+      mapMotisAlert(alert, {
+        ...alertSource(instance),
+        affectedStopIds: place.stopId ? [`${instance.prefix}${place.stopId}`] : [],
+      }),
+    )
+    .filter((alert) => appliesBetween(alert, Date.parse(arrival), Date.parse(departure)));
   return {
     stopId: `${instance.prefix}${place.stopId ?? ""}`,
     name: place.name ?? "",
@@ -1438,16 +1513,7 @@ export function motisPlaceToJourneyStop(
     delaySeconds: delaySec,
     canceled: place.cancelled ?? false,
     departed: actual != null && new Date(actual).getTime() < Date.now(),
-    alerts: place.alerts?.length
-      ? place.alerts.map((alert, index) =>
-          mapMotisAlert(alert, {
-            index,
-            idPrefix: `${instance.prefix}alert:`,
-            providers: [instance.provider === "ms" ? "transit-motis-local" : "transitous"],
-            affectedStopIds: place.stopId ? [`${instance.prefix}${place.stopId}`] : [],
-          }),
-        )
-      : undefined,
+    alerts: alerts.length > 0 ? alerts : undefined,
   };
 }
 

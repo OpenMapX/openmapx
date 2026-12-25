@@ -873,15 +873,19 @@ export function createPlaceTransit(
   // Timetable merging (shared by departures & arrivals)
 
   /**
-   * The stops to ask for a board: those of sources that have one, and only one
-   * of the stops that share a station's (see `TransitCapabilities.stationBoards`).
+   * The stops to ask for a board or its alerts: those of sources that have them,
+   * and only one of the stops that share a station's board (see
+   * `TransitCapabilities.stationBoards`).
    */
-  function boardStops(stops: TransitStop[], board: "getDepartures" | "getArrivals"): TransitStop[] {
+  function boardStops(
+    stops: TransitStop[],
+    lookup: "getDepartures" | "getArrivals" | "getAlertsForStop",
+  ): TransitStop[] {
     const providers = orchestrator.collectProviders();
     const asked: TransitStop[] = [];
     for (const stop of stops) {
       const provider = providers.find((p) => stop.id.startsWith(p.prefix));
-      if (!provider?.[board]) continue;
+      if (!provider?.[lookup]) continue;
       const answered =
         provider.capabilities.stationBoards &&
         asked.some(
@@ -892,7 +896,7 @@ export function createPlaceTransit(
         );
       if (!answered) asked.push(stop);
     }
-    // Without any such source, asking anyway reports that there is no board.
+    // Without any such source, asking anyway reports that there is none.
     return asked.length > 0 ? asked : stops;
   }
 
@@ -1209,7 +1213,9 @@ export function createPlaceTransit(
     }
 
     const alertResults = await Promise.allSettled(
-      stops.map((s) => orchestrator.getStopAlerts(s.id, DERIVED_IDS)),
+      boardStops(stops, "getAlertsForStop").map((s) =>
+        orchestrator.getStopAlerts(s.id, DERIVED_IDS),
+      ),
     );
     const partialAlerts = partialLookups(alertResults, "alert");
     const byId = new Map<string, ServiceAlert>();

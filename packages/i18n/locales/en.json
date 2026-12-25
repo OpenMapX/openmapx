@@ -1965,6 +1965,7 @@
     "alertWarning": "Warning",
     "alertSevere": "Service disruption",
     "alertCritical": "Major disruption",
+    "alertMoreInfo": "More information",
     "platformChanged": "changed",
     "dataStatus": {
       "scheduled": "Scheduled time",

@@ -260,7 +260,11 @@ describe("linked stop line, alert and facility failures", () => {
     getMergedFacilities: ["getFacilities", "facility"],
   } as const;
 
-  function linked(lookup: (id: string) => Promise<MobilityResult<unknown[]>>) {
+  function linked(
+    lookup: (id: string) => Promise<MobilityResult<unknown[]>>,
+    discovered = stops,
+    providers: TransitProvider[] = [],
+  ) {
     const ctx = {
       cache: {
         get: async () => null,
@@ -269,9 +273,9 @@ describe("linked stop line, alert and facility failures", () => {
       },
     } as unknown as IntegrationContext;
     const orchestrator = {
-      searchByNameRaw: vi.fn(async () => result(stops)),
+      searchByNameRaw: vi.fn(async () => result(discovered)),
       getStopsNearbyRaw: async () => result([]),
-      collectProviders: () => [],
+      collectProviders: () => providers,
       getRoutesForStop: lookup,
       getStopAlerts: lookup,
       getFacilities: lookup,
@@ -302,4 +306,18 @@ describe("linked stop line, alert and facility failures", () => {
       );
     },
   );
+
+  it("asks a source whose stops share a station's board for its alerts once", async () => {
+    const lookup = vi.fn(async (_id: string) => result([]));
+    const [first] = stops as [TransitStop];
+    const source = {
+      prefix: "ms:",
+      capabilities: { stationBoards: true },
+      getAlertsForStop: vi.fn(),
+    } as unknown as TransitProvider;
+    const platforms = [first, { ...first, id: "ms:platform", lat: first.lat + 0.001 }];
+    const api = linked(lookup, platforms, [source]);
+    await api.getMergedAlerts({ lat: 50.775, lng: 6.084, name: "Aachen Central" });
+    expect(lookup.mock.calls).toEqual([["ms:root", expect.anything()]]);
+  });
 });

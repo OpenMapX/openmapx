@@ -224,6 +224,11 @@ describe("MOTIS planner request mapping", () => {
                     url: "https://example.test/alert",
                     impactPeriod: [{ start: "2026-07-15T09:00:00Z", end: "2026-07-15T18:00:00Z" }],
                   },
+                  {
+                    headerText: "Line closed next month",
+                    descriptionText: "Buses replace trains.",
+                    impactPeriod: [{ start: "2026-08-15T09:00:00Z", end: "2026-08-20T18:00:00Z" }],
+                  },
                 ],
               },
             ],
@@ -250,7 +255,7 @@ describe("MOTIS planner request mapping", () => {
     expect(leg?.scheduledStartTime).toBe("2026-07-15T10:00:00Z");
     expect(leg?.scheduledEndTime).toBe("2026-07-15T10:15:00Z");
     // Service alerts are attached to the leg (previously dropped in planning),
-    // keeping the url + cause the old mapper discarded.
+    // keeping the url + cause the old mapper discarded. Those of other days are left out.
     expect(leg?.alerts).toHaveLength(1);
     expect(leg?.alerts?.[0]).toMatchObject({
       title: "Elevator out of service",
