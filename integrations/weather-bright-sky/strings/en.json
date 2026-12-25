@@ -1,9 +1,9 @@
 {
   "name": "Bright Sky Weather",
-  "description": "Current weather and forecasts for Germany via DWD open data",
+  "description": "Observed weather in Germany and forecasts worldwide from DWD open data",
   "dataSources": {
     "bright-sky": {
-      "purpose": "Current weather and forecasts for Germany (DWD data)",
+      "purpose": "Current weather and forecasts (DWD data). Outside Germany, the forecast for the nearest hour stands in for observations",
       "dataSent": "Coordinates (latitude, longitude), date range for forecasts",
       "dataReceived": "Current conditions and hourly entries: temperature, cloud cover, icon, precipitation, pressure, humidity, wind"
     }

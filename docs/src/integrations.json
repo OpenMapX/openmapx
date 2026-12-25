@@ -6028,7 +6028,7 @@
   {
     "id": "weather-bright-sky",
     "name": "Bright Sky Weather",
-    "description": "Current weather and forecasts for Germany via DWD open data",
+    "description": "Observed weather in Germany and forecasts worldwide from DWD open data",
     "domains": [
       "weather"
     ],
