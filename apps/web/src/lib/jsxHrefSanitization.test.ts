@@ -72,7 +72,8 @@ const ALLOWED: Record<string, string[]> = {
   ],
   "components/auth/MangroveLocalAccountSection.tsx": ["MANGROVE_HOME_URL"],
   "components/panels/place/reviews/WriteReviewDialog.tsx": ["MANGROVE_HOME_URL"],
-  "components/panels/place/PlaceOverviewTab.tsx": ["plusCodeUrl(plusCode)"],
+  // phoneHref puts a literal "tel:" in front of the number.
+  "components/panels/place/PlaceOverviewTab.tsx": ["plusCodeUrl(plusCode)", "phoneHref(phone)"],
   // Both bindings are `safeHref(...)` results, held in a const so the button is
   // rendered only when sanitization actually returned a URL.
   "components/panels/place/contributions/OsmContributionGate.tsx": ["messagesHref", "termsHref"],
@@ -89,7 +90,7 @@ const ALLOWED: Record<string, string[]> = {
   "components/admin/integrations/IntegrationDetail.tsx": ["href", "privacyHref"],
   "components/ui/AttributionStrip.tsx": ["link.href"],
   // A `safeHref(...)` result held in a const so the Website pill can be conditional.
-  "components/ui/PlaceResultRow.tsx": ["website"],
+  "components/ui/PlaceResultRow.tsx": ["website", "phoneHref(phone)"],
   // A `safeHref(...)` result held in a const so the link of an alert can be conditional.
   "components/panels/transit/AlertCard.tsx": ["href"],
 };

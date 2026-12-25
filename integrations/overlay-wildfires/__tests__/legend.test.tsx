@@ -358,12 +358,12 @@ describe("WildfireLegend source semantics and status", () => {
 
     expect(
       within(screen.getByTestId("wildfire-source-nifc")).getByText(
-        "wildfires.coverageUnitedStates · NIFC WFIGS Interagency Fire Perimeters",
+        "wildfires.coverageUnitedStates: NIFC WFIGS Interagency Fire Perimeters",
       ),
     ).toBeTruthy();
     expect(
       within(screen.getByTestId("wildfire-source-firms")).getByText(
-        "wildfires.coverageGlobal · NASA FIRMS VIIRS · unnamed-feed",
+        "wildfires.coverageGlobal: NASA FIRMS VIIRS, unnamed-feed",
       ),
     ).toBeTruthy();
     expect(

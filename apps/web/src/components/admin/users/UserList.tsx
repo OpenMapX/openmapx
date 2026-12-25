@@ -413,7 +413,7 @@ export function UserList() {
             ),
             status: (
               <>
-                {t("status")} · {t("twoFactorColumn")}
+                {t("status")}, {t("twoFactorColumn")}
               </>
             ),
             details: t("role"),

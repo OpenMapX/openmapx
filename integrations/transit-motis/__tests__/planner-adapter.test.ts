@@ -169,6 +169,42 @@ describe("MOTIS planner request mapping", () => {
     expect(query.additionalTransferTime).toBe(additional);
   });
 
+  it("names a ride's destination and train the way riders know them", async () => {
+    const place = (name: string) => ({ name, lat: 1, lon: 2, stopId: name });
+    const mapped = async (leg: Record<string, unknown>) => {
+      const ride = {
+        mode: "HIGHSPEED_RAIL",
+        from: place("München Hbf"),
+        to: place("Verona Porta Nuova"),
+        startTime: "2026-07-15T10:00:00Z",
+        endTime: "2026-07-15T15:00:00Z",
+        routeShortName: "89",
+        legGeometry: { points: "", precision: 6, length: 0 },
+        ...leg,
+      };
+      const itinerary = { duration: 900, startTime: "", endTime: "", transfers: 0, legs: [ride] };
+      planMock.mockResolvedValue({ data: { ...response().data, itineraries: [itinerary] } });
+      const plan = await planTrip(instance, 1, 2, 3, 4, "2026-07-15", "10:00:00");
+      return plan?.itineraries[0]?.legs[0];
+    };
+    // A feed that ends the train at the border, where it runs on.
+    const kufstein = { headsign: "Kufstein", tripTo: place("Kufstein") };
+    expect((await mapped({ ...kufstein, intermediateStops: [place("Kufstein")] }))?.headsign).toBe(
+      "Verona Porta Nuova",
+    );
+    expect((await mapped({ ...kufstein, to: place("Rosenheim") }))?.headsign).toBe("Kufstein");
+    expect((await mapped({ headsign: "", tripTo: place("Bologna") }))?.headsign).toBe("Bologna");
+    expect((await mapped({}))?.headsign).toBeUndefined();
+
+    expect((await mapped({ tripShortName: "026839" }))?.tripShortName).toBe("26839");
+    expect((await mapped({ displayName: "RE5 (79022)" }))?.tripShortName).toBe("79022");
+    expect((await mapped({ tripShortName: "KADO28" }))?.tripShortName).toBe("KADO28");
+    expect((await mapped({ tripShortName: "TL275900" }))?.tripShortName).toBeUndefined();
+    expect(
+      (await mapped({ mode: "BUS", tripShortName: "26833356" }))?.tripShortName,
+    ).toBeUndefined();
+  });
+
   it("maps transit-leg realtime metadata MOTIS otherwise drops", async () => {
     planMock.mockResolvedValue({
       data: {
@@ -388,7 +424,7 @@ it("shows RE1 26839 without a ticket filter and preserves a selectable Eurostar 
     { regionalAlternatives: true },
   );
   assert.exists(result);
-  const re1 = result.itineraries.find((it) => it.legs.some((l) => l.tripShortName === "026839"));
+  const re1 = result.itineraries.find((it) => it.legs.some((l) => l.tripShortName === "26839"));
   assert.isDefined(re1);
   expect(re1).toMatchObject({
     startTime: "2026-11-06T20:50:00Z",

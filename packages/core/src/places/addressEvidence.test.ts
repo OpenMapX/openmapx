@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Place } from "../types/place";
-import { directPlaceDetailsId, hasUsablePlaceAddress, selectPlaceAddress } from "./addressEvidence";
+import {
+  directPlaceDetailsId,
+  hasUsablePlaceAddress,
+  sanitizeAddressComponents,
+  selectPlaceAddress,
+} from "./addressEvidence";
 
 const selected = {
   id: "osm:way/1",
@@ -216,5 +221,17 @@ describe("direct OSM details identity", () => {
     expect(directPlaceDetailsId({ ...station, primaryScheme: "osm", id: "osm:way/1" }, false)).toBe(
       "osm:way/1",
     );
+  });
+});
+
+describe("address parts", () => {
+  it("reads the square of a house as its street", () => {
+    expect(sanitizeAddressComponents({ house_number: "1", square: "Pariser Platz" })).toEqual({
+      house_number: "1",
+      road: "Pariser Platz",
+    });
+    expect(
+      sanitizeAddressComponents({ road: "Unter den Linden", square: "Pariser Platz" }),
+    ).toEqual({ road: "Unter den Linden" });
   });
 });

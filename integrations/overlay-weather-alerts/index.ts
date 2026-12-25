@@ -1,7 +1,8 @@
-import type { BBox } from "@openmapx/core";
+import { type BBox, type LngLat, pointInIsochroneGeometry } from "@openmapx/core";
 import {
   createHazardsOrchestrator,
   type HostIntegrationContext,
+  parseWgs84Point,
   providerHealth,
   scalarQueries,
   snapshotContributors,
@@ -13,6 +14,8 @@ const CACHE_TTL_S = 60;
 const WORLD: BBox = [-180, -90, 180, 90];
 /** Polygons are simplified to about a kilometre: the layer is drawn for the whole world at once. */
 const SIMPLIFY_DEG = 0.01;
+/** Half the side of the box read around a place: providers take an area, not a point. */
+const PLACE_BOX_DEG = 0.001;
 
 export interface NormalizedFeature {
   type: "Feature";
@@ -97,6 +100,14 @@ function parseLang(raw: string | undefined): "en" | "de" {
   return raw?.toLowerCase().split("-")[0] === "de" ? "de" : "en";
 }
 
+/** Whether the alert's area holds the point; an alert drawn as a point has no area. */
+function coversPoint({ geometry }: HazardAlert, point: LngLat): boolean {
+  return (
+    (geometry.type === "Polygon" || geometry.type === "MultiPolygon") &&
+    pointInIsochroneGeometry(point, geometry)
+  );
+}
+
 export function setup(ctx: HostIntegrationContext): void {
   const hazards = createHazardsOrchestrator(ctx);
   ctx.registerHealthCheck(async () => providerHealth(ctx, "hazards"));
@@ -125,6 +136,43 @@ export function setup(ctx: HostIntegrationContext): void {
       return reply.send(fc);
     } catch (err) {
       ctx.log.error("Failed to read weather alerts", err);
+      reply.header("Cache-Control", "no-store");
+      return reply.status(503).send({ error: "Weather alert data temporarily unavailable" });
+    }
+  });
+
+  /** The alerts whose area holds a place, without their geometry. */
+  ctx.registerRoute("GET", "/at", async (req, reply) => {
+    const query = scalarQueries(req.query);
+    const point = parseWgs84Point(query.lng, query.lat);
+    if (!point) return reply.status(400).send({ error: "Invalid coordinates" });
+    const [lng, lat] = point;
+    const lang = parseLang(query.lang);
+
+    try {
+      const alerts = await ctx.cache.withCache(
+        `weather-alerts:at:${lng},${lat}:${lang}`,
+        CACHE_TTL_S,
+        async () => {
+          const box: BBox = [
+            Math.max(-180, lng - PLACE_BOX_DEG),
+            Math.max(-90, lat - PLACE_BOX_DEG),
+            Math.min(180, lng + PLACE_BOX_DEG),
+            Math.min(90, lat + PLACE_BOX_DEG),
+          ];
+          const { alerts, partial } = await hazards.alerts(box, { lang });
+          if (partial === "unavailable" && alerts.length === 0) {
+            throw new Error("every hazards provider failed");
+          }
+          return alerts
+            .filter((alert) => coversPoint(alert, point))
+            .map(({ geometry: _geometry, ...alert }) => alert);
+        },
+      );
+      reply.header("Cache-Control", "no-cache");
+      return reply.send({ alerts });
+    } catch (err) {
+      ctx.log.error("Failed to read the weather alerts of a place", err);
       reply.header("Cache-Control", "no-store");
       return reply.status(503).send({ error: "Weather alert data temporarily unavailable" });
     }

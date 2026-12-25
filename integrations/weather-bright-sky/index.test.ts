@@ -278,9 +278,94 @@ describe("Bright Sky weather provider", () => {
     expect(res.current.weatherCode).toBe(2); // partly-cloudy-night -> 2
   });
 
-  it("throws when current data is missing (outside Germany)", async () => {
-    mockFetch.mockResolvedValueOnce(mockOk({ weather: { temperature: null } }));
-    await expect(getProvider().getCurrentWeather(COORDS)).rejects.toThrow("No Bright Sky data");
+  describe("where no station observes the weather", () => {
+    const PARIS: LngLat = [2.3522, 48.8566];
+    const noSource = () =>
+      Response.json({ detail: "No sources match your criteria" }, { status: 404 });
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-25T04:37:00Z") });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    // Bright Sky's answer for Paris.
+    const forecast = (record: object = {}) =>
+      mockOk({
+        weather: [
+          {
+            timestamp: "2026-12-25T05:00:00+00:00",
+            precipitation: 3,
+            pressure_msl: 1028.7,
+            temperature: 10.7,
+            wind_direction: 235,
+            wind_speed: 9.3,
+            cloud_cover: 100,
+            relative_humidity: null,
+            wind_gust_speed: 18.5,
+            condition: "rain",
+            precipitation_probability: 3,
+            icon: "rain",
+            ...record,
+          },
+        ],
+      });
+
+    it("reads the forecast for the nearest hour", async () => {
+      mockFetch.mockResolvedValueOnce(noSource()).mockResolvedValueOnce(forecast());
+
+      const { current, source } = await getProvider().getCurrentWeather(PARIS);
+
+      const url = new URL(String(mockFetch.mock.calls[1]?.[0]));
+      expect(url.pathname).toBe("/weather");
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        lat: "48.8566",
+        lon: "2.3522",
+        date: "2026-12-25T05:00Z",
+        last_date: "2026-12-25T05:00Z",
+      });
+      expect(source).toBe("bright-sky");
+      expect(current).toEqual({
+        temperature: 10.7,
+        pressure: 1028.7,
+        windSpeed: 9.3,
+        windDirection: 235,
+        windGusts: 18.5,
+        cloudCover: 100,
+        // 3 mm in the hour: moderate rain.
+        weatherCode: 63,
+        time: "2026-12-25T05:00:00+00:00",
+      });
+    });
+
+    it("reads the forecast when the station reports no temperature", async () => {
+      const observed = currentResponse();
+      mockFetch
+        .mockResolvedValueOnce(
+          mockOk({ ...observed, weather: { ...observed.weather, temperature: null } }),
+        )
+        .mockResolvedValueOnce(
+          forecast({ precipitation: 0, condition: "dry", icon: "partly-cloudy-night" }),
+        );
+
+      const { current } = await getProvider().getCurrentWeather(PARIS);
+
+      expect(current).toMatchObject({ temperature: 10.7, weatherCode: 2, isDay: false });
+    });
+
+    it("fails without a forecast either", async () => {
+      mockFetch.mockImplementation(async () => noSource());
+      await expect(getProvider().getCurrentWeather(PARIS)).rejects.toThrow();
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not ask again after another failure", async () => {
+      mockFetch.mockImplementation(async () => new Response(null, { status: 500 }));
+      await expect(getProvider().getCurrentWeather(PARIS)).rejects.toThrow();
+      const paths = mockFetch.mock.calls.map(([url]) => new URL(String(url)).pathname);
+      expect(paths).not.toContain("/weather");
+    });
   });
 
   it("maps hourly forecast points and clamps to the requested hours", async () => {
@@ -302,6 +387,19 @@ describe("Bright Sky weather provider", () => {
       pressure: 1015,
     });
     expect(hourly.points[1]?.weatherCode).toBe(61); // 1.2 mm in the hour: slight rain
+  });
+
+  it("asks for the hours from the current one", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-10T18:37:00Z") });
+    try {
+      mockFetch.mockResolvedValueOnce(mockOk(hourlyResponse()));
+      await getProvider().getHourlyForecast(COORDS, 24);
+      const { searchParams } = new URL(String(mockFetch.mock.calls[0]?.[0]));
+      expect(searchParams.get("date")).toBe("2026-03-10T18:00Z");
+      expect(searchParams.get("last_date")).toBe("2026-03-11T17:00Z");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("throws when no hourly forecast rows are returned", async () => {

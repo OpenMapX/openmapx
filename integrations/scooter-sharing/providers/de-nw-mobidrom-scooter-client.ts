@@ -272,6 +272,7 @@ async function loadAllFeeds(
           batteryLevel:
             v.currentFuelPercent != null ? Math.round(v.currentFuelPercent * 100) : undefined,
           rangeMeters: v.currentRangeMeters,
+          rentalUris: v.rentalUris,
           isReserved: false,
           isDisabled: false,
           operator,

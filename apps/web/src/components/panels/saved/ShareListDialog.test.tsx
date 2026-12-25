@@ -1,5 +1,7 @@
+import type { ListGrant } from "@openmapx/core";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
+import { nth } from "@/test";
 import { ShareListDialog } from "./ShareListDialog";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
@@ -13,14 +15,33 @@ const query = vi.hoisted(() => ({
   fetchStatus: "fetching",
   refetch: vi.fn(),
 }));
-const writes = vi.hoisted(() => ({ create: vi.fn(), revoke: vi.fn() }));
+const writes = vi.hoisted(() => ({
+  create: vi.fn(),
+  rotate: vi.fn(),
+  revoke: vi.fn(),
+  removeAccess: vi.fn(),
+}));
+const grants = vi.hoisted(() => ({ data: [] as ListGrant[] }));
 vi.mock("@openmapx/core", async (original) => ({
   ...(await original<typeof import("@openmapx/core")>()),
   useShares: () => query,
   useCreateShare: () => ({ mutate: writes.create }),
-  useRotateShare: () => ({}),
+  useListGrants: () => grants,
+  useRotateShare: () => ({ mutate: writes.rotate }),
   useRevokeShare: () => ({ mutate: writes.revoke }),
+  useRevokeListGrant: () => ({ mutate: writes.removeAccess }),
 }));
+const answered = { isPending: false, isFetching: false, isError: false, fetchStatus: "idle" };
+const link = (mode: string) => ({
+  id: mode,
+  targetId: "a",
+  createdAt: "2026-01-01",
+  expiresAt: null,
+  mode,
+});
+beforeEach(() => {
+  grants.data = [];
+});
 
 it("only says there are no links after an answer and keeps links on failed refresh", () => {
   const view = () => <ShareListDialog open listId="a" listName="Trip" onClose={vi.fn()} />;
@@ -54,7 +75,7 @@ it("asks before deleting a link and then stops offering its address", () => {
     fetchStatus: "idle",
   });
   writes.create.mockImplementation((_input, options) =>
-    options.onSuccess({ id: "link", token: "fresh-token" }),
+    options.onSuccess({ token: "fresh-token", share: { id: "link", mode: "live" } }),
   );
   writes.revoke.mockImplementation((_id, options) => {
     options.onSuccess();
@@ -70,4 +91,49 @@ it("asks before deleting a link and then stops offering its address", () => {
   fireEvent.click(within(question).getByRole("button", { name: "share.revokeLink" }));
   expect(writes.revoke).toHaveBeenCalledWith("link", expect.anything());
   expect(screen.queryByDisplayValue(/fresh-token/)).toBeNull();
+});
+
+it("shows a new link only below the type that describes it", () => {
+  Object.assign(query, answered, { data: [link("live"), link("invite")] });
+  writes.create.mockImplementation((input, options) =>
+    options.onSuccess({ token: "fresh-token", share: { id: "live", mode: input.mode } }),
+  );
+  writes.rotate.mockImplementation((_id, options) => {
+    options.onSuccess({ token: "reset-token" });
+    options.onSettled();
+  });
+  render(<ShareListDialog open listId="a" listName="Trip" onClose={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "share.createLink" }));
+  expect(screen.getByDisplayValue(/fresh-token/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "share.modeInvite" }));
+  expect(screen.queryByDisplayValue(/fresh-token/)).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "share.modeLive" }));
+  fireEvent.click(nth(screen.getAllByRole("button", { name: "share.rotateLink" }), 1));
+  const question = screen.getByRole("dialog", { name: "share.rotateTitle" });
+  fireEvent.click(within(question).getByRole("button", { name: "share.rotateLink" }));
+  expect(screen.getByDisplayValue(/reset-token/)).toBeVisible();
+  expect(screen.getByText("share.modeInviteHint")).toBeVisible();
+});
+
+it("creates an invitation and asks before it ends someone's access", () => {
+  Object.assign(query, answered, { data: [link("invite")] });
+  grants.data = [
+    { id: "grant", listId: "a", recipientName: "Alex", createdAt: "2026-01-01" },
+    { id: "other", listId: "b", recipientName: "Robin", createdAt: "2026-01-01" },
+  ];
+  render(<ShareListDialog open listId="a" listName="Trip" onClose={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "share.modeInvite" }));
+  fireEvent.click(screen.getByRole("button", { name: "share.createLink" }));
+  expect(writes.create).toHaveBeenLastCalledWith(
+    { targetType: "list", targetId: "a", mode: "invite" },
+    expect.anything(),
+  );
+  expect(screen.getByText("Alex")).toBeVisible();
+  expect(screen.queryByText("Robin")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "share.removeAccessOf" }));
+  expect(writes.removeAccess).not.toHaveBeenCalled();
+  const question = screen.getByRole("dialog", { name: "share.removeAccessTitle" });
+  fireEvent.click(within(question).getByRole("button", { name: "share.removeAccess" }));
+  expect(writes.removeAccess).toHaveBeenCalledWith("grant", expect.anything());
 });

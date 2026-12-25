@@ -53,7 +53,7 @@ describe("createChain", () => {
     const chain = createChain([p1, p2]);
 
     const result = await chain.parse("coffee", ctx);
-    expect(result.provider).toEqual({ id: "local", label: "local", cloud: false });
+    expect(result.provider).toEqual({ id: "local", label: "local", ai: true, cloud: false });
     expect(result.intent).toEqual(okIntent);
     expect(p2.parseQuery).not.toHaveBeenCalled();
   });

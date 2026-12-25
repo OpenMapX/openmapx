@@ -347,6 +347,17 @@
       ]
     },
     {
+      "includes": [
+        "apps/web/src/**",
+        "apps/mobile/src/**",
+        "integrations/**",
+        "!**/*.test.ts",
+        "!**/*.test.tsx",
+        "!**/__tests__/**"
+      ],
+      "plugins": ["./scripts/biome-plugins/noMiddleDot.grit"]
+    },
+    {
       "includes": ["apps/web/src/**", "integrations/**", "!**/*.test.tsx"],
       "plugins": [
         "./scripts/biome-plugins/noClickableLayoutElement.grit",
@@ -375,7 +386,6 @@
               "level": "error",
               "options": {
                 "allowedStrings": [
-                  "·",
                   "—",
                   "–",
                   "…",

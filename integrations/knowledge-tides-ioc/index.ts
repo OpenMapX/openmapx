@@ -115,10 +115,7 @@ interface CachedStation extends ContributingRecord {
 
 export function reformatIocTime(stime: string): string {
   // IOC publishes `stime` in UTC without a TZ marker (e.g. "2026-05-17 22:30:00").
-  // Convert to ISO-8601 with `Z` so the place-panel parser detects UTC and
-  // renders the event in the viewer's browser-local zone. Returning the
-  // space-separated form would land in the wall-clock branch and shift events
-  // by the viewer's UTC offset.
+  // Without one the time would be read in the zone of whoever parses it.
   const m = stime.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}(?::\d{2})?)/);
   if (!m) return stime;
   return `${m[1]}T${m[2]}Z`;
@@ -236,7 +233,6 @@ async function buildTidesResponse(
     curve,
     datum: "sensor_reference",
     units: "english",
-    timeZone: "iso_offset",
     heightSource: "observation",
     currentLevel: {
       time: last.time,

@@ -214,7 +214,7 @@ export function AttributionStrip({
     <Box
       sx={containerSx}
       role="group"
-      aria-label={isPlain ? (label ?? "Data sources") : "Data sources"}
+      aria-label={isPlain ? (label ?? tc("dataSources")) : tc("dataSources")}
     >
       {label && isPanelHeader && (
         <Typography

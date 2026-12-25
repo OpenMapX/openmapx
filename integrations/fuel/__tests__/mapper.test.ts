@@ -102,8 +102,8 @@ describe("mapFuelStationToResult", () => {
   it("summarises the six summary grades as a token", () => {
     const result = mapFuelStationToResult(makeStation());
     expect(isI18nToken(result.summary)).toBe(true);
-    expect(text(result.summary)).toBe("D €1.559 · E5 €1.699 · E10 €1.639");
-    expect(text(result.summary, "de")).toBe(`D 1,559${NB}€ · E5 1,699${NB}€ · E10 1,639${NB}€`);
+    expect(text(result.summary)).toBe("D €1.559, E5 €1.699, E10 €1.639");
+    expect(text(result.summary, "de")).toBe(`D 1,559${NB}€, E5 1,699${NB}€, E10 1,639${NB}€`);
   });
 
   it("summarises served and per-kg prices too, with their unit, but sorts by neither", () => {
@@ -124,7 +124,7 @@ describe("mapFuelStationToResult", () => {
       }),
     );
     expect(gas.sortValues).toBeUndefined();
-    expect(text(gas.summary)).toBe("CNG €1.299/kg · LNG €1.459/kg");
+    expect(text(gas.summary)).toBe("CNG €1.299/kg, LNG €1.459/kg");
 
     // A self-service price is the grade's summary; the served one only stands in.
     const both = mapFuelStationToResult(
@@ -137,7 +137,7 @@ describe("mapFuelStationToResult", () => {
       }),
     );
     expect(both.sortValues).toEqual({ diesel: 1.599 });
-    expect(text(both.summary)).toBe("D €1.599 · CNG €1.299/kg");
+    expect(text(both.summary)).toBe("D €1.599, CNG €1.299/kg");
   });
 
   it("a lorry-only grade summary uses the translated HGV suffix", () => {
@@ -146,8 +146,8 @@ describe("mapFuelStationToResult", () => {
     const lorry = (grade: string, per: FuelProduct["per"] = "L") =>
       product({ grade, vehicleScope: "hgv", per, price: eur(1.489) });
     const mixed = station(lorry("diesel"), product({ grade: "e5", price: eur(1.699) })).summary;
-    expect(text(mixed, "en")).toBe("E5 €1.699 · D €1.489 (HGV)");
-    expect(text(mixed, "de")).toBe(`E5 1,699${NB}€ · D 1,489${NB}€ (Lkw)`);
+    expect(text(mixed, "en")).toBe("E5 €1.699, D €1.489 (HGV)");
+    expect(text(mixed, "de")).toBe(`E5 1,699${NB}€, D 1,489${NB}€ (Lkw)`);
     const only = station(lorry("diesel")).summary;
     expect(text(only, "en")).toBe("D €1.489 (HGV)");
     expect(text(only, "de")).toBe(`D 1,489${NB}€ (Lkw)`);
@@ -200,15 +200,15 @@ describe("mapFuelStationToResult", () => {
       text(mapFuelStationToResult(station, { grade, now: NOW }).labelSummary, locale);
 
     it("shows only the comparison grade's price, with its age, in every locale", () => {
-      expect(label(makeStation())).toBe("D €1.559 · 25 min");
-      expect(label(makeStation(), "e10")).toBe("E10 €1.639 · 25 min");
-      expect(label(makeStation(), "e10", "de")).toBe(`E10 1,639${NB}€ · 25 Min.`);
+      expect(label(makeStation())).toBe("D €1.559 (25 min)");
+      expect(label(makeStation(), "e10")).toBe("E10 €1.639 (25 min)");
+      expect(label(makeStation(), "e10", "de")).toBe(`E10 1,639${NB}€ (25 Min.)`);
     });
 
     it("compares diesel when no grade is asked for, as the list's price sort does", () => {
       expect(comparisonGrade([])).toBe("diesel");
       expect(comparisonGrade(["e10", "e5"])).toBe("e10");
-      expect(text(mapFuelStationToResult(makeStation()).labelSummary)).toMatch(/^D €1\.559 · /);
+      expect(text(mapFuelStationToResult(makeStation()).labelSummary)).toMatch(/^D €1\.559 \(/);
     });
 
     it("shows the price the list sorts by: the cheapest self-service car price per litre", () => {
@@ -240,7 +240,7 @@ describe("mapFuelStationToResult", () => {
       });
       const result = mapFuelStationToResult(station, { now: NOW });
       expect(result.sortValues?.diesel).toBe(1.599);
-      expect(text(result.labelSummary)).toBe("D €1.599 · 25 min");
+      expect(text(result.labelSummary)).toBe("D €1.599 (25 min)");
     });
 
     it("says the grade's price is missing rather than showing another grade's", () => {
@@ -269,12 +269,12 @@ describe("mapFuelStationToResult", () => {
             }),
           ],
         });
-      expect(label(at(0))).toBe("D €1.559 · 1 min");
-      expect(label(at(59))).toBe("D €1.559 · 59 min");
-      expect(label(at(60))).toBe("D €1.559 · 1 h");
-      expect(label(at(47 * 60 + 59))).toBe("D €1.559 · 47 h");
-      expect(label(at(48 * 60))).toBe("D €1.559 · 2 d");
-      expect(label(at(48 * 60), undefined, "de")).toBe(`D 1,559${NB}€ · 2 Tg.`);
+      expect(label(at(0))).toBe("D €1.559 (1 min)");
+      expect(label(at(59))).toBe("D €1.559 (59 min)");
+      expect(label(at(60))).toBe("D €1.559 (1 h)");
+      expect(label(at(47 * 60 + 59))).toBe("D €1.559 (47 h)");
+      expect(label(at(48 * 60))).toBe("D €1.559 (2 d)");
+      expect(label(at(48 * 60), undefined, "de")).toBe(`D 1,559${NB}€ (2 Tg.)`);
     });
 
     it("leaves the age out when the price carries no report time", () => {
@@ -506,7 +506,7 @@ describe("fuel strings", () => {
     const at = Date.parse("2026-10-01T08:00:00Z");
     expect(resolve({ $t: "product.priceAt", values: { at } })).toMatch(/^Updated \S.*\d/);
     expect(resolve({ $t: "product.servicePriceAt", values: { service: "self", at } })).toMatch(
-      /^Self-service · updated \S.*\d/,
+      /^Self-service, updated \S.*\d/,
     );
     expect(resolve({ $t: "product.service", values: { service: "served" } })).toBe("Served");
   });

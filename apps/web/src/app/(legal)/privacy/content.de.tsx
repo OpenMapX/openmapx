@@ -29,7 +29,7 @@ export default function PrivacyContent(props: PolicyProps) {
         Datenschutzerklärung
       </Typography>
       <Typography variant="body2" sx={{ color: "text.secondary", mb: 4 }}>
-        Zuletzt aktualisiert: 22. Dezember 2026
+        Zuletzt aktualisiert: 24. Dezember 2026
       </Typography>
       <Section title={T.controller}>
         <Contact legal={legal} locale="de" />
@@ -127,8 +127,11 @@ export default function PrivacyContent(props: PolicyProps) {
           <strong>Gespeicherte Daten.</strong> Wir können synchronisierte Listen, Orte, Labels,
           Notizen, Fahrzeugprofile und gespeicherte Fahrten samt Zwischenzielen, Koordinaten, Zeiten
           und Routeneinstellungen lesen. Wer einen Freigabelink hat, kann den geteilten Stand oder
-          die laufend aktualisierte Liste einschließlich Adressen, Standorten und Notizen lesen und
-          kopieren. Ein Widerruf des Links holt Kopien nicht zurück.
+          die laufend aktualisierte Liste einschließlich Adressen und Standorten, aber ohne Ihre
+          Notizen lesen und kopieren. Wer einen Einladungslink hat, sieht den Namen der Liste und
+          Ihres Kontos. Das Konto, das die Einladung annimmt, kann die aktuelle Liste ebenso lesen,
+          bis eines der beiden Konten den Zugriff beendet, und Sie sehen dessen Namen. Ein Widerruf
+          oder das Ende des Zugriffs holt Kopien nicht zurück.
         </p>
         <p>
           <strong>Persönliche Zeitachse.</strong> Verbinden Sie Dawarich, speichern wir
@@ -328,6 +331,10 @@ export default function PrivacyContent(props: PolicyProps) {
           <li>
             <strong>Freigabelinks</strong> bleiben bis zum Widerruf oder zur Kontolöschung. Einen
             befristeten Link löschen wir 30 Tage nach seinem Ablauf.
+          </li>
+          <li>
+            <strong>Der Zugriff auf eine geteilte Liste</strong> bleibt, bis eines der beiden Konten
+            ihn beendet oder die Liste oder eines der beiden Konten gelöscht wird.
           </li>
           <li>
             <strong>Offline-Pakete.</strong> Die zugehörigen Einträge bleiben bis zum Entfernen oder

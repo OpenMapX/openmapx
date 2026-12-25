@@ -94,7 +94,7 @@ function formatTagKey(key: string): string {
     return formatPaymentMethodLabel(key.slice("payment:".length));
   }
   return key
-    .replace(/^[^:]+:/, (prefix) => `${prefix.slice(0, -1).replace(/_/g, " ")} · `)
+    .replace(/^[^:]+:/, (prefix) => `${prefix.slice(0, -1).replace(/_/g, " ")}: `)
     .replace(/_/g, " ")
     .replace(/^\w/, (c) => c.toUpperCase());
 }
@@ -120,13 +120,13 @@ function TagItem({ tagKey, value }: { tagKey: string; value: string }) {
       {isYes ? (
         <CheckIcon fontSize="inline" sx={{ color: "success.main", flexShrink: 0 }} />
       ) : isNo ? (
-        <CloseIcon fontSize="inline" sx={{ color: "text.disabled", flexShrink: 0 }} />
+        <CloseIcon fontSize="inline" sx={{ color: "text.secondary", flexShrink: 0 }} />
       ) : (
-        <CheckIcon fontSize="inline" sx={{ color: "text.disabled", flexShrink: 0 }} />
+        <CheckIcon fontSize="inline" sx={{ color: "text.secondary", flexShrink: 0 }} />
       )}
       <Typography
         variant="body2"
-        sx={{ color: isNo ? "text.disabled" : "text.primary", wordBreak: "break-word" }}
+        sx={{ color: isNo ? "text.secondary" : "text.primary", wordBreak: "break-word" }}
       >
         {label}
         {!isYes && !isNo && (
@@ -137,8 +137,8 @@ function TagItem({ tagKey, value }: { tagKey: string; value: string }) {
               color: "text.secondary",
             }}
           >
-            {" · "}
-            {formatTagValue(tagKey, value)}
+            {" "}
+            ({formatTagValue(tagKey, value)})
           </Typography>
         )}
       </Typography>

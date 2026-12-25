@@ -80,6 +80,27 @@ it("shows legacy host memory units and false booleans honestly in locked control
   expect(screen.getByRole("switch")).toBeDisabled();
 });
 
+it("names every kind of field after its title", () => {
+  render(
+    <SchemaConfigForm
+      schema={{
+        properties: {
+          endpoint: { type: "string", title: "Endpoint" },
+          units: { type: "string", title: "Units", enum: ["metric", "imperial"] },
+          enabled: { type: "boolean", title: "Optional feature" },
+          headers: { type: "object", title: "Request headers" },
+        },
+      }}
+      resolvedConfig={{}}
+      onSave={async () => {}}
+    />,
+  );
+  expect(screen.getByRole("textbox", { name: "Endpoint" })).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: /^Units/ })).toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: "Optional feature" })).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Request headers" })).toBeInTheDocument();
+});
+
 it("retains an ordinary draft across tab disposal and requires review of a server conflict", async () => {
   const schema = {
     properties: {

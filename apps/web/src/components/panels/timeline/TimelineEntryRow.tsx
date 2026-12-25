@@ -113,11 +113,11 @@ export function TimelineEntryRow({
           {entry.name ?? t("visitFallback")}
         </Typography>
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
-          {`${start}–${end} · ${minutes.format(entry.durationMinutes)}`}
+          {`${start}–${end} (${minutes.format(entry.durationMinutes)})`}
         </Typography>
         {entry.tags.length > 0 && (
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
-            {entry.tags.join(" · ")}
+            {entry.tags.join(", ")}
           </Typography>
         )}
       </TimelineRow>
@@ -151,8 +151,7 @@ export function TimelineEntryRow({
         }
       >
         <Typography variant="body2" sx={{ color: "text.secondary", py: 0.5 }}>
-          {parts.join(" · ")}
-          {climb.length > 0 && ` · ${climb.join(" · ")}`}
+          {[...parts, ...climb].join(", ")}
         </Typography>
       </TimelineRow>
     );

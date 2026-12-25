@@ -37,13 +37,14 @@ vi.mock("@/components/auth/AccountAvatarButton", () => ({ AccountAvatarButton: (
 
 const fakeMap = createFakeMap();
 const flyToMock = vi.fn();
+const fitBoundsMock = vi.fn();
 vi.mock("@/integration-api/map/MapContext", () => ({
   useMap: () => ({
     mapRef: { current: fakeMap.map },
     mapReady: true,
     styleVersion: 0,
     flyTo: flyToMock,
-    fitBounds: vi.fn(),
+    fitBounds: fitBoundsMock,
   }),
 }));
 
@@ -109,6 +110,7 @@ function answerWith(answers: Answers) {
 beforeEach(() => {
   session.signedIn = false;
   flyToMock.mockReset();
+  fitBoundsMock.mockReset();
   launchExploreFromPlace.mockReset();
   launchExploreTextSearch.mockReset();
   launchTextSearch.mockReset();
@@ -149,6 +151,7 @@ function outcome() {
       : null,
     panel: useSidebarStore.getState().activeSidebarId,
     flyTo: flyToMock.mock.calls,
+    fitBounds: fitBoundsMock.mock.calls,
     activeCategory: category.activeCategory,
     activeBrand: category.activeBrand?.qid ?? null,
     activeSource: useDataSourceStore.getState().activeSource,
@@ -162,6 +165,7 @@ const nothingDone = {
   place: null,
   panel: null,
   flyTo: [],
+  fitBounds: [],
   activeCategory: null,
   activeBrand: null,
   activeSource: null,
@@ -442,6 +446,48 @@ const CASES: SelectionCase[] = [
         transitStop: undefined,
       },
       panel: PANEL.PLACE,
+    },
+  },
+  {
+    branch: "a square",
+    answers: {
+      "/api/integrations/search-suggestions/search": {
+        suggestions: [
+          {
+            id: "osm:way/22736490",
+            label: "Alexanderplatz",
+            sublabel: "Alexanderplatz, Berlin, Germany",
+            coordinates: [13.4132, 52.5219],
+            boundingBox: [13.4094, 52.5204, 13.4159, 52.5236],
+            type: "region",
+            rawCategory: "place/square",
+          },
+        ],
+      },
+    },
+    typed: "Alexanderpl",
+    row: /^Alexanderplatz/,
+    expected: {
+      ...nothingDone,
+      query: "Alexanderplatz",
+      place: {
+        name: "Alexanderplatz",
+        address: "Alexanderplatz, Berlin, Germany",
+        coordinates: [13.4132, 52.5219],
+        category: "region",
+        transitStop: undefined,
+      },
+      panel: PANEL.PLACE,
+      fitBounds: [
+        [
+          [
+            [13.4094, 52.5204],
+            [13.4159, 52.5236],
+          ],
+          60,
+          { maxZoom: 15 },
+        ],
+      ],
     },
   },
   {

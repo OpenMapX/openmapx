@@ -1,8 +1,6 @@
 import { create } from "zustand";
-import { CATEGORY_FACETS } from "../places/categoryFacets";
 import type { BoundingBox } from "../types/geometry";
 import type { SearchIntent } from "../types/search";
-import { useCategoryFacetStore } from "./categoryFacetStore";
 import { useOpeningHoursStore } from "./openingHoursStore";
 
 const DAY_INDEX: Record<string, number> = {
@@ -41,22 +39,6 @@ function applyTimeConstraint(intent: SearchIntent): void {
   }
 }
 
-function applyFacets(intent: SearchIntent): void {
-  const facets = useCategoryFacetStore.getState();
-  const requires = intent.filter.require ?? [];
-  for (const facet of CATEGORY_FACETS) {
-    const pred = requires.find((r) => r.key === facet.tag);
-    if (!pred || pred.value === undefined) continue;
-    if (facet.type === "toggle") {
-      if ((facet.matchValues ?? []).includes(pred.value)) {
-        facets.setMultiFacet(facet.id, ["on"]);
-      }
-    } else {
-      facets.setMultiFacet(facet.id, [pred.value]);
-    }
-  }
-}
-
 export const useNlpSearchStore = create<NlpSearchState>((set) => ({
   intent: null,
   resolvedBbox: null,
@@ -66,8 +48,9 @@ export const useNlpSearchStore = create<NlpSearchState>((set) => ({
 
   activate(intent, bbox, provider) {
     set({ intent, resolvedBbox: bbox, provider, isNlpActive: true, error: null });
+    // The query applies `intent.filter` itself. Facets would add nothing here and
+    // go on to filter the searches after this one.
     applyTimeConstraint(intent);
-    applyFacets(intent);
   },
 
   setError(error) {
@@ -76,7 +59,6 @@ export const useNlpSearchStore = create<NlpSearchState>((set) => ({
 
   clear() {
     useOpeningHoursStore.getState().reset();
-    useCategoryFacetStore.getState().reset();
     set({ intent: null, resolvedBbox: null, provider: null, isNlpActive: false, error: null });
   },
 }));

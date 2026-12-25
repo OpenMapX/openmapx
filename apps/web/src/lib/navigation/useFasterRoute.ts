@@ -11,10 +11,16 @@ import {
 } from "@openmapx/core";
 import { useLocale } from "next-intl";
 import { useEffect } from "react";
+import { groundTripPlan } from "./groundTripPlan";
 import { useNavRecordingStore } from "./navRecordingStore";
 
 /** How often to ask whether a better route exists. */
 const CHECK_INTERVAL_MS = 300_000;
+
+/** The installed app guides on behind a hidden page, where nobody sees an offer. */
+function offerUnseen(): boolean {
+  return useNavigationStore.getState().navigationAuthority === "native" && document.hidden;
+}
 
 /**
  * Periodically re-plans from the driver's current position and offers a
@@ -42,6 +48,15 @@ export function useFasterRoute(): void {
       useNavigationStore.getState().clearFasterRoute();
     }
   }, [offRoute, connectivity]);
+
+  // Otherwise an offer could be taken automatically without having been seen.
+  useEffect(() => {
+    const withdraw = () => {
+      if (offerUnseen()) useNavigationStore.getState().clearFasterRoute();
+    };
+    document.addEventListener("visibilitychange", withdraw);
+    return () => document.removeEventListener("visibilitychange", withdraw);
+  }, []);
 
   useEffect(() => {
     if (!enabled || !route || route.geometry.length < 2) return;
@@ -76,6 +91,9 @@ export function useFasterRoute(): void {
       if (useNavRecordingStore.getState().replaying) return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       if (inFlight) return;
+      if (offerUnseen()) return;
+      const trip = groundTripPlan(s, useSettingsStore.getState().avoidIncidents);
+      if (!trip) return;
 
       const active = s.route;
       const { progress } = s;
@@ -89,7 +107,7 @@ export function useFasterRoute(): void {
           // A route swap that has not yet retriggered the effect falls back to
           // its own geometry rather than reusing an index built for the old one.
           active === route ? matcher : active.geometry,
-          s.destinationWaypoints,
+          trip.waypoints,
           progress.snapped,
           progress.alongMeters,
         );
@@ -98,8 +116,9 @@ export function useFasterRoute(): void {
         void fetchDirections({
           waypoints,
           mode: "driving",
+          units: useSettingsStore.getState().units,
           lang: locale,
-          ...s.routeOptions,
+          ...trip.options,
         })
           .then((res) => {
             if (cancelled) return;
@@ -114,6 +133,7 @@ export function useFasterRoute(): void {
               return;
             }
             if (now.offRoute || now.coasting || now.weakGps || now.fasterRoute) return;
+            if (offerUnseen()) return;
             const candidates = res.routes ?? [];
             const { faster } = evaluateFasterRoute(
               active,
@@ -127,6 +147,7 @@ export function useFasterRoute(): void {
               route: faster.route,
               destinationWaypoints: waypoints,
               alternatives: candidates.filter((r) => r !== faster.route),
+              provider: res.provider,
               savedSeconds: faster.savedSeconds,
               proposedAtMs: Date.now(),
             });

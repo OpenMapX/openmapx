@@ -101,7 +101,7 @@ function BoardingSummary({ leg }: { leg: TripLeg }) {
           headsign ? tNav("towards", { headsign }) : null,
         ]
           .filter(Boolean)
-          .join(" · ")}
+          .join(" ")}
       </Typography>
       {platform && (
         <PlatformBadge
@@ -306,7 +306,7 @@ export function TransitItineraryCard({
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<StartFailure | null>(null);
   const refreshMutation = useRefreshTransitItinerary(CALLER_SHOWS_ERRORS);
-  const fareSummary = extractFareSummary(itinerary.fare);
+  const fareSummary = extractFareSummary(itinerary);
   const occupancy = worstOccupancy(itinerary);
   const firstBoardingLeg = itinerary.legs.find(
     (leg) => leg.mode !== "walking" && leg.mode !== "cycling" && leg.mode !== "driving",
@@ -508,7 +508,7 @@ export function TransitItineraryCard({
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.5 }}>
             {metaBits.length > 0 && (
               <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                {metaBits.join(" · ")}
+                {metaBits.join(", ")}
               </Typography>
             )}
             <TransitAccessibilityIndicator itinerary={itinerary} />

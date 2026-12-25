@@ -172,9 +172,7 @@ export function MountainShelterLayer() {
       const altitude = props.altitude ? t("elevation", { metres: Number(props.altitude) }) : "";
       const beds = props.capacity ? t("beds", { count: Number(props.capacity) }) : "";
 
-      const details = [typeLabel, altitude, beds].filter(Boolean).join(" · ");
-
-      const html = buildPopup({ title: name, subtitle: details });
+      const html = buildPopup({ title: name, subtitle: typeLabel, facts: [altitude, beds] });
 
       popup.show(
         new maplibregl.Popup({

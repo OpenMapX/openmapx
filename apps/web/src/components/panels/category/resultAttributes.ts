@@ -1,4 +1,7 @@
+import { type StationPlug, stationPlugs } from "@openmapx/core";
+
 export type ResultAttribute =
+  | { kind: "plugs"; plugs: StationPlug[] }
   | { kind: "cuisine"; value: string }
   | { kind: "outdoor_seating" }
   | { kind: "wheelchair_yes" | "wheelchair_designated" | "wheelchair_limited" };
@@ -24,6 +27,8 @@ export function selectResultAttributes(
 ): ResultAttribute[] {
   if (!tags) return [];
   const attributes: ResultAttribute[] = [];
+  const plugs = stationPlugs(tags);
+  if (plugs.length > 0) attributes.push({ kind: "plugs", plugs });
   const cuisine = tags.cuisine
     ?.split(";")
     .map((part) => part.trim().toLowerCase())

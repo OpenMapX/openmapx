@@ -181,7 +181,7 @@ function PolicyForm({ view }: { view: ReturnType<typeof authPolicyViewSchema.par
         </Typography>
         <Typography variant="caption" sx={{ color: "text.secondary" }}>
           {t("revision", { revision: active.revision.slice(0, 12) })}
-          {sameSource && ` · ${sourceLabel(ownership.emailVerificationRequired)}`}
+          {sameSource && `, ${sourceLabel(ownership.emailVerificationRequired)}`}
         </Typography>
       </Stack>
       {Object.keys(pending).length > 0 && (

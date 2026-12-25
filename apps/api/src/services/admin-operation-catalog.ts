@@ -184,7 +184,7 @@ export const ADMIN_OPERATIONS: readonly AnyAdminOperationDefinition[] = [
     version: 1,
     group: "build",
     title: "Convert for Overpass",
-    description: "Converts the OSM extract into the Overpass database format.",
+    description: "Converts the OSM extract into the compressed XML that Overpass imports.",
     risk: "normal",
     input: z.strictObject({ region: optionalRegionSchema }),
     fields: [regionField("Leave empty to use the configured default region.")],
