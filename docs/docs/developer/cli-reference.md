@@ -214,12 +214,13 @@ The separate `openmapx-ext` CLI scaffolds and validates projects outside this ch
 
 Manage user accounts directly against the PostGIS database (the commands run `psql` inside the `postgis` container, so the stack must be up). Use them to bootstrap the first administrator before email delivery is configured.
 
-| Command                 | Description                                                                    |
-| ----------------------- | ------------------------------------------------------------------------------ |
-| `users list`            | List registered users (id, email, name, role).                                 |
-| `users promote <email>` | Promote a user to admin by email.                                              |
-| `users demote <email>`  | Remove the admin role from a user and sign them out everywhere.                |
-| `users verify <email>`  | Mark a user's email as verified — unblocks sign-in when SMTP isn't set up yet. |
+| Command                          | Description                                                                                                                  |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `users list`                     | List registered users (id, email, name, role).                                                                               |
+| `users promote <email>`          | Promote a user to admin by email.                                                                                            |
+| `users demote <email>`           | Remove the admin role from a user and sign them out everywhere.                                                              |
+| `users verify <email>`           | Mark a user's email as verified — unblocks sign-in when SMTP isn't set up yet.                                               |
+| `users reset-two-factor <email>` | Turn two-factor authentication off for a user who lost the authenticator and the backup codes, and sign them out everywhere. |
 
 The user must have signed up through the web UI first; these commands update an existing row rather than creating one.
 

@@ -12,6 +12,7 @@ import {
   listUsers,
   markEmailVerified,
   promoteUserToAdmin,
+  resetTwoFactor,
 } from "../src/commands/users";
 
 const mockExeca = vi.mocked(execa);
@@ -103,11 +104,27 @@ describe("user mutation commands", () => {
 
   it("ends the demoted user's sessions and the ones they impersonate, and no others", async () => {
     await demoteUserFromAdmin("a@b.test", tmp);
-    expect(lastSql()).toContain(
-      "DELETE FROM session WHERE user_id IN (SELECT id FROM updated) OR impersonated_by IN (SELECT id FROM updated)",
+    const sql = lastSql();
+    expect(sql).toContain(
+      "ending AS (SELECT id FROM session WHERE user_id IN (SELECT id FROM updated) OR impersonated_by IN (SELECT id FROM updated))",
     );
+    expect(sql).toContain("DELETE FROM session WHERE id IN (SELECT id FROM ending)");
+    for (const table of ["oauth_access_token", "oauth_refresh_token"])
+      expect(sql).toContain(
+        `UPDATE ${table} SET revoked = now() WHERE session_id IN (SELECT id FROM ending)`,
+      );
     await promoteUserToAdmin("a@b.test", tmp);
     expect(lastSql()).not.toContain("DELETE");
+  });
+
+  it("removes the second factor and ends the sessions of that user only", async () => {
+    await resetTwoFactor("a@b.test", tmp);
+    const sql = lastSql();
+    expect(sql).toContain("SET two_factor_enabled = false WHERE email = 'a@b.test'");
+    expect(sql).toContain("DELETE FROM two_factor WHERE user_id IN (SELECT id FROM updated)");
+    expect(sql).toContain("DELETE FROM session WHERE id IN (SELECT id FROM ending)");
+    await demoteUserFromAdmin("a@b.test", tmp);
+    expect(lastSql()).not.toContain("two_factor");
   });
 
   it("marks email verified", async () => {

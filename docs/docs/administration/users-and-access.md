@@ -33,6 +33,14 @@ Open **Account recovery** on the user's row or profile. Choose an invitation, ve
 
 Assisted verification requires the current email address and a recorded reason. Verify identity independently first. Replacing a password revokes sessions and reset links, preserves email verification state and leaves the second factor in place. Check recovery access before revoking sessions.
 
+If someone lost both the authenticator app and the backup codes, run this command on the host. **Admin** has no such action. Verify the person's identity independently first.
+
+```bash
+openmapx users reset-two-factor person@example.org
+```
+
+It turns two-factor authentication off and signs the account out everywhere. The person signs in with the password alone and can then set up two-factor authentication again, unless new enrollment is turned off. This also works for the only administrator.
+
 Setup and reset links expire after one hour, work once and are replaced by a new invitation or reset. Limits are three mail actions per target and twenty per administrator per hour. Check **Settings → Email** and send a test if messages fail. The API queues verification, reset and email-code messages in memory. A restart can interrupt delivery. Look for the provider, error type and status code in the application log. The failure entry omits the message and recipient.
 
 ## Authentication methods
@@ -43,7 +51,7 @@ Users can enroll passkeys, link configured OpenStreetMap or Mapillary accounts a
 
 ### Two-factor authentication
 
-Enrollment is optional. Once enrolled, an administrator must use a passkey or a password with an authenticator or recovery code to access administration. An OAuth sign-in, a session without a recorded sign-in method or a password session from before enrollment gives only ordinary access. The mobile app retains the browser session’s sign-in method. Individual sensitive operations can require a new password sign-in with the configured second factor. Keep an alternative sign-in method and recovery codes accessible.
+Enrollment is optional. Once enrolled, an administrator must use a passkey or a password with an authenticator or backup code to access administration. An OAuth sign-in, a session without a recorded sign-in method or a password session from before enrollment gives only ordinary access. The mobile app retains the browser session’s sign-in method. Individual sensitive operations can require a new password sign-in with the configured second factor. Keep an alternative sign-in method and the backup codes accessible.
 
 Password reset and email verification cannot bypass the second factor. Users with an enrolled factor must still sign in after verifying their address.
 

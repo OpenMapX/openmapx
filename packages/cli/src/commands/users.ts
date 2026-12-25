@@ -100,6 +100,8 @@ interface UpdateUserOptions {
   actionVerb: string;
   /** Sign the user out everywhere, including accounts they are impersonating. */
   endSessions?: boolean;
+  /** Delete the authenticator secret and the backup codes. */
+  deleteSecondFactor?: boolean;
   rootDir?: string;
 }
 
@@ -119,10 +121,18 @@ async function updateUserByEmail(opts: UpdateUserOptions): Promise<string[]> {
   // protocol-level command tag (`UPDATE <n>`) on stdout, even under `-A -t`,
   // so the naive split-by-newline used to falsely report N+1 matches. The
   // CTE turns the final result into a SELECT, which `-t` does strip cleanly.
+  // Deleting a session only clears it from the tokens a connected service got
+  // through it, so they are revoked first, as `endSessions` does in the API.
   const endSessions = opts.endSessions
-    ? ", ended AS (DELETE FROM session WHERE user_id IN (SELECT id FROM updated) OR impersonated_by IN (SELECT id FROM updated))"
+    ? ", ending AS (SELECT id FROM session WHERE user_id IN (SELECT id FROM updated) OR impersonated_by IN (SELECT id FROM updated))" +
+      ", access_tokens AS (UPDATE oauth_access_token SET revoked = now() WHERE session_id IN (SELECT id FROM ending) AND revoked IS NULL)" +
+      ", refresh_tokens AS (UPDATE oauth_refresh_token SET revoked = now() WHERE session_id IN (SELECT id FROM ending) AND revoked IS NULL AND NOT scopes @> ARRAY['offline_access'])" +
+      ", ended AS (DELETE FROM session WHERE id IN (SELECT id FROM ending))"
     : "";
-  const sql = `WITH updated AS (UPDATE "user" SET ${opts.setClause} WHERE email = ${quoteSqlLiteral(opts.email)} RETURNING id)${endSessions} SELECT id FROM updated;`;
+  const deleteSecondFactor = opts.deleteSecondFactor
+    ? ", factors AS (DELETE FROM two_factor WHERE user_id IN (SELECT id FROM updated))"
+    : "";
+  const sql = `WITH updated AS (UPDATE "user" SET ${opts.setClause} WHERE email = ${quoteSqlLiteral(opts.email)} RETURNING id)${endSessions}${deleteSecondFactor} SELECT id FROM updated;`;
   const stdout = await execPsql(target, sql, opts.rootDir);
   const ids = stdout
     .split("\n")
@@ -170,6 +180,22 @@ export async function demoteUserFromAdmin(email: string, rootDir?: string): Prom
     setClause: "role = 'user'",
     actionVerb: "demoted",
     endSessions: true,
+    rootDir,
+  });
+}
+
+/**
+ * Turn two-factor authentication off for someone who lost the authenticator
+ * and the backup codes. Nobody else can: the app asks for the password of the
+ * signed-in owner, who cannot sign in.
+ */
+export async function resetTwoFactor(email: string, rootDir?: string): Promise<void> {
+  await updateUserByEmail({
+    email,
+    setClause: "two_factor_enabled = false",
+    actionVerb: "turned two-factor authentication off for",
+    endSessions: true,
+    deleteSecondFactor: true,
     rootDir,
   });
 }
@@ -250,6 +276,19 @@ export function registerUsersCommands(program: Command): void {
       try {
         await demoteUserFromAdmin(email);
         log.ok(`Demoted ${email} to user`);
+      } catch (err) {
+        log.err((err as Error).message);
+        process.exit(1);
+      }
+    });
+
+  users
+    .command("reset-two-factor <email>")
+    .description("Turn two-factor authentication off for a user and sign them out")
+    .action(async (email: string) => {
+      try {
+        await resetTwoFactor(email);
+        log.ok(`Turned two-factor authentication off for ${email}`);
       } catch (err) {
         log.err((err as Error).message);
         process.exit(1);
