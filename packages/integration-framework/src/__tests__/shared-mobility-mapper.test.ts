@@ -674,13 +674,13 @@ describe("mapStationToDetail", () => {
   });
 
   it("adds up the vehicles of one kind that a source lists under several IDs", () => {
-    const type = { name: "VW up!", formFactor: "car", propulsion: "electric" } as const;
+    const type = { name: "VW up!", formFactor: "car" } as const;
     const detail = mapStationToDetail(
       makeStation({
         vehicleTypeDetails: [
-          { ...type, id: "1", available: 2 },
-          { ...type, id: "2" },
-          { ...type, id: "3", available: 1 },
+          { ...type, id: "1", accessories: ["navigation", "automatic"], available: 2 },
+          { ...type, id: "2", accessories: ["automatic", "navigation"] },
+          { ...type, id: "3", accessories: ["automatic", "navigation"], available: 1 },
         ],
       }),
     );
@@ -688,7 +688,13 @@ describe("mapStationToDetail", () => {
       [
         "VW up!",
         { $t: "summary.available", values: { count: 3 } },
-        { $t: "value.propulsionKind.electric" },
+        {
+          $t: "format.join",
+          values: {
+            head: { $t: "value.accessory.automatic" },
+            tail: { $t: "value.accessory.navigation" },
+          },
+        },
       ],
     ]);
   });

@@ -330,23 +330,22 @@ function decodeMultiPolygon(
 /** The vehicle types of one provider by their native ID. */
 type ProviderVehicleTypes = ReadonlyMap<string, VehicleTypeDetail>;
 
-function matchingNativeTypeIds(
+/** The counts by native type ID without the types that are filtered out. */
+function matchingCounts(
+  counts: Record<string, number>,
   types: ProviderVehicleTypes | undefined,
   filters: Set<VehicleFormFactor> | null,
-): Set<string> | null {
-  if (!filters) return null;
-  return new Set(
-    [...(types ?? [])].flatMap(([id, { formFactor }]) =>
-      formFactor && filters.has(formFactor) ? [id] : [],
-    ),
+): Map<string, number> {
+  return new Map(
+    Object.entries(counts).filter(([typeId]) => {
+      const formFactor = types?.get(typeId)?.formFactor;
+      return !filters || (formFactor !== undefined && filters.has(formFactor));
+    }),
   );
 }
 
-function sumMatchingCounts(counts: Record<string, number>, matching: Set<string> | null): number {
-  return Object.entries(counts).reduce(
-    (sum, [typeId, count]) => (matching === null || matching.has(typeId) ? sum + count : sum),
-    0,
-  );
+function sumCounts(counts: ReadonlyMap<string, number>): number {
+  return [...counts.values()].reduce((sum, count) => sum + count, 0);
 }
 
 function stationReturnConstraint(
@@ -369,23 +368,18 @@ function mapStation(
   sourceByProvider: ReadonlyMap<string, string>,
   types: ProviderVehicleTypes | undefined,
 ): SharedMobilityStation | null {
-  const matching = matchingNativeTypeIds(types, filters);
-  const availableNativeTypeIds = Object.keys(station.vehicleTypesAvailable).filter(
-    (typeId) => matching === null || matching.has(typeId),
-  );
-  const dockNativeTypeIds = Object.keys(station.vehicleDocksAvailable).filter(
-    (typeId) => matching === null || matching.has(typeId),
-  );
-  const relevantNativeTypeIds = [...new Set([...availableNativeTypeIds, ...dockNativeTypeIds])];
+  const vehicleCounts = matchingCounts(station.vehicleTypesAvailable, types, filters);
+  const dockCounts = matchingCounts(station.vehicleDocksAvailable, types, filters);
+  const relevantNativeTypeIds = [...new Set([...vehicleCounts.keys(), ...dockCounts.keys()])];
   const stationFormFactors = station.formFactors.map(mapFormFactor);
   const filteredFormFactors = filters
     ? stationFormFactors.filter((formFactor) => filters.has(formFactor))
     : stationFormFactors;
   if (filters && filteredFormFactors.length === 0 && relevantNativeTypeIds.length === 0)
     return null;
-  const availableVehicles = sumMatchingCounts(station.vehicleTypesAvailable, matching);
-  const emptySlots = sumMatchingCounts(station.vehicleDocksAvailable, matching);
-  const hasDockCounts = dockNativeTypeIds.length > 0;
+  const availableVehicles = sumCounts(vehicleCounts);
+  const emptySlots = sumCounts(dockCounts);
+  const hasDockCounts = dockCounts.size > 0;
   const sourceId = sourceIdForProvider(station.providerId, sourceByProvider);
   return {
     id: createMotisRentalId(origin, station.providerId, "station", station.id),
@@ -431,9 +425,9 @@ function mapStation(
     stationArea: station.stationArea
       ? decodeMultiPolygon(station.stationArea, `station ${station.id} area`, warnings)
       : undefined,
-    vehicleTypeDetails: availableNativeTypeIds.flatMap((typeId) => {
+    vehicleTypeDetails: [...vehicleCounts].flatMap(([typeId, available]) => {
       const type = types?.get(typeId);
-      return type ? [{ ...type, available: station.vehicleTypesAvailable[typeId] }] : [];
+      return type ? [{ ...type, available }] : [];
     }),
   };
 }

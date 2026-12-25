@@ -45,16 +45,15 @@ function provider(id: string, formFactor: "BICYCLE" | "SCOOTER_STANDING") {
     purchaseUrl: `https://${id}.example.test/join`,
     color: "#123456",
     bbox: [13.3, 52.4, 13.5, 52.6] as [number, number, number, number],
-    vehicleTypes: [
-      {
-        id: typeId,
-        name: `${id} vehicle`,
-        formFactor,
-        propulsionType: formFactor === "BICYCLE" ? ("HUMAN" as const) : ("ELECTRIC" as const),
-        returnConstraint: "ANY_STATION" as const,
-        returnConstraintGuessed: false,
-      },
-    ],
+    // The second type is at none of the stations.
+    vehicleTypes: [typeId, `${typeId}/other`].map((vehicleTypeId) => ({
+      id: vehicleTypeId,
+      name: `${id} vehicle`,
+      formFactor,
+      propulsionType: formFactor === "BICYCLE" ? ("HUMAN" as const) : ("ELECTRIC" as const),
+      returnConstraint: "ANY_STATION" as const,
+      returnConstraintGuessed: false,
+    })),
     formFactors: [formFactor],
     defaultRestrictions: {
       vehicleTypeIdxs: [],

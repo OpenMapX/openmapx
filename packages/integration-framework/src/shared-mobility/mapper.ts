@@ -238,7 +238,7 @@ function vehicleTypeFacts(type: VehicleTypeDetail): Translatable {
   if (type.riderCapacity !== undefined && type.riderCapacity > 1) {
     facts.push(t("format.seats", { count: type.riderCapacity }));
   }
-  for (const accessory of type.accessories ?? []) {
+  for (const accessory of [...(type.accessories ?? [])].sort()) {
     facts.push(
       Object.hasOwn(ACCESSORY_FALLBACK, accessory)
         ? t(`value.accessory.${accessory}`)

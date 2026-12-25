@@ -484,6 +484,7 @@ describe("enrichEnturMobilityItems", () => {
               rentalApps: null,
             },
             vehicleTypesAvailable: [
+              { vehicleType: { id: "bike", formFactor: "BICYCLE" } },
               {
                 vehicleType: {
                   id: "scooter",
@@ -516,7 +517,7 @@ describe("enrichEnturMobilityItems", () => {
     await enrichEnturMobilityItems(stations, [], dependencies());
 
     expect(stations[0]?.pricingSummary).toBe("10.00 NOK + 150.00 NOK/h");
-    // Entur describes the type the station already lists.
+    // Entur describes the type the station already counts and adds none to it.
     expect(stations[0]?.vehicleTypeDetails).toEqual([
       expect.objectContaining({ ...listed, formFactor: "scooter_standing" }),
     ]);

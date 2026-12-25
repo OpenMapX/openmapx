@@ -506,6 +506,8 @@ function mergeVehicleTypeDetails(
   if (!current || current.length === 0) return incoming;
 
   const merged = new Map<string, VehicleTypeDetail>();
+  // Counted types are all the station has.
+  const isComplete = current.some((detail) => detail.available !== undefined);
 
   // MOTIS wraps the ID of a type, Entur gives the native one.
   const keyFor = (detail: VehicleTypeDetail): string =>
@@ -520,6 +522,7 @@ function mergeVehicleTypeDetails(
   for (const detail of incoming) {
     const key = keyFor(detail);
     const existing = merged.get(key);
+    if (!existing && isComplete) continue;
     merged.set(key, {
       ...detail,
       ...existing,

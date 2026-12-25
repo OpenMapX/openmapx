@@ -30,6 +30,17 @@ describe("parseDegapp — CoopStroom shape", () => {
     },
   ]);
 
+  it("names a car by its make when the model leaves it out", () => {
+    const body = JSON.stringify([
+      {
+        displayName: "Zoe",
+        geoPosition: { latitude: 51.05, longitude: 3.72 },
+        vehicleInformation: { brand: "Renault", model: "ZOE" },
+      },
+    ]);
+    expect(parseDegapp(body, COOPSTROOM)[0]?.vehicleTypeDetails?.[0]?.name).toBe("Renault ZOE");
+  });
+
   it("maps an available electric car with make/model/propulsion and transmission", () => {
     const [station] = parseDegapp(body, COOPSTROOM);
     expect(station).toMatchObject({

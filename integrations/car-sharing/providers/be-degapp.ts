@@ -23,6 +23,7 @@ import type {
   VehiclePropulsion,
   VehicleTypeDetail,
 } from "@openmapx/mobility-core/shared-mobility";
+import { vehicleTypeName } from "@openmapx/mobility-core/vehicle-type-name";
 import { createStaticCarSharingClient } from "./static-car-sharing-client.js";
 
 interface DegappGeoPosition {
@@ -93,7 +94,7 @@ function vehicleDetail(info: DegappVehicleInformation | undefined): VehicleTypeD
   const accessories = transmission ? [transmission.toLowerCase()] : undefined;
   if (!make && !model && !propulsion && !accessories) return undefined;
   return {
-    name: model || make || "",
+    name: vehicleTypeName({ name: model || make, make, model }, "car"),
     formFactor: "car",
     make,
     model,
