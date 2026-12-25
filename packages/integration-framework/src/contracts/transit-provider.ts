@@ -62,7 +62,8 @@ export interface TransitCapabilities {
   arrivals: boolean;
   /**
    * A stop's departures and arrivals include those of the source's other stops
-   * of the same name within 300 m, so one of them answers for the station.
+   * of the same name within 300 m, so one of them answers for the station. It
+   * also answers for the stops its departures name as their own `stop`.
    */
   stationBoards?: boolean;
   routes: {
