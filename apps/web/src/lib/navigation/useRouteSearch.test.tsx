@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  type BoundingBox,
   type DirectionsResult,
   type JourneyIntent,
   type OverpassFilter,
@@ -33,6 +34,7 @@ const places: [Poi, Poi, Poi] = [
   { id: "b", name: "B", coordinates: [0.002, -0.0003] },
   { id: "c", name: "C", coordinates: [0.003, 0.0001] },
 ];
+let searchedArea: BoundingBox | null = null;
 let categoryPlaces: (Poi & { routingEntrance?: [number, number] })[] = places;
 
 // A deliberately different-shaped fixture for the filter search response —
@@ -64,11 +66,10 @@ vi.mock("@openmapx/core", async (importOriginal) => {
   return {
     ...actual,
     fetchDirections: directions,
-    useCategorySearch: () => ({
-      data: { results: categoryPlaces },
-      isLoading: false,
-      isError: false,
-    }),
+    useCategorySearch: (_category: string | null, bbox: BoundingBox | null) => {
+      searchedArea = bbox;
+      return { data: { results: categoryPlaces }, isLoading: false, isError: false };
+    },
     useFilterSearch: () => filterSearchResult,
   };
 });
@@ -227,6 +228,20 @@ describe("useRouteSearch route index ownership", () => {
     useNavigationStore.getState().startGroundNavigation(freshRoute(), "driving", waypoints);
     resetRouteMatcherCounters();
     setRouteMatcherCounting(true);
+  });
+
+  it.each([
+    ["walking", 500, ["close"]],
+    ["cycling", 1200, ["close", "far"]],
+  ] as const)("asks for and keeps what lies within reach on a %s route", (mode, meters, found) => {
+    useNavigationStore.setState({ mode });
+    categoryPlaces = [
+      { id: "close", name: "Close", coordinates: [0.002, 400 / 111_320] },
+      { id: "far", name: "Far", coordinates: [0.003, 1000 / 111_320] },
+    ];
+    const { result } = renderHook(() => useRouteSearch({ category: "drinking_water" }));
+    expect((searchedArea?.north ?? 0) * 110_540).toBeCloseTo(meters, 0);
+    expect(result.current.results.map((poi) => poi.place.id)).toEqual(found);
   });
 
   it("publishes network deltas and keeps provider/options on every comparison", async () => {

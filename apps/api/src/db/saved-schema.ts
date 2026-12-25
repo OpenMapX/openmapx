@@ -135,6 +135,34 @@ export const savedPlace = pgTable(
   ],
 );
 
+/** An account other than the owner that can read a list. Deleting the row ends the access. */
+export const savedListGrant = pgTable(
+  "saved_list_grant",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    listId: uuid("list_id").notNull(),
+    recipientUserId: text("recipient_user_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "saved_list_grant_list_id_fkey",
+      columns: [table.listId],
+      foreignColumns: [savedList.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "saved_list_grant_recipient_user_id_fkey",
+      columns: [table.recipientUserId],
+      foreignColumns: [user.id],
+    }).onDelete("cascade"),
+    unique("saved_list_grant_list_id_recipient_user_id_key").on(
+      table.listId,
+      table.recipientUserId,
+    ),
+    index("saved_list_grant_recipient_user_id_idx").on(table.recipientUserId),
+  ],
+);
+
 export const labeledPlace = pgTable(
   "labeled_place",
   {

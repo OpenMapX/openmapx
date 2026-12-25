@@ -65,7 +65,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   await app?.close();
 });
-it("round-trips all five producers through the generated SDK without private fields", async () => {
+it("round-trips the link producers through the generated SDK without private fields", async () => {
   database.queueSelect([row]);
   const listed = await sdk.listOwnerShares({ client });
   expect(listed.status).toBe(200);
@@ -250,6 +250,6 @@ it("exposes the owner cache contract to a credentialed cross-origin SDK", async 
     return new Response(response.body, { status: response.status, headers });
   });
   const result = await sdk.listOwnerShares({ client });
-  expect(sdk.unwrapSharingResponse(result)).toEqual({ shares: [] });
+  expect(sdk.unwrapSharingResponse(result)).toEqual({ shares: [], grants: [] });
   expect(result.headers.get("vary")).toMatch(/Cookie/);
 });

@@ -25,6 +25,7 @@ import {
   type RouteStopCandidate,
   type RouteStopDetour,
   remainingRouteStopWaypoints,
+  routeSearchReach,
   routeStopInsertIndex,
   routeStopWaypointPositions,
   useCategorySearch,
@@ -104,6 +105,8 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const alongMeters = useNavigationStore((s) => s.progress?.alongMeters ?? 0);
   const speedMps = useNavigationStore((s) => s.progress?.speedMps ?? 0);
   const mode = useNavigationStore((s) => s.mode);
+  const reach = routeSearchReach(mode);
+  const { corridorMeters } = reach;
   const routeOptions = useNavigationStore((s) => s.routeOptions);
   const provider = useNavigationStore((s) => s.routeProvider);
   const destinationWaypoints = useNavigationStore((s) => s.destinationWaypoints);
@@ -168,10 +171,14 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const bbox = useMemo(
     () =>
       route
-        ? (paddedRouteAheadBounds(route.geometry, bboxAlong, LOOKAHEAD_M + BBOX_STEP_M)?.[0] ??
-          null)
+        ? (paddedRouteAheadBounds(
+            route.geometry,
+            bboxAlong,
+            LOOKAHEAD_M + BBOX_STEP_M,
+            corridorMeters,
+          )?.[0] ?? null)
         : null,
-    [route, bboxAlong],
+    [route, bboxAlong, corridorMeters],
   );
 
   const categoryKey = query?.category ?? null;
@@ -199,9 +206,10 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
     () =>
       filterRoutePois(projections, alongMeters, {
         lookaheadMeters: LOOKAHEAD_M,
-        speedMps: speedMps > 0 ? speedMps : undefined,
+        corridorMeters,
+        speedMps: speedMps > 0 ? speedMps : reach.speedMps,
       }),
-    [projections, alongMeters, speedMps],
+    [projections, alongMeters, speedMps, corridorMeters, reach.speedMps],
   );
   const aheadPlaces = useMemo(() => geometric.map((poi) => poi.place), [geometric]);
   const fuelPrices = useRouteFuelPrices(
@@ -233,7 +241,10 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
       from,
       ...intermediate.filter((_, i) => remainingKey[i] === "1").map((wp) => wp.coordinates),
     ];
-    const candidates = filterRoutePois(projections, reference, { lookaheadMeters: LOOKAHEAD_M })
+    const candidates = filterRoutePois(projections, reference, {
+      lookaheadMeters: LOOKAHEAD_M,
+      corridorMeters,
+    })
       .slice(0, ROUTE_STOP_LIMIT)
       .map((poi) => poi.place);
     const key = JSON.stringify([
@@ -259,6 +270,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
     cumulative,
     intermediate,
     remainingKey,
+    corridorMeters,
   ]);
   const cache = useRef(new Map<string, { results: RouteStopDetour[]; expiresAt: number }>());
   const targets = useMemo(

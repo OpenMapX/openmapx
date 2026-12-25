@@ -29,7 +29,7 @@ export default function PrivacyContent(props: PolicyProps) {
         Privacy Policy
       </Typography>
       <Typography variant="body2" sx={{ color: "text.secondary", mb: 4 }}>
-        Last updated: December 22, 2026
+        Last updated: December 24, 2026
       </Typography>
       <Section title={T.controller}>
         <Contact legal={legal} locale="en" />
@@ -118,7 +118,10 @@ export default function PrivacyContent(props: PolicyProps) {
           <strong>Saved data.</strong> We can read synchronized lists, places, labels, notes,
           vehicle profiles and saved trips, including stops, coordinates, times and routing
           preferences. Anyone with a share link can read and copy a snapshot or the current live
-          list, including addresses, locations and notes. Revoking the link cannot recall copies.
+          list, including addresses and locations but not your notes. Anyone with an invitation link
+          sees the name of the list and of your account. The account that accepts the invitation can
+          read the current list in the same way until one of you ends the access, and you see its
+          name. Revoking a link or ending the access cannot recall copies.
         </p>
         <p>
           <strong>Personal Timeline.</strong> If you connect Dawarich, we keep the server address,
@@ -300,6 +303,10 @@ export default function PrivacyContent(props: PolicyProps) {
           <li>
             <strong>Share links</strong> last until revocation or account deletion. A dated link is
             deleted 30 days after it expires.
+          </li>
+          <li>
+            <strong>Access to a shared list</strong> lasts until either account ends it, or until
+            the list or either account is deleted.
           </li>
           <li>
             <strong>Offline package records</strong> last until removal or account deletion.

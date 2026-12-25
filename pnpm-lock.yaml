@@ -2421,6 +2421,9 @@ importers:
       '@openmapx/core':
         specifier: workspace:^
         version: link:../../packages/core
+      '@openmapx/i18n':
+        specifier: workspace:^
+        version: link:../../packages/i18n
       '@openmapx/integration-framework':
         specifier: workspace:^
         version: link:../../packages/integration-framework
@@ -3016,6 +3019,9 @@ importers:
       '@photostructure/tz-lookup':
         specifier: ^11.8.0
         version: 11.8.0
+      '@rapideditor/country-coder':
+        specifier: ^6.0.0
+        version: 6.0.0
       '@tanstack/react-query':
         specifier: ^5.108.7
         version: 5.108.7(@types/react@19.3.4)(react@19.3.1)

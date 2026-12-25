@@ -94,7 +94,7 @@ function formatTagKey(key: string): string {
     return formatPaymentMethodLabel(key.slice("payment:".length));
   }
   return key
-    .replace(/^[^:]+:/, (prefix) => `${prefix.slice(0, -1).replace(/_/g, " ")} · `)
+    .replace(/^[^:]+:/, (prefix) => `${prefix.slice(0, -1).replace(/_/g, " ")}: `)
     .replace(/_/g, " ")
     .replace(/^\w/, (c) => c.toUpperCase());
 }
@@ -137,8 +137,8 @@ function TagItem({ tagKey, value }: { tagKey: string; value: string }) {
               color: "text.secondary",
             }}
           >
-            {" · "}
-            {formatTagValue(tagKey, value)}
+            {" "}
+            ({formatTagValue(tagKey, value)})
           </Typography>
         )}
       </Typography>

@@ -8,6 +8,7 @@ import {
 } from "@openmapx/core";
 import type { Route, TravelMode } from "@openmapx/provider-kit/routing";
 import { useCallback, useEffect, useRef } from "react";
+import { downloadFile } from "../downloadFile";
 import { useNavRecordingStore } from "./navRecordingStore";
 
 interface Buffer {
@@ -33,12 +34,7 @@ function assemble(b: Buffer): NavRecording {
 /** Prompt a download of the recording as pretty-printed JSON. */
 function download(rec: NavRecording): void {
   const blob = new Blob([JSON.stringify(rec, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `nav-recording-${rec.startedAtMs}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadFile(blob, `nav-recording-${rec.startedAtMs}.json`);
 }
 
 /**

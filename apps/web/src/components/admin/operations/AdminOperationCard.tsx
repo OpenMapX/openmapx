@@ -34,6 +34,7 @@ import {
   runAdminOperation,
 } from "./adminOperationsApi";
 import { UpdateHostActions, UpdatePreview } from "./UpdatePreview";
+import { useOperationText } from "./useOperationText";
 
 export interface AdminOperationCardProps {
   apiUrl: string;
@@ -122,6 +123,7 @@ function OperationView({
 }: AdminOperationCardProps) {
   const t = useTranslations("adminServices");
   const tCommon = useTranslations("common");
+  const operationText = useOperationText();
   const client = useMemo(
     () => createApiClient({ baseUrl: apiUrl, credentials: "include" }),
     [apiUrl],
@@ -251,7 +253,7 @@ function OperationView({
       >
         <DialogTitle>
           {update
-            ? t("refreshSourceData")
+            ? t("operations.update.title")
             : (operation.confirmation?.title ?? t("queueTitle", { title: operation.title }))}
         </DialogTitle>
         <DialogContent>
@@ -297,7 +299,7 @@ function OperationView({
                   {t("thisJobWill")}
                 </Typography>
                 <List dense disablePadding>
-                  {(preview?.preview ?? []).map((line) => (
+                  {(preview ? operationText.steps(operation.id, preview) : []).map((line) => (
                     <ListItem key={line} disableGutters>
                       <ListItemText primary={line} />
                     </ListItem>

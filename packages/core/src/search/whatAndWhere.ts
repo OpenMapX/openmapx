@@ -97,8 +97,14 @@ const ON_THE_WAY = /(^| )(route|strecke|way|itineraire)$/u;
 const startsWith = (words: readonly string[], phrase: readonly string[]) =>
   phrase.length <= words.length && phrase.every((word, i) => words[i] === word);
 
-/** The category a phrase names in full, singular or plural; its start or a loose tag is not enough. */
-function categoryNamed(phrase: string, categories: readonly NamedCategory[]): string | undefined {
+/**
+ * The category a phrase names in full, singular or plural; its start or a loose
+ * tag is not enough. The phrase is written as `normalizeSearchTerm` leaves it.
+ */
+export function categoryNamed(
+  phrase: string,
+  categories: readonly NamedCategory[],
+): string | undefined {
   if (!phrase) return undefined;
   const names = (name: string) => {
     const known = normalizeSearchTerm(name);
@@ -132,10 +138,11 @@ function placeAfterPreposition(words: readonly string[], normalized: readonly st
  * null when it is not plainly that. The category is only taken whole and from
  * the edge of the text, and every other word has to belong to the place, so
  * nothing typed is dropped. Whether the place exists is for `findWhere`.
+ * `named` finds the category a phrase names, as `categoryNamed` does.
  */
 export function splitWhatAndWhere(
   query: string,
-  categories: readonly NamedCategory[],
+  named: (phrase: string) => string | undefined,
 ): WhatAndWhere | null {
   const words = query.split(/[\s,;]+/u).filter((word) => normalizeSearchTerm(word));
   const normalized = words.map(normalizeSearchTerm);
@@ -149,7 +156,7 @@ export function splitWhatAndWhere(
         ? normalized.slice(0, last)
         : undefined;
     if (!what) continue;
-    const categoryId = categoryNamed(what.join(" "), categories);
+    const categoryId = named(what.join(" "));
     return categoryId ? { categoryId, where: null, explicit: true } : null;
   }
 
@@ -159,13 +166,13 @@ export function splitWhatAndWhere(
       { what: [words.length - size, words.length], rest: [0, words.length - size] },
     ] as const;
     for (const { what, rest } of splits) {
-      const categoryId = categoryNamed(normalized.slice(...what).join(" "), categories);
+      const categoryId = named(normalized.slice(...what).join(" "));
       if (!categoryId) continue;
       const { key, ...place } = placeAfterPreposition(
         words.slice(...rest),
         normalized.slice(...rest),
       );
-      if (key.length < MIN_PLACE_LENGTH || categoryNamed(key, categories)) continue;
+      if (key.length < MIN_PLACE_LENGTH || named(key)) continue;
       // "Hotel am Park" is a name, not parks around "Hotel am".
       if (LINKING_WORDS.has(key.slice(key.lastIndexOf(" ") + 1)) || ON_THE_WAY.test(key)) continue;
       return { categoryId, ...place };
@@ -214,7 +221,10 @@ export interface FoundWhere {
   radiusMetres: number;
 }
 
-function areaRadius(row: AutocompleteResult): number | undefined {
+/** How far around its centre a settlement reaches, or undefined for other rows. */
+export function areaRadius(
+  row: Pick<AutocompleteResult, "type" | "rawCategory">,
+): number | undefined {
   if (row.type !== "region" || row.rawCategory?.startsWith("boundary/")) return undefined;
   return AREA_RADIUS_METRES[row.rawCategory?.split("/").pop() ?? ""];
 }

@@ -95,7 +95,7 @@ function HealthCell({ integration }: { integration: IntegrationSummary }) {
       }}
     >
       {integration.health.responseTime != null
-        ? `${t("up")} · ${format.duration(integration.health.responseTime)}`
+        ? `${t("up")} (${format.duration(integration.health.responseTime)})`
         : t("up")}
     </Typography>
   );

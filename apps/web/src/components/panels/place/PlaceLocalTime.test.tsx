@@ -47,7 +47,7 @@ describe("PlaceLocalTime", () => {
     // The exact string — not just a substring match on the offset — also
     // catches formatLead picking "behind" instead of "ahead" for a positive
     // diff.
-    expect(screen.getByText("UTC+9 · ahead")).toBeInTheDocument();
+    expect(screen.getByText("UTC+9, ahead")).toBeInTheDocument();
     // Goes through the user's time-format preference rather than a
     // hardcoded 24h formatter — the whole point of switching off
     // formatInTimeZone.

@@ -31,6 +31,7 @@ import { AttributionDetails } from "./AttributionDetails";
 import { AttributionNotices } from "./AttributionNotices";
 import { AttributionRow } from "./AttributionRow";
 import { useGroupedAttributionDetails } from "./attributionGroupContext";
+import { canSharePlaceNotice } from "./placeListNotices";
 
 /**
  * Visual variant for the AttributionStrip.
@@ -67,6 +68,8 @@ export interface AttributionStripProps {
   surface?: AttributionSurface;
   /** Keep required notices beside a widget when its provider requires adjacency. */
   keepVisibleWithContent?: boolean;
+  /** A place in a result list whose owner can display common database notices. */
+  placeList?: boolean;
   /** Captured panel details retained independently of deduplicated visible notices. */
   additionalDetails?: readonly AttributionDetail[];
   /** Required branding retained by a grouped dialog when a widget stays adjacent. */
@@ -90,6 +93,8 @@ export function AttributionStrip({
   maxVisible,
   provenanceDisplay = "details",
   surface = "content",
+  keepVisibleWithContent = false,
+  placeList = false,
   inset,
   divider,
   additionalDetails = [],
@@ -116,15 +121,38 @@ export function AttributionStrip({
     ? mergeAttributionDetails([...group.details, ...additionalDetails])
     : group.details;
   const allLogos = [...logos, ...additionalLogos];
+  const shared =
+    placeList && surface === "content" && provenanceDisplay === "details" && !keepVisibleWithContent
+      ? presentations.filter(
+          (entry) =>
+            canSharePlaceNotice(entry) && !resolveAttributionLogos(entry.logos, resolveLogo).length,
+        )
+      : [];
   const { grouped } = useGroupedAttributionDetails(
-    { entries, logos: allLogos },
+    {
+      entries,
+      logos: allLogos,
+      ...(shared.length && {
+        listNotices: shared.map((entry) => entry.visibleHtml),
+        mapEligible:
+          shared.length === presentations.length &&
+          !additionalDetails.length &&
+          !additionalLogos.length,
+      }),
+    },
     surface === "content",
   );
   if (!entries.length && !resolveAttributionLogos(allLogos, resolveLogo).length) return null;
-  if (provenanceDisplay === "details")
+  if (provenanceDisplay === "details") {
+    const delegated = grouped && shared.length > 0;
+    if (delegated && shared.length === presentations.length) return null;
+    const notices = delegated
+      ? projectAttributionPresentations(presentations.filter((entry) => !shared.includes(entry)))
+          .visible
+      : group.visible;
     return (
       <AttributionRow
-        notices={group.visible}
+        notices={notices}
         color={color}
         label={label}
         inset={inset ?? isPanelHeader}
@@ -132,6 +160,7 @@ export function AttributionStrip({
         action={grouped ? null : <AttributionDetails entries={entries} logos={allLogos} />}
       />
     );
+  }
 
   const optional = new Map<string, Attribution>();
   for (const [index, attr] of items.entries()) {
@@ -185,7 +214,7 @@ export function AttributionStrip({
     <Box
       sx={containerSx}
       role="group"
-      aria-label={isPlain ? (label ?? "Data sources") : "Data sources"}
+      aria-label={isPlain ? (label ?? tc("dataSources")) : tc("dataSources")}
     >
       {label && isPanelHeader && (
         <Typography

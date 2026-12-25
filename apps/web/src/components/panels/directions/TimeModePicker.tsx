@@ -2,7 +2,7 @@
 
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
-import { toDateTimeLocalString } from "@openmapx/core";
+import { type TravelMode, toDateTimeLocalString } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { DateTimeField } from "@/components/ui/DateTimeField";
@@ -10,19 +10,32 @@ import { BRAND, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 
 export type TimeMode = "now" | "depart" | "arrive";
 
+/** What a time choice is called. German has its own word for setting off on foot. */
+export function useTimeModeLabel(travelMode: TravelMode): (mode: TimeMode) => string {
+  const t = useTranslations("directions");
+  const walking = travelMode === "walking";
+  return (mode) => {
+    if (mode === "arrive") return t("arriveBy");
+    if (mode === "depart") return walking ? t("leaveAt") : t("departAt");
+    return walking ? t("leaveNow") : t("departNow");
+  };
+}
+
 /**
  * The "Depart now / Depart at / Arrive by" tab row + date and time fields, shared by
- * the transit and driving directions flows. Controlled: the caller owns the
- * `timeMode` + `value` and maps them to its own state (the transit store vs the
- * local driving state), so the two flows stay independent.
+ * transit and the ground modes. Controlled: the caller owns the `timeMode` + `value`
+ * and maps them to its own state (the transit times vs the trip time), so the two
+ * flows stay independent.
  */
 export function TimeModePicker({
+  travelMode,
   timeMode,
   allowArrival = true,
   value,
   onTimeModeChange,
   onValueChange,
 }: {
+  travelMode: TravelMode;
   timeMode: TimeMode;
   allowArrival?: boolean;
   /** Datetime for the active depart/arrive selection; null in "now" mode. */
@@ -30,7 +43,7 @@ export function TimeModePicker({
   onTimeModeChange: (mode: TimeMode) => void;
   onValueChange: (value: Date) => void;
 }) {
-  const t = useTranslations("directions");
+  const label = useTimeModeLabel(travelMode);
   return (
     <Box sx={{ px: 2, pb: 1.5, display: "flex", flexDirection: "column", gap: 1 }}>
       <Box sx={{ display: "flex", gap: 0.5 }}>
@@ -60,14 +73,14 @@ export function TimeModePicker({
                 fontWeight: 500,
               }}
             >
-              {m === "now" ? t("departNow") : m === "depart" ? t("departAt") : t("arriveBy")}
+              {label(m)}
             </Typography>
           </ClickableRow>
         ))}
       </Box>
       {timeMode !== "now" && (
         <DateTimeField
-          label={timeMode === "depart" ? t("departAt") : t("arriveBy")}
+          label={label(timeMode)}
           value={value ? toDateTimeLocalString(value) : ""}
           onChange={(next) => {
             if (next) onValueChange(new Date(next));

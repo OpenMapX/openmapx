@@ -79,8 +79,14 @@ export function OsmContributionForm({ context, draft, locale, dispatch }: Props)
 
       <Alert severity="info" icon={false}>
         <Typography variant="body2">{t("evidenceTitle")}</Typography>
-        <Typography variant="body2" sx={{ color: "text.secondary" }}>
-          {t("evidenceSurvey")} · {t("evidenceSignage")} · {t("evidenceOfficialWebsite")}
+        <Typography
+          component="ul"
+          variant="body2"
+          sx={{ color: "text.secondary", m: 0, pl: 2.5, listStyleType: "disc" }}
+        >
+          <li>{t("evidenceSurvey")}</li>
+          <li>{t("evidenceSignage")}</li>
+          <li>{t("evidenceOfficialWebsite")}</li>
         </Typography>
         <Typography variant="body2" sx={{ mt: 1 }}>
           {t("evidenceWarning")}

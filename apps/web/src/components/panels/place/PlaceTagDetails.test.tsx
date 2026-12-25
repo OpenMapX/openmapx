@@ -54,7 +54,7 @@ const PRACTICAL = [
   "info@example.com <mailto:info@example.com>",
   "place.wheelchairLimited",
   "place.accessCustomers",
-  "place.feeYes · 2 EUR",
+  "place.feeYes (2 EUR)",
   "Coffee shop, Cake",
   "place.smokingOutside",
   "place.dogYes",
@@ -63,7 +63,7 @@ const PRACTICAL = [
   "place.outdoorSeating",
   "place.wifiAvailable",
   "place.drinkingWater",
-  "place.toilets · place.toiletsWheelchairYes",
+  "place.toilets, place.toiletsWheelchairYes",
   "place.changingTable",
   "Facebook <https://facebook.com/cafekram>",
   "Instagram <https://www.instagram.com/cafekram>",
@@ -73,7 +73,7 @@ const PRACTICAL = [
 const REMAINING = [
   "Stadtwerke Aachen <https://www.wikidata.org/wiki/Q1>",
   "Café Kram (Kram Group)",
-  "Christian · Catholic",
+  "Christian, Catholic",
   "place.indoor",
   "place.level 1",
   "place.unlocked",
@@ -86,7 +86,7 @@ const REMAINING = [
   "1898–1902",
   "place.heritageYes",
   "place.minAge",
-  "Siemens · S1",
+  "Siemens S1",
   "Small café",
 ];
 
@@ -121,6 +121,20 @@ describe("PlaceTagDetails", () => {
       <PlaceTagDetails osmTags={CAFE} section="practical" representedEmail=" INFO@example.com " />,
     );
     expect(rows(container)).toEqual(PRACTICAL.filter((row) => !row.startsWith("info@")));
+  });
+
+  it("links each email address of a place", () => {
+    const { container } = render(
+      <PlaceTagDetails
+        osmTags={{ email: "a@example.com;b@example.com;c@example.com" }}
+        representedEmail="c@example.com"
+      />,
+    );
+    const links = [...container.querySelectorAll("a")];
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "mailto:a@example.com",
+      "mailto:b@example.com",
+    ]);
   });
 
   it.each([
