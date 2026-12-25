@@ -121,7 +121,7 @@ describe.skipIf(skipDatabase)("MobileAuthHandoffService with PostgreSQL", () => 
       expect(JSON.stringify(rows[0])).not.toContain(VERIFIER);
     });
 
-    it.each(["", "sign_in", "delete-account", "SIGN-IN"])(
+    it.each(["", "sign_in", "link-provider", "add-passkey", "SIGN-IN"])(
       "refuses the purpose %j",
       async (purpose) => {
         await expect(

@@ -112,6 +112,12 @@ The shell opens `/mobile-auth` in the system browser with a random state and PKC
 
 The API stores a hash of each short-lived code, expires it after two minutes and consumes it atomically, including on an incorrect well-formed verifier. The issue and exchange routes enforce trusted web origins. That check protects browsers and cannot authenticate the native app. Never log codes, verifiers or session credentials. Keep callback URLs out of normal deep-link handling.
 
+### Account changes in the browser
+
+Connecting an OpenStreetMap or Mapillary account, adding a passkey and allowing OpenMapX to write OpenStreetMap notes or edits also need the system browser. Each opens `/mobile-auth` with a purpose from the closed list `AUTH_PURPOSES`. The page names the account the browser is signed in to. For `add-passkey` it shows the account's passkeys. For `link-provider` it shows the connected accounts and, for a connected OpenStreetMap account, the permissions for notes and map edits. Each permission has its own button. It asks OpenStreetMap for that permission and those already given. The page leaves out a permission that the operator has switched off. The user makes the change there, returns to the same handoff after a provider's consent page, and chooses **Continue to the app**.
+
+The app keeps its session, because the browser can be signed in to another account. For these purposes the page asks the API for no code. The callback carries a fixed word in its place, and `/mobile-auth/issue` accepts only `sign-in`. Whatever the outcome, the app reads the passkeys, connected accounts or OpenStreetMap permissions of its own account again, because closing the browser does not undo a change made there. The iOS build offers no provider for signing in, but can connect one to an existing account.
+
 ## Content Security Policy
 
 `apps/web/src/proxy.ts` supplies a per-request script nonce. The production `script-src` excludes `unsafe-inline` and `unsafe-eval`; `strict-dynamic` allows scripts loaded by trusted scripts. Installed extension bundles load by `import()` from a nonced script under `'strict-dynamic'`, with no policy change. Inline styles remain allowed for runtime styling. Image and connection origins remain broad enough for configured map and data providers. These directives do not replace the bridge's document checks.

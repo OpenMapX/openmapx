@@ -278,13 +278,18 @@ describe("POST /mobile-auth/issue", () => {
     expect(handoff.issued).toEqual([]);
   });
 
-  it("accepts only a declared handoff purpose", async () => {
-    const response = await issue({ ...validIssue, purpose: "sign-in-with-an-unlisted-flow" });
+  // A change to an account brings no session back to the app.
+  it.each(["sign-in-with-an-unlisted-flow", "link-provider", "add-passkey"])(
+    "issues nothing for the purpose %s",
+    async (purpose) => {
+      const response = await issue({ ...validIssue, purpose });
 
-    expect(response.statusCode).toBe(400);
-    expectMobilePrivacy(response);
-    expect(handoff.issued).toEqual([]);
-  });
+      expect(response.statusCode).toBe(400);
+      expectMobilePrivacy(response);
+      expect(authState.generated).toBe(0);
+      expect(handoff.issued).toEqual([]);
+    },
+  );
 
   it("rejects malformed JSON with privacy headers before issuing", async () => {
     const response = await app.inject({

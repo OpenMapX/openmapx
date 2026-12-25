@@ -36,7 +36,7 @@ const MAX_BODY_BYTES = 4 * 1024;
 const BASE64URL_PATTERN = "^[A-Za-z0-9_-]+$";
 
 interface IssueBody {
-  purpose: "sign-in" | "link-provider" | "add-passkey";
+  purpose: "sign-in";
   codeChallenge: string;
   state: string;
 }
@@ -53,7 +53,8 @@ const issueBodySchema = {
   propertyNames: { enum: ["purpose", "codeChallenge", "state"] },
   required: ["purpose", "codeChallenge", "state"],
   properties: {
-    purpose: { type: "string", enum: ["sign-in", "link-provider", "add-passkey"] },
+    // Only a sign-in brings a session back. A change to an account needs no code.
+    purpose: { type: "string", enum: ["sign-in"] },
     codeChallenge: {
       type: "string",
       minLength: 43,

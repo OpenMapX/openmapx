@@ -39,7 +39,7 @@ export const mobileAuthHandoff = pgTable(
     codeChallenge: text("code_challenge").notNull(),
     /** Per-attempt random value, echoed back so a stray callback is detectable. */
     state: text("state").notNull(),
-    /** `sign-in` | `link-provider` | `add-passkey`. */
+    /** Always `sign-in`: a change to an account brings no session back. The check is wider. */
     purpose: text("purpose").notNull(),
     userId: text("user_id").notNull(),
     /** AES-256-GCM envelope for the short-lived Better Auth one-time token. */

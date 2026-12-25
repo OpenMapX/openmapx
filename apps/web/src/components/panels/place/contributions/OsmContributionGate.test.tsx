@@ -2,6 +2,7 @@ import type { OsmContributionCapabilities } from "@openmapx/core";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuthRoute } from "@/lib/mobile/useSystemAuth";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
@@ -10,6 +11,14 @@ vi.mock("@openmapx/core", async () => {
   const actual = await vi.importActual<typeof import("@openmapx/core")>("@openmapx/core");
   return { ...actual, authClient: { linkSocial: (input: unknown) => link(input) } };
 });
+
+const systemAuth = { route: "in-page" as AuthRoute, runSystemAuth: vi.fn() };
+vi.mock("@/lib/mobile/useSystemAuth", () => ({
+  useSystemAuth: () => ({
+    routeFor: () => systemAuth.route,
+    runSystemAuth: systemAuth.runSystemAuth,
+  }),
+}));
 
 const { callbackUrlFor, linkScopesFor, OsmContributionGate } = await import(
   "./OsmContributionGate"
@@ -38,7 +47,7 @@ function renderGate(
       isLoading={false}
       isError={false}
       hasUnsentInput={false}
-      onRetry={() => {}}
+      onRetry={async () => ({ data: capabilities, isError: false })}
       {...overrides}
     />,
   );
@@ -47,12 +56,22 @@ function renderGate(
 beforeEach(() => {
   link.mockReset();
   link.mockResolvedValue({ data: null, error: null });
+  systemAuth.route = "in-page";
+  systemAuth.runSystemAuth.mockReset();
 });
 
 describe("linkScopesFor", () => {
+  const none = { canWriteApi: false, canWriteNotes: false };
+
   it("always carries base identity plus the intended action", () => {
-    expect(linkScopesFor("edit")).toEqual(["openid", "read_prefs", "write_api"]);
-    expect(linkScopesFor("note")).toEqual(["openid", "read_prefs", "write_notes"]);
+    expect(linkScopesFor("edit", none)).toEqual(["openid", "read_prefs", "write_api"]);
+    expect(linkScopesFor("note", none)).toEqual(["openid", "read_prefs", "write_notes"]);
+  });
+
+  it("keeps what the account already allows", () => {
+    const both = ["openid", "read_prefs", "write_api", "write_notes"];
+    expect(linkScopesFor("edit", { ...none, canWriteNotes: true })).toEqual(both);
+    expect(linkScopesFor("note", { ...none, canWriteApi: true })).toEqual(both);
   });
 });
 
@@ -105,14 +124,53 @@ describe("gate states", () => {
     expect(link).toHaveBeenCalledTimes(1);
   });
 
-  it("asks for the missing action scope", async () => {
+  it("asks for the missing action scope and keeps the other one", async () => {
     renderGate({ ...BASE, canWriteApi: false });
     await userEvent.click(screen.getByText("osmContributions.gateScopeAction"));
     expect(link).toHaveBeenCalledWith(
       expect.objectContaining({
-        scopes: ["openid", "read_prefs", "write_api"],
+        scopes: ["openid", "read_prefs", "write_api", "write_notes"],
       }),
     );
+  });
+
+  it("asks for what is missing by now, not for what was missing when it opened", async () => {
+    const opened = { ...BASE, canWriteApi: false, canWriteNotes: false };
+    const { unmount } = renderGate(opened, {
+      onRetry: async () => ({ data: { ...BASE, canWriteApi: false }, isError: false }),
+    });
+    await userEvent.click(screen.getByText("osmContributions.gateScopeAction"));
+    expect(link).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scopes: ["openid", "read_prefs", "write_api", "write_notes"],
+      }),
+    );
+    unmount();
+    link.mockClear();
+
+    renderGate(opened, { onRetry: async () => ({ data: BASE, isError: false }) });
+    await userEvent.click(screen.getByText("osmContributions.gateScopeAction"));
+    expect(link).not.toHaveBeenCalled();
+  });
+
+  it("asks for nothing while it cannot read what is allowed", async () => {
+    const opened = { ...BASE, canWriteApi: false };
+    renderGate(opened, { onRetry: async () => ({ data: opened, isError: true }) });
+    await userEvent.click(screen.getByText("osmContributions.gateScopeAction"));
+    expect(link).not.toHaveBeenCalled();
+  });
+
+  it("does not leave the page once the dialog is closed", async () => {
+    const read = Promise.withResolvers<{ data: OsmContributionCapabilities; isError: boolean }>();
+    const missing = { ...BASE, canWriteApi: false };
+    const { unmount } = renderGate(missing, { onRetry: () => read.promise });
+    await userEvent.click(screen.getByText("osmContributions.gateScopeAction"));
+
+    unmount();
+    read.resolve({ data: missing, isError: false });
+    await read.promise;
+
+    expect(link).not.toHaveBeenCalled();
   });
 
   it("surfaces the trusted contributor-terms and block links only", () => {
@@ -170,5 +228,77 @@ describe("gate states", () => {
   it("renders nothing once every gate is satisfied", () => {
     const { container } = renderGate(BASE);
     expect(container.innerHTML).toBe("");
+  });
+});
+
+describe("in the installed app", () => {
+  beforeEach(() => {
+    systemAuth.route = "system-browser";
+    systemAuth.runSystemAuth.mockResolvedValue("ok");
+  });
+
+  it.each([
+    ["note", { canWriteNotes: false }, "gateScopeAction"],
+    ["edit", { canWriteApi: false }, "gateScopeAction"],
+    ["note", { linked: false }, "gateLinkAction"],
+    ["edit", { linked: false }, "gateLinkAction"],
+  ] as const)(
+    "opens the connected accounts in the system browser for %s and reads the account again (%o)",
+    async (intent, missing, action) => {
+      const onRetry = vi.fn(async () => ({ data: BASE, isError: false }));
+      renderGate({ ...BASE, ...missing }, { intent, onRetry });
+
+      await userEvent.click(screen.getByText(`osmContributions.${action}`));
+
+      expect(systemAuth.runSystemAuth.mock.calls).toEqual([["link-provider"]]);
+      expect(onRetry).toHaveBeenCalledTimes(1);
+      expect(link).not.toHaveBeenCalled();
+    },
+  );
+
+  it("reads the account only after the browser is done, and takes one request at a time", async () => {
+    let finish: (outcome: string) => void = () => {};
+    systemAuth.runSystemAuth.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const onRetry = vi.fn(async () => ({ data: BASE, isError: false }));
+    renderGate({ ...BASE, canWriteApi: false }, { onRetry });
+    const button = screen.getByRole("button", { name: "osmContributions.gateScopeAction" });
+
+    await userEvent.click(button);
+    expect(button).toBeDisabled();
+    expect(onRetry).not.toHaveBeenCalled();
+
+    finish("cancelled");
+    await screen.findByText("mobileAuth.changeCancelled");
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(button).toBeEnabled();
+  });
+
+  it.each([
+    ["ok", "osmContributions.gateStillMissing"],
+    ["failed", "mobileAuth.changeFailed"],
+    ["cancelled", "mobileAuth.changeCancelled"],
+    ["unsupported", "mobileAuth.changeUnsupported"],
+  ])("says so when the permission is still missing after the outcome %s", async (outcome, text) => {
+    systemAuth.runSystemAuth.mockResolvedValue(outcome);
+    renderGate({ ...BASE, canWriteApi: false });
+
+    await userEvent.click(screen.getByText("osmContributions.gateScopeAction"));
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it("does not try in an app that cannot come back from the browser", async () => {
+    systemAuth.route = "external-browser-only";
+    renderGate({ ...BASE, canWriteApi: false });
+
+    await userEvent.click(screen.getByText("osmContributions.gateScopeAction"));
+
+    expect(await screen.findByText("mobileAuth.changeNeedsUpdate")).toBeInTheDocument();
+    expect(systemAuth.runSystemAuth).not.toHaveBeenCalled();
+    expect(link).not.toHaveBeenCalled();
   });
 });

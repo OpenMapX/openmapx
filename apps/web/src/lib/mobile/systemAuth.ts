@@ -15,6 +15,20 @@
 
 export type SystemAuthExchangeStatus = "ok" | "invalid" | "unavailable";
 
+/**
+ * What comes back in place of a code after a change to an account. The app keeps its
+ * own session, so there is nothing to redeem, but the shell only returns with a
+ * code of 16 to 128 base64url characters.
+ */
+export const ACCOUNT_CHANGE_CODE = "account-change-done";
+
+/** The `mobileAuth` text for each way a change to an account can end without a result. */
+export const ACCOUNT_CHANGE_OUTCOME_TEXT = {
+  cancelled: "changeCancelled",
+  failed: "changeFailed",
+  unsupported: "changeUnsupported",
+} as const;
+
 export interface SystemAuthHandoff {
   callbackCode: string;
   state: string;
