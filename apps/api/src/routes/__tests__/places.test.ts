@@ -77,7 +77,6 @@ const mockSearchHeroPhotos = vi.fn().mockResolvedValue([]);
 vi.mock("@integrations/photos/orchestrator", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   searchHeroPhotos: mockSearchHeroPhotos,
-  deduplicatePhotos: vi.fn((photos: unknown[]) => photos),
 }));
 
 const gatedIntegrations = vi.hoisted(() => ({ ids: new Set<string>() }));

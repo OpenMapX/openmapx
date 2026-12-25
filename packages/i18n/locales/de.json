@@ -2981,7 +2981,11 @@
     "viewPhotosAccessible": "Fotos von {placeName} ansehen",
     "showPhoto": "Foto {number} anzeigen",
     "showOnMap": "Auf der Karte anzeigen",
-    "imageLoadFailed": "Bild konnte nicht geladen werden"
+    "imageLoadFailed": "Bild konnte nicht geladen werden",
+    "nearbyPhotos": "Fotos aus der Umgebung",
+    "nearbyPhoto": "Foto aus der Umgebung",
+    "nearbyDistance": "Foto aus der Umgebung, {distance} entfernt",
+    "photoNear": "Foto aus der Umgebung von {placeName}"
   },
   "sidebar": {
     "showSidebar": "Seitenleiste einblenden",

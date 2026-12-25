@@ -75,6 +75,17 @@ describe("Flickr photo provider", () => {
     ]);
   });
 
+  it.each([
+    [{ latitude: "48.8583", longitude: "2.2944" }, [2.2944, 48.8583]],
+    [{ latitude: 0, longitude: 0 }, undefined],
+    [{ latitude: "48.8583" }, undefined],
+  ])("reads the location %o as %o", async (location, coordinates) => {
+    mockFetch.mockResolvedValueOnce(mockOk({ photos: { photo: [flickrPhoto(location)] } }));
+
+    expect(nth(await flickrPhotoProvider.search(QUERY), 0).coordinates).toEqual(coordinates);
+    expect(String(mockFetch.mock.calls[0]?.[0])).toContain("geo");
+  });
+
   it("requests commercial-use licenses and the search params", async () => {
     mockFetch.mockResolvedValueOnce(mockOk({ photos: { photo: [] } }));
 
