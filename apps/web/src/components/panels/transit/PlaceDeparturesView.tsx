@@ -20,6 +20,7 @@ import { DepartureRow } from "./DepartureRow";
 import { type BoardTab, TransitBoardHeader } from "./TransitBoardHeader";
 import { TransitQueryNotice } from "./TransitDataStatus";
 import { transportMode } from "./transportMode";
+import { useArrivalRows } from "./useArrivalRows";
 
 interface PlaceDeparturesViewProps {
   place: Place;
@@ -40,7 +41,8 @@ export function PlaceDeparturesView({
   const { data: departures, isLoading: depsLoading } = departuresQuery;
   const [tab, setTab] = useState<BoardTab>("departures");
   const arrivalsQuery = useLinkedTransitArrivals(place);
-  const { data: arrivals, isLoading: arrivalsLoading } = arrivalsQuery;
+  const { isLoading: arrivalsLoading } = arrivalsQuery;
+  const arrivals = useArrivalRows(arrivalsQuery.data);
 
   const alertsQuery = useLinkedTransitAlerts(place);
   const { data: alerts } = alertsQuery;

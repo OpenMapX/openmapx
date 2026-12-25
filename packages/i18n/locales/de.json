@@ -1939,6 +1939,7 @@
     "viewDeparturesArrivals": "Abfahrten & Ankünfte anzeigen",
     "departures": "Abfahrten",
     "arrivals": "Ankünfte",
+    "fromOrigin": "Von {origin}",
     "stops": "Haltestellen",
     "operator": "Betreiber",
     "platform": "Gl.",

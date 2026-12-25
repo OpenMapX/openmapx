@@ -356,25 +356,66 @@ export async function searchByName(
   }
 }
 
-/**
- * Compute a Departure from a MOTIS StopTime entry.
- * Handles both departures (arriveBy=false) and arrivals (arriveBy=true).
- */
+/** Codes some feeds give as the sign: "TAXE" for a stopping pattern, "XDB" or "0". */
+const HEADSIGN_CODE = /^(?:[A-Z]{3,4}|\d+)$/;
+/** What MOTIS shows as the name of a line without a short name: "95", "XR409000", "SZ 2968". */
+const TRAIN_CODE = /^[A-Z]{0,2}(?: (\d+)|\d+)$/;
+
 /**
  * The line riders know and the train number. MOTIS's `displayName` appends the
  * train number to regional lines ("RE1 (26826)") but is the only good name for
  * long-distance trains, whose route short name is a bare number ("ICE 203").
+ * Where a feed only gives the line a long name, it is the train's number or an
+ * internal code, and the long name is what riders know: "Elizabeth line", "S80".
  */
 function motisLineName(service: {
   displayName?: string | null;
   routeShortName?: string | null;
+  routeLongName?: string | null;
   tripShortName?: string | null;
 }): LineName {
-  return splitLineName(
-    service.displayName ?? service.routeShortName ?? service.tripShortName ?? "",
-  );
+  const displayName = service.displayName ?? service.routeShortName ?? service.tripShortName ?? "";
+  const longName = service.routeLongName?.trim();
+  const code = service.routeShortName ? null : TRAIN_CODE.exec(displayName);
+  if (code && longName) {
+    const isLineCode = /^[A-Z]{1,2}\d{1,3}$/.test(longName);
+    // "Beograd Centar - Bar" describes the route; riders know the train by its number.
+    const isLineName = !code[1] && !/\s[-–]|[-–]\s/.test(longName);
+    if (isLineCode && code[1]) return { name: longName, trainNumber: code[1] };
+    if (isLineCode || isLineName) return { name: longName };
+  }
+  return splitLineName(displayName);
 }
 
+/**
+ * The number riders find a train by, which on the RER has its mission in front
+ * ("KADO28", as on the train itself). Other trip names are internal codes.
+ */
+function motisTrainNumber(service: {
+  mode?: string;
+  tripShortName?: string | null;
+}): string | undefined {
+  const number = service.tripShortName?.trim() ?? "";
+  if (motisMode(service.mode) !== "rail") return undefined;
+  if (!/^(?:[A-Z]{4}\d{2}|\d{1,8})$/.test(number)) return undefined;
+  return number.replace(/^0+(?=\d)/, "");
+}
+
+/** Where a vehicle is heading: its sign, or its last stop when that is missing or a code. */
+function motisHeadsign(service: { headsign?: string | null; tripTo?: Place }): string {
+  const sign = service.headsign?.trim() ?? "";
+  const terminus = service.tripTo?.name;
+  if (!terminus) return sign;
+  // "ASTI" and "SUSA" are places, which their last stop's name shows.
+  const isCode = HEADSIGN_CODE.test(sign) && !terminus.toLowerCase().includes(sign.toLowerCase());
+  return !sign || isCode ? terminus : sign;
+}
+
+/**
+ * Compute a Departure from a MOTIS StopTime entry.
+ * Handles both departures (arriveBy=false) and arrivals (arriveBy=true), whose
+ * headsign names where the trip comes from.
+ */
 export function normalizeStoptime(
   instance: MotisInstance,
   st: StopTime,
@@ -408,12 +449,7 @@ export function normalizeStoptime(
   const lineName = motisLineName(st);
   // GTFS-backed MOTIS can expose "RE9" as displayName and "010935" only
   // in tripShortName. Keep the operational number distinct from the line.
-  const nativeNumber = st.tripShortName?.trim();
-  const trainNumber =
-    lineName.trainNumber ??
-    (motisMode(st.mode) === "rail" && /^\d{1,8}$/.test(nativeNumber ?? "")
-      ? nativeNumber?.replace(/^0+(?=\d)/, "")
-      : undefined);
+  const trainNumber = lineName.trainNumber ?? motisTrainNumber(st);
 
   return {
     tripId: st.tripId ? `${instance.prefix}${st.tripId}` : "",
@@ -434,7 +470,7 @@ export function normalizeStoptime(
       color: hexColorDigits(st.routeColor),
       textColor: hexColorDigits(st.routeTextColor),
     },
-    headsign: st.headsign ?? "",
+    headsign: mode === "arrival" ? (st.tripFrom?.name ?? "") : motisHeadsign(st),
     scheduledAt,
     expectedAt,
     delaySeconds,
@@ -945,6 +981,16 @@ function mapLegAlerts(
   return byId.size > 0 ? Array.from(byId.values()) : undefined;
 }
 
+/** A ride's headsign. Feeds that end a train at the border name a stop it runs on from. */
+function legHeadsign(leg: Leg): string | undefined {
+  const sign = motisHeadsign(leg);
+  const { tripTo } = leg;
+  const runsOn =
+    sign === tripTo?.name &&
+    leg.intermediateStops?.some((stop) => stop.stopId && stop.stopId === tripTo.stopId);
+  return (runsOn ? leg.to.name : sign) || undefined;
+}
+
 /** Map a single MOTIS Leg to our TripLeg. Callers check {@link legIsPlaceable} first. */
 function mapLeg(instance: MotisInstance, leg: Leg, datasetEpoch?: string): TripLeg {
   // Rental legs report mode `RENTAL`; motisLegMode refines car-like form factors
@@ -983,6 +1029,8 @@ function mapLeg(instance: MotisInstance, leg: Leg, datasetEpoch?: string): TripL
     }
   }
 
+  const lineName = motisLineName(leg);
+
   return {
     mode,
     startTime: legStart,
@@ -1011,15 +1059,15 @@ function mapLeg(instance: MotisInstance, leg: Leg, datasetEpoch?: string): TripL
     },
     route: isTransit
       ? {
-          shortName: motisLineName(leg).name,
+          shortName: lineName.name,
           longName: leg.routeLongName ?? "",
           color: hexColorDigits(leg.routeColor),
           textColor: hexColorDigits(leg.routeTextColor),
         }
       : undefined,
-    headsign: isTransit ? (leg.headsign ?? undefined) : undefined,
+    headsign: isTransit ? legHeadsign(leg) : undefined,
     category: isTransit ? leg.category?.shortName || leg.category?.name || undefined : undefined,
-    tripShortName: isTransit ? (leg.tripShortName ?? undefined) : undefined,
+    tripShortName: isTransit ? (lineName.trainNumber ?? motisTrainNumber(leg)) : undefined,
     operatorName: isTransit ? (leg.agencyName ?? undefined) : undefined,
     geometry,
     distanceMeters: leg.distance,

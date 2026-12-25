@@ -937,6 +937,74 @@ describe("MOTIS line names", () => {
   });
 });
 
+describe("MOTIS lines without a short name", () => {
+  const nameOf = (displayName: string, routeLongName: string) =>
+    normalizeStoptime(
+      instance,
+      {
+        place: { scheduledDeparture: "2026-10-31T17:08:00Z" },
+        mode: "REGIONAL_RAIL",
+        displayName,
+        routeShortName: "",
+        routeLongName,
+        tripShortName: displayName,
+      } as never,
+      "departure",
+    );
+
+  it.each([
+    ["XR409000", "Elizabeth line"],
+    ["95", "Northeast Regional"],
+    ["SZ 2968", "S80"],
+  ])("names the line of train %s by its long name", (displayName, longName) => {
+    expect(nameOf(displayName, longName).route.shortName).toBe(longName);
+  });
+
+  it("keeps the number of a train named by its line apart", () => {
+    expect(nameOf("95", "Northeast Regional").serviceInfo?.trainNumber).toBe("95");
+    expect(nameOf("SZ 2968", "S80").serviceInfo?.trainNumber).toBe("2968");
+    expect(nameOf("XR409000", "Elizabeth line").serviceInfo).toBeUndefined();
+  });
+
+  it.each([
+    ["433", "Beograd Centar - Bar"],
+    ["EC 143", "EC SZAMOS"],
+    ["TER 830306", ""],
+    ["Red Line", "Red Line"],
+  ])("keeps %s, which riders know", (displayName, longName) => {
+    expect(nameOf(displayName, longName).route.shortName).toBe(displayName);
+  });
+});
+
+describe("MOTIS headsigns", () => {
+  const headsignOf = (headsign: string | undefined, to?: string, mode = "departure") =>
+    normalizeStoptime(
+      instance,
+      {
+        place: { scheduledDeparture: "2026-10-31T17:08:00Z" },
+        mode: "REGIONAL_RAIL",
+        headsign,
+        tripFrom: { name: "Budapest-Keleti" },
+        ...(to ? { tripTo: { name: to } } : {}),
+      } as never,
+      mode as "departure" | "arrival",
+    ).headsign;
+
+  it("shows the sign, or the last stop when the sign is missing or a code", () => {
+    expect(headsignOf("Köln Messe/Deutz", "Köln Hbf")).toBe("Köln Messe/Deutz");
+    expect(headsignOf("", "Lyon Perrache")).toBe("Lyon Perrache");
+    expect(headsignOf("TAXE", "Poissy")).toBe("Poissy");
+    expect(headsignOf("0", "Steyr City Point")).toBe("Steyr City Point");
+    expect(headsignOf("ASTI", "Asti")).toBe("ASTI");
+    expect(headsignOf("TAXE")).toBe("TAXE");
+    expect(headsignOf(undefined)).toBe("");
+  });
+
+  it("names where an arriving trip comes from", () => {
+    expect(headsignOf("Wien Hbf", "Wien Hbf", "arrival")).toBe("Budapest-Keleti");
+  });
+});
+
 describe("MOTIS timetable transport evidence", () => {
   beforeEach(() => mocks.stoptimes.mockReset());
   it.each([getDepartures, getArrivals])(
