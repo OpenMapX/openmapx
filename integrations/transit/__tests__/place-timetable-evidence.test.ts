@@ -139,9 +139,52 @@ describe("the stops asked for a board", () => {
       ];
       const place = { lat: 50.775, lng: 6.084, name: "Aachen Central" };
       await resolver(fetch, linked, [source("mo:", true), source("ms:", false)])[method](place, 60);
-      expect(fetch.mock.calls.map(([id]) => id)).toEqual(["mo:1", "mo:3", "mo:4", "ms:1", "ms:2"]);
+      expect(fetch.mock.calls.map(([id]) => id).sort()).toEqual([
+        "mo:1",
+        "mo:3",
+        "mo:4",
+        "ms:1",
+        "ms:2",
+      ]);
     },
   );
+
+  describe("of a source whose boards cover the station", () => {
+    const place = { lat: 50.775, lng: 6.084, name: "Aachen Central" };
+    const linked = [
+      platform("mo:1", 0),
+      platform("mo:2", 40, "Aachen Central (tram)"),
+      platform("mo:3", 60, "Aachen Central (tram)"),
+      platform("mo:4", 80, "Aachen Central (bus)"),
+      platform("mo:5", 330, "Aachen Central (tram)"),
+    ];
+    const asked = async (first: () => Promise<MobilityResult<Departure[]>>) => {
+      const fetch = vi.fn((id: string) =>
+        id === "mo:1" ? first() : Promise.resolve(result([{ ...departure, tripId: id }])),
+      );
+      const board = await resolver(fetch, linked, [source("mo:", true)]).getMergedDepartures(
+        place,
+        60,
+      );
+      return { ids: fetch.mock.calls.map(([id]) => id), board };
+    };
+
+    it("leaves out the stops the first board names, and those of their name beside it", async () => {
+      const stop = { id: "mo:2", name: "Aachen Central (tram)" };
+      const { ids } = await asked(async () => result([{ ...departure, stop }]));
+      expect(ids).toEqual(["mo:1", "mo:4", "mo:5"]);
+    });
+
+    it.each([
+      ["is empty", async () => result<Departure[]>([]), undefined],
+      ["fails", () => Promise.reject(new Error("timeout")), true],
+    ])("asks the others when the first board %s", async (_, first, isPartial) => {
+      const { ids, board } = await asked(first);
+      expect(ids).toEqual(["mo:1", "mo:2", "mo:4"]);
+      expect(board.data).not.toEqual([]);
+      expect(board.freshness.isPartial).toBe(isPartial);
+    });
+  });
 });
 
 describe("linked timetable source failures", () => {

@@ -75,6 +75,12 @@ function retainFieldReceipt(
   };
 }
 
+/** What a stop's board answered. */
+interface StopBoard {
+  stop: TransitStop;
+  result: PromiseSettledResult<MobilityResult<Departure[]>>;
+}
+
 /** A stop a merged row was listed at, with the receipt for its name. */
 interface RowStop {
   id: string;
@@ -402,6 +408,8 @@ const NEARBY_RADIUS_M = 500;
 const STREET_RADIUS_M = 200;
 /** How far apart stops of one name share a board at a source with `stationBoards`. */
 const STATION_BOARD_RADIUS_M = 300;
+const isBesideStop = (a: TransitStop, b: TransitStop) =>
+  haversineMeters(a.lat, a.lng, b.lat, b.lng) <= STATION_BOARD_RADIUS_M;
 /** How far stops named after a place as their town tell that it is one, as "Brühl Mitte" does. */
 const TOWN_EVIDENCE_RADIUS_M = 2000;
 const MIN_TOWN_STOPS = 3;
@@ -995,8 +1003,60 @@ export function createPlaceTransit(
   // Timetable merging (shared by departures & arrivals)
 
   /**
-   * The stops to ask for a board: those of sources that have one, and only one
-   * of the stops that share a station's (see `TransitCapabilities.stationBoards`).
+   * Asks the stops of the sources that have a board for theirs. A source whose
+   * boards cover the station (see `TransitCapabilities.stationBoards`) is asked
+   * at one stop first, then only at those that board leaves out: a large
+   * station has dozens of stops, and every one of them would answer the same.
+   */
+  async function stopBoards(
+    stops: TransitStop[],
+    board: "getDepartures" | "getArrivals",
+    ask: (stopId: string) => Promise<MobilityResult<Departure[]>>,
+  ): Promise<StopBoard[]> {
+    const providers = orchestrator.collectProviders();
+    const providerOf = (stop: TransitStop) => providers.find((p) => stop.id.startsWith(p.prefix));
+    const withBoard = stops.filter((stop) => providerOf(stop)?.[board]);
+    // Without any such source, asking anyway reports that there is no board.
+    const asked = withBoard.length > 0 ? withBoard : stops;
+    const boards = new Map<TransitStop, StopBoard["result"]>();
+    const askEach = async (each: TransitStop[]) => {
+      const results = await Promise.allSettled(each.map((stop) => ask(stop.id)));
+      for (const [i, result] of results.entries()) boards.set(each[i] as TransitStop, result);
+    };
+    await Promise.all(
+      [...Map.groupBy(asked, (stop) => stop.provider).values()].map(async (own) => {
+        const [first, ...rest] = own;
+        if (!first || !providerOf(first)?.capabilities.stationBoards) return askEach(own);
+        await askEach([first]);
+        const answer = boards.get(first);
+        const departures = answer?.status === "fulfilled" ? answer.value.data : [];
+        const named = new Set(departures.map((departure) => departure.stop?.id));
+        // An empty board can be that of a stop nothing leaves from, and speaks for no other.
+        const covered = departures.length
+          ? [first, ...rest.filter((stop) => named.has(stop.id))]
+          : [];
+        const others: TransitStop[] = [];
+        for (const stop of rest) {
+          const isAnswered =
+            covered.includes(stop) ||
+            (isBesideStop(first, stop) && covered.some(({ name }) => name === stop.name)) ||
+            others.some((other) => other.name === stop.name && isBesideStop(other, stop));
+          if (!isAnswered) others.push(stop);
+        }
+        await askEach(others);
+      }),
+    );
+    // In the order of the stops: the first source to list a departure describes it.
+    return stops.flatMap((stop) => {
+      const result = boards.get(stop);
+      return result ? [{ stop, result }] : [];
+    });
+  }
+
+  /**
+   * The stops whose board tells the lines of a station: those of sources that have
+   * one, and only one of the stops that share a station's (see
+   * `TransitCapabilities.stationBoards`).
    */
   function boardStops(stops: TransitStop[], board: "getDepartures" | "getArrivals"): TransitStop[] {
     const providers = orchestrator.collectProviders();
@@ -1004,15 +1064,15 @@ export function createPlaceTransit(
     for (const stop of stops) {
       const provider = providers.find((p) => stop.id.startsWith(p.prefix));
       if (!provider?.[board]) continue;
-      const answered =
+      const isAnswered =
         provider.capabilities.stationBoards &&
         asked.some(
           (other) =>
             other.provider === stop.provider &&
             other.name === stop.name &&
-            haversineMeters(other.lat, other.lng, stop.lat, stop.lng) <= STATION_BOARD_RADIUS_M,
+            isBesideStop(other, stop),
         );
-      if (!answered) asked.push(stop);
+      if (!isAnswered) asked.push(stop);
     }
     // Without any such source, asking anyway reports that there is no board.
     return asked.length > 0 ? asked : stops;
@@ -1053,18 +1113,18 @@ export function createPlaceTransit(
    *
    * Not cached — caller refetches every 30s for real-time data.
    */
-  async function buildMergedTimetable(
-    stops: TransitStop[],
-    fetchFn: (stopId: string, minutes: number) => Promise<MobilityResult<Departure[]>>,
-    minutes: number,
+  function buildMergedTimetable(
+    boards: StopBoard[],
     placeName: string,
     openedFor?: string,
-  ): Promise<MobilityResult<MergedDeparture[]>> {
-    if (stops.length === 0) return emptyResult<MergedDeparture[]>([], { hasRealtimeData: true });
+  ): MobilityResult<MergedDeparture[]> {
+    if (boards.length === 0) return emptyResult<MergedDeparture[]>([], { hasRealtimeData: true });
 
-    const results = await Promise.allSettled(stops.map((s) => fetchFn(s.id, minutes)));
     // A transport failure must not replace a cached timetable with a successful empty result.
-    const partial = partialLookups(results, "timetable");
+    const partial = partialLookups(
+      boards.map(({ result }) => result),
+      "timetable",
+    );
     let rows: MergedDeparture[] = [];
     const byKey = new Map<string, MergedDeparture[]>();
     // The stop, linked-stop provider and trip id of every departure folded into a row.
@@ -1216,9 +1276,8 @@ export function createPlaceTransit(
       rows = kept.map((entry) => entry.row);
     }
 
-    for (const [i, stop] of stops.entries()) {
-      const result = results[i];
-      if (result?.status !== "fulfilled") continue;
+    for (const { stop, result } of boards) {
+      if (result.status !== "fulfilled") continue;
       const stopProvider = stop.provider;
       allFresh.push(result.value.freshness);
 
@@ -1321,19 +1380,14 @@ export function createPlaceTransit(
     // A station's board can bring back the street's other stations, which weren't linked.
     const isOwn = ({ stopPosition }: Departure) =>
       !byStreet || !stopPosition || isBeside(stopPosition, stopsRes.data);
-    const merged = await buildMergedTimetable(
-      boardStops(stopsRes.data, board),
-      async (id, min) => {
-        const answer =
-          board === "getDepartures"
-            ? await orchestrator.getDepartures(id, min, undefined, DERIVED_IDS)
-            : await orchestrator.getArrivals(id, min, DERIVED_IDS);
-        return { ...answer, data: answer.data.filter(isOwn) };
-      },
-      minutes,
-      link.placeName,
-      link.openedFor,
-    );
+    const boards = await stopBoards(stopsRes.data, board, async (id) => {
+      const answer =
+        board === "getDepartures"
+          ? await orchestrator.getDepartures(id, minutes, undefined, DERIVED_IDS)
+          : await orchestrator.getArrivals(id, minutes, DERIVED_IDS);
+      return { ...answer, data: answer.data.filter(isOwn) };
+    });
+    const merged = buildMergedTimetable(boards, link.placeName, link.openedFor);
     return {
       data: merged.data,
       // Attribute only the timetable results, not the stop-search fan-out.

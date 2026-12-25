@@ -393,18 +393,15 @@ function parseStops(raw: unknown, entry: RegistryEntry, what: string): TransitSt
   );
 }
 
-function parseBoard(
-  raw: unknown,
-  entry: RegistryEntry,
-  minutes: number,
-  what: string,
-): Departure[] {
+/** Enough for the largest stations' hour, as a board cut short leaves out whole stops. */
+const BOARD_LIMIT = 500;
+
+/** The board of the asked time: an endpoint that ignores it (GVH) answers with the whole day. */
+function parseBoard(raw: unknown, entry: RegistryEntry, until: number, what: string): Departure[] {
   const records = parseProviderPayload(fptfBoardSchema, raw, `HAFAS ${what}`);
-  // GVH ignores the requested duration and lists hours of later departures.
-  const end = Date.now() + minutes * 60_000;
   return parseProviderRecords(fptfDepartureSchema, records, `HAFAS ${what}`)
     .map((d) => normalizeDeparture(d, entry))
-    .filter((d) => Date.parse(d.scheduledAt) <= end);
+    .filter((departure) => Date.parse(departure.scheduledAt) <= until);
 }
 
 /** Keep the library's error code on the cause, where provider health reads it. */
@@ -570,12 +567,13 @@ export function createHafasMgateAdapter(): ProtocolAdapter {
     },
 
     async getDepartures(entry, stopId, minutes) {
+      const until = Date.now() + minutes * 60_000;
       let result: unknown;
       try {
         result = await withTimeout(
           getClient(entry).departures(rawId(stopId, entry), {
             duration: minutes,
-            results: Math.min(500, Math.max(50, minutes * 3)),
+            results: BOARD_LIMIT,
             remarks: true,
           }),
           TIMEOUT_MS,
@@ -584,7 +582,7 @@ export function createHafasMgateAdapter(): ProtocolAdapter {
         // A failed board must not read as "no departures".
         throw boardUnavailable(error);
       }
-      const departures = parseBoard(result, entry, minutes, "timetable");
+      const departures = parseBoard(result, entry, until, "timetable");
       // HAFAS's planrtTS: the latest realtime update in this answer. A cached answer has none.
       const dataAsOf = upstreamDataAsOf(
         (result as { realtimeDataUpdatedAt?: number | null } | null)?.realtimeDataUpdatedAt,
@@ -593,12 +591,13 @@ export function createHafasMgateAdapter(): ProtocolAdapter {
     },
 
     async getArrivals(entry, stopId, minutes) {
+      const until = Date.now() + minutes * 60_000;
       let result: unknown;
       try {
         result = await withTimeout(
           getClient(entry).arrivals(rawId(stopId, entry), {
             duration: minutes,
-            results: Math.min(500, Math.max(50, minutes * 3)),
+            results: BOARD_LIMIT,
             remarks: true,
           }),
           TIMEOUT_MS,
@@ -607,7 +606,7 @@ export function createHafasMgateAdapter(): ProtocolAdapter {
         // A failed board must not read as "no departures".
         throw boardUnavailable(error);
       }
-      const departures = parseBoard(result, entry, minutes, "arrivals");
+      const departures = parseBoard(result, entry, until, "arrivals");
       const dataAsOf = upstreamDataAsOf(
         (result as { realtimeDataUpdatedAt?: number | null } | null)?.realtimeDataUpdatedAt,
       );
