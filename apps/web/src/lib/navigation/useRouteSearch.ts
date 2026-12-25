@@ -235,9 +235,9 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const evaluation = useMemo(() => {
     if (!matcher || !route || !enabled || !options || !live) return null;
     const reference = bucket * ROUTE_STOP_PROGRESS_METERS;
-    const from = positionAt(route.geometry, cumulative, reference).point;
+    const from = positionAt(route.geometry, cumulative, reference);
     const tail = [
-      from,
+      from.point,
       ...intermediate.filter((_, i) => remainingKey[i] === "1").map((wp) => wp.coordinates),
     ];
     const candidates = filterRoutePois(projections, reference, {
@@ -254,7 +254,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
       tail,
       candidates.map((p) => [p.id, p.coordinates, p.routingEntrance]),
     ]);
-    return { key, candidates, tail, owner };
+    return { key, candidates, tail, heading: from.bearing, owner };
   }, [
     matcher,
     route,
@@ -318,7 +318,15 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
         signal: controller.signal,
         requestRoute: ({ waypoints, provider, signal }) =>
           fetchDirections(
-            { waypoints, provider, mode, ...options, units, lang: locale },
+            {
+              waypoints,
+              provider,
+              mode,
+              heading: evaluation.heading,
+              ...options,
+              units,
+              lang: locale,
+            },
             undefined,
             { signal, timeoutMs: 15_000 },
           ),

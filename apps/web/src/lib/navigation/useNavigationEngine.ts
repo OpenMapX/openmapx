@@ -62,6 +62,11 @@ const freshTick = (): NavTickState => ({
   spokenCues: [],
 });
 
+/** The reported direction of travel. A receiver that stands still reports none or a random one. */
+function travelHeading(fix: FixInput, moving: boolean): number | undefined {
+  return moving && fix.heading != null && fix.heading >= 0 ? fix.heading : undefined;
+}
+
 const REFERENCE_MODES: ReadonlySet<TravelMode> = new Set(["driving", "motorcycle"]);
 
 /**
@@ -99,6 +104,8 @@ interface RerouteExecutionRequest {
   origin: LngLat;
   alongMeters: number;
   destinationWaypoints: LngLat[];
+  /** Direction of travel at the origin, where it is known. */
+  heading?: number;
   mode: TravelMode;
   routeOptions: NavigationRouteOptions;
 }
@@ -203,6 +210,7 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
       fetchDirections({
         waypoints,
         mode: request.mode,
+        heading: request.heading,
         units: useSettingsStore.getState().units,
         lang: locale,
         ...request.routeOptions,
@@ -393,6 +401,7 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
             origin: fix.coords,
             alongMeters: result.progress.alongMeters,
             destinationWaypoints,
+            heading: travelHeading(fix, result.progress.speedMps > opts.minMovingSpeedMps),
             mode,
             routeOptions,
           });
@@ -496,6 +505,7 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
       origin: progress.snapped,
       alongMeters: progress.alongMeters,
       destinationWaypoints,
+      heading: progress.bearing,
       mode,
       routeOptions,
     });

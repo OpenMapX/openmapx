@@ -90,6 +90,7 @@ describe("useFasterRoute", () => {
     expect(fetchDirections).toHaveBeenCalledTimes(1);
     expect(fetchDirections).toHaveBeenCalledWith(
       expect.objectContaining({
+        heading: 90,
         avoidHighways: true,
         avoidTolls: true,
         avoidFerries: true,

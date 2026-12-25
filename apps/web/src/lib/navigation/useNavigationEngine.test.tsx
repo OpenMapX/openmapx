@@ -86,8 +86,8 @@ const route = {
   ],
 } as unknown as Route;
 
-function offRouteFixes(timestampOffset = 0): FixInput[] {
-  return [
+function offRouteFixes(timestampOffset = 0, reported: Partial<FixInput> = {}): FixInput[] {
+  const fixes: FixInput[] = [
     { coords: [0.001, 0.002], accuracy: 5, speed: 15, timestampMs: timestampOffset + 1000 },
     { coords: [0.0012, 0.002], accuracy: 5, speed: 15, timestampMs: timestampOffset + 2000 },
     { coords: [0.0014, 0.002], accuracy: 5, speed: 15, timestampMs: timestampOffset + 3000 },
@@ -95,10 +95,14 @@ function offRouteFixes(timestampOffset = 0): FixInput[] {
     { coords: [0.0018, 0.002], accuracy: 5, speed: 15, timestampMs: timestampOffset + 5000 },
     { coords: [0.002, 0.002], accuracy: 5, speed: 15, timestampMs: timestampOffset + 6000 },
   ];
+  return fixes.map((fix) => ({ ...fix, ...reported }));
 }
 
-async function triggerOffRoute(timestampOffset = 0): Promise<FixInput[]> {
-  const fixes = offRouteFixes(timestampOffset);
+async function triggerOffRoute(
+  timestampOffset = 0,
+  reported?: Partial<FixInput>,
+): Promise<FixInput[]> {
+  const fixes = offRouteFixes(timestampOffset, reported);
   await act(async () => {
     for (const fix of fixes) fixHandler?.(fix);
     await Promise.resolve();
@@ -284,6 +288,46 @@ describe("useNavigationEngine", () => {
       }),
     );
     expect(useNavigationStore.getState().route?.distance).toBe(999);
+  });
+
+  it.each([
+    ["the reported direction of travel", { heading: 95 }, 95],
+    ["no direction when the receiver reports none", {}, undefined],
+  ])("asks for a new route with %s", async (_case, reported, expected) => {
+    useNavigationStore.getState().startGroundNavigation(route, "driving", [
+      [0, 0],
+      [0.004, 0],
+    ]);
+    fetchDirections.mockResolvedValue({ routes: [route], activeRouteIndex: 0 });
+    renderHook(() => useNavigationEngine(disabledResource));
+    await triggerOffRoute(0, reported);
+    expect(fetchDirections).toHaveBeenCalledTimes(1);
+    expect(fetchDirections.mock.calls[0]?.[0]).toMatchObject({ heading: expected });
+  });
+
+  it("leaves the direction out when the traveller stands still by the time it can ask", async () => {
+    useNavigationStore.getState().startGroundNavigation(route, "driving", [
+      [0, 0],
+      [0.004, 0],
+    ]);
+    fetchDirections.mockResolvedValue({ routes: [route], activeRouteIndex: 0 });
+    renderHook(() => useNavigationEngine(disabledResource));
+    useNavigationStore.setState({ connectivity: "offline" });
+    await triggerOffRoute(0, { heading: 95 });
+    expect(fetchDirections).not.toHaveBeenCalled();
+
+    useNavigationStore.setState({ connectivity: "online", rerouteUnavailable: false });
+    await act(async () =>
+      fixHandler?.({
+        coords: [0.002, 0.002],
+        accuracy: 5,
+        speed: 0,
+        heading: 211,
+        timestampMs: 7000,
+      }),
+    );
+    expect(fetchDirections).toHaveBeenCalledTimes(1);
+    expect(fetchDirections.mock.calls[0]?.[0]).toMatchObject({ heading: undefined });
   });
 
   it("replaces the alternatives of the route it left with those of the answer", async () => {
@@ -888,7 +932,10 @@ describe("useNavigationEngine incident-resource baseline", () => {
       }),
     });
 
-    expect(fetchDirections).toHaveBeenCalledWith(expect.objectContaining({ avoidClosures: true }));
+    // The closure lies ahead on a route that runs east.
+    expect(fetchDirections).toHaveBeenCalledWith(
+      expect.objectContaining({ avoidClosures: true, heading: 90 }),
+    );
   });
 
   it.each([1500, 2500])(

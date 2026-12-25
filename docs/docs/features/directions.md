@@ -69,6 +69,8 @@ The banner shows your next maneuver. Watch for exit numbers, lane guidance and p
 
 If you leave the route, OpenMapX tries to replan from your location. Repeated reroutes can pause briefly. In a tunnel or another gap in reception, the displayed position can advance along the route for up to two minutes without a new location fix. [Download map coverage](./offline-maps.md) before losing connectivity. Offline continuation cannot plan an arbitrary new route.
 
+When you drive in the browser, a new route starts in your direction of travel if your device reports it and a road there allows it.
+
 ### Search for a stop along your route
 
 Use **Search along route** to look up to 25 km ahead. **By road** shows a detour calculated using your remaining itinerary. A straight-line estimate cannot establish road access. Check whether the entrance is known. **Add** replans from your current position and keeps your other stops in order.

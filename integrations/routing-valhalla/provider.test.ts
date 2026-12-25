@@ -1063,6 +1063,14 @@ describe("buildLocations", () => {
     expect(locations[2]).not.toHaveProperty("waiting");
   });
 
+  it("gives the direction of travel to the first location only", () => {
+    expect(buildLocations(dwellWaypoints, { heading: 0 })).toEqual([
+      { lon: 6.96, lat: 50.94, type: "break", heading: 0, heading_tolerance: 60 },
+      { lon: 7.1, lat: 51.0, type: "break" },
+      { lon: 7.2, lat: 51.1, type: "break" },
+    ]);
+  });
+
   it("omits waiting for a zero or missing dwell", () => {
     const locations = buildLocations(dwellWaypoints, { dwellSeconds: [undefined, 0, undefined] });
     expect(locations[1]).not.toHaveProperty("waiting");
