@@ -801,6 +801,7 @@ dbDescribe("stored attention list", () => {
         status: string;
         minutesAgo: number | null;
         metadata?: unknown;
+        state?: unknown;
       }): Promise<string> => {
         dataJobs += 1;
         const execution = job.minutesAgo === null ? "{}" : null;
@@ -813,17 +814,30 @@ dbDescribe("stored attention list", () => {
             ${`opk1_readjobrowscase${String(dataJobs).padStart(4, "0")}`},
             ${"a".repeat(64)}, ${"b".repeat(64)}, now() - interval '1 day', now() + interval '1 day',
             now() - ${job.minutesAgo === null ? null : `${job.minutesAgo} minutes`}::interval,
-            '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, ${execution}::jsonb, ${execution}::jsonb)
+            '{}'::jsonb, ${JSON.stringify(job.state ?? {})}::jsonb, '{}'::jsonb,
+            ${execution}::jsonb, ${execution}::jsonb)
           RETURNING id`;
         if (!row) throw new Error("no data job");
         return row.id;
       };
       try {
+        const tail = [
+          { stream: "stdout", message: "Fetching 12 feeds" },
+          { stream: "stderr", message: "curl: (28) Connection timed out" },
+        ];
+        const unreachable = await insertDataJob({
+          kind: "convert-overpass",
+          status: "failed",
+          minutesAgo: 10,
+          state: { diagnostics: { tail, truncated: false } },
+        });
+        // The restore's own reason goes before what the job last reported.
         const restored = await insertDataJob({
           kind: "transit-sync",
           status: "failed",
           minutesAgo: 30,
           metadata: { failureReason: RESTORED_JOB_FAILURE_REASON },
+          state: { diagnostics: { tail, truncated: false } },
         });
         const partial = await insertDataJob({
           kind: "overture-import",
@@ -850,6 +864,7 @@ dbDescribe("stored attention list", () => {
           observationReason: null,
         });
         expect(rows.sort((a, b) => a.type.localeCompare(b.type))).toEqual([
+          dataRow(unreachable, "convert-overpass", "failed", "curl: (28) Connection timed out"),
           {
             id: parked,
             source: "application",
@@ -885,6 +900,7 @@ dbDescribe("stored attention list", () => {
             .sort(),
         ).toEqual(
           [
+            ["job-failed:data-manager:convert-overpass", "bad"],
             ["job-failed:data-manager:overture-import", "good"],
             [`job-recovery-required:${interrupted}`, "bad"],
             [`job-recovery-required:${parked}`, "bad"],
