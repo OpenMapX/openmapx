@@ -32,15 +32,15 @@ async function withAddresses(search: Promise<OverpassPoiOutcome>): Promise<PoiSe
     ...outcome,
     results: results.map(({ addressComponents = {}, ...place }) => {
       const { road, place: hamlet, house_number, country_code } = addressComponents;
+      // A hamlet stands in for the street only with a number: alone it is the address of every
+      // place in it.
+      const street = road ?? (house_number ? hamlet : undefined);
+      if (!street || !house_number) return { ...place, address: street };
       const country = /^[a-z]{2}$/.test(country_code ?? "")
         ? country_code
         : iso1A2Code(place.coordinates)?.toLowerCase();
-      const address = formatStreetLine({
-        road: road ?? hamlet,
-        house_number,
-        country_code: country,
-      });
-      return { ...place, address: address || undefined };
+      const address = formatStreetLine({ road: street, house_number, country_code: country });
+      return { ...place, address };
     }),
   };
 }

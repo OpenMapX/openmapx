@@ -43,6 +43,8 @@ describe("overpassProvider", () => {
       "3 Rue du Port",
     ],
     ["a street without a number", [2.35, 48.86], { road: "Rue de Rivoli" }, "Rue de Rivoli"],
+    ["a hamlet without a number", [17.1, 49.3], { place: "Nová Ves" }, undefined],
+    ["a number only", [17.1, 49.3], { house_number: "12" }, undefined],
     ["a town only", [2.35, 48.86], { city: "Paris" }, undefined],
   ] as const)(
     "writes the address of %s in the order of its country",
