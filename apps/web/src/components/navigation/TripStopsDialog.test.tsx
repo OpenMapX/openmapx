@@ -6,7 +6,15 @@ import {
   type Route,
   useNavigationStore,
 } from "@openmapx/core";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
@@ -20,6 +28,7 @@ vi.mock("@/lib/mobile/useGroundRouteChange", () => ({
   useGroundRouteChange: () => ({ replaceNativeRoute }),
 }));
 
+import { useTripStops } from "@/lib/navigation/useTripStops";
 import { TripStopsDialog } from "./TripStopsDialog";
 
 type Point = [number, number];
@@ -28,10 +37,12 @@ const bakery: Point = [0.01, 0];
 const museum: Point = [0.02, 0];
 const hotel: Point = [0.03, 0];
 
+const METERS_PER_DEGREE = 111_195;
+/** A straight road, driven at 10 m/s. */
 const routeThrough = (...points: Point[]) =>
   ({
-    distance: 1000 * points.length,
-    duration: 100 * points.length,
+    distance: ((points.at(-1)?.[0] ?? 0) - (points[0]?.[0] ?? 0)) * METERS_PER_DEGREE,
+    duration: (((points.at(-1)?.[0] ?? 0) - (points[0]?.[0] ?? 0)) * METERS_PER_DEGREE) / 10,
     geometry: points,
     legs: points.slice(1).map(() => ({ steps: [] })),
     mode: "driving",
@@ -53,10 +64,10 @@ const driveTo = (lng: number) =>
   act(() =>
     useNavigationStore.getState().applyProgress({
       snapped: [lng, 0],
-      alongMeters: lng * 111_195,
+      alongMeters: lng * METERS_PER_DEGREE,
       deviationMeters: 0,
       segmentIndex: 0,
-      etaEpochMs: Date.now(),
+      etaEpochMs: Date.now() + (hotel[0] - lng) * METERS_PER_DEGREE * 100,
     } as never),
   );
 
@@ -98,6 +109,21 @@ describe("TripStopsDialog in the browser", () => {
     driveTo(0.015);
     expect(rows()).toHaveLength(2);
     expect(rows()[0]).toContain("directions.stopNumber");
+  });
+
+  it("counts the stay planned at a stop in the arrivals after it", () => {
+    useNavigationStore.setState({
+      journey: { ...journey, schedules: [null, { dwellSeconds: 1800 }, null, null] },
+    });
+    const { result } = renderHook(() => useTripStops());
+    const minutesAway = () =>
+      result.current.map((stop) => Math.round((stop.arrivalMs - Date.now()) / 60_000));
+    // About two minutes from point to point, and half an hour at the bakery.
+    expect(minutesAway()).toEqual([2, 34, 36]);
+
+    // Behind the stop, its stay no longer counts.
+    driveTo(0.015);
+    expect(minutesAway()).toEqual([1, 3]);
   });
 
   it("drives on without the stop, from where the driver is", async () => {

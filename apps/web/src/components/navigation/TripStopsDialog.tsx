@@ -13,7 +13,7 @@ import { useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { DialogHeader } from "@/components/ui/DialogHeader";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
-import { useTripStops } from "@/lib/navigation/useTripStops";
+import { tripWithoutStop, useTripStops } from "@/lib/navigation/useTripStops";
 import { type TripStopsChange, useTripStopsChange } from "@/lib/navigation/useTripStopsChange";
 
 /** The stops ahead on the trip under way, each of which the driver can leave out. */
@@ -50,7 +50,7 @@ function StopsAhead({
   const td = useTranslations("directions");
   const locale = useLocale();
   const { time } = useDateTimeFormat();
-  const { stops, removeStop } = useTripStops(changeStops);
+  const stops = useTripStops();
   const guiding = useNavigationStore((s) => s.status === "navigating");
   const [removing, setRemoving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -58,7 +58,8 @@ function StopsAhead({
   const remove = async (index: number) => {
     setFailed(false);
     setRemoving(true);
-    const removed = await removeStop(index);
+    const change = tripWithoutStop(stops, index);
+    const removed = change !== null && (await changeStops(change));
     setRemoving(false);
     setFailed(!removed);
   };
@@ -95,7 +96,7 @@ function StopsAhead({
                 primary={name}
                 secondary={t("stopAhead", {
                   distance: formatMeasurementDistance(stop.distanceMeters, units, locale),
-                  time: time(Date.now() + stop.durationSeconds * 1000),
+                  time: time(stop.arrivalMs),
                 })}
               />
             </ListItem>

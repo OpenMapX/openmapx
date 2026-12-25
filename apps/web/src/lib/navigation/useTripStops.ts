@@ -2,9 +2,11 @@
 
 import {
   computeProgress,
+  departureAfter,
   journeyWithoutStop,
   type LngLat,
   prepareRouteMatcher,
+  resolveScheduleConstraints,
   routeStopWaypointPositions,
   useNavigationStore,
   useSettingsStore,
@@ -21,11 +23,12 @@ export interface TripStopAhead {
   coordinates: LngLat;
   label: string;
   distanceMeters: number;
-  durationSeconds: number;
+  /** When the trip gets there, planned stays and departure times on the way included. */
+  arrivalMs: number;
 }
 
-/** The stops ahead on the trip under way, the destination last, and how to leave one out. */
-export function useTripStops(changeStops: (change: TripStopsChange) => Promise<boolean>) {
+/** The stops ahead on the trip under way, the destination last. */
+export function useTripStops(): TripStopAhead[] {
   const trip = useNavigationStore(
     useShallow((s) => ({
       navigationAuthority: s.navigationAuthority,
@@ -37,7 +40,7 @@ export function useTripStops(changeStops: (change: TripStopsChange) => Promise<b
       mode: s.mode,
     })),
   );
-  const alongMeters = useNavigationStore((s) => s.progress?.alongMeters ?? 0);
+  const progress = useNavigationStore((s) => s.progress);
   const avoidClosures = useSettingsStore((s) => s.avoidIncidents);
   const { journey, route } = trip;
 
@@ -46,31 +49,49 @@ export function useTripStops(changeStops: (change: TripStopsChange) => Promise<b
     if (!plan || !trip.route) return [];
     return routeStopWaypointPositions(prepareRouteMatcher(trip.route.geometry), plan.waypoints);
   }, [trip, avoidClosures]);
+  const constraints = useMemo(() => {
+    if (!journey?.schedules) return null;
+    const waypoints = journey.waypoints.map(({ lng, lat }, i) => ({
+      coords: [lng, lat] as LngLat,
+      schedule: journey.schedules?.[i] ?? undefined,
+    }));
+    return resolveScheduleConstraints({ waypoints, anchor: { kind: "now" } }).stops;
+  }, [journey]);
 
+  if (!route) return [];
+  const alongMeters = progress?.alongMeters ?? 0;
   const ahead = positions.filter((stop) => stop.final || stop.alongMeters > alongMeters);
   const passed = (journey?.waypoints.length ?? 0) - ahead.length;
-  const here = route && computeProgress(route, alongMeters);
-  const stops: TripStopAhead[] = ahead.map(({ coordinates, alongMeters: at }, i) => {
-    const there = route && computeProgress(route, at);
+  const here = computeProgress(route, alongMeters);
+  const driveEndsMs = progress?.etaEpochMs ?? Date.now() + here.durationRemaining * 1000;
+  let stayMs = 0;
+  return ahead.map((stop, i) => {
+    const index = passed + i;
+    const there = computeProgress(route, stop.alongMeters);
+    const arrivalMs = driveEndsMs - there.durationRemaining * 1000 + stayMs;
+    const constraint = constraints?.[index];
+    if (constraint) stayMs += departureAfter(constraint, arrivalMs) - arrivalMs;
     return {
-      index: passed + i,
-      coordinates,
-      label: journey?.waypoints[passed + i]?.label ?? "",
-      distanceMeters: here && there ? here.distanceRemaining - there.distanceRemaining : 0,
-      durationSeconds: here && there ? here.durationRemaining - there.durationRemaining : 0,
+      index,
+      coordinates: stop.coordinates,
+      label: journey?.waypoints[index]?.label ?? "",
+      distanceMeters: here.distanceRemaining - there.distanceRemaining,
+      arrivalMs,
     };
   });
+}
 
-  /** Drives on without the stop, and resolves to whether the trip does. */
-  const removeStop = async (index: number): Promise<boolean> => {
-    const rest = stops.filter((stop) => stop.index !== index);
-    const from = useNavigationStore.getState().progress?.snapped ?? route?.geometry[0];
-    if (!journey || !from || rest.length === 0 || rest.length === stops.length) return false;
-    return changeStops({
-      waypoints: [from, ...rest.map((stop) => stop.coordinates)],
-      journey: journeyWithoutStop(journey, index),
-    });
+/** The trip under way from its current position without one of the stops ahead. */
+export function tripWithoutStop(
+  stops: readonly TripStopAhead[],
+  index: number,
+): TripStopsChange | null {
+  const { journey, progress, route } = useNavigationStore.getState();
+  const rest = stops.filter((stop) => stop.index !== index);
+  const from = progress?.snapped ?? route?.geometry[0];
+  if (!journey || !from || rest.length === 0 || rest.length === stops.length) return null;
+  return {
+    waypoints: [from, ...rest.map((stop) => stop.coordinates)],
+    journey: journeyWithoutStop(journey, index),
   };
-
-  return { stops, removeStop } as const;
 }
