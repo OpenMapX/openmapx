@@ -287,6 +287,7 @@ dbDescribe("stored attention list", () => {
       },
       { id: "recipient-user", name: "User", email: "user@example.test", role: "user" },
       { id: "recipient-no-address", name: "No address", email: "", role: "admin" },
+      { id: "recipient-osm", name: "Placeholder", email: "4242@osm.invalid", role: "admin" },
     ]);
     expect(
       (await adminRecipients(fixture.db, now)).sort((a, b) => a.userId.localeCompare(b.userId)),
@@ -1417,19 +1418,57 @@ dbDescribe("stored attention list", () => {
         advance(3_600_000);
       }
       expect(sendWebhook).toHaveBeenCalledTimes(1);
-      expect(await rows({ channel: "webhook" })).toHaveLength(5);
-      expect(
-        (await rows({ channel: "webhook" })).filter(
-          (row) => row.last_error_code === "rate-limited",
-        ),
-      ).toHaveLength(4);
+      advance(25 * 3_600_000);
+      await dispatchAttentionNotifications(deps());
+      expect(sendWebhook).toHaveBeenCalledTimes(1);
+      expect((await rows({ channel: "webhook" })).map((row) => row.last_error_code)).toEqual([
+        null,
+        ...Array(4).fill("item-gone"),
+      ]);
     });
 
-    it("retries a partial email failure after 1, 2, 4 and 8 minutes, then fails and raises on the other channel only", async () => {
+    it("sends a problem that came back and stays a day after the first message", async () => {
+      await admins("a@example.net");
+      await raiseAttention(unhealthy("api"), fixture.db);
+      advance(300_000);
+      await dispatchAttentionNotifications(deps());
+      await resolveAttention("service-unhealthy:api", fixture.db);
+      advance(1_800_000);
+      await raiseAttention(unhealthy("api"), fixture.db);
+      advance(300_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 0, canceled: 0 });
+      expect((await rows())[2]).toMatchObject({ status: "pending", attempts: 0 });
+      advance(23 * 3_600_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 0 });
+      advance(3_600_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 2 });
+      expect(ownMail()).toHaveLength(2);
+      expect(sendWebhook).toHaveBeenCalledTimes(2);
+      advance(48 * 3_600_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 0 });
+    });
+
+    it("does not repeat a mail to the others when one address is refused, and raises on the other channel only", async () => {
       await admins("a@example.net", "b@example.net");
       sendEmail.mockImplementation(async ({ to }) => {
-        if (to === "b@example.net") throw new Error("550");
+        if (to === "a@example.net") throw new Error("550");
       });
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(300_000);
+      await dispatchAttentionNotifications(deps());
+      advance(900_000);
+      await dispatchAttentionNotifications(deps());
+      expect(ownRecipients()).toEqual(["a@example.net", "b@example.net"]);
+      expect((await rows({ channel: "email" }))[0]).toMatchObject({ status: "sent", attempts: 1 });
+      expect(await rows({ key: "notification-delivery-failing:email" })).toEqual([
+        expect.objectContaining({ channel: "webhook" }),
+      ]);
+      expect(await keys()).toContain("notification-delivery-failing:email");
+    });
+
+    it("retries a mail that reached nobody after 1, 2, 4 and 8 minutes, then fails and raises on the other channel only", async () => {
+      await admins("a@example.net", "b@example.net");
+      sendEmail.mockRejectedValue(new Error("550"));
       await raiseAttention(disk("warning"), fixture.db);
       advance(300_000);
       for (const wait of [0, 60_000, 120_000, 240_000, 480_000]) {

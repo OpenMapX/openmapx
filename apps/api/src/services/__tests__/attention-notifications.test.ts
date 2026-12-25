@@ -180,6 +180,7 @@ describe("planNotificationBatch", () => {
     const items = new Map([[item.key, item]]);
     expect(plan({ claimed: [old], items })).toEqual({
       send: [],
+      postpone: [],
       cancel: [{ row: old, reason: "item-gone" }],
     });
     const current = claimed({
@@ -284,13 +285,42 @@ describe("planNotificationBatch", () => {
         ["storage-low:data", storedItem()],
         ["storage-low:docker", storedItem({ key: "storage-low:docker" })],
       ]),
-      lastSent: new Map([["storage-low:docker", { severity: "warning", sentAt: hoursAgo(2) }]]),
+      lastSent: new Map([
+        [
+          "storage-low:docker",
+          { severity: "warning", sentAt: hoursAgo(2), occurrence: other.occurrence },
+        ],
+      ]),
     });
     expect(result.send).toEqual([second]);
+    expect(result.postpone).toEqual([]);
     expect(result.cancel).toEqual([
       { row: first, reason: "rate-limited" },
       { row: other, reason: "rate-limited" },
     ]);
+  });
+
+  it("keeps a problem that came back until the day after the earlier message ends", () => {
+    const row = claimed();
+    const result = plan({
+      claimed: [row],
+      items: new Map([["storage-low:data", storedItem()]]),
+      lastSent: new Map([
+        [
+          "storage-low:data",
+          {
+            severity: "critical",
+            sentAt: hoursAgo(2),
+            occurrence: `${hoursAgo(3).toISOString()}|critical`,
+          },
+        ],
+      ]),
+    });
+    expect(result).toEqual({
+      send: [],
+      postpone: [{ row, dueAt: new Date(NOW.getTime() + 22 * 3_600_000) }],
+      cancel: [],
+    });
   });
 
   it("cancels rows restored from a backup and rows of acknowledged items", () => {
