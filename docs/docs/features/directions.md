@@ -5,7 +5,7 @@ description: Plan a route, add timed stops, compare charging options and follow 
 
 # Directions and navigation
 
-1. Choose **Directions** on a place or open the directions panel. Enter your start and destination.
+1. Choose **Directions** on a place or open the directions panel. Enter your start and destination as a name, an address, [coordinates or a link from another map](./search.md#what-you-can-search-for).
 2. Select driving, motorcycle, cycling or walking. For buses and trains, use [public transit](./public-transit.md).
 3. Compare the route cards and check the highlighted path, distance, duration and warnings. Choose **Start** and allow device location to follow a route.
 

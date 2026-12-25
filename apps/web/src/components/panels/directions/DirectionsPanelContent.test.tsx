@@ -496,6 +496,27 @@ describe("DirectionsPanelContent", () => {
     ]);
   });
 
+  it.each([
+    ["52.5163, 13.3777", "52.5163, 13.3777"],
+    ["9F4MG98G+HV", "9F4MG98G+HV"],
+    ["geo:0,0?q=52.5163,13.3777(Brandenburger Tor)", "Brandenburger Tor"],
+  ])("fills a stop from the point %s names", async (typed, label) => {
+    seedOriginDestination();
+    renderPanel();
+    const destination = screen.getByDisplayValue("Munich");
+    fireEvent.focus(destination);
+    fireEvent.change(destination, { target: { value: typed } });
+
+    fireEvent.click(await screen.findByRole("option", { name: (name) => name.includes(label) }));
+
+    const { label: stop, coords } = nth(useDirectionsStore.getState().waypoints, 1);
+    expect(stop).toBe(label);
+    expect(coords).toEqual([expect.closeTo(13.3777, 2), expect.closeTo(52.5163, 2)]);
+    // The text is a point, so no place is searched for under it, also once the field is left.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
+    expect(useAutocompleteMock.mock.calls.map(([query]) => query)).not.toContain(typed);
+  });
+
   it("credits displayed waypoint suggestions and removes the credit when selected", async () => {
     seedOriginDestination();
     const supplier = { sourceId: "waypoint", name: "Waypoint supplier" };
