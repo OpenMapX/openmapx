@@ -35,7 +35,7 @@ import {
 } from "@openmapx/transitous-core/feed-credentials";
 import { execa } from "execa";
 import { dataWorkerSignal } from "../execution/worker-scope.js";
-import type { TransitousScriptRunner } from "./script-runner.js";
+import { TransitousScriptError, type TransitousScriptRunner } from "./script-runner.js";
 import type { FeedDownloadFailure, FeedFileEntry, JobLogger } from "./types.js";
 
 export type { PruneUnresolvableSourcesOptions, TransitousFeedFile, TransitousFeedSource };
@@ -485,7 +485,14 @@ function escapedRegex(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-export function failedSourceIdsFromPipelineError(feed: FeedFileEntry, message: string): string[] {
+/**
+ * The sources a failed run did not acquire: those the script names, or all of
+ * the file's when the run ended before the script could account for them.
+ */
+function failedSourceIds(feed: FeedFileEntry, error: Error): string[] {
+  const allSources = feed.activeScheduleSources.map((source) => source.id);
+  if (error instanceof TransitousScriptError && error.truncated) return allSources;
+
   const names = new Set<string>();
   const regionPrefix = escapedRegex(feed.id);
   const sourceErrorPattern = new RegExp(
@@ -494,7 +501,7 @@ export function failedSourceIdsFromPipelineError(feed: FeedFileEntry, message: s
   );
   let match: RegExpExecArray | null;
   while (true) {
-    match = sourceErrorPattern.exec(message);
+    match = sourceErrorPattern.exec(error.message);
     if (!match) break;
     const name = match[1]?.trim();
     if (name) names.add(name);
@@ -503,12 +510,7 @@ export function failedSourceIdsFromPipelineError(feed: FeedFileEntry, message: s
   if (names.size > 0) {
     return [...names].map((name) => sourceIdForFailure(feed.country, name, feed.id));
   }
-
-  const [onlySource] = feed.activeScheduleSources;
-  if (feed.activeScheduleSources.length === 1 && onlySource) {
-    return [onlySource.id];
-  }
-  return [feed.id];
+  return allSources;
 }
 
 /**
@@ -545,8 +547,8 @@ export async function runFetchPipeline(
     try {
       await runScript(toScript(feed));
     } catch (error) {
-      const message = (error as Error).message;
-      for (const id of failedSourceIdsFromPipelineError(feed, message)) {
+      const { message } = error as Error;
+      for (const id of failedSourceIds(feed, error as Error)) {
         failures.push({
           id,
           country: feed.country,

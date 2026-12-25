@@ -2,6 +2,8 @@ import { feedState } from "@openmapx/db-schema";
 import { type SQL, sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { scrubSecretsOptional } from "../../utils/scrub-secrets.js";
+import type { DataExecutionContext } from "../execution/runtime.js";
+import { dataExecutionWorkerContext } from "../execution/worker-scope.js";
 
 /**
  * Short timeout applied to every feed_state write so a missing Postgres
@@ -9,13 +11,13 @@ import { scrubSecretsOptional } from "../../utils/scrub-secrets.js";
  * the calling stage's try/catch wrapper records the warning without
  * stalling the pipeline.
  *
- * The first write that times out flips a process-wide circuit breaker so
- * subsequent writes in the same pipeline run no-op immediately rather than
- * spending another 800ms each. The breaker is per-process; restart picks up
- * a fresh DB connection on the next sync.
+ * The first write that fails opens the circuit of the data execution it runs
+ * in, so later writes of that run reject at once rather than spending another
+ * 800ms each. Data Manager runs for months, so the next run tries the database
+ * again.
  */
 const FEED_STATE_WRITE_TIMEOUT_MS = 800;
-let feedStateCircuitOpen = false;
+const openCircuits = new WeakSet<DataExecutionContext>();
 
 /**
  * Run feed_state work under the breaker and timeout. Callers pass a lazy
@@ -23,7 +25,8 @@ let feedStateCircuitOpen = false;
  * operation is not cancelled and may still complete in the background.
  */
 async function withTimeout<T>(work: () => Promise<T>): Promise<T> {
-  if (feedStateCircuitOpen) {
+  const run = dataExecutionWorkerContext();
+  if (run && openCircuits.has(run)) {
     throw new Error("feed_state writes disabled (previous write failed)");
   }
   let timer: NodeJS.Timeout | undefined;
@@ -43,20 +46,11 @@ async function withTimeout<T>(work: () => Promise<T>): Promise<T> {
       }),
     ]);
   } catch (err) {
-    // First failure trips the breaker. Connection refused / timeout almost
-    // always means the deployment is misconfigured; subsequent writes will
-    // fail the same way, so we save the wallclock time and let the calling
-    // stages keep going.
-    feedStateCircuitOpen = true;
+    if (run) openCircuits.add(run);
     throw err;
   } finally {
     if (timer) clearTimeout(timer);
   }
-}
-
-/** Test-only reset for the circuit breaker. Production never calls this. */
-export function resetFeedStateCircuitForTests(): void {
-  feedStateCircuitOpen = false;
 }
 
 /**
@@ -216,4 +210,19 @@ export async function recordPromotedSource(source: {
       values: { lastImportedAt: new Date(), status: "active" },
     }),
   );
+}
+
+/**
+ * Drop the rows of feeds the live dataset no longer holds: disabled, gone from
+ * the catalog or outside the selected countries. Nothing refreshes them, so
+ * they would be reported stale forever.
+ */
+export async function removeUnpromotedFeeds(
+  promoted: ReadonlyArray<{ region: string; name: string }>,
+): Promise<void> {
+  if (promoted.length === 0) return;
+  const keys = promoted.map(({ region, name }) => [region.toLowerCase(), name.toLowerCase()]);
+  await withTimeout(async () => {
+    await db.delete(feedState).where(sql`(${feedState.region}, ${feedState.name}) NOT IN ${keys}`);
+  });
 }
