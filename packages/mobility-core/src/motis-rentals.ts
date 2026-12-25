@@ -13,6 +13,7 @@ import type {
 import { withContributors } from "./contributors.js";
 import { cssHexColor } from "./hex-color";
 import { decodePolyline } from "./polyline.js";
+import { stableHash } from "./stable-hash.js";
 import type { Attribution } from "./types/attribution.js";
 import type { LngLat } from "./types/geometry.js";
 import type {
@@ -482,15 +483,6 @@ function mapVehicle(
     },
     sources: [sourceId],
   };
-}
-
-function stableHash(value: string): string {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < value.length; index++) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
 function mapZone(

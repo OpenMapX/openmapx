@@ -171,7 +171,7 @@ export function setupCloud(
       },
       vehiclePositions: false,
       vehicleJourney: true,
-      alerts: { byStop: false, byRoute: false, byBbox: false },
+      alerts: { byStop: true, byRoute: false, byBbox: false },
       facilities: false,
       ...(primary ? { reachability: { estimatedSurface: true, exactPointChecks: false } } : {}),
     },
@@ -281,6 +281,9 @@ export function setupCloud(
           realtimeEnabled: true,
         }),
       );
+    },
+    async getAlertsForStop(id) {
+      return wrapTransitousRT(await motis.getStopAlerts(transitousInstance, withPrefix(id, "mo:")));
     },
     async getVehicleJourney(tripId) {
       return wrapTransitousRT(await motis.getTrip(transitousInstance, withPrefix(tripId, "mo:")));
