@@ -268,7 +268,10 @@ describe("the API commands that remain", () => {
       components: [],
       hasUpdate: false,
       latestVersion: null,
+      critical: null,
+      advisoryKey: null,
     };
+    const critical = { reason: "Leaks tokens" };
     listAdminInstalledExtensions.mockResolvedValue({
       status: 200,
       headers: new Headers(),
@@ -282,6 +285,17 @@ describe("the API commands that remain", () => {
             disabledReason: null,
             advisoryKey: "a".repeat(64),
           },
+          { ...row, id: "on-cat", enabled: true, disabledReason: null, critical },
+          { ...row, id: "off-cat", enabled: false, disabledReason: "admin", critical },
+          { ...row, id: "held", enabled: true, incompatible: true, disabledReason: null },
+          {
+            ...row,
+            id: "held-adv",
+            enabled: true,
+            incompatible: true,
+            disabledReason: null,
+            advisoryKey: "b".repeat(64),
+          },
           { ...row, id: "off", enabled: false, disabledReason: "admin", advisoryKey: null },
           {
             ...row,
@@ -294,6 +308,7 @@ describe("the API commands that remain", () => {
             ...row,
             id: "old",
             enabled: false,
+            incompatible: true,
             disabledReason: "incompatible",
             advisoryKey: null,
           },
@@ -305,6 +320,10 @@ describe("the API commands that remain", () => {
     const state = (id: string) => rows.find((line) => line.startsWith(`${id} `)) ?? "";
     expect(state("on")).toMatch(/\benabled\s/);
     expect(state("on-adv")).toContain("enabled (advisory)");
+    expect(state("on-cat")).toContain("enabled (advisory)");
+    expect(state("off-cat")).toContain("disabled (advisory)");
+    expect(state("held")).toContain("enabled (incompatible, not loaded)");
+    expect(state("held-adv")).toContain("enabled (incompatible, not loaded; advisory)");
     expect(state("off")).toMatch(/\bdisabled\s/);
     expect(state("adv")).toContain("disabled (advisory)");
     expect(state("old")).toContain("disabled (incompatible)");

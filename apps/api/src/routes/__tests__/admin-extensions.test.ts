@@ -565,7 +565,7 @@ describe("kept data, pre-releases and installed state", () => {
     ).toBe(400);
   });
 
-  it("reports why an extension is disabled", async () => {
+  it("reports why an extension is disabled and whether this release can run it", async () => {
     const row = (id: string, enabled: boolean) => ({
       id,
       name: id,
@@ -584,7 +584,8 @@ describe("kept data, pre-releases and installed state", () => {
       row("handoff", false),
       row("running", true),
     ]);
-    lifecycle.requirements.set("old", [{ kind: "extension", id: "old", platform: "9.0" }]);
+    for (const id of ["old", "running"])
+      lifecycle.requirements.set(id, [{ kind: "extension", id, platform: "9.0" }]);
     lifecycle.feedCritical = [["advised", { reason: "credential theft", maxVersion: "1.0.0" }]];
     lifecycle.pendingErasures.set("handoff", 2);
     lifecycle.optIns = ["running"];
@@ -598,11 +599,16 @@ describe("kept data, pre-releases and installed state", () => {
     const byId = Object.fromEntries(
       response.json().extensions.map((extension: { id: string }) => [extension.id, extension]),
     );
-    expect(byId.old).toMatchObject({ enabled: false, disabledReason: "incompatible" });
+    expect(byId.old).toMatchObject({
+      enabled: false,
+      incompatible: true,
+      disabledReason: "incompatible",
+    });
     // The feed never disables anything: a disabled extension under an
     // advisory was disabled by an operator, and the advisory is reported beside it.
     expect(byId.advised).toMatchObject({
       enabled: false,
+      incompatible: false,
       disabledReason: "admin",
       advisoryKey: key,
       hasSettings: true,
@@ -616,6 +622,7 @@ describe("kept data, pre-releases and installed state", () => {
     });
     expect(byId.running).toMatchObject({
       enabled: true,
+      incompatible: true,
       disabledReason: null,
       showPrereleases: true,
       prereleaseAvailable: false,

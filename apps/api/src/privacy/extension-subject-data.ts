@@ -149,16 +149,19 @@ function whyNotErasing(
   return "it registered no subject-data handler";
 }
 
-/** What an operator can do so an integration that cannot erase now erases, as a sentence. */
+/**
+ * What an operator can do so an integration that cannot erase now erases, as a
+ * sentence. Removing the extension is no way out: the host refuses to remove or
+ * purge one while it owes erasures.
+ */
 function erasureNextStep(
   integration: LoadedIntegration | undefined,
   safeMode: SafeModeState["reason"],
 ): string {
-  if (!integration) return "Reinstall the extension, or remove its data.";
-  if (integration.loadState === "failed")
-    return "Repair or update the extension, or remove its data.";
+  if (!integration) return "Reinstall the extension.";
+  if (integration.loadState === "failed") return "Repair or update the extension.";
   if (integration.loadState === "incompatible")
-    return "Update OpenMapX or install a version of the extension made for it, or remove its data.";
+    return "Update OpenMapX or install a version of the extension made for it.";
   if (integration.loadState === "safe-mode") {
     if (safeMode === "env")
       return "It erases them once safe mode is left, after the variable is removed from the API's environment.";
@@ -166,11 +169,9 @@ function erasureNextStep(
       return "It erases them once safe mode is left; if an extension stopped the API, disable or repair that one first.";
     return "It erases them once safe mode is left.";
   }
-  // No command enables a disabled extension yet; reinstalling it does.
-  if (integration.loadState === "disabled")
-    return "An update keeps the extension disabled; remove it and install it again to enable it, which keeps its data, or remove its data.";
-  if (!integration.enabled) return "Enable it, or remove its data.";
-  return "Update the extension, or remove its data.";
+  if (integration.loadState === "disabled") return "Enable or update the extension on the host.";
+  if (!integration.enabled) return "Enable it.";
+  return "Update the extension.";
 }
 
 type ErasureFailure = "erase_failed" | "erase_timeout" | "erase_stalled";
@@ -533,7 +534,7 @@ export function createExtensionSubjectData(dependencies: ExtensionSubjectDataDep
       const canErase = integration !== undefined && runningSubjectDataHandler(integration);
       let detail: string | undefined;
       if (failure !== undefined)
-        detail = `${accountsWaiting(pending.count)} for this extension to erase their data; erasing has failed up to ${pending.attempts} ${pending.attempts === 1 ? "time" : "times"} per account.${failure ? ` Last error: ${failure}.` : ""} Repair or update the extension, or remove its data.`;
+        detail = `${accountsWaiting(pending.count)} for this extension to erase their data; erasing has failed up to ${pending.attempts} ${pending.attempts === 1 ? "time" : "times"} per account.${failure ? ` Last error: ${failure}.` : ""} Repair or update the extension.`;
       else if (!canErase)
         detail = `${name} cannot erase data now: ${whyNotErasing(integration, safeModeReason())}. ${accountsWaiting(pending.count)} for it to erase their data. ${erasureNextStep(integration, safeModeReason())}`;
       // An integration that can erase and failed nothing this run keeps its item as it is.

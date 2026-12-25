@@ -102,15 +102,22 @@ function change(input: Parameters<typeof executeExtensionChange>[0]) {
 /** The state column of `extensions list`. */
 function stateOf(extension: {
   enabled: boolean;
+  incompatible: boolean;
   disabledReason: string | null;
-  advisoryKey?: string | null;
+  critical: object | null;
+  advisoryKey: string | null;
 }): string {
-  if (extension.enabled)
-    return extension.advisoryKey === null || extension.advisoryKey === undefined
-      ? "enabled"
-      : "enabled (advisory)";
+  // The feed or a catalogue can name the advisory.
+  const advised = extension.critical !== null || extension.advisoryKey !== null;
+  if (extension.enabled) {
+    const notes = [
+      ...(extension.incompatible ? ["incompatible, not loaded"] : []),
+      ...(advised ? ["advisory"] : []),
+    ];
+    return notes.length > 0 ? `enabled (${notes.join("; ")})` : "enabled";
+  }
   if (extension.disabledReason === "incompatible") return "disabled (incompatible)";
-  return extension.advisoryKey ? "disabled (advisory)" : "disabled";
+  return advised ? "disabled (advisory)" : "disabled";
 }
 
 export function registerExtCommands(program: Command): void {

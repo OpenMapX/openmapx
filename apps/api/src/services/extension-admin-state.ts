@@ -36,6 +36,8 @@ async function requirementsOf(
 }
 
 export interface InstalledExtensionState {
+  /** This release cannot run it, as "Needs attention" reports it. */
+  incompatible: boolean;
   disabledReason: ExtensionDisabledReason | null;
   advisoryKey: string | null;
   pendingErasures: number;
@@ -44,27 +46,22 @@ export interface InstalledExtensionState {
 /**
  * The state of each installed extension. The advisory comes from the stored
  * copy of the revocation feed and is reported as it is; a catalogue's own
- * block never counts against an installed copy. The feed never disables
- * anything, so a disabled extension is disabled because this release cannot
- * run it or because an operator disabled it, never because of an advisory.
+ * block never counts against an installed copy. Neither the feed nor an
+ * incompatible release disables anything: an enabled extension this release
+ * cannot run stays enabled without its integrations.
  */
 export async function installedExtensionStates(
   installed: readonly { id: string; installedVersion: string; enabled: boolean }[],
 ): Promise<Map<string, InstalledExtensionState>> {
   const { document } = await readRevocations({ maxAgeMs: Number.POSITIVE_INFINITY });
-  const disabled = installed.filter((extension) => !extension.enabled).map(({ id }) => id);
-  const requirements = await requirementsOf(disabled);
+  const requirements = await requirementsOf(installed.map(({ id }) => id));
   const states = new Map<string, InstalledExtensionState>();
   for (const extension of installed) {
     const advisory = feedAdvisoryFor(document, extension.id, extension.installedVersion);
-    let disabledReason: ExtensionDisabledReason | null = null;
-    if (!extension.enabled)
-      disabledReason =
-        incompatibleRequirements(requirements.get(extension.id) ?? []).length > 0
-          ? "incompatible"
-          : "admin";
+    const incompatible = incompatibleRequirements(requirements.get(extension.id) ?? []).length > 0;
     states.set(extension.id, {
-      disabledReason,
+      incompatible,
+      disabledReason: extension.enabled ? null : incompatible ? "incompatible" : "admin",
       advisoryKey: advisory?.key ?? null,
       pendingErasures: await extensionPendingErasures(extension.id),
     });

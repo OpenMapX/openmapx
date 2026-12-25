@@ -7,7 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "../db";
 import { installedExtension, installedExtensionComponent } from "../db/installed-extension-schema";
 import { pendingErasureCount } from "../privacy/extension-subject-data";
-import { disabledExtensionIntegrationIds } from "./installed-extension-state";
+import { heldBackExtensionIntegrations } from "./installed-extension-state";
 
 export type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -23,9 +23,9 @@ export function serializeExtensionChecks<T>(run: () => Promise<T>): Promise<T> {
   return next;
 }
 
-/** For the integration loader's resolver. Integration components of installed extensions whose `enabled` is false. */
-export async function disabledIntegrationIds(): Promise<ReadonlySet<string>> {
-  return disabledExtensionIntegrationIds(db);
+/** For the integration loader's resolver. */
+export function heldBackIntegrations(): ReturnType<typeof heldBackExtensionIntegrations> {
+  return heldBackExtensionIntegrations(db);
 }
 
 /** Whether the extension is enabled; null when it is not installed. */
