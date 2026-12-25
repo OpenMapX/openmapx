@@ -49,6 +49,8 @@ export function tidePredictionWindow(series: "events" | "curve"): { from: Date; 
 export interface TideStationBase {
   lat: number;
   lng: number;
+  /** How far away (km) the station is still used, if not `maxStationDistanceKm`. */
+  reachKm?: number;
 }
 
 export interface TidesIntegrationConfig<S extends TideStationBase> {
@@ -97,7 +99,7 @@ export interface TidesIntegrationConfig<S extends TideStationBase> {
     onIncomplete: () => void,
   ): Promise<TideStationResponse | null>;
 
-  /** Search radius for `findNearest` (km). */
+  /** Search radius for `findNearest` (km), unless a station names its own. */
   readonly maxStationDistanceKm: number;
 
   /**
@@ -149,7 +151,8 @@ function findNearest<S extends TideStationBase>(
   let best: { station: S; distanceKm: number } | null = null;
   for (const s of stations) {
     const d = haversineKm(lat, lng, s.lat, s.lng);
-    if (d <= maxKm && (!best || d < best.distanceKm)) best = { station: s, distanceKm: d };
+    if (d <= (s.reachKm ?? maxKm) && (!best || d < best.distanceKm))
+      best = { station: s, distanceKm: d };
   }
   return best;
 }

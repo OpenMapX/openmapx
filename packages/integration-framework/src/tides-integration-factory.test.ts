@@ -153,7 +153,15 @@ const cases = [
     sourceId: "wsv-pegelonline",
     datum: "gauge_zero",
     heightSource: "observation",
-    catalog: [{ uuid: "s", shortname: "Station", latitude: 54, longitude: 10 }],
+    catalog: [
+      {
+        uuid: "s",
+        shortname: "Station",
+        latitude: 54,
+        longitude: 10,
+        water: { shortname: "OSTSEE" },
+      },
+    ],
     data: [{ timestamp: "2026-10-15T12:00:00Z", value: 100 }],
   },
 ];
@@ -378,6 +386,38 @@ it("remembers that a station publishes nothing", async () => {
   expect((await h.request({ lat: "54", lng: "10" })).status).toBe(204);
   expect((await h.request({ lat: "10", lng: "10" })).status).toBe(204);
   expect(remembered(h.values)).toHaveLength(2);
+});
+
+it("passes over a nearer station whose own reach ends before the place", async () => {
+  const h = host();
+  const stations = [
+    { id: "river", lat: 54.1, lng: 10, reachKm: 10 },
+    { id: "sea", lat: 54.2, lng: 10 },
+  ];
+  createTidesIntegration(h.ctx, {
+    scheme: "test-reach",
+    sourceId: "wrapper",
+    loadStations: async () => stations,
+    findStationById: (all, id) => all.find((station) => station.id === id),
+    createPlace: () => null,
+    buildTidesResponse: async (_ctx, station) => ({
+      station: { ...station, name: station.id },
+      events: [],
+      curve: [],
+      datum: "gauge_zero",
+      units: "english",
+      timeZone: "iso_offset",
+      heightSource: "observation",
+    }),
+    maxStationDistanceKm: 25,
+    nearestCacheTtl: 60,
+    cacheControlMaxAge: 60,
+    unavailableMessage: "empty",
+  });
+
+  // 11 km south of the river gauge, 22 km south of the one by the sea.
+  expect((await h.read({ lat: "54", lng: "10" })).station.id).toBe("sea");
+  expect((await h.read({ lat: "54.05", lng: "10" })).station.id).toBe("river");
 });
 
 it("rebuilds IOC levels cached before sea-level sensor selection, in metres", async () => {

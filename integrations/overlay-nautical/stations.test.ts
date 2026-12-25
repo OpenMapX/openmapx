@@ -193,6 +193,8 @@ describe("loadAllTideStations", () => {
             longname: "CUXHAVEN",
             latitude: 53.87,
             longitude: 8.72,
+            water: { shortname: "ELBE" },
+            timeseries: [{ characteristicValues: [{ shortname: "MThw" }] }],
           },
         ];
       }

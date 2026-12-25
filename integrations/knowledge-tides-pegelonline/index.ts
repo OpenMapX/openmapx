@@ -16,12 +16,13 @@ import {
   type TideStationResponse,
   withContributors,
 } from "@openmapx/integration-framework";
-import { loadPegelonlineStations } from "./catalog.js";
+import { loadPegelonlineStations, type PegelonlineCatalogStation } from "./catalog.js";
 
 /**
- * German coastal water-level observations from WSV Pegelonline. Wraps:
+ * Water-level observations of Germany's coast and tidal rivers from WSV
+ * Pegelonline. Wraps:
  *
- *   /webservices/rest-api/v2/stations.json?waters=NORDSEE,OSTSEE  — catalog
+ *   /webservices/rest-api/v2/stations.json?timeseries=W&…         — catalog
  *   /webservices/rest-api/v2/stations/<uuid>/W/measurements.json  — curve
  *
  * Pegelonline publishes minute-resolution observations in cm above the
@@ -54,12 +55,7 @@ interface PegelMeasurement {
   value: number; // cm
 }
 
-interface CachedStation extends ContributingRecord {
-  uuid: string;
-  name: string;
-  lat: number;
-  lng: number;
-}
+type CachedStation = PegelonlineCatalogStation & ContributingRecord;
 
 export function reformatPegelTime(stamp: string): string {
   // Pegelonline returns "2026-05-18T06:15:00+02:00"; without the offset the
@@ -77,14 +73,14 @@ async function fetchJson<T>(url: string): Promise<T> {
 }
 
 async function loadStations(ctx: IntegrationContext): Promise<CachedStation[]> {
-  const cached = await ctx.cache.get<CachedStation[]>("catalog:contributors-v1");
+  const cached = await ctx.cache.get<CachedStation[]>("catalog:tidal-rivers-v1");
   if (cached?.length) return cached;
   const captured = resolveIntegrationContributors(ctx, ["wsv-pegelonline"]);
   const writer = await captureCacheWriter(ctx.cache);
 
   const stations = await loadPegelonlineStations(ctx.http);
   const acquired = stations.map((station) => withContributors(station, captured));
-  await writer.set("catalog:contributors-v1", acquired, CATALOG_TTL);
+  await writer.set("catalog:tidal-rivers-v1", acquired, CATALOG_TTL);
   return acquired;
 }
 

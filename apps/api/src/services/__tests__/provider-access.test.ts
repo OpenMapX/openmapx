@@ -417,7 +417,7 @@ it.each([
   [
     "overlay-nautical",
     "wsv-pegelonline",
-    "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json?waters=NORDSEE,OSTSEE",
+    "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json?timeseries=W&includeTimeseries=true&includeCharacteristicValues=true",
   ],
   ["knowledge-wikidata", "wikipedia", "https://de.wikipedia.org/api/rest_v1/page/summary/Kiel"],
   ["knowledge-wikipedia", "wikipedia", "https://en.wikipedia.org/api/rest_v1/page/summary/Kiel"],
@@ -445,7 +445,7 @@ it.each([
   [
     "knowledge-tides-pegelonline",
     "wsv-pegelonline",
-    "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json?waters=NORDSEE,OSTSEE",
+    "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations.json?timeseries=W&includeTimeseries=true&includeCharacteristicValues=true",
   ],
   ["overlay-environment", "opensensemap", "https://api.opensensemap.org/boxes?bbox=0,0,1,1"],
   [
