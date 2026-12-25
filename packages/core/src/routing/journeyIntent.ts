@@ -249,11 +249,11 @@ export function journeyWithStop(
   { index, waypoint }: { index: number; waypoint: JourneyIntent["waypoints"][number] },
 ): JourneyIntent {
   const at = journey.waypoints.length + 1 - route.length + index;
-  return {
-    ...journey,
-    waypoints: journey.waypoints.toSpliced(at, 0, waypoint),
-    schedules: journey.schedules?.toSpliced(at, 0, null),
-  };
+  const waypoints = [...journey.waypoints];
+  const schedules = journey.schedules?.slice();
+  waypoints.splice(at, 0, waypoint);
+  schedules?.splice(at, 0, null);
+  return { ...journey, waypoints, schedules };
 }
 
 export interface LabeledPointDeepLink {
