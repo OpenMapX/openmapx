@@ -9,8 +9,9 @@ import {
 } from "@openmapx/integration-framework";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
-import { integrationConfig } from "./db/schema";
+import { type ExtensionSettingRow, integrationConfig } from "./db/schema";
 import { readIntegrationFile } from "./integration-files";
+import { processLogger } from "./process-logger";
 import {
   type AdministrativeConfigurationReadContext,
   assertAdministrativeConfigurationRead,
@@ -18,13 +19,100 @@ import {
   warnIgnoredConfiguration,
 } from "./services/administrative-configuration-context";
 import { listExtensionSettingRows, managedComponentValues } from "./services/extension-settings";
-import { resolveIntegrationVaultSecretsStrict, resolveVaultSecrets } from "./services/secrets";
+import {
+  decryptVaultSecretRows,
+  type IntegrationSecretRow,
+  loadAllVaultSecretRows,
+  resolveIntegrationVaultSecretsStrict,
+  resolveVaultSecrets,
+} from "./services/secrets";
 
 export type ConfigSource = "default" | "database" | "extension" | "vault" | "config.json" | "env";
 
 export interface ConfigValueWithSource {
   value: unknown;
   source: ConfigSource;
+}
+
+/**
+ * Bulk-loaded database snapshot shared across every integration resolved in a
+ * single boot or reload generation. A `null` layer means its query failed, so
+ * per-integration resolution preserves the exact fail-closed semantics of
+ * independent layer reads.
+ */
+export interface GenerationConfigSnapshot {
+  integrationConfigs: ReadonlyMap<string, Record<string, unknown>> | null;
+  extensionSettingsByComponent: ReadonlyMap<string, ExtensionSettingRow[]> | null;
+  vaultSecretRowsByIntegration: ReadonlyMap<string, IntegrationSecretRow[]> | null;
+}
+
+function indexExtensionSettingsByComponent(
+  rows: readonly ExtensionSettingRow[],
+): Map<string, ExtensionSettingRow[]> {
+  const byComponent = new Map<string, ExtensionSettingRow[]>();
+  for (const row of rows) {
+    const seen = new Set<string>();
+    for (const target of row.targets) {
+      if ("capability" in target || seen.has(target.component)) continue;
+      seen.add(target.component);
+      const list = byComponent.get(target.component);
+      if (list) list.push(row);
+      else byComponent.set(target.component, [row]);
+    }
+  }
+  return byComponent;
+}
+
+async function loadAllIntegrationConfigs(): Promise<Map<string, Record<string, unknown>>> {
+  const rows = await db
+    .select({
+      integrationId: integrationConfig.integrationId,
+      config: integrationConfig.config,
+    })
+    .from(integrationConfig);
+  if (!Array.isArray(rows)) {
+    throw new Error("Unexpected integration_config query result");
+  }
+  const byIntegration = new Map<string, Record<string, unknown>>();
+  for (const row of rows) {
+    if (row?.config && typeof row.config === "object") {
+      byIntegration.set(row.integrationId, row.config as Record<string, unknown>);
+    }
+  }
+  return byIntegration;
+}
+
+/**
+ * Prefetches `integration_config`, reconciled `extension_setting` rows (with
+ * `installed_extension` manifests parsed once), and `integration_secret` rows
+ * in parallel for one generation. Each layer is isolated via `Promise.allSettled`
+ * so a failure in one table cannot affect the others.
+ */
+export async function loadGenerationConfigSnapshot(): Promise<GenerationConfigSnapshot> {
+  const [configsResult, settingsResult, secretsResult] = await Promise.allSettled([
+    loadAllIntegrationConfigs(),
+    listExtensionSettingRows().then((rows) => {
+      if (!Array.isArray(rows)) {
+        throw new Error("Unexpected extension_setting query result");
+      }
+      return indexExtensionSettingsByComponent(rows);
+    }),
+    loadAllVaultSecretRows(),
+  ]);
+
+  if (secretsResult.status === "rejected") {
+    processLogger.warn(
+      { component: "secrets", err: secretsResult.reason },
+      "Failed to query vault secrets",
+    );
+  }
+
+  return {
+    integrationConfigs: configsResult.status === "fulfilled" ? configsResult.value : null,
+    extensionSettingsByComponent:
+      settingsResult.status === "fulfilled" ? settingsResult.value : null,
+    vaultSecretRowsByIntegration: secretsResult.status === "fulfilled" ? secretsResult.value : null,
+  };
 }
 
 /**
@@ -91,6 +179,7 @@ function configDefault(id: string, key: string, value: unknown): ConfigValueWith
 export async function resolveConfigWithSources(
   manifest: IntegrationManifest,
   directory: string,
+  snapshot?: GenerationConfigSnapshot,
 ): Promise<Record<string, ConfigValueWithSource>> {
   const result: Record<string, ConfigValueWithSource> = {};
   const schema = manifest.configSchema as Record<string, unknown> | undefined;
@@ -124,28 +213,50 @@ export async function resolveConfigWithSources(
     if (manifest.id === "transit-motis") delete result.hostedPrimary;
   };
 
-  try {
-    const [row] = await db
-      .select({ config: integrationConfig.config })
-      .from(integrationConfig)
-      .where(eq(integrationConfig.integrationId, manifest.id))
-      .limit(1);
-    if (row?.config && typeof row.config === "object") {
-      for (const [key, value] of Object.entries(row.config as Record<string, unknown>)) {
-        if (knownKeys.has(key)) result[key] = { value, source: "database" };
+  if (snapshot) {
+    if (snapshot.integrationConfigs === null) {
+      unavailable();
+    } else {
+      const config = snapshot.integrationConfigs.get(manifest.id);
+      if (config && typeof config === "object") {
+        for (const [key, value] of Object.entries(config)) {
+          if (knownKeys.has(key)) result[key] = { value, source: "database" };
+        }
       }
     }
-  } catch {
-    unavailable();
+  } else {
+    try {
+      const [row] = await db
+        .select({ config: integrationConfig.config })
+        .from(integrationConfig)
+        .where(eq(integrationConfig.integrationId, manifest.id))
+        .limit(1);
+      if (row?.config && typeof row.config === "object") {
+        for (const [key, value] of Object.entries(row.config as Record<string, unknown>)) {
+          if (knownKeys.has(key)) result[key] = { value, source: "database" };
+        }
+      }
+    } catch {
+      unavailable();
+    }
   }
 
-  let settings: Awaited<ReturnType<typeof listExtensionSettingRows>> = [];
-  try {
-    settings = await listExtensionSettingRows();
-  } catch {
-    unavailable();
+  let settings: readonly ExtensionSettingRow[] = [];
+  if (snapshot) {
+    if (snapshot.extensionSettingsByComponent === null) {
+      unavailable();
+    } else {
+      settings = snapshot.extensionSettingsByComponent.get(`integration:${manifest.id}`) ?? [];
+    }
+  } else {
+    try {
+      settings = await listExtensionSettingRows();
+    } catch {
+      unavailable();
+    }
   }
   const managed = (secret: boolean) => {
+    if (settings.length === 0) return;
     try {
       for (const [key, value] of Object.entries(
         managedComponentValues(settings, `integration:${manifest.id}`, secret, schema ?? {}),
@@ -159,7 +270,14 @@ export async function resolveConfigWithSources(
 
   // 3. Apply vault secrets
   try {
-    const vaultSecrets = await resolveVaultSecrets(manifest.id);
+    let vaultSecrets: Record<string, string>;
+    if (snapshot) {
+      const secretRows = snapshot.vaultSecretRowsByIntegration?.get(manifest.id);
+      vaultSecrets =
+        secretRows && secretRows.length > 0 ? decryptVaultSecretRows(manifest.id, secretRows) : {};
+    } else {
+      vaultSecrets = await resolveVaultSecrets(manifest.id);
+    }
     for (const [key, value] of Object.entries(vaultSecrets)) {
       if (knownKeys.has(key)) result[key] = { value, source: "vault" };
     }

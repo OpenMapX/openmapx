@@ -11,13 +11,15 @@ const schemaPresentUnsafe = vi.hoisted(
 
 vi.mock("../../db/index.js", () => ({
   db: {
-    select: vi.fn().mockReturnValue({
-      from: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({
-          limit: vi.fn().mockResolvedValue([]),
+    select: vi.fn().mockImplementation(() => ({
+      from: vi.fn().mockImplementation(() =>
+        Object.assign(Promise.resolve([]), {
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([]),
+          }),
         }),
-      }),
-    }),
+      ),
+    })),
   },
   sql: { unsafe: vi.fn().mockResolvedValue([]) },
   // The pools behind ctx.db: an integration's schema exists, every other
@@ -156,7 +158,10 @@ vi.mock("../../services/metrics/recorder.js", () => ({
 }));
 
 vi.mock("../../services/secrets.js", () => ({
+  isSecretsConfigured: vi.fn().mockReturnValue(false),
   secretsKeyProblem: vi.fn().mockReturnValue(null),
+  loadAllVaultSecretRows: vi.fn().mockResolvedValue(new Map()),
+  decryptVaultSecretRows: vi.fn().mockReturnValue({}),
   resolveVaultSecrets: vi.fn().mockResolvedValue({}),
   resolveIntegrationVaultSecretsStrict: vi.fn().mockResolvedValue({}),
   getSecret: vi.fn().mockReturnValue(undefined),
