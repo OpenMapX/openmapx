@@ -4,7 +4,6 @@ import type { AutocompleteResult, LngLat } from "@openmapx/core";
 import {
   CATEGORY_DEFINITIONS,
   categoryNamed,
-  compareSearchSuggestions,
   DEFAULT_AUTOCOMPLETE_ROW_LIMITS,
   enterAction,
   findWhere,
@@ -29,7 +28,13 @@ import { useMemo } from "react";
 import { useCategoryName, useSearchCategoryName } from "@/lib/useCategoryNames";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
 import { categoryAnswerRow } from "./categoryAnswer";
-import { savedSuggestion, useCachedSavedPlaces } from "./localSuggestions";
+import { useCachedSavedPlaces } from "./localSuggestions";
+import {
+  buildLabeledPlaceIndex,
+  buildSavedPlaceIndex,
+  matchIndexedSavedPlaces,
+  selectTopSavedRows,
+} from "./savedPlaceIndex";
 import { useTypedPoint } from "./useTypedPoint";
 
 /** A category an integration's data source answers, offered among the search rows. */
@@ -197,39 +202,45 @@ export function useSuggestionRows({
     const label = t(found.area ? "categoryInPlace" : "categoryNearPlace", names);
     return categoryAnswerRow({ ...row, found, label });
   }, [asked, allCategories, q, t, whereData, wherePlaceholder, mapCenter, mapZoom]);
-  const saved = useMemo(() => {
-    const term = normalizeSearchTerm(q);
-    if (!term) return [];
-    const labels = (labeledPlaces ?? []).flatMap((lp) =>
-      savedSuggestion(
-        lp,
-        lp.label === "home" || lp.label === "work" ? tSaved(lp.label) : lp.label,
-        term,
+  const savedPlaceIndex = useMemo(() => buildSavedPlaceIndex(savedPlaces), [savedPlaces]);
+  const homeLabel = tSaved("home");
+  const workLabel = tSaved("work");
+  const labeledPlaceIndex = useMemo(
+    () => buildLabeledPlaceIndex(labeledPlaces ?? [], homeLabel, workLabel),
+    [labeledPlaces, homeLabel, workLabel],
+  );
+  const matchedSaved = useMemo(
+    () =>
+      matchIndexedSavedPlaces(
+        labeledPlaceIndex,
+        savedPlaceIndex,
+        q,
+        DEFAULT_AUTOCOMPLETE_ROW_LIMITS.total,
       ),
-    );
-    return [
-      ...labels,
-      ...savedPlaces.flatMap((place) =>
-        savedSuggestion(place, place.name || place.address || "", term),
+    [labeledPlaceIndex, savedPlaceIndex, q],
+  );
+  const localSaved = useMemo(
+    () =>
+      selectTopSavedRows(
+        matchedSaved,
+        mapCenter ?? undefined,
+        DEFAULT_AUTOCOMPLETE_ROW_LIMITS.total,
       ),
-    ];
-  }, [q, labeledPlaces, savedPlaces, tSaved]);
+    [matchedSaved, mapCenter],
+  );
 
   const rankedSuggestions = useMemo(() => {
     const context = { query: q, proximity: mapCenter ?? undefined, zoom: mapZoom };
-    const keys = new Set<string>();
+    const recentKeys = new Set<string>();
+    const hasLocalKey = (key: string) => recentKeys.has(key) || matchedSaved.hasMatchKey(key);
     const matchesLocal = (row: AutocompleteResult) =>
-      savedMatchKeys(row.placeId ?? row.id, row.ids).some((key) => keys.has(key));
-    const uniqueLocal = (row: AutocompleteResult) => {
+      savedMatchKeys(row.placeId ?? row.id, row.ids).some(hasLocalKey);
+    const uniqueRecent = (row: AutocompleteResult) => {
       const identity = savedMatchKeys(row.placeId ?? row.id, row.ids);
-      const duplicate = identity.some((key) => keys.has(key));
-      for (const key of identity) keys.add(key);
+      const duplicate = identity.some(hasLocalKey);
+      for (const key of identity) recentKeys.add(key);
       return !duplicate;
     };
-    const local = saved
-      .filter(uniqueLocal)
-      .sort((a, b) => compareSearchSuggestions(a, b, context))
-      .slice(0, DEFAULT_AUTOCOMPLETE_ROW_LIMITS.total);
     const term = normalizeSearchTerm(q);
     const recent: AutocompleteResult[] = term
       ? destinations
@@ -238,14 +249,14 @@ export function useSuggestionRows({
             ...d,
             type: "recent_search" as const,
           }))
-          .filter(uniqueLocal)
+          .filter(uniqueRecent)
       : [];
     const texts = matchRecentSearches(recentSearches, q).filter(
       (row) => !recent.some((d) => normalizeSearchTerm(d.label) === normalizeSearchTerm(row.label)),
     );
     const ranked = rankAutocompleteRows(
       {
-        saved: local,
+        saved: localSaved,
         recents: [...recent, ...texts],
         categories: categorySuggestions,
         places: (aggregateSearchData?.suggestions ?? [])
@@ -267,7 +278,8 @@ export function useSuggestionRows({
       : ranked;
   }, [
     q,
-    saved,
+    matchedSaved,
+    localSaved,
     destinations,
     recentSearches,
     categorySuggestions,
