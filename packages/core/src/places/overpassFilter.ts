@@ -1,6 +1,5 @@
-import type { PoiSearchOutcome } from "../types/category";
 import type { BoundingBox } from "../types/geometry";
-import type { CategoryPlaceResult } from "./overpass.service";
+import type { CategoryPlaceResult, OverpassPoiOutcome } from "./overpass.service";
 import {
   CATEGORY_FILTERS,
   escapeOverpassLiteral,
@@ -333,7 +332,7 @@ export async function searchByFilter(
   bbox: BoundingBox,
   signal?: AbortSignal,
   dispatch?: Parameters<typeof overpassPoiSearch>[3],
-): Promise<PoiSearchOutcome> {
+): Promise<OverpassPoiOutcome> {
   return overpassPoiSearch(buildFilterQuery(filter, bbox), signal, bbox, dispatch);
 }
 

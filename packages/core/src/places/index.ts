@@ -47,7 +47,7 @@ export type {
   OverpassWay,
   PolygonGeometry,
 } from "./overpass/types";
-export type { OsmFilter } from "./overpass.service";
+export type { OsmFilter, OverpassPoiOutcome } from "./overpass.service";
 export {
   buildCategoryWithAttributesQuery,
   CATEGORY_FILTERS,
