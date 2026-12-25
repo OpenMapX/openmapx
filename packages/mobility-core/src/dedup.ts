@@ -2,7 +2,6 @@ import { contributionState, retainContributions } from "./contribution-merge.js"
 import { diceSimilarity, haversineMeters } from "./geo.js";
 import { STATION_DEDUP } from "./policy.js";
 import type {
-  MotisRentalSnapshot,
   PricingDetail,
   SharedMobilityStation,
   SharedMobilityVehicle,
@@ -24,6 +23,43 @@ function rentalIdentity(record: RentalIdentifiers): string | undefined {
   return scope && typeof record.nativeId === "string" && record.nativeId.trim()
     ? JSON.stringify([scope, record.nativeId])
     : undefined;
+}
+
+function bookingKey({ rentalUris, coordinates }: Rental): string | undefined {
+  const link = rentalUris?.web || rentalUris?.ios || rentalUris?.android;
+  return link ? JSON.stringify([link, ...coordinates]) : undefined;
+}
+
+/**
+ * Finds a record that systems and sources list under names and IDs of their own
+ * by its booking link and point. A link that one source gives to several records
+ * of a system at a point is the operator's general link and identifies none.
+ */
+class BookingIndex<T extends Rental> {
+  private readonly general = new Set<string>();
+  private readonly listed = new Map<string, T>();
+
+  constructor(records: readonly T[]) {
+    const identities = new Map<string, string | undefined>();
+    for (const record of records) {
+      const key = bookingKey(record);
+      if (!key) continue;
+      const identity = rentalIdentity(record);
+      const inFeed = JSON.stringify([key, rentalScope(record), record.sources]);
+      if (!identities.has(inFeed)) identities.set(inFeed, identity);
+      else if (!identity || identities.get(inFeed) !== identity) this.general.add(key);
+    }
+  }
+
+  add(record: T): void {
+    const key = bookingKey(record);
+    if (key && !this.general.has(key) && !this.listed.has(key)) this.listed.set(key, record);
+  }
+
+  find(record: T): T | undefined {
+    const key = bookingKey(record);
+    return key ? this.listed.get(key) : undefined;
+  }
 }
 
 const STATION_METADATA_FIELDS = [
@@ -237,7 +273,8 @@ function spatialScope(station: SharedMobilityStation): string {
 
 /**
  * Match exact identities first, then a scoped coordinate grid or a nearby
- * station with a similar name. Only metadata can supplement a MOTIS station.
+ * station with a similar name. Two IDs of one system are two stations, however
+ * close they stand. Only metadata can supplement a MOTIS station.
  */
 export function dedupStations(
   stations: SharedMobilityStation[],
@@ -246,6 +283,7 @@ export function dedupStations(
   const byScope = new Map<string, SharedMobilityStation[]>();
   const byCoordKey = new Map<string, SharedMobilityStation>();
   const byIdentity = new Map<string, SharedMobilityStation>();
+  const byBooking = new BookingIndex(stations);
   const result: SharedMobilityStation[] = [];
 
   for (const station of stations) {
@@ -258,10 +296,14 @@ export function dedupStations(
       lng.toFixed(STATION_DEDUP.GRID_DECIMALS),
       lat.toFixed(STATION_DEDUP.GRID_DECIMALS),
     ]);
+    const hasOtherId = (existing: SharedMobilityStation) => identity && existing.nativeId;
+    const inCell = byCoordKey.get(key);
     const match =
       (identity ? byIdentity.get(identity) : undefined) ??
-      byCoordKey.get(key) ??
+      byBooking.find(station) ??
+      (inCell && !hasOtherId(inCell) ? inCell : undefined) ??
       candidates.find((existing) => {
+        if (hasOtherId(existing)) return false;
         const dist = haversineMeters(lat, lng, existing.coordinates[1], existing.coordinates[0]);
         if (dist > STATION_DEDUP.FUZZY_RADIUS_M) return false;
         const nameA = station.name.toLowerCase().trim();
@@ -276,6 +318,7 @@ export function dedupStations(
       candidates.push(station);
       byScope.set(scope, candidates);
       byCoordKey.set(key, station);
+      byBooking.add(station);
       result.push(station);
     }
     if (identity) byIdentity.set(identity, match ?? station);
@@ -284,24 +327,29 @@ export function dedupStations(
   return result;
 }
 
-/** First-seen operational state wins. Every exact match may fill missing metadata. */
+/**
+ * First-seen operational state wins. Every exact match may fill missing
+ * metadata. A match of an unavailable vehicle is left out.
+ */
 export function dedupVehicles(
   vehicles: SharedMobilityVehicle[],
-  unavailable?: MotisRentalSnapshot["unavailableVehicles"],
+  unavailable: SharedMobilityVehicle[] = [],
 ): SharedMobilityVehicle[] {
-  const excluded = unavailable && new Set(unavailable.map(rentalIdentity));
+  const records = [...unavailable, ...vehicles];
+  const excluded = new Set(unavailable);
   const byIdentity = new Map<string, SharedMobilityVehicle>();
+  const byBooking = new BookingIndex(records);
   const result: SharedMobilityVehicle[] = [];
-  for (const vehicle of vehicles) {
+  for (const vehicle of records) {
     const identity = rentalIdentity(vehicle);
-    if (identity && excluded?.has(identity)) continue;
-    const match = identity && byIdentity.get(identity);
-    if (match) {
+    const match = (identity ? byIdentity.get(identity) : undefined) ?? byBooking.find(vehicle);
+    if (!match) {
+      byBooking.add(vehicle);
+      if (!excluded.has(vehicle)) result.push(vehicle);
+    } else if (!excluded.has(match)) {
       fillMetadata(match, vehicle, VEHICLE_METADATA_FIELDS);
-    } else {
-      if (identity) byIdentity.set(identity, vehicle);
-      result.push(vehicle);
     }
+    if (identity) byIdentity.set(identity, match ?? vehicle);
   }
   return result;
 }
