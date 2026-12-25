@@ -1,6 +1,5 @@
 import type { LabeledPlace, LngLat, SavedPlace } from "@openmapx/core";
-import { makeId, normalizeSearchTerm } from "@openmapx/core";
-import { haversineDistance } from "@openmapx/core/coordinates";
+import { haversineDistance, makeId, normalizeSearchTerm } from "@openmapx/core";
 import { savedMatchKeys } from "@openmapx/core/place-ids";
 import { type SavedRow, toSavedRow } from "./localSuggestions";
 
