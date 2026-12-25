@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config";
+import { localTestWorkers } from "./scripts/local-test-workers";
 import { TimedTestSequencer } from "./scripts/timed-test-sequencer";
 import { createRepoVitestAliases } from "./vitest.aliases";
 
@@ -36,6 +37,8 @@ const shared = {
 export default defineConfig({
   test: {
     sequence: { sequencer: TimedTestSequencer },
+    // CI runners are ours alone. `--maxWorkers` still decides where it is given.
+    ...(process.env.CI ? {} : { maxWorkers: localTestWorkers() }),
     // Collected non-gating in CI for now (no thresholds) to establish an honest
     // repo-wide baseline; gate later. `include` spans real source only.
     coverage: {
