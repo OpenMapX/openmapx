@@ -393,11 +393,18 @@ function parseStops(raw: unknown, entry: RegistryEntry, what: string): TransitSt
   );
 }
 
-function parseBoard(raw: unknown, entry: RegistryEntry, what: string): Departure[] {
+function parseBoard(
+  raw: unknown,
+  entry: RegistryEntry,
+  minutes: number,
+  what: string,
+): Departure[] {
   const records = parseProviderPayload(fptfBoardSchema, raw, `HAFAS ${what}`);
-  return parseProviderRecords(fptfDepartureSchema, records, `HAFAS ${what}`).map((d) =>
-    normalizeDeparture(d, entry),
-  );
+  // GVH ignores the requested duration and lists hours of later departures.
+  const end = Date.now() + minutes * 60_000;
+  return parseProviderRecords(fptfDepartureSchema, records, `HAFAS ${what}`)
+    .map((d) => normalizeDeparture(d, entry))
+    .filter((d) => Date.parse(d.scheduledAt) <= end);
 }
 
 /** Keep the library's error code on the cause, where provider health reads it. */
@@ -577,7 +584,7 @@ export function createHafasMgateAdapter(): ProtocolAdapter {
         // A failed board must not read as "no departures".
         throw boardUnavailable(error);
       }
-      const departures = parseBoard(result, entry, "timetable");
+      const departures = parseBoard(result, entry, minutes, "timetable");
       // HAFAS's planrtTS: the latest realtime update in this answer. A cached answer has none.
       const dataAsOf = upstreamDataAsOf(
         (result as { realtimeDataUpdatedAt?: number | null } | null)?.realtimeDataUpdatedAt,
@@ -600,7 +607,7 @@ export function createHafasMgateAdapter(): ProtocolAdapter {
         // A failed board must not read as "no departures".
         throw boardUnavailable(error);
       }
-      const departures = parseBoard(result, entry, "arrivals");
+      const departures = parseBoard(result, entry, minutes, "arrivals");
       const dataAsOf = upstreamDataAsOf(
         (result as { realtimeDataUpdatedAt?: number | null } | null)?.realtimeDataUpdatedAt,
       );

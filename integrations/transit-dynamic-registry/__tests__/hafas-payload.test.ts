@@ -107,6 +107,20 @@ describe("HAFAS payload validation", () => {
     expect(board.departures.map((d) => d.route.shortName)).toEqual(["S5"]);
   });
 
+  it("leaves out what an endpoint lists after the requested minutes", async () => {
+    const now = new Date("2017-12-17T18:30:00Z");
+    vi.useFakeTimers({ now });
+    client.departures.mockResolvedValue(departuresFixture);
+    client.arrivals.mockResolvedValue({ arrivals: departuresFixture.departures });
+
+    const { departures } = await hafasMgateAdapter.getDepartures(entry(), "vbb:900000024101", 2);
+    const arrivals = await hafasMgateAdapter.getArrivals?.(entry(), "vbb:900000024101", 2);
+    vi.useRealTimers();
+
+    expect(departures.map((d) => d.route.shortName)).toEqual(["S9"]);
+    expect(arrivals?.departures.map((d) => d.route.shortName)).toEqual(["S9"]);
+  });
+
   it.each([
     ["a board without departures", { realtimeDataUpdatedAt: 1 }],
     ["departures without times", { departures: [{ tripId: "1|2" }] }],

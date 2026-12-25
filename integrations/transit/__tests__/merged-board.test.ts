@@ -343,6 +343,17 @@ describe("a train sources name differently", () => {
     expect(rows[0]?.platform).toBe("8");
   });
 
+  it("shows the destination most sources give a train that one ends at the border", async () => {
+    const rows = await board({
+      "mo:central": [dep("mo:x1", "ICE 9556", "Saarbrücken Hbf", "10:55:00")],
+      "oebb:central": [dep("oebb:1", "ICE 9556", "Paris Est", "10:55:00", at("3"))],
+      "rmv:central": [dep("rmv:1", "ICE 9556", "Paris Est", "10:55:00", at("3"))],
+    });
+    expect(rows.map((row) => [row.headsign, row.tripIds])).toEqual([
+      ["Paris Est", ["oebb:1", "rmv:1", "mo:x1"]],
+    ]);
+  });
+
   it("shows the line most sources know a train by", async () => {
     const rows = await board({
       "mo:central": [dep("mo:x1", "REX 22319", "Wiener Neustadt Hbf", "10:59:00", at("3"))],

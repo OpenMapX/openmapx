@@ -277,51 +277,65 @@ function choosePlatform(row: MergedDeparture, parts: readonly FoldedDeparture[])
 
 type Parts = readonly FoldedDeparture[];
 
+const timeOf = (row: MergedDeparture | undefined) => Date.parse(row?.scheduledAt ?? "");
+
 /**
- * Whether two sources' rows can be one train under two names. Sources number a
- * long-distance train differently ("ICE 901", "ICE 3760") and call a regional
- * one by its line or by its number ("REX1", "REX 22319"). `shared` is what the
- * two have to agree on besides the time and the destination.
+ * Whether two sources' rows can be one train under two names: they leave at the
+ * same time, no source lists both, and two of their departures `agree`. Sources
+ * number a long-distance train differently ("ICE 901", "ICE 3760") and call a
+ * regional one by its line or by its number ("REX1", "REX 22319").
  */
 function areOneTrain(
   a: Parts,
   b: Parts,
-  shared: (part: FoldedDeparture) => string | undefined,
+  agree: (part: FoldedDeparture, other: FoldedDeparture) => boolean,
 ): boolean {
   const times = [...a, ...b].map((part) => part.scheduledMs);
   return (
     Math.max(...times) - Math.min(...times) <= MAX_TIMETABLE_DRIFT_MS &&
     !a.some((part) => b.some((other) => other.provider === part.provider)) &&
-    a.some((part) => {
-      const value = shared(part);
-      return (
-        value !== undefined &&
-        b.some(
-          (other) => shared(other) === value && headsignsCompatible(part.headsign, other.headsign),
-        )
-      );
-    })
+    a.some((part) => b.some((other) => agree(part, other)))
   );
 }
 
-/** Two rows of one train number: "2204" for "IC 2204". A line's number has fewer digits. */
-function haveOneNumber(a: Parts, b: Parts): boolean {
-  return areOneTrain(
-    a,
-    b,
-    ({ departure, line }) => departure.serviceInfo?.trainNumber ?? /\d{3,}$/.exec(line.trim())?.[0],
-  );
+/** The number a train runs under: "2204" for "IC 2204". A line's number has fewer digits. */
+function trainNumber({ departure, line }: FoldedDeparture): string | undefined {
+  return departure.serviceInfo?.trainNumber ?? /\d{3,}$/.exec(line.trim())?.[0];
 }
 
 /**
- * Two rows that leave one track at the same time: "8" and "8 D-G". Two lines of
- * one kind ("S1", "S2") stay apart, as do a cancelled train and the one that
- * replaces it.
+ * Two rows with one train number. Their destinations can differ: some sources
+ * end a train at the border ("ICE 148" to Hengelo rather than Amsterdam).
+ */
+function haveOneNumber(a: Parts, b: Parts): boolean {
+  return areOneTrain(a, b, (part, other) => {
+    const number = trainNumber(part);
+    return number !== undefined && number === trainNumber(other);
+  });
+}
+
+/** The track a train leaves from, without the platform's sections: "8" for "8 D-G". */
+function track({ platform }: FoldedDeparture): string | undefined {
+  return platform && (/^\d+/.exec(platform)?.[0] ?? platform);
+}
+
+/**
+ * Two rows that leave one track for one destination. Two lines of one kind
+ * ("S1", "S2") stay apart, as do a cancelled train and the one that replaces it.
  */
 function leaveOneTrack(a: Parts, b: Parts): boolean {
-  if ([...a, ...b].some((part) => part.departure.canceled)) return false;
-  if (a.some((part) => b.some((other) => areTwoLines(part.line, other.line)))) return false;
-  return areOneTrain(a, b, ({ platform }) => platform && (/^\d+/.exec(platform)?.[0] ?? platform));
+  return (
+    ![...a, ...b].some((part) => part.departure.canceled) &&
+    areOneTrain(
+      a,
+      b,
+      (part, other) =>
+        track(part) !== undefined &&
+        track(part) === track(other) &&
+        headsignsCompatible(part.headsign, other.headsign),
+    ) &&
+    !a.some((part) => b.some((other) => areTwoLines(part.line, other.line)))
+  );
 }
 
 function sourceCount(parts: Parts): number {
@@ -1145,15 +1159,19 @@ export function createPlaceTransit(
         );
     }
 
-    /** Fold the rows of one train, keeping the row of more sources. */
+    /** Fold the rows of one train, keeping the row of more sources. Takes the rows in order of time. */
     function foldTrains(isOne: (a: Parts, b: Parts) => boolean): void {
       const kept: MergedDeparture[] = [];
+      let from = 0;
       for (const row of rows) {
         const parts = folded.get(row) ?? [];
+        while (from < kept.length && timeOf(kept[from]) < timeOf(row) - MAX_TIMETABLE_DRIFT_MS)
+          from++;
         const index =
           row.route.mode === "rail"
             ? kept.findIndex(
-                (other) => other.route.mode === "rail" && isOne(folded.get(other) ?? [], parts),
+                (other, i) =>
+                  i >= from && other.route.mode === "rail" && isOne(folded.get(other) ?? [], parts),
               )
             : -1;
         const other = kept[index];
@@ -1246,6 +1264,7 @@ export function createPlaceTransit(
       }
     }
 
+    rows.sort((a, b) => timeOf(a) - timeOf(b));
     foldTrains(haveOneNumber);
     foldTrains(leaveOneTrack);
     for (const row of rows) {
@@ -1259,12 +1278,9 @@ export function createPlaceTransit(
       placeName,
       openedFor,
     );
-    const unique = rows.sort(
-      (a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime(),
-    );
     return {
-      data: unique,
-      attributions: contributorsForRecords(unique),
+      data: rows,
+      attributions: contributorsForRecords(rows),
       freshness: withPartial(mergeFreshness(...allFresh), partial),
     };
   }
