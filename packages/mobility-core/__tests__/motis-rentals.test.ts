@@ -237,7 +237,10 @@ describe("complete MOTIS rental mapping", () => {
     (origin) => {
       const primary = { sourceId: "primary", name: "Primary" };
       const gbfs = { sourceId: "gbfs", name: "GBFS" };
-      const snapshot = mapMotisRentalSnapshot(fixture(), origin, ["bicycle"], [], () => [primary]);
+      const response = fixture();
+      // A station listed here would count the bike.
+      for (const vehicle of response.vehicles ?? []) vehicle.stationId = "elsewhere";
+      const snapshot = mapMotisRentalSnapshot(response, origin, ["bicycle"], [], () => [primary]);
       const direct = {
         systemId: "provider/ä",
         coordinates: [13, 51] as [number, number],

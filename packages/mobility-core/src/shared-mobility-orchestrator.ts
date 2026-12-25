@@ -75,9 +75,17 @@ export function mergeMotisFirstInventory(
   const stations = structuredClone(inventories.flatMap((item) => item.stations));
   const vehicles = structuredClone(inventories.flatMap((item) => item.vehicles));
   const authoritative = new Set(stations.slice(0, motis.stations.length));
+  const mergedStations = dedupStations(stations, authoritative);
+  // A station already counts the vehicles that stand at it. Some feeds name the
+  // station of a vehicle and publish a count of zero there.
+  const counting = new Set(
+    mergedStations.filter((station) => station.availableVehicles).map((station) => station.id),
+  );
   return {
-    stations: dedupStations(stations, authoritative),
-    vehicles: dedupVehicles(vehicles, motis.unavailableVehicles),
+    stations: mergedStations,
+    vehicles: dedupVehicles(vehicles, motis.unavailableVehicles).filter(
+      ({ stationId }) => !stationId || !counting.has(stationId),
+    ),
   };
 }
 

@@ -268,6 +268,53 @@ describe("dedupStations", () => {
     expect(result.map((s) => s.id)).toEqual(["s1", "s2", "s3"]);
   });
 
+  it("keeps two IDs of one system apart, however close and alike they are", () => {
+    mockHaversine.mockReturnValue(10);
+    mockDice.mockReturnValue(0.9);
+    const north = makeStation({
+      id: "north",
+      nativeId: "1",
+      name: "Rosenthaler Platz Nord",
+      coordinates: [13.4, 52.53],
+    });
+    const south = { ...north, id: "south", nativeId: "2", name: "Rosenthaler Platz Süd" };
+    const across = makeStation({
+      ...south,
+      id: "across",
+      nativeId: "3",
+      coordinates: [13.4002, 52.53],
+    });
+    const unnumbered = { ...south, id: "unnumbered", nativeId: undefined };
+
+    const result = dedupStations([north, south, across, unnumbered]);
+
+    expect(result.map((station) => station.id)).toEqual(["north", "south", "across"]);
+  });
+
+  it("recognizes a station of another system by its booking link and point", () => {
+    const motis = makeStation({
+      id: "motis",
+      nativeId: "72228",
+      systemId: "de-NextbikeBerlin",
+      name: "Halensee",
+      coordinates: [13.29121, 52.496986],
+      rentalUris: { web: "https://nxtb.it/p/72228" },
+    });
+    const direct = { ...motis, id: "direct", systemId: "nextbike_bn", capacity: 8 };
+    const elsewhere = makeStation({
+      ...direct,
+      id: "elsewhere",
+      nativeId: "1",
+      coordinates: [13.29122, 52.496986],
+    });
+    const unlinked = { ...direct, id: "unlinked", rentalUris: {} };
+
+    const result = dedupStations([motis, direct, elsewhere, unlinked]);
+
+    expect(result.map((station) => station.id)).toEqual(["motis", "elsewhere"]);
+    expect(result[0]?.capacity).toBe(8);
+  });
+
   it("passes lowercase trimmed names to diceSimilarity", () => {
     const a = makeStation({
       id: "s1",
@@ -422,5 +469,25 @@ describe("dedupVehicles", () => {
   it("uses an explicit provider as a fallback when a system ID is absent", () => {
     const viaProvider = { ...direct, systemId: undefined, providerId: "berlin" };
     expect(dedupVehicles([motis, viaProvider])).toEqual([motis]);
+  });
+
+  it("recognizes a vehicle that several systems list by its booking link and point", () => {
+    const car = { ...motis, rentalUris: { web: "https://rental.example/car-1" } };
+    const oslo = { ...car, id: "oslo", systemId: "oslo" };
+    const sandvika = { ...car, id: "sandvika", systemId: "sandvika", batteryLevel: 83 };
+    const direct = { ...sandvika, id: "direct", rentalUris: undefined };
+    expect(dedupVehicles([{ ...oslo }, sandvika, direct])).toEqual([{ ...oslo, batteryLevel: 83 }]);
+  });
+
+  it("keeps the vehicles of one system that share the operator's link and point", () => {
+    const shared = { ...motis, rentalUris: { ios: "https://operator.example/app" } };
+    const second = { ...shared, id: "second", nativeId: "two" };
+    const elsewhere = {
+      ...shared,
+      id: "elsewhere",
+      systemId: "b",
+      coordinates: [13, 53] as [number, number],
+    };
+    expect(dedupVehicles([shared, second, elsewhere])).toHaveLength(3);
   });
 });

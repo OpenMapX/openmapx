@@ -26,6 +26,33 @@ function rentalIdentity(record: RentalIdentifiers): string | undefined {
     : undefined;
 }
 
+/**
+ * The records of one inventory by booking link and point. Systems can list the
+ * same record under names and IDs of their own; the same link at exactly the
+ * same point identifies it then. Within one system only the ID counts, because
+ * every vehicle can carry the operator's general link.
+ */
+class BookingIndex<T extends Rental> {
+  private readonly records = new Map<string, T>();
+
+  private key({ rentalUris, coordinates }: T): string | undefined {
+    const link = rentalUris?.web || rentalUris?.ios || rentalUris?.android;
+    return link ? JSON.stringify([link, ...coordinates]) : undefined;
+  }
+
+  add(record: T): void {
+    const key = this.key(record);
+    if (key && !this.records.has(key)) this.records.set(key, record);
+  }
+
+  /** The record another system lists for the same booking. */
+  find(record: T): T | undefined {
+    const key = this.key(record);
+    const listed = key ? this.records.get(key) : undefined;
+    return listed && rentalScope(listed) !== rentalScope(record) ? listed : undefined;
+  }
+}
+
 const STATION_METADATA_FIELDS = [
   "capacity",
   "address",
@@ -237,7 +264,8 @@ function spatialScope(station: SharedMobilityStation): string {
 
 /**
  * Match exact identities first, then a scoped coordinate grid or a nearby
- * station with a similar name. Only metadata can supplement a MOTIS station.
+ * station with a similar name. Two IDs of one system are two stations, however
+ * close they stand. Only metadata can supplement a MOTIS station.
  */
 export function dedupStations(
   stations: SharedMobilityStation[],
@@ -246,6 +274,7 @@ export function dedupStations(
   const byScope = new Map<string, SharedMobilityStation[]>();
   const byCoordKey = new Map<string, SharedMobilityStation>();
   const byIdentity = new Map<string, SharedMobilityStation>();
+  const byBooking = new BookingIndex<SharedMobilityStation>();
   const result: SharedMobilityStation[] = [];
 
   for (const station of stations) {
@@ -258,10 +287,14 @@ export function dedupStations(
       lng.toFixed(STATION_DEDUP.GRID_DECIMALS),
       lat.toFixed(STATION_DEDUP.GRID_DECIMALS),
     ]);
+    const hasOtherId = (existing: SharedMobilityStation) => identity && existing.nativeId;
+    const inCell = byCoordKey.get(key);
     const match =
       (identity ? byIdentity.get(identity) : undefined) ??
-      byCoordKey.get(key) ??
+      byBooking.find(station) ??
+      (inCell && !hasOtherId(inCell) ? inCell : undefined) ??
       candidates.find((existing) => {
+        if (hasOtherId(existing)) return false;
         const dist = haversineMeters(lat, lng, existing.coordinates[1], existing.coordinates[0]);
         if (dist > STATION_DEDUP.FUZZY_RADIUS_M) return false;
         const nameA = station.name.toLowerCase().trim();
@@ -276,6 +309,7 @@ export function dedupStations(
       candidates.push(station);
       byScope.set(scope, candidates);
       byCoordKey.set(key, station);
+      byBooking.add(station);
       result.push(station);
     }
     if (identity) byIdentity.set(identity, match ?? station);
@@ -291,17 +325,19 @@ export function dedupVehicles(
 ): SharedMobilityVehicle[] {
   const excluded = unavailable && new Set(unavailable.map(rentalIdentity));
   const byIdentity = new Map<string, SharedMobilityVehicle>();
+  const byBooking = new BookingIndex<SharedMobilityVehicle>();
   const result: SharedMobilityVehicle[] = [];
   for (const vehicle of vehicles) {
     const identity = rentalIdentity(vehicle);
     if (identity && excluded?.has(identity)) continue;
-    const match = identity && byIdentity.get(identity);
+    const match = (identity ? byIdentity.get(identity) : undefined) ?? byBooking.find(vehicle);
     if (match) {
       fillMetadata(match, vehicle, VEHICLE_METADATA_FIELDS);
     } else {
-      if (identity) byIdentity.set(identity, vehicle);
+      byBooking.add(vehicle);
       result.push(vehicle);
     }
+    if (identity) byIdentity.set(identity, match ?? vehicle);
   }
   return result;
 }
