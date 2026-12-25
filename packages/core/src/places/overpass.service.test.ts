@@ -122,4 +122,33 @@ describe("searchByOsmTags", () => {
       parking_space: "disabled",
     });
   });
+
+  it("carries the plugs of a charging station and no other tag of them", async () => {
+    mockOverpassQuery.mockResolvedValue({
+      elements: [
+        {
+          type: "node",
+          id: 9,
+          lat: 52.5,
+          lon: 13.4,
+          tags: {
+            amenity: "charging_station",
+            operator: "Stadtwerke",
+            "socket:type2": "2",
+            "socket:type2:output": "22 kW",
+            "socket:type2:current": "32",
+            "socket:chademo": "no",
+          },
+        },
+      ],
+    });
+
+    const result = await searchByOsmTags({ amenity: "charging_station" }, bbox);
+    expect(result.results[0]?.osmTags).toEqual({
+      amenity: "charging_station",
+      operator: "Stadtwerke",
+      "socket:type2": "2",
+      "socket:type2:output": "22 kW",
+    });
+  });
 });

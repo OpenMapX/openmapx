@@ -22,6 +22,7 @@ import {
   type CategoryPlace,
   formatMeasurementDistance,
   geoJsonBBox,
+  stationPlugs,
   useBrandSuggest,
   useDebounce,
   useNavigationStore,
@@ -44,6 +45,7 @@ import { NAV_CHROME_INSET, NAV_CHROME_TOP } from "@/lib/layout";
 import { useRouteSearchStore } from "@/lib/navigation/routeSearchStore";
 import { routeStopCopy } from "@/lib/navigation/routeStopCopy";
 import { routeSearchQueryFor, useRouteSearch } from "@/lib/navigation/useRouteSearch";
+import { plugFields, useStationText } from "@/lib/useStationText";
 import { RouteSearchResultsLayer } from "./RouteSearchResultsLayer";
 import {
   RouteSearchGlyph as Glyph,
@@ -99,10 +101,12 @@ export function RouteSearchControl() {
       : null;
   const { results, isLoading, fuelPrices, addStop, cancelAddStop } = useRouteSearch(query);
   const resolveFuel = useDataSourceI18nResolver(FUEL_SOURCE_ID);
+  const station = useStationText();
   const selected = results.find((poi) => poi.place.id === selectedId) ?? null;
   const copy = selected ? routeStopCopy(selected) : null;
   const selectedPrice = selected ? fuelPrices?.get(selected.place.id) : undefined;
   const priceText = routeStopFuelPriceText(selectedPrice, resolveFuel, t("rsFuelPriceUnknown"));
+  const plugs = stationPlugs(selected?.place.osmTags ?? {});
   const selectedAttributions = selected
     ? snapshotContributors(
         contributorsForRecordFields(selected.place, [
@@ -110,6 +114,7 @@ export function RouteSearchControl() {
           selected.detour?.access.kind === "entrance" || selected.place.routingEntrance
             ? "routingEntrance"
             : "coordinates",
+          ...plugFields(plugs),
         ]),
         selected.detour?.kind === "network"
           ? contributorsForRecordFields(selected.detour, ["seconds", "meters"])
@@ -275,6 +280,11 @@ export function RouteSearchControl() {
             {priceText && (
               <Typography variant="body2" sx={{ color: "text.secondary" }}>
                 {priceText}
+              </Typography>
+            )}
+            {plugs.length > 0 && (
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                {station.plugsSummary(plugs)}
               </Typography>
             )}
           </Box>

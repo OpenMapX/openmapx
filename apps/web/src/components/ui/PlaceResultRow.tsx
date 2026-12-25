@@ -42,6 +42,7 @@ import { RADIUS } from "@/integration-api/runtime/theme";
 import { routeFromOrTo } from "@/lib/locationActions";
 import { openingHoursTone } from "@/lib/openingHoursTone";
 import { useOpeningHoursText } from "@/lib/useOpeningHoursText";
+import { plugFields, useStationText } from "@/lib/useStationText";
 
 type CardSummary = CategoryCardEnrichmentResponse["results"][number];
 
@@ -68,9 +69,10 @@ export function categoryCardContributors(
     ...(place.category ? ["category"] : []),
     ...(place.address ? ["address"] : []),
     ...(resultDistanceMetres(distanceReference, place.coordinates) !== null ? ["coordinates"] : []),
-    ...selectResultAttributes(place.osmTags).map(
-      (attribute) =>
-        `osmTags.${attribute.kind.startsWith("wheelchair_") ? "wheelchair" : attribute.kind}`,
+    ...selectResultAttributes(place.osmTags).flatMap((attribute) =>
+      attribute.kind === "plugs"
+        ? plugFields(attribute.plugs)
+        : `osmTags.${attribute.kind.startsWith("wheelchair_") ? "wheelchair" : attribute.kind}`,
     ),
     ...(place.openingHoursInfo?.status
       ? ["openingHours", "openingHoursInfo"]
@@ -172,6 +174,7 @@ export function PlaceResultRow({
   const tcat = useTranslations("category");
   const units = useSettingsStore((s) => s.units);
   const ohText = useOpeningHoursText();
+  const station = useStationText();
   const openNow = useOpeningHoursStore((s) => s.openingHoursFilter === "open_now");
   const hoursText = useTranslations("openingHours");
   const distanceMetres = resultDistanceMetres(distanceReference, place.coordinates);
@@ -283,15 +286,17 @@ export function PlaceResultRow({
                     variant="caption"
                     sx={{ color: "text.secondary", overflowWrap: "anywhere" }}
                   >
-                    {attribute.kind === "cuisine"
-                      ? `${tcat("cuisine")}: ${attribute.value}`
-                      : attribute.kind === "outdoor_seating"
-                        ? tp("outdoorSeating")
-                        : attribute.kind === "wheelchair_yes"
-                          ? tp("wheelchairYes")
-                          : attribute.kind === "wheelchair_designated"
-                            ? tp("wheelchairDesignated")
-                            : tp("wheelchairLimited")}
+                    {attribute.kind === "plugs"
+                      ? station.plugsSummary(attribute.plugs)
+                      : attribute.kind === "cuisine"
+                        ? `${tcat("cuisine")}: ${attribute.value}`
+                        : attribute.kind === "outdoor_seating"
+                          ? tp("outdoorSeating")
+                          : attribute.kind === "wheelchair_yes"
+                            ? tp("wheelchairYes")
+                            : attribute.kind === "wheelchair_designated"
+                              ? tp("wheelchairDesignated")
+                              : tp("wheelchairLimited")}
                   </Typography>
                 ))}
               </Box>

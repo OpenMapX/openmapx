@@ -1,3 +1,4 @@
+import type { DataSourceDetail } from "@openmapx/core";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "@/test";
 import { PlaceTagDetails } from "./PlaceTagDetails";
@@ -92,7 +93,7 @@ const REMAINING = [
 
 /** Each shown row as its text, and each link with where it leads. */
 function rows(container: HTMLElement): string[] {
-  return Array.from(container.querySelectorAll("p, a"), (element) => {
+  return Array.from(container.querySelectorAll("p, a, dt, dd"), (element) => {
     const text = element.textContent?.trim() || element.getAttribute("aria-label") || "";
     return element.tagName === "A" ? `${text} <${element.getAttribute("href")}>` : text;
   });
@@ -135,6 +136,47 @@ describe("PlaceTagDetails", () => {
       "mailto:a@example.com",
       "mailto:b@example.com",
     ]);
+  });
+
+  const CHARGERS = { "socket:type2": "2", "socket:type2:output": "22 kW", "socket:schuko": "yes" };
+
+  it("lists the plugs of a charging station and the fuels of a filling station", () => {
+    const { container } = render(
+      <PlaceTagDetails osmTags={{ ...CHARGERS, "fuel:diesel": "yes", "fuel:lpg": "no" }} />,
+    );
+    expect(rows(container)).toEqual([
+      "directions.ev.connector.type2",
+      "station.connectors, station.power",
+      "station.household",
+      "",
+      "station.fuel.diesel",
+    ]);
+  });
+
+  it("shows the power of a whole station when it is not known for each plug", () => {
+    const { container } = render(
+      <PlaceTagDetails osmTags={{ "socket:type2": "2", "charging_station:output": "22 kW" }} />,
+    );
+    expect(rows(container)).toEqual([
+      "directions.ev.connector.type2",
+      "station.connectors",
+      "station.powerUpTo",
+    ]);
+  });
+
+  it.each([
+    ["ev-charging", 1, false],
+    ["ev-charging", 0, true],
+    ["parking", 1, true],
+  ])("with %s details of %d sections shows the plugs: %s", (providerId, sections, shown) => {
+    const dataSourceDetail = {
+      providerId,
+      sections: Array.from({ length: sections }, () => ({ title: "Connectors", type: "list" })),
+    } as unknown as DataSourceDetail;
+    const { container } = render(
+      <PlaceTagDetails osmTags={CHARGERS} place={{ dataSourceDetail }} />,
+    );
+    expect(rows(container).includes("station.household")).toBe(shown);
   });
 
   it.each([

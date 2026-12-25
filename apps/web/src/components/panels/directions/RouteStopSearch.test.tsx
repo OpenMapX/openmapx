@@ -323,6 +323,15 @@ describe("RouteStopSearch", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("Tankerkönig prices");
   });
 
+  it("shows the plugs of a charging stop", () => {
+    const charger = poi("c", 35);
+    charger.place.osmTags = { "socket:type2_combo": "4", "socket:type2_combo:output": "300 kW" };
+    fixture.search.results.push(charger);
+    render(view());
+    fireEvent.click(chip("Charging"));
+    expect(screen.getByText(/CCS2 \(300\skW\)/)).toBeVisible();
+  });
+
   it("shows no price line for other kinds of stop", () => {
     render(view());
     fireEvent.click(chip("Parking"));

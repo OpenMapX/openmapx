@@ -23,6 +23,7 @@ import {
   type Route,
   routeFingerprint,
   routeStopInsertIndex,
+  stationPlugs,
   useBrandSuggest,
   useDebounce,
   useDirectionsStore,
@@ -59,6 +60,7 @@ import {
   usePlannedStopDetour,
 } from "@/lib/navigation/usePlannedRouteSearch";
 import { routeSearchQueryFor } from "@/lib/navigation/useRouteSearch";
+import { plugFields, useStationText } from "@/lib/useStationText";
 import { placedCoordinates } from "./directionsRequests";
 import { useScrollSelectedRouteStop } from "./useScrollSelectedRouteStop";
 
@@ -107,6 +109,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
   const locale = useLocale();
   const mapCtx = useMapOptional();
   const resolveFuel = useDataSourceI18nResolver(FUEL_SOURCE_ID);
+  const station = useStationText();
   const { inSheet, detent, snapTo } = useMobileSheet();
   const waypoints = useDirectionsStore((s) => s.waypoints);
   const activeRouteIndex = useDirectionsStore((s) => s.activeRouteIndex);
@@ -280,7 +283,13 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
   const listAttributions = useMemo(
     () =>
       snapshotContributors(
-        ...shown.map((r) => contributorsForRecordFields(r.place, ["name", "coordinates"])),
+        ...shown.map((r) =>
+          contributorsForRecordFields(r.place, [
+            "name",
+            "coordinates",
+            ...plugFields(stationPlugs(r.place.osmTags ?? {})),
+          ]),
+        ),
         ...shown.map((r) => routeStopFuelPriceCredits(fuelPrices?.get(r.place.id))),
       ),
     [shown, fuelPrices],
@@ -493,6 +502,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
                 resolveFuel,
                 t("rsFuelPriceUnknown"),
               );
+              const plugs = station.plugsSummary(stationPlugs(poi.place.osmTags ?? {}));
               return (
                 <Box
                   component="li"
@@ -516,6 +526,7 @@ export function RouteStopSearch({ route, provider, request, units }: RouteStopSe
                         }),
                         t(copy.key, "values" in copy ? copy.values : undefined),
                         ...(price ? [price] : []),
+                        ...(plugs ? [plugs] : []),
                       ].join(", ")}
                     />
                   </ListItemButton>
