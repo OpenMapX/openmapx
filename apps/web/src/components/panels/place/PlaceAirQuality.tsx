@@ -18,10 +18,11 @@ import type {
   AirQualityStandardId,
 } from "@openmapx/core";
 import { airQualityCredits, safeHref, useAirQuality, useAirQualityForecast } from "@openmapx/core";
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import { RADIUS } from "@/integration-api/runtime/theme";
+import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import {
   categoryPresentation,
@@ -161,7 +162,7 @@ function EvidenceSources({
 
 function EvidenceContext({ evidence }: { evidence: AirQualityEvidence }) {
   const t = useTranslations();
-  const format = useFormatter();
+  const { dateTime } = useDateTimeFormat();
   const index = evidence.indices[0] ?? null;
   const timestamp = evidence.forecastFor ?? evidence.observedAt ?? evidence.publishedAt;
   const classKey = stationClassLabelKey(evidence.spatial.stationClass);
@@ -183,16 +184,12 @@ function EvidenceContext({ evidence }: { evidence: AirQualityEvidence }) {
       {timestamp && (
         <Typography variant="caption" sx={{ color: "text.secondary" }}>
           {evidence.forecastFor ? t("airQuality.forecastFor") : t("airQuality.observedAt")}:{" "}
-          {format.dateTime(new Date(timestamp), { dateStyle: "medium", timeStyle: "short" })}
+          {dateTime(timestamp)}
         </Typography>
       )}
       {evidence.validUntil && (
         <Typography variant="caption" sx={{ color: "text.secondary" }}>
-          {t("airQuality.validUntil")}:{" "}
-          {format.dateTime(new Date(evidence.validUntil), {
-            dateStyle: "medium",
-            timeStyle: "short",
-          })}
+          {t("airQuality.validUntil")}: {dateTime(evidence.validUntil)}
         </Typography>
       )}
       {index && index.dominantPollutants.length > 0 && (
@@ -444,7 +441,7 @@ function forecastCreditGroups(items: AirQualityEvidence[], all: AirQualityEviden
 
 function ForecastContent({ response }: { response: AirQualityForecastResponse }) {
   const t = useTranslations();
-  const format = useFormatter();
+  const { time, dateTime } = useDateTimeFormat();
   return (
     <Stack spacing={1.25} sx={{ mt: 1 }}>
       <Box data-testid="air-quality-forecast-frames">
@@ -454,9 +451,7 @@ function ForecastContent({ response }: { response: AirQualityForecastResponse })
         <Stack direction="row" useFlexGap sx={{ gap: 0.75, flexWrap: "wrap" }}>
           {response.frames.map((frame) => (
             <Box key={frame.frameAt} sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-              <Typography variant="caption">
-                {format.dateTime(new Date(frame.frameAt), { timeStyle: "short" })}
-              </Typography>
+              <Typography variant="caption">{time(frame.frameAt)}</Typography>
               <Chip
                 size="small"
                 variant="outlined"
@@ -495,10 +490,7 @@ function ForecastContent({ response }: { response: AirQualityForecastResponse })
                     <Box key={item.observationId} sx={{ mt: 0.75 }}>
                       <Typography variant="body2">
                         {item.forecastFor
-                          ? format.dateTime(new Date(item.forecastFor), {
-                              dateStyle: "short",
-                              timeStyle: "short",
-                            })
+                          ? dateTime(item.forecastFor)
                           : t("airQuality.timeUnknown")}
                         {": "}
                         {itemIndex

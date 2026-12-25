@@ -152,7 +152,7 @@ it("says when the trip arrives", () => {
       destinationTimeZone: "Europe/Berlin",
     },
   });
-  expect(view.getByTestId("route-arrival")).toHaveTextContent(/^Arrives ~.*05:00\sPM/);
+  expect(view.getByTestId("route-arrival")).toHaveTextContent(/^Arrives ~.*5:00\sPM/);
 });
 
 describe("MultiStopRouteSummary Start under browser authority", () => {

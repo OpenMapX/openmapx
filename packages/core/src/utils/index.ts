@@ -22,6 +22,7 @@ export {
   type RecentOrDateOptions,
   type RelativeTimeOptions,
   type TimeFormat,
+  usesTwelveHourClock,
 } from "./dateTimeFormat";
 export {
   buildElevationProfile,

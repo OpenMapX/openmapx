@@ -175,7 +175,7 @@ describe("RouteCard arrival time", () => {
       destinationTimeZone: "Europe/Berlin",
     });
     expect(screen.getByTestId("route-arrival")).toHaveTextContent(
-      /^Leave by ~04:30\sPM to arrive by 06:00\sPM$/,
+      /^Leave by ~4:30\sPM to arrive by 6:00\sPM$/,
     );
   });
 
@@ -187,7 +187,7 @@ describe("RouteCard arrival time", () => {
       destinationTimeZone: "Europe/Berlin",
     });
     expect(screen.getByTestId("route-arrival")).toHaveTextContent(
-      /^Leave by ~09\/30\/2026, 03:30\sPM \(UTC\+1\) to arrive by 06:00\sPM$/,
+      /^Leave by ~09\/30\/2026, 3:30\sPM \(UTC\+1\) to arrive by 6:00\sPM$/,
     );
   });
 
@@ -199,7 +199,7 @@ describe("RouteCard arrival time", () => {
       destinationTimeZone: "Europe/Berlin",
     });
     expect(screen.getByTestId("route-arrival")).toHaveTextContent(
-      /^Leave by ~10:45\sPM \(UTC\+1\) to arrive by 09\/29\/2026, 01:15\sAM$/,
+      /^Leave by ~10:45\sPM \(UTC\+1\) to arrive by 09\/29\/2026, 1:15\sAM$/,
     );
   });
 

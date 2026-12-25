@@ -288,7 +288,7 @@ describe("uncertain opening hours", () => {
     expect(screen.queryByText('Mo 09:00-17:00 || "by appointment"')).not.toBeInTheDocument();
     await user.click(disclosure);
     expect(disclosure).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText("Monday").nextSibling).toHaveTextContent(/^09:00.*05:00/);
+    expect(screen.getByText("Monday").nextSibling).toHaveTextContent(/^9:00.*5:00/);
     expect(screen.getByText("Tuesday").nextSibling).toHaveTextContent("by appointment");
     expect(screen.getByText('Mo 09:00-17:00 || "by appointment"')).toBeVisible();
   });
