@@ -231,7 +231,8 @@ export function mapStationToResult(station: SharedMobilityStation): DataSourceRe
   };
 }
 
-function vehicleTypeFacts(type: VehicleTypeDetail): Translatable[] {
+/** The facts known about a kind of vehicle as one list, "" when there are none. */
+function vehicleTypeFacts(type: VehicleTypeDetail): Translatable {
   const facts: Translatable[] = [];
   if (type.propulsion) facts.push(propulsionToken(type.propulsion));
   if (type.riderCapacity !== undefined && type.riderCapacity > 1) {
@@ -249,7 +250,9 @@ function vehicleTypeFacts(type: VehicleTypeDetail): Translatable[] {
       type.co2PerKm === 0 ? T.value.zeroEmissions : t("format.co2PerKm", { value: type.co2PerKm }),
     );
   }
-  return facts;
+  // Each fact is joined to the list of those after it.
+  const [last = "", ...others] = facts.reverse();
+  return others.reduce((tail, head) => t("format.join", { head, tail }), last);
 }
 
 /**
@@ -258,8 +261,8 @@ function vehicleTypeFacts(type: VehicleTypeDetail): Translatable[] {
  */
 function vehicleTypeRows(
   types: readonly VehicleTypeDetail[],
-): [Translatable, Translatable, Translatable[]][] {
-  const kinds = new Map<string, { label: Translatable; facts: Translatable[]; count?: number }>();
+): [Translatable, Translatable, Translatable][] {
+  const kinds = new Map<string, { label: Translatable; facts: Translatable; count?: number }>();
   for (const type of types) {
     const label =
       type.name || (type.formFactor ? formFactorToken(type.formFactor) : T.value.vehicleFallback);
@@ -274,7 +277,7 @@ function vehicleTypeRows(
   }
   const rows = [...kinds.values()];
   // One kind without a name of its own or facts repeats the availability.
-  if (rows.length === 1 && types.every((type) => !type.name) && rows[0]?.facts.length === 0) {
+  if (rows.length === 1 && types.every((type) => !type.name) && rows[0]?.facts === "") {
     return [];
   }
   return rows

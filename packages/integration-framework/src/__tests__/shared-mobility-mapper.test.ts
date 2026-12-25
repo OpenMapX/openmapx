@@ -644,17 +644,32 @@ describe("mapStationToDetail", () => {
       [
         "VW up!",
         { $t: "summary.available", values: { count: 1 } },
-        [
-          { $t: "value.propulsionKind.electric" },
-          { $t: "format.seats", values: { count: 4 } },
-          { $t: "value.accessory.air_conditioning" },
-          // An accessory the catalog does not know stays readable.
-          "heated seats",
-          { $t: "value.zeroEmissions" },
-        ],
+        {
+          $t: "format.join",
+          values: {
+            head: { $t: "value.propulsionKind.electric" },
+            tail: {
+              $t: "format.join",
+              values: {
+                head: { $t: "format.seats", values: { count: 4 } },
+                tail: {
+                  $t: "format.join",
+                  values: {
+                    head: { $t: "value.accessory.air_conditioning" },
+                    // An accessory the catalog does not know stays readable.
+                    tail: {
+                      $t: "format.join",
+                      values: { head: "heated seats", tail: { $t: "value.zeroEmissions" } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
       ],
-      ["Renault Trafic", { $t: "summary.available", values: { count: 0 } }, []],
-      [{ $t: "value.formFactor.car" }, "", [{ $t: "format.co2PerKm", values: { value: 120 } }]],
+      ["Renault Trafic", { $t: "summary.available", values: { count: 0 } }, ""],
+      [{ $t: "value.formFactor.car" }, "", { $t: "format.co2PerKm", values: { value: 120 } }],
     ]);
   });
 
@@ -673,7 +688,7 @@ describe("mapStationToDetail", () => {
       [
         "VW up!",
         { $t: "summary.available", values: { count: 3 } },
-        [{ $t: "value.propulsionKind.electric" }],
+        { $t: "value.propulsionKind.electric" },
       ],
     ]);
   });

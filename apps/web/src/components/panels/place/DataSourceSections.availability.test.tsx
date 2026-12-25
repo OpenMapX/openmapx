@@ -73,7 +73,13 @@ it("writes what is known about a kind of car below its name", () => {
       [
         "VW up!",
         { $t: "summary.available", values: { count: 2 } },
-        [{ $t: "value.propulsionKind.electric" }, { $t: "format.seats", values: { count: 4 } }],
+        {
+          $t: "format.join",
+          values: {
+            head: { $t: "value.propulsionKind.electric" },
+            tail: { $t: "format.seats", values: { count: 4 } },
+          },
+        },
       ],
     ],
   };
