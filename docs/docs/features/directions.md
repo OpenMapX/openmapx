@@ -1,6 +1,6 @@
 ---
 title: Directions and navigation
-description: Plan a route, add timed stops, compare charging options and follow turn-by-turn directions.
+description: Plan a route, add timed stops, compare charging options, follow turn-by-turn directions and export a route as GPX.
 ---
 
 # Directions and navigation
@@ -78,6 +78,12 @@ Sign in and choose **Share → Create share link** for a ground or transit route
 Choose **Open route in OpenMapX** to plan the trip from those inputs. The path, transit connections and travel time can change.
 
 The link has no automatic expiry and counts toward your limit of 100 stored links. Rotate or delete it in **Account settings → Shared links** to revoke the old URL.
+
+## Save a route as a file
+
+Open the **Details** of a driving, motorcycle, cycling or walking route and choose **Export as GPX** to take it to a GPS device or another app. The file holds the path as a track, which the device follows as planned, and every stop as a waypoint. It includes heights where the routing provider supplies them. The map data is credited in the file. You can also [open the file in OpenMapX](./map-layers.md#your-own-files).
+
+The phone app cannot save files yet. Open OpenMapX in the phone's browser for the export.
 
 ## Flights and rides {/* #flights-a-deep-link-not-live-data */}
 
