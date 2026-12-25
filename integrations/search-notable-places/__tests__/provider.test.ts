@@ -3,7 +3,7 @@ import {
   createMockIntegrationContext,
   fakeDatabaseClient,
 } from "@openmapx/integration-framework/testing";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createNotablePlacesSuggestionProvider } from "../provider.js";
 
 const options = { signal: new AbortController().signal, deadlineAt: Number.POSITIVE_INFINITY };
@@ -291,5 +291,158 @@ describe("notable-places suggestion provider", () => {
 
     expect(result.suggestions).toEqual([]);
     expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+describe("notable-places index_state TTL cache", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("reuses cached index_state within the 5s TTL with zero extra metadata queries", async () => {
+    vi.useFakeTimers();
+    const execute = readyIndex([]).mockResolvedValue([]);
+    const cacheStore = new Map<string, unknown>();
+    const ctx = createMockIntegrationContext({
+      db: fakeDatabaseClient(execute),
+      cache: {
+        get: async () => null,
+        set: async () => {},
+        withCache: async <T>(key: string, _ttl: number, fn: () => Promise<T>) => {
+          if (cacheStore.has(key)) return cacheStore.get(key) as T;
+          const value = await fn();
+          cacheStore.set(key, value);
+          return value;
+        },
+      },
+    });
+    const provider = createNotablePlacesSuggestionProvider(ctx);
+
+    await provider.searchSuggestions({ query: "louvre", lang: "en", limit: 8 }, options);
+    const queriesAfterWarm = execute.mock.calls.length;
+
+    // Repeat identical cached query within TTL: 0 DB queries at all.
+    await provider.searchSuggestions({ query: "louvre", lang: "en", limit: 8 }, options);
+    expect(execute).toHaveBeenCalledTimes(queriesAfterWarm);
+
+    // Different query within TTL skips to_regclass + index_state and only runs search SQL.
+    await provider.searchSuggestions({ query: "eiffel", lang: "en", limit: 8 }, options);
+    const metaQueries = execute.mock.calls.filter(([sql]) =>
+      String(sql).includes("notable_places.index_state"),
+    );
+    expect(metaQueries).toHaveLength(2);
+  });
+
+  it("coalesces concurrent cold index_state checks via singleflight and isolates caller aborts", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const execute = vi.fn(async (sql: string) => {
+      if (sql.includes("to_regclass")) {
+        await gate;
+        return [{ exists: true }];
+      }
+      if (sql.includes("notable_places.index_state")) {
+        return [
+          { epoch: "epoch-1", status: "ready", schema_version: NOTABLE_PLACES_SCHEMA_VERSION },
+        ];
+      }
+      return [];
+    });
+    const provider = createNotablePlacesSuggestionProvider(
+      createMockIntegrationContext({ db: fakeDatabaseClient(execute) }),
+    );
+
+    const aborted = new AbortController();
+    const pAborted = provider.searchSuggestions(
+      { query: "louvre", lang: "en", limit: 8 },
+      { signal: aborted.signal, deadlineAt: Number.POSITIVE_INFINITY },
+    );
+    const siblings = Array.from({ length: 10 }, () =>
+      provider.searchSuggestions({ query: "louvre", lang: "en", limit: 8 }, options),
+    );
+    aborted.abort(new Error("caller canceled"));
+    release();
+
+    await expect(pAborted).rejects.toThrow("caller canceled");
+    const results = await Promise.all(siblings);
+    expect(results).toHaveLength(10);
+
+    const metaQueries = execute.mock.calls.filter(([sql]) =>
+      String(sql).includes("notable_places.index_state"),
+    );
+    expect(metaQueries).toHaveLength(2);
+  });
+
+  it("re-reads index_state after the 5s TTL expires and picks up a new epoch", async () => {
+    vi.useFakeTimers();
+    let epoch = "epoch-1";
+    const execute = vi.fn(async (sql: string) => {
+      if (sql.includes("to_regclass")) return [{ exists: true }];
+      if (sql.includes("notable_places.index_state")) {
+        return [{ epoch, status: "ready", schema_version: NOTABLE_PLACES_SCHEMA_VERSION }];
+      }
+      return [];
+    });
+    const seenKeys: string[] = [];
+    const ctx = createMockIntegrationContext({
+      db: fakeDatabaseClient(execute),
+      cache: {
+        get: async () => null,
+        set: async () => {},
+        withCache: async <T>(key: string, _ttl: number, fn: () => Promise<T>) => {
+          seenKeys.push(key);
+          return fn();
+        },
+      },
+    });
+    const provider = createNotablePlacesSuggestionProvider(ctx);
+
+    await provider.searchSuggestions({ query: "louvre", lang: "en", limit: 8 }, options);
+    expect(seenKeys[0]).toContain(":epoch-1:");
+
+    epoch = "epoch-2";
+    vi.advanceTimersByTime(4_999);
+    await provider.searchSuggestions({ query: "louvre", lang: "en", limit: 8 }, options);
+    expect(seenKeys[1]).toContain(":epoch-1:");
+
+    vi.advanceTimersByTime(1);
+    await provider.searchSuggestions({ query: "louvre", lang: "en", limit: 8 }, options);
+    expect(seenKeys[2]).toContain(":epoch-2:");
+  });
+
+  it("does not cache transient DB errors when reading index_state", async () => {
+    vi.useFakeTimers();
+    let fail = true;
+    const execute = vi.fn(async (sql: string) => {
+      if (fail) throw new Error("ECONNRESET: connection dropped");
+      if (sql.includes("to_regclass")) return [{ exists: true }];
+      if (sql.includes("notable_places.index_state")) {
+        return [
+          { epoch: "epoch-1", status: "ready", schema_version: NOTABLE_PLACES_SCHEMA_VERSION },
+        ];
+      }
+      return [];
+    });
+    const provider = createNotablePlacesSuggestionProvider(
+      createMockIntegrationContext({ db: fakeDatabaseClient(execute) }),
+    );
+
+    await expect(
+      provider.searchSuggestions({ query: "louvre", lang: "en", limit: 8 }, options),
+    ).rejects.toThrow("ECONNRESET: connection dropped");
+
+    // DB recovers immediately (0ms elapsed): next call must retry without waiting 5s.
+    fail = false;
+    const recovered = await provider.searchSuggestions(
+      { query: "louvre", lang: "en", limit: 8 },
+      options,
+    );
+    expect(recovered.suggestions).toEqual([]);
+    const metaQueries = execute.mock.calls.filter(([sql]) =>
+      String(sql).includes("notable_places.index_state"),
+    );
+    expect(metaQueries).toHaveLength(3);
   });
 });

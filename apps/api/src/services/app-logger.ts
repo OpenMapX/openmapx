@@ -37,20 +37,31 @@ const OMIT_KEYS = new Set([
   "responseTime",
 ]);
 
+const DEFAULT_PERSIST_BATCH_SIZE = 100;
+
 export interface AppLoggerOptions {
   maxSize?: number;
   /** Most entries waiting to be written to `app_log`; later ones are counted and dropped. */
   maxPersistQueue?: number;
+  /** Most entries written in a single batched database insert. */
+  persistBatchSize?: number;
   persist?: (entry: AppLogEntry) => Promise<void>;
+  persistBatch?: (entries: AppLogEntry[]) => Promise<void>;
 }
 
-async function persistAppLog(entry: AppLogEntry): Promise<void> {
-  await db.insert(appLog).values({
-    level: entry.level,
-    source: entry.source,
-    message: entry.message,
-    metadata: entry.metadata ?? null,
-  });
+export async function persistAppLogBatch(
+  entries: AppLogEntry[],
+  database: typeof db = db,
+): Promise<void> {
+  if (entries.length === 0) return;
+  await database.insert(appLog).values(
+    entries.map((entry) => ({
+      level: entry.level,
+      source: entry.source,
+      message: entry.message,
+      metadata: entry.metadata ?? null,
+    })),
+  );
 }
 
 function sanitizeEntry(entry: AppLogEntry): AppLogEntry {
@@ -67,8 +78,10 @@ function sanitizeEntry(entry: AppLogEntry): AppLogEntry {
 export class AppLogger {
   private buffer: AppLogEntry[] = [];
   private readonly maxSize: number;
-  private readonly persistAdapter: (entry: AppLogEntry) => Promise<void>;
+  private readonly persistAdapter: ((entry: AppLogEntry) => Promise<void>) | null;
+  private readonly persistBatchAdapter: ((entries: AppLogEntry[]) => Promise<void>) | null;
   private readonly maxPersistQueue: number;
+  private readonly persistBatchSize: number;
   private readonly persistQueue: AppLogEntry[] = [];
   private draining: Promise<void> | null = null;
   private droppedPersists = 0;
@@ -77,7 +90,17 @@ export class AppLogger {
   constructor(options: AppLoggerOptions = {}) {
     this.maxSize = options.maxSize ?? 10_000;
     this.maxPersistQueue = Math.max(1, options.maxPersistQueue ?? 1_000);
-    this.persistAdapter = options.persist ?? persistAppLog;
+    this.persistBatchSize = Math.max(1, options.persistBatchSize ?? DEFAULT_PERSIST_BATCH_SIZE);
+    if (options.persistBatch) {
+      this.persistBatchAdapter = options.persistBatch;
+      this.persistAdapter = null;
+    } else if (options.persist) {
+      this.persistBatchAdapter = null;
+      this.persistAdapter = options.persist;
+    } else {
+      this.persistBatchAdapter = (entries) => persistAppLogBatch(entries);
+      this.persistAdapter = null;
+    }
   }
 
   add(entry: Omit<AppLogEntry, "id">) {
@@ -89,10 +112,10 @@ export class AppLogger {
     if (PERSIST_LEVELS.has(entry.level)) this.enqueuePersist(full);
   }
 
-  // Rows are written one at a time from a bounded queue, so a burst of log
-  // lines holds at most one database connection and a fixed amount of memory.
-  // Entries past the bound stay in the in-memory buffer; the database gets one
-  // row saying how many were left out.
+  // Rows are written serially (batched when a batch adapter is configured) from
+  // a bounded queue, so a burst of log lines holds at most one database
+  // connection and a fixed amount of memory. Entries past the bound stay in the
+  // in-memory buffer; the database gets one row saying how many were left out.
   private enqueuePersist(entry: AppLogEntry): void {
     if (this.persistQueue.length >= this.maxPersistQueue) {
       this.droppedPersists += 1;
@@ -112,10 +135,20 @@ export class AppLogger {
   }
 
   private async drainPersistQueue(): Promise<void> {
+    if (this.persistBatchAdapter) {
+      // Yield one microtask so synchronous bursts coalesce into the first batch
+      // instead of issuing a single-row insert before enqueuing completes.
+      await Promise.resolve();
+    }
     for (;;) {
-      const entry = this.persistQueue.shift();
-      if (entry) {
-        await this.persist(entry);
+      if (this.persistQueue.length > 0) {
+        if (this.persistBatchAdapter) {
+          const batch = this.persistQueue.splice(0, this.persistBatchSize);
+          await this.persistBatch(batch);
+        } else {
+          const entry = this.persistQueue.shift();
+          if (entry) await this.persist(entry);
+        }
         continue;
       }
       if (this.droppedPersists === 0) return;
@@ -136,10 +169,22 @@ export class AppLogger {
   }
 
   private async persist(entry: AppLogEntry) {
+    if (!this.persistAdapter) return;
     try {
       // Re-sanitize at the adapter boundary so later buffer readers cannot
       // mutate a retained entry into a persistence bypass.
       await this.persistAdapter(sanitizeEntry(entry));
+    } catch {
+      // silently fail — DB may not be available during startup
+    }
+  }
+
+  private async persistBatch(entries: AppLogEntry[]) {
+    if (!this.persistBatchAdapter || entries.length === 0) return;
+    try {
+      // Re-sanitize at the adapter boundary so later buffer readers cannot
+      // mutate a retained entry into a persistence bypass.
+      await this.persistBatchAdapter(entries.map(sanitizeEntry));
     } catch {
       // silently fail — DB may not be available during startup
     }

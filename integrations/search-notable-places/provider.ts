@@ -197,6 +197,30 @@ function mapRow(row: SearchRow, normalizedQuery: string, near = false): SearchSu
   };
 }
 
+const INDEX_STATE_TTL_MS = 5_000;
+
+type CachedIndexState = { ready: true; epoch: string } | { ready: false };
+
+function awaitWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 /**
  * Places known well beyond their own town, by name in any of the indexed
  * languages, with how widely known each is. It answers what a geocoder's
@@ -206,6 +230,46 @@ function mapRow(row: SearchRow, normalizedQuery: string, near = false): SearchSu
 export function createNotablePlacesSuggestionProvider(
   ctx: IntegrationContext,
 ): SearchSuggestionProvider {
+  let cachedState: { value: CachedIndexState; expiresAt: number } | undefined;
+  let inFlightState: Promise<CachedIndexState> | undefined;
+
+  async function readIndexState(
+    db: NonNullable<IntegrationContext["db"]>,
+    signal: AbortSignal,
+  ): Promise<CachedIndexState> {
+    const now = Date.now();
+    if (cachedState && now < cachedState.expiresAt) {
+      return cachedState.value;
+    }
+    if (!inFlightState) {
+      inFlightState = (async (): Promise<CachedIndexState> => {
+        // Until the data-manager publishes a first snapshot there is no schema
+        // to read, which is not a fault of the provider.
+        const published = await db.execute<{ exists: boolean }[]>(
+          "SELECT to_regclass('notable_places.index_state') IS NOT NULL AS exists",
+        );
+        if (!published[0]?.exists) return { ready: false };
+        const states = await db.execute<IndexStateRow[]>(
+          "SELECT epoch, status, schema_version FROM notable_places.index_state WHERE singleton = 1",
+        );
+        const state = states[0];
+        // A snapshot of another layout version waits for data-manager's rebuild.
+        if (state?.status !== "ready" || state.schema_version !== NOTABLE_PLACES_SCHEMA_VERSION) {
+          return { ready: false };
+        }
+        return { ready: true, epoch: state.epoch };
+      })()
+        .then((value) => {
+          cachedState = { value, expiresAt: Date.now() + INDEX_STATE_TTL_MS };
+          return value;
+        })
+        .finally(() => {
+          inFlightState = undefined;
+        });
+    }
+    return awaitWithSignal(inFlightState, signal);
+  }
+
   return {
     id: "search-notable-places",
     async searchSuggestions(
@@ -216,23 +280,8 @@ export function createNotablePlacesSuggestionProvider(
       const empty = { suggestions: [], attributions: [], freshnessSeconds: 86_400 };
       const normalized = normalizeSearchTerm(query.query);
       if (!ctx.db || normalized.length < MIN_NOTABLE_QUERY_LENGTH) return empty;
-      // Until the data-manager publishes a first snapshot there is no schema
-      // to read, which is not a fault of the provider.
-      const published = await ctx.db.execute<{ exists: boolean }[]>(
-        "SELECT to_regclass('notable_places.index_state') IS NOT NULL AS exists",
-        undefined,
-        { signal },
-      );
-      if (!published[0]?.exists) return empty;
-      const states = await ctx.db.execute<IndexStateRow[]>(
-        "SELECT epoch, status, schema_version FROM notable_places.index_state WHERE singleton = 1",
-        undefined,
-        { signal },
-      );
-      const state = states[0];
-      // A snapshot of another layout version waits for data-manager's rebuild.
-      if (state?.status !== "ready" || state.schema_version !== NOTABLE_PLACES_SCHEMA_VERSION)
-        return empty;
+      const state = await readIndexState(ctx.db, signal);
+      if (!state.ready) return empty;
       const proximity = query.proximity;
       const key = [
         "notable-places-v2-contributors",

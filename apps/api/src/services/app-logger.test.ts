@@ -3,7 +3,12 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { assert, describe, expect, it, vi } from "vitest";
 import type { db } from "../db";
 import { createProcessLogger } from "../process-logger";
-import { type AppLogEntry, AppLogger, listStoredAppLogs } from "./app-logger.js";
+import {
+  type AppLogEntry,
+  AppLogger,
+  listStoredAppLogs,
+  persistAppLogBatch,
+} from "./app-logger.js";
 
 const PRIVATE_URL =
   "https://fixture-user:fixture-pass@logs.example.test/private/share?token=fixture-token#fixture-fragment";
@@ -311,6 +316,141 @@ describe("AppLogger persistence queue", () => {
       "6 log entries were not written to the database because the write queue was full",
     ]);
     expect(logger.getEntries({ limit: 20 }).total).toBe(11);
+  });
+
+  it("batches up to 100 entries per SQL roundtrip in FIFO order with at most one batch in flight", async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const batchSizes: number[] = [];
+    const persisted: AppLogEntry[] = [];
+    const persistBatch = vi.fn(async (entries: AppLogEntry[]) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      batchSizes.push(entries.length);
+      await Promise.resolve();
+      persisted.push(...entries);
+      inFlight -= 1;
+    });
+    const logger = new AppLogger({ persistBatch, maxPersistQueue: 1_000 });
+
+    for (let index = 0; index < 1_000; index += 1) {
+      logger.add({
+        level: "error",
+        source: "upstream",
+        message: `batch failure ${index} with Bearer fixture-secret-token`,
+        time: index + 1,
+      });
+    }
+    await logger.flushPersisted();
+
+    expect(maxInFlight).toBe(1);
+    expect(persistBatch).toHaveBeenCalledTimes(10);
+    expect(batchSizes).toEqual(Array(10).fill(100));
+    expect(persisted).toHaveLength(1_000);
+    expect(persisted[0]?.message).toBe("batch failure 0 with Bearer [redacted]");
+    expect(persisted[999]?.message).toBe("batch failure 999 with Bearer [redacted]");
+    expect(stringify(persisted)).not.toContain("fixture-secret-token");
+  });
+
+  it("persists a 5,000-entry outage burst with zero dropped logs when batched", async () => {
+    let batchCount = 0;
+    let persistedCount = 0;
+    const persistBatch = vi.fn(async (entries: AppLogEntry[]) => {
+      batchCount += 1;
+      await new Promise<void>((resolve) => setTimeout(resolve, 1));
+      persistedCount += entries.length;
+    });
+    const logger = new AppLogger({ persistBatch, maxPersistQueue: 1_000 });
+
+    for (let wave = 0; wave < 50; wave += 1) {
+      for (let i = 0; i < 100; i += 1) {
+        logger.add({
+          level: "error",
+          source: "upstream",
+          message: `outage wave ${wave} entry ${i}`,
+          time: Date.now(),
+        });
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, 2));
+    }
+    await logger.flushPersisted();
+
+    expect(persistedCount).toBe(5_000);
+    expect(batchCount).toBeLessThanOrEqual(60);
+    const warnings = logger
+      .getEntries({ source: "platform", limit: 20 })
+      .entries.filter((entry) => entry.message.includes("not written"));
+    expect(warnings).toHaveLength(0);
+  });
+
+  it("recovers cleanly after a transient DB error during a batched write and preserves flushPersisted ordering", async () => {
+    let calls = 0;
+    const persisted: string[] = [];
+    const persistBatch = vi.fn(async (entries: AppLogEntry[]) => {
+      calls += 1;
+      if (calls === 1) {
+        throw new Error("ECONNRESET: transient DB drop");
+      }
+      persisted.push(...entries.map((entry) => entry.message));
+    });
+    const logger = new AppLogger({ persistBatch, persistBatchSize: 2, maxPersistQueue: 10 });
+
+    logger.add({ level: "error", source: "api", message: "dropped-by-outage-1", time: 1 });
+    logger.add({ level: "error", source: "api", message: "dropped-by-outage-2", time: 2 });
+    logger.add({ level: "error", source: "api", message: "recovered-3", time: 3 });
+    logger.add({ level: "error", source: "api", message: "recovered-4", time: 4 });
+    await logger.flushPersisted();
+
+    expect(calls).toBe(2);
+    expect(persisted).toEqual(["recovered-3", "recovered-4"]);
+
+    // Follow-up entries after recovery continue draining normally.
+    logger.add({ level: "warn", source: "api", message: "follow-up-5", time: 5 });
+    await logger.flushPersisted();
+    expect(persisted).toEqual(["recovered-3", "recovered-4", "follow-up-5"]);
+  });
+
+  it("enforces maxPersistQueue and emits a single overflow summary row in batch mode", async () => {
+    const batches: string[][] = [];
+    const persistBatch = vi.fn(async (entries: AppLogEntry[]) => {
+      batches.push(entries.map((entry) => entry.message));
+    });
+    const logger = new AppLogger({ persistBatch, maxPersistQueue: 3, persistBatchSize: 2 });
+
+    for (let index = 0; index < 8; index += 1) {
+      logger.add({ level: "error", source: "test", message: `burst ${index}`, time: index });
+    }
+    await logger.flushPersisted();
+
+    expect(batches).toEqual([
+      ["burst 0", "burst 1"],
+      ["burst 2"],
+      ["5 log entries were not written to the database because the write queue was full"],
+    ]);
+  });
+
+  it("issues one multi-row INSERT via persistAppLogBatch", async () => {
+    const executed: Array<{ query: string; params: unknown[] }> = [];
+    const database = drizzle(async (query, params) => {
+      executed.push({ query, params });
+      return { rows: [] };
+    });
+
+    await persistAppLogBatch(
+      [
+        { id: 1, level: "warn", source: "api", message: "first", time: 1 },
+        { id: 2, level: "error", source: "api", message: "second", time: 2, metadata: { a: 1 } },
+        { id: 3, level: "fatal", source: "api", message: "third", time: 3 },
+      ],
+      database as unknown as typeof db,
+    );
+
+    expect(executed).toHaveLength(1);
+    expect(executed[0]?.query).toContain('insert into "app_log"');
+    expect(executed[0]?.query).toContain(
+      "(default, $1, $2, $3, $4, default), (default, $5, $6, $7, $8, default), (default, $9, $10, $11, $12, default)",
+    );
+    expect(executed[0]?.params).toHaveLength(12);
   });
 });
 
