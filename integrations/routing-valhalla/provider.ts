@@ -290,13 +290,13 @@ async function refineWalkingRoutes(
       lookups.flatMap((lookup, i) => (lookup.p === p ? [{ ...lookup, name: names[i] }] : [])),
     );
     leg.steps = composeWalkingSteps(plan, lang);
-    [leg.summary] = viaSummaries([leg]);
+    [leg.summary] = viaSummaries([leg], lang);
   });
   for (const route of routes) route.steps = route.legs.flatMap((leg) => leg.steps);
 }
 
-function summarizeRoutes(routes: Route[]): void {
-  const summaries = viaSummaries(routes);
+function summarizeRoutes(routes: Route[], lang: string | undefined): void {
+  const summaries = viaSummaries(routes, lang);
   routes.forEach((route, i) => {
     route.summary = summaries[i];
   });
@@ -605,7 +605,11 @@ function maneuverDrivingSides(leg: ValhallaLeg): ("left" | "right" | undefined)[
   });
 }
 
-function transformLeg(leg: ValhallaLeg, distanceMetresPerUnit: number): RouteLeg {
+function transformLeg(
+  leg: ValhallaLeg,
+  distanceMetresPerUnit: number,
+  lang: string | undefined,
+): RouteLeg {
   const coords = decodePolyline(leg.shape, 6);
   const sides = maneuverDrivingSides(leg);
   const steps: RouteStep[] = leg.maneuvers.map((m, i) => ({
@@ -633,7 +637,7 @@ function transformLeg(leg: ValhallaLeg, distanceMetresPerUnit: number): RouteLeg
     duration: leg.summary.time,
     geometry: coords,
     steps,
-    summary: viaSummaries([{ steps }])[0],
+    summary: viaSummaries([{ steps }], lang)[0],
   };
 }
 
@@ -641,6 +645,7 @@ export function transformTrip(
   trip: ValhallaTrip,
   mode: TravelMode,
   requestedUnits: RoutingOptions["units"] = "metric",
+  lang?: string,
 ): Route {
   // Valhalla narrates in the requested units. Normalize only numeric fields
   // before exposing them through Route's metre-based contract.
@@ -652,7 +657,7 @@ export function transformTrip(
         : requestedUnits === "imperial";
   const distanceMetresPerUnit = miles ? 1609.344 : 1000;
   const elevationMetresPerUnit = miles ? 0.3048 : 1;
-  const legs = trip.legs.map((leg) => transformLeg(leg, distanceMetresPerUnit));
+  const legs = trip.legs.map((leg) => transformLeg(leg, distanceMetresPerUnit, lang));
 
   const allCoords = legs.flatMap((leg) => leg.geometry);
   const steps: RouteStep[] = legs.flatMap((leg) => leg.steps);
@@ -1203,10 +1208,12 @@ export function createValhallaService(
           : undefined;
 
       const trips = [data.trip, ...(data.alternates ?? []).map((alt) => alt.trip)];
-      const routes: Route[] = trips.map((trip) => transformTrip(trip, travelMode, options.units));
+      const routes: Route[] = trips.map((trip) =>
+        transformTrip(trip, travelMode, options.units, options.lang),
+      );
       if (!hosted && mode === "walking")
         await refineWalkingRoutes(client, routes, trips, options.lang);
-      summarizeRoutes(routes);
+      summarizeRoutes(routes, options.lang);
 
       for (const route of routes) {
         route.sourceIds = sourceIds;
@@ -1277,9 +1284,9 @@ export function createValhallaService(
             )
           : undefined;
 
-      const routes: Route[] = [transformTrip(data.trip, travelMode, options.units)];
+      const routes: Route[] = [transformTrip(data.trip, travelMode, options.units, options.lang)];
       if (mode === "walking") await refineWalkingRoutes(client, routes, [data.trip], options.lang);
-      summarizeRoutes(routes);
+      summarizeRoutes(routes, options.lang);
 
       // Extract optimized order from trip.locations[].original_index
       const optimizedOrder =

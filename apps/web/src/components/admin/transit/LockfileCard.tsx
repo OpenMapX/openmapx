@@ -202,7 +202,7 @@ function CatalogPinView() {
                   (entry) => entry.proposalId === data.proposal?.proposalId,
                 ) && (
                   <MenuItem value={data.proposal.proposalId}>
-                    {data.proposal.pins.transitous.ref} · {data.proposal.proposalId.slice(0, 8)}
+                    {data.proposal.pins.transitous.ref} ({data.proposal.proposalId.slice(0, 8)})
                   </MenuItem>
                 )}
               {data.page.proposals.map((entry) => (

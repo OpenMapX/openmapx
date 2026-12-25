@@ -69,7 +69,7 @@ export function WeatherWidget() {
   });
   const attrText = weatherAttributions
     .map((attr) => parseAttributionHtml(attr.attributionText ?? attr.name).text)
-    .join(" · ");
+    .join(" | ");
 
   const { current } = data;
   const direction = windDirection(current.windDirection);

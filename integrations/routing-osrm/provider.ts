@@ -12,6 +12,8 @@ import {
 } from "@openmapx/core";
 import { parseRetryAfterMs } from "@openmapx/core/retry-after";
 import { isDemoEngineUrl } from "@openmapx/core/utils/platform-endpoints";
+// biome-ignore lint/style/noRestrictedImports: backend routing provider; never bundled for the browser
+import { createTranslator } from "@openmapx/i18n";
 import type { HttpClient } from "@openmapx/integration-framework";
 import type {
   ManeuverLane,
@@ -150,54 +152,75 @@ interface OsrmTripResponse {
 /** OSRM's steps that enter a roundabout; `exit` on them counts the exits to it. */
 const ROUNDABOUT_ENTRIES = new Set(["roundabout", "rotary", "roundabout turn"]);
 
+type Translate = ReturnType<typeof createTranslator>;
+
+const instructionTexts = (lang?: string) => createTranslator(lang, "directions.driveManeuvers");
+
+/** The catalogue's text for each way OSRM says a turn can go. */
+const TURN_TEXTS: Record<string, string> = {
+  left: "left",
+  "slight left": "slightLeft",
+  "sharp left": "sharpLeft",
+  right: "right",
+  "slight right": "slightRight",
+  "sharp right": "sharpRight",
+  uturn: "uturn",
+};
+
+/** The side a maneuver goes to, for places where its angle says nothing more. */
+function side(modifier: string | undefined): "Left" | "Right" | "Straight" {
+  if (modifier?.includes("left")) return "Left";
+  return modifier?.includes("right") ? "Right" : "Straight";
+}
+
 /**
  * What to do at a roundabout. A rotary is named by its own name when OSRM has
  * one, and the road out is left out when it carries that name too. Without an
  * exit number the route ends on the roundabout.
  */
-function roundaboutInstruction(step: OsrmStep, road: string): string {
-  const rotaryName = step.rotary_name?.trim();
-  const place = rotaryName || "the roundabout";
+function roundaboutInstruction(step: OsrmStep, road: string, t: Translate): string {
+  const rotary = step.rotary_name?.trim();
+  const place = rotary ? "rotary" : "roundabout";
   const exit = step.maneuver.exit;
-  if (!exit) return `Enter ${place}`;
-  const named = Boolean(step.name.trim() || step.ref?.trim());
-  const onto = named && step.name.trim() !== rotaryName ? ` onto ${road}` : "";
-  return `At ${place}, take exit ${exit}${onto}`;
+  if (!exit) return t(`${place}Enter`, { rotary: rotary ?? "" });
+  const named = road !== "" && step.name.trim() !== rotary;
+  return t(`${place}Exit`, { rotary: rotary ?? "", exit, named, road });
 }
 
-function generateInstruction(step: OsrmStep): string {
-  const { maneuver, name, ref } = step;
-  const road = [name, ref ? `(${ref})` : ""].filter(Boolean).join(" ").trim() || "the road";
-  switch (maneuver.type) {
+function generateInstruction(step: OsrmStep, t: Translate): string {
+  const { modifier, type } = step.maneuver;
+  const name = step.name.trim();
+  const ref = step.ref?.trim();
+  const road = name && ref ? `${name} (${ref})` : name || ref || "";
+  const say = (key: string) => t(key, { named: road !== "", road });
+  switch (type) {
     case "depart":
-      return `Head onto ${road}`;
     case "arrive":
-      return "Arrive at your destination";
-    case "turn":
-      return `Turn ${maneuver.modifier ?? "straight"} onto ${road}`;
     case "merge":
-      return `Merge onto ${road}`;
+      return say(type);
+    // "continue" is a turn that stays on the same road.
+    case "turn":
+    case "continue":
+      return say(TURN_TEXTS[modifier ?? ""] ?? "continue");
     case "on ramp":
-      return `Take the ramp onto ${road}`;
+      return say("ramp");
     case "off ramp":
-      return `Take exit onto ${road}`;
+      return say("exit");
     case "fork":
-      return `Keep ${maneuver.modifier ?? "straight"} at the fork onto ${road}`;
+      return say(`fork${side(modifier)}`);
     case "roundabout":
     case "rotary":
-      return roundaboutInstruction(step, road);
+      return roundaboutInstruction(step, road, t);
     // A small roundabout OSRM says to take as a plain turn.
     case "roundabout turn":
-      return maneuver.modifier === "uturn"
-        ? `At the roundabout, make a U-turn onto ${road}`
-        : `At the roundabout, turn ${maneuver.modifier ?? "straight"} onto ${road}`;
+      return say(modifier === "uturn" ? "roundaboutUturn" : `roundabout${side(modifier)}`);
     case "exit roundabout":
     case "exit rotary":
-      return `Exit the roundabout onto ${road}`;
+      return say("roundaboutLeave");
     case "end of road":
-      return `At the end of the road, turn ${maneuver.modifier ?? "right"} onto ${road}`;
+      return say(side(modifier) === "Left" ? "endOfRoadLeft" : "endOfRoadRight");
     default:
-      return name ? `Continue onto ${road}` : "Continue straight";
+      return say("continue");
   }
 }
 
@@ -328,14 +351,15 @@ export function joinSegmentSpeedLimits(
 
 /**
  * Map a raw OSRM step to the unified RouteStep, carrying the normalized
- * maneuver, lane guidance, and speed limit when present. Exported for testing.
+ * maneuver, lane guidance, and speed limit when present. OSRM sends no
+ * instructions, so they are written here. Exported for testing.
  */
-export function transformOsrmStep(step: OsrmStep): RouteStep {
+export function transformOsrmStep(step: OsrmStep, t: Translate = instructionTexts()): RouteStep {
   const roadNames = [step.name, ...(step.ref?.split(/[/,;]/) ?? [])]
     .map((name) => name.trim())
     .filter(Boolean);
   return {
-    instruction: generateInstruction(step),
+    instruction: generateInstruction(step, t),
     distance: step.distance,
     duration: step.duration,
     coordinates: step.geometry.coordinates,
@@ -361,11 +385,14 @@ export function transformOsrmStep(step: OsrmStep): RouteStep {
   };
 }
 
-function transformLeg(leg: OsrmLeg): RouteLeg {
-  const steps: RouteStep[] = leg.steps.map(transformOsrmStep);
+function transformLeg(leg: OsrmLeg, lang: string | undefined): RouteLeg {
+  const texts = instructionTexts(lang);
+  const steps: RouteStep[] = leg.steps.map((step) => transformOsrmStep(step, texts));
 
   const geometry: [number, number][] = leg.steps.flatMap((step) => step.geometry.coordinates);
-  const summary = leg.summary ? `via ${leg.summary}` : undefined;
+  const summary = leg.summary
+    ? createTranslator(lang, "directions")("viaRoad", { road: leg.summary })
+    : undefined;
 
   return {
     distance: leg.distance,
@@ -376,13 +403,10 @@ function transformLeg(leg: OsrmLeg): RouteLeg {
   };
 }
 
-function transformRoute(r: OsrmRoute, mode: TravelMode): Route {
-  const legs = r.legs.map(transformLeg);
+function transformRoute(r: OsrmRoute, mode: TravelMode, lang: string | undefined): Route {
+  const legs = r.legs.map((leg) => transformLeg(leg, lang));
 
   const steps: RouteStep[] = legs.flatMap((leg) => leg.steps);
-
-  const legSummary = r.legs[0]?.summary ?? "";
-  const summary = legSummary ? `via ${legSummary}` : undefined;
 
   // Per-segment limits aligned to the overview geometry (leg annotation, with a
   // per-step fallback). Lets navigation read the limit for the exact segment the
@@ -402,7 +426,7 @@ function transformRoute(r: OsrmRoute, mode: TravelMode): Route {
     steps,
     mode,
     segmentSpeedLimits,
-    summary,
+    summary: legs[0]?.summary,
     ...(usesToll && { hasTolls: true }),
   };
 }
@@ -481,7 +505,10 @@ export function createOsrmService(http: HttpClient, OSRM_URL: string): RoutingPr
 
       return {
         waypoints,
-        routes: data.routes.map((r) => ({ ...transformRoute(r, "driving"), sourceIds: ["osrm"] })),
+        routes: data.routes.map((r) => ({
+          ...transformRoute(r, "driving", options.lang),
+          sourceIds: ["osrm"],
+        })),
         activeRouteIndex: 0,
       };
     },
@@ -524,7 +551,10 @@ export function createOsrmService(http: HttpClient, OSRM_URL: string): RoutingPr
 
       return {
         waypoints,
-        routes: data.trips.map((r) => ({ ...transformRoute(r, "driving"), sourceIds: ["osrm"] })),
+        routes: data.trips.map((r) => ({
+          ...transformRoute(r, "driving", options.lang),
+          sourceIds: ["osrm"],
+        })),
         activeRouteIndex: 0,
         optimizedOrder,
       };

@@ -34,7 +34,7 @@ export interface StructuredSection {
   title: string;
   /** Optional subtitle rendered beneath the section header (e.g. live availability). */
   caption?: string;
-  /** ISO timestamp the caption was last refreshed; renders a "· N ago" suffix. */
+  /** ISO timestamp the caption was last refreshed; renders an "(N ago)" suffix. */
   captionTimestamp?: string;
   type: "table" | "list" | "text" | "image" | "embed" | "pricing";
   columns?: string[];
@@ -136,8 +136,8 @@ function ConnectorRow({ row }: { row: (string | number)[] }) {
           }}
         >
           {power}
-          {current ? ` · ${current}` : ""}
-          {qty && Number(qty) > 1 ? ` · ${qty}x` : ""}
+          {current ? `, ${current}` : ""}
+          {qty && Number(qty) > 1 ? ` (${qty}x)` : ""}
         </Typography>
       </Box>
       <Typography
@@ -654,7 +654,7 @@ function StructuredSectionCard({
           }}
         >
           {section.caption}
-          {relativeCaption && ` · ${relativeCaption}`}
+          {relativeCaption && ` (${relativeCaption})`}
         </Typography>
       )}
       {/* Body — indented to align under the title (icon width 24 + gap 16). */}

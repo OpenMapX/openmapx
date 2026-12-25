@@ -2,9 +2,7 @@
 
 import type { RoadConditionRouteImpact, Route, Waypoint } from "@openmapx/core";
 import {
-  bicycleOptions,
   encodeJourneyIntent,
-  honoursRoadAvoidance,
   journeyDraft,
   useDirectionsStore,
   useSettingsStore,
@@ -13,6 +11,7 @@ import { useLocale } from "next-intl";
 import { useSyncExternalStore } from "react";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
 import { type StartFailure, useStartNavigation } from "@/lib/mobile/useStartNavigation";
+import { groundRouteOptions } from "@/lib/navigation/groundTripPlan";
 import { primeSpeechSynthesis } from "@/lib/navigation/useNavigationVoice";
 import { placedCoordinates } from "./directionsRequests";
 
@@ -128,13 +127,7 @@ export function useGroundRouteStart({
         destinationWaypoints: coords,
         routeProvider: provider,
         routeSelectionIntent: index === 0 ? "automatic" : "userSelected",
-        routeOptions: {
-          avoidHighways: honoursRoadAvoidance(route.mode) && !!journey.avoidHighways,
-          avoidTolls: honoursRoadAvoidance(route.mode) && !!journey.avoidTolls,
-          avoidFerries: !!journey.avoidFerries,
-          ...bicycleOptions(route.mode, journey),
-          avoidClosures: avoidIncidents,
-        },
+        routeOptions: groundRouteOptions(route.mode, journey, avoidIncidents),
         roadConditionImpact,
         locale: locale === "de" ? "de" : "en",
         units,

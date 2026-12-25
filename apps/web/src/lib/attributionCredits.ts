@@ -47,10 +47,10 @@ export function creditLicense(attr: Attribution): string | undefined {
     : undefined;
 }
 
-/** "Source · Licence" where the licence fits a chip, else the source alone. */
+/** "Source, Licence" where the licence fits a chip, else the source alone. */
 export function creditLabel(attr: Attribution): string {
   const text = creditLicense(attr);
-  return text && text.length <= MAX_CHIP_LICENSE_LENGTH ? `${attr.name} · ${text}` : attr.name;
+  return text && text.length <= MAX_CHIP_LICENSE_LENGTH ? `${attr.name}, ${text}` : attr.name;
 }
 
 /** Collapse identical displayed receipts, preserving every distinct required notice. */

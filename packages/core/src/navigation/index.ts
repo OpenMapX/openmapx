@@ -398,6 +398,7 @@ export {
   type RouteSearchChunks,
   routeAheadBounds,
   routeSearchChunks,
+  routeSearchReach,
 } from "./searchAlongRoute";
 export {
   cleanSignTexts,
