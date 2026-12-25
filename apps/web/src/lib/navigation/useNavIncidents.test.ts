@@ -64,17 +64,26 @@ describe("useNavIncidents — fetch-gate matrix", () => {
     expect(fetchRoadConditionsWithStatus).toHaveBeenCalledTimes(1);
   });
 
-  it("warns in the installed app, where closures alone are no reason to ask", async () => {
-    const snapshot = {
-      sessionId: "trip",
-      revision: 1,
-      fingerprint: "followed",
-      kind: "ground",
-      status: "navigating",
-      route,
-    } as const;
-    useNavigationStore.getState().applyNativeFullSnapshot(snapshot);
-    try {
+  describe("in the installed app", () => {
+    const showSnapshot = (revision: number, sent: Route = route, fingerprint = "followed") =>
+      act(() => {
+        useNavigationStore.getState().applyNativeFullSnapshot({
+          sessionId: "trip",
+          revision,
+          fingerprint,
+          kind: "ground",
+          status: "navigating",
+          route: sent,
+        });
+      });
+
+    afterEach(() => {
+      useNavigationStore.getState().clearNativeReadModel();
+      useNavigationStore.setState({ navigationAuthority: "browser" });
+    });
+
+    it("warns, but does not ask for closures alone", async () => {
+      showSnapshot(1);
       useSettingsStore.setState({ incidentAlerts: false, avoidIncidents: true });
       renderHook(() => useNavIncidents());
       await flush();
@@ -82,10 +91,23 @@ describe("useNavIncidents — fetch-gate matrix", () => {
       act(() => useSettingsStore.setState({ incidentAlerts: true }));
       await flush();
       expect(fetchRoadConditionsWithStatus).toHaveBeenCalledTimes(1);
-    } finally {
-      useNavigationStore.getState().clearNativeReadModel();
-      useNavigationStore.setState({ navigationAuthority: "browser" });
-    }
+    });
+
+    it("keeps the answer while the same road is sent again, not for another one", async () => {
+      showSnapshot(1);
+      const { result } = renderHook(() => useNavIncidents());
+      await flush();
+      expect(result.current.status).toBe("fresh");
+
+      fetchRoadConditionsWithStatus.mockReturnValue(new Promise(() => {}));
+      showSnapshot(2, structuredClone(route));
+      expect(result.current.status).toBe("fresh");
+      expect(fetchRoadConditionsWithStatus).toHaveBeenCalledTimes(1);
+
+      showSnapshot(3, structuredClone(route), "replaced");
+      expect(result.current.status).toBe("loading");
+      expect(fetchRoadConditionsWithStatus).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("returns status=disabled and no incidents when both settings are OFF", async () => {
