@@ -42,7 +42,9 @@ For a missed connection, choose **Find alternatives**. While riding, this previe
 
 ## Live vehicles on the map
 
-Open **Layers → Live transit** to see available vehicle positions. A scheduled departure may have no vehicle position. If the map is empty, check the stop's board.
+Open **Layers → Live transit** to see available vehicle positions. Select a vehicle to see its destination, its next stops and any delay. A paler vehicle has an estimated position: it stands where the timetable and known delays place it.
+
+A scheduled departure may have no vehicle position. If the map is empty, check the stop's board.
 
 ## Schematic transit map
 

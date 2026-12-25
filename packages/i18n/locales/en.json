@@ -3479,6 +3479,8 @@
     "lastUpdated": "Updated {time}",
     "codespace": "Codespace {id}",
     "estimatedPosition": "Estimated position",
+    "late": "{minutes} min late",
+    "stopsUnavailable": "The next stops could not be loaded.",
     "severity": {
       "info": "Info",
       "warning": "Warning",
