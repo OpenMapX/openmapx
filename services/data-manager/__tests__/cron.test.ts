@@ -516,6 +516,18 @@ describe("setupCron", () => {
       handles.stop();
     });
 
+    it("lets the jobs Data Manager starts elsewhere wait in the same way", async () => {
+      const admit = vi.fn(async () => "admitted").mockImplementationOnce(busy);
+      const handles = start({});
+
+      const run = handles.admitInTurn("search-index-build", admit);
+      await vi.advanceTimersByTimeAsync(minute);
+
+      await expect(run).resolves.toBe("admitted");
+      expect(admit).toHaveBeenCalledTimes(2);
+      handles.stop();
+    });
+
     it("does not repeat work that failed after its admission", async () => {
       const bakePredicted = vi.fn(async () => {
         throw Error("bake failed");

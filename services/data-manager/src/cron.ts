@@ -222,6 +222,13 @@ export interface CronHandles extends CronJobs {
   stop: () => void;
   /** The live-speed writer: run a cycle, read what it applied, close its writer. */
   trafficLive: TrafficLiveService;
+  /**
+   * Admits a data job that nobody is waiting for. Data Manager runs one data
+   * job at a time, so a run that meets another job retries its admission until
+   * that job has finished. Only one run per job waits. The two-minute
+   * live-traffic cycle runs beside other jobs and does not come through here.
+   */
+  admitInTurn: <T>(job: string, admit: () => Promise<T>) => Promise<T>;
   /** Test seam: directly invoke the sync handler as if the cron fired. */
   runSyncNow: () => Promise<void>;
   /** Test seam: directly invoke the heartbeat as if the cron fired. */
@@ -373,13 +380,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
 
   const shutdown = new AbortController();
   const waitingJobs = new Set<string>();
-  /**
-   * Admits a scheduled run. Data Manager runs one data job at a time, so a run
-   * that meets another job retries its admission until that job has finished.
-   * Only one run per job waits. The two-minute live-traffic cycle runs beside
-   * other jobs and does not come through here.
-   */
-  const admitInTurn = async <T>(job: string, admit: () => Promise<T>): Promise<T> => {
+  const admitInTurn: CronHandles["admitInTurn"] = async (job, admit) => {
     const giveUpAt = Date.now() + SCHEDULED_RUN_MAX_WAIT_MINUTES * 60_000;
     let waiting = false;
     try {
@@ -976,6 +977,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     ...crons,
     stop,
     trafficLive,
+    admitInTurn,
     runSyncNow: runSync,
     runFeedProxyReloadNow: runFeedProxyReload,
     runStalenessCheckNow: runStalenessCheck,
