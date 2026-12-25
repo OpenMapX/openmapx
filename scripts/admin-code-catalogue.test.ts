@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { ADMIN_OPERATIONS } from "../apps/api/src/services/admin-operation-catalog";
 import {
   AUDIT_ACTION_GROUPS,
   DESTRUCTIVE_AUDIT_ACTIONS,
@@ -11,6 +12,10 @@ import {
   JOB_ACTOR_LABELS,
   jobActorKey,
 } from "../apps/web/src/components/admin/activity/jobActorCatalog";
+import {
+  ADVANCED_OPERATION_IDS,
+  OSM_OPERATION_IDS,
+} from "../apps/web/src/lib/admin/adminDataNavigation";
 import { ADMIN_REAUTH_PURPOSES } from "../packages/core/src/api/contracts/account-admin/reauth";
 import {
   AUDIT_ACTION_NAMES,
@@ -24,8 +29,9 @@ import de from "../packages/i18n/locales/de.json";
 import en from "../packages/i18n/locales/en.json";
 
 /**
- * The admin area words server codes (job types, transit stages, actor labels,
- * audit actions, audit target types) through catalogues keyed by the code.
+ * The admin area words server codes (job types, data operations, transit
+ * stages, actor labels, audit actions, audit target types) through catalogues
+ * keyed by the code.
  * Compare active writers with the writable vocabulary. Check display and
  * filtering against the whole readable vocabulary, including retired actions
  * found in existing installations and restored backups.
@@ -600,6 +606,27 @@ describe("admin job type catalogue", () => {
     const expected = sorted([...applicationJobTypes(), ...dataManagerKinds()].map(catalogueKey));
     expect(sorted(Object.keys(en.adminShared.jobTypes))).toEqual(expected);
     expect(sorted(Object.keys(de.adminShared.jobTypes))).toEqual(expected);
+  });
+
+  it("words every data operation the data pages offer, and nothing else", () => {
+    const ids: string[] = [...OSM_OPERATION_IDS, ...ADVANCED_OPERATION_IDS];
+    for (const { adminServices } of [en, de]) {
+      const texts: Record<string, Record<string, string>> = adminServices.operations;
+      expect(sorted(Object.keys(texts))).toEqual(sorted(ids));
+      for (const { id, confirmation, fields } of ADMIN_OPERATIONS) {
+        if (!ids.includes(id)) continue;
+        expect(Object.keys(texts[id] ?? {}), id).toEqual(
+          expect.arrayContaining([
+            "title",
+            "description",
+            ...(confirmation ? ["confirmTitle", "confirmMessage"] : []),
+            ...fields
+              .filter((field) => field.kind !== "boolean" && field.helpText)
+              .map((field) => `${field.name}Help`),
+          ]),
+        );
+      }
+    }
   });
 
   it("words every transit pipeline stage, and nothing else", () => {

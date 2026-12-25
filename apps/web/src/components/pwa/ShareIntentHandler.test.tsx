@@ -34,3 +34,40 @@ it("still consumes cold PWA geo requests while preserving unrelated state", () =
   expect(window.location.search).toBe("?panel=saved");
   expect(window.location.hash).toBe("#anchor");
 });
+it.each([
+  ["query", "Brandenburger Tor\nhttps://www.google.com/maps/@52.5163,13.3777,17z", null],
+  ["query", "https://maps.apple.com/?ll=52.5163,13.3777&q=Tor", "Tor"],
+  ["geo", "geo:52.5163,13.3777", "52.5163,13.3777"],
+  ["geo", "geo%3A52.5163%2C13.3777", "52.5163,13.3777"],
+])("opens the position in a shared %s: %s", (key, value, name) => {
+  window.history.replaceState(null, "", `/?${new URLSearchParams({ [key]: value })}`);
+  const opened = vi.fn();
+  window.addEventListener(DEEPLINK_OPEN_EVENT, opened, { once: true });
+  render(<ShareIntentHandler />);
+  const link = new URLSearchParams(window.location.search);
+  expect(link.get("placeLocation")).toBe("52.5163,13.3777");
+  if (name) expect(link.get("placeName")).toBe(name);
+  expect(link.has(key)).toBe(false);
+  expect(opened).toHaveBeenCalledOnce();
+  expect(useSearchStore.getState().query).toBe("");
+});
+it("keeps every stop of a shared route on this server", () => {
+  const route = "panel=directions&waypoint=50%2C6&waypoint=51%2C7";
+  const query = `${window.location.origin}/?${route}`;
+  window.history.replaceState(null, "", `/?${new URLSearchParams({ query, panel: "saved" })}`);
+  render(<ShareIntentHandler />);
+  expect(window.location.search).toBe(`?${route}`);
+});
+it.each([
+  ["Brandenburger Tor\nhttps://maps.app.goo.gl/example", "Brandenburger Tor"],
+  ["https://maps.app.goo.gl/example", "https://maps.app.goo.gl/example"],
+  [
+    "Tor\nhttps://www.openstreetmap.org/way/518071791#map=17/52.51/13.36",
+    "https://www.openstreetmap.org/way/518071791#map=17/52.51/13.36",
+  ],
+])("puts the words of a share without a position in the search box: %j", (shared, query) => {
+  window.history.replaceState(null, "", `/?${new URLSearchParams({ query: shared })}`);
+  render(<ShareIntentHandler />);
+  expect(useSearchStore.getState().query).toBe(query);
+  expect(window.location.search).toBe("");
+});

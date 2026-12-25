@@ -3,8 +3,10 @@
 import {
   matchesSavedPlace,
   PANEL,
-  type SavedPlace,
+  type ReceivedPlace,
   usePlaceStore,
+  useReceivedListPlaces,
+  useReceivedLists,
   useSavedListPlaces,
   useSavedLists,
   useSavedPlacesStore,
@@ -66,7 +68,7 @@ export function loadListMarkerImage(
   )}`;
 }
 
-function projectSavedPlaces(places: readonly SavedPlace[], imageId: string) {
+function projectSavedPlaces(places: readonly ReceivedPlace[], imageId: string) {
   let hasContributors = false;
   const features = places.map((place) => {
     const coordinates = savedPlaceContributors(place.fieldContributors, ["lat", "lng"]);
@@ -94,10 +96,14 @@ export function SavedPlacesLayer() {
   const selectedListId = useSavedPlacesStore((s) => s.selectedListId);
   const selectedPlace = usePlaceStore((s) => s.selectedPlace);
   const activeListId = isPanelOpen && selectedListId ? selectedListId : null;
-  const { data: lists } = useSavedLists();
-  const { data: places } = useSavedListPlaces(activeListId);
-  const shown = activeListId !== null && places !== undefined && places.length > 0;
-  const icon = lists?.find((list) => list.id === activeListId)?.icon ?? null;
+  const { data: ownLists } = useSavedLists();
+  const { data: receivedLists } = useReceivedLists();
+  const received = receivedLists?.find((list) => list.id === activeListId);
+  const { data: ownPlaces } = useSavedListPlaces(received ? null : activeListId);
+  const { data: receivedPlaces } = useReceivedListPlaces(received ? activeListId : null);
+  const places: readonly ReceivedPlace[] | null | undefined = received ? receivedPlaces : ownPlaces;
+  const shown = activeListId !== null && places != null && places.length > 0;
+  const icon = (received ?? ownLists?.find((list) => list.id === activeListId))?.icon ?? null;
   const imageId = `saved-list-marker-${encodeURIComponent(icon ?? "bookmark")}`;
   const [hovered, setHovered] = useState<{ listId: string; id: string } | null>(null);
   const hoverPlace =

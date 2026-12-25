@@ -46,7 +46,11 @@ interface Sent {
   body: unknown;
 }
 
-async function callEvents(providers: HazardsProvider[], query: Record<string, string> = {}) {
+async function call(
+  path: string,
+  providers: HazardsProvider[],
+  query: Record<string, string> = {},
+) {
   const base = createMockIntegrationContext();
   const ctx = {
     ...base,
@@ -56,8 +60,8 @@ async function callEvents(providers: HazardsProvider[], query: Record<string, st
         : [],
   } as unknown as Parameters<typeof setup>[0];
   setup(ctx);
-  const route = base.registered.routes.find((r) => r.method === "GET" && r.path === "/events");
-  if (!route) throw new Error("no /events route");
+  const route = base.registered.routes.find((r) => r.method === "GET" && r.path === path);
+  if (!route) throw new Error(`no ${path} route`);
 
   const sent: Sent = { status: 200, headers: {}, body: undefined };
   const reply = {
@@ -77,6 +81,9 @@ async function callEvents(providers: HazardsProvider[], query: Record<string, st
   await route.handler({ query, params: {}, headers: {} } as never, reply as never);
   return sent;
 }
+
+const callEvents = (providers: HazardsProvider[], query?: Record<string, string>) =>
+  call("/events", providers, query);
 
 function provider(over: Partial<HazardsProvider> = {}): HazardsProvider {
   return {
@@ -188,5 +195,110 @@ describe("GET /events", () => {
     const sent = await callEvents([failing, working]);
     expect(sent.status).toBe(200);
     expect((sent.body as { features: unknown[] }).features).toHaveLength(1);
+  });
+});
+
+describe("GET /at", () => {
+  const INSIDE = { lat: "40.2", lng: "-3.3" };
+
+  it("serves the alerts whose area holds the place, without the geometry", async () => {
+    const island: HazardAlert["geometry"] = {
+      type: "MultiPolygon",
+      coordinates: [
+        [
+          [
+            [10, 10],
+            [11, 10],
+            [11, 11],
+            [10, 10],
+          ],
+        ],
+        [
+          [
+            [-3.4, 40.1],
+            [-3.2, 40.1],
+            [-3.2, 40.3],
+            [-3.4, 40.3],
+            [-3.4, 40.1],
+          ],
+        ],
+      ],
+    };
+    const getAlerts = vi.fn<HazardsProvider["getAlerts"]>(async () => ({
+      alerts: [
+        alert(),
+        alert({ id: "island", geometry: island }),
+        // Its box holds the place, its area does not.
+        alert({
+          id: "beside",
+          geometry: {
+            type: "Polygon",
+            coordinates: [
+              [
+                [-4, 40],
+                [-3, 41],
+                [-4, 41],
+                [-4, 40],
+              ],
+            ],
+          },
+        }),
+        alert({ id: "point", geometry: { type: "Point", coordinates: [-3.3, 40.2] } }),
+      ],
+    }));
+
+    const sent = await call("/at", [provider({ getAlerts })], { ...INSIDE, lang: "de" });
+
+    const [bbox, query] = getAlerts.mock.calls[0] ?? [];
+    expect(bbox?.map((edge) => Number(edge.toFixed(4)))).toEqual([-3.301, 40.199, -3.299, 40.201]);
+    // Full detail: a simplified outline can leave out a place at its edge.
+    expect(query).toEqual({ lang: "de" });
+    expect(sent.status).toBe(200);
+    expect(sent.headers["Cache-Control"]).toBe("no-cache");
+    const { alerts } = sent.body as { alerts: HazardAlert[] };
+    expect(alerts.map(({ id }) => id)).toEqual([alert().id, "island"]);
+    expect(alerts[0]).toMatchObject({ headline: "Yellow wind warning", notices: [NOTICE] });
+    expect(alerts[0]).not.toHaveProperty("geometry");
+  });
+
+  it("reads a box within the world at its edges", async () => {
+    const getAlerts = vi.fn<HazardsProvider["getAlerts"]>(async () => ({ alerts: [] }));
+    await call("/at", [provider({ getAlerts })], { lat: "-90", lng: "180" });
+    expect(getAlerts).toHaveBeenCalledTimes(1);
+    const [west, south, east] = getAlerts.mock.calls[0]?.[0] ?? [];
+    expect([west, south, east]).toEqual([179.999, -90, 180]);
+  });
+
+  it("tells two places apart that lie on either side of an area's edge", async () => {
+    const getAlerts = async () => ({ alerts: [alert()] });
+    // A few metres above and below the edge from (-4, 40) to (-3, 41).
+    const read = async (lat: string) =>
+      (await call("/at", [provider({ getAlerts })], { lat, lng: "-3.5" })).body;
+    expect(await read("40.49996")).toMatchObject({ alerts: [{ id: alert().id }] });
+    expect(await read("40.50004")).toEqual({ alerts: [] });
+  });
+
+  it("refuses coordinates that are missing or out of range", async () => {
+    const getAlerts = vi.fn<HazardsProvider["getAlerts"]>(async () => ({ alerts: [] }));
+    const queries: Record<string, string>[] = [
+      {},
+      { lat: "91", lng: "0" },
+      { lat: "0", lng: "1x" },
+    ];
+    for (const query of queries) {
+      expect((await call("/at", [provider({ getAlerts })], query)).status).toBe(400);
+    }
+    expect(getAlerts).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 when no provider answered: no answer is not no alerts", async () => {
+    const getAlerts = async () => {
+      throw new Error("upstream down");
+    };
+    for (const providers of [[], [provider({ getAlerts })]]) {
+      const sent = await call("/at", providers, INSIDE);
+      expect(sent.status).toBe(503);
+      expect(sent.headers["Cache-Control"]).toBe("no-store");
+    }
   });
 });

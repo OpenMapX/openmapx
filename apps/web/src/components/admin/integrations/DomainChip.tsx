@@ -60,7 +60,7 @@ export function DomainChip({ domain, size = "small" }: DomainChipProps) {
       sx={{
         color: "text.secondary",
         overflowWrap: "anywhere",
-        "& + &::before": { content: '"· "', mr: 0.25 },
+        "&:has(+ &)::after": { content: '","' },
       }}
     >
       {domainLabel(domain)}

@@ -23,6 +23,7 @@ function makeBerlinFeature(overrides: Record<string, unknown> = {}) {
     place_type: ["poi"],
     relevance: 0.95,
     geometry: { coordinates: [13.37, 52.52] },
+    bbox: [13.0884, 52.3382, 13.761, 52.6755],
     properties: { categories: ["restaurant"] },
     context: [
       { id: "municipality.1", text: "Berlin" },
@@ -59,6 +60,7 @@ describe("geocode", () => {
     expect(results[0]?.id).toBe("maptiler:place.123");
     expect(results[0]?.label).toBe("Berlin, Germany");
     expect(results[0]?.coordinates).toEqual([13.37, 52.52]);
+    expect(results[0]?.boundingBox).toEqual([13.0884, 52.3382, 13.761, 52.6755]);
     expect(results[0]?.type).toBe("poi");
     expect(results[0]?.confidence).toBe(0.95);
     expect(results[0]?.rawCategory).toBe("restaurant");

@@ -359,7 +359,7 @@ export function SystemMaintenance() {
                         component="span"
                         sx={{ display: "none", "@media(max-width:750px)": { display: "inline" } }}
                       >
-                        {t("running")} ·{" "}
+                        {t("running")}:{" "}
                       </Box>
                       {digest(image.runningImageId)}
                     </TableCell>
@@ -368,7 +368,7 @@ export function SystemMaintenance() {
                         component="span"
                         sx={{ display: "none", "@media(max-width:750px)": { display: "inline" } }}
                       >
-                        {t("downloaded")} ·{" "}
+                        {t("downloaded")}:{" "}
                       </Box>
                       {digest(image.localImageId)}
                     </TableCell>

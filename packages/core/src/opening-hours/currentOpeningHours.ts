@@ -1,54 +1,36 @@
-// Server-only context resolution. Keep the pinned boundary artifact and the
-// LGPL opening_hours parser out of browser imports.
-import { LRUCache } from "lru-cache";
+// Server-only context resolution. Keep the boundary data and the LGPL
+// opening_hours parser out of browser imports.
 import type { LocationContext, OpeningHoursInfo } from "../types/openingHoursInfo";
 import { buildOpeningHoursInfo, isOpenNow } from "./openingHours";
 
 const VALID_FOR_MS = 60_000;
-let jurisdictionModule: Promise<typeof import("@openmapx/air-quality/server")> | undefined;
 
 function validCountry(code: string | undefined): string | undefined {
   return code && /^[a-z]{2}$/i.test(code) ? code.toLowerCase() : undefined;
 }
 
-// The boundary artifact is fixed for the life of the process, and the same
-// places return with every refresh of a list. "" records a point without one.
-const boundaryCountries = new LRUCache<string, string>({ max: 5_000 });
-
-/** The country whose boundary holds the point, when exactly one does. */
-async function boundaryCountry({ lat, lon }: LocationContext): Promise<string | undefined> {
-  const key = `${lat},${lon}`;
-  const known = boundaryCountries.get(key);
-  if (known !== undefined) return known || undefined;
-  try {
-    jurisdictionModule ??= import("@openmapx/air-quality/server");
-    const { resolveJurisdiction } = await jurisdictionModule;
-    const result = resolveJurisdiction({
-      latitude: lat,
-      longitude: lon,
-      at: new Date().toISOString(),
-    });
-    const countryCode =
-      result.resolution === "boundary-artifact"
-        ? validCountry(result.countryCode ?? undefined)
-        : undefined;
-    boundaryCountries.set(key, countryCode ?? "");
-    return countryCode;
-  } catch {
-    // An unavailable or ambiguous boundary is not evidence for a country.
-    return undefined;
-  }
-}
-
 /**
- * The location with the country a public-holiday rule needs: the given one,
- * else the country whose boundary holds the point when the hours name `PH`.
+ * The location with the country a public-holiday rule needs, and the part of it
+ * that has holidays of its own: a nation in the United Kingdom, or an overseas
+ * territory. Many sources give a territory the code of its country.
  */
-async function withCountry(raw: string, location: LocationContext): Promise<LocationContext> {
-  const countryCode =
-    validCountry(location.countryCode) ??
-    (/\bPH\b/.test(raw) ? await boundaryCountry(location) : undefined);
-  return { ...location, countryCode };
+async function withHolidayRegion(raw: string, location: LocationContext): Promise<LocationContext> {
+  const given = validCountry(location.countryCode);
+  if (!/\bPH\b/.test(raw)) return { ...location, countryCode: given };
+  // Loaded when first needed: it reads the borders of the world.
+  const { feature } = await import("@rapideditor/country-coder");
+  const region = feature([location.lon, location.lat], { level: "territory" })?.properties;
+  const country = validCountry(region?.country);
+  const own = validCountry(region?.iso1A2);
+  // Close to a border, what a place says of itself is more exact.
+  if (given && given !== own && given !== country) return { ...location, countryCode: given };
+  // The holiday data lists the territories of these two as states of theirs.
+  const isState = !own || country === "fr" || country === "us";
+  return {
+    ...location,
+    countryCode: isState ? country : own,
+    state: location.state ?? (isState ? region?.nameEn : undefined),
+  };
 }
 
 /** Evaluates the final raw schedule for both list and detail responses. */
@@ -57,7 +39,7 @@ export async function currentOpeningHoursInfo(
   location: LocationContext,
 ): Promise<OpeningHoursInfo | undefined> {
   if (!raw) return undefined;
-  const info = buildOpeningHoursInfo(raw, await withCountry(raw, location));
+  const info = buildOpeningHoursInfo(raw, await withHolidayRegion(raw, location));
   return info
     ? { ...info, validUntil: new Date(Date.now() + VALID_FOR_MS).toISOString() }
     : undefined;
@@ -73,5 +55,5 @@ export async function currentlyOpen(
   location: LocationContext,
 ): Promise<boolean | undefined> {
   if (!raw) return undefined;
-  return isOpenNow(raw, await withCountry(raw, location));
+  return isOpenNow(raw, await withHolidayRegion(raw, location));
 }

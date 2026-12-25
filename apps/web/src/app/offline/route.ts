@@ -27,7 +27,7 @@ export async function GET() {
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="${THEME_COLORS.light.background}">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="${THEME_COLORS.dark.background}">
-<title>${t("pageTitle")} · OpenMapX</title>
+<title>${t("pageTitle")} | OpenMapX</title>
 <style>
 :root{color-scheme:light dark;${palette("light")}}
 @media (prefers-color-scheme:dark){:root{${palette("dark")}}}

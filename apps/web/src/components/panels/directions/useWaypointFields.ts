@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useWaypointDrafts } from "@/components/panels/directions/useWaypointDrafts";
 import { waypointPlaceholder } from "@/components/panels/directions/WaypointList";
+import { searchTextOf, useTypedPoint } from "@/components/search/useTypedPoint";
 import { useManagedTimeout } from "@/hooks/useTimers";
 import { useMapOptional } from "@/integration-api/map/MapContext";
 import { useForegroundLocation } from "@/lib/mobile/useForegroundLocation";
@@ -96,7 +97,18 @@ export function useWaypointFields() {
           zoom: suggestionMap.getZoom(),
         }
       : null;
-  const { data: suggestions } = useAutocomplete(debouncedActiveQuery, locale, suggestionBias);
+  const typedPoint = useTypedPoint({
+    text: activeQuery.trim(),
+    locale,
+    enabled: focusedField !== null,
+    mapCenter: suggestionBias?.proximity ?? null,
+  });
+  const { data: found = [] } = useAutocomplete(
+    focusedField === null || typedPoint.isPoint ? "" : debouncedActiveQuery,
+    locale,
+    suggestionBias,
+  );
+  const suggestions = typedPoint.isPoint ? (typedPoint.row ? [typedPoint.row] : []) : found;
 
   const fillMyLocation = useCallback(() => {
     if (!userLocation) return;
@@ -135,7 +147,7 @@ export function useWaypointFields() {
         return;
       }
       if (value) {
-        setDraft(waypoint, value);
+        setDraft(waypoint, searchTextOf(value));
         return;
       }
       clearDraft(waypoint.id);
@@ -192,9 +204,9 @@ export function useWaypointFields() {
     onUseMyLocation: userLocation ? fillMyLocation : undefined,
     focusWaypoint,
     openStopSearch,
-    suggestions: suggestions ?? [],
+    suggestions,
     suggestionQuery: activeQuery,
-    showSuggestions: focusedField !== null && (suggestions?.length ?? 0) > 0,
+    showSuggestions: focusedField !== null && suggestions.length > 0,
     selectSuggestion,
     userLocation,
     scheduleEditIndex,

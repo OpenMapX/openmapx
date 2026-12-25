@@ -34,7 +34,7 @@ export interface StructuredSection {
   title: string;
   /** Optional subtitle rendered beneath the section header (e.g. live availability). */
   caption?: string;
-  /** ISO timestamp the caption was last refreshed; renders a "· N ago" suffix. */
+  /** ISO timestamp the caption was last refreshed; renders an "(N ago)" suffix. */
   captionTimestamp?: string;
   type: "table" | "list" | "text" | "image" | "embed" | "pricing";
   columns?: string[];
@@ -136,14 +136,14 @@ function ConnectorRow({ row }: { row: (string | number)[] }) {
           }}
         >
           {power}
-          {current ? ` · ${current}` : ""}
-          {qty && Number(qty) > 1 ? ` · ${qty}x` : ""}
+          {current ? `, ${current}` : ""}
+          {qty && Number(qty) > 1 ? ` (${qty}x)` : ""}
         </Typography>
       </Box>
       <Typography
         variant="caption"
         sx={{
-          color: STATUS_KIND_COLOR[String(kind ?? "")] ?? "text.disabled",
+          color: STATUS_KIND_COLOR[String(kind ?? "")] ?? "text.secondary",
           fontWeight: 500,
           flexShrink: 0,
           ml: 1,
@@ -198,7 +198,7 @@ function PricingRow({ row }: { row: (string | number)[] }) {
           {label}
         </Typography>
         {conditionsStr && (
-          <Typography variant="caption" sx={{ color: "text.disabled", display: "block" }}>
+          <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
             {conditionsStr}
           </Typography>
         )}
@@ -654,7 +654,7 @@ function StructuredSectionCard({
           }}
         >
           {section.caption}
-          {relativeCaption && ` · ${relativeCaption}`}
+          {relativeCaption && ` (${relativeCaption})`}
         </Typography>
       )}
       {/* Body — indented to align under the title (icon width 24 + gap 16). */}

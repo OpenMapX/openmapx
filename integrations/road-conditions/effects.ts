@@ -379,18 +379,23 @@ export function impactLines(event: RoadConditionEvent, options: EffectFormatOpti
       if (effectIsOver(event, effect, options.at)) return [];
       const inForce = effectInForceAt(event, effect, options.at, options.at);
       const state = inForce ? undefined : effectStateText(event, effect, options);
-      const vehicles =
+      const bound =
         effect.applicability.kind === "unknown" && effect.applicability.raw?.length
           ? effect.applicability.raw.join(", ")
           : applicabilityText(effect.applicability, options.translate);
-      const qualifiers = [
-        vehicles,
+      // "except buses" follows the effect as it is, "buses" needs its "for".
+      const vehicles =
+        bound && effect.applicability.kind !== "all"
+          ? options.translate("vehicles.for", { vehicles: bound })
+          : bound;
+      const facts = [
+        vehicles ? `${text} ${vehicles}` : text,
         state && situationStarted ? state : undefined,
         effect.compliance === "advisory" && effect.kind !== "advisory" && effect.kind !== "detour"
           ? options.translate("compliance.advisory")
           : undefined,
       ].filter(Boolean);
-      return [[text, ...qualifiers].join(" · ")];
+      return [facts.join(", ")];
     });
   return [...new Set(lines)];
 }

@@ -53,7 +53,7 @@ export default function MangroveCallbackPage() {
         </>
       ) : (
         <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
-          <CircularProgress size={24} />
+          <CircularProgress size={24} aria-hidden />
           <Typography>{t("mangroveCallbackPending")}</Typography>
         </Box>
       )}

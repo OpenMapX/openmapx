@@ -24,12 +24,13 @@ import { itemAt } from "@openmapx/core/item-at";
 import type {
   SharedMobilityStation,
   SharedMobilityVehicle,
+  VehicleTypeDetail,
 } from "@openmapx/mobility-core/shared-mobility";
 import { STATION_ID_PREFIX, VEHICLE_ID_PREFIX } from "./ids";
 
 export { stripMobilityKindPrefix } from "./ids";
 
-function t(key: string, values?: Record<string, string | number>): I18nToken {
+function t(key: string, values?: I18nToken["values"]): I18nToken {
   return values ? { $t: key, values } : { $t: key };
 }
 
@@ -56,11 +57,7 @@ const T = {
     pricing: t("row.pricing"),
     busLines: t("row.busLines"),
     nearestStops: t("row.nearestStops"),
-    vehicle: t("row.vehicle"),
     propulsion: t("row.propulsion"),
-    seats: t("row.seats"),
-    features: t("row.features"),
-    co2: t("row.co2"),
     battery: t("row.battery"),
     range: t("row.range"),
     web: t("row.web"),
@@ -234,6 +231,64 @@ export function mapStationToResult(station: SharedMobilityStation): DataSourceRe
   };
 }
 
+/** The facts known about a kind of vehicle as one list, "" when there are none. */
+function vehicleTypeFacts(type: VehicleTypeDetail): Translatable {
+  const facts: Translatable[] = [];
+  if (type.propulsion) facts.push(propulsionToken(type.propulsion));
+  if (type.riderCapacity !== undefined && type.riderCapacity > 1) {
+    facts.push(t("format.seats", { count: type.riderCapacity }));
+  }
+  for (const accessory of [...(type.accessories ?? [])].sort()) {
+    facts.push(
+      Object.hasOwn(ACCESSORY_FALLBACK, accessory)
+        ? t(`value.accessory.${accessory}`)
+        : accessoryFallbackString(accessory),
+    );
+  }
+  if (type.co2PerKm !== undefined) {
+    facts.push(
+      type.co2PerKm === 0 ? T.value.zeroEmissions : t("format.co2PerKm", { value: type.co2PerKm }),
+    );
+  }
+  // Each fact is joined to the list of those after it.
+  const [last = "", ...others] = facts.reverse();
+  return others.reduce((tail, head) => t("format.join", { head, tail }), last);
+}
+
+/**
+ * A row for each kind of vehicle at a station: its name, how many there are
+ * and what is known about it. Sources can give one kind several IDs.
+ */
+function vehicleTypeRows(
+  types: readonly VehicleTypeDetail[],
+): [Translatable, Translatable, Translatable][] {
+  const kinds = new Map<string, { label: Translatable; facts: Translatable; count?: number }>();
+  for (const type of types) {
+    const label =
+      type.name || (type.formFactor ? formFactorToken(type.formFactor) : T.value.vehicleFallback);
+    const facts = vehicleTypeFacts(type);
+    const key = JSON.stringify([label, facts]);
+    const count = kinds.get(key)?.count;
+    kinds.set(key, {
+      label,
+      facts,
+      count: type.available === undefined ? count : (count ?? 0) + type.available,
+    });
+  }
+  const rows = [...kinds.values()];
+  // One kind without a name of its own or facts repeats the availability.
+  if (rows.length === 1 && types.every((type) => !type.name) && rows[0]?.facts === "") {
+    return [];
+  }
+  return rows
+    .sort((a, b) => (b.count ?? 0) - (a.count ?? 0))
+    .map(({ label, facts, count }) => [
+      label,
+      count === undefined ? "" : t("summary.available", { count }),
+      facts,
+    ]);
+}
+
 export function mapStationToDetail(station: SharedMobilityStation): DataSourceDetail {
   const sections: DataSourceDetailSection[] = [];
 
@@ -290,46 +345,14 @@ export function mapStationToDetail(station: SharedMobilityStation): DataSourceDe
     });
   }
 
-  // Vehicle type details (structured — from GBFS)
-  if (station.vehicleTypeDetails && station.vehicleTypeDetails.length > 0) {
-    const vtRows: [I18nToken, Translatable | Translatable[]][] = [];
-    for (const vt of station.vehicleTypeDetails) {
-      const labelText: string | undefined =
-        (vt.make && vt.model ? `${vt.make} ${vt.model}` : vt.name) || undefined;
-      const labelValue: Translatable = labelText
-        ? labelText
-        : vt.formFactor
-          ? formFactorToken(vt.formFactor)
-          : T.value.vehicleFallback;
-      vtRows.push([T.row.vehicle, labelValue]);
-      if (vt.propulsion) vtRows.push([T.row.propulsion, propulsionToken(vt.propulsion)]);
-      if (vt.riderCapacity) vtRows.push([T.row.seats, vt.riderCapacity]);
-      if (vt.accessories && vt.accessories.length > 0) {
-        // Emit one token per accessory (resolved against the integration's
-        // value.accessory.* catalog and joined client-side). Unknown enum
-        // values fall back to a readable English string.
-        vtRows.push([
-          T.row.features,
-          vt.accessories.map((accessory) =>
-            Object.hasOwn(ACCESSORY_FALLBACK, accessory)
-              ? t(`value.accessory.${accessory}`)
-              : accessoryFallbackString(accessory),
-          ),
-        ]);
-      }
-      if (vt.co2PerKm !== undefined) {
-        vtRows.push([
-          T.row.co2,
-          vt.co2PerKm === 0 ? T.value.zeroEmissions : t("format.co2PerKm", { value: vt.co2PerKm }),
-        ]);
-      }
-    }
+  const typeRows = vehicleTypeRows(station.vehicleTypeDetails ?? []);
+  if (typeRows.length > 0) {
     sections.push({
       title: T.section.vehicleDetails,
       type: "table",
-      rows: vtRows,
-      sectionIcon: "directions_car",
-      collapsed: true,
+      rowLayout: "pricing",
+      rows: typeRows,
+      sectionIcon: station.vehicleTypes.includes("car") ? "directions_car" : "info",
     });
   } else if (station.vehicleClassNames && station.vehicleClassNames.length > 0) {
     // Fallback: simple vehicle class names (from non-GBFS sources)
@@ -525,17 +548,26 @@ function vehicleSummary(vehicle: SharedMobilityVehicle): I18nToken | undefined {
   return undefined;
 }
 
-function formFactorLabelFallback(formFactor: string): string {
-  return FORM_FACTOR_FALLBACK[formFactor] ?? "Vehicle";
+/** A car is known by its model, any other vehicle by its operator and form factor. */
+function vehicleTitle({
+  formFactor,
+  operator,
+  typeName,
+}: SharedMobilityVehicle): Pick<DataSourceResult, "name" | "fallbackName"> {
+  if (formFactor === "car" && typeName) return { name: typeName };
+  const vehicle = formFactorToken(formFactor);
+  return {
+    name: "",
+    fallbackName: operator ? t("vehicleName", { operator, vehicle }) : vehicle,
+  };
 }
 
 export function mapVehicleToResult(vehicle: SharedMobilityVehicle): DataSourceResult {
   const variant = vehicleVariant(vehicle);
-  const formLabel = formFactorLabelFallback(vehicle.formFactor);
   return {
     id: `${VEHICLE_ID_PREFIX}${vehicle.id}`,
     kind: "vehicle",
-    name: vehicle.operator ? `${vehicle.operator} ${formLabel}` : formLabel,
+    ...vehicleTitle(vehicle),
     coordinates: vehicle.coordinates,
     // The provider drops records without a source before mapping.
     source: itemAt(vehicle.sources, 0, "shared-mobility source"),
@@ -634,7 +666,6 @@ export function mapVehicleToDetail(vehicle: SharedMobilityVehicle): DataSourceDe
   }
 
   const branding = brandingFromVehicle(vehicle);
-  const formLabel = formFactorLabelFallback(vehicle.formFactor);
   return {
     id: `${VEHICLE_ID_PREFIX}${vehicle.id}`,
     sources: [...vehicle.sources],
@@ -642,7 +673,7 @@ export function mapVehicleToDetail(vehicle: SharedMobilityVehicle): DataSourceDe
       ? {}
       : { contributors: snapshotContributors(vehicle.contributors) }),
     identity: vehicleIdentity(vehicle),
-    name: vehicle.operator ? `${vehicle.operator} ${formLabel}` : formLabel,
+    ...vehicleTitle(vehicle),
     coordinates: vehicle.coordinates,
     branding,
     operator:
@@ -665,22 +696,6 @@ export function mapVehicleToDetail(vehicle: SharedMobilityVehicle): DataSourceDe
     sections,
   };
 }
-
-/**
- * Fallback English labels for the vehicle `name` (composed with an operator
- * prefix), used where a token cannot be emitted (the name flows into the OSM
- * resolver as an identity input). Kept in sync with the `value.formFactor.*`
- * catalog keys.
- */
-const FORM_FACTOR_FALLBACK: Record<string, string> = {
-  bicycle: "Bicycle",
-  cargo_bicycle: "Cargo Bicycle",
-  scooter_standing: "E-Scooter",
-  scooter_seated: "Seated Scooter",
-  car: "Car",
-  moped: "Moped",
-  other: "Vehicle",
-};
 
 const ACCESSORY_FALLBACK: Record<string, string> = {
   air_conditioning: "AC",

@@ -115,7 +115,7 @@ function Workspace({ binding }: { binding: PrivacyAdminBinding }) {
                       primary={`${account("accessAndPortability")} ${r.id.slice(0, 8)}`}
                       secondary={t("queueItem", {
                         stateLabel: t("requestState", { state: r.status }),
-                        date: `${format.dateTime(r.dueAt, { timeZone: r.timeZone })} · ${r.timeZone}`,
+                        date: `${format.dateTime(r.dueAt, { timeZone: r.timeZone })} (${r.timeZone})`,
                       })}
                     />
                   </ListItemButton>

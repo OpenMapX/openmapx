@@ -8,14 +8,8 @@ import { useCategoryFacetStore } from "./categoryFacetStore";
 import { useOpeningHoursStore } from "./openingHoursStore";
 
 /**
- * The `brand` facet (`packages/core/src/places/categoryFacets.ts`) is written
- * by `nlpSearchStore.applyFacets` into the global facet store whenever an NLP
- * intent resolves a chain name to a `brand:wikidata` predicate. That
- * selection has no query scope of its own, so it must be cleared at every
- * point below that already resets ad-hoc search state — otherwise a resolved
- * chain search silently narrows the next unrelated search (no visible chip,
- * since the brand row only renders at 2+ brands; no panel badge, since the
- * facet is `placement: "inline"`).
+ * A `brand` facet selection belongs to the results its brand was picked from, and
+ * would drop the places of the next search, which rarely has that brand at all.
  */
 function clearBrandFacet(): void {
   useCategoryFacetStore.getState().clearFacets(["brand"]);
