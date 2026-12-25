@@ -14,8 +14,10 @@ import type {
 import {
   brandForPlaceLogo,
   categoryPlaceToPlace,
+  contactValues,
   formatMeasurementDistance,
   isDisplayablePhoto,
+  phoneHref,
   proxyImageUrl,
   resultDistanceMetres,
   safeHref,
@@ -85,6 +87,7 @@ export function categoryCardContributors(
 function ResultQuickActions({ place }: { place: CategoryPlace }) {
   const tp = useTranslations("place");
   const website = place.website ? safeHref(place.website) : undefined;
+  const [phone] = contactValues(place.phone);
   const pill = { flexShrink: 0, whiteSpace: "nowrap" } as const;
   return (
     <Box
@@ -110,12 +113,12 @@ function ResultQuickActions({ place }: { place: CategoryPlace }) {
       >
         {tp("directions")}
       </Button>
-      {place.phone && (
+      {phone && (
         <Button
           size="small"
           variant="tonal"
           startIcon={<PhoneIcon />}
-          href={`tel:${place.phone}`}
+          href={phoneHref(phone)}
           sx={pill}
         >
           {tp("call")}

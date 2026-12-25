@@ -23,6 +23,7 @@ export {
 } from "./categoryFacets";
 export { applyHoursFilter } from "./categoryFilter";
 export { connectorStandardOf } from "./connector-standard";
+export { contactsFromOsmTags, contactValues, phoneHref } from "./contacts";
 export { isFoodPlace, resolveOsmMenuUrl } from "./foodPlace";
 export { isLodging } from "./lodgingPlace";
 export { matchesAnyOperator, normalizeOperator, operatorKeyMatches } from "./normalize-operator";

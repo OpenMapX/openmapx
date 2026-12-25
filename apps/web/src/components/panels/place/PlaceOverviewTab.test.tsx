@@ -390,6 +390,18 @@ describe("visit order", () => {
     expect(screen.getAllByRole("link", { name: "info@example.org" })).toHaveLength(1);
   });
 
+  it("gives each phone number a link of its own", () => {
+    renderOverview({ ...ENRICHED, phone: "+49 (0)30 1234; +49 157 88948011" } as unknown as Place);
+    expect(screen.getByRole("link", { name: "+49 (0)30 1234" })).toHaveAttribute(
+      "href",
+      "tel:+49301234",
+    );
+    expect(screen.getByRole("link", { name: "+49 157 88948011" })).toHaveAttribute(
+      "href",
+      "tel:+4915788948011",
+    );
+  });
+
   it("does not render an empty prominent address row for a sparse place", () => {
     const { container } = renderOverview({
       ...ENRICHED,

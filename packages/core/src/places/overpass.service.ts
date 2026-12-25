@@ -7,6 +7,7 @@ import { openingHoursSourceFromOsm } from "../opening-hours/openingHoursSource";
 import type { PoiSearchOutcome } from "../types/category";
 import type { BoundingBox } from "../types/geometry";
 import type { PlaceProvenance } from "../types/place";
+import { contactsFromOsmTags } from "./contacts";
 import type { OsmFilter } from "./osmCategoryFilters";
 import { isOverpassRuntimeLimit, OverpassTimeoutError, overpassQuery } from "./overpass";
 import type { OverpassElement } from "./overpass/types";
@@ -280,8 +281,7 @@ export function mapOverpassElements(
       coordinates: [lon, lat],
       category: category?.value,
       address: formatAddress(tags),
-      phone: tags.phone ?? tags["contact:phone"] ?? undefined,
-      website: tags.website ?? tags["contact:website"] ?? undefined,
+      ...contactsFromOsmTags(tags),
       openingHours: tags.opening_hours ?? undefined,
       openingHoursSource: tags.opening_hours
         ? openingHoursSourceFromOsm(`osm:${el.type}/${el.id}`, tags)

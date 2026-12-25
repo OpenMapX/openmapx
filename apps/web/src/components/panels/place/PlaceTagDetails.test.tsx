@@ -123,6 +123,20 @@ describe("PlaceTagDetails", () => {
     expect(rows(container)).toEqual(PRACTICAL.filter((row) => !row.startsWith("info@")));
   });
 
+  it("links each email address of a place", () => {
+    const { container } = render(
+      <PlaceTagDetails
+        osmTags={{ email: "a@example.com;b@example.com;c@example.com" }}
+        representedEmail="c@example.com"
+      />,
+    );
+    const links = [...container.querySelectorAll("a")];
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "mailto:a@example.com",
+      "mailto:b@example.com",
+    ]);
+  });
+
   it.each([
     ["practical", { operator: "Stadtwerke Aachen", start_date: "1898" }],
     ["remaining", { wheelchair: "yes", delivery: "yes" }],

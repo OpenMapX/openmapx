@@ -24,6 +24,7 @@ import {
   addressComponentsFromOsmTags,
   type BBox,
   beforeFirst,
+  contactsFromOsmTags,
   coordinateId,
   createPlace,
   haversineMeters,
@@ -266,6 +267,9 @@ function localAliases(names: Record<string, string | undefined>): string[] {
   return [...new Set(aliases)].filter((alias) => alias && alias !== name);
 }
 
+/** Tags a place carries as its own phone and website. */
+const PLACE_FIELD_TAGS = new Set(["phone", "contact:phone", "website", "contact:website"]);
+
 function toPlace(
   r: NominatimDetailResult,
   id: string,
@@ -273,18 +277,11 @@ function toPlace(
   lang: string | undefined,
   method: "provider-address" | "reverse" = "provider-address",
 ): Place {
-  const {
-    opening_hours,
-    phone,
-    website,
-    "contact:phone": contactPhone,
-    "contact:website": contactWebsite,
-    ...rest
-  } = r.extratags ?? {};
+  const { opening_hours, ...rest } = r.extratags ?? {};
 
   const osmTags: Record<string, string> = {};
   for (const [k, v] of Object.entries(rest)) {
-    if (v !== undefined) osmTags[k] = v;
+    if (v !== undefined && !PLACE_FIELD_TAGS.has(k)) osmTags[k] = v;
   }
 
   // The primary classification tag (e.g. `aeroway=aerodrome`, `amenity=restaurant`)
@@ -335,8 +332,7 @@ function toPlace(
     coordinates: [Number.parseFloat(r.lon), Number.parseFloat(r.lat)],
     category,
     ...(categoryLabel !== category && { categoryLabel }),
-    phone: phone ?? contactPhone,
-    website: website ?? contactWebsite,
+    ...contactsFromOsmTags(r.extratags ?? {}),
     openingHours: opening_hours,
     osmTags: Object.keys(osmTags).length > 0 ? osmTags : undefined,
     // Nominatim translates `name` for the requested language; OSM's own `name`
@@ -838,8 +834,6 @@ function overpassElementToPlace(
 ): Place | null {
   const tags = el.tags ?? {};
   const name = tags.name ?? "";
-  const phone = tags.phone ?? tags["contact:phone"];
-  const website = tags.website ?? tags["contact:website"];
   const openingHours = tags.opening_hours;
 
   const components = addressComponentsFromOsmTags(tags);
@@ -878,8 +872,7 @@ function overpassElementToPlace(
     city,
     countryCode,
     coordinates: [lng, lat],
-    phone,
-    website,
+    ...contactsFromOsmTags(tags),
     openingHours,
     osmTags: Object.keys(osmTags).length > 0 ? osmTags : undefined,
   });
