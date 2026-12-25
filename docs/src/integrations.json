@@ -2058,45 +2058,6 @@
     ]
   },
   {
-    "id": "knowledge-sun-time",
-    "name": "Sunrise-Sunset",
-    "description": "Sunrise, sunset, and twilight times for any location",
-    "domains": [
-      "knowledge"
-    ],
-    "enabled": true,
-    "dependencies": [],
-    "requires": [],
-    "credentials": [],
-    "sources": [
-      {
-        "name": "Sunrise-Sunset.org",
-        "licenses": [
-          {
-            "text": "Proprietary (free with attribution)",
-            "url": "https://sunrise-sunset.org/terms"
-          }
-        ],
-        "credit": null,
-        "sent": "Coordinates (latitude, longitude rounded to 4 decimal places), date, timezone ID (auto-detected from coordinates)",
-        "exposure": "server-only",
-        "commercial": "unknown",
-        "privacy": "https://sunrise-sunset.org/privacy",
-        "terms": null
-      },
-      {
-        "name": "Timezone Boundary Builder",
-        "licenses": [],
-        "credit": null,
-        "sent": "None; lookup runs locally on the server",
-        "exposure": "build-time",
-        "commercial": "yes",
-        "privacy": "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement",
-        "terms": "https://github.com/evansiroky/timezone-boundary-builder/blob/master/DATA_LICENSE"
-      }
-    ]
-  },
-  {
     "id": "knowledge-tides-canada",
     "name": "DFO/CHS Canadian Tides",
     "description": "Tide predictions and water-level observations for Canadian coastal waters and the Great Lakes from the Canadian Hydrographic Service Integrated Water Level System (IWLS). Surfaces in the place panel for coastal Canadian places.",

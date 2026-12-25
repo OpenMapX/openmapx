@@ -206,7 +206,6 @@ export function matchFeed(
 // Additional built-in feeds whose publishers also host the operation. Treat
 // their public credit and a declared apiHosts entry as documentation only.
 const readPaths: Record<string, [string, string, RegExp]> = {
-  "sunrise-sunset": ["knowledge-sun-time", "api.sunrise-sunset.org", /^\/json$/],
   "dfo-iwls": [
     "knowledge-tides-canada",
     "api-iwls.dfo-mpo.gc.ca",
