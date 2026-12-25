@@ -14,7 +14,10 @@ import { overtureRecoverySchema } from "@openmapx/core/data-manager-contracts";
 import type postgres from "postgres";
 import { afterEach, expect, it, vi } from "vitest";
 import { captureOvertureCatalogue } from "../../src/jobs/overture/attribution-capture";
-import { inspectOvertureLocalInputs } from "../../src/jobs/overture/local-inputs";
+import {
+  inspectOvertureLocalInputs,
+  osmExtractAvailable,
+} from "../../src/jobs/overture/local-inputs";
 import { buildOverturePullContract, pullContractPath } from "../../src/jobs/overture/stac";
 
 const database = vi.hoisted(() => ({ sql: Object.assign(vi.fn(), { unsafe: vi.fn() }) }));
@@ -102,6 +105,19 @@ it("selects the newest completed local region contract, ignoring partial pulls w
   });
   writeFileSync(newest, "changed size", { mode: 0o600 });
   expect(inspectOvertureLocalInputs(path, "europe/germany").downloadedRelease).toBe("2026-10-01.0");
+});
+it("accepts only an OSM extract with content", () => {
+  const path = root(),
+    region = "europe/germany",
+    extract = join(path, "osm/europe-germany.osm.pbf");
+  expect(osmExtractAvailable(path, region)).toBe(false);
+  mkdirSync(extract, { recursive: true, mode: 0o700 });
+  expect(osmExtractAvailable(path, region)).toBe(false);
+  rmSync(extract, { recursive: true });
+  writeFileSync(extract, "", { mode: 0o600 });
+  expect(osmExtractAvailable(path, region)).toBe(false);
+  writeFileSync(extract, "PBF fixture");
+  expect(osmExtractAvailable(path, region)).toBe(true);
 });
 it("reports a complete pull without a valid catalogue instead of skipping to an older release", async () => {
   const path = root();

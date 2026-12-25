@@ -48,6 +48,7 @@ describe("Overture cron durable ownership", () => {
       overtureRegion: "europe/germany/berlin",
       discoverOvertureRelease: async () => "2026-07-22.0",
       getInstalledOvertureRelease: async () => "2026-06-17.0",
+      overtureLinksOutstanding: async () => true,
       runStalenessCheck: async () => {},
       githubIssueSink: null,
       ...extra,
@@ -215,6 +216,19 @@ describe("Overture cron durable ownership", () => {
       getInstalledOvertureRelease: async () => null,
       executionReceiver: receiverFixture({ admitLocal }),
     }).runOvertureConflationRetryNow();
+    expect(admitLocal).not.toHaveBeenCalled();
+  });
+  it("starts no job while the links are complete", async () => {
+    const admitLocal = vi.fn();
+    const outstanding = vi.fn(async () => false);
+    const h = start({
+      getInstalledOvertureRelease: async () => "2026-07-22.0",
+      overtureLinksOutstanding: outstanding,
+      executionReceiver: receiverFixture({ admitLocal }),
+    });
+    await h.runOvertureConflationRetryNow();
+    await h.runOvertureNow();
+    expect(outstanding).toHaveBeenCalledWith("europe/germany/berlin");
     expect(admitLocal).not.toHaveBeenCalled();
   });
   it("asks for the installed release of the configured region and imports a new region", async () => {

@@ -9,6 +9,7 @@ vi.mock("../../src/db/index.js", () => ({
 
 import {
   getOvertureConflationState,
+  overtureLinksOutstanding,
   rebuildOvertureLinksUnlocked,
 } from "../../src/jobs/overture/rebuild-links.js";
 
@@ -293,6 +294,32 @@ describe("rebuildOvertureLinks", () => {
     });
     expect(deps.cleanup).not.toHaveBeenCalled();
     expect(deps.preflight).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["unfinished links", { status: "failed" }, {}, true],
+    ["unfinished links without an extract", { status: "waiting_for_osm" }, { file: false }, false],
+    ["complete links", {}, {}, false],
+    ["complete links whose extract is gone", {}, { file: false }, false],
+    ["a workspace to clean up", { workspace_cleaned_at: null }, { file: false }, true],
+    ["old release files to remove", { release_files_pruned_at: null }, { file: false }, true],
+    ["a newer extract", {}, { fingerprint: "newer-pbf" }, true],
+  ])("knows whether a rebuild has anything to do: %s", async (_, over, disk, expected) => {
+    state = makeState({
+      status: "completed",
+      phase: "complete",
+      source_fingerprint: "1234:5678",
+      workspace_cleaned_at: new Date("2026-07-28T01:00:00Z"),
+      release_files_pruned_at: new Date("2026-07-28T01:01:00Z"),
+      ...over,
+    });
+    const { file, fingerprint } = { file: true, fingerprint: "1234:5678", ...disk };
+    await expect(
+      overtureLinksOutstanding(OPTIONS, {
+        extractAvailable: () => file,
+        fingerprint: () => fingerprint,
+      }),
+    ).resolves.toBe(expected);
   });
 
   it("automatically rebuilds a completed release when the OSM fingerprint changes", async () => {

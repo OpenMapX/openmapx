@@ -29,6 +29,7 @@ import type { DataExecutionReceiver } from "./jobs/execution/api.js";
 import { startLocalDataExecution } from "./jobs/execution/local.js";
 import { createGithubIssueSink, type GithubIssueSink } from "./jobs/github-issue-sink.js";
 import { discoverLatestOvertureRelease } from "./jobs/overture/pull.js";
+import { overtureLinksOutstanding } from "./jobs/overture/rebuild-links.js";
 import { compareOvertureReleases } from "./jobs/overture/retention.js";
 import {
   type BakePredictedDeps,
@@ -154,6 +155,8 @@ export interface CronSetupOptions extends TrafficLiveOptions {
   discoverOvertureRelease?: () => Promise<string>;
   /** Test seam: read the release installed in Postgres for a region. */
   getInstalledOvertureRelease?: (region: string) => Promise<string | null>;
+  /** Test seam: whether a rebuild of the Overture links would do anything. */
+  overtureLinksOutstanding?: (region: string) => Promise<boolean>;
   /** Test seam: whether another builder version wrote the installed places. */
   hasOutdatedOverturePlaces?: () => Promise<boolean>;
   /** Override the traffic-extract guard cron schedule (e.g. for tests). */
@@ -563,11 +566,16 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   const installedOvertureRelease =
     options.getInstalledOvertureRelease ?? getInstalledOvertureRelease;
 
+  const linksOutstanding =
+    options.overtureLinksOutstanding ??
+    ((region: string) => overtureLinksOutstanding({ sql, region, dataDir: options.dataDir }));
+
   const runOvertureConflationRetry = async (): Promise<void> => {
     if (!overtureRegion) return;
     try {
       const admitted = await admitInTurn("overture-conflate", async () => {
         if (!(await installedOvertureRelease(overtureRegion))) return null;
+        if (!(await linksOutstanding(overtureRegion))) return null;
         return receiver().admitLocal(
           { kind: "overture-conflate", region: overtureRegion },
           { trigger: "cron" },

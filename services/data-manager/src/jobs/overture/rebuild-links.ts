@@ -13,6 +13,7 @@ import {
 import { validateFusedOvertureQuality } from "./eval/quality-gate.js";
 import { extractOsmPois } from "./extract-osm-pois.js";
 import { h3CellFromBigint, h3CellToBigint } from "./h3.js";
+import { osmExtractAvailable } from "./local-inputs.js";
 import { withOvertureOperationLock } from "./operation-lock.js";
 import { assertValidRegion } from "./pull.js";
 import { assertValidOvertureSchema } from "./schema.js";
@@ -296,6 +297,28 @@ async function stateAfterTransition(sql: postgres.Sql, schema: string): Promise<
   const state = await getOvertureConflationState(sql, schema);
   if (!state) throw new Error("Overture conflation state disappeared during phase transition");
   return state;
+}
+
+/**
+ * Whether a rebuild would do anything now: the links, their clean-up or the
+ * removal of old release files are unfinished, or the OSM extract is newer than
+ * the links. Without a usable extract nothing can be linked.
+ */
+export async function overtureLinksOutstanding(
+  opts: Pick<RebuildOvertureLinksOptions, "sql" | "region" | "dataDir">,
+  dependencies = { extractAvailable: osmExtractAvailable, fingerprint: fingerprintOsmSnapshot },
+): Promise<boolean> {
+  const state = await getOvertureConflationState(opts.sql);
+  if (!state) return false;
+  const extractAvailable = () => dependencies.extractAvailable(opts.dataDir, opts.region);
+  if (state.status !== "completed") return extractAvailable();
+  if (state.workspaceCleanedAt === null || state.releaseFilesPrunedAt === null) return true;
+  return (
+    state.sourceFingerprint !== null &&
+    extractAvailable() &&
+    dependencies.fingerprint(join(opts.dataDir, "osm", osmPbfName(opts.region))) !==
+      state.sourceFingerprint
+  );
 }
 
 async function finalizeWorkspace(
