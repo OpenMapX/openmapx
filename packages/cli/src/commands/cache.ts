@@ -3,9 +3,21 @@ import type { Command } from "commander";
 import { dockerCompose } from "../lib/docker";
 import { log, table } from "../lib/output";
 
+/**
+ * Signs in as the service's health check does, with the password file mounted
+ * in its container, so the password never reaches the host. `-e` reports a
+ * refused command in the exit code, which is 0 without it.
+ */
+const REDIS_CLI = `
+if [ -s /run/secrets/redis-password ]; then
+  REDISCLI_AUTH="$(cat /run/secrets/redis-password)"
+  export REDISCLI_AUTH
+fi
+exec redis-cli -e "$@"`;
+
 /** Run `redis-cli` inside the compose `redis` service. */
 async function redisCli(args: string[]) {
-  return dockerCompose(["exec", "-T", "redis", "redis-cli", ...args]);
+  return dockerCompose(["exec", "-T", "redis", "sh", "-ec", REDIS_CLI, "sh", ...args]);
 }
 
 function parseKeyList(stdout: string): string[] {
