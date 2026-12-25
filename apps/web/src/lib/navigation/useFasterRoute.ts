@@ -8,6 +8,7 @@ import {
   remainingWaypoints,
   useNavigationStore,
   useSettingsStore,
+  visitedRouteMeters,
 } from "@openmapx/core";
 import { useLocale } from "next-intl";
 import { useEffect } from "react";
@@ -109,7 +110,7 @@ export function useFasterRoute(): void {
           active === route ? matcher : active.geometry,
           trip.waypoints,
           progress.snapped,
-          progress.alongMeters,
+          visitedRouteMeters(progress),
         );
 
         inFlight = true;

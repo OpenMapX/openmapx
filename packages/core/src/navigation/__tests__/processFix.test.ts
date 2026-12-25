@@ -4,7 +4,7 @@ import type { Route, RouteLeg } from "../../types/routing";
 import { cumulativeDistances, distanceAtVertex, positionAt } from "../deadReckon";
 import { navOptionsForMode } from "../options";
 import { processFix } from "../processFix";
-import { remainingWaypoints } from "../reroute";
+import { remainingWaypoints, visitedRouteMeters } from "../reroute";
 import { prepareRouteMatcher } from "../routeMatcher";
 import { simulatePositions } from "../simulatePositions";
 import type { FixInput, NavTickResult, NavTickState } from "../types";
@@ -660,6 +660,132 @@ describe("processFix arrival after the final manoeuvre", () => {
   });
 });
 
+describe("processFix on the way to a stop", () => {
+  type Meters = [east: number, north: number];
+  const lngLat = ([east, north]: Meters): LngLat => [east / 111_195, north / 111_195];
+  const start: Meters = [0, 0];
+  const stop: Meters = [1112, 0];
+  const end: Meters = [2224, 0];
+
+  /** Whether the stop is left after the positions, on a route through the points around it. */
+  function stopIsLeftAfter(
+    track: [...Meters, coasted?: true][],
+    { before = [start], at = stop, after = [end], state = emptyState } = {},
+  ): boolean {
+    const geometry = [...before, at, ...after].map(lngLat);
+    const trip = { ...route, geometry, distance: 2224, steps: [] };
+    let visited = 0;
+    for (const [i, [east, north, coasted]] of track.entries()) {
+      const coords = lngLat([east, north]);
+      const fix = { coords, timestampMs: i * 5000, accuracy: 5, speed: 15, coasted };
+      const result = processFix(trip, fix, state, opts);
+      state = result.nextState;
+      visited = visitedRouteMeters(result.progress);
+    }
+    const waypoints = [start, at, ...after.slice(-1)].map(lngLat);
+    return remainingWaypoints(geometry, waypoints, lngLat(start), visited).length === 3;
+  }
+
+  it("keeps a stop beside a detour", () => {
+    expect(
+      stopIsLeftAfter([
+        [900, 0],
+        [980, 200],
+        [1100, 200],
+        [1250, 200],
+      ]),
+    ).toBe(true);
+  });
+
+  it("keeps a stop that only an estimated position has reached", () => {
+    expect(
+      stopIsLeftAfter([
+        [1000, 0],
+        [1060, 0],
+        [1130, 0, true],
+      ]),
+    ).toBe(true);
+  });
+
+  it("drops a stop once the traveller has come as close as for an arrival", () => {
+    expect(
+      stopIsLeftAfter([
+        [1000, 0],
+        [1090, 0],
+        [1090, 100],
+      ]),
+    ).toBe(false);
+  });
+
+  it("keeps a stop on the other side of a wide road until it is really near", () => {
+    expect(stopIsLeftAfter([[1080, 45]])).toBe(true);
+    expect(stopIsLeftAfter([[1105, 25]])).toBe(false);
+  });
+
+  it("does not bring a visited stop back when the traveller returns or the position moves", () => {
+    expect(
+      stopIsLeftAfter([
+        [1078, 0],
+        [1076, 0],
+      ]),
+    ).toBe(false);
+    expect(
+      stopIsLeftAfter([
+        [1060, 0],
+        [1130, 0],
+        [1070, 0],
+        [1010, 0],
+        [1010, 200],
+      ]),
+    ).toBe(false);
+  });
+
+  it("drops a stop where a detour returned to the route behind it", () => {
+    expect(
+      stopIsLeftAfter([
+        [900, 0],
+        [1000, 200],
+        [1200, 200],
+        [1300, 0],
+      ]),
+    ).toBe(false);
+  });
+
+  it("keeps a stop around a bend until it is really near", () => {
+    const bend: { before: Meters[]; at: Meters; after: Meters[] } = {
+      before: [start, [0, 1000]],
+      at: [20, 1000],
+      after: [[500, 1000]],
+    };
+    expect(stopIsLeftAfter([[-20, 995]], bend)).toBe(true);
+    expect(stopIsLeftAfter([[5, 995]], bend)).toBe(false);
+  });
+
+  it("does not bring a visited stop back when the traveller drives back to the first streets", () => {
+    const around: Meters[] = [start, [0, 300], [200, 300]];
+    const track: Meters[] = [
+      [0, 100],
+      [0, 200],
+      [50, 300],
+      [150, 300],
+      [200, 200],
+      [200, 90],
+      [100, 90],
+      [0, 90],
+      [0, 100],
+      [0, 150],
+    ];
+    expect(stopIsLeftAfter(track, { before: around, at: [200, 120], after: [[200, -600]] })).toBe(
+      false,
+    );
+  });
+
+  it("goes by the last position of a trip that an earlier version stored", () => {
+    const state = { ...emptyState, lastAlongMeters: 1250, lastDeviation: 1, lastFixMs: 0 };
+    expect(stopIsLeftAfter([[1260, 100]], { state })).toBe(false);
+  });
+});
+
 describe("processFix on a retraced road", () => {
   const a: LngLat = [7, 50];
   const b: LngLat = [7, 50.01];
@@ -737,8 +863,8 @@ describe("processFix on a retraced road", () => {
     expect(reroute?.offRoute).toBe(true);
     const from = reroute?.nextState.lastRaw;
     if (!from || !reroute?.progress) throw new Error("Missing reroute origin or progress");
-    const stops = remainingWaypoints(matcher, [a, b, a], from, reroute.progress.alongMeters);
-    expect(stops).toEqual([from, a]);
+    const visited = visitedRouteMeters(reroute.progress);
+    expect(remainingWaypoints(matcher, [a, b, a], from, visited)).toEqual([from, a]);
   });
 
   it("still reroutes for a sustained reversal before reaching the stop", () => {
@@ -1234,6 +1360,50 @@ describe("processFix on a route that passes one place twice", () => {
     expect(ticks.filter((tick) => tick.restarted)).toHaveLength(1);
     expect(ticks.at(-1)?.progress).toMatchObject({ currentStepIndex: 0, segmentIndex: 0 });
     expect(ticks.map((tick) => tick.voiceCue?.key)).toContain("1:now");
+  });
+
+  it("takes back only the visits of a later pass that the trip returns from", () => {
+    const turningBack = drive(carriageways);
+    for (let y = 100; y <= 600; y += 10) turningBack(0, y);
+    for (let y = 590; y >= 300; y -= 10) turningBack(-14, y);
+    const north = Array.from({ length: 10 }, (_, i) => turningBack(0, 300 + i * 10));
+    expect(north.at(-1)?.progress?.alongMeters).toBeCloseTo(390, 0);
+    expect(north.at(-1)?.progress?.visitedMeters).toBeCloseTo(600 + 35, 0);
+
+    const wrongPass = drive(sideBySide);
+    for (let y = 100; y <= 400; y += 10) wrongPass(10, y, { accuracy: 3 });
+    expect(wrongPass(10, 410, { accuracy: 3 }).progress?.alongMeters).toBeCloseTo(2600, 0);
+    const back = Array.from({ length: 30 }, (_, i) => wrongPass(0, 420 + i * 10, { accuracy: 3 }));
+    expect(back.at(-1)?.progress?.alongMeters).toBeCloseTo(710, 0);
+    expect(back.at(-1)?.progress?.visitedMeters).toBeCloseTo(710 + 35, 0);
+  });
+
+  describe("a first position after a gap that lies on a crossing road", () => {
+    // Crosses its own way north after the bend.
+    const loop = routeThrough([0, 0], [0, 400], [100, 400], [100, 300], [-500, 300]);
+    const onCrossingRoad = () => {
+      const fix = drive(loop);
+      fix(0, 80, { speed: 14 });
+      const crossing = fix(6, 300, { timestampMs: 26_000, speed: 11 });
+      expect(crossing.progress?.alongMeters).toBeCloseTo(694, 0);
+      return fix;
+    };
+
+    it("gives its visits back when the next positions go on north", () => {
+      const fix = onCrossingRoad();
+      const north = Array.from({ length: 6 }, (_, i) =>
+        fix(0, 310 + i * 10, { timestampMs: 27_000 + i * 1000 }),
+      );
+      expect(north.at(-1)?.progress?.alongMeters).toBeCloseTo(360, 0);
+      expect(north.at(-1)?.progress?.visitedMeters).toBeCloseTo(360 + 35, 0);
+    });
+
+    it("gives its visits back when the next position comes after another gap", () => {
+      const tick = onCrossingRoad()(0, 350, { timestampMs: 42_000, speed: 0 });
+      expect(tick.progress?.alongMeters).toBeCloseTo(350, 0);
+      expect(tick.progress?.visitedMeters).toBeCloseTo(350 + 35, 0);
+      expect(tick.restarted).toBe(true);
+    });
   });
 
   it("finds the way back after a turnaround in a gap that was estimated", () => {

@@ -32,6 +32,7 @@ import {
   useFilterSearch,
   useNavigationStore,
   useSettingsStore,
+  visitedRouteMeters,
   waypointPlace,
 } from "@openmapx/core";
 import { useLocale } from "next-intl";
@@ -103,6 +104,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const locale = useLocale();
   const route = useNavigationStore((s) => s.route);
   const alongMeters = useNavigationStore((s) => s.progress?.alongMeters ?? 0);
+  const visitedMeters = useNavigationStore((s) => visitedRouteMeters(s.progress));
   const speedMps = useNavigationStore((s) => s.progress?.speedMps ?? 0);
   const mode = useNavigationStore((s) => s.mode);
   const reach = routeSearchReach(mode);
@@ -158,7 +160,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   );
   // Crossing a user stop changes the remaining itinerary even within a bucket.
   const remainingKey = intermediate
-    .map((wp) => (wp.final || wp.alongMeters > alongMeters ? "1" : "0"))
+    .map((wp) => (wp.final || wp.alongMeters > visitedMeters ? "1" : "0"))
     .join("");
 
   // Quantize so the query box (and its cache key) only changes every few km,
@@ -408,7 +410,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
       r === route && trip.waypoints === waypoints
         ? intermediate
         : routeStopWaypointPositions(r.geometry, trip.waypoints);
-    const tail = remainingRouteStopWaypoints(positions, from, progress?.alongMeters ?? 0);
+    const tail = remainingRouteStopWaypoints(positions, from, visitedRouteMeters(progress));
     if (store.journey && store.journey.waypoints.length >= MAX_DIRECTIONS_WAYPOINTS) return false;
     const index = routeStopInsertIndex(
       matcher?.geometry === r.geometry ? matcher : r.geometry,
