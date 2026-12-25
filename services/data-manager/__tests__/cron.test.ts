@@ -48,6 +48,8 @@ import {
   setupCron as setupProductionCron,
 } from "../src/cron.js";
 import type { DataExecutionReceiver } from "../src/jobs/execution/api.js";
+import { startLocalDataExecution } from "../src/jobs/execution/local.js";
+import { DataConfigurationMaintenanceBusy } from "../src/jobs/execution/store.js";
 import * as trafficEvidence from "../src/jobs/traffic/evidence.js";
 import * as spanEdges from "../src/jobs/traffic/span-edges.js";
 import { resolveOperationsProfile } from "../src/jobs/transitous/operations-profile.js";
@@ -56,8 +58,27 @@ import {
   type SingleFlightController,
 } from "../src/jobs/transitous/single-flight.js";
 
+// Vitest's fake timers leave node:timers/promises alone, so the wait for another
+// job goes through the global timer here.
+vi.mock("node:timers/promises", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:timers/promises")>()),
+  setTimeout: (ms: number, value: unknown, options?: { signal?: AbortSignal }) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, ms, value);
+      const abort = () => {
+        clearTimeout(timer);
+        reject(options?.signal?.reason);
+      };
+      if (options?.signal?.aborted) abort();
+      else options?.signal?.addEventListener("abort", abort, { once: true });
+    }),
+}));
 vi.mock("../src/jobs/execution/local.js", () => ({
   runLocalDataExecution: async (_input: unknown, run: () => Promise<unknown>) => run(),
+  startLocalDataExecution: vi.fn(async (_input: unknown, run: () => Promise<unknown>) => ({
+    status: {},
+    completion: run(),
+  })),
 }));
 function receipt(patch: Partial<DataExecutionStatus> = {}): DataExecutionStatus {
   return {
@@ -383,6 +404,189 @@ describe("setupCron", () => {
           }
         },
       );
+    });
+  });
+
+  describe("a scheduled job that meets another data job", () => {
+    const minute = 60_000;
+    const busy = async (): Promise<never> => {
+      throw new DataConfigurationMaintenanceBusy();
+    };
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const start = (extra: Partial<CronSetupOptions>) =>
+      setupCron({
+        dataDir,
+        countries: ["de"],
+        store: {} as never,
+        singleFlight: makeController(),
+        logger,
+        githubIssueSink: null,
+        syncCronExpression: "disabled",
+        feedProxyReloadCronExpression: "disabled",
+        stalenessCheckCronExpression: "disabled",
+        autoBumpCronExpression: "disabled",
+        overtureEnabled: false,
+        trafficExtractCronExpression: "disabled",
+        trafficLiveCronExpression: "disabled",
+        trafficPredictedCronExpression: "disabled",
+        roadConditionsFeedUrl: "https://traffic.example.test",
+        roadConditionsFeedToken: "",
+        isTrafficExtractStale: async () => false,
+        runStalenessCheck: async () => {},
+        ...extra,
+      });
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("waits until that job has finished and then runs once", async () => {
+      const admitLocal = vi
+        .fn(async () => receipt())
+        .mockImplementationOnce(busy)
+        .mockImplementationOnce(busy);
+      const handles = start({ executionReceiver: receiverFixture({ admitLocal }) });
+
+      const run = handles.runSyncNow();
+      await vi.advanceTimersByTimeAsync(5 * minute);
+      await run;
+
+      expect(admitLocal).toHaveBeenCalledTimes(3);
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(
+        logger.info.mock.calls.filter(([message]) => message.includes("waiting for")),
+      ).toHaveLength(1);
+      handles.stop();
+    });
+
+    it("waits while that job publishes its result", async () => {
+      // The configuration fence answers with an error class of its own.
+      const admitLocal = vi
+        .fn(async () => receipt())
+        .mockImplementationOnce(async () => {
+          throw Object.assign(Error("configuration_maintenance_busy"), { statusCode: 409 });
+        });
+      const handles = start({ executionReceiver: receiverFixture({ admitLocal }) });
+
+      const run = handles.runSyncNow();
+      await vi.advanceTimersByTimeAsync(minute);
+      await run;
+
+      expect(admitLocal).toHaveBeenCalledTimes(2);
+      handles.stop();
+    });
+
+    it("applies to maintenance and in-process jobs too", async () => {
+      const confDir = join(dataDir, "motis-feed-proxy", "conf");
+      mkdirSync(confDir, { recursive: true });
+      writeFileSync(join(confDir, "default.conf"), "server { listen 80; }\n");
+      const admitMaintenance = vi
+        .fn(async () => receipt({ kind: "transit-maintenance" }))
+        .mockImplementationOnce(busy);
+      const bakePredicted = vi.fn(async () => ({}) as never);
+      const isTrafficExtractStale = vi.fn(async () => false);
+      const resolveCatalogProposal = vi
+        .fn(async () => ({ proposalId: "00000000-0000-4000-8000-000000000001" }))
+        .mockImplementationOnce(busy);
+      vi.mocked(startLocalDataExecution).mockImplementationOnce(busy).mockImplementationOnce(busy);
+      const handles = start({
+        executionReceiver: receiverFixture({ admitMaintenance }),
+        catalogReview: { resolveCatalogProposal } as unknown as CronSetupOptions["catalogReview"],
+        bakePredicted,
+        isTrafficExtractStale,
+      });
+
+      const runs = Promise.all([
+        handles.runFeedProxyReloadNow(),
+        handles.runAutoBumpNow(),
+        handles.runTrafficPredictedNow(),
+        handles.runTrafficExtractGuardNow(),
+      ]);
+      await vi.advanceTimersByTimeAsync(minute);
+      await runs;
+
+      expect(admitMaintenance).toHaveBeenCalledTimes(2);
+      expect(resolveCatalogProposal).toHaveBeenCalledTimes(2);
+      expect(bakePredicted).toHaveBeenCalledOnce();
+      expect(isTrafficExtractStale).toHaveBeenCalledOnce();
+      handles.stop();
+    });
+
+    it("does not repeat work that failed after its admission", async () => {
+      const bakePredicted = vi.fn(async () => {
+        throw Error("bake failed");
+      });
+      const handles = start({ bakePredicted });
+
+      await handles.runTrafficPredictedNow();
+      await vi.advanceTimersByTimeAsync(5 * minute);
+
+      expect(bakePredicted).toHaveBeenCalledOnce();
+      expect(logger.error).toHaveBeenCalledWith("traffic-predicted: cycle failed", {
+        err: "bake failed",
+      });
+      handles.stop();
+    });
+
+    it("gives up after an hour and reports the lost run", async () => {
+      const admitLocal = vi.fn(busy);
+      const handles = start({ executionReceiver: receiverFixture({ admitLocal }) });
+
+      const run = handles.runSyncNow();
+      await vi.advanceTimersByTimeAsync(59 * minute);
+      expect(logger.error).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2 * minute);
+      await run;
+
+      expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+        "transitous-cron: sync remains failed or pending",
+        { err: expect.stringContaining("still running after 60 minutes") },
+      );
+      const attempts = admitLocal.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(60 * minute);
+      expect(admitLocal).toHaveBeenCalledTimes(attempts);
+      handles.stop();
+    });
+
+    it("keeps one run waiting per job", async () => {
+      let free = false;
+      const admitLocal = vi.fn(async () => (free ? receipt() : busy()));
+      const handles = start({
+        syncCronExpression: "* * * * *",
+        executionReceiver: receiverFixture({ admitLocal }),
+      });
+
+      // Later ticks of the schedule, and a run from elsewhere, find one waiting.
+      await vi.advanceTimersByTimeAsync(10 * minute);
+      await handles.runSyncNow();
+      expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("already waiting"));
+      handles.syncCron?.pause();
+      admitLocal.mockClear();
+      free = true;
+      await vi.advanceTimersByTimeAsync(10 * minute);
+
+      expect(admitLocal).toHaveBeenCalledOnce();
+      expect(logger.error).not.toHaveBeenCalled();
+      handles.stop();
+    });
+
+    it("ends the wait when Data Manager stops", async () => {
+      const admitLocal = vi.fn(busy);
+      const handles = start({ executionReceiver: receiverFixture({ admitLocal }) });
+
+      const run = handles.runSyncNow();
+      await vi.advanceTimersByTimeAsync(minute);
+      const attempts = admitLocal.mock.calls.length;
+      handles.stop();
+      await run;
+      await vi.advanceTimersByTimeAsync(5 * minute);
+
+      expect(admitLocal).toHaveBeenCalledTimes(attempts);
+      expect(logger.error).not.toHaveBeenCalled();
     });
   });
 

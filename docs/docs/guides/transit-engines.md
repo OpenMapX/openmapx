@@ -127,7 +127,7 @@ Use `openmapx data source list` for actual IDs. Use `disable` and `enable` for r
 
 ### Schedule refresh and review catalog pins {/* #catalog-pins */}
 
-Set `TRANSITOUS_SYNC_CRON=0 3 * * *` for daily refresh at 03:00 UTC, then run `openmapx services start data-manager` and `openmapx system converge`. The separate staleness check defaults to 04:00 UTC. Monitor data age even if the existing timetable keeps working.
+Set `TRANSITOUS_SYNC_CRON=0 3 * * *` for daily refresh at 03:00 UTC, then run `openmapx services start data-manager` and `openmapx system converge`. Data Manager runs one data job at a time. A scheduled run that meets another job waits up to an hour for it to finish, then logs an error and leaves the work to its next date. The separate staleness check defaults to 04:00 UTC. Monitor data age even if the existing timetable keeps working.
 
 Before using `TRANSIT_SOURCE=mirror`, confirm that your installation may fetch the prepared artifacts and use the selected feeds. Set `TRANSITOUS_MIRROR_APPROVED=true` on the host and apply the configuration. Approval of runtime requests does not authorize downloads. `build` fetches from the origins through the private runner. Both can require external data, including realtime updates. For a sovereign deployment use origin acquisition and follow the [profile requirements](../administration/motis-operations-profiles.md).
 
