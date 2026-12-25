@@ -93,9 +93,10 @@ describe("CI scheduling and context preservation", () => {
     const commands = job.steps.flatMap((step: { run?: string }) => (step.run ? [step.run] : []));
     expect(commands).toHaveLength(1);
     expect(parts.map((part) => evaluate(commands[0], { matrix: { part } }))).toEqual([
-      "pnpm test --project node --shard=1/3",
-      "pnpm test --project node --shard=2/3",
-      "pnpm test --project node --shard=3/3",
+      "pnpm test --project node --shard=1/4",
+      "pnpm test --project node --shard=2/4",
+      "pnpm test --project node --shard=3/4",
+      "pnpm test --project node --shard=4/4",
     ]);
   });
   it("queues edits behind the PR validation and always runs the required gate", () => {
