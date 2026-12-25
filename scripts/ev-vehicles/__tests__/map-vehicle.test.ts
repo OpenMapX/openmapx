@@ -485,8 +485,8 @@ describe("disambiguateLabels", () => {
       generated({ id: "a:b:2024:y", batteryKwh: 70.2 }),
     ];
     expect(disambiguateLabels(list).map((v) => v.label)).toEqual([
-      "BMW i4 eDrive40 (2024) · 81.3 kWh",
-      "BMW i4 eDrive40 (2024) · 70.2 kWh",
+      "BMW i4 eDrive40 (2024), 81.3 kWh",
+      "BMW i4 eDrive40 (2024), 70.2 kWh",
     ]);
   });
 
@@ -496,8 +496,8 @@ describe("disambiguateLabels", () => {
       generated({ id: "a:b:2024:y", maxDcKw: 150 }),
     ];
     expect(disambiguateLabels(list).map((v) => v.label)).toEqual([
-      "BMW i4 eDrive40 (2024) · 207 kW",
-      "BMW i4 eDrive40 (2024) · 150 kW",
+      "BMW i4 eDrive40 (2024), 207 kW",
+      "BMW i4 eDrive40 (2024), 150 kW",
     ]);
   });
 });

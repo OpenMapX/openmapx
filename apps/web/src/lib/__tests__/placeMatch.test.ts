@@ -56,6 +56,23 @@ describe("isConfidentPlaceMatch", () => {
     expect(isConfidentPlaceMatch("hotel", r("Hotel California", "address"))).toBe(false);
     expect(isConfidentPlaceMatch("Hotel California", r("Hotel California", "address"))).toBe(true);
   });
+
+  it("does not open the house next door", () => {
+    const opens = (query: string, label: string) =>
+      isConfidentPlaceMatch(query, r(label, "address"));
+    expect(opens("Unter den Linden 77", "Unter den Linden 78, Berlin, Germany")).toBe(false);
+    expect(opens("Unter den Linden 7", "Unter den Linden 77, Berlin, Germany")).toBe(false);
+    expect(opens("Straße des 17. Juni 135", "Straße des 17. Juni 136, Berlin")).toBe(false);
+    expect(opens("Straße des 17. Juni 135", "Straße des 17. Juni 135, Berlin")).toBe(true);
+  });
+
+  it("opens an address whose postal code or letter only one side has", () => {
+    const opens = (query: string, label: string) =>
+      isConfidentPlaceMatch(query, r(label, "address"));
+    expect(opens("Marienstraße 5, 52062 Aachen", "Marienstraße 5, Aachen, Germany")).toBe(true);
+    expect(opens("350 Fifth Avenue", "350 5th Avenue, New York 10118")).toBe(true);
+    expect(opens("Jakobstraße 45", "Jakobstraße 45b, Aachen, Germany")).toBe(true);
+  });
 });
 
 describe("typedAddressIn", () => {

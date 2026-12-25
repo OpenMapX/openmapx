@@ -1,146 +1,204 @@
+import { categoriesToFilter, type FilterSelector, validateOverpassFilter } from "@openmapx/core";
+import { isPlausibleNlSearch } from "@openmapx/integration-framework";
 import { describe, expect, it } from "vitest";
+import { SEMANTIC_TAXONOMY_CASES } from "../eval/corpus";
 import { keywordProvider } from "../providers/keyword";
 
 const ctx = {
   mapCenter: [2.3522, 48.8566] as [number, number],
   mapBbox: { south: 48.85, west: 2.33, north: 48.87, east: 2.37 },
 };
+const parse = (query: string) => keywordProvider.parseQuery(query, ctx);
 
-function selectorKeys(selectors: { tags: { key: string; value?: string }[] }[]): string[] {
-  return selectors.flatMap((s) => s.tags.map((t) => `${t.key}=${t.value}`));
-}
+const tagsOf = (selectors: readonly FilterSelector[]) =>
+  selectors.flatMap(({ tags }) => tags.map(({ key, value }) => `${key}=${value}`));
 
 describe("keywordProvider", () => {
-  it("has id 'keyword' and requiresNetwork false", () => {
-    expect(keywordProvider.id).toBe("keyword");
-    expect(keywordProvider.requiresNetwork).toBe(false);
+  it("is neither a language model nor a network service", () => {
+    expect(keywordProvider).toMatchObject({ id: "keyword", isAi: false, requiresNetwork: false });
   });
 
-  it("'coffee with outdoor seating' → amenity=cafe selector, outdoor_seating require, current_view", async () => {
-    const result = await keywordProvider.parseQuery("coffee with outdoor seating", ctx);
-    const keys = selectorKeys(result.filter.selectors);
-    expect(keys).toContain("amenity=cafe");
-    expect(result.filter.require).toEqual(
-      expect.arrayContaining([expect.objectContaining({ key: "outdoor_seating", value: "yes" })]),
-    );
-    expect(result.spatial_constraint).toEqual({ type: "current_view" });
+  it.each([
+    ["coffee shop", "amenity=cafe"],
+    ["Gas Station", "amenity=fuel"],
+    ["ev charger", "amenity=charging_station"],
+    ["Parking Lot", "amenity=parking"],
+    ["Apotheken", "amenity=pharmacy"],
+    ["Spielplätze", "leisure=playground"],
+    ["butcher", "shop=butcher"],
+    ["show me museums", "tourism=museum"],
+    ["wo ist eine Toilette", "amenity=toilets"],
+    ["Ich suche einen Zahnarzt", "amenity=dentist"],
+    ["something to eat", "amenity=restaurant"],
+    ["internet cafe", "amenity=internet_cafe"],
+  ])("finds the kind of place in %j", async (query, tag) => {
+    const intent = await parse(query);
+    expect(tagsOf(intent.filter.selectors)).toContain(tag);
+    expect(intent).toMatchObject({
+      filter: { selectors: expect.anything() },
+      spatial_constraint: { type: "current_view" },
+      time_constraint: null,
+      sort_by: "relevance",
+      unmapped_attributes: [],
+      explanation: query,
+    });
+    expect(intent.filter.require).toBeUndefined();
+    expect(isPlausibleNlSearch(intent)).toBe(true);
   });
 
-  it("'nearest pharmacy open now' → amenity=pharmacy selector, open_now, distance", async () => {
-    const result = await keywordProvider.parseQuery("nearest pharmacy open now", ctx);
-    const keys = selectorKeys(result.filter.selectors);
-    expect(keys).toContain("amenity=pharmacy");
-    expect(result.time_constraint).toEqual({ type: "open_now" });
-    expect(result.sort_by).toBe("distance");
+  it.each([
+    ["coffee with outdoor seating", { key: "outdoor_seating", op: "~", value: "yes" }],
+    ["Cafés mit Außenplätzen", { key: "outdoor_seating", op: "~", value: "yes" }],
+    ["step-free museums", { key: "wheelchair", op: "~", value: "yes|designated|limited" }],
+    ["barrierefreies Museum", { key: "wheelchair", op: "~", value: "yes|designated|limited" }],
+    ["restaurant with delivery", { key: "delivery", op: "~", value: "yes" }],
+    ["vegane Restaurants", { key: "diet:vegan", op: "~", value: "yes|only" }],
+    ["hundefreundliche Cafés", { key: "dog", op: "~", value: "yes|leashed" }],
+    ["campsite with showers", { key: "shower", op: "=", value: "yes" }],
+    ["kostenlose Museen", { key: "fee", op: "=", value: "no" }],
+    ["Italian restaurants", { key: "cuisine", op: "~", value: "italian" }],
+    ["italienisches Restaurant", { key: "cuisine", op: "~", value: "italian" }],
+    ["Döner", { key: "cuisine", op: "~", value: "kebab" }],
+    ["vegan-friendly cafés", { key: "diet:vegan", op: "~", value: "yes|only" }],
+    // Not every hospital takes emergencies.
+    ["nächste Notaufnahme", { key: "emergency", op: "=", value: "yes" }],
+  ])("requires what %j asks for", async (query, predicate) => {
+    expect((await parse(query)).filter.require).toEqual([predicate]);
   });
 
-  it("'closest coffee shop' → distance sort", async () => {
-    const result = await keywordProvider.parseQuery("closest coffee shop", ctx);
-    expect(result.sort_by).toBe("distance");
+  it("combines several conditions in either language", async () => {
+    for (const query of [
+      "vegan cafes with wifi open now",
+      "vegane Cafés mit WLAN jetzt geöffnet",
+    ]) {
+      const intent = await parse(query);
+      expect(tagsOf(intent.filter.selectors)).toEqual(["amenity=cafe"]);
+      expect(intent.filter.require?.map(({ key }) => key).sort()).toEqual([
+        "diet:vegan",
+        "internet_access",
+      ]);
+      expect(intent.time_constraint).toEqual({ type: "open_now" });
+    }
   });
 
-  it("'Cafe Central' → low confidence, empty selectors (proper name suppressed)", async () => {
-    const result = await keywordProvider.parseQuery("Cafe Central", ctx);
-    expect(result.confidence).toBeLessThan(0.4);
-    expect(result.filter.selectors).toEqual([]);
+  it.each([
+    ["pharmacy open now", { type: "open_now" }],
+    ["geöffnete Apotheken", { type: "open_now" }],
+    ["bar open 24h", { type: "open_24h" }],
+    ["Tankstelle rund um die Uhr geöffnet", { type: "open_24h" }],
+    ["supermarkets open on Sunday", { type: "open_at", day: "Sunday", time: "12:00" }],
+    ["Supermarkt sonntags geöffnet", { type: "open_at", day: "Sunday", time: "12:00" }],
+  ])("reads the hours in %j", async (query, time) => {
+    expect((await parse(query)).time_constraint).toEqual(time);
   });
 
-  it("'Hotel Adlon' → low confidence, empty selectors (proper name suppressed)", async () => {
-    const result = await keywordProvider.parseQuery("Hotel Adlon", ctx);
-    expect(result.confidence).toBeLessThan(0.4);
-    expect(result.filter.selectors).toEqual([]);
+  it.each([
+    ["nearest pharmacy", "distance"],
+    ["pharmacies near me", "distance"],
+    ["nächste Apotheke", "distance"],
+    ["Apotheken in der Nähe", "distance"],
+    ["best restaurants", "rating"],
+    ["die besten Restaurants", "rating"],
+    ["best restaurants near me", "rating"],
+  ])("sorts %j by %s", async (query, order) => {
+    const intent = await parse(query);
+    expect(intent.sort_by).toBe(order);
+    expect(intent.spatial_constraint).toEqual({ type: "current_view" });
   });
 
-  it("'Coffee Shop' → amenity=cafe selector (generic noun, NOT suppressed)", async () => {
-    const result = await keywordProvider.parseQuery("Coffee Shop", ctx);
-    const keys = selectorKeys(result.filter.selectors);
-    expect(keys).toContain("amenity=cafe");
-    expect(result.confidence).toBe(0.6);
+  it.each([
+    ["cafés near the Louvre", "Louvre"],
+    ["Spielplätze in Bad Reichenhall", "Bad Reichenhall"],
+    ["Italian restaurants in Köln", "Köln"],
+    ["Pizza in Neapel", "Neapel"],
+    ["hotels near Big Ben", "Big Ben"],
+    ["hotels in Berlin with a pool", "Berlin"],
+    ["Hotels mit Sauna in Berlin", "Berlin"],
+  ])("searches around the place in %j", async (query, place) => {
+    expect((await parse(query)).spatial_constraint).toEqual({
+      type: "near_place",
+      place_name: place,
+    });
   });
 
-  it("'Gas Station' → amenity=fuel selector (generic noun, NOT suppressed)", async () => {
-    const result = await keywordProvider.parseQuery("Gas Station", ctx);
-    const keys = selectorKeys(result.filter.selectors);
-    expect(keys).toContain("amenity=fuel");
-    expect(result.confidence).toBe(0.6);
+  it("lists every kind asked for, once", async () => {
+    const intent = await parse("restaurants or bars or hotels in Vienna");
+    const tags = tagsOf(intent.filter.selectors);
+    expect(tags).toEqual(expect.arrayContaining(["amenity=bar", "tourism=hotel"]));
+    expect(new Set(tags).size).toBe(tags.length);
+    expect(validateOverpassFilter(intent.filter).ok).toBe(true);
   });
 
-  it("'Parking Lot' → amenity=parking selector (generic noun, NOT suppressed)", async () => {
-    const result = await keywordProvider.parseQuery("Parking Lot", ctx);
-    const keys = selectorKeys(result.filter.selectors);
-    expect(keys).toContain("amenity=parking");
-    expect(result.confidence).toBe(0.6);
+  it.each([
+    ["quiet cafés", ["quiet"]],
+    ["günstige Hotels in Rom", ["günstige"]],
+    ["restaurants tonight", ["tonight"]],
+    ["campsite with a lake", ["lake"]],
+    ["hotels with a pool in Berlin", ["pool"]],
+    ["restaurants open at 19:00", ["open at 19:00"]],
+    ["supermarkets open on Sunday until 10 pm", ["until 10 pm"]],
+    // It has no outdoor seating.
+    ["outdoor swimming pool", ["outdoor"]],
+  ])("names what no filter covers in %j", async (query, unchecked) => {
+    const intent = await parse(query);
+    expect(intent.unmapped_attributes).toEqual(unchecked);
+    expect(isPlausibleNlSearch(intent)).toBe(true);
   });
 
-  it("'coffee shop' (lowercase) → amenity=cafe selector", async () => {
-    const result = await keywordProvider.parseQuery("coffee shop", ctx);
-    const keys = selectorKeys(result.filter.selectors);
-    expect(keys).toContain("amenity=cafe");
-    expect(result.confidence).toBe(0.6);
+  it.each([
+    "Cafe Central",
+    "Hotel Adlon",
+    "Hotel am Park",
+    "Apotheke am Markt",
+    "Restaurant zur Post",
+    "Deutsches Museum",
+    "Museum of Modern Art",
+    "Central Park",
+    "Bank of America",
+    "Burger King",
+    "Hauptbahnhof Hamburg",
+    "In with the Lemurs",
+    // Nobody searches like this, and it would take long to read.
+    "bar or ".repeat(70),
+    "10 Downing Street",
+    // Not free of charge, and not vegan.
+    "alcohol-free bars",
+    "non-vegan restaurants",
+    // More kinds than one search takes.
+    "restaurants or hotels or supermarkets or parking",
+    // A cuisine only says something about places that serve food.
+    "Italian pharmacy",
+  ])("leaves %j to the search by name", async (query) => {
+    const intent = await parse(query);
+    expect(intent.filter.selectors).toEqual([]);
+    expect(isPlausibleNlSearch(intent)).toBe(false);
   });
 
-  it("'cafe' (single word) → amenity=cafe selector, not suppressed", async () => {
-    const result = await keywordProvider.parseQuery("cafe", ctx);
-    const keys = selectorKeys(result.filter.selectors);
-    expect(keys).toContain("amenity=cafe");
-    expect(result.confidence).toBe(0.6);
-  });
+  describe("on the searches of the evaluation", () => {
+    it("understands most that describe a place, and finds that kind of place", async () => {
+      const described = SEMANTIC_TAXONOMY_CASES.filter(
+        ({ strata }) => strata.kind === "structured",
+      );
+      const understood = [];
+      for (const { query, expected } of described) {
+        const { selectors } = (await parse(query)).filter;
+        if (selectors.length === 0 || expected.status !== "category") continue;
+        understood.push(query);
+        const wanted = tagsOf(
+          categoriesToFilter(expected.acceptableCategoryIds, {})?.selectors ?? [],
+        );
+        expect(wanted, query).toEqual(expect.arrayContaining(tagsOf(selectors).slice(0, 1)));
+      }
+      expect(understood.length / described.length).toBeGreaterThan(0.8);
+    });
 
-  it("'vegan restaurant with wifi' → restaurant selector, diet:vegan and internet_access require predicates", async () => {
-    const result = await keywordProvider.parseQuery("vegan restaurant with wifi", ctx);
-    const keys = selectorKeys(result.filter.selectors);
-    expect(keys.some((k) => k.startsWith("amenity=") || k.startsWith("cuisine="))).toBe(true);
-    expect(result.filter.require).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ key: "diet:vegan", value: "yes" }),
-        expect.objectContaining({ key: "internet_access", value: "wlan" }),
-      ]),
-    );
-  });
-
-  it("'bar open 24h near me' → bar selector, open_24h, distance", async () => {
-    const result = await keywordProvider.parseQuery("bar open 24h near me", ctx);
-    const keys = selectorKeys(result.filter.selectors);
-    expect(keys.some((k) => k.includes("bar") || k.includes("pub"))).toBe(true);
-    expect(result.time_constraint).toEqual({ type: "open_24h" });
-    expect(result.sort_by).toBe("distance");
-  });
-
-  it("'wheelchair accessible museum' → museum selector, wheelchair require predicate", async () => {
-    const result = await keywordProvider.parseQuery("wheelchair accessible museum", ctx);
-    const keys = selectorKeys(result.filter.selectors);
-    expect(keys.some((k) => k.includes("museum"))).toBe(true);
-    expect(result.filter.require).toEqual(
-      expect.arrayContaining([expect.objectContaining({ key: "wheelchair", value: "yes" })]),
-    );
-  });
-
-  it("'ev charger' → amenity=charging_station selector", async () => {
-    const result = await keywordProvider.parseQuery("ev charger", ctx);
-    const keys = selectorKeys(result.filter.selectors);
-    expect(keys).toContain("amenity=charging_station");
-  });
-
-  it("matched categories produce confidence 0.6", async () => {
-    const result = await keywordProvider.parseQuery("hotel near me", ctx);
-    expect(result.confidence).toBe(0.6);
-  });
-
-  it("unmatched query produces confidence 0.2", async () => {
-    const result = await keywordProvider.parseQuery("Hauptbahnhof Hamburg", ctx);
-    expect(result.confidence).toBe(0.2);
-  });
-
-  it("spatial_constraint is always current_view", async () => {
-    const result = await keywordProvider.parseQuery("supermarket", ctx);
-    expect(result.spatial_constraint).toEqual({ type: "current_view" });
-  });
-
-  it("deduplicated categories (no repeated selectors from same category)", async () => {
-    const result = await keywordProvider.parseQuery("coffee cafe espresso latte", ctx);
-    const cafeSelectors = result.filter.selectors.filter((s) =>
-      s.tags.some((t) => t.key === "amenity" && t.value === "cafe"),
-    );
-    expect(cafeSelectors).toHaveLength(1);
+    it("takes no name, brand or address for a description", async () => {
+      for (const { query, expected } of SEMANTIC_TAXONOMY_CASES) {
+        // Fuel and charging stations count as unsupported there, since integrations add them.
+        if (expected.status !== "abstain" || expected.reasonFamily === "unsupported-category")
+          continue;
+        expect(isPlausibleNlSearch(await parse(query)), query).toBe(false);
+      }
+    });
   });
 });

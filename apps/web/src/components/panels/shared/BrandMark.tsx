@@ -9,6 +9,7 @@ import {
   proxyImageUrl,
   useBrandLogoAttribution,
 } from "@openmapx/core";
+import { readableTextOn } from "@openmapx/core/theme";
 import { contributorsForRecordFields } from "@openmapx/mobility-core/contributors";
 import { cssHexColor } from "@openmapx/mobility-core/hex-color";
 import { type ReactNode, useState } from "react";
@@ -117,8 +118,8 @@ function ResolvedBrandMark({
             borderRadius: radius,
             border: "1px solid",
             borderColor: "divider",
-            bgcolor: brandColor ? `${brandColor}22` : "action.hover",
-            color: brandColor ?? "text.primary",
+            bgcolor: brandColor ?? "action.hover",
+            color: brandColor ? readableTextOn(brandColor) : "text.primary",
           }}
         >
           <Typography

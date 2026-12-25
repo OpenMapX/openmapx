@@ -47,6 +47,17 @@ function gradeToColor(absGrade: number): string {
   return "#F44336";
 }
 
+/** About four round heights between two heights, all in metres but round in the unit shown. */
+function roundHeights(min: number, max: number, units: "metric" | "imperial"): number[] {
+  const perMetre = units === "imperial" ? 3.28084 : 1;
+  const rough = ((max - min) * perMetre) / 4;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = power * ([1, 2, 5].find((factor) => factor * power >= rough) ?? 10);
+  const first = Math.ceil((min * perMetre) / step);
+  const last = Math.floor((max * perMetre) / step);
+  return Array.from({ length: last - first + 1 }, (_, i) => ((first + i) * step) / perMetre);
+}
+
 function CustomTooltip({
   active,
   payload,
@@ -169,6 +180,8 @@ export function ElevationChart({ points, mode, units }: ElevationChartProps) {
     return [Math.floor(min - padding), Math.ceil(max + padding)];
   }, [chartData]);
 
+  const heightTicks = useMemo(() => roundHeights(yMin, yMax, units), [yMin, yMax, units]);
+
   const showSeaLevel = yMin <= 0 && yMax >= 0;
 
   const handleMouseMove = useCallback(
@@ -214,7 +227,7 @@ export function ElevationChart({ points, mode, units }: ElevationChartProps) {
           data={chartData}
           onMouseMove={handleMouseMove}
           onMouseLeave={handleMouseLeave}
-          margin={{ top: 4, right: 8, bottom: 0, left: -12 }}
+          margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
         >
           <defs>
             {isDrivingMode ? (
@@ -257,6 +270,7 @@ export function ElevationChart({ points, mode, units }: ElevationChartProps) {
           <CartesianGrid
             horizontal
             vertical={false}
+            syncWithTicks
             strokeDasharray="3 3"
             stroke="var(--mui-palette-divider)"
           />
@@ -275,7 +289,8 @@ export function ElevationChart({ points, mode, units }: ElevationChartProps) {
             tick={{ fontSize: THEME_TEXT_SIZES.tick[0], fill: "var(--mui-palette-text-secondary)" }}
             axisLine={false}
             tickLine={false}
-            width={40}
+            width="auto"
+            ticks={heightTicks}
             unit={units === "imperial" ? " ft" : " m"}
           />
           <Tooltip

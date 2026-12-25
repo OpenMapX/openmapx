@@ -1,4 +1,5 @@
 import type { HostIntegrationContext, TransitProvider } from "@openmapx/integration-framework";
+import { nth } from "@openmapx/integration-framework/testing";
 import { freshnessNow } from "@openmapx/mobility-core/freshness";
 import { withAttribution } from "@openmapx/mobility-core/result";
 import type {
@@ -131,6 +132,41 @@ describe("getRoutesForStop", () => {
     expect(routes.data.map((r) => r.id)).toEqual(["a:line-2"]);
   });
 
+  it("names trains by their line and reads half a day in two halves", async () => {
+    const board = (...names: string[]) =>
+      vi.fn(async (_stopId: string, _minutes: number, _time?: string) =>
+        withAttribution(
+          names.map((shortName) => ({
+            ...departure,
+            route: { ...departure.route, id: `a:${shortName}`, shortName, mode: "rail" as const },
+          })),
+          [],
+          freshnessNow(),
+        ),
+      );
+    const getDepartures = board("ICE 16", "ICE 859", "26416");
+    const getDeparturesAt = board("RE9", "ICE 29");
+    const transit = orchestrator([provider({ getDepartures, getDeparturesAt })]);
+    const { data } = await transit.getRoutesForStop("a:stop");
+    expect(data.map((r) => [r.id, r.shortName])).toEqual([
+      ["a:ICE 29", "ICE"],
+      ["a:RE9", "RE9"],
+    ]);
+    expect(getDepartures).toHaveBeenCalledWith("a:stop", 360);
+    const [, minutes, start] = nth(getDeparturesAt.mock.calls, 0);
+    expect(minutes).toBe(360);
+    expect(Date.parse(start ?? "") - Date.now()).toBeCloseTo(360 * 60_000, -4);
+  });
+
+  it("keeps the lines of one half when the other fails, and says that some are missing", async () => {
+    const transit = orchestrator([
+      provider({ getDepartures: ok([departure]), getDeparturesAt: failing() }),
+    ]);
+    const { data, freshness } = await transit.getRoutesForStop("a:stop");
+    expect(data.map((r) => r.shortName)).toEqual(["2"]);
+    expect(freshness.isPartial).toBe(true);
+  });
+
   it.each([
     [
       "the native lookup and departures fail",
@@ -246,6 +282,14 @@ describe("getRouteStops through a departure's journey", () => {
     ]);
     expect(data[1]).not.toHaveProperty("lat");
     expect(data[1]).not.toHaveProperty("lng");
+  });
+
+  it("asks the stop's provider about a line reference that names no provider", async () => {
+    const hosted = { ...departure, route: { ...departure.route, id: "ms:ln:abc" } };
+    const transit = orchestrator([
+      provider({ getDepartures: ok([hosted]), getVehicleJourney: ok(journey) }),
+    ]);
+    expect((await transit.getRouteStops("ms:ln:abc", "a:stop")).data).toHaveLength(3);
   });
 
   it("answers none without a hint stop to find a departure", async () => {

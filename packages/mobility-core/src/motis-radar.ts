@@ -21,6 +21,7 @@ const MOTIS_MODE_MAP: Partial<Record<Mode | "MONORAIL", TransportMode>> = {
   TRAM: "tram",
   SUBWAY: "subway",
   FERRY: "ferry",
+  AIRPLANE: "other",
   BUS: "bus",
   COACH: "bus",
   RAIL: "rail",

@@ -57,7 +57,7 @@ describe("live vehicle popup", () => {
     expect(screen.getByText("4 min late")).toBeVisible();
     expect(
       [...container.querySelectorAll(".omx-overlay-popup__row")].map((row) => row.textContent),
-    ).toEqual(["Köln Hansaring01:53 PM", "Köln-Nippes01:58 PM", "Köln Geldernstr.02:01 PM"]);
+    ).toEqual(["Köln Hansaring1:53 PM", "Köln-Nippes1:58 PM", "Köln Geldernstr.2:01 PM"]);
     expect(screen.getByText("Estimated position")).toBeVisible();
     expect(screen.queryByText(/^Updated/)).toBeNull();
   });

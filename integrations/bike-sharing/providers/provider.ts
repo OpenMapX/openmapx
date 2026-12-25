@@ -61,14 +61,12 @@ export function createBikeSharingProvider(options: BikeSharingProviderOptions) {
       adapters: [
         {
           id: "nextbike",
-          fetch: async (bounds) => ({
-            stations: await options.searchNextbike(
+          fetch: (bounds) =>
+            options.searchNextbike(
               bounds,
               options.runtime.cache,
               resolveContributors(["nextbike"]),
             ),
-            vehicles: [],
-          }),
         },
         {
           id: "citybikes",

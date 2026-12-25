@@ -31,6 +31,7 @@ vi.mock("next-intl", () => ({
     if (namespace === "directions" && key === "walkDistance") {
       return `${String(values?.distance ?? "")} walk`;
     }
+    if (namespace === "directions" && key === "fareApprox") return `~${String(values?.amount)}`;
     if (namespace === "common" && key === "dataSources") return "Data sources";
     return key;
   },
@@ -100,11 +101,6 @@ vi.mock("@/components/ui/AttributionStrip", () => ({
       </div>
     );
   },
-}));
-
-vi.mock("@/lib/fareUtils", () => ({
-  extractFareSummary: () => null,
-  formatFare: () => "",
 }));
 
 const enrichment = vi.hoisted(() => ({ select: vi.fn() }));
@@ -211,6 +207,35 @@ describe("TransitDetailsView destination time zone", () => {
 
     expect(markup).not.toMatch(/\bUTC\b/);
     expect(markup).not.toContain("arrivalInDestinationTime");
+  });
+});
+
+describe("TransitDetailsView fare", () => {
+  it("shows the price, the reduced prices and how to pay", () => {
+    const product = (amount: number, name: string, isDefault: boolean) => ({
+      name: "Single",
+      amount,
+      currency: "USD",
+      riderCategory: { name, isDefault },
+      media: { name: "Transit card", type: "TRANSIT_CARD" },
+    });
+    const itinerary = makeItinerary([undefined]);
+    nth(itinerary.legs, 0).fareTransferIndex = 0;
+    itinerary.fare = {
+      transfers: [{ legProducts: [[[product(3, "Adult", true), product(1, "Senior", false)]]] }],
+    };
+    render(
+      <TransitDetailsView
+        itinerary={itinerary}
+        originLabel="A"
+        destinationLabel="B"
+        onBack={() => {}}
+      />,
+    );
+    expect(screen.getByText("~$3.00")).toBeInTheDocument();
+    expect(screen.getByText("Senior").parentElement).toHaveTextContent("Senior$1.00");
+    expect(screen.queryByText("Adult")).toBeNull();
+    expect(screen.getByText("Transit card")).toBeInTheDocument();
   });
 });
 
@@ -400,7 +425,7 @@ it("shows legacy compact alternatives by train name without offering an unsafe s
       onSelectItinerary={vi.fn()}
     />,
   );
-  expect(screen.getByText(/RE42 ·/)).toBeInTheDocument();
+  expect(screen.getByText(/RE42 \d/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /RE42/ })).toBeNull();
 });
 

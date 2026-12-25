@@ -10,6 +10,7 @@ const fake = createFakeMap({
   ],
 });
 
+vi.mock("next-intl", () => ({ useLocale: () => "en" }));
 vi.mock("@/integration-api/map/MapContext", () => ({
   useMap: () => ({
     mapRef: { current: fake.map },

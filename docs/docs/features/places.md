@@ -11,7 +11,7 @@ Choose **Directions** to set a destination, **Nearby** to search around it, or *
 
 ## Read the place panel {/* #what-a-place-card-shows */}
 
-**Overview** shows the available address, contact details, local time and opening hours. Expand the hours to check another day. A partial address or a pin on a building may leave the correct entrance unclear. Look for an entrance on the map before [planning a route](./directions.md).
+**Overview** shows the available address, contact details, local time and opening hours. Expand the hours to check another day. **No set closing time** means that only the opening time is known. A partial address or a pin on a building may leave the correct entrance unclear. Look for an entrance on the map before [planning a route](./directions.md).
 
 Use **Info** for facts, accessibility details and links to the original records. Open **Reviews** to read or [publish a public review](./reviews.md). Stations can show [departures](./public-transit.md), and coastal places can show [sea conditions and tides](./weather.md).
 

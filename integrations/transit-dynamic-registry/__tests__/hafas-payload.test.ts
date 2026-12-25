@@ -91,9 +91,25 @@ describe("HAFAS payload validation", () => {
     expect(board.dataAsOf).toBe("2017-12-17T18:30:00.000Z");
     expect(client.departures).toHaveBeenCalledWith("900000024101", {
       duration: 30,
-      results: 90,
+      results: 500,
       remarks: true,
     });
+  });
+
+  it("leaves out what an endpoint lists beyond the asked time", async () => {
+    const at = (minutes: number) => ({
+      tripId: `trip-${minutes}`,
+      plannedWhen: new Date(Date.now() + minutes * 60_000).toISOString(),
+      line: { name: "10", product: "tram" },
+    });
+    client.departures.mockResolvedValue([at(5), at(29), at(31), at(300)]);
+    client.arrivals.mockResolvedValue([at(5), at(300)]);
+
+    const departures = await hafasMgateAdapter.getDepartures(entry(), "vbb:900000024101", 30);
+    const arrivals = await hafasMgateAdapter.getArrivals?.(entry(), "vbb:900000024101", 30);
+
+    expect(departures.departures.map((d) => d.tripId)).toEqual(["vbb:trip-5", "vbb:trip-29"]);
+    expect(arrivals?.departures.map((d) => d.tripId)).toEqual(["vbb:trip-5"]);
   });
 
   it("keeps timed departures and drops one with neither a planned nor current time", async () => {
@@ -105,6 +121,20 @@ describe("HAFAS payload validation", () => {
     const board = await hafasMgateAdapter.getDepartures(entry(), "vbb:900000024101", 30);
 
     expect(board.departures.map((d) => d.route.shortName)).toEqual(["S5"]);
+  });
+
+  it("leaves out what an endpoint lists after the requested minutes", async () => {
+    const now = new Date("2017-12-17T18:30:00Z");
+    vi.useFakeTimers({ now });
+    client.departures.mockResolvedValue(departuresFixture);
+    client.arrivals.mockResolvedValue({ arrivals: departuresFixture.departures });
+
+    const { departures } = await hafasMgateAdapter.getDepartures(entry(), "vbb:900000024101", 2);
+    const arrivals = await hafasMgateAdapter.getArrivals?.(entry(), "vbb:900000024101", 2);
+    vi.useRealTimers();
+
+    expect(departures.map((d) => d.route.shortName)).toEqual(["S9"]);
+    expect(arrivals?.departures.map((d) => d.route.shortName)).toEqual(["S9"]);
   });
 
   it.each([

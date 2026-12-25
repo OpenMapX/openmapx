@@ -48,7 +48,7 @@ describe("admin formatters", () => {
   it("follow the reader's 12- or 24-hour setting for precise times", () => {
     const at = "2026-11-18T17:02:09Z";
     expect(de.preciseTime(at)).toBe("17:02:09");
-    expect(adminFormatters("de", dates("de", "12h")).preciseTime(at)).toMatch(/^05:02:09\sPM$/);
+    expect(adminFormatters("de", dates("de", "12h")).preciseTime(at)).toMatch(/^5:02:09\sPM$/);
   });
 
   it("format a date in a given time zone", () => {

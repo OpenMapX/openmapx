@@ -8,7 +8,8 @@ import type { AutocompleteResult, ReverseGeocodingResult, SearchResult } from "@
 import { USER_AGENT_TRANSIT } from "@openmapx/core/http/userAgent";
 import { type HttpClient, motisFetch } from "@openmapx/integration-framework";
 import {
-  formatAddress,
+  formatResultLabel,
+  formatStreetLine,
   type GeocodingBias,
   type GeocodingProvider as GeocodingProviderImpl,
 } from "@openmapx/provider-kit/geocoding";
@@ -41,11 +42,45 @@ function sourceIdsFor(instance: MotisInstance): string[] {
   return instance.provider === "mo" ? ["transitous"] : ["motis"];
 }
 
+/** The town a match is in. */
+function townOf(match: Match): string | undefined {
+  return match.areas.find((area) => area.default)?.name;
+}
+
+function streetLineOf(match: Match): string {
+  return formatStreetLine({
+    road: match.street,
+    house_number: match.houseNumber,
+    country_code: match.country,
+  });
+}
+
+/** MOTIS writes a dash after some addresses, as in "Avenida Paulista 1000,  - ". */
+function nameOf(match: Match): string {
+  return (match.type === "ADDRESS" && streetLineOf(match)) || match.name;
+}
+
+/** The name with the town: every town has a main street and a railway station. */
+function labelOf(match: Match): string {
+  const areaAt = (level: number) => match.areas.find((area) => area.adminLevel === level)?.name;
+  return formatResultLabel({
+    ...(match.type === "ADDRESS" && match.street
+      ? { road: match.street, house_number: match.houseNumber }
+      : { name: match.name }),
+    city: townOf(match),
+    postcode: match.zip,
+    state: areaAt(4),
+    country: areaAt(2),
+    country_code: match.country,
+  });
+}
+
 function matchToSearchResult(match: Match, instance: MotisInstance): SearchResult {
   const type: SearchResult["type"] = match.type === "ADDRESS" ? "address" : "poi";
   return {
     id: match.id,
-    label: match.name,
+    name: nameOf(match),
+    label: labelOf(match),
     coordinates: [match.lon, match.lat],
     type,
     confidence: match.score / 100,
@@ -56,6 +91,9 @@ function matchToSearchResult(match: Match, instance: MotisInstance): SearchResul
 
 function matchToAutocompleteResult(match: Match, instance: MotisInstance): AutocompleteResult {
   const sourceIds = sourceIdsFor(instance);
+  const label = nameOf(match);
+  const full = labelOf(match);
+  const sublabel = full !== label ? full : undefined;
   if (match.type === "STOP") {
     const stop = {
       id: match.id,
@@ -67,7 +105,8 @@ function matchToAutocompleteResult(match: Match, instance: MotisInstance): Autoc
     };
     return {
       id: match.id,
-      label: match.name,
+      label,
+      sublabel,
       coordinates: [match.lon, match.lat],
       type: "transit_stop",
       transitStop: stop,
@@ -79,7 +118,8 @@ function matchToAutocompleteResult(match: Match, instance: MotisInstance): Autoc
   const type: AutocompleteResult["type"] = match.type === "ADDRESS" ? "address" : "poi";
   return {
     id: match.id,
-    label: match.name,
+    label,
+    sublabel,
     coordinates: [match.lon, match.lat],
     type,
     rawCategory: match.category,
@@ -145,12 +185,8 @@ export function createMotisGeocodingService(
         });
         const match = data?.[0];
         if (!match) return null;
-        const address =
-          formatAddress(
-            { road: match.street, house_number: match.houseNumber },
-            { appendCountry: false },
-          ) || match.name;
-        const city = match.areas.find((a) => a.default === true)?.name ?? "";
+        const address = streetLineOf(match) || match.name;
+        const city = townOf(match) ?? "";
         return { address, city, sourceIds: sourceIdsFor(instance) };
       });
     },

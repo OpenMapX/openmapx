@@ -18,6 +18,16 @@ const CITY_OR_SMALLER_PLACE = new Set([
   "municipality",
 ]);
 
+/** OSM `place=*` values above the size of a city. */
+const LARGER_THAN_CITY_PLACE = new Set([
+  "country",
+  "state",
+  "region",
+  "province",
+  "county",
+  "district",
+]);
+
 /**
  * Lowest `admin_level` we still treat as "city or smaller". OSM convention:
  * 2 = country, 3–5 = state/region/province, 6 = county/city, 7 = town,
@@ -48,4 +58,13 @@ export function isCityOrSmaller(place: Place): boolean {
   }
 
   return false;
+}
+
+/** Whether a place is a country, a state or another area too large for one point to stand for. */
+export function isLargerThanCity(place: Place): boolean {
+  const { place: placeTag, boundary } = place.osmTags ?? {};
+  return (
+    !isCityOrSmaller(place) &&
+    (boundary === "administrative" || LARGER_THAN_CITY_PLACE.has(placeTag?.toLowerCase() ?? ""))
+  );
 }

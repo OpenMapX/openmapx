@@ -32,6 +32,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { transitPlanningMetadata } from "@/components/panels/directions/useTransitPlanRequest";
 import Dialog from "@/components/ui/Dialog";
 import { DEEPLINK_OPEN_EVENT } from "@/lib/deepLink";
+import { showImportedGeometry } from "@/lib/importedTracks";
 import { parseGeoFile } from "@/lib/importGeoFile";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
 import { applyNativeDeepLink } from "@/lib/mobile/nativeDeepLink";
@@ -321,9 +322,7 @@ export function NativeIntake() {
       }
       // No await between the final authority check and synchronous publication.
       if (selectedItem.kind === "file" && geometry)
-        useImportedGeometryStore
-          .getState()
-          .setImported({ name: selectedItem.name, geojson: geometry });
+        showImportedGeometry({ name: selectedItem.name, geojson: geometry });
       else if (selectedItem.kind === "text") {
         if (textIntent.kind === "travel-plan" && resolved) {
           queryClient.setQueryData(transitPlanQueryKey(resolved.query), resolved.plan);

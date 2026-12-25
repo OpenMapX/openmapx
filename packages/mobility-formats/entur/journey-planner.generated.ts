@@ -440,6 +440,7 @@ export type BoardCallFieldsFragment = {
       operator: { name: string } | null;
       presentation: { colour: string | null; textColour: string | null } | null;
     };
+    quays: Array<{ name: string }>;
   };
   situations: Array<{
     id: string;
@@ -776,6 +777,7 @@ export type StopPlaceBoardQuery = {
           operator: { name: string } | null;
           presentation: { colour: string | null; textColour: string | null } | null;
         };
+        quays: Array<{ name: string }>;
       };
       situations: Array<{
         id: string;
@@ -925,6 +927,7 @@ export type QuayBoardQuery = {
           operator: { name: string } | null;
           presentation: { colour: string | null; textColour: string | null } | null;
         };
+        quays: Array<{ name: string }>;
       };
       situations: Array<{
         id: string;
@@ -1631,6 +1634,9 @@ export const BoardCallFieldsFragmentDoc = new TypedDocumentString(
     line {
       ...LineFields
     }
+    quays(first: 1) {
+      name
+    }
   }
   situations {
     ...SituationFields
@@ -2197,6 +2203,9 @@ fragment BoardCallFields on EstimatedCall {
     line {
       ...LineFields
     }
+    quays(first: 1) {
+      name
+    }
   }
   situations {
     ...SituationFields
@@ -2361,6 +2370,9 @@ fragment BoardCallFields on EstimatedCall {
     id
     line {
       ...LineFields
+    }
+    quays(first: 1) {
+      name
     }
   }
   situations {

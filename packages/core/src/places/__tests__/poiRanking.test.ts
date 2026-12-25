@@ -57,6 +57,14 @@ describe("rankAndLimitPoiResults", () => {
     expect(results.filter((result) => result.name.startsWith("Example"))).toHaveLength(1);
   });
 
+  it("recognizes a place by any of its phone numbers", () => {
+    const first = place("osm:1", "Café Central", [6.1, 50.75], { phone: "+49 241 123456" });
+    const second = place("overture:1", "Café Central", [6.1002, 50.75], {
+      phone: "+49 157 88948011; +49 241 123456",
+    });
+    expect(rankAndLimitPoiResults([first, second], BBOX)).toHaveLength(1);
+  });
+
   it("spreads the capped selection across the bbox instead of taking the nearest cluster", () => {
     // A tight cluster at the centre, plus one outlier in each bbox corner. A
     // pure nearest-first cap would spend the whole budget on the cluster.

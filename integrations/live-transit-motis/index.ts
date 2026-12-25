@@ -205,9 +205,8 @@ export function setup(ctx: HostIntegrationContext): void {
           query: { stopId: stripPrefix(stopId), n: 0, window: 0, withAlerts: true },
         });
         const motisAlerts: MotisAlert[] = data?.place?.alerts ?? [];
-        const mapped = motisAlerts.map((alert, index) =>
+        const mapped = motisAlerts.map((alert) =>
           mapMotisAlert(alert, {
-            index,
             idPrefix: ALERT_PREFIX,
             providers: [sourceId],
             affectedStopIds: [stopId],

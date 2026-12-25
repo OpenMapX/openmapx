@@ -46,6 +46,9 @@ function currentResponse() {
   };
 }
 
+/** As Open-Meteo writes hours: Unix seconds. */
+const unix = (utc: string) => Date.parse(`${utc}Z`) / 1000;
+
 let mockFetch: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
@@ -81,7 +84,7 @@ describe("Open-Meteo weather provider", () => {
     const data = {
       ...currentResponse(),
       hourly: {
-        time: ["2026-03-10T10:00", "2026-03-10T11:00", "2026-03-10T12:00"],
+        time: [unix("2026-03-10T10:00"), unix("2026-03-10T11:00"), unix("2026-03-10T12:00")],
         temperature_2m: [null, 11, 12],
         weather_code: [1, 2],
       },
@@ -95,7 +98,7 @@ describe("Open-Meteo weather provider", () => {
     mockFetch.mockImplementation(() => mockOk(data));
     const provider = getProvider();
     expect((await provider.getHourlyForecast(COORDS, 24)).points).toEqual([
-      { time: "2026-03-10T11:00", temperature: 11, weatherCode: 2 },
+      { time: "2026-03-10T11:00:00.000Z", temperature: 11, weatherCode: 2 },
     ]);
     expect((await provider.getDailyForecast(COORDS, 7)).points).toEqual([
       { date: "2026-03-11", temperatureMax: 12, temperatureMin: 3, weatherCode: 2 },
@@ -106,7 +109,7 @@ describe("Open-Meteo weather provider", () => {
     mockFetch.mockImplementation(() =>
       mockOk({
         ...currentResponse(),
-        hourly: { time: ["2026-03-10T10:00"], temperature_2m: [null], weather_code: [1] },
+        hourly: { time: [unix("2026-03-10T10:00")], temperature_2m: [null], weather_code: [1] },
         daily: {
           time: ["2026-03-10"],
           temperature_2m_max: [null],
@@ -134,7 +137,7 @@ describe("Open-Meteo weather provider", () => {
     const data = {
       ...currentResponse(),
       hourly: {
-        time: ["2026-03-10T10:00", "2026-03-10T11:00"],
+        time: [unix("2026-03-10T10:00"), unix("2026-03-10T11:00")],
         temperature_2m: [10, 11],
         weather_code: [1, 2],
         precipitation: [null, 0],
@@ -168,9 +171,13 @@ describe("Open-Meteo weather provider", () => {
       weatherCode: 61,
     });
     const { points } = await provider.getHourlyForecast(COORDS, 2);
-    expect(points[0]).toEqual({ time: "2026-03-10T10:00", temperature: 10, weatherCode: 1 });
+    expect(points[0]).toEqual({
+      time: "2026-03-10T10:00:00.000Z",
+      temperature: 10,
+      weatherCode: 1,
+    });
     expect(points[1]).toEqual({
-      time: "2026-03-10T11:00",
+      time: "2026-03-10T11:00:00.000Z",
       temperature: 11,
       weatherCode: 2,
       precipitation: 0,
@@ -241,7 +248,7 @@ describe("Open-Meteo weather provider", () => {
     const data = {
       ...currentResponse(),
       hourly: {
-        time: ["2026-03-10T10:00", "2026-03-10T11:00", "2026-03-10T12:00"],
+        time: [unix("2026-03-10T10:00"), unix("2026-03-10T11:00"), unix("2026-03-10T12:00")],
         temperature_2m: [10, 11, 12],
         precipitation_probability: [5, 20, 60],
         precipitation: [0, 0.1, 0.8],
@@ -259,7 +266,7 @@ describe("Open-Meteo weather provider", () => {
 
     expect(hourly.points).toHaveLength(2);
     expect(hourly.points[0]).toEqual({
-      time: "2026-03-10T10:00",
+      time: "2026-03-10T10:00:00.000Z",
       temperature: 10,
       weatherCode: 1,
       precipitationProbability: 5,
@@ -270,7 +277,11 @@ describe("Open-Meteo weather provider", () => {
       pressure: 1015,
     });
     expect(hourly.points[1]?.weatherCode).toBe(2);
-    expect(String(mockFetch.mock.calls[0]?.[0])).toContain("&hourly=temperature_2m");
+    const { searchParams } = new URL(String(mockFetch.mock.calls[0]?.[0]));
+    expect(searchParams.get("hourly")).toContain("temperature_2m");
+    // From the current hour, as instants.
+    expect(searchParams.get("forecast_hours")).toBe("2");
+    expect(searchParams.get("timeformat")).toBe("unixtime");
   });
 
   it("keeps a short optional column absent at that point", async () => {
@@ -278,7 +289,7 @@ describe("Open-Meteo weather provider", () => {
       mockOk({
         ...currentResponse(),
         hourly: {
-          time: ["2026-03-10T10:00", "2026-03-10T11:00"],
+          time: [unix("2026-03-10T10:00"), unix("2026-03-10T11:00")],
           temperature_2m: [10, 11],
           precipitation_probability: [5, 20],
           precipitation: [0, 0.1],

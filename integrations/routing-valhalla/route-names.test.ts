@@ -22,6 +22,7 @@ it("names a route after the street it follows furthest, not the first one", () =
     ["Main Street", 400],
   );
   expect(viaSummaries([steps])).toEqual(["via Main Street"]);
+  expect(viaSummaries([steps], "de")).toEqual(["über Main Street"]);
   expect(viaSummaries([route([undefined, 100])])).toEqual([undefined]);
 });
 

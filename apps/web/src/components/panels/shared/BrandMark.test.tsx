@@ -189,15 +189,23 @@ it("resolves one credited file per distinct catalogue brand and clears image-onl
   }
 });
 
-it("tints the initial with a hex brand colour and ignores any other text", () => {
+it("writes the initial readably on a hex brand colour and ignores any other text", () => {
   render(
     <NextIntlClientProvider locale="en" messages={en}>
-      <BrandMark branding={{ name: "Hex", color: "#0055AA" }} />
+      <BrandMark branding={{ name: "Dark", color: "#0055AA" }} />
+      <BrandMark branding={{ name: "Pale", color: "#A7E8E0" }} />
       <BrandMark
         branding={{ name: "Other", color: "red;background-image:url(https://feed.example/)" }}
       />
     </NextIntlClientProvider>,
   );
-  expect(getComputedStyle(screen.getByText("H")).color).toBe("rgb(0, 85, 170)");
+  expect(screen.getByText("D").parentElement).toHaveStyle({
+    backgroundColor: "#0055AA",
+    color: "#ffffff",
+  });
+  expect(screen.getByText("P").parentElement).toHaveStyle({
+    backgroundColor: "#A7E8E0",
+    color: "#000000",
+  });
   expect(document.head.textContent).not.toContain("feed.example");
 });

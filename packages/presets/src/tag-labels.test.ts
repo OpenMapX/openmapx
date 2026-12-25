@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getCategoryLabel, getTagLabel } from "./tag-labels";
+import { getCategoryLabel, getExactTagLabel, getTagLabel } from "./tag-labels";
 
 describe("getTagLabel", () => {
   it.each([
@@ -12,6 +12,7 @@ describe("getTagLabel", () => {
     ["amenity", "school", "School", "Schule"],
     ["leisure", "sports_centre", "Sports Center", "Sportzentrum"],
     ["amenity", "bank", "Bank", "Bank"],
+    ["amenity", "parking", "Parking", "Parkplatz"],
   ])("names %s=%s for visitors in both languages", (key, value, en, de) => {
     expect(getTagLabel(key, value)).toBe(en);
     expect(getTagLabel(key, value, "de")).toBe(de);
@@ -22,6 +23,30 @@ describe("getTagLabel", () => {
     expect(getTagLabel("amenity", "no_such_value", "de")).toBe("No Such Value");
     expect(getTagLabel("no_such_key", "yes", "de")).toBe("No Such Key");
     expect(getTagLabel("shop", "crêpe_stand", "de")).toBe("Crêpe Stand");
+  });
+});
+
+describe("getExactTagLabel", () => {
+  it.each([
+    [{ leisure: "pitch", sport: "table_tennis" }, "Tischtennisplatte"],
+    [{ amenity: "vending_machine", vending: "cigarettes" }, "Zigarettenautomat"],
+    [{ tourism: "information", information: "guidepost" }, "Wegweiser"],
+    [{ amenity: "parking", parking: "underground" }, "Tiefgarage"],
+    // Nothing more exact is known, or it would be wrong.
+    [{ leisure: "pitch" }, "Sportplatz"],
+    [{ leisure: "pitch", sport: "soccer;basketball" }, "Sportplatz"],
+    [{ amenity: "restaurant", sport: "swimming" }, "Restaurant"],
+    [
+      {
+        amenity: "social_facility",
+        social_facility: "group_home",
+        "social_facility:for": "refugee",
+      },
+      "Sozialeinrichtung",
+    ],
+  ])("names %o", (osmTags, label) => {
+    const [key = "", value = ""] = Object.entries(osmTags)[0] ?? [];
+    expect(getExactTagLabel(key, value, osmTags, "de")).toBe(label);
   });
 });
 
