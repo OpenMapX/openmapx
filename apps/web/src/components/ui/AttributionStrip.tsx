@@ -39,8 +39,9 @@ import { canSharePlaceNotice } from "./placeListNotices";
  * - `inline`: small chips inline with surrounding text (~11px, muted).
  * - `panel-header`: top of a panel, with optional label and a divider underneath.
  * - `plain`: wrapping linked text for compact result headers.
+ * - `widget`: in a two-column grid, put the details icon beside the reading and notices across the next row.
  */
-export type AttributionStripVariant = "inline" | "panel-header" | "plain";
+export type AttributionStripVariant = "inline" | "panel-header" | "plain" | "widget";
 
 export interface AttributionStripProps {
   /** Attributions to render, typically from MobilityResult.attributions. */
@@ -150,15 +151,23 @@ export function AttributionStrip({
       ? projectAttributionPresentations(presentations.filter((entry) => !shared.includes(entry)))
           .visible
       : group.visible;
+    const widget = variant === "widget";
+    const action = grouped ? null : (
+      <AttributionDetails entries={entries} logos={allLogos} iconOnly={widget} />
+    );
     return (
-      <AttributionRow
-        notices={notices}
-        color={color}
-        label={label}
-        inset={inset ?? isPanelHeader}
-        divider={divider}
-        action={grouped ? null : <AttributionDetails entries={entries} logos={allLogos} />}
-      />
+      <>
+        {widget && action}
+        <AttributionRow
+          notices={notices}
+          color={color}
+          label={label}
+          inset={inset ?? isPanelHeader}
+          divider={divider}
+          action={widget ? null : action}
+          sx={widget ? { gridColumn: "1 / -1", typography: "overline", py: 0 } : undefined}
+        />
+      </>
     );
   }
 
