@@ -137,7 +137,7 @@ describe("useNavigationEngine", () => {
 
   it.each([
     ["en", "metric", "In 100 metres, Advance alert"],
-    ["de", "metric", "In 100 Meter, Advance alert"],
+    ["de", "metric", "In 100 Metern, Advance alert"],
     ["en", "imperial", "In 350 feet, Advance alert"],
     ["de", "imperial", "In 350 Fuß, Advance alert"],
   ] as const)("formats advance speech in %s with %s units", (language, units, expected) => {
