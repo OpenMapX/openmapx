@@ -23,7 +23,7 @@ it.each([
     { messages: { directions: { departAt: "Depart at" } } },
   );
   const chip = screen.getByRole("button");
-  expect(chip).toHaveTextContent(/^Depart at 02:30 PM/);
+  expect(chip).toHaveTextContent(/^Depart at 2:30 PM/);
   if (day) expect(chip).toHaveTextContent(day);
   else expect(chip.textContent).toMatch(/PM$/);
 });

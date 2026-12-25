@@ -50,7 +50,7 @@ describe("useOpeningHoursText — status detail", () => {
       nextChange: { kind: "closes", at: "18:00", weekday: WEDNESDAY, day: "today" },
     } as const;
     // "auto" follows the locale's own convention: 12h for en, 24h for de.
-    expect(textFor("en").detail(status)).toBe("Closes at 06:00 PM");
+    expect(textFor("en").detail(status)).toBe("Closes at 6:00 PM");
     expect(textFor("de").detail(status)).toBe("Schließt um 18:00");
   });
 
@@ -59,14 +59,14 @@ describe("useOpeningHoursText — status detail", () => {
       isOpen: false,
       nextChange: { kind: "opens", at: "06:30", weekday: WEDNESDAY, day: "tomorrow" },
     } as const;
-    expect(textFor("en").detail(tomorrow)).toBe("Opens tomorrow at 06:30 AM");
+    expect(textFor("en").detail(tomorrow)).toBe("Opens tomorrow at 6:30 AM");
     expect(textFor("de").detail(tomorrow)).toBe("Öffnet morgen um 06:30");
 
     const later = {
       isOpen: false,
       nextChange: { kind: "opens", at: "09:00", weekday: MONDAY, day: "other" },
     } as const;
-    expect(textFor("en").detail(later)).toBe("Opens Mon at 09:00 AM");
+    expect(textFor("en").detail(later)).toBe("Opens Mon at 9:00 AM");
     // German short weekday, from Intl rather than a translation key.
     expect(textFor("de").detail(later)).toBe("Öffnet Mo um 09:00");
   });
@@ -76,7 +76,7 @@ describe("useOpeningHoursText — status detail", () => {
       isOpen: false,
       nextChange: { kind: "opens", at: "08:00", weekday: 6, day: "other", date: "2026-06-06" },
     } as const;
-    expect(textFor("en").detail(nextWeek)).toBe("Opens Sat, Jun 6 at 08:00 AM");
+    expect(textFor("en").detail(nextWeek)).toBe("Opens Sat, Jun 6 at 8:00 AM");
     expect(textFor("de").detail(nextWeek)).toBe("Öffnet Sa., 6. Juni um 08:00");
 
     const closesLater = {
@@ -102,7 +102,7 @@ describe("useOpeningHoursText — status detail", () => {
       comment: "ring the bell",
       nextChange: { kind: "closes", at: "18:00", weekday: WEDNESDAY, day: "today" },
     } as const;
-    expect(textFor("en").detail(status)).toBe("Closes at 06:00 PM (ring the bell)");
+    expect(textFor("en").detail(status)).toBe("Closes at 6:00 PM (ring the bell)");
   });
 });
 
@@ -141,6 +141,6 @@ describe("useOpeningHoursText — time format preference", () => {
       isOpen: true,
       nextChange: { kind: "closes", at: "18:00", weekday: WEDNESDAY, day: "today" },
     } as const;
-    expect(textFor("de").detail(status)).toBe("Schließt um 06:00 PM");
+    expect(textFor("de").detail(status)).toBe("Schließt um 6:00 PM");
   });
 });
