@@ -16,6 +16,7 @@ import {
   type TripUpdate,
 } from "@openmapx/integration-framework";
 import { freshnessNow } from "@openmapx/mobility-core/freshness";
+import { splitLineName } from "@openmapx/mobility-core/line-name";
 import { mapMotisAlert } from "@openmapx/mobility-core/motis-alerts";
 import { createMotisInstance, type MotisInstance } from "@openmapx/mobility-core/motis-client";
 import { wrapMotisWithFeedAttribution } from "@openmapx/mobility-core/motis-contributors";
@@ -158,7 +159,7 @@ async function getInterpolatedVehicles(
       ...vehicle,
       sourceId,
       mode,
-      displayLabel: vehicle.label ?? "Transit",
+      displayLabel: splitLineName(vehicle.label ?? "Transit").name,
       positionKind: "interpolated",
       ...(scheduledJourney ? { scheduledJourney } : {}),
       ...(trainNumber ? { trainNumber } : {}),

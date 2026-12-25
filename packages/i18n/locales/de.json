@@ -3567,6 +3567,8 @@
     "lastUpdated": "Aktualisiert {time}",
     "codespace": "Codespace {id}",
     "estimatedPosition": "Geschätzte Position",
+    "late": "{minutes} Min. Verspätung",
+    "stopsUnavailable": "Die nächsten Halte konnten nicht geladen werden.",
     "severity": {
       "info": "Info",
       "warning": "Warnung",
