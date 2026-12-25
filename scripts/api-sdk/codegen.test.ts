@@ -300,9 +300,13 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
     read = host.readFile.bind(host),
     source = host.getSourceFile.bind(host);
   const directoryExists = host.directoryExists?.bind(host);
+  // TypeScript asks for a directory many times for each import it resolves.
+  const virtualDirectories = new Set<string>();
+  for (const file of virtual.keys())
+    for (let path = dirname(file); !virtualDirectories.has(path); path = dirname(path))
+      virtualDirectories.add(path);
   host.directoryExists = (path: string) =>
-    Array.from(virtual.keys()).some((file) => file.startsWith(`${path}/`)) ||
-    directoryExists?.(path) === true;
+    virtualDirectories.has(path) || directoryExists?.(path) === true;
   host.fileExists = (path: string) => virtual.has(path) || fileExists(path);
   host.readFile = (path: string) => virtual.get(path) ?? read(path);
   host.getSourceFile = (path, language, ...rest) => {
