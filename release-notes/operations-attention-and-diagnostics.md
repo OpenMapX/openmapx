@@ -305,9 +305,10 @@ who has an address outside `.invalid` and is not banned, in the instance's defau
 one line per problem (severity and title, links and personal data removed,
 never the detail) and a link to `https://<DOMAIN>/admin`. Mail is recorded in
 the disclosure ledger as `admin-operations-alert`. A failed send is retried
-after 1, 2, 4 and 8 minutes. A mail that reached at least one administrator
-counts as sent and is not repeated. After the last retry, or when one
-administrator's address is refused, the dispatcher raises
+after 1, 2, 4, 8, 15 and 30 minutes and then every hour, for a day in all. A
+mail that reached at least one administrator counts as sent and is not
+repeated. After the fifth failed attempt, or when one administrator's address
+is refused, the dispatcher raises
 `notification-delivery-failing:<channel>`, notified only on the other channel,
 and the next successful batch on that channel clears it, as does turning that
 channel or all notifications off. Without a recipient

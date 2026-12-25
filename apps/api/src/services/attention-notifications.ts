@@ -28,7 +28,17 @@ export {
 export type { WebhookBatch, WebhookSender } from "./attention-webhook";
 
 export const NOTIFICATION_RATE_WINDOW_MS = 86_400_000;
-export const NOTIFICATION_RETRY_DELAYS_MS = [60_000, 120_000, 240_000, 480_000] as const;
+/**
+ * Soon at first, then hourly until a day has passed. What stops a
+ * notification, such as a host without a connection, is often the very problem
+ * it reports, and the alert must still arrive once that is over.
+ */
+export const NOTIFICATION_RETRY_DELAYS_MS: readonly number[] = [
+  ...[1, 2, 4, 8, 15, 30].map((minutes) => minutes * 60_000),
+  ...Array.from({ length: 23 }, () => 3_600_000),
+];
+/** Failed sends of a notification after which its channel is reported as failing. */
+export const NOTIFICATION_FAILING_ATTEMPTS = 5;
 export const NOTIFICATION_STALE_SENDING_MS = 300_000;
 export const NOTIFICATION_MAX_AGE_MS = 86_400_000;
 /** The first send and one per retry delay. */
@@ -733,7 +743,7 @@ async function settle(
     return;
   }
 
-  let exhausted = false;
+  let failing = false;
   for (const row of send) {
     const next = failedDelivery(row.attempts, at);
     const updated = await database
@@ -747,12 +757,11 @@ async function settle(
       .where(ownsClaim([row]))
       .returning({ id: attentionNotification.id });
     if (updated.length === 0) continue;
-    if (next.status === "failed") {
-      counts.failed += 1;
-      exhausted = true;
-    } else counts.retried += 1;
+    if (next.status === "failed") counts.failed += 1;
+    else counts.retried += 1;
+    failing ||= row.attempts >= NOTIFICATION_FAILING_ATTEMPTS;
   }
-  if (exhausted) await raiseDeliveryFailure(channel, database);
+  if (failing) await raiseDeliveryFailure(channel, database);
 }
 
 async function raiseDeliveryFailure(channel: NotificationChannel, database: typeof defaultDb) {
