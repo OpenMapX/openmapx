@@ -44,10 +44,19 @@ export function useTripStops(): TripStopAhead[] {
   const avoidClosures = useSettingsStore((s) => s.avoidIncidents);
   const { journey, route } = trip;
 
-  const positions = useMemo(() => {
+  /** Every stop of the route, with the drive left from there. */
+  const routeStops = useMemo(() => {
     const plan = groundTripPlan(trip, avoidClosures);
-    if (!plan || !trip.route) return [];
-    return routeStopWaypointPositions(prepareRouteMatcher(trip.route.geometry), plan.waypoints);
+    const { route } = trip;
+    if (!plan || !route) return [];
+    return routeStopWaypointPositions(prepareRouteMatcher(route.geometry), plan.waypoints).map(
+      (stop) => ({
+        ...stop,
+        left: stop.final
+          ? { distanceRemaining: 0, durationRemaining: 0 }
+          : computeProgress(route, stop.alongMeters),
+      }),
+    );
   }, [trip, avoidClosures]);
   const constraints = useMemo(() => {
     if (!journey?.schedules) return null;
@@ -60,22 +69,21 @@ export function useTripStops(): TripStopAhead[] {
 
   if (!route) return [];
   const alongMeters = progress?.alongMeters ?? 0;
-  const ahead = positions.filter((stop) => stop.final || stop.alongMeters > alongMeters);
+  const ahead = routeStops.filter((stop) => stop.final || stop.alongMeters > alongMeters);
   const passed = (journey?.waypoints.length ?? 0) - ahead.length;
-  const here = computeProgress(route, alongMeters);
-  const driveEndsMs = progress?.etaEpochMs ?? Date.now() + here.durationRemaining * 1000;
+  const distanceLeft = progress?.distanceRemaining ?? route.distance;
+  const driveEndsMs = progress?.etaEpochMs ?? Date.now() + route.duration * 1000;
   let stayMs = 0;
   return ahead.map((stop, i) => {
     const index = passed + i;
-    const there = computeProgress(route, stop.alongMeters);
-    const arrivalMs = driveEndsMs - there.durationRemaining * 1000 + stayMs;
+    const arrivalMs = driveEndsMs - stop.left.durationRemaining * 1000 + stayMs;
     const constraint = constraints?.[index];
     if (constraint) stayMs += departureAfter(constraint, arrivalMs) - arrivalMs;
     return {
       index,
       coordinates: stop.coordinates,
       label: journey?.waypoints[index]?.label ?? "",
-      distanceMeters: here.distanceRemaining - there.distanceRemaining,
+      distanceMeters: distanceLeft - stop.left.distanceRemaining,
       arrivalMs,
     };
   });

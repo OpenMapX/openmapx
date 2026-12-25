@@ -67,6 +67,7 @@ const driveTo = (lng: number) =>
       alongMeters: lng * METERS_PER_DEGREE,
       deviationMeters: 0,
       segmentIndex: 0,
+      distanceRemaining: (hotel[0] - lng) * METERS_PER_DEGREE,
       etaEpochMs: Date.now() + (hotel[0] - lng) * METERS_PER_DEGREE * 100,
     } as never),
   );
