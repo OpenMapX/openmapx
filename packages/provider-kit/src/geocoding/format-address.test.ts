@@ -114,6 +114,14 @@ describe("formatStreetLine", () => {
     expect(line("pr")).toBe("12 Calle Mayor");
   });
 
+  it("keeps the number where a country writes it on a line of its own", () => {
+    const line = (country_code: string) =>
+      formatStreetLine({ road: "Main Street", house_number: "12", country_code });
+    expect(line("th")).toBe("12 Main Street");
+    expect(line("ir")).toBe("Main Street 12");
+    expect(line("re")).toBe("12 Main Street");
+  });
+
   it("keeps a street's name whole", () => {
     expect(formatStreetLine({ road: "County Road", house_number: "10", country_code: "gb" })).toBe(
       "10 County Road",

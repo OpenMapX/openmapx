@@ -106,17 +106,16 @@ export function formatAddress(
  * "Calle Mayor, 12".
  */
 export function formatStreetLine(components: AddressComponents): string {
-  if (!components.road) return "";
-  // Behind the street the templates of overseas territories name the territory.
-  const [line = ""] = runFormatter(
-    {
-      road: components.road,
-      house_number: components.house_number,
-      country_code: components.country_code,
-    },
-    { appendCountry: false },
+  const { road, house_number, country_code } = sanitizeAddressComponents(components);
+  if (!road) return "";
+  return (
+    runFormatter({ road, house_number, country_code }, { appendCountry: false })
+      // A few templates write the number on a line of its own, and those of
+      // overseas territories name the territory.
+      .filter((line) => line.includes(road) || line === house_number)
+      .join(" ")
+      .replace(",", "")
   );
-  return line.replace(",", "");
 }
 
 /** The town with its postcode, in the order of the country: "10117 Berlin", "London, SW1A 2AA". */
