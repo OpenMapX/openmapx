@@ -175,11 +175,11 @@ function EvidenceContext({ evidence }: { evidence: AirQualityEvidence }) {
     <Stack spacing={0.35} sx={{ mt: 0.75 }}>
       <Typography variant="caption" sx={{ color: "text.secondary" }}>
         {t(spatialLabelKey(evidence.spatial.kind))}
-        {evidence.spatial.name ? ` · ${evidence.spatial.name}` : ""}
+        {evidence.spatial.name ? `: ${evidence.spatial.name}` : ""}
         {evidence.spatial.distanceMeters !== null
-          ? ` · ${Math.round(evidence.spatial.distanceMeters)} ${t("airQuality.metersAway")}`
+          ? `, ${Math.round(evidence.spatial.distanceMeters)} ${t("airQuality.metersAway")}`
           : ""}
-        {classKey ? ` · ${t(classKey)}` : ""}
+        {classKey ? `, ${t(classKey)}` : ""}
       </Typography>
       {timestamp && (
         <Typography variant="caption" sx={{ color: "text.secondary" }}>
@@ -249,15 +249,15 @@ function EvidenceCard({
       </Typography>
       <Typography variant="body2">{t(provenance.labelKey)}</Typography>
       <Typography variant="caption" sx={{ color: "text.secondary" }}>
-        {t(qualityPresentation(evidence.qualityStatus).labelKey)} ·{" "}
+        {t(qualityPresentation(evidence.qualityStatus).labelKey)},{" "}
         {t(freshnessPresentation(evidence.freshness).labelKey)}
       </Typography>
       <Stack spacing={0.3} sx={{ mt: 0.75 }}>
         {evidence.pollutants.length === 0 &&
           evidence.indices.map((index) => (
             <Typography key={index.indexId} variant="body2">
-              {t(standardLabelKey(index.standardId))}: {index.displayValue} ·{" "}
-              {t(categoryPresentation(index.standardId, index.categoryId).labelKey)}
+              {t(standardLabelKey(index.standardId))}: {index.displayValue} (
+              {t(categoryPresentation(index.standardId, index.categoryId).labelKey)})
             </Typography>
           ))}
         {evidence.pollutants.map((pollutant) => (
@@ -352,12 +352,12 @@ function Headline({ response }: { response: AirQualityCurrentResponse }) {
         </Typography>
       </Stack>
       <Typography variant="body2">
-        {t(programLabelKey(response.jurisdiction.programId))} ·{" "}
+        {t(programLabelKey(response.jurisdiction.programId))},{" "}
         {t(standardLabelKey(selected.index.standardId))}
       </Typography>
       <Typography variant="body2">{t(provenance.labelKey)}</Typography>
       <Typography variant="caption" sx={{ color: "text.secondary" }}>
-        {t(qualityPresentation(selected.index.qualityStatus).labelKey)} ·{" "}
+        {t(qualityPresentation(selected.index.qualityStatus).labelKey)},{" "}
         {t(freshnessPresentation(selected.evidence.freshness).labelKey)}
       </Typography>
       <EvidenceContext evidence={selected.evidence} />
@@ -390,8 +390,8 @@ function Comparison({ response }: { response: AirQualityCurrentResponse }) {
         indices.map((index) => (
           <Box key={index.indexId}>
             <Typography variant="body2">
-              {t(standardLabelKey(index.standardId))}: {index.displayValue} ·{" "}
-              {t(categoryPresentation(index.standardId, index.categoryId).labelKey)}
+              {t(standardLabelKey(index.standardId))}: {index.displayValue} (
+              {t(categoryPresentation(index.standardId, index.categoryId).labelKey)})
             </Typography>
             <SectionAttribution
               keepVisibleWithContent
@@ -492,12 +492,12 @@ function ForecastContent({ response }: { response: AirQualityForecastResponse })
                         {item.forecastFor
                           ? dateTime(item.forecastFor)
                           : t("airQuality.timeUnknown")}
-                        {" · "}
+                        {": "}
                         {itemIndex
-                          ? `${itemIndex.displayValue} · ${t(
+                          ? `${itemIndex.displayValue} (${t(
                               categoryPresentation(itemIndex.standardId, itemIndex.categoryId)
                                 .labelKey,
-                            )}`
+                            )})`
                           : raw
                             ? `${pollutantPresentation(raw.pollutant).symbol}: ${raw.value} ${unitDisplay(raw.unit)}`
                             : t("airQuality.unavailable")}
@@ -514,9 +514,9 @@ function ForecastContent({ response }: { response: AirQualityForecastResponse })
                             authority: itemIndex?.authority ?? null,
                           }).labelKey,
                         )}
-                        {" · "}
+                        {", "}
                         {t(qualityPresentation(item.qualityStatus).labelKey)}
-                        {" · "}
+                        {", "}
                         {t(freshnessPresentation(item.freshness).labelKey)}
                       </Typography>
                       {!itemIndex && (

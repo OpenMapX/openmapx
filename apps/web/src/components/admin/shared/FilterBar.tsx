@@ -83,7 +83,7 @@ export function FilterBar({
               "@container (min-width: 46rem)": { display: "none" },
             }}
           >
-            {labels.join(" · ")}
+            {labels.join(", ")}
           </Box>
         )}
         {onClear && (

@@ -101,7 +101,7 @@ function BoardingSummary({ leg }: { leg: TripLeg }) {
           headsign ? tNav("towards", { headsign }) : null,
         ]
           .filter(Boolean)
-          .join(" · ")}
+          .join(" ")}
       </Typography>
       {platform && (
         <PlatformBadge
@@ -508,7 +508,7 @@ export function TransitItineraryCard({
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.5 }}>
             {metaBits.length > 0 && (
               <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                {metaBits.join(" · ")}
+                {metaBits.join(", ")}
               </Typography>
             )}
             <TransitAccessibilityIndicator itinerary={itinerary} />

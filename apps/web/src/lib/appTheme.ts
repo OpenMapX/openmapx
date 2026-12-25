@@ -1,4 +1,4 @@
-import { createTheme, type Shadows } from "@mui/material/styles";
+import { createTheme, type Shadows, type Theme } from "@mui/material/styles";
 import {
   THEME_COLOR_ROLES,
   THEME_COLORS,
@@ -10,6 +10,7 @@ import {
   type ThemeColorRole,
   type ThemeColorRoleName,
 } from "@openmapx/core/theme";
+import type { useTranslations } from "next-intl";
 
 function muiRole(role: ThemeColorRole) {
   return {
@@ -261,7 +262,11 @@ export const appTheme = createTheme({
     },
     MuiTextField: { defaultProps: { size: "small" } },
     MuiFormControl: { defaultProps: { size: "small" } },
-    MuiAutocomplete: { defaultProps: { size: "small" } },
+    MuiAutocomplete: {
+      defaultProps: { size: "small" },
+      // The suggestions float over the form, raised like a menu.
+      styleOverrides: { paper: { boxShadow: "var(--mui-shadows-8)" } },
+    },
     MuiMenuItem: {
       styleOverrides: {
         root: {
@@ -396,4 +401,38 @@ declare module "@mui/material/styles" {
     severity?: (typeof THEME_SEVERITY_COLORS)["light"];
     crowding?: (typeof THEME_CROWDING_COLORS)["light"];
   }
+}
+
+/**
+ * The same theme with the words Material UI adds to its own controls in the
+ * app's language: a spinner's name, the buttons of a field with suggestions,
+ * the one that closes a notice, and what a row of stars reads out.
+ */
+export function localizedAppTheme(t: ReturnType<typeof useTranslations<"common">>): Theme {
+  const components = appTheme.components;
+  return {
+    ...appTheme,
+    components: {
+      ...components,
+      MuiAlert: { ...components?.MuiAlert, defaultProps: { closeText: t("close") } },
+      MuiAutocomplete: {
+        ...components?.MuiAutocomplete,
+        defaultProps: {
+          ...components?.MuiAutocomplete?.defaultProps,
+          clearText: t("clearField"),
+          closeText: t("close"),
+          openText: t("showOptions"),
+          loadingText: t("loading"),
+          noOptionsText: t("noOptions"),
+        },
+      },
+      MuiCircularProgress: { defaultProps: { "aria-label": t("loading") } },
+      MuiRating: {
+        defaultProps: {
+          emptyLabelText: t("noStars"),
+          getLabelText: (value) => t("stars", { count: value }),
+        },
+      },
+    },
+  };
 }

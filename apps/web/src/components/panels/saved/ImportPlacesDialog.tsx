@@ -243,6 +243,7 @@ export function ImportPlacesDialog({
             <LinearProgress
               variant={progress.total ? "determinate" : "indeterminate"}
               value={progress.total ? (100 * progress.done) / progress.total : undefined}
+              aria-hidden
             />
           </Box>
         )}

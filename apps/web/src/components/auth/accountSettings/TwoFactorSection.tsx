@@ -11,6 +11,7 @@ import { useTranslations } from "next-intl";
 import QRCode from "qrcode";
 import { type ReactNode, useRef, useState } from "react";
 import { RADIUS } from "@/integration-api/runtime/theme";
+import { downloadFile } from "@/lib/downloadFile";
 import { AccountSectionTitle, type SetAccountMessage } from "./shared";
 
 function BackupCodesList({ codes }: { codes: string[] }) {
@@ -58,13 +59,7 @@ function BackupCodeActions({
 
   const download = () => {
     const content = `OpenMapX Backup Codes\n${"=".repeat(22)}\n\n${codes.join("\n")}\n\nEach code can only be used once.\nStore these codes in a safe place.\n`;
-    const blob = new Blob([content], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "openmapx-backup-codes.txt";
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadFile(new Blob([content], { type: "text/plain" }), "openmapx-backup-codes.txt");
   };
 
   return (

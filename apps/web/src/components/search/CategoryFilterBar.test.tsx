@@ -151,9 +151,9 @@ describe("CategoryFilterBar facet discovery", () => {
   it("offers every brand in the selector and keeps a selected brand removable after panning", async () => {
     const user = userEvent.setup();
     const view = renderBar();
-    expect(screen.queryByText("Brand 8 · 1")).toBeNull();
+    expect(screen.queryByText("Brand 8 (1)")).toBeNull();
     await user.click(screen.getByText("category.filters"));
-    await user.click(screen.getByText("Brand 8 · 1"));
+    await user.click(screen.getByText("Brand 8 (1)"));
     expect(useCategoryFacetStore.getState().selections.brand).toEqual(["Q8"]);
     await user.click(screen.getByText("common.done"));
     resultsRef.current = [];
@@ -210,7 +210,7 @@ describe("CategoryFilterBar facet discovery", () => {
     renderBar();
     expect(screen.getByRole("button", { name: /category.brand.*Brand 8/i })).toBeInTheDocument();
     await user.click(screen.getByText("category.filters"));
-    await user.click(screen.getByText("Brand 8 · 1"));
+    await user.click(screen.getByText("Brand 8 (1)"));
     expect(useCategoryFacetStore.getState().selections.brand).toBeUndefined();
   });
 });

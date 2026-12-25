@@ -1623,6 +1623,23 @@ describe("category result details", () => {
     expect(screen.getByText("search.distanceFromOrigin")).toBeInTheDocument();
   });
 
+  it("shows the kind of a place once when it has no name of its own", () => {
+    const tap = { ...place, category: "drinking_water", categoryLabel: "Trinkwasser" };
+    mockUseExploreReachResults.mockReturnValue({
+      filtered: [
+        { ...tap, id: "tap", name: "Trinkwasser" },
+        { ...tap, id: "fountain", name: "Georgsbrunnen" },
+      ],
+      isLoading: false,
+      isError: false,
+      partial: false,
+      isTransitCategory: false,
+    });
+    renderPanel(vi.fn());
+    expect(screen.getAllByText("Trinkwasser")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /Georgsbrunnen/ })).toHaveTextContent("Trinkwasser");
+  });
+
   it("uses imperial units and omits distance for bad coordinates", () => {
     act(() => useSettingsStore.setState({ units: "imperial" }));
     mockUseExploreReachResults.mockReturnValue({

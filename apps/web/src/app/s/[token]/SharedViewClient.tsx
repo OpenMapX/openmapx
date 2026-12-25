@@ -5,7 +5,13 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Divider from "@mui/material/Divider";
 import Typography from "@mui/material/Typography";
-import type { LngLat, PublicShare, PublicSharePlace, Route } from "@openmapx/core";
+import type {
+  LngLat,
+  PublicListShare,
+  PublicRouteShare,
+  PublicSharePlace,
+  Route,
+} from "@openmapx/core";
 import {
   coordinateId,
   decodeJourneyIntent,
@@ -59,7 +65,13 @@ function placeAppUrl(place: PublicSharePlace, token: string): string {
   );
 }
 
-export function SharedViewClient({ share, token }: { share: PublicShare | null; token: string }) {
+export function SharedViewClient({
+  share,
+  token,
+}: {
+  share: PublicListShare | PublicRouteShare | null;
+  token: string;
+}) {
   const t = useTranslations("share");
   const tSaved = useTranslations("saved");
   const locale = useLocale();
@@ -143,11 +155,12 @@ export function SharedViewClient({ share, token }: { share: PublicShare | null; 
                     {isSystemSavedList(share.name) ? tSaved(share.name.slice(1)) : share.name}
                   </Typography>
                 </Box>
-                <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
                   {share.placesTruncated
                     ? t("placesTruncated", { count: share.places.length })
                     : t("places", { count: share.places.length })}
-                  {" · "}
+                </Typography>
+                <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
                   {t("viewerNotice")}
                 </Typography>
                 {share.places.map((place) => (
@@ -166,6 +179,7 @@ export function SharedViewClient({ share, token }: { share: PublicShare | null; 
                         </Typography>
                       )}
                       <AttributionStrip
+                        placeList
                         attributions={savedPlaceContributors(place.fieldContributors, [
                           "name",
                           ...(place.address ? ["address" as const] : []),
@@ -202,7 +216,7 @@ function SharedRouteContent({
   provider,
   isError,
 }: {
-  share: Extract<PublicShare, { type: "route" }>;
+  share: PublicRouteShare;
   activeRoute: Route | null;
   provider: string | undefined;
   isError: boolean;
@@ -234,8 +248,8 @@ function SharedRouteContent({
       ))}
       {activeRoute && (
         <Typography variant="body2" sx={{ color: "text.secondary", py: 0.5 }}>
-          {formatOverviewDistance(activeRoute.distance, units, locale)} ·{" "}
-          {formatDuration(activeRoute.duration, locale)}
+          {formatDuration(activeRoute.duration, locale)} (
+          {formatOverviewDistance(activeRoute.distance, units, locale)})
         </Typography>
       )}
       {isError && (

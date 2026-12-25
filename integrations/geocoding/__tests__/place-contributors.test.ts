@@ -58,7 +58,6 @@ it("captures the OSM supplier with the acquired boundary and bounding box", asyn
             {
               osm_type: "relation",
               osm_id: 42,
-              boundingbox: ["50", "51", "6", "7"],
               geojson: boundary,
             },
           ]),

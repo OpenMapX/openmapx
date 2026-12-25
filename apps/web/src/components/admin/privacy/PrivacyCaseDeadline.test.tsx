@@ -24,10 +24,10 @@ describe("case deadlines", () => {
       <PrivacyCaseDecisionForms detail={detail} client={client} />
     ));
     expect(
-      screen.getByText(/^Original deadline: 10\/01\/2026, 2:00\sPM · Pacific\/Kiritimati$/),
+      screen.getByText(/^Original deadline: 10\/01\/2026, 2:00\sPM \(Pacific\/Kiritimati\)$/),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/^Current deadline: 10\/15\/2026, 2:00\sPM · Pacific\/Kiritimati$/),
+      screen.getByText(/^Current deadline: 10\/15\/2026, 2:00\sPM \(Pacific\/Kiritimati\)$/),
     ).toBeInTheDocument();
   });
 

@@ -220,12 +220,12 @@ export function PlaceFoodActions({ place }: { place: Place }) {
                         })}
                 </Typography>
                 <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                  {provider.domain} ·{" "}
                   {provider.evidence === "delivery-partner"
                     ? t("deliveryPartner")
                     : provider.availability === "confirmed"
                       ? t("deliveryConfirmed")
-                      : t("deliveryUnconfirmed")}
+                      : t("deliveryUnconfirmed")}{" "}
+                  ({provider.domain})
                 </Typography>
               </Box>
               <OpenInNewIcon fontSize="inline" sx={{ color: "text.disabled", flexShrink: 0 }} />

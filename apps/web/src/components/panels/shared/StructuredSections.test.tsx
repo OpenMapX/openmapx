@@ -166,8 +166,8 @@ describe("StructuredSections", () => {
             type: "table",
             rowLayout: "pricing",
             rows: [
-              ["CCS · DC · 60 kW", "€0.46/kWh", ""],
-              ["Type 2 · AC · 11 kW", "€0.13/min", "≥1 h"],
+              ["CCS, DC, 60 kW", "€0.46/kWh", ""],
+              ["Type 2, AC, 11 kW", "€0.13/min", "≥1 h"],
             ],
             sectionIcon: "payments",
           },
@@ -175,8 +175,8 @@ describe("StructuredSections", () => {
       />,
     );
 
-    const first = screen.getByText("CCS · DC · 60 kW"),
-      second = screen.getByText("Type 2 · AC · 11 kW"),
+    const first = screen.getByText("CCS, DC, 60 kW"),
+      second = screen.getByText("Type 2, AC, 11 kW"),
       condition = screen.getByText("≥1 h");
     expect(first.nextElementSibling).toBeNull();
     expect(condition.previousElementSibling).toBe(second);

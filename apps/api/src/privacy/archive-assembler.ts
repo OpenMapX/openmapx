@@ -294,6 +294,7 @@ const CATEGORY_TARGETS: Record<string, ArticleTarget> = {
   "saved-places": "saved-content",
   "labeled-places": "saved-content",
   "personal-vehicles": "vehicles",
+  "list-grants": "sharing",
   "share-links": "sharing",
   "timeline-connections": "timeline-connections",
   "admin-audit-attribution": "activity",
