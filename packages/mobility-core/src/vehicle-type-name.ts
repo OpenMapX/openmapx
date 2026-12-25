@@ -6,7 +6,7 @@ interface NamedVehicleType {
   model?: string | null;
 }
 
-/** Codes like "zoov03" and "smoovebox", in contrast to "Bolt 4" or "Fahrrad". */
+/** Codes of bikes and scooters like "zoov03", in contrast to "Bolt 4" or "Fahrrad". */
 const CODE_RE = /^[a-z0-9][a-z0-9_-]*$/;
 
 /**
@@ -21,5 +21,7 @@ export function vehicleTypeName(
   // Mobility in Switzerland writes "Economy; <description of the class>".
   const [title = ""] = name.split(";");
   const short = title.trim();
-  return CODE_RE.test(short) || formFactor.startsWith(short.toLowerCase()) ? "" : short;
+  // "e-208" is a car.
+  const isCode = formFactor !== "car" && CODE_RE.test(short);
+  return isCode || formFactor.startsWith(short.toLowerCase()) ? "" : short;
 }

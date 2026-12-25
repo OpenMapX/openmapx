@@ -12,6 +12,8 @@ describe("vehicleTypeName", () => {
     ["SCOOTER", "scooter_standing", ""],
     ["zoov03", "bicycle", ""],
     ["electric_smoovebox", "bicycle", ""],
+    ["e-208", "car", "e-208"],
+    ["CAR", "car", ""],
     ["", "car", ""],
     [undefined, "car", ""],
   ] as const)("calls %j of the form factor %s %j", (name, formFactor, expected) => {
