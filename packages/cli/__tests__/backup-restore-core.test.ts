@@ -626,6 +626,26 @@ describe("restoreBackup core", () => {
     }
   });
 
+  it("refuses while an earlier restore's replaced database exists, before stopping or loading anything", async () => {
+    running(["postgis", "api"]);
+    const docker = vi.mocked(execa).getMockImplementation();
+    if (!docker) throw Error("missing mock");
+    vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) =>
+      args.some((arg) => arg.includes("datname = 'openmapx__previous'"))
+        ? Promise.resolve({ exitCode: 0, stdout: "openmapx__previous\n", stderr: "" })
+        : Reflect.apply(docker, undefined, [command, args, options])) as never);
+    await expect(
+      restoreBackup(infraDir, {
+        backupId: "pre-update-1",
+        serviceIds: ["postgis"],
+        stopRunning: true,
+        leaveStopped: false,
+      }),
+    ).rejects.toThrow("docker exec openmapx-postgis dropdb --force -U postgres openmapx__previous");
+    const calls = vi.mocked(execa).mock.calls.map(([, args]) => (args as string[]).join(" "));
+    expect(calls.filter((call) => /\bstop\b|createdb|dropdb/.test(call))).toEqual([]);
+  });
+
   it("refuses a volume restore without a pinned helper image before stopping anything", async () => {
     delete process.env.OPENMAPX_LAUNCHER_IMAGE;
     writeBackup("unpinned", [tarVolume("timeline", "openmapx-files")], {
