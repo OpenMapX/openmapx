@@ -7,7 +7,7 @@ description: Check conditions at a place, see radar coverage and tell tide predi
 
 On desktop, zoom in until the temperature appears near the top left. It describes the center of the map and changes as you pan. Hover to see the source. Open a [place](./places.md) for conditions at that location. A missing measurement means the source did not supply it.
 
-Your instance sends the requested location to its selected weather provider. Check the credit and observation time. A forecast can describe a larger area than the point you chose.
+Your instance sends the requested location to its selected weather provider. Check the credit to see which one. Bright Sky reports measurements in and near Germany and the forecast for the nearest hour elsewhere. A forecast can describe a larger area than the point you chose.
 
 ## Radar and weather alerts
 
@@ -27,6 +27,6 @@ NOAA, Fisheries and Oceans Canada and Norway's Kartverket can supply predictions
 
 ## Configure a source {/* #configuring-providers */}
 
-Operators can set the provider order under **Admin → Integrations → Weather**. A failed provider can give way to the next eligible one. No local weather engine is required. Review the [provider terms and data sent](../guides/integration-directory.mdx#weather-open-meteo), including the noncommercial limit on the free Open-Meteo service.
+Operators can set the provider order under **Admin → Integrations → Weather**. OpenMapX asks only the first eligible provider, so that a location never goes to a second one. If that provider fails or has no data for a place, no weather appears there. No local weather engine is required. Review the [provider terms and data sent](../guides/integration-directory.mdx#weather-open-meteo), including the noncommercial limit on the free Open-Meteo service.
 
 For OpenWeatherMap, check the forecast integration's API key and the separate Weather Overlay key. Test a place and a map layer independently. Source policy can block a provider even with a valid key.
