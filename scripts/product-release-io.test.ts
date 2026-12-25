@@ -85,6 +85,7 @@ function expectLauncherPrintRun(calls: ExternalCall[], cliImage: string) {
     ],
   });
 }
+let staged: { approved: Record<string, unknown>; state: string } | undefined;
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -112,7 +113,8 @@ function setup() {
     calls: [],
     published: 0,
   };
-  writeFileSync(statePath, JSON.stringify(initial));
+  const pristine = JSON.stringify(initial);
+  writeFileSync(statePath, pristine);
   const read = (): SyntheticState => JSON.parse(readFileSync(statePath, "utf8"));
   const update = (fn: (state: SyntheticState) => void) => {
     const state = read();
@@ -142,7 +144,7 @@ function setup() {
       version: candidate.version,
       expectedCandidateHash: candidateHash(candidate),
     });
-  const stage = () => {
+  const stageAfresh = () => {
     prepare();
     update((state) => {
       releaseOf(state).assets["readiness.json"] = JSON.stringify({
@@ -171,6 +173,20 @@ function setup() {
       });
     });
     return inspect();
+  };
+  /**
+   * The staged draft with its readiness evidence, as most cases begin. Staging
+   * runs over fifty child processes, so an untouched fixture takes the state the
+   * first one ended in. The state file is all that staging leaves behind.
+   */
+  const stage = () => {
+    if (readFileSync(statePath, "utf8") !== pristine) return stageAfresh();
+    if (!staged) {
+      const approved = stageAfresh();
+      staged = { approved, state: readFileSync(statePath, "utf8") };
+    }
+    writeFileSync(statePath, staged.state);
+    return structuredClone(staged.approved);
   };
   const publish = (approved: Record<string, unknown>) =>
     invoke("publish", { ...approved, expectedCandidateHash: candidateHash(candidate) });
