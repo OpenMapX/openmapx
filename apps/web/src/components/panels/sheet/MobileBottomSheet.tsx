@@ -195,7 +195,11 @@ export function MobileBottomSheet({
   // place detail one.
   const [chromeHeader, setChromeHeader] = useState<ReactNode>(null);
   const [chromeFooter, setChromeFooter] = useState<ReactNode>(null);
-  const chromeApi = useMemo(() => ({ setHeader: setChromeHeader, setFooter: setChromeFooter }), []);
+  const [listCreditsOutlet, setListCreditsOutlet] = useState<HTMLDivElement | null>(null);
+  const chromeApi = useMemo(
+    () => ({ setHeader: setChromeHeader, setFooter: setChromeFooter, listCreditsOutlet }),
+    [listCreditsOutlet],
+  );
   const { keyboardInset } = useVisualViewport();
   // Only lift the sheet when the keyboard was raised by a field inside it —
   // the app's top search bar also raises the keyboard, and lifting the sheet
@@ -635,6 +639,7 @@ export function MobileBottomSheet({
             </Box>
             <div slot="footer">
               {chromeFooter}
+              <div ref={setListCreditsOutlet} />
               <div ref={setFooterOutlet} data-map-footer-outlet={id} />
             </div>
           </Box>

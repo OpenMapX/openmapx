@@ -150,7 +150,7 @@ it("shows frozen row credits and reconstructs selected details with exact field 
   });
 });
 
-it("keeps required notices on both saved rows, shares a disclosure and drops replaced suppliers", () => {
+it("shares a single plain notice and disclosure across saved rows and drops replaced suppliers", () => {
   const receipt = { sourceId: "shared", name: "Shared saved supplier" };
   const row = (id: string): SavedPlace => ({
     id,
@@ -167,7 +167,7 @@ it("keeps required notices on both saved rows, shares a disclosure and drops rep
   });
   state.places = [row("one"), row("two")];
   const view = renderDetail();
-  expect(screen.getAllByText("Shared saved supplier")).toHaveLength(2);
+  expect(screen.getByText("Shared saved supplier")).toBeVisible();
   expect(screen.getAllByRole("button", { name: "Credits" })).toHaveLength(1);
   state.places = [
     {
