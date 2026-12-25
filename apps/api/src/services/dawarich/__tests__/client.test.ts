@@ -55,13 +55,13 @@ describe("DawarichClient", () => {
     ) as unknown as FetchJsonResponse;
     const client = clientWith(fetchJsonResponse);
 
-    const timeline = await client.getTimeline(
-      { startAt: "2026-01-02T00:00:00+01:00", endAt: "2026-01-02T23:59:59+01:00" },
-      "km & miles",
-    );
+    const timeline = await client.getTimeline({
+      startAt: "2026-01-02T00:00:00+01:00",
+      endAt: "2026-01-02T23:59:59+01:00",
+    });
 
     expect(timeline.days[0]?.date).toBe("2026-01-02");
-    expect(vi.mocked(fetchJsonResponse).mock.calls[0]?.[0]).toContain("distance_unit=km+%26+miles");
+    expect(vi.mocked(fetchJsonResponse).mock.calls[0]?.[0]).not.toContain("distance_unit");
     expect(vi.mocked(fetchJsonResponse).mock.calls[0]?.[0]).toContain(
       "start_at=2026-01-02T00%3A00%3A00%2B01%3A00",
     );

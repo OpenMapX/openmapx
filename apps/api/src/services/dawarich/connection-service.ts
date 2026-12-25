@@ -699,16 +699,12 @@ export class TimelineConnectionService {
       const settings = await client.getSettings();
       const start = this.now();
       const end = new Date(start.getTime() + 60 * 60 * 1000);
-      const distanceUnit = settings.settings.maps?.distance_unit ?? null;
-      await client.getTimeline(
-        { startAt: start.toISOString(), endAt: end.toISOString() },
-        distanceUnit ?? "km",
-      );
+      await client.getTimeline({ startAt: start.toISOString(), endAt: end.toISOString() });
       return {
         upstreamUserId: null,
         upstreamEmail: currentUser.user.email,
         upstreamTimeZone: settings.settings.timezone,
-        distanceUnit,
+        distanceUnit: settings.settings.maps?.distance_unit ?? null,
       };
     } catch (error) {
       throw asConnectionError(error);

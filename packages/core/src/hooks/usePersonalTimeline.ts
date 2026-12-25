@@ -90,9 +90,24 @@ export function useDisconnectTimeline(ownerId: string, options: MutationHookOpti
 }
 
 export function usePersonalTimelineDay(ownerId: string, date: string, enabled: boolean) {
+  const queryClient = useQueryClient();
   return useQuery<PersonalTimelineDayV1, PersonalTimelineApiError>({
     queryKey: personalTimelineDayQueryKey(ownerId, date),
-    queryFn: ({ signal }) => getPersonalTimelineDay(date, { ...expectedOwner(ownerId), signal }),
+    queryFn: async ({ signal }) => {
+      const day = await getPersonalTimelineDay(date, { ...expectedOwner(ownerId), signal });
+      // Reading a day can reveal a time zone changed in Dawarich, which decides
+      // what "today" is and where the other days begin.
+      const { connection } =
+        queryClient.getQueryData<TimelineConnectionView>(
+          personalTimelineConnectionQueryKey(ownerId),
+        ) ?? {};
+      if (connection && connection.timeZone !== day.timeZone)
+        void queryClient.invalidateQueries({
+          queryKey: personalTimelineOwnerQueryKey(ownerId),
+          predicate: ({ queryKey }) => queryKey.at(-1) !== date,
+        });
+      return day;
+    },
     enabled,
     staleTime: 30_000,
     gcTime: 5 * 60_000,

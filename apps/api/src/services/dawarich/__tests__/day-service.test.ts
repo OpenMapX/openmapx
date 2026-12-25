@@ -181,13 +181,10 @@ describe("TimelineDayService", () => {
         allowPrivateHosts: [],
       },
     ]);
-    expect(client.getTimeline).toHaveBeenCalledWith(
-      {
-        startAt: "2026-01-02T00:00:00Z",
-        endAt: "2026-01-02T23:59:59.999999999Z",
-      },
-      "km",
-    );
+    expect(client.getTimeline).toHaveBeenCalledWith({
+      startAt: "2026-01-02T00:00:00Z",
+      endAt: "2026-01-02T23:59:59.999999999Z",
+    });
     expect(day).toMatchObject({ version: 1, date: "2026-01-02", timeZone: "Etc/UTC" });
     expect(connection.recordReadSuccess).toHaveBeenCalledWith(USER_ID, SNAPSHOT);
     expect(connection.recordReadFailure).not.toHaveBeenCalled();
@@ -204,7 +201,13 @@ describe("TimelineDayService", () => {
       status: "success",
     });
     client.getTimeline.mockResolvedValueOnce({
-      days: [{ ...timelineDayFixture, date: "2026-03-29" }],
+      days: [
+        {
+          ...timelineDayFixture,
+          date: "2026-03-29",
+          summary: { ...timelineDayFixture.summary, distance_unit: "mi" },
+        },
+      ],
     });
 
     const day = await service.getPersonalTimelineDay(USER_ID, "2026-03-29");
@@ -214,13 +217,10 @@ describe("TimelineDayService", () => {
       timeZone: "Europe/Berlin",
       distanceUnit: "mi",
     });
-    expect(client.getTimeline).toHaveBeenCalledWith(
-      {
-        startAt: "2026-03-28T23:00:00Z",
-        endAt: "2026-03-29T21:59:59.999999999Z",
-      },
-      "mi",
-    );
+    expect(client.getTimeline).toHaveBeenCalledWith({
+      startAt: "2026-03-28T23:00:00Z",
+      endAt: "2026-03-29T21:59:59.999999999Z",
+    });
     expect(day).toMatchObject({ timeZone: "Europe/Berlin", distanceUnit: "mi" });
     expect(connection.recordReadSuccess).toHaveBeenCalledWith(USER_ID, REFRESHED_SNAPSHOT);
   });
@@ -469,6 +469,84 @@ describe("TimelineDayService", () => {
     expect(JSON.stringify(day)).not.toContain("private-device");
   });
 
+  describe("after the time zone changed in Dawarich", () => {
+    const splitDay = {
+      days: ["2026-01-02", "2026-01-03"].map((date) => ({ ...timelineDayFixture, date })),
+    };
+
+    it("reads the settings again, saves them and asks for the day once more", async () => {
+      const { service, connection, client } = harness();
+      client.getSettings.mockResolvedValueOnce({
+        settings: { timezone: "Europe/Berlin", maps: { distance_unit: "mi" } },
+        status: "success",
+      });
+      client.getTimeline.mockResolvedValueOnce(splitDay);
+
+      const day = await service.getPersonalTimelineDay(USER_ID, "2026-01-02");
+
+      expect(day).toMatchObject({ date: "2026-01-02", timeZone: "Europe/Berlin" });
+      const range = { startAt: "2026-01-01T23:00:00Z", endAt: "2026-01-02T22:59:59.999999999Z" };
+      expect(client.getTimeline).toHaveBeenCalledTimes(2);
+      expect(client.getTimeline).toHaveBeenLastCalledWith(range);
+      expect(client.getTracksPage).toHaveBeenCalledExactlyOnceWith(range, 1, expect.anything());
+      expect(connection.updateReadMetadata).toHaveBeenCalledExactlyOnceWith(USER_ID, SNAPSHOT, {
+        timeZone: "Europe/Berlin",
+        distanceUnit: "mi",
+      });
+      expect(connection.recordReadSuccess).toHaveBeenCalledWith(USER_ID, REFRESHED_SNAPSHOT);
+    });
+
+    it.each([
+      ["the day still does not match", "Europe/Berlin", 2],
+      ["it is a name only Rails knows", "Pacific Time (US & Canada)", 1],
+    ])("keeps the saved time zone when %s", async (_, timezone, requests) => {
+      const { service, connection, client } = harness();
+      client.getSettings.mockResolvedValueOnce({
+        settings: { timezone, maps: { distance_unit: "km" } },
+        status: "success",
+      });
+      client.getTimeline.mockResolvedValue(splitDay);
+
+      await expect(service.getPersonalTimelineDay(USER_ID, "2026-01-02")).rejects.toMatchObject({
+        code: "TIMELINE_RESPONSE_INVALID",
+      });
+      expect(client.getSettings).toHaveBeenCalledOnce();
+      expect(client.getTimeline).toHaveBeenCalledTimes(requests);
+      expect(connection.updateReadMetadata).not.toHaveBeenCalled();
+      expect(connection.recordReadSuccess).not.toHaveBeenCalled();
+    });
+
+    it("reports why the settings could not be read", async () => {
+      const { service, connection, client } = harness();
+      client.getTimeline.mockResolvedValueOnce(splitDay);
+      client.getSettings.mockRejectedValueOnce(new DawarichClientError("unavailable", 503));
+
+      await expect(service.getPersonalTimelineDay(USER_ID, "2026-01-02")).rejects.toMatchObject({
+        code: "TIMELINE_UPSTREAM_UNAVAILABLE",
+      });
+      expect(connection.updateReadMetadata).not.toHaveBeenCalled();
+      expect(connection.recordReadFailure).toHaveBeenCalledWith(USER_ID, SNAPSHOT, "transient");
+    });
+  });
+
+  it("shows distances in the unit Dawarich answers with", async () => {
+    const { service, connection, client } = harness();
+    client.getTimeline.mockResolvedValueOnce({
+      days: [
+        {
+          ...timelineDayFixture,
+          summary: { ...timelineDayFixture.summary, distance_unit: "mi" },
+        },
+      ],
+    });
+
+    const day = await service.getPersonalTimelineDay(USER_ID, "2026-01-02");
+
+    expect(day.distanceUnit).toBe("mi");
+    expect(client.getSettings).not.toHaveBeenCalled();
+    expect(connection.updateReadMetadata).not.toHaveBeenCalled();
+  });
+
   it("treats a mismatched required day as an invalid response without recording success", async () => {
     const { service, connection, client } = harness();
     client.getTimeline.mockResolvedValueOnce({
@@ -478,6 +556,8 @@ describe("TimelineDayService", () => {
     await expect(service.getPersonalTimelineDay(USER_ID, "2026-01-02")).rejects.toMatchObject({
       code: "TIMELINE_RESPONSE_INVALID",
     });
+    expect(client.getTimeline).toHaveBeenCalledOnce();
+    expect(connection.updateReadMetadata).not.toHaveBeenCalled();
     expect(connection.recordReadSuccess).not.toHaveBeenCalled();
   });
 });

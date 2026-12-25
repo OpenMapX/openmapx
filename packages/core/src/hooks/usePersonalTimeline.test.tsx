@@ -117,6 +117,38 @@ describe("personal timeline hooks", () => {
     },
   );
 
+  it("reads the connection and the other days again when a day reveals another time zone", async () => {
+    const client = queryClient();
+    let { timeZone } = day;
+    const get = vi
+      .spyOn(apiClient, "get")
+      .mockImplementation((async (path: string) =>
+        path === API_ENDPOINTS.timelineConnection
+          ? { ...connected, connection: { ...connected.connection, timeZone } }
+          : { ...day, timeZone }) as never);
+    const { result, rerender } = renderHook(
+      ({ date }) => ({
+        connection: useTimelineConnection("user-a").data?.connection?.timeZone,
+        day: usePersonalTimelineDay("user-a", date, true).data?.timeZone,
+      }),
+      { wrapper: wrapperWith(client), initialProps: { date: day.date } },
+    );
+    const read = { connection: "Etc/UTC", day: "Etc/UTC" };
+    await waitFor(() => expect(result.current).toEqual(read));
+    rerender({ date: "2026-08-02" });
+    await waitFor(() => expect(result.current).toEqual(read));
+    expect(get).toHaveBeenCalledTimes(3);
+
+    timeZone = "Asia/Tokyo";
+    const changed = { connection: "Asia/Tokyo", day: "Asia/Tokyo" };
+    rerender({ date: "2026-08-03" });
+    await waitFor(() => expect(result.current).toEqual(changed));
+    expect(get).toHaveBeenCalledTimes(5);
+    rerender({ date: day.date });
+    await waitFor(() => expect(result.current).toEqual(changed));
+    expect(get).toHaveBeenCalledTimes(6);
+  });
+
   it("invalidates all connection/day queries after connect and test", async () => {
     const client = queryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries").mockResolvedValue(undefined);
