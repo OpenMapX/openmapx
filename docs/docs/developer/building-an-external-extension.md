@@ -289,7 +289,7 @@ Render your component with your test renderer, assert the source registration an
 
 ## Services
 
-The engine scaffold includes `service/service.json`. Supply a publicly pullable image pinned by digest, a literal memory limit and the smallest set of [grants and networks](./service-manifest.md#grants-and-networks) the process needs. The host pulls community images without registry credentials. Request [database roles](./service-manifest.md#database-roles) only for the schemas you need. A private endpoint used by your backend must be a declared and resolved service from the same package.
+The engine scaffold includes `service/service.json`. Supply a publicly pullable image, its digest as `container.digest`, a literal memory limit and the smallest set of [grants and networks](./service-manifest.md#grants-and-networks) the process needs. The host pulls community images without registry credentials. Request [database roles](./service-manifest.md#database-roles) only for the schemas you need. A private endpoint used by your backend must be a declared and resolved service from the same package. To check the manifest, run `npx --no-install openmapx-ext validate service/service.json --kind service`. Validation fails until you add the digest.
 
 ### Extension settings (`config`)
 
