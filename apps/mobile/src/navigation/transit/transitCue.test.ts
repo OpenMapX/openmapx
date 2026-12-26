@@ -142,6 +142,21 @@ describe("transitCueEffect", () => {
     );
   });
 
+  it("asks the rider to stay aboard where the vehicle continues as another line", () => {
+    const continuing = session();
+    const legs = legsOf(continuing);
+    legs.splice(2, 0, {
+      ...nth(legs, 1),
+      tripId: "trip-2",
+      route: { shortName: "S8", longName: "" },
+      interlineWithPrevious: true,
+    });
+
+    expect(transitCueEffect(continuing, approaching())?.effect.text).toBe(
+      "Stay on board at Messe, this service continues as the S8",
+    );
+  });
+
   it("announces a platform change", () => {
     const cue = transitCueEffect(session(), {
       id: "ev-4",

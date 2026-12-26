@@ -1,6 +1,8 @@
 import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { describe, expect, it } from "vitest";
-import { nextTransferFor } from "./transitConnection";
+import { continuingRideFor, itineraryTransferRisk, nextTransferFor } from "./transitConnection";
+
+const AT = "2026-10-07T08:20:00Z";
 
 function transitLeg(shortName: string): TripLeg {
   return {
@@ -34,12 +36,28 @@ describe("nextTransferFor", () => {
     expect(transfer?.walkSeconds).toBe(180);
   });
 
-  it("returns a zero walk when the next transit leg is adjacent (interlined)", () => {
+  it("returns a zero walk when the next transit leg is adjacent", () => {
     const legs = [transitLeg("RE1"), transitLeg("RB33")];
     expect(nextTransferFor(legs, 0)).toEqual({
       nextLeg: expect.objectContaining({ route: expect.objectContaining({ shortName: "RB33" }) }),
       walkSeconds: 0,
     });
+  });
+
+  it("sees no change where the same vehicle continues as the next ride", () => {
+    const legs = [transitLeg("RE1"), { ...transitLeg("RB33"), interlineWithPrevious: true }];
+    expect(continuingRideFor(legs, 0)?.route?.shortName).toBe("RB33");
+    expect(nextTransferFor(legs, 0)).toBeNull();
+    expect(
+      itineraryTransferRisk(legs.map((leg) => ({ ...leg, startTime: AT, endTime: AT }))),
+    ).toBeNull();
+  });
+
+  it("has the rider leave the vehicle when its onward ride is cancelled", () => {
+    const next = { ...transitLeg("RB33"), interlineWithPrevious: true, cancelled: true };
+    const legs = [transitLeg("RE1"), next];
+    expect(continuingRideFor(legs, 0)).toBeNull();
+    expect(nextTransferFor(legs, 0)?.nextLeg).toBe(next);
   });
 
   it("returns null when the current leg is the last ride", () => {

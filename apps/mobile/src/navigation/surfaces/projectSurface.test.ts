@@ -126,6 +126,19 @@ it.each([
   s.lastAcceptedFix = { coords: [8.68, 50.11], accuracy: 5, timestampMs: now };
   expect(projectSurface(s, now)?.detail).toBe(`${remaining} stops remaining`);
 });
+it("asks to stay on board where the vehicle continues as the next ride", () => {
+  const s = transitSessionFixture();
+  s.payload.tickState.currentLegIndex = 1;
+  s.payload.tickState.phase = "riding";
+  s.lastAcceptedFix = { coords: [8.68, 50.11], accuracy: 5, timestampMs: now };
+  const itinerary = transitItineraryFixture();
+  const onward = { ...nth(itinerary.legs, 1), interlineWithPrevious: true };
+  s.payload.startPackage.itinerary = {
+    ...itinerary,
+    legs: [...itinerary.legs.slice(0, 2), onward],
+  };
+  expect(projectSurface(s, now)?.instruction).toBe("Stay on board at Messe");
+});
 it("bounds untrusted feed text and ignores impossible progress", () => {
   const s = ground();
   nth(s.payload.startPackage.route.steps, 0).instruction = `\n${"ä".repeat(400)}\u0000`;

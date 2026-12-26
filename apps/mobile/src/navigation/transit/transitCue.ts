@@ -1,4 +1,5 @@
 import {
+  continuingRideFor,
   nextTransferFor,
   type TransitMobileSession,
   type TransitNavigationEvent,
@@ -171,10 +172,18 @@ export function transitCueEffect(
     case "approaching-alight": {
       const legs = legsOf(session);
       const leg = legs[event.legIndex];
-      const prompt = leg && transitAlightPrompt(leg, nextTransferFor(legs, event.legIndex));
+      const prompt =
+        leg &&
+        transitAlightPrompt(
+          leg,
+          nextTransferFor(legs, event.legIndex),
+          continuingRideFor(legs, event.legIndex),
+        );
       const stop = boundedName(prompt?.stop);
       if (!stop) return null;
-      const line = prompt?.kind === "transfer" ? boundedName(prompt.line) : null;
+      const line = prompt && "line" in prompt ? boundedName(prompt.line) : null;
+      if (prompt?.kind === "stay")
+        return line ? cueEffect(session, cueKey, { kind: "stay", stop, line }) : null;
       // Getting off is the one thing a rider cannot recover from missing.
       return cueEffect(
         session,

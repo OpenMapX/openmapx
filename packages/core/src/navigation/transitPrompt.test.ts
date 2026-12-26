@@ -1,7 +1,7 @@
 import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { describe, expect, it } from "vitest";
 import type { TransitLegCapture } from "./mobileProtocol";
-import { nextTransferFor } from "./transitConnection";
+import { continuingRideFor, nextTransferFor } from "./transitConnection";
 import { transitAlightPrompt, transitBoardPrompt } from "./transitPrompt";
 
 function ride(shortName: string, to: string, overrides: Partial<TripLeg> = {}): TripLeg {
@@ -90,7 +90,7 @@ describe("transitBoardPrompt", () => {
 
 describe("transitAlightPrompt", () => {
   const promptFor = (...legs: [TripLeg, ...TripLeg[]]) =>
-    transitAlightPrompt(legs[0], nextTransferFor(legs, 0));
+    transitAlightPrompt(legs[0], nextTransferFor(legs, 0), continuingRideFor(legs, 0));
 
   it("names the stop on the last ride", () => {
     expect(promptFor(ride("S1", "Messe"), walk)).toEqual({ kind: "alight", stop: "Messe" });
@@ -105,6 +105,22 @@ describe("transitAlightPrompt", () => {
   it("does not send the rider to a cancelled or nameless ride", () => {
     for (const next of [ride("U4", "Zoo", { cancelled: true }), ride("", "Zoo")])
       expect(promptFor(ride("S1", "Messe"), next)).toEqual({ kind: "alight", stop: "Messe" });
+  });
+
+  it("keeps the rider aboard where the vehicle continues as another line", () => {
+    const onward = (overrides: Partial<TripLeg> = {}) =>
+      ride("U4", "Zoo", { interlineWithPrevious: true, ...overrides });
+    expect(promptFor(ride("S1", "Messe"), onward())).toEqual({
+      kind: "stay",
+      stop: "Messe",
+      line: "U4",
+    });
+    expect(promptFor(ride("S1", "Messe"), onward({ cancelled: true }))).toEqual({
+      kind: "alight",
+      stop: "Messe",
+    });
+    // Never "get off", even when the onward line has no name to say.
+    expect(promptFor(ride("S1", "Messe"), onward({ route: undefined }))).toBeNull();
   });
 
   it("has nothing to say for a cancelled ride or a nameless stop", () => {

@@ -140,6 +140,10 @@ it("requires a separate confirmation for adjacent rides and can continue on an i
     action: { type: "continue", legIndex: 0 },
   });
   expect(continued.state).toMatchObject({ currentLegIndex: 1, phase: "riding" });
+  const cancelled = { ...two, legs: [tripLeg, { ...interlined, cancelled: true }] };
+  expect(
+    tick({ itinerary: cancelled, state: boarded, action: { type: "continue", legIndex: 0 } }),
+  ).toMatchObject({ actionRejected: true, state: { currentLegIndex: 0, phase: "riding" } });
   const normal = { ...two, legs: [tripLeg, { ...interlined, interlineWithPrevious: false }] };
   expect(
     tick({ itinerary: normal, state: boarded, action: { type: "continue", legIndex: 0 } })

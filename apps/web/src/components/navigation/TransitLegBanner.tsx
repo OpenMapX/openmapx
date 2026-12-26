@@ -2,6 +2,7 @@
 
 import AccessibleIcon from "@mui/icons-material/Accessible";
 import DirectionsBikeIcon from "@mui/icons-material/DirectionsBike";
+import DirectionsTransitIcon from "@mui/icons-material/DirectionsTransit";
 import DirectionsWalkIcon from "@mui/icons-material/DirectionsWalk";
 import NotificationImportantIcon from "@mui/icons-material/NotificationImportant";
 import Box from "@mui/material/Box";
@@ -17,7 +18,7 @@ import {
 } from "@openmapx/core/navigation";
 import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { tripPlaceName } from "@/components/panels/directions/transitSummary";
 import { OccupancyIndicator } from "@/components/panels/transit/OccupancyIndicator";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
@@ -51,6 +52,7 @@ export function TransitLegBanner({
   legIndex,
   transitProgress,
   transfer,
+  continuesAs,
   source,
 }: {
   source?: string;
@@ -59,6 +61,8 @@ export function TransitLegBanner({
   transitProgress: TransitProgress | null;
   /** The upcoming change onto another line, when this ride is not the last. */
   transfer?: TransitTransfer | null;
+  /** The ride this vehicle goes on to, when the rider stays seated at the end of this one. */
+  continuesAs?: TripLeg | null;
 }) {
   const t = useTranslations("navigation");
   const tt = useTranslations("transit");
@@ -76,7 +80,6 @@ export function TransitLegBanner({
     browserAuthority && isTransitLeg ? (leg.tripId ?? null) : null,
   );
   const { data: journey } = journeyQuery;
-  const alertedRef = useRef(false);
   const line = leg.route?.shortName || leg.route?.longName || "";
 
   const captures = useNavigationStore((s) => s.transitCaptures);
@@ -116,32 +119,35 @@ export function TransitLegBanner({
   const alightLevel = leg.to.level != null && leg.to.level !== 0 ? leg.to.level : null;
 
   // Fire the haptic pulse — and, when voice is on, the alight/transfer cue —
-  // once per entry into the alight window; reset when we leave it so a re-entry
-  // can announce again.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: announce on the alightSoon transition only.
+  // once per ride. Staying aboard and getting off are separate prompts: a live
+  // update can turn one into the other.
+  const staysAboard = !!continuesAs;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: announce once per ride and decision, not for each change of its wording.
   useEffect(() => {
     if (!browserAuthority) return;
-    if (alightSoon && !alertedRef.current && claimBrowserTransitCue(`alight:${legIndex}`)) {
-      alertedRef.current = true;
-      haptics.warn();
-      // Get-off alarm: an attention tone always, and a system notification when
-      // the app is backgrounded / screen locked so the rider is woken in time.
-      playAlarmTone();
-      if (typeof document !== "undefined" && document.hidden) {
-        void notifyGetOff(t("alightSoon"), t("alightAt", { place: leg.to.name }));
+    if (alightSoon && claimBrowserTransitCue(`${staysAboard ? "stay" : "alight"}:${legIndex}`)) {
+      if (!staysAboard) {
+        haptics.warn();
+        // Get-off alarm: an attention tone always, and a system notification when
+        // the app is backgrounded / screen locked so the rider is woken in time.
+        playAlarmTone();
+        if (typeof document !== "undefined" && document.hidden) {
+          void notifyGetOff(t("alightSoon"), t("alightAt", { place: leg.to.name }));
+        }
       }
-      const prompt = transitAlightPrompt(leg, transfer);
+      const prompt = transitAlightPrompt(leg, transfer, continuesAs);
       if (voiceEnabled && prompt) {
         speak(
-          prompt.kind === "transfer"
-            ? t("voiceTransfer", { stop: prompt.stop, line: prompt.line })
-            : t("voiceAlight", { stop: prompt.stop }),
+          prompt.kind === "alight"
+            ? t("voiceAlight", { stop: prompt.stop })
+            : t(prompt.kind === "stay" ? "voiceStayAboard" : "voiceTransfer", {
+                stop: prompt.stop,
+                line: prompt.line,
+              }),
         );
       }
-    } else if (!alightSoon) {
-      alertedRef.current = false;
     }
-  }, [alightSoon]);
+  }, [alightSoon, legIndex, staysAboard]);
 
   // Speak the boarding cue once while the rider waits for a ride: when the ride
   // becomes the current leg, or once a cancelled one runs after all. Off the
@@ -190,12 +196,15 @@ export function TransitLegBanner({
       ? t("walkTo", { place: tripPlaceName(leg.to, endLabels.destination) })
       : leg.cancelled
         ? [line, tt("canceled")].filter(Boolean).join(": ")
-        : riding
+        : riding && !continuesAs
           ? t("alightAt", { place: leg.to.name })
           : t(departed ? "ride" : "boardSelectedLine", {
               line,
               to: !departed ? (leg.headsign ?? leg.to.name) : leg.to.name,
             });
+
+  const stopCount = (count: number) =>
+    continuesAs ? t("stopsToGo", { count }) : t("alightAtCount", { place: leg.to.name, count });
 
   // Sub-row: the live next-stop / alight preview for transit legs. Hidden while
   // `alightSoon`, since the prominent card below carries that message instead,
@@ -207,9 +216,9 @@ export function TransitLegBanner({
           ? t("nextStop", { stop: nextStopName })
           : !departed && legStops.length > 1
             ? // Still at the boarding stop: the whole ride lies ahead.
-              t("alightAtCount", { place: leg.to.name, count: legStops.length - 1 })
+              stopCount(legStops.length - 1)
             : stopsRemaining > 0
-              ? t("alightAtCount", { place: leg.to.name, count: stopsRemaining })
+              ? stopCount(stopsRemaining)
               : t("stopCountUnavailable")}
       </Typography>
     ) : undefined;
@@ -333,10 +342,14 @@ export function TransitLegBanner({
             boxShadow: 1,
           }}
         >
-          <NotificationImportantIcon sx={{ fontSize: 28, color: "primary.main" }} />
+          {continuesAs ? (
+            <DirectionsTransitIcon sx={{ fontSize: 28, color: "primary.main" }} />
+          ) : (
+            <NotificationImportantIcon sx={{ fontSize: 28, color: "primary.main" }} />
+          )}
           <Box sx={{ minWidth: 0 }}>
             <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-              {t("alightSoon")}
+              {t(continuesAs ? "stayOnBoard" : "alightSoon")}
             </Typography>
             {transfer?.nextLeg.cancelled && (
               <Typography variant="body2" sx={{ fontWeight: 700 }}>
@@ -344,23 +357,39 @@ export function TransitLegBanner({
                 {transfer.nextLeg.route?.shortName ? `: ${transfer.nextLeg.route.shortName}` : ""}
               </Typography>
             )}
-            <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, minWidth: 0 }}>
-              <Typography variant="caption" noWrap>
-                {t("alightAt", { place: leg.to.name })}
-              </Typography>
-              {alightPlatform && (
-                <PlatformBadge
-                  code={alightPlatform}
-                  scheduledCode={alighting.scheduledCode}
-                  tone="surface"
-                />
-              )}
-              {alightLevel != null && (
+            {continuesAs ? (
+              <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, minWidth: 0 }}>
+                {continuesAs.route && (
+                  <RouteBadge
+                    shortName={continuesAs.route.shortName}
+                    color={continuesAs.route.color}
+                    textColor={continuesAs.route.textColor}
+                    mode={continuesAs.mode}
+                  />
+                )}
                 <Typography variant="caption" noWrap>
-                  {t("levelShort", { level: alightLevel })}
+                  {t("towards", { headsign: continuesAs.headsign ?? continuesAs.to.name })}
                 </Typography>
-              )}
-            </Box>
+              </Box>
+            ) : (
+              <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, minWidth: 0 }}>
+                <Typography variant="caption" noWrap>
+                  {t("alightAt", { place: leg.to.name })}
+                </Typography>
+                {alightPlatform && (
+                  <PlatformBadge
+                    code={alightPlatform}
+                    scheduledCode={alighting.scheduledCode}
+                    tone="surface"
+                  />
+                )}
+                {alightLevel != null && (
+                  <Typography variant="caption" noWrap>
+                    {t("levelShort", { level: alightLevel })}
+                  </Typography>
+                )}
+              </Box>
+            )}
           </Box>
         </Box>
       ) : null}
