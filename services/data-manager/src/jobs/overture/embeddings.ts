@@ -7,10 +7,20 @@ import { buildEmbeddingCacheDDL, EMBEDDING_CACHE_SCHEMA } from "./schema.js";
 export const DEFAULT_MODEL = "mxbai-embed-large";
 const DEFAULT_OLLAMA_URL = "http://openmapx-local-ai:11434";
 const MAX_CONCURRENCY = 8;
+const GET_MANY_CHUNK_SIZE = 5_000;
+const SET_MANY_CHUNK_SIZE = 1_000;
+
+export interface EmbeddingCacheEntry {
+  hash: string;
+  model: string;
+  embedding: number[];
+}
 
 export interface EmbeddingCache {
   get(hash: string): Promise<number[] | null>;
   set(hash: string, model: string, embedding: number[]): Promise<void>;
+  getMany?(hashes: string[]): Promise<Map<string, number[]>>;
+  setMany?(entries: EmbeddingCacheEntry[]): Promise<void>;
 }
 
 function textHash(model: string, text: string): string {
@@ -69,6 +79,54 @@ export class SqlEmbeddingCache implements EmbeddingCache {
       [hash, model, embedding],
     );
   }
+
+  async getMany(hashes: string[]): Promise<Map<string, number[]>> {
+    const unique = [...new Set(hashes)];
+    const found = new Map<string, number[]>();
+    if (unique.length === 0) return found;
+    await this.ensureReady();
+    for (let i = 0; i < unique.length; i += GET_MANY_CHUNK_SIZE) {
+      const chunk = unique.slice(i, i + GET_MANY_CHUNK_SIZE);
+      const rows = await this.sql.unsafe<{ text_hash: string; embedding: number[] }[]>(
+        `SELECT text_hash, embedding FROM ${EMBEDDING_CACHE_SCHEMA}.embedding_cache WHERE text_hash = ANY($1::TEXT[])`,
+        [chunk],
+      );
+      for (const row of rows) {
+        found.set(row.text_hash, row.embedding);
+      }
+    }
+    return found;
+  }
+
+  async setMany(entries: EmbeddingCacheEntry[]): Promise<void> {
+    const seen = new Set<string>();
+    const unique: EmbeddingCacheEntry[] = [];
+    for (const entry of entries) {
+      if (seen.has(entry.hash)) continue;
+      seen.add(entry.hash);
+      unique.push(entry);
+    }
+    if (unique.length === 0) return;
+    await this.ensureReady();
+    for (let i = 0; i < unique.length; i += SET_MANY_CHUNK_SIZE) {
+      const chunk = unique.slice(i, i + SET_MANY_CHUNK_SIZE);
+      const placeholders: string[] = [];
+      const params: (string | number[])[] = [];
+      for (let j = 0; j < chunk.length; j++) {
+        const entry = chunk[j];
+        if (!entry) continue;
+        const base = j * 3;
+        placeholders.push(`($${base + 1}, $${base + 2}, $${base + 3}::REAL[])`);
+        params.push(entry.hash, entry.model, entry.embedding);
+      }
+      await this.sql.unsafe(
+        `INSERT INTO ${EMBEDDING_CACHE_SCHEMA}.embedding_cache (text_hash, model, embedding)
+         VALUES ${placeholders.join(", ")}
+         ON CONFLICT (text_hash) DO NOTHING`,
+        params,
+      );
+    }
+  }
 }
 
 async function fetchEmbedding(
@@ -102,27 +160,69 @@ export async function embed(
     cache: EmbeddingCache;
   },
 ): Promise<number[][]> {
+  if (texts.length === 0) return [];
   const model = opts.model ?? DEFAULT_MODEL;
   const ollamaUrl = opts.ollamaUrl ?? process.env.OLLAMA_URL ?? DEFAULT_OLLAMA_URL;
   const fetchImpl = opts.fetchImpl ?? fetch;
   const { cache } = opts;
 
-  const entries = await Promise.all(
-    texts.map(async (text) => {
-      const hash = textHash(model, text);
-      return { text, hash, cached: await cache.get(hash) };
-    }),
-  );
-  return pMap(
-    entries,
-    async ({ text, hash, cached }) => {
-      if (cached !== null) return cached;
-      const embedding = await fetchEmbedding(text, model, ollamaUrl, fetchImpl);
-      await cache.set(hash, model, embedding);
-      return embedding;
-    },
-    { concurrency: MAX_CONCURRENCY },
-  );
+  const hashes = texts.map((text) => textHash(model, text));
+  const cachedByHash = new Map<string, number[]>();
+
+  if (cache.getMany) {
+    const loaded = await cache.getMany(hashes);
+    for (const [hash, vector] of loaded) {
+      cachedByHash.set(hash, vector);
+    }
+  } else {
+    const uniqueHashes = [...new Set(hashes)];
+    const rows = await Promise.all(
+      uniqueHashes.map(async (hash) => [hash, await cache.get(hash)] as const),
+    );
+    for (const [hash, vector] of rows) {
+      if (vector !== null) cachedByHash.set(hash, vector);
+    }
+  }
+
+  const misses: { hash: string; text: string }[] = [];
+  const seenMiss = new Set<string>();
+  for (let i = 0; i < texts.length; i++) {
+    const hash = hashes[i];
+    const text = texts[i];
+    if (hash === undefined || text === undefined) continue;
+    if (!cachedByHash.has(hash) && !seenMiss.has(hash)) {
+      seenMiss.add(hash);
+      misses.push({ hash, text });
+    }
+  }
+
+  if (misses.length > 0) {
+    const fetched = await pMap(
+      misses,
+      async ({ hash, text }) => {
+        const embedding = await fetchEmbedding(text, model, ollamaUrl, fetchImpl);
+        if (!cache.setMany) {
+          await cache.set(hash, model, embedding);
+        }
+        return { hash, model, embedding };
+      },
+      { concurrency: MAX_CONCURRENCY },
+    );
+    if (cache.setMany) {
+      await cache.setMany(fetched);
+    }
+    for (const entry of fetched) {
+      cachedByHash.set(entry.hash, entry.embedding);
+    }
+  }
+
+  return hashes.map((hash) => {
+    const embedding = cachedByHash.get(hash);
+    if (!embedding) {
+      throw new Error(`Missing embedding for hash ${hash}`);
+    }
+    return embedding;
+  });
 }
 
 /**
