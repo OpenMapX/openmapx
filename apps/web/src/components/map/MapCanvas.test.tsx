@@ -108,7 +108,7 @@ vi.mock("@/lib/mobile/useMobileRuntime", async (importOriginal) => {
     useMobileRuntime: () => {
       const runtime = actual.useMobileRuntime();
       return nativeShell.active
-        ? { ...runtime, browserAuthority: false, permission: nativeShell.permission }
+        ? { ...runtime, isInstalledShell: true, permission: nativeShell.permission }
         : runtime;
     },
   };
@@ -345,7 +345,7 @@ afterEach(() => {
   console.error = originalConsoleError;
   vi.unstubAllGlobals();
   vi.clearAllMocks();
-  useNavigationStore.getState().stopNavigation();
+  useNavigationStore.getState().clearTrip();
 });
 
 /** Render a map and hand back its registered `moveend` listener. */

@@ -134,7 +134,6 @@ describe("rider-owned ride boundaries", () => {
       nowMs: NOW + 600000,
     });
     expect(r.state.phase).toBe("waiting-to-board");
-    expect(r.needsReplan).toBe(false);
   });
   it("allows confirmation from the access walk and emits one boarding event", () => {
     const r = tick({ action: { type: "board", legIndex: 1 } });
@@ -257,6 +256,34 @@ describe("rider-owned ride boundaries", () => {
   });
 });
 describe("no-fix and rejected callbacks", () => {
+  it("flags a changed platform to whoever waits without a position", () => {
+    const trip = itinerary();
+    rideOf(trip).from.platformCode = "4";
+    rideOf(trip).from.scheduledPlatformCode = "3";
+    const first = tick({ itinerary: trip, state: { ...atRide(), phase: "waiting-to-board" } });
+    expect(first.events).toMatchObject([{ type: "platform-change", platform: "4" }]);
+    const later = tick({ itinerary: trip, state: first.state, nowMs: NOW + 5_000 });
+    expect(later.events).toEqual([]);
+  });
+  it("tells of a move that only the itinerary's refresh reports", () => {
+    const trip = { ...itinerary(), refreshedAt: new Date(NOW + 30_000).toISOString() };
+    Object.assign(rideOf(trip).from, { platformCode: "7", scheduledPlatformCode: "3" });
+    const captures = [
+      {
+        legIndex: 1,
+        tripId: "trip-1",
+        status: "captured" as const,
+        capturedAtMs: NOW,
+        stops: [
+          { stopId: "a", name: "A", lat: 0, lng: 0.002, platform: "3", scheduledPlatform: "3" },
+          { stopId: "b", name: "B", lat: 0, lng: 0.02 },
+        ],
+      },
+    ];
+    const waiting = { ...atRide(), phase: "waiting-to-board" as const };
+    const told = tick({ itinerary: trip, captures, state: waiting, nowMs: NOW + 31_000 });
+    expect(told.events).toMatchObject([{ type: "platform-change", platform: "7" }]);
+  });
   it.each(["walking", "waiting-to-board", "riding"] as const)(
     "holds %s through an arbitrary schedule gap",
     (phase) => {
@@ -269,7 +296,6 @@ describe("no-fix and rejected callbacks", () => {
       expect(r.state.phase).toBe(phase);
       expect(r.state.currentLegIndex).toBe(state.currentLegIndex);
       expect(r.events).toEqual([]);
-      expect(r.needsReplan).toBe(false);
     },
   );
   it.each([

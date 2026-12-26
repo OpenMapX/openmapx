@@ -24,6 +24,9 @@ import { serverReducer } from "./serverReducer";
 interface Props {
   config: MobileRuntimeConfig;
   locale: MobileLocale;
+  /** Whether the list of servers lies over the page. */
+  open: boolean;
+  setOpen(open: boolean): void;
   clear(
     origin: string | null,
   ): Promise<
@@ -48,8 +51,7 @@ interface Props {
   >;
 }
 
-export function ServerPicker(props: Props) {
-  const [open, setOpen] = useState(false);
+export function ServerPicker({ open, setOpen, ...props }: Props) {
   const palette = useNativePalette();
   return (
     <View
@@ -76,7 +78,13 @@ export function ServerPicker(props: Props) {
   );
 }
 
-function ServerList({ config, locale, select, clear, close }: Props & { close(): void }) {
+function ServerList({
+  config,
+  locale,
+  select,
+  clear,
+  close,
+}: Omit<Props, "open" | "setOpen"> & { close(): void }) {
   const defaultOrigin = getRuntimeConfig().webOrigin;
   const [rows, setRows] = useState<Instance[]>();
   const [state, dispatch] = useReducer(serverReducer, { step: "list" });

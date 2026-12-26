@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useMapAttributionStore } from "@/integration-api/overlay/mapAttributionStore";
+import { showGroundTrip } from "@/test/trips";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
@@ -59,10 +60,7 @@ function mount() {
 
 describe("NavManeuverSlot", () => {
   beforeEach(() => {
-    useNavigationStore.setState({
-      kind: "ground",
-      mode: "driving",
-      route,
+    showGroundTrip(route, {
       progress: {
         currentStepIndex: 0,
         distanceToNextManeuver: 800,
@@ -81,7 +79,7 @@ describe("NavManeuverSlot", () => {
 
   afterEach(() => {
     cleanup();
-    useNavigationStore.getState().stopNavigation();
+    useNavigationStore.getState().clearTrip();
     useNavLaneGuidanceStore.getState().reset();
   });
 

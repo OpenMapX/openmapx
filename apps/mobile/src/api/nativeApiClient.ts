@@ -1,5 +1,5 @@
 import { MOBILE_PROTOCOL_HEADER, MOBILE_PROTOCOL_MAX } from "@openmapx/core/navigation";
-import { type ApiClient, createApiClient, isApiClientError } from "@openmapx/core/navigation/api";
+import { type ApiClient, createApiClient } from "@openmapx/core/navigation/api";
 
 const PROTOCOL_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   [MOBILE_PROTOCOL_HEADER]: String(MOBILE_PROTOCOL_MAX),
@@ -21,13 +21,6 @@ export function createNativeApiClient(apiOrigin: string): ApiClient {
     redirect: "error",
     headerInterceptor: () => PROTOCOL_HEADERS,
   });
-}
-
-/**
- * A 426 alone does not say whether the app or server needs an update.
- */
-export function isUpdateRequired(error: unknown): boolean {
-  return isApiClientError(error) && error.status === 426;
 }
 
 /** Only a reachability and protocol check. The document must still negotiate web.hello. */

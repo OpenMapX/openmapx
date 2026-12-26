@@ -1,11 +1,12 @@
-import { sanitiseFixes } from "../../location/sanitiseFixes";
+import {
+  EffectRunner,
+  GroundNavigationProcessor,
+  sanitiseFixes,
+} from "@openmapx/navigation-session";
+import { groundSessionFixture } from "@openmapx/navigation-session/testing";
 import { migrateSessionSchema } from "../../storage/migrations";
 import { SessionRepository } from "../../storage/SessionRepository";
 import { openTestDatabase } from "../../storage/testing/nodeSqliteDatabase";
-import { groundSessionFixture } from "../../storage/testing/sessionFixture";
-import { EffectRunner } from "../effects";
-import { GroundNavigationProcessor } from "../ground/GroundNavigationProcessor";
-import { createPublishPort } from "../snapshots/createPublishPort";
 import { SurfaceController } from "./SurfaceController";
 
 it("preserves a schema-valid durable session after an iOS fractional-millisecond GPS fix", async () => {
@@ -53,13 +54,7 @@ it("publishes and clears surfaces from owned SQLite without a WebView", async ()
     const s = groundSessionFixture({ status: "active" });
     s.lastAcceptedFix = { coords: [1, 2], accuracy: 5, timestampMs: now };
     await repository.createPreparing(s);
-    const { port } = createPublishPort({
-      repository,
-      send: () => false,
-      now: () => now,
-      reconcileSurface: reconcile,
-    });
-    await port.snapshot(true);
+    await reconcile();
     expect(update).toHaveBeenCalledTimes(1);
     const result = await repository.terminate(s.sessionId, "stopped", now);
     expect(result.effects).toContainEqual({ kind: "reconcile-surface" });
@@ -69,12 +64,18 @@ it("publishes and clears surfaces from owned SQLite without a WebView", async ()
       driver: { start: noop, stop: noop, updateProfile: noop, isRunning: async () => false },
       audio: { speak: noop, stop: noop },
       alerts: { reconcile: noop, cancelSession: noop },
-      publish: port,
-      remote: { reroute: noop, transitRefresh: noop },
+      publish: { snapshot: noop },
+      remote: {
+        reroute: noop,
+        transitRefresh: noop,
+        references: noop,
+        hazards: noop,
+        routeCheck: noop,
+      },
       diagnostics: { record: () => {} },
     }).run(result.effects);
     expect(clear).toHaveBeenCalledWith(s.sessionId);
-    await port.snapshot(false);
+    await reconcile();
     expect(update).toHaveBeenCalledTimes(1);
   } finally {
     await db.closeAsync();

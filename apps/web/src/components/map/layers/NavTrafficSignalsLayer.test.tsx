@@ -1,7 +1,9 @@
+import { cumulativeDistances, type Route, useNavigationStore } from "@openmapx/core";
 import { act, render } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useNavigationSceneStore } from "@/integration-api/map/navigationScene";
 import { createFakeMap, expectStyleSwapIsLossless } from "@/test";
+import { moveTrip, showGroundTrip } from "@/test/trips";
 
 const fake = createFakeMap({
   styleLoaded: true,
@@ -10,12 +12,6 @@ const fake = createFakeMap({
 
 vi.mock("@/integration-api/map/MapContext", () => ({
   useMap: () => ({ mapRef: { current: fake.map }, mapReady: true, styleVersion: 0 }),
-}));
-vi.mock("@/lib/navigation/useNavTrafficSignals", () => ({
-  useNavTrafficSignals: () => [
-    [8, 50],
-    [8.01, 50.01],
-  ],
 }));
 vi.mock("@/lib/trafficLightMarker", () => ({
   TRAFFIC_LIGHT_IMAGE_ID: "nav-traffic-light",
@@ -31,21 +27,49 @@ import { NavTrafficSignalsLayer } from "./NavTrafficSignalsLayer";
 
 const SOURCE = "nav-traffic-signals-source";
 
+const route = {
+  mode: "driving",
+  distance: 2600,
+  duration: 200,
+  geometry: [
+    [8, 50],
+    [8.01, 50.01],
+    [8.02, 50.02],
+  ],
+  legs: [],
+  steps: [],
+} as Route;
+const icons = () =>
+  (
+    fake.state.sources.get(SOURCE)?.data as {
+      features: { geometry: { coordinates: number[] } }[];
+    }
+  ).features.map((f) => f.geometry.coordinates.map((degrees) => Number(degrees.toFixed(5))));
+
 describe("NavTrafficSignalsLayer", () => {
-  it("draws a point per signal", () => {
+  beforeEach(() =>
+    showGroundTrip(route, { signalsAlong: cumulativeDistances(route.geometry).slice(0, 2) }),
+  );
+  afterEach(() => act(() => useNavigationStore.getState().clearTrip()));
+
+  it("draws a point per signal on the route", () => {
     render(<NavTrafficSignalsLayer />);
-    const data = fake.state.sources.get(SOURCE)?.data as { features: unknown[] };
-    expect(data.features).toHaveLength(2);
+    expect(icons()).toEqual([
+      [8, 50],
+      [8.01, 50.01],
+    ]);
   });
 
-  it("keeps icons outside the grounded scene and restores all when navigation ends", () => {
+  it("draws none before they are known or once the trip has arrived", () => {
     render(<NavTrafficSignalsLayer />);
-    const icons = () =>
-      (
-        fake.state.sources.get(SOURCE)?.data as {
-          features: { geometry: { coordinates: number[] } }[];
-        }
-      ).features.map((f) => f.geometry.coordinates);
+    act(() => moveTrip({ status: "arrived" }));
+    expect(icons()).toEqual([]);
+    act(() => showGroundTrip(route));
+    expect(icons()).toEqual([]);
+  });
+
+  it("keeps icons outside the grounded scene and restores all when the scene ends", () => {
+    render(<NavTrafficSignalsLayer />);
     const store = useNavigationSceneStore.getState();
     act(() => store.setActive(true));
     expect(icons()).toHaveLength(2);

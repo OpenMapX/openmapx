@@ -3,7 +3,7 @@ import type {
   NativeToWebType,
   WebToNativeMessage,
 } from "@openmapx/core/navigation";
-import { replyTo } from "../bridge/channel";
+import { replyTo } from "../bridge/bridgePort";
 import {
   instanceArchiveKey,
   NativeArchiveError,

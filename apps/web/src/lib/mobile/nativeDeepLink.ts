@@ -46,10 +46,8 @@ export interface ApplyNativeDeepLinkDeps {
   replaceSearch: (query: string) => void;
   /** Tells the existing deep-link machinery to re-read the location. */
   notify: () => void;
-  /** Brings the running navigation session to the front. */
+  /** Asks for the trip that is running: the page may have been reloaded meanwhile. */
   showActiveNavigation: () => void;
-  /** Asks native for the whole session, since the page may be behind. */
-  requestSnapshot: () => void;
 }
 
 /**
@@ -65,9 +63,6 @@ export function applyNativeDeepLink(
   deps: ApplyNativeDeepLinkDeps,
 ): void {
   if (intent.kind === "active-navigation") {
-    // The page may have been reloaded while the trip kept running natively, so
-    // ask what is true before showing anything.
-    deps.requestSnapshot();
     deps.showActiveNavigation();
     return;
   }

@@ -1,3 +1,4 @@
+import { MAX_CUE_ID_LENGTH, MAX_SPEECH_TEXT_LENGTH } from "@openmapx/navigation-session";
 import type { MobileLocale } from "../../config/nativeCopy";
 
 /**
@@ -42,8 +43,6 @@ export interface NavigationAudio {
   getStatus(): Promise<NavigationAudioStatus>;
 }
 
-export const MAX_CUE_ID_LENGTH = 128;
-export const MAX_SPEECH_TEXT_LENGTH = 512;
 export const MIN_SPEECH_RATE = 0.5;
 export const MAX_SPEECH_RATE = 2.0;
 

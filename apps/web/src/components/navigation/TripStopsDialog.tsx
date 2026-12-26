@@ -13,8 +13,8 @@ import { useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { DialogHeader } from "@/components/ui/DialogHeader";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
-import { tripWithoutStop, useTripStops } from "@/lib/navigation/useTripStops";
-import { type TripStopsChange, useTripStopsChange } from "@/lib/navigation/useTripStopsChange";
+import { tripWithoutStop, useTripStops } from "@/lib/navigation/trip/useTripStops";
+import { type TripStopsChange, useTripStopsChange } from "@/lib/navigation/trip/useTripStopsChange";
 
 /** The stops ahead on the trip under way, each of which the driver can leave out. */
 export function TripStopsDialog({

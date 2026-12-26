@@ -18,16 +18,14 @@ import { useMapOptional } from "@/integration-api/map/MapContext";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { NAV_CHROME_TOP, NAV_LANDSCAPE_PANEL_WIDTH } from "@/lib/layout";
 import { useMapObstructionExtent } from "@/lib/mapObstructions";
-import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
-import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
+import { useNavigationMutations } from "@/lib/navigation/trip/useNavigationMutations";
+import { useTripHaptics } from "@/lib/navigation/trip/useTripHaptics";
 import { useNavChromeObstructions } from "@/lib/navigation/useNavChromeObstructions";
 import { useTransitFollowCamera } from "@/lib/navigation/useTransitFollowCamera";
-import { useTransitLiveRefresh } from "@/lib/navigation/useTransitLiveRefresh";
-import { useTransitNavigationEngine } from "@/lib/navigation/useTransitNavigationEngine";
 import { useTransitWalkRepair } from "@/lib/navigation/useTransitWalkRepair";
-import { useWakeLock } from "@/lib/useWakeLock";
 import { ArrivalFrame } from "./ArrivalFrame";
 import { NavSwipeSheet } from "./NavSwipeSheet";
+import { PageTripRuntime } from "./PageTripRuntime";
 import { TransitAlertBanner } from "./TransitAlertBanner";
 import { TransitAlternativesDialog } from "./TransitAlternativesDialog";
 import { TransitArrivalCard } from "./TransitArrivalCard";
@@ -39,22 +37,6 @@ import { TransitNavBottomBar } from "./TransitNavBottomBar";
 import { TransitNavMenu } from "./TransitNavMenu";
 import { TransitWalkBanner } from "./TransitWalkBanner";
 
-/**
- * The engine, live-refresh polling and wake lock a browser transit trip needs.
- *
- * A child rather than a set of guarded hooks so the exclusion is structural: in
- * the installed shell the component is never mounted, so nothing added to it can
- * quietly start a second refresh-token consumer or a second alight owner beside
- * the native one.
- */
-function BrowserTransitRuntime({ active }: { active: boolean }) {
-  const keepScreenOn = useNavigationStore((s) => s.keepScreenOn);
-  useTransitNavigationEngine();
-  useTransitLiveRefresh(active);
-  useWakeLock(active && keepScreenOn);
-  return null;
-}
-
 /** Everything a live transit trip runs and shows. Mounted while the trip runs. */
 export function TransitNavigation() {
   const status = useNavigationStore((s) => s.status);
@@ -62,10 +44,10 @@ export function TransitNavigation() {
   const itinerary = useNavigationStore((s) => s.itinerary);
   const transitProgress = useNavigationStore((s) => s.transitProgress);
   const setCameraMode = useNavigationStore((s) => s.setCameraMode);
-  const { browserAuthority } = useMobileRuntime();
   const { completeArrival } = useNavigationMutations();
   const walkRepair = useTransitWalkRepair();
   useTransitFollowCamera();
+  useTripHaptics();
   const units = useSettingsStore((s) => s.units);
 
   const mapCtx = useMapOptional();
@@ -165,7 +147,7 @@ export function TransitNavigation() {
         justifyContent: "space-between",
       }}
     >
-      {browserAuthority && <BrowserTransitRuntime active={active} />}
+      <PageTripRuntime />
       {status === "arrived" ? (
         // A sheet on a phone's bottom edge, as the drive's arrival; centred on wider screens.
         <ArrivalFrame>
@@ -224,7 +206,7 @@ export function TransitNavigation() {
               transitProgress={transitProgress}
             />
             {currentLeg?.route && transfer && (
-              <TransitConnectionRisk leg={currentLeg} transfer={transfer} />
+              <TransitConnectionRisk legIndex={currentLegIndex} transfer={transfer} />
             )}
           </Box>
 
@@ -255,7 +237,6 @@ export function TransitNavigation() {
                   itinerary={itinerary}
                   currentLegIndex={currentLegIndex}
                   transitProgress={transitProgress}
-                  showQueryNotice={false}
                 />
                 {menu}
               </NavSwipeSheet>
@@ -294,7 +275,6 @@ export function TransitNavigation() {
                       currentLegIndex={currentLegIndex}
                       transitProgress={transitProgress}
                       scroll={false}
-                      showQueryNotice={false}
                     />
                     {menu}
                   </Collapse>

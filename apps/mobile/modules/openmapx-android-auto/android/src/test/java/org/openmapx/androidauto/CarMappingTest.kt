@@ -298,6 +298,26 @@ class CarMappingTest {
   }
 
   @Test
+  fun hostStopNamesTheTripThatWasShown() {
+    val delivered = mutableListOf<String>()
+    CarState.listener = null
+    CarState.beginSession()
+    try {
+      CarState.stopTrip()
+      CarState.projection = JSONObject().put("sessionId", "shown")
+      CarState.stopTrip()
+      CarState.projection = JSONObject().put("sessionId", "next")
+      CarState.listener = { delivered += it }
+      CarState.drain()
+      assertEquals(listOf("stop", "stop:shown"), delivered)
+    } finally {
+      CarState.listener = null
+      CarState.projection = null
+      CarState.beginSession()
+    }
+  }
+
+  @Test
   fun projectionParserRejectsMalformedFieldsAndLaneBounds() {
     val p =
       JSONObject()

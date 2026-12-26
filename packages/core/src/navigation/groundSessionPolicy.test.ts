@@ -15,7 +15,6 @@ import {
   onRerouteFailed,
   onRerouteOffline,
   onRerouteRequested,
-  onRerouteRetryRequested,
   onRerouteSucceeded,
   onStillOffRoute,
   REROUTE_CHURN_COOLDOWN_MS,
@@ -333,29 +332,6 @@ describe("reroute transitions", () => {
 
     expect(runtime.attempts).toBe(REROUTE_FAILURES_REPORTED);
     expect(runtime.lastFailureCode).toHaveLength(64);
-  });
-
-  it("lets the user's own retry skip the failure delay, but not an open request or a pause", () => {
-    const failed = onRerouteFailed(IDLE_REROUTE, "network", NOW, 0);
-    const inFlight = onRerouteRequested(IDLE_REROUTE, "r1", NOW);
-    const paused = { successAtMs: [], cooldownUntilMs: NOW + REROUTE_CHURN_COOLDOWN_MS };
-
-    expect(
-      canRequestReroute(onRerouteRetryRequested(failed), EMPTY_REROUTE_CHURN, "online", NOW),
-    ).toEqual({
-      allow: true,
-    });
-    expect(onRerouteRetryRequested(failed).attempts).toBe(1);
-    expect(
-      canRequestReroute(onRerouteRetryRequested(inFlight), EMPTY_REROUTE_CHURN, "online", NOW),
-    ).toEqual({
-      allow: false,
-      reason: "in-flight",
-    });
-    expect(canRequestReroute(onRerouteRetryRequested(failed), paused, "online", NOW)).toEqual({
-      allow: false,
-      reason: "churn-cooldown",
-    });
   });
 
   it("waits for the network without losing the failure count", () => {

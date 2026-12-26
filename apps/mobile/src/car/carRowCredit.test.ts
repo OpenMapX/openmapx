@@ -1,12 +1,12 @@
 import type { Attribution } from "@openmapx/mobility-core/attribution";
-import { groundSessionFixture } from "../storage/testing/sessionFixture";
+import { groundSessionFixture } from "@openmapx/navigation-session/testing";
 import { activeLimitCredit } from "./carRowCredit";
 
 const STEP_CREDIT: Attribution[] = [{ sourceId: "step", name: "Step source" }];
 
 function packageWithMatchedLimit(stepLimit: number) {
   const { startPackage } = groundSessionFixture().payload;
-  startPackage.capturedLiveSpeedLimits = [50];
+  startPackage.speedLimits = [50];
   Object.assign(startPackage.route.steps[0] ?? {}, {
     speedLimit: stepLimit,
     fieldContributors: { speedLimit: STEP_CREDIT },

@@ -14,7 +14,7 @@ function alert(id: string, severity: ServiceAlert["severity"]): ServiceAlert {
   };
 }
 
-function leg(alerts?: ServiceAlert[]): TripLeg {
+function leg(alerts?: ServiceAlert[], overrides: Partial<TripLeg> = {}): TripLeg {
   return {
     mode: "rail",
     startTime: "",
@@ -22,7 +22,9 @@ function leg(alerts?: ServiceAlert[]): TripLeg {
     from: { name: "A", lat: 0, lng: 0 },
     to: { name: "B", lat: 0, lng: 0 },
     geometry: { type: "LineString", coordinates: [] },
+    route: { shortName: "S1", longName: "" },
     alerts,
+    ...overrides,
   };
 }
 
@@ -33,16 +35,38 @@ describe("collectActiveAlerts", () => {
       leg([alert("info1", "info")]),
       leg([alert("severe1", "severe"), alert("warn1", "warning")]),
     ];
-    const result = collectActiveAlerts(legs, 1).map((a) => a.id);
+    const result = collectActiveAlerts(legs, 1).map(({ alert }) => alert.id);
     expect(result).toEqual(["severe1", "warn1", "info1"]);
     // The passed leg's alert must not appear.
     expect(result).not.toContain("past");
   });
 
-  it("dedupes an alert repeated across legs", () => {
+  it("tells an alert of several legs once, for the first ride that it is about", () => {
     const shared = alert("dup", "warning");
-    const legs = [leg([shared]), leg([shared])];
-    expect(collectActiveAlerts(legs, 0)).toEqual([shared]);
+    const walk = leg([shared], { mode: "walking", route: undefined });
+    const ride = leg([{ ...shared }]);
+    expect(collectActiveAlerts([walk, ride, leg([shared])], 0)).toEqual([
+      { alert: shared, leg: ride },
+    ]);
+    expect(collectActiveAlerts([walk], 0)).toEqual([{ alert: shared, leg: walk }]);
+  });
+
+  it("leaves out what is no alert, or cannot be ranked or shown", () => {
+    const info = alert("info", "info");
+    const legs = [
+      leg([
+        null,
+        "none",
+        { severity: "severe", title: "No id" },
+        { ...info, id: "untitled", title: undefined },
+        { ...info, id: "unranked", severity: "new" },
+        { ...info, id: "inherited", severity: "constructor" },
+        { ...info, id: "structured", description: { en: "text" } },
+        info,
+      ] as unknown as ServiceAlert[]),
+      leg("none" as unknown as ServiceAlert[]),
+    ];
+    expect(collectActiveAlerts(legs, 0).map(({ alert }) => alert.id)).toEqual(["info"]);
   });
 
   it("returns an empty list when there are no alerts", () => {

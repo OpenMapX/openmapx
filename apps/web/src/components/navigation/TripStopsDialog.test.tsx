@@ -3,9 +3,11 @@
 import {
   type DirectionsResult,
   type JourneyIntent,
+  type NavProgress,
   type Route,
   useNavigationStore,
 } from "@openmapx/core";
+import { type RouteTiming, withRouteTiming } from "@openmapx/core/navigation";
 import {
   act,
   fireEvent,
@@ -23,12 +25,13 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
   fetchDirections: directions,
 }));
-const replaceNativeRoute = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/mobile/useGroundRouteChange", () => ({
-  useGroundRouteChange: () => ({ replaceNativeRoute }),
+const replaceRoute = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/navigation/trip/useGroundRouteChange", () => ({
+  useGroundRouteChange: () => ({ replaceRoute }),
 }));
 
-import { useTripStops } from "@/lib/navigation/useTripStops";
+import { useTripStops } from "@/lib/navigation/trip/useTripStops";
+import { moveTrip, showGroundTrip } from "@/test/trips";
 import { TripStopsDialog } from "./TripStopsDialog";
 
 type Point = [number, number];
@@ -62,17 +65,19 @@ const answer = (route: Route): DirectionsResult =>
 /** Drives past the points west of `lng`, or around those the route was not driven up to. */
 const driveTo = (lng: number, visitedMeters?: number) =>
   act(() =>
-    useNavigationStore.getState().applyProgress({
-      snapped: [lng, 0],
-      alongMeters: lng * METERS_PER_DEGREE,
-      visitedMeters,
-      deviationMeters: 0,
-      bearing: 90,
-      segmentIndex: 0,
-      distanceRemaining: (hotel[0] - lng) * METERS_PER_DEGREE,
-      durationRemaining: ((hotel[0] - lng) * METERS_PER_DEGREE) / 10,
-      etaEpochMs: Date.now() + (hotel[0] - lng) * METERS_PER_DEGREE * 100,
-    } as never),
+    moveTrip({
+      progress: {
+        snapped: [lng, 0],
+        alongMeters: lng * METERS_PER_DEGREE,
+        visitedMeters,
+        deviationMeters: 0,
+        bearing: 90,
+        segmentIndex: 0,
+        distanceRemaining: (hotel[0] - lng) * METERS_PER_DEGREE,
+        durationRemaining: ((hotel[0] - lng) * METERS_PER_DEGREE) / 10,
+        etaEpochMs: Date.now() + (hotel[0] - lng) * METERS_PER_DEGREE * 100,
+      } as NavProgress,
+    }),
   );
 
 const open = (props?: { open: boolean }) => (
@@ -84,24 +89,19 @@ const remove = (row: number) =>
 
 beforeEach(() => {
   directions.mockReset();
-  replaceNativeRoute.mockReset().mockResolvedValue(true);
-});
-
-describe("TripStopsDialog in the browser", () => {
-  beforeEach(() => {
-    useNavigationStore
-      .getState()
-      .startGroundNavigation(
-        routeThrough(start, bakery, museum, hotel),
-        "driving",
-        [start, bakery, museum, hotel],
-        [],
-        "routing-fixture",
-        { journey },
-      );
+  // The trip follows what it is told to, and says so.
+  replaceRoute.mockReset().mockImplementation(async ({ route, journey }) => {
+    act(() => showGroundTrip(route, { journey, routeProvider: "routing-fixture" }));
+    return true;
   });
-  afterEach(() => useNavigationStore.getState().stopNavigation());
+  showGroundTrip(routeThrough(start, bakery, museum, hotel), {
+    journey,
+    routeProvider: "routing-fixture",
+  });
+});
+afterEach(() => useNavigationStore.getState().clearTrip());
 
+describe("TripStopsDialog", () => {
   it("lists the stops ahead and lets every one but the destination go", () => {
     render(open());
     expect(rows()).toHaveLength(3);
@@ -149,18 +149,24 @@ describe("TripStopsDialog in the browser", () => {
   });
 
   it("counts a jam only towards the arrivals behind it", () => {
-    const whole = routeThrough(start, bakery, museum, hotel);
-    const jammed = {
-      ...whole,
-      steps: [start, bakery, museum].map((from, i) => {
-        const to = [bakery, museum, hotel][i] as Point;
-        const leg = routeThrough(from, to);
-        // Half an hour more between the museum and the hotel.
-        return { ...leg, coordinates: leg.geometry, duration: leg.duration + (i === 2 ? 1800 : 0) };
-      }),
-    } as unknown as Route;
     driveTo(0);
-    act(() => useNavigationStore.getState().setRouteTiming({ route: jammed, fromMeters: 0 }));
+    const whole = useNavigationStore.getState().route?.duration ?? 0;
+    // Half an hour more between the museum and the hotel.
+    const remaining: RouteTiming["remaining"] = [
+      [0, whole + 1800],
+      [2 / 3, whole / 3 + 1800],
+      [1, 0],
+    ];
+    const routeTiming: RouteTiming = { fromMeters: 0, remaining };
+    const { route, progress } = useNavigationStore.getState();
+    if (!route || !progress) throw new Error("no trip is under way");
+    act(() =>
+      showGroundTrip(route, {
+        journey,
+        progress: withRouteTiming(progress, route, routeTiming),
+        routeTiming,
+      }),
+    );
     const { result } = renderHook(() => useTripStops());
     expect(
       result.current.map((stop) => Math.round((stop.arrivalMs - Date.now()) / 60_000)),
@@ -169,7 +175,8 @@ describe("TripStopsDialog in the browser", () => {
 
   it("drives on without the stop, from where the driver is", async () => {
     const without = routeThrough([0.015, 0], hotel);
-    directions.mockResolvedValue(answer(without));
+    const roadConditionImpact = { availability: "current", reasons: [] } as never;
+    directions.mockResolvedValue({ ...answer(without), roadConditionImpact });
     render(open());
     driveTo(0.015);
     fireEvent.click(remove(0));
@@ -181,7 +188,10 @@ describe("TripStopsDialog in the browser", () => {
     });
     const trip = useNavigationStore.getState();
     expect(trip.status).toBe("navigating");
-    expect(trip.destinationWaypoints).toEqual([[0.015, 0], hotel]);
+    expect(replaceRoute.mock.calls[0]?.[0]).toMatchObject({
+      destinationWaypoints: [[0.015, 0], hotel],
+      roadConditionImpact,
+    });
     // The bakery is behind the driver, and stays part of the journey.
     expect(trip.journey?.waypoints).toEqual([
       journey.waypoints[0],
@@ -216,46 +226,28 @@ describe("TripStopsDialog in the browser", () => {
     await act(async () => finish(answer(without)));
     expect(useNavigationStore.getState().route).toBe(without);
   });
-});
 
-describe("TripStopsDialog in the installed app", () => {
-  beforeEach(() => {
-    useNavigationStore.getState().applyNativeFullSnapshot({
-      sessionId: "trip",
-      revision: 1,
-      fingerprint: "followed",
-      kind: "ground",
-      status: "navigating",
-      mode: "driving",
-      // The app has rerouted behind the bakery.
-      route: routeThrough([0.012, 0], museum, hotel),
-      journey,
-    });
+  it("says so when the trip keeps its route", async () => {
+    directions.mockResolvedValue(answer(routeThrough(start, museum, hotel)));
+    replaceRoute.mockResolvedValue(false);
+    render(open());
+    fireEvent.click(remove(0));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(rows()).toHaveLength(3);
   });
-  afterEach(() => useNavigationStore.getState().clearNativeReadModel());
 
-  it("hands the route without the stop to the app", async () => {
-    const without = routeThrough([0.012, 0], hotel);
-    directions.mockResolvedValue(answer(without));
+  it("knows the stops left on a route that began behind one", async () => {
+    showGroundTrip(routeThrough([0.012, 0], museum, hotel), { journey });
+    directions.mockResolvedValue(answer(routeThrough([0.012, 0], hotel)));
     render(open());
     expect(rows()).toHaveLength(2);
     fireEvent.click(remove(0));
-    await waitFor(() => expect(replaceNativeRoute).toHaveBeenCalledOnce());
-    expect(replaceNativeRoute.mock.calls[0]?.[0]).toMatchObject({
-      route: without,
-      waypoints: [[0.012, 0], hotel],
+    await waitFor(() => expect(replaceRoute).toHaveBeenCalledOnce());
+    expect(replaceRoute.mock.calls[0]?.[0]).toMatchObject({
+      destinationWaypoints: [[0.012, 0], hotel],
       journey: {
         waypoints: [journey.waypoints[0], journey.waypoints[1], journey.waypoints[3]],
       },
     });
-  });
-
-  it("says when the app keeps its route", async () => {
-    directions.mockResolvedValue(answer(routeThrough([0.012, 0], hotel)));
-    replaceNativeRoute.mockResolvedValue(false);
-    render(open());
-    fireEvent.click(remove(0));
-    expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(rows()).toHaveLength(2);
   });
 });

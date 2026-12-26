@@ -29,8 +29,8 @@ import { StepRow } from "@/components/panels/directions/StepRow";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import { transitionFor } from "@/integration-api/runtime/theme";
-import type { StartFailure } from "@/lib/mobile/useStartNavigation";
 import { stepManeuver } from "@/lib/navigation/maneuverIcon";
+import type { StartFailure } from "@/lib/navigation/trip/useStartNavigation";
 import { RouteStartButton, RouteStartError } from "./routeCardChrome";
 
 /**

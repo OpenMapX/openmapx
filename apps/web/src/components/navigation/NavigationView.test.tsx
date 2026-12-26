@@ -1,14 +1,13 @@
 // @vitest-environment jsdom
 
 import { useNavigationStore, useSettingsStore } from "@openmapx/core";
-import {
-  NavIncidentContext,
-  type NavIncidentResource,
-} from "@openmapx/integration-framework/react";
+import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import type { Route } from "@openmapx/provider-kit/routing";
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { MobileRuntimeProvider } from "@/lib/mobile/MobileRuntimeProvider";
 import { createQueryWrapper } from "@/test";
+import { moveTrip, showGroundTrip, showTransitTrip } from "@/test/trips";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
@@ -17,22 +16,15 @@ vi.mock("@/lib/useWakeLock", () => ({
   useWakeLock: (active: boolean) => requestWakeLock(active),
 }));
 
-// The engine, camera loop and session persistence pull in geolocation,
-// MapLibre and offline-package machinery that is irrelevant to whether
-// NavigationView asks for a wake lock — stub them out so this test isolates
-// that one wiring decision (the status → useWakeLock argument).
-vi.mock("@/lib/navigation/useNavigationEngine", () => ({ useNavigationEngine: () => {} }));
+// The camera loop, the saved trip and the offline maps are irrelevant to whether
+// a trip asks for a wake lock, so they are left out of the tree.
 vi.mock("@/lib/navigation/useNavCamera", () => ({ useNavCamera: () => {} }));
-vi.mock("@/lib/navigation/useNavAlerts", () => ({ useNavAlerts: () => null }));
 vi.mock("@/lib/navigation/useNavLaneGuidance", () => ({ useNavLaneGuidance: () => {} }));
-vi.mock("@/lib/navigation/useNavLandmarks", () => ({ useNavLandmarks: () => {} }));
-vi.mock("@/lib/navigation/useNavigationSessionPersistence", () => ({
-  useNavigationSessionPersistence: () => ({
-    pending: null,
-    coverage: { kind: "not-downloaded", packageIds: [] },
-    accept: () => {},
-    discard: async () => {},
-  }),
+vi.mock("@/lib/navigation/trip/useTripResume", () => ({
+  useTripResume: () => ({ pending: null, accept: () => {}, discard: () => {} }),
+}));
+vi.mock("@/lib/navigation/useOfflineRouteCoverage", () => ({
+  useOfflineRouteCoverage: () => ({ kind: "not-downloaded", packageIds: [] }),
 }));
 
 // Every child component below is likewise irrelevant to that decision.
@@ -61,13 +53,6 @@ import { groundNavigationView } from "./navigationViews";
 
 beforeAll(() => groundNavigationView.load().then(() => {}));
 
-const INCIDENT_RESOURCE: NavIncidentResource = {
-  incidents: [],
-  status: "disabled",
-  routeIdentity: null,
-  successfulRevision: 0,
-};
-
 const route = {
   distance: 1000,
   duration: 200,
@@ -88,17 +73,17 @@ const QueryWrapper = createQueryWrapper();
 function renderNavigationView() {
   return render(
     <QueryWrapper>
-      <NavIncidentContext.Provider value={INCIDENT_RESOURCE}>
+      <MobileRuntimeProvider webBuildId="web-build-1" scope={{}}>
         <NavigationView />
-      </NavIncidentContext.Provider>
+      </MobileRuntimeProvider>
     </QueryWrapper>,
   );
 }
 
 /**
  * Whether a wake lock is currently being held — `false` covers both "called
- * with false" and "never called at all" (idle and transit navigation no
- * longer mount the runtime that calls `useWakeLock` at all).
+ * with false" and "never called at all" (idle and transit navigation do not
+ * mount the runtime that calls `useWakeLock` here).
  */
 function wakeLockHeld(): boolean {
   return (requestWakeLock.mock.calls.at(-1)?.[0] as boolean | undefined) ?? false;
@@ -107,50 +92,36 @@ function wakeLockHeld(): boolean {
 describe("NavigationView — wake lock follows live navigation status", () => {
   beforeEach(() => {
     requestWakeLock.mockClear();
-    useNavigationStore.getState().stopNavigation();
+    useNavigationStore.getState().clearTrip();
     useNavigationStore.setState({ keepScreenOn: true });
     useSettingsStore.setState({ units: "metric" });
   });
 
   afterEach(() => {
-    useNavigationStore.getState().stopNavigation();
+    useNavigationStore.getState().clearTrip();
   });
 
   it("releases the wake lock on arrival — the arrival card stays, but live sensors and rendering are done", () => {
     renderNavigationView();
     expect(wakeLockHeld()).toBe(false);
-    act(() => {
-      useNavigationStore.getState().startGroundNavigation(route, "driving", [
-        [0, 0],
-        [0.01, 0],
-      ]);
-    });
+    act(() => showGroundTrip(route));
     expect(wakeLockHeld()).toBe(true);
-    act(() => useNavigationStore.getState().beginReroute());
+    act(() => moveTrip({ status: "rerouting" }));
     expect(wakeLockHeld()).toBe(true);
-    act(() => {
-      useNavigationStore.getState().completeArrival();
-    });
+    act(() => moveTrip({ status: "arrived" }));
     expect(wakeLockHeld()).toBe(false);
   });
 
-  it("never requests a wake lock for transit navigation (kind !== 'ground')", () => {
+  it("leaves public transport trips to their own view", () => {
     renderNavigationView();
-    act(() => {
-      useNavigationStore.setState({ status: "navigating", kind: "transit" });
-    });
+    act(() => showTransitTrip({ legs: [] } as unknown as TripItinerary));
     expect(wakeLockHeld()).toBe(false);
   });
 
   it("does not request a wake lock while navigating if keepScreenOn is off", () => {
     useNavigationStore.setState({ keepScreenOn: false });
     renderNavigationView();
-    act(() => {
-      useNavigationStore.getState().startGroundNavigation(route, "driving", [
-        [0, 0],
-        [0.01, 0],
-      ]);
-    });
+    act(() => showGroundTrip(route));
     expect(wakeLockHeld()).toBe(false);
   });
 });

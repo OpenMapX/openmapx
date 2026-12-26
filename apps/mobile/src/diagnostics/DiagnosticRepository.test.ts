@@ -1,13 +1,9 @@
+import type { DiagnosticType } from "@openmapx/navigation-session";
 import { migrateSessionSchema } from "../storage/migrations";
 import { SessionRepository } from "../storage/SessionRepository";
 import { openTestDatabase } from "../storage/testing/nodeSqliteDatabase";
 import { nth } from "../testing/nth";
-import {
-  DIAGNOSTIC_FIELDS,
-  DiagnosticRepository,
-  type DiagnosticType,
-  durationBucketMs,
-} from "./DiagnosticRepository";
+import { DIAGNOSTIC_FIELDS, DiagnosticRepository, durationBucketMs } from "./DiagnosticRepository";
 
 const NOW = 1_700_000_100_000;
 

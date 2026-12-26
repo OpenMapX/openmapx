@@ -1,5 +1,5 @@
-import { groundSessionFixture } from "../../storage/testing/sessionFixture";
-import { SerialExecutor } from "../serialExecutor";
+import { SerialExecutor } from "@openmapx/navigation-session";
+import { groundSessionFixture } from "@openmapx/navigation-session/testing";
 import { SurfaceController } from "./SurfaceController";
 
 const now = 1_700_000_100_000;

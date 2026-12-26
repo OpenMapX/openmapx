@@ -91,7 +91,7 @@ export function useSystemAuth(): SystemAuthRuntime {
 
   const routeFor = useCallback(
     (operation: AuthOperation): AuthRoute => {
-      if (runtime.browserAuthority) return "in-page";
+      if (!runtime.isInstalledShell) return "in-page";
       if (!NEEDS_SYSTEM_BROWSER.has(operation)) return "in-page";
       // An iOS store build offers no third-party primary sign-in at all, so
       // there is nothing to route.
@@ -101,7 +101,7 @@ export function useSystemAuth(): SystemAuthRuntime {
       // would be a promise the shell cannot keep.
       return "external-browser-only";
     },
-    [runtime.browserAuthority, canSystemAuth, platform],
+    [runtime.isInstalledShell, canSystemAuth, platform],
   );
 
   const runSystemAuth = useCallback(
@@ -154,7 +154,7 @@ export function useSystemAuth(): SystemAuthRuntime {
 
   return {
     routeFor,
-    thirdPartyPrimarySignIn: runtime.browserAuthority || platform !== "ios",
+    thirdPartyPrimarySignIn: !runtime.isInstalledShell || platform !== "ios",
     runSystemAuth,
   };
 }

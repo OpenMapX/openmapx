@@ -51,7 +51,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
-  act(() => useNavigationStore.getState().stopNavigation());
+  act(() => useNavigationStore.getState().clearTrip());
 });
 
 const overlayOpacity = () =>

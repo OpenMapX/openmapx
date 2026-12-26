@@ -38,9 +38,8 @@ import { useAppVisibility } from "./lifecycle/useAppLifecycle";
 import { buildWebVisibilityScript } from "./lifecycle/webVisibility";
 import type { DeepLinkIntent } from "./links/deepLinkIntent";
 import { useIncomingLinks } from "./links/useIncomingLinks";
-import { getSharedCoordinatorCore } from "./navigation/createCoordinator";
-import { navigationExecutor } from "./navigation/serialExecutor";
 import { surfaceCopy } from "./navigation/surfaces/surfaceModel";
+import { getTripCore, navigationExecutor } from "./navigation/tripCore";
 import { PermissionPrompts } from "./permissions/PermissionPrompts";
 import { FeasibilityOverlay } from "./shell/FeasibilityOverlay";
 import { LoadingOverlay } from "./shell/LoadingOverlay";
@@ -91,6 +90,20 @@ function ProductShell({
   useEffect(() => {
     detached?.();
   }, [detached]);
+  /**
+   * Ends a trip that was only prepared. Nothing is guided yet, so another server
+   * is the later wish, and a start of that trip is refused from now on.
+   */
+  async function dropPreparation() {
+    const { repository } = await getTripCore(config.webOrigin);
+    const session = await repository.loadActive(Date.now());
+    if (session?.status !== "preparing") return;
+    await (await navigation)?.coordinator.closeFinishedSession(session.sessionId);
+  }
+
+  /** Its question is below the list of servers, where nobody can answer it. */
+  const startIsAsking = async () => Boolean((await navigation)?.isAskingToStart());
+
   async function clear(origin: string | null) {
     if (switching.current) throw new Error("Selection in progress");
     const replace = origin === config.webOrigin;
@@ -99,6 +112,8 @@ function ProductShell({
     switching.current = replace || origin === null;
     let committed = false;
     try {
+      if (await startIsAsking()) return "removeTrip" as const;
+      if (replace) await dropPreparation();
       return await navigationExecutor.run(async () => {
         const db = await getDatabase();
         if (replace) {
@@ -153,13 +168,15 @@ function ProductShell({
     switching.current = true;
     let committed = false;
     try {
-      const { executor, repository } = await getSharedCoordinatorCore(config.webOrigin);
+      if (await startIsAsking()) return "activeTrip" as const;
+      await dropPreparation();
+      const { executor, repository } = await getTripCore(config.webOrigin);
       const session = await repository.loadActive(Date.now());
       if (session) {
         const blocked = await checkInbox();
         if (blocked) return blocked;
         const composed = await navigation;
-        // A start may be waiting for a permission screen below this modal.
+        // One prepared since then is about to start.
         if (!composed || session.status === "preparing") return "activeTrip" as const;
         if (!confirmedTrip) return { sessionId: session.sessionId };
         // Stop through the normal terminal path, outside its own executor.
@@ -204,6 +221,9 @@ function ProductShell({
   const visibilityRef = useRef(visibility);
   visibilityRef.current = visibility;
   const connectivity = useConnectivity();
+  const [serversOpen, setServersOpen] = useState(false);
+  const serversOpenRef = useRef(serversOpen);
+  serversOpenRef.current = serversOpen;
 
   const webViewRef = useRef<WebView>(null);
   const webSource = useMemo(
@@ -227,6 +247,7 @@ function ProductShell({
         locale,
         inject: (script) => webViewRef.current?.injectJavaScript(script),
         isAppActive: () => visibilityRef.current === "active",
+        isPageCovered: () => serversOpenRef.current,
         onNavigatingChanged: (navigating) =>
           dispatchShell({ type: navigating ? "session-started" : "session-ended" }),
         onSessionEnded: () => dispatchShell({ type: "session-ended" }),
@@ -523,21 +544,22 @@ function ProductShell({
   }, [navigation, visibility]);
 
   /**
-   * Keep-awake and coasting, narrowly.
+   * Keep-awake, coasting and offered routes, narrowly.
    *
    * The navigation composition holds the screen only while the app is
    * foregrounded, a session is being tracked and its keep-screen-on setting is
    * on, and moves the puck through a gap in location delivery only while the
-   * app is foregrounded. It re-checks after its own commits; visibility changes
-   * and recovery outcomes (which change `navigating`) happen here, so they ask
-   * it to look again. Neither is part of the background task: holding a wake
+   * app is foregrounded. The list of servers covers the page, which counts as
+   * not seeing the trip. It re-checks after its own commits; visibility changes,
+   * that list and recovery outcomes (which change `navigating`) happen here, so
+   * they ask it to look again. Neither is part of the background task: holding a wake
    * lock or running a timer from a headless callback would drain the battery
    * for a screen nobody is looking at.
    */
-  // biome-ignore lint/correctness/useExhaustiveDependencies: visibility and navigating are the triggers for a fresh review, not values the effect reads.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: visibility, the list of servers and navigating are the triggers for a fresh review, not values the effect reads.
   useEffect(() => {
     void navigation.then((composed) => composed?.reviewForegroundWork()).catch(() => undefined);
-  }, [navigation, visibility, shellState.context.navigating]);
+  }, [navigation, visibility, serversOpen, shellState.context.navigating]);
 
   const handleShellAction = useCallback(
     (action: ShellAction) => {
@@ -576,7 +598,14 @@ function ProductShell({
     <View style={[styles.root, { backgroundColor: palette.background }]}>
       <ShellStatusBar palette={palette} />
       {!config.feasibilityMode && (
-        <ServerPicker config={config} locale={locale} select={select} clear={clear} />
+        <ServerPicker
+          config={config}
+          locale={locale}
+          open={serversOpen}
+          setOpen={setServersOpen}
+          select={select}
+          clear={clear}
+        />
       )}
       {/* Touching the server picker must not authorize web voice input. */}
       <View

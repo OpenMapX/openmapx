@@ -9,7 +9,7 @@ let runtime = {
   isInstalledShell: false,
   state: "browser",
   handshake: null as unknown,
-  readModel: null as unknown,
+  awaitsTrip: false,
 };
 vi.mock("@/lib/mobile/MobileRuntimeProvider", () => ({ useMobileRuntimeContext: () => runtime }));
 
@@ -66,12 +66,12 @@ beforeEach(() => {
   sw.skipWaiting.mockClear();
   sessionStorage.clear();
   downloadActive = false;
-  runtime = { isInstalledShell: false, state: "browser", handshake: null, readModel: null };
+  runtime = { isInstalledShell: false, state: "browser", handshake: null, awaitsTrip: false };
   queryClient = new QueryClient();
   vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { serviceWorker: {} }));
   Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
   Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
-  useNavigationStore.setState({ status: "idle", navigationAuthority: "browser" });
+  useNavigationStore.setState({ status: "idle" });
 });
 afterEach(() => {
   cleanup();
@@ -106,13 +106,13 @@ describe("waiting web updates", () => {
         isInstalledShell: true,
         state: "native-compatible",
         handshake: { activeSession: { sessionId: "active" } },
-        readModel: {},
+        awaitsTrip: false,
       };
       await mountWaiting();
       const input = document.createElement("input");
       document.body.append(input);
       if (blocker === "navigating" || blocker === "rerouting") {
-        useNavigationStore.setState({ navigationAuthority: "native", status: blocker });
+        useNavigationStore.setState({ status: blocker });
       }
       const mutation = queryClient.getMutationCache().build(queryClient, {});
       if (blocker === "mutation") mutation.state.status = "pending";
@@ -144,7 +144,7 @@ describe("waiting web updates", () => {
         isInstalledShell: true,
         state: state === "awaiting-snapshot" ? "native-compatible" : state,
         handshake: { activeSession: { sessionId: "active" } },
-        readModel: null,
+        awaitsTrip: state === "awaiting-snapshot",
       };
       await mountWaiting();
       act(() => nativeVisibility("background"));
@@ -157,7 +157,7 @@ describe("waiting web updates", () => {
       isInstalledShell: true,
       state: "native-compatible",
       handshake: { activeSession: null },
-      readModel: null,
+      awaitsTrip: false,
     };
     await mountWaiting();
     act(() => nativeVisibility("background"));

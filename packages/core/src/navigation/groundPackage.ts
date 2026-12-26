@@ -5,9 +5,9 @@ import {
 import { parseGeometryContributors } from "@openmapx/mobility-core/geometry-contributors";
 import type { JourneyIntent } from "../routing/journeyIntent";
 import type { LngLat } from "../types/geometry";
-import type { Route, TravelMode } from "../types/routing";
+import type { RoadConditionRouteImpact, Route, TravelMode } from "../types/routing";
+import type { GroundNavigationSettings } from "./groundSettings";
 import { type GroundNavigationStartPackage, groundStartPackageSchema } from "./mobileProtocol";
-import type { LandmarkReference } from "./references";
 
 /**
  * Everything the shell needs to guide a ground trip, and nothing else.
@@ -27,12 +27,6 @@ import type { LandmarkReference } from "./references";
 export type GroundPackageError =
   "invalid-package" | "no-destination" | "route-too-large" | "no-geometry";
 
-export interface GroundNavigationSettings {
-  voiceEnabled: boolean;
-  keepScreenOn: boolean;
-  voiceTiming: "early" | "normal" | "late";
-}
-
 export interface BuildGroundPackageInput {
   journey?: JourneyIntent;
   parkingLeg?: boolean;
@@ -44,16 +38,13 @@ export interface BuildGroundPackageInput {
   routeProvider?: string;
   routeSelectionIntent: "automatic" | "userSelected";
   routeOptions?: Record<string, unknown>;
-  /** Speed limits already resolved for this route, if any. */
-  capturedLiveSpeedLimits?: readonly (number | null)[];
-  /** Traffic-signal along-distances already matched on this route, if any. */
-  signalsAlong?: readonly number[];
-  signalSpans?: readonly { from: number; to: number }[];
-  /** Landmarks already selected for this route's manoeuvres, if any. */
-  landmarkReferences?: readonly LandmarkReference[];
+  /** What the server said about road conditions on this route, if anything. */
+  roadConditionImpact?: RoadConditionRouteImpact;
   locale: "en" | "de";
   units: "metric" | "imperial";
   settings: GroundNavigationSettings;
+  /** The trip runs in this page, so no message has to carry the package. */
+  inPage?: boolean;
 }
 
 export type BuildGroundPackageResult =
@@ -72,26 +63,89 @@ const MAX_ALTERNATIVES = 8;
  */
 const MAX_ROUTE_POINTS = 60_000;
 const MAX_ROUTE_STEPS = 4_000;
+const MAX_ROUTE_BYTES = 6 * 1024 * 1024;
+
+interface RouteExtent {
+  geometry: readonly unknown[];
+  steps?: readonly unknown[];
+}
+
+const sizes = new WeakMap<RouteExtent, number>();
+
+/** The size of a route in a message. It is asked for again with every snapshot. */
+function bytesOf(route: RouteExtent): number {
+  const known = sizes.get(route);
+  if (known !== undefined) return known;
+  const bytes = new TextEncoder().encode(JSON.stringify(route)).byteLength;
+  sizes.set(route, bytes);
+  return bytes;
+}
+
+function fitsMessage(routes: readonly RouteExtent[]): boolean {
+  const total = (count: (route: RouteExtent) => number) =>
+    routes.reduce((sum, r) => sum + count(r), 0);
+  return (
+    total(({ geometry }) => geometry.length) <= MAX_ROUTE_POINTS &&
+    total(({ steps }) => steps?.length ?? 0) <= MAX_ROUTE_STEPS &&
+    total(bytesOf) <= MAX_ROUTE_BYTES
+  );
+}
 
 /**
- * Copies only the fields the shell's route schema names.
+ * The first alternatives that one message can carry beside the route. A trip
+ * that runs `inPage` sends none, so there every one fits.
+ */
+export function fittingAlternatives<R extends RouteExtent>(
+  route: R,
+  alternatives: readonly R[],
+  inPage = false,
+): R[] {
+  if (inPage) return [...alternatives];
+  const fitting: R[] = [];
+  for (const alternative of alternatives) {
+    if (!fitsMessage([route, ...fitting, alternative])) break;
+    fitting.push(alternative);
+  }
+  return fitting;
+}
+
+/** Every optional field of a route, so that a new one has to be placed here. */
+const OPTIONAL_ROUTE_FIELDS = Object.keys({
+  baselineDuration: true,
+  trafficCoverage: true,
+  trafficProof: true,
+  usesLocalAccessRoad: true,
+  segmentSpeedLimits: true,
+  summary: true,
+  sourceIds: true,
+  hasTolls: true,
+  elevation: true,
+  elevationInterval: true,
+  co2Grams: true,
+} satisfies Record<Exclude<OptionalKey<Route>, ContributorKey>, true>) as (keyof Route)[];
+
+type OptionalKey<T> = { [K in keyof T]-?: undefined extends T[K] ? K : never }[keyof T];
+type ContributorKey = "contributors" | "fieldContributors" | "geometryContributors";
+
+/**
+ * Copies only the fields a route has.
  *
  * `navigationRouteSchema` passes unknown keys through, which is right for forwards
- * compatibility with the router but wrong for a durable native record: a route
- * that has been through a query client and several components may still be
- * holding references nobody meant to persist.
+ * compatibility with the router but wrong for a durable record: a route that
+ * has been through a query client and several components may still be holding
+ * references nobody meant to persist.
  */
 function projectRoute(route: Route): Record<string, unknown> {
-  const source = route as unknown as Record<string, unknown>;
   const projected: Record<string, unknown> = {
     distance: route.distance,
     duration: route.duration,
     geometry: route.geometry,
     steps: route.steps,
+    legs: route.legs,
     mode: route.mode,
   };
-  for (const key of ["legs", "segmentSpeedLimits", "summary"] as const) {
-    if (source[key] !== undefined) projected[key] = source[key];
+  for (const key of OPTIONAL_ROUTE_FIELDS) {
+    if (route[key] !== undefined) projected[key] = route[key];
   }
   if (route.contributors !== undefined)
     projected.contributors = readCapturedContributors(route.contributors) ?? [];
@@ -117,13 +171,14 @@ export function buildGroundNavigationPackage(
   if (geometry.length < 2) return { ok: false, code: "no-geometry" };
   if (input.destinationWaypoints.length < 1) return { ok: false, code: "no-destination" };
 
-  const alternatives = (input.alternatives ?? []).slice(0, MAX_ALTERNATIVES);
-  const points = geometry.length + alternatives.reduce((sum, r) => sum + r.geometry.length, 0);
-  const steps =
-    (input.route.steps?.length ?? 0) + alternatives.reduce((sum, r) => sum + r.steps.length, 0);
-  if (points > MAX_ROUTE_POINTS || steps > MAX_ROUTE_STEPS) {
-    return { ok: false, code: "route-too-large" };
-  }
+  const { route, inPage = false } = input;
+  if (!inPage && !fitsMessage([route])) return { ok: false, code: "route-too-large" };
+  // A trip can start without a way to switch to every alternative.
+  const offered = input.alternatives ?? [];
+  // The session refuses a route for another means of travel, so none gets that far.
+  if ([route, ...offered].some(({ mode }) => mode !== input.mode))
+    return { ok: false, code: "invalid-package" };
+  const alternatives = fittingAlternatives(route, offered, inPage).slice(0, MAX_ALTERNATIVES);
 
   const candidate = {
     kind: "ground" as const,
@@ -136,16 +191,7 @@ export function buildGroundNavigationPackage(
     ...(input.routeProvider ? { routeProvider: input.routeProvider } : {}),
     routeSelectionIntent: input.routeSelectionIntent,
     routeOptions: input.routeOptions ?? {},
-    ...(input.capturedLiveSpeedLimits
-      ? { capturedLiveSpeedLimits: [...input.capturedLiveSpeedLimits] }
-      : {}),
-    ...(input.signalsAlong ? { signalsAlong: [...input.signalsAlong] } : {}),
-    ...(input.signalSpans
-      ? { signalSpans: input.signalSpans.map(({ from, to }) => ({ from, to })) }
-      : {}),
-    ...(input.landmarkReferences
-      ? { landmarkReferences: input.landmarkReferences.map((reference) => ({ ...reference })) }
-      : {}),
+    ...(input.roadConditionImpact ? { roadConditionImpact: input.roadConditionImpact } : {}),
     locale: input.locale,
     units: input.units,
     settings: input.settings,

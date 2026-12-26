@@ -30,12 +30,11 @@ const navState = {
   status: "navigating",
   route,
   routes: [route],
-  activeRouteIndex: 0,
   progress: { alongMeters: 0 },
   routeProvider: "routing-valhalla",
-  fasterRoute: null,
-  selectRoute: vi.fn(),
+  routeOffer: null,
 };
+const selectRoute = vi.fn();
 
 // A stable object, not a fresh `{ current: fake.map }` literal per call: several
 // map hooks key an effect's teardown on `mapRef`'s identity, and a re-render
@@ -70,6 +69,9 @@ vi.mock("@/lib/routeAttributions", () => ({
     _provider: unknown,
     route: { contributors?: unknown[] } | null,
   ) => route?.contributors ?? [],
+}));
+vi.mock("@/lib/navigation/trip/useGroundRouteChange", () => ({
+  useGroundRouteChange: () => ({ selectRoute }),
 }));
 vi.mock("@openmapx/integration-framework/react", () => {
   const registry = {};
@@ -427,7 +429,7 @@ it("projects alternative and proposed geometry with the same captured span contr
     ],
   };
   navState.routes = [route, alternative];
-  Object.assign(navState, { fasterRoute: { route: alternative } });
+  Object.assign(navState, { routeOffer: { route: alternative } });
   const view = render(<NavigationRouteLayer />);
   const data = fake.state.sources.get("nav-route-alts-source")?.data as {
     features: { properties: { kind: string; routeIndex?: number; _mapAttributions: string } }[];
@@ -443,7 +445,7 @@ it("projects alternative and proposed geometry with the same captured span contr
   expect(data.features.slice(0, 2).every((f) => f.properties.routeIndex === 1)).toBe(true);
   view.unmount();
   navState.routes = originalRoutes;
-  navState.fasterRoute = null;
+  navState.routeOffer = null;
 });
 
 describe("NavigationRouteLayer in 3D navigation", () => {
@@ -630,7 +632,7 @@ describe("NavigationRouteLayer alternative taps", () => {
       mapRef.current = null;
       mapReady = false;
       fake.state.listenerCalls.length = 0;
-      navState.selectRoute.mockClear();
+      selectRoute.mockClear();
       const view = render(<NavigationRouteLayer />);
       expect(calls("on", "click")).toHaveLength(0);
       mapRef.current = fake.map;
@@ -647,7 +649,7 @@ describe("NavigationRouteLayer alternative taps", () => {
           features: [{ properties: { routeIndex: 1 } }],
         }),
       );
-      expect(navState.selectRoute).toHaveBeenCalledWith(1);
+      expect(selectRoute).toHaveBeenCalledWith(1);
       view.unmount();
       expect(calls("off", "click").some((c) => c.handler === handler)).toBe(true);
     } finally {

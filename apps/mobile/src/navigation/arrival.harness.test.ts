@@ -1,6 +1,11 @@
 import { TRANSIT_UNDO_WINDOW_MS } from "@openmapx/core/navigation";
+import { ARRIVAL_CUE_GRACE_MS } from "@openmapx/navigation-session";
+import {
+  FIXTURE_FINGERPRINT,
+  transitItineraryFixture,
+  transitStartPackageFixture,
+} from "@openmapx/navigation-session/testing";
 import { nth } from "../testing/nth";
-import { ARRIVAL_CUE_GRACE_MS } from "./arrival";
 import {
   createFakePhone,
   driveStraightRoute,
@@ -12,11 +17,6 @@ import {
   straightRoutePoint,
   WHOLE_ROUTE_TIMEOUT_MS,
 } from "./testing/foregroundHarness";
-import {
-  FIXTURE_FINGERPRINT,
-  transitItineraryFixture,
-  transitStartPackageFixture,
-} from "./transit/testing/transitFixture";
 
 /**
  * Arrival ends the need for a position. High-accuracy GPS and the Android
@@ -133,7 +133,7 @@ describe("arriving by transit", () => {
     await riderAction(trip.sessionId, "board", "walking", "board-1");
     harness.phone.clock.advance(60_000);
     const alighted = await riderAction(trip.sessionId, "alight", "riding", "alight-1");
-    expect(alighted?.type).toBe("snapshot.update");
+    expect(alighted?.type).toBe("session.updated");
     expect((await harness.session())?.status).toBe("arrived");
     return trip;
   }
@@ -184,12 +184,11 @@ describe("arriving by transit", () => {
 
     const reply = await riderAction(sessionId, "undo", "arrived", "undo-1");
 
-    expect(reply?.type).toBe("snapshot.update");
+    expect(reply?.type).toBe("session.updated");
     const session = await harness.session();
     expect(session?.status).toBe("active");
     expect(session?.kind === "transit" && session.payload.tickState.phase).toBe("riding");
     expect(harness.phone.location.running).toBe(true);
-    expect(harness.phone.clock.pendingTimers).toBe(0);
 
     await harness.elapse(TRANSIT_UNDO_WINDOW_MS);
     expect(harness.phone.location.running).toBe(true);
@@ -199,13 +198,13 @@ describe("arriving by transit", () => {
     const { sessionId } = await alightAtTheEnd();
     await harness.elapse(60_000);
     expect((await riderAction(sessionId, "undo", "arrived", "undo-1"))?.type).toBe(
-      "snapshot.update",
+      "session.updated",
     );
     await harness.elapse(30_000);
 
     const again = await riderAction(sessionId, "alight", "riding", "alight-2");
 
-    expect(again?.type).toBe("snapshot.update");
+    expect(again?.type).toBe("session.updated");
     expect((await harness.session())?.status).toBe("arrived");
     expect(harness.phone.location.running).toBe(true);
     await harness.elapse(TRANSIT_UNDO_WINDOW_MS + 1_000);

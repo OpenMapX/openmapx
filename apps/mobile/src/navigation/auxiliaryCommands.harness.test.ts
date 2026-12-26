@@ -1,6 +1,6 @@
 import type { WebToNativeMessage } from "@openmapx/core/navigation";
+import type { BridgeReply } from "../bridge/bridgePort";
 import { withPermissionPrompt } from "../permissions/permissionPromptLock";
-import type { CommandResponse } from "./NavigationCoordinator";
 import {
   createFakePhone,
   type ForegroundHarness,
@@ -28,7 +28,7 @@ function heldAuxiliary() {
   const answered = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const handler = async (command: WebToNativeMessage): Promise<CommandResponse | null> => {
+  const handler = async (command: WebToNativeMessage): Promise<BridgeReply | null> => {
     asked.push(command.type);
     await answered;
     return {
@@ -129,15 +129,13 @@ describe("permission prompts during a start", () => {
         answerDisclosure = resolve;
       });
     const order: string[] = [];
+    expect(harness.navigation.isAskingToStart()).toBe(false);
 
     const starting = harness
       .command("session.prepare", { startPackage: groundStartPackage() })
       .then((prepared) => {
-        const { sessionId, revision } = prepared?.payload as {
-          sessionId: string;
-          revision: number;
-        };
-        return harness.command("session.start", {}, { sessionId, revision });
+        const { sessionId } = prepared?.payload as { sessionId: string };
+        return harness.command("session.start", {}, { sessionId });
       });
     for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setImmediate(resolve));
     const other = withPermissionPrompt(async () => {
@@ -145,11 +143,13 @@ describe("permission prompts during a start", () => {
     });
     for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setImmediate(resolve));
     expect(order).toEqual([]);
+    expect(harness.navigation.isAskingToStart()).toBe(true);
 
     order.push("disclosure answered");
     answerDisclosure("dismiss");
     await starting;
     await other;
     expect(order).toEqual(["disclosure answered", "other prompt"]);
+    expect(harness.navigation.isAskingToStart()).toBe(false);
   });
 });

@@ -4,10 +4,17 @@ import {
   appendCountrySpans,
   countriesBetweenMeters,
   countryAtMeters,
+  countryCodeOf,
   matchCountriesByPoint,
 } from "./routeCountries";
 
 describe("route countries", () => {
+  it("takes a code that stands for no country as unknown", () => {
+    for (const code of ["ZZ", "xx", "AA", "QM", "", "none", "GERMANY", 1, null])
+      expect(countryCodeOf(code)).toBeNull();
+    for (const code of ["NL", "de", "QA", "XK"]) expect(countryCodeOf(code)).toBe(code);
+  });
+
   it("reads each matched point's country from its edge", () => {
     const match: MatchResult = {
       geometry: [],
@@ -15,14 +22,16 @@ describe("route countries", () => {
       edges: [
         { length: 1, beginShapeIndex: 0, endShapeIndex: 1, endNodeCountryCode: "NL" },
         { length: 1, beginShapeIndex: 1, endShapeIndex: 2 },
+        { length: 1, beginShapeIndex: 2, endShapeIndex: 3, endNodeCountryCode: "none" },
       ],
       points: [
         { lat: 0, lng: 0, type: "matched", edgeIndex: 0 },
         { lat: 0, lng: 0, type: "matched", edgeIndex: 1 },
+        { lat: 0, lng: 0, type: "matched", edgeIndex: 2 },
         { lat: 0, lng: 0, type: "unmatched" },
       ],
     };
-    expect(matchCountriesByPoint(match)).toEqual(["NL", null, null]);
+    expect(matchCountriesByPoint(match)).toEqual(["NL", null, null, null]);
   });
 
   it("opens a span only where the country changes, across windows", () => {

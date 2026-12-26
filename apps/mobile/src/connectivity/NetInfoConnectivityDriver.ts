@@ -1,5 +1,5 @@
+import type { ConnectivityDriver, ConnectivityState } from "@openmapx/navigation-session";
 import NetInfo, { type NetInfoState } from "@react-native-community/netinfo";
-import type { ConnectivityDriver, ConnectivityState } from "./ConnectivityDriver";
 
 /**
  * NetInfo behind the driver interface.

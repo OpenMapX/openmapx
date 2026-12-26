@@ -32,8 +32,10 @@ import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { BRAND, BRAND_HEX, RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { extractFareSummary, formatFare } from "@/lib/fareUtils";
-import { type StartFailure, useStartNavigation } from "@/lib/mobile/useStartNavigation";
 import { ensureNotificationPermission } from "@/lib/navigation/navNotify";
+import { hasRide } from "@/lib/navigation/trip/transitCapture";
+import { type StartFailure, useStartNavigation } from "@/lib/navigation/trip/useStartNavigation";
+import { useStartSignal } from "@/lib/navigation/trip/useStartSignal";
 import { primeSpeechSynthesis } from "@/lib/navigation/useNavigationVoice";
 import {
   otherDayText,
@@ -300,9 +302,10 @@ export function TransitItineraryCard({
   const fmt = useDateTimeFormat();
   const { startTransit } = useStartNavigation();
   const units = useSettingsStore((s) => s.units);
-  // Only meaningful under native authority, where Start captures each ridden
-  // leg's stops before the session exists.
+  // Start captures each ridden leg's stops before the trip begins.
   const [starting, setStarting] = useState(false);
+  // Choosing another connection or leaving the list gives the start up.
+  const newStart = useStartSignal(active);
   const [startError, setStartError] = useState<StartFailure | null>(null);
   const refreshMutation = useRefreshTransitItinerary(CALLER_SHOWS_ERRORS);
   const fareSummary = extractFareSummary(itinerary);
@@ -325,27 +328,6 @@ export function TransitItineraryCard({
     destinationTimeZone,
   });
   const endTime = fmt.time(itinerary.endTime, options);
-  /**
-   * Starts the trip and reports why it could not be, if it could not be.
-   *
-   * `finally` rather than a happy-path reset: an exception here would otherwise
-   * leave Start disabled with no way back.
-   */
-  const begin = async (planned: TripItinerary) => {
-    try {
-      const result = await startTransit({
-        itinerary: planned,
-        client: apiClient,
-        replanOptions,
-        locale: locale === "de" ? "de" : "en",
-        units,
-      });
-      setStartError(result.ok ? null : result.code);
-    } finally {
-      setStarting(false);
-    }
-  };
-
   const metaBits: string[] = [];
   if (itinerary.transfers > 0) metaBits.push(t("transfers", { count: itinerary.transfers }));
   if (itinerary.walkDistance > 0) {
@@ -361,6 +343,34 @@ export function TransitItineraryCard({
     .filter(Boolean)
     .join(", ");
 
+  /** The connection as it runs now, or as it was planned when that cannot be found out. */
+  const refreshed = async (): Promise<TripItinerary> => {
+    const plannedAt = itinerary.refreshedAt ?? itinerary.plannedAt;
+    const oldEnough = !plannedAt || Date.now() - new Date(plannedAt).getTime() >= 60_000;
+    if (!itinerary.refreshToken || !oldEnough) return itinerary;
+    try {
+      const response = await refreshMutation.mutateAsync(itinerary.refreshToken);
+      const next = response.data.itinerary;
+      const changed =
+        next.startTime !== itinerary.startTime ||
+        next.endTime !== itinerary.endTime ||
+        next.legs.length !== itinerary.legs.length ||
+        next.legs.some(
+          (leg, index) =>
+            leg.startTime !== itinerary.legs[index]?.startTime ||
+            leg.endTime !== itinerary.legs[index]?.endTime ||
+            leg.from.platformCode !== itinerary.legs[index]?.from.platformCode ||
+            leg.to.platformCode !== itinerary.legs[index]?.to.platformCode,
+        );
+      onRefreshed?.(next, changed, response.data.fallbackOccurred);
+      return next;
+    } catch {
+      // A failed optional refresh must not block navigation; the
+      // existing missed-connection path still performs a full replan.
+      return itinerary;
+    }
+  };
+
   const startNavigation = async () => {
     // Unlock TTS from this gesture so board/alight cues can speak on iOS.
     // A no-op inside the shell, where native owns the voice.
@@ -371,32 +381,23 @@ export function TransitItineraryCard({
     void ensureNotificationPermission();
     if (starting) return;
     setStarting(true);
-    const plannedAt = itinerary.refreshedAt ?? itinerary.plannedAt;
-    const oldEnough = !plannedAt || Date.now() - new Date(plannedAt).getTime() >= 60_000;
-    if (itinerary.refreshToken && oldEnough) {
-      try {
-        const response = await refreshMutation.mutateAsync(itinerary.refreshToken);
-        const next = response.data.itinerary;
-        const changed =
-          next.startTime !== itinerary.startTime ||
-          next.endTime !== itinerary.endTime ||
-          next.legs.length !== itinerary.legs.length ||
-          next.legs.some(
-            (leg, index) =>
-              leg.startTime !== itinerary.legs[index]?.startTime ||
-              leg.endTime !== itinerary.legs[index]?.endTime ||
-              leg.from.platformCode !== itinerary.legs[index]?.from.platformCode ||
-              leg.to.platformCode !== itinerary.legs[index]?.to.platformCode,
-          );
-        onRefreshed?.(next, changed, response.data.fallbackOccurred);
-        await begin(next);
-        return;
-      } catch {
-        // A failed optional refresh must not block navigation; the
-        // existing missed-connection path still performs a full replan.
-      }
+    const signal = newStart();
+    try {
+      const planned = await refreshed();
+      if (signal.aborted) return;
+      const result = await startTransit({
+        signal,
+        itinerary: planned,
+        client: apiClient,
+        replanOptions,
+        locale: locale === "de" ? "de" : "en",
+        units,
+      });
+      setStartError(result.ok || signal.aborted ? null : result.code);
+    } finally {
+      // An exception must not leave Start disabled with no way back.
+      setStarting(false);
     }
-    await begin(itinerary);
   };
 
   return (
@@ -561,7 +562,7 @@ export function TransitItineraryCard({
       {active && (
         <RouteCardActions
           onDetails={onDetails}
-          onStart={() => void startNavigation()}
+          onStart={hasRide(itinerary) ? () => void startNavigation() : undefined}
           startDisabled={refreshMutation.isPending || starting}
         >
           <RouteStartError error={startError} />

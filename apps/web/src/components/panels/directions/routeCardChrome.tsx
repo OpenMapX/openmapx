@@ -12,7 +12,7 @@ import { useMobileSheet, useSheetSentinel } from "@/components/panels/sheet/shee
 import { useDetailFooter } from "@/components/panels/useDetailChrome";
 import { BRAND, transitionFor } from "@/integration-api/runtime/theme";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
-import type { StartFailure } from "@/lib/mobile/useStartNavigation";
+import type { StartFailure } from "@/lib/navigation/trip/useStartNavigation";
 
 /**
  * The frame of one offered route, shared by the driving and transit lists: a

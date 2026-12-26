@@ -2,7 +2,7 @@ import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import type { RawRoadAlert, RoadAlertRoad } from "../api/roadAlerts";
 import type { LngLat } from "../types/geometry";
 import { haversineDistance } from "../utils/coordinates";
-import type { RoadAlert } from "./alerts";
+import { isRoadAlertType, type RoadAlert } from "./alerts";
 import { distanceAtVertex } from "./deadReckon";
 
 /**
@@ -458,6 +458,8 @@ export function projectRoadAlertsOntoRoute(
 
   const out: RoadAlert[] = [];
   for (const alert of alerts) {
+    // Nothing is known about how to warn of any other.
+    if (!isRoadAlertType(alert.type)) continue;
     const accepted: { along: number; coord: LngLat }[] = [];
     for (const road of alert.roads) {
       const anchor = road.line[road.anchorIndex];

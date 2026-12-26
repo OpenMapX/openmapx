@@ -1,5 +1,5 @@
 "use client";
-import { setNavigationAuthority, useNavigationStore, useSettingsStore } from "@openmapx/core";
+import { useNavigationStore, useSettingsStore } from "@openmapx/core";
 import type {
   CarNativeToWebMessage,
   CarPosition,
@@ -93,7 +93,6 @@ function Surface({ host, harness }: { host?: CarHost; harness: boolean }) {
     [mapRef],
   );
   useEffect(() => {
-    setNavigationAuthority("native");
     const detach = attachCarHost(host, receive);
     send({
       v: 1,

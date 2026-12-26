@@ -17,7 +17,7 @@ import { DepartureTime } from "@/components/panels/transit/DepartureTime";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
 import { RouteBadge } from "@/components/panels/transit/RouteBadge";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
-import { useTransitRiderAction } from "@/lib/mobile/useTransitRiderAction";
+import { useTransitRiderAction } from "@/lib/navigation/trip/useTransitRiderAction";
 import { legTransitTime, transitDelayMinutes } from "@/lib/transitTime";
 import { useNow } from "@/lib/useNow";
 export function TransitJourneyControls({
@@ -30,7 +30,8 @@ export function TransitJourneyControls({
   const t = useTranslations("navigation");
   const now = useNow(5000);
   const liveUnavailable = useNavigationStore((s) => s.liveDataUnavailable);
-  const refreshUnavailable = useNavigationStore((s) => s.transitRefreshUnavailable);
+  // The vehicle may be followed again while the itinerary cannot be refreshed any more.
+  const itineraryLive = useNavigationStore((s) => s.itineraryLive);
   const itinerary = useNavigationStore((s) => s.itinerary);
   const captures = useNavigationStore((s) => s.transitCaptures);
   const p = useNavigationStore((s) => s.transitProgress);
@@ -51,7 +52,7 @@ export function TransitJourneyControls({
     !ride.cancelled &&
     !arrived &&
     p?.phase !== "transferring";
-  const supported = runtime.browserAuthority || runtime.capabilities?.transitActions;
+  const supported = !runtime.isInstalledShell || runtime.capabilities?.transitActions;
   const run = async (type: "board" | "alight" | "continue" | "undo") => {
     setPending(true);
     setFailed(false);
@@ -68,12 +69,11 @@ export function TransitJourneyControls({
     }
   };
   const departureTime = ride ? legTransitTime(ride) : {};
-  const boarding = ride ? selectLegPlatform(ride, rideIndex, captures, "departure") : undefined;
+  const boarding = ride
+    ? selectLegPlatform(itinerary, ride, rideIndex, captures, "departure")
+    : undefined;
   const timeChanged = (transitDelayMinutes(departureTime) ?? 0) !== 0;
   const departure = ride?.startTime ? new Date(ride.startTime).getTime() : NaN;
-  const liveDeparture =
-    !liveUnavailable &&
-    (!runtime.browserAuthority || (!!itinerary.refreshToken && !refreshUnavailable));
   const departurePassed =
     !riding && canBoard && Number.isFinite(departure) && now > departure + 120000;
   const uncertain = p?.confidence === "uncertain" || p?.confidence === "stale";
@@ -145,7 +145,7 @@ export function TransitJourneyControls({
               sx={{ color: "text.secondary", display: "block", lineHeight: 1.4 }}
             >
               {t(
-                ride.realtime && liveDeparture
+                ride.realtime && itineraryLive && !liveUnavailable
                   ? "departureLive"
                   : !ride.realtime && !timeChanged
                     ? "departureScheduled"

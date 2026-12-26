@@ -6,6 +6,8 @@ import {
   parseMobileSession,
   parseMobileSessionState,
 } from "@openmapx/core/navigation";
+import type { SessionMutation } from "@openmapx/navigation-session";
+import { groundSessionFixture, nextRevision } from "@openmapx/navigation-session/testing";
 import { selectInstance } from "../instances/instances";
 import type { Database } from "./database";
 import { migrateSessionSchema } from "./migrations";
@@ -14,9 +16,9 @@ import {
   MAX_DIAGNOSTIC_ROWS,
   MAX_PROCESSED_COMMANDS,
   MAX_QUARANTINE_RECORDS,
-  type RepositoryMutation,
   SessionRepository,
 } from "./SessionRepository";
+import { encodeSessionState, SessionParseMemo } from "./sessionParseMemo";
 import {
   DELETE_ACTIVE,
   DIAGNOSTIC_USAGE,
@@ -26,7 +28,6 @@ import {
   UPSERT_ACTIVE,
 } from "./sql";
 import { openTestDatabase } from "./testing/nodeSqliteDatabase";
-import { groundSessionFixture, nextRevision } from "./testing/sessionFixture";
 
 jest.mock("@openmapx/core/navigation", () => {
   const actual = jest.requireActual("@openmapx/core/navigation");
@@ -74,7 +75,7 @@ async function writeRow(
 }
 
 /** Bumps the revision and marks the session active, the common committed shape. */
-const activate = (current: MobileNavigationSession): RepositoryMutation => ({
+const activate = (current: MobileNavigationSession): SessionMutation => ({
   session: nextRevision(current, { status: "active" }),
   effects: [{ kind: "publish-snapshot", immediate: true }],
 });
@@ -857,6 +858,49 @@ describe("SessionRepository", () => {
       await elsewhere.createPreparing(groundSessionFixture({ locale: "en" }));
       expect(await repository.loadActive(NOW)).toEqual(groundSessionFixture());
       expect(parses()).toEqual([2, 1]);
+    });
+
+    it("keeps the line of a route whose package changed, but not that of another route", async () => {
+      const { repository } = await freshRepository();
+      await repository.createPreparing(groundSessionFixture({ status: "active" }));
+      const line = async () => {
+        const session = await repository.loadActive(NOW);
+        if (session?.kind !== "ground") throw new Error("expected a ground session");
+        return session.payload.startPackage.route.geometry;
+      };
+      const change = async (revision: number, startPackage: object) => {
+        const committed = await repository.compareAndSwap("session-1", revision, (current) => {
+          Object.assign(current.payload, {
+            startPackage: { ...current.payload.startPackage, ...startPackage },
+          });
+          return { session: { ...current, revision: revision + 1 } };
+        });
+        expect(committed.ok).toBe(true);
+      };
+      const first = await line();
+
+      await change(1, { signalsAlong: [120] });
+      expect(await line()).toBe(first);
+
+      await change(2, { routeId: "another-route" });
+      expect(await line()).not.toBe(first);
+      expect(await line()).toEqual(first);
+    });
+
+    it("does not write to a package that it already has, because that is frozen", () => {
+      const session = groundSessionFixture();
+      const { startPackage } = session.payload;
+      const { geometry } = startPackage.route;
+      // Jest runs this without strict mode, which the app has and where such a write throws.
+      const write = jest.fn();
+      Object.defineProperty(startPackage.route, "geometry", { get: () => geometry, set: write });
+      const row = {
+        session_json: encodeSessionState(session),
+        start_package_id: 1,
+        package_json: null,
+      };
+      expect(new SessionParseMemo().parse(row, { id: 1, startPackage }).ok).toBe(true);
+      expect(write).not.toHaveBeenCalled();
     });
 
     it("keeps overlapping reads apart when the trip changes between them", async () => {

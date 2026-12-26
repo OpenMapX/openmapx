@@ -55,7 +55,6 @@ describe("selected transit journey", () => {
     const r = tick({ state: start, nowMs: now + 3600000 });
     expect(r.state.phase).toBe("riding");
     expect(r.state.currentLegIndex).toBe(0);
-    expect(r.needsReplan).toBe(false);
     expect(r.events.some((e) => e.type === "arrival")).toBe(false);
   });
   it("only rider alighting finishes a ride, and supports undo", () => {
@@ -115,7 +114,7 @@ describe("selected transit journey", () => {
       action: { type: "board", legIndex: 0 },
       fix: { coords: [0.01, 0.01], accuracy: 5, timestampMs: now },
     });
-    const p = transitProgressFromTick(r.state, prepareTransitProgress(trip), [0.01, 0.01]);
+    const p = transitProgressFromTick(r.state, prepareTransitProgress(trip));
     expect(p.position).toEqual([0.01, 0.01]);
     expect(p.confidence).toBe("uncertain");
   });

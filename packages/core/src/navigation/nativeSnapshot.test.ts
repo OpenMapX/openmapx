@@ -3,20 +3,19 @@ import type { NativeToWebPayload } from "./mobileProtocol";
 import { MOBILE_PROTOCOL_MAX, nativeToWebSchema } from "./mobileProtocol";
 import {
   groundFullSnapshotSchema,
-  NATIVE_SNAPSHOT_HOT_FIELDS,
   type NativeSnapshot,
   transitProgressSnapshotSchema,
 } from "./nativeSnapshot";
 
 const groundFull = {
-  version: 1,
   type: "full",
   kind: "ground",
   sessionId: "s1",
   revision: 4,
-  routeFingerprint: "300:abc",
+  routeId: "s1:route:1",
   status: "active",
   mode: "driving",
+  units: "metric",
   route: { geometry: [[8.68, 50.11]] },
   alternatives: [],
   routeSelectionIntent: "automatic",
@@ -25,28 +24,24 @@ const groundFull = {
   offRoute: false,
   coasting: false,
   currentSpeedLimit: 50,
-  settings: { voiceEnabled: true, keepScreenOn: true, voiceTiming: "normal" },
-  locale: "en",
-  units: "metric",
+  activeAlert: null,
+  liveDataUnavailable: false,
+  namesLandmarks: false,
+  stopCount: 1,
   connectivity: "online",
-  permissionMode: "background",
-  reroute: { status: "idle", attempts: 0 },
+  reroute: { status: "failed", lastFailureCode: "timeout", nextAttemptAtMs: 1 },
 } as const;
 
 const transitProgress = {
-  version: 1,
   type: "progress",
+  kind: "transit",
   sessionId: "t1",
   revision: 9,
   itineraryFingerprint: "trip",
   status: "active",
-  currentLegIndex: 1,
-  currentWalkStepIndex: 0,
-  phase: "riding",
-  confidence: "schedule",
   transitProgress: null,
   connectivity: "offline",
-  liveStatus: { refresh: "ready", hasLiveToken: true },
+  liveStatus: { refresh: "ready", itineraryLive: true },
 } as const;
 
 function snapshotUpdate(snapshot: unknown) {
@@ -69,32 +64,13 @@ describe("produced snapshots", () => {
       groundFullSnapshotSchema.safeParse({ ...groundFull, lastAcceptedFix: { coords: [8, 50] } })
         .success,
     ).toBe(false);
+    // Nor what the session keeps for its next request.
+    const reroute = { status: "in-flight", requestId: "r1" };
+    expect(groundFullSnapshotSchema.safeParse({ ...groundFull, reroute }).success).toBe(false);
     // A zero speed limit is a missing value, never a limit to show.
     expect(
       groundFullSnapshotSchema.safeParse({ ...groundFull, currentSpeedLimit: 0 }).success,
     ).toBe(false);
-  });
-
-  it("move only their hot values in a progress snapshot", () => {
-    expect([...NATIVE_SNAPSHOT_HOT_FIELDS].sort()).toEqual(
-      [
-        "coasting",
-        "confidence",
-        "connectivity",
-        "currentLegIndex",
-        "currentSpeedLimit",
-        "currentWalkStepIndex",
-        "liveStatus",
-        "offRoute",
-        "phase",
-        "progress",
-        "reroute",
-        "revision",
-        "status",
-        "transitProgress",
-        "weakGps",
-      ].sort(),
-    );
   });
 });
 
@@ -115,26 +91,28 @@ describe("what a page accepts", () => {
       }).success,
     ).toBe(true);
     expect(
-      snapshotUpdate({ ...transitProgress, phase: "boarding", confidence: "beacon" }).success,
+      snapshotUpdate({ ...transitProgress, connectivity: "metered", crowding: "high" }).success,
     ).toBe(true);
   });
 
   it("accepts what an older app leaves out, as long as the snapshot can be placed", () => {
-    const { reroute: _reroute, coasting: _coasting, settings: _settings, ...older } = groundFull;
+    const { reroute: _reroute, coasting: _coasting, stopCount: _stops, ...older } = groundFull;
     expect(snapshotUpdate(older).success).toBe(true);
     expect(
       snapshotUpdate({
         type: "progress",
+        kind: "ground",
         sessionId: "s1",
         revision: 5,
-        routeFingerprint: "300:abc",
+        routeId: "s1:route:1",
       }).success,
     ).toBe(true);
   });
 
   it.each([
     ["no session", { ...groundFull, sessionId: "" }],
-    ["no fingerprint", (({ routeFingerprint: _f, ...rest }) => rest)(groundFull)],
+    ["no route", (({ routeId: _id, ...rest }) => rest)(groundFull)],
+    ["no kind", (({ kind: _kind, ...rest }) => rest)(groundFull)],
     ["an unknown snapshot type", { ...groundFull, type: "guess" }],
     ["a negative revision", { ...groundFull, revision: -1 }],
     ["a value of the wrong type", { ...groundFull, offRoute: "no" }],
@@ -150,7 +128,7 @@ expectTypeOf<NativeToWebPayload<"session.prepared">>().toEqualTypeOf<{
   sessionId: string;
   revision: number;
 }>();
-expectTypeOf<NativeToWebPayload<"permission.state">>().not.toExtend<
+expectTypeOf<NativeToWebPayload<"session.updated">>().not.toExtend<
   NativeToWebPayload<"session.stopped">
 >();
 const stopNotice = { sessionId: "s1", finalStatus: "stopped", revision: 1 } as const;

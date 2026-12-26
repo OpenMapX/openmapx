@@ -65,11 +65,11 @@ The phone app's built-in map, which opens when the server cannot be loaded, has 
 
 ## Continue a route offline {/* #offline-navigation */}
 
-Plan the ground route online and download the coverage you need before leaving connectivity. The browser can save one route for up to 24 hours when it knows which account is active or that you are signed out. After a reload, it checks that you are still using the same account or are still signed out before asking you to resume. If the check cannot finish offline, reconnect to resume. Changing accounts during guidance leaves the route running.
+Plan the ground route online and download the coverage you need before leaving connectivity. The browser can save one trip, by road or by public transport, for up to 24 hours when it knows which account is active or that you are signed out. After a reload, it checks that you are still using the same account or are still signed out before asking you to resume. If the check cannot finish offline, reconnect to resume. Changing accounts during guidance leaves the route running.
 
 While offline, the existing route geometry, maneuvers, progress, and voice guidance can continue. The interface distinguishes a downloaded map from a route line without downloaded map coverage. It does not request a new route, live incidents, or faster-route proposals.
 
-If you leave the route, offline mode cannot calculate an arbitrary replacement. When connectivity returns, deliberately retry rerouting; reconnection does not silently replace the restored route. Removing an area also removes that area's map coverage from the continuation view.
+If you leave the route, offline mode cannot calculate an arbitrary replacement. When the connection returns and you are still off the route, OpenMapX plans a new one. Removing an area also removes that area's map coverage from the continuation view.
 
 ## Sources and credits {/* #source-and-attribution-boundary */}
 

@@ -1,3 +1,4 @@
+import type { LocationProfileKind } from "@openmapx/navigation-session";
 import { Platform } from "react-native";
 import type { LocationProfile } from "./LocationDriver";
 
@@ -28,17 +29,6 @@ import type { LocationProfile } from "./LocationDriver";
  * location stream runs, so transit, which does not estimate a position from
  * speed, keeps its filters there.
  */
-
-export const LOCATION_PROFILE_KINDS = [
-  "driving",
-  "motorcycle",
-  "cycling",
-  "walking",
-  "transit-cruise",
-  "transit-near-event",
-] as const;
-
-export type LocationProfileKind = (typeof LOCATION_PROFILE_KINDS)[number];
 
 const PROFILES: Record<LocationProfileKind, LocationProfile> = {
   driving: Object.freeze({
@@ -103,19 +93,4 @@ export function profileFor(
   const profile = (os === "android" ? ANDROID_PROFILES : PROFILES)[kind];
   if (!profile) throw new Error(`unknown location profile: ${String(kind)}`);
   return profile;
-}
-
-/**
- * The profile a session starts with: its travel mode for ground guidance, the
- * cruising cadence for transit (whose batch logic tightens it near an event).
- */
-export function initialProfileFor(
-  session:
-    | { kind: "ground"; payload: { startPackage: { mode: string } } }
-    | { kind: "transit" }
-    | null,
-): LocationProfileKind {
-  if (!session || session.kind === "transit") return session ? "transit-cruise" : "driving";
-  const mode = session.payload.startPackage.mode;
-  return mode === "walking" || mode === "cycling" || mode === "motorcycle" ? mode : "driving";
 }

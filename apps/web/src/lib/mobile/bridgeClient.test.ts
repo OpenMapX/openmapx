@@ -1,7 +1,9 @@
 import { MOBILE_PROTOCOL_MAX } from "@openmapx/core/navigation";
+import { groundSettingsFixture } from "@openmapx/navigation-session/testing";
 import { describe, expect, it, vi } from "vitest";
 import { SAMPLE_TRANSIT_ITINERARY } from "@/components/panels/directions/TransitRouteView.fixtures";
 import { nth } from "@/test";
+import { type CommandError, TripCommands } from "../navigation/trip/tripCommands";
 import {
   BridgeClient,
   BridgeError,
@@ -11,7 +13,6 @@ import {
   READ_TIMEOUT_MS,
 } from "./bridgeClient";
 import { CHANNEL_GLOBAL } from "./mobileShellEnvironment";
-import { type CommandError, NativeNavigationCommands } from "./navigationCommands";
 
 const NONCE = "nonce-abc";
 
@@ -120,7 +121,13 @@ function deliverHello(
 
 /** The least a snapshot carries for the page to place it. */
 function snapshotAt(revision: number) {
-  return { type: "progress", sessionId: "s1", revision, routeFingerprint: "2:abc" } as const;
+  return {
+    type: "progress",
+    kind: "ground",
+    sessionId: "s1",
+    revision,
+    routeId: "route-1",
+  } as const;
 }
 
 function snapshotMessage(revision: number) {
@@ -203,9 +210,9 @@ describe("voice dispatch", () => {
     };
     h.deliver({ ...event, channelNonce: "old" });
     h.deliver({ ...event, protocolVersion: MOBILE_PROTOCOL_MAX + 1 });
-    h.deliver({ ...event, payload: { ...event.payload, extra: true } });
+    h.deliver({ ...event, payload: { ...event.payload, state: "unheard-of" } });
     expect(received).toEqual([]);
-    h.deliver(event);
+    h.deliver({ ...event, payload: { ...event.payload, added: true } });
     expect(received).toEqual([event]);
     unsubscribe();
     h.deliver(event);
@@ -282,12 +289,14 @@ describe("BridgeClient.hello", () => {
     },
   );
 
-  it("rejects extra fields on a compatible hello", async () => {
+  it("leaves out what a newer app adds to a compatible hello", async () => {
     const context = harness();
     context.client.attach();
     const pending = context.client.hello();
     deliverHello(context, { futureField: true });
-    await expect(pending).rejects.toMatchObject({ code: "invalid-response" });
+    const result = await pending;
+    expect(result.selectedProtocolVersion).toBe(MOBILE_PROTOCOL_MAX);
+    expect(result).not.toHaveProperty("futureField");
   });
 
   it("times out rather than waiting forever for a shell that never answers", async () => {
@@ -647,10 +656,7 @@ describe("navigation Start with production timers", () => {
     const hello = client.hello();
     shell.deliver(helloReply(JSON.parse(nth(shell.sent, 0)).messageId));
     await hello;
-    const commands = new NativeNavigationCommands(client, () => ({
-      sessionId: null,
-      revision: null,
-    }));
+    const commands = new TripCommands(client, () => null);
     let outcome: unknown;
     const pending = commands
       .start({
@@ -660,7 +666,7 @@ describe("navigation Start with production timers", () => {
         locale: "en",
         units: "metric",
         itineraryFingerprint: "selected-trip",
-        settings: { voiceEnabled: true, keepScreenOn: true, alightAlertsEnabled: true },
+        settings: { voiceEnabled: true, keepScreenOn: true },
       })
       .then(
         (result) => {
@@ -689,7 +695,7 @@ describe("navigation Start with production timers", () => {
         payload: { sessionId: "s1", revision: 2, forMessageId: startedFor },
       });
       await pending;
-      expect(outcome).toEqual({ sessionId: "s1", revision: 2 });
+      expect(outcome).toBe("s1");
       expect(client.pendingCount).toBe(0);
     } finally {
       client.close();
@@ -707,10 +713,7 @@ describe("navigation End against a refusing shell", () => {
     const hello = client.hello();
     shell.deliver(helloReply(JSON.parse(nth(shell.sent, 0)).messageId));
     await hello;
-    const commands = new NativeNavigationCommands(client, () => ({
-      sessionId: "s1",
-      revision: 7,
-    }));
+    const commands = new TripCommands(client, () => "s1");
 
     const stopping = commands.stop().then(
       () => "ended",
@@ -750,10 +753,7 @@ it("correlates a negotiated destination acknowledgement with its write", async (
     avoidHighways: false,
     avoidTolls: false,
     avoidFerries: false,
-    avoidClosures: false,
-    voiceEnabled: true,
-    keepScreenOn: true,
-    voiceTiming: "normal",
+    settings: groundSettingsFixture(),
   });
   const forMessageId = JSON.parse(nth(h.sent, 1)).messageId;
   h.deliver({

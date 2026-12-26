@@ -6,9 +6,11 @@ import Typography from "@mui/material/Typography";
 import type { NavRecording } from "@openmapx/core";
 import { useRef } from "react";
 import { RADIUS } from "@/integration-api/runtime/theme";
+import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
 import { NAV_PERF_SCENARIOS } from "@/lib/navigation/navigationPerfMonitor";
 import { useNavRecordingStore } from "@/lib/navigation/navRecordingStore";
 import { SIM_SPEED_PRESETS, useNavSimStore } from "@/lib/navigation/navSimStore";
+import { replayTrip } from "@/lib/navigation/trip/replayTrip";
 
 const PLAYBACK_RATES = [1, 2, 4] as const;
 
@@ -42,13 +44,18 @@ export function NavSimControl() {
   const recording = useNavRecordingStore((s) => s.recording);
   const fixCount = useNavRecordingStore((s) => s.fixCount);
   const loaded = useNavRecordingStore((s) => s.loaded);
-  const replaying = useNavRecordingStore((s) => s.replaying);
+  const replay = useNavRecordingStore((s) => s.replay);
   const startRecording = useNavRecordingStore((s) => s.startRecording);
   const stopRecording = useNavRecordingStore((s) => s.stopRecording);
   const loadRecording = useNavRecordingStore((s) => s.loadRecording);
-  const startReplay = useNavRecordingStore((s) => s.startReplay);
-  const stopReplay = useNavRecordingStore((s) => s.stopReplay);
+  const { commands, pageTrip } = useMobileRuntimeContext();
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const startReplay = () => {
+    if (!loaded || !commands || !pageTrip) return;
+    // Like a malformed file, a recording that no trip can follow is ignored.
+    void replayTrip(loaded, commands, pageTrip).catch(() => {});
+  };
 
   // Wall-clock length of the loaded recording, from its own fix timestamps —
   // how long a replay run will take, without touching any position.
@@ -144,11 +151,11 @@ export function NavSimControl() {
       <Box sx={{ display: "flex", gap: 0.5 }}>
         <Chip label="load…" size="small" onClick={() => fileRef.current?.click()} />
         <Chip
-          label={replaying ? "stop" : "replay"}
+          label={replay ? "stop" : "replay"}
           size="small"
-          color={replaying ? "warning" : loaded ? "primary" : "default"}
+          color={replay ? "warning" : loaded ? "primary" : "default"}
           disabled={!loaded}
-          onClick={replaying ? stopReplay : startReplay}
+          onClick={replay ? () => replay.abort() : startReplay}
         />
       </Box>
       {loaded && (

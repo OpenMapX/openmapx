@@ -31,6 +31,7 @@ vi.mock("../../../../../../packages/core/src/auth/useSession", () => ({
 vi.mock("../../../../../../packages/core/src/auth/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../../../packages/core/src/auth/client")>()),
   authClient: {
+    $store: { atoms: {} },
     useSession: () => {
       throw new Error("Directions fixture must not mount Better Auth");
     },
@@ -132,6 +133,10 @@ vi.mock("@openmapx/core", async (importOriginal) => {
   };
 });
 
+vi.mock("@/lib/navigation/trip/pageTripChannel", async () =>
+  (await import("@/test/trips")).mockPageTripChannel(),
+);
+
 // TransitItineraryCard's real mount needs ~8 module mocks (see its own spec);
 // keep the card shallow while its Details action opens the real detail consumer.
 vi.mock("./RouteStopSearch", () => ({
@@ -182,14 +187,16 @@ import {
   formatDuration,
   useDirectionsStore,
   useMapStore,
-  useNavigationStore,
   useSettingsStore,
   useSidebarStore,
 } from "@openmapx/core";
 import { useQuery } from "@tanstack/react-query";
 import { MobileSheetContext } from "@/components/panels/sheet/sheetState";
 import { useDrawnDirectionsRoutes } from "@/integration-api/map/useDrawnDirectionsRoutes";
+import { MobileRuntimeProvider } from "@/lib/mobile/MobileRuntimeProvider";
 import { useStopSearchStore } from "@/stores/stopSearchStore";
+import { nativeSessionMessageTypes } from "@/test/nativeShell";
+import { sentToPageTrip } from "@/test/trips";
 import { DirectionsPanelContent } from "./DirectionsPanelContent";
 
 const timerCount = () => vi.getTimerCount();
@@ -212,6 +219,7 @@ interface TransitCallArgs {
 }
 
 beforeEach(() => {
+  sentToPageTrip.length = 0;
   session.signedIn = false;
   capabilityServices = {};
   transitCollection.journey = undefined;
@@ -272,6 +280,27 @@ function seedOriginDestination() {
 }
 
 const renderPanel = () => render(<DirectionsPanelContent />, { wrapper: createQueryWrapper() });
+
+/** The panel on a page whose own trip session can be started. */
+const renderPanelWithTrips = () =>
+  render(
+    <MobileRuntimeProvider webBuildId="web-build-1" scope={{}}>
+      <DirectionsPanelContent />
+    </MobileRuntimeProvider>,
+    { wrapper: createQueryWrapper() },
+  );
+
+/** What the trip session was asked to start with, once. */
+async function startedPackage() {
+  await waitFor(() =>
+    expect(nativeSessionMessageTypes(sentToPageTrip)).toEqual(["session.prepare", "session.start"]),
+  );
+  const { startPackage } = sentToPageTrip[0]?.payload as {
+    startPackage: import("@openmapx/core/navigation").GroundNavigationStartPackage;
+  };
+  sentToPageTrip.length = 0;
+  return startPackage;
+}
 
 describe("DirectionsPanelContent", () => {
   it.each([502, 503, 504])("shows unavailable routing for an HTTP %i road response", (status) => {
@@ -1445,32 +1474,26 @@ describe("EV and chained transit recovery", () => {
       warnings: [] as object[],
     };
     useEvDirectionsMock.mockReturnValue({ data: plan, isLoading: false, isError: false });
-    const view = renderPanel();
-    try {
-      fireEvent.click(screen.getByRole("button", { name: "common.details" }));
-      expect(screen.getAllByText(/Autohof Hof/).length).toBeGreaterThan(0);
-      expect(screen.getAllByText(/Charging register/).length).toBeGreaterThan(0);
-      fireEvent.click(screen.getByRole("button", { name: "common.back" }));
-      fireEvent.click(screen.getByRole("button", { name: "navigation.start" }));
-      await waitFor(() =>
-        expect(useNavigationStore.getState()).toMatchObject({
-          status: "navigating",
-          mode: "driving",
-          route,
-          routeProvider: "routing-valhalla",
-          destinationWaypoints: [start, charger, end],
-        }),
-      );
-      const { journey } = useNavigationStore.getState();
-      expect(journey?.waypoints.map(({ label }) => label)).toEqual([
-        "Berlin",
-        "Autohof Hof",
-        "Munich",
-      ]);
-      expect(journey?.isEvMode).toBeUndefined();
-    } finally {
-      act(() => useNavigationStore.getState().stopNavigation());
-    }
+    const view = renderPanelWithTrips();
+    fireEvent.click(screen.getByRole("button", { name: "common.details" }));
+    expect(screen.getAllByText(/Autohof Hof/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Charging register/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "common.back" }));
+    fireEvent.click(screen.getByRole("button", { name: "navigation.start" }));
+    const started = await startedPackage();
+    expect(started).toMatchObject({
+      mode: "driving",
+      route,
+      routeProvider: "routing-valhalla",
+      destinationWaypoints: [start, charger, end],
+    });
+    const { journey } = started;
+    expect(journey?.waypoints.map(({ label }) => label)).toEqual([
+      "Berlin",
+      "Autohof Hof",
+      "Munich",
+    ]);
+    expect(journey?.isEvMode).toBeUndefined();
 
     useEvDirectionsMock.mockReturnValue({
       data: { ...plan, warnings: [{ kind: "unreachable", afterStopIndex: 0 }] },
@@ -2723,43 +2746,35 @@ describe("directions input behaviour", () => {
         isError: false,
       });
 
-      const view = renderPanel();
+      const view = renderPanelWithTrips();
       try {
         fireEvent.click(screen.getByRole("button", { name: "navigation.start" }));
-        await waitFor(() =>
-          expect(useNavigationStore.getState()).toMatchObject({
-            status: "navigating",
-            kind: "ground",
-            mode: "driving",
-            routeProvider: "routing-valhalla",
-            roadConditionImpact,
-            destinationWaypoints: [
-              [13.3, 52.5],
-              [12.37, 51.34],
-              [11.5, 48.1],
-            ],
-          }),
-        );
+        expect(await startedPackage()).toMatchObject({
+          kind: "ground",
+          mode: "driving",
+          routeProvider: "routing-valhalla",
+          roadConditionImpact,
+          destinationWaypoints: [
+            [13.3, 52.5],
+            [12.37, 51.34],
+            [11.5, 48.1],
+          ],
+        });
 
-        act(() => useNavigationStore.getState().stopNavigation());
         fireEvent.click(screen.getByRole("button", { name: "common.details" }));
         fireEvent.click(await screen.findByRole("button", { name: "navigation.start" }));
-        await waitFor(() =>
-          expect(useNavigationStore.getState()).toMatchObject({
-            status: "navigating",
-            kind: "ground",
-            mode: "driving",
-            routeProvider: "routing-valhalla",
-            roadConditionImpact,
-            destinationWaypoints: [
-              [13.3, 52.5],
-              [12.37, 51.34],
-              [11.5, 48.1],
-            ],
-          }),
-        );
+        expect(await startedPackage()).toMatchObject({
+          kind: "ground",
+          mode: "driving",
+          routeProvider: "routing-valhalla",
+          roadConditionImpact,
+          destinationWaypoints: [
+            [13.3, 52.5],
+            [12.37, 51.34],
+            [11.5, 48.1],
+          ],
+        });
       } finally {
-        act(() => useNavigationStore.getState().stopNavigation());
         view.unmount();
       }
     });
@@ -2793,25 +2808,21 @@ describe("directions input behaviour", () => {
       });
       act(() => useDirectionsStore.getState().setActiveRouteIndex(1));
 
-      const view = renderPanel();
+      const view = renderPanelWithTrips();
       try {
         fireEvent.click(screen.getByRole("button", { name: "common.details" }));
         fireEvent.click(await screen.findByRole("button", { name: "navigation.start" }));
-        await waitFor(() =>
-          expect(useNavigationStore.getState()).toMatchObject({
-            status: "navigating",
-            route: route1,
-            routes: [route1, route0],
-            routeSelectionIntent: "userSelected",
-            routeProvider: "routing-valhalla",
-            destinationWaypoints: [
-              [13.3, 52.5],
-              [11.5, 48.1],
-            ],
-          }),
-        );
+        expect(await startedPackage()).toMatchObject({
+          route: route1,
+          alternatives: [route0],
+          routeSelectionIntent: "userSelected",
+          routeProvider: "routing-valhalla",
+          destinationWaypoints: [
+            [13.3, 52.5],
+            [11.5, 48.1],
+          ],
+        });
       } finally {
-        act(() => useNavigationStore.getState().stopNavigation());
         view.unmount();
       }
     });

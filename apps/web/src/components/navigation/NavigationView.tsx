@@ -1,7 +1,10 @@
 "use client";
 
 import { useNavigationStore } from "@openmapx/core";
-import { useNavigationSessionPersistence } from "@/lib/navigation/useNavigationSessionPersistence";
+import { useMemo } from "react";
+import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
+import { useTripResume } from "@/lib/navigation/trip/useTripResume";
+import { useOfflineRouteCoverage } from "@/lib/navigation/useOfflineRouteCoverage";
 import { useWarmChunksOnIdle } from "@/lib/warmChunksOnIdle";
 import { LiveNavigationView } from "./LiveNavigationView";
 import { NavigationConnectivityTracker } from "./NavigationConnectivityTracker";
@@ -12,18 +15,20 @@ import { groundNavigationView, transitNavigationView } from "./navigationViews";
 const OFFLINE_VIEWS = [groundNavigationView.load, transitNavigationView.load];
 
 /**
- * The gate: picks which of three ground-navigation roots to show — the
- * resume prompt, nothing, or the live chrome — from `status`/`kind` alone, so
- * nothing those roots do ever re-renders this component or each other.
- * `useNavigationSessionPersistence` stays here and stays unconditional (not
- * gated on `active`) because it is what detects a pending session while idle,
- * which is what makes the resume prompt possible in the first place.
+ * The gate: picks which of three navigation roots to show — the resume prompt,
+ * nothing, or the live chrome — from `status`/`kind` alone, so nothing those
+ * roots do ever re-renders this component or each other. The hooks for a saved
+ * trip are unconditional because they are what finds one while idle.
  */
 export function NavigationView() {
   const status = useNavigationStore((s) => s.status);
   const kind = useNavigationStore((s) => s.kind);
-  const session = useNavigationSessionPersistence();
-  useWarmChunksOnIdle(OFFLINE_VIEWS);
+  const { pageTrip } = useMobileRuntimeContext();
+  const { pending, accept, discard } = useTripResume();
+  const coverage = useOfflineRouteCoverage(pending?.route ?? null);
+  useWarmChunksOnIdle(
+    useMemo(() => (pageTrip ? [...OFFLINE_VIEWS, pageTrip.load] : OFFLINE_VIEWS), [pageTrip]),
+  );
 
   // Ground nav only; transit navigation is handled by TransitNavigationView.
   const active = status !== "idle" && kind === "ground";
@@ -31,18 +36,15 @@ export function NavigationView() {
   return (
     <>
       <NavigationConnectivityTracker />
-      {session.pending && status === "idle" && kind === "ground" ? (
+      {pending && status === "idle" ? (
         <NavigationSessionResumeDialog
-          snapshot={session.pending}
-          coverage={session.coverage}
-          onResume={session.accept}
-          onDiscard={() => void session.discard()}
+          offer={pending}
+          coverage={coverage}
+          onResume={accept}
+          onDiscard={discard}
         />
       ) : active ? (
-        <LiveNavigationView
-          view={groundNavigationView}
-          viewProps={{ coverage: session.coverage }}
-        />
+        <LiveNavigationView view={groundNavigationView} viewProps={{ coverage }} />
       ) : null}
     </>
   );

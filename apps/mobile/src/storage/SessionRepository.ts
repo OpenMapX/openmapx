@@ -1,4 +1,14 @@
 import type { MobileNavigationSession, MobileTerminalAck } from "@openmapx/core/navigation";
+import {
+  type CommitResult,
+  type NavigationSessionStore,
+  type ScheduledAlertInput,
+  type ScheduledAlertStore,
+  type SessionEffect,
+  type SessionMutation,
+  sessionEndEffects,
+  TERMINAL_SESSION_STATUSES,
+} from "@openmapx/navigation-session";
 import type { Database } from "./database";
 import {
   encodeSessionState,
@@ -38,55 +48,10 @@ import {
 } from "./sql";
 
 /**
- * The single writer of native session authority.
- *
- * Two rules give everything above it its guarantees:
- *
- *  - **Compare and swap.** Every mutation names the revision it was computed
- *    from. A command derived from stale state loses instead of overwriting newer
- *    progress, which is what makes a late web command and a concurrent location
- *    callback safe to race.
- *  - **Persist before effects.** A mutation returns typed post-commit intents;
- *    it never speaks, notifies or publishes. If the process dies between commit
- *    and effect, a prompt is lost rather than repeated.
+ * The app's trip store, in SQLite: a trip survives its process, and the
+ * background task works on the same row. `NavigationSessionStore` states the
+ * rules every store keeps.
  */
-
-/**
- * Post-commit intents. Data only — a serialised closure could not survive the
- * process recreation these records exist to tolerate.
- */
-export type SessionEffect =
-  | { kind: "reconcile-surface" }
-  | { kind: "start-location"; permissionMode: "background" | "foreground-only" }
-  | { kind: "stop-location" }
-  | { kind: "update-location-profile"; profile: string }
-  | { kind: "speak"; cueId: string; text: string; locale: "en" | "de" }
-  | { kind: "stop-audio" }
-  | { kind: "reconcile-alerts"; sessionId: string }
-  | { kind: "cancel-session-alerts"; sessionId: string }
-  | { kind: "publish-snapshot"; immediate: boolean }
-  | { kind: "request-reroute"; requestId: string }
-  /** Fetch voice references for the route with this fingerprint. */
-  | { kind: "request-references"; requestId: string }
-  | { kind: "request-transit-refresh"; requestId: string };
-
-interface ScheduledAlertInput {
-  alertId: string;
-  legIndex: number;
-  triggerAtMs: number;
-}
-
-export interface RepositoryMutation {
-  session: MobileNavigationSession;
-  effects?: SessionEffect[];
-}
-
-export type CommitFailure =
-  "revision-conflict" | "no-active-session" | "session-active" | "corrupt-session";
-
-export type CommitResult =
-  | { ok: true; session: MobileNavigationSession; effects: SessionEffect[] }
-  | { ok: false; code: CommitFailure };
 
 export interface QuarantineRecord {
   quarantinedAtMs: number;
@@ -115,8 +80,6 @@ export const MAX_QUARANTINE_RECORDS = 3;
 /** A quarantine reason is a short code; anything longer risks carrying content. */
 const MAX_QUARANTINE_REASON_LENGTH = 64;
 
-const TERMINAL_STATUSES = new Set(["arrived", "stopped", "expired", "error"]);
-
 interface ActiveIdentityRow {
   session_id: string;
   revision: number;
@@ -134,7 +97,7 @@ interface DiagnosticUsageCache {
   dataVersion: number | null;
 }
 
-export class SessionRepository {
+export class SessionRepository implements NavigationSessionStore, ScheduledAlertStore {
   /** Skips re-reading and re-validating what is unchanged since the last read. */
   private readonly parseMemo = new SessionParseMemo();
   /**
@@ -244,7 +207,7 @@ export class SessionRepository {
       const existing = await this.readActive(tx);
       if (existing) {
         const { sessionId, parsed } = existing;
-        if (parsed.ok && !TERMINAL_STATUSES.has(parsed.session.status)) {
+        if (parsed.ok && !TERMINAL_SESSION_STATUSES.has(parsed.session.status)) {
           result = { ok: false, code: "session-active" };
           return;
         }
@@ -285,7 +248,7 @@ export class SessionRepository {
         )
           return;
         if (previous) {
-          if (!TERMINAL_STATUSES.has(previous.status)) {
+          if (!TERMINAL_SESSION_STATUSES.has(previous.status)) {
             await tx.runAsync(UPSERT_TERMINAL_ACK, [
               this.instance,
               previous.sessionId,
@@ -321,7 +284,7 @@ export class SessionRepository {
   async compareAndSwap(
     sessionId: string,
     expectedRevision: number,
-    mutate: (current: MobileNavigationSession) => RepositoryMutation,
+    mutate: (current: MobileNavigationSession) => SessionMutation,
   ): Promise<CommitResult> {
     let result: CommitResult = { ok: false, code: "no-active-session" };
     await this.database.withExclusiveTransactionAsync(async (tx) => {
@@ -396,15 +359,7 @@ export class SessionRepository {
 
     return {
       ack,
-      effects: ack
-        ? [
-            { kind: "stop-location" },
-            { kind: "stop-audio" },
-            { kind: "cancel-session-alerts", sessionId },
-            { kind: "reconcile-surface" },
-            { kind: "publish-snapshot", immediate: true },
-          ]
-        : [],
+      effects: ack ? sessionEndEffects(sessionId) : [],
     };
   }
 

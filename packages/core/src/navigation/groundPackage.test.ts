@@ -28,7 +28,15 @@ const input = (overrides: Record<string, unknown> = {}) => ({
   routeSelectionIntent: "automatic" as const,
   locale: "en" as const,
   units: "metric" as const,
-  settings: { voiceEnabled: true, keepScreenOn: true, voiceTiming: "normal" as const },
+  settings: {
+    voiceEnabled: true,
+    keepScreenOn: true,
+    voiceTiming: "normal" as const,
+    speedCameraAlerts: true,
+    incidentAlerts: true,
+    avoidIncidents: true,
+    fasterRoutes: true,
+  },
   ...overrides,
 });
 
@@ -92,54 +100,15 @@ describe("buildGroundNavigationPackage", () => {
     expect(sent.authorization).toBeUndefined();
   });
 
-  it("start package carries bounded signals and landmarks", () => {
-    const result = buildGroundNavigationPackage(
-      input({
-        signalsAlong: [120, 480],
-        signalSpans: [{ from: 0, to: 1_000 }],
-        landmarkReferences: [{ stepIndex: 2, category: "fuel", brand: "Aral" }],
-      }),
-    );
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.startPackage.signalsAlong).toEqual([120, 480]);
-    expect(result.startPackage.signalSpans).toEqual([{ from: 0, to: 1_000 }]);
-    expect(result.startPackage.landmarkReferences).toEqual([
-      { stepIndex: 2, category: "fuel", brand: "Aral" },
-    ]);
-  });
-
-  it("leaves the references out when the page has none", () => {
-    const result = buildGroundNavigationPackage(input());
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect("signalsAlong" in result.startPackage).toBe(false);
-    expect("landmarkReferences" in result.startPackage).toBe(false);
-  });
-
-  it.each([
-    ["signals", { signalsAlong: Array.from({ length: 2_001 }, (_, i) => i) }],
-    ["a non-finite signal", { signalsAlong: [Number.POSITIVE_INFINITY] }],
-    ["spans", { signalSpans: Array.from({ length: 101 }, () => ({ from: 0, to: 1 })) }],
-    [
-      "landmarks",
-      {
-        landmarkReferences: Array.from({ length: 401 }, (_, stepIndex) => ({
-          stepIndex,
-          category: "pharmacy",
-        })),
-      },
-    ],
-    [
-      "a long brand",
-      { landmarkReferences: [{ stepIndex: 1, category: "fuel", brand: "x".repeat(41) }] },
-    ],
-    ["an unknown category", { landmarkReferences: [{ stepIndex: 1, category: "casino" }] }],
-  ])("oversized arrays are rejected: %s", (_label, references) => {
-    expect(buildGroundNavigationPackage(input(references))).toEqual({
-      ok: false,
-      code: "invalid-package",
-    });
+  it("carries what the server said about the road conditions on the route", () => {
+    const roadConditionImpact = {
+      availability: "current",
+      evaluatedAt: "2026-08-09T08:00:00Z",
+      validUntil: null,
+      reasons: [],
+    };
+    const result = buildGroundNavigationPackage(input({ roadConditionImpact }));
+    expect(result).toMatchObject({ ok: true, startPackage: { roadConditionImpact } });
   });
 
   it("refuses a route with no line to follow", () => {
@@ -168,16 +137,55 @@ describe("buildGroundNavigationPackage", () => {
     });
   });
 
-  it("counts the alternatives towards the size it refuses", () => {
-    const big = route({
-      geometry: Array.from({ length: 40_000 }, (_, index) => [8 + index * 1e-6, 50]) as never,
-    });
+  it("leaves out the alternatives that do not fit beside the route", () => {
+    const long = (points: number) =>
+      route({
+        geometry: Array.from({ length: points }, (_, index) => [8 + index * 1e-6, 50]) as never,
+      });
+    const alternatives = [long(10_000), long(30_000), long(1_000)];
 
-    expect(buildGroundNavigationPackage(input({ route: big, alternatives: [big] }))).toEqual({
-      ok: false,
-      code: "route-too-large",
-    });
+    const sent = buildGroundNavigationPackage(input({ route: long(40_000), alternatives }));
+    expect(sent.ok && sent.startPackage.alternatives).toHaveLength(1);
+    const kept = buildGroundNavigationPackage(
+      input({ route: long(40_000), alternatives, inPage: true }),
+    );
+    expect(kept.ok && kept.startPackage.alternatives).toHaveLength(3);
   });
+
+  it("measures what a route weighs, not only how long it is", () => {
+    const wordy = (steps: number) =>
+      route({
+        steps: Array.from({ length: steps }, () => ({
+          instruction: "向右转".repeat(170),
+          distance: 10,
+          duration: 1,
+          coordinates: [[8.68, 50.11]],
+          maneuver: { type: "turn", location: [8.68, 50.11] },
+        })) as never,
+      });
+    expect(buildGroundNavigationPackage(input({ route: wordy(3_500) })).ok).toBe(true);
+    const sent = buildGroundNavigationPackage(
+      input({ route: wordy(2_500), alternatives: [wordy(1_000), wordy(500)] }),
+    );
+    expect(sent.ok && sent.startPackage.alternatives).toHaveLength(1);
+  });
+
+  it("follows a route of any length in the page, which sends it nowhere", () => {
+    const huge = route({
+      geometry: Array.from({ length: 60_001 }, (_, index) => [8 + index * 1e-6, 50]) as never,
+    });
+    expect(buildGroundNavigationPackage(input({ route: huge, inPage: true })).ok).toBe(true);
+  });
+
+  it.each([{ route: route({ mode: "walking" }) }, { alternatives: [route({ mode: "walking" })] }])(
+    "has no place for a route for another means of travel",
+    (routes) => {
+      expect(buildGroundNavigationPackage(input(routes))).toEqual({
+        ok: false,
+        code: "invalid-package",
+      });
+    },
+  );
 
   it("keeps at most the eight alternatives the protocol allows", () => {
     const result = buildGroundNavigationPackage(

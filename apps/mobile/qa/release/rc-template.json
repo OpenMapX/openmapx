@@ -14,7 +14,7 @@
     "noticesSha256": "0000000000000000000000000000000000000000000000000000000000000000",
     "appId": "org.openmapx.app",
     "origin": "https://openmapx.com",
-    "protocol": 5,
+    "protocol": 6,
     "signer": "0000000000000000000000000000000000000000000000000000000000000000"
   },
   "environment": {

@@ -42,13 +42,13 @@ Keep the store metadata prohibition on Android Auto claims until the shipping ca
 
 ## Check distribution licences
 
-`apps/mobile/package.json` declares `AGPL-3.0-or-later`. The repository's licensing decision keeps it under that licence while it links the AGPL `@openmapx/i18n` package for shell strings and cue formatting. Shared `@openmapx/core` and `@openmapx/mobility-core` code is Apache-2.0, but that does not remove the i18n constraint.
+`apps/mobile/package.json` declares `AGPL-3.0-or-later`. The repository's licensing decision keeps it under that licence while it links two AGPL packages: `@openmapx/i18n` for shell strings and cue formatting, and `@openmapx/navigation-session` for the trip itself. Shared `@openmapx/core` and `@openmapx/mobility-core` code is Apache-2.0, but that does not remove the constraint.
 
 `expo-speech-recognition` 58.2.0 is a community dependency by jamsch under MIT. Prebuild creates `openmapx-notices.json` with the shell declaration, installed versions and licence texts for declared mobile runtime dependencies, bundled map and font packages and Material Icons. The archive must contain the same file. Before distribution, review additional transitive dependencies, native libraries and artwork in the shipping app and confirm that all applicable notices and source obligations are covered. The automated comparison covers only the listed inputs.
 
 ### Changing the shell licence
 
-The intended Apache-2.0 shell requires a maintainer-approved licensing decision for `packages/i18n`, with the necessary rights confirmed under the contribution terms. Until then, retain the mobile AGPL declaration and existing notices. Do not relabel the shell, omit notices or copy strings to conceal the dependency. See [Licensing](https://github.com/OpenMapX/openmapx/blob/main/LICENSING.md).
+The intended Apache-2.0 shell requires a maintainer-approved licensing decision for `packages/i18n` and `packages/navigation-session`, with the necessary rights confirmed under the contribution terms. Until then, retain the mobile AGPL declaration and existing notices. Do not relabel the shell, omit notices or copy strings to conceal the dependency. See [Licensing](https://github.com/OpenMapX/openmapx/blob/main/LICENSING.md).
 
 ## The release pipeline
 

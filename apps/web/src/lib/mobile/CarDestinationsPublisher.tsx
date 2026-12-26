@@ -5,7 +5,6 @@ import {
   sessionOwner,
   useCarSavedPlaces,
   useDirectionsStore,
-  useNavigationStore,
   useSession,
   useSettingsStore,
 } from "@openmapx/core";
@@ -17,6 +16,7 @@ import {
 import { useLocale } from "next-intl";
 import { useEffect, useRef } from "react";
 import { scopeRecentDestinations, useRecentSearchStore } from "@/stores/recentSearchStore";
+import { tripLocale, useGroundNavigationSettings } from "../navigation/trip/groundPackage";
 import { useMobileRuntimeContext } from "./MobileRuntimeProvider";
 
 const MAX_CAR_SAVED_DESTINATIONS = 50;
@@ -43,13 +43,10 @@ export function CarDestinationsPublisher() {
   const recent = useRecentSearchStore((s) => s.destinations);
   const locale = useLocale();
   const units = useSettingsStore((s) => s.units);
-  const avoidIncidents = useSettingsStore((s) => s.avoidIncidents);
-  const voiceGuidanceTiming = useSettingsStore((s) => s.voiceGuidanceTiming);
   const avoidHighways = useDirectionsStore((s) => (s.linkedRouteDefaults ?? s).avoidHighways);
   const avoidTolls = useDirectionsStore((s) => (s.linkedRouteDefaults ?? s).avoidTolls);
   const avoidFerries = useDirectionsStore((s) => (s.linkedRouteDefaults ?? s).avoidFerries);
-  const voiceEnabled = useNavigationStore((s) => s.voiceEnabled);
-  const keepScreenOn = useNavigationStore((s) => s.keepScreenOn);
+  const settings = useGroundNavigationSettings();
   useEffect(() => {
     const client = runtime.client;
     const scopedRecent = account === undefined ? [] : scopeRecentDestinations(account);
@@ -84,15 +81,12 @@ export function CarDestinationsPublisher() {
       account,
       saved,
       recent: !pending && scopedRecent === recent ? recent : [],
-      locale: locale === "de" ? "de" : "en",
+      locale: tripLocale(locale),
       units,
       avoidHighways,
       avoidTolls,
       avoidFerries,
-      avoidClosures: avoidIncidents,
-      voiceEnabled,
-      keepScreenOn,
-      voiceTiming: voiceGuidanceTiming,
+      settings,
     });
     const json = JSON.stringify([payload, preserveSaved]);
     if (delivery.current?.client === client && delivery.current.json === json) return;
@@ -125,10 +119,7 @@ export function CarDestinationsPublisher() {
     avoidHighways,
     avoidTolls,
     avoidFerries,
-    avoidIncidents,
-    voiceEnabled,
-    keepScreenOn,
-    voiceGuidanceTiming,
+    settings,
   ]);
   return null;
 }

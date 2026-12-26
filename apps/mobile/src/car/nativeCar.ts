@@ -14,6 +14,7 @@ export interface NativeCar {
   acknowledge(command: string): Promise<void>;
   detach(): Promise<void>;
   attach(): Promise<void>;
+  /** `stop:` names the trip that the car showed; a bare `stop` gives up a planned one. */
   addListener(
     event: "onCommand",
     listener: (event: { command: string }) => void,

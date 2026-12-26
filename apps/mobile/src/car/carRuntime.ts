@@ -1,7 +1,6 @@
 import { AppRegistry } from "react-native";
 import { forgetCarDestinations, readCarDestinations } from "../bridge/receiveCarDestinations";
 import { selectedConfig } from "../instances/instances";
-import { getSharedCoordinatorCore } from "../navigation/createCoordinator";
 import {
   createInvisibleNavigation,
   type ForegroundNavigation,
@@ -10,9 +9,9 @@ import {
   foregroundCoordinator,
   onForegroundCoordinatorChanged,
 } from "../navigation/foregroundCoordinator";
+import { getTripCore } from "../navigation/tripCore";
 import { deviceMobileLocale } from "../shell/shellCopy";
 import { CarCommands } from "./CarCommands";
-import { CarSessionAdapter } from "./CarSessionAdapter";
 import { nativeCar } from "./nativeCar";
 import { publishCarState } from "./publishCarState";
 import { prepareAutoDrive, simulatedSessionId, startTestDrive, stopTestDrive } from "./testDrive";
@@ -55,7 +54,7 @@ async function runCarRuntime(current: number): Promise<void> {
   const native = nativeCar();
   if (!native) return;
   const config = await selectedConfig();
-  const { repository } = await getSharedCoordinatorCore(config.webOrigin);
+  const { repository } = await getTripCore(config.webOrigin);
   if (!(await native.isConnected()) || generation !== current) return;
   const preferences = readCarDestinations(config.webOrigin);
   const session = await repository.loadActive(Date.now());
@@ -75,7 +74,7 @@ async function runCarRuntime(current: number): Promise<void> {
     createInvisibleNavigation({ webOrigin: config.webOrigin, apiOrigin: config.apiOrigin, locale });
   let connected = true;
   const ensureOwner = async (): Promise<
-    import("../navigation/NavigationCoordinator").NavigationCoordinator
+    import("@openmapx/navigation-session").NavigationCoordinator
   > => {
     if (!connected) throw new Error("car-disconnected");
     if (foregroundCoordinator(config.webOrigin)) {
@@ -96,7 +95,11 @@ async function runCarRuntime(current: number): Promise<void> {
     native,
     config.webOrigin,
     config.apiOrigin,
-    ensureOwner,
+    async (start) =>
+      (await ensureOwner()).startCarTrip({
+        ...start,
+        commit: (...change) => repository.commitCarStart(...change),
+      }),
     async (geometry) => prepareAutoDrive(geometry, await ensureOwner(), repository),
     () => stopTestDrive(repository),
   );
@@ -129,14 +132,15 @@ async function runCarRuntime(current: number): Promise<void> {
         await native.acknowledge(event.command);
         return;
       }
-      const adapter = new CarSessionAdapter(await ensureOwner(), repository);
-      if (event.command === "stop") {
+      const owner = await ensureOwner();
+      const [action, shownTrip] = event.command.split(":", 2);
+      if (action === "stop") {
         commands.cancel();
         await stopTestDrive(repository);
-        await adapter.stop();
+        // Only the trip that the car showed: another may have taken its place since.
+        if (shownTrip) await owner.stopNatively(shownTrip);
       }
-      if (__DEV__ && event.command === "simulate")
-        await startTestDrive(await ensureOwner(), repository);
+      if (__DEV__ && event.command === "simulate") await startTestDrive(owner, repository);
       await publishCarState(repository, Date.now(), true);
       await native.acknowledge(event.command);
     })().catch(async () => {
@@ -159,8 +163,7 @@ async function runCarRuntime(current: number): Promise<void> {
     // A simulated trip has no real position to continue on once the car is gone.
     const simulated = simulatedSessionId();
     const owner = foregroundCoordinator(config.webOrigin) ?? (await runtime)?.coordinator;
-    if (owner && simulated && (await repository.loadActive(Date.now()))?.sessionId === simulated)
-      await new CarSessionAdapter(owner, repository).stop().catch(() => {});
+    if (owner && simulated) await owner.stopNatively(simulated).catch(() => {});
     await stopTestDrive(repository);
     subscription.remove();
     unregister();

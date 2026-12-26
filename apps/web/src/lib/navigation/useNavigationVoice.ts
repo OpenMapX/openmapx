@@ -1,5 +1,5 @@
-import { beforeFirst, useSettingsStore } from "@openmapx/core";
-import { useCallback, useEffect, useState } from "react";
+import { beforeFirst } from "@openmapx/core";
+import { useEffect, useState } from "react";
 import { shellFeatureBoundary } from "../mobile/mobileShellEnvironment";
 import { hasCapability } from "../platformCapabilities";
 
@@ -99,6 +99,13 @@ export function speakOnce(
   window.speechSynthesis.speak(u);
 }
 
+/** Cuts off the prompt being spoken. */
+export function stopSpeaking(): void {
+  if (shellFeatureBoundary().browserSpeech && hasCapability("speech")) {
+    window.speechSynthesis.cancel();
+  }
+}
+
 /**
  * Prime SpeechSynthesis from a user gesture (the "Start" tap). iOS Safari keeps
  * TTS silent until the engine is first invoked inside a gesture; speaking a
@@ -119,13 +126,4 @@ export function primeSpeechSynthesis(): void {
   } catch {
     /* priming is best-effort */
   }
-}
-
-/** Returns a `speak(text)` function backed by SpeechSynthesis (locale- and voice-aware). */
-export function useNavigationVoice(locale: string): (text: string, options?: SpeakOptions) => void {
-  const voiceName = useSettingsStore((s) => s.voiceName);
-  return useCallback(
-    (text: string, options?: SpeakOptions) => speakOnce(text, locale, voiceName, options),
-    [locale, voiceName],
-  );
 }

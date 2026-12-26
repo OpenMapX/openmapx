@@ -39,22 +39,16 @@ export { useMapClickStore } from "./mapClickStore";
 export { useMapStore } from "./mapStore";
 export { useMenuStore } from "./menuStore";
 export type {
-  AlertAvailability,
-  GroundLiveDataSource,
-  NativeApplyOutcome,
-  NativeConfidence,
-  NativeNavigationProjection,
-  NativePermissionMode,
-  NavigationAuthority,
   NavigationConnectivity,
   NavigationRouteOptions,
-  NavigationStartOptions,
   NavKind,
-  RerouteAvailability,
-  RouteSelectionIntent,
+  RouteOffer,
   TransitReplanOptions,
+  TripApplyOutcome,
+  TripProgress,
+  TripSnapshot,
 } from "./navigationStore";
-export { setNavigationAuthority, useNavigationStore } from "./navigationStore";
+export { useNavigationStore } from "./navigationStore";
 export { useNlpSearchStore } from "./nlpSearchStore";
 export type { OpeningHoursFilter } from "./openingHoursStore";
 export { useOpeningHoursStore } from "./openingHoursStore";

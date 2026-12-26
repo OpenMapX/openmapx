@@ -109,7 +109,7 @@ beforeEach(() => {
   f.protocolVersion = MOBILE_PROTOCOL_MAX;
   f.nativeIntake = true;
   f.pathname = "/";
-  useNavigationStore.setState({ status: "idle", nativeSessionId: null });
+  useNavigationStore.getState().clearTrip();
   useImportedGeometryStore.getState().clearImported();
   f.list.mockResolvedValue({ items: [item], canApply: true, scheme: "openmapx" });
   f.text.mockResolvedValue('{"type":"Point","coordinates":[8,50]}');

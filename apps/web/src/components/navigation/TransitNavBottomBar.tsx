@@ -1,14 +1,13 @@
 "use client";
 
 import Box from "@mui/material/Box";
-import { useVehicleJourney } from "@openmapx/core";
-import { alightingStop, isTransitRide } from "@openmapx/core/navigation";
-import type { TripItinerary, TripLeg, VehicleJourneyStop } from "@openmapx/mobility-core/transit";
+import { useNavigationStore } from "@openmapx/core";
+import { expectedArrivalMs, isTransitRide } from "@openmapx/core/navigation";
+import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
-import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
-import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
+import { useNavigationMutations } from "@/lib/navigation/trip/useNavigationMutations";
 import { transitClockText } from "@/lib/transitTime";
 import { useNow } from "@/lib/useNow";
 import { NavBottomBar } from "./NavBottomBar";
@@ -17,37 +16,6 @@ import { NavBottomBar } from "./NavBottomBar";
 export function transitRemainingSeconds(arrivalMs: number, nowMs: number): number {
   if (Number.isNaN(arrivalMs)) return 0;
   return Math.max(0, (arrivalMs - nowMs) / 1000);
-}
-
-/** The realtime arrival fields of a live journey stop that the delay math reads. */
-type JourneyStopArrival = Pick<
-  VehicleJourneyStop,
-  "stopId" | "scheduledDeparture" | "scheduledArrival" | "expectedArrival" | "delaySeconds"
->;
-
-/**
- * Live arrival delay (ms) for a transit leg, relative to what the plan
- * assumed: the alight stop's realtime `expectedArrival` minus the leg's planned
- * `endTime`. Positive = running late, negative = ahead. Measuring against the
- * plan (not the GTFS schedule) means any delay already baked into the itinerary
- * at plan time isn't double-counted — this only reflects drift since then. Zero
- * when there's no live data, no matching stop, or unparseable times (e.g. on a
- * walking leg with no `tripId`/journey).
- */
-export function liveArrivalDelayMs(
-  stops: JourneyStopArrival[] | undefined,
-  leg: Pick<TripLeg, "from" | "to" | "endTime" | "scheduledStartTime" | "scheduledEndTime">,
-): number {
-  const stop = stops && alightingStop(stops, leg);
-  if (!stop) return 0;
-  const expectedMs = stop.expectedArrival
-    ? new Date(stop.expectedArrival).getTime()
-    : stop.scheduledArrival
-      ? new Date(stop.scheduledArrival).getTime() + (stop.delaySeconds ?? 0) * 1000
-      : Number.NaN;
-  const plannedMs = new Date(leg.endTime).getTime();
-  if (Number.isNaN(expectedMs) || Number.isNaN(plannedMs)) return 0;
-  return expectedMs - plannedMs;
 }
 
 /**
@@ -74,13 +42,16 @@ export function TransitNavBottomBar({
   const fmt = useDateTimeFormat();
   const { endNavigation } = useNavigationMutations();
   const now = useNow(1000);
-  const { browserAuthority } = useMobileRuntime();
+  const captures = useNavigationStore((s) => s.transitCaptures);
   // Not the last one with a trip ID: without live data for the last vehicle, the
   // delay of an earlier one says nothing about the arrival.
-  const lastRide = itinerary.legs.findLast(isTransitRide);
-  const { data: journey } = useVehicleJourney(browserAuthority ? (lastRide?.tripId ?? null) : null);
+  const lastRideIndex = itinerary.legs.findLastIndex(isTransitRide);
+  const lastRide = itinerary.legs[lastRideIndex];
 
-  const delayMs = lastRide ? liveArrivalDelayMs(journey?.stops, lastRide) : 0;
+  // Against the plan, not the timetable: the plan's times already hold what was
+  // late when it was made.
+  const expectedMs = expectedArrivalMs(itinerary, captures, lastRideIndex);
+  const delayMs = expectedMs === null ? 0 : expectedMs - Date.parse(lastRide?.endTime ?? "") || 0;
   const arrivalMs = new Date(itinerary.endTime).getTime() + delayMs;
   const durationRemaining = transitRemainingSeconds(arrivalMs, now);
   const delayMinutes = delayMs >= 60_000 ? Math.round(delayMs / 60_000) : 0;

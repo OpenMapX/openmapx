@@ -75,26 +75,8 @@ export class NativeCommandError extends Error {
   }
 }
 
-export interface HandshakeResult {
-  minProtocolVersion: number;
-  maxProtocolVersion: number;
-  selectedProtocolVersion: number | null;
-  shellVersion: string;
-  platform: "ios" | "android";
-  capabilities: {
-    groundNavigation: boolean;
-    transitNavigation: boolean;
-    transitActions?: boolean;
-    backgroundLocation: boolean;
-    localNotifications: boolean;
-    speech: boolean;
-    nativeIntake?: boolean;
-    nativeArchiveStore?: boolean;
-    carDestinations?: boolean;
-  };
-  permission: string;
-  activeSession: { sessionId: string; revision: number; kind: "ground" | "transit" } | null;
-}
+/** What the shell answers to the page's hello, also when it speaks no common version. */
+export type HandshakeResult = Extract<NativeToWebMessage, { type: "native.hello" }>["payload"];
 
 export interface BridgeClientOptions {
   webBuildId: string;
@@ -120,7 +102,6 @@ type Pending = {
 type RequestOptions = {
   timeoutMs?: number;
   sessionId?: string;
-  revision?: number;
   requireHandshake?: boolean;
 };
 
@@ -148,9 +129,10 @@ const EXPECTED_REPLY: Partial<Record<WebToNativeMessage["type"], NativeToWebMess
   "session.prepare": "session.prepared",
   "session.start": "session.started",
   "session.replace": "session.replaced",
-  "transit.action": "snapshot.update",
-  "transit.walk-route": "snapshot.update",
-  "settings.update": "snapshot.update",
+  "transit.action": "session.updated",
+  "transit.walk-route": "session.updated",
+  "route.offer": "session.updated",
+  "settings.update": "session.updated",
   "snapshot.request": "snapshot.update",
   "session.stop": "session.stopped",
   "session.complete": "session.stopped",
@@ -311,7 +293,6 @@ export class BridgeClient {
       messageId,
       channelNonce: this.nonce,
       ...(options.sessionId === undefined ? {} : { sessionId: options.sessionId }),
-      ...(options.revision === undefined ? {} : { revision: options.revision }),
       sentAtMs: this.options.now?.() ?? Date.now(),
       payload,
     };
@@ -359,7 +340,6 @@ export class BridgeClient {
       messageId: `w${this.messageCounter}-${(this.options.now?.() ?? Date.now()).toString(36)}`,
       channelNonce: this.nonce,
       ...(options.sessionId === undefined ? {} : { sessionId: options.sessionId }),
-      ...(options.revision === undefined ? {} : { revision: options.revision }),
       sentAtMs: this.options.now?.() ?? Date.now(),
       payload,
     };
@@ -413,8 +393,8 @@ export class BridgeClient {
       }
       entry.resolve(message);
       // Snapshot replies have two consumers: the requesting command needs its
-      // promise settled, while the runtime subscriber owns the native read
-      // model and must apply the snapshot. Correlation must not turn that state
+      // promise settled, while the runtime subscriber shows the trip
+      // and must apply the snapshot. Correlation must not turn that state
       // update into a request-private message.
       if (message.type === "snapshot.update") {
         for (const listener of this.listeners) listener(message);

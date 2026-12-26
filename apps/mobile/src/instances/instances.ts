@@ -4,7 +4,7 @@ import {
   type NativeArchivePort,
 } from "../archive/nativeArchiveModule";
 import { getRuntimeConfig, type MobileRuntimeConfig } from "../config/runtimeConfig";
-import { navigationExecutor } from "../navigation/serialExecutor";
+import { navigationExecutor } from "../navigation/tripCore";
 import { type Database, getDatabase } from "../storage/database";
 import {
   CURRENT_INSTANCE,

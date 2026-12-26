@@ -14,6 +14,7 @@ import {
   journeyWithStop,
   type LngLat,
   MAX_DIRECTIONS_WAYPOINTS,
+  type NavProgress,
   type OverpassFilter,
   paddedRouteAheadBounds,
   positionAt,
@@ -38,9 +39,9 @@ import {
 import { useLocale } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ROUTE_FUEL_CATEGORY } from "@/lib/fuel/fuelGrades";
-import { groundTripPlan } from "./groundTripPlan";
+import { groundTripPlan } from "./trip/groundTripPlan";
+import { useTripStopsChange } from "./trip/useTripStopsChange";
 import { type RouteFuelPrices, useRouteFuelPrices } from "./useRouteFuelPrices";
-import { useTripStopsChange } from "./useTripStopsChange";
 
 /** How far ahead along the route to search for POIs. */
 const LOOKAHEAD_M = 25_000;
@@ -103,55 +104,34 @@ export interface UseRouteSearch {
 export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const locale = useLocale();
   const route = useNavigationStore((s) => s.route);
-  const alongMeters = useNavigationStore((s) => s.progress?.alongMeters ?? 0);
-  const visitedMeters = useNavigationStore((s) => visitedRouteMeters(s.progress));
-  const speedMps = useNavigationStore((s) => s.progress?.speedMps ?? 0);
+  // Nothing depends on the position before something is searched.
+  const progressOf = (s: { progress: NavProgress | null }) => (query ? s.progress : null);
+  const alongMeters = useNavigationStore((s) => progressOf(s)?.alongMeters ?? 0);
+  const visitedMeters = useNavigationStore((s) => visitedRouteMeters(progressOf(s)));
+  const speedMps = useNavigationStore((s) => progressOf(s)?.speedMps ?? 0);
   const mode = useNavigationStore((s) => s.mode);
   const reach = routeSearchReach(mode);
   const { corridorMeters } = reach;
-  const routeOptions = useNavigationStore((s) => s.routeOptions);
   const provider = useNavigationStore((s) => s.routeProvider);
-  const destinationWaypoints = useNavigationStore((s) => s.destinationWaypoints);
   const journey = useNavigationStore((s) => s.journey);
   const parkingLeg = useNavigationStore((s) => s.parkingLeg);
-  const startedAt = useNavigationStore((s) => s.navigationStartedAtMs);
-  const navigationAuthority = useNavigationStore((s) => s.navigationAuthority);
+  const stopCount = useNavigationStore((s) => s.stopCount);
+  const tripSessionId = useNavigationStore((s) => s.tripSessionId);
   const avoidClosures = useSettingsStore((s) => s.avoidIncidents);
   const units = useSettingsStore((s) => s.units);
   const status = useNavigationStore((s) => s.status);
   const live = status === "navigating";
   const plan = useMemo(
-    () =>
-      groundTripPlan(
-        {
-          navigationAuthority,
-          destinationWaypoints,
-          routeOptions,
-          journey,
-          parkingLeg,
-          route,
-          mode,
-        },
-        avoidClosures,
-      ),
-    [
-      navigationAuthority,
-      destinationWaypoints,
-      routeOptions,
-      journey,
-      parkingLeg,
-      route,
-      mode,
-      avoidClosures,
-    ],
+    () => groundTripPlan({ journey, parkingLeg, route, mode, stopCount }, avoidClosures),
+    [journey, parkingLeg, route, mode, stopCount, avoidClosures],
   );
   const waypoints = plan?.waypoints ?? NO_WAYPOINTS;
   const options = plan?.options;
 
   // One snap index for the active route, so a results refresh projects the whole
   // POI set — and prunes the waypoints for an added stop — against the same
-  // index. A position fix alone never rebuilds it.
-  const geometry = route?.geometry;
+  // index. A position fix alone never rebuilds it, and without a search there is none.
+  const geometry = query ? route?.geometry : undefined;
   const matcher = useMemo(() => (geometry ? prepareRouteMatcher(geometry) : null), [geometry]);
   const cumulative = useMemo(() => (geometry ? cumulativeDistances(geometry) : []), [geometry]);
   const intermediate = useMemo(
@@ -171,15 +151,15 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const bboxAlong = Math.floor(alongMeters / BBOX_STEP_M) * BBOX_STEP_M;
   const bbox = useMemo(
     () =>
-      route
+      geometry
         ? (paddedRouteAheadBounds(
-            route.geometry,
+            geometry,
             bboxAlong,
             LOOKAHEAD_M + BBOX_STEP_M,
             corridorMeters,
           )?.[0] ?? null)
         : null,
-    [route, bboxAlong, corridorMeters],
+    [geometry, bboxAlong, corridorMeters],
   );
 
   const categoryKey = query?.category ?? null;
@@ -226,10 +206,10 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
       options,
       provider,
       waypoints,
-      startedAt,
+      tripSessionId,
       mode,
     }),
-    [route, options, provider, waypoints, startedAt, mode],
+    [route, options, provider, waypoints, tripSessionId, mode],
   );
   const bucket = Math.floor(alongMeters / ROUTE_STOP_PROGRESS_METERS);
   const scope = categoryKey ?? JSON.stringify(filter);
@@ -415,7 +395,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
     // The store's route wins if a reroute landed since the last render, in which
     // case the memoized index no longer describes it and the geometry is used.
     const positions =
-      r === route && trip.waypoints === waypoints
+      r === route && store.journey === journey
         ? intermediate
         : routeStopWaypointPositions(r.geometry, trip.waypoints);
     const tail = remainingRouteStopWaypoints(positions, from, visitedRouteMeters(progress));

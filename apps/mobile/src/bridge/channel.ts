@@ -170,18 +170,3 @@ export class ChannelRegistry {
     return true;
   }
 }
-
-/** Captured by native after validating the wire message. Never read from the page. */
-export interface ReplyTarget {
-  messageId: string;
-  channelNonce: string;
-  channelGeneration?: number;
-}
-
-export function replyTo({ messageId, channelNonce, channelGeneration }: ReplyTarget) {
-  return {
-    forMessageId: messageId,
-    channelNonce,
-    ...(channelGeneration === undefined ? {} : { channelGeneration }),
-  };
-}

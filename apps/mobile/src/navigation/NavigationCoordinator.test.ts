@@ -1,32 +1,32 @@
-import {
-  MOBILE_PROTOCOL_MAX,
-  type MobileNavigationSession,
-  routeFingerprint,
-  type TransitMobileSession,
-  type WebToNativeMessage,
+import type {
+  MobileNavigationSession,
+  NativeSnapshot,
+  TransitMobileSession,
 } from "@openmapx/core/navigation";
-import type { SendOutcome } from "../bridge/nativeBridge";
-import { migrateSessionSchema } from "../storage/migrations";
-import { SessionRepository } from "../storage/SessionRepository";
-import { openTestDatabase } from "../storage/testing/nodeSqliteDatabase";
-import { groundSessionFixture } from "../storage/testing/sessionFixture";
-import { nth } from "../testing/nth";
-import { EffectRunner } from "./effects";
 import {
-  type CommandResponse,
+  type CarTripStart,
   type CoordinatorDeps,
+  createProcessors,
+  EffectRunner,
   NavigationCoordinator,
-  type SendStamp,
-} from "./NavigationCoordinator";
-import { type NavigationProcessor, ProcessorRegistry } from "./processor";
-import { TransitNavigationProcessor } from "./transit/TransitNavigationProcessor";
-import type { RefreshOutcome } from "./transit/TransitRefreshService";
+  type NavigationProcessor,
+  type PermissionPort,
+  type RefreshOutcome,
+  type SessionEnded,
+  type TripCommand,
+  type TripReply,
+} from "@openmapx/navigation-session";
 import {
   FIXTURE_TOKEN,
+  groundSessionFixture,
   transitItineraryFixture,
   transitSessionFixture,
   transitStartPackageFixture,
-} from "./transit/testing/transitFixture";
+} from "@openmapx/navigation-session/testing";
+import { migrateSessionSchema } from "../storage/migrations";
+import { SessionRepository } from "../storage/SessionRepository";
+import { openTestDatabase } from "../storage/testing/nodeSqliteDatabase";
+import { nth } from "../testing/nth";
 
 const NOW = 1_700_000_100_000;
 
@@ -66,7 +66,8 @@ function fakeGroundProcessor(): NavigationProcessor<"ground"> {
       session: { ...session, revision: session.revision + 1, updatedAtMs: nowMs },
       effects: [{ kind: "publish-snapshot", immediate: true }],
     }),
-    onConnectivityRestored: async () => null,
+    onConnectivityLost: (session) => ({ session }),
+    onConnectivityRestored: (session) => ({ session }),
   };
 }
 
@@ -89,34 +90,28 @@ interface Harness {
   database: ReturnType<typeof openTestDatabase>;
   coordinator: NavigationCoordinator;
   repository: SessionRepository;
-  sent: Array<{ type: string; payload: unknown; options: SendStamp }>;
+  ended: SessionEnded[];
   effectLog: string[];
   observedAtStart: Array<MobileNavigationSession | null>;
-  /** Reference requests, recorded only when the harness was asked to. */
   referenceRequests: string[];
   deps: CoordinatorDeps;
+  permissions: PermissionPort;
   close: () => Promise<void>;
 }
 
 async function harness(
   overrides: {
-    processor?: NavigationProcessor<"ground"> | null;
+    processor?: NavigationProcessor<"ground">;
     permission?: "background" | "foreground-only" | "denied";
     appActive?: boolean;
     failEffect?: string;
-    sendOutcome?: (type: string) => SendOutcome | undefined;
-    references?: boolean;
   } = {},
 ): Promise<Harness> {
   const database = openTestDatabase();
   await migrateSessionSchema(database, 1_000);
   const repository = new SessionRepository(database, "https://openmapx.com");
 
-  const processors = new ProcessorRegistry();
-  const processor = overrides.processor === undefined ? fakeGroundProcessor() : overrides.processor;
-  if (processor) processors.register(processor);
-
-  const sent: Array<{ type: string; payload: unknown; options: SendStamp }> = [];
+  const ended: SessionEnded[] = [];
   const effectLog: string[] = [];
   const observedAtStart: Array<MobileNavigationSession | null> = [];
   const referenceRequests: string[] = [];
@@ -126,10 +121,17 @@ async function harness(
     if (overrides.failEffect === label) throw new Error(`${label} failed`);
   };
 
+  const permissions: PermissionPort = {
+    state: async () => "background",
+    requestForStart: async () => overrides.permission ?? "background",
+  };
   let sessionCounter = 0;
   const deps: CoordinatorDeps = {
     repository,
-    processors,
+    processors: {
+      ground: overrides.processor ?? fakeGroundProcessor(),
+      transit: createProcessors().transit,
+    },
     effects: new EffectRunner({
       driver: {
         start: fail("driver.start"),
@@ -143,27 +145,17 @@ async function harness(
       remote: {
         reroute: fail("remote.reroute"),
         transitRefresh: fail("remote.transitRefresh"),
-        ...(overrides.references
-          ? {
-              references: async (requestId: string) => {
-                referenceRequests.push(requestId);
-              },
-            }
-          : {}),
+        references: async (routeId) => {
+          referenceRequests.push(routeId);
+        },
+        hazards: fail("remote.hazards"),
+        routeCheck: fail("remote.routeCheck"),
       },
       diagnostics: { record: () => undefined },
     }),
-    bridge: {
-      send: (type, payload, options) => {
-        sent.push({ type, payload, options: options ?? {} });
-        return overrides.sendOutcome?.(type) ?? "sent";
-      },
-    },
-    permissions: {
-      state: async () => "background",
-      isAppActive: () => overrides.appActive !== false,
-      requestForStart: async () => overrides.permission ?? "background",
-    },
+    page: { show: () => true, ended: (end) => ended.push(end) },
+    isVisible: () => overrides.appActive !== false,
+    permissions,
     driver: { isRunning: async () => true },
     diagnostics: { record: () => undefined },
     clock: () => NOW,
@@ -177,40 +169,47 @@ async function harness(
     database,
     coordinator: new NavigationCoordinator(deps),
     repository,
-    sent,
+    ended,
     effectLog,
     observedAtStart,
     referenceRequests,
     deps,
+    permissions,
     close: () => database.closeAsync(),
   };
 }
 
-let messageCounter = 0;
-function cmd<T extends WebToNativeMessage["type"]>(
-  type: T,
+function cmd(
+  type: TripCommand["type"],
   payload: unknown,
-  extra: { sessionId?: string; revision?: number; messageId?: string } = {},
-): WebToNativeMessage {
-  messageCounter += 1;
-  return {
-    protocolVersion: MOBILE_PROTOCOL_MAX,
-    type,
-    messageId: extra.messageId ?? `m${messageCounter}`,
-    channelNonce: "nonce",
-    sentAtMs: NOW,
-    payload,
-    ...(extra.sessionId === undefined ? {} : { sessionId: extra.sessionId }),
-    ...(extra.revision === undefined ? {} : { revision: extra.revision }),
-  } as WebToNativeMessage;
+  about: { sessionId?: string } = {},
+): TripCommand {
+  return { type, payload, ...about } as TripCommand;
 }
 
 const START_PACKAGE = groundSessionFixture().payload.startPackage;
 
-function code(response: CommandResponse | null): string {
-  if (!response) return "none";
-  if (response.type !== "native.error") return response.type;
-  return (response.payload as { code: string }).code;
+function code(reply: TripReply): string {
+  return reply.type === "native.error" ? reply.payload.code : reply.type;
+}
+
+/** The trip a reply names, and its revision. */
+function named(reply: TripReply): { sessionId: string; revision: number } {
+  if (!("sessionId" in reply.payload)) throw new Error(`${code(reply)} names no trip`);
+  return reply.payload;
+}
+
+/** Has the trip follow another route instead of the one it was started with. */
+function replaceRoute({ coordinator }: Harness, sessionId: string): Promise<TripReply> {
+  const { routeId } = START_PACKAGE;
+  return coordinator.dispatch(
+    cmd("session.replace", { startPackage: START_PACKAGE, replaces: routeId }, { sessionId }),
+  );
+}
+
+function snapshotIn(reply: TripReply): NativeSnapshot {
+  if (reply.type !== "snapshot.update") throw new Error(`${code(reply)} carries no snapshot`);
+  return reply.payload.snapshot as NativeSnapshot;
 }
 
 /** Prepares and starts a session, the usual precondition for later commands. */
@@ -218,10 +217,8 @@ async function running(context: Harness) {
   const prepared = await context.coordinator.dispatch(
     cmd("session.prepare", { startPackage: START_PACKAGE }),
   );
-  const sessionId = prepared?.sessionId ?? "";
-  const started = await context.coordinator.dispatch(
-    cmd("session.start", {}, { sessionId, revision: 1 }),
-  );
+  const { sessionId } = named(prepared);
+  const started = await context.coordinator.dispatch(cmd("session.start", {}, { sessionId }));
   return { sessionId, started };
 }
 
@@ -234,20 +231,9 @@ describe("NavigationCoordinator commands", () => {
     );
 
     expect(code(response)).toBe("session.prepared");
-    expect(response?.revision).toBe(1);
+    expect(named(response).revision).toBe(1);
     expect((await context.repository.loadActive(NOW))?.status).toBe("preparing");
     expect(context.effectLog).toEqual([]);
-    await context.close();
-  });
-
-  it("refuses to prepare a mode with no processor", async () => {
-    const context = await harness({ processor: null });
-
-    const response = await context.coordinator.dispatch(
-      cmd("session.prepare", { startPackage: START_PACKAGE }),
-    );
-
-    expect(code(response)).toBe("mode-unsupported");
     await context.close();
   });
 
@@ -308,17 +294,19 @@ describe("NavigationCoordinator commands", () => {
     await context.close();
   });
 
-  it("rejects a start whose revision is stale", async () => {
+  it("starts a prepared trip once, whatever another page asks for", async () => {
     const context = await harness();
-    const prepared = await context.coordinator.dispatch(
-      cmd("session.prepare", { startPackage: START_PACKAGE }),
+    const { sessionId } = await running(context);
+
+    const again = await context.coordinator.dispatch(cmd("session.start", {}, { sessionId }));
+    const stale = await context.coordinator.dispatch(
+      cmd("session.start", {}, { sessionId: "the-page-before" }),
     );
 
-    const response = await context.coordinator.dispatch(
-      cmd("session.start", {}, { sessionId: prepared?.sessionId, revision: 7 }),
-    );
-
-    expect(code(response)).toBe("revision-conflict");
+    expect(code(again)).toBe("invalid-state");
+    expect(code(stale)).toBe("revision-conflict");
+    expect((await context.repository.loadActive(NOW))?.status).toBe("active");
+    expect(context.effectLog.filter((entry) => entry === "driver.start")).toHaveLength(1);
     await context.close();
   });
 
@@ -326,9 +314,7 @@ describe("NavigationCoordinator commands", () => {
     const context = await harness();
     await running(context);
 
-    const response = await context.coordinator.dispatch(
-      cmd("session.replace", { startPackage: START_PACKAGE }, { sessionId: "someone-else" }),
-    );
+    const response = await replaceRoute(context, "someone-else");
 
     expect(code(response)).toBe("revision-conflict");
     await context.close();
@@ -338,12 +324,10 @@ describe("NavigationCoordinator commands", () => {
     const context = await harness();
     const { sessionId } = await running(context);
 
-    const response = await context.coordinator.dispatch(
-      cmd("session.replace", { startPackage: START_PACKAGE }, { sessionId, revision: 2 }),
-    );
+    const response = await replaceRoute(context, sessionId);
 
     expect(code(response)).toBe("session.replaced");
-    expect(response?.revision).toBe(3);
+    expect(named(response).revision).toBe(3);
     expect((await context.repository.loadActive(NOW))?.revision).toBe(3);
     await context.close();
   });
@@ -359,9 +343,7 @@ describe("NavigationCoordinator commands", () => {
       return run(effects);
     });
 
-    const response = await context.coordinator.dispatch(
-      cmd("session.replace", { startPackage: START_PACKAGE }, { sessionId, revision: 2 }),
-    );
+    const response = await replaceRoute(context, sessionId);
 
     expect(code(response)).toBe("session.replaced");
     expect(revisionsSeenByEffects).toEqual([3]);
@@ -382,9 +364,7 @@ describe("NavigationCoordinator commands", () => {
     expect(code(started)).toBe("session.started");
     context.effectLog.length = 0;
 
-    const response = await context.coordinator.dispatch(
-      cmd("session.replace", { startPackage: START_PACKAGE }, { sessionId, revision: 2 }),
-    );
+    const response = await replaceRoute(context, sessionId);
 
     expect(code(response)).toBe("session.replaced");
     expect((await context.repository.loadActive(NOW))?.revision).toBe(3);
@@ -401,9 +381,7 @@ describe("NavigationCoordinator commands", () => {
     await running(context);
     context.effectLog.length = 0;
 
-    const response = await context.coordinator.dispatch(
-      cmd("session.replace", { startPackage: START_PACKAGE }, { sessionId: "someone-else" }),
-    );
+    const response = await replaceRoute(context, "someone-else");
 
     expect(code(response)).toBe("revision-conflict");
     expect(context.effectLog).toEqual([]);
@@ -418,7 +396,7 @@ describe("NavigationCoordinator commands", () => {
 
     expect(code(response)).toBe("snapshot.update");
     expect((await context.repository.loadActive(NOW))?.revision).toBe(2);
-    expect(response?.sessionId).toBe(sessionId);
+    expect(snapshotIn(response).sessionId).toBe(sessionId);
     await context.close();
   });
 
@@ -427,7 +405,7 @@ describe("NavigationCoordinator commands", () => {
 
     const response = await context.coordinator.dispatch(cmd("snapshot.request", {}));
 
-    expect(response?.payload).toEqual({ snapshot: {} });
+    expect(response.payload).toEqual({ snapshot: {} });
     await context.close();
   });
 
@@ -449,6 +427,23 @@ describe("NavigationCoordinator commands", () => {
     await context.close();
   });
 
+  it("never ends the trip after the one that a repeated stop was meant for", async () => {
+    const context = await harness();
+    const { sessionId } = await running(context);
+    await context.coordinator.dispatch(cmd("session.stop", {}, { sessionId }));
+    const next = await running(context);
+    expect(next.sessionId).not.toBe(sessionId);
+
+    for (const type of ["session.stop", "session.complete"] as const) {
+      for (const meant of [{ sessionId }, {}]) {
+        const reply = await context.coordinator.dispatch(cmd(type, {}, meant));
+        expect(code(reply)).toBe("revision-conflict");
+      }
+    }
+    expect((await context.repository.loadActive(NOW))?.sessionId).toBe(next.sessionId);
+    await context.close();
+  });
+
   it("answers a stop that names no trip, when there is none, with no-session", async () => {
     const context = await harness();
 
@@ -458,74 +453,11 @@ describe("NavigationCoordinator commands", () => {
     await context.close();
   });
 
-  it("refuses instead when a reply fails its schema, so the page is not left waiting", async () => {
-    const context = await harness({
-      sendOutcome: (type) => (type === "session.prepared" ? "invalid" : undefined),
-    });
-
-    await context.coordinator.dispatch(
-      cmd("session.prepare", { startPackage: START_PACKAGE }, { messageId: "prep-1" }),
-    );
-
-    expect(context.sent.map((entry) => [entry.type, entry.options.forMessageId])).toEqual([
-      ["session.prepared", "prep-1"],
-      ["native.error", "prep-1"],
-    ]);
-    expect(context.sent[1]?.payload).toEqual({ code: "internal-error" });
-    await context.close();
-  });
-});
-
-describe("NavigationCoordinator command replay", () => {
   it("processes no batch of its own when a trip by car starts", async () => {
     const context = await harness();
     const batch = jest.spyOn(context.coordinator, "handleLocationBatch");
     expect(code((await running(context)).started)).toBe("session.started");
     expect(batch).not.toHaveBeenCalled();
-    await context.close();
-  });
-
-  it("returns the cached response instead of running a mutation twice", async () => {
-    const context = await harness();
-    const prepared = await context.coordinator.dispatch(
-      cmd("session.prepare", { startPackage: START_PACKAGE }, { messageId: "prepare-1" }),
-    );
-
-    const replay = await context.coordinator.dispatch(
-      cmd("session.prepare", { startPackage: START_PACKAGE }, { messageId: "prepare-1" }),
-    );
-
-    expect(replay).toEqual(prepared);
-    // A second prepare would have minted a second session id.
-    expect((await context.repository.loadActive(NOW))?.sessionId).toBe(prepared?.sessionId);
-    await context.close();
-  });
-
-  it("replays a cached stop without a second driver stop", async () => {
-    const context = await harness();
-    const { sessionId } = await running(context);
-    await context.coordinator.dispatch(cmd("session.stop", {}, { sessionId, messageId: "stop-1" }));
-    const before = context.effectLog.length;
-
-    await context.coordinator.dispatch(cmd("session.stop", {}, { sessionId, messageId: "stop-1" }));
-
-    expect(context.effectLog).toHaveLength(before);
-    await context.close();
-  });
-
-  it("does not cache a read-only request", async () => {
-    const context = await harness();
-    await running(context);
-
-    const first = await context.coordinator.dispatch(
-      cmd("snapshot.request", {}, { messageId: "snap-1" }),
-    );
-    await context.coordinator.dispatch(cmd("session.replace", { startPackage: START_PACKAGE }));
-    const second = await context.coordinator.dispatch(
-      cmd("snapshot.request", {}, { messageId: "snap-1" }),
-    );
-
-    expect(second?.revision).not.toBe(first?.revision);
     await context.close();
   });
 });
@@ -685,11 +617,11 @@ describe("NavigationCoordinator serialization", () => {
 
   it("keeps revisions monotonic when a command and a batch race", async () => {
     const context = await harness();
-    await running(context);
+    const { sessionId } = await running(context);
 
     await Promise.all([
       context.coordinator.handleLocationBatch({ locations: [fix(NOW)] }),
-      context.coordinator.dispatch(cmd("session.replace", { startPackage: START_PACKAGE })),
+      replaceRoute(context, sessionId),
       context.coordinator.handleLocationBatch({ locations: [fix(NOW + 1_000)] }),
     ]);
 
@@ -699,10 +631,8 @@ describe("NavigationCoordinator serialization", () => {
 
   it("keeps the session start cutoff after a route replacement", async () => {
     const context = await harness();
-    await running(context);
-    const replaced = await context.coordinator.dispatch(
-      cmd("session.replace", { startPackage: START_PACKAGE }),
-    );
+    const { sessionId } = await running(context);
+    const replaced = await replaceRoute(context, sessionId);
     expect(replaced?.type).toBe("session.replaced");
     await context.coordinator.handleLocationBatch({ locations: [fix(NOW - 1)] });
     expect((await context.repository.loadActive(NOW))?.lastAcceptedFix).toBeFalsy();
@@ -817,38 +747,9 @@ describe("NavigationCoordinator storage cleanup", () => {
         finalRevision: expect.any(Number),
         completedAtMs: NOW,
       });
-
-      // One command response also survives: the stop's own, written after the
-      // cleanup so a retried stop returns the same answer instead of running
-      // again. It holds the same non-sensitive envelope as the acknowledgement.
-      expect(rows.processed_commands).toBe(1);
       await context.close();
     },
   );
-
-  it("stores nothing location-bearing in the surviving stop response", async () => {
-    const context = await harness();
-    const { sessionId } = await running(context);
-    await context.coordinator.handleLocationBatch({ locations: [fix(NOW)] });
-
-    await context.coordinator.dispatch(
-      cmd("session.stop", {}, { sessionId, messageId: "stop-final" }),
-    );
-
-    const cached = JSON.stringify(await context.repository.lookupCommand("stop-final", NOW));
-    expect(cached).toContain("session.stopped");
-    for (const forbidden of [
-      "50.11",
-      "8.68",
-      "geometry",
-      "refreshToken",
-      "instruction",
-      "coords",
-    ]) {
-      expect(cached).not.toContain(forbidden);
-    }
-    await context.close();
-  });
 });
 
 describe("NavigationCoordinator effects", () => {
@@ -870,7 +771,6 @@ describe("NavigationCoordinator effects", () => {
 
   it("strips captured transit refresh material from the requested snapshot", async () => {
     const context = await harness();
-    const { transitSessionFixture } = require("./transit/testing/transitFixture");
     const transit = transitSessionFixture();
     transit.payload.refreshToken = "private-refresh-material";
     await context.repository.createPreparing(transit);
@@ -880,36 +780,8 @@ describe("NavigationCoordinator effects", () => {
     expect(response?.payload).toMatchObject({
       snapshot: { kind: "transit", sessionId: transit.sessionId, type: "full" },
     });
-    expect(JSON.stringify(response?.payload)).not.toContain("private-refresh-material");
-    expect(JSON.stringify(response?.payload)).not.toContain("refreshToken");
-    await context.close();
-  });
-
-  it("names the command each direct response answers", async () => {
-    const context = await harness();
-    const prepared = await context.coordinator.dispatch(
-      cmd("session.prepare", { startPackage: START_PACKAGE }, { messageId: "prepare-command" }),
-    );
-    await context.coordinator.dispatch(
-      cmd(
-        "session.start",
-        {},
-        {
-          messageId: "start-command",
-          sessionId: prepared?.sessionId,
-          revision: 1,
-        },
-      ),
-    );
-
-    expect(context.sent.map((entry) => entry.type)).toEqual([
-      "session.prepared",
-      "session.started",
-    ]);
-    expect(context.sent.map((entry) => entry.options.forMessageId)).toEqual([
-      "prepare-command",
-      "start-command",
-    ]);
+    expect(JSON.stringify(response.payload)).not.toContain("private-refresh-material");
+    expect(JSON.stringify(response.payload)).not.toContain("refreshToken");
     await context.close();
   });
 });
@@ -943,13 +815,10 @@ describe("NavigationCoordinator reroute answers", () => {
 
   it("replaces the route and clears the failure history for the current request", async () => {
     const context = await harness();
-    const { sessionId, revision } = await awaitingReroute(context);
+    const { revision } = await awaitingReroute(context);
 
     await context.coordinator.applyReroute({
-      ok: true,
       requestId: "reroute-1",
-      sessionId,
-      baseRevision: revision,
       route: START_PACKAGE,
     });
 
@@ -962,13 +831,10 @@ describe("NavigationCoordinator reroute answers", () => {
 
   it("drops an answer to a request the session no longer waits for", async () => {
     const context = await harness();
-    const { sessionId, revision } = await awaitingReroute(context, "reroute-2");
+    const { revision } = await awaitingReroute(context, "reroute-2");
 
     await context.coordinator.applyReroute({
-      ok: true,
       requestId: "reroute-1",
-      sessionId,
-      baseRevision: revision,
       route: START_PACKAGE,
     });
 
@@ -978,13 +844,10 @@ describe("NavigationCoordinator reroute answers", () => {
 
   it("records a failure with a backoff so the engine can ask again later", async () => {
     const context = await harness();
-    const { sessionId, revision } = await awaitingReroute(context);
+    await awaitingReroute(context);
 
     await context.coordinator.applyReroute({
-      ok: false,
       requestId: "reroute-1",
-      sessionId,
-      baseRevision: revision,
       code: "network",
     });
 
@@ -996,32 +859,13 @@ describe("NavigationCoordinator reroute answers", () => {
     await context.close();
   });
 
-  it("ignores a request this side aborted", async () => {
-    const context = await harness();
-    const { sessionId, revision } = await awaitingReroute(context);
-
-    await context.coordinator.applyReroute({
-      ok: false,
-      requestId: "reroute-1",
-      sessionId,
-      baseRevision: revision,
-      code: "aborted",
-    });
-
-    expect((await groundOf(context)).revision).toBe(revision);
-    await context.close();
-  });
-
   it("does nothing once the session has stopped", async () => {
     const context = await harness();
-    const { sessionId, revision } = await awaitingReroute(context);
+    const { sessionId } = await awaitingReroute(context);
     await context.coordinator.dispatch(cmd("session.stop", {}, { sessionId }));
 
     await context.coordinator.applyReroute({
-      ok: true,
       requestId: "reroute-1",
-      sessionId,
-      baseRevision: revision,
       route: START_PACKAGE,
     });
 
@@ -1035,9 +879,6 @@ describe("native rider action authority", () => {
     "commits against journey identity despite intervening revisions/phase %s, and deduplicates retries",
     async (phase) => {
       const context = await harness();
-      const { TransitNavigationProcessor } = require("./transit/TransitNavigationProcessor");
-      const { transitSessionFixture } = require("./transit/testing/transitFixture");
-      context.deps.processors.register(new TransitNavigationProcessor());
       const s = transitSessionFixture({ revision: 9 });
       if (phase === "waiting-to-board") {
         s.payload.tickState.currentLegIndex = 1;
@@ -1052,16 +893,16 @@ describe("native rider action authority", () => {
         legIndex: 1,
       };
       const response = await context.coordinator.dispatch(
-        cmd("transit.action", payload, { sessionId: s.sessionId, revision: 1 }),
+        cmd("transit.action", payload, { sessionId: s.sessionId }),
       );
-      expect(code(response)).toBe("snapshot.update");
+      expect(code(response)).toBe("session.updated");
       const saved = await context.repository.loadActive(NOW);
       expect(saved?.kind === "transit" && saved.payload.tickState.phase).toBe("riding");
       expect(saved?.revision).toBe(10);
       const duplicate = await context.coordinator.dispatch(
         cmd("transit.action", payload, { sessionId: s.sessionId }),
       );
-      expect(code(duplicate)).toBe("snapshot.update");
+      expect(code(duplicate)).toBe("session.updated");
       expect((await context.repository.loadActive(NOW))?.revision).toBe(10);
       const wrong = await context.coordinator.dispatch(
         cmd(
@@ -1077,7 +918,7 @@ describe("native rider action authority", () => {
 });
 
 describe("native stop", () => {
-  it("uses durable teardown and emits an unsolicited matching stopped event", async () => {
+  it("ends the trip it was shown for, and tells the page", async () => {
     const h = await harness();
     try {
       await h.repository.createPreparing(groundSessionFixture({ status: "active" }));
@@ -1085,9 +926,9 @@ describe("native stop", () => {
       expect((await h.repository.loadActive(NOW))?.sessionId).toBe("session-1");
       expect(await h.coordinator.stopNatively("session-1")).toBe(true);
       expect(await h.repository.loadActive(NOW)).toBeNull();
-      expect(
-        h.sent.some((m) => m.type === "session.stopped" && !("forMessageId" in m.options)),
-      ).toBe(true);
+      expect(h.ended).toEqual([
+        { sessionId: "session-1", finalStatus: "stopped", revision: expect.any(Number) },
+      ]);
       expect(h.effectLog).toContain("driver.stop");
       expect(await h.coordinator.stopNatively("session-1")).toBe(false);
     } finally {
@@ -1096,65 +937,63 @@ describe("native stop", () => {
   });
 });
 
-it("refuses intake routed to an uncomposed navigation coordinator without changing a trip", async () => {
-  const h = await harness();
-  try {
-    const response = await h.coordinator.dispatch({
-      protocolVersion: MOBILE_PROTOCOL_MAX,
-      type: "intake.list",
-      messageId: "intake-uncomposed",
-      channelNonce: "nonce",
-      sentAtMs: NOW,
-      payload: {},
+describe("a trip started from the car", () => {
+  const startFromCar = (h: Harness, start: Partial<CarTripStart> = {}) =>
+    h.coordinator.startCarTrip({
+      startPackage: START_PACKAGE,
+      allowed: () => true,
+      valid: () => true,
+      commit: (...change) => h.repository.commitCarStart(...change),
+      ...start,
     });
-    expect(response).toMatchObject({
-      type: "native.error",
-      payload: { code: "unsupported-capability" },
-    });
-    expect(await h.repository.loadActive(NOW)).toBeNull();
-    expect(h.effectLog).toEqual([]);
-  } finally {
-    await h.close();
-  }
-});
 
-describe("car starts share the coordinator authority", () => {
-  const context = () =>
-    ({ kind: "car", hostAuthorized: true, locationServiceStartAllowed: true }) as const;
-  it("starts while the phone is invisible with a typed authorized car context", async () => {
+  it("starts while the phone shows nothing, unless the car's host does not allow it", async () => {
     const h = await harness({ appActive: false, permission: "background" });
     try {
-      const result = await h.coordinator.startCarTrip(
-        groundSessionFixture().payload.startPackage,
-        context,
-        () => true,
-      );
-      expect(result?.type).toBe("session.started");
+      expect(code(await startFromCar(h, { allowed: () => false }))).toBe("app-not-visible");
+      expect(h.effectLog).toEqual([]);
+      const result = await startFromCar(h);
+      expect(code(result)).toBe("session.started");
+      expect(await h.repository.loadActive(NOW)).toMatchObject({
+        ...named(result),
+        status: "active",
+        permissionMode: "background",
+      });
       expect(h.effectLog.filter((entry) => entry === "driver.start")).toHaveLength(1);
-      expect(h.sent.some((entry) => entry.type === "session.started")).toBe(true);
     } finally {
       await h.close();
     }
   });
-  it("rejects expired command generations and unconfirmed replacements", async () => {
+  it("refuses a start that is no longer wanted, and one over a trip it does not name", async () => {
     const h = await harness({ appActive: false, permission: "background" });
     try {
-      const startPackage = groundSessionFixture().payload.startPackage;
-      const cancelled = await h.coordinator.startCarTrip(startPackage, context, () => false);
-      expect(cancelled?.type).toBe("native.error");
+      expect(code(await startFromCar(h, { valid: () => false }))).toBe("invalid-state");
       expect(h.effectLog).toEqual([]);
-      const first = await h.coordinator.startCarTrip(startPackage, context, () => true);
-      const unconfirmed = await h.coordinator.startCarTrip(startPackage, context, () => true);
-      expect(unconfirmed?.payload).toMatchObject({ code: "session-active" });
-      expect((await h.repository.loadActive(NOW))?.sessionId).toBe(first?.sessionId);
-      const replacement = await h.coordinator.startCarTrip(
-        startPackage,
-        context,
-        () => true,
-        first?.sessionId,
-      );
-      expect(replacement?.type).toBe("session.started");
+      const { sessionId } = named(await startFromCar(h));
+      expect(code(await startFromCar(h))).toBe("session-active");
+      expect((await h.repository.loadActive(NOW))?.sessionId).toBe(sessionId);
+      expect(code(await startFromCar(h, { replaceSessionId: sessionId }))).toBe("session.started");
       expect(h.effectLog.filter((entry) => entry === "driver.stop")).toHaveLength(1);
+    } finally {
+      await h.close();
+    }
+  });
+  it("shows nothing of a replacement whose positions cannot be started", async () => {
+    const overrides = { appActive: false, permission: "background" as const, failEffect: "" };
+    const h = await harness(overrides);
+    try {
+      const { sessionId } = named(await startFromCar(h));
+      overrides.failEffect = "driver.start";
+      const run = jest.spyOn(h.deps.effects, "run");
+      const failed = await startFromCar(h, { replaceSessionId: sessionId });
+      expect(code(failed)).toBe("driver-start-failed");
+      const kinds = run.mock.calls.flatMap(([effects]) => effects.map(({ kind }) => kind));
+      expect(kinds.slice(0, kinds.indexOf("start-location"))).toEqual([
+        "stop-location",
+        "stop-audio",
+        "cancel-session-alerts",
+      ]);
+      expect(await h.repository.loadActive(NOW)).toBeNull();
     } finally {
       await h.close();
     }
@@ -1164,22 +1003,16 @@ describe("car starts share the coordinator authority", () => {
     async (at) => {
       const h = await harness({ appActive: false, permission: "background" });
       try {
-        const startPackage = groundSessionFixture().payload.startPackage;
-        const first = await h.coordinator.startCarTrip(startPackage, context, () => true);
+        const { sessionId } = named(await startFromCar(h));
         let valid = true;
         let reads = 0;
-        h.deps.permissions.state = async () => {
+        h.permissions.state = async () => {
           if (++reads === at) valid = false;
           return "background";
         };
-        const response = await h.coordinator.startCarTrip(
-          startPackage,
-          context,
-          () => valid,
-          first?.sessionId,
-        );
-        expect(response?.type).toBe("native.error");
-        expect((await h.repository.loadActive(NOW))?.sessionId).toBe(first?.sessionId);
+        const response = await startFromCar(h, { valid: () => valid, replaceSessionId: sessionId });
+        expect(code(response)).toBe("invalid-state");
+        expect((await h.repository.loadActive(NOW))?.sessionId).toBe(sessionId);
         expect(h.effectLog).not.toContain("driver.stop");
       } finally {
         await h.close();
@@ -1191,8 +1024,7 @@ describe("car starts share the coordinator authority", () => {
     async (replace) => {
       const h = await harness({ appActive: false, permission: "background" });
       try {
-        const pkg = groundSessionFixture().payload.startPackage;
-        const first = replace ? await h.coordinator.startCarTrip(pkg, context, () => true) : null;
+        const replaceSessionId = replace ? named(await startFromCar(h)).sessionId : undefined;
         const transaction = h.database.withExclusiveTransactionAsync.bind(h.database);
         let valid = true;
         h.database.withExclusiveTransactionAsync = (task) =>
@@ -1209,17 +1041,12 @@ describe("car starts share the coordinator authority", () => {
               spy.mockRestore();
             }
           });
-        const response = await h.coordinator.startCarTrip(
-          pkg,
-          context,
-          () => valid,
-          first?.sessionId,
-        );
-        expect(response?.type).toBe("native.error");
+        const response = await startFromCar(h, { valid: () => valid, replaceSessionId });
+        expect(code(response)).toBe("invalid-state");
         const remaining = await h.repository.loadActive(NOW);
-        expect(remaining?.sessionId).toBe(first?.sessionId);
-        if (first?.sessionId)
-          expect(await h.repository.readTerminalAck(first.sessionId)).toBeNull();
+        expect(remaining?.sessionId).toBe(replaceSessionId);
+        if (replaceSessionId)
+          expect(await h.repository.readTerminalAck(replaceSessionId)).toBeNull();
         expect(h.effectLog).not.toContain("driver.stop");
       } finally {
         await h.close();
@@ -1229,14 +1056,9 @@ describe("car starts share the coordinator authority", () => {
 
   it("requires the background grant even when a host is connected", async () => {
     const h = await harness({ appActive: false, permission: "foreground-only" });
-    h.deps.permissions.state = async () => "foreground";
+    h.permissions.state = async () => "foreground";
     try {
-      const result = await h.coordinator.startCarTrip(
-        groundSessionFixture().payload.startPackage,
-        context,
-        () => true,
-      );
-      expect(result?.payload).toMatchObject({ code: "app-not-visible" });
+      expect(code(await startFromCar(h))).toBe("app-not-visible");
       expect(h.effectLog).toEqual([]);
     } finally {
       await h.close();
@@ -1246,7 +1068,6 @@ describe("car starts share the coordinator authority", () => {
 
 it("updates hosted captures without resurrecting an itinerary refresh handle", async () => {
   const context = await harness();
-  context.deps.processors.register(new TransitNavigationProcessor());
   const s = transitSessionFixture();
   s.payload.refreshToken = null;
   s.payload.refresh = {
@@ -1258,7 +1079,6 @@ it("updates hosted captures without resurrecting an itinerary refresh handle", a
   await context.repository.createPreparing(s);
   await context.coordinator.applyTransitRefresh({
     ok: true,
-    sessionId: s.sessionId,
     requestId: "captures-only",
     generation: 2,
     capturesOnly: true,
@@ -1278,7 +1098,6 @@ describe("transit refresh answers", () => {
 
   async function awaitingRefresh(adjust: (session: TransitMobileSession) => void = () => {}) {
     const context = await harness();
-    context.deps.processors.register(new TransitNavigationProcessor());
     const session = transitSessionFixture({ revision: 4 });
     session.payload.refresh = {
       status: "in-flight",
@@ -1294,7 +1113,6 @@ describe("transit refresh answers", () => {
   function answer(overrides: Partial<Extract<RefreshOutcome, { ok: true }>> = {}): RefreshOutcome {
     return {
       ok: true,
-      sessionId: "session-t1",
       requestId: REQUEST,
       generation: 3,
       itinerary: { ...transitItineraryFixture(), refreshToken: "tok_next" },
@@ -1310,7 +1128,6 @@ describe("transit refresh answers", () => {
   }
 
   it.each([
-    ["another trip", { sessionId: "session-other" }],
     ["an older generation", { generation: 2 }],
     ["an earlier request", { requestId: "session-t1:refresh:2" }],
   ])("drops an answer meant for %s", async (_label, overrides) => {
@@ -1429,15 +1246,14 @@ describe("transit refresh answers", () => {
     }
   });
 
-  it("treats an unreachable server as retryable and keeps the handle", async () => {
+  it("asks again with the same handle after a request that was not carried out", async () => {
     const { context } = await awaitingRefresh();
     try {
       await context.coordinator.applyTransitRefresh({
         ok: false,
-        sessionId: "session-t1",
         requestId: REQUEST,
         generation: 3,
-        failure: "unreachable",
+        failure: "retryable",
       });
       const session = await saved(context);
       expect(session.revision).toBe(5);
@@ -1453,7 +1269,6 @@ describe("transit refresh answers", () => {
     try {
       await context.coordinator.applyTransitRefresh({
         ok: false,
-        sessionId: "session-t1",
         requestId: REQUEST,
         generation: 3,
         failure: "ambiguous",
@@ -1537,7 +1352,7 @@ describe("NavigationCoordinator settings changes", () => {
       cmd("settings.update", { voiceEnabled: false, keepScreenOn: false }, { sessionId }),
     );
 
-    expect(code(response)).toBe("snapshot.update");
+    expect(code(response)).toBe("session.updated");
     const session = await context.repository.loadActive(NOW);
     if (session?.kind !== "ground") throw new Error("Missing session");
     expect(session.revision).toBe(4);
@@ -1551,7 +1366,6 @@ describe("NavigationCoordinator settings changes", () => {
 });
 
 describe("NavigationCoordinator voice references", () => {
-  const FINGERPRINT = routeFingerprint(START_PACKAGE.route.geometry);
   const ANSWER = {
     signalsAlong: [400],
     signalSpans: [{ from: 0, to: 1_200 }],
@@ -1565,14 +1379,15 @@ describe("NavigationCoordinator voice references", () => {
   };
 
   it("asks for references when a driving session starts without them", async () => {
-    const context = await harness({ references: true });
+    const context = await harness();
     await running(context);
-    expect(context.referenceRequests).toEqual([FINGERPRINT]);
+    const { routeId } = (await groundOf(context)).payload.startPackage;
+    expect(context.referenceRequests).toEqual([routeId]);
     await context.close();
   });
 
   it("after a native reroute the references come from the new fetch", async () => {
-    const context = await harness({ references: true });
+    const context = await harness({ processor: createProcessors().ground });
     const { sessionId } = await running(context);
     const before = await groundOf(context);
     await context.repository.compareAndSwap(sessionId, before.revision, (session) => ({
@@ -1587,21 +1402,14 @@ describe("NavigationCoordinator voice references", () => {
       effects: [],
     }));
     await context.coordinator.applyReroute({
-      ok: true,
       requestId: "reroute-1",
-      sessionId,
-      baseRevision: before.revision + 1,
       route: START_PACKAGE,
     });
-    expect(context.referenceRequests).toEqual([FINGERPRINT, FINGERPRINT]);
+    const { routeId } = (await groundOf(context)).payload.startPackage;
+    expect(routeId).not.toBe(before.payload.startPackage.routeId);
+    expect(context.referenceRequests).toEqual([before.payload.startPackage.routeId, routeId]);
 
-    await context.coordinator.applyReferences({
-      ok: true,
-      requestId: FINGERPRINT,
-      sessionId,
-      routeFingerprint: FINGERPRINT,
-      ...ANSWER,
-    });
+    await context.coordinator.applyReferences({ routeId, ...ANSWER });
 
     const { startPackage } = (await groundOf(context)).payload;
     expect(startPackage.signalsAlong).toEqual([400]);
@@ -1611,64 +1419,15 @@ describe("NavigationCoordinator voice references", () => {
   });
 
   it("an answer for a replaced route is dropped", async () => {
-    const context = await harness({ references: true });
-    const { sessionId } = await running(context);
+    const context = await harness();
+    await running(context);
     const before = await groundOf(context);
 
-    await context.coordinator.applyReferences({
-      ok: true,
-      requestId: "old-route",
-      sessionId,
-      routeFingerprint: "old-route",
-      ...ANSWER,
-    });
-    await context.coordinator.applyReferences({
-      ok: true,
-      requestId: FINGERPRINT,
-      sessionId: "another-session",
-      routeFingerprint: FINGERPRINT,
-      ...ANSWER,
-    });
+    await context.coordinator.applyReferences({ routeId: "old-route", ...ANSWER });
 
     const after = await groundOf(context);
     expect(after.revision).toBe(before.revision);
     expect(after.payload.startPackage.signalsAlong).toBeUndefined();
-    await context.close();
-  });
-
-  it("a failed native fetch gives plain prompts", async () => {
-    const context = await harness({ references: true });
-    const { sessionId } = await running(context);
-    const before = await groundOf(context);
-
-    await context.coordinator.applyReferences({
-      ok: false,
-      requestId: FINGERPRINT,
-      sessionId,
-      code: "network",
-    });
-
-    const after = await groundOf(context);
-    expect(after.revision).toBe(before.revision);
-    expect(after.payload.startPackage.landmarkReferences).toBeUndefined();
-    await context.close();
-  });
-
-  it("refuses references the start package could not hold", async () => {
-    const context = await harness({ references: true });
-    const { sessionId } = await running(context);
-    const before = await groundOf(context);
-
-    await context.coordinator.applyReferences({
-      ok: true,
-      requestId: FINGERPRINT,
-      sessionId,
-      routeFingerprint: FINGERPRINT,
-      signalsAlong: Array.from({ length: 2_001 }, (_, i) => i),
-      signalSpans: [{ from: 0, to: 1_200 }],
-    });
-
-    expect((await groundOf(context)).revision).toBe(before.revision);
     await context.close();
   });
 });

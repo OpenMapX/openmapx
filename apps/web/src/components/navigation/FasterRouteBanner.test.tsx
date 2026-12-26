@@ -1,27 +1,39 @@
-import { useNavigationStore, useSettingsStore } from "@openmapx/core";
+import { type Route, useNavigationStore, useSettingsStore } from "@openmapx/core";
 import { en } from "@openmapx/i18n";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FasterRouteBanner } from "./FasterRouteBanner";
+import { TripCommands } from "@/lib/navigation/trip/tripCommands";
+import { showGroundTrip, TEST_TRIP } from "@/test/trips";
 
-const speak = vi.fn();
-vi.mock("@/lib/navigation/useNavigationVoice", () => ({
-  useNavigationVoice: () => speak,
+const request = vi.fn();
+const commands = new TripCommands({ request }, () => TEST_TRIP);
+vi.mock("@/lib/mobile/MobileRuntimeProvider", () => ({
+  useMobileRuntimeContext: () => ({ commands }),
 }));
 
-const routeOf = (summary: string) => ({
+import { FasterRouteBanner } from "./FasterRouteBanner";
+
+const routeOf = (summary: string): Route => ({
   distance: 1000,
   duration: 2700,
   geometry: [
     [0, 0],
     [0.01, 0],
-  ] as [number, number][],
+  ],
   legs: [],
   steps: [],
-  mode: "driving" as const,
+  mode: "driving",
   summary,
 });
+const followed = routeOf("via A46");
+
+const offer = (offerId = "offer-1", intent: "automatic" | "userSelected" = "automatic") =>
+  showGroundTrip(followed, {
+    routeSelectionIntent: intent,
+    routeOffer: { offerId, route: routeOf("via A61"), savedSeconds: 720 },
+  });
+const answered = () => request.mock.calls.map(([, payload]) => payload);
 
 const renderBanner = () =>
   render(
@@ -29,104 +41,87 @@ const renderBanner = () =>
       <FasterRouteBanner />
     </NextIntlClientProvider>,
   );
-
-const propose = () =>
-  useNavigationStore.getState().proposeFasterRoute({
-    route: routeOf("via A61"),
-    alternatives: [],
-    savedSeconds: 720,
-    proposedAtMs: Date.now(),
-  });
+const banner = () => screen.getByTestId("faster-route-banner");
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  speak.mockReset();
-  useSettingsStore.setState({ fasterRoutes: true, autoSwitchFasterRoutes: false });
-  useNavigationStore.getState().stopNavigation();
-  useNavigationStore.getState().startGroundNavigation(routeOf("via A46"), "driving", [
-    [0, 0],
-    [0.01, 0],
-  ]);
+  request.mockReset().mockResolvedValue({ type: "session.updated", payload: {} });
+  useSettingsStore.setState({ autoSwitchFasterRoutes: true });
+  showGroundTrip(followed);
 });
 
 afterEach(() => {
   vi.useRealTimers();
-  useNavigationStore.getState().stopNavigation();
+  useSettingsStore.setState({ autoSwitchFasterRoutes: false });
+  useNavigationStore.getState().clearTrip();
 });
 
 describe("FasterRouteBanner", () => {
-  it("renders nothing with no proposal", () => {
+  it("renders nothing without an offer", () => {
     renderBanner();
     expect(screen.queryByTestId("faster-route-banner")).toBeNull();
   });
 
-  it("announces once, not on every render", () => {
-    propose();
-    const { rerender } = renderBanner();
-    rerender(
-      <NextIntlClientProvider locale="en" messages={en} timeZone="Europe/Berlin">
-        <FasterRouteBanner />
-      </NextIntlClientProvider>,
+  it("names the route and what it saves", () => {
+    offer();
+    renderBanner();
+    expect(banner().textContent).toContain("12 min");
+    expect(within(banner()).getByText("via A61")).toBeInTheDocument();
+  });
+
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it("takes the route by itself ten seconds after the driver could see it", async () => {
+    offer();
+    renderBanner();
+    expect(banner()).toHaveTextContent("Switching in 10s");
+    await wait(4_000);
+    expect(banner()).toHaveTextContent("Switching in 6s");
+    expect(request).not.toHaveBeenCalled();
+    await wait(7_000);
+    expect(answered()).toEqual([{ offerId: "offer-1", answer: "switch" }]);
+    // The trip has not answered yet; asking again would not help.
+    await wait(5_000);
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it("starts to count again for another offer, and stops with the banner", async () => {
+    offer();
+    const { unmount } = renderBanner();
+    await wait(8_000);
+    act(() => offer("offer-2"));
+    expect(banner()).toHaveTextContent("Switching in 10s");
+    await wait(8_000);
+    expect(request).not.toHaveBeenCalled();
+    unmount();
+    await wait(20_000);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the driver does not want that", false, "automatic" as const],
+    ["the driver chose the present route", true, "userSelected" as const],
+  ])("waits for an answer when %s", async (_why, autoSwitchFasterRoutes, intent) => {
+    useSettingsStore.setState({ autoSwitchFasterRoutes });
+    offer("offer-1", intent);
+    renderBanner();
+    expect(banner()).not.toHaveTextContent("Switching in");
+    await wait(30_000);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each(["accept", "dismiss"] as const)("sends the answer %s to the trip", async (answer) => {
+    offer();
+    renderBanner();
+    fireEvent.click(screen.getByTestId(`faster-route-${answer}`));
+    await act(async () => {});
+    expect(request).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledWith(
+      "route.offer",
+      { offerId: "offer-1", answer },
+      { sessionId: TEST_TRIP },
     );
-    expect(speak).toHaveBeenCalledTimes(1);
-  });
-
-  it("auto-accepts after ten seconds", () => {
-    useSettingsStore.setState({ autoSwitchFasterRoutes: true });
-    propose();
-    renderBanner();
-    act(() => {
-      vi.advanceTimersByTime(10_100);
-    });
-    expect(useNavigationStore.getState().route?.summary).toBe("via A61");
-    expect(useNavigationStore.getState().fasterRoute).toBeNull();
-  });
-
-  it("does not auto-accept when automatic switching is off", () => {
-    propose();
-    renderBanner();
-    act(() => {
-      vi.advanceTimersByTime(15_000);
-    });
-    expect(useNavigationStore.getState().route?.summary).toBe("via A46");
-    expect(useNavigationStore.getState().fasterRoute).not.toBeNull();
-  });
-
-  it("never auto-accepts a manually selected route", () => {
-    useSettingsStore.setState({ autoSwitchFasterRoutes: true });
-    useNavigationStore.setState({ routeSelectionIntent: "userSelected" });
-    propose();
-    renderBanner();
-    act(() => {
-      vi.advanceTimersByTime(15_000);
-    });
-    expect(useNavigationStore.getState().route?.summary).toBe("via A46");
-    expect(useNavigationStore.getState().fasterRoute).not.toBeNull();
-  });
-
-  it("dismissing cancels the auto-accept", () => {
-    useSettingsStore.setState({ autoSwitchFasterRoutes: true });
-    propose();
-    renderBanner();
-    act(() => {
-      screen.getByTestId("faster-route-dismiss").click();
-    });
-    act(() => {
-      vi.advanceTimersByTime(15_000);
-    });
-    expect(useNavigationStore.getState().route?.summary).toBe("via A46");
-  });
-
-  it("accepting immediately switches", () => {
-    propose();
-    renderBanner();
-    const banner = screen.getByTestId("faster-route-banner");
-    expect(banner.textContent).toContain("12 min");
-    expect(within(banner).getByText("via A61")).toBeInTheDocument();
-    act(() => {
-      screen.getByTestId("faster-route-accept").click();
-    });
-    expect(useNavigationStore.getState().route?.summary).toBe("via A61");
-    expect(useNavigationStore.getState().routeSelectionIntent).toBe("userSelected");
+    // The page follows the new route once the trip says so.
+    expect(useNavigationStore.getState().route).toBe(followed);
   });
 });

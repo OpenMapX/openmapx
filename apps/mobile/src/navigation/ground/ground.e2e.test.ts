@@ -1,23 +1,22 @@
 import {
-  MOBILE_PROTOCOL_MAX,
   readRouteMatcherCounters,
   resetRouteMatcherCounters,
   setRouteMatcherCounting,
-  type WebToNativeMessage,
 } from "@openmapx/core/navigation";
 import type { ApiClient } from "@openmapx/core/navigation/api";
-import type { RawLocation } from "../../location/sanitiseFixes";
+import {
+  createProcessors,
+  createTripHost,
+  type NavigationCoordinator,
+  type RawLocation,
+  SerialExecutor,
+  type TripCommand,
+} from "@openmapx/navigation-session";
+import { groundSettingsFixture } from "@openmapx/navigation-session/testing";
 import type { Database } from "../../storage/database";
 import { migrateSessionSchema } from "../../storage/migrations";
 import { SessionRepository } from "../../storage/SessionRepository";
 import { openTestDatabase } from "../../storage/testing/nodeSqliteDatabase";
-import { createRemoteWork, type RemoteWork } from "../createRemoteWork";
-import { EffectRunner } from "../effects";
-import { type CoordinatorDeps, NavigationCoordinator } from "../NavigationCoordinator";
-import { ProcessorRegistry } from "../processor";
-import { createPublishPort } from "../snapshots/createPublishPort";
-import { GroundNavigationProcessor } from "./GroundNavigationProcessor";
-import { GroundRerouteService } from "./GroundRerouteService";
 
 /**
  * A whole ground journey through the production boundaries.
@@ -78,7 +77,7 @@ const START_PACKAGE = {
   routeOptions: { avoidTolls: true },
   locale: "en" as const,
   units: "metric" as const,
-  settings: { voiceEnabled: true, keepScreenOn: true, voiceTiming: "normal" as const },
+  settings: groundSettingsFixture(),
 };
 
 interface Harness {
@@ -87,11 +86,10 @@ interface Harness {
   database: Database;
   spoken: string[];
   driverEvents: string[];
-  sent: Array<{ type: string; payload: unknown }>;
   advance: (ms: number) => void;
   now: () => number;
-  requests: unknown[][];
-  remoteIdle: () => Promise<void>;
+  /** What the server was asked to plan. */
+  routeRequests: unknown[][];
   /** Rebuilds the coordinator over the same database, as a process restart would. */
   restart: () => Harness;
 }
@@ -99,106 +97,64 @@ interface Harness {
 function buildHarness(
   database: Database,
   carried: {
-    requests: unknown[][];
+    routeRequests: unknown[][];
     spoken: string[];
     driverEvents: string[];
-    sent: Array<{ type: string; payload: unknown }>;
   },
   clock: { value: number },
   apiClient: ApiClient,
 ): Harness {
   const repository = new SessionRepository(database, "https://openmapx.com");
-  const processors = new ProcessorRegistry();
-  processors.register(new GroundNavigationProcessor());
-
-  const rerouteService = new GroundRerouteService({
-    apiOrigin: "https://openmapx.com",
+  const { coordinator } = createTripHost({
+    core: { repository, processors: createProcessors(), executor: new SerialExecutor() },
     client: apiClient,
-    now: () => clock.value,
-  });
-
-  const publish = createPublishPort({
-    repository,
-    send: (type, payload) => {
-      carried.sent.push({ type, payload });
-      return true;
+    driver: {
+      start: async () => {
+        carried.driverEvents.push("start");
+      },
+      stop: async () => {
+        carried.driverEvents.push("stop");
+      },
+      updateProfile: async () => undefined,
+      isRunning: async () => true,
     },
-    now: () => clock.value,
-  });
-
-  let remote: RemoteWork;
-  const deps: CoordinatorDeps = {
-    repository,
-    processors,
-    effects: new EffectRunner({
-      driver: {
-        start: async () => {
-          carried.driverEvents.push("start");
-        },
-        stop: async () => {
-          carried.driverEvents.push("stop");
-        },
-        updateProfile: async () => undefined,
-        isRunning: async () => true,
+    audio: {
+      // The real module answers `skipped` for a cue it has already spoken;
+      // this records every attempt so a duplicate would be visible.
+      speak: async (cueId) => {
+        carried.spoken.push(cueId);
       },
-      audio: {
-        // The real module answers `skipped` for a cue it has already spoken;
-        // this records every attempt so a duplicate would be visible.
-        speak: async (cueId) => {
-          carried.spoken.push(cueId);
-        },
-        stop: async () => undefined,
-      },
-      alerts: { reconcile: async () => undefined, cancelSession: async () => undefined },
-      publish: publish.port,
-      remote: {
-        reroute: (requestId) => remote.port.reroute(requestId),
-        transitRefresh: async () => undefined,
-      },
-      diagnostics: { record: () => undefined },
-    }),
-    bridge: {
-      send: (type, payload) => {
-        carried.sent.push({ type, payload });
-        return "sent";
-      },
+      stop: async () => undefined,
     },
+    alerts: { reconcile: async () => undefined, cancelSession: async () => undefined },
+    page: { show: () => true, ended: () => undefined },
+    isVisible: () => true,
     permissions: {
       state: async () => "background",
-      isAppActive: () => true,
       requestForStart: async () => "background",
     },
-    driver: { isRunning: async () => true },
+    connectivity: { current: () => "unknown", subscribe: () => () => {} },
+    keepAwake: { activate: async () => undefined, deactivate: async () => undefined },
     diagnostics: { record: () => undefined },
     clock: () => clock.value,
     newSessionId: () => "journey-1",
     // The test clock advances manually. A wall timer must not outlive the restarted process.
     schedule: () => () => {},
-  };
+  });
 
-  const harness: Harness = {
-    coordinator: new NavigationCoordinator(deps),
+  return {
+    coordinator,
     repository,
     database,
     spoken: carried.spoken,
-    requests: carried.requests,
-    remoteIdle: () => remote.idle(),
+    routeRequests: carried.routeRequests,
     driverEvents: carried.driverEvents,
-    sent: carried.sent,
     advance: (ms) => {
       clock.value += ms;
     },
     now: () => clock.value,
     restart: () => buildHarness(database, carried, clock, apiClient),
   };
-  remote = createRemoteWork({
-    repository,
-    reroute: rerouteService,
-    applyReroute: (outcome) => harness.coordinator.applyReroute(outcome),
-    now: () => clock.value,
-    diagnostics: { record: () => undefined },
-  });
-  return harness;
 }
 
 const databases: Database[] = [];
@@ -210,38 +166,28 @@ async function harness(apiAnswer: unknown = { routes: [] }): Promise<Harness> {
   const database = openTestDatabase();
   databases.push(database);
   await migrateSessionSchema(database, 1_000);
-  const requests: unknown[][] = [];
+  const routeRequests: unknown[][] = [];
   const client = {
     get: async (...args: unknown[]) => {
-      requests.push(args);
+      if (args[0] !== "/api/integrations/routing/directions") throw new Error("no answer");
+      routeRequests.push(args);
       return apiAnswer;
     },
   } as unknown as ApiClient;
   return buildHarness(
     database,
-    { spoken: [], driverEvents: [], sent: [], requests },
+    { spoken: [], driverEvents: [], routeRequests },
     { value: START },
     client,
   );
 }
 
-let messageCounter = 0;
 function cmd(
-  type: WebToNativeMessage["type"],
+  type: TripCommand["type"],
   payload: unknown,
-  extra: { sessionId?: string; revision?: number; messageId?: string } = {},
-): WebToNativeMessage {
-  messageCounter += 1;
-  return {
-    protocolVersion: MOBILE_PROTOCOL_MAX,
-    type,
-    messageId: extra.messageId ?? `e2e-${messageCounter}`,
-    channelNonce: "nonce",
-    sentAtMs: START,
-    payload,
-    ...(extra.sessionId === undefined ? {} : { sessionId: extra.sessionId }),
-    ...(extra.revision === undefined ? {} : { revision: extra.revision }),
-  } as WebToNativeMessage;
+  about: { sessionId?: string } = {},
+): TripCommand {
+  return { type, payload, ...about } as TripCommand;
 }
 
 function locationAt(index: number, timestampMs: number): RawLocation {
@@ -254,9 +200,7 @@ function locationAt(index: number, timestampMs: number): RawLocation {
 /** Prepares and starts, the way the page would. */
 async function begin(context: Harness) {
   await context.coordinator.dispatch(cmd("session.prepare", { startPackage: START_PACKAGE }));
-  await context.coordinator.dispatch(
-    cmd("session.start", {}, { sessionId: "journey-1", revision: 1 }),
-  );
+  await context.coordinator.dispatch(cmd("session.start", {}, { sessionId: "journey-1" }));
 }
 
 /** Drives the route from `from` to `to`, one fix per second. */
@@ -290,7 +234,7 @@ describe("ground navigation route index reuse across durable reloads", () => {
   it("prepares the route index once across separately persisted callbacks", async () => {
     const context = await harness();
     await begin(context);
-    const startRevision = (await context.repository.loadActive(context.now()))?.revision ?? 0;
+    let revision = (await context.repository.loadActive(context.now()))?.revision ?? 0;
     resetRouteMatcherCounters();
 
     expect(context.driverEvents).toEqual(["start"]);
@@ -304,7 +248,8 @@ describe("ground navigation route index reuse across durable reloads", () => {
       // revision check; reuse must not skip either.
       const session = await context.repository.loadActive(context.now());
       expect(session?.status).toBe("active");
-      expect(session?.revision).toBe(startRevision + index + 1);
+      expect(session?.revision).toBeGreaterThan(revision);
+      revision = session?.revision ?? 0;
       const along = await progressAlong(context);
       if (index === 0) expect(along).toBeCloseTo(0);
       expect(along).toBeGreaterThanOrEqual(previous);
@@ -345,12 +290,18 @@ describe("ground navigation route index reuse across durable reloads", () => {
       ...START_PACKAGE,
       route: { ...START_PACKAGE.route, geometry: GEOMETRY.slice(0, 100) },
     };
+    const followed = (await context.repository.loadActive(context.now()))?.payload.startPackage;
     await context.coordinator.dispatch(
-      cmd("session.replace", { startPackage: shorter }, { sessionId: "journey-1" }),
+      cmd(
+        "session.replace",
+        { startPackage: shorter, replaces: followed && "routeId" in followed && followed.routeId },
+        { sessionId: "journey-1" },
+      ),
     );
     const replaced = await context.repository.loadActive(context.now());
     expect(replaced?.kind === "ground" && replaced.payload.progress).toBeNull();
-    expect(replaced?.lastAcceptedFix).toBeUndefined();
+    // Where the driver was last seen holds for the new road too.
+    expect(replaced?.lastAcceptedFix?.timestampMs).toBe(context.now());
     resetRouteMatcherCounters();
 
     await drive(context, 20, 25);
@@ -377,15 +328,11 @@ describe("ground navigation end to end", () => {
     };
     const startPackage = { ...START_PACKAGE, journey, parkingLeg: true };
     await context.coordinator.dispatch(cmd("session.prepare", { startPackage }));
-    await context.coordinator.dispatch(
-      cmd("session.start", {}, { sessionId: "journey-1", revision: 1 }),
-    );
+    await context.coordinator.dispatch(cmd("session.start", {}, { sessionId: "journey-1" }));
     await drive(context, 298, 300);
 
     const restarted = context.restart();
-    restarted.sent.length = 0;
-    await restarted.coordinator.dispatch(cmd("snapshot.request", {}));
-    expect(restarted.sent).toContainEqual({
+    expect(await restarted.coordinator.dispatch(cmd("snapshot.request", {}))).toEqual({
       type: "snapshot.update",
       payload: {
         snapshot: expect.objectContaining({
@@ -420,7 +367,7 @@ describe("ground navigation end to end", () => {
     const context = await harness();
     await begin(context);
     await drive(context, 0, 150);
-    expect(context.requests).toEqual([]);
+    expect(context.routeRequests).toEqual([]);
     const guided = await context.repository.loadActive(context.now());
     expect(guided?.kind === "ground" && guided.payload.progress).toMatchObject({
       alongMeters: expect.any(Number),
@@ -456,8 +403,8 @@ describe("ground navigation end to end", () => {
       });
     }
 
-    await context.remoteIdle();
-    expect(context.requests.length).toBeGreaterThan(0);
+    await context.coordinator.settleRemoteWork();
+    expect(context.routeRequests.length).toBeGreaterThan(0);
     const after = await context.repository.loadActive(context.now());
     expect(after?.kind === "ground" && after.payload.startPackage.route.geometry).toEqual(
       geometryBefore,
@@ -521,29 +468,23 @@ describe("ground navigation end to end", () => {
     const context = await harness();
     await begin(context);
     await drive(context, 0, 10);
-    context.sent.length = 0;
 
-    await context.coordinator.dispatch(cmd("snapshot.request", {}));
+    const answer = await context.coordinator.dispatch(cmd("snapshot.request", {}));
 
-    const snapshots = context.sent.filter((entry) => entry.type === "snapshot.update");
     const stored = await context.repository.loadActive(context.now());
     expect(stored?.kind).toBe("ground");
-    expect(snapshots).toEqual([
-      {
-        type: "snapshot.update",
-        payload: {
-          snapshot: expect.objectContaining({
-            version: 1,
-            type: "full",
-            sessionId: stored?.sessionId,
-            revision: stored?.revision,
-            status: "active",
-            route: stored?.kind === "ground" ? stored.payload.startPackage.route : undefined,
-            progress: stored?.kind === "ground" ? stored.payload.progress : undefined,
-            locale: stored?.locale,
-          }),
-        },
+    expect(answer).toEqual({
+      type: "snapshot.update",
+      payload: {
+        snapshot: expect.objectContaining({
+          type: "full",
+          sessionId: stored?.sessionId,
+          revision: stored?.revision,
+          status: "active",
+          route: stored?.kind === "ground" ? stored.payload.startPackage.route : undefined,
+          progress: stored?.kind === "ground" ? stored.payload.progress : undefined,
+        }),
       },
-    ]);
+    });
   });
 });

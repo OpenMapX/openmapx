@@ -4,10 +4,15 @@ const mockPreferences = {
   avoidHighways: false,
   avoidTolls: false,
   avoidFerries: false,
-  avoidClosures: false,
-  voiceEnabled: true,
-  keepScreenOn: true,
-  voiceTiming: "normal",
+  settings: {
+    voiceEnabled: true,
+    keepScreenOn: true,
+    voiceTiming: "normal",
+    speedCameraAlerts: false,
+    incidentAlerts: false,
+    avoidIncidents: false,
+    fasterRoutes: false,
+  },
 };
 const mockDriver = {
   isRunning: jest.fn(async () => false),

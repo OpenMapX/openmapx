@@ -10,6 +10,7 @@ import {
 } from "@openmapx/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, nth, renderHook, waitFor } from "@/test";
+import { showGroundTrip } from "@/test/trips";
 
 const museumJourney = {
   version: 2 as const,
@@ -29,10 +30,10 @@ const state = vi.hoisted(() => ({
 vi.mock("@/components/panels/parking/useSaveParking", () => ({
   useSaveParking: () => ({ saveHere: state.saveHere, isSaving: false }),
 }));
-vi.mock("@/lib/mobile/useNavigationMutations", () => ({
+vi.mock("@/lib/navigation/trip/useNavigationMutations", () => ({
   useNavigationMutations: () => ({ completeArrival: state.completeArrival }),
 }));
-vi.mock("@/lib/mobile/useStartNavigation", () => ({
+vi.mock("@/lib/navigation/trip/useStartNavigation", () => ({
   useStartNavigation: () => ({ startGround: state.startGround }),
 }));
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
@@ -133,17 +134,10 @@ describe("useArrivalHandoff", () => {
       isError: false,
       partial: null,
     });
-    useNavigationStore.setState({ journey: null, parkingLeg: false });
-    useNavigationStore.setState({
+    useNavigationStore.getState().clearTrip();
+    showGroundTrip(drivingRoute, {
       status: "arrived",
-      kind: "ground",
-      mode: "driving",
-      route: drivingRoute,
       routeProvider: "valhalla",
-      destinationWaypoints: [
-        [10, 50],
-        [10.01, 50.01],
-      ],
       progress: {
         currentStepIndex: 0,
         distanceToNextManeuver: 0,
@@ -311,11 +305,14 @@ describe("useArrivalHandoff", () => {
       return route(drives[nth(waypoints, 1)[0].toFixed(3)] ?? 0, 500);
     });
     useNavigationStore.setState({
-      routeOptions: {
-        avoidHighways: false,
+      journey: {
+        version: 2,
+        mode: "driving",
+        waypoints: [
+          { lng: 10, lat: 50 },
+          { lng: 10.01, lat: 50.01 },
+        ],
         avoidTolls: true,
-        avoidFerries: false,
-        avoidClosures: false,
       },
     });
 
@@ -410,28 +407,24 @@ describe("useArrivalHandoff", () => {
 
   it("does not carry a parking leg into a different session", () => {
     useNavigationStore.setState({ parkingLeg: true, journey: museumJourney });
-    useNavigationStore.getState().stopNavigation();
+    showGroundTrip(walkingRoute, { sessionId: "trip-2" });
     expect(useNavigationStore.getState()).toMatchObject({ journey: null, parkingLeg: false });
   });
 
-  it("starts the walking leg through the authority-aware navigation adapter", async () => {
+  it("starts the walking leg as the next leg of the same trip", async () => {
     const walkingOptions = {
       avoidHighways: false,
       avoidTolls: false,
       avoidFerries: true,
       avoidClosures: useSettingsStore.getState().avoidIncidents,
     };
-    useNavigationStore.setState({
-      parkingLeg: true,
-      journey: { ...museumJourney, avoidFerries: true },
-      navigationOwnerId: "driver",
-      routeOptions: {
-        avoidTolls: true,
-        avoidHighways: true,
-        avoidFerries: false,
-        avoidClosures: false,
-      },
-    });
+    const journey = {
+      ...museumJourney,
+      avoidFerries: true,
+      avoidTolls: true,
+      avoidHighways: true,
+    };
+    useNavigationStore.setState({ parkingLeg: true, journey });
     fetchDirections.mockResolvedValue({ routes: [walkingRoute], provider: "openroute" });
     const { result } = renderHook(() => useArrivalHandoff({ onClose: vi.fn() }));
     await waitFor(() => expect(result.current.walkingRoute).toEqual(walkingRoute));
@@ -453,8 +446,8 @@ describe("useArrivalHandoff", () => {
     expect(state.startGround).toHaveBeenCalledWith(
       expect.objectContaining({
         route: walkingRoute,
-        journey: { ...museumJourney, avoidFerries: true },
-        continuationOwnerId: "driver",
+        journey,
+        continuesTrip: true,
         routeOptions: walkingOptions,
         routeProvider: "openroute",
         mode: "walking",
@@ -512,28 +505,14 @@ describe("useArrivalHandoff", () => {
     expect(state.startGround).toHaveBeenCalledTimes(1);
   });
 
-  it("uses journey preferences and current closure settings for parking after a native snapshot", async ({
+  it("uses journey preferences and current closure settings for parking", async ({
     onTestFinished,
   }) => {
-    const previous = useNavigationStore.getState();
     const { avoidIncidents } = useSettingsStore.getState();
-    onTestFinished(() => {
-      useNavigationStore.setState(previous);
-      useSettingsStore.setState({ avoidIncidents });
-    });
+    onTestFinished(() => useSettingsStore.setState({ avoidIncidents }));
     const preferences = { avoidHighways: true, avoidTolls: true, avoidFerries: true };
     const journey = { ...museumJourney, ...preferences };
-    previous.applyNativeFullSnapshot({
-      sessionId: "native-arrival",
-      revision: 1,
-      fingerprint: "drive",
-      kind: "ground",
-      status: "arrived",
-      mode: "driving",
-      route: drivingRoute,
-      progress: previous.progress,
-      journey,
-    });
+    useNavigationStore.setState({ journey });
     useSettingsStore.setState({ avoidIncidents: true });
     offerParkingSource({ data: [site("garage", 1)] });
     fetchDirections.mockResolvedValue({ routes: [drivingRoute] });
@@ -551,6 +530,22 @@ describe("useArrivalHandoff", () => {
     expect(state.startGround).toHaveBeenCalledWith(
       expect.objectContaining({ journey, parkingLeg: true, routeOptions }),
     );
+  });
+
+  it("leaves a trip alone that began while the way to the car park was planned", async () => {
+    const { result } = renderHook(() => useArrivalHandoff({ onClose: vi.fn() }));
+    const planned = Promise.withResolvers<{ routes: Route[] }>();
+    fetchDirections.mockReturnValue(planned.promise);
+    const garage = { id: "p1", name: "Garage", coordinates: [10.015, 50.015] as [number, number] };
+    let handoff: Promise<boolean> | undefined;
+    act(() => {
+      handoff = result.current.handleDriveToParking(garage);
+      showGroundTrip(walkingRoute, { sessionId: "another-trip" });
+    });
+    planned.resolve({ routes: [drivingRoute] });
+    await act(async () => expect(await handoff).toBe(false));
+    expect(state.completeArrival).not.toHaveBeenCalled();
+    expect(state.startGround).not.toHaveBeenCalled();
   });
 
   it("keeps the original endpoint of a coordinate-only route on a parking handoff", async () => {
@@ -596,16 +591,7 @@ describe("useArrivalHandoff", () => {
       ] as LngLat[],
     };
     state.startGround.mockImplementationOnce(async () => {
-      useNavigationStore.getState().startGroundNavigation(
-        parkingRoute,
-        "motorcycle",
-        [
-          [10.01, 50.01],
-          [10.015, 50.015],
-        ],
-        [],
-        "valhalla",
-      );
+      showGroundTrip(parkingRoute, { sessionId: "trip-2", routeProvider: "valhalla" });
       return { ok: true };
     });
     fetchDirections.mockResolvedValue({ routes: [parkingRoute], provider: "valhalla" });

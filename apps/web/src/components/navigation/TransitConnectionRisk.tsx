@@ -4,16 +4,14 @@ import DirectionsRunIcon from "@mui/icons-material/DirectionsRun";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutlined";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
-import { useVehicleJourney } from "@openmapx/core";
+import { useNavigationStore } from "@openmapx/core";
 import type { TransitTransfer } from "@openmapx/core/navigation";
-import { connectionRisk } from "@openmapx/core/navigation";
+import { connectionRisk, expectedArrivalMs } from "@openmapx/core/navigation";
 import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
-import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { transitClockText } from "@/lib/transitTime";
-import { liveArrivalDelayMs } from "./TransitNavBottomBar";
 
 /** Earliest alternative departure that leaves after `notBeforeMs`, or null. */
 function nextViableAlternative(
@@ -35,19 +33,20 @@ function nextViableAlternative(
  * alternatives) so the rider can react early instead of after the miss.
  */
 export function TransitConnectionRisk({
-  leg,
+  legIndex,
   transfer,
 }: {
-  leg: TripLeg;
+  legIndex: number;
   transfer: TransitTransfer;
 }) {
   const t = useTranslations("navigation");
   const fmt = useDateTimeFormat();
-  const { browserAuthority } = useMobileRuntime();
-  const { data: journey } = useVehicleJourney(browserAuthority ? (leg.tripId ?? null) : null);
+  const arrivalMs = useNavigationStore((s) =>
+    s.itinerary ? expectedArrivalMs(s.itinerary, s.transitCaptures, legIndex) : null,
+  );
+  if (arrivalMs === null) return null;
 
   const nextLeg = transfer.nextLeg;
-  const arrivalMs = new Date(leg.endTime).getTime() + liveArrivalDelayMs(journey?.stops, leg);
   const departureMs = new Date(nextLeg.startTime).getTime();
   const risk = connectionRisk({
     currentArrivalMs: arrivalMs,

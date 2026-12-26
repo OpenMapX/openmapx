@@ -2,6 +2,7 @@ import { parseContributors } from "@openmapx/mobility-core/contributors";
 import { parseGeometryContributors } from "@openmapx/mobility-core/geometry-contributors";
 import { z } from "zod";
 import { journeyIntentSchema } from "../routing/journeyIntent";
+import { groundNavigationSettingsSchema } from "./groundSettings";
 import {
   ARCHIVE_CHUNK_BYTES,
   archiveBase64Schema,
@@ -37,13 +38,16 @@ import { nativeSnapshotWireSchema } from "./nativeSnapshot";
  * Three properties matter more than convenience here:
  *
  *  - **There is no escape hatch.** No `invokeNative(method, args)`, no URL to
- *    fetch, no JavaScript to evaluate, no SQL, no file path, no arbitrary
- *    notification or speech text. A same-origin XSS in the page can reach
- *    whatever this protocol exposes, so it exposes only bounded navigation
- *    and shell commands.
+ *    fetch, no JavaScript to evaluate, no SQL, no file path, and no command to
+ *    speak or notify a text. Prompts and reminders are sentences the session
+ *    builds; the names and turn instructions in them come with the trip the page
+ *    starts and are bounded. A same-origin XSS in the page can reach whatever
+ *    this protocol exposes, so it exposes only bounded navigation and shell
+ *    commands.
  *  - **Bounds are checked before side effects.** Byte size first, then JSON,
- *    then a strict schema, then aggregate route limits. A message that fails any
- *    stage produces a typed error and changes nothing.
+ *    then a closed schema, then aggregate route limits. A message that fails any
+ *    stage produces a typed error and changes nothing. Fields the schema does not
+ *    name are dropped, so a newer sender's additions never reach the receiver.
  *  - **Errors carry no input.** Codes are stable and enumerable; the offending
  *    payload, coordinates, geometry and tokens never appear in an error, a log
  *    or a diagnostic.
@@ -72,35 +76,26 @@ const MAX_TEXT_LENGTH = 512;
 /**
  * Both bounds are the single wire format this build speaks. A page and an
  * installed app that disagree negotiate no version, and the page identifies
- * which side needs an update. Raise both whenever a message shape changes.
- * The mobile release gate accepts a raised minimum only when it equals the
- * new maximum.
+ * which side needs an update.
  *
- * The same number versions the native client contract: the API routes the
- * installed app calls without a WebView (`nativeClientOperations` in the API
- * contracts). Raise both bounds when a schema there changes, too.
+ * The same number versions the native client contract: the API routes a trip
+ * calls (`nativeClientOperations` in the API contracts), which an installed app
+ * reaches without a WebView.
+ *
+ * Within a version the contract only grows: an optional field, or a message or
+ * operation the other side can do without, because it is announced by a
+ * capability or its absence is handled. Receivers drop what they do not know,
+ * so the page and the app keep updating independently. Everything else raises
+ * both bounds: a field that is required, removed or changed, a new value of a
+ * closed list, or any field in one of the few strict schemas (stored files, the
+ * planned journey), which refuse what they do not know. The mobile release gate
+ * accepts a raised minimum only when it equals the new maximum.
+ *
+ * `mobileProtocolContract.test.ts` compares the schemas with the ones the
+ * version was published with and refuses a change that is not such an addition.
  */
-export const MOBILE_PROTOCOL_MIN = 5;
-export const MOBILE_PROTOCOL_MAX = 5;
-
-/**
- * The SHA-256 of the native client contract each protocol version speaks.
- * A test recomputes the digest of the current contract and requires it to
- * equal the entry for `MOBILE_PROTOCOL_MAX`. A contract change therefore
- * raises the protocol and appends an entry; an existing entry is never edited,
- * because store binaries built for that version keep calling the API.
- */
-export const NATIVE_CLIENT_CONTRACT_DIGESTS: Readonly<Record<number, string>> = Object.freeze({
-  1: "e335c56bf02b66c2a4bc86669e05932d63dd2d4ebb78d7c093a42d2bd8a1de96",
-  // Only the bridge start packages and snapshots changed in v2.
-  2: "e335c56bf02b66c2a4bc86669e05932d63dd2d4ebb78d7c093a42d2bd8a1de96",
-  // Only the bridge offline archive store messages changed in v3.
-  3: "e335c56bf02b66c2a4bc86669e05932d63dd2d4ebb78d7c093a42d2bd8a1de96",
-  // Native geocoding, transit refresh and captured stops retain credit evidence.
-  4: "abe4f4495b63f2404cb330b739f8cd6f5ee04020f98d85cfa8fae9fad696bce8",
-  // The recoverable archive wire messages changed, the six native API operations did not.
-  5: "abe4f4495b63f2404cb330b739f8cd6f5ee04020f98d85cfa8fae9fad696bce8",
-});
+export const MOBILE_PROTOCOL_MIN = 6;
+export const MOBILE_PROTOCOL_MAX = 6;
 
 /**
  * Every native API request names the protocol it speaks in this header. The
@@ -161,6 +156,7 @@ export const WEB_TO_NATIVE_TYPES = [
   "session.replace",
   "transit.action",
   "transit.walk-route",
+  "route.offer",
   "settings.update",
   "snapshot.request",
   "session.stop",
@@ -191,10 +187,10 @@ export const NATIVE_TO_WEB_TYPES = [
   "archive.ok",
   "destinations.updated",
   "intake.changed",
-  "permission.state",
   "session.prepared",
   "session.started",
   "session.replaced",
+  "session.updated",
   "session.stopped",
   "snapshot.update",
   "native.error",
@@ -212,17 +208,6 @@ export type AuthPurpose = (typeof AUTH_PURPOSES)[number];
 
 export type WebToNativeType = (typeof WEB_TO_NATIVE_TYPES)[number];
 export type NativeToWebType = (typeof NATIVE_TO_WEB_TYPES)[number];
-
-export interface MobileBridgeEnvelope<TType extends string, TPayload> {
-  protocolVersion: number;
-  type: TType;
-  messageId: string;
-  channelNonce: string;
-  sessionId?: string;
-  revision?: number;
-  sentAtMs: number;
-  payload: TPayload;
-}
 
 // Schemas.
 
@@ -314,168 +299,114 @@ export const navigationRouteSchema = z
     { message: "Invalid geometry contributor spans" },
   );
 
-export const groundNavigationSettingsSchema = z
-  .object({
-    voiceEnabled: z.boolean(),
-    keepScreenOn: z.boolean(),
-    voiceTiming: z.enum(["early", "normal", "late"]),
-  })
-  .strict();
+const roadConditionImpactSchema = z.object({
+  availability: z.enum(["current", "limited", "unsupported", "unavailable", "expired"]),
+  evaluatedAt: z.string().max(64),
+  validUntil: z.string().max(64).nullable(),
+  reasons: z.array(z.string().max(MAX_TEXT_LENGTH)).max(64),
+});
 
-/** Voice-reference evidence a start package may carry; bounded so a page bug cannot bloat it. */
-const MAX_PACKAGE_SIGNALS = 2_000;
-const MAX_PACKAGE_SIGNAL_SPANS = 100;
-const MAX_PACKAGE_LANDMARKS = 400;
-const MAX_LANDMARK_BRAND = 40;
+export const groundStartPackageSchema = z.object({
+  kind: z.literal("ground"),
+  route: navigationRouteSchema,
+  alternatives: z.array(navigationRouteSchema).max(8).default([]),
+  journey: journeyIntentSchema.optional(),
+  parkingLeg: z.boolean().optional(),
+  mode: groundModeSchema,
+  destinationWaypoints: z.array(lngLatSchema).min(1).max(64),
+  routeProvider: z.string().max(64).optional(),
+  routeSelectionIntent: z.enum(["automatic", "userSelected"]),
+  routeOptions: z.record(z.string(), z.unknown()).default({}),
+  /** What the server said about road conditions on `route` when it planned it. */
+  roadConditionImpact: roadConditionImpactSchema.optional(),
+  locale: localeSchema,
+  units: unitsSchema,
+  settings: groundNavigationSettingsSchema,
+});
 
-const packageLandmarkReferenceSchema = z
-  .object({
-    stepIndex: z.number().int().nonnegative(),
-    category: z.enum([
-      "fuel",
-      "church",
-      "mosque",
-      "synagogue",
-      "pharmacy",
-      "supermarket",
-      "fast_food",
-    ]),
-    brand: z.string().min(1).max(MAX_LANDMARK_BRAND).optional(),
-  })
-  .strict();
+const transitPlatformEvidenceSchema = z.object({
+  code: z.string().min(1).max(64),
+  scheduledCode: z.string().max(64).optional(),
+  kind: z.enum(["schedule", "correction", "realtime"]),
+  sourceId: z.string().min(1).max(128),
+  recordedAt: z.string().max(64).optional(),
+  fetchedAt: z.string().max(64).optional(),
+});
 
-export const groundStartPackageSchema = z
-  .object({
-    kind: z.literal("ground"),
-    route: navigationRouteSchema,
-    alternatives: z.array(navigationRouteSchema).max(8).default([]),
-    journey: journeyIntentSchema.optional(),
-    parkingLeg: z.boolean().optional(),
-    mode: groundModeSchema,
-    destinationWaypoints: z.array(lngLatSchema).min(1).max(64),
-    routeProvider: z.string().max(64).optional(),
-    routeSelectionIntent: z.enum(["automatic", "userSelected"]),
-    routeOptions: z.record(z.string(), z.unknown()).default({}),
-    capturedLiveSpeedLimits: z.array(z.number().finite().nullable()).optional(),
-    /** Traffic-signal along-distances on `route`, for traffic-light prompts. */
-    signalsAlong: z.array(z.number().finite()).max(MAX_PACKAGE_SIGNALS).optional(),
-    /** Along-distance spans whose signals were matched. */
-    signalSpans: z
-      .array(z.object({ from: z.number().finite(), to: z.number().finite() }).strict())
-      .max(MAX_PACKAGE_SIGNAL_SPANS)
-      .optional(),
-    /** Landmarks voice prompts may name, per manoeuvre step of `route`. */
-    landmarkReferences: z
-      .array(packageLandmarkReferenceSchema)
-      .max(MAX_PACKAGE_LANDMARKS)
-      .optional(),
-    locale: localeSchema,
-    units: unitsSchema,
-    settings: groundNavigationSettingsSchema,
-  })
-  .strict();
-
-const transitPlatformEvidenceSchema = z
-  .object({
-    code: z.string().min(1).max(64),
-    scheduledCode: z.string().max(64).optional(),
-    kind: z.enum(["schedule", "correction", "realtime"]),
-    sourceId: z.string().min(1).max(128),
-    recordedAt: z.string().max(64).optional(),
-    fetchedAt: z.string().max(64).optional(),
-  })
-  .strict();
-
-export const transitLegCaptureSchema = z
-  .object({
-    legIndex: z.number().int().nonnegative().max(MAX_LEGS),
-    tripId: z.string().max(MAX_ID_LENGTH),
-    capturedAtMs: safeInteger,
-    status: z.enum(["captured", "missing"]),
-    stops: z
-      .array(
-        z
-          .object({
-            contributors: contributorSchema.optional(),
-            fieldContributors: fieldContributorSchema.optional(),
-            stopId: z.string().max(MAX_ID_LENGTH),
-            name: z.string().max(MAX_TEXT_LENGTH),
-            lat: z.number().finite().min(-90).max(90),
-            lng: z.number().finite().min(-180).max(180),
-            platform: z.string().max(64).optional(),
-            scheduledPlatform: z.string().max(64).optional(),
-            arrivalPlatform: transitPlatformEvidenceSchema.optional(),
-            departurePlatform: transitPlatformEvidenceSchema.optional(),
-            scheduledArrival: z.string().max(64).optional(),
-            scheduledDeparture: z.string().max(64).optional(),
-            expectedArrival: z.string().max(64).optional(),
-            expectedDeparture: z.string().max(64).optional(),
-            canceled: z.boolean().optional(),
-            departed: z.boolean().optional(),
-          })
-          .strict(),
-      )
-      .max(2_000),
-  })
-  .strict();
+export const transitLegCaptureSchema = z.object({
+  legIndex: z.number().int().nonnegative().max(MAX_LEGS),
+  tripId: z.string().max(MAX_ID_LENGTH),
+  capturedAtMs: safeInteger,
+  status: z.enum(["captured", "missing"]),
+  stops: z
+    .array(
+      z.object({
+        contributors: contributorSchema.optional(),
+        fieldContributors: fieldContributorSchema.optional(),
+        stopId: z.string().max(MAX_ID_LENGTH),
+        name: z.string().max(MAX_TEXT_LENGTH),
+        lat: z.number().finite().min(-90).max(90),
+        lng: z.number().finite().min(-180).max(180),
+        platform: z.string().max(64).optional(),
+        scheduledPlatform: z.string().max(64).optional(),
+        arrivalPlatform: transitPlatformEvidenceSchema.optional(),
+        departurePlatform: transitPlatformEvidenceSchema.optional(),
+        scheduledArrival: z.string().max(64).optional(),
+        scheduledDeparture: z.string().max(64).optional(),
+        expectedArrival: z.string().max(64).optional(),
+        expectedDeparture: z.string().max(64).optional(),
+        delaySeconds: z.number().finite().optional(),
+        canceled: z.boolean().optional(),
+        departed: z.boolean().optional(),
+      }),
+    )
+    .max(2_000),
+});
 
 const stopAreaBufferSchema = z.number().finite().nonnegative().max(500);
 
 const stopAreaShapeSchema = z.discriminatedUnion("type", [
-  z
-    .object({
-      type: z.literal("point"),
-      coordinates: lngLatSchema,
-      bufferMeters: stopAreaBufferSchema,
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("line"),
-      coordinates: z.array(lngLatSchema).min(2).max(2_000),
-      bufferMeters: stopAreaBufferSchema,
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("polygon"),
-      coordinates: z.array(lngLatSchema).min(3).max(2_000),
-      bufferMeters: stopAreaBufferSchema,
-    })
-    .strict(),
+  z.object({
+    type: z.literal("point"),
+    coordinates: lngLatSchema,
+    bufferMeters: stopAreaBufferSchema,
+  }),
+  z.object({
+    type: z.literal("line"),
+    coordinates: z.array(lngLatSchema).min(2).max(2_000),
+    bufferMeters: stopAreaBufferSchema,
+  }),
+  z.object({
+    type: z.literal("polygon"),
+    coordinates: z.array(lngLatSchema).min(3).max(2_000),
+    bufferMeters: stopAreaBufferSchema,
+  }),
 ]);
 
-export const transitStopAreaSchema = z
-  .object({
-    stopId: z.string().max(MAX_ID_LENGTH),
-    platform: z.array(stopAreaShapeSchema).max(64),
-    station: z.array(stopAreaShapeSchema).max(64),
-    source: z.enum(["osm", "feed"]),
-  })
-  .strict();
+export const transitStopAreaSchema = z.object({
+  stopId: z.string().max(MAX_ID_LENGTH),
+  platform: z.array(stopAreaShapeSchema).max(64),
+  station: z.array(stopAreaShapeSchema).max(64),
+  source: z.enum(["osm", "feed"]),
+});
 
-export const transitStartPackageSchema = z
-  .object({
-    kind: z.literal("transit"),
-    journey: journeyIntentSchema.optional(),
-    itinerary: z.record(z.string(), z.unknown()),
-    captures: z.array(transitLegCaptureSchema).max(MAX_LEGS).default([]),
-    /** The shapes of the trip's stops, captured with the journeys; absent ones are circles. */
-    // Keyed by stop id and platform (`transitStopAreaKey`).
-    stopAreas: z.record(z.string().max(MAX_ID_LENGTH + 65), transitStopAreaSchema).optional(),
-    replanOptions: z.record(z.string(), z.unknown()).optional(),
-    locale: localeSchema,
-    units: unitsSchema,
-    settings: z
-      .object({
-        voiceEnabled: z.boolean(),
-        keepScreenOn: z.boolean(),
-        alightAlertsEnabled: z.boolean(),
-      })
-      .strict(),
-    itineraryFingerprint: boundedId,
-  })
-  .strict();
+export const transitStartPackageSchema = z.object({
+  kind: z.literal("transit"),
+  journey: journeyIntentSchema.optional(),
+  itinerary: z.record(z.string(), z.unknown()),
+  captures: z.array(transitLegCaptureSchema).max(MAX_LEGS).default([]),
+  /** The shapes of the trip's stops, captured with the journeys; absent ones are circles. */
+  // Keyed by stop id and platform (`transitStopAreaKey`).
+  stopAreas: z.record(z.string().max(MAX_ID_LENGTH + 65), transitStopAreaSchema).optional(),
+  replanOptions: z.record(z.string(), z.unknown()).optional(),
+  locale: localeSchema,
+  units: unitsSchema,
+  settings: z.object({
+    voiceEnabled: z.boolean(),
+    keepScreenOn: z.boolean(),
+  }),
+  itineraryFingerprint: boundedId,
+});
 
 export const navigationStartPackageSchema = z.discriminatedUnion("kind", [
   groundStartPackageSchema,
@@ -488,19 +419,17 @@ export type NavigationStartPackage = z.infer<typeof navigationStartPackageSchema
 export type TransitLegCapture = z.infer<typeof transitLegCaptureSchema>;
 
 /** What the shell tells the page about itself. Deliberately not a capability grant. */
-export const nativeCapabilitiesSchema = z
-  .object({
-    groundNavigation: z.boolean(),
-    transitNavigation: z.boolean(),
-    transitActions: z.boolean().optional(),
-    backgroundLocation: z.boolean(),
-    localNotifications: z.boolean(),
-    speech: z.boolean(),
-    nativeIntake: z.boolean().optional(),
-    nativeArchiveStore: z.boolean().optional(),
-    carDestinations: z.boolean().optional(),
-  })
-  .strict();
+export const nativeCapabilitiesSchema = z.object({
+  groundNavigation: z.boolean(),
+  transitNavigation: z.boolean(),
+  transitActions: z.boolean().optional(),
+  backgroundLocation: z.boolean(),
+  localNotifications: z.boolean(),
+  speech: z.boolean(),
+  nativeIntake: z.boolean().optional(),
+  nativeArchiveStore: z.boolean().optional(),
+  carDestinations: z.boolean().optional(),
+});
 
 export type NativeCapabilities = z.infer<typeof nativeCapabilitiesSchema>;
 
@@ -516,49 +445,40 @@ const envelope = <TType extends string, TPayload extends z.ZodTypeAny>(
   type: TType,
   payload: TPayload,
 ) =>
-  z
-    .object({
-      protocolVersion: z.number().int().min(1).max(64),
-      type: z.literal(type),
-      messageId: boundedId,
-      channelNonce: boundedId,
-      sessionId: boundedId.optional(),
-      revision: safeInteger.optional(),
-      sentAtMs: safeInteger,
-      payload,
-    })
-    .strict();
+  z.object({
+    protocolVersion: z.number().int().min(1).max(64),
+    type: z.literal(type),
+    messageId: boundedId,
+    channelNonce: boundedId,
+    sessionId: boundedId.optional(),
+    sentAtMs: safeInteger,
+    payload,
+  });
 
-export const carDestinationSchema = z
-  .object({
-    id: z.string().min(1).max(128),
-    label: z.string().min(1).max(160),
-    coordinates: z.tuple([
-      z.number().finite().min(-180).max(180),
-      z.number().finite().min(-90).max(90),
-    ]),
-  })
-  .strict();
-export const carDestinationsSchema = z
-  .object({
-    account: z.string().min(1).max(128).nullable(),
-    recent: z.array(carDestinationSchema).max(20),
-    saved: z.array(carDestinationSchema).max(50),
-    locale: z.enum(["en", "de"]),
-    units: z.enum(["metric", "imperial"]),
-    avoidHighways: z.boolean(),
-    avoidTolls: z.boolean(),
-    avoidFerries: z.boolean(),
-    avoidClosures: z.boolean(),
-    voiceEnabled: z.boolean(),
-    keepScreenOn: z.boolean(),
-    voiceTiming: z.enum(["early", "normal", "late"]),
-  })
-  .strict();
+export const carDestinationSchema = z.object({
+  id: z.string().min(1).max(128),
+  label: z.string().min(1).max(160),
+  coordinates: z.tuple([
+    z.number().finite().min(-180).max(180),
+    z.number().finite().min(-90).max(90),
+  ]),
+});
+export const carDestinationsSchema = z.object({
+  account: z.string().min(1).max(128).nullable(),
+  recent: z.array(carDestinationSchema).max(20),
+  saved: z.array(carDestinationSchema).max(50),
+  locale: z.enum(["en", "de"]),
+  units: z.enum(["metric", "imperial"]),
+  avoidHighways: z.boolean(),
+  avoidTolls: z.boolean(),
+  avoidFerries: z.boolean(),
+  /** What a trip started from the car is guided with. */
+  settings: groundNavigationSettingsSchema,
+});
 export type CarDestination = z.infer<typeof carDestinationSchema>;
 export type CarDestinations = z.infer<typeof carDestinationsSchema>;
 
-// Keep the v3 hello fields readable across releases. A peer can outgrow
+// Keep the hello fields readable across releases. A peer can outgrow
 // this build's version ceiling, but only a refusal may use that wider range.
 const peerVersion = z.number().int().positive();
 const peerRange = { minProtocolVersion: peerVersion, maxProtocolVersion: peerVersion };
@@ -582,45 +502,40 @@ function incompatibleHello({
 
 const webHello = envelope(
   "web.hello",
-  z
-    .object({
-      webBuildId: boundedId,
-      minProtocolVersion: z.number().int().min(1).max(64),
-      maxProtocolVersion: z.number().int().min(1).max(64),
-    })
-    .strict(),
+  z.object({
+    webBuildId: boundedId,
+    minProtocolVersion: z.number().int().min(1).max(64),
+    maxProtocolVersion: z.number().int().min(1).max(64),
+  }),
 );
 
-const webToNativeStrict = z.discriminatedUnion("type", [
-  envelope("intake.list", z.object({}).strict()),
+const webToNativeMessages = z.discriminatedUnion("type", [
+  envelope("intake.list", z.object({})),
   envelope(
     "intake.read",
-    z
-      .object({
-        id: intakeIdSchema,
-        offset: z
-          .number()
-          .int()
-          .nonnegative()
-          .max(MAX_INTAKE_FILE_BYTES)
-          .refine((n) => n % INTAKE_CHUNK_BYTES === 0),
-      })
-      .strict(),
+    z.object({
+      id: intakeIdSchema,
+      offset: z
+        .number()
+        .int()
+        .nonnegative()
+        .max(MAX_INTAKE_FILE_BYTES)
+        .refine((n) => n % INTAKE_CHUNK_BYTES === 0),
+    }),
   ),
   envelope(
     "intake.complete",
-    z.object({ id: intakeIdSchema, disposition: z.enum(["opened", "discarded"]) }).strict(),
+    z.object({ id: intakeIdSchema, disposition: z.enum(["opened", "discarded"]) }),
   ),
-  envelope("archive.list", z.object({}).strict()),
-  envelope("archive.get", z.object({ packageId: archivePackageIdSchema }).strict()),
+  envelope("archive.list", z.object({})),
+  envelope("archive.get", z.object({ packageId: archivePackageIdSchema })),
   envelope(
     "archive.put",
-    z
-      .object({ record: archivePackageRecordSchema, reconcileFrom: safeInteger.optional() })
-      .strict(),
+    z.object({ record: archivePackageRecordSchema, reconcileFrom: safeInteger.optional() }),
   ),
   envelope(
     "archive.delete",
+    // Strict, because a condition the app does not know must not be dropped here.
     z
       .strictObject({
         packageId: archivePackageIdSchema,
@@ -630,18 +545,16 @@ const webToNativeStrict = z.discriminatedUnion("type", [
   ),
   envelope(
     "archive.stat",
-    z.object({ packageId: archivePackageIdSchema, stage: archiveStageSchema }).strict(),
+    z.object({ packageId: archivePackageIdSchema, stage: archiveStageSchema }),
   ),
   envelope(
     "archive.read",
-    z
-      .object({
-        packageId: archivePackageIdSchema,
-        stage: archiveStageSchema,
-        offset: safeInteger.max(MAX_ARCHIVE_BYTES),
-        length: z.number().int().min(1).max(ARCHIVE_CHUNK_BYTES),
-      })
-      .strict(),
+    z.object({
+      packageId: archivePackageIdSchema,
+      stage: archiveStageSchema,
+      offset: safeInteger.max(MAX_ARCHIVE_BYTES),
+      length: z.number().int().min(1).max(ARCHIVE_CHUNK_BYTES),
+    }),
   ),
   envelope(
     "archive.append",
@@ -651,32 +564,27 @@ const webToNativeStrict = z.discriminatedUnion("type", [
         data: archiveBase64Schema,
         byteLength: z.number().int().min(1).max(ARCHIVE_CHUNK_BYTES),
       })
-      .strict()
       .refine((payload) => decodedBase64ByteLength(payload.data) === payload.byteLength, {
         message: "base64 byteLength mismatch",
       }),
   ),
   envelope(
     "archive.truncate",
-    z
-      .object({
-        packageId: archivePackageIdSchema,
-        size: safeInteger.max(MAX_ARCHIVE_BYTES),
-      })
-      .strict(),
+    z.object({
+      packageId: archivePackageIdSchema,
+      size: safeInteger.max(MAX_ARCHIVE_BYTES),
+    }),
   ),
-  envelope("archive.finalize", z.object({ packageId: archivePackageIdSchema }).strict()),
-  envelope("archive.verify", z.object({ packageId: archivePackageIdSchema }).strict()),
-  envelope("archive.estimate", z.object({}).strict()),
+  envelope("archive.finalize", z.object({ packageId: archivePackageIdSchema })),
+  envelope("archive.verify", z.object({ packageId: archivePackageIdSchema })),
+  envelope("archive.estimate", z.object({})),
   envelope(
     "archive.glyph-read",
-    z
-      .object({
-        version: archiveGlyphVersionSchema,
-        assetKey: archiveSha256Schema,
-        offset: safeInteger.max(MAX_GLYPH_ASSET_BYTES),
-      })
-      .strict(),
+    z.object({
+      version: archiveGlyphVersionSchema,
+      assetKey: archiveSha256Schema,
+      offset: safeInteger.max(MAX_GLYPH_ASSET_BYTES),
+    }),
   ),
   envelope(
     "archive.glyph-write",
@@ -689,7 +597,6 @@ const webToNativeStrict = z.discriminatedUnion("type", [
         byteLength: z.number().int().min(0).max(ARCHIVE_CHUNK_BYTES),
         eof: z.boolean(),
       })
-      .strict()
       .refine((payload) => decodedBase64ByteLength(payload.data) === payload.byteLength, {
         message: "base64 byteLength mismatch",
       })
@@ -699,127 +606,114 @@ const webToNativeStrict = z.discriminatedUnion("type", [
   ),
   envelope(
     "archive.glyph-delete",
-    z
-      .object({
-        version: archiveGlyphVersionSchema,
-        assetKey: archiveSha256Schema.optional(),
-      })
-      .strict(),
+    z.object({
+      version: archiveGlyphVersionSchema,
+      assetKey: archiveSha256Schema.optional(),
+    }),
   ),
   envelope("destinations.update", carDestinationsSchema.extend({ preserveSaved: z.boolean() })),
-  envelope("voice.probe", z.object({}).strict()),
+  envelope("voice.probe", z.object({})),
   envelope(
     "voice.start",
-    z
-      .object({
-        requestId: boundedId,
-        locale: z
-          .string()
-          .max(35)
-          // BCP 47 subtags are 1–8 alphanumerics; singletons ("u", "x")
-          // introduce extensions, as in a WebView's "de-DE-u-nu-latn".
-          .regex(/^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{1,8})*$/),
-      })
-      .strict(),
+    z.object({
+      requestId: boundedId,
+      locale: z
+        .string()
+        .max(35)
+        // BCP 47 subtags are 1–8 alphanumerics; singletons ("u", "x")
+        // introduce extensions, as in a WebView's "de-DE-u-nu-latn".
+        .regex(/^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{1,8})*$/),
+    }),
   ),
-  envelope("voice.stop", z.object({ requestId: boundedId }).strict()),
-  envelope("voice.cancel", z.object({ requestId: boundedId }).strict()),
+  envelope("voice.stop", z.object({ requestId: boundedId })),
+  envelope("voice.cancel", z.object({ requestId: boundedId })),
   webHello,
-  envelope("session.prepare", z.object({ startPackage: navigationStartPackageSchema }).strict()),
-  envelope("session.start", z.object({}).strict()),
+  envelope("session.prepare", z.object({ startPackage: navigationStartPackageSchema })),
+  envelope("session.start", z.object({})),
   envelope(
     "transit.walk-route",
-    z
-      .object({
-        itineraryFingerprint: boundedId,
-        legIndex: z.number().int().min(0).max(511),
-        route: navigationRouteSchema,
-      })
-      .strict(),
+    z.object({
+      itineraryFingerprint: boundedId,
+      legIndex: z.number().int().min(0).max(511),
+      route: navigationRouteSchema,
+    }),
   ),
   envelope(
     "transit.action",
-    z
-      .object({
-        actionId: boundedId,
-        itineraryFingerprint: boundedId,
-        expectedPhase: z.enum(["walking", "waiting-to-board", "riding", "transferring", "arrived"]),
-        type: z.enum(["board", "alight", "continue", "undo"]),
-        legIndex: z.number().int().min(0).max(511),
-      })
-      .strict(),
+    z.object({
+      actionId: boundedId,
+      itineraryFingerprint: boundedId,
+      expectedPhase: z.enum(["walking", "waiting-to-board", "riding", "transferring", "arrived"]),
+      type: z.enum(["board", "alight", "continue", "undo"]),
+      legIndex: z.number().int().min(0).max(511),
+    }),
   ),
   envelope(
     "session.replace",
-    z
-      .object({
-        startPackage: navigationStartPackageSchema,
-        expectedItineraryFingerprint: boundedId.optional(),
-      })
-      .strict(),
+    z.object({
+      startPackage: navigationStartPackageSchema,
+      // The `routeId` or `itineraryFingerprint` that the trip must still follow.
+      replaces: boundedId,
+    }),
+  ),
+  envelope(
+    "route.offer",
+    // The answer to an offer the trip made, never a route: the trip has it.
+    // `switch` is the page taking it for a driver who lets it do so.
+    z.object({ offerId: boundedId, answer: z.enum(["accept", "switch", "dismiss"]) }),
   ),
   envelope(
     "settings.update",
-    z
-      .object({
-        voiceEnabled: z.boolean().optional(),
-        keepScreenOn: z.boolean().optional(),
-        voiceTiming: z.enum(["early", "normal", "late"]).optional(),
-        alightAlertsEnabled: z.boolean().optional(),
-        locale: localeSchema.optional(),
-        units: unitsSchema.optional(),
-      })
-      .strict(),
+    z.object({
+      ...groundNavigationSettingsSchema.partial().shape,
+      locale: localeSchema.optional(),
+      units: unitsSchema.optional(),
+    }),
   ),
-  envelope("snapshot.request", z.object({}).strict()),
-  envelope("session.stop", z.object({}).strict()),
-  envelope("session.complete", z.object({}).strict()),
+  envelope("snapshot.request", z.object({})),
+  envelope("session.stop", z.object({})),
+  envelope("session.complete", z.object({})),
   envelope(
     "location.request",
-    z
-      .object({
-        requestId: boundedId,
-        // No continuous-watch option on purpose. A page that could ask for a
-        // stream could be talked into asking for one, and there is already
-        // exactly one location producer.
-        accuracy: z.enum(["balanced", "precise"]),
-        timeoutMs: z.number().int().min(1_000).max(30_000),
-        /** How old an already-known fix may be before a new one is required. */
-        maxAgeMs: z.number().int().min(0).max(120_000),
-      })
-      .strict(),
+    z.object({
+      requestId: boundedId,
+      // No continuous-watch option on purpose. A page that could ask for a
+      // stream could be talked into asking for one, and there is already
+      // exactly one location producer.
+      accuracy: z.enum(["balanced", "precise"]),
+      timeoutMs: z.number().int().min(1_000).max(30_000),
+      /** How old an already-known fix may be before a new one is required. */
+      maxAgeMs: z.number().int().min(0).max(120_000),
+    }),
   ),
   envelope(
     "settings.open",
     // A closed enum, never a URI: an arbitrary settings URI is an arbitrary
     // intent, and the shell is not a browser for the page to steer.
-    z.object({ target: z.enum(["location", "notifications", "application"]) }).strict(),
+    z.object({ target: z.enum(["location", "notifications", "application"]) }),
   ),
   envelope(
     "auth.open",
-    z
-      .object({
-        requestId: boundedId,
-        /**
-         * Which reviewed operation, not which URL.
-         *
-         * The PKCE verifier, challenge and state are deliberately absent: the
-         * shell generates all three itself. A page-supplied verifier would be a
-         * verifier that had left the device, which defeats the point of having
-         * one.
-         */
-        purpose: z.enum(AUTH_PURPOSES),
-      })
-      .strict(),
+    z.object({
+      requestId: boundedId,
+      /**
+       * Which reviewed operation, not which URL.
+       *
+       * The PKCE verifier, challenge and state are deliberately absent: the
+       * shell generates all three itself. A page-supplied verifier would be a
+       * verifier that had left the device, which defeats the point of having
+       * one.
+       */
+      purpose: z.enum(AUTH_PURPOSES),
+    }),
   ),
 ]);
 
-export const webToNativeSchema = webToNativeStrict.or(
+export const webToNativeSchema = webToNativeMessages.or(
   webHello
-    .strip()
     .extend({
       protocolVersion: peerVersion,
-      payload: webHello.shape.payload.strip().extend(peerRange),
+      payload: webHello.shape.payload.extend(peerRange),
     })
     .refine(incompatibleHello),
 );
@@ -842,7 +736,6 @@ export const voiceEventSchema = z
       ])
       .optional(),
   })
-  .strict()
   .refine(
     (event) => event.text === undefined || event.state === "partial" || event.state === "final",
     { message: "Text requires a transcript state" },
@@ -852,52 +745,51 @@ export type VoiceEvent = z.infer<typeof voiceEventSchema>;
 
 const nativeHello = envelope(
   "native.hello",
-  z
-    .object({
-      shellVersion: boundedId,
-      shellBuild: boundedId,
-      selectedProtocolVersion: z.number().int().min(1).max(64).nullable(),
-      minProtocolVersion: z.number().int().min(1).max(64),
-      maxProtocolVersion: z.number().int().min(1).max(64),
-      platform: z.enum(["ios", "android"]),
-      capabilities: nativeCapabilitiesSchema,
-      permission: permissionStateSchema,
-      locationDriver: z.enum(["expo", "native"]),
-      activeSession: z
-        .object({
-          sessionId: boundedId,
-          revision: safeInteger,
-          kind: z.enum(["ground", "transit"]),
-        })
-        .strict()
-        .nullable(),
-      forMessageId: boundedId,
-    })
-    .strict(),
+  z.object({
+    shellVersion: boundedId,
+    shellBuild: boundedId,
+    selectedProtocolVersion: z.number().int().min(1).max(64).nullable(),
+    minProtocolVersion: z.number().int().min(1).max(64),
+    maxProtocolVersion: z.number().int().min(1).max(64),
+    platform: z.enum(["ios", "android"]),
+    capabilities: nativeCapabilitiesSchema,
+    permission: permissionStateSchema,
+    locationDriver: z.enum(["expo", "native"]),
+    activeSession: z
+      .object({
+        sessionId: boundedId,
+        revision: safeInteger,
+        kind: z.enum(["ground", "transit"]),
+      })
+      .nullable(),
+    forMessageId: boundedId,
+  }),
 );
 
-const nativeToWebStrict = z.discriminatedUnion("type", [
+const sessionReplySchema = z.object({
+  sessionId: boundedId,
+  revision: safeInteger,
+  forMessageId: boundedId,
+});
+
+const nativeToWebMessages = z.discriminatedUnion("type", [
   envelope(
     "intake.items",
-    z
-      .object({
-        items: z.array(intakeItemSchema).max(10),
-        canApply: z.boolean(),
-        scheme: z.string().regex(/^[a-z][a-z0-9+.-]{0,100}$/),
-        forMessageId: boundedId,
-      })
-      .strict(),
+    z.object({
+      items: z.array(intakeItemSchema).max(10),
+      canApply: z.boolean(),
+      scheme: z.string().regex(/^[a-z][a-z0-9+.-]{0,100}$/),
+      forMessageId: boundedId,
+    }),
   ),
   envelope("intake.chunk", intakeChunkSchema.extend({ forMessageId: boundedId })),
-  envelope("intake.completed", z.object({ id: intakeIdSchema, forMessageId: boundedId }).strict()),
+  envelope("intake.completed", z.object({ id: intakeIdSchema, forMessageId: boundedId })),
   envelope(
     "archive.listed",
-    z
-      .object({
-        records: z.array(archiveRecordEntrySchema).max(MAX_ARCHIVE_RECORDS),
-        forMessageId: boundedId,
-      })
-      .strict(),
+    z.object({
+      records: z.array(archiveRecordEntrySchema).max(MAX_ARCHIVE_RECORDS),
+      forMessageId: boundedId,
+    }),
   ),
   envelope(
     "archive.record",
@@ -914,185 +806,135 @@ const nativeToWebStrict = z.discriminatedUnion("type", [
   ),
   envelope(
     "archive.status",
-    z
-      .object({
-        exists: z.boolean(),
-        byteLength: safeInteger.max(MAX_ARCHIVE_BYTES),
-        forMessageId: boundedId,
-      })
-      .strict(),
+    z.object({
+      exists: z.boolean(),
+      byteLength: safeInteger.max(MAX_ARCHIVE_BYTES),
+      forMessageId: boundedId,
+    }),
   ),
   envelope("archive.chunk", archiveChunkSchema.extend({ forMessageId: boundedId })),
   envelope(
     "archive.written",
-    z.object({ byteLength: safeInteger.max(MAX_ARCHIVE_BYTES), forMessageId: boundedId }).strict(),
+    z.object({ byteLength: safeInteger.max(MAX_ARCHIVE_BYTES), forMessageId: boundedId }),
   ),
   envelope(
     "archive.finalized",
-    z
-      .object({
-        byteLength: safeInteger.max(MAX_ARCHIVE_BYTES),
-        sha256: archiveSha256Schema,
-        forMessageId: boundedId,
-      })
-      .strict(),
+    z.object({
+      byteLength: safeInteger.max(MAX_ARCHIVE_BYTES),
+      sha256: archiveSha256Schema,
+      forMessageId: boundedId,
+    }),
   ),
   envelope(
     "archive.verified",
-    z
-      .object({
-        ok: z.boolean(),
-        byteLength: safeInteger.max(MAX_ARCHIVE_BYTES),
-        reason: archiveVerifyReasonSchema.optional(),
-        forMessageId: boundedId,
-      })
-      .strict(),
+    z.object({
+      ok: z.boolean(),
+      byteLength: safeInteger.max(MAX_ARCHIVE_BYTES),
+      reason: archiveVerifyReasonSchema.optional(),
+      forMessageId: boundedId,
+    }),
   ),
   envelope(
     "archive.estimated",
-    z
-      .object({
-        usage: safeInteger.max(MAX_ARCHIVE_BYTES),
-        available: safeInteger.optional(),
-        forMessageId: boundedId,
-      })
-      .strict(),
+    z.object({
+      usage: safeInteger.max(MAX_ARCHIVE_BYTES),
+      available: safeInteger.optional(),
+      forMessageId: boundedId,
+    }),
   ),
   envelope("archive.glyph-chunk", archiveGlyphChunkSchema.extend({ forMessageId: boundedId })),
-  envelope("archive.ok", z.object({ forMessageId: boundedId }).strict()),
-  envelope("destinations.updated", z.object({ forMessageId: boundedId }).strict()),
-  envelope("intake.changed", z.object({ pendingCount: z.number().int().min(0).max(10) }).strict()),
-  envelope(
-    "voice.availability",
-    z.object({ forMessageId: boundedId, available: z.boolean() }).strict(),
-  ),
+  envelope("archive.ok", z.object({ forMessageId: boundedId })),
+  envelope("destinations.updated", z.object({ forMessageId: boundedId })),
+  envelope("intake.changed", z.object({ pendingCount: z.number().int().min(0).max(10) })),
+  envelope("voice.availability", z.object({ forMessageId: boundedId, available: z.boolean() })),
   envelope("voice.event", voiceEventSchema),
   nativeHello,
-  envelope("permission.state", z.object({ permission: permissionStateSchema }).strict()),
-  envelope(
-    "session.prepared",
-    z
-      .object({
-        sessionId: boundedId,
-        revision: safeInteger,
-        forMessageId: boundedId,
-      })
-      .strict(),
-  ),
-  envelope(
-    "session.started",
-    z
-      .object({
-        sessionId: boundedId,
-        revision: safeInteger,
-        forMessageId: boundedId,
-      })
-      .strict(),
-  ),
-  envelope(
-    "session.replaced",
-    z
-      .object({
-        sessionId: boundedId,
-        revision: safeInteger,
-        forMessageId: boundedId,
-      })
-      .strict(),
-  ),
+  // What a command came to. What it changed follows in a snapshot of its own.
+  envelope("session.prepared", sessionReplySchema),
+  envelope("session.started", sessionReplySchema),
+  envelope("session.replaced", sessionReplySchema),
+  envelope("session.updated", sessionReplySchema),
   envelope(
     "session.stopped",
-    z
-      .object({
-        sessionId: boundedId,
-        finalStatus: z.enum(["arrived", "stopped", "expired", "error"]),
-        revision: safeInteger,
-        forMessageId: boundedId.optional(),
-      })
-      .strict(),
+    z.object({
+      sessionId: boundedId,
+      finalStatus: z.enum(["arrived", "stopped", "expired", "error"]),
+      revision: safeInteger,
+      forMessageId: boundedId.optional(),
+    }),
   ),
   envelope(
     "snapshot.update",
-    z
-      .object({
-        snapshot: nativeSnapshotWireSchema,
-        forMessageId: boundedId.optional(),
-      })
-      .strict(),
+    z.object({
+      snapshot: nativeSnapshotWireSchema,
+      forMessageId: boundedId.optional(),
+    }),
   ),
   envelope(
     "location.result",
-    z
-      .object({
-        requestId: boundedId,
-        status: z.enum(["ok", "denied", "unavailable", "timeout"]),
-        forMessageId: boundedId,
-        fix: z
-          .object({
-            lat: z.number().finite().min(-90).max(90),
-            lng: z.number().finite().min(-180).max(180),
-            accuracy: z.number().finite().nonnegative().max(100_000).optional(),
-            heading: z.number().finite().min(0).max(360).optional(),
-            speed: z.number().finite().nonnegative().max(1_000).optional(),
-            timestampMs: safeInteger,
-          })
-          .strict()
-          .optional(),
-      })
-      .strict(),
+    z.object({
+      requestId: boundedId,
+      status: z.enum(["ok", "denied", "unavailable", "timeout"]),
+      forMessageId: boundedId,
+      fix: z
+        .object({
+          lat: z.number().finite().min(-90).max(90),
+          lng: z.number().finite().min(-180).max(180),
+          accuracy: z.number().finite().nonnegative().max(100_000).optional(),
+          heading: z.number().finite().min(0).max(360).optional(),
+          speed: z.number().finite().nonnegative().max(1_000).optional(),
+          timestampMs: safeInteger,
+        })
+        .optional(),
+    }),
   ),
   envelope(
     "settings.result",
-    z
-      .object({
-        target: z.enum(["location", "notifications", "application"]),
-        status: z.enum(["opened", "unavailable", "cancelled"]),
-        forMessageId: boundedId,
-      })
-      .strict(),
+    z.object({
+      target: z.enum(["location", "notifications", "application"]),
+      status: z.enum(["opened", "unavailable", "cancelled"]),
+      forMessageId: boundedId,
+    }),
   ),
   envelope(
     "deep-link.open",
     // Either a root-relative query on the compiled origin, or the internal
     // "show me the running trip" intent. Never a URL the shell was handed.
     z.discriminatedUnion("kind", [
-      z.object({ kind: z.literal("map"), query: z.string().max(2_048) }).strict(),
-      z.object({ kind: z.literal("active-navigation") }).strict(),
+      z.object({ kind: z.literal("map"), query: z.string().max(2_048) }),
+      z.object({ kind: z.literal("active-navigation") }),
     ]),
   ),
   envelope(
     "auth.result",
-    z
-      .object({
-        requestId: boundedId,
-        /** `unsupported`: this device cannot complete the handoff, so retrying cannot help. */
-        status: z.enum(["ok", "cancelled", "failed", "unsupported"]),
-        /** Opaque, single-use, and exchanged by the page — never a token. */
-        handoffCode: boundedId.optional(),
-        state: boundedId.optional(),
-        /**
-         * The verifier the shell generated for this one attempt.
-         *
-         * It crosses only here, only to the compatible top-level document, and
-         * only alongside the code it unlocks — the page needs both to redeem,
-         * and neither is a credential on its own.
-         */
-        codeVerifier: boundedId.optional(),
-        forMessageId: boundedId,
-      })
-      .strict(),
+    z.object({
+      requestId: boundedId,
+      /** `unsupported`: this device cannot complete the handoff, so retrying cannot help. */
+      status: z.enum(["ok", "cancelled", "failed", "unsupported"]),
+      /** Opaque, single-use, and exchanged by the page — never a token. */
+      handoffCode: boundedId.optional(),
+      state: boundedId.optional(),
+      /**
+       * The verifier the shell generated for this one attempt.
+       *
+       * It crosses only here, only to the compatible top-level document, and
+       * only alongside the code it unlocks — the page needs both to redeem,
+       * and neither is a credential on its own.
+       */
+      codeVerifier: boundedId.optional(),
+      forMessageId: boundedId,
+    }),
   ),
-  envelope("native.error", z.object({ code: boundedText, forMessageId: boundedId }).strict()),
+  envelope("native.error", z.object({ code: boundedText, forMessageId: boundedId })),
 ]);
 
-export const nativeToWebSchema = nativeToWebStrict.or(
+export const nativeToWebSchema = nativeToWebMessages.or(
   nativeHello
-    .strip()
     .extend({
       protocolVersion: peerVersion,
-      payload: nativeHello.shape.payload.strip().extend({
+      payload: nativeHello.shape.payload.extend({
         ...peerRange,
         selectedProtocolVersion: z.null(),
-        capabilities: nativeCapabilitiesSchema.strip(),
       }),
     })
     .refine(incompatibleHello),

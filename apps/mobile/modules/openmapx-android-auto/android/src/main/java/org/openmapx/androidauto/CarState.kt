@@ -94,7 +94,7 @@ object CarState {
     if (origin != next) {
       // The phone may have published places before the first car connection.
       // Refill from the selected instance, retaining a cold-start stop request.
-      if (origin != null) pending.removeAll { it.startsWith("car:") || it == "stop" }
+      if (origin != null) pending.removeAll { it.startsWith("car:") || it.startsWith("stop") }
       destinations = JSONObject()
       result = JSONObject()
       snapshot = null
@@ -118,6 +118,15 @@ object CarState {
 
   fun command(command: String) {
     if (pending.add(command)) listener?.invoke(command)
+  }
+
+  /**
+   * The host ends navigation. The command names the trip on the car screen, because
+   * another may have taken its place by the time JS reads it. With no trip shown it
+   * gives up a planned one.
+   */
+  fun stopTrip() {
+    command(projection?.let { "stop:${it.optString("sessionId")}" } ?: "stop")
   }
 
   fun drain() {

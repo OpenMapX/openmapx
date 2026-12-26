@@ -9,6 +9,7 @@ import {
 import { selectStopPlatform } from "@openmapx/mobility-core/platform";
 import type { TransitPlatformEvidence } from "@openmapx/mobility-core/transit";
 import type { TransitLegCapture } from "./mobileProtocol";
+import { type ItineraryDates, stopsAreCurrent } from "./transitArrival";
 
 /**
  * Capturing the stop sequence a transit leg actually rides, so guidance can
@@ -35,6 +36,8 @@ export interface JourneyStopLike {
   scheduledDeparture?: string;
   expectedArrival?: string;
   expectedDeparture?: string;
+  /** How late the vehicle is, from providers that do not give expected times. */
+  delaySeconds?: number;
   canceled?: boolean;
   departed?: boolean;
 }
@@ -128,6 +131,9 @@ function copyPlatform(
   return result;
 }
 
+/** A vehicle is never a day late, so a greater delay is a mistake of the source. */
+const MAX_DELAY_SECONDS = 86_400;
+
 function copyStop(stop: JourneyStopLike): TransitLegCapture["stops"][number] {
   // Capture a bounded projection so newer provider fields cannot break an installed shell.
   return {
@@ -147,6 +153,10 @@ function copyStop(stop: JourneyStopLike): TransitLegCapture["stops"][number] {
     scheduledDeparture: bounded(stop.scheduledDeparture, 64),
     expectedArrival: bounded(stop.expectedArrival, 64),
     expectedDeparture: bounded(stop.expectedDeparture, 64),
+    delaySeconds:
+      typeof stop.delaySeconds === "number" && Math.abs(stop.delaySeconds) <= MAX_DELAY_SECONDS
+        ? stop.delaySeconds
+        : undefined,
     canceled: typeof stop.canceled === "boolean" ? stop.canceled : undefined,
     departed: typeof stop.departed === "boolean" ? stop.departed : undefined,
   };
@@ -252,6 +262,7 @@ export function refreshTransitCaptures(
         const {
           expectedArrival: _arrival,
           expectedDeparture: _departure,
+          delaySeconds: _delay,
           platform: _platform,
           canceled: _cancelled,
           departed: _departed,
@@ -264,6 +275,7 @@ export function refreshTransitCaptures(
         const liveFields = new Set([
           "expectedArrival",
           "expectedDeparture",
+          "delaySeconds",
           "platform",
           "scheduledPlatform",
           "arrivalPlatform",
@@ -275,6 +287,7 @@ export function refreshTransitCaptures(
           ...stable,
           expectedArrival: fresh.expectedArrival,
           expectedDeparture: fresh.expectedDeparture,
+          delaySeconds: fresh.delaySeconds,
           platform: fresh.platform,
           scheduledPlatform: fresh.scheduledPlatform,
           arrivalPlatform: fresh.arrivalPlatform,
@@ -327,39 +340,28 @@ function matchingOccurrence(
   return exact ?? -1;
 }
 
-/** The stop where a leg leaves its vehicle, among all stops of the vehicle's journey. */
-export function alightingStop<T extends JourneyStopLike>(
-  stops: readonly T[],
-  leg: CapturableLeg,
-): T | undefined {
-  const { from, to, scheduledStartTime, scheduledEndTime } = leg;
-  const board = matchingOccurrence(
-    stops,
-    from?.stopId,
-    0,
-    scheduledStartTime,
-    "scheduledDeparture",
-  );
-  return stops[
-    matchingOccurrence(stops, to?.stopId, board + 1, scheduledEndTime, "scheduledArrival")
-  ];
-}
-
-/** Capture endpoints already identify the ridden occurrence, including loops. */
+/**
+ * The platform of a ride's departure or arrival. The captured stops know more
+ * about it, but the itinerary counts where it is newer or alone names one.
+ * Capture endpoints already identify the ridden occurrence, including loops.
+ */
 export function selectLegPlatform(
+  itinerary: ItineraryDates,
   leg: CapturableLeg,
   legIndex: number,
   captures: readonly TransitLegCapture[],
   event: "arrival" | "departure",
 ) {
+  const endpoint = event === "departure" ? leg.from : leg.to;
+  const planned = selectStopPlatform(
+    { platform: endpoint?.platformCode, scheduledPlatform: endpoint?.scheduledPlatformCode },
+    event,
+  );
   const capture = captures.find(
     (c) => c.legIndex === legIndex && c.tripId === leg.tripId && c.status === "captured",
   );
   const stop = event === "departure" ? capture?.stops[0] : capture?.stops.at(-1);
-  if (stop) return selectStopPlatform(stop, event);
-  const endpoint = event === "departure" ? leg.from : leg.to;
-  return selectStopPlatform(
-    { platform: endpoint?.platformCode, scheduledPlatform: endpoint?.scheduledPlatformCode },
-    event,
-  );
+  if (!capture || !stop || (planned.code && !stopsAreCurrent(capture, itinerary))) return planned;
+  const captured = selectStopPlatform(stop, event);
+  return captured.code ? captured : planned;
 }

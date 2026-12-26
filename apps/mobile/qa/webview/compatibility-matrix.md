@@ -1,17 +1,19 @@
 # Web / native protocol matrix
 
-The shell and the web client both use protocol 5. The page negotiates it on every load. Intake also requires the `nativeIntake` capability and native offline map storage requires `nativeArchiveStore`. An incompatible pairing disables native navigation and prevents a second browser engine from taking over. **Start** identifies which side needs an update when the supported versions establish it. This matrix covers source behavior. Check deployed versions separately.
+The shell and the web client both use protocol 6. The page negotiates it on every load. Intake also requires the `nativeIntake` capability and native offline map storage requires `nativeArchiveStore`. An incompatible pairing disables native navigation and prevents a second browser engine from taking over. **Start** identifies which side needs an update when the supported versions establish it. This matrix covers source behavior. Check deployed versions separately.
 
 ## Where this is enforced
 
 The protocol contracts are covered by:
 
 - `apps/web/src/components/panels/directions/RouteCard.test.tsx` checks update advice for older and newer phones and for a refusal without a clear direction.
-- `apps/web/src/lib/mobile/runtimeCompatibility.test.ts` checks browser navigation authority.
+- `apps/web/src/lib/mobile/MobileRuntimeProvider.test.tsx` checks that a page inside the app never runs a trip itself.
 - `apps/mobile/src/bridge/compatibility.e2e.test.ts` covers the native bridge implementation
   against current and non-overlapping web ranges, through the real bridge.
 - `packages/core/src/navigation/mobileProtocol.test.ts` covers the current vocabulary
   and exact request/reply correlation contract.
+- `packages/core/src/navigation/mobileProtocolContract.test.ts` checks that the messages and the
+  API operations only grow within a protocol version.
 
 The composed shell reports actual navigation and optional module capabilities.
 
@@ -19,9 +21,9 @@ The composed shell reports actual navigation and optional module capabilities.
 
 | Native | Web        | Handshake | Behavior                                                                       |
 | ------ | ---------- | --------- | ------------------------------------------------------------------------------ |
-| 5      | 5          | 5         | Navigation, bounded intake and per-server native archive store when available. |
-| 5      | No overlap | Refused   | Update required; no browser navigation fallback.                               |
-| 5      | Malformed  | Refused   | Channel stays unhandshaken.                                                    |
+| 6      | 6          | 6         | Navigation, bounded intake and per-server native archive store when available. |
+| 6      | No overlap | Refused   | Update required; no browser navigation fallback.                               |
+| 6      | Malformed  | Refused   | Channel stays unhandshaken.                                                    |
 
 Coordinate protocol changes across the server, web build and native app. Unopened inbox items expire after 24 hours.
 
@@ -39,8 +41,8 @@ Run these when the protocol changes. Use **Servers** to add a second HTTPS serve
 - [ ] Simulate a failure to stop tracking or cancel an alarm. Confirm the current server remains selected with a cleanup warning. Restore the device service, choose the new server again and verify the app clears tracking and alarms before switching.
 - [ ] Start another navigation before the first document finishes loading, while a one-shot location prompt or sign-in is pending. Finish the request after the new handshake. Even if the bootstrap nonce was reused, the replacement page must receive no previous result.
 
-- [ ] Pair the current app with a protocol 4 page. Tap **Start** and check that the message directs you to the server operator. Try a protocol 4 app with the current page and check for the app update message.
-- [ ] Pair it with a protocol 5 page. Confirm that version is selected and the advertised capabilities match the services available in this build.
+- [ ] Pair the current app with a protocol 5 page. Tap **Start** and check that the message directs you to the server operator. Try a protocol 5 app with the current page and check for the app update message.
+- [ ] Pair it with a protocol 6 page, also one from another release that speaks the same version. Confirm that version is selected and the advertised capabilities match the services available in this build.
 - [ ] Point it at a web build advertising a range above `MOBILE_PROTOCOL_MAX`. Tap **Start** and check that the message asks for an app update. Verify that browsing and route planning still work.
 - [ ] Reload the WebView during an active session. Confirm a fresh handshake,
       then a full snapshot, then the UI showing the session at its **current**
@@ -57,7 +59,7 @@ Run these when the protocol changes. Use **Servers** to add a second HTTPS serve
 ## Bundled document
 
 - [ ] Pair the bundled document with an incompatible shell. Check for an update notice and no snapshot or archive requests.
-- [ ] On both platforms, test a failed document and a successful service-worker fallback with networking disabled. Confirm protocol 5 negotiates on the inline channel. Verify only snapshots and the selected server’s archive reads work. Reject writes, partial reads, location, sign-in and session commands.
+- [ ] On both platforms, test a failed document and a successful service-worker fallback with networking disabled. Confirm protocol 6 negotiates on the inline channel. Verify only snapshots and the selected server’s archive reads work. Reject writes, partial reads, location, sign-in and session commands.
 - [ ] From a hosted page, request the server’s `/offline` page in a subframe and a popup. Check that the hosted view stays open. Load the same address in the main frame and check that the built-in map opens.
 - [ ] Try a remote link, popup, redirect and back gesture. No remote page should appear inside the local view. Open **Credits** and verify that the complete wording and literal destinations are readable offline. Check that closing the dialog returns focus to the button. Retry the server while a read is pending and check that the new document receives no late reply.
 - [ ] Complete the [cold start and renderer loss checks](./storage-checklist.md#cold-start-and-renderer-loss-on-a-physical-pixel-and-iphone) on both phones.

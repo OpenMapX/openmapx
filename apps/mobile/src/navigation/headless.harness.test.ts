@@ -1,4 +1,9 @@
 import type { GroundMobileSession } from "@openmapx/core/navigation";
+import {
+  FIXTURE_FINGERPRINT,
+  transitItineraryFixture,
+  transitStartPackageFixture,
+} from "@openmapx/navigation-session/testing";
 import { buildDiagnosticExport } from "../diagnostics/exportDiagnostics";
 import { selectInstance } from "../instances/instances";
 import { SessionRepository } from "../storage/SessionRepository";
@@ -14,11 +19,6 @@ import {
   startForegroundHarness,
   straightRoutePoint,
 } from "./testing/foregroundHarness";
-import {
-  FIXTURE_FINGERPRINT,
-  transitItineraryFixture,
-  transitStartPackageFixture,
-} from "./transit/testing/transitFixture";
 
 /**
  * The operating system can kill the app mid-trip and start the process again
@@ -71,6 +71,61 @@ async function groundSession(harness: { session(): Promise<unknown> }) {
   if (session?.kind !== "ground") throw new Error("no ground session");
   return session;
 }
+
+/** A rider who is on board, whom the system will remind to get off. */
+async function rideWithReminder(harness: ForegroundHarness) {
+  const { sessionId } = await harness.start(transitStartPackageFixture());
+  await harness.command(
+    "transit.action",
+    {
+      type: "board",
+      legIndex: 1,
+      expectedPhase: "walking",
+      actionId: "board",
+      itineraryFingerprint: FIXTURE_FINGERPRINT,
+    },
+    { sessionId },
+  );
+}
+
+/** An update of the app drops a trip it can no longer read; the system keeps its reminders. */
+describe("the reminders of a trip that did not survive an update", () => {
+  async function lostTrip() {
+    foreground = await startForegroundHarness();
+    foreground.phone.clock.advance(
+      Date.parse("2026-08-09T08:20:00Z") - foreground.phone.clock.now(),
+    );
+    await rideWithReminder(foreground);
+    const { scheduled } = foreground.phone.notifications;
+    expect(scheduled.size).toBe(1);
+    return { app: foreground, scheduled };
+  }
+  const drop = (harness: ForegroundHarness) =>
+    harness.phone.storage.file.runAsync("DELETE FROM active_navigation");
+
+  it("are cleared by a process that no app belongs to", async () => {
+    const { app, scheduled } = await lostTrip();
+    await drop(app);
+    headless = await app.relaunchHeadless();
+    await headless.settle();
+    expect(scheduled.size).toBe(0);
+  });
+
+  it("are cleared when the app is opened", async () => {
+    const { app, scheduled } = await lostTrip();
+    await drop(app);
+    foreground = await app.relaunch();
+    await foreground.navigation.recovery.reconcile("active");
+    expect(scheduled.size).toBe(0);
+  });
+
+  it("stay while the trip does", async () => {
+    const { app, scheduled } = await lostTrip();
+    headless = await app.relaunchHeadless();
+    await headless.settle();
+    expect(scheduled.size).toBe(1);
+  });
+});
 
 describe("a process the system started for a location batch", () => {
   it("keeps a location failure count without retaining the platform error text", async () => {
@@ -164,18 +219,7 @@ describe("a refresh in flight when the visible app takes over", () => {
         url.includes(REFRESH_PATH)
           ? Response.json({ data: { itinerary: transitItineraryFixture() } })
           : Response.json({ data: { stops: [] } });
-      const { sessionId } = await foreground.start(transitStartPackageFixture());
-      await foreground.command(
-        "transit.action",
-        {
-          type: "board",
-          legIndex: 1,
-          expectedPhase: "walking",
-          actionId: "board",
-          itineraryFingerprint: FIXTURE_FINGERPRINT,
-        },
-        { sessionId },
-      );
+      await rideWithReminder(foreground);
       await foreground.elapse(5_000);
       const first = nth([...device.notifications.scheduled.values()], 0);
       expect(first.triggerAtMs).toBe(Date.parse("2026-08-09T08:37:00Z"));
@@ -244,12 +288,7 @@ describe("a refresh in flight when the visible app takes over", () => {
         expect(updates).toHaveLength(1);
         expect(updates[0]).toMatchObject({
           type: "snapshot.update",
-          payload: {
-            snapshot: {
-              revision: session?.revision,
-              alightAlertAvailability: state === "guiding" ? "scheduled" : "unavailable",
-            },
-          },
+          payload: { snapshot: { revision: session?.revision } },
         });
         expect(JSON.stringify(updates)).not.toContain("tok_after_takeover");
       } finally {

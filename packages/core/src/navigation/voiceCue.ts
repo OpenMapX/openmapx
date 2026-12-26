@@ -13,6 +13,9 @@ import type { CueTier, VoiceCue, VoiceScheduleConfig } from "./types";
  * Pure: the caller adds the returned `key` to the spoken set and localizes the
  * phrase from `tier` + `step` + `distance`.
  */
+/** How many spoken cues a trip remembers. The oldest are for manoeuvres long behind. */
+export const MAX_SPOKEN_CUES = 2_000;
+
 /** Tiers from farthest to nearest. */
 const TIERS: readonly CueTier[] = ["far", "near", "now"];
 

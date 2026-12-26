@@ -1,6 +1,6 @@
+import { MAX_SPEECH_TEXT_LENGTH } from "@openmapx/navigation-session";
 import {
   createNavigationAudio,
-  MAX_SPEECH_TEXT_LENGTH,
   type NativeNavigationAudio,
   NavigationAudioRequestError,
   validateSpeakRequest,

@@ -17,15 +17,29 @@ export interface RouteCountrySpan {
 }
 
 /**
+ * The codes ISO 3166-1 never gives to a country, among them the "ZZ" and "XX"
+ * that stand for an unknown one. "XK" is left out, because maps use it for Kosovo.
+ */
+const NO_COUNTRY = /^(aa|q[m-z]|x[a-jl-z]|zz)$/i;
+
+/** What a service gave as the ISO 3166-1 alpha-2 code of a country, or null when it is none. */
+export function countryCodeOf(value: unknown): string | null {
+  return typeof value === "string" && /^[a-z]{2}$/i.test(value) && !NO_COUNTRY.test(value)
+    ? value
+    : null;
+}
+
+/**
  * The country of each matched trace point of a map-match window, aligned 1:1
  * to `match.points` like `matchSpeedLimitsByPoint`. `null` where the point
  * matched no edge or the engine exposes no country.
  */
 export function matchCountriesByPoint(match: MatchResult): (string | null)[] {
-  return (match.points ?? []).map((point) => {
-    if (point.edgeIndex === undefined) return null;
-    return match.edges?.[point.edgeIndex]?.endNodeCountryCode ?? null;
-  });
+  return (match.points ?? []).map((point) =>
+    point.edgeIndex === undefined
+      ? null
+      : countryCodeOf(match.edges?.[point.edgeIndex]?.endNodeCountryCode),
+  );
 }
 
 /**

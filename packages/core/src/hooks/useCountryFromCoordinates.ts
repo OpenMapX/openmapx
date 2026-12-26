@@ -1,12 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "../api/client";
-import { API_ENDPOINTS } from "../api/endpoints";
+import { fetchCountry } from "../api/geocodeCountry";
 import { apiQueryRequestOptions, MAP_QUERY_POLICY } from "../api/queryPolicy";
 import type { LngLat } from "../types/geometry";
-
-interface CountryResponse {
-  countryCode: string | null;
-}
 
 /**
  * Resolve a lowercase ISO 3166-1 alpha-2 country code from coordinates via the
@@ -21,12 +17,7 @@ export function useCountryFromCoordinates(coordinates: LngLat | null, enabled = 
     queryKey: ["country-from-coords", lat, lng],
     queryFn: async ({ signal }) => {
       if (typeof lat !== "number" || typeof lng !== "number") return null;
-      const res = await apiClient.get<CountryResponse>(
-        API_ENDPOINTS.geocodeCountry,
-        { lat: String(lat), lng: String(lng) },
-        apiQueryRequestOptions(signal, MAP_QUERY_POLICY),
-      );
-      return res.countryCode;
+      return fetchCountry([lng, lat], apiClient, apiQueryRequestOptions(signal, MAP_QUERY_POLICY));
     },
     enabled: enabled && typeof lat === "number" && typeof lng === "number",
     staleTime: 24 * 60 * 60 * 1000,

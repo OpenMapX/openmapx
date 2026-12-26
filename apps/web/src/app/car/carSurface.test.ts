@@ -14,14 +14,7 @@ import {
 import { fixtureSnapshot } from "./harness";
 
 describe("car surface", () => {
-  beforeEach(() =>
-    useNavigationStore.setState({
-      status: "idle",
-      cameraMode: "follow",
-      nativeSessionId: null,
-      nativeRevision: null,
-    }),
-  );
+  beforeEach(() => useNavigationStore.getState().clearTrip());
   it("stays inert without a host", () => {
     const receive = vi.fn();
     attachCarHost(undefined, receive)();
@@ -79,14 +72,15 @@ describe("car surface", () => {
       payload: {
         snapshot: {
           type: "progress",
+          kind: "ground",
           sessionId: "car-fixture",
           revision: 3,
-          routeFingerprint: "another-route",
+          routeId: "another-route",
         },
       },
     });
     expect(error).toHaveBeenCalledWith("snapshot-gap");
-    expect(useNavigationStore.getState().nativeRevision).toBe(1);
+    expect(useNavigationStore.getState().tripRevision).toBe(1);
   });
   it("pan leaves follow and recenter returns to it", () => {
     const { map } = createFakeMap();
@@ -137,7 +131,7 @@ describe("car surface", () => {
     // The ended trip's route and position must not stay drawn on the car map.
     expect(useNavigationStore.getState().route).toBeNull();
     expect(useNavigationStore.getState().progress).toBeNull();
-    expect(useNavigationStore.getState().nativeSessionId).toBeNull();
+    expect(useNavigationStore.getState().tripSessionId).toBeNull();
     if (fixture.message.type !== "snapshot.update") throw Error();
     receive({
       ...fixture.message,

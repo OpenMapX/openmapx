@@ -1,4 +1,5 @@
-import { LOCATION_PROFILE_KINDS, type LocationProfileKind, profileFor } from "./profiles";
+import { LOCATION_PROFILE_KINDS, type LocationProfileKind } from "@openmapx/navigation-session";
+import { profileFor } from "./profiles";
 
 describe("profileFor", () => {
   it("requests navigation-grade driving updates", () => {

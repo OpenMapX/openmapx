@@ -80,7 +80,6 @@ function PlanningTraffic() {
 function RouteTrafficContent({ drawn }: { drawn: DrawnDirectionsRoutes }) {
   const navStatus = useNavigationStore((s) => s.status);
   const navRoutes = useNavigationStore((s) => s.routes);
-  const navActiveIndex = useNavigationStore((s) => s.activeRouteIndex);
   const navMode = useNavigationStore((s) => s.mode);
   const alongMeters = useNavigationStore((s) => s.progress?.alongMeters ?? 0);
 
@@ -107,7 +106,7 @@ function RouteTrafficContent({ drawn }: { drawn: DrawnDirectionsRoutes }) {
   const routes = useMemo<BandRoute[]>(() => {
     if (!enabled) return [];
     const source = navigating
-      ? navRoutes.map((route, i) => ({ geometry: route.geometry, active: i === navActiveIndex }))
+      ? navRoutes.map((route, i) => ({ geometry: route.geometry, active: i === 0 }))
       : drawn.routes.map((route, i) => ({
           geometry: route.geometry,
           active: i === drawn.activeRouteIndex,
@@ -119,7 +118,7 @@ function RouteTrafficContent({ drawn }: { drawn: DrawnDirectionsRoutes }) {
         geometry: entry.geometry,
         variant: entry.active ? ("active" as const) : ("alt" as const),
       }));
-  }, [enabled, navigating, navRoutes, navActiveIndex, drawn.routes, drawn.activeRouteIndex]);
+  }, [enabled, navigating, navRoutes, drawn.routes, drawn.activeRouteIndex]);
 
   const flowInputs = useMemo<RouteFlowInput[]>(
     () => routes.map((route) => ({ id: route.id, geometry: route.geometry })),

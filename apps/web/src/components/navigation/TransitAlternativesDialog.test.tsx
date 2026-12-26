@@ -1,11 +1,19 @@
-import { apiClient, useNavigationStore } from "@openmapx/core";
+import { apiClient, type JourneyIntent, useNavigationStore } from "@openmapx/core";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { MobileRuntimeProvider } from "@/lib/mobile/MobileRuntimeProvider";
+import { moveTrip, sentToPageTrip, showTransitTrip } from "@/test/trips";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
+vi.mock("@/lib/navigation/trip/pageTripChannel", async () =>
+  (await import("@/test/trips")).mockPageTripChannel(),
+);
 const capture = vi.hoisted(() => ({ prepare: vi.fn() }));
-vi.mock("@/lib/mobile/transitCapture", () => ({ prepareTransitStart: capture.prepare }));
+vi.mock("@/lib/navigation/trip/transitCapture", async (original) => ({
+  ...(await original<typeof import("@/lib/navigation/trip/transitCapture")>()),
+  prepareTransitStart: capture.prepare,
+}));
 
 import { TransitAlternativesDialog } from "./TransitAlternativesDialog";
 
@@ -34,50 +42,92 @@ const trip = (): TripItinerary => ({
     },
   ],
 });
-it("retains the chosen place when a replan ends at a different station", () => {
-  const nav = useNavigationStore.getState();
+const waiting = () => ({
+  currentLegIndex: 0,
+  phase: "waiting-to-board" as const,
+  snapped: [0, 0] as [number, number],
+  position: [0, 0] as [number, number],
+  positionTimestampMs: Date.now(),
+  fractionAlongLeg: 0,
+  deviationMeters: 0,
+  arrived: false,
+});
+function start(journey?: JourneyIntent) {
+  showTransitTrip(trip(), {
+    journey,
+    transitReplanOptions: { wheelchairRequired: true, modes: ["BUS"] },
+    transitProgress: waiting(),
+  });
+}
+function openDialog(onClose = () => {}) {
+  render(
+    <MobileRuntimeProvider webBuildId="web-build-1" scope={{}}>
+      <TransitAlternativesDialog open onClose={onClose} />
+    </MobileRuntimeProvider>,
+  );
+}
+afterEach(() => {
+  useNavigationStore.getState().clearTrip();
+  sentToPageTrip.length = 0;
+  vi.restoreAllMocks();
+  capture.prepare.mockReset();
+});
+it("retains the chosen place when a replan ends at a different station", async () => {
   const destination = { lng: 0.023, lat: 0, label: "Museum", place: { placeId: "osm:node/9" } };
-  nav.startTransitNavigation(trip(), undefined, {
+  const journey: JourneyIntent = {
     version: 2,
     mode: "transit",
     waypoints: [{ lng: 0, lat: 0 }, destination],
-  });
+  };
+  start(journey);
+  const { tripPlanId } = useNavigationStore.getState();
   const alternative = { ...trip(), id: "alternative" };
-  nav.replaceItinerary(alternative);
-  expect(useNavigationStore.getState().itinerary).toBe(alternative);
-  expect(useNavigationStore.getState().journey?.waypoints.at(-1)).toEqual(destination);
-});
-function start() {
-  const s = useNavigationStore.getState();
-  s.startTransitNavigation(trip(), { wheelchairRequired: true, modes: ["BUS"] });
-  s.applyTransitProgress({
-    currentLegIndex: 0,
-    phase: "waiting-to-board",
-    snapped: [0, 0],
-    position: [0, 0],
-    positionTimestampMs: Date.now(),
-    fractionAlongLeg: 0,
-    deviationMeters: 0,
-    arrived: false,
-  });
-}
-afterEach(() => {
-  useNavigationStore.getState().stopNavigation();
-  vi.restoreAllMocks();
-  capture.prepare.mockReset();
+  const get = vi
+    .spyOn(apiClient, "get")
+    .mockResolvedValue({ data: { itineraries: [alternative] } });
+  const startPackage = { kind: "transit" };
+  capture.prepare.mockResolvedValue({ ok: true, startPackage });
+  const onClose = vi.fn();
+  openDialog(onClose);
+  fireEvent.click(await screen.findByRole("button", { name: "navigation.useTransitJourney" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(JSON.stringify(get.mock.calls[0])).toContain("0.023");
+  expect(capture.prepare).toHaveBeenCalledWith(
+    expect.objectContaining({ journey, itinerary: alternative }),
+  );
+  expect(sentToPageTrip).toEqual([
+    {
+      type: "session.replace",
+      payload: { startPackage, replaces: tripPlanId },
+    },
+  ]);
 });
 it("keeps the selected journey while querying and displaying alternatives", async () => {
   start();
   const original = useNavigationStore.getState().itinerary;
   vi.spyOn(apiClient, "get").mockResolvedValue({ data: { itineraries: [trip()] } });
-  render(<TransitAlternativesDialog open onClose={() => {}} />);
+  openDialog();
   await screen.findByRole("button", { name: "navigation.useTransitJourney" });
   expect(useNavigationStore.getState().itinerary).toBe(original);
   expect(capture.prepare).not.toHaveBeenCalled();
+  expect(sentToPageTrip).toEqual([]);
+});
+it("offers only connections with something to ride, however late they come in the answer", async () => {
+  start();
+  const onFoot = trip();
+  onFoot.legs = onFoot.legs.map(({ route: _, tripId: _trip, ...leg }) => ({
+    ...leg,
+    mode: "walking",
+  }));
+  vi.spyOn(apiClient, "get").mockResolvedValue({
+    data: { itineraries: [...Array.from({ length: 5 }, () => onFoot), trip()] },
+  });
+  openDialog();
+  await screen.findByRole("button", { name: "navigation.useTransitJourney" });
+  expect(screen.getAllByRole("button", { name: "navigation.useTransitJourney" })).toHaveLength(1);
 });
 it("does not adopt a captured alternative after the actual location becomes stale", async () => {
   start();
-  const original = useNavigationStore.getState().itinerary;
   vi.spyOn(apiClient, "get").mockResolvedValue({
     data: { itineraries: [{ ...trip(), id: "alternative" }] },
   });
@@ -88,18 +138,15 @@ it("does not adopt a captured alternative after the actual location becomes stal
         finish = r;
       }),
   );
-  render(<TransitAlternativesDialog open onClose={() => {}} />);
+  openDialog();
   fireEvent.click(await screen.findByRole("button", { name: "navigation.useTransitJourney" }));
   await waitFor(() => expect(capture.prepare).toHaveBeenCalledTimes(1));
   act(() =>
-    useNavigationStore.setState((s) =>
-      s.transitProgress
-        ? {
-            transitProgress: { ...s.transitProgress, positionTimestampMs: Date.now() - 31000 },
-          }
-        : {},
-    ),
+    moveTrip({
+      transitProgress: { ...waiting(), positionTimestampMs: Date.now() - 31000 },
+    }),
   );
   await act(async () => finish({ ok: true, startPackage: { captures: [] } }));
-  expect(useNavigationStore.getState().itinerary).toBe(original);
+  expect(sentToPageTrip).toEqual([]);
+  expect(screen.getByText("navigation.transitAlternativesFailed")).toBeInTheDocument();
 });

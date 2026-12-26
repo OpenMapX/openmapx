@@ -6,7 +6,6 @@ import {
   MOBILE_SESSION_LEDGER_LIMIT,
   parseMobileSession,
   parseMobileSessionState,
-  redactSessionForDiagnostics,
 } from "./mobileSession";
 import { navOptionsForMode } from "./options";
 import { processFix } from "./processFix";
@@ -21,7 +20,7 @@ function line(index: number): [number, number] {
 
 function groundSession(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     kind: "ground",
     sessionId: "s-1",
     revision: 1,
@@ -37,6 +36,7 @@ function groundSession(overrides: Record<string, unknown> = {}): Record<string, 
     payload: {
       startPackage: {
         kind: "ground",
+        routeId: "s-1:route:1",
         route: {
           distance: 100,
           duration: 60,
@@ -51,7 +51,15 @@ function groundSession(overrides: Record<string, unknown> = {}): Record<string, 
         routeOptions: {},
         locale: "en",
         units: "metric",
-        settings: { voiceEnabled: true, keepScreenOn: true, voiceTiming: "normal" },
+        settings: {
+          voiceEnabled: true,
+          keepScreenOn: true,
+          voiceTiming: "normal",
+          speedCameraAlerts: true,
+          incidentAlerts: true,
+          avoidIncidents: true,
+          fasterRoutes: true,
+        },
       },
       tickState: { offRouteScore: 0, lastRerouteAtMs: null, rerouteBackoffMs: 0, spokenCues: [] },
       progress: null,
@@ -67,7 +75,7 @@ function groundSession(overrides: Record<string, unknown> = {}): Record<string, 
 
 function transitSession(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     kind: "transit",
     sessionId: "s-2",
     revision: 3,
@@ -87,7 +95,7 @@ function transitSession(overrides: Record<string, unknown> = {}): Record<string,
         captures: [],
         locale: "de",
         units: "metric",
-        settings: { voiceEnabled: true, keepScreenOn: false, alightAlertsEnabled: true },
+        settings: { voiceEnabled: true, keepScreenOn: false },
         itineraryFingerprint: "fp-1",
       },
       tickState: {
@@ -95,7 +103,6 @@ function transitSession(overrides: Record<string, unknown> = {}): Record<string,
         currentWalkStepIndex: 0,
         phase: "walking",
         legEnteredAtMs: NOW,
-        spokenCueIds: [],
         emittedEventIds: [],
       },
       progress: null,
@@ -218,7 +225,7 @@ describe("a session stored apart from its start package", () => {
       return result.ok ? null : result.code;
     };
 
-    expect(code({ ...state, schemaVersion: 3 })).toBe("unsupported-schema");
+    expect(code({ ...state, schemaVersion: 4 })).toBe("unsupported-schema");
     expect(code({ ...state, revision: -1 })).toBe("invalid-session");
     expect(code({ ...state, updatedAtMs: NOW - 1 })).toBe("invalid-session");
     expect(code({ ...state, payload: { ...state.payload, track: [] } })).toBe("invalid-session");
@@ -256,7 +263,7 @@ describe("expiry", () => {
 
 describe("corrupt and inconsistent records", () => {
   it("reports an unsupported schema version distinctly, so it can be quarantined", () => {
-    const result = parseMobileSession(groundSession({ schemaVersion: 3 }));
+    const result = parseMobileSession(groundSession({ schemaVersion: 2 }));
     expect(result).toEqual({ ok: false, code: "unsupported-schema" });
   });
 
@@ -333,39 +340,6 @@ describe("appendToLedger", () => {
     const source = ["a"];
     appendToLedger(source, ["b"]);
     expect(source).toEqual(["a"]);
-  });
-});
-
-describe("redactSessionForDiagnostics", () => {
-  it("returns shape and counts only", () => {
-    const result = parseMobileSession(transitSession());
-    if (!result.ok) throw new Error("expected success");
-    const redacted = redactSessionForDiagnostics(result.session, NOW + 5_000);
-    expect(redacted).toEqual({
-      kind: "transit",
-      status: "active",
-      revision: 3,
-      ageMs: 5_000,
-      connectivity: "offline",
-      permissionMode: "background",
-      spokenCueCount: 1,
-      eventCount: 1,
-      hasLastFix: false,
-    });
-  });
-
-  it("leaks no supplied token, coordinate or fingerprint", () => {
-    const source = transitSession({
-      lastAcceptedFix: { coords: [8.6, 50.1], accuracy: 5, timestampMs: NOW },
-    });
-    const result = parseMobileSession(source);
-    if (!result.ok) throw new Error("expected success");
-    const redacted = redactSessionForDiagnostics(result.session, NOW);
-    expect(redacted.hasLastFix).toBe(true);
-    const serialized = JSON.stringify(redacted);
-    for (const secret of [SECRET_TOKEN, "8.6", "50.1", "fp-1"]) {
-      expect(serialized).not.toContain(secret);
-    }
   });
 });
 

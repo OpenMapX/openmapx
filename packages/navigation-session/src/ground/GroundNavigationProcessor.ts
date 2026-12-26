@@ -1,0 +1,221 @@
+import {
+  canRequestReroute,
+  EMPTY_REROUTE_CHURN,
+  type FixInput,
+  type GroundMobileSession,
+  type GroundNavigationStartPackage,
+  onBackOnRoute,
+  onRerouteOffline,
+  onRerouteRequested,
+  onStillOffRoute,
+} from "@openmapx/core/navigation";
+import type { NavigationProcessor, ProcessorPreparation } from "../processor";
+import type { SessionEffect, SessionMutation } from "../sessionStore";
+import { processGroundBatch } from "./groundBatch";
+import { askForHazards, closureAhead, followHazards, withoutIncidents } from "./groundHazards";
+import { askForNextReferences } from "./groundReferences";
+import { applyGroundReplacement, validateGroundReplacement } from "./groundReplacement";
+import { askForRouteCheck, offerPassed, withoutOffer, withTraffic } from "./groundRouteCheck";
+import { createGroundPreparingSession, validateGroundStartPackage } from "./groundSession";
+
+type GroundMutation = SessionMutation<GroundMobileSession>;
+
+/**
+ * Ground navigation, as the coordinator sees it.
+ *
+ * The processor owns no storage, performs no I/O and speaks to nothing. It
+ * receives a session and returns the next one, which is what lets the same code
+ * run against a recorded trace and a moving car and produce identical results.
+ */
+export class GroundNavigationProcessor implements NavigationProcessor<"ground"> {
+  readonly kind = "ground" as const;
+  // Position is the only evidence a road journey has.
+  readonly needsScheduleTicks = false;
+
+  prepare(
+    startPackage: GroundNavigationStartPackage,
+    context: { sessionId: string; nowMs: number; permissionMode: "background" | "foreground-only" },
+  ): ProcessorPreparation {
+    const validated = validateGroundStartPackage(startPackage);
+    if (!validated.ok) return { ok: false, code: validated.code };
+
+    return {
+      ok: true,
+      session: createGroundPreparingSession(validated.startPackage, context),
+    };
+  }
+
+  processFixes(
+    session: GroundMobileSession,
+    fixes: readonly FixInput[],
+    nowMs: number,
+  ): GroundMutation {
+    // The guards decide once for the batch. A refusal withholds the engine's
+    // reroute rather than spending it, so it is asked for again on the next
+    // off-route fix and sent as soon as the guard allows.
+    const current = session.payload.reroute;
+    const decision = canRequestReroute(
+      current,
+      session.payload.rerouteChurn ?? EMPTY_REROUTE_CHURN,
+      session.connectivity,
+      nowMs,
+    );
+    const outcome = processGroundBatch({
+      session,
+      fixes,
+      nowMs,
+      rerouteAllowed: decision.allow,
+    });
+    const { arrived, needsReroute, moved, ...batch } = outcome;
+    if (arrived) return batch;
+    // Nothing is asked for or warned of from a position that may be an old one.
+    const mutation = moved ? lookAhead(batch.session, batch.effects ?? [], nowMs) : batch;
+    const advanced = mutation.session;
+    const closed = moved && !needsReroute && decision.allow && closureAhead(advanced, nowMs);
+    if (!needsReroute && !closed) {
+      const settled = advanced.payload.offRoute
+        ? onStillOffRoute(current, nowMs, Math.random())
+        : onBackOnRoute(current, nowMs);
+      if (settled !== current) return changeReroute(mutation, advanced, settled);
+      // One more fix that is too poor to use is no news.
+      const unchanged = !moved && advanced.payload.weakGps === session.payload.weakGps;
+      return unchanged ? { session } : mutation;
+    }
+
+    if (!decision.allow) {
+      if (decision.reason !== "offline" || current.status === "unavailable") return mutation;
+      // Waiting for the network, which `onConnectivityRestored` retries.
+      return changeReroute(mutation, advanced, onRerouteOffline(current));
+    }
+
+    // Recording the intent is all that happens here: the request itself is
+    // network I/O, and running it inside the coordinator's queue would block
+    // every later fix behind a socket.
+    const requestId = `${session.sessionId}:reroute:${advanced.revision}`;
+    const requested = changeReroute(
+      mutation,
+      closed ? rerouted(advanced, nowMs) : advanced,
+      onRerouteRequested(current, requestId, nowMs),
+    );
+    return {
+      ...requested,
+      effects: [...(requested.effects ?? []), { kind: "request-reroute", requestId }],
+    };
+  }
+
+  replace(
+    session: GroundMobileSession,
+    replacement: unknown,
+    nowMs: number,
+  ): GroundMutation | { ok: false; code: string } {
+    const validated = validateGroundReplacement(session, replacement);
+    if (!validated.ok) return { ok: false, code: validated.code };
+
+    return applyGroundReplacement(session, validated.startPackage, nowMs);
+  }
+
+  /** Nobody can tell offline whether the offered route is still faster, or the incident still there. */
+  onConnectivityLost(session: GroundMobileSession, nowMs: number): GroundMutation {
+    return {
+      session: {
+        ...session,
+        revision: session.revision + 1,
+        updatedAtMs: nowMs,
+        connectivity: "offline",
+        payload: withoutIncidents(withoutOffer(session).payload),
+      },
+    };
+  }
+
+  onConnectivityRestored(session: GroundMobileSession, nowMs: number): GroundMutation {
+    // What the outage may have cost an answer about the road ahead is asked for
+    // again with the next fix.
+    const { hazardsAsked: _unanswered, ...payload } = withoutIncidents(session.payload);
+    const restored: GroundMobileSession = {
+      ...session,
+      revision: session.revision + 1,
+      updatedAtMs: nowMs,
+      connectivity: "online",
+      payload,
+    };
+    const { reroute, rerouteChurn = EMPTY_REROUTE_CHURN } = payload;
+    // Only a reroute the network prevented is worth retrying. An idle or
+    // in-flight one needs nothing, and a failed one waits for a later fix.
+    if (
+      reroute.status !== "unavailable" ||
+      !canRequestReroute(reroute, rerouteChurn, "online", nowMs).allow
+    )
+      return { session: restored };
+
+    const requestId = `${session.sessionId}:reroute:${restored.revision}`;
+    return {
+      session: withReroute(restored, onRerouteRequested(reroute, requestId, nowMs)),
+      effects: [{ kind: "request-reroute", requestId }],
+    };
+  }
+}
+
+/** What follows from the new position for the road ahead: what to ask for, warn of or withdraw. */
+function lookAhead(
+  session: GroundMobileSession,
+  batchEffects: readonly SessionEffect[],
+  nowMs: number,
+): { session: GroundMobileSession; effects: SessionEffect[] } {
+  let next: GroundMobileSession = { ...session, payload: withTraffic(session.payload) };
+  let effects = [...batchEffects];
+  // An offer starts from the route ahead and needs a connection to be worth taking.
+  const { offRoute } = next.payload;
+  if (offRoute || next.connectivity === "offline" || offerPassed(next.payload)) {
+    const withdrawn = withoutOffer(next);
+    if (withdrawn !== next) effects = atOnce(effects);
+    next = withdrawn;
+  }
+  for (const step of [
+    askForNextReferences,
+    (current: GroundMobileSession) => askForHazards(current, nowMs),
+    (current: GroundMobileSession) => followHazards(current, nowMs),
+    (current: GroundMobileSession) => askForRouteCheck(current, nowMs),
+  ]) {
+    const taken = step(next);
+    next = taken.session;
+    effects.push(...taken.effects);
+  }
+  return { session: next, effects };
+}
+
+/** The engine did not ask for this reroute, so its wait for the next one is started here. */
+function rerouted(session: GroundMobileSession, nowMs: number): GroundMobileSession {
+  const { payload } = session;
+  return {
+    ...session,
+    payload: { ...payload, tickState: { ...payload.tickState, lastRerouteAtMs: nowMs } },
+  };
+}
+
+function withReroute(
+  session: GroundMobileSession,
+  reroute: GroundMobileSession["payload"]["reroute"],
+): GroundMobileSession {
+  return { ...session, payload: { ...session.payload, reroute } };
+}
+
+/**
+ * A change of the reroute reaches the page at once: the page shows its state,
+ * and the fix that changed it may be the last.
+ */
+function changeReroute(
+  mutation: GroundMutation,
+  advanced: GroundMobileSession,
+  reroute: GroundMobileSession["payload"]["reroute"],
+): GroundMutation {
+  return {
+    session: withReroute(advanced, reroute),
+    effects: atOnce(mutation.effects ?? []),
+  };
+}
+
+function atOnce(effects: readonly SessionEffect[]): SessionEffect[] {
+  return effects.map((effect) =>
+    effect.kind === "publish-snapshot" ? { ...effect, immediate: true } : effect,
+  );
+}

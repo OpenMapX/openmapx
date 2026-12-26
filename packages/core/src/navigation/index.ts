@@ -5,20 +5,25 @@
 // `headlessBoundary.test.ts` bundles this barrel and fails on any of those, and
 // `pnpm mobile:bundle:check` repeats the check against the real Metro graph.
 
-export { encodeJourneyIntent } from "../routing/journeyIntent";
+export { encodeJourneyIntent, MAX_DIRECTIONS_WAYPOINTS } from "../routing/journeyIntent";
+export type { LngLat } from "../types/geometry";
 export type { Route } from "../types/routing";
 // Guidance distance rounding, here so the mobile shell needn't load the core root.
 export {
+  formatDuration,
   formatMeasurementDistance,
   type MeasurementDistanceParts,
   measurementDistanceParts,
 } from "../utils/formatting";
 export {
   type ActiveAlert,
+  ALERT_LABEL_KEY,
   brakingDistanceMeters,
   CAMERA_RESTRICTED_COUNTRIES,
+  isRoadAlertType,
   type RoadAlert,
   type RoadAlertType,
+  SILENT_ALERT_TYPES,
   selectActiveAlert,
   shouldWarnCamera,
 } from "./alerts";
@@ -76,19 +81,16 @@ export {
 export type {
   BuildGroundPackageInput,
   BuildGroundPackageResult,
-  GroundNavigationSettings,
   GroundPackageError,
 } from "./groundPackage";
-export { buildGroundNavigationPackage } from "./groundPackage";
+export { buildGroundNavigationPackage, fittingAlternatives } from "./groundPackage";
 export {
   COAST_START_DELAY_MS,
-  COAST_TICK_MS,
   type CoastAnchor,
   canRequestReroute,
   coastedFix,
   EMPTY_REROUTE_CHURN,
   groundSpeedLimit,
-  IDLE_REROUTE,
   MAX_COAST_METERS,
   MAX_COAST_MS,
   mayCoast,
@@ -96,7 +98,6 @@ export {
   onRerouteFailed,
   onRerouteOffline,
   onRerouteRequested,
-  onRerouteRetryRequested,
   onRerouteSucceeded,
   onStillOffRoute,
   REROUTE_CHURN_COOLDOWN_MS,
@@ -108,9 +109,7 @@ export {
   REROUTE_RETRY_DELAYS_MS,
   REROUTE_RETRY_JITTER_MS,
   REROUTE_UPDATE_REQUIRED,
-  type RerouteChurn,
   type RerouteDecision,
-  type RerouteRuntime,
   type RerouteStatus,
   recordRerouteSuccess,
   rerouteCandidate,
@@ -120,6 +119,7 @@ export {
   type VoiceTiming,
   withheldReroute,
 } from "./groundSessionPolicy";
+export { type GroundNavigationSettings, groundNavigationSettingsSchema } from "./groundSettings";
 export {
   type GuidanceIconName,
   type GuidanceLaneArrow,
@@ -131,7 +131,11 @@ export {
   presentGuidanceLanes,
   unmarkedLaneIconName,
 } from "./guidanceIcons";
-export { formatIncidentAnnouncement, incidentTypeLabelKey } from "./incidentAnnounce";
+export {
+  formatIncidentAnnouncement,
+  incidentTypeLabelKey,
+  labelledIncidentType,
+} from "./incidentAnnounce";
 export {
   type IncidentAlert,
   type ProjectEventsOptions,
@@ -207,10 +211,8 @@ export {
   MOBILE_PROTOCOL_MAX,
   MOBILE_PROTOCOL_MIN,
   MOBILE_PROTOCOL_UNSUPPORTED,
-  type MobileBridgeEnvelope,
   type MobileBridgeMessage,
   mobileBridgeMessageSchema,
-  NATIVE_CLIENT_CONTRACT_DIGESTS,
   NATIVE_TO_WEB_TYPES,
   type NativeCapabilities,
   type NativeToWebMessage,
@@ -240,6 +242,7 @@ export {
 export {
   appendToLedger,
   type GroundMobileSession,
+  type GuidedRoute,
   isMobileSessionExpired,
   MOBILE_NAVIGATION_SESSION_MAX_AGE_MS,
   MOBILE_NAVIGATION_SESSION_SCHEMA_VERSION,
@@ -250,22 +253,21 @@ export {
   mobileTerminalAckSchema,
   parseMobileSession,
   parseMobileSessionState,
-  type RedactedSession,
-  redactSessionForDiagnostics,
+  type RoadHazards,
+  type RouteOffer,
   type SessionParseResult,
   type TransitMobileSession,
 } from "./mobileSession";
 export * from "./nativeArchive";
 export * from "./nativeIntake";
 export {
+  type ActiveRouteAlert,
   type GroundFullSnapshot,
   type GroundProgressSnapshot,
   type GroundSnapshotWire,
   groundFullSnapshotSchema,
   groundProgressSnapshotSchema,
   groundSnapshotWireSchema,
-  NATIVE_SNAPSHOT_HOT_FIELDS,
-  NATIVE_SNAPSHOT_VERSION,
   type NativeSnapshot,
   type NativeSnapshotWire,
   nativeSnapshotWireSchema,
@@ -287,15 +289,6 @@ export {
   type NavCameraProfileName,
   speedZoom,
 } from "./navCameraFraming";
-export {
-  createNavigationSessionSnapshot,
-  isNavigationSessionExpired,
-  NAVIGATION_SESSION_MAX_AGE_MS,
-  NAVIGATION_SESSION_SCHEMA_VERSION,
-  type NavigationSessionSnapshot,
-  navigationSessionFingerprint,
-  parseNavigationSessionSnapshot,
-} from "./offlineSession";
 export { navOptionsForMode } from "./options";
 export { processFix } from "./processFix";
 export {
@@ -341,7 +334,7 @@ export {
   updateOffRouteScore,
   visitedRouteMeters,
 } from "./reroute";
-export { type AlongRange, projectRoadAlertsOntoRoute } from "./roadAlertProjection";
+export { projectRoadAlertsOntoRoute } from "./roadAlertProjection";
 export {
   type GuidanceGlyph,
   type RoundaboutCirculation,
@@ -390,8 +383,8 @@ export {
 } from "./routeStopDetours";
 export {
   type RouteTiming,
+  routeTimingFrom,
   timedDurationRemaining,
-  withPlannedTiming,
   withRouteTiming,
 } from "./routeTiming";
 export { metresToPixels, type RouteWidthExpression, routeWidthExpression } from "./routeWidth";
@@ -433,6 +426,7 @@ export {
   windowGeometry,
 } from "./trafficSignals";
 export { transitAlternativeOrigin } from "./transitAlternatives";
+export { expectedArrivalMs, itineraryTimeMs, parseTimeMs } from "./transitArrival";
 export {
   type ConnectionRisk,
   type ConnectionRiskLevel,
@@ -457,7 +451,6 @@ export {
   isApproachingTransitAlight,
   type PreparedTransitProgress,
   prepareTransitProgress,
-  stopsUntilAlight,
   type TransitProgress,
 } from "./transitProgress";
 export { type TransitPrompt, transitAlightPrompt, transitBoardPrompt } from "./transitPrompt";
@@ -480,7 +473,6 @@ export {
   transitStopsNeedingAreas,
 } from "./transitStopAreas";
 export {
-  alightingStop,
   type CapturableLeg,
   captureTransitLegStops,
   type JourneyStopLike,

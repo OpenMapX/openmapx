@@ -8,17 +8,13 @@ import { cleanup, render } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { expect, it, vi } from "vitest";
 import { nth } from "@/test";
+import { showTransitTrip } from "@/test/trips";
 import wire from "../../../../../integrations/transit-motis/__tests__/fixtures/re1-26839-transitous-trip.json";
 import messages from "../../../../../packages/i18n/locales/en.json";
 import { TransitJourneyControls } from "./TransitJourneyControls";
 import { TransitJourneySheet } from "./TransitJourneySheet";
 import { TransitLegBanner } from "./TransitLegBanner";
 
-vi.mock("@/lib/mobile/useMobileRuntime", () => ({
-  useMobileRuntime: () => ({ browserAuthority: true }),
-}));
-vi.mock("@/lib/navigation/useNavigationVoice", () => ({ useNavigationVoice: () => vi.fn() }));
-vi.mock("@/lib/navigation/navNotify", () => ({ notifyGetOff: vi.fn(), playAlarmTone: vi.fn() }));
 vi.mock("@/lib/useNow", () => ({ useNow: () => Date.parse("2026-11-06T20:48:00Z") }));
 vi.mock("@/integration-api/runtime/useDateTimeFormat", () => ({
   useDateTimeFormat: () => ({
@@ -114,11 +110,13 @@ it("renders comparable RE1 platform states from the production banner and journe
         kind: "realtime",
         sourceId: "delfi-siri-et-rhein-ruhr",
       };
-    useNavigationStore
-      .getState()
-      .setTransitCaptures(
-        captureTransitLegStops([leg], { re1: stops }, Date.parse("2026-11-06T20:48:00Z")),
-      );
+    showTransitTrip(itinerary, {
+      transitCaptures: captureTransitLegStops(
+        [leg],
+        { re1: stops },
+        Date.parse("2026-11-06T20:48:00Z"),
+      ),
+    });
     const view = render(
       <NextIntlClientProvider locale="en" timeZone="Europe/Berlin" messages={messages}>
         <ThemeProvider theme={createTheme({ palette: { primary: { main: "#218022" } } })}>
@@ -191,12 +189,13 @@ it("renders captured boarding guidance while walking toward Horrem", () => {
         kind: "correction",
         sourceId: "delfi-siri-et-rhein-ruhr",
       };
-    useNavigationStore.getState().startTransitNavigation(chosen);
-    useNavigationStore
-      .getState()
-      .setTransitCaptures(
-        captureTransitLegStops(chosen.legs, { re1: stops }, Date.parse("2026-11-06T20:48:00Z")),
-      );
+    showTransitTrip(chosen, {
+      transitCaptures: captureTransitLegStops(
+        chosen.legs,
+        { re1: stops },
+        Date.parse("2026-11-06T20:48:00Z"),
+      ),
+    });
     const view = render(
       <NextIntlClientProvider locale="en" timeZone="Europe/Berlin" messages={messages}>
         <ThemeProvider theme={createTheme({ palette: { primary: { main: "#218022" } } })}>
@@ -221,6 +220,6 @@ it("renders captured boarding guidance while walking toward Horrem", () => {
       );
     }
     cleanup();
-    useNavigationStore.getState().stopNavigation();
+    useNavigationStore.getState().clearTrip();
   }
 });

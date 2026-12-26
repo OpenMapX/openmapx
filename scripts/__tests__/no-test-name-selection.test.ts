@@ -245,7 +245,7 @@ describe("test setup selection", () => {
     ["packages/core/src/__fixtures__/routes.ts", true],
     ["apps/web/e2e/support.ts", true],
     ["packages/integration-framework/src/testing/http.ts", true],
-    ["apps/mobile/src/navigation/transit/testing/transitFixture.ts", true],
+    ["packages/navigation-session/src/testing/transitFixture.ts", true],
     ["apps/mobile/src/navigation/arrivalHarness.ts", true],
     ["apps/api/src/test-harness/server.ts", true],
     ["packages/core/src/testkit/routes.ts", true],

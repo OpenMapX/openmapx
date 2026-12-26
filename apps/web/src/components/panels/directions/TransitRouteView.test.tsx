@@ -93,7 +93,7 @@ vi.mock("@/lib/fareUtils", () => ({
 }));
 
 const startTransit = vi.fn().mockResolvedValue({ ok: true });
-vi.mock("@/lib/mobile/useStartNavigation", () => ({
+vi.mock("@/lib/navigation/trip/useStartNavigation", () => ({
   useStartNavigation: () => ({ startTransit }),
 }));
 vi.mock("@/lib/navigation/navNotify", () => ({ ensureNotificationPermission: vi.fn() }));
@@ -141,6 +141,61 @@ it("passes chain access requirements to navigation when starting a segment", asy
   );
   await userEvent.click(screen.getByRole("button", { name: "start" }));
   expect(startTransit).toHaveBeenCalledWith(expect.objectContaining({ itinerary, replanOptions }));
+});
+
+describe("starting a connection", () => {
+  const card = (props: Partial<Parameters<typeof TransitItineraryCard>[0]> = {}) => (
+    <TransitItineraryCard
+      itinerary={itineraryWith([railLeg])}
+      active
+      onDetails={vi.fn()}
+      {...props}
+    />
+  );
+  /** Presses Start and returns the signal that gives the start up. */
+  const start = async () => {
+    startTransit.mockClear().mockReturnValueOnce(new Promise(() => {}));
+    await userEvent.click(screen.getByRole("button", { name: "start" }));
+    return startTransit.mock.calls[0]?.[0].signal as AbortSignal;
+  };
+
+  it("is given up when another connection is chosen or the directions are closed", async () => {
+    const view = render(card());
+    const chosen = await start();
+    view.rerender(card({ onDetails: vi.fn() }));
+    expect(chosen.aborted).toBe(false);
+    view.rerender(card({ active: false }));
+    expect(chosen.aborted).toBe(true);
+    view.unmount();
+
+    const closed = render(card());
+    const signal = await start();
+    closed.unmount();
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("is given up when another segment of a chained trip is started", async () => {
+    render(
+      <>
+        {card()}
+        {card()}
+      </>,
+    );
+    startTransit.mockClear().mockReturnValue(new Promise(() => {}));
+    const [first, second] = screen.getAllByRole("button", { name: "start" });
+    await userEvent.click(first as HTMLElement);
+    await userEvent.click(second as HTMLElement);
+    const signals = startTransit.mock.calls.map(([input]) => input.signal.aborted);
+    startTransit.mockReset().mockResolvedValue({ ok: true });
+    expect(signals).toEqual([true, false]);
+  });
+
+  it("is not offered for a connection without a ride", () => {
+    const { route: _, tripId: _tripId, ...leg } = railLeg;
+    render(card({ itinerary: itineraryWith([{ ...leg, mode: "cycling" } as typeof railLeg]) }));
+    expect(screen.getByRole("button", { name: "Details" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "start" })).toBeNull();
+  });
 });
 
 describe("TransitItineraryCard", () => {

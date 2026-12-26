@@ -1,10 +1,7 @@
-import {
-  type GroundFullSnapshot,
-  type RoundaboutTurn,
-  roundaboutGlyph,
-  roundaboutTurnAt,
-} from "@openmapx/core/navigation";
+import { type RoundaboutTurn, roundaboutGlyph, roundaboutTurnAt } from "@openmapx/core/navigation";
 import { buildCarTripProjection } from "./CarTripProjection";
+
+type TripSnapshot = Parameters<typeof buildCarTripProjection>[0];
 
 const snapshot = {
   status: "active",
@@ -25,7 +22,7 @@ const snapshot = {
     durationRemaining: 60,
   },
   reroute: { status: "in-flight" },
-} as unknown as GroundFullSnapshot;
+} as unknown as TripSnapshot;
 it("projects upcoming maneuver and active rerouting with ETA", () => {
   expect(buildCarTripProjection(snapshot, 1000)).toMatchObject({
     instruction: "Turn right",
@@ -66,7 +63,7 @@ it("the car card shows the narrowed lanes", () => {
         },
       ],
     },
-  } as unknown as GroundFullSnapshot;
+  } as unknown as TripSnapshot;
   const lanes = buildCarTripProjection(closeTurns, 1000)?.lanes;
   expect(lanes?.map((cell) => cell.valid)).toEqual([true, true, true]);
   expect(lanes?.map((cell) => cell.arrows.some((arrow) => arrow.active))).toEqual([
@@ -92,7 +89,7 @@ function longRoute(): Record<string, unknown>[] {
     maneuver: { type: "turn", modifier: "left" },
   }));
 }
-function withSteps(steps: unknown, currentStepIndex = CURRENT): GroundFullSnapshot {
+function withSteps(steps: unknown, currentStepIndex = CURRENT): TripSnapshot {
   return {
     ...snapshot,
     route: { steps, distance: 400_000, duration: 40_000 },
@@ -102,7 +99,7 @@ function withSteps(steps: unknown, currentStepIndex = CURRENT): GroundFullSnapsh
       distanceRemaining: 200_000,
       durationRemaining: 20_000,
     },
-  } as unknown as GroundFullSnapshot;
+  } as unknown as TripSnapshot;
 }
 
 it("projects the upcoming and current steps of a long route", () => {

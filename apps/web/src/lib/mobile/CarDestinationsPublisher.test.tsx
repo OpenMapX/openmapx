@@ -66,6 +66,8 @@ const initialNavigation = {
 };
 
 beforeEach(() => {
+  useSettingsStore.setState({ units: "imperial", avoidIncidents: true });
+  useNavigationStore.setState({ voiceEnabled: true, keepScreenOn: true });
   state.account = "a";
   state.loading = false;
   state.error = null;
@@ -146,6 +148,20 @@ it("publishes the public destination name after opening a private saved suggesti
       recent: [{ id: "osm:node/42", label: "Museum", coordinates: [6, 50] }],
     }),
   );
+});
+
+it("publishes how a trip from the car is guided, and each change of it", () => {
+  const sent = (settings: object) =>
+    expect(state.request).toHaveBeenLastCalledWith(
+      "destinations.update",
+      expect.objectContaining({ settings: expect.objectContaining(settings) }),
+    );
+  render(<CarDestinationsPublisher />);
+  sent({ voiceEnabled: true, keepScreenOn: true, voiceTiming: "normal", avoidIncidents: true });
+  act(() => useNavigationStore.setState({ voiceEnabled: false }));
+  sent({ voiceEnabled: false });
+  act(() => useSettingsStore.setState({ avoidIncidents: false }));
+  sent({ avoidIncidents: false });
 });
 
 it("never fetches saved places for car destinations in an ordinary browser", () => {
@@ -298,13 +314,17 @@ it("ignores GPS progress updates while immediately publishing voiceEnabled, keep
   act(() => useNavigationStore.setState({ voiceEnabled: false }));
   expect(state.request).toHaveBeenLastCalledWith(
     "destinations.update",
-    expect.objectContaining({ voiceEnabled: false, keepScreenOn: true }),
+    expect.objectContaining({
+      settings: expect.objectContaining({ voiceEnabled: false, keepScreenOn: true }),
+    }),
   );
 
   act(() => useNavigationStore.setState({ keepScreenOn: false }));
   expect(state.request).toHaveBeenLastCalledWith(
     "destinations.update",
-    expect.objectContaining({ voiceEnabled: false, keepScreenOn: false }),
+    expect.objectContaining({
+      settings: expect.objectContaining({ voiceEnabled: false, keepScreenOn: false }),
+    }),
   );
 
   state.places = [{ id: "p2", name: "Updated", lng: 14, lat: 53 }];

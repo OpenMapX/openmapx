@@ -272,7 +272,10 @@ describe("reroute guards on the native session", () => {
     expect(resumed.payload.reroute).toEqual({ status: "idle", attempts: 0 });
     expect(directionsRequests()).toBe(1);
 
-    await harness.navigation.coordinator.applyReroute({ ...pending, ok: false, code: "timeout" });
+    await harness.navigation.coordinator.applyReroute({
+      requestId: pending.requestId,
+      code: "timeout",
+    });
     expect((await ground()).revision).toBe(resumed.revision);
     await harness.elapse(5_000);
     expect((await ground()).payload.coasting).toBe(true);

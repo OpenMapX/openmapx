@@ -12,12 +12,13 @@ Keep the same keys and ICU placeholders in every language; run
 `pnpm check-translations` from the repository root to validate them.
 
 Browser code imports `@openmapx/i18n/locale` (locales, `resolveLocale`) and
-`@openmapx/i18n/navigationCuesCompact` (spoken cues), not the barrel, so client
-bundles do not carry every catalogue; a Biome rule enforces this in the web app
-and integrations. The compact cue module reads
-`generated/navigation-cue-messages.json`, a copy of the cue messages listed in
-`NAVIGATION_CUE_KEYS`. After editing any of those 19 `navigation` messages, rerun
-the generator above, or `navigationCuesCompact.test.ts` fails.
+`@openmapx/i18n/navigationCuesCompact` (what navigation says), not the barrel, so
+client bundles do not carry every catalogue; a Biome rule enforces this in the
+web app, integrations and `packages/navigation-session`, which runs in the browser
+too. The compact module reads `generated/navigation-cue-messages.json`, a copy of
+the messages listed in `NAVIGATION_CUE_KEYS` and `TRIP_MESSAGE_KEYS`. After editing
+any of those `navigation` messages, rerun the generator above, or
+`navigationCuesCompact.test.ts` fails.
 
 Web components use `next-intl` (`useTranslations` and `useFormatter`). Headless
 code uses the existing `intl-messageformat` dependency through:

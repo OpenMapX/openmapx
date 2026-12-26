@@ -16,9 +16,10 @@ import { BottomNotice } from "@/components/ui/BottomNotice";
 import { useMapOptional } from "@/integration-api/map/MapContext";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { NAV_CHROME_TOP, NAV_LANDSCAPE_PANEL_WIDTH } from "@/lib/layout";
-import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
 import { useMobilePanelClearance, useWindowHeight } from "@/lib/mobilePanelHeight";
 import type { OfflineRouteCoverage } from "@/lib/navigation/offlineRouteCoverage";
+import { useRouteSearchStore } from "@/lib/navigation/routeSearchStore";
+import { useNavigationMutations } from "@/lib/navigation/trip/useNavigationMutations";
 import { useNavChromeObstructions } from "@/lib/navigation/useNavChromeObstructions";
 import { ArrivalCard } from "./ArrivalCard";
 import { ArrivalFrame } from "./ArrivalFrame";
@@ -71,9 +72,10 @@ export function GroundNavigationChrome({ coverage }: Props) {
   // A reloaded page gets the last failure of a session that went on without it.
   const [knownRerouteFailure] = useState(rerouteFailedNonce);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [directionsOpen, setDirectionsOpen] = useState(false);
-  const [stopsOpen, setStopsOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [dialog, setDialog] = useState<"directions" | "stops" | "settings" | null>(null);
+  const closeDialog = () => setDialog(null);
+  // The picker of the search along the route lies over the banners at the top.
+  const covered = useRouteSearchStore((s) => s.open) || dialog !== null;
   useEffect(() => {
     if (rerouteFailedNonce > 0 && rerouteFailedNonce !== knownRerouteFailure) {
       setRerouteToastOpen(true);
@@ -116,9 +118,9 @@ export function GroundNavigationChrome({ coverage }: Props) {
       // Directions, Stops and Settings open a dialog over the sheet; leave the
       // sheet expanded (don't collapse) so returning shows the menu correctly.
       // Collapsing while the dialog mounts corrupts the sheet's measured height.
-      onOpenDirections={() => setDirectionsOpen(true)}
-      onOpenStops={() => setStopsOpen(true)}
-      onOpenSettings={() => setSettingsOpen(true)}
+      onOpenDirections={() => setDialog("directions")}
+      onOpenStops={() => setDialog("stops")}
+      onOpenSettings={() => setDialog("settings")}
       // Overview reveals the map, so collapse the sheet (no dialog to interfere).
       onOverview={() => {
         setMenuOpen(false);
@@ -210,7 +212,8 @@ export function GroundNavigationChrome({ coverage }: Props) {
                 </Typography>
               </Box>
             )}
-            <FasterRouteBanner />
+            {/* It takes the route by itself, so it is there only while it can be seen. */}
+            {!covered && <FasterRouteBanner />}
             <NavStatusSlot />
           </Box>
 
@@ -283,14 +286,14 @@ export function GroundNavigationChrome({ coverage }: Props) {
       />
       {route && (
         <NavDirectionsDialog
-          open={directionsOpen}
-          onClose={() => setDirectionsOpen(false)}
+          open={dialog === "directions"}
+          onClose={closeDialog}
           route={route}
           units={units}
         />
       )}
-      <TripStopsDialog open={stopsOpen} onClose={() => setStopsOpen(false)} units={units} />
-      <NavigationSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <TripStopsDialog open={dialog === "stops"} onClose={closeDialog} units={units} />
+      <NavigationSettingsDialog open={dialog === "settings"} onClose={closeDialog} />
     </Box>
   );
 }

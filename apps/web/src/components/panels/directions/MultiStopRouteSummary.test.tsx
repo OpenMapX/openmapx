@@ -1,10 +1,5 @@
 import type { RoadConditionRouteImpact, Route, Waypoint } from "@openmapx/core";
-import {
-  setNavigationAuthority,
-  useDirectionsStore,
-  useNavigationStore,
-  useSettingsStore,
-} from "@openmapx/core";
+import { useDirectionsStore, useNavigationStore, useSettingsStore } from "@openmapx/core";
 import { en } from "@openmapx/i18n";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -18,6 +13,7 @@ import {
   nativeSessionMessageTypes,
   waitForNativeShellNegotiated,
 } from "@/test/nativeShell";
+import { sentToPageTrip } from "@/test/trips";
 import { DetailsView } from "./DetailsView";
 import { MultiStopRouteSummary } from "./MultiStopRouteSummary";
 import { useGroundRouteStart } from "./useGroundRouteStart";
@@ -28,7 +24,18 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   useSession: () => ({ data: null, isPending: false }),
 }));
 
+vi.mock("@/lib/navigation/trip/pageTripChannel", async () =>
+  (await import("@/test/trips")).mockPageTripChannel(),
+);
+
 afterEach(cleanup);
+
+/** What the page's own trip session was asked to start with. */
+const startedPackage = () =>
+  waitFor(() => {
+    expect(nativeSessionMessageTypes(sentToPageTrip)).toEqual(["session.prepare", "session.start"]);
+    return (sentToPageTrip[0]?.payload as { startPackage: unknown }).startPackage;
+  });
 
 const ORIGIN: [number, number] = [13.3777, 52.5163];
 const MIDSTOP: [number, number] = [13.4397, 52.505];
@@ -70,13 +77,15 @@ function renderSummary(
   const onDetails = vi.fn();
   const view = render(
     <NextIntlClientProvider locale="en" messages={en} timeZone="Europe/Berlin">
-      <MultiStopRouteSummary
-        route={multiStopRoute}
-        waypoints={WAYPOINTS}
-        units="metric"
-        onDetails={onDetails}
-        {...overrides}
-      />
+      <MobileRuntimeProvider webBuildId="web-build-1" scope={{}}>
+        <MultiStopRouteSummary
+          route={multiStopRoute}
+          waypoints={WAYPOINTS}
+          units="metric"
+          onDetails={onDetails}
+          {...overrides}
+        />
+      </MobileRuntimeProvider>
     </NextIntlClientProvider>,
   );
   return { view, onDetails };
@@ -155,7 +164,7 @@ it("says when the trip arrives", () => {
   expect(view.getByTestId("route-arrival")).toHaveTextContent(/^Arrives ~.*5:00\sPM/);
 });
 
-describe("MultiStopRouteSummary Start under browser authority", () => {
+describe("MultiStopRouteSummary Start in a browser", () => {
   beforeEach(() => {
     useDirectionsStore.setState({
       avoidHighways: false,
@@ -166,7 +175,7 @@ describe("MultiStopRouteSummary Start under browser authority", () => {
   });
 
   afterEach(() => {
-    useNavigationStore.getState().stopNavigation();
+    sentToPageTrip.length = 0;
   });
 
   it.each(["driving", "walking", "cycling", "motorcycle"] as const)(
@@ -191,24 +200,21 @@ describe("MultiStopRouteSummary Start under browser authority", () => {
       const startButton = screen.getByRole("button", { name: "Start" });
       fireEvent.click(startButton);
 
-      await waitFor(() =>
-        expect(useNavigationStore.getState()).toMatchObject({
-          status: "navigating",
-          kind: "ground",
-          mode,
-          route,
-          destinationWaypoints: WAYPOINT_COORDS,
-          routeProvider: "routing-valhalla",
-          routeSelectionIntent: "automatic",
-          roadConditionImpact,
-          routeOptions: {
-            avoidHighways: mode === "driving" || mode === "motorcycle",
-            avoidTolls: mode === "driving" || mode === "motorcycle",
-            avoidFerries: true,
-            avoidClosures: true,
-          },
-        }),
-      );
+      expect(await startedPackage()).toMatchObject({
+        kind: "ground",
+        mode,
+        route,
+        destinationWaypoints: WAYPOINT_COORDS,
+        routeProvider: "routing-valhalla",
+        routeSelectionIntent: "automatic",
+        roadConditionImpact,
+        routeOptions: {
+          avoidHighways: mode === "driving" || mode === "motorcycle",
+          avoidTolls: mode === "driving" || mode === "motorcycle",
+          avoidFerries: true,
+          avoidClosures: true,
+        },
+      });
       expect(onDetails).not.toHaveBeenCalled();
     },
   );
@@ -239,10 +245,9 @@ describe("MultiStopRouteSummary Start under browser authority", () => {
   });
 });
 
-describe("MultiStopRouteSummary Start under native authority", () => {
+describe("MultiStopRouteSummary Start in the installed app", () => {
   afterEach(() => {
-    setNavigationAuthority("browser");
-    useNavigationStore.getState().clearNativeReadModel();
+    useNavigationStore.getState().clearTrip();
   });
 
   const compatibleShell = (type: string) => {
@@ -331,7 +336,7 @@ describe("MultiStopRouteSummary Start under native authority", () => {
     expect((await view.findByRole("alert")).textContent).toBe(en.navigation.startFailed);
   });
 
-  it("shows the update-required error on an incompatible shell without starting browser nav", async () => {
+  it("shows the update-required error on an incompatible shell without starting a trip in the page", async () => {
     const { sent, start, view } = renderInShell((type) =>
       type === "web.hello"
         ? { ...NATIVE_SHELL_HELLO_PAYLOAD, selectedProtocolVersion: null }
@@ -343,6 +348,7 @@ describe("MultiStopRouteSummary Start under native authority", () => {
 
     expect((await view.findByRole("alert")).textContent).toBe(en.navigation.startUpdateRequired);
     expect(nativeSessionMessageTypes(sent)).toEqual([]);
+    expect(sentToPageTrip).toEqual([]);
     expect(useNavigationStore.getState().status).toBe("idle");
   });
 });

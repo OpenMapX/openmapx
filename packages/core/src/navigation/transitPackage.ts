@@ -35,7 +35,7 @@ export interface BuildTransitPackageInput {
   replanOptions?: Record<string, unknown>;
   locale: "en" | "de";
   units: "metric" | "imperial";
-  settings: { voiceEnabled: boolean; keepScreenOn: boolean; alightAlertsEnabled: boolean };
+  settings: { voiceEnabled: boolean; keepScreenOn: boolean };
   capturedAtMs: number;
 }
 

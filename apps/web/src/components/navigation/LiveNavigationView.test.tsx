@@ -6,7 +6,7 @@ import { LiveNavigationView } from "./LiveNavigationView";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 const endNavigation = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock("@/lib/mobile/useNavigationMutations", () => ({
+vi.mock("@/lib/navigation/trip/useNavigationMutations", () => ({
   useNavigationMutations: () => ({ endNavigation }),
 }));
 
@@ -19,7 +19,7 @@ function view(load: OnDemandView<{ name: string }>["load"], loaded = false) {
 
 afterEach(() => {
   endNavigation.mockClear();
-  useNavigationStore.getState().stopNavigation();
+  useNavigationStore.getState().clearTrip();
 });
 
 it("shows an already fetched screen in the first render", () => {

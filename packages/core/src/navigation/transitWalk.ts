@@ -3,13 +3,12 @@ import { navOptionsForMode } from "./options";
 import { nextVoiceCue } from "./voiceCue";
 
 /**
- * Walking-leg guidance, shared by the browser engine and the headless mobile
- * coordinator.
+ * Walking-leg guidance, shared by the navigation screens and the navigation
+ * session, which also runs without a screen in the installed app.
  *
- * Moved out of `apps/web` because the background task needs it and must not
- * import the web app. The maneuver type below is deliberately structural rather
- * than the web's icon type: the web's `maneuverIconFor` accepts it as-is, so no
- * MUI or icon module is dragged into a headless bundle.
+ * The maneuver type below is deliberately structural rather than the web's icon
+ * type: the web's `maneuverIconFor` accepts it as-is, so no MUI or icon module
+ * is dragged into a headless bundle.
  */
 export interface TransitWalkManeuver {
   type: "depart" | "continue" | "turn" | "roundabout" | "stairs" | "elevator";

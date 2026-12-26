@@ -7,11 +7,11 @@ import {
   measurementDistanceParts,
 } from "@openmapx/core/navigation";
 import { fetchGeocode, nativeGeocodeResponseSchema } from "@openmapx/core/navigation/api";
-import { createNativeApiClient, isUpdateRequired } from "../api/nativeApiClient";
+import { isUpdateRequired } from "@openmapx/navigation-session";
+import { createNativeApiClient } from "../api/nativeApiClient";
 import { readCarDestinations } from "../bridge/receiveCarDestinations";
 import { createLocationDriver } from "../location/createLocationDriver";
-import type { NavigationCoordinator } from "../navigation/NavigationCoordinator";
-import { CarRoutePlanner, carPlanError } from "./CarRoutePlanner";
+import { CarRoutePlanner, carPlanError, type StartCarTrip } from "./CarRoutePlanner";
 import { carRowCredit } from "./carRowCredit";
 import type { NativeCar } from "./nativeCar";
 
@@ -48,17 +48,13 @@ export class CarCommands {
     private readonly native: NativeCar,
     private readonly webOrigin: string,
     private readonly apiOrigin: string,
-    coordinator: () => Promise<NavigationCoordinator>,
+    startTrip: StartCarTrip,
     private readonly prepareAutoDrive: (
       geometry: readonly (readonly [number, number])[],
     ) => Promise<void> = async () => {},
     private readonly stopAutoDrive: () => Promise<void> = async () => {},
   ) {
-    this.planner = new CarRoutePlanner(apiOrigin, coordinator, () => ({
-      kind: "car",
-      hostAuthorized: this.connected,
-      locationServiceStartAllowed: this.eligible,
-    }));
+    this.planner = new CarRoutePlanner(apiOrigin, startTrip, () => this.connected && this.eligible);
   }
   cancel() {
     this.commandGeneration++;
@@ -303,10 +299,7 @@ export class CarCommands {
           await this.native.result(JSON.stringify({ started: true }));
         return;
       }
-      const code =
-        response?.type === "native.error"
-          ? (response.payload as { code?: string }).code
-          : undefined;
+      const code = response?.type === "native.error" ? response.payload.code : undefined;
       return refuse(
         !authorized()
           ? "credit-unavailable"

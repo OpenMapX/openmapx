@@ -1,3 +1,4 @@
+import type { NavigationCoordinator } from "@openmapx/navigation-session";
 import { selectedConfig } from "../instances/instances";
 import {
   createInvisibleNavigation,
@@ -8,7 +9,6 @@ import {
   foregroundCoordinator,
   onForegroundCoordinatorChanged,
 } from "../navigation/foregroundCoordinator";
-import type { NavigationCoordinator } from "../navigation/NavigationCoordinator";
 import { deviceMobileLocale } from "../shell/shellCopy";
 
 /**

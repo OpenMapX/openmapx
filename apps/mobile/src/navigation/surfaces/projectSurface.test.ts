@@ -1,10 +1,10 @@
-import { groundSessionFixture } from "../../storage/testing/sessionFixture";
-import { nth } from "../../testing/nth";
 import {
   FIXTURE_TOKEN,
+  groundSessionFixture,
   transitItineraryFixture,
   transitSessionFixture,
-} from "../transit/testing/transitFixture";
+} from "@openmapx/navigation-session/testing";
+import { nth } from "../../testing/nth";
 import { projectSurface } from "./projectSurface";
 import { surfaceText } from "./surfaceModel";
 
@@ -52,14 +52,12 @@ it.each([
   ["waiting-to-board", 1, "Board at Hauptbahnhof"],
   ["riding", 1, "Get off at Messe"],
 ] as const)(
-  "keeps explicitly scheduled %s guidance until progress becomes stale",
+  "shows %s guidance with its event time until the position is outdated",
   (phase, legIndex, instruction) => {
     const s = transitSessionFixture();
-    s.payload.confidence = "schedule";
     s.payload.tickState.phase = phase;
     s.payload.tickState.currentLegIndex = legIndex;
-    s.payload.tickState.lastProgressAtMs = now - 10_000;
-    s.lastAcceptedFix = { coords: [1, 2], accuracy: 5, timestampMs: now - 120_000 };
+    s.lastAcceptedFix = { coords: [1, 2], accuracy: 5, timestampMs: now - 10_000 };
     const itinerary = transitItineraryFixture();
     s.payload.startPackage.itinerary = itinerary;
     const leg = nth(itinerary.legs, legIndex);
@@ -69,18 +67,16 @@ it.each([
     const p = requireProjection(s);
     expect(p.status).toBe("active");
     expect(p.instruction).toBe(instruction);
-    expect(p.detail).toContain("Scheduled");
     expect(p.eventAtMs).toBe(eventAt);
     expect(p.staleAtMs).toBe(eventAt);
-    // A schedule tick must not masquerade as a fresh GPS fix.
-    expect(p.observedAtMs).toBe(now - 120_000);
+    expect(p.observedAtMs).toBe(now - 10_000);
     leg.endTime = leg.startTime = new Date(now + 90_000).toISOString();
     expect(projectSurface(s, now)?.staleAtMs).toBe(now + 50_000);
-    s.payload.tickState.lastProgressAtMs = now - 60_001;
+    s.lastAcceptedFix.timestampMs = now - 60_001;
     expect(projectSurface(s, now)?.status).toBe("stale");
     expect(projectSurface(s, now)?.eventAtMs).toBeNull();
     s.payload.confidence = "stale";
-    s.payload.tickState.lastProgressAtMs = now;
+    s.lastAcceptedFix.timestampMs = now;
     expect(projectSurface(s, now)?.instruction).toContain("outdated");
   },
 );

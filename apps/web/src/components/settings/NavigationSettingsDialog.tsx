@@ -11,7 +11,6 @@ import {
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
-import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
 import { speakOnce, useAvailableVoices } from "@/lib/navigation/useNavigationVoice";
 import { ActionRow, ChoiceRow, Section, SwitchRow } from "./settingsPrimitives";
 
@@ -37,7 +36,9 @@ export function NavigationSettingsDialog({
 
   const voiceEnabled = useNavigationStore((s) => s.voiceEnabled);
   const { features } = useMobileRuntime();
-  const { toggleVoice, toggleKeepScreenOn, setVoiceTiming } = useNavigationMutations();
+  const toggleVoice = useNavigationStore((s) => s.toggleVoice);
+  const toggleKeepScreenOn = useNavigationStore((s) => s.toggleKeepScreenOn);
+  const setVoiceTiming = useSettingsStore((s) => s.setVoiceGuidanceTiming);
   const keepScreenOn = useNavigationStore((s) => s.keepScreenOn);
 
   const voiceGuidanceTiming = useSettingsStore((s) => s.voiceGuidanceTiming);
@@ -75,16 +76,12 @@ export function NavigationSettingsDialog({
       <DialogHeader title={tn("title")} onClose={onClose} />
       <DialogContent dividers sx={{ px: 0, pt: 0 }}>
         <Section title={tn("sectionVoice")}>
-          <SwitchRow
-            label={tn("voiceGuidance")}
-            checked={voiceEnabled}
-            onChange={() => void toggleVoice()}
-          />
+          <SwitchRow label={tn("voiceGuidance")} checked={voiceEnabled} onChange={toggleVoice} />
           <ChoiceRow
             label={ts("voiceGuidanceTiming")}
             value={voiceGuidanceTiming}
             choices={VOICE_TIMING_OPTIONS.map((o) => ({ value: o.value, label: ts(o.labelKey) }))}
-            onChange={(next) => void setVoiceTiming(next)}
+            onChange={setVoiceTiming}
           />
           {/* The installed app speaks with the voice of the phone. */}
           {features.browserSpeech && (
@@ -153,7 +150,7 @@ export function NavigationSettingsDialog({
           <SwitchRow
             label={tnav("keepScreenOn")}
             checked={keepScreenOn}
-            onChange={() => void toggleKeepScreenOn()}
+            onChange={toggleKeepScreenOn}
           />
         </Section>
       </DialogContent>
