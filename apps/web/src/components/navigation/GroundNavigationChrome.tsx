@@ -36,6 +36,7 @@ import { NavSpeedLimitSlot } from "./NavSpeedLimitSlot";
 import { NavStatusSlot } from "./NavStatusSlot";
 import { NavSwipeSheet } from "./NavSwipeSheet";
 import { RouteSearchControl } from "./RouteSearchControl";
+import { TripStopsDialog } from "./TripStopsDialog";
 
 interface Props {
   coverage: OfflineRouteCoverage;
@@ -70,6 +71,7 @@ export function GroundNavigationChrome({ coverage }: Props) {
   const [rerouteToastOpen, setRerouteToastOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [directionsOpen, setDirectionsOpen] = useState(false);
+  const [stopsOpen, setStopsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
     if (rerouteFailedNonce > 0) setRerouteToastOpen(true);
@@ -109,10 +111,11 @@ export function GroundNavigationChrome({ coverage }: Props) {
 
   const navMenu = (
     <NavMenu
-      // Directions/Settings open a full-screen dialog over the sheet; leave the
+      // Directions, Stops and Settings open a dialog over the sheet; leave the
       // sheet expanded (don't collapse) so returning shows the menu correctly.
       // Collapsing while the dialog mounts corrupts the sheet's measured height.
       onOpenDirections={() => setDirectionsOpen(true)}
+      onOpenStops={() => setStopsOpen(true)}
       onOpenSettings={() => setSettingsOpen(true)}
       // Overview reveals the map, so collapse the sheet (no dialog to interfere).
       onOverview={() => {
@@ -284,6 +287,7 @@ export function GroundNavigationChrome({ coverage }: Props) {
           units={units}
         />
       )}
+      <TripStopsDialog open={stopsOpen} onClose={() => setStopsOpen(false)} units={units} />
       <NavigationSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </Box>
   );

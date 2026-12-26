@@ -614,7 +614,7 @@ describe("useNavigationSessionPersistence", () => {
     await waitFor(() => expect(storage.writes.length).toBe(1));
 
     act(() =>
-      useNavigationStore.getState().addStop(route, [
+      useNavigationStore.getState().changeStops(route, [
         [0, 0],
         [0.01, 0],
         [0.02, 0],
@@ -650,7 +650,7 @@ describe("navigation store persistence identity", () => {
     expect(useNavigationStore.getState().progress).not.toBe(before.progress);
 
     act(() =>
-      useNavigationStore.getState().addStop(route, [
+      useNavigationStore.getState().changeStops(route, [
         [0, 0],
         [0.01, 0],
         [0.02, 0],

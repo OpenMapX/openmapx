@@ -25,7 +25,7 @@ import { getStorage } from "../platform/storage";
 import { STORAGE_KEYS } from "../platform/storageKeys";
 import { expireRoadConditionRouteImpact } from "../road-conditions/roadConditionRouteImpact";
 import type { BikeRoutingOptions } from "../routing/bicycleOptions";
-import { type JourneyIntent, journeyWithStop } from "../routing/journeyIntent";
+import type { JourneyIntent } from "../routing/journeyIntent";
 import type { LngLat } from "../types/geometry";
 import type { RoadConditionRouteImpact, Route, TravelMode } from "../types/routing";
 
@@ -336,18 +336,15 @@ interface NavigationState {
   /** Switch the followed route to one of `routes` (an alternative shown on the map). */
   selectRoute: (index: number) => void;
   /**
-   * Swap in a freshly-planned route that now routes through a newly-added stop,
-   * persisting the new waypoint list so later reroutes keep the stop. Clears
-   * stale progress like a reroute.
+   * Swap in a freshly-planned route after a stop was added or left out,
+   * persisting the new waypoint list and journey so later reroutes keep the
+   * change. Clears stale progress like a reroute.
    */
-  addStop: (
+  changeStops: (
     route: Route,
     waypoints: LngLat[],
     provider?: string,
-    insertion?: {
-      index: number;
-      waypoint: JourneyIntent["waypoints"][number];
-    },
+    journey?: JourneyIntent | null,
   ) => void;
   startTransitNavigation: (
     itinerary: TripItinerary,
@@ -716,10 +713,9 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
         ...(s.status === "rerouting" ? { status: "navigating" as const } : {}),
       };
     }),
-  addStop: (route, waypoints, provider, insertion) =>
+  changeStops: (route, waypoints, provider, journey) =>
     transitionRoute(set, (s) => ({
-      journey:
-        s.journey && insertion ? journeyWithStop(s.journey, waypoints, insertion) : s.journey,
+      journey: journey ?? s.journey,
       status: "navigating",
       route,
       routes: [route],

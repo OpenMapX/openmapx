@@ -185,7 +185,7 @@ describe("navigationStore", () => {
     });
   });
 
-  it("addStop swaps in the through-route and persists the new waypoints", () => {
+  it("changeStops swaps in the through-route and persists the new waypoints", () => {
     const store = useNavigationStore.getState();
     store.startGroundNavigation(route, "driving", [
       [0, 0],
@@ -198,7 +198,7 @@ describe("navigationStore", () => {
       [0.5, 0.5],
       [1, 1],
     ];
-    store.addStop(viaRoute, newWaypoints);
+    store.changeStops(viaRoute, newWaypoints);
     const s = useNavigationStore.getState();
     expect(s.status).toBe("navigating");
     expect(s.route?.distance).toBe(321);
@@ -533,7 +533,7 @@ describe("navigationStore applyGroundFix", () => {
 
 describe("navigationStore route-identity reset", () => {
   // The four actions that swap in a different route identity (selectRoute,
-  // addStop, applyReroute, acceptFasterRoute) must all drop state measured
+  // changeStops, applyReroute, acceptFasterRoute) must all drop state measured
   // against the OLD route/geometry — including the previous road's speed
   // limit, which used to survive the swap and left the regulatory badge
   // showing against the new route until the next fix overwrote it.
@@ -578,7 +578,7 @@ describe("navigationStore route-identity reset", () => {
       },
     },
     {
-      name: "addStop",
+      name: "changeStops",
       setup: () => {
         useNavigationStore.getState().startGroundNavigation(route, "driving", [
           [0, 0],
@@ -594,7 +594,7 @@ describe("navigationStore route-identity reset", () => {
         seedTransientState();
       },
       invoke: () =>
-        useNavigationStore.getState().addStop(routeWith(321), [
+        useNavigationStore.getState().changeStops(routeWith(321), [
           [0.5, 0.5],
           [1, 1],
         ]),
@@ -709,7 +709,7 @@ describe("navigationStore route transitions", () => {
       [0.5, 0.5],
       [1, 1],
     ];
-    store.addStop(routeWith(321), withStop);
+    store.changeStops(routeWith(321), withStop);
 
     store.acceptFasterRoute();
 
@@ -767,7 +767,7 @@ describe("navigationStore route transitions", () => {
       roadConditionImpact: currentImpact("2026-09-12T12:00:01Z"),
     });
 
-    store.addStop(routeWith(321), [
+    store.changeStops(routeWith(321), [
       [0, 0],
       [0.5, 0.5],
       [1, 1],

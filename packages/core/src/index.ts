@@ -291,6 +291,7 @@ export {
   type JourneyDraft,
   type JourneyIntent,
   journeyDraft,
+  journeyWithoutStop,
   journeyWithStop,
   parseLabeledPoint,
   parseScheduleParam,

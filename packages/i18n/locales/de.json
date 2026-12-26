@@ -107,6 +107,7 @@
     "resizePanel": "Navigationsbereich anpassen",
     "menu": {
       "directions": "Wegbeschreibung",
+      "stops": "Stopps",
       "showTraffic": "Verkehr anzeigen",
       "showSatellite": "Satellit anzeigen",
       "threeDView": "3D-Ansicht",
@@ -211,6 +212,9 @@
     "rsPinUnknown": "Umweg unbekannt",
     "rsPinUnreachable": "Nicht erreichbar",
     "rsAddFailed": "Stopp konnte nicht hinzugefügt werden. Erneut versuchen.",
+    "removeStop": "{stop} entfernen",
+    "stopRemoveFailed": "Der Stopp konnte nicht entfernt werden. Versuchen Sie es erneut.",
+    "stopAhead": "{distance}, Ankunft {time}",
     "voicePlatformChange": "Gleiswechsel: Gleis {platform}",
     "voiceScheduleFallback": "Kein GPS-Signal – Führung nach Fahrplan",
     "voicePermissionLost": "Der Standortzugriff wurde deaktiviert, die Führung wurde beendet",

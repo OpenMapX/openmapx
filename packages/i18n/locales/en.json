@@ -107,6 +107,7 @@
     "resizePanel": "Resize navigation panel",
     "menu": {
       "directions": "Directions",
+      "stops": "Stops",
       "showTraffic": "Show traffic",
       "showSatellite": "Show satellite",
       "threeDView": "3D view",
@@ -211,6 +212,9 @@
     "rsPinUnknown": "Unknown detour",
     "rsPinUnreachable": "Unreachable",
     "rsAddFailed": "Could not add this stop. Try again.",
+    "removeStop": "Remove {stop}",
+    "stopRemoveFailed": "Could not remove this stop. Try again.",
+    "stopAhead": "{distance}, arrive {time}",
     "voicePlatformChange": "Platform change: platform {platform}",
     "voiceScheduleFallback": "No GPS signal — following the timetable",
     "voicePermissionLost": "Location access was turned off, so guidance has stopped",
