@@ -10,6 +10,9 @@ import { OPERATIONS_ITEM_TEXT, operationsItem } from "./item-text";
 /** A failure older than this raises nothing; acknowledged items are kept as long. */
 export const JOB_FAILURE_WINDOW_MS = 7 * 86_400_000;
 
+/** How long Data Manager has to settle a cancelled or finished job by itself. */
+const DATA_SETTLE_MINUTES = 5;
+
 export interface JobRow {
   id: string;
   source: "application" | "data-manager";
@@ -41,14 +44,16 @@ const inRecovery = (row: JobRow) =>
   row.source === "application"
     ? (row.status === "running" || row.status === "cancel_pending") &&
       row.observationReason === "recovery_required"
-    : row.status === "interrupted";
+    : row.status === "interrupted" ||
+      row.status === "cancel_pending" ||
+      row.observationReason === "recovery_required";
 
 /**
  * The job probe's readings. Per source and type, the newest finished job of
  * the last seven days decides `job-failed`: a failure is bad, a success or
  * partial success good, a cancellation gives no reading. Each job parked for
- * recovery, or each interrupted data job, raises its own
- * `job-recovery-required` until it leaves that state.
+ * recovery, or each data job that Data Manager could not settle, raises its
+ * own `job-recovery-required` until it leaves that state.
  */
 export function jobReadings(
   rows: readonly JobRow[],
@@ -129,10 +134,16 @@ type JobRowRecord = Omit<JobRow, "finishedAt" | "observationReason"> & {
 /**
  * The application and data jobs the job probe reads: every job finished in
  * the window, every running or cancel-pending application job with an observation and every
- * interrupted data job.
+ * data job that Data Manager has yet to settle: an interrupted one, also once
+ * its cancellation was requested, one that did not end within minutes of its
+ * cancellation, and a finished one that still holds its services. A job that
+ * was refused those services never started its effects and holds none.
  */
 export async function readJobRows(now: Date, database: typeof db = db): Promise<JobRow[]> {
   const since = new Date(now.getTime() - JOB_FAILURE_WINDOW_MS).toISOString();
+  const settledBy = new Date(now.getTime() - DATA_SETTLE_MINUTES * 60_000).toISOString();
+  const unreleased = sql`(finished_at <= ${settledBy}::timestamptz AND released_at IS NULL
+    AND execution_admission IS NOT NULL AND execution_progress ->> 'effectStartedAt' IS NOT NULL)`;
   const rows = await database.execute<JobRowRecord>(sql`
     SELECT id::text AS id, 'application' AS source, type, status,
       (extract(epoch FROM finished_at) * 1000)::float8 AS finished_ms, error,
@@ -143,11 +154,15 @@ export async function readJobRows(now: Date, database: typeof db = db): Promise<
       OR (status IN ('running','cancel_pending') AND result -> 'observation' ->> 'reason' IS NOT NULL)
     UNION ALL
     SELECT id::text, 'data-manager', kind, status,
-      (extract(epoch FROM finished_at) * 1000)::float8, ${dataJobFailureReason}, NULL, NULL
+      (extract(epoch FROM finished_at) * 1000)::float8, ${dataJobFailureReason}, NULL,
+      CASE WHEN ${unreleased} THEN 'recovery_required' END
     FROM data_manager.job
     WHERE (finished_at >= ${since}::timestamptz
         AND status IN ('succeeded', 'partially_succeeded', 'failed', 'cancelled'))
-      OR status = 'interrupted'`);
+      OR status = 'interrupted'
+      OR (status = 'cancel_pending' AND (execution_state ->> 'publication' = 'unknown'
+        OR (execution_state ->> 'cancellationRequestedAt')::timestamptz <= ${settledBy}::timestamptz))
+      OR ${unreleased}`);
   return [...rows].map((row) => {
     const finishedMs = row.finished_ms === null ? Number.NaN : Number(row.finished_ms);
     return {

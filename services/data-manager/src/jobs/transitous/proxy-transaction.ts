@@ -16,6 +16,7 @@ import {
   verifyCandidateManifestAsync,
 } from "./candidate.js";
 import { assertTransitForward, preserveTransitPending, publishTransitChange } from "./owned-ops.js";
+import { motisSlotPaths, readMotisSlotState } from "./slot-state.js";
 import type { JobContext, ProxyTransactionState, StageFn, StageResult } from "./types.js";
 
 export const ACTIVE_PROXY_ROOT_DIRNAME = "motis-feed-proxy";
@@ -91,18 +92,19 @@ const FEED_PROXY_DATA_TYPE = "motis-feed-proxy-config";
  * recorded entry (dev/test hosts, or a data root last linked before entries
  * were recorded) it's a no-op.
  */
-function relinkFeedProxyConfig(ctx: Pick<JobContext, "dataDir">): void {
-  const entries = appliedHardlinkEntries(ctx.dataDir).filter(
+function relinkFeedProxyConfig(dataDir: string): void {
+  const entries = appliedHardlinkEntries(dataDir).filter(
     (entry) => entry.dataType === FEED_PROXY_DATA_TYPE,
   );
   if (entries.length === 0) return;
   // prune: false — never delete container-side files (e.g. an operator resolver
   // drop-in); we only need the config file itself re-pointed at the fresh inode.
-  applyHardlinkPlan(entries, { rootDir: ctx.dataDir, prune: false });
+  applyHardlinkPlan(entries, { rootDir: dataDir, prune: false });
 }
 
 /** Where data-manager asks the feed proxy's entrypoint to reload, and reads its answer. */
 const CONTROL_DIRNAME = join(ACTIVE_PROXY_ROOT_DIRNAME, "control");
+const RELOAD_REQUEST = join(CONTROL_DIRNAME, "reload.request");
 const RELOAD_BUDGET_MS = 2 * 60_000;
 const reloadResultSchema = z.object({
   version: z.literal(1),
@@ -110,6 +112,21 @@ const reloadResultSchema = z.object({
   digest: z.string(),
   outcome: z.enum(["reloaded", "invalid", "stale", "reload_failed"]),
 });
+
+const digestOf = (config: string) => createHash("sha256").update(config).digest("hex");
+
+/** Hands the bytes of the active configuration, `config`, to the feed proxy. Its
+ * answer names the returned id. */
+function requestFeedProxyReload(dataDir: string, config: string): { id: string; digest: string } {
+  relinkFeedProxyConfig(dataDir);
+  const id = randomUUID().replaceAll("-", ""),
+    digest = digestOf(config);
+  atomicWriteFileSync(join(dataDir, RELOAD_REQUEST), `${id} ${digest}\n`, {
+    durability: "full",
+    createParentDirectory: true,
+  });
+  return { id, digest };
+}
 
 /**
  * Asks the feed proxy to load `config`, the bytes just written to its active
@@ -122,16 +139,8 @@ export async function reloadFeedProxy(
   ctx: Pick<JobContext, "dataDir" | "abortSignal" | "executionContext">,
   config: string,
 ): Promise<void> {
-  await assertTransitForward(ctx);
-  await publishTransitChange(ctx, () => relinkFeedProxyConfig(ctx));
-  const id = randomUUID().replaceAll("-", ""),
-    digest = createHash("sha256").update(config).digest("hex"),
-    control = join(ctx.dataDir, CONTROL_DIRNAME);
-  await publishTransitChange(ctx, () =>
-    atomicWriteFileSync(join(control, "reload.request"), `${id} ${digest}\n`, {
-      durability: "full",
-      createParentDirectory: true,
-    }),
+  const { id, digest } = await publishTransitChange(ctx, () =>
+    requestFeedProxyReload(ctx.dataDir, config),
   );
   const deadline = Date.now() + RELOAD_BUDGET_MS;
   for (;;) {
@@ -139,7 +148,7 @@ export async function reloadFeedProxy(
     let result: z.infer<typeof reloadResultSchema> | null = null;
     try {
       result = reloadResultSchema.parse(
-        JSON.parse(readFileSync(join(control, "reload.result"), "utf-8")),
+        JSON.parse(readFileSync(join(ctx.dataDir, CONTROL_DIRNAME, "reload.result"), "utf-8")),
       );
     } catch {
       /* Not answered yet. */
@@ -151,6 +160,36 @@ export async function reloadFeedProxy(
     if (Date.now() >= deadline) throw new Error("feed proxy did not answer the reload request");
     await delay(500, undefined, { signal: ctx.abortSignal });
   }
+}
+
+/**
+ * Gives the feed proxy the routes of the recorded slot after a transit job
+ * died. The job may have left the routes of both slots active, or those of a
+ * candidate that never became the recorded slot. Each slot keeps the files it
+ * was activated with; one without them, as on a first import, changes nothing.
+ * A reload is only requested for bytes the last request did not name, so that
+ * a repeated attempt does not reload again.
+ */
+export function settleFeedProxy(dataDir: string): void {
+  const record = readMotisSlotState(dataDir);
+  if (!record) return;
+  const activated = join(motisSlotPaths(dataDir).slots[record.activeSlot], CANDIDATE_PROXY_DIRNAME),
+    config = readOptional(join(activated, CONFIG_RELATIVE_PATH)),
+    vars = readOptional(join(activated, VARS_FILENAME));
+  if (!config.existed || !vars.existed) return;
+  let changed = false;
+  for (const [name, { text }] of [
+    [CONFIG_RELATIVE_PATH, config],
+    [VARS_FILENAME, vars],
+  ] as const) {
+    const path = join(dataDir, ACTIVE_PROXY_ROOT_DIRNAME, name),
+      active = readOptional(path);
+    if (active.existed && active.text === text) continue;
+    writeProxyFile(path, text);
+    changed = true;
+  }
+  const requested = readOptional(join(dataDir, RELOAD_REQUEST)).text.trim().split(" ")[1];
+  if (changed || requested !== digestOf(config.text)) requestFeedProxyReload(dataDir, config.text);
 }
 
 /**

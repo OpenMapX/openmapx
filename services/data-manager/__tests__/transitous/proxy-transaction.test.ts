@@ -1,15 +1,28 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyHardlinkPlan } from "@openmapx/hardlinks";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   CANDIDATE_PROXY_DIRNAME,
   createCandidateManifest,
 } from "../../src/jobs/transitous/candidate.js";
 import { buildJobContext } from "../../src/jobs/transitous/pipeline.js";
-import { rollbackProxyTransaction, run } from "../../src/jobs/transitous/proxy-transaction.js";
+import {
+  commitProxyTransaction,
+  rollbackProxyTransaction,
+  run,
+  settleFeedProxy,
+} from "../../src/jobs/transitous/proxy-transaction.js";
 import { TRANSIT_SOURCE_MANIFEST_FILENAME } from "../../src/jobs/transitous/source-manifest.js";
 import { StateStore } from "../../src/state.js";
 import { owned, startSimulatedFeedProxy } from "../helpers/owned-transit-unit.js";
@@ -148,4 +161,45 @@ describe("feed proxy transaction", () => {
       same: { url: "https://old.example/feed" },
     });
   });
+
+  it.each(["validates the candidate", "has committed the candidate routes"])(
+    "returns to the routes of the recorded slot when the job dies while it %s",
+    async (moment) => {
+      const old = { old: { url: "https://old.example/feed" } },
+        fx = setup({ next: { url: "https://next.example/feed" } }, old),
+        active = join(fx.active, "conf", "default.conf"),
+        request = join(fx.active, "control", "reload.request");
+      const context = ctx(dataDir());
+      expect((await run(context)).status).toBe("succeeded");
+      if (moment !== "validates the candidate") await commitProxyTransaction(context);
+      const left = readFileSync(active, "utf-8");
+      expect(left).not.toBe("old bytes\n");
+
+      // A slot without files of its own changes nothing.
+      settleFeedProxy(dataDir());
+      expect(readFileSync(active, "utf-8")).toBe(left);
+
+      // The recorded slot is still the previous one.
+      const recorded = join(dataDir(), "motis", "slots", "A", CANDIDATE_PROXY_DIRNAME);
+      cpSync(join(fx.staging, CANDIDATE_PROXY_DIRNAME), recorded, { recursive: true });
+      writeFileSync(join(recorded, "conf", "default.conf"), "old bytes\n");
+      writeFileSync(join(recorded, "feed-proxy-vars.json"), `${JSON.stringify(old)}\n`);
+      settleFeedProxy(dataDir());
+      expect(readFileSync(active, "utf-8")).toBe("old bytes\n");
+      expect(JSON.parse(readFileSync(join(fx.active, "feed-proxy-vars.json"), "utf-8"))).toEqual(
+        old,
+      );
+      await vi.waitFor(() =>
+        expect(proxy?.handled.at(-1)).toMatchObject({
+          outcome: "reloaded",
+          config: "old bytes\n",
+        }),
+      );
+
+      // A repeated attempt asks for no further reload.
+      const requested = readFileSync(request, "utf-8");
+      settleFeedProxy(dataDir());
+      expect(readFileSync(request, "utf-8")).toBe(requested);
+    },
+  );
 });

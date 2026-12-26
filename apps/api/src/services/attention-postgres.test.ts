@@ -776,7 +776,7 @@ dbDescribe("stored attention list", () => {
       expect(stored?.occurrence_ref).toBe(next);
     });
 
-    it("reads the jobs of the last week, running jobs with an observation and interrupted data jobs", async () => {
+    it("reads the jobs of the last week, running jobs with an observation and unsettled data jobs", async () => {
       const failed = await finishedJob("service.restart", "failed", 2 * 24 * 60, {
         service: "photon",
         initiator: "watchdog",
@@ -804,9 +804,15 @@ dbDescribe("stored attention list", () => {
         minutesAgo: number | null;
         metadata?: unknown;
         state?: unknown;
+        /** A finished job whose services were not released. */
+        unreleased?: { effectStartedAt: number | null };
       }): Promise<string> => {
         dataJobs += 1;
-        const execution = job.minutesAgo === null ? "{}" : null;
+        const execution = job.unreleased
+          ? JSON.stringify(job.unreleased)
+          : job.minutesAgo === null
+            ? "{}"
+            : null;
         const [row] = await fixture.sql<{ id: string }[]>`
           INSERT INTO data_manager.job (kind, status, trigger, metadata, operation_key,
             operation_fingerprint, execution_fingerprint, admitted_at, deadline_at, finished_at,
@@ -851,21 +857,71 @@ dbDescribe("stored attention list", () => {
           status: "interrupted",
           minutesAgo: null,
         });
+        const cancelled = await insertDataJob({
+          kind: "overture-sync",
+          status: "cancel_pending",
+          minutesAgo: null,
+          state: { publication: "unknown" },
+        });
+        const requested = (minutesAgo: number) => ({
+          publication: "not_started",
+          cancellationRequestedAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+        });
+        // A cancellation its worker still handles needs no recovery.
+        await insertDataJob({
+          kind: "download-osm",
+          status: "cancel_pending",
+          minutesAgo: null,
+          state: requested(1),
+        });
+        const stuck = await insertDataJob({
+          kind: "traffic-build",
+          status: "cancel_pending",
+          minutesAgo: null,
+          state: requested(10),
+        });
+        // Its release is overdue also after the days that failures stay listed.
+        const held = await insertDataJob({
+          kind: "traffic-sync",
+          status: "cancelled",
+          minutesAgo: 8 * 24 * 60,
+          unreleased: { effectStartedAt: 1 },
+        });
+        const releasing = await insertDataJob({
+          kind: "traffic-sync",
+          status: "cancelled",
+          minutesAgo: 1,
+          unreleased: { effectStartedAt: 1 },
+        });
+        // It was refused its services, so it holds none.
+        const refused = await insertDataJob({
+          kind: "traffic-sync",
+          status: "cancelled",
+          minutesAgo: 20,
+          unreleased: { effectStartedAt: null },
+        });
         await insertDataJob({ kind: "download-osm", status: "running", minutesAgo: null });
         await insertDataJob({ kind: "transit-sync", status: "succeeded", minutesAgo: 8 * 24 * 60 });
 
         const rows = await readJobRows(new Date(), fixture.db);
-        const dataRow = (id: string, type: string, status: string, error: string | null) => ({
+        const dataRow = (
+          id: string,
+          type: string,
+          status: string,
+          error: string | null,
+          observationReason: string | null = null,
+        ) => ({
           id,
           source: "data-manager",
           type,
           status,
-          finishedAt: status === "interrupted" ? null : expect.any(Date),
+          finishedAt: ["interrupted", "cancel_pending"].includes(status) ? null : expect.any(Date),
           error,
           initiator: null,
-          observationReason: null,
+          observationReason,
         });
-        expect(rows.sort((a, b) => a.type.localeCompare(b.type))).toEqual([
+        const order = (row: { type: string; id: string }) => `${row.type} ${row.id}`;
+        expect(rows.sort((a, b) => order(a).localeCompare(order(b)))).toEqual([
           dataRow(unreachable, "convert-overpass", "failed", "curl: (28) Connection timed out"),
           {
             id: parked,
@@ -879,6 +935,7 @@ dbDescribe("stored attention list", () => {
           },
           dataRow(interrupted, "download-osm", "interrupted", null),
           dataRow(partial, "overture-import", "partially_succeeded", null),
+          dataRow(cancelled, "overture-sync", "cancel_pending", null),
           {
             id: failed,
             source: "application",
@@ -889,6 +946,12 @@ dbDescribe("stored attention list", () => {
             initiator: "watchdog",
             observationReason: null,
           },
+          dataRow(stuck, "traffic-build", "cancel_pending", null),
+          ...[
+            dataRow(held, "traffic-sync", "cancelled", null, "recovery_required"),
+            dataRow(releasing, "traffic-sync", "cancelled", null),
+            dataRow(refused, "traffic-sync", "cancelled", null),
+          ].sort((a, b) => order(a).localeCompare(order(b))),
           dataRow(restored, "transit-sync", "failed", RESTORED_JOB_FAILURE_REASON),
         ]);
         const failedRow = rows.find((row) => row.id === failed);
@@ -905,6 +968,9 @@ dbDescribe("stored attention list", () => {
             ["job-failed:data-manager:convert-overpass", "bad"],
             ["job-failed:data-manager:overture-import", "good"],
             [`job-recovery-required:${interrupted}`, "bad"],
+            [`job-recovery-required:${cancelled}`, "bad"],
+            [`job-recovery-required:${stuck}`, "bad"],
+            [`job-recovery-required:${held}`, "bad"],
             [`job-recovery-required:${parked}`, "bad"],
           ].sort(),
         );

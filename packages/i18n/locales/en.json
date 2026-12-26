@@ -6850,6 +6850,7 @@
     "lastHostStatusError": "Last error: {errorClass}",
     "restartServeOnly": "After the change, restart any serve-only API processes too.",
     "recoveryDetail": "The outcome is unknown. Run `openmapx control status` on the host to see the open operation. Once you know whether it took effect, run `openmapx control resolve --op '<key>' --as committed|failed`.",
+    "dataRecoveryDetail": "Data Manager has not settled this job yet. It tries again about every 10 seconds, and other data jobs may be refused until then. On the host, `openmapx services logs data-manager` shows what it waits for. Make sure that service runs: `transitous-runner`, `motis` and `motis-staging` for transit jobs, `valhalla` for traffic jobs.",
     "attentionTitles": {
       "platform-update-available": "{kind, select, version {OpenMapX {version} is available} other {A new OpenMapX release is available}}",
       "platform-update-check-failing": "The update check has not succeeded for 7 days",

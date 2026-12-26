@@ -62,7 +62,7 @@ function AttentionRow({
   const action = item.code && item.action && actionKey(item.action.href, item.code);
   const detail =
     item.code === "job-recovery-required"
-      ? t("recoveryDetail")
+      ? t(item.params?.source === "data-manager" ? "dataRecoveryDetail" : "recoveryDetail")
       : item.code === "host-status-stale" && item.params?.errorClass
         ? t("lastHostStatusError", { errorClass: item.params.errorClass })
         : item.detail;

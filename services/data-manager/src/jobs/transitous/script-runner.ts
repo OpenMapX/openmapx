@@ -6,9 +6,11 @@ import {
   TRANSITOUS_RUNNER_PROTOCOL_VERSION,
   TRANSITOUS_RUNNER_TIMEOUT_MS,
   type TransitousRunnerScript,
+  transitousCapabilityExpired,
   transitousRunnerResultSchema,
   transitousRunnerStatusSchema,
 } from "@openmapx/core/transitous-runner";
+import z from "zod/v4";
 import { scrubSecrets } from "../../utils/scrub-secrets.js";
 import type { DataExecutionContext } from "../execution/runtime.js";
 import { dataExecutionWorkerContext, dataWorkerSignal } from "../execution/worker-scope.js";
@@ -35,6 +37,9 @@ async function runnerResponseBody(response: Response): Promise<unknown> {
   }
 }
 
+/** How the runner answers for a run it does not know. */
+const unknownRunSchema = z.object({ error: z.literal("unknown") });
+
 /** Recovery uses only the recorded original pending requests. The capability
  * authorizes cancel/inspect after expiry, never another execution POST. */
 export async function cancelAndSettleRetainedTransitousScripts(
@@ -51,13 +56,22 @@ export async function cancelAndSettleRetainedTransitousScripts(
   const pending = await Promise.all(
     attempts.map(async (request) => {
       const settlement = AbortSignal.timeout(30000);
+      // Whether the runner last said that it knows no such run, asked when it
+      // could no longer accept one. The run then never started, or it ended with
+      // the runner's container. A runner that does not answer proves nothing.
+      let absent = false;
       const control = async (action: "cancel" | "inspect" | "acknowledge") => {
+        const expired = transitousCapabilityExpired(request.capability, Date.now());
         const response = await fetch(`${endpoint}/v1/run/${action}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(request),
           signal: AbortSignal.any([settlement, AbortSignal.timeout(5000)]),
         });
+        absent =
+          expired &&
+          response.status === 404 &&
+          unknownRunSchema.safeParse(await runnerResponseBody(response)).success;
         if (!response.ok) throw Error("Original runner outcome is unknown");
         return runnerResponseBody(response);
       };
@@ -83,7 +97,16 @@ export async function cancelAndSettleRetainedTransitousScripts(
         }
         return false;
       } catch {
-        return true;
+        if (!absent) return true;
+        journal.completeRunnerAttempt(context.authority, request, {
+          version: TRANSITOUS_RUNNER_PROTOCOL_VERSION,
+          ok: false,
+          exitCode: 1,
+          output: "",
+          truncated: false,
+          durationMs: 0,
+        });
+        return false;
       }
     }),
   );

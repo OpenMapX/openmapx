@@ -136,7 +136,7 @@ it("bounds missing results and unserved successes, but waits through an admitted
   ).resolves.toEqual({ changed: false });
 }, 13000);
 
-it.each(["fence", "result"])(
+it.each(["fence", "way map backup", "result"])(
   "rechecks a racing %s after durably withdrawing an expired request",
   async (evidence) => {
     const owner = context();
@@ -158,6 +158,8 @@ it.each(["fence", "result"])(
     vi.spyOn(atomic, "atomicWriteFile").mockImplementationOnce(async (path, data, options) => {
       expect(options.durability).toBe("full");
       if (evidence === "fence") await writeFile(fence, JSON.stringify(original));
+      else if (evidence === "way map backup")
+        await writeFile(join(graph, ".traffic-way-edges.previous"), "");
       else {
         await writeFile(
           join(graph, "traffic-generations.json"),
@@ -180,13 +182,17 @@ it.each(["fence", "result"])(
       }
       await write(path, data, options);
     });
-    const expected = evidence === "fence" ? "pending" : "succeeded";
+    const expected = evidence === "result" ? "succeeded" : "pending";
     expect(await trafficRequestState(owner)).toBe(expected);
     expect(JSON.parse(await readFile(request, "utf8")).withdrawn).toBe(true);
     expect(await trafficRequestState(context())).toBe(expected);
     if (evidence === "fence") {
       await rm(request);
       expect(await trafficRequestState(context())).toBe("pending");
+    }
+    if (evidence === "way map backup") {
+      await rm(join(graph, ".traffic-way-edges.previous"));
+      expect(await trafficRequestState(context())).toBe("failed");
     }
   },
 );

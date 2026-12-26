@@ -3,6 +3,7 @@ export {
   type CapabilityVerification,
   mintTransitousCapability,
   parseCapabilityKey,
+  transitousCapabilityExpired,
   verifyTransitousCapability,
 } from "./capability";
 export {

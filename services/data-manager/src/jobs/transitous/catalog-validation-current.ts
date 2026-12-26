@@ -7,9 +7,30 @@ import {
   type ExecutionHandle,
   type TargetLeaseAuthority,
 } from "@openmapx/core/build-artifacts";
-import { currentCatalogValidationSchema, readCatalogValidation } from "@openmapx/core/catalog-pins";
+import {
+  type CatalogPinSet,
+  type CatalogProposal,
+  currentCatalogValidationSchema,
+  readCatalogValidation,
+} from "@openmapx/core/catalog-pins";
 import { canonicalJson } from "@openmapx/core/ops";
 import { AnchoredDirectory } from "../../../../../packages/core/src/build-artifacts/filesystem";
+/** Whether an activation names a validation together with the proposal that
+ * passed it, and the pins it was approved against are still selected. */
+export function activationMatchesValidation(
+  input: { diffDigest: string; expectedGenerationId: string | null },
+  validation: ReturnType<typeof readCatalogValidation>,
+  proposal: CatalogProposal,
+  selected: CatalogPinSet | null,
+): boolean {
+  return (
+    controlDigest(proposal) === validation.proposalDigest &&
+    proposal.pins.generationId === validation.validation.pinDigest &&
+    proposal.diffDigest === input.diffDigest &&
+    proposal.baseGenerationId === input.expectedGenerationId &&
+    (selected?.generationId ?? null) === input.expectedGenerationId
+  );
+}
 export async function publishCatalogValidationCurrent(
   owner: ExecutionHandle,
   lease: TargetLeaseAuthority,

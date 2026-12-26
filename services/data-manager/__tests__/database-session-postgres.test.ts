@@ -11,7 +11,10 @@ integration("data-manager database sessions", () => {
   beforeAll(async () => {
     fixture = await startPostgis();
     await fixture.sql.unsafe(`ALTER DATABASE openmapx_test SET timezone = 'Europe/Berlin'`);
-    vi.stubEnv("DATABASE_URL", fixture.connectionString);
+    // An operator's own session name must not replace those the code relies on.
+    const url = new URL(fixture.connectionString);
+    url.searchParams.set("application_name", "operator");
+    vi.stubEnv("DATABASE_URL", url.toString());
     vi.resetModules();
     database = await import("../src/db/index.js");
   }, 180_000);
@@ -33,6 +36,9 @@ integration("data-manager database sessions", () => {
     try {
       for (const connection of [database.sql, worker])
         expect(await connection`SHOW TimeZone`).toEqual([{ TimeZone: "UTC" }]);
+      expect(await worker`SHOW application_name`).toEqual([
+        { application_name: "openmapx-data-manager-time-zone-test" },
+      ]);
     } finally {
       await worker.end({ timeout: 5 });
     }

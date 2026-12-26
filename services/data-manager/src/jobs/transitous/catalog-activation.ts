@@ -20,6 +20,7 @@ import type { DataExecutionContext } from "../execution/runtime.js";
 import { DataPublicationUnknown, publishDataChange } from "../execution/worker-scope.js";
 import { CANDIDATE_MANIFEST_FILENAME, verifyCandidateManifestAsync } from "./candidate.js";
 import { inspectCatalogRuntimeInputs } from "./catalog-inputs.js";
+import { activationMatchesValidation } from "./catalog-validation-current.js";
 import { catalogPinsDir } from "./internal.js";
 import { run as checkHealth } from "./motis-health.js";
 import { run as startImport } from "./motis-import.js";
@@ -73,11 +74,7 @@ export async function runCatalogActivation(options: {
     proposal = readCatalogProposal({ pinsDir, proposalId: input.proposalId });
   if (
     !proposal ||
-    controlDigest(proposal) !== validation.proposalDigest ||
-    proposal.pins.generationId !== passed.pinDigest ||
-    proposal.diffDigest !== input.diffDigest ||
-    proposal.baseGenerationId !== input.expectedGenerationId ||
-    (readCatalogPins(pinsDir)?.generationId ?? null) !== input.expectedGenerationId ||
+    !activationMatchesValidation(input, validation, proposal, readCatalogPins(pinsDir)) ||
     !sameCatalogRuntimeInputs(
       validation.runtimeInputs,
       scopeCatalogRuntimeInputs(

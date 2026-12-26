@@ -23,7 +23,9 @@ const openCircuits = new WeakSet<DataExecutionContext>();
 /**
  * Run feed_state work under the breaker and timeout. Callers pass a lazy
  * factory so an open breaker rejects before any query starts; a timed-out
- * operation is not cancelled and may still complete in the background.
+ * operation is not cancelled and may still complete in the background, also
+ * after its job ended. That does no harm: it is one upsert of a feed's status,
+ * which is displayed and read by the staleness alert.
  */
 async function withTimeout<T>(work: () => Promise<T>): Promise<T> {
   const run = dataExecutionWorkerContext();

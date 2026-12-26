@@ -23,10 +23,11 @@ import type { DataExecutionReceiver } from "./jobs/execution/api.js";
 import { createDataConfigurationMaintenance } from "./jobs/execution/configuration-maintenance.js";
 import { createDataExecutionDispatcher } from "./jobs/execution/dispatch.js";
 import { installLocalDataExecutions } from "./jobs/execution/local.js";
+import { createProcessLock } from "./jobs/execution/process-lock.js";
 import { createDataExecutionReceiver } from "./jobs/execution/receiver.js";
 import { createDataExecutionRuntime } from "./jobs/execution/runtime.js";
 import { createPostgresDataExecutionStore } from "./jobs/execution/store.js";
-import { openCancellableSql } from "./jobs/execution/worker-scope.js";
+import { endWorkerSessions, openCancellableSql } from "./jobs/execution/worker-scope.js";
 import {
   type NotablePlacesSchedule,
   scheduleNotablePlaces,
@@ -40,14 +41,17 @@ import { createCatalogReviewService } from "./jobs/transitous/catalog-review.js"
 import { catalogPinsDir } from "./jobs/transitous/internal.js";
 import { transitAllowedCountries } from "./jobs/transitous/operations-profile.js";
 import { getSingleFlightController } from "./jobs/transitous/runtime.js";
-import { ensureMotisSlotLayout } from "./jobs/transitous/slot-state.js";
 import { rootLogger } from "./logger.js";
 import { OfflinePackageGenerator } from "./offline-packages/generator.js";
 import { PostgresOfflinePackageAccountingStore } from "./offline-packages/postgres-accounting.js";
 import { createOpenMapxPackageSourceFactory } from "./offline-packages/source-catalog.js";
 import { OfflinePackageStorage } from "./offline-packages/storage.js";
 import { DataManagerReadiness } from "./readiness.js";
-import { initializeRequiredSubsystems, operationsPolicy } from "./startup.js";
+import {
+  initializeRequiredSubsystems,
+  operationsPolicy,
+  reconcileBeforeAdmission,
+} from "./startup.js";
 import { StateStore } from "./state.js";
 
 const app = Fastify({ loggerInstance: rootLogger });
@@ -127,10 +131,18 @@ const dispatcher = createDataExecutionDispatcher({
   operationsPolicy,
   notablePlaces,
 });
+const processLock = createProcessLock(connectDatabase, () => {
+  app.log.error(
+    "Another Data Manager took over the data jobs while the database connection was lost; exiting for a restart",
+  );
+  process.exit(1);
+});
 const executionRuntime = createDataExecutionRuntime({
   store: executionStore,
   dispatch: dispatcher.dispatch,
-  openSql: (signal) => openCancellableSql(connectDatabase, sql, signal),
+  openSql: (signal, executionId) => openCancellableSql(connectDatabase, sql, signal, executionId),
+  endSessions: (executionId) => endWorkerSessions(sql, executionId),
+  claim: processLock.acquire,
 });
 if (controlStartup.installation && configurationFence) {
   executionReceiver = createDataExecutionReceiver({
@@ -219,13 +231,8 @@ const host = process.env.HOST ?? "127.0.0.1";
 // Track cron handles so the SIGTERM hook can stop them cleanly.
 let cronHandles: CronHandles | null = null;
 
-/**
- * Selects the release's catalog pins while the pin store is empty. When a
- * transit job of an earlier process did not finish, its MOTIS aliases are
- * left as it left them: `live` is pointed back at the slot the record names
- * (the primary's wrapper restarts there if it changed) and staging stops.
- */
-async function prepareTransitState(): Promise<void> {
+/** Selects the release's catalog pins while the pin store is empty. */
+async function selectInitialPins(): Promise<void> {
   try {
     await initializeCatalogPins(
       catalogPinsDir(),
@@ -234,12 +241,6 @@ async function prepareTransitState(): Promise<void> {
   } catch (err) {
     app.log.warn({ err }, "The release's catalog pins could not be selected");
   }
-  const interrupted = (await executionStore.listUnsettled()).some(
-    (record) =>
-      !isDataExecutionTerminal(record.status) &&
-      ["transit-sync", "catalog.validate", "catalog.activate"].includes(record.input.kind),
-  );
-  if (interrupted) ensureMotisSlotLayout(dataDir);
 }
 let notablePlacesSchedule: NotablePlacesSchedule | null = null;
 
@@ -269,16 +270,18 @@ async function start(): Promise<void> {
       app.log.info("offline package storage reconciled");
     },
     reconcileJobs: async () => {
-      try {
-        await configurationFence?.startup();
-        await prepareTransitState();
-        await executionRuntime.reconcile();
-      } catch (err) {
-        app.log.error(
-          { err },
-          "Data mutation admission remains closed pending retained ownership recovery",
-        );
-      }
+      await selectInitialPins();
+      // Without an installation no data job can run, as logged above.
+      if (configurationFence)
+        await reconcileBeforeAdmission({
+          reconcile: executionRuntime.reconcile,
+          openAdmission: configurationFence.startup,
+          onError: (err) =>
+            app.log.error(
+              { err },
+              "Data jobs stay refused until those of the previous process can be settled; trying again about every 10 seconds",
+            ),
+        });
     },
     setupCronSchedulers: () =>
       setupCron({
@@ -410,6 +413,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
   } catch (err) {
     app.log.warn({ err }, "data-manager: fastify close threw");
   }
+  await processLock.close();
   process.exit(0);
 }
 
