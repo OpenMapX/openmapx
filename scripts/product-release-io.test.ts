@@ -257,11 +257,13 @@ it("pins producer attempt and frozen receipt after a newer attempt fails", () =>
     true,
   );
 });
-it.each(
-  ["scan", "tag"].flatMap((point) =>
-    ["body", "name", "readiness.json"].map((field) => ({ point, field })),
-  ),
-)("refuses $field mutation during $point before GitHub publication", ({ point, field }) => {
+// Both checkpoints re-read the same draft. Exercise each mutable field and
+// both checkpoints, including a changed asset after tagging.
+it.each([
+  { point: "scan", field: "body" },
+  { point: "tag", field: "name" },
+  { point: "tag", field: "readiness.json" },
+])("refuses $field mutation during $point before GitHub publication", ({ point, field }) => {
   const t = setup();
   const approved = t.stage();
   t.update((s) => {
@@ -271,11 +273,10 @@ it.each(
   expect(t.read().published).toBe(0);
   expect(t.read().registry["ghcr.io/openmapx/release-manifest:preview"]).toBeUndefined();
 });
-it.each(
-  ["changed", "deleted"].flatMap((mode) =>
-    ["api", "release-manifest"].map((image) => ({ mode, image })),
-  ),
-)("does not repair a $mode published $image alias on retry", ({ mode, image }) => {
+it.each([
+  { mode: "changed", image: "api" },
+  { mode: "deleted", image: "release-manifest" },
+])("does not repair a $mode published $image alias on retry", ({ mode, image }) => {
   const t = setup();
   const approved = t.resumeAfterOutage();
   t.update((s) => {

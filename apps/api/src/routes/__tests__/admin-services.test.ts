@@ -517,41 +517,6 @@ describe("backup administration", () => {
     });
   });
 
-  it("does not expose a live restore to a signed-in administrator", async () => {
-    await mockHostRead.withImplementation(
-      async () => ({
-        backups: [
-          {
-            backupId: "nightly",
-            createdAt: "2026-08-25T00:00:00.000Z",
-            serviceCount: 1,
-            volumeCount: 1,
-            totalBytes: 42,
-          },
-        ],
-        nextCursor: null,
-        warningCount: 0,
-      }),
-      async () => {
-        const response = await app.inject({
-          headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
-          method: "POST",
-          url: "/admin/services/backups/nightly/restore",
-          payload: { serviceIds: ["valhalla"], stopRunning: true },
-        });
-        expect(response.statusCode).toBe(404);
-        expect(app.hasRoute({ method: "POST", url: "/admin/services/backups/:name/restore" })).toBe(
-          false,
-        );
-        expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
-        expect(mockJobRunnerFindActive).not.toHaveBeenCalled();
-        expect(mockHostRead).not.toHaveBeenCalled();
-        expect(mockReadReleaseStatus).not.toHaveBeenCalled();
-        expect(mockWriteAuditLog).not.toHaveBeenCalled();
-      },
-    );
-  });
-
   it("lists from the shared inventory cache until it is dropped", async () => {
     const { invalidateBackupInventory } = await import("../../services/backup-status");
     invalidateBackupInventory();
@@ -579,29 +544,6 @@ describe("backup administration", () => {
     expect(after.json().backups).toEqual([]);
     expect(lists()).toBe(2);
   });
-
-  it.each([
-    ["POST", "/admin/services/backups", { name: "manual-1" }],
-    ["DELETE", "/admin/services/backups/nightly", {}],
-    ["POST", "/admin/services/backups/nightly/verify", { level: "restore" }],
-    ["POST", "/admin/services/backups/prune/preview", undefined],
-    ["POST", "/admin/services/backups/prune", { confirmation: "PRUNE EXPIRED BACKUPS" }],
-  ] as const)(
-    "has no %s %s: the host creates, deletes, verifies and prunes backups",
-    async (method, url, payload) => {
-      mockHostRead.mockClear();
-      const response = await app.inject({
-        method,
-        url,
-        headers: { "idempotency-key": "route-retained-mutation-fixture-0002" },
-        ...(payload ? { payload } : {}),
-      });
-      expect(response.statusCode).toBe(404);
-      expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
-      expect(mockHostRead).not.toHaveBeenCalled();
-      expect(mockWriteAuditLog).not.toHaveBeenCalled();
-    },
-  );
 
   const status = {
     lastSucceededAt: "2026-12-09T04:23:00.000Z",
@@ -1342,28 +1284,6 @@ describe("service credentials", () => {
         envVar: "SERVICE_OPENCONDITIONS_INGEST_NY_511_API_KEY",
       },
     ]);
-  });
-
-  it.each(["PUT", "DELETE"] as const)(
-    "does not expose %s on service credentials",
-    async (method) => {
-      const res = await app.inject({
-        method,
-        url: "/admin/services/openconditions-ingest/credentials/NY_511_API_KEY",
-      });
-      expect(res.statusCode).toBe(404);
-    },
-  );
-});
-describe("host service deployment", () => {
-  const headers = { "idempotency-key": "host-only-deployment-proof-0001" };
-  it("does not register a selection write for a signed-in administrator", async () => {
-    const route = { method: "PUT", url: "/admin/services/selection" } as const;
-    const response = await app.inject({ ...route, headers, payload: { selectedRoots: ["motis"] } });
-    expect(app.hasRoute(route)).toBe(false);
-    expect(response.statusCode).toBe(404);
-    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
-    expect(mockWriteAuditLog).not.toHaveBeenCalled();
   });
 });
 

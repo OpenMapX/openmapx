@@ -53,7 +53,7 @@ function fixture() {
   run(root, ["commit", "-m", "Transitous B"]);
   return { root, atlasCommit, transitousCommit };
 }
-it("reads actual pin A while active cache is at B without resetting/pulling the cache", async () => {
+it("reads the pinned catalog without moving the cache and rejects an unavailable pin", async () => {
   const f = fixture(),
     before = readFileSync(join(f.root, "feeds/de.json")),
     head = run(f.root, ["rev-parse", "HEAD"]),
@@ -72,10 +72,6 @@ it("reads actual pin A while active cache is at B without resetting/pulling the 
   expect(run(f.root, ["rev-parse", "HEAD"])).toBe(head);
   expect(calls.flat()).not.toContain("pull");
   expect(calls.flat()).not.toContain("reset");
-});
-it("rejects a foreign atlas pin or unavailable commit without touching the cache", async () => {
-  const f = fixture(),
-    head = run(f.root, ["rev-parse", "HEAD"]);
   await expect(
     inspectPinnedFeedCredentialKeys({
       catalogDir: f.root,

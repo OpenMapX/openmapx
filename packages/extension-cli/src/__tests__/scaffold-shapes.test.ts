@@ -155,26 +155,6 @@ describe.each([
     expect(license).toContain("Permission is hereby granted, free of charge");
     expect(readFileSync(join(dir, "README.md"), "utf8")).toContain("[copyright holder]");
   });
-  it.each(["../escape", "A", "9x", "x".repeat(49)])(
-    "refuses invalid id %s before writing",
-    (id) => {
-      expect(() => scaffoldExtension({ shape, id, outDir: tmp, ...extra })).toThrow(
-        /Invalid integration id/,
-      );
-      expect(existsSync(join(tmp, id))).toBe(false);
-    },
-  );
-
-  it("leaves an existing directory untouched", () => {
-    const dir = join(tmp, "existing");
-    mkdirSync(dir);
-    writeFileSync(join(dir, "manifest.json"), "keep these bytes");
-    expect(() => scaffoldExtension({ shape, id: "existing", outDir: tmp, ...extra })).toThrow(
-      /already exists/,
-    );
-    expect(readFileSync(join(dir, "manifest.json"), "utf8")).toBe("keep these bytes");
-  });
-
   it("creates a repository whose manifest validates and declares its entries", () => {
     const dir = scaffoldExtension({ shape, id: "my-demo", outDir: tmp, ...extra });
     for (const file of [
@@ -324,6 +304,24 @@ describe.each([
       expect(packaged.files).toContain("messages/en.json");
     }
   });
+});
+
+// ID and destination checks run before scaffoldExtension selects a template.
+it.each(["../escape", "A", "9x", "x".repeat(49)])("refuses invalid id %s before writing", (id) => {
+  expect(() => scaffoldExtension({ shape: "overlay", id, outDir: tmp })).toThrow(
+    /Invalid integration id/,
+  );
+  expect(existsSync(join(tmp, id))).toBe(false);
+});
+
+it("leaves an existing directory untouched", () => {
+  const dir = join(tmp, "existing");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "manifest.json"), "keep these bytes");
+  expect(() => scaffoldExtension({ shape: "overlay", id: "existing", outDir: tmp })).toThrow(
+    /already exists/,
+  );
+  expect(readFileSync(join(dir, "manifest.json"), "utf8")).toBe("keep these bytes");
 });
 
 it("derives the schema name of the overlay from an id with hyphens", () => {
