@@ -162,7 +162,8 @@ async function promoteTwoSlot(
     : await runFunctionalProbes(PRIMARY_URL, manifest, Date.now() + SMOKE_BUDGET_MS);
   if (healthError || !primaryReport?.ok)
     return failed(
-      healthError ?? `post-activation probe ${primaryReport?.failure?.name} failed`,
+      healthError ??
+        `post-activation probe "${primaryReport?.failure?.name}" failed: ${primaryReport?.failure?.evidence}`,
       await rollback(),
     );
   try {

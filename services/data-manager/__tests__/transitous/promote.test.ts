@@ -68,7 +68,21 @@ function successfulBody(url: string): unknown {
   if (url.includes("/health")) return { rt: true };
   if (url.includes("/map/initial")) return { lat: 1, lon: 2, zoom: 3, serverConfig: {} };
   if (url.includes("/map/stops")) return [];
-  return { itineraries: [{}], direct: [], requestParameters: {}, debugOutput: {} };
+  if (url.includes("/stoptimes"))
+    return {
+      stopTimes: [
+        {
+          place: { stopId: "a", lat: 1, lon: 2, departure: "2026-05-01T06:00:00Z" },
+          nextStops: [{ stopId: "b", lat: 1.1, lon: 2.1 }],
+        },
+      ],
+    };
+  return {
+    itineraries: [{ legs: [{ mode: "BUS", tripId: "trip" }] }],
+    direct: [],
+    requestParameters: {},
+    debugOutput: {},
+  };
 }
 function healthyMotis(primaryHealth = 200) {
   globalThis.fetch = vi.fn(async (input: unknown) => {
@@ -251,6 +265,22 @@ describe("promote stage", () => {
     expect(readMotisSlotState(ctx.dataDir)?.datasetEpoch).toBeUndefined();
     expect(recordPromotedSource).not.toHaveBeenCalled();
     expect(removeUnpromotedFeeds).not.toHaveBeenCalled();
+  });
+
+  it("rolls back and says why when the primary finds no journey", async () => {
+    const ctx = readyContext();
+    const staging = globalThis.fetch;
+    globalThis.fetch = vi.fn((input: unknown) =>
+      `${input}`.includes(":8081/api/v1/stoptimes")
+        ? Promise.resolve(jsonResponse({ stopTimes: [] }))
+        : staging(input as string),
+    ) as unknown as typeof fetch;
+    const result = await promoteRun(ctx);
+    expect(result.status).toBe("failed");
+    expect(result.message).toMatch(
+      /probe "departures" failed: found no departures ahead in the timetable.*rollback ok/,
+    );
+    expect(aliasSlot(ctx.slotLayout, "live")).toBe("A");
   });
 
   it("rolls back when the primary serves the candidate but does not become healthy", async () => {
