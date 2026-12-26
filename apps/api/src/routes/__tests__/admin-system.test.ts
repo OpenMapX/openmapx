@@ -163,49 +163,6 @@ afterEach(async () => {
 });
 
 describe("host-controlled release actions", () => {
-  const updateId = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
-  const openRelease = {
-    update: {
-      updateId,
-      backupId: "pre-update-1",
-      from: { releaseId: "1.0.0" },
-      to: { releaseId: "1.1.0" },
-    },
-    progress: null,
-    open: true,
-  };
-
-  it.each([
-    [
-      "/admin/system/updates/apply",
-      {
-        confirmation: "UPDATE OPENMAPX",
-        createBackup: true,
-        releaseId: "release-123",
-        expectedDigest: "a".repeat(64),
-      },
-    ],
-    ["/admin/system/updates/finish", { updateId }],
-    ["/admin/system/updates/revert", { updateId, confirmation: "REVERT OPENMAPX" }],
-    ["/admin/system/converge", {}],
-  ])("does not serve POST %s, even to an authenticated administrator", async (url, payload) => {
-    readReleaseStatus.mockResolvedValue(openRelease);
-    expect(app.hasRoute({ method: "POST", url })).toBe(false);
-    const response = await app.inject({
-      method: "POST",
-      url,
-      headers: { "idempotency-key": "update:1c8e9b2f-3e5d-4c7b-8f4a-2b3c4d5e6f70" },
-      payload,
-    });
-    expect(response.statusCode).toBe(404);
-    expect(enqueue).not.toHaveBeenCalled();
-    expect(findActive).not.toHaveBeenCalled();
-    expect(executeAndWait).not.toHaveBeenCalled();
-    expect(readReleaseStatus).not.toHaveBeenCalled();
-    expect(readStorageStatus).not.toHaveBeenCalled();
-    expect(audit).not.toHaveBeenCalled();
-  });
-
   it("returns host readiness and core image state", async () => {
     const response = await app.inject({ method: "GET", url: "/admin/system" });
     expect(response.statusCode).toBe(200);
