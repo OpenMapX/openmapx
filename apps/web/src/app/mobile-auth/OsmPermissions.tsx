@@ -10,6 +10,7 @@ import { useTranslations } from "next-intl";
 import { AccountSectionTitle } from "@/components/auth/accountSettings/shared";
 import type { useAccountCredentials } from "@/components/auth/useAccountCredentials";
 import {
+  isOffered,
   isPermitted,
   linkScopesFor,
   type OsmContributionIntent,
@@ -52,12 +53,14 @@ export function OsmPermissions({
       </Typography>
     );
   }
-  if (!capabilities.enabled) return null;
+  const offered = PERMISSIONS.filter(({ intent }) => isOffered(intent, capabilities));
+  if (offered.length === 0) return null;
 
   const allow = async (intent: OsmContributionIntent) => {
     // The new token replaces the old one, so it has to name what is allowed by now.
     const { data: granted, isError: unread } = await refetch();
-    if (unread || !granted || isPermitted(intent, granted)) return;
+    if (unread || !granted) return;
+    if (!isOffered(intent, granted) || isPermitted(intent, granted)) return;
     await credentials.linkProvider(
       "openstreetmap",
       "OpenStreetMap",
@@ -69,9 +72,7 @@ export function OsmPermissions({
     <Box sx={{ mt: 2 }}>
       <AccountSectionTitle>OpenStreetMap</AccountSectionTitle>
       <List dense disablePadding>
-        {PERMISSIONS.filter(
-          ({ intent }) => intent === "note" || capabilities.directEditingEnabled,
-        ).map(({ intent, label }) => {
+        {offered.map(({ intent, label }) => {
           const given = isPermitted(intent, capabilities);
           return (
             <ListItem key={intent}>

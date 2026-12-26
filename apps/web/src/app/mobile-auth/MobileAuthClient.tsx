@@ -5,7 +5,7 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import CircularProgress from "@mui/material/CircularProgress";
 import Typography from "@mui/material/Typography";
-import { type User, useSession } from "@openmapx/core";
+import { API_ENDPOINTS, type User, useSession } from "@openmapx/core";
 import type { AuthPurpose } from "@openmapx/core/navigation";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -107,7 +107,7 @@ export function MobileAuthClient({
       return;
     }
     try {
-      const response = await fetch(`${apiUrl.replace(/\/$/, "")}/mobile-auth/issue`, {
+      const response = await fetch(`${apiUrl.replace(/\/$/, "")}${API_ENDPOINTS.mobileAuthIssue}`, {
         method: "POST",
         credentials: "include",
         cache: "no-store",

@@ -13,6 +13,8 @@
  * credential-shaped thing sitting in browser storage.
  */
 
+import { API_ENDPOINTS } from "@openmapx/core";
+
 export type SystemAuthExchangeStatus = "ok" | "invalid" | "unavailable";
 
 /**
@@ -74,9 +76,10 @@ export async function redeemSystemAuth(
   if (!wellFormed(handoff)) return "invalid";
 
   const doFetch = deps.fetch ?? globalThis.fetch;
+  const exchangeUrl = `${deps.apiBaseUrl.replace(/\/$/, "")}${API_ENDPOINTS.mobileAuthExchange}`;
   let token: string;
   try {
-    const response = await doFetch(`${deps.apiBaseUrl.replace(/\/$/, "")}/mobile-auth/exchange`, {
+    const response = await doFetch(exchangeUrl, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },

@@ -39,6 +39,14 @@ export function linkScopesFor(
   return scopes;
 }
 
+/** Whether the operator lets people take this contribution action at all. */
+export function isOffered(
+  intent: OsmContributionIntent,
+  capabilities: Pick<OsmContributionCapabilities, "enabled" | "directEditingEnabled">,
+): boolean {
+  return capabilities.enabled && (intent === "note" || capabilities.directEditingEnabled);
+}
+
 /** Whether the linked OpenStreetMap account granted what this contribution action needs. */
 export function isPermitted(
   intent: OsmContributionIntent,
@@ -111,6 +119,10 @@ export function OsmContributionGate({
     );
   }
 
+  if (!capabilities.enabled) {
+    return <Panel title={t("gateUnavailableTitle")} body={t("errorFeatureDisabled")} />;
+  }
+
   const authorizeInBrowser = async () => {
     const outcome = await systemAuth.runSystemAuth("link-provider");
     // Whatever the outcome says: closing the browser does not undo a permission given there.
@@ -127,7 +139,8 @@ export function OsmContributionGate({
     const isMounted = captureMounted();
     // The new token replaces the old one, so it has to name what is allowed by now.
     const { data: granted, isError: unread } = await onRetry();
-    if (!isMounted() || unread || !granted || isPermitted(intent, granted)) return;
+    if (!isMounted() || unread || !granted) return;
+    if (!isOffered(intent, granted) || isPermitted(intent, granted)) return;
     const { error } = await authClient.linkSocial({
       provider: "openstreetmap",
       callbackURL: callbackUrlFor(window.location.href),
@@ -232,7 +245,7 @@ export function OsmContributionGate({
     );
   }
 
-  if (intent === "edit" && !capabilities.directEditingEnabled) {
+  if (!isOffered(intent, capabilities)) {
     return <Panel title={t("gateUnavailableTitle")} body={t("errorDirectEditingDisabled")} />;
   }
 

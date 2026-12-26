@@ -88,9 +88,10 @@ describe("useAccountCredentials in a browser", () => {
 
 // Connecting an account again would replace its token and lose its permissions.
 describe.each<AuthRoute>(["in-page", "system-browser"])(
-  "useAccountCredentials with connected accounts that could not be read (%s)",
+  "useAccountCredentials before it connects a provider (%s)",
   (route) => {
     const unreadable = { data: null, error: { status: 500 } };
+    const none = { data: [], error: null };
     const connects = () => [...api.linkSocial.mock.calls, ...systemAuth.runSystemAuth.mock.calls];
 
     beforeEach(() => {
@@ -98,8 +99,11 @@ describe.each<AuthRoute>(["in-page", "system-browser"])(
       systemAuth.runSystemAuth.mockResolvedValue("cancelled");
     });
 
-    it("only shows a provider that turns out to be connected already", async () => {
-      api.listAccounts.mockResolvedValueOnce(unreadable);
+    it.each([
+      ["could not be read", unreadable],
+      ["did not have it yet", none],
+    ])("only shows a provider connected by now when the first list %s", async (_label, first) => {
+      api.listAccounts.mockResolvedValueOnce(first);
       const { result, onMessage } = await openAccount();
       api.listAccounts.mockResolvedValue({ data: [OSM_ACCOUNT], error: null });
 
@@ -120,8 +124,11 @@ describe.each<AuthRoute>(["in-page", "system-browser"])(
       expect(connects()).toHaveLength(1);
     });
 
-    it("connects nothing while they still cannot be read", async () => {
-      api.listAccounts.mockResolvedValue(unreadable);
+    it.each([
+      ["still", unreadable],
+      ["now", none],
+    ])("connects nothing while the list %s cannot be read", async (_label, first) => {
+      api.listAccounts.mockResolvedValueOnce(first).mockResolvedValue(unreadable);
       const { result, onMessage } = await openAccount();
 
       await link(result);

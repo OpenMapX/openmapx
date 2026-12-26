@@ -148,7 +148,7 @@ describe("MobileAuthClient", () => {
     expect(callback.pathname).toBe("/mobile-auth/callback");
     expect(callback.searchParams.get("code")).toBe("code-value");
     expect(callback.searchParams.get("state")).toBe(STATE);
-    expect(nth(calls, 0).url).toBe("https://api.example.test/mobile-auth/issue");
+    expect(nth(calls, 0).url).toBe("https://api.example.test/api/mobile-auth/issue");
     expect(replaced[0]).not.toContain("must-not-appear");
     expect(replaced[0]).not.toContain(CHALLENGE);
   });
@@ -385,6 +385,21 @@ describe("MobileAuthClient changes to an account", () => {
     it("asks for nothing while it cannot read what is allowed", async () => {
       capabilities.data = { ...OSM_READY, canWriteApi: false };
       capabilities.refetch.mockResolvedValue({ data: capabilities.data, isError: true });
+      const view = renderClient({ purpose: "link-provider" });
+
+      fireEvent.click(await view.findByRole("button", { name: allow(texts.permissionEdits) }));
+
+      await waitFor(() => expect(capabilities.refetch).toHaveBeenCalled());
+      expect(api.linkSocial).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["map edits", { directEditingEnabled: false }],
+      ["contributions", { enabled: false, directEditingEnabled: false }],
+    ])("asks for nothing once the operator has switched off %s", async (_label, switchedOff) => {
+      const opened = { ...OSM_READY, canWriteApi: false };
+      capabilities.data = opened;
+      capabilities.refetch.mockResolvedValue({ data: { ...opened, ...switchedOff } });
       const view = renderClient({ purpose: "link-provider" });
 
       fireEvent.click(await view.findByRole("button", { name: allow(texts.permissionEdits) }));

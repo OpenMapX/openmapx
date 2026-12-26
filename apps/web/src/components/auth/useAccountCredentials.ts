@@ -22,7 +22,6 @@ function initialState(ownerId: string | null) {
     passkeys: [] as Passkey[],
     passkeysRead: false,
     linkedAccounts: [] as { id: string; providerId: string }[],
-    accountsRead: false,
     confirmUnlinkProvider: null as string | null,
     loadingPasskeys: ownerId !== null,
     loadingAccounts: ownerId !== null,
@@ -91,9 +90,7 @@ export function useAccountCredentials(
         if (error) onMessage({ type: "error", text: loadFailureText });
         else if (data && accountsRevision === lifetime.accountsRevision) {
           const linkedAccounts = data.map(({ id, providerId }) => ({ id, providerId }));
-          setState((prev) =>
-            prev.lifetime === lifetime ? { ...prev, linkedAccounts, accountsRead: true } : prev,
-          );
+          setState((prev) => (prev.lifetime === lifetime ? { ...prev, linkedAccounts } : prev));
         }
       } catch {
         if (current()) onMessage({ type: "error", text: loadFailureText });
@@ -155,7 +152,7 @@ export function useAccountCredentials(
     const { data } = await authClient.listAccounts();
     if (data) {
       const linkedAccounts = data.map(({ id, providerId }) => ({ id, providerId }));
-      update((prev) => ({ ...prev, linkedAccounts, accountsRead: true }));
+      update((prev) => ({ ...prev, linkedAccounts }));
     } else notify({ type: "error", text: loadFailureText });
     return data;
   };
@@ -243,8 +240,9 @@ export function useAccountCredentials(
         notify({ type: "error", text: tMobile("changeNeedsUpdate") });
         return;
       }
-      // Connecting an account again would replace its token and lose its permissions.
-      if (!state.accountsRead) {
+      // Connecting an account again would replace its token and lose its permissions,
+      // and another tab or device can have connected it since the list was read.
+      if (!scopes) {
         const accounts = await readAccounts();
         if (!accounts || !current()) return;
         if (accounts.some((account) => account.providerId === providerId)) return;

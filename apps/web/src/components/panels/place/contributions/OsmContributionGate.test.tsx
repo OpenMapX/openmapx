@@ -160,6 +160,20 @@ describe("gate states", () => {
     expect(link).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["map edits", { directEditingEnabled: false }],
+    ["contributions", { enabled: false, directEditingEnabled: false }],
+  ])("asks for nothing once the operator has switched off %s", async (_label, switchedOff) => {
+    const opened = { ...BASE, canWriteApi: false };
+    const onRetry = vi.fn(async () => ({ data: { ...opened, ...switchedOff }, isError: false }));
+    renderGate(opened, { onRetry });
+
+    await userEvent.click(screen.getByText("osmContributions.gateScopeAction"));
+
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(link).not.toHaveBeenCalled();
+  });
+
   it("does not leave the page once the dialog is closed", async () => {
     const read = Promise.withResolvers<{ data: OsmContributionCapabilities; isError: boolean }>();
     const missing = { ...BASE, canWriteApi: false };
@@ -213,6 +227,12 @@ describe("gate states", () => {
     });
     expect(screen.getByText("osmContributions.gateScopeAction")).not.toBeNull();
     expect(screen.queryByText("osmContributions.gateTermsTitle")).toBeNull();
+  });
+
+  it("says that contributions are switched off instead of asking for an account", () => {
+    renderGate({ ...BASE, enabled: false, directEditingEnabled: false, linked: false });
+    expect(screen.getByText("osmContributions.errorFeatureDisabled")).not.toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("explains the direct-editing kill switch without offering an edit", () => {

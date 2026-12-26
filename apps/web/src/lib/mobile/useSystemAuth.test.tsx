@@ -11,7 +11,8 @@ const runtime: {
 
 vi.mock("./MobileRuntimeProvider", () => ({ useMobileRuntimeContext: () => runtime }));
 const verify = vi.fn();
-vi.mock("@openmapx/core", () => ({
+vi.mock("@openmapx/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core")>()),
   apiUrl: (path: string) => `https://openmapx.test${path}`,
   authClient: { oneTimeToken: { verify }, getSession: vi.fn() },
 }));
@@ -83,7 +84,10 @@ describe("useSystemAuth redemption", () => {
 
     await expect(run("sign-in")).resolves.toBe("ok");
 
-    expect(exchange).toHaveBeenCalledTimes(1);
+    expect(exchange).toHaveBeenCalledExactlyOnceWith(
+      "https://openmapx.test/api/mobile-auth/exchange",
+      expect.objectContaining({ method: "POST" }),
+    );
     expect(verify).toHaveBeenCalledWith({ token: "one-time-token" });
   });
 
