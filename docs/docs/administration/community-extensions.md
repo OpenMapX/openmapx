@@ -241,7 +241,7 @@ Run `openmapx ext enable <id>` after addressing any [critical advisory](#revocat
 
 ### Extensions this version cannot run {/* #extensions-this-version-cannot-run */}
 
-At startup and every five minutes until a check completes, the API compares each installed extension with what this OpenMapX version supports. If it cannot run an enabled extension, the API leaves the extension's integrations unloaded and raises a critical item under **Needs attention**. When the extension's own `extension.json` needs a newer version, its integrations are not loaded from the first start on. The extension's services keep running. Run `openmapx ext disable <id>` on the host, then update or uninstall the extension. The API never disables an extension itself.
+At startup and every five minutes until a check completes, the API compares each installed extension with what this OpenMapX version supports. If it cannot run an enabled extension, the API leaves the extension's integrations unloaded and raises a critical item under **Needs attention**. **Installed** and `openmapx ext list` show the extension as enabled but not loaded. When the extension's own `extension.json` needs a newer version, its integrations are not loaded from the first start on. The extension's services keep running. Run `openmapx ext disable <id>` on the host, then update or uninstall the extension. The API never disables an extension itself.
 
 ### Uninstall and remove data {/* #uninstalling-and-what-happens-to-the-data */}
 

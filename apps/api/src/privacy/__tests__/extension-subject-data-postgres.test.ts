@@ -207,7 +207,7 @@ describe.skipIf(skipDatabase)("extension subject data in PostgreSQL", () => {
         source: "privacy",
         title: "Erasure pending in Tracker",
         detail:
-          "Tracker cannot erase data now: it failed to load. 1 deleted account waits for it to erase their data. Repair or update the extension, or remove its data.",
+          "Tracker cannot erase data now: it failed to load. 1 deleted account waits for it to erase their data. Repair or update the extension.",
       },
     ]);
 
@@ -305,7 +305,7 @@ describe.skipIf(skipDatabase)("extension subject data in PostgreSQL", () => {
         source: "privacy",
         title: "Erasure pending in Notes",
         detail:
-          "1 deleted account waits for this extension to erase their data; erasing has failed up to 1 time per account. Last error: erase_failed. Repair or update the extension, or remove its data.",
+          "1 deleted account waits for this extension to erase their data; erasing has failed up to 1 time per account. Last error: erase_failed. Repair or update the extension.",
       },
     ]);
   });

@@ -113,7 +113,10 @@ vi.mock("../../services/extension-admin-state", () => ({
   retainedExtensionIds: (...a: unknown[]) => retained(...a),
   installedExtensionStates: async (rows: { id: string }[]) =>
     new Map(
-      rows.map(({ id }) => [id, { disabledReason: null, advisoryKey: null, pendingErasures: 0 }]),
+      rows.map(({ id }) => [
+        id,
+        { incompatible: false, disabledReason: null, advisoryKey: null, pendingErasures: 0 },
+      ]),
     ),
 }));
 const retained = vi.fn();
@@ -265,6 +268,7 @@ describe("actual extension producers", () => {
       latestVersion: "2.0.0",
       critical: null,
       enabled: true,
+      incompatible: false,
       disabledReason: null,
       advisoryKey: null,
       pendingErasures: 0,

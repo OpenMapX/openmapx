@@ -321,6 +321,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
           // version the catalog offers now.
           critical: kill ? (criticalAdvisoryFor(kill, ext.id, ext.installedVersion) ?? null) : null,
           enabled: ext.enabled,
+          incompatible: state?.incompatible ?? false,
           disabledReason: state?.disabledReason ?? null,
           advisoryKey: state?.advisoryKey ?? null,
           pendingErasures: state?.pendingErasures ?? 0,

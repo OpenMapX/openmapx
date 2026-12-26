@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
     }
   >(),
   requirements: new Map<string, Array<{ kind: string; id: string; platform: string }>>(),
+  heldBack: new Set<string>(),
   feed: {
     removed: [] as [string, string][],
     critical: [] as [string, { reason: string; maxVersion?: string }][],
@@ -51,6 +52,7 @@ vi.mock("../extension-state", () => ({
   }),
 }));
 vi.mock("../extension-compatibility", () => ({
+  extensionHeldBack: (id: string) => state.heldBack.has(id),
   installedExtensionRequirements: vi.fn(
     async (ids: readonly string[]) =>
       new Map(ids.map((id) => [id, state.requirements.get(id) ?? []])),
@@ -67,6 +69,7 @@ beforeEach(() => {
     ["wx", { enabled: true, installedVersion: "2.0.0" }],
   ]);
   state.requirements.clear();
+  state.heldBack.clear();
   state.feed.removed = [];
   state.feed.critical = [];
   state.feed.unverified = false;
@@ -153,7 +156,7 @@ describe("admitDisable", () => {
 });
 
 describe("installedExtensionStates", () => {
-  it("reports the advisory as data and never labels a disabled extension with it", async () => {
+  it("reports an advisory and an incompatible release beside the state, not as the cause of it", async () => {
     const advisory = { reason: "credential theft" };
     state.feed.critical = [
       ["maps", advisory],
@@ -163,26 +166,47 @@ describe("installedExtensionStates", () => {
       enabled: false,
       installedVersion: "1.0.0",
     });
+    state.records.set("tides", { enabled: true, installedVersion: "1.0.0" });
     state.requirements.set("gps", [{ kind: "service", id: "gps-feed", platform: "9.0" }]);
+    state.requirements.set("tides", [{ kind: "integration", id: "tides", platform: "9.0" }]);
     const states = await installedExtensionStates([
       { id: "maps", installedVersion: "1.2.0", enabled: false },
       { id: "wx", installedVersion: "2.0.0", enabled: true },
       { id: "gps", installedVersion: "1.0.0", enabled: false },
+      { id: "tides", installedVersion: "1.0.0", enabled: true },
     ]);
     expect(states.get("maps")).toEqual({
+      incompatible: false,
       disabledReason: "admin",
       advisoryKey: advisoryKey("critical", "maps", advisory),
       pendingErasures: 0,
     });
     expect(states.get("wx")).toEqual({
+      incompatible: false,
       disabledReason: null,
       advisoryKey: advisoryKey("critical", "wx", advisory),
       pendingErasures: 0,
     });
     expect(states.get("gps")).toEqual({
+      incompatible: true,
       disabledReason: "incompatible",
       advisoryKey: null,
       pendingErasures: 0,
     });
+    // Nothing disables an extension this release cannot run.
+    expect(states.get("tides")).toEqual({
+      incompatible: true,
+      disabledReason: null,
+      advisoryKey: null,
+      pendingErasures: 0,
+    });
+  });
+
+  it("reports what is held back while the services of an extension cannot be read", async () => {
+    state.heldBack.add("wx");
+    const states = await installedExtensionStates([
+      { id: "wx", installedVersion: "2.0.0", enabled: true },
+    ]);
+    expect(states.get("wx")).toMatchObject({ incompatible: true, disabledReason: null });
   });
 });

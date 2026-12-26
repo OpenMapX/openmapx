@@ -125,6 +125,7 @@ const installed = {
   latestVersion: "2",
   critical: null,
   enabled: true,
+  incompatible: false,
   disabledReason: null,
   advisoryKey: null,
   pendingErasures: 0,

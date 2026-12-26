@@ -541,6 +541,7 @@
         "latestVersion": "1.2.0",
         "critical": null,
         "enabled": true,
+        "incompatible": false,
         "disabledReason": null,
         "advisoryKey": null,
         "pendingErasures": 0,

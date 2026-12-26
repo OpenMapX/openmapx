@@ -401,7 +401,7 @@ describe("start-up through installed code", () => {
       import { beginBoot, onInstalledCodeStart } from ${JSON.stringify(SAFE_MODE)};
       import {
         initIntegrations,
-        setDisabledExtensionResolver,
+        setHeldBackExtensionResolver,
         setInstalledIntegrationResolver,
       } from ${JSON.stringify(HOST)};
       const runtimeDir = ${JSON.stringify(runtimeDir)};
@@ -416,7 +416,7 @@ describe("start-up through installed code", () => {
         });
       });
       setInstalledIntegrationResolver(null);
-      setDisabledExtensionResolver(async () => new Set());
+      setHeldBackExtensionResolver(async () => new Map());
       await initIntegrations(Fastify({ logger: false }), [
         { directory: ${JSON.stringify(installedRoot)}, isBuiltIn: false },
       ]);

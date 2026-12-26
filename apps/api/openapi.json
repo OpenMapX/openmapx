@@ -62547,6 +62547,9 @@
                           "enabled": {
                             "type": "boolean"
                           },
+                          "incompatible": {
+                            "type": "boolean"
+                          },
                           "disabledReason": {
                             "anyOf": [
                               {
@@ -62607,6 +62610,7 @@
                           "latestVersion",
                           "critical",
                           "enabled",
+                          "incompatible",
                           "disabledReason",
                           "advisoryKey",
                           "pendingErasures",
