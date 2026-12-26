@@ -17,10 +17,11 @@ import ButtonBase from "@mui/material/ButtonBase";
 import Typography from "@mui/material/Typography";
 import type { PersonalTimelineDayV1 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
-import type { Ref } from "react";
+import { memo, type Ref } from "react";
 import { type RailSegment, TimelineRow } from "@/components/ui/TimelineRail";
 import { BRAND, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
+import { getOneDecimalNumberFormat, getShortMinutesFormat } from "@/lib/numberFormatCache";
 
 export type TimelineEntry = PersonalTimelineDayV1["entries"][number];
 
@@ -63,7 +64,7 @@ interface TimelineEntryRowProps {
  * a journey as the stretch of rail between them with how it was travelled.
  * The row is a button that selects the entry on the map.
  */
-export function TimelineEntryRow({
+export const TimelineEntryRow = memo(function TimelineEntryRow({
   entry,
   before,
   after,
@@ -78,13 +79,8 @@ export function TimelineEntryRow({
   const { time } = useDateTimeFormat();
   const start = time(entry.startedAt, { timeZone });
   const end = time(entry.endedAt, { timeZone });
-  const minutes = new Intl.NumberFormat(locale, {
-    style: "unit",
-    unit: "minute",
-    unitDisplay: "short",
-    maximumFractionDigits: 0,
-  });
-  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+  const minutes = getShortMinutesFormat(locale);
+  const number = getOneDecimalNumberFormat(locale);
 
   let row: React.ReactNode;
   if (entry.type === "visit") {
@@ -182,4 +178,4 @@ export function TimelineEntryRow({
       {row}
     </ButtonBase>
   );
-}
+});

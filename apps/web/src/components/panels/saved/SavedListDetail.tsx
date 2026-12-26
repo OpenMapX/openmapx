@@ -2,8 +2,6 @@
 
 import DeleteIcon from "@mui/icons-material/Delete";
 import DownloadIcon from "@mui/icons-material/Download";
-import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import ShareIcon from "@mui/icons-material/Share";
 import UploadFileIcon from "@mui/icons-material/UploadFile";
@@ -29,7 +27,15 @@ import {
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import type React from "react";
-import { type ComponentProps, type ComponentType, lazy, Suspense, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type ComponentType,
+  lazy,
+  Suspense,
+  useCallback,
+  useRef,
+  useState,
+} from "react";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { BottomNotice } from "@/components/ui/BottomNotice";
 import { ClickableRow } from "@/components/ui/ClickableRow";
@@ -48,6 +54,7 @@ import { ImportPlacesPicker } from "./ImportPlacesPicker";
 import type { ListIconPicker as ListIconPickerComponent } from "./ListIconPicker";
 import { ListSharingStatus } from "./ListSharingStatus";
 import { SavedListRows } from "./SavedListRows";
+import { createNoteEditCoordinator, SavedPlaceNote } from "./SavedPlaceNote";
 import { ShareListDialog } from "./ShareListDialog";
 import { useSavedListName } from "./useSavedListName";
 
@@ -90,7 +97,7 @@ export function SavedListDetail() {
   const updateListMutation = useUpdateList();
   const renameListMutation = useUpdateList(CALLER_SHOWS_ERRORS);
 
-  const updatePlaceMutation = useUpdatePlace();
+  const { mutate: updatePlace } = useUpdatePlace();
 
   const list = listsQuery.data?.find((l) => l.id === selectedListId);
 
@@ -99,10 +106,15 @@ export function SavedListDetail() {
   const [nameValue, setNameValue] = useState(list ? resolveListName(list.name) : "");
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [iconAnchor, setIconAnchor] = useState<HTMLElement | null>(null);
-  // Each open or edit creates a new snapshot; a save may close only the snapshot it submitted.
-  const [noteEdit, setNoteEdit] = useState<{ placeId: string; value: string } | null>(null);
-  // The place whose note edit was left with Escape: its button takes the focus back.
-  const [noteLeftId, setNoteLeftId] = useState<string | null>(null);
+  const [noteEditState, setNoteEditState] = useState(() => ({
+    listId: selectedListId,
+    coordinator: createNoteEditCoordinator(),
+  }));
+  let noteEditCoordinator = noteEditState.coordinator;
+  if (noteEditState.listId !== selectedListId) {
+    noteEditCoordinator = createNoteEditCoordinator();
+    setNoteEditState({ listId: selectedListId, coordinator: noteEditCoordinator });
+  }
   const [snackbarOpen, setSnackbarOpen] = useState(false);
   const [snackbarMessage, setSnackbarMessage] = useState(tCommon("copied"));
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
@@ -150,34 +162,30 @@ export function SavedListDetail() {
     handleMenuClose();
   };
 
-  const handlePlaceClick = (place: SavedPlace) => openSavedPlace(place, flyTo);
+  const handlePlaceClick = useCallback(
+    (place: SavedPlace) => openSavedPlace(place, flyTo),
+    [flyTo],
+  );
 
-  const handleAddNoteClick = (e: React.MouseEvent, place: SavedPlace) => {
-    e.stopPropagation();
-    setNoteEdit({ placeId: place.id, value: place.note ?? "" });
-    setNoteLeftId(null);
-  };
+  const handleNoteSave = useCallback(
+    (placeId: string, note: string | null, onSuccess: () => void) => {
+      updatePlace({ id: placeId, note }, { onSuccess });
+    },
+    [updatePlace],
+  );
 
-  const handleNoteSubmit = () => {
-    if (!noteEdit) return;
-    const submitted = noteEdit;
-    const trimmed = submitted.value.trim();
-    updatePlaceMutation.mutate(
-      { id: submitted.placeId, note: trimmed || null },
-      { onSuccess: () => setNoteEdit((current) => (current === submitted ? null : current)) },
-    );
-  };
-
-  const handleNoteKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter") {
-      handleNoteSubmit();
-    } else if (e.key === "Escape") {
-      // Ends the edit only; the panel stays open.
-      e.preventDefault();
-      setNoteEdit(null);
-      setNoteLeftId(noteEdit?.placeId ?? null);
-    }
-  };
+  const activeListId = selectedListId ?? "";
+  const renderNote = useCallback(
+    (place: SavedPlace) => (
+      <SavedPlaceNote
+        listId={activeListId}
+        place={place}
+        coordinator={noteEditCoordinator}
+        onSave={handleNoteSave}
+      />
+    ),
+    [activeListId, noteEditCoordinator, handleNoteSave],
+  );
 
   if (!list) {
     return (
@@ -317,62 +325,7 @@ export function SavedListDetail() {
       >
         {(places) => (
           <AttributionDetailsGroup placement="footer">
-            <SavedListRows
-              places={places}
-              onSelect={handlePlaceClick}
-              renderNote={(place) =>
-                noteEdit?.placeId === place.id ? (
-                  <TextField
-                    fullWidth
-                    size="small"
-                    placeholder={t("note")}
-                    value={noteEdit.value}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      setNoteEdit((current) => current && { ...current, value });
-                    }}
-                    onBlur={handleNoteSubmit}
-                    onKeyDown={handleNoteKeyDown}
-                    autoFocus
-                    sx={{ mt: 0.5 }}
-                  />
-                ) : place.note ? (
-                  <Box sx={{ display: "flex", alignItems: "flex-start", gap: 0.5 }}>
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        color: "text.secondary",
-                        flex: 1,
-                        minWidth: 0,
-                        pt: 0.25,
-                        whiteSpace: "pre-wrap",
-                        overflowWrap: "anywhere",
-                      }}
-                    >
-                      {place.note}
-                    </Typography>
-                    <IconButton
-                      size="small"
-                      aria-label={t("editNote")}
-                      autoFocus={noteLeftId === place.id}
-                      onClick={(e) => handleAddNoteClick(e, place)}
-                    >
-                      <EditOutlinedIcon fontSize="inline" />
-                    </IconButton>
-                  </Box>
-                ) : (
-                  <Button
-                    size="small"
-                    startIcon={<EditNoteOutlinedIcon />}
-                    autoFocus={noteLeftId === place.id}
-                    onClick={(e) => handleAddNoteClick(e, place)}
-                    sx={{ ml: -1 }}
-                  >
-                    {t("addNote")}
-                  </Button>
-                )
-              }
-            />
+            <SavedListRows places={places} onSelect={handlePlaceClick} renderNote={renderNote} />
           </AttributionDetailsGroup>
         )}
       </QueryState>

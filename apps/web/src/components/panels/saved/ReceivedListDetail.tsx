@@ -3,8 +3,9 @@
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
 import Typography from "@mui/material/Typography";
-import { useReceivedListPlaces, useReceivedLists } from "@openmapx/core";
+import { type ReceivedPlace, useReceivedListPlaces, useReceivedLists } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { useCallback } from "react";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { QueryState } from "@/components/ui/QueryState";
@@ -22,6 +23,7 @@ export function ReceivedListDetail({ listId }: { listId: string }) {
   const { flyTo } = useMap();
   const listsQuery = useReceivedLists();
   const placesQuery = useReceivedListPlaces(listId);
+  const handleSelect = useCallback((place: ReceivedPlace) => openSavedPlace(place, flyTo), [flyTo]);
 
   const list = listsQuery.data?.find((received) => received.id === listId);
   if (!list || placesQuery.data === null)
@@ -53,7 +55,7 @@ export function ReceivedListDetail({ listId }: { listId: string }) {
         {(places) =>
           places && (
             <AttributionDetailsGroup placement="footer">
-              <SavedListRows places={places} onSelect={(place) => openSavedPlace(place, flyTo)} />
+              <SavedListRows places={places} onSelect={handleSelect} />
             </AttributionDetailsGroup>
           )
         }

@@ -31,7 +31,7 @@ import {
 } from "@openmapx/core";
 import { isI18nToken } from "@openmapx/integration-framework/strings";
 import { useTranslations } from "next-intl";
-import { useCallback, useId, useMemo, useState } from "react";
+import { memo, useCallback, useId, useMemo, useState } from "react";
 import { useDataSourceI18nResolver } from "@/components/panels/place/useDataSourceI18nResolver";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
 import { FilterChip } from "@/components/ui/FilterChip";
@@ -49,6 +49,7 @@ const EURO_PRICE_GLOBAL_RE = /(\d+\.\d{2})(\d)\s*\u20ac/g;
 
 /** Renders a summary string with 3-decimal Euro prices having the last digit in superscript. */
 function FormattedSummary({ text }: { text: string }) {
+  if (!text.includes("\u20ac")) return <>{text}</>;
   const parts: React.ReactNode[] = [];
   let lastIndex = 0;
   const re = new RegExp(EURO_PRICE_GLOBAL_RE.source, "g");
@@ -94,17 +95,15 @@ export function DataSourceFilterContent() {
   const ts = useTranslations("search");
   const activeSource = useDataSourceStore((s) => s.activeSource);
   const resolveToken = useDataSourceI18nResolver(activeSource ?? undefined);
-  const titleOf = (result: DataSourceResult) => result.name || resolveToken(result.fallbackName);
   const filters = useDataSourceStore((s) => s.filters);
   const searchBbox = useDataSourceStore((s) => s.searchBbox);
   const viewportZoom = useDataSourceStore((s) => s.viewportZoom);
   const setFilter = useDataSourceStore((s) => s.setFilter);
   const clearFilters = useDataSourceStore((s) => s.clearFilters);
   const selectItem = useDataSourceStore((s) => s.selectItem);
-  const hoveredItemId = useDataSourceStore((s) => s.hoveredItemId);
   const setHoveredItemId = useDataSourceStore((s) => s.setHoveredItemId);
   const openingHoursFilter = useOpeningHoursStore((s) => s.openingHoursFilter);
-  const { setSelectedPlace } = usePlaceStore();
+  const setSelectedPlace = usePlaceStore((s) => s.setSelectedPlace);
   const { zoomIn } = useMap();
   const onHoverEnd = useCallback(() => setHoveredItemId(null), [setHoveredItemId]);
   const [sortAsc, setSortAsc] = useState(true);
@@ -194,6 +193,29 @@ export function DataSourceFilterContent() {
       return sortAsc ? va - vb : vb - va;
     });
   }, [filteredResults, activeSortKey, sortAsc]);
+
+  const placeCategory = sourceMeta?.placeCategory;
+  const placeCategoryRaw = sourceMeta?.placeCategoryRaw;
+
+  const handleSelectResult = useCallback(
+    (result: DataSourceResult, title: string) => {
+      if (!activeSource) return;
+      selectItem(activeSource, result.id);
+      setSelectedPlace(
+        createPlace({
+          primaryScheme: activeSource,
+          ids: { [activeSource]: result.id },
+          name: title,
+          address: title,
+          coordinates: result.coordinates,
+          category: placeCategory,
+          rawCategory: placeCategoryRaw,
+        }),
+      );
+      useSidebarStore.getState().openDetail(PANEL.PLACE_CARD);
+    },
+    [activeSource, placeCategory, placeCategoryRaw, selectItem, setSelectedPlace],
+  );
 
   // Check if any filters are active
   const hasActiveFilters = Object.values(filters).some((v) => {
@@ -357,110 +379,13 @@ export function DataSourceFilterContent() {
                 items={sortedResults}
                 getKey={(result) => result.id}
                 renderItem={(result) => (
-                  <BrandMark
-                    branding={result.branding}
-                    fallbackName={result.operator ?? titleOf(result)}
-                    size={26}
-                    renderRow={({ content, credits }) => (
-                      <>
-                        <ResultListItem
-                          onClick={() => {
-                            if (!activeSource) return;
-                            selectItem(activeSource, result.id);
-                            setSelectedPlace(
-                              createPlace({
-                                primaryScheme: activeSource,
-                                ids: { [activeSource]: result.id },
-                                name: titleOf(result),
-                                address: titleOf(result),
-                                coordinates: result.coordinates,
-                                category: sourceMeta?.placeCategory,
-                                rawCategory: sourceMeta?.placeCategoryRaw,
-                              }),
-                            );
-                            useSidebarStore.getState().openDetail(PANEL.PLACE_CARD);
-                          }}
-                          onMouseEnter={() => setHoveredItemId(result.id)}
-                          onMouseLeave={onHoverEnd}
-                          selected={hoveredItemId === result.id}
-                          hoverBg="action.hover"
-                        >
-                          {content}
-                        </ResultListItem>
-                        {credits && (
-                          <Box sx={{ px: 2, pb: 1, "&:empty": { display: "none" } }}>{credits}</Box>
-                        )}
-                      </>
-                    )}
-                  >
-                    <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <ResultItemName>{titleOf(result)}</ResultItemName>
-                      {shouldShowOperatorCaption(titleOf(result), result.operator) && (
-                        <Typography
-                          variant="caption"
-                          sx={{
-                            color: "text.secondary",
-                            mb: 0.25,
-                          }}
-                        >
-                          {result.operator}
-                        </Typography>
-                      )}
-                      <Box
-                        sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, alignItems: "center" }}
-                      >
-                        {result.summary && (
-                          <Typography
-                            variant="caption"
-                            sx={{
-                              color: "text.secondary",
-                            }}
-                          >
-                            <FormattedSummary
-                              text={
-                                isI18nToken(result.summary)
-                                  ? resolveToken(result.summary)
-                                  : (translateDataSourceSummary(result.summary, t) ??
-                                    result.summary)
-                              }
-                            />
-                          </Typography>
-                        )}
-                        {result.status && result.status !== "unknown" && (
-                          <Typography
-                            variant="caption"
-                            sx={{
-                              color:
-                                result.status === "open" || result.status === "available"
-                                  ? "success.main"
-                                  : result.status === "closed" ||
-                                      result.status === "empty" ||
-                                      result.status === "inactive"
-                                    ? "error.main"
-                                    : result.status === "full"
-                                      ? "warning.main"
-                                      : "text.secondary",
-                              fontWeight: 500,
-                            }}
-                          >
-                            {result.status === "open"
-                              ? tc("open")
-                              : result.status === "closed"
-                                ? tc("closed")
-                                : result.status === "available"
-                                  ? tc("available")
-                                  : result.status === "empty"
-                                    ? tc("empty")
-                                    : result.status === "full"
-                                      ? tc("full")
-                                      : result.status === "inactive"
-                                        ? tc("inactive")
-                                        : null}
-                          </Typography>
-                        )}
-                      </Box>
-                    </Box>
-                  </BrandMark>
+                  <DataSourceResultRow
+                    result={result}
+                    resolveToken={resolveToken}
+                    onSelect={handleSelectResult}
+                    onHover={setHoveredItemId}
+                    onHoverEnd={onHoverEnd}
+                  />
                 )}
               />
             </AttributionDetailsGroup>
@@ -524,6 +449,112 @@ export function DataSourceFilterContent() {
     </>
   );
 }
+
+const DataSourceResultRow = memo(function DataSourceResultRow({
+  result,
+  resolveToken,
+  onSelect,
+  onHover,
+  onHoverEnd,
+}: {
+  result: DataSourceResult;
+  resolveToken: ReturnType<typeof useDataSourceI18nResolver>;
+  onSelect: (result: DataSourceResult, title: string) => void;
+  onHover: (id: string) => void;
+  onHoverEnd: () => void;
+}) {
+  const t = useTranslations("dataSources");
+  const tc = useTranslations("common");
+  const isHovered = useDataSourceStore((s) => s.hoveredItemId === result.id);
+  const title = result.name || resolveToken(result.fallbackName);
+
+  return (
+    <BrandMark
+      branding={result.branding}
+      fallbackName={result.operator ?? title}
+      size={26}
+      renderRow={({ content, credits }) => (
+        <>
+          <ResultListItem
+            onClick={() => onSelect(result, title)}
+            onMouseEnter={() => onHover(result.id)}
+            onMouseLeave={onHoverEnd}
+            selected={isHovered}
+            hoverBg="action.hover"
+          >
+            {content}
+          </ResultListItem>
+          {credits && <Box sx={{ px: 2, pb: 1, "&:empty": { display: "none" } }}>{credits}</Box>}
+        </>
+      )}
+    >
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <ResultItemName>{title}</ResultItemName>
+        {shouldShowOperatorCaption(title, result.operator) && (
+          <Typography
+            variant="caption"
+            sx={{
+              color: "text.secondary",
+              mb: 0.25,
+            }}
+          >
+            {result.operator}
+          </Typography>
+        )}
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, alignItems: "center" }}>
+          {result.summary && (
+            <Typography
+              variant="caption"
+              sx={{
+                color: "text.secondary",
+              }}
+            >
+              <FormattedSummary
+                text={
+                  isI18nToken(result.summary)
+                    ? resolveToken(result.summary)
+                    : (translateDataSourceSummary(result.summary, t) ?? result.summary)
+                }
+              />
+            </Typography>
+          )}
+          {result.status && result.status !== "unknown" && (
+            <Typography
+              variant="caption"
+              sx={{
+                color:
+                  result.status === "open" || result.status === "available"
+                    ? "success.main"
+                    : result.status === "closed" ||
+                        result.status === "empty" ||
+                        result.status === "inactive"
+                      ? "error.main"
+                      : result.status === "full"
+                        ? "warning.main"
+                        : "text.secondary",
+                fontWeight: 500,
+              }}
+            >
+              {result.status === "open"
+                ? tc("open")
+                : result.status === "closed"
+                  ? tc("closed")
+                  : result.status === "available"
+                    ? tc("available")
+                    : result.status === "empty"
+                      ? tc("empty")
+                      : result.status === "full"
+                        ? tc("full")
+                        : result.status === "inactive"
+                          ? tc("inactive")
+                          : null}
+            </Typography>
+          )}
+        </Box>
+      </Box>
+    </BrandMark>
+  );
+});
 
 /** Generic Chip Filter Section -- used for every multi-select filter */
 

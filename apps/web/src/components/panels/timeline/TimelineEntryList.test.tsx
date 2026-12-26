@@ -1,9 +1,21 @@
 import type { PersonalTimelineDayV1 } from "@openmapx/core";
 import { usePersonalTimelineStore } from "@openmapx/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, userEvent, within } from "@/test";
+import { act, fireEvent, nth, render, screen, userEvent, within } from "@/test";
+
+const renderCounter = vi.hoisted(() => ({ rows: 0 }));
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
+vi.mock("@/components/ui/TimelineRail", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/ui/TimelineRail")>();
+  return {
+    ...actual,
+    TimelineRow: (props: Parameters<typeof actual.TimelineRow>[0]) => {
+      renderCounter.rows++;
+      return actual.TimelineRow(props);
+    },
+  };
+});
 
 import { TimelineEntryList } from "./TimelineEntryList";
 
@@ -60,6 +72,7 @@ const day: PersonalTimelineDayV1 = {
 };
 
 afterEach(() => {
+  renderCounter.rows = 0;
   act(() => usePersonalTimelineStore.getState().resetForSession());
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -120,5 +133,60 @@ describe("TimelineEntryList", () => {
     rerender(<TimelineEntryList day={day} />);
 
     expect(scroll).toHaveBeenCalledWith({ behavior: "auto", block: "nearest" });
+  });
+
+  it("only re-renders affected rows on selection and avoids re-sorting entries", () => {
+    const manyEntries: PersonalTimelineDayV1["entries"] = Array.from({ length: 12 }, (_, i) => ({
+      type: "visit" as const,
+      id: `visit-${i}`,
+      name: `Stop ${i}`,
+      status: "confirmed" as const,
+      startedAt: new Date(Date.parse("2026-08-09T08:00:00.000Z") + i * 600_000).toISOString(),
+      endedAt: new Date(Date.parse("2026-08-09T08:05:00.000Z") + i * 600_000).toISOString(),
+      durationMinutes: 5,
+      pointCount: 2,
+      tags: [],
+      location: { longitude: 13.4, latitude: 52.5 },
+    }));
+    const manyDay: PersonalTimelineDayV1 = { ...day, entries: manyEntries };
+
+    renderCounter.rows = 0;
+    const { rerender } = render(<TimelineEntryList day={manyDay} />);
+    expect(renderCounter.rows).toBe(12);
+
+    const localeCompareSpy = vi.spyOn(String.prototype, "localeCompare");
+    const RealNumberFormat = Intl.NumberFormat;
+    let nfConstructs = 0;
+    Intl.NumberFormat = new Proxy(RealNumberFormat, {
+      construct(target, args, newTarget) {
+        nfConstructs++;
+        return Reflect.construct(target, args, newTarget);
+      },
+    });
+
+    try {
+      const buttons = screen.getAllByRole("button");
+
+      renderCounter.rows = 0;
+      fireEvent.click(nth(buttons, 0));
+      expect(renderCounter.rows).toBe(1);
+      expect(nth(buttons, 0)).toHaveAttribute("aria-pressed", "true");
+
+      renderCounter.rows = 0;
+      fireEvent.click(nth(buttons, 1));
+      expect(renderCounter.rows).toBe(2);
+      expect(nth(buttons, 0)).toHaveAttribute("aria-pressed", "false");
+      expect(nth(buttons, 1)).toHaveAttribute("aria-pressed", "true");
+
+      // Re-rendering with a new day shell referencing the same entries array does not re-sort.
+      renderCounter.rows = 0;
+      rerender(<TimelineEntryList day={{ ...manyDay }} />);
+      expect(renderCounter.rows).toBe(0);
+
+      expect(localeCompareSpy).not.toHaveBeenCalled();
+      expect(nfConstructs).toBe(0);
+    } finally {
+      Intl.NumberFormat = RealNumberFormat;
+    }
   });
 });
