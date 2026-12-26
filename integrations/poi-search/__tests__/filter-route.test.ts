@@ -163,6 +163,78 @@ describe("POST /filter route", () => {
     });
   });
 
+  it("calls a place without a name by its kind in the requested language", async () => {
+    const ctx = makeRouteCtx();
+    const tap = { coordinates: [13.4, 52.5], category: "drinking_water" };
+    const provider = {
+      id: "fake-overpass",
+      categories: [],
+      search: vi.fn(),
+      searchByFilter: vi.fn(async () => [
+        {
+          ...tap,
+          id: "osm:node/1",
+          name: "",
+          osmTags: { amenity: "drinking_water" },
+        },
+        {
+          ...tap,
+          id: "osm:node/2",
+          name: "Georgsbrunnen",
+          osmTags: { amenity: "drinking_water" },
+        },
+        {
+          coordinates: tap.coordinates,
+          id: "osm:node/3",
+          name: "",
+          category: "pitch",
+          osmTags: { leisure: "pitch", sport: "table_tennis" },
+        },
+        // Nothing says what this one is.
+        { coordinates: tap.coordinates, id: "acme:4", name: "", category: "another_taxonomy" },
+      ]),
+    };
+    (ctx as unknown as Record<string, unknown>).getIntegrationsByDomain = () => [
+      { providers: new Map([["poi-search", [provider]]]) },
+    ];
+    setup(ctx);
+    const reply = makeReply();
+    const body = { filter: VALID_FILTER, ...VALID_BBOX, lang: "de" };
+    await getHandler(ctx)({ query: {}, params: {}, body }, reply);
+    const { results } = reply.payload as { results: Array<{ id: string; name: string }> };
+    expect(Object.fromEntries(results.map((r) => [r.id, r.name]))).toEqual({
+      "osm:node/1": "Trinkwasser",
+      "osm:node/2": "Georgsbrunnen",
+      "osm:node/3": "Tischtennisplatte",
+    });
+  });
+
+  it("calls a place without a name after the preset that found it", async () => {
+    const ctx = makeRouteCtx();
+    const place = { coordinates: [13.4, 52.5], osmTags: {} };
+    const provider = {
+      id: "fake-overpass",
+      categories: ["__preset__"],
+      search: vi.fn(async () => [
+        { ...place, id: "osm:node/1", name: "" },
+        { ...place, id: "osm:node/2", name: "Windmühle Nord" },
+      ]),
+    };
+    (ctx as unknown as Record<string, unknown>).getIntegrationsByDomain = () => [
+      { providers: new Map([["poi-search", [provider]]]) },
+    ];
+    setup(ctx);
+    const reply = makeReply();
+    const edges = { south: "48.85", west: "2.33", north: "48.87", east: "2.37" };
+    const query = { category: "preset:power/generator/source/wind", lang: "de", ...edges };
+    await ctx.routes.get("GET /search")?.({ query, params: {}, body: undefined }, reply);
+    const { results } = reply.payload as { results: Array<Record<string, unknown>> };
+    expect(results).toMatchObject([
+      { id: "osm:node/1", name: "Windkraftanlage", categoryLabel: "Windkraftanlage" },
+      { id: "osm:node/2", name: "Windmühle Nord", categoryLabel: "Windkraftanlage" },
+    ]);
+  });
+
   it("re-evaluates a cached PH result at the response boundary", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-26T14:00:00Z"));

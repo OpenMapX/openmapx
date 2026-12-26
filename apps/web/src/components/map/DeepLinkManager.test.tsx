@@ -26,6 +26,7 @@ import {
   toggleOverlay,
   useCategorySearchStore,
   useDirectionsStore,
+  useImportedGeometryStore,
   useMapStore,
   useMergedPlace,
   useNavigationStore,
@@ -427,6 +428,23 @@ describe("DeepLinkManager history entries", () => {
     await settled();
     expect(window.location.pathname).toBe("/elsewhere");
     expect(usePlaceStore.getState().selectedPlace).toBeNull();
+  });
+
+  it("goes back from the directions to the tracks of an imported file", async () => {
+    render(<DeepLinkManager />);
+    act(() => {
+      useImportedGeometryStore
+        .getState()
+        .setImported({ name: "hike.gpx", geojson: { type: "FeatureCollection", features: [] } });
+      useSidebarStore.getState().openSidebar(PANEL.IMPORTED);
+    });
+    writeNow();
+    act(() => useSidebarStore.getState().openSidebar(PANEL.DIRECTIONS));
+    writeNow();
+
+    window.history.back();
+    await settled();
+    expect(useSidebarStore.getState().activeSidebarId).toBe(PANEL.IMPORTED);
   });
 
   it("restores a text search from its link", () => {
@@ -969,6 +987,7 @@ describe("session map state", () => {
             input: null,
             mapRef: { current: null },
             flyTo,
+            fitBounds: vi.fn(),
             selectWithEnrichment: vi.fn(),
             stopSearch: {
               initialQuery: "",
@@ -982,16 +1001,7 @@ describe("session map state", () => {
             runRecent: vi.fn(),
           });
         } else if (source === "saved list") {
-          openSavedPlace(
-            {
-              ...home,
-              listId: "list",
-              note: null,
-              sortOrder: 0,
-              createdAt: "2026-01-01T00:00:00Z",
-            },
-            flyTo,
-          );
+          openSavedPlace({ ...home, listId: "list" }, flyTo);
         } else {
           openLabeledPlace(home, flyTo);
           const selection = usePlaceStore.getState();

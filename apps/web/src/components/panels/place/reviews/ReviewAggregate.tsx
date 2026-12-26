@@ -79,6 +79,8 @@ export function ReviewAggregate({ aggregate, reviews, isLoading }: Props) {
               <LinearProgress
                 variant="determinate"
                 value={pct}
+                // The star count and the number of reviews beside it say the same.
+                aria-hidden
                 sx={{
                   flex: 1,
                   height: 8,

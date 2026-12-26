@@ -148,7 +148,7 @@ export function ReviewCard({ review, currentUserPem, onEdit, onDelete, onReport 
                   backgroundPosition: "center",
                   display: "block",
                 }}
-                aria-label={img.label ?? "Review photo"}
+                aria-label={img.label ?? t("reviewPhoto")}
               />
             );
           })}

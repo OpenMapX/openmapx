@@ -98,6 +98,7 @@ describe("navigationStore", () => {
     useNavigationStore.getState().proposeFasterRoute({
       route: { ...route, duration: 5 },
       alternatives: [],
+      provider: "routing-osrm",
       savedSeconds: 5,
       proposedAtMs: Date.now(),
     });
@@ -105,6 +106,7 @@ describe("navigationStore", () => {
     useNavigationStore.getState().acceptFasterRoute();
 
     expect(useNavigationStore.getState().roadConditionImpact).toBeNull();
+    expect(useNavigationStore.getState().routeProvider).toBe("routing-osrm");
   });
 
   it("carries alternatives and switches the active route", () => {
@@ -183,7 +185,7 @@ describe("navigationStore", () => {
     });
   });
 
-  it("addStop swaps in the through-route and persists the new waypoints", () => {
+  it("changeStops swaps in the through-route and persists the new waypoints", () => {
     const store = useNavigationStore.getState();
     store.startGroundNavigation(route, "driving", [
       [0, 0],
@@ -196,7 +198,7 @@ describe("navigationStore", () => {
       [0.5, 0.5],
       [1, 1],
     ];
-    store.addStop(viaRoute, newWaypoints);
+    store.changeStops(viaRoute, newWaypoints);
     const s = useNavigationStore.getState();
     expect(s.status).toBe("navigating");
     expect(s.route?.distance).toBe(321);
@@ -531,7 +533,7 @@ describe("navigationStore applyGroundFix", () => {
 
 describe("navigationStore route-identity reset", () => {
   // The four actions that swap in a different route identity (selectRoute,
-  // addStop, applyReroute, acceptFasterRoute) must all drop state measured
+  // changeStops, applyReroute, acceptFasterRoute) must all drop state measured
   // against the OLD route/geometry — including the previous road's speed
   // limit, which used to survive the swap and left the regulatory badge
   // showing against the new route until the next fix overwrote it.
@@ -576,7 +578,7 @@ describe("navigationStore route-identity reset", () => {
       },
     },
     {
-      name: "addStop",
+      name: "changeStops",
       setup: () => {
         useNavigationStore.getState().startGroundNavigation(route, "driving", [
           [0, 0],
@@ -592,7 +594,7 @@ describe("navigationStore route-identity reset", () => {
         seedTransientState();
       },
       invoke: () =>
-        useNavigationStore.getState().addStop(routeWith(321), [
+        useNavigationStore.getState().changeStops(routeWith(321), [
           [0.5, 0.5],
           [1, 1],
         ]),
@@ -707,7 +709,7 @@ describe("navigationStore route transitions", () => {
       [0.5, 0.5],
       [1, 1],
     ];
-    store.addStop(routeWith(321), withStop);
+    store.changeStops(routeWith(321), withStop);
 
     store.acceptFasterRoute();
 
@@ -765,7 +767,7 @@ describe("navigationStore route transitions", () => {
       roadConditionImpact: currentImpact("2026-09-12T12:00:01Z"),
     });
 
-    store.addStop(routeWith(321), [
+    store.changeStops(routeWith(321), [
       [0, 0],
       [0.5, 0.5],
       [1, 1],
@@ -920,6 +922,26 @@ describe("navigationStore native read model", () => {
     useNavigationStore.getState().applyNativeFullSnapshot(projection());
 
     expect(useNavigationStore.getState().applyNativeFullSnapshot(projection())).toBe("duplicate");
+  });
+
+  it("keeps what the driver did on the page through snapshots of the same trip", () => {
+    const store = useNavigationStore.getState();
+    store.applyNativeFullSnapshot(projection());
+    store.setCameraMode("free");
+    store.dismissFasterRoute();
+
+    store.applyNativeFullSnapshot(projection({ revision: 5 }));
+    store.applyNativeFullSnapshot(projection({ revision: 6, fingerprint: "route-b" }));
+    expect(useNavigationStore.getState()).toMatchObject({
+      cameraMode: "free",
+      fasterRouteSuppressed: true,
+    });
+
+    store.applyNativeFullSnapshot(projection({ sessionId: "another-trip" }));
+    expect(useNavigationStore.getState()).toMatchObject({
+      cameraMode: "follow",
+      fasterRouteSuppressed: false,
+    });
   });
 
   it("refreshes the device receipt without resetting the same transit revision", () => {

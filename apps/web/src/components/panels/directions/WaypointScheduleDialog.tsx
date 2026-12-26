@@ -25,7 +25,7 @@ const MAX_DWELL_MINUTES = 1440;
 type ConstraintKind = "none" | "departAfter" | "arriveBy" | "fixedAt";
 
 /**
- * Compact chip text for a constrained waypoint, e.g. `14:00 · 30 min`. Returns
+ * Compact chip text for a constrained waypoint, e.g. `14:00, 30 min`. Returns
  * null for an unconstrained stop so the row can stay quiet.
  */
 export function describeSchedule(
@@ -39,7 +39,7 @@ export function describeSchedule(
     wallClock ? formatTime(wallClock) : null,
     minutes > 0 ? `${minutes} min` : null,
   ].filter((part): part is string => part !== null);
-  return parts.length > 0 ? parts.join(" · ") : null;
+  return parts.length > 0 ? parts.join(", ") : null;
 }
 
 function kindOf(schedule: WaypointSchedule | undefined): ConstraintKind {

@@ -125,11 +125,11 @@ export function AmbientPlacesMaintenance({ apiUrl }: { apiUrl: string }) {
               : status.progress.phase === "overture"
                 ? t("preparingOvertureGaps")
                 : t("validatingSnapshot")}
-            {" · "}
+            {": "}
             {t("processedSourceRows", {
               count: status.progress.processed,
             })}
-            {" · "}
+            {", "}
             {t("stagedPlaces", {
               count: status.progress.placeCount,
             })}

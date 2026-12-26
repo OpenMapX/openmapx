@@ -6,6 +6,7 @@ export {
   serializeAttributionDetail,
 } from "./attribution-detail";
 export { staticAttributionText } from "./attribution-html";
+export { attributionNotices, attributionNoticesText } from "./attribution-notices";
 export * from "./attribution-presentation";
 export {
   carCreditText,

@@ -387,6 +387,7 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
           <LinearProgress
             variant={progress.value === null ? "indeterminate" : "determinate"}
             value={progress.value ?? undefined}
+            aria-label={progress.label}
           />
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
             {progress.label}
@@ -535,7 +536,7 @@ function OvertureMaintenanceView({ apiUrl }: { apiUrl: string }) {
           ...(prepared?.preview.preview ?? []),
         ]
           .filter(Boolean)
-          .join(" · ")}
+          .map((line) => <div key={line}>{line}</div>)}
         confirmLabel={
           confirmOperation === "overture-restart"
             ? t("restartLinks")

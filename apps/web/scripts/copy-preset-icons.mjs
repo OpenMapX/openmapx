@@ -58,7 +58,7 @@ if (missingWeatherIcons.length > 0) {
   process.exit(1);
 }
 
-// One file per icon: a page shows only one or two of them at a time.
+// One file per icon: a page shows only a few of them at a time.
 const weatherIconsDir = join(destBase, "meteocons");
 rmSync(weatherIconsDir, { recursive: true, force: true });
 mkdirSync(weatherIconsDir, { recursive: true });

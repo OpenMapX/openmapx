@@ -10,6 +10,7 @@ let fake = createFakeMap({
 const receipt = { sourceId: "acquired-boundary", name: "Acquired boundary supplier" };
 let hasBoundary = true;
 const fitBounds = vi.fn();
+const flyTo = vi.fn();
 let boundingBox: number[] | undefined = [6.6, 51.1, 6.8, 51.3];
 const selectedPlace = {
   id: "area:1",
@@ -18,6 +19,7 @@ const selectedPlace = {
   coordinates: [6.6879, 51.198] as [number, number],
   primaryScheme: "osm",
   address: "Neuss",
+  boundingBox: undefined as number[] | undefined,
 };
 
 let boundary: { type: "Polygon"; coordinates: number[][][] };
@@ -41,7 +43,7 @@ vi.mock("@/integration-api/map/MapContext", () => ({
     mapReady: true,
     styleVersion: 0,
     fitBounds,
-    flyTo: vi.fn(),
+    flyTo,
   }),
 }));
 vi.mock("@openmapx/core", async (importOriginal) => ({
@@ -69,7 +71,9 @@ beforeEach(() => {
   hasBoundary = true;
   boundary = squareBoundary;
   boundingBox = [6.6, 51.1, 6.8, 51.3];
+  selectedPlace.boundingBox = undefined;
   fitBounds.mockReset();
+  flyTo.mockReset();
   useMapAttributionStore.setState({ byLayer: {} });
 });
 afterEach(() => vi.useRealTimers());
@@ -84,6 +88,26 @@ it("fits the boundary's own extent when the place carries no bounding box", () =
     ],
     60,
   );
+});
+
+it("leaves the camera alone when the search has shown the place", () => {
+  selectedPlace.boundingBox = [6.6, 51.1, 6.8, 51.3];
+  render(<PlaceBoundaryLayer />).unmount();
+  hasBoundary = false;
+  render(<PlaceBoundaryLayer />).unmount();
+  expect(fitBounds).not.toHaveBeenCalled();
+  expect(flyTo).not.toHaveBeenCalled();
+});
+
+it("fits an area again after another place was shown", () => {
+  const view = render(<PlaceBoundaryLayer />);
+  selectedPlace.id = "area:2";
+  selectedPlace.boundingBox = [6.6, 51.1, 6.8, 51.3];
+  view.rerender(<PlaceBoundaryLayer />);
+  selectedPlace.id = "area:1";
+  selectedPlace.boundingBox = undefined;
+  view.rerender(<PlaceBoundaryLayer />);
+  expect(fitBounds).toHaveBeenCalledTimes(2);
 });
 
 it("leaves the camera alone for a boundary without a single position", () => {

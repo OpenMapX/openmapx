@@ -108,6 +108,7 @@ export type {
   LocationContext,
   OpeningHoursInfo,
   OpeningHoursStatus,
+  OpeningInterval,
 } from "./openingHoursInfo";
 export type {
   OsmAddressField,
@@ -295,11 +296,15 @@ export type {
 } from "./searchSuggestion";
 export type {
   CreateShareInput,
+  ListGrant,
   OwnerShare,
+  PublicInvite,
   PublicListShare,
   PublicRouteShare,
   PublicShare,
   PublicSharePlace,
+  ReceivedList,
+  ReceivedPlace,
   RouteSharePayload,
   RouteShareWaypoint,
 } from "./share";
@@ -322,7 +327,6 @@ export type {
   TideResponseStation,
   TidesPayload,
   TidesResponse,
-  TideTimeZone,
   WaterLevelObservation,
 } from "./tides";
 export type {
@@ -337,6 +341,7 @@ export type {
   RadarFrame,
   RadarMeta,
   TemperatureUnit,
+  WeatherForecast,
   WeatherForecastResponse,
   WeatherOptions,
   WeatherResponse,

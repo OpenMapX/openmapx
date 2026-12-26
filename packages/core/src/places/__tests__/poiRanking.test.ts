@@ -36,6 +36,19 @@ describe("rankAndLimitPoiResults", () => {
     expect(results).toEqual([complete]);
   });
 
+  it("takes places without a name at one spot for the same only when their kind is", () => {
+    const toilets = { category: "toilets" };
+    const results = rankAndLimitPoiResults(
+      [
+        place("osm:node/1", "", [6.1, 50.75], toilets),
+        place("osm:way/1", "", [6.1, 50.75], toilets),
+        place("osm:node/2", "", [6.1, 50.75], { category: "drinking_water" }),
+      ],
+      BBOX,
+    );
+    expect(results.map(({ id }) => id)).toEqual(["osm:node/1", "osm:node/2"]);
+  });
+
   it("does not collapse nearby branches without corroborating identity", () => {
     const first = place("overture:1", "Tchibo", [6.1, 50.75]);
     const second = place("overture:2", "Tchibo", [6.1003, 50.75]);
@@ -55,6 +68,14 @@ describe("rankAndLimitPoiResults", () => {
     const results = rankAndLimitPoiResults([duplicateA, duplicateB, ...filler], BBOX, 50);
     expect(results).toHaveLength(50);
     expect(results.filter((result) => result.name.startsWith("Example"))).toHaveLength(1);
+  });
+
+  it("recognizes a place by any of its phone numbers", () => {
+    const first = place("osm:1", "Café Central", [6.1, 50.75], { phone: "+49 241 123456" });
+    const second = place("overture:1", "Café Central", [6.1002, 50.75], {
+      phone: "+49 157 88948011; +49 241 123456",
+    });
+    expect(rankAndLimitPoiResults([first, second], BBOX)).toHaveLength(1);
   });
 
   it("spreads the capped selection across the bbox instead of taking the nearest cluster", () => {

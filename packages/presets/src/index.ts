@@ -98,10 +98,11 @@ export type {
   EditorPresetText,
   OsmEditorGeometry,
 } from "./editor-types";
+export { cuisineNamed, presetNamed } from "./named-presets";
 export type {
   SemanticCategoryDocument,
   SemanticCategoryLanguage,
 } from "./semantic-category-catalog";
 export { buildSemanticCategoryCatalog } from "./semantic-category-catalog";
-export { getCategoryLabel, getTagLabel } from "./tag-labels";
+export { getCategoryLabel, getExactTagLabel, getPresetLabel, getTagLabel } from "./tag-labels";
 export type { PresetMatch } from "./types";

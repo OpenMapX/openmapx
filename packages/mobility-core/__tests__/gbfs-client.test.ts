@@ -46,6 +46,27 @@ afterEach(() => {
 });
 
 describe("fetchGbfsSystem", () => {
+  it("keeps the booking links of the vehicles", async () => {
+    const rental_uris = { web: "https://nxtb.it/p/7" };
+    const fetchJson = vi
+      .fn()
+      .mockResolvedValueOnce({
+        version: "2.3",
+        data: {
+          en: { feeds: [{ name: "free_bike_status", url: "https://feed.test/free.json" }] },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: { bikes: [{ bike_id: "x", lat: 52.5, lon: 13.4, rental_uris }] },
+      });
+
+    const system = await fetchGbfsSystem("https://feed.test/gbfs.json", undefined, {
+      transport: createTransport(fetchJson),
+    });
+
+    expect(system?.vehicles).toMatchObject([{ bikeId: "x", rentalUris: rental_uris }]);
+  });
+
   it("sends credentials to a sub-feed on the discovery host", async () => {
     const fetchJson = vi
       .fn()

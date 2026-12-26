@@ -209,8 +209,8 @@ export function createNavigationCueFormatter(catalogs: NavigationCueCatalogs) {
   }
 
   /**
-   * Spoken distance, rounded the way a person would say it: coarse when far away,
-   * precise when close.
+   * Spoken distance as it follows "in", rounded the way a person would say it:
+   * coarse when far away, precise when close.
    */
   function formatCueDistance(meters: number, locale: Locale, units: "metric" | "imperial"): string {
     if (!Number.isFinite(meters) || meters < 0) {
@@ -227,7 +227,8 @@ export function createNavigationCueFormatter(catalogs: NavigationCueCatalogs) {
         miles: miles < 10 ? Math.round(miles * 10) / 10 : Math.round(miles),
       });
     }
-    if (meters < 1_000) {
+    // From 975 m on it rounds to a kilometre.
+    if (meters < 975) {
       const rounded = meters < 100 ? Math.round(meters / 10) * 10 : Math.round(meters / 50) * 50;
       return format(locale, "voiceDistanceMeters", { meters: rounded });
     }

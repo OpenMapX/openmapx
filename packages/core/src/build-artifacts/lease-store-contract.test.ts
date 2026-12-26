@@ -19,7 +19,6 @@ import {
 
 const dir = new URL("./__fixtures__/lease-store-v1/", import.meta.url);
 const PREPARE_LEASE = "b54f5401-355e-4369-8e93-ad1bf57e5009";
-const _FINISH_LEASE = "6a5abf8e-b5ce-43ca-86f6-40027520b477";
 const SETTLED_BACKUP_LEASE = "056325cb-c257-4717-8ad2-73a5a56dd649";
 const STEP_KEY = "7769e777-fa68-47cc-8cf3-5c150abadf4a";
 const T0 = 1_800_000_000_000;

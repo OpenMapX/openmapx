@@ -79,9 +79,6 @@ const DEFAULT_MIN_ZOOM = 10;
 const DEFAULT_MAX_ZOOM = 14;
 const FALLBACK_REGION_HALF_DEG = 0.15;
 
-function getStorage() {
-  return createOfflinePackageStorage();
-}
 async function validateConfiguredOfflineStyleAssets(
   manifest: OfflineMapPackageManifest,
   env: ClientEnv,
@@ -143,7 +140,7 @@ export function OfflineSettingsClient() {
   const refreshGeneration = useRef(0);
   const refresh = useCallback(() => {
     const generation = ++refreshGeneration.current;
-    void getStorage()
+    void createOfflinePackageStorage()
       .list()
       .then(
         (items) => {
@@ -192,7 +189,7 @@ export function OfflineSettingsClient() {
   }, [session.isPending, signedIn]);
 
   const deletePackage = async (record: OfflinePackageEntry) => {
-    const storage = getStorage();
+    const storage = createOfflinePackageStorage();
     await withOfflinePackageLock(record.id, "remove", async () => {
       if (record.status === "unsupported" && record.unavailable)
         await storage.delete(record.id, record.unavailable);
@@ -431,7 +428,7 @@ function PackageList({
                           component="span"
                           sx={{ color: "text.secondary" }}
                         >
-                          {formatBytes(record.manifest.archive.byteLength, locale)} · z
+                          {formatBytes(record.manifest.archive.byteLength, locale)}, z
                           {record.manifest.coverage.minZoom}–{record.manifest.coverage.maxZoom}
                         </Typography>
                         <OfflinePackageStatus record={record} />
@@ -456,7 +453,7 @@ function PackageList({
                 height={420}
               />
               <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                {formatBytes(viewing.manifest.archive.byteLength, locale)} · z
+                {formatBytes(viewing.manifest.archive.byteLength, locale)}, z
                 {viewing.manifest.coverage.minZoom}–{viewing.manifest.coverage.maxZoom}
               </Typography>
             </Stack>
@@ -656,7 +653,7 @@ function DownloadAreaDialog({
     downloadName: string,
     signal: AbortSignal,
   ): Promise<OfflinePackageRecord> =>
-    await downloadOfflinePackage(api, getStorage(), manifest, {
+    await downloadOfflinePackage(api, createOfflinePackageStorage(), manifest, {
       name: downloadName,
       signal,
       onProgress: setProgress,
@@ -767,7 +764,7 @@ function DownloadAreaDialog({
         initialRecord && initialRecord.id === packageId
           ? initialRecord
           : packageId && packageId !== "pending"
-            ? await getStorage().get(packageId)
+            ? await createOfflinePackageStorage().get(packageId)
             : undefined;
       return record
         ? await downloadManifest(record.manifest, record.name, signal)
@@ -844,7 +841,7 @@ function DownloadAreaDialog({
                 {t("moveToSelect")}
               </Typography>
               <Typography variant="body2">
-                {t("minZoom")}: {zoomRange[0]} · {t("maxZoom")}: {zoomRange[1]}
+                {t("minZoom")}: {zoomRange[0]}, {t("maxZoom")}: {zoomRange[1]}
                 {capability?.sourceMaxZoom !== undefined
                   ? ` (${t("sourceMaxZoom")}: ${capability.sourceMaxZoom})`
                   : ""}
@@ -859,6 +856,7 @@ function DownloadAreaDialog({
                   if (from !== undefined && to !== undefined) setZoomRange([from, to]);
                 }}
                 valueLabelDisplay="auto"
+                getAriaLabel={(index) => t(index === 0 ? "minZoom" : "maxZoom")}
                 disableSwap
               />
               {!network.online ? (

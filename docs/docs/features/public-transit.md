@@ -16,6 +16,8 @@ When timetable data is at least two minutes old, look for its age on the journey
 
 A timetable can be available without live departures, prices or accessible routes. Your instance may send the trip to a [hosted planner](../guides/transit-engines.md). Confirm important connections with the transport operator.
 
+To keep a journey for later, open its **Details** and choose **Add to calendar**. Open the saved file with your calendar app. The event lists each ride with where you get on and off, known platforms, and the walks between them. It holds the times known now, so check the journey again before you leave. The phone app cannot save files yet. Use OpenMapX in the phone's browser for this.
+
 ### Route options
 
 Select vehicle categories to restrict modes or leave the selection empty to allow all. **Fewer transfers** and **Less walking** reorder the available journeys. Wheelchair routing requests accessible paths where the planner supports them. Confirm any missing accessibility information before traveling.
@@ -24,9 +26,17 @@ Select vehicle categories to restrict modes or leave the selection empty to allo
 
 For a trip with intermediate stops, set each stop's time or stay duration. Check each segment. If no journey appears, try nearby stops, another departure time or fewer optional restrictions. Keep any accessibility requirements you need.
 
+### Open a connection from DB Navigator
+
+Share a connection from DB Navigator to OpenMapX. This works with the native app and, on Android, with the installed web app. In a browser, copy the shared text and paste it into the search bar.
+
+OpenMapX reads the German text with its date, trains, stations and times, looks up every train in the timetable of your instance and opens the matching journey in **Directions**. A booking link without this text does not say which trains it means. Connections with a walk between two stations are not recognized. If the journey is not found, the timetable may not cover that date or operator.
+
 ## Departures, stops and alerts {/* #departures-stops-and-alerts */}
 
 Open a station to see departures and arrivals. The board may combine nearby stops with related names. Check the stop printed beside each line. If your bus is missing, search for its stop directly. Open a departure to see the service details.
+
+Alerts that operators publish for the next departures appear above a station's lines, unless they start more than a day later. They keep the operator's language. Select an alert's text to read all of it. A journey shows the alerts that apply while you ride. Many operators publish none, so a missing alert does not confirm normal service.
 
 **Scheduled time** means the time comes from the timetable. A prediction can be earlier or later. **Times may have changed** means the reported live data was over 90 seconds old when fetched. Some providers supply no update time. An absent warning cannot confirm freshness.
 
@@ -42,7 +52,9 @@ For a missed connection, choose **Find alternatives**. While riding, this previe
 
 ## Live vehicles on the map
 
-Open **Layers → Live transit** to see available vehicle positions. A scheduled departure may have no vehicle position. If the map is empty, check the stop's board.
+Open **Layers → Live transit** to see available vehicle positions. Select a vehicle to see its destination, its next stops and any delay. A paler vehicle has an estimated position: it stands where the timetable and known delays place it.
+
+A scheduled departure may have no vehicle position. If the map is empty, check the stop's board.
 
 ## Schematic transit map
 

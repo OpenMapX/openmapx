@@ -35,6 +35,9 @@ const ParkingPanelContent = lazy(() =>
 const TimelinePanelContent = lazy(() =>
   import("./timeline/TimelinePanelContent").then((m) => ({ default: m.TimelinePanelContent })),
 );
+const ImportedFileContent = lazy(() =>
+  import("./imported/ImportedFileContent").then((m) => ({ default: m.ImportedFileContent })),
+);
 const PlaceDetailCard = lazy(() =>
   import("./place/PlaceDetailCard").then((m) => ({ default: m.PlaceDetailCard })),
 );
@@ -59,6 +62,7 @@ export const SIDEBAR_PANELS: Record<string, PanelEntry> = {
   saved: { component: SavedPlacesContent },
   parking: { component: ParkingPanelContent, detents: PARKING_DETENTS },
   timeline: { component: TimelinePanelContent },
+  imported: { component: ImportedFileContent },
 };
 
 export const DETAIL_PANELS: Record<string, ComponentType> = {

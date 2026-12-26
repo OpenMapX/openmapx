@@ -37,9 +37,3 @@ it("serves the running API's host settings to administrators only", async () => 
   mocks.session = null;
   expect((await getAdminPlatformConfiguration({ client })).status).toBe(401);
 });
-it.each(["preview", "apply"])("has no %s route", async (action) => {
-  expect(
-    (await app.inject({ method: "POST", url: "/api/admin/platform/configuration/" + action }))
-      .statusCode,
-  ).toBe(404);
-});

@@ -154,7 +154,7 @@ export function CoverageStatus({
   );
   if (reasons.length === 0) return chip;
   return (
-    <Tooltip title={reasons.map((reason) => t(`reason.${reason}`)).join(" · ")} arrow>
+    <Tooltip title={reasons.map((reason) => t(`reason.${reason}`)).join("; ")} arrow>
       <Stack component="span" sx={{ display: "inline-flex" }}>
         {chip}
       </Stack>

@@ -8,10 +8,6 @@ import { createFlickrPhotoProvider } from "./provider.js";
 // license id → name/URL mapping, the attribution/author assembly, the
 // `datetaken` → ISO conversion, and the no-key / empty-result short-circuits.
 
-function mockOk(data: unknown) {
-  return data;
-}
-
 const QUERY = { lat: 48.8584, lng: 2.2945, limit: 6 };
 
 function flickrPhoto(overrides: Record<string, unknown> = {}) {
@@ -52,7 +48,7 @@ beforeEach(() => {
 
 describe("Flickr photo provider", () => {
   it("maps a CC BY photo to the full PlacePhoto shape", async () => {
-    mockFetch.mockResolvedValueOnce(mockOk({ photos: { photo: [flickrPhoto()] } }));
+    mockFetch.mockResolvedValueOnce({ photos: { photo: [flickrPhoto()] } });
 
     const photos = await flickrPhotoProvider.search(QUERY);
 
@@ -75,8 +71,19 @@ describe("Flickr photo provider", () => {
     ]);
   });
 
+  it.each([
+    [{ latitude: "48.8583", longitude: "2.2944" }, [2.2944, 48.8583]],
+    [{ latitude: 0, longitude: 0 }, undefined],
+    [{ latitude: "48.8583" }, undefined],
+  ])("reads the location %o as %o", async (location, coordinates) => {
+    mockFetch.mockResolvedValueOnce({ photos: { photo: [flickrPhoto(location)] } });
+
+    expect(nth(await flickrPhotoProvider.search(QUERY), 0).coordinates).toEqual(coordinates);
+    expect(String(mockFetch.mock.calls[0]?.[0])).toContain("geo");
+  });
+
   it("requests commercial-use licenses and the search params", async () => {
-    mockFetch.mockResolvedValueOnce(mockOk({ photos: { photo: [] } }));
+    mockFetch.mockResolvedValueOnce({ photos: { photo: [] } });
 
     await flickrPhotoProvider.search(QUERY);
 
@@ -89,13 +96,11 @@ describe("Flickr photo provider", () => {
   });
 
   it("falls back through the size variants when the largest is absent", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        photos: {
-          photo: [flickrPhoto({ url_l: undefined, url_z: undefined, url_sq: undefined })],
-        },
-      }),
-    );
+    mockFetch.mockResolvedValueOnce({
+      photos: {
+        photo: [flickrPhoto({ url_l: undefined, url_z: undefined, url_sq: undefined })],
+      },
+    });
 
     const photo = nth(await flickrPhotoProvider.search(QUERY), 0);
 
@@ -105,20 +110,18 @@ describe("Flickr photo provider", () => {
   });
 
   it("constructs the static URL from server/id/secret when no extras URLs exist", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        photos: {
-          photo: [
-            flickrPhoto({
-              url_l: undefined,
-              url_z: undefined,
-              url_m: undefined,
-              url_sq: undefined,
-            }),
-          ],
-        },
-      }),
-    );
+    mockFetch.mockResolvedValueOnce({
+      photos: {
+        photo: [
+          flickrPhoto({
+            url_l: undefined,
+            url_z: undefined,
+            url_m: undefined,
+            url_sq: undefined,
+          }),
+        ],
+      },
+    });
 
     const photo = nth(await flickrPhotoProvider.search(QUERY), 0);
 
@@ -127,9 +130,7 @@ describe("Flickr photo provider", () => {
   });
 
   it("labels an unknown license id and omits the license URL", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockOk({ photos: { photo: [flickrPhoto({ license: "99" })] } }),
-    );
+    mockFetch.mockResolvedValueOnce({ photos: { photo: [flickrPhoto({ license: "99" })] } });
 
     const photo = nth(await flickrPhotoProvider.search(QUERY), 0);
 
@@ -141,11 +142,9 @@ describe("Flickr photo provider", () => {
   });
 
   it("falls back to the owner nsid when no display name is present", async () => {
-    mockFetch.mockResolvedValueOnce(
-      mockOk({
-        photos: { photo: [flickrPhoto({ ownername: undefined, datetaken: undefined })] },
-      }),
-    );
+    mockFetch.mockResolvedValueOnce({
+      photos: { photo: [flickrPhoto({ ownername: undefined, datetaken: undefined })] },
+    });
 
     const photo = nth(await flickrPhotoProvider.search(QUERY), 0);
 

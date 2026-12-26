@@ -24,6 +24,19 @@ Set the size with `variant` on `Typography`, or with `typography: "caption"` in 
 
 An icon is 24 px in a header, 20 px in a button or row (`fontSize="small"`) and 16 px beside text (`fontSize="inline"`).
 
+## Several facts together
+
+Write facts the way you would say them. Never put a dot (`·` or `•`) between them.
+
+| The facts                              | Write                                      | Example                          |
+| -------------------------------------- | ------------------------------------------ | -------------------------------- |
+| Read as one phrase                     | A comma                                    | 1 transfer, 650 m walk           |
+| One explains the other                 | Brackets                                   | 25 min (18 km)                   |
+| A label and its value                  | A colon                                    | Aachen → Monschau: 25 min        |
+| Already differ in colour or weight     | A wider gap, for example `ml: 0.75`        | **Open**&ensp; Closes at 18:00   |
+| Have nothing to do with each other     | A line for each                            | Trip times, then the time driven |
+| Credits of different sources in a line | A vertical bar, as in `AttributionNotices` | © OpenStreetMap \| Photon        |
+
 ## Shapes
 
 Import `RADIUS` from `@/integration-api/runtime/theme`, or from `@openmapx/web-sdk` in an extension.
@@ -40,6 +53,7 @@ Import `RADIUS` from `@/integration-api/runtime/theme`, or from `@openmapx/web-s
 
 Use palette names, such as `text.secondary`, `error.main` or `divider`. They have a light and a dark value, and a test checks that each pair is readable.
 
+- Details take `text.secondary`. `text.disabled` is too faint to read: use it only for controls that are off and for decoration.
 - Text on a filled colour takes its `contrastText`. The brand green is light in dark mode, so white on it is unreadable.
 - A quiet background takes a `soft` colour with its `onSoft` text, for example `warning.soft` with `warning.onSoft`.
 - How bad something is takes `severity.minor`, `moderate`, `major` or `critical`, each with `text` and `soft`.
@@ -76,4 +90,4 @@ Extensions import the popup, legend and chip parts from `@openmapx/web-sdk`. See
 
 ## What lint checks
 
-`pnpm lint` rejects typed text sizes, numeric corner radii, literal colours in component styles and a colour variable with digits glued to it. When a case is a real exception, such as a brand's own colour, add a `biome-ignore` comment that says why.
+`pnpm lint` rejects typed text sizes, numeric corner radii, literal colours in component styles, a colour variable with digits glued to it and a dot between facts. When a case is a real exception, such as a brand's own colour, add a `biome-ignore` comment that says why.

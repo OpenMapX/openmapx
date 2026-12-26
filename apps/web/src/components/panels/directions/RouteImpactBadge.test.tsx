@@ -185,7 +185,7 @@ describe("formatImpactCost", () => {
       costUnavailable: "Cost unavailable",
       energyCost: "Electricity cost",
     });
-    expect(formatted).toBe("Electricity cost ~€6.80 · Tolls apply (amount unknown)");
+    expect(formatted).toBe("Electricity cost ~€6.80, Tolls apply (amount unknown)");
   });
 
   it("keeps a known zero cost rather than reporting cost unavailable", () => {

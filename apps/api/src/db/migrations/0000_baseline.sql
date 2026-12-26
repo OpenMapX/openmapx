@@ -904,6 +904,14 @@ CREATE TABLE "saved_list" (
 	CONSTRAINT "saved_list_user_id_name_key" UNIQUE("user_id","name")
 );
 --> statement-breakpoint
+CREATE TABLE "saved_list_grant" (
+	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
+	"list_id" uuid NOT NULL,
+	"recipient_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "saved_list_grant_list_id_recipient_user_id_key" UNIQUE("list_id","recipient_user_id")
+);
+--> statement-breakpoint
 CREATE TABLE "saved_place" (
 	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
 	"list_id" uuid NOT NULL,
@@ -972,7 +980,7 @@ CREATE TABLE "share_link" (
 	"expires_at" timestamp with time zone,
 	CONSTRAINT "share_link_token_hash_key" UNIQUE("token_hash"),
 	CONSTRAINT "share_link_target_type_check" CHECK ("share_link"."target_type" in ('list','route')),
-	CONSTRAINT "share_link_mode_check" CHECK ("share_link"."mode" in ('live','snapshot')),
+	CONSTRAINT "share_link_mode_check" CHECK ("share_link"."mode" in ('live','snapshot','invite')),
 	CONSTRAINT "share_link_route_shape_check" CHECK ("share_link"."target_type" <> 'route' or ("share_link"."target_id" is null and "share_link"."mode" = 'snapshot')),
 	CONSTRAINT "share_link_list_target_check" CHECK ("share_link"."target_type" <> 'list' or "share_link"."target_id" is not null),
 	CONSTRAINT "share_link_snapshot_check" CHECK (("share_link"."mode" = 'snapshot') = ("share_link"."snapshot" is not null)),
@@ -1113,6 +1121,8 @@ ALTER TABLE "personal_timeline_connection" ADD CONSTRAINT "personal_timeline_con
 ALTER TABLE "personal_vehicle" ADD CONSTRAINT "personal_vehicle_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "saved_journey" ADD CONSTRAINT "saved_journey_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "saved_list" ADD CONSTRAINT "saved_list_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "saved_list_grant" ADD CONSTRAINT "saved_list_grant_list_id_fkey" FOREIGN KEY ("list_id") REFERENCES "public"."saved_list"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "saved_list_grant" ADD CONSTRAINT "saved_list_grant_recipient_user_id_fkey" FOREIGN KEY ("recipient_user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "saved_place" ADD CONSTRAINT "saved_place_list_id_fkey" FOREIGN KEY ("list_id") REFERENCES "public"."saved_list"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "session" ADD CONSTRAINT "session_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "session_auth_assurance" ADD CONSTRAINT "session_auth_assurance_session_id_fkey" FOREIGN KEY ("session_id") REFERENCES "public"."session"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -1221,6 +1231,7 @@ CREATE INDEX "passkey_userId_idx" ON "passkey" USING btree ("user_id");--> state
 CREATE INDEX "passkey_credentialID_idx" ON "passkey" USING btree ("credential_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "personal_vehicle_user_id_default_key" ON "personal_vehicle" USING btree ("user_id") WHERE "personal_vehicle"."is_default";--> statement-breakpoint
 CREATE INDEX "saved_journey_user_id_idx" ON "saved_journey" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "saved_list_grant_recipient_user_id_idx" ON "saved_list_grant" USING btree ("recipient_user_id");--> statement-breakpoint
 CREATE INDEX "saved_place_list_id_idx" ON "saved_place" USING btree ("list_id");--> statement-breakpoint
 CREATE INDEX "session_expires_at_idx" ON "session" USING btree ("expires_at");--> statement-breakpoint
 CREATE INDEX "session_userId_idx" ON "session" USING btree ("user_id");--> statement-breakpoint

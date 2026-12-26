@@ -1,5 +1,6 @@
 import type { LngLat } from "../types/geometry";
 import { bearingBetween } from "./bearing";
+import { interpolateSegment } from "./interpolateSegment";
 import type { FixInput } from "./types";
 
 interface SimulateOptions {
@@ -54,10 +55,6 @@ function haversine(a: LngLat, b: LngLat): number {
   return 2 * EARTH * Math.asin(Math.sqrt(h));
 }
 
-function lerp(a: LngLat, b: LngLat, t: number): LngLat {
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-}
-
 /**
  * Generate GPS fixes walking along a polyline at a fixed ground spacing. Each
  * fix carries a realistic `heading` (the segment bearing) and `speed` (the
@@ -85,7 +82,7 @@ export function simulatePositions(geometry: LngLat[], options: SimulateOptions =
     if (segLen === 0) continue;
     const heading = bearingBetween(a, b);
     for (let d = 0; d < segLen; d += stepMeters) {
-      const p = lerp(a, b, d / segLen);
+      const p = interpolateSegment(a, b, d / segLen);
       fixes.push({
         coords: applyPerpOffset(p, heading, offsetMeters),
         accuracy,

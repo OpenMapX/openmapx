@@ -1,9 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { projectPhotos } from "@integrations/photos/media";
 import {
-  deduplicatePhotos,
   disallowedPhotoIntegrationIds,
   getPhotoProviders,
+  mergePlacePhotos,
   searchHeroPhotos,
 } from "@integrations/photos/orchestrator";
 import { fetchAggregate, getReviewProviders } from "@integrations/reviews/orchestrator";
@@ -379,10 +379,9 @@ async function cardPhoto(
         ]);
         abandoned.throwIfAborted();
         if (settled === deadline) {
-          const completedPhoto = deduplicatePhotos([
-            ...completedHeroes,
-            ...completedKnowledge,
-          ]).find(proxyablePhoto);
+          const completedPhoto = mergePlacePhotos(tags, completedHeroes, completedKnowledge).find(
+            proxyablePhoto,
+          );
           if (completedPhoto) return { photo: completedPhoto };
           let knownDelay = 0;
           let knownFailure: unknown;
@@ -402,8 +401,7 @@ async function cardPhoto(
           knowledgeResult.status === "fulfilled" ? (knowledgeResult.value.photos ?? []) : [];
         if (heroResult.status === "rejected") failures.push(heroResult.reason);
         if (knowledgeResult.status === "rejected") failures.push(knowledgeResult.reason);
-        const photo =
-          deduplicatePhotos([...heroes, ...knowledgePhotos]).find(proxyablePhoto) ?? null;
+        const photo = mergePlacePhotos(tags, heroes, knowledgePhotos).find(proxyablePhoto) ?? null;
         if (!photo && failures.length > 0) {
           failures.sort(
             (left, right) =>

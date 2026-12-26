@@ -60,11 +60,6 @@ export const EXCEPTIONS: Readonly<Record<string, CacheWriteException>> = {
     count: 1,
     reason: "`this.cache` is the process-local LRU behind the autocomplete L1.",
   },
-  "integrations/knowledge-sun-time/index.ts": {
-    count: 1,
-    reason:
-      "The /timezone entry comes from the bundled geo-tz lookup; no upstream request precedes the write.",
-  },
   "integrations/search-nlp/index.ts": {
     count: 2,
     reason:

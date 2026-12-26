@@ -234,6 +234,7 @@ export interface Departure extends ContributingRecord {
     | "contributors"
     | "fieldContributors"
   >;
+  /** Where the vehicle is heading, or on an arrivals board where it comes from. */
   headsign: string;
   scheduledAt: string;
   expectedAt?: string;

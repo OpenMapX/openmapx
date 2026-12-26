@@ -30,6 +30,8 @@ interface MaybeStopShape {
   intermediateStops?: unknown;
   seeds?: unknown;
   stop?: unknown;
+  affectedRouteIds?: unknown;
+  affectedStopIds?: unknown;
 }
 
 /**
@@ -61,7 +63,8 @@ function feedTagFromId(id: string | undefined, feedTagsByLength: string[]): stri
  * an empty array; the caller preserves the unknown supplier as [].
  *
  * Supports: TransitStop, Departure, VehicleJourney, TripPlan, TripItinerary,
- * TripLeg, VehicleJourneyStop, VehiclePosition, and plain arrays of the above.
+ * TripLeg, VehicleJourneyStop, VehiclePosition, ServiceAlert, and plain arrays
+ * of the above.
  * Anything it does not understand contributes zero tags.
  */
 export function extractFeedTags(data: unknown, feedTagsByLength: string[]): string[] {
@@ -74,7 +77,14 @@ export function extractFeedTags(data: unknown, feedTagsByLength: string[]): stri
     }
     if (typeof node !== "object") return;
     const obj = node as MaybeStopShape & Record<string, unknown>;
-    const candidateIds = [obj.id, obj.stopId, obj.tripId, obj.routeId];
+    const candidateIds = [
+      obj.id,
+      obj.stopId,
+      obj.tripId,
+      obj.routeId,
+      ...(Array.isArray(obj.affectedRouteIds) ? obj.affectedRouteIds : []),
+      ...(Array.isArray(obj.affectedStopIds) ? obj.affectedStopIds : []),
+    ];
     for (const candidate of candidateIds) {
       if (typeof candidate !== "string") continue;
       const pattern = decodeMotisRoutePatternId(candidate);

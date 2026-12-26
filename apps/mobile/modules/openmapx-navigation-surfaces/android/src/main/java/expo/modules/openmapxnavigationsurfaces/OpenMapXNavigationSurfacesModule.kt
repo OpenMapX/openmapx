@@ -118,10 +118,12 @@ internal fun postSurface(context: Context, raw: String, scheme: String): Boolean
     val dismiss = PendingIntent.getBroadcast(context, 703, delete, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     val icon = context.resources.getIdentifier("notification_icon", "drawable", context.packageName).takeIf { it != 0 } ?: android.R.drawable.ic_menu_directions
     val title = data.getString("title")
-    val body = listOf(data.getString("instruction"), data.getString("detail")).filter { it.isNotBlank() }.joinToString(" · ")
+    val instruction = data.getString("instruction")
+    val facts = listOf(instruction, data.getString("detail")).filter { it.isNotBlank() }
+    val body = facts.joinToString(if (instruction.endsWith(".")) " " else ", ")
     val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else Notification.Builder(context)
     val publicCard = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else Notification.Builder(context)).setSmallIcon(icon).setContentTitle("OpenMapX").setContentText(if (de) "Navigation aktiv" else "Navigation active").build()
-    builder.setSmallIcon(icon).setContentTitle(title).setContentText(body).setStyle(Notification.BigTextStyle().bigText(body))
+    builder.setSmallIcon(icon).setContentTitle(title).setContentText(body).setStyle(Notification.BigTextStyle().bigText(facts.joinToString("\n")))
       .setCategory(Notification.CATEGORY_NAVIGATION).setOngoing(data.optString("status") != "arrived").setOnlyAlertOnce(true).setShowWhen(false)
       .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicCard)
       .setContentIntent(open).setDeleteIntent(dismiss)

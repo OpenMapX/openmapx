@@ -21,6 +21,9 @@ import { registerServicesCommands } from "../src/commands/services";
 import { migrateBeforeApiUpdate } from "../src/lib/api-migrations";
 import { dockerComposeStream } from "../src/lib/docker";
 
+// These tests refuse held targets; none waits for a holder to finish.
+control.rootLeaseAdmission.waitMs = 250;
+
 // These exercise fsynced cross-process authority/retention stores; concurrent
 // package checks can exceed the generic 15s unit budget on this filesystem.
 vi.setConfig({ testTimeout: 60000 });

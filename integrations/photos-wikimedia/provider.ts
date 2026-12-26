@@ -13,6 +13,8 @@ import type { PhotoProvider, PhotoQuery } from "@openmapx/provider-kit/photos";
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
 /** Max original dimension in pixels. Filters out very large orthophotos. */
 const MAX_DIMENSION = 8000;
+/** Logos, plans and coats of arms, which a category lists among its photos. */
+const DRAWING_EXTENSION = /\.svg$/i;
 /** File extensions to reject (checked on the original filename, not the thumbnail URL). */
 const REJECTED_EXTENSIONS = /\.(svg|pdf|ogg|ogv|webm|tiff?|djvu|xcf|stl|gif)$/i;
 
@@ -103,13 +105,14 @@ async function searchByTags(
   if (!data || failure) return [];
   const photos: PlacePhoto[] = [];
   for (const page of Object.values(data.query?.pages ?? {})) {
+    if (DRAWING_EXTENSION.test(page.title ?? "")) continue;
     const photo = parseCommonsPage(page);
     if (photo) photos.push(photo);
   }
   return photos;
 }
 
-/** Coordinate-based geosearch on Wikimedia Commons. */
+/** Coordinate-based geosearch on Wikimedia Commons, nearest first. */
 async function searchByGeo(query: PhotoQuery): Promise<PlacePhoto[]> {
   const limit = query.limit ?? 8;
 
@@ -122,6 +125,9 @@ async function searchByGeo(query: PhotoQuery): Promise<PlacePhoto[]> {
   url.searchParams.set("ggsradius", "500");
   url.searchParams.set("ggslimit", String(limit));
   url.searchParams.set("prop", "imageinfo|coordinates");
+  // A file may carry only the location of what it shows, not of the camera.
+  url.searchParams.set("coprimary", "all");
+  url.searchParams.set("colimit", "max");
   url.searchParams.set("iiprop", "url|extmetadata|size|mime|mediatype");
   url.searchParams.set("iiurlwidth", "800");
   url.searchParams.set("format", "json");
@@ -137,7 +143,8 @@ async function searchByGeo(query: PhotoQuery): Promise<PlacePhoto[]> {
 
   const photos: PlacePhoto[] = [];
 
-  for (const page of Object.values(pages)) {
+  const nearestFirst = Object.values(pages).sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+  for (const page of nearestFirst) {
     const info = page.imageinfo?.[0];
     if (!info) continue;
 

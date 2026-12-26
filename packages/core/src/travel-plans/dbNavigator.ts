@@ -53,7 +53,7 @@ export const dbNavigatorAdapter: TravelPlanAdapter = {
     const legs: SharedTravelLeg[] = [];
     while (cursor < lines.length) {
       if (
-        /^Verbindung ansehen: https:\/\/(?:www\.)?bahn\.de\/buchung\/start\?[^\s]+$/.test(
+        /^(?:Verbindung ansehen: )?https:\/\/(?:www\.)?bahn\.de\/buchung\/start\?[^\s]+$/.test(
           lines[cursor] ?? "",
         )
       ) {

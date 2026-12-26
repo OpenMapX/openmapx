@@ -710,17 +710,38 @@ pull_third_party_images() {
   done
 }
 
+# The images build side by side and start from the layers main published with its
+# releases (.github/workflows/docker.yml), so only what this checkout changed is
+# built. Without that cache a build is only slower. Each log is printed whole.
 build_images() {
-  local service image
+  local service image index logs failed=""
+  local building=() pids=()
   for service in "${built_services[@]}"; do
     image="$(manifest_image "$service")"
     if [[ -n "${INSTALL_SMOKE_SKIP_BUILD:-}" ]]; then
       docker image inspect "$image" >/dev/null 2>&1 || fail "image $image is not available locally"
       continue
     fi
-    step "Build $image"
-    docker build --file "$(dockerfile_of "$service")" --tag "$image" .
+    building+=("$image")
   done
+  if [[ "${#building[@]}" == 0 ]]; then return; fi
+
+  step "Build ${building[*]}"
+  logs="$(mktemp -d)"
+  for index in "${!building[@]}"; do
+    service="${built_services[$index]}"
+    docker build --file "$(dockerfile_of "$service")" --tag "${building[$index]}" \
+      --cache-from "type=registry,ref=ghcr.io/openmapx/$service:buildcache" \
+      . >"$logs/$index" 2>&1 &
+    pids+=("$!")
+  done
+  for index in "${!pids[@]}"; do
+    wait "${pids[$index]}" || failed="$failed ${building[$index]}"
+    echo "==> Build log of ${building[$index]}"
+    cat "$logs/$index"
+  done
+  rm -r "$logs"
+  if [[ -n "$failed" ]]; then fail "could not build$failed"; fi
 }
 
 # Documented steps 1 and 2: protect the checkout, then write an env file from

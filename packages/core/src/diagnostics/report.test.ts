@@ -702,23 +702,6 @@ describe("diagnostics report", () => {
     ).toEqual(["x", "y"]);
   });
 
-  it("mirrors the update and backup summaries", () => {
-    expectTypeOf<keyof z.output<typeof updateSummarySchema>>().toEqualTypeOf<
-      keyof DiagnosticsUpdateSummary
-    >();
-    expectTypeOf<
-      keyof NonNullable<z.output<typeof updateSummarySchema>["lastCheck"]>
-    >().toEqualTypeOf<keyof NonNullable<UpdateSummary["lastCheck"]>>();
-    expectTypeOf<
-      keyof NonNullable<z.output<typeof updateSummarySchema>["lastUpdate"]>
-    >().toEqualTypeOf<keyof NonNullable<UpdateSummary["lastUpdate"]>>();
-    expectTypeOf<DiagnosticsUpdateSummary>().toExtend<z.input<typeof updateSummarySchema>>();
-    expectTypeOf<keyof z.output<typeof backupSummarySchema>>().toEqualTypeOf<
-      keyof DiagnosticsBackupSummary
-    >();
-    expectTypeOf<DiagnosticsBackupSummary>().toExtend<z.input<typeof backupSummarySchema>>();
-  });
-
   // Frozen once released: every later release must read this document, as the
   // first release wrote it. Never edit the fixture.
   it("reads the first report document", () => {
@@ -736,3 +719,19 @@ describe("diagnostics report", () => {
 });
 
 const REPORT_V1_SHA256 = "fa4fcf7241e8f5a57d30eb0b8965f8efd7f18778bcc2e48c160a9280acb81ec2";
+
+// The diagnostics schemas mirror the update and backup summaries.
+expectTypeOf<keyof z.output<typeof updateSummarySchema>>().toEqualTypeOf<
+  keyof DiagnosticsUpdateSummary
+>();
+expectTypeOf<keyof NonNullable<z.output<typeof updateSummarySchema>["lastCheck"]>>().toEqualTypeOf<
+  keyof NonNullable<UpdateSummary["lastCheck"]>
+>();
+expectTypeOf<keyof NonNullable<z.output<typeof updateSummarySchema>["lastUpdate"]>>().toEqualTypeOf<
+  keyof NonNullable<UpdateSummary["lastUpdate"]>
+>();
+expectTypeOf<DiagnosticsUpdateSummary>().toExtend<z.input<typeof updateSummarySchema>>();
+expectTypeOf<keyof z.output<typeof backupSummarySchema>>().toEqualTypeOf<
+  keyof DiagnosticsBackupSummary
+>();
+expectTypeOf<DiagnosticsBackupSummary>().toExtend<z.input<typeof backupSummarySchema>>();

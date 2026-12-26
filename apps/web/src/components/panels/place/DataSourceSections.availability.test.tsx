@@ -64,6 +64,31 @@ const staticResult: DataSourceResult = {
   sortValues: { slots: 0 },
 };
 
+it("writes what is known about a kind of car below its name", () => {
+  const vehicles: DataSourceDetailSection = {
+    title: { $t: "section.vehicleDetails" },
+    type: "table",
+    rowLayout: "pricing",
+    rows: [
+      [
+        "VW up!",
+        { $t: "summary.available", values: { count: 2 } },
+        {
+          $t: "format.join",
+          values: {
+            head: { $t: "value.propulsionKind.electric" },
+            tail: { $t: "format.seats", values: { count: 4 } },
+          },
+        },
+      ],
+    ],
+  };
+  expect(translateStructuredSection(vehicles, resolverFor("en"))).toMatchObject({
+    title: "Vehicles",
+    rows: [["VW up!", "2 cars available", "Electric, 4 seats"]],
+  });
+});
+
 describe("car-sharing station without published availability", () => {
   it("states that availability is not published instead of showing a count", () => {
     const markup = renderToStaticMarkup(

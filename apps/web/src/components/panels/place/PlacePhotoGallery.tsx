@@ -13,18 +13,22 @@ import Link from "@mui/material/Link";
 import Modal from "@mui/material/Modal";
 import Typography from "@mui/material/Typography";
 import {
+  formatMeasurementDistance,
+  haversineDistance,
   isDisplayablePhoto,
+  normalizeSearchTerm,
   type PlacePhoto,
   proxyImageUrl,
   safeHref,
   useMapClickStore,
   usePlacePhotos,
   usePlaceStore,
+  useSettingsStore,
   useSidebarStore,
 } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
-import { useTranslations } from "next-intl";
-import { useCallback, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { Fragment, useCallback, useState } from "react";
 import { MapCredits } from "@/components/map/MapCredits";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { LocationMinimap } from "@/integration-api/components/LocationMinimap";
@@ -39,6 +43,8 @@ import { usePhotoGalleryKeyboard } from "./usePhotoGalleryKeyboard";
 interface Props {
   open: boolean;
   onClose: () => void;
+  /** Photos of the place itself. The gallery adds photos taken nearby. */
+  placePhotos: PlacePhoto[];
   placeName: string;
   placeId: string;
   lat: number;
@@ -50,7 +56,29 @@ export function PlacePhotoGallery(props: Props) {
   return <PlacePhotoGalleryInner key={`${placeId}:${lat}:${lng}:${open}`} {...props} />;
 }
 
-function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }: Props) {
+/** Names a photo that both the place and the search return. The server signs each link anew. */
+function photoKey(photo: PlacePhoto): string {
+  return photo.pageUrl ?? photo.url.replace(/#.*$/, "");
+}
+
+/** Whether a Commons file is named after the place, like "Wien Café Sperl innen.jpg". */
+function isNamedAfterPlace(photo: PlacePhoto, placeName: string): boolean {
+  const [, file] = photo.pageUrl?.split("commons.wikimedia.org/wiki/File:") ?? [];
+  const name = normalizeSearchTerm(placeName);
+  // A name of digits alone is as likely a year or the camera's number.
+  if (!file || !/\p{L}/u.test(name)) return false;
+  return ` ${normalizeSearchTerm(decodeURIComponent(file))} `.includes(` ${name} `);
+}
+
+function PlacePhotoGalleryInner({
+  open,
+  onClose,
+  placePhotos,
+  placeName,
+  placeId,
+  lat,
+  lng,
+}: Props) {
   const tc = useTranslations("common");
   const tp = useTranslations("photoGallery");
   const fmt = useDateTimeFormat();
@@ -60,7 +88,9 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
   const { flyTo } = useMap();
   const setClickedLngLat = useMapClickStore((s) => s.setClickedLngLat);
   const setSelectedPlace = usePlaceStore((s) => s.setSelectedPlace);
-  // Single API call — server handles tag-based + coordinate-based providers + dedup
+  const locale = useLocale();
+  const units = useSettingsStore((s) => s.units);
+  // The place's own photos are known already. The search goes by location, so it finds others too.
   const { data: receivedPhotos = [], isLoading } = usePlacePhotos(lat, lng, {
     name: placeName,
     placeId,
@@ -68,7 +98,17 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
     enabled: open,
   });
 
-  const allPhotos = receivedPhotos.filter(isDisplayablePhoto);
+  // The place refreshes every minute and signs its image links anew. Keep the
+  // links from the opening, so that a photo being viewed does not load again.
+  const [ownPhotos] = useState(() => placePhotos.filter(isDisplayablePhoto));
+  const ownKeys = new Set(ownPhotos.map(photoKey));
+  const photosOfPlace = [...ownPhotos];
+  const nearbyPhotos: PlacePhoto[] = [];
+  for (const photo of receivedPhotos) {
+    if (!isDisplayablePhoto(photo) || ownKeys.has(photoKey(photo))) continue;
+    (isNamedAfterPlace(photo, placeName) ? photosOfPlace : nearbyPhotos).push(photo);
+  }
+  const allPhotos = [...photosOfPlace, ...nearbyPhotos];
   const clampedIdx = Math.min(selectedIdx, Math.max(0, allPhotos.length - 1));
   const selectedPhoto = allPhotos[clampedIdx];
 
@@ -83,6 +123,7 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
   usePhotoGalleryKeyboard({ open, onNext: goNext, onPrev: goPrev });
 
   const minimapCoords = selectedPhoto?.coordinates;
+  const isNearbyPhoto = clampedIdx >= photosOfPlace.length;
 
   return (
     <Modal open={open} onClose={onClose}>
@@ -148,13 +189,23 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
             }}
           >
             {allPhotos.map((photo, idx) => (
-              <GalleryThumbnail
-                key={photo.url}
-                photo={photo}
-                label={tp("showPhoto", { number: idx + 1 })}
-                isSelected={idx === clampedIdx}
-                onClick={() => setSelectedIdx(idx)}
-              />
+              <Fragment key={photo.url}>
+                {idx === photosOfPlace.length && (
+                  <Typography
+                    component="h3"
+                    variant="subtitle2"
+                    sx={{ color: OVER_PHOTO.text, px: 1, pt: 1.5, pb: 0.5 }}
+                  >
+                    {tp("nearbyPhotos")}
+                  </Typography>
+                )}
+                <GalleryThumbnail
+                  photo={photo}
+                  label={tp("showPhoto", { number: idx + 1 })}
+                  isSelected={idx === clampedIdx}
+                  onClick={() => setSelectedIdx(idx)}
+                />
+              </Fragment>
             ))}
 
             {isLoading && (
@@ -213,7 +264,7 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
                     <MainImage
                       key={selectedPhoto.url}
                       photo={selectedPhoto}
-                      placeName={placeName}
+                      alt={isNearbyPhoto ? tp("photoNear", { placeName }) : placeName}
                     />
                   )}
 
@@ -322,16 +373,30 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
                   <Box sx={{ color: OVER_PHOTO.text, typography: "body2" }}>
                     <PhotoAttribution key={selectedPhoto.url} photo={selectedPhoto} />
                   </Box>
-                  {selectedPhoto.capturedAt && (
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        color: OVER_PHOTO.textSecondary,
-                      }}
-                    >
-                      {fmt.date(selectedPhoto.capturedAt)}
-                    </Typography>
-                  )}
+                  <Box
+                    sx={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      columnGap: 2,
+                      typography: "caption",
+                      color: OVER_PHOTO.textSecondary,
+                    }}
+                  >
+                    {isNearbyPhoto && (
+                      <span>
+                        {minimapCoords
+                          ? tp("nearbyDistance", {
+                              distance: formatMeasurementDistance(
+                                haversineDistance([lng, lat], minimapCoords),
+                                units,
+                                locale,
+                              ),
+                            })
+                          : tp("nearbyPhoto")}
+                      </span>
+                    )}
+                    {selectedPhoto.capturedAt && <span>{fmt.date(selectedPhoto.capturedAt)}</span>}
+                  </Box>
                 </Box>
                 {minimapCoords && minimapCredits.length > 0 && (
                   <Box sx={{ display: { xs: "none", md: "block" }, maxWidth: "100%" }}>
@@ -380,7 +445,7 @@ function PlacePhotoGalleryInner({ open, onClose, placeName, placeId, lat, lng }:
 }
 
 /** Main viewer image with fallback on error. */
-function MainImage({ photo, placeName }: { photo: PlacePhoto; placeName: string }) {
+function MainImage({ photo, alt }: { photo: PlacePhoto; alt: string }) {
   const tp = useTranslations("photoGallery");
   const [failed, setFailed] = useState(false);
 
@@ -405,7 +470,7 @@ function MainImage({ photo, placeName }: { photo: PlacePhoto; placeName: string 
     <Box
       component="img"
       src={proxyImageUrl(photo.url)}
-      alt={photo.author ?? placeName}
+      alt={alt}
       onError={() => setFailed(true)}
       sx={{
         maxWidth: "100%",
@@ -602,7 +667,7 @@ const THUMBNAIL_CREDIT_SX = {
   justifySelf: "end",
   maxWidth: "100%",
   borderRadius: RADIUS.small,
-  zIndex: 1,
+  zIndex: 2,
   minWidth: 0,
   px: 0.5,
   py: 0.25,
@@ -639,7 +704,8 @@ function ThumbnailButton({
       aria-label={label}
       aria-pressed={isSelected}
       onClick={onClick}
-      sx={{ position: "absolute", inset: 0, zIndex: 0, borderRadius: 0 }}
+      // Above the image, which would take the click otherwise, and below the credit.
+      sx={{ position: "absolute", inset: 0, zIndex: 1, borderRadius: 0 }}
     />
   );
 }
