@@ -220,14 +220,6 @@ describe("personal timeline API", () => {
     );
   });
 
-  it("types normalized map features with identifier-only properties", () => {
-    type TrackProperties = PersonalTimelineDayV1["map"]["tracks"]["features"][number]["properties"];
-    type VisitProperties = PersonalTimelineDayV1["map"]["visits"]["features"][number]["properties"];
-
-    expectTypeOf<TrackProperties>().toEqualTypeOf<{ id: string }>();
-    expectTypeOf<VisitProperties>().toEqualTypeOf<{ id: string }>();
-  });
-
   it("gets connection metadata from the provider-neutral endpoint", async () => {
     const response = disconnected;
     const get = vi.spyOn(apiClient, "get").mockResolvedValue(response as never);
@@ -312,3 +304,10 @@ describe("personal timeline API", () => {
     expect(JSON.stringify(error)).not.toContain("private thrown value");
   });
 });
+
+// Normalized timeline features carry only their identifier.
+type TrackProperties = PersonalTimelineDayV1["map"]["tracks"]["features"][number]["properties"];
+type VisitProperties = PersonalTimelineDayV1["map"]["visits"]["features"][number]["properties"];
+
+expectTypeOf<TrackProperties>().toEqualTypeOf<{ id: string }>();
+expectTypeOf<VisitProperties>().toEqualTypeOf<{ id: string }>();
