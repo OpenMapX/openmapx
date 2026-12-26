@@ -12,7 +12,7 @@ import {
 import type { NavigationProcessor, ProcessorMutation, ProcessorPreparation } from "../processor";
 import type { SessionEffect } from "../sessionStore";
 import { GroundRouteCache, processGroundBatch } from "./groundBatch";
-import { askForHazards, closureAhead, followHazards, withOldIncidents } from "./groundHazards";
+import { askForHazards, closureAhead, followHazards, withoutIncidents } from "./groundHazards";
 import { askForNextReferences } from "./groundReferences";
 import { applyGroundReplacement, validateGroundReplacement } from "./groundReplacement";
 import { askForRouteCheck, withoutOffer, withTraffic } from "./groundRouteCheck";
@@ -143,7 +143,7 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
         revision: session.revision + 1,
         updatedAtMs: nowMs,
         connectivity: "offline",
-        payload: withOldIncidents(withoutOffer(session).payload),
+        payload: withoutIncidents(withoutOffer(session).payload),
       },
     };
   }
@@ -151,7 +151,7 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
   onConnectivityRestored(session: GroundMobileSession, nowMs: number): ProcessorMutation {
     // What the outage may have cost an answer about the road ahead is asked for
     // again with the next fix.
-    const { hazardsAsked: _unanswered, ...payload } = withOldIncidents(session.payload);
+    const { hazardsAsked: _unanswered, ...payload } = withoutIncidents(session.payload);
     const restored: GroundMobileSession = {
       ...session,
       revision: session.revision + 1,

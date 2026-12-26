@@ -175,18 +175,12 @@ export function createTripHost(options: TripHostOptions): TripHost {
     else cancelOfferDue = schedule(() => reviewOffer(session, visible), leftMs);
   };
 
-  /**
-   * A rider underground gets no position, but what is shown still ages. A trip
-   * that is not tracked, because it waits to be resumed, stands still.
-   */
+  /** A rider underground gets no position, but what is shown still ages. */
   const reviewTransitTick = (session: MobileNavigationSession | null) => {
     cancelTransitTick();
     cancelTransitTick = () => {};
     if (session?.kind !== "transit" || session.status !== "active") return;
-    const tick = async () => {
-      if (await driver.isRunning()) await coordinator.handleLocationBatch({ locations: [] });
-    };
-    cancelTransitTick = schedule(() => void tick().catch(() => undefined), TRANSIT_TICK_MS);
+    cancelTransitTick = schedule(() => void coordinator.passTime(), TRANSIT_TICK_MS);
   };
 
   /**

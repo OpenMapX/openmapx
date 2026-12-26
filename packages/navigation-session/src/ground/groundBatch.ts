@@ -231,8 +231,12 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
     if (result.offRoute && !offRoute) offRouteEpisodeStart = fix.timestampMs;
     offRoute = result.offRoute;
     if (result.needsReroute) rerouteFor = offRoute ? "leaving" : "turning-back";
-    // Whoever is back by the end of the batch needs neither the warning nor a new route.
-    else if (!offRoute && rerouteFor === "leaving") rerouteFor = null;
+    else if (!offRoute && rerouteFor === "leaving") {
+      // Whoever is back by the end of the batch needs neither the warning nor a
+      // new route, and the wait after a reroute does not start.
+      rerouteFor = null;
+      tickState = { ...tickState, lastRerouteAtMs: session.payload.tickState.lastRerouteAtMs };
+    }
     if (!offRoute) offRouteEpisodeStart = null;
 
     // Back on an earlier pass of the route, a cue for the pass just left would be wrong.

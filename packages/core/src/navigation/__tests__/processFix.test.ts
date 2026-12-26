@@ -8,6 +8,7 @@ import { remainingWaypoints, visitedRouteMeters } from "../reroute";
 import { prepareRouteMatcher } from "../routeMatcher";
 import { simulatePositions } from "../simulatePositions";
 import type { FixInput, NavTickResult, NavTickState } from "../types";
+import { MAX_SPOKEN_CUES } from "../voiceCue";
 
 const geometry: [number, number][] = [
   [0, 0],
@@ -305,6 +306,18 @@ describe("processFix", () => {
     );
     expect(r.offRoute).toBe(true);
     expect(r.voiceCue).toBeNull();
+  });
+
+  it("remembers the latest cues only, as many as a stored trip may hold", () => {
+    const spokenCues = Array.from({ length: MAX_SPOKEN_CUES }, (_, i) => `earlier-${i}`);
+    const { voiceCue, nextState } = processFix(
+      route,
+      { coords: [0.00193, 0], accuracy: 5, timestampMs: 0 },
+      { ...emptyState, spokenCues },
+      opts,
+    );
+    expect(voiceCue).not.toBeNull();
+    expect(nextState.spokenCues).toEqual([...spokenCues.slice(1), voiceCue?.key]);
   });
 
   it("holds the step through a brief jump past the maneuver, advancing only after the exit", () => {

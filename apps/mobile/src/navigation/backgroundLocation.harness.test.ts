@@ -46,6 +46,8 @@ async function rideTowardsTheEnd() {
       },
     }),
   );
+  // The trip begins with a walk to the stop.
+  expect(harness.phone.location.profile).toEqual(profileFor("walking", "android"));
   await harness.command(
     "transit.action",
     {
@@ -58,6 +60,7 @@ async function rideTowardsTheEnd() {
     { sessionId },
   );
   expect(harness.phone.location.profile).toEqual(profileFor("transit-cruise", "android"));
+  harness.phone.location.calls.length = 0;
   await harness.setVisible(false);
   harness.phone.clock.timersPaused = true;
   // Two stops before the end: the engine asks for the near-event cadence.
@@ -72,7 +75,7 @@ describe("a transit cadence change with the app in the background", () => {
     await rideTowardsTheEnd();
 
     expect(harness.phone.location.running).toBe(true);
-    expect(harness.phone.location.calls).toEqual(["start"]);
+    expect(harness.phone.location.calls).toEqual([]);
     expect(harness.phone.location.profile).toEqual(profileFor("transit-cruise", "android"));
   });
 

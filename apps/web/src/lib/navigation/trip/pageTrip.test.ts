@@ -3,13 +3,16 @@ import {
   type LngLat,
   type NavRecording,
   type Route,
+  STORAGE_KEYS,
   useNavigationStore,
+  useSettingsStore,
 } from "@openmapx/core";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { useNavRecordingStore } from "../navRecordingStore";
 import { type GroundTripInput, groundPackage } from "./groundPackage";
 import { PageTripChannel } from "./pageTripChannel";
 import { replayTrip } from "./replayTrip";
+import type { SavedTrip } from "./tripCheckpoint";
 import { TripCommands } from "./tripCommands";
 import { endTrip, showTrip } from "./tripSnapshots";
 
@@ -298,6 +301,19 @@ describe("a trip that the page guides itself", () => {
       expect(shown().status).toBe("idle");
       expect(during).toEqual([null]);
     });
+
+    it("ends its trip when it is stopped just before a recorded reroute", async () => {
+      const page = openPage();
+      const reroutes = [{ afterFixCount: 1, route: road(0, 20, "Second Street") }];
+      const recording = { ...recordingTo([0, 1, 2], 9_000), reroutes };
+      const replay = replayTrip(recording, page.commands, page.trip);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(shown().status).toBe("navigating");
+      useNavRecordingStore.getState().replay?.abort();
+      await vi.advanceTimersByTimeAsync(0);
+      await replay;
+      expect(shown().status).toBe("idle");
+    });
   });
 
   it("goes on after the page was loaded anew", async () => {
@@ -327,5 +343,39 @@ describe("a trip that the page guides itself", () => {
     await after.drive(9, 60);
     expect(spoken).toEqual([]);
     await expect(readSavedTrip()).resolves.toMatchObject({ ownerId: "me" });
+  });
+
+  it.each([
+    [true, "o1"],
+    [false, undefined],
+  ])("goes on with the faster route on offer while online (%s)", async (onLine, offerId) => {
+    useSettingsStore.setState({ fasterRoutes: true });
+    onTestFinished(() => useSettingsStore.setState({ fasterRoutes: false }));
+    // Nothing is offered on a page that nobody sees.
+    const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    onTestFinished(() => visible.mockRestore());
+    const before = openPage();
+    await before.start(road(0, 20, "Main Street"));
+    await before.drive(0, 5);
+
+    vi.stubGlobal("navigator", { onLine });
+    const after = openPage();
+    await after.trip.load();
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    const saved = kept.get(STORAGE_KEYS.navigationSession.key) as SavedTrip;
+    const faster = groundPackage(tripTo(road(0, 20, "Bypass")));
+    if (!faster.ok || saved.session.kind !== "ground") throw new Error("no trip");
+    saved.session.payload.startPackage.offer = {
+      offerId: "o1",
+      startPackage: faster.startPackage,
+      savedSeconds: 120,
+      offeredAtMs: Date.now(),
+    };
+    // The page before is still there and has shown its trip meanwhile.
+    shown().clearTrip();
+    await after.trip.resume(saved.session.sessionId, () => true);
+    expect(shown()).toMatchObject({ status: "navigating" });
+    expect(shown().routeOffer?.offerId).toBe(offerId);
   });
 });

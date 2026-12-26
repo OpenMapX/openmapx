@@ -259,6 +259,16 @@ describe("a refused mobile protocol", () => {
     });
   });
 
+  it("does not cost the replacement for a token that was spent beside it", async () => {
+    const { client } = fakeClient({
+      refresh: async () => refreshedItinerary(),
+      journey: async () => {
+        throw refused();
+      },
+    });
+    expect(await service(client).request(request())).toMatchObject({ ok: true, journeys: {} });
+  });
+
   it("is reported from capture polling, too, not read as a missing journey", async () => {
     const hosted = session();
     hosted.payload.refreshToken = null;

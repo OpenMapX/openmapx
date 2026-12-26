@@ -75,13 +75,13 @@ export function askForHazards(
 ): { session: GroundMobileSession; effects: SessionEffect[] } {
   const { startPackage, hazardsAsked: asked } = session.payload;
   const bucket = progressBucket(alongMeters(session) ?? 0);
-  const due = !asked || bucket > asked.bucket || Math.abs(nowMs - asked.atMs) >= REFRESH_MS;
+  const ageMs = asked ? Math.abs(nowMs - asked.atMs) : Number.POSITIVE_INFINITY;
+  const due = !asked || bucket > asked.bucket || ageMs >= REFRESH_MS;
   if (!due || session.connectivity === "offline") return { session, effects: [] };
+  // Only a trip that stood still, because the app or the page was closed, has not asked for so long.
+  const payload = ageMs >= 2 * REFRESH_MS ? withoutIncidents(session.payload) : session.payload;
   return {
-    session: {
-      ...session,
-      payload: { ...session.payload, hazardsAsked: { atMs: nowMs, bucket } },
-    },
+    session: { ...session, payload: { ...payload, hazardsAsked: { atMs: nowMs, bucket } } },
     effects: [
       { kind: "request-hazards", requestId: routeFingerprint(startPackage.route.geometry) },
     ],
@@ -108,7 +108,10 @@ export function applyGroundHazards(
 
   const held = startPackage.hazards;
   const hazards: RoadHazards = {
-    ...withIncidents(held, outcome.incidents),
+    // During an outage the answer is as old as the incidents that were dropped with it.
+    ...(session.connectivity === "offline"
+      ? (held ?? NO_INCIDENTS)
+      : withIncidents(held, outcome.incidents)),
     alerts: merged(held?.alerts ?? [], outcome.alerts),
   };
   const { hazardsAsked, ...payload } = session.payload;
@@ -134,8 +137,7 @@ export function applyGroundHazards(
 
 const NO_INCIDENTS: Omit<RoadHazards, "alerts"> = {
   incidents: [],
-  incidentStatus: "loading",
-  incidentRevision: 0,
+  incidentsComplete: false,
   incidentsMissing: false,
 };
 
@@ -144,24 +146,15 @@ function withIncidents(
   answer: Extract<HazardOutcome, { ok: true }>["incidents"],
 ): Omit<RoadHazards, "alerts"> {
   if (!answer) return NO_INCIDENTS;
-  const { incidentStatus, incidentRevision, knownIncidentIds, ...before } = held ?? NO_INCIDENTS;
-  const incidents = merged(before.incidents, answer);
-  if (answer.complete) {
-    return {
-      incidents,
-      incidentStatus: "fresh",
-      incidentRevision: incidentRevision + 1,
-      incidentsMissing: false,
-      knownIncidentIds: knownIncidentIds ?? incidents.map(({ id }) => id),
-    };
-  }
+  const { complete, noSource } = answer;
+  const incidents = merged(held?.incidents ?? [], answer);
+  const known = held?.knownIncidentIds ?? (complete ? incidents.map(({ id }) => id) : undefined);
   return {
     incidents,
-    incidentStatus: incidents.length > 0 || incidentRevision > 0 ? "stale" : incidentStatus,
-    incidentRevision,
+    incidentsComplete: complete,
     // An instance without a source has none that failed.
-    incidentsMissing: !answer.noSource,
-    ...(knownIncidentIds && { knownIncidentIds }),
+    incidentsMissing: !complete && !noSource,
+    ...(known && { knownIncidentIds: known }),
   };
 }
 
@@ -319,20 +312,19 @@ function announcementOf(
 }
 
 /**
- * The payload once the connection was lost or is back. What was known about
- * incidents is from before, so it is neither warned of nor acted on until the
- * next complete answer. Alerts from the map stay.
+ * The payload without the incidents ahead, which nobody can tell to be there
+ * still after an outage or a break. Alerts from the map stay, and so does the
+ * knowledge of what the route was planned with.
  */
-export function withOldIncidents(payload: Along): Along {
+export function withoutIncidents(payload: Along): Along {
   const { activeAlert, startPackage, ...rest } = payload;
   const { hazards } = startPackage;
   return {
     ...rest,
     ...(activeAlert && activeAlert.type !== "traffic_incident" && { activeAlert }),
-    startPackage:
-      hazards?.incidentStatus === "fresh"
-        ? { ...startPackage, hazards: { ...hazards, incidentStatus: "stale" } }
-        : startPackage,
+    startPackage: hazards?.incidents.length
+      ? { ...startPackage, hazards: { ...hazards, incidents: [], incidentsComplete: false } }
+      : startPackage,
   };
 }
 
@@ -345,7 +337,7 @@ export function closureAhead(session: GroundMobileSession, nowMs: number): boole
   const { hazards, settings } = startPackage;
   const along = alongMeters(session);
   if (!settings.avoidIncidents || along === null || offRoute) return false;
-  if (hazards?.incidentStatus !== "fresh" || !hazards.knownIncidentIds) return false;
+  if (!hazards?.incidentsComplete || !hazards.knownIncidentIds) return false;
   const known = new Set(hazards.knownIncidentIds);
   const closed = (hazards.incidents as unknown as IncidentAlert[]).some(
     ({ id, closesRoad, alongMeters: at }) =>

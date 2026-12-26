@@ -159,8 +159,7 @@ describe("GroundHazardService", () => {
 
       const known: RoadHazards = {
         incidents: [],
-        incidentStatus: "fresh",
-        incidentRevision: 1,
+        incidentsComplete: true,
         incidentsMissing: false,
         alerts: [
           {

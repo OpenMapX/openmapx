@@ -6,7 +6,7 @@ import {
   refreshTransitItinerary,
 } from "@openmapx/core/navigation/api";
 import { isUpdateRequired } from "../apiErrors";
-import { fetchJourneyCaptures } from "./journeyCaptures";
+import { fetchJourneyCaptures, type JourneyCaptures } from "./journeyCaptures";
 import type { RefreshFailure } from "./refreshState";
 import { REQUEST_TIMEOUT_MS } from "./refreshState";
 
@@ -92,7 +92,13 @@ export class TransitRefreshService {
     try {
       const [envelope, journeys] = await Promise.all([
         token ? refreshTransitItinerary(token, this.client, options) : Promise.resolve(null),
-        fetchJourneyCaptures(journeysToRefetch(session).slice(0, 4), this.client, options),
+        fetchJourneyCaptures(journeysToRefetch(session).slice(0, 4), this.client, options).catch(
+          (error): JourneyCaptures => {
+            if (!token) throw error;
+            // The answer to the spent token carries its replacement and must not be lost.
+            return {};
+          },
+        ),
       ]);
       if (!token) {
         if (!Object.values(journeys).some((stops) => stops?.length))

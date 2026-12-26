@@ -118,11 +118,16 @@ describe("starting a road trip", () => {
     expect(runtime.pageTrip.load).toHaveBeenCalledOnce();
   });
 
-  it("does not start for an account that has signed out meanwhile", async () => {
+  it("does not start for an account that has signed out before the trip was accepted", async () => {
     const { result } = renderHook(() => useStartNavigation());
-    auth.current = { data: null };
+    runtime.commands.start.mockImplementationOnce(
+      async (_startPackage: unknown, prepared: () => Promise<void>) => {
+        auth.current = { data: null };
+        await prepared();
+      },
+    );
     await expect(result.current.startGround(trip)).resolves.toEqual({ ok: false, code: "aborted" });
-    expect(runtime.commands.start).not.toHaveBeenCalled();
+    expect(runtime.pageTrip.belongsTo).not.toHaveBeenCalled();
 
     // While it is looked up again, nothing says that it has changed.
     auth.current = { data: null, isPending: true };

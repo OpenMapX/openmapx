@@ -108,13 +108,12 @@ export function useStartNavigation() {
       if (!(await viewReady(kind))) return { ok: false, code: "unavailable" };
       const prepared = await prepare();
       if (!prepared.ok) return prepared;
-      // Another account may have signed in while the start was prepared.
-      const owner = sessionOwner(currentAccount() ?? { isPending: true });
-      if (owner !== undefined && ownerId !== undefined && owner !== ownerId) {
-        return { ok: false, code: "aborted" };
-      }
       try {
         await commands.start(prepared.startPackage, async () => {
+          // Another account may have signed in while the start was prepared.
+          const owner = sessionOwner(currentAccount() ?? { isPending: true });
+          if (owner !== undefined && ownerId !== undefined && owner !== ownerId)
+            throw new CommandError("aborted");
           if (!continuesTrip) await pageTrip?.belongsTo(ownerId);
         });
         return { ok: true };

@@ -2,7 +2,6 @@ import {
   type NavProgress,
   type NavStatus,
   type Route,
-  type RouteIncidents,
   type TransitProgress,
   type TransitReplanOptions,
   type TravelMode,
@@ -118,11 +117,6 @@ function transitPosition(transit: TransitSnapshotWire) {
 
 const TRAVEL_MODES: readonly string[] = ["driving", "walking", "cycling", "motorcycle"];
 
-/** Only `fresh` lets a map say that a road is clear, so a word this build does not know is not. */
-function incidentStatusOf(status: string): RouteIncidents["status"] {
-  return status === "fresh" || status === "loading" ? status : "stale";
-}
-
 function groundTrip(ground: GroundSnapshotWire) {
   const route = ground.route as Route | undefined;
   const { mode, routeSelectionIntent: intent, hazards, offer } = ground;
@@ -140,11 +134,7 @@ function groundTrip(ground: GroundSnapshotWire) {
     approachWayIds: ground.approachWayIds,
     namesLandmarks: ground.namesLandmarks,
     routeTiming: ground.timing,
-    routeIncidents: hazards && {
-      incidents: hazards.incidents as unknown as RouteIncidents["incidents"],
-      status: incidentStatusOf(hazards.incidentStatus),
-      revision: hazards.incidentRevision,
-    },
+    routeIncidents: hazards?.incidents as unknown as TripSnapshot["routeIncidents"],
     routeOffer: offer && { ...offer, route: offer.route as unknown as Route },
   };
 }

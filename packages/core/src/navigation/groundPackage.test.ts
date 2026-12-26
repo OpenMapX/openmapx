@@ -153,6 +153,24 @@ describe("buildGroundNavigationPackage", () => {
     expect(kept.ok && kept.startPackage.alternatives).toHaveLength(3);
   });
 
+  it("measures what a route weighs, not only how long it is", () => {
+    const wordy = (steps: number) =>
+      route({
+        steps: Array.from({ length: steps }, () => ({
+          instruction: "向右转".repeat(170),
+          distance: 10,
+          duration: 1,
+          coordinates: [[8.68, 50.11]],
+          maneuver: { type: "turn", location: [8.68, 50.11] },
+        })) as never,
+      });
+    expect(buildGroundNavigationPackage(input({ route: wordy(3_500) })).ok).toBe(true);
+    const sent = buildGroundNavigationPackage(
+      input({ route: wordy(2_500), alternatives: [wordy(1_000), wordy(500)] }),
+    );
+    expect(sent.ok && sent.startPackage.alternatives).toHaveLength(1);
+  });
+
   it("follows a route of any length in the page, which sends it nowhere", () => {
     const huge = route({
       geometry: Array.from({ length: 60_001 }, (_, index) => [8 + index * 1e-6, 50]) as never,

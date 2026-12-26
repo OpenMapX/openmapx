@@ -5,10 +5,10 @@ import {
   createAlertPort,
   createTripHost,
   type DiagnosticType,
-  initialProfileFor,
   type NavigationCoordinator,
   type NavigationStartContext,
   type NotificationScheduler,
+  profileForSession,
   type SessionEnded,
 } from "@openmapx/navigation-session";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
@@ -325,7 +325,8 @@ export async function createForegroundNavigation(
       start: async (permissionMode) => {
         const session = await repository.loadActive(now());
         driver.setLocale?.(session?.locale ?? options.locale);
-        await driver.start(profileFor(initialProfileFor(session), device.platform.os), {
+        const profile = session ? profileForSession(session, now()) : "driving";
+        await driver.start(profileFor(profile, device.platform.os), {
           foregroundOnly: permissionMode === "foreground-only",
         });
       },

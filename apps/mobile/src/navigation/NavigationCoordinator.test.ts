@@ -1153,6 +1153,32 @@ describe("car starts share the coordinator authority", () => {
       await h.close();
     }
   });
+  it("shows nothing of a replacement whose positions cannot be started", async () => {
+    const overrides = { appActive: false, permission: "background" as const, failEffect: "" };
+    const h = await harness(overrides);
+    try {
+      const startPackage = groundSessionFixture().payload.startPackage;
+      const first = await h.coordinator.startCarTrip(startPackage, context, () => true);
+      overrides.failEffect = "driver.start";
+      const run = jest.spyOn(h.deps.effects, "run");
+      const failed = await h.coordinator.startCarTrip(
+        startPackage,
+        context,
+        () => true,
+        first?.sessionId,
+      );
+      expect(failed?.payload).toMatchObject({ code: "driver-start-failed" });
+      const kinds = run.mock.calls.flatMap(([effects]) => effects.map(({ kind }) => kind));
+      expect(kinds.slice(0, kinds.indexOf("start-location"))).toEqual([
+        "stop-location",
+        "stop-audio",
+        "cancel-session-alerts",
+      ]);
+      expect(await h.repository.loadActive(NOW)).toBeNull();
+    } finally {
+      await h.close();
+    }
+  });
   it.each([1, 2])(
     "preserves the current trip when a replacement loses authority during permission check %i",
     async (at) => {

@@ -79,8 +79,8 @@ export class NavigationCoordinator {
     endSession: (session, finalStatus, now, origin) =>
       this.endSession(session, finalStatus, now, origin),
     finishCarReplacement: async (previous, now) => {
-      // Storage already contains the new active trip. Publish it only with
-      // its own start effects, after cleaning up the previous driver.
+      // Storage already contains the new active trip. Nothing shows it before
+      // its own start effects, so only the previous driver is cleaned up here.
       await this.finishSessionEnd(
         {
           sessionId: previous.sessionId,
@@ -93,7 +93,6 @@ export class NavigationCoordinator {
           { kind: "stop-location" },
           { kind: "stop-audio" },
           { kind: "cancel-session-alerts", sessionId: previous.sessionId },
-          { kind: "reconcile-surface" },
         ],
         "session",
       );
@@ -214,6 +213,22 @@ export class NavigationCoordinator {
         // A throwing OS task callback is retried aggressively; swallowing keeps
         // a transient failure from becoming a wake-up loop.
         this.deps.diagnostics.record("typed.error", { scope: "location-batch" });
+      }
+    });
+  }
+
+  /**
+   * Moves a public transport trip on by the time alone. One that is not
+   * tracked, because it waits to be resumed, stands still. Recovery decides
+   * that on the same queue.
+   */
+  passTime(): Promise<void> {
+    return this.queue.run(async () => {
+      try {
+        if (await this.deps.driver.isRunning())
+          await processLocationBatch(this.deps, this.sessionOps, { locations: [] }, true);
+      } catch {
+        this.deps.diagnostics.record("typed.error", { scope: "pass-time" });
       }
     });
   }

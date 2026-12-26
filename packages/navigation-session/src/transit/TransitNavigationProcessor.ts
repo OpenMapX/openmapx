@@ -399,7 +399,11 @@ function adoptRefresh(
       : typeof merged.itinerary.refreshToken === "string"
         ? merged.itinerary.refreshToken
         : null,
-    refresh: onRefreshSucceeded(session.payload.refresh, nowMs),
+    refresh: {
+      ...onRefreshSucceeded(session.payload.refresh, nowMs),
+      // An answer that was on its way when the connection was lost ages from then on.
+      ...(session.connectivity === "offline" && { outdated: true }),
+    },
     ...(merged.reinstated ? { tickState: { ...tickState, legEnteredAtMs: nowMs } } : {}),
   };
   if (!merged.resetWalk) return payload;
@@ -507,6 +511,7 @@ export function applyTransitReplacement(
         status: refreshToken || startPackage.captures.length ? "ready" : "broken",
         generation: session.payload.refresh.generation + 1,
         attempts: 0,
+        ...(session.connectivity === "offline" && { outdated: true }),
       },
     },
   };

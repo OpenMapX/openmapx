@@ -125,11 +125,10 @@ const routeAlertSchema = z
 
 const roadHazardsSchema = z
   .object({
-    /** Situations on the route ahead, and how far to trust that nothing is missing. */
+    /** Situations on the route ahead. */
     incidents: z.array(routeAlertSchema),
-    incidentStatus: z.enum(["loading", "fresh", "stale"]),
-    /** Counts the complete answers about incidents. */
-    incidentRevision: safeInteger,
+    /** Whether they are all of the last answer, with nothing missing from it. */
+    incidentsComplete: z.boolean(),
     /** Whether a source of incidents could not be asked the last time. */
     incidentsMissing: z.boolean(),
     /** The situations of the first complete answer: what the route was planned with. */

@@ -29,7 +29,7 @@ export interface StartedSession {
 }
 
 export type CommandFailure =
-  "unavailable" | "incompatible" | "permission-denied" | "rejected" | "timeout";
+  "unavailable" | "incompatible" | "permission-denied" | "rejected" | "timeout" | "aborted";
 
 export class CommandError extends Error {
   readonly code: CommandFailure;
@@ -119,7 +119,8 @@ export class TripCommands {
 
   /**
    * The app's start owns its permission screens, so it gets a longer deadline.
-   * `prepared` is called once the session has accepted the trip, before it starts.
+   * `prepared` is called once the session has accepted the trip, before it starts,
+   * and can still give the start up.
    */
   start(startPackage: unknown, prepared?: () => Promise<void>): Promise<StartedSession> {
     return this.serialize(async () => {

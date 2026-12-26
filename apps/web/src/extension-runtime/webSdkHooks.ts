@@ -265,7 +265,7 @@ const INCIDENT_LOOKAHEAD_M = 25_000;
 export function useNavIncidents(): { incidents: IncidentAlert[] } {
   const known = useNavigationStore((s) =>
     s.kind === "ground" && isLiveNavigationStatus(s.status) && s.connectivity === "online"
-      ? s.routeIncidents?.incidents
+      ? s.routeIncidents
       : undefined,
   );
   const along = useNavigationStore((s) => (known ? (s.progress?.alongMeters ?? 0) : 0));

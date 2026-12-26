@@ -1261,8 +1261,6 @@ native-to-web:snapshot.update/snapshot/|0/timing?/remaining/[]/[1] {"type":"numb
 native-to-web:snapshot.update/snapshot/|0/hazards? {"type":"object"}
 native-to-web:snapshot.update/snapshot/|0/hazards?/incidents {"type":"array"}
 native-to-web:snapshot.update/snapshot/|0/hazards?/incidents/[] {"propertyNames":{"type":"string"},"type":"object"}
-native-to-web:snapshot.update/snapshot/|0/hazards?/incidentStatus {"maxLength":64,"type":"string"}
-native-to-web:snapshot.update/snapshot/|0/hazards?/incidentRevision {"maximum":9007199254740991,"minimum":0,"type":"integer"}
 native-to-web:snapshot.update/snapshot/|0/offer? {"type":"object"}
 native-to-web:snapshot.update/snapshot/|0/offer?/offerId {"maxLength":128,"minLength":1,"type":"string"}
 native-to-web:snapshot.update/snapshot/|0/offer?/route {"propertyNames":{"type":"string"},"type":"object"}

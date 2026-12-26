@@ -63,10 +63,22 @@ const MAX_ALTERNATIVES = 8;
  */
 const MAX_ROUTE_POINTS = 60_000;
 const MAX_ROUTE_STEPS = 4_000;
+const MAX_ROUTE_BYTES = 6 * 1024 * 1024;
 
 interface RouteExtent {
   geometry: readonly unknown[];
   steps?: readonly unknown[];
+}
+
+const sizes = new WeakMap<RouteExtent, number>();
+
+/** The size of a route in a message. It is asked for again with every snapshot. */
+function bytesOf(route: RouteExtent): number {
+  const known = sizes.get(route);
+  if (known !== undefined) return known;
+  const bytes = new TextEncoder().encode(JSON.stringify(route)).byteLength;
+  sizes.set(route, bytes);
+  return bytes;
 }
 
 function fitsMessage(routes: readonly RouteExtent[]): boolean {
@@ -74,7 +86,8 @@ function fitsMessage(routes: readonly RouteExtent[]): boolean {
     routes.reduce((sum, r) => sum + count(r), 0);
   return (
     total(({ geometry }) => geometry.length) <= MAX_ROUTE_POINTS &&
-    total(({ steps }) => steps?.length ?? 0) <= MAX_ROUTE_STEPS
+    total(({ steps }) => steps?.length ?? 0) <= MAX_ROUTE_STEPS &&
+    total(bytesOf) <= MAX_ROUTE_BYTES
   );
 }
 

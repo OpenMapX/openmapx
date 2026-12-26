@@ -1,5 +1,5 @@
 import type { NavigationCoordinator } from "@openmapx/navigation-session";
-import { initialProfileFor } from "@openmapx/navigation-session";
+import { profileForSession } from "@openmapx/navigation-session";
 import { z } from "zod";
 import { createLocationDriver, setDebugLocationDriver } from "../location/createLocationDriver";
 import { profileFor } from "../location/profiles";
@@ -30,7 +30,7 @@ export async function stopTestDrive(repository?: SessionRepository): Promise<voi
   const session = repository ? await repository.loadActive(Date.now()) : null;
   if (session && session.status === "active" && session.sessionId !== driven)
     await createLocationDriver()
-      .start(profileFor(initialProfileFor(session)))
+      .start(profileFor(profileForSession(session, Date.now())))
       .catch(() => {});
 }
 /**

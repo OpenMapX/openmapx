@@ -433,6 +433,32 @@ describe("TransitNavigationProcessor.onConnectivityRestored", () => {
     expect(unanswered && shown(unanswered.session)).toBe("stale");
   });
 
+  it("does not call an answer live that comes after the connection was lost", () => {
+    const p = processor();
+    const asking = session();
+    asking.payload.refresh = { status: "in-flight", generation: 1, requestId: "r1", attempts: 0 };
+    const lost = p.onConnectivityLost(asking, NOW).session as TransitMobileSession;
+    const answered = p.applyRefresh(
+      lost,
+      {
+        ok: true,
+        sessionId: lost.sessionId,
+        requestId: "r1",
+        generation: 1,
+        itinerary: { ...transitItineraryFixture(), refreshToken: "rotated" },
+        journeys: {},
+      },
+      NOW,
+    )?.session as TransitMobileSession;
+    expect(answered.payload).toMatchObject({
+      refreshToken: "rotated",
+      refresh: { status: "ready", outdated: true },
+    });
+
+    const replaced = p.replace(lost, transitStartPackageFixture(), NOW) as ProcessorMutation;
+    expect((replaced.session as TransitMobileSession).payload.refresh.outdated).toBe(true);
+  });
+
   it("calls nothing old on a trip that has no live data", () => {
     const planned = session();
     planned.payload.refreshToken = null;

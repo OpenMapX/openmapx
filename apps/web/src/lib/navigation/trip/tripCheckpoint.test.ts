@@ -28,10 +28,10 @@ const kept = {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const { startPackage } = ride.payload;
-const emptyRide = {
+const rideOf = (legs: unknown[]) => ({
   ...ride,
-  payload: { ...ride.payload, startPackage: { ...startPackage, itinerary: { legs: [] } } },
-};
+  payload: { ...ride.payload, startPackage: { ...startPackage, itinerary: { legs } } },
+});
 
 function checkpointOf(ownerId: string | null | undefined) {
   const checkpoint = new TripCheckpoint();
@@ -180,10 +180,16 @@ describe("a browser with two tabs", () => {
 describe("a trip that is not wanted any more", () => {
   it("is removed, but not one that came after it", async () => {
     store.kept = kept;
-    await forgetSavedTrip("before");
+    await forgetSavedTrip({ ...kept, session: { ...session, sessionId: "before" } });
     expect(store.kept).toBeDefined();
-    await forgetSavedTrip(session.sessionId);
+    await forgetSavedTrip(kept);
     expect(store.kept).toBeUndefined();
+  });
+
+  it("stays when another tab went on with it since it was offered", async () => {
+    store.kept = { ...kept, session: { ...kept.session, revision: session.revision + 40 } };
+    await forgetSavedTrip(kept);
+    expect(store.kept).toBeDefined();
   });
 
   it("is offered to its own account and removed for another", async () => {
@@ -200,7 +206,8 @@ describe("reading a kept trip", () => {
     ["is too old", { ownerId: "me", session }, session.expiresAtMs],
     ["has no owner", { session }, NOW],
     ["cannot be read", { ownerId: "me", session: { schemaVersion: 1 } }, NOW],
-    ["leads nowhere", { ownerId: "me", session: emptyRide }, NOW],
+    ["has no legs", { ownerId: "me", session: rideOf([]) }, NOW],
+    ["leads nowhere", { ownerId: "me", session: rideOf([{}]) }, NOW],
     ["is from an earlier version", { route: {}, savedAtMs: NOW }, NOW],
   ])("removes one that %s", async (_why, kept, atMs) => {
     store.kept = kept;

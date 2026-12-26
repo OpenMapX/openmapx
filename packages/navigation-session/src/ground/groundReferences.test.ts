@@ -200,8 +200,7 @@ describe("applyGroundReferences", () => {
   it("asks about the hazards again when a camera waited for the countries", () => {
     const hazards = (type: string) => ({
       incidents: [],
-      incidentStatus: "loading",
-      incidentRevision: 0,
+      incidentsComplete: false,
       incidentsMissing: false,
       alerts: [{ id: "a", type, coord: [8.685, 50.115], alongMeters: 700 }],
     });

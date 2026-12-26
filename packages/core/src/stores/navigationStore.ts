@@ -79,14 +79,6 @@ export interface RouteOffer {
   acceptAtMs?: number;
 }
 
-/** Incidents, roadworks and closures on the followed route. */
-export interface RouteIncidents {
-  incidents: IncidentAlert[];
-  status: "loading" | "fresh" | "stale";
-  /** Counts the complete answers for this route. */
-  revision: number;
-}
-
 /** What moves with the traveller. */
 interface TripPosition {
   status: NavStatus;
@@ -145,7 +137,7 @@ interface TripDescription {
   /** How long the route takes in the current traffic, once that is known. */
   routeTiming: RouteTiming | null;
   /** What lies on the route ahead, or null when the driver wants to know nothing of it. */
-  routeIncidents: RouteIncidents | null;
+  routeIncidents: IncidentAlert[] | null;
   routeOffer: RouteOffer | null;
   itinerary: TripItinerary | null;
   transitCaptures: TransitLegCapture[];

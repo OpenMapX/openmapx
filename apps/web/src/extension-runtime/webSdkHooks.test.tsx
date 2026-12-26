@@ -115,8 +115,7 @@ describe("web SDK hooks", () => {
     expect(result.current).toEqual({ incidents: [] });
 
     const route = { mode: "driving", distance: 90_000, geometry: [] } as unknown as Route;
-    const incidents = [1_000, 20_000, 40_000].map((alongMeters) => ({ alongMeters }) as never);
-    const routeIncidents = { incidents, status: "fresh" as const, revision: 1 };
+    const routeIncidents = [1_000, 20_000, 40_000].map((alongMeters) => ({ alongMeters }) as never);
     act(() => showGroundTrip(route, { routeIncidents }));
     expect(result.current.incidents).toEqual([{ alongMeters: 1_000 }, { alongMeters: 20_000 }]);
 

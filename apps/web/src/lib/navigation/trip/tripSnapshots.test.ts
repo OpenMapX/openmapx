@@ -152,14 +152,14 @@ describe("what is known about the route", () => {
     const offer = { offerId: "o1", route: { ...route, distance: 90 }, savedSeconds: 120 };
     receive(
       full({
-        hazards: { incidents: [{ id: "i1" }], incidentStatus: "fresh", incidentRevision: 3 },
+        hazards: { incidents: [{ id: "i1" }] },
         offer,
         signalsAlong: [40],
         namesLandmarks: true,
       }),
     );
     expect(shown()).toMatchObject({
-      routeIncidents: { incidents: [{ id: "i1" }], status: "fresh", revision: 3 },
+      routeIncidents: [{ id: "i1" }],
       routeOffer: offer,
       signalsAlong: [40],
       namesLandmarks: true,
@@ -172,13 +172,6 @@ describe("what is known about the route", () => {
     expect(shown().activeAlert).toMatchObject({ type: "speed_camera" });
     receive(progress({ activeAlert: { ...alert, type: "falling_rocks" } }));
     expect(shown().activeAlert).toBeNull();
-  });
-
-  it("claims a clear road only for a status it knows", () => {
-    receive(
-      full({ hazards: { incidents: [], incidentStatus: "from-a-later-app", incidentRevision: 1 } }),
-    );
-    expect(shown().routeIncidents?.status).toBe("stale");
   });
 });
 

@@ -251,7 +251,7 @@ async function routeCommand(
     case "route.offer":
       return answerRouteOffer(deps, ops, command, now);
     case "settings.update":
-      return updateSessionSettings(deps, command, now);
+      return updateSessionSettings(deps, ops, command, now);
     case "snapshot.request":
       return requestSnapshot(deps, now);
     case "session.stop":
@@ -554,6 +554,7 @@ async function handleTransitAction(
 
 async function updateSessionSettings(
   deps: CoordinatorDeps,
+  ops: CoordinatorSessionOps,
   command: Extract<WebToNativeMessage, { type: "settings.update" }>,
   now: number,
 ): Promise<CommandResponse> {
@@ -566,11 +567,7 @@ async function updateSessionSettings(
     if (!current) return errorResponse("no-session");
     if (command.sessionId !== undefined && command.sessionId !== current.sessionId)
       return errorResponse("revision-conflict");
-    committed = await deps.repository.compareAndSwap(
-      current.sessionId,
-      current.revision,
-      (session) => applySettingsPatch(session, command.payload, now),
-    );
+    committed = await ops.commit(current, applySettingsPatch(current, command.payload, now), now);
     // A writer outside this queue may have committed between the read and the
     // swap; the patch is then applied once more on top of that revision.
     if (committed.ok || committed.code !== "revision-conflict") break;

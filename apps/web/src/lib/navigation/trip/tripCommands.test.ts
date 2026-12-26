@@ -82,6 +82,15 @@ describe("TripCommands start", () => {
     expect(started).toEqual({ sessionId: "s1", revision: 2 });
   });
 
+  it("starts nothing that was given up once it was accepted", async () => {
+    const { client, calls } = fakeClient();
+    const start = new TripCommands(client, acknowledged(null, null)).start({}, async () => {
+      throw new CommandError("aborted");
+    });
+    await expect(start).rejects.toMatchObject({ code: "aborted" });
+    expect(calls.map(({ type }) => type)).toEqual(["session.prepare"]);
+  });
+
   it("reconciles a timed-out start without holding the caller on the snapshot", async () => {
     const { client, calls, answers, reply } = fakeClient();
     const snapshot = deferred<unknown>();

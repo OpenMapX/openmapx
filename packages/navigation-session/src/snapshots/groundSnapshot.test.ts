@@ -121,8 +121,7 @@ describe("groundFullSnapshot", () => {
         incidents: [
           { id: "i1", type: "traffic_incident", coord: [8.685, 50.115], alongMeters: 600 },
         ],
-        incidentStatus: "fresh",
-        incidentRevision: 2,
+        incidentsComplete: true,
         incidentsMissing: false,
         alerts: [{ id: "c1", type: "speed_camera", coord: [8.685, 50.115], alongMeters: 700 }],
       },
@@ -135,7 +134,7 @@ describe("groundFullSnapshot", () => {
       approachWayIds: { 1: 42 },
       namesLandmarks: true,
       timing: { remaining: [[0, 400]] },
-      hazards: { incidents: [{ id: "i1" }], incidentStatus: "fresh", incidentRevision: 2 },
+      hazards: { incidents: [{ id: "i1" }] },
     });
     expect(JSON.stringify(snapshot)).not.toContain("c1");
   });

@@ -755,6 +755,8 @@ describe("GroundNavigationProcessor", () => {
     expect((next as GroundMobileSession).payload).toMatchObject({
       offRoute: false,
       reroute: { status: "idle" },
+      // Nothing was asked for, so a closure further on need not wait.
+      tickState: { lastRerouteAtMs: null },
     });
     expect(effects?.map(({ kind }) => kind)).not.toContain("request-reroute");
     expect(next.cueLedger.events).toEqual([]);

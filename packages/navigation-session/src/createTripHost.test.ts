@@ -55,11 +55,12 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
       throw new Error("no answer");
     },
   } as unknown as ApiClient;
+  const queue = new SerialExecutor();
   const host = createTripHost({
     core: {
       repository: store,
       processors: createProcessorRegistry(),
-      executor: new SerialExecutor(),
+      executor: queue,
     },
     client,
     bridge: {
@@ -110,6 +111,7 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
   let messages = 0;
   const trip = {
     host,
+    queue,
     device,
     asked,
     clock,
@@ -286,6 +288,32 @@ describe("a trip whose positions cannot be started", () => {
 });
 
 describe("a public transport trip", () => {
+  type Itinerary = ReturnType<typeof transitStartPackageFixture>["itinerary"];
+
+  /** A ride of twenty minutes that leaves now, and the walk after it. */
+  function rideFrom(itinerary: Itinerary, nowMs: number): Itinerary {
+    const [, ride, walk] = itinerary.legs;
+    const at = (minutes: number) => new Date(nowMs + minutes * 60_000).toISOString();
+    return {
+      ...itinerary,
+      legs: [
+        { ...ride, startTime: at(0), endTime: at(20) },
+        { ...walk, startTime: at(20), endTime: at(25) },
+      ],
+    } as Itinerary;
+  }
+
+  async function board() {
+    const shown = trip.snapshots.at(-1) as TransitFullSnapshot;
+    await trip.command("transit.action", {
+      itineraryFingerprint: shown.itineraryFingerprint,
+      expectedPhase: shown.phase,
+      actionId: "a1",
+      type: "board",
+      legIndex: 0,
+    });
+  }
+
   it("stands still while it waits to be resumed", async () => {
     trip = memoryTrip();
     await trip.begin(transitStartPackageFixture());
@@ -301,34 +329,44 @@ describe("a public transport trip", () => {
     expect(trip.snapshots.length).toBeGreaterThan(before);
   });
 
+  it("stands still when it was held after the time to move on had come", async () => {
+    trip = memoryTrip();
+    await trip.begin(transitStartPackageFixture());
+    await trip.elapse(CONNECTIVITY_DEBOUNCE_MS);
+    const before = trip.snapshots.length;
+    // Recovery stops the positions on the same queue, ahead of the step in time.
+    void trip.queue.run(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      trip.device.running = false;
+    });
+    await trip.elapse(5_000);
+    expect(trip.snapshots.length).toBe(before);
+  });
+
   it("asks for closer positions when the time to get off comes, whatever arrives meanwhile", async () => {
     trip = memoryTrip();
     const { itinerary, ...rest } = transitStartPackageFixture({ captures: [] });
-    const [, ride, walk] = itinerary.legs;
-    const at = (minutes: number) => new Date(trip.clock.now() + minutes * 60_000).toISOString();
-    await trip.begin({
-      ...rest,
-      itinerary: {
-        ...itinerary,
-        legs: [
-          { ...ride, startTime: at(0), endTime: at(20) },
-          { ...walk, startTime: at(20), endTime: at(25) },
-        ],
-      },
-    });
-    const shown = trip.snapshots.at(-1) as TransitFullSnapshot;
-    await trip.command("transit.action", {
-      itineraryFingerprint: shown.itineraryFingerprint,
-      expectedPhase: shown.phase,
-      actionId: "a1",
-      type: "board",
-      legIndex: 0,
-    });
+    await trip.begin({ ...rest, itinerary: rideFrom(itinerary, trip.clock.now()) });
+    await board();
     expect(trip.device.profiles).toEqual(["transit-cruise"]);
     // The commit of the lost connection falls between two looks at the trip.
     await trip.elapse(14 * 60_000);
     await trip.connection("offline");
     await trip.elapse(2 * 60_000);
+    expect(trip.device.profiles).toEqual(["transit-cruise", "transit-near-event"]);
+  });
+
+  it("asks for them in the same way when a setting changes just then", async () => {
+    trip = memoryTrip();
+    const { itinerary, ...rest } = transitStartPackageFixture({ captures: [] });
+    await trip.begin({ ...rest, itinerary: rideFrom(itinerary, trip.clock.now()) });
+    await board();
+    await trip.elapse(CONNECTIVITY_DEBOUNCE_MS);
+    trip.device.visible = false;
+    await trip.host.reviewForegroundWork();
+    await trip.elapse(16 * 60_000);
+    expect(trip.device.profiles).toEqual(["transit-cruise"]);
+    await trip.command("settings.update", { voiceEnabled: false });
     expect(trip.device.profiles).toEqual(["transit-cruise", "transit-near-event"]);
   });
 

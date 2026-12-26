@@ -138,8 +138,6 @@ export const groundFullSnapshotSchema = z
     hazards: z
       .object({
         incidents: z.array(recordSchema),
-        incidentStatus: z.enum(["loading", "fresh", "stale"]),
-        incidentRevision: revisionSchema,
       })
       .strict()
       .optional(),
@@ -256,8 +254,6 @@ export const groundSnapshotWireSchema = z
     hazards: z
       .object({
         incidents: z.array(recordSchema),
-        incidentStatus: openText,
-        incidentRevision: revisionSchema,
       })
       .optional(),
     offer: z

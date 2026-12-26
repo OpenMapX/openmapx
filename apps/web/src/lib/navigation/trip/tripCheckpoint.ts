@@ -43,11 +43,11 @@ function onceUnclaimed<T>(signal: AbortSignal, task: () => Promise<T>): Promise<
   return locks ? locks.request(LOCK, { signal }, task) : task();
 }
 
-/** The session schema leaves an itinerary open; without its legs there is no trip to go on with. */
+/** The session schema leaves an itinerary open; without a place it leads to there is no trip to go on with. */
 function hasTrip({ kind, payload }: MobileNavigationSession): boolean {
   if (kind === "ground") return true;
   const { legs } = payload.startPackage.itinerary;
-  return Array.isArray(legs) && legs.length > 0;
+  return Array.isArray(legs) && !!legs.at(-1)?.to;
 }
 
 /** The saved trip, unless it is unreadable or too old, in which case it is removed. */
@@ -84,11 +84,12 @@ export function savedTripOf(
   });
 }
 
-/** Removes the saved trip `sessionId`, unless another tab goes on with it. */
-export async function forgetSavedTrip(sessionId: string): Promise<void> {
+/** Removes the saved trip that was `offered`, unless another tab went on with it. */
+export async function forgetSavedTrip({ session: offered }: SavedTrip): Promise<void> {
   await onceUnclaimed(AbortSignal.timeout(5_000), async () => {
     const saved = await readSavedTrip();
-    if (saved?.session.sessionId === sessionId) await clearSavedTrip();
+    const { sessionId, revision } = saved?.session ?? {};
+    if (sessionId === offered.sessionId && revision === offered.revision) await clearSavedTrip();
   }).catch(() => undefined);
 }
 

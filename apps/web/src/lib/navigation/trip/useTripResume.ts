@@ -73,7 +73,7 @@ export function useTripResume(): TripResume {
     setSaved(null);
     if (!pending) return;
     void import("./tripCheckpoint").then(
-      ({ forgetSavedTrip }) => forgetSavedTrip(pending.session.sessionId),
+      ({ forgetSavedTrip }) => forgetSavedTrip(pending),
       () => undefined,
     );
   }, [pending]);

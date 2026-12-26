@@ -91,14 +91,7 @@ export function groundFullSnapshot(session: GroundMobileSession): GroundFullSnap
     ...(startPackage.approachWayIds && { approachWayIds: startPackage.approachWayIds }),
     namesLandmarks: !!startPackage.landmarkReferences,
     ...(startPackage.timing && { timing: startPackage.timing }),
-    ...(hazards &&
-      wantsIncidents(payload) && {
-        hazards: {
-          incidents: hazards.incidents,
-          incidentStatus: hazards.incidentStatus,
-          incidentRevision: hazards.incidentRevision,
-        },
-      }),
+    ...(hazards && wantsIncidents(payload) && { hazards: { incidents: hazards.incidents } }),
     ...(offer && {
       offer: {
         offerId: offer.offerId,

@@ -136,13 +136,13 @@ export function createPageTrip(
       const { ok } = await repository.createPreparing({ ...session, connectivity: "unknown" });
       if (!ok) return;
       checkpoint.ownerId = ownerId;
-      // The traveller may have changed the settings since.
+      // Without a connection an offered route and the incidents ahead count for nothing.
+      await host.coordinator.connectivityChanged();
+      // The traveller may have changed the settings since. This also shows the trip.
       await dispatch({
         type: "settings.update",
         payload: tripSettings(document.documentElement.lang),
       });
-      await dispatch({ type: "snapshot.request", payload: {} });
-      await host.reviewForegroundWork();
     },
   };
 }

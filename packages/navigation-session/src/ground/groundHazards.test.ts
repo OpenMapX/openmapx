@@ -6,7 +6,7 @@ import {
   askForHazards,
   closureAhead,
   followHazards,
-  withOldIncidents,
+  withoutIncidents,
 } from "./groundHazards";
 import { type DriveOptions, drivingAt, pointAt, routeIdOf } from "./testing/straightRoad";
 
@@ -32,8 +32,7 @@ const incident = (alongMeters: number, extra = {}) => ({
 
 const held = (extra: Partial<RoadHazards> = {}): RoadHazards => ({
   incidents: [],
-  incidentStatus: "fresh",
-  incidentRevision: 1,
+  incidentsComplete: true,
   incidentsMissing: false,
   knownIncidentIds: [],
   alerts: [],
@@ -104,8 +103,7 @@ describe("applyGroundHazards", () => {
       alerts: { items: [camera(2_000)], complete: true },
     });
     expect(first).toMatchObject({
-      incidentStatus: "fresh",
-      incidentRevision: 1,
+      incidentsComplete: true,
       knownIncidentIds: ["incident-9000"],
       alerts: [{ id: "camera-2000" }],
     });
@@ -115,7 +113,7 @@ describe("applyGroundHazards", () => {
     });
     expect(second?.incidents.map(({ id }) => id)).toEqual(["incident-4000"]);
     expect(second?.alerts).toEqual([]);
-    expect(second).toMatchObject({ incidentRevision: 2, knownIncidentIds: ["incident-9000"] });
+    expect(second).toMatchObject({ incidentsComplete: true, knownIncidentIds: ["incident-9000"] });
   });
 
   it("adds what an incomplete answer has, and withdraws nothing for it", () => {
@@ -126,26 +124,33 @@ describe("applyGroundHazards", () => {
     });
     expect(next?.incidents.map(({ alongMeters }) => alongMeters)).toEqual([4_000, 9_000]);
     expect(next?.alerts).toHaveLength(1);
-    expect(next).toMatchObject({
-      incidentStatus: "stale",
-      incidentRevision: 1,
-      incidentsMissing: true,
-    });
+    expect(next).toMatchObject({ incidentsComplete: false, incidentsMissing: true });
   });
 
   it("does not call an instance without a source of incidents one that failed", () => {
     const next = apply(drivingAt(0), {
       incidents: { items: [], complete: false, noSource: true },
     });
-    expect(next).toMatchObject({ incidentStatus: "loading", incidentsMissing: false });
+    expect(next).toMatchObject({ incidentsComplete: false, incidentsMissing: false });
   });
 
   it("forgets the incidents once the driver does not want them", () => {
     const hazards = held({ incidents: [incident(9_000)] });
-    expect(apply(drivingAt(0, { guided: { hazards } }), {})).toMatchObject({
-      incidents: [],
-      incidentRevision: 0,
+    const next = apply(drivingAt(0, { guided: { hazards } }), {});
+    expect(next?.incidents).toEqual([]);
+    expect(next).not.toHaveProperty("knownIncidentIds");
+  });
+
+  it("takes no incidents from an answer that comes during an outage", () => {
+    const hazards = held({ knownIncidentIds: ["known"] });
+    const offline = { ...drivingAt(0, { guided: { hazards } }), connectivity: "offline" as const };
+    const next = apply(offline, {
+      incidents: { items: [incident(4_000)] as never, complete: true, noSource: false },
+      alerts: { items: [camera(2_000)], complete: true },
     });
+    expect(next?.incidents).toEqual([]);
+    expect(next?.alerts).toHaveLength(1);
+    expect(next?.knownIncidentIds).toEqual(["known"]);
   });
 
   it("asks again for a camera when the countries on the way to it turned out unknown meanwhile", () => {
@@ -341,21 +346,49 @@ describe("followHazards", () => {
   });
 });
 
-describe("withOldIncidents", () => {
+describe("withoutIncidents", () => {
+  const closure = incident(1_900, { closesRoad: true });
+
   it("neither warns of an incident nor leaves the route for one until the next answer", () => {
-    const closure = incident(1_900, { closesRoad: true });
     const { session } = followHazards(near(1_800, { incidents: [closure] as never }), NOW, NOW);
     expect(session.payload.activeAlert?.type).toBe("traffic_incident");
     expect(closureAhead(session, NOW)).toBe(true);
 
-    const reconnected = { ...session, payload: withOldIncidents(session.payload) };
+    const reconnected = { ...session, payload: withoutIncidents(session.payload) };
     expect(reconnected.payload.activeAlert).toBeUndefined();
+    expect(followHazards(reconnected, NOW, NOW).session.payload.activeAlert).toBeUndefined();
     expect(closureAhead(reconnected, NOW)).toBe(false);
   });
 
-  it("keeps an alert from the map", () => {
-    const { session } = followHazards(near(1_800, { alerts: [camera(2_000)] }), NOW, NOW);
-    expect(withOldIncidents(session.payload).activeAlert?.id).toBe("camera-2000");
+  it("keeps an alert from the map, and what the route was planned with", () => {
+    const { session } = followHazards(
+      near(1_800, { alerts: [camera(2_000)], incidents: [closure], knownIncidentIds: ["known"] }),
+      NOW,
+      NOW,
+    );
+    const { activeAlert, startPackage } = withoutIncidents({
+      ...session.payload,
+      activeAlert: { id: "camera-2000", type: "speed_camera", distanceMeters: 200, warn: true },
+    });
+    expect(activeAlert?.id).toBe("camera-2000");
+    expect(startPackage.hazards).toMatchObject({
+      alerts: [{ id: "camera-2000" }],
+      knownIncidentIds: ["known"],
+    });
+  });
+
+  it("applies to a trip that has not asked for minutes, because it was closed", () => {
+    const asked = (agoMs: number) =>
+      askForHazards(
+        near(
+          1_800,
+          { incidents: [closure] },
+          { payload: { hazardsAsked: { atMs: NOW - agoMs, bucket: 0 } } },
+        ),
+        NOW,
+      ).session.payload.startPackage.hazards?.incidents;
+    expect(asked(150_000)).toHaveLength(1);
+    expect(asked(600_000)).toEqual([]);
   });
 });
 
@@ -385,7 +418,7 @@ describe("closureAhead", () => {
   });
 
   it("is none by an answer that something may be missing from", () => {
-    expect(closed(near(1_000, { incidents: [closure], incidentStatus: "stale" }))).toBe(false);
+    expect(closed(near(1_000, { incidents: [closure], incidentsComplete: false }))).toBe(false);
   });
 
   it("waits a minute after the last reroute", () => {
