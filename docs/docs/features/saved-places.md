@@ -12,7 +12,7 @@ For journeys with several stops or route preferences, [save a trip in Directions
 
 ## Lists and labels
 
-In **Saved → Lists**, choose **Favorites**, **Want to go**, **Starred places** or create a list with a unique name and an emoji. Open a list to add or remove places and write notes. Each account can have 500 lists, including the built-in ones, and 50,000 saved places across them. Remove items to make room if you reach a limit.
+In **Saved → Lists**, choose **Favorites**, **Want to go**, **Starred places** or create a list with a unique name and an emoji. Open a list to add or remove places and write notes. In a note, **Enter** saves and **Shift+Enter** starts a new line. Each account can have 500 lists, including the built-in ones, and 50,000 saved places across them. Remove items to make room if you reach a limit.
 
 Choose **Add label** on the place's **Overview** tab to set **Home**, **Work** or another label. Find these under **Saved → Labeled** and near the top of [search](./search.md). A new label replaces the old one only when the change succeeds.
 

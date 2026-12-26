@@ -13,7 +13,10 @@ import MenuItem from "@mui/material/MenuItem";
 import Typography from "@mui/material/Typography";
 import type { LabeledPlace } from "@openmapx/core";
 import { useDeleteLabel, useLabeledPlaces } from "@openmapx/core";
-import { savedPlaceContributors } from "@openmapx/core/saved-place-contributors";
+import {
+  type SavedPlaceField,
+  savedPlaceContributors,
+} from "@openmapx/core/saved-place-contributors";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
@@ -23,6 +26,7 @@ import Menu from "@/components/ui/Menu";
 import { QueryState } from "@/components/ui/QueryState";
 import { useMap } from "@/integration-api/map/MapContext";
 import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
+import { savedPlaceName } from "@/lib/openSavedPlace";
 import { openLabeledPlace } from "./openLabeledPlace";
 
 interface PlaceholderLabel {
@@ -34,6 +38,15 @@ const PLACEHOLDER_LABELS: PlaceholderLabel[] = [
   { key: "home", icon: <HomeIcon sx={{ color: BRAND }} /> },
   { key: "work", icon: <WorkIcon sx={{ color: BRAND }} /> },
 ];
+
+/** The line under a label: its address, else its place's name or position, and what to credit. */
+function labelDetail(label: LabeledPlace): { text: string; fields: SavedPlaceField[] } {
+  if (label.address) return { text: label.address, fields: ["address"] };
+  return {
+    text: savedPlaceName(label),
+    fields: label.name.trim() ? ["name"] : ["lat", "lng"],
+  };
+}
 
 export function SavedLabeledTab() {
   const t = useTranslations("saved");
@@ -86,7 +99,7 @@ export function SavedLabeledTab() {
                       {t(key)}
                     </Typography>
                     <Typography variant="caption" noWrap sx={{ color: "text.secondary" }}>
-                      {dbLabel?.address ?? t("notSet")}
+                      {dbLabel ? labelDetail(dbLabel).text : t("notSet")}
                     </Typography>
                   </Box>
                 </>
@@ -126,7 +139,7 @@ export function SavedLabeledTab() {
                     {label.label}
                   </Typography>
                   <Typography variant="caption" noWrap sx={{ color: "text.secondary" }}>
-                    {label.address ?? t("notSet")}
+                    {labelDetail(label).text}
                   </Typography>
                 </Box>
               </LabelRow>
@@ -154,7 +167,7 @@ export function SavedLabeledTab() {
 
 /**
  * A saved label: the row opens the place, and its options button sits beside
- * the row so the two stay separate keyboard stops. The address credit stays
+ * the row so the two stay separate keyboard stops. The credit stays
  * outside the button because it contains its own controls.
  */
 function LabelRow({
@@ -185,15 +198,13 @@ function LabelRow({
           <MoreVertIcon fontSize="small" />
         </IconButton>
       </Box>
-      {label.address && (
-        <Box sx={{ pl: 5.5, pr: 1, pb: 1, mt: -1, "&:empty": { display: "none" } }}>
-          <AttributionStrip
-            placeList
-            attributions={savedPlaceContributors(label.fieldContributors, ["address"])}
-            variant="inline"
-          />
-        </Box>
-      )}
+      <Box sx={{ pl: 5.5, pr: 1, pb: 1, mt: -1, "&:empty": { display: "none" } }}>
+        <AttributionStrip
+          placeList
+          attributions={savedPlaceContributors(label.fieldContributors, labelDetail(label).fields)}
+          variant="inline"
+        />
+      </Box>
     </Box>
   );
 }

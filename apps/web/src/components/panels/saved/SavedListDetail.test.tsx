@@ -227,7 +227,37 @@ it("adds and edits notes without opening the place, and opens rows through openS
   expect(open).toHaveBeenCalledWith(state.places[0], expect.any(Function));
 });
 
-it("ends a note edit with Escape without passing the key on to the panel", () => {
+it("keeps the lines of a note while it is edited", () => {
+  const note = "Try the strudel\n\nTags: food, vienna";
+  state.places = [
+    {
+      id: "note-place",
+      listId: "list-1",
+      name: "Public landmark",
+      address: null,
+      placeId: null,
+      note,
+      sortOrder: 0,
+      lat: 51,
+      lng: 8,
+      createdAt: "2026-10-20T00:00:00Z",
+    },
+  ];
+  renderDetail();
+  fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+  const field = screen.getByPlaceholderText("Note");
+  expect(field).toHaveValue(note);
+  expect(fireEvent.keyDown(field, { key: "Enter", shiftKey: true })).toBe(true);
+  expect(state.updatePlace).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: `${note}, cake` } });
+  expect(fireEvent.keyDown(field, { key: "Enter" })).toBe(false);
+  expect(state.updatePlace).toHaveBeenCalledWith(
+    { id: "note-place", note: `${note}, cake` },
+    expect.anything(),
+  );
+});
+
+it("ends a note edit with Escape, but not while an input method composes text", () => {
   state.places = [
     {
       id: "note-place",
@@ -244,6 +274,10 @@ it("ends a note edit with Escape without passing the key on to the panel", () =>
   ];
   renderDetail();
   fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+  for (const key of ["Enter", "Escape"]) {
+    fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key, isComposing: true });
+  }
+  expect(state.updatePlace).not.toHaveBeenCalled();
   const passedOn = fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Escape" });
   expect(passedOn).toBe(false);
   expect(screen.queryByPlaceholderText("Note")).not.toBeInTheDocument();
