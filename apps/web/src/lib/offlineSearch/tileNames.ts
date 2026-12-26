@@ -1,0 +1,267 @@
+import { VectorTile, type VectorTileFeature } from "@mapbox/vector-tile";
+import { coordinateId, fameFromLanguages, type LngLat } from "@openmapx/core";
+import { locales } from "@openmapx/i18n/locale";
+import { PbfReader } from "pbf";
+import { LOCAL_SCRIPT_NAME_KEY, labelNameKeys } from "../labelNames";
+
+export interface TileAddress {
+  z: number;
+  x: number;
+  y: number;
+}
+
+/** A named thing on the map, as an OpenMapTiles tile describes it. */
+export interface TileName {
+  /** `osm:way/123`, or the position of a street, whose pieces share no OSM element. */
+  id: string;
+  type: "region" | "poi" | "street";
+  /** `key/value`, as the geocoders and the basemap's own POIs report it. */
+  rawCategory: string;
+  coordinates: LngLat;
+  /** The tile's name properties the map can show: `name`, then the others where they differ. */
+  names: Record<string, string>;
+  /** How widely known it is, 0–1, from the number of languages that name it. */
+  fame: number;
+}
+
+export interface TileHouse {
+  id: string;
+  coordinates: LngLat;
+}
+
+type Properties = Record<string, unknown>;
+type Point = readonly [number, number];
+
+/** Layers whose features are named places; every other named layer is a line label. */
+const PLACE_LAYERS: Readonly<
+  Record<string, { type: TileName["type"]; category: (properties: Properties) => string }>
+> = {
+  place: { type: "region", category: (p) => `place/${p.class}` },
+  poi: { type: "poi", category: (p) => (p.subclass ? `${p.class}/${p.subclass}` : `${p.class}`) },
+  aerodrome_label: { type: "poi", category: () => "aeroway/aerodrome" },
+  mountain_peak: { type: "poi", category: (p) => `natural/${p.class}` },
+  water_name: { type: "poi", category: () => "natural/water" },
+  park: { type: "poi", category: () => "leisure/nature_reserve" },
+};
+/** Named after the station or the subject they stand at, which has a name of its own. */
+const SIGNPOSTS: ReadonlySet<unknown> = new Set(["subway_entrance", "board"]);
+/** What a label on the map can show in any of the app's languages, the local name first. */
+const NAME_KEYS: ReadonlySet<string> = new Set([
+  "name",
+  ...locales.flatMap(labelNameKeys),
+  LOCAL_SCRIPT_NAME_KEY,
+]);
+const STREET_LAYER = "transportation_name";
+const HOUSE_LAYER = "housenumber";
+
+/** Farthest a house may stand from the street its number belongs to. */
+const MAX_HOUSE_DISTANCE_M = 100;
+/**
+ * A house on a corner can be mapped closer to the side street. It still counts
+ * for the street asked for when that is at most this many times as far away.
+ */
+const CORNER_TOLERANCE = 2;
+const EQUATOR_M = 40_075_016.7;
+
+const OSM_KINDS: Readonly<Record<number, string>> = { 1: "node", 2: "way", 3: "relation" };
+
+/** Planetiler numbers a feature `osmId × 10 + kind`. */
+function osmId(feature: VectorTileFeature): string | undefined {
+  const { id } = feature;
+  if (typeof id !== "number" || !Number.isSafeInteger(id)) return undefined;
+  const kind = OSM_KINDS[id % 10];
+  return kind && `osm:${kind}/${Math.floor(id / 10)}`;
+}
+
+function toLngLat({ z, x, y }: TileAddress, extent: number, [px, py]: Point): LngLat {
+  const size = 2 ** z;
+  const mercator = Math.PI * (1 - (2 * (y + py / extent)) / size);
+  const round = (degrees: number) => Math.round(degrees * 1e6) / 1e6;
+  return [
+    round(((x + px / extent) / size) * 360 - 180),
+    round((Math.atan(Math.sinh(mercator)) * 180) / Math.PI),
+  ];
+}
+
+function linesOf(feature: VectorTileFeature): Point[][] {
+  return feature.loadGeometry().map((line) => line.map(({ x, y }): Point => [x, y]));
+}
+
+/**
+ * The point of a label nearest the middle of the tile. Tiles repeat what lies
+ * just outside their edge, so a feature without a point inside belongs to the
+ * neighbour.
+ */
+function pointInside(feature: VectorTileFeature): Point | undefined {
+  const { extent } = feature;
+  const middle = extent / 2;
+  let best: Point | undefined;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  const consider = (point: Point) => {
+    const [x, y] = point;
+    if (x < 0 || y < 0 || x >= extent || y >= extent) return;
+    const distance = Math.hypot(x - middle, y - middle);
+    if (distance < bestDistance) [best, bestDistance] = [point, distance];
+  };
+  for (const line of linesOf(feature)) {
+    let previous: Point | undefined;
+    for (const point of line) {
+      consider(point);
+      if (previous) consider([(previous[0] + point[0]) / 2, (previous[1] + point[1]) / 2]);
+      previous = point;
+    }
+  }
+  return best;
+}
+
+function namesOf(properties: Properties): Pick<TileName, "names" | "fame"> | undefined {
+  const names: Record<string, string> = {};
+  for (const key of NAME_KEYS) {
+    const value = properties[key];
+    if (typeof value !== "string" || !value) continue;
+    // Tiles repeat the local name as `name_de`, and `name:de` in both spellings of the key.
+    if (value !== names.name && value !== names[key.replace("_", ":")]) names[key] = value;
+  }
+  if (Object.keys(names).length === 0) return undefined;
+  const languages = Object.entries(properties).filter(
+    ([key, value]) =>
+      key.startsWith("name:") && key !== "name:latin" && key !== LOCAL_SCRIPT_NAME_KEY && value,
+  ).length;
+  return { names, fame: Math.round(fameFromLanguages(languages) * 100) / 100 };
+}
+
+/** Every named place and street of one tile. */
+export function readTileNames(bytes: Uint8Array, tile: TileAddress): TileName[] {
+  const { layers } = new VectorTile(new PbfReader(bytes));
+  const found: TileName[] = [];
+  for (const [layerName, { type, category }] of Object.entries(PLACE_LAYERS)) {
+    const layer = layers[layerName];
+    for (let i = 0; layer && i < layer.length; i++) {
+      const feature = layer.feature(i);
+      if (SIGNPOSTS.has(feature.properties.subclass)) continue;
+      const named = namesOf(feature.properties);
+      const point = named && pointInside(feature);
+      if (!point) continue;
+      const coordinates = toLngLat(tile, layer.extent, point);
+      found.push({
+        id: osmId(feature) ?? `coordinate:${coordinateId(coordinates)}`,
+        type,
+        rawCategory: category(feature.properties),
+        coordinates,
+        ...named,
+      });
+    }
+  }
+
+  const streets = layers[STREET_LAYER];
+  const seen = new Set<string>();
+  for (let i = 0; streets && i < streets.length; i++) {
+    const feature = streets.feature(i);
+    const named = namesOf(feature.properties);
+    const [name] = Object.values(named?.names ?? {});
+    if (!named || !name || seen.has(name)) continue;
+    const point = pointInside(feature);
+    if (!point) continue;
+    seen.add(name);
+    const coordinates = toLngLat(tile, streets.extent, point);
+    found.push({
+      id: `coordinate:${coordinateId(coordinates)}`,
+      type: "street",
+      rawCategory: `highway/${feature.properties.class}`,
+      coordinates,
+      ...named,
+    });
+  }
+  return found;
+}
+
+function distanceToLines([px, py]: Point, lines: readonly Point[][]): number {
+  let best = Number.POSITIVE_INFINITY;
+  for (const line of lines) {
+    let start: Point | undefined;
+    for (const end of line) {
+      const [ax, ay] = start ?? end;
+      const dx = end[0] - ax;
+      const dy = end[1] - ay;
+      const squared = dx * dx + dy * dy;
+      const along =
+        squared && Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / squared));
+      best = Math.min(best, Math.hypot(px - ax - along * dx, py - ay - along * dy));
+      start = end;
+    }
+  }
+  return best;
+}
+
+/** `12a` for "12 A", so spelling variants of a house number compare equal. */
+export function houseKey(raw: string): string {
+  return raw.toLowerCase().replace(/\s+/gu, "").replace(/–/gu, "-");
+}
+
+/**
+ * Whether a tagged house number, which may list or span several, includes
+ * `number`. "12-14" spans both, but "41-12" and "12/3" are one number each.
+ */
+function includesNumber(tagged: unknown, number: string): boolean {
+  if (typeof tagged !== "string" && typeof tagged !== "number") return false;
+  if (houseKey(`${tagged}`) === number) return true;
+  // The tiles join the first and the last of a list with an en dash.
+  return `${tagged}`.split(/[;,–]/u).some((part) => {
+    const [from = "", to, more] = houseKey(part).split("-");
+    if (to === undefined) return from === number;
+    const spans = more === undefined && !(Number.parseInt(from, 10) > Number.parseInt(to, 10));
+    return spans && (from === number || to === number);
+  });
+}
+
+/**
+ * The house of a street with this number, in the form of {@link houseKey}. A
+ * tile's house numbers do not name their street, so the closest named street
+ * decides.
+ */
+export function findTileHouse(
+  bytes: Uint8Array,
+  tile: TileAddress,
+  street: string,
+  number: string,
+): TileHouse | undefined {
+  const { layers } = new VectorTile(new PbfReader(bytes));
+  const houses = layers[HOUSE_LAYER];
+  const named = layers[STREET_LAYER];
+  if (!houses || !named) return undefined;
+
+  const candidates: { id: string | undefined; point: Point }[] = [];
+  for (let i = 0; i < houses.length; i++) {
+    const feature = houses.feature(i);
+    if (!includesNumber(feature.properties.housenumber, number)) continue;
+    // Houses that share a number are merged into one feature, under one of their ids.
+    const points = linesOf(feature).flat();
+    const id = points.length === 1 ? osmId(feature) : undefined;
+    candidates.push(...points.map((point) => ({ id, point })));
+  }
+  if (candidates.length === 0) return undefined;
+
+  const own: Point[][] = [];
+  const others: Point[][] = [];
+  for (let i = 0; i < named.length; i++) {
+    const feature = named.feature(i);
+    (feature.properties.name === street ? own : others).push(...linesOf(feature));
+  }
+
+  let best: TileHouse | undefined;
+  // How much farther this street is than the closest other one; the least ambiguous house wins.
+  let bestShare = CORNER_TOLERANCE;
+  for (const { id, point } of candidates) {
+    const coordinates = toLngLat(tile, houses.extent, point);
+    const unitMetres =
+      (EQUATOR_M * Math.cos((coordinates[1] * Math.PI) / 180)) / 2 ** tile.z / houses.extent;
+    const reach = MAX_HOUSE_DISTANCE_M / unitMetres;
+    const distance = distanceToLines(point, own);
+    if (distance > reach) continue;
+    const share = distance / Math.min(distanceToLines(point, others), reach);
+    if (share >= bestShare) continue;
+    best = { id: id ?? `coordinate:${coordinateId(coordinates)}`, coordinates };
+    bestShare = share;
+  }
+  return best;
+}

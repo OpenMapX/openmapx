@@ -25,6 +25,18 @@ When enabling two-factor authentication, complete the authenticator verification
 
 Changing your email, adding or removing a passkey, connecting a new provider, disconnecting one, and deleting the account need a recent sign-in. If your last sign-in is older than ten minutes, OpenMapX asks you to sign in again and then repeat the change. With two-factor authentication on, sign in with your password and second factor; a passkey or provider sign-in is not enough for these changes. After an email change, the previous address receives a short notice that the address was changed. Changing your password signs out your other devices.
 
+### Sign out another device
+
+If you lost a phone or used a shared computer, open **Account settings** and find **Signed-in devices**. It lists where your account is signed in, newest first, and marks the device you are using. Choose **Sign out** next to a device, or **Sign out all other devices** to keep only this one. To end the sign-in you are using, choose **Sign out** in the account menu.
+
+- The names come from what each browser reports. A tablet can appear as a computer, and OpenMapX shows **Unknown device** when it does not recognize the browser or system. Compare the sign-in time if you are unsure.
+- If you signed in to the mobile app through a browser, the app and that browser share one entry under the browser's name. Signing it out ends both.
+- **Opened by an administrator** marks a session in which an administrator of the instance uses your account, for example for support. You can end it like any other.
+- OpenMapX also withdraws the access that connected services got through that sign-in, except long-term access you granted them. A service such as Dawarich keeps its own sign-in on the device, so sign out there as well.
+- Data already stored on the device, such as offline maps, is not deleted.
+
+If somebody may know your password, change it as well.
+
 Administrators have [additional sign-in requirements](../administration/users-and-access.md#two-factor-authentication).
 
 Account authentication and review-key protection are separate. Resetting your OpenMapX password does not recover a forgotten Mangrove signing-key passphrase. See [Reviews](./reviews.md) for key export and recovery limits.

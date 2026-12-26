@@ -508,6 +508,56 @@ describe("osrmService requests", () => {
   );
 });
 
+describe("osrmService departure heading", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const waypoints: [number, number][] = [
+    [0, 0],
+    [0.001, 0],
+    [0.002, 0],
+  ];
+  const answer = {
+    code: "Ok",
+    routes: [{ distance: 120, duration: 30, geometry: osrmStep.geometry, legs: [] }],
+  };
+
+  function stubOsrm(replies: Response[]): URL[] {
+    const urls: URL[] = [];
+    vi.stubGlobal("fetch", async (input: string) => {
+      urls.push(new URL(input));
+      return replies.shift();
+    });
+    return urls;
+  }
+
+  it("asks for a street near the start that runs in the direction of travel", async () => {
+    const urls = stubOsrm([Response.json(answer)]);
+    const result = await osrmService.getRoute(waypoints, "driving", { heading: 359.6 });
+
+    expect(result.routes).toHaveLength(1);
+    expect(urls.map((url) => url.searchParams.get("bearings"))).toEqual(["0,60;;"]);
+    expect(urls.map((url) => url.searchParams.get("radiuses"))).toEqual(["50;;"]);
+  });
+
+  it("starts in any direction where no street runs that way", async () => {
+    const urls = stubOsrm([
+      Response.json({ code: "NoSegment", message: "x" }, { status: 400 }),
+      Response.json(answer),
+    ]);
+    const result = await osrmService.getRoute(waypoints, "driving", { heading: 90 });
+
+    expect(result.routes).toHaveLength(1);
+    expect(urls).toHaveLength(2);
+    expect(urls[1]?.searchParams.has("bearings")).toBe(false);
+    expect(urls[1]?.searchParams.has("radiuses")).toBe(false);
+  });
+
+  it("asks once when no direction is given", async () => {
+    const urls = stubOsrm([Response.json({ code: "NoRoute", message: "x" }, { status: 400 })]);
+    await expect(osrmService.getRoute(waypoints, "driving")).resolves.toMatchObject({ routes: [] });
+    expect(urls).toHaveLength(1);
+  });
+});
+
 it.each(["", "https://router.project-osrm.org/", "http://ROUTER.project-osrm.org.:8000/other"])(
   "rejects absent and demo URLs (%s)",
   (url) => {

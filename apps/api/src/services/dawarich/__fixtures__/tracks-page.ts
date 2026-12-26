@@ -1,6 +1,6 @@
 import type { DawarichTrackFeatureCollection } from "../contracts";
 
-export const trackFeatureFixture: DawarichTrackFeatureCollection["features"][number] = {
+export const trackFeatureFixture = {
   type: "Feature",
   geometry: {
     type: "LineString",
@@ -10,9 +10,9 @@ export const trackFeatureFixture: DawarichTrackFeatureCollection["features"][num
     ],
   },
   properties: { id: "track-fixture-1" },
-};
+} satisfies DawarichTrackFeatureCollection["features"][number];
 
-export const tracksPageFixture: DawarichTrackFeatureCollection = {
+export const tracksPageFixture = {
   type: "FeatureCollection",
   features: [trackFeatureFixture],
-};
+} satisfies DawarichTrackFeatureCollection;

@@ -176,6 +176,23 @@ describe("applyNativeSnapshot", () => {
   });
 });
 
+describe("projectionOf for ground", () => {
+  it("shows no speed limit off the route", () => {
+    const limitOf = (type: SnapshotEnvelope["type"], raw: unknown, onto?: NativeReadModel) => {
+      const outcome = applyNativeSnapshot(onto ?? null, envelope(raw));
+      if (!outcome.ok) throw new Error("not applied");
+      return projectionOf(outcome.model, type).currentSpeedLimit;
+    };
+    const limit = { currentSpeedLimit: 100 };
+    expect(limitOf("full", fullSnapshot(limit))).toBe(100);
+    expect(limitOf("full", fullSnapshot({ ...limit, offRoute: true }))).toBeNull();
+    expect(limitOf("progress", progressSnapshot(limit), seeded())).toBe(100);
+    expect(
+      limitOf("progress", progressSnapshot({ ...limit, offRoute: true }), seeded()),
+    ).toBeNull();
+  });
+});
+
 describe("projectionOf for a reroute", () => {
   const during = (reroute: Record<string, unknown>, connectivity = "online") => {
     const outcome = applyNativeSnapshot(

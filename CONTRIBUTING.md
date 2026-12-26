@@ -104,7 +104,7 @@ pnpm test --project 'web*'           # scope to one environment ('web*' | node)
 pnpm exec vitest run packages/core   # scope by path or test-name substring
 pnpm test:database api-privacy       # migrated disposable PostGIS + Docker required
 pnpm test:database ingestion         # isolated ingestion fixtures + Docker required
-pnpm test:database crash-points 1/5  # run just the first CI partition
+pnpm test:database crash-points 1/7  # run just the first CI partition
 pnpm test:database export-restore    # migrated disposable PostGIS + Docker required
 pnpm test:database crash-points      # process-level crash points (Linux, sudo)
 pnpm test:database crash-points-nightly   # nightly crash points (Linux, sudo)

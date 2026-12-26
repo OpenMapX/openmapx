@@ -350,11 +350,15 @@ void artifact; void receipts; void serviceCheck;
     [cli, "scaffold", "service", "packed-service", "--out", serviceDir],
     consumer,
   );
-  run(
-    process.execPath,
-    [cli, "validate", join(serviceDir, "service.json"), "--kind", "service"],
-    consumer,
+  const servicePath = join(serviceDir, "service.json");
+  rejects(
+    ["validate", servicePath, "--kind", "service"],
+    /must pin its container image by sha256 digest/,
   );
+  const service = JSON.parse(readFileSync(servicePath, "utf8"));
+  service.container.digest = `sha256:${"0".repeat(64)}`;
+  writeFileSync(servicePath, JSON.stringify(service));
+  run(process.execPath, [cli, "validate", servicePath, "--kind", "service"], consumer);
   run(
     process.execPath,
     [cli, "package", integration, "--out", join(artifacts, "dry-run.tar.gz"), "--dry-run"],

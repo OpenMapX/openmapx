@@ -122,11 +122,22 @@ describe("query length", () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it.each(Object.entries(CATEGORY_FILTERS))("accepts %s with facets", async (_, filters) => {
+  it("accepts the longest built-in query with facets", async () => {
     const area = { south: 48.123456789012, west: -122.12345678901, north: 48.9, east: -121.9 };
+    // Only the compiled length controls admission. Send the worst case
+    // through the real search path and verify which query reached dispatch.
+    const [longest] = Object.values(CATEGORY_FILTERS)
+      .map((filters) => ({
+        filters,
+        query: buildCategoryWithAttributesQuery(filters, facets, area),
+      }))
+      .sort((a, b) => b.query.length - a.query.length);
+    if (!longest) throw new Error("Missing built-in category filters");
+    const send = vi.fn().mockResolvedValue({ elements: [] });
     await expect(
-      searchByCategoryWithAttributes(filters, facets, area, undefined, dispatch),
+      searchByCategoryWithAttributes(longest.filters, facets, area, undefined, send),
     ).resolves.toMatchObject({ results: [] });
+    expect(send).toHaveBeenCalledWith(longest.query, expect.objectContaining({ area }));
   });
 });
 

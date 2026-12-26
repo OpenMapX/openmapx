@@ -32,6 +32,7 @@ import {
   useFilterSearch,
   useNavigationStore,
   useSettingsStore,
+  visitedRouteMeters,
   waypointPlace,
 } from "@openmapx/core";
 import { useLocale } from "next-intl";
@@ -103,6 +104,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const locale = useLocale();
   const route = useNavigationStore((s) => s.route);
   const alongMeters = useNavigationStore((s) => s.progress?.alongMeters ?? 0);
+  const visitedMeters = useNavigationStore((s) => visitedRouteMeters(s.progress));
   const speedMps = useNavigationStore((s) => s.progress?.speedMps ?? 0);
   const mode = useNavigationStore((s) => s.mode);
   const reach = routeSearchReach(mode);
@@ -158,7 +160,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   );
   // Crossing a user stop changes the remaining itinerary even within a bucket.
   const remainingKey = intermediate
-    .map((wp) => (wp.final || wp.alongMeters > alongMeters ? "1" : "0"))
+    .map((wp) => (wp.final || wp.alongMeters > visitedMeters ? "1" : "0"))
     .join("");
 
   // Quantize so the query box (and its cache key) only changes every few km,
@@ -235,9 +237,9 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const evaluation = useMemo(() => {
     if (!matcher || !route || !enabled || !options || !live) return null;
     const reference = bucket * ROUTE_STOP_PROGRESS_METERS;
-    const from = positionAt(route.geometry, cumulative, reference).point;
+    const from = positionAt(route.geometry, cumulative, reference);
     const tail = [
-      from,
+      from.point,
       ...intermediate.filter((_, i) => remainingKey[i] === "1").map((wp) => wp.coordinates),
     ];
     const candidates = filterRoutePois(projections, reference, {
@@ -254,7 +256,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
       tail,
       candidates.map((p) => [p.id, p.coordinates, p.routingEntrance]),
     ]);
-    return { key, candidates, tail, owner };
+    return { key, candidates, tail, heading: from.bearing, owner };
   }, [
     matcher,
     route,
@@ -318,7 +320,15 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
         signal: controller.signal,
         requestRoute: ({ waypoints, provider, signal }) =>
           fetchDirections(
-            { waypoints, provider, mode, ...options, units, lang: locale },
+            {
+              waypoints,
+              provider,
+              mode,
+              heading: evaluation.heading,
+              ...options,
+              units,
+              lang: locale,
+            },
             undefined,
             { signal, timeoutMs: 15_000 },
           ),
@@ -408,7 +418,7 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
       r === route && trip.waypoints === waypoints
         ? intermediate
         : routeStopWaypointPositions(r.geometry, trip.waypoints);
-    const tail = remainingRouteStopWaypoints(positions, from, progress?.alongMeters ?? 0);
+    const tail = remainingRouteStopWaypoints(positions, from, visitedRouteMeters(progress));
     if (store.journey && store.journey.waypoints.length >= MAX_DIRECTIONS_WAYPOINTS) return false;
     const index = routeStopInsertIndex(
       matcher?.geometry === r.geometry ? matcher : r.geometry,

@@ -49,8 +49,9 @@ export async function extensionRequirements(extensionId: string): Promise<Compon
 /**
  * The requirements of the named installed extensions, from one inventory read
  * at most. When repository records are unavailable, their service
- * components are left out of the comparison, so a list still answers; the
- * enable job checks the records again before it changes anything.
+ * components are left out of the comparison, so a list still answers, with
+ * `extensionHeldBack` for what was found before; the enable job checks the
+ * records again before it changes anything.
  */
 export async function installedExtensionRequirements(
   ids: readonly string[],
@@ -189,24 +190,33 @@ function incompatibilityDetail(problem: Incompatibility): string {
 }
 
 /**
- * The integrations of enabled extensions this release cannot run, by
- * integration ID, with the extension and the first reason. This process
- * leaves them out of every load until the host operator disables, updates or
- * uninstalls the extension; the next start judges again.
+ * The enabled extensions this release cannot run, with the first reason and
+ * their integrations. This process leaves those out of every load until the
+ * host operator disables, updates or uninstalls the extension; the next start
+ * judges again.
  */
-const heldBack = new Map<string, { extensionId: string; problem: Incompatibility }>();
+const heldBack = new Map<string, { problem: Incompatibility; integrationIds: string[] }>();
 
 /**
  * Lets the extension's code load again: a job that installed, updated or
  * enabled it found that this release can run it.
  */
 export function releaseHeldBack(extensionId: string): void {
-  for (const [integrationId, entry] of heldBack)
-    if (entry.extensionId === extensionId) heldBack.delete(integrationId);
+  heldBack.delete(extensionId);
+}
+
+/**
+ * Whether reconciliation found that this release cannot run the extension. The
+ * decision stays while the extension's services cannot be read.
+ */
+export function extensionHeldBack(extensionId: string): boolean {
+  return heldBack.has(extensionId);
 }
 
 export function heldBackIncompatibility(integrationId: string): Incompatibility | null {
-  return heldBack.get(integrationId)?.problem ?? null;
+  for (const { problem, integrationIds } of heldBack.values())
+    if (integrationIds.includes(integrationId)) return problem;
+  return null;
 }
 
 const ENVIRONMENT_SELECTION_ATTENTION_KEY = "extension-selection-retired";
@@ -358,16 +368,11 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
         );
       if (extension.enabled && problem) {
         result.heldBack.push(id);
-        for (const integrationId of integrationIds) {
-          heldBack.set(integrationId, { extensionId: id, problem });
-          if (getIntegration(integrationId)?.loadState === "loaded") reload = true;
-        }
+        heldBack.set(id, { problem, integrationIds });
+        if (integrationIds.some((child) => getIntegration(child)?.loadState === "loaded"))
+          reload = true;
       } else if (!extension.enabled || observed) {
-        for (const integrationId of integrationIds) {
-          if (heldBack.get(integrationId)?.extensionId !== id) continue;
-          heldBack.delete(integrationId);
-          if (extension.enabled) reload = true;
-        }
+        if (heldBack.delete(id) && extension.enabled && integrationIds.length > 0) reload = true;
       }
       if (extension.enabled) continue;
       // A disable written offline, or one that stopped half way: this process
@@ -401,8 +406,7 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
             : resolveAttention(unfinishedKey),
         );
     }
-    for (const [integrationId, { extensionId }] of heldBack)
-      if (!installed.has(extensionId)) heldBack.delete(integrationId);
+    for (const id of heldBack.keys()) if (!installed.has(id)) heldBack.delete(id);
     if (reload) await attempt("Integrations could not be reloaded", () => reloadIntegrations());
     if (selection) {
       const named = selection.selectedRoots.filter((root) => blockedRoots.has(root));

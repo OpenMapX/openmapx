@@ -148,7 +148,7 @@ describe("SystemMaintenance", () => {
     render(<SystemMaintenance />);
     expect(
       screen.getByText(
-        "After this update, OpenMapX will disable 2 extensions that this release cannot run: maps, solo. Update or remove them first, or continue and update them once compatible versions exist.",
+        "This release cannot run 2 installed extensions: maps, solo. After the update, OpenMapX does not load them. Services that are already running keep running. Update or remove them first, or continue and update them once there is a compatible version.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/cannot check your installed extensions/)).toBeNull();
@@ -160,10 +160,10 @@ describe("SystemMaintenance", () => {
     render(<SystemMaintenance />);
     expect(
       screen.getByText(
-        "This build does not say which extension versions it supports, so OpenMapX cannot check your installed extensions in advance. Extensions it cannot run are disabled after the update; nothing is deleted.",
+        "This build does not say which extension versions it supports, so OpenMapX cannot check your installed extensions in advance. After the update, OpenMapX does not load the integrations of extensions it cannot run. Their services keep running until you disable the extension on the host. Nothing is deleted.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/will disable/)).toBeNull();
+    expect(screen.queryByText(/This release cannot run/)).toBeNull();
   });
 
   it("says nothing about extensions when the checked release can run all of them", async () => {
@@ -171,7 +171,7 @@ describe("SystemMaintenance", () => {
     systemStatus.release.availableIncompatibleExtensions = [];
     const { SystemMaintenance } = await import("./SystemMaintenance");
     render(<SystemMaintenance />);
-    expect(screen.queryByText(/will disable/)).toBeNull();
+    expect(screen.queryByText(/This release cannot run/)).toBeNull();
     expect(screen.queryByText(/cannot check your installed extensions/)).toBeNull();
   });
 

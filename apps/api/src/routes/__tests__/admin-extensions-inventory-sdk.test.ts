@@ -69,7 +69,10 @@ vi.mock("../../utils/audit-log", () => ({
 vi.mock("../../services/extension-admin-state", () => ({
   installedExtensionStates: async (rows: { id: string }[]) =>
     new Map(
-      rows.map(({ id }) => [id, { disabledReason: null, advisoryKey: null, pendingErasures: 0 }]),
+      rows.map(({ id }) => [
+        id,
+        { incompatible: false, disabledReason: null, advisoryKey: null, pendingErasures: 0 },
+      ]),
     ),
 }));
 vi.mock("../../services/extension-catalog-sources", async (original) =>

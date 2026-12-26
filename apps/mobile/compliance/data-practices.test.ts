@@ -87,11 +87,8 @@ const REQUIRED_PRACTICES = [
 ];
 
 describe("coverage", () => {
-  it.each(REQUIRED_PRACTICES)("declares %s", (id) => {
-    expect(byId.has(id)).toBe(true);
-  });
-
-  it("has no duplicate ids", () => {
+  it("covers the required practices without duplicate ids", () => {
+    expect(REQUIRED_PRACTICES.filter((id) => !byId.has(id))).toEqual([]);
     expect(byId.size).toBe(practices.length);
   });
 });

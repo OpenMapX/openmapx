@@ -30,11 +30,21 @@ import { repoPaths } from "./paths";
 import { loadRegistryWithSelection } from "./service-selection";
 
 /** Only locally authored messages may reach the terminal. */
-export class HostExtensionError extends Error {}
+export class HostExtensionError extends Error {
+  constructor(
+    message: string,
+    /** Why the API refused the request. */
+    readonly reason?: keyof typeof REFUSALS,
+  ) {
+    super(message);
+  }
+}
+const CATALOG_OUTDATED =
+  "Select Refresh catalogue under Admin → Extensions and review the extension again. If that does not help, the catalog's maintainer has to update the entry.";
 const REFUSALS = {
   invalid: "The extension request is invalid.",
-  "manifest-digest":
-    "The downloaded extension.json does not match the catalog's manifestSha256. Refresh the catalog and review the extension again.",
+  "manifest-digest": `The downloaded extension.json does not match the catalog's manifestSha256. ${CATALOG_OUTDATED}`,
+  "catalog-version": `The catalog lists another version than the downloaded extension.json. ${CATALOG_OUTDATED}`,
   "already-enabled": "This extension is already enabled.",
   "erasures-pending":
     "This extension has pending erasure requests. Resolve them before removing it.",
@@ -46,7 +56,8 @@ const REFUSALS = {
   unavailable: "The installed API could not verify the extension request. Check the API.",
   busy: "An operation is already in progress. Check Admin → Activity before trying again.",
   "not-offered": "The catalog does not offer this extension. Check the ID and refresh the catalog.",
-  "not-installed": "This extension is not installed.",
+  "not-installed":
+    "This extension is not installed. Check the ID under Admin → Extensions → Installed. Nothing was changed.",
   "already-installed": "This extension is already installed.",
   review: "Review the extension again with openmapx ext preview and use its confirmation.",
   settings:
@@ -180,7 +191,7 @@ export async function sendHostExtension(request: HostExtensionRequest) {
       throw new HostExtensionError(
         "The host refused this extension. Check its source and compatibility.",
       );
-    throw new HostExtensionError(REFUSALS[response.reason]);
+    throw new HostExtensionError(REFUSALS[response.reason], response.reason);
   }
   return response;
 }
@@ -252,6 +263,13 @@ const catalogIntegrationInspectionSchema = z.strictObject({
   }),
 });
 
+/** The stores bound the problems; their text can quote the package. */
+function componentRefusal(component: string, problems: string[]) {
+  return new HostExtensionError(
+    `This extension cannot be installed here. ${component}: ${problems.join("; ")}. Nothing was changed.`,
+  );
+}
+
 async function inspectLocally(
   resolved: Resolved,
   stagingRoot: string,
@@ -272,6 +290,7 @@ async function inspectLocally(
     const {
       url,
       valid,
+      problems,
       commit,
       missingHostPaths,
       services: entries,
@@ -284,7 +303,11 @@ async function inspectLocally(
       signal,
       stagingRoot,
     );
-    if (!valid || url !== component.repo) throw new HostExtensionError(REFUSALS.review);
+    if (!valid || url !== component.repo)
+      throw componentRefusal(
+        `Repository ${component.repo}`,
+        valid ? [`Its address must be ${url}`] : problems,
+      );
     result.repositories.push({ url, commit, missingHostPaths, services: entries });
   }
   for (const { id, artifact, sha256 } of manifest.integrations ?? []) {
@@ -296,7 +319,10 @@ async function inspectLocally(
       stagingRoot,
     );
     if (!checked.valid || checked.integrationId !== id || !checked.manifest)
-      throw new HostExtensionError(REFUSALS.review);
+      throw componentRefusal(
+        `Integration "${id}"`,
+        checked.valid ? [`The archive installs "${checked.integrationId}"`] : checked.problems,
+      );
     const { backend, frontend, configSchema } = checked.manifest;
     schemas.set(id, { configSchema: configSchema as Record<string, unknown> | undefined });
     const hasEntry = (section: unknown) =>

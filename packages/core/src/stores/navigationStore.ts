@@ -15,6 +15,7 @@ import {
 } from "../navigation/processTransitFix";
 import type { LandmarkReference } from "../navigation/references";
 import type { RouteCountrySpan } from "../navigation/routeCountries";
+import { type RouteTiming, withRouteTiming } from "../navigation/routeTiming";
 import { transitItineraryFingerprint } from "../navigation/transitPackage";
 import type { TransitProgress } from "../navigation/transitProgress";
 import { prepareTransitProgress } from "../navigation/transitProgress";
@@ -277,10 +278,17 @@ interface NavigationState {
   signalSpans: { from: number; to: number }[];
   /**
    * The countries the route passes through, as spans along it, from the same
-   * windowed map-match; the sign palette follows them across borders. Null
-   * until the first window lands, and reset with the route.
+   * windowed map-match; the sign palette follows them across borders. The spans
+   * reach as far as the windows that have been answered. Null until the first
+   * window lands, and reset with the route.
    */
   routeCountries: RouteCountrySpan[] | null;
+  /**
+   * The latest answer for the roads being followed, which the remaining time and
+   * the arrival come from while driving. Null until one arrives, and reset with
+   * the route.
+   */
+  routeTiming: RouteTiming | null;
   voiceEnabled: boolean;
   keepScreenOn: boolean;
   // Transit follow-along state (only populated when kind === "transit").
@@ -384,6 +392,7 @@ interface NavigationState {
     v: { route: Route; byStep: Record<number, LandmarkReference> } | null,
   ) => void;
   setRouteCountries: (v: RouteCountrySpan[] | null) => void;
+  setRouteTiming: (v: RouteTiming) => void;
   setOffRoute: (v: boolean) => void;
   setWeakGps: (v: boolean) => void;
   setCoasting: (v: boolean) => void;
@@ -520,6 +529,7 @@ const ROUTE_IDENTITY_RESET = {
   signalsAlong: null as number[] | null,
   signalSpans: [] as { from: number; to: number }[],
   routeCountries: null as RouteCountrySpan[] | null,
+  routeTiming: null as RouteTiming | null,
   currentSpeedLimit: null as number | null,
   /**
    * A pending offer was priced against the old route and itinerary. Accepting it
@@ -564,6 +574,7 @@ const INITIAL = {
   signalsAlong: null as number[] | null,
   signalSpans: [] as { from: number; to: number }[],
   routeCountries: null as RouteCountrySpan[] | null,
+  routeTiming: null as RouteTiming | null,
   itinerary: null as TripItinerary | null,
   transitRequestId: null as string | null,
   transitProgress: null as TransitProgress | null,
@@ -863,6 +874,12 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
   setLandmarkReferences: (landmarkReferences) => set({ landmarkReferences }),
   setSignalEvidence: ({ signalsAlong, signalSpans }) => set({ signalsAlong, signalSpans }),
   setRouteCountries: (routeCountries) => set({ routeCountries }),
+  // With the progress, so that no arrival is shown by two different times.
+  setRouteTiming: (routeTiming) =>
+    set(({ progress, route }) => ({
+      routeTiming,
+      progress: progress && route ? withRouteTiming(progress, route, routeTiming) : progress,
+    })),
   setOffRoute: (offRoute) => set({ offRoute }),
   setWeakGps: (weakGps) => set({ weakGps }),
   setCoasting: (coasting) => set({ coasting }),

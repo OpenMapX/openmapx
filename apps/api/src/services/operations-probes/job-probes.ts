@@ -3,6 +3,7 @@ import { JOB_TYPES_WITH_OWN_ATTENTION, RESTORED_JOB_FAILURE_REASON } from "@open
 import { sql } from "drizzle-orm";
 import { db } from "../../db";
 import type { KeyRule, Reading } from "../attention-observations";
+import { dataJobFailureReason, dataJobMessage } from "../data-job-failure";
 import type { Probe, ProbeOutput } from "../operations-sweep";
 import { OPERATIONS_ITEM_TEXT, operationsItem } from "./item-text";
 
@@ -142,7 +143,7 @@ export async function readJobRows(now: Date, database: typeof db = db): Promise<
       OR (status IN ('running','cancel_pending') AND result -> 'observation' ->> 'reason' IS NOT NULL)
     UNION ALL
     SELECT id::text, 'data-manager', kind, status,
-      (extract(epoch FROM finished_at) * 1000)::float8, metadata ->> 'failureReason', NULL, NULL
+      (extract(epoch FROM finished_at) * 1000)::float8, ${dataJobFailureReason}, NULL, NULL
     FROM data_manager.job
     WHERE (finished_at >= ${since}::timestamptz
         AND status IN ('succeeded', 'partially_succeeded', 'failed', 'cancelled'))
@@ -155,7 +156,7 @@ export async function readJobRows(now: Date, database: typeof db = db): Promise<
       type: row.type,
       status: row.status,
       finishedAt: Number.isFinite(finishedMs) ? new Date(finishedMs) : null,
-      error: row.error,
+      error: row.source === "data-manager" && row.error ? dataJobMessage(row.error) : row.error,
       initiator: row.initiator,
       observationReason: row.observation_reason,
     };

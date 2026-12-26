@@ -75,6 +75,7 @@ describe("groundSpeedLimit", () => {
     const at = (segmentIndex: number, live: Array<number | null> | null) =>
       groundSpeedLimit({
         mode: "driving",
+        offRoute: false,
         route,
         liveSpeedLimits: live,
         segmentIndex,
@@ -86,10 +87,18 @@ describe("groundSpeedLimit", () => {
     expect(at(1, null)).toBe(30);
   });
 
+  it("shows none off the route", () => {
+    const at = (offRoute: boolean) =>
+      groundSpeedLimit({ mode: "driving", offRoute, route, segmentIndex: 0, stepIndex: 0 });
+    expect(at(false)).toBe(50);
+    expect(at(true)).toBeNull();
+  });
+
   it("never shows a zero placeholder as a limit", () => {
     expect(
       groundSpeedLimit({
         mode: "driving",
+        offRoute: false,
         route,
         liveSpeedLimits: [null, null, 0],
         segmentIndex: 2,
@@ -102,6 +111,7 @@ describe("groundSpeedLimit", () => {
     expect(
       groundSpeedLimit({
         mode: "motorcycle",
+        offRoute: false,
         route,
         liveSpeedLimits: null,
         segmentIndex: 0,
@@ -112,7 +122,14 @@ describe("groundSpeedLimit", () => {
 
   it.each(["walking", "cycling"])("shows no limit while %s", (mode) => {
     expect(
-      groundSpeedLimit({ mode, route, liveSpeedLimits: null, segmentIndex: 0, stepIndex: 0 }),
+      groundSpeedLimit({
+        mode,
+        offRoute: false,
+        route,
+        liveSpeedLimits: null,
+        segmentIndex: 0,
+        stepIndex: 0,
+      }),
     ).toBeNull();
   });
 });

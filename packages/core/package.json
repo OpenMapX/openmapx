@@ -416,6 +416,7 @@
       "types": "./src/api/schema.ts",
       "default": "./src/api/schema.ts"
     },
+    "./account-sessions-sdk": "./src/api/account-sessions-sdk.ts",
     "./garage-sdk": "./src/api/garage-sdk.ts",
     "./sharing-sdk": "./src/api/sharing-sdk.ts",
     "./saved-places-sdk": {

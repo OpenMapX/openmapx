@@ -59,15 +59,18 @@ const journey: JourneyIntent = {
 const answer = (route: Route): DirectionsResult =>
   ({ waypoints: [], activeRouteIndex: 0, provider: "routing-fixture", routes: [route] }) as never;
 
-/** Drives past the points west of `lng`. */
-const driveTo = (lng: number) =>
+/** Drives past the points west of `lng`, or around those the route was not driven up to. */
+const driveTo = (lng: number, visitedMeters?: number) =>
   act(() =>
     useNavigationStore.getState().applyProgress({
       snapped: [lng, 0],
       alongMeters: lng * METERS_PER_DEGREE,
+      visitedMeters,
       deviationMeters: 0,
+      bearing: 90,
       segmentIndex: 0,
       distanceRemaining: (hotel[0] - lng) * METERS_PER_DEGREE,
+      durationRemaining: ((hotel[0] - lng) * METERS_PER_DEGREE) / 10,
       etaEpochMs: Date.now() + (hotel[0] - lng) * METERS_PER_DEGREE * 100,
     } as never),
   );
@@ -127,6 +130,43 @@ describe("TripStopsDialog in the browser", () => {
     expect(minutesAway()).toEqual([1, 3]);
   });
 
+  it("keeps a stop the driver went around, and can drop it", async () => {
+    render(open());
+    const { result } = renderHook(() => useTripStops());
+    driveTo(0.015, 0.008 * METERS_PER_DEGREE);
+    expect(rows()).toHaveLength(3);
+    expect(rows()[0]).toContain("Bakery");
+    expect(result.current[0]?.distanceMeters).toBe(0);
+    expect(result.current[0]?.arrivalMs).toBeCloseTo(Date.now(), -4);
+
+    directions.mockResolvedValue(answer(routeThrough([0.015, 0], museum, hotel)));
+    fireEvent.click(remove(0));
+    await waitFor(() => expect(directions).toHaveBeenCalledOnce());
+    expect(directions.mock.calls[0]?.[0]).toMatchObject({
+      waypoints: [[0.015, 0], museum, hotel],
+    });
+    await waitFor(() => expect(rows()).toHaveLength(2));
+  });
+
+  it("counts a jam only towards the arrivals behind it", () => {
+    const whole = routeThrough(start, bakery, museum, hotel);
+    const jammed = {
+      ...whole,
+      steps: [start, bakery, museum].map((from, i) => {
+        const to = [bakery, museum, hotel][i] as Point;
+        const leg = routeThrough(from, to);
+        // Half an hour more between the museum and the hotel.
+        return { ...leg, coordinates: leg.geometry, duration: leg.duration + (i === 2 ? 1800 : 0) };
+      }),
+    } as unknown as Route;
+    driveTo(0);
+    act(() => useNavigationStore.getState().setRouteTiming({ route: jammed, fromMeters: 0 }));
+    const { result } = renderHook(() => useTripStops());
+    expect(
+      result.current.map((stop) => Math.round((stop.arrivalMs - Date.now()) / 60_000)),
+    ).toEqual([2, 4, 36]);
+  });
+
   it("drives on without the stop, from where the driver is", async () => {
     const without = routeThrough([0.015, 0], hotel);
     directions.mockResolvedValue(answer(without));
@@ -135,7 +175,10 @@ describe("TripStopsDialog in the browser", () => {
     fireEvent.click(remove(0));
     await waitFor(() => expect(useNavigationStore.getState().route).toBe(without));
 
-    expect(directions.mock.calls[0]?.[0]).toMatchObject({ waypoints: [[0.015, 0], hotel] });
+    expect(directions.mock.calls[0]?.[0]).toMatchObject({
+      waypoints: [[0.015, 0], hotel],
+      heading: 90,
+    });
     const trip = useNavigationStore.getState();
     expect(trip.status).toBe("navigating");
     expect(trip.destinationWaypoints).toEqual([[0.015, 0], hotel]);

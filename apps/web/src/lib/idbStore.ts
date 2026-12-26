@@ -3,7 +3,7 @@
 /**
  * Tiny IndexedDB key-value store. localStorage tops out around 5–10 MB and is
  * shared across the whole app; IndexedDB gives offline datasets (the persisted
- * query cache, the saved-places mirror, future per-area POI indexes) far more
+ * query cache, the saved-places mirror, the names in offline areas) far more
  * headroom and stores structured values without JSON round-trips. One database,
  * one object store, string keys → arbitrary structured-cloneable values.
  */
@@ -67,6 +67,17 @@ export async function idbDelete(key: string): Promise<void> {
     await withStore("readwrite", (s) => s.delete(key));
   } catch {
     // best-effort
+  }
+}
+
+/** The keys that start with `prefix`. */
+export async function idbKeys(prefix: string): Promise<string[]> {
+  if (!idbSupported()) return [];
+  try {
+    const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+    return (await withStore("readonly", (s) => s.getAllKeys(range))) as string[];
+  } catch {
+    return [];
   }
 }
 
