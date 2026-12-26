@@ -295,7 +295,6 @@ export { processFix } from "./processFix";
 export {
   DEFAULT_TRANSIT_TICK_OPTIONS,
   freshTransitTickState,
-  isTransitRide,
   processTransitFix,
   TRANSIT_UNDO_WINDOW_MS,
   type TransitConfidence,
@@ -450,6 +449,7 @@ export {
   convexHull,
   DESTINATION_RADIUS_METERS,
   defaultStopAreaShape,
+  isTransitRide,
   isWithinStopArea,
   resolveTransitLegTargets,
   spanMeters,
