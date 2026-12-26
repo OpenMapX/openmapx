@@ -137,6 +137,36 @@ describe("reroute guards on the native session", () => {
     expect(directionsRequests()).toBeGreaterThan(3);
   });
 
+  it.each([
+    ["a new route is being calculated", "online", "in-flight"],
+    ["rerouting waits for a connection", "offline", "unavailable"],
+  ] as const)("tells the page at once that %s", async (_, connectivity, status) => {
+    harness = await startForegroundHarness();
+    const held: Array<(response: Response) => void> = [];
+    harness.phone.network.respond = (url) =>
+      url.includes(DIRECTIONS_PATH)
+        ? new Promise<Response>((resolve) => held.push(resolve))
+        : Promise.reject(new TypeError("Network request failed"));
+    await harness.start(groundStartPackage());
+    await driveStraightRoute(harness, 0, 5);
+    if (connectivity === "offline") {
+      harness.phone.connectivity.set("offline");
+      await harness.elapse(4_000);
+    }
+
+    while ((await ground()).payload.reroute.status === "idle") {
+      // The answer to a setting makes the next fix ordinary progress that
+      // follows too soon for the page to hear of it.
+      await harness.command("settings.update", { keepScreenOn: true });
+      harness.phone.clock.advance(990);
+      await harness.navigation.coordinator.handleLocationBatch({
+        locations: [rawFix(harness.phone.clock, OFF_ROUTE, { speed: 10 })],
+      });
+    }
+    expect(lastRerouteSent()).toMatchObject({ status });
+    for (const answer of held) answer(Response.json({ routes: [] }));
+  });
+
   it("tells the page at once that a request failed", async () => {
     harness = await startForegroundHarness();
     harness.phone.network.respond = async () => {
@@ -259,6 +289,28 @@ describe("reroute guards on the native session", () => {
     await harness.deliver([rawFix(harness.phone.clock, OFF_ROUTE, { speed: 0 })]);
 
     expect(directionsRequests()).toBe(1);
+    expect(lastRerouteSent()).toMatchObject({ status: "pending", lastFailureCode: "timeout" });
+  });
+
+  it("stops telling the page about a request that was lost when no position comes in", async () => {
+    await relaunchWithUnansweredReroute();
+    // Opening the app reviews the trip it finds.
+    await harness.setVisible(true);
+    await harness.elapse(REROUTE_IN_FLIGHT_STALE_MS / 2);
+    expect((await ground()).payload.reroute.status).toBe("in-flight");
+
+    await harness.elapse(REROUTE_IN_FLIGHT_STALE_MS / 2);
+
+    expect((await ground()).payload.reroute.status).toBe("pending");
+    expect(lastRerouteSent()).toMatchObject({ status: "pending", lastFailureCode: "timeout" });
+  });
+
+  it("drops a request that was already overdue when the app is opened", async () => {
+    await relaunchWithUnansweredReroute();
+    harness.phone.clock.advance(REROUTE_IN_FLIGHT_STALE_MS);
+    await harness.setVisible(true);
+    await harness.elapse(0);
+
     expect(lastRerouteSent()).toMatchObject({ status: "pending", lastFailureCode: "timeout" });
   });
 
