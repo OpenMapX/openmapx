@@ -44,26 +44,28 @@ export function referenceRequestEffects(session: MobileNavigationSession): Sessi
   return [{ kind: "request-references", requestId: routeFingerprint(startPackage.route.geometry) }];
 }
 
-/** The request for the stretch behind the known one, on a route longer than one answer. */
-export function nextReferenceRequestEffects(
-  before: GroundMobileSession,
-  after: GroundMobileSession,
-): SessionEffect[] {
-  const { startPackage } = after.payload;
-  if (!REFERENCE_MODES.has(startPackage.mode)) return [];
+/**
+ * The request for the stretch behind the known one, on a route longer than one
+ * answer. The session keeps where it last asked, so a position that drifts back
+ * and forth while the driver stands still does not ask again.
+ */
+export function askForNextReferences(session: GroundMobileSession): {
+  session: GroundMobileSession;
+  effects: SessionEffect[];
+} {
+  const nothing = { session, effects: [] };
+  const { startPackage, referencesAskedAtMeters: askedAt } = session.payload;
+  if (!REFERENCE_MODES.has(startPackage.mode)) return nothing;
   const covered = coveredMeters(startPackage);
-  const along = alongMeters(after);
-  if (covered === 0 || along === null || along < covered - PREFETCH_METERS) return [];
-  const previous = alongMeters(before);
-  if (
-    previous !== null &&
-    Math.floor(along / RETRY_METERS) <= Math.floor(previous / RETRY_METERS)
-  ) {
-    return [];
-  }
+  const along = alongMeters(session);
+  if (covered === 0 || along === null || along < covered - PREFETCH_METERS) return nothing;
+  if (askedAt !== undefined && along < askedAt + RETRY_METERS) return nothing;
   const { geometry } = startPackage.route;
-  if (covered >= (cumulativeDistances(geometry).at(-1) ?? 0)) return [];
-  return [{ kind: "request-references", requestId: routeFingerprint(geometry) }];
+  if (covered >= (cumulativeDistances(geometry).at(-1) ?? 0)) return nothing;
+  return {
+    session: { ...session, payload: { ...session.payload, referencesAskedAtMeters: along } },
+    effects: [{ kind: "request-references", requestId: routeFingerprint(geometry) }],
+  };
 }
 
 /** How far along the route the driver was last seen. */

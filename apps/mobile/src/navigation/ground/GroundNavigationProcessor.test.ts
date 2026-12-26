@@ -2,6 +2,7 @@ import {
   type FixInput,
   type GroundMobileSession,
   navOptionsForMode,
+  parseMobileSession,
   prepareRouteMatcher,
   processFix,
   readRouteMatcherCounters,
@@ -591,12 +592,21 @@ describe("GroundNavigationProcessor", () => {
     current.payload.startPackage.signalSpans = [{ from: 0, to: 1_000 }];
 
     const mutation = processor().processFixes(current, [fixAt(5.5, NOW)], NOW);
-
-    expect((mutation.session as GroundMobileSession).payload.currentSpeedLimit).toBe(50);
-    expect(mutation.effects).toContainEqual({
+    const request = {
       kind: "request-references",
       requestId: routeFingerprint(route.geometry),
-    });
+    };
+
+    expect((mutation.session as GroundMobileSession).payload.currentSpeedLimit).toBe(50);
+    expect(mutation.effects).toContainEqual(request);
+
+    // The stored session remembers the request, also after a restart of the app.
+    const stored = parseMobileSession(JSON.stringify(mutation.session));
+    if (!stored.ok || stored.session.kind !== "ground") throw new Error("not stored");
+    const later = NOW + 1_000;
+    expect(
+      processor().processFixes(stored.session, [fixAt(5.6, later)], later).effects,
+    ).not.toContainEqual(request);
   });
 
   it("sends no second request while one is open", () => {

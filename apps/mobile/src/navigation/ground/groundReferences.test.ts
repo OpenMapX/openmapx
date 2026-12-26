@@ -2,7 +2,7 @@ import { type GroundMobileSession, routeFingerprint } from "@openmapx/core/navig
 import { groundSessionFixture } from "../../storage/testing/sessionFixture";
 import {
   applyGroundReferences,
-  nextReferenceRequestEffects,
+  askForNextReferences,
   referenceRequestEffects,
 } from "./groundReferences";
 
@@ -42,7 +42,7 @@ describe("referenceRequestEffects", () => {
   });
 });
 
-describe("nextReferenceRequestEffects", () => {
+describe("askForNextReferences", () => {
   // One degree of latitude is about 111 km.
   const route = {
     ...groundSessionFixture().payload.startPackage.route,
@@ -52,41 +52,51 @@ describe("nextReferenceRequestEffects", () => {
       [8, 52],
     ],
   };
-  const at = (alongMeters: number | null, extra: Record<string, unknown> = {}) => {
-    const s = session({
-      route,
-      signalsAlong: [],
-      signalSpans: [{ from: 0, to: 111_000 }],
-      ...extra,
-    });
-    s.payload.progress = alongMeters === null ? null : { alongMeters };
-    return s;
-  };
+  const known = (to: number, extra: Record<string, unknown> = {}) =>
+    session({ route, signalsAlong: [], signalSpans: [{ from: 0, to }], ...extra });
+
+  /** Moves the driver through the positions and lists those at which the session asked. */
+  function drive(current: GroundMobileSession, ...positions: number[]) {
+    const askedAt: number[] = [];
+    let next = current;
+    for (const alongMeters of positions) {
+      const moved = { ...next, payload: { ...next.payload, progress: { alongMeters } } };
+      const outcome = askForNextReferences(moved);
+      if (outcome.effects.length > 0) askedAt.push(alongMeters);
+      next = outcome.session;
+    }
+    return { askedAt, session: next };
+  }
 
   it("asks for the next stretch shortly before the known one ends", () => {
-    const near = at(106_100);
-    expect(nextReferenceRequestEffects(at(105_900), near)).toEqual([
+    const near = known(111_000);
+    near.payload.progress = { alongMeters: 106_100 };
+    expect(askForNextReferences(near).effects).toEqual([
       { kind: "request-references", requestId: fingerprint(near) },
     ]);
-    expect(nextReferenceRequestEffects(at(103_900), at(104_100))).toEqual([]);
+    expect(drive(known(111_000), 103_900, 104_100, 105_900, 106_100).askedAt).toEqual([106_100]);
   });
 
   it("asks again only after more progress while the answer is missing", () => {
-    expect(nextReferenceRequestEffects(at(106_100), at(107_900))).toEqual([]);
-    expect(nextReferenceRequestEffects(at(107_900), at(108_100))).toHaveLength(1);
-    expect(nextReferenceRequestEffects(at(108_100), at(107_900))).toEqual([]);
-    expect(nextReferenceRequestEffects(at(null), at(106_500))).toHaveLength(1);
+    expect(drive(known(111_000), 106_500, 108_400, 108_600, 110_500, 110_700).askedAt).toEqual([
+      106_500, 108_600, 110_700,
+    ]);
+  });
+
+  it("asks once while the position of a standing car drifts back and forth", () => {
+    const drifting = Array.from({ length: 12 }, (_, i) => (i % 2 === 0 ? 107_998 : 108_002));
+    const { askedAt, session: standing } = drive(known(113_000), ...drifting);
+    expect(askedAt).toEqual([108_002]);
+
+    // The stretch after the next one gets its own request.
+    standing.payload.startPackage.signalSpans = [{ from: 0, to: 211_000 }];
+    expect(drive(standing, 205_900, 206_100, 205_900, 206_100).askedAt).toEqual([206_100]);
   });
 
   it("asks nothing when no stretch is known, the whole route is, or the rider cycles", () => {
-    const before = at(105_900);
-    expect(nextReferenceRequestEffects(before, at(106_100, { signalSpans: undefined }))).toEqual(
-      [],
-    );
-    expect(
-      nextReferenceRequestEffects(before, at(222_000, { signalSpans: [{ from: 0, to: 223_000 }] })),
-    ).toEqual([]);
-    expect(nextReferenceRequestEffects(before, at(106_100, { mode: "cycling" }))).toEqual([]);
+    expect(drive(known(0, { signalSpans: undefined }), 105_900, 106_100).askedAt).toEqual([]);
+    expect(drive(known(223_000), 220_000, 222_000).askedAt).toEqual([]);
+    expect(drive(known(111_000, { mode: "cycling" }), 105_900, 106_100).askedAt).toEqual([]);
   });
 });
 
