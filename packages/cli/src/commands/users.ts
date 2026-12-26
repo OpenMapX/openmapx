@@ -131,9 +131,11 @@ async function updateUserByEmail(opts: UpdateUserOptions): Promise<string[]> {
     // Deleting a session only clears it from the tokens a connected service got
     // through it, so they are revoked first, as `endSessions` does in the API.
     // Locking the sessions before that waits for a token still being issued
-    // through one of them. The empty column list keeps them out of the output.
+    // through one of them, in the order in which the API ends them. The empty
+    // column list keeps them out of the output.
     statements.push(
-      `SELECT FROM session ${ending} ORDER BY id FOR UPDATE`,
+      `SELECT FROM session WHERE user_id IN ${users} ORDER BY id FOR UPDATE`,
+      `SELECT FROM session WHERE impersonated_by IN ${users} ORDER BY id FOR UPDATE`,
       `UPDATE oauth_access_token SET revoked = now() WHERE session_id IN (SELECT id FROM session ${ending}) AND revoked IS NULL`,
       `UPDATE oauth_refresh_token SET revoked = now() WHERE session_id IN (SELECT id FROM session ${ending}) AND revoked IS NULL AND NOT scopes @> ARRAY['offline_access']`,
       `DELETE FROM session ${ending}`,

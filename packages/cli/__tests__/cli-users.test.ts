@@ -110,7 +110,8 @@ describe("user mutation commands", () => {
     const ending = `WHERE user_id IN ${theirs} OR impersonated_by IN ${theirs}`;
     expect(lastSql().split("; ")).toEqual([
       `UPDATE "user" SET role = 'user' WHERE email = 'a@b.test'`,
-      `SELECT FROM session ${ending} ORDER BY id FOR UPDATE`,
+      `SELECT FROM session WHERE user_id IN ${theirs} ORDER BY id FOR UPDATE`,
+      `SELECT FROM session WHERE impersonated_by IN ${theirs} ORDER BY id FOR UPDATE`,
       `UPDATE oauth_access_token SET revoked = now() WHERE session_id IN (SELECT id FROM session ${ending}) AND revoked IS NULL`,
       `UPDATE oauth_refresh_token SET revoked = now() WHERE session_id IN (SELECT id FROM session ${ending}) AND revoked IS NULL AND NOT scopes @> ARRAY['offline_access']`,
       `DELETE FROM session ${ending}`,
