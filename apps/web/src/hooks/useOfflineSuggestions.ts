@@ -57,6 +57,7 @@ export function useOfflineSuggestions({ query, locale, proximity, zoom }: Offlin
   });
   // Areas can come and go in this window, and in another one until the person returns from it.
   // Every visit asks anew what is stored and searches again, without the rows found earlier.
+  // Nobody listens while the search is closed, so opening it again is another visit.
   const [visit, setVisit] = useState(0);
   useEffect(() => {
     if (!active) return;
@@ -66,6 +67,7 @@ export function useOfflineSuggestions({ query, locale, proximity, zoom }: Offlin
     for (const event of VISIT_EVENTS) window.addEventListener(event, look);
     return () => {
       for (const event of VISIT_EVENTS) window.removeEventListener(event, look);
+      setVisit((count) => count + 1);
     };
   }, [active]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each visit looks at the areas again

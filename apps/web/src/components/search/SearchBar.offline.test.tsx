@@ -405,28 +405,31 @@ describe("search without a connection", () => {
   });
 
   it.each([
-    ["the window gets the focus back", () => new Event("focus")],
-    ["this window hears of it", () => new Event(OFFLINE_PACKAGE_CHANGED_EVENT)],
-    ["the tab is shown again", () => new Event("visibilitychange")],
-  ])("forgets the places of a removed area once %s", async (_, event) => {
+    ["the window gets the focus back", () => fireEvent(window, new Event("focus"))],
+    ["this window hears of it", () => fireEvent(window, new Event(OFFLINE_PACKAGE_CHANGED_EVENT))],
+    ["the tab is shown again", () => fireEvent(window, new Event("visibilitychange"))],
+    [
+      "the search is closed and opened again",
+      (input: HTMLElement) => {
+        fireEvent.keyDown(input, { key: "Escape" });
+        fireEvent.keyDown(input, { key: "ArrowDown" });
+      },
+    ],
+  ])("forgets the places of a removed area once %s", async (_, visit) => {
     const areas = [BERLIN, { ...BERLIN, id: "kept", layers: { place: BERLIN.layers.place ?? [] } }];
     download(areas);
     connection(false);
     // With the app's own client, which otherwise takes an answer for fresh for a while.
     const input = search("museumsshop", createAppQueryClient());
     await screen.findByText("search.offlineAreasSearched");
-    const [row, ...others] = await options();
-    expect(others).toEqual([]);
+    expect(await options()).toHaveLength(1);
     fireEvent.keyDown(input, { key: "ArrowDown" });
 
     areas.shift();
-    act(() => {
-      window.dispatchEvent(event());
-    });
-    fireEvent.click(row as HTMLElement);
-    fireEvent.keyDown(input, { key: "Enter" });
+    visit(input);
+    // Not even for a moment, in which it could be opened.
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
     pressEnter(input);
-    await waitFor(() => expect(screen.queryByRole("option")).not.toBeInTheDocument());
     expect(await screen.findByText("search.offlineNoResults")).toBeInTheDocument();
     expect(usePlaceStore.getState().selectedPlace).toBeNull();
   });
