@@ -851,11 +851,13 @@ describe("LandmarkModelsLayer", () => {
     render(<LandmarkModelsLayer />);
     await activate();
     const cursor = () => fake.map.getCanvasContainer().style.cursor;
+    const nextFrame = () => act(() => vi.advanceTimersByTime(16));
     const move = () => act(() => fake.emit("mousemove", { point: { x: 10, y: 10 } }));
     move();
     expect(cursor()).toBe("");
     sceneMock.pick = "landmark-models-open-landmarks:arc";
     move();
+    nextFrame();
     expect(cursor()).toBe("pointer");
     fake.state.layers.set("poi-icons", {
       id: "poi-icons",
@@ -864,6 +866,7 @@ describe("LandmarkModelsLayer", () => {
     });
     fake.setRenderedFeatures("poi-icons", [{ properties: {} } as never]);
     move();
+    nextFrame();
     expect(cursor()).toBe("");
   });
 

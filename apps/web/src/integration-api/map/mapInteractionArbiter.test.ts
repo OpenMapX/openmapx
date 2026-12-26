@@ -65,12 +65,15 @@ function feature(id: string): MapGeoJSONFeature {
   } as unknown as MapGeoJSONFeature;
 }
 
-function event(): MapMouseEvent {
+function event(overrides: Partial<MapMouseEvent> = {}): MapMouseEvent {
   return {
     point: { x: 10, y: 20 },
     lngLat: { lng: 6.77, lat: 51.2 },
+    ...overrides,
   } as unknown as MapMouseEvent;
 }
+
+const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 describe("map interaction arbiter", () => {
   it("suppresses an overlay popup for a picker-owned click", () => {
@@ -136,7 +139,7 @@ describe("map interaction arbiter", () => {
     expect(INTERACTIVE_LAYER_IDS.has("test-flow")).toBe(false);
   });
 
-  it("arbitrates the shared pointer cursor and clears it on map leave", () => {
+  it("arbitrates the shared pointer cursor and clears it on map leave", async () => {
     const { map, state } = createMap();
     state.addLayer("test-flow");
     const unregister = registerMapOverlayInteraction(map, {
@@ -152,17 +155,19 @@ describe("map interaction arbiter", () => {
 
     state.setHits("test-flow", []);
     state.emit("mousemove", event());
+    await nextFrame();
     expect(state.getCanvasContainer().style.cursor).toBe("");
 
     state.setHits("test-flow", [feature("flow")]);
     state.emit("mousemove", event());
+    await nextFrame();
     state.emit("mouseout", {});
     expect(state.getCanvasContainer().style.cursor).toBe("");
 
     unregister();
   });
 
-  it("answers hover for content MapLibre cannot query through a custom hit test", () => {
+  it("answers hover for content MapLibre cannot query through a custom hit test", async () => {
     const { map, state } = createMap();
     state.addLayer("test-flow");
     let modelUnderPointer = false;
@@ -187,6 +192,7 @@ describe("map interaction arbiter", () => {
 
     modelUnderPointer = true;
     state.emit("mousemove", event());
+    await nextFrame();
     expect(hitTest).toHaveBeenLastCalledWith(event().point);
     expect(state.getCanvasContainer().style.cursor).toBe("pointer");
     expect(modelHover).toHaveBeenLastCalledWith([], event());
@@ -194,13 +200,14 @@ describe("map interaction arbiter", () => {
     // A rendered overlay of higher priority above the model owns the hover.
     state.setHits("test-flow", [feature("flow")]);
     state.emit("mousemove", event());
+    await nextFrame();
     expect(modelHover).toHaveBeenLastCalledWith(null, event());
 
     unregisterFlow();
     unregisterModel();
   });
 
-  it("reports hover to the winning overlay and null to the others on every move", () => {
+  it("reports hover to the winning overlay and null to the others on every move", async () => {
     const { map, state } = createMap();
     state.addLayer("test-incident");
     state.addLayer("test-flow");
@@ -228,6 +235,7 @@ describe("map interaction arbiter", () => {
 
     state.setHits("test-incident", [feature("incident")]);
     state.emit("mousemove", event());
+    await nextFrame();
     expect(flowHover).toHaveBeenLastCalledWith(null, event());
     expect(incidentHover).toHaveBeenLastCalledWith([feature("incident")], event());
 
@@ -269,7 +277,7 @@ describe("map interaction arbiter", () => {
     INTERACTIVE_LAYER_IDS.delete("test-poi");
   });
 
-  it("clears only a pointer cursor it set itself", () => {
+  it("clears only a pointer cursor it set itself", async () => {
     const { map, state } = createMap();
     state.addLayer("test-flow");
     const unregister = registerMapOverlayInteraction(map, {
@@ -285,8 +293,10 @@ describe("map interaction arbiter", () => {
 
     state.setHits("test-flow", [feature("flow")]);
     state.emit("mousemove", event());
+    await nextFrame();
     state.setHits("test-flow", []);
     state.emit("mousemove", event());
+    await nextFrame();
     expect(state.getCanvasContainer().style.cursor).toBe("");
     unregister();
   });
@@ -366,5 +376,108 @@ describe("map interaction arbiter", () => {
     expect(second.remove).not.toHaveBeenCalled();
     removeMapOverlayPopup(map, second as never);
     expect(second.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips queryRenderedFeatures during pointer drags and clears active hover once", () => {
+    const { map, state } = createMap();
+    state.addLayer("test-flow");
+    state.setHits("test-flow", [feature("flow")]);
+    const qrfSpy = vi.spyOn(state, "queryRenderedFeatures");
+    const onHover = vi.fn();
+    const unregister = registerMapOverlayInteraction(map, {
+      id: "flow",
+      layerIds: ["test-flow"],
+      priority: 10,
+      onClick: vi.fn(),
+      onHover,
+    });
+
+    state.emit("mousemove", event({ originalEvent: { buttons: 0 } as MouseEvent }));
+    expect(state.getCanvasContainer().style.cursor).toBe("pointer");
+    expect(qrfSpy).toHaveBeenCalledTimes(1);
+    qrfSpy.mockClear();
+    onHover.mockClear();
+
+    for (let i = 0; i < 10; i++) {
+      state.emit("mousemove", event({ originalEvent: { buttons: 1 } as MouseEvent }));
+    }
+    expect(qrfSpy).not.toHaveBeenCalled();
+    expect(state.getCanvasContainer().style.cursor).toBe("");
+    expect(onHover).toHaveBeenCalledTimes(1);
+    expect(onHover).toHaveBeenCalledWith(null, undefined);
+
+    unregister();
+  });
+
+  it("coalesces burst mousemoves within a frame to one trailing rAF check and cancels on mouseout/movestart", () => {
+    const { map, state } = createMap();
+    state.addLayer("test-flow");
+    const qrfSpy = vi.spyOn(state, "queryRenderedFeatures");
+    const onHover = vi.fn();
+    const unregister = registerMapOverlayInteraction(map, {
+      id: "flow",
+      layerIds: ["test-flow"],
+      priority: 10,
+      onClick: vi.fn(),
+      onHover,
+    });
+
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCaf = globalThis.cancelAnimationFrame;
+    let nextId = 1;
+    const activeRafs = new Map<number, FrameRequestCallback>();
+    globalThis.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+      const id = nextId++;
+      activeRafs.set(id, cb);
+      rafCallbacks.push(cb);
+      return id;
+    });
+    globalThis.cancelAnimationFrame = vi.fn((id: number) => {
+      activeRafs.delete(id);
+    });
+    const flushFrame = () => {
+      const batch = [...activeRafs.values()];
+      activeRafs.clear();
+      for (const cb of batch) cb(16);
+    };
+
+    try {
+      // Burst of 5 events in one frame: event 1 runs immediately (leading), events 2..5 coalesce.
+      for (let i = 1; i <= 5; i++) {
+        state.emit("mousemove", event({ point: { x: i * 10, y: 20 } as MapMouseEvent["point"] }));
+      }
+      expect(qrfSpy).toHaveBeenCalledTimes(1);
+      expect(qrfSpy).toHaveBeenLastCalledWith({ x: 10, y: 20 }, { layers: ["test-flow"] });
+
+      // Next animation frame executes only the latest (5th) event once.
+      flushFrame();
+      expect(qrfSpy).toHaveBeenCalledTimes(2);
+      expect(qrfSpy).toHaveBeenLastCalledWith({ x: 50, y: 20 }, { layers: ["test-flow"] });
+
+      // Trailing frame with no more moves leaves window idle.
+      flushFrame();
+      expect(qrfSpy).toHaveBeenCalledTimes(2);
+
+      // Queued trailing event is cancelled cleanly on movestart and mouseout.
+      qrfSpy.mockClear();
+      state.emit("mousemove", event({ point: { x: 1, y: 1 } as MapMouseEvent["point"] }));
+      state.emit("mousemove", event({ point: { x: 2, y: 2 } as MapMouseEvent["point"] }));
+      expect(qrfSpy).toHaveBeenCalledTimes(1);
+      state.emit("movestart", {});
+      flushFrame();
+      expect(qrfSpy).toHaveBeenCalledTimes(1);
+
+      state.emit("mousemove", event({ point: { x: 3, y: 3 } as MapMouseEvent["point"] }));
+      state.emit("mousemove", event({ point: { x: 4, y: 4 } as MapMouseEvent["point"] }));
+      expect(qrfSpy).toHaveBeenCalledTimes(2);
+      state.emit("mouseout", {});
+      flushFrame();
+      expect(qrfSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCaf;
+      unregister();
+    }
   });
 });

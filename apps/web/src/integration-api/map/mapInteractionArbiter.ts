@@ -5,6 +5,7 @@ import type {
 import type { MapGeoJSONFeature, Map as MaplibreMap, MapMouseEvent, Popup } from "maplibre-gl";
 import { retainInteractiveLayers } from "@/integration-api/map/interactiveLayers";
 import { getMapClickOwner } from "@/integration-api/map/mapClickOwnership";
+import { type AnimationFrameCoalescer, createAnimationFrameCoalescer } from "@/lib/timers";
 
 export type { MapOverlayInteractionEvent, MapOverlayInteractionRegistration };
 
@@ -15,16 +16,32 @@ interface RegistrationRecord extends MapOverlayInteractionRegistration {
 
 interface MapInteractionState {
   registrations: Map<string, RegistrationRecord>;
+  sortedRegistrations: RegistrationRecord[];
+  sortedClickRegistrations: RegistrationRecord[];
+  hoverRegistrations: RegistrationRecord[];
   nextOrder: number;
   /** Whether the pointer cursor on the map is the one this arbiter set. */
   ownsCursor: boolean;
+  /** Whether a hover pass has run since the last clear (drag / mouseout). */
+  hoverActive: boolean;
+  moveCoalescer: AnimationFrameCoalescer<MapMouseEvent>;
   onClick: (event: MapMouseEvent) => void;
   onMouseMove: (event: MapMouseEvent) => void;
   onMouseLeave: (event?: MapMouseEvent) => void;
+  onMoveStart: () => void;
 }
 
 const mapStates = new WeakMap<MaplibreMap, MapInteractionState>();
 const activePopups = new WeakMap<MaplibreMap, Popup>();
+
+function rebuildRegistrationCache(state: MapInteractionState): void {
+  const sorted = [...state.registrations.values()].sort(
+    (a, b) => b.priority - a.priority || a.order - b.order,
+  );
+  state.sortedRegistrations = sorted;
+  state.sortedClickRegistrations = sorted.filter((registration) => Boolean(registration.onClick));
+  state.hoverRegistrations = sorted.filter((registration) => Boolean(registration.onHover));
+}
 
 function existingLayerIds(map: MaplibreMap, layerIds: readonly string[]): string[] {
   return layerIds.filter((id) => {
@@ -62,9 +79,7 @@ function winningHit(
   event: MapMouseEvent,
   clicksOnly = false,
 ): { registration: RegistrationRecord; features: MapGeoJSONFeature[] } | null {
-  const registrations = [...state.registrations.values()]
-    .filter((registration) => !clicksOnly || registration.onClick)
-    .sort((a, b) => b.priority - a.priority || a.order - b.order);
+  const registrations = clicksOnly ? state.sortedClickRegistrations : state.sortedRegistrations;
   for (const registration of registrations) {
     const features = hitForRegistration(map, registration, event);
     if (features) return { registration, features };
@@ -77,7 +92,8 @@ function reportHover(
   hit: { registration: RegistrationRecord; features: MapGeoJSONFeature[] } | null,
   event?: MapMouseEvent,
 ): void {
-  for (const registration of [...state.registrations.values()]) {
+  for (const registration of state.hoverRegistrations) {
+    if (state.registrations.get(registration.id) !== registration) continue;
     registration.onHover?.(registration === hit?.registration ? hit.features : null, event);
   }
 }
@@ -97,30 +113,58 @@ function showPointer(map: MaplibreMap, state: MapInteractionState, pointer: bool
 function createMapState(map: MaplibreMap): MapInteractionState {
   const state = {} as MapInteractionState;
   state.registrations = new Map();
+  state.sortedRegistrations = [];
+  state.sortedClickRegistrations = [];
+  state.hoverRegistrations = [];
   state.nextOrder = 0;
   state.ownsCursor = false;
+  state.hoverActive = false;
+
+  const processMouseMove = (event: MapMouseEvent) => {
+    state.hoverActive = true;
+    const hit = winningHit(map, state, event);
+    showPointer(map, state, hit !== null);
+    reportHover(state, hit, event);
+  };
+  state.moveCoalescer = createAnimationFrameCoalescer(processMouseMove);
+
   state.onClick = (event) => {
     if (getMapClickOwner(event)) return;
     const hit = winningHit(map, state, event, true);
     hit?.registration.onClick?.({ event, features: hit.features });
   };
   state.onMouseMove = (event) => {
-    const hit = winningHit(map, state, event);
-    showPointer(map, state, hit !== null);
-    reportHover(state, hit, event);
+    // A held button means the user is dragging/rotating the map; skip
+    // per-pointer hit-testing and clear any active hover once.
+    if (event.originalEvent?.buttons) {
+      state.moveCoalescer.cancel();
+      if (state.ownsCursor || state.hoverActive) {
+        showPointer(map, state, false);
+        state.hoverActive = false;
+        reportHover(state, null);
+      }
+      return;
+    }
+    state.moveCoalescer.schedule(event);
   };
   state.onMouseLeave = (event) => {
     // Moving onto a DOM marker or popup inside the map also fires mouseout, but
     // the pointer is still over the map and the next move reports it again.
     const entered = (event?.originalEvent as MouseEvent | undefined)?.relatedTarget;
     if (entered && map.getCanvasContainer().contains(entered as Node)) return;
+    state.moveCoalescer.cancel();
     showPointer(map, state, false);
+    state.hoverActive = false;
     reportHover(state, null);
+  };
+  state.onMoveStart = () => {
+    state.moveCoalescer.cancel();
   };
 
   map.on("click", state.onClick);
   map.on("mousemove", state.onMouseMove);
   map.on("mouseout", state.onMouseLeave);
+  map.on("movestart", state.onMoveStart);
   mapStates.set(map, state);
   return state;
 }
@@ -139,6 +183,7 @@ export function registerMapOverlayInteraction(
   if (registration.onClick) record.releaseLayers = retainInteractiveLayers(registration.layerIds);
   state.registrations.get(registration.id)?.releaseLayers?.();
   state.registrations.set(registration.id, record);
+  rebuildRegistrationCache(state);
 
   let active = true;
   return () => {
@@ -147,12 +192,16 @@ export function registerMapOverlayInteraction(
     if (state.registrations.get(registration.id) !== record) return;
     state.registrations.delete(registration.id);
     record.releaseLayers?.();
+    rebuildRegistrationCache(state);
     if (state.registrations.size > 0) return;
 
+    state.moveCoalescer.cancel();
     map.off("click", state.onClick);
     map.off("mousemove", state.onMouseMove);
     map.off("mouseout", state.onMouseLeave);
+    map.off("movestart", state.onMoveStart);
     showPointer(map, state, false);
+    state.hoverActive = false;
     mapStates.delete(map);
   };
 }
