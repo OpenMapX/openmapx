@@ -1036,4 +1036,125 @@ describe("projectEventsToRoute matcher preparation", () => {
     }
     expect(out.length).toBeGreaterThan(0);
   });
+
+  it("matches the pre-refactor implementation on many-step looping, high-latitude, and antimeridian routes and prunes distant steps", () => {
+    const buildMultiStep = (
+      coords: LngLat[],
+      stepCount: number,
+      roadNames: string[],
+    ): RouteStep[] => {
+      const steps: RouteStep[] = [];
+      for (let s = 0; s < stepCount; s++) {
+        const from = Math.floor((s * (coords.length - 1)) / stepCount);
+        const to = Math.max(from + 1, Math.floor(((s + 1) * (coords.length - 1)) / stepCount));
+        steps.push({
+          instruction: `step ${s}`,
+          distance: 0,
+          duration: 0,
+          coordinates: coords.slice(from, to + 1),
+          roadNames: [itemAt(roadNames, s % roadNames.length)],
+        });
+      }
+      return steps;
+    };
+
+    // Out-and-back loop where early and late steps overlap spatially within 5 m
+    const outbound = Array.from({ length: 121 }, (_, i) => [13.0 + i * 0.001, 52.0] as LngLat);
+    const loopRoute = [...outbound, ...[...outbound].reverse().slice(1)];
+    const loopSteps = buildMultiStep(loopRoute, 60, ["A 57", "B 9", "L 12", "A 1"]);
+    const loopEvents = Array.from({ length: 30 }, (_, i) => {
+      const pt = itemAt(outbound, 5 + i * 3);
+      return ev(`loop-${i}`, "major", { type: "Point", coordinates: pt }, "congestion", {
+        roads: [{ ref: itemAt(["A 57", "B 9", "L 12", "A 1"], i % 4) }],
+      });
+    });
+    expect(
+      projectEventsToRoute(loopEvents, loopRoute, 0, {
+        routeSteps: loopSteps,
+        lookaheadMeters: 50_000,
+      }),
+    ).toEqual(
+      legacyProjectEventsToRoute(loopEvents, loopRoute, 0, {
+        routeSteps: loopSteps,
+        lookaheadMeters: 50_000,
+      }),
+    );
+
+    // High-latitude (70°N) and antimeridian-crossing routes with many steps
+    const highLatRoute = Array.from(
+      { length: 101 },
+      (_, i) => [18.9 + i * 0.003, 70.0 + i * 0.0005] as LngLat,
+    );
+    const highLatSteps = buildMultiStep(highLatRoute, 50, ["E 8", "Fv 862"]);
+    const highLatEvents = Array.from({ length: 20 }, (_, i) => {
+      const pt = itemAt(highLatRoute, 5 + i * 4);
+      return ev(`hl-${i}`, "moderate", { type: "Point", coordinates: pt }, "accident", {
+        roads: [{ ref: i % 2 === 0 ? "E 8" : "Fv 862" }],
+      });
+    });
+    expect(
+      projectEventsToRoute(highLatEvents, highLatRoute, 0, {
+        routeSteps: highLatSteps,
+        lookaheadMeters: 50_000,
+      }),
+    ).toEqual(
+      legacyProjectEventsToRoute(highLatEvents, highLatRoute, 0, {
+        routeSteps: highLatSteps,
+        lookaheadMeters: 50_000,
+      }),
+    );
+
+    const antiRoute = Array.from({ length: 81 }, (_, i) => {
+      const rawLng = 179.92 + i * 0.002;
+      const lng = rawLng > 180 ? rawLng - 360 : rawLng;
+      return [lng, 10.0] as LngLat;
+    });
+    const antiSteps = buildMultiStep(antiRoute, 40, ["Hwy 1", "Hwy 2"]);
+    const antiEvents = Array.from({ length: 16 }, (_, i) => {
+      const pt = itemAt(antiRoute, 4 + i * 4);
+      return ev(`anti-${i}`, "minor", { type: "Point", coordinates: pt }, "works", {
+        roads: [{ name: en(i % 2 === 0 ? "Hwy 1" : "Hwy 2") }],
+      });
+    });
+    expect(
+      projectEventsToRoute(antiEvents, antiRoute, 0, {
+        routeSteps: antiSteps,
+        lookaheadMeters: 50_000,
+      }),
+    ).toEqual(
+      legacyProjectEventsToRoute(antiEvents, antiRoute, 0, {
+        routeSteps: antiSteps,
+        lookaheadMeters: 50_000,
+      }),
+    );
+
+    // Pruning check: 80 steps × 40 events would perform 40 + 3,200 = 3,240 snaps
+    // without a spatial step index; the spherical BVH should visit far fewer.
+    const bigRoute = Array.from(
+      { length: 401 },
+      (_, i) => [13.0 + i * 0.004, 52.0 + i * 0.001] as LngLat,
+    );
+    const bigSteps = buildMultiStep(bigRoute, 80, ["A 1", "A 2", "A 3", "A 4"]);
+    const bigEvents = Array.from({ length: 40 }, (_, i) => {
+      const pt = itemAt(bigRoute, 5 + i * 4);
+      return ev(`big-${i}`, "major", { type: "Point", coordinates: pt }, "congestion", {
+        roads: [{ ref: itemAt(["A 1", "A 2", "A 3", "A 4"], i % 4) }],
+      });
+    });
+    resetRouteMatcherCounters();
+    setRouteMatcherCounting(true);
+    try {
+      const actual = projectEventsToRoute(bigEvents, bigRoute, 0, {
+        routeSteps: bigSteps,
+        lookaheadMeters: 200_000,
+      });
+      const snaps = readRouteMatcherCounters().snaps;
+      expect(actual.length).toBeGreaterThan(0);
+      // 40 route snaps + ~1–4 step snaps per event, far below 40 + 3,200 brute-force snaps.
+      expect(snaps).toBeLessThan(400);
+    } finally {
+      setRouteMatcherCounting(false);
+      resetRouteMatcherCounters();
+    }
+  });
 });

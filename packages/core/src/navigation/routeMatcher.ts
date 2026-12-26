@@ -554,6 +554,21 @@ export function snapPreparedRoute(
 }
 
 /**
+ * Project a raw fix onto a prepared route, optionally pruning any edge whose
+ * conservative lower bound exceeds `maxDistanceMeters`. When every edge is
+ * proven farther than `maxDistanceMeters`, returns `deviationMeters = Infinity`.
+ * Used internally by step road-name matching to avoid evaluating distant edges
+ * inside a neighbouring step whose root cap overlaps the query.
+ */
+export function snapPreparedRouteWithin(
+  prepared: PreparedRouteMatcher,
+  raw: LngLat,
+  maxDistanceMeters: number,
+): SnapResult {
+  return snapWithProgress(prepared, raw, undefined, undefined, maxDistanceMeters);
+}
+
+/**
  * Live navigation can disambiguate equally close visits by their distance from
  * the previous progress. The ordinary Turf-compatible snap has no such history.
  */
@@ -564,6 +579,7 @@ export function snapWithProgress(
     | ((alongMeters: number, segmentIndex: number, otherAlongMeters: number) => number)
     | undefined,
   seedSegmentIndex?: number,
+  maxDistanceMeters?: number,
 ): SnapResult {
   const idx = (prepared as IndexedMatcher)[INTERNALS];
   if (!idx) throw new Error("not a prepared route matcher");
@@ -580,6 +596,11 @@ export function snapWithProgress(
   let bestSnapped: LngLat = NO_MATCH_SNAPPED;
   let bestAlong = -1;
   let bestIndex = -1;
+  const maxDist =
+    maxDistanceMeters !== undefined && Number.isFinite(maxDistanceMeters)
+      ? maxDistanceMeters
+      : Number.POSITIVE_INFINITY;
+  const pruneLimit = (): number => Math.min(bestDist, maxDist);
 
   const evaluate = (edge: number): void => {
     if (counting) counters.evaluatedEdges++;
@@ -648,7 +669,7 @@ export function snapWithProgress(
             numberAt(idx.capZ, e),
             numberAt(idx.capR, e),
           );
-          if (prunable(bound, bestDist)) continue;
+          if (prunable(bound, pruneLimit())) continue;
           evaluate(e);
         }
         return;
@@ -678,8 +699,8 @@ export function snapWithProgress(
       const secondNode = boundL <= boundR ? right : left;
       const firstBound = boundL <= boundR ? boundL : boundR;
       const secondBound = boundL <= boundR ? boundR : boundL;
-      if (!prunable(firstBound, bestDist)) visit(firstNode);
-      if (!prunable(secondBound, bestDist)) visit(secondNode);
+      if (!prunable(firstBound, pruneLimit())) visit(firstNode);
+      if (!prunable(secondBound, pruneLimit())) visit(secondNode);
     };
 
     const rootBound = capLowerBound(
@@ -691,7 +712,7 @@ export function snapWithProgress(
       numberAt(idx.nodeZ, idx.root),
       numberAt(idx.nodeR, idx.root),
     );
-    if (!prunable(rootBound, bestDist)) visit(idx.root);
+    if (!prunable(rootBound, pruneLimit())) visit(idx.root);
   }
 
   return {
@@ -700,6 +721,49 @@ export function snapWithProgress(
     deviationMeters: bestDist,
     segmentIndex: bestIndex,
   };
+}
+
+/** Read-only spherical bounding cap on the unit sphere (radius in radians). */
+export interface SphericalBoundingCap {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly r: number;
+}
+
+/**
+ * Conservative spherical cap enclosing every edge of `prepared`, or `null` when
+ * the geometry has non-finite or unbounded edges and cannot be pruned by a cap.
+ */
+export function matcherBoundingCap(prepared: PreparedRouteMatcher): SphericalBoundingCap | null {
+  const idx = (prepared as IndexedMatcher)[INTERNALS];
+  if (!idx || idx.exhaustive || idx.always.length > 0 || idx.root < 0) return null;
+  return {
+    x: numberAt(idx.nodeX, idx.root),
+    y: numberAt(idx.nodeY, idx.root),
+    z: numberAt(idx.nodeZ, idx.root),
+    r: numberAt(idx.nodeR, idx.root),
+  };
+}
+
+/** Unit-sphere direction for a `[lng, lat]` coordinate, matching Turf's conversion. */
+export function sphericalUnitVector(p: LngLat): [number, number, number] {
+  const lat = degreesToRadians(p[1]);
+  const lng = degreesToRadians(p[0]);
+  const cosLat = Math.cos(lat);
+  return [cosLat * Math.cos(lng), cosLat * Math.sin(lng), Math.sin(lat)];
+}
+
+/** Angle (radians) between two unit vectors. */
+export const sphericalAngleBetween = angleBetween;
+
+/** Conservative lower bound (metres) from unit vector `q` to any point in a spherical cap. */
+export const sphericalCapLowerBoundMeters = capLowerBound;
+
+/** Whether a conservative cap lower bound proves no point inside can beat `limit`. */
+export function isSphericalCapPrunable(lowerBound: number, limit: number): boolean {
+  if (!Number.isFinite(limit)) return false;
+  return prunable(lowerBound, limit);
 }
 
 /**

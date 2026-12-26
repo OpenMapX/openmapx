@@ -336,4 +336,71 @@ describe("routeSearchChunks", () => {
     expect(routeSearchChunks([[0, 0]]).chunks).toEqual([]);
     expect(routeSearchChunks([]).chunks).toEqual([]);
   });
+
+  it("matches repeated paddedRouteAheadBounds bit-for-bit across winding, high-latitude, antimeridian, boundary, and degenerate routes", () => {
+    const compareAgainstReference = (
+      route: LngLat[],
+      opts: { chunkMeters?: number; maxChunks?: number; padMeters?: number } = {},
+    ) => {
+      const actual = routeSearchChunks(route, opts);
+      const chunkMeters = opts.chunkMeters ?? 25_000;
+      const padMeters = opts.padMeters ?? ROUTE_SEARCH_CORRIDOR_METERS;
+      for (const chunk of actual.chunks) {
+        const expectedBoxes = paddedRouteAheadBounds(
+          route,
+          chunk.startMeters,
+          chunk.endMeters - chunk.startMeters,
+          padMeters,
+        );
+        expect(chunk.boxes).toEqual(expectedBoxes);
+      }
+      expect(actual.chunks.length).toBeLessThanOrEqual(opts.maxChunks ?? 40);
+      if (actual.chunks.length > 0) {
+        expect(actual.chunks[0]?.startMeters).toBe(0);
+        expect(actual.chunks.at(-1)?.endMeters).toBe(actual.searchedMeters);
+        for (let i = 1; i < actual.chunks.length; i++) {
+          expect(actual.chunks[i]?.startMeters).toBe(actual.chunks[i - 1]?.endMeters);
+        }
+      }
+      if (chunkMeters > 0) {
+        expect(actual.searchedMeters).toBeLessThanOrEqual(actual.totalMeters);
+      }
+    };
+
+    // Winding multi-chunk route
+    const winding = Array.from(
+      { length: 400 },
+      (_, i) =>
+        [13.0 - (i / 399) * 3.0 + Math.sin(i * 0.2) * 0.04, 52.0 - (i / 399) * 1.5] as LngLat,
+    );
+    compareAgainstReference(winding);
+
+    // High-latitude (78°N) route
+    const highLat = straightRoute(78, 80_000, 300);
+    compareAgainstReference(highLat);
+
+    // Multi-chunk antimeridian crossing route
+    const antimeridian: LngLat[] = Array.from({ length: 120 }, (_, i) => {
+      const rawLng = 179.6 + (i / 119) * 0.8;
+      return [rawLng > 180 ? rawLng - 360 : rawLng, 10 + Math.sin(i * 0.1) * 0.02] as LngLat;
+    });
+    compareAgainstReference(antimeridian);
+
+    // Zero-length degenerate route & non-finite inputs
+    compareAgainstReference([
+      [10, 50],
+      [10, 50],
+    ]);
+    expect(
+      routeSearchChunks([
+        [0, 0],
+        [Number.NaN, 1],
+      ]),
+    ).toEqual({ chunks: [], totalMeters: 0, searchedMeters: 0 });
+    expect(routeSearchChunks(eastLine(10), { padMeters: Number.NaN })).toEqual({
+      chunks: [],
+      totalMeters: 0,
+      searchedMeters: 0,
+    });
+  });
 });
