@@ -3,6 +3,7 @@
 import Box from "@mui/material/Box";
 import {
   type CategoryPlace,
+  type DistanceReference,
   type Place,
   type PlaceSelection,
   presentOpeningHoursInfo,
@@ -15,6 +16,7 @@ import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { captureFieldContributors } from "@openmapx/mobility-core/contributors";
 import { onlineManager } from "@tanstack/react-query";
 import {
+  memo,
   type ReactNode,
   useCallback,
   useMemo,
@@ -88,11 +90,15 @@ export function SavedListRows<T extends ReceivedPlace>({
     }
   }
   const userLocation = useMapStore((s) => s.userLocation);
-  const distanceReference = resolveDistanceReference({
-    anchor: null,
-    searchBbox: null,
-    userLocation,
-  });
+  const distanceReference = useMemo(
+    () =>
+      resolveDistanceReference({
+        anchor: null,
+        searchBbox: null,
+        userLocation,
+      }),
+    [userLocation],
+  );
   const rows = useMemo(
     () =>
       places.map((saved) => {
@@ -128,31 +134,73 @@ export function SavedListRows<T extends ReceivedPlace>({
         getKey={(row) => row.saved.id}
         renderItem={(row) => {
           const details = settled.get(row.key);
-          const place = rowPlace(row.place, details, now);
-          const summary = details?.photos?.[0]
-            ? { id: place.id, photo: details.photos[0] }
-            : undefined;
+          const openingHoursNow = details?.openingHoursInfo || details?.openingHours ? now : 0;
           return (
-            <Box
-              key={row.saved.id}
-              data-saved-place-id={row.saved.id}
-              data-saved-place-key={row.key}
-            >
-              <PlaceResultRow
-                place={place}
-                summary={summary}
-                onSelect={() => onSelect(row.saved)}
-                distanceReference={distanceReference}
-                loading={online && nearby.has(row.key) && !settled.has(row.key)}
-                footer={renderNote?.(row.saved)}
-              />
-            </Box>
+            <SavedListRow
+              saved={row.saved}
+              basePlace={row.place}
+              rowKey={row.key}
+              details={details}
+              openingHoursNow={openingHoursNow}
+              loading={online && nearby.has(row.key) && !settled.has(row.key)}
+              distanceReference={distanceReference}
+              onSelect={onSelect}
+              renderNote={renderNote}
+            />
           );
         }}
       />
     </Box>
   );
 }
+
+interface SavedListRowProps<T extends ReceivedPlace> {
+  saved: T;
+  basePlace: Place;
+  rowKey: string;
+  details: Place | null | undefined;
+  openingHoursNow: number;
+  loading: boolean;
+  distanceReference: DistanceReference | null;
+  onSelect: (place: T) => void;
+  renderNote?: (place: T) => ReactNode;
+}
+
+const SavedListRow = memo(function SavedListRow<T extends ReceivedPlace>({
+  saved,
+  basePlace,
+  rowKey,
+  details,
+  openingHoursNow,
+  loading,
+  distanceReference,
+  onSelect,
+  renderNote,
+}: SavedListRowProps<T>) {
+  const place = useMemo(
+    () => rowPlace(basePlace, details, openingHoursNow),
+    [basePlace, details, openingHoursNow],
+  );
+  const summary = useMemo(
+    () => (details?.photos?.[0] ? { id: place.id, photo: details.photos[0] } : undefined),
+    [details, place.id],
+  );
+  const handleSelect = useCallback(() => onSelect(saved), [onSelect, saved]);
+  const footer = useMemo(() => renderNote?.(saved), [renderNote, saved]);
+
+  return (
+    <Box data-saved-place-id={saved.id} data-saved-place-key={rowKey}>
+      <PlaceResultRow
+        place={place}
+        summary={summary}
+        onSelect={handleSelect}
+        distanceReference={distanceReference}
+        loading={loading}
+        footer={footer}
+      />
+    </Box>
+  );
+}) as <T extends ReceivedPlace>(props: SavedListRowProps<T>) => ReactNode;
 
 function SavedPlaceResolver({
   place,
