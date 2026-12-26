@@ -241,7 +241,11 @@ function tryPublishHolder(path: string, holder: LockHolder): (() => void) | unde
   const temporary = `${path}.tmp-${holder.nonce}`;
   const descriptor = openSync(
     temporary,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+    constants.O_WRONLY |
+      constants.O_CREAT |
+      constants.O_EXCL |
+      constants.O_NOFOLLOW |
+      constants.O_NONBLOCK,
     0o600,
   );
   let published: LockFile | undefined;
