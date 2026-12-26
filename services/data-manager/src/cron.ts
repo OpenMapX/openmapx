@@ -18,6 +18,7 @@ import { Cron } from "croner";
 import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod/v4";
 import { consumedEndpoint } from "./capability-endpoints.js";
+import { readUpdateFacts } from "./data-operations.js";
 import { db, sql } from "./db/index.js";
 import {
   assertDataMutationAdmission,
@@ -138,6 +139,8 @@ export interface CronSetupOptions extends TrafficLiveOptions {
   githubIssueSink?: GithubIssueSink | null;
   /** Region the Overture jobs refresh. A Geofabrik path; defaults to OPENMAPX_REGION. Without one they do not run. */
   overtureRegion?: string;
+  /** Override where the host publishes the applied configuration (e.g. for tests). */
+  configurationInfraDir?: string;
   /** Override the Overture release-check schedule (e.g. for tests). */
   overtureCronExpression?: string;
   /** Retry schedule for the independently durable OSM↔Overture link rebuild. */
@@ -563,15 +566,14 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   const runOvertureConflationRetry = async (): Promise<void> => {
     if (!overtureRegion) return;
     try {
-      if (!(await installedOvertureRelease(overtureRegion))) return;
-      await requireSuccessful(
-        await admitInTurn("overture-conflate", () =>
-          receiver().admitLocal(
-            { kind: "overture-conflate", region: overtureRegion },
-            { trigger: "cron" },
-          ),
-        ),
-      );
+      const admitted = await admitInTurn("overture-conflate", async () => {
+        if (!(await installedOvertureRelease(overtureRegion))) return null;
+        return receiver().admitLocal(
+          { kind: "overture-conflate", region: overtureRegion },
+          { trigger: "cron" },
+        );
+      });
+      if (admitted) await requireSuccessful(admitted);
     } catch (err) {
       if (err instanceof ScheduledJobDeferred) return log.info(err.message);
       log.error("overture-conflation: durable retry failed or remains pending", {
@@ -585,8 +587,15 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     try {
       const latest = await (options.discoverOvertureRelease ?? discoverLatestOvertureRelease)();
       const admitted = await admitInTurn("overture-sync", async () => {
-        // Checked on every attempt: the job this run waited for may have
-        // installed the release.
+        // Both are checked on every attempt, because the job this run waited for
+        // may have changed them. Data Manager keeps its region until it is
+        // recreated, and an import then would replace the places of the new one.
+        const applied = readUpdateFacts(options.configurationInfraDir)?.facts;
+        if (applied && applied.region !== overtureRegion)
+          throw new ScheduledJobDeferred(
+            "overture-sync",
+            "the region has changed. Run openmapx system converge to start Data Manager with it",
+          );
         const installed = await installedOvertureRelease(overtureRegion);
         if (installed && compareOvertureReleases(latest, installed) <= 0) return null;
         return receiver().admitLocal(

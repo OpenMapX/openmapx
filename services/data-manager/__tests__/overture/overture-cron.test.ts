@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -232,6 +232,36 @@ describe("Overture cron durable ownership", () => {
       { kind: "overture-sync", region: "europe/monaco" },
       { trigger: "cron" },
     );
+  });
+  it("does not import its earlier region once the host has applied another one", async () => {
+    const applied = join(dataDir, "state/data-manager/applied");
+    mkdirSync(applied, { recursive: true });
+    const publish = (region: string | null) =>
+      writeFileSync(
+        join(applied, "plan.json"),
+        JSON.stringify({
+          revisionId: `cfg1_${"a".repeat(43)}`,
+          region,
+          plan: [],
+          facts: { version: 1, enabled: [], countries: [], region, basemap: "build" },
+        }),
+      );
+    const admitLocal = vi.fn(async () => dataReceipt({ kind: "overture-sync" }));
+    const h = start({
+      configurationInfraDir: dataDir,
+      getInstalledOvertureRelease: async () => null,
+      executionReceiver: receiverFixture({ admitLocal }),
+    });
+    for (const region of ["europe/monaco", null]) {
+      publish(region);
+      await h.runOvertureNow();
+    }
+    expect(admitLocal).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("the region has changed"));
+
+    publish("europe/germany/berlin");
+    await h.runOvertureNow();
+    expect(admitLocal).toHaveBeenCalledOnce();
   });
   it.each(["", " "])("does nothing without a region (OPENMAPX_REGION=%j)", async (region) => {
     vi.stubEnv("OPENMAPX_REGION", region);
