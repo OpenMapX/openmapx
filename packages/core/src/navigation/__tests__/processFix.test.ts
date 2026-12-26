@@ -852,6 +852,16 @@ describe("processFix on a retraced road", () => {
     expect(step(81, 180).progress?.alongMeters).toBeCloseTo((200 - 81) * 11.12, -1);
   });
 
+  it("goes on after a gap in reception when the first position has no direction yet", () => {
+    const step = drive();
+    step(80, 0);
+    for (let i = 81; i <= 119; i++) {
+      step(i <= 100 ? i : 200 - i, i <= 100 ? 0 : 180, 7, { coasted: true, accuracy: 1 });
+    }
+    expect(step(80).progress?.alongMeters).toBeCloseTo(120 * 11.12, -1);
+    expect(step(79, 180).progress?.alongMeters).toBeCloseTo(121 * 11.12, -1);
+  });
+
   it("keeps a stationary or premature retreat on the outbound road", () => {
     for (const [speed, distances] of [
       [0, [2, 6, 9, 10, 5]],
@@ -1142,11 +1152,19 @@ describe("processFix on a route that passes one place twice", () => {
     expect(fix(6, 60).progress?.alongMeters).toBeCloseTo(60, 0);
   });
 
+  it("does not arrive with the first position of a short trip that ends beside its start", () => {
+    const short = routeThrough([0, 0], [0, 100], [40, 100], [40, 0], [10, 0], [10, 40]);
+    const tick = drive(short)(6, 10, { accuracy: 8, heading: 0 });
+    expect(tick.progress).toMatchObject({ currentStepIndex: 0, segmentIndex: 0 });
+    expect(tick.arrived).toBe(false);
+  });
+
   it("finds the right one of two passes side by side after a wrong start in the middle", () => {
     const fix = drive(sideBySide);
-    expect(fix(6, 500).progress?.alongMeters).toBeGreaterThan(2000);
+    expect(fix(6, 500).progress).toMatchObject({ currentStepIndex: 4 });
     const ticks = Array.from({ length: 40 }, (_, i) => fix(0, 510 + i * 10, { accuracy: 8 }));
     expect(ticks.at(-1)?.progress?.alongMeters).toBeCloseTo(900, 0);
+    expect(ticks.at(-1)?.progress).toMatchObject({ currentStepIndex: 0, segmentIndex: 0 });
     expect(ticks.some((tick) => tick.arrived)).toBe(false);
   });
 

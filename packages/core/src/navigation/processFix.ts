@@ -66,6 +66,19 @@ function alongUncertaintyMeters(fix: FixInput, opts: NavTickOptions): number {
   return Math.min(opts.stepGateEntryMeters, Math.max(MIN_MOTION_METERS, fix.accuracy));
 }
 
+/** Where the last fix was, measured or not. */
+function lastPosition(state: NavTickState): RoutePosition | undefined {
+  const { lastAlongMeters: alongMeters, lastFixMs: timestampMs } = state;
+  return alongMeters === undefined ? undefined : { alongMeters, timestampMs };
+}
+
+/** The last measured position on the route. A trip stored by an earlier version has only its last fix. */
+function lastOnRoute(state: NavTickState, opts: NavTickOptions): RoutePosition | undefined {
+  const { onRoute, lastDeviation } = state;
+  const wasOnRoute = lastDeviation !== undefined && lastDeviation <= opts.reroute.thresholdMeters;
+  return onRoute ?? (wasOnRoute ? lastPosition(state) : undefined);
+}
+
 /**
  * The position a fix continues from. Estimates continue from one another. A
  * measured position continues neither from an estimate nor from a fix off the
@@ -76,12 +89,7 @@ function originOf(
   state: NavTickState,
   opts: NavTickOptions,
 ): RoutePosition | undefined {
-  const { lastAlongMeters: alongMeters, lastFixMs: timestampMs, lastDeviation } = state;
-  const last = alongMeters === undefined ? undefined : { alongMeters, timestampMs };
-  if (fix.coasted) return last;
-  // A trip stored by an earlier version has only its last fix.
-  const wasOnRoute = lastDeviation !== undefined && lastDeviation <= opts.reroute.thresholdMeters;
-  return state.onRoute ?? (wasOnRoute ? last : undefined);
+  return fix.coasted ? lastPosition(state) : lastOnRoute(state, opts);
 }
 
 function secondsSince(origin: RoutePosition, fix: FixInput): number {
@@ -104,7 +112,8 @@ function nearestVisit(
   // After a tunnel the estimate says how far the traveller can have come meanwhile.
   const estimated = (state.lastAlongMeters ?? previous) - previous;
   const bound = Math.max(opts.stepGateEntryMeters, estimated);
-  const travel = heading === null ? 0 : Math.min(bound, speed * seconds);
+  const directed = heading !== null || (moving && estimated > 0);
+  const travel = directed ? Math.min(bound, speed * seconds) : 0;
   // Slow, headingless fixes can turn just short of the vertex. Once movement
   // away from the closest approach crosses the maneuver exit margin, allow
   // the turn anywhere within GPS uncertainty. Only equally close projections
@@ -130,11 +139,14 @@ function nearestVisit(
     // Fixes can straddle a turnaround. Compare forward matches in the direction
     // of travel to the expected position, bounded to the maneuver entry zone.
     // A noisy heading alone must never favor jumping back to an earlier visit.
+    // Without a direction, travel through a tunnel is taken to have gone on.
     const delta = along - previous;
     const forward =
       delta >= 0 &&
-      heading !== null &&
-      angularDifference(heading, routeBearingAt(matcher.geometry, segment)) < WRONG_DIRECTION_DEG;
+      directed &&
+      (heading === null ||
+        angularDifference(heading, routeBearingAt(matcher.geometry, segment)) <
+          WRONG_DIRECTION_DEG);
     return forward ? Math.abs(delta - travel) : Math.abs(delta) + travel;
   });
 }
@@ -144,14 +156,14 @@ function nearestVisit(
  * its own outbound road passes one place more than once, and GPS noise can make
  * the wrong pass the nearest. The trip therefore stays on its current pass while
  * that is still on route, and changes to another only once the traveller has
- * advanced along it.
+ * advanced along it: `corrected` says that the pass so far was the wrong one.
  */
 function snapFix(
   matcher: PreparedRouteMatcher,
   fix: FixInput,
   state: NavTickState,
   opts: NavTickOptions,
-): Pick<NavTickState, "otherPass"> & { snap: SnapResult } {
+): Pick<NavTickState, "otherPass"> & { snap: SnapResult; corrected?: boolean } {
   const limit = onRouteMeters(fix, opts);
   // Around a bend the nearest point can move on by more than the traveller did.
   // Two passes have a longer stretch of the route between them.
@@ -165,7 +177,13 @@ function snapFix(
     // A trip begins at the start of its route, and a round trip also ends there.
     const nearest = snapWithProgress(matcher, fix.coords, (along) => along);
     const begun = limit + Math.max(0, fix.speed ?? 0) * FIRST_FIX_DELAY_S;
-    const start = snapWithinStretch(matcher, fix.coords, 0, begun);
+    let start = snapWithinStretch(matcher, fix.coords, 0, begun);
+    // A short start can pass the place twice as well, and a trip can end there.
+    while (start) {
+      const earlier = snapWithinStretch(matcher, fix.coords, 0, start.alongMeters - limit);
+      if (!isOtherPass(earlier, start)) break;
+      start = earlier;
+    }
     return { snap: isOtherPass(start, nearest) ? start : nearest };
   }
 
@@ -189,12 +207,10 @@ function snapFix(
   }
 
   const current = snapWithinStretch(matcher, fix.coords, previous - reach, previous + reach);
-  if (
-    !isOtherPass(current, nearest) ||
-    // On a retraced road the trip so far has already decided between the visits.
-    current.deviationMeters - nearest.deviationMeters <= SAME_ROAD_METERS
-  ) {
-    return { snap: nearest };
+  if (!isOtherPass(current, nearest)) return { snap: nearest };
+  // On a retraced road the trip so far has already decided between the visits.
+  if (current.deviationMeters - nearest.deviationMeters <= SAME_ROAD_METERS) {
+    return { snap: nearest, corrected: true };
   }
 
   // Position noise while standing still is no advance.
@@ -215,13 +231,13 @@ function snapFix(
   const remaining = routeLengthMeters(matcher) - since.nearestMeters;
   const needed =
     previous > limit ? Math.min(settled, Math.max(uncertainty, remaining / 2)) : settled;
-  if (advance >= needed && gained >= needed) return { snap: nearest };
+  if (advance >= needed && gained >= needed) return { snap: nearest, corrected: true };
   // Passes that run side by side in one direction both advance. The traveller is
   // on the other one after a long stretch with every fix clearly nearer to it.
   if (currentAdvance >= MIN_MOTION_METERS) {
     const clearlyNearer = current.deviationMeters - nearest.deviationMeters > fix.accuracy;
     if (!clearlyNearer) return { snap: current, otherPass: here };
-    if (advance >= SIDE_BY_SIDE_METERS) return { snap: nearest };
+    if (advance >= SIDE_BY_SIDE_METERS) return { snap: nearest, corrected: true };
   }
   return { snap: current, otherPass: since };
 }
@@ -268,17 +284,24 @@ export function processFix(
   }
 
   const weakGps = fix.accuracy > opts.weakGpsMeters;
-  const { snap, otherPass } = snapFix(routeMatcherFor(route.geometry, matcher), fix, state, opts);
+  const { snap, otherPass, corrected } = snapFix(
+    routeMatcherFor(route.geometry, matcher),
+    fix,
+    state,
+    opts,
+  );
   // Gate which step is shown/announced on maneuver completion, so the banner
   // doesn't flip before the turn is made and a brief forward GPS jump can't skip
   // a step. The gate is monotonic; arrival (below) stays distance-based so it's
-  // never blocked by the gate.
+  // never blocked by the gate. What was shown and said on a wrong pass is void.
+  const guided: Pick<NavTickState, "committedStepIndex" | "reachedStepEnd" | "spokenCues"> =
+    corrected ? { spokenCues: [] } : state;
   const gate = advanceStepGate(
     route,
     snap.alongMeters,
     {
-      committedStepIndex: state.committedStepIndex ?? 0,
-      reachedStepEnd: state.reachedStepEnd ?? false,
+      committedStepIndex: guided.committedStepIndex ?? 0,
+      reachedStepEnd: guided.reachedStepEnd ?? false,
     },
     opts.stepGateEntryMeters,
     opts.stepGateExitMeters,
@@ -378,10 +401,10 @@ export function processFix(
           speedMps,
           opts.voice,
           opts.announceMultiplier,
-          state.spokenCues,
+          guided.spokenCues,
         );
 
-  const spokenCues = cue ? [...state.spokenCues, cue.key] : state.spokenCues;
+  const spokenCues = cue ? [...guided.spokenCues, cue.key] : guided.spokenCues;
 
   // Only a measured position on the route moves the trip on for good. An estimate
   // can overshoot a turn the traveller has yet to make, and a fix off the route
