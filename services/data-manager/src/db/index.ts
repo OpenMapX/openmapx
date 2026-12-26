@@ -23,9 +23,19 @@ assertProductionDatabaseUrlSecret(connectionString, process.env.NODE_ENV);
  * execution's worker gets its own, so cancelling the worker reaches exactly
  * its queries. Sessions run in the shared session time zone whatever the
  * database's default, as the API's do. */
-export function connectDatabase(applicationName: string): postgres.Sql {
+export function connectDatabase(
+  applicationName: string,
+  options: {
+    max?: number;
+    idle_timeout?: number;
+    max_lifetime?: number;
+    backoff?: number;
+    onclose?(): void;
+  } = {},
+): postgres.Sql {
   return postgres(namedDatabaseUrl(connectionString, applicationName), {
     max: 4,
+    ...options,
     connection: { TimeZone: DATABASE_SESSION_TIME_ZONE },
   });
 }

@@ -150,8 +150,8 @@ export const OPERATIONS_ITEM_TEXT = {
     title: `A job needs recovery: ${type}`,
     detail:
       source === "data-manager"
-        ? "Its outcome is unknown. Data Manager tries to settle it about every 10 seconds and " +
-          "accepts no other data job until then. On the host, `openmapx services logs " +
+        ? "Data Manager has not settled it yet. It tries again about every 10 seconds, and " +
+          "other data jobs may be refused until then. On the host, `openmapx services logs " +
           "data-manager` shows what it waits for. Make sure that service runs: " +
           "`transitous-runner`, `motis` and `motis-staging` for transit jobs, `valhalla` for " +
           "traffic jobs."

@@ -112,16 +112,21 @@ describe("jobReadings", () => {
       ).readings,
     ).toMatchObject([{ key: "job-recovery-required:j1" }]);
   });
-  it("keeps a data job in recovery after its cancellation and says what Data Manager waits for", () => {
-    const readings = ["interrupted", "cancel_pending"].flatMap(
-      (status) =>
+  it("keeps a data job in recovery until it is settled and says what Data Manager waits for", () => {
+    const unsettled = [
+      { status: "interrupted", finishedAt: null },
+      { status: "cancel_pending", finishedAt: null },
+      { status: "cancelled", observationReason: "recovery_required" },
+    ];
+    const readings = unsettled.flatMap(
+      (over) =>
         jobReadings(
-          [row({ source: "data-manager", type: "transit-sync", status, finishedAt: null })],
+          [row({ source: "data-manager", type: "transit-sync", ...over })],
           NOW,
           new Set(),
         ).readings,
     );
-    expect(readings).toHaveLength(2);
+    expect(readings).toHaveLength(3);
     for (const reading of readings) {
       expect(reading).toMatchObject({
         key: "job-recovery-required:j1",

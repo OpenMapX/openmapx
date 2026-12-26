@@ -81,13 +81,18 @@ export function workerDatabaseUrl(url: string): string {
   const context = workers.getStore();
   return context ? namedDatabaseUrl(url, workerSessions(context.execution.executionId)) : url;
 }
-/** Ends the database sessions an execution's worker left behind. PostgreSQL
- * finishes a running statement even when the client of its session is gone. */
-export async function endWorkerSessions(control: postgres.Sql, executionId: string): Promise<void> {
-  const name = workerSessions(executionId);
-  await control`SELECT pg_terminate_backend(pid,5000) FROM pg_stat_activity WHERE application_name=${name}`;
-  const left = await control`SELECT pid FROM pg_stat_activity WHERE application_name=${name}`;
-  if (left.length) throw Error("A database statement of this job has not ended");
+/** Ends the database sessions named `name`, except the one `control` uses.
+ * PostgreSQL finishes a running statement even when the client of its session
+ * is gone. */
+export async function endSessions(control: postgres.Sql, name: string): Promise<void> {
+  await control`SELECT pg_terminate_backend(pid,5000) FROM pg_stat_activity WHERE application_name=${name} AND pid<>pg_backend_pid()`;
+  const left =
+    await control`SELECT pid FROM pg_stat_activity WHERE application_name=${name} AND pid<>pg_backend_pid()`;
+  if (left.length) throw Error("An earlier database session has not ended");
+}
+/** Ends the database sessions an execution's worker left behind. */
+export function endWorkerSessions(control: postgres.Sql, executionId: string): Promise<void> {
+  return endSessions(control, workerSessions(executionId));
 }
 /** How often a cancelled worker's connections are swept until the handle has ended. */
 const CANCEL_SWEEP_MS = 250;

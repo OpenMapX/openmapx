@@ -78,8 +78,11 @@ function owner(): ExecutionRef {
 }
 const store = () =>
   control.openLeaseStore({ directory: control.leaseStoreDirectory(infraDir), purpose: "test" });
-async function held(ownerKind = "service.remove") {
-  const execution = owner();
+async function held(
+  ownerKind = "service.remove",
+  executor: "host-cli" | "data-manager" = "host-cli",
+) {
+  const execution = { ...owner(), executor, principal: executor };
   await control
     .localLeaseBackend(store())
     .acquire({ owner: execution, ownerKind, targets: ["alpha"] });
@@ -103,14 +106,7 @@ describe("openmapx control", () => {
   });
 
   it("leaves a data-manager job's lease to data-manager and points to clear", async () => {
-    const execution = {
-      ...owner(),
-      executor: "data-manager" as const,
-      principal: "data-manager" as const,
-    };
-    await control
-      .localLeaseBackend(store())
-      .acquire({ owner: execution, ownerKind: "download-fonts", targets: ["alpha"] });
+    const execution = await held("download-fonts", "data-manager");
     const program = new Command().exitOverride();
     registerControlCommands(program);
     await expect(
@@ -194,6 +190,14 @@ describe("openmapx control", () => {
     expect(auditLog()).toMatchObject([
       { action: "clear", operationKey: execution.operationKey, lease: { targets: ["alpha"] } },
     ]);
+    expect(warned).toEqual([]);
+  });
+
+  it("says that a data job whose lease was cleared still has to be settled", async () => {
+    const execution = await held("transit-sync", "data-manager");
+    await run("clear", "--op", execution.operationKey);
+    expect(store().list()).toEqual([]);
+    expect(warned.join("\n")).toMatch(/stays open.*until data-manager has settled it/);
   });
 
   it("resolves an operation's unknown outcome and releases its targets", async () => {

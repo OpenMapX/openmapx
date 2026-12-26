@@ -129,21 +129,12 @@ function dataManagerWhere(filter?: ActivityJobFilter, type?: string) {
   );
 }
 function dataManagerRecoveryPending() {
-  return sql<boolean>`coalesce(${dataManagerJob.status}='interrupted' AND ${dataManagerJob.finishedAt} IS NULL AND ${dataManagerJob.executionState}->>'publication'='unknown',false)`;
+  return sql<boolean>`coalesce(${dataManagerJob.status}='interrupted' AND ${dataManagerJob.finishedAt} IS NULL,false)`;
 }
-function currentDataManagerMutation(job: {
-  status: string;
-  finishedAt: Date | null;
-  executionState: unknown;
-}) {
+function currentDataManagerMutation(job: { status: string; finishedAt: Date | null }) {
   return (
     ["queued", "running", "cancel_pending"].includes(job.status) ||
-    (job.status === "interrupted" &&
-      job.finishedAt === null &&
-      typeof job.executionState === "object" &&
-      job.executionState !== null &&
-      "publication" in job.executionState &&
-      job.executionState.publication === "unknown")
+    (job.status === "interrupted" && job.finishedAt === null)
   );
 }
 

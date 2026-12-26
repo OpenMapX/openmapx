@@ -103,13 +103,24 @@ export interface DataExecutionRuntime {
   lookup(key: string): Promise<DataExecutionStatus | null>;
   lookupByIdempotencyKey?(key: string): Promise<DataExecutionRecord | null>;
   requestCancel(identity: DataExecutionIdentity): Promise<DataExecutionStatus>;
-  /** Finds the executions an earlier process left and settles them in the
-   * background. Must succeed before this process admits any. */
+  /** Claims the jobs of the database, finds the executions an earlier process
+   * left and settles them in the background. Must succeed before this process
+   * admits any. */
   reconcile(): Promise<void>;
   close(): Promise<void>;
 }
+/** How long an earlier process has to end after it lost its claim, for example
+ * because PostgreSQL restarted, before this one settles its jobs. */
+const HANDOVER_MS = 10_000;
 /** Why a job failed whose worker is gone, as its last message. */
 const WORKER_GONE = "Data Manager stopped or restarted before this job finished.";
+const WAITING_FOR_VALHALLA = "Waiting for valhalla to finish the traffic maintenance of this job";
+/** The request a job left for Valhalla has not ended. */
+class ValhallaPending extends Error {
+  constructor() {
+    super(WAITING_FOR_VALHALLA);
+  }
+}
 /** Settles the execution's own lease after its terminal record, checks the
  * terminal while the lease still shows how its children settled, then releases
  * the lease. An execution without a lease of its own only checks its terminal:
@@ -146,6 +157,8 @@ export function createDataExecutionRuntime(deps: {
   openSql?: (signal: AbortSignal, executionId: string) => CancellableSql;
   /** Ends the database sessions that outlived an execution's worker. */
   endSessions?: (executionId: string) => Promise<void>;
+  /** Throws while another process may run the jobs of this database. */
+  claim?: () => Promise<void>;
 }): DataExecutionRuntime {
   const { store } = deps,
     journal = store.controlJournal,
@@ -160,7 +173,8 @@ export function createDataExecutionRuntime(deps: {
   const active = new Map<string, LiveEntry>();
   const recovering = new Map<string, Promise<void>>();
   const starting = new Set<string>();
-  let closed = false;
+  let closed = false,
+    claimed = deps.claim === undefined;
   const closing = new AbortController();
   function requireJournal() {
     if (!journal)
@@ -222,6 +236,20 @@ export function createDataExecutionRuntime(deps: {
     };
     return context;
   }
+  /** Refuses to settle a job on services a host command holds, which it can
+   * only take after `openmapx control clear` dropped the lease of the job. */
+  async function assertTargetsFree(context: DataExecutionContext, input: DataExecutionInput) {
+    const { targetAuthority: lease } = context,
+      targets = dataExecutionTargetIds(input);
+    if (
+      lease &&
+      !(await artifactTargetLeaseHeld(lease)) &&
+      requireJournal().hostHoldsTarget?.(targets)
+    )
+      throw Error(
+        `Waiting for a host command that holds one of ${targets.join(", ")}, because the lease of this job was cleared. Run \`openmapx control status\` on the host to see the command`,
+      );
+  }
   /**
    * Ends an execution that has no worker: its process died, or this process
    * could not record how it ended. Whatever can outlive a worker is settled
@@ -249,13 +277,14 @@ export function createDataExecutionRuntime(deps: {
         // may have changed data, whatever it recorded before it died.
         const begun = await executionEffectStarted(context.authority);
         if (begun) {
-          await settleInterruptedTransit(context);
+          await assertTargetsFree(context, record.input);
+          await settleInterruptedTransit(context, record.input);
           if (
             (record.input.kind === "traffic-maintenance" ||
               record.input.kind === "traffic-predicted") &&
             (await trafficRequestState(context)) === "pending"
           )
-            throw Error("Waiting for valhalla to finish the traffic maintenance of this job");
+            throw new ValhallaPending();
         }
         const { diagnostics } = (await context.record()).status;
         if (!ended)
@@ -293,9 +322,14 @@ export function createDataExecutionRuntime(deps: {
     }
   }
   /** Settles an execution without a worker, trying again until it succeeds.
-   * Resolves after the first attempt. While one fails, the row says that the
-   * outcome is unknown, so that operators see that it blocks new jobs. */
-  async function recover(record: DataExecutionRecord, reason = WORKER_GONE): Promise<void> {
+   * Resolves after the first attempt. While one fails, the row is interrupted, so
+   * that operators see that it blocks new jobs. An unknown outcome also refuses
+   * live traffic, which has to go on while Valhalla works on the job's request. */
+  async function recover(
+    record: DataExecutionRecord,
+    reason = WORKER_GONE,
+    pause = 0,
+  ): Promise<void> {
     const { id } = record.status;
     if (closed || active.has(id) || starting.has(id) || recovering.has(id)) return;
     let reported: string | undefined;
@@ -318,13 +352,15 @@ export function createDataExecutionRuntime(deps: {
           if (latest && !isDataExecutionTerminal(latest.status))
             await store.checkpoint(id, latest.version, {
               status: latest.status.cancellationRequestedAt ? "cancel_pending" : "interrupted",
-              publication: "unknown",
+              publication: error instanceof ValhallaPending ? record.status.publication : "unknown",
             });
         } catch {}
         return false;
       }
     };
-    const first = attempt();
+    const first = pause
+      ? settleDelay(pause, undefined, { signal: closing.signal }).then(attempt)
+      : attempt();
     recovering.set(
       id,
       (async () => {
@@ -337,7 +373,8 @@ export function createDataExecutionRuntime(deps: {
         .catch(() => {})
         .finally(() => recovering.delete(id)),
     );
-    await first;
+    // Rejects only if this process closes during the pause.
+    await first.catch(() => {});
   }
   async function start(
     record: DataExecutionRecord,
@@ -509,7 +546,7 @@ export function createDataExecutionRuntime(deps: {
             record.input.kind === "traffic-maintenance" ||
             record.input.kind === "traffic-predicted"
           ) {
-            for (;;) {
+            for (let reported = false; ; ) {
               const state = await trafficRequestState(context).catch(() => "pending");
               if (state === "absent") return;
               if (state !== "pending") {
@@ -518,6 +555,11 @@ export function createDataExecutionRuntime(deps: {
                 await context.checkpoint({ publication: "committed" });
                 return;
               }
+              if (!reported)
+                jobChildLogger({ job: "data-execution", jobId: record.status.id }).warn(
+                  WAITING_FOR_VALHALLA,
+                );
+              reported = true;
               await settleDelay(1000);
             }
           }
@@ -584,6 +626,12 @@ export function createDataExecutionRuntime(deps: {
     })();
   }
   async function cancel(identity: DataExecutionIdentity) {
+    // The job may run in the process that has the claim, which learns nothing of this request.
+    if (!claimed)
+      throw Object.assign(
+        new DataExecutionRuntimeUnavailable("This Data Manager does not run the data jobs"),
+        { code: "DATA_RECEIVER_UNAVAILABLE" },
+      );
     const entry = active.get(identity.id);
     const apply = async () => {
       const saved = await store.requestCancel(identity);
@@ -668,9 +716,12 @@ export function createDataExecutionRuntime(deps: {
     requestCancel: cancel,
     async reconcile() {
       requireJournal();
+      await deps.claim?.();
+      claimed = true;
       // An unfinished row refuses other jobs by itself, and a held lease its
       // targets, so nobody has to wait for the settlement.
-      for (const record of await store.listUnsettled()) void recover(record);
+      for (const record of await store.listUnsettled())
+        void recover(record, WORKER_GONE, deps.claim && HANDOVER_MS);
     },
     async close() {
       closed = true;

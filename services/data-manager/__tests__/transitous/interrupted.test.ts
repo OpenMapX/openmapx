@@ -19,8 +19,10 @@ import {
   retainCatalogProposal,
   withCatalogProposalDirectory,
 } from "@openmapx/core/catalog-pins";
+import type { DataExecutionInput } from "@openmapx/core/data-manager-contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DataExecutionContext } from "../../src/jobs/execution/runtime.js";
+import { CANDIDATE_PROXY_DIRNAME } from "../../src/jobs/transitous/candidate.js";
 import { settleInterruptedTransit } from "../../src/jobs/transitous/interrupted.js";
 import {
   commitMotisSlotActivation,
@@ -80,14 +82,16 @@ describe("settling a transit job whose worker is gone", () => {
     closeControlInstallation(installation);
     rmSync(root, { recursive: true, force: true });
   });
-  const settle = (input: Record<string, unknown>) =>
-    settleInterruptedTransit({
-      record: async () => ({ input }),
-      dataRoot,
-      installation,
-      authority: {},
-      store: { controlJournal: { pendingRunnerAttempts: () => [] } },
-    } as unknown as DataExecutionContext);
+  const settle = (input: DataExecutionInput) =>
+    settleInterruptedTransit(
+      {
+        dataRoot,
+        installation,
+        authority: {},
+        store: { controlJournal: { pendingRunnerAttempts: () => [] } },
+      } as unknown as DataExecutionContext,
+      input,
+    );
   /** A proposal to select `pins`. */
   const propose = (pins: CatalogPinSet) => {
     const proposalId = randomUUID();
@@ -142,11 +146,12 @@ describe("settling a transit job whose worker is gone", () => {
     return validationId;
   };
   const activation = (proposal: CatalogProposal, validationId: string) => ({
-    kind: "catalog.activate",
+    kind: "catalog.activate" as const,
     proposalId: proposal.proposalId,
     validationId,
     expectedGenerationId: active.generationId,
     diffDigest: digest,
+    acknowledgeLicenseChanges: false,
   });
   /** Puts the dataset of `datasetEpoch` live, as the last step before its pins. */
   const promote = (datasetEpoch: string) => {
@@ -167,12 +172,23 @@ describe("settling a transit job whose worker is gone", () => {
         JSON.stringify({ version: 1, role: "staging", slot, request, phase, at: "" }),
       );
     report("B", "import-1", "importing");
-    await expect(settle({ kind: "transit-sync" })).rejects.toThrow(
+    await expect(settle({ kind: "transit-sync", countries: ["de"] })).rejects.toThrow(
       "Waiting for motis-staging to confirm the end of its work on the data of this job",
     );
     const request = readFileSync(join(layout.root, "restart-staging.request"), "utf8").trim();
     report("", request, "waiting");
-    await settle({ kind: "transit-sync" });
+    await settle({ kind: "transit-sync", countries: ["de"] });
+  });
+
+  it("gives the feed proxy the routes of the recorded slot", async () => {
+    const recorded = join(layout.slots.A, CANDIDATE_PROXY_DIRNAME),
+      proxy = join(dataRoot, "motis-feed-proxy");
+    mkdirSync(join(recorded, "conf"), { recursive: true });
+    writeFileSync(join(recorded, "conf/default.conf"), "routes of A\n");
+    writeFileSync(join(recorded, "feed-proxy-vars.json"), "{}\n");
+    await settle({ kind: "transit-sync", countries: ["de"] });
+    expect(readFileSync(join(proxy, "conf/default.conf"), "utf8")).toBe("routes of A\n");
+    expect(readFileSync(join(proxy, "control/reload.request"), "utf8")).toMatch(/^[a-f0-9]{32} /);
   });
 
   it("selects the pins of an activation that stopped after its data went live", async () => {

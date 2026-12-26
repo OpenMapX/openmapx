@@ -173,6 +173,13 @@ it.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             })
           ).total,
         ).toBe(0);
+        // Also while Data Manager waits for the end of what a dead worker left.
+        await store.checkpoint(record.status.id, record.version, { status: "interrupted" });
+        const waiting = await listActivityJobs({ filter: "active", limit: 100, offset: 0 });
+        expect(waiting.jobs.find((job) => job.id === record.status.id)).toMatchObject({
+          status: "interrupted",
+          cancelable: true,
+        });
         // One catalog job runs at a time; the next one is admitted once this row is gone.
         await fixture.sql`DELETE FROM data_manager.job WHERE id=${record.status.id}`;
       }

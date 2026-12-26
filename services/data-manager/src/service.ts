@@ -23,6 +23,7 @@ import type { DataExecutionReceiver } from "./jobs/execution/api.js";
 import { createDataConfigurationMaintenance } from "./jobs/execution/configuration-maintenance.js";
 import { createDataExecutionDispatcher } from "./jobs/execution/dispatch.js";
 import { installLocalDataExecutions } from "./jobs/execution/local.js";
+import { createProcessLock } from "./jobs/execution/process-lock.js";
 import { createDataExecutionReceiver } from "./jobs/execution/receiver.js";
 import { createDataExecutionRuntime } from "./jobs/execution/runtime.js";
 import { createPostgresDataExecutionStore } from "./jobs/execution/store.js";
@@ -130,11 +131,18 @@ const dispatcher = createDataExecutionDispatcher({
   operationsPolicy,
   notablePlaces,
 });
+const processLock = createProcessLock(connectDatabase, () => {
+  app.log.error(
+    "Another Data Manager took over the data jobs while the database connection was lost; exiting for a restart",
+  );
+  process.exit(1);
+});
 const executionRuntime = createDataExecutionRuntime({
   store: executionStore,
   dispatch: dispatcher.dispatch,
   openSql: (signal, executionId) => openCancellableSql(connectDatabase, sql, signal, executionId),
   endSessions: (executionId) => endWorkerSessions(sql, executionId),
+  claim: processLock.acquire,
 });
 if (controlStartup.installation && configurationFence) {
   executionReceiver = createDataExecutionReceiver({
@@ -271,7 +279,7 @@ async function start(): Promise<void> {
           onError: (err) =>
             app.log.error(
               { err },
-              "Data jobs stay refused until the jobs of the previous process are found; trying again about every 10 seconds",
+              "Data jobs stay refused until those of the previous process can be settled; trying again about every 10 seconds",
             ),
         });
     },
@@ -399,6 +407,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
   } catch (err) {
     app.log.warn({ err }, "data-manager: fastify close threw");
   }
+  await processLock.close();
   process.exit(0);
 }
 

@@ -311,7 +311,7 @@ describe.skipIf(
       cleanups.push(async () => {
         health.mockRestore();
       });
-      const h = await harness(),
+      const h = await harness({ fence: true }),
         dead = h.runtime(),
         next = h.runtime(),
         gone = deferred(),
@@ -363,9 +363,11 @@ describe.skipIf(
           .poll(() => h.store.inspect(admitted.id), { timeout: 5_000 })
           .toMatchObject({
             finishedAt: null,
-            status: { status: "interrupted", publication: "unknown" },
+            status: { status: "interrupted", publication: "not_started" },
           });
         expect((await h.leases())[0]?.targets).toEqual(["valhalla"]);
+        const live = await h.admit(next, { kind: "traffic-live" }, async () => {});
+        expect((await h.terminal(next, live.id)).status).toBe("succeeded");
         if (expired) rmSync(fence);
         else
           writeFileSync(

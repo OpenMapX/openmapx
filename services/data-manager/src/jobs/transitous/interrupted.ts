@@ -8,22 +8,27 @@ import type { DataExecutionInput } from "@openmapx/core/data-manager-contracts";
 import type { DataExecutionContext } from "../execution/runtime.js";
 import { activationMatchesValidation } from "./catalog-validation-current.js";
 import { catalogPinsDir } from "./internal.js";
+import { settleFeedProxy } from "./proxy-transaction.js";
 import { cancelAndSettleRetainedTransitousScripts } from "./script-runner.js";
 import { readMotisSlotState, settleMotisSlots } from "./slot-state.js";
 
 /**
  * Settles what a transit job whose worker is gone left in other containers:
- * the slots MOTIS serves and imports, its scripts on the runner, and an
- * activation that stopped between its data and its pins. Throws while one of
- * them has not confirmed its end. A feed-proxy reload needs no confirmation:
- * the proxy only ever loads the configuration that is on disk, and a later
- * job's request replaces an unanswered one.
+ * the slots MOTIS serves and imports, the routes of the feed proxy, its
+ * scripts on the runner, and an activation that stopped between its data and
+ * its pins. Throws while MOTIS or the runner has not confirmed the end. A
+ * feed-proxy reload needs no confirmation: the proxy only ever loads the
+ * configuration that is on disk, and a later job's request replaces an
+ * unanswered one.
  */
-export async function settleInterruptedTransit(context: DataExecutionContext): Promise<void> {
-  const { input } = await context.record();
+export async function settleInterruptedTransit(
+  context: DataExecutionContext,
+  input: DataExecutionInput,
+): Promise<void> {
   if (!["transit-sync", "catalog.validate", "catalog.activate"].includes(input.kind)) return;
-  // The slots first: MOTIS returns to the recorded data also while the runner is away.
+  // The slots and their routes first: MOTIS returns to the recorded data also while the runner is away.
   const unconfirmed = settleMotisSlots(context.dataRoot);
+  settleFeedProxy(context.dataRoot);
   if ((await cancelAndSettleRetainedTransitousScripts(context)) === "pending")
     throw Error("Waiting for transitous-runner to confirm that the scripts of this job ended");
   if (unconfirmed.length)

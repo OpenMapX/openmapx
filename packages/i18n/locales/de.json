@@ -6278,7 +6278,7 @@
     "lastHostStatusError": "Letzter Fehler: {errorClass}",
     "restartServeOnly": "Starte nach der Änderung auch alle API-Prozesse im Modus „serve-only“ neu.",
     "recoveryDetail": "Das Ergebnis ist unbekannt. Führen Sie auf dem Host `openmapx control status` aus, um den offenen Vorgang anzuzeigen. Sobald Sie wissen, ob er wirksam wurde, führen Sie `openmapx control resolve --op '<key>' --as committed|failed` aus.",
-    "dataRecoveryDetail": "Das Ergebnis ist unbekannt. Der Data Manager versucht etwa alle 10 Sekunden, den Auftrag abzuschließen, und nimmt bis dahin keine weiteren Datenaufträge an. Auf dem Host zeigt `openmapx services logs data-manager`, worauf er wartet. Stellen Sie sicher, dass dieser Dienst läuft: `transitous-runner`, `motis` und `motis-staging` bei ÖPNV-Aufträgen, `valhalla` bei Verkehrsaufträgen.",
+    "dataRecoveryDetail": "Der Data Manager hat diesen Auftrag noch nicht abgeschlossen. Er versucht es etwa alle 10 Sekunden erneut, und bis dahin können andere Datenaufträge abgelehnt werden. Auf dem Host zeigt `openmapx services logs data-manager`, worauf er wartet. Stellen Sie sicher, dass dieser Dienst läuft: `transitous-runner`, `motis` und `motis-staging` bei ÖPNV-Aufträgen, `valhalla` bei Verkehrsaufträgen.",
     "attentionTitles": {
       "platform-update-available": "{kind, select, version {OpenMapX {version} ist verfügbar} other {Eine neue Version von OpenMapX ist verfügbar}}",
       "platform-update-check-failing": "Die Suche nach Aktualisierungen ist seit 7 Tagen erfolglos",
