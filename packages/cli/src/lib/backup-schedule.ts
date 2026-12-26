@@ -481,7 +481,7 @@ export async function runDueBackup(
         const instanceId = services.readInstanceId(infraDir);
         if (!instanceId) throw Error("Render this instance before scheduling backups");
         const prune = () => pruneExpired(ctx, policy, host.prune);
-        let daily: Status;
+        let daily: DueBackupStatus;
         try {
           daily = await dailyBackup(infraDir, ctx, instanceId, policy, ready, host, now());
         } catch (error) {

@@ -151,13 +151,13 @@ describe("DawarichClient", () => {
         allowPrivateHosts: ["127.0.0.1"],
       });
       const range = { startAt: "2026-01-02T00:00:00Z", endAt: "2026-01-03T00:00:00Z" };
-      await expect(client.getTimeline(range, "km")).resolves.toHaveProperty("days");
+      await expect(client.getTimeline(range)).resolves.toHaveProperty("days");
       await expect(client.getTracksPage(range, 1)).resolves.toHaveProperty("data");
       const refused = { kind: "invalid_response" };
       const added = `${parameter}&mask_privacy_zones=false`;
       for (const changed of ["", added, `${parameter}${parameter}`]) {
         redirected = changed;
-        await expect(client.getTimeline(range, "km")).rejects.toMatchObject(refused);
+        await expect(client.getTimeline(range)).rejects.toMatchObject(refused);
         await expect(client.getTracksPage(range, 1)).rejects.toMatchObject(refused);
       }
     } finally {
