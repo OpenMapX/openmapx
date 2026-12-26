@@ -20,6 +20,11 @@ const REFERENCE_MODES: ReadonlySet<string> = new Set(["driving", "motorcycle"]);
 const PREFETCH_METERS = 5_000;
 /** While that stretch is missing, ask again after this much progress. */
 const RETRY_METERS = 2_000;
+/** Signals this far behind the driver stay, so that a junction being passed is not cut in two. */
+const KEPT_BEHIND_METERS = 1_000;
+/** The start package's bounds. A longer signal list is left out: half of one would make counts wrong. */
+const MAX_SIGNALS = 2_000;
+const MAX_LANDMARKS = 400;
 
 /** How far along the route the package's traffic signals are known. */
 export function coveredMeters({ signalSpans }: GroundNavigationStartPackage): number {
@@ -84,10 +89,38 @@ function withSpeedLimits(
 }
 
 /**
+ * The package's signals with a later stretch added. What lies behind the
+ * driver makes room, so a long route does not run out of the package's bounds.
+ */
+function withSignals(
+  session: GroundMobileSession,
+  signalsAlong: number[] | undefined,
+  signalSpans: { from: number; to: number }[] | undefined,
+): Pick<GroundNavigationStartPackage, "signalsAlong" | "signalSpans"> {
+  const { startPackage } = session.payload;
+  if (!signalsAlong || !signalSpans?.[0]) return {};
+  if (signalSpans[0].from < coveredMeters(startPackage)) return {};
+  const keptFrom = (alongMeters(session) ?? 0) - KEPT_BEHIND_METERS;
+  const signals = [
+    ...(startPackage.signalsAlong ?? []).filter((along) => along >= keptFrom),
+    ...signalsAlong,
+  ];
+  if (signals.length > MAX_SIGNALS) return {};
+  return {
+    signalsAlong: signals,
+    signalSpans: [
+      ...(startPackage.signalSpans ?? []).filter(({ to }) => to >= keptFrom),
+      ...signalSpans,
+    ],
+  };
+}
+
+/**
  * The mutation that writes an answer into the start package, or null when it
  * is a failure, belongs to another session or route, or does not fit the
  * package's bounds. Prompts stay plain in every null case. Only what the
- * package lacks is filled: evidence the page handed over is kept.
+ * package lacks is filled: evidence the page handed over is kept until the
+ * driver has passed it.
  */
 export function applyGroundReferences(
   session: MobileNavigationSession,
@@ -107,13 +140,10 @@ export function applyGroundReferences(
   const validated = validateGroundStartPackage({
     ...startPackage,
     ...(speedLimits && { capturedLiveSpeedLimits: withSpeedLimits(startPackage, speedLimits) }),
-    ...(signalsAlong &&
-      signalSpans?.[0] &&
-      signalSpans[0].from >= coveredMeters(startPackage) && {
-        signalsAlong: [...(startPackage.signalsAlong ?? []), ...signalsAlong],
-        signalSpans: [...(startPackage.signalSpans ?? []), ...signalSpans],
-      }),
-    ...(landmarks.length > 0 && { landmarkReferences: [...known, ...landmarks] }),
+    ...withSignals(session, signalsAlong, signalSpans),
+    ...(landmarks.length > 0 && {
+      landmarkReferences: [...known, ...landmarks].slice(-MAX_LANDMARKS),
+    }),
   });
   if (!validated.ok) return null;
   return {

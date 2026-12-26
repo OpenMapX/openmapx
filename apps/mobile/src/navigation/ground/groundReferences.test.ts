@@ -152,6 +152,64 @@ describe("applyGroundReferences", () => {
     });
   });
 
+  it("makes room for a later stretch by dropping what lies behind the driver", () => {
+    const next = later({
+      signalsAlong: [...Array.from({ length: 1_998 }, (_, i) => i), 9_500, 11_900],
+      signalSpans: [
+        { from: 0, to: 5_000 },
+        { from: 5_000, to: 12_000 },
+      ],
+      // One short of the package's bound, so the two new ones do not fit.
+      landmarkReferences: Array.from({ length: 399 }, (_, stepIndex) => ({
+        stepIndex,
+        category: "fuel",
+      })),
+    });
+
+    expect(next.signalsAlong).toEqual([9_500, 11_900, 12_500]);
+    expect(next.signalSpans).toEqual([
+      { from: 5_000, to: 12_000 },
+      { from: 12_000, to: 20_000 },
+    ]);
+    expect(next.landmarkReferences).toHaveLength(400);
+    expect(next.landmarkReferences?.at(-1)?.stepIndex).toBe(1_001);
+    expect(next.capturedLiveSpeedLimits?.[2]).toBe(70);
+  });
+
+  it("adds speed limits even when the traffic lights ahead leave no room", () => {
+    const signalsAlong = Array.from({ length: 2_000 }, (_, i) => 10_000 + i);
+    const signalSpans = [{ from: 0, to: 12_000 }];
+    const next = later({ signalsAlong, signalSpans });
+
+    expect(next).toMatchObject({ signalsAlong, signalSpans });
+    expect(next.capturedLiveSpeedLimits?.[2]).toBe(70);
+  });
+
+  /** The package after an answer for 12 to 20 km, with the driver at 10 km. */
+  function later(extra: Record<string, unknown>) {
+    const s = session({ route: LONG_ROUTE, ...extra });
+    s.payload.progress = { alongMeters: 10_000 };
+    const next = applyGroundReferences(
+      s,
+      {
+        ok: true,
+        requestId: fingerprint(s),
+        sessionId: s.sessionId,
+        routeFingerprint: fingerprint(s),
+        signalsAlong: [12_500],
+        signalSpans: [{ from: 12_000, to: 20_000 }],
+        speedLimits: { startIndex: 2, byPoint: [70, 70] },
+        landmarkReferences: [
+          { stepIndex: 1_000, category: "fuel" },
+          { stepIndex: 1_001, category: "fuel" },
+        ],
+      },
+      2_000,
+    )?.session;
+    if (next?.kind !== "ground") throw new Error("no mutation");
+    return next.payload.startPackage;
+  }
+
   it("keeps the signals when the same stretch is answered twice", () => {
     const s = session({ signalsAlong: [400], signalSpans: [{ from: 0, to: 1_000 }] });
     const next = applyGroundReferences(

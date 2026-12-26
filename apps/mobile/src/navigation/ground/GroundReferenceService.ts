@@ -68,8 +68,6 @@ const REFERENCE_MODES: ReadonlySet<string> = new Set(["driving", "motorcycle"]);
 const MAX_TRACE_POINTS = 4_500;
 const MAX_TRACE_METERS = 100_000;
 const MAX_LANDMARK_POINTS = 40;
-/** The start package's bound; a longer list is left out rather than cut short. */
-const MAX_SIGNALS = 2_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 
 export class GroundReferenceService {
@@ -155,11 +153,10 @@ export class GroundReferenceService {
         ...base,
         ok: true,
         routeFingerprint: routeFingerprint(geometry),
-        ...(signalsAlong !== null &&
-          signalsAlong.length <= MAX_SIGNALS && {
-            signalsAlong,
-            signalSpans: [{ from: startMeters, to: window.endMeters }],
-          }),
+        ...(signalsAlong !== null && {
+          signalsAlong,
+          signalSpans: [{ from: startMeters, to: window.endMeters }],
+        }),
         ...(match.speedLimitsByPoint.some((limit) => limit !== null) && {
           speedLimits: { startIndex, byPoint: match.speedLimitsByPoint },
         }),

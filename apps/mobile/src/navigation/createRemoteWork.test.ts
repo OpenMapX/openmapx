@@ -1,6 +1,7 @@
 import { type MobileNavigationSession, routeFingerprint } from "@openmapx/core/navigation";
 import { groundSessionFixture } from "../storage/testing/sessionFixture";
 import { createRemoteWork, type RemoteWorkDeps } from "./createRemoteWork";
+import type { ReferenceOutcome } from "./ground/GroundReferenceService";
 import type { RerouteOutcome } from "./ground/GroundRerouteService";
 import { transitSessionFixture } from "./transit/testing/transitFixture";
 
@@ -115,13 +116,26 @@ it("runs native transit refresh through the remote-work production port", async 
 });
 
 describe("createRemoteWork voice references", () => {
-  function referenceHarness(session: MobileNavigationSession | null) {
-    const request = jest.fn(async ({ requestId }: { requestId: string }) => ({
-      ok: false as const,
-      requestId,
-      sessionId: "session-1",
-      code: "network" as const,
-    }));
+  const answered = (requestId: string): ReferenceOutcome => ({
+    ok: true,
+    requestId,
+    sessionId: "session-1",
+    routeFingerprint: requestId,
+    signalsAlong: [],
+    signalSpans: [{ from: 0, to: 1_000 }],
+  });
+  const failed = (code: "network" | "aborted") => (requestId: string) => ({
+    ok: false as const,
+    requestId,
+    sessionId: "session-1",
+    code,
+  });
+
+  function referenceHarness(
+    session: MobileNavigationSession | null,
+    answer: (requestId: string) => ReferenceOutcome = answered,
+  ) {
+    const request = jest.fn(async ({ requestId }: { requestId: string }) => answer(requestId));
     const apply = jest.fn(async () => undefined);
     const work = createRemoteWork({
       repository: { loadActive: async () => session },
@@ -171,4 +185,22 @@ describe("createRemoteWork voice references", () => {
     await work.idle();
     expect(request).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    ["failed", failed("network"), 2],
+    ["was given up", failed("aborted"), 1],
+  ] as const)(
+    "asks once more when the connection came back before the request %s",
+    async (_, answer, requests) => {
+      const session = activeGround(undefined);
+      if (session.kind !== "ground") throw new Error("not ground");
+      const fingerprint = routeFingerprint(session.payload.startPackage.route.geometry);
+      const { work, request } = referenceHarness(session, answer);
+
+      await Promise.all([work.port.references?.(fingerprint), work.port.references?.(fingerprint)]);
+      await work.idle();
+
+      expect(request).toHaveBeenCalledTimes(requests);
+    },
+  );
 });

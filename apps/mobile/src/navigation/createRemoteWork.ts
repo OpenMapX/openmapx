@@ -67,8 +67,8 @@ export interface RemoteWork {
 
 export function createRemoteWork(deps: RemoteWorkDeps): RemoteWork {
   const inFlight = new Set<Promise<void>>();
-  /** The session and route whose references are being fetched. */
-  let pendingReferences: string | null = null;
+  /** The session and route whose references are being fetched, and whether they were asked for again. */
+  let pendingReferences: { key: string; askedAgain: boolean } | null = null;
 
   const track = (work: Promise<void>) => {
     inFlight.add(work);
@@ -86,19 +86,30 @@ export function createRemoteWork(deps: RemoteWorkDeps): RemoteWork {
       if (session?.kind !== "ground" || session.status !== "active") return;
       if (routeFingerprint(session.payload.startPackage.route.geometry) !== requestId) return;
       const key = `${session.sessionId}:${requestId}`;
-      if (pendingReferences === key) return;
+      if (pendingReferences?.key === key) {
+        pendingReferences.askedAgain = true;
+        return;
+      }
       // Only the latest route's references matter.
       references.abortAll();
-      pendingReferences = key;
+      const pending = { key, askedAgain: false };
+      pendingReferences = pending;
+      let missing = false;
       track(
         references
           .request({ requestId, session })
-          .then((outcome) => applyReferences(outcome))
+          .then((outcome) => {
+            missing = outcome.ok ? !outcome.signalSpans : outcome.code !== "aborted";
+            return applyReferences(outcome);
+          })
           .catch(() => {
             deps.diagnostics.record("typed.error", { scope: "reference-request" });
           })
-          .finally(() => {
-            if (pendingReferences === key) pendingReferences = null;
+          .finally(async () => {
+            if (pendingReferences !== pending) return;
+            pendingReferences = null;
+            // Typically the connection came back while this request was failing.
+            if (missing && pending.askedAgain) await port.references?.(requestId);
           }),
       );
     },
