@@ -44,9 +44,11 @@ vi.mock("../../db/schema", () => ({
 
 import {
   decrypt,
+  decryptVaultSecretRows,
   encrypt,
   getSecret,
   isSecretsConfigured,
+  loadAllVaultSecretRows,
   resolveVaultSecrets,
   secretAad,
   secretsKeyProblem,
@@ -352,6 +354,24 @@ describe("service layer swallow behavior", () => {
       vi.stubEnv("OPENMAPX_SECRETS_KEY", undefined);
       h.state.selectRows = [{ key: "any", ciphertext: "x", iv: "y", tag: "z" }];
       await expect(resolveVaultSecrets("int")).resolves.toEqual({});
+    });
+  });
+
+  describe("loadAllVaultSecretRows and decryptVaultSecretRows", () => {
+    it("groups rows by integrationId and skips DB when unconfigured", async () => {
+      const a = encrypt("va", secretAad.integrationSecret("alpha", "k1"));
+      const b = encrypt("vb", secretAad.integrationSecret("beta", "k2"));
+      h.state.selectRows = [
+        { integrationId: "alpha", key: "k1", ...a },
+        { integrationId: "beta", key: "k2", ...b },
+      ];
+      const grouped = await loadAllVaultSecretRows();
+      expect(grouped.size).toBe(2);
+      expect(decryptVaultSecretRows("alpha", grouped.get("alpha") ?? [])).toEqual({ k1: "va" });
+      expect(decryptVaultSecretRows("beta", grouped.get("beta") ?? [])).toEqual({ k2: "vb" });
+
+      vi.stubEnv("OPENMAPX_SECRETS_KEY", undefined);
+      await expect(loadAllVaultSecretRows()).resolves.toEqual(new Map());
     });
   });
 });

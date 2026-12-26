@@ -10,7 +10,9 @@ installAdminRouteMocks();
 vi.mock("../../redis.js", () => ({ redis: null }));
 vi.mock("../../db/index.js", () => ({
   db: {
-    select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }),
+    select: () => ({
+      from: () => Object.assign(Promise.resolve([]), { where: () => ({ limit: async () => [] }) }),
+    }),
   },
   sql: { unsafe: async () => [] },
 }));
@@ -59,6 +61,8 @@ vi.mock("../../services/metrics/recorder.js", () => ({ getMetricsRecorder: () =>
 vi.mock("../../services/secrets.js", () => ({
   isSecretsConfigured: () => true,
   secretsKeyProblem: () => null,
+  loadAllVaultSecretRows: async () => new Map(),
+  decryptVaultSecretRows: () => ({}),
   resolveVaultSecrets: async () => ({}),
   getSecret: () => undefined,
 }));

@@ -12,7 +12,12 @@ import {
   WEB_PLATFORM_VERSION,
 } from "@openmapx/integration-framework";
 import type { FastifyInstance } from "fastify";
-import type { ConfigValueWithSource } from "./integration-config";
+import {
+  type ConfigValueWithSource,
+  type GenerationConfigSnapshot,
+  loadGenerationConfigSnapshot,
+  resolveConfigWithSources,
+} from "./integration-config";
 import {
   type DiscoveredManifest,
   getExtensionLoadGate,
@@ -220,19 +225,26 @@ export async function prepareGenerationConfig(
   resolve: (
     manifest: IntegrationManifest,
     directory: string,
+    snapshot?: GenerationConfigSnapshot,
   ) => Promise<Record<string, ConfigValueWithSource>>,
   gates: ReadonlyMap<string, InstalledLoadGate>,
   env: Readonly<NodeJS.ProcessEnv> = process.env,
+  snapshot?: GenerationConfigSnapshot,
 ): Promise<{
   configOf: (manifest: IntegrationManifest, directory: string) => Promise<Record<string, unknown>>;
   hostedTransitousAllowed: boolean;
   orders: ReadonlyMap<string, () => readonly string[]>;
 }> {
+  const effectiveSnapshot =
+    snapshot ??
+    (resolve === resolveConfigWithSources && sorted.length > 0
+      ? await loadGenerationConfigSnapshot()
+      : undefined);
   const configs = new Map<string, Promise<Record<string, ConfigValueWithSource>>>();
   const withSourcesOf = (manifest: IntegrationManifest, directory: string) => {
     let pending = configs.get(directory);
     if (!pending) {
-      pending = resolve(manifest, directory);
+      pending = resolve(manifest, directory, effectiveSnapshot);
       configs.set(directory, pending);
     }
     return pending;
