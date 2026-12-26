@@ -10,6 +10,7 @@ import {
 } from "@openmapx/core/navigation";
 import type { NavigationProcessor, ProcessorMutation, ProcessorPreparation } from "../processor";
 import { GroundRouteCache, processGroundBatch } from "./groundBatch";
+import { askForNextReferences } from "./groundReferences";
 import { applyGroundReplacement, validateGroundReplacement } from "./groundReplacement";
 import { createGroundPreparingSession, validateGroundStartPackage } from "./groundSession";
 
@@ -76,10 +77,15 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
       cache: this.cache,
       rerouteAllowed: decision.allow,
     });
-    const { arrived, needsReroute, ...mutation } = outcome;
-    const advanced = mutation.session as GroundMobileSession;
-
-    if (arrived) return mutation;
+    const { arrived, needsReroute, ...batch } = outcome;
+    if (arrived) return batch;
+    const references = askForNextReferences(batch.session as GroundMobileSession);
+    const advanced = references.session;
+    const mutation = {
+      ...batch,
+      session: advanced,
+      effects: [...(batch.effects ?? []), ...references.effects],
+    };
     if (!needsReroute) {
       const settled = advanced.payload.offRoute ? current : onBackOnRoute(current, nowMs);
       if (settled === current) return mutation;
@@ -99,7 +105,7 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
     return {
       ...mutation,
       session: withReroute(advanced, onRerouteRequested(current, requestId, nowMs)),
-      effects: [...(mutation.effects ?? []), { kind: "request-reroute", requestId }],
+      effects: [...mutation.effects, { kind: "request-reroute", requestId }],
     };
   }
 

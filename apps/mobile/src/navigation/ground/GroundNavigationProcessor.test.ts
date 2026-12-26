@@ -2,6 +2,7 @@ import {
   type FixInput,
   type GroundMobileSession,
   navOptionsForMode,
+  parseMobileSession,
   prepareRouteMatcher,
   processFix,
   readRouteMatcherCounters,
@@ -701,6 +702,33 @@ describe("GroundNavigationProcessor", () => {
       kind: "request-reroute",
       requestId: next.payload.reroute.requestId,
     });
+  });
+
+  it("shows the matched limit and asks for the next stretch as the known one ends", () => {
+    const current = session();
+    const { route } = current.payload.startPackage;
+    current.payload.startPackage.capturedLiveSpeedLimits = route.geometry
+      .slice(1)
+      .map((_, index) => (index < 10 ? 50 : 30));
+    current.payload.startPackage.signalsAlong = [];
+    current.payload.startPackage.signalSpans = [{ from: 0, to: 1_000 }];
+
+    const mutation = processor().processFixes(current, [fixAt(5.5, NOW)], NOW);
+    const request = {
+      kind: "request-references",
+      requestId: routeFingerprint(route.geometry),
+    };
+
+    expect((mutation.session as GroundMobileSession).payload.currentSpeedLimit).toBe(50);
+    expect(mutation.effects).toContainEqual(request);
+
+    // The stored session remembers the request, also after a restart of the app.
+    const stored = parseMobileSession(JSON.stringify(mutation.session));
+    if (!stored.ok || stored.session.kind !== "ground") throw new Error("not stored");
+    const later = NOW + 1_000;
+    expect(
+      processor().processFixes(stored.session, [fixAt(5.6, later)], later).effects,
+    ).not.toContainEqual(request);
   });
 
   it("sends no second request while one is open", () => {

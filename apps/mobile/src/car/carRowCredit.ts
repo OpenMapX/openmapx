@@ -45,8 +45,11 @@ export function activeLimitCredit(
   const { route } = pkg;
   const i = progress.segmentIndex;
   if (route.segmentSpeedLimits?.[i] === limit) return indexedLimit(route, "segmentSpeedLimits", i);
-  if (pkg.capturedLiveSpeedLimits?.[i] === limit)
-    return indexedLimit(route, "capturedLiveSpeedLimits", i);
+  if (pkg.capturedLiveSpeedLimits?.[i] === limit) {
+    // A matched limit names no supplier; the step's own may state the same one.
+    const live = indexedLimit(route, "capturedLiveSpeedLimits", i);
+    if (live) return live;
+  }
   const step = progress.currentStepIndex;
   if (typeof step === "number" && route.steps[step]?.speedLimit === limit)
     return stepLimit(route, step);
