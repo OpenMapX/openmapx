@@ -104,10 +104,10 @@ function followCorridor(
     const { deviationMeters, alongMeters } = snap;
     strayMeters = Math.max(strayMeters, deviationMeters);
     const candidateAlong = distanceAtVertex(cum, i);
-    if (
-      deviationMeters > CORRIDOR_TOLERANCE_METERS ||
-      alongMeters - candidateAlong > SKIP_TOLERANCE_METERS
-    )
+    // Both start at the driver's position, so nothing can be skipped yet. On a road
+    // driven twice, rounding alone could put the start on the way back.
+    const skips = i > 0 && alongMeters - candidateAlong > SKIP_TOLERANCE_METERS;
+    if (deviationMeters > CORRIDOR_TOLERANCE_METERS || skips)
       return { leavesAtMeters: i > 0 ? distanceAtVertex(cum, i - 1) : 0, strayMeters };
   }
   return { leavesAtMeters: null, strayMeters };

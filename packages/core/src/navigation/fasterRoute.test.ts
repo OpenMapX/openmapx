@@ -275,6 +275,30 @@ describe("a faster route check — shortcuts that hug the corridor", () => {
     expect(r).toEqual({ refreshed: null, faster: null });
   });
 
+  it.each([
+    ["a little ahead of", 4_501],
+    ["a little behind", 4_499.95],
+  ])("takes the time of a road driven twice when the answer starts %s the driver", (_, start) => {
+    const outAndBack = (from: number, duration: number) =>
+      routeOf(
+        [
+          [lon(from), 0],
+          [lon(10_000), 0],
+          [0, 0],
+        ],
+        duration,
+      );
+    const r = evaluateFasterRoute(
+      outAndBack(0, 1200),
+      4_500,
+      930,
+      [outAndBack(start, 1000)],
+      opts(30),
+    );
+    expect(r.refreshed?.duration).toBe(1000);
+    expect(r.faster).toBeNull();
+  });
+
   it("takes no time from a candidate that drives a stretch twice", () => {
     const r = evaluateFasterRoute(current, 0, 1800, [doublesBack], opts(30));
     expect(r).toEqual({ refreshed: null, faster: null });

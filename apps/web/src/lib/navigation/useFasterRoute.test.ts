@@ -140,6 +140,16 @@ describe("useFasterRoute", () => {
     expect(fetchDirections).not.toHaveBeenCalled();
   });
 
+  it("checks again once the connection is back", async () => {
+    renderHook(() => useFasterRoute());
+    act(() => useNavigationStore.getState().setConnectivity("offline"));
+    await act(async () => vi.advanceTimersByTimeAsync(301_000));
+    expect(fetchDirections).not.toHaveBeenCalled();
+    act(() => useNavigationStore.getState().setConnectivity("online"));
+    await act(async () => vi.advanceTimersByTimeAsync(300_000));
+    expect(fetchDirections).toHaveBeenCalledTimes(1);
+  });
+
   it.each([true, false])(
     "keeps the captured remaining itinerary until acceptance=%s",
     async (accept) => {

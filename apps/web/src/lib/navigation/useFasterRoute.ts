@@ -110,7 +110,6 @@ export function useFasterRoute(): void {
         !s.coasting &&
         !s.weakGps &&
         s.connectivity !== "offline" &&
-        !s.rerouteUnavailable &&
         !offerUnseen() &&
         (keepsArrival() || mayOffer())
       );
