@@ -195,7 +195,7 @@ describe("planNotificationBatch", () => {
     ).toEqual([current]);
   });
 
-  it("sends one message at the higher severity when both rows of a key are due", () => {
+  it("sends the higher severity first when both rows of a key are due", () => {
     const warning = claimed();
     const critical = claimed({
       id: "c",
@@ -207,7 +207,7 @@ describe("planNotificationBatch", () => {
       items: new Map([["storage-low:data", storedItem({ severity: "critical" })]]),
     });
     expect(result.send).toEqual([critical]);
-    expect(result.cancel).toEqual([{ row: warning, reason: "superseded" }]);
+    expect(result.postpone).toEqual([{ row: warning, reason: "superseded", dueAt: NOW }]);
   });
 
   it("lets a lower row through when the higher one is canceled", () => {
@@ -221,7 +221,8 @@ describe("planNotificationBatch", () => {
     expect(result.cancel).toEqual([{ row: critical, reason: "downgraded" }]);
   });
 
-  it("supersedes a due row by a pending row of a higher severity, not by one of the same", () => {
+  it("lets a due row wait for a pending row of a higher severity, not for one of the same", () => {
+    const dueAt = new Date(NOW.getTime() + 120_000);
     const items = new Map([["storage-low:data", storedItem({ severity: "critical" })]]);
     expect(
       plan({
@@ -233,10 +234,11 @@ describe("planNotificationBatch", () => {
             occurrence: claimed().occurrence,
             attentionKey: "storage-low:data",
             severity: "critical",
+            dueAt,
           },
         ],
-      }).cancel,
-    ).toEqual([{ row: claimed(), reason: "superseded" }]);
+      }).postpone,
+    ).toEqual([{ row: claimed(), reason: "superseded", dueAt }]);
     expect(
       plan({
         claimed: [claimed()],
@@ -247,6 +249,7 @@ describe("planNotificationBatch", () => {
             occurrence: claimed().occurrence,
             attentionKey: "storage-low:data",
             severity: "warning",
+            dueAt,
           },
         ],
       }).send,
@@ -264,6 +267,7 @@ describe("planNotificationBatch", () => {
           occurrence: claimed().occurrence,
           attentionKey: "storage-low:data",
           severity: "critical",
+          dueAt: NOW,
         },
       ],
     });
@@ -318,7 +322,7 @@ describe("planNotificationBatch", () => {
     });
     expect(result).toEqual({
       send: [],
-      postpone: [{ row, dueAt: new Date(NOW.getTime() + 22 * 3_600_000) }],
+      postpone: [{ row, reason: "rate-limited", dueAt: new Date(NOW.getTime() + 22 * 3_600_000) }],
       cancel: [],
     });
   });
@@ -468,9 +472,14 @@ describe("dispatchAttentionNotifications", () => {
     }
   });
 
-  it.each([300_000, 180_000])(
-    "delivers the webhook while mail stalls and settles a minute before the %i ms deadline",
-    async (deadlineMs) => {
+  it.each([
+    { deadlineMs: 300_000, mails: 1, counts: { sent: 1, retried: 1 } },
+    { deadlineMs: 180_000, mails: 1, counts: { sent: 1, retried: 1 } },
+    // The first administrator got the mail and must not get it again.
+    { deadlineMs: 300_000, mails: 2, counts: { sent: 2, retried: 0 } },
+  ])(
+    "delivers the webhook while mail $mails stalls and settles a minute before the $deadlineMs ms deadline",
+    async ({ deadlineMs, mails, counts }) => {
       vi.useFakeTimers();
       vi.mocked(periodicTaskDeadlineMs).mockReturnValue(deadlineMs);
       try {
@@ -501,6 +510,7 @@ describe("dispatchAttentionNotifications", () => {
         };
         const sendWebhook = vi.fn(async () => ({ ok: true as const }));
         const sendEmail = vi.fn(() => new Promise<void>(() => {}));
+        if (mails === 2) sendEmail.mockResolvedValueOnce(undefined);
         const run = dispatchAttentionNotifications({
           database: database as never,
           readSettings: async () => settings,
@@ -513,14 +523,14 @@ describe("dispatchAttentionNotifications", () => {
           sendEmail,
         });
         await vi.advanceTimersByTimeAsync(1);
-        expect(sendEmail).toHaveBeenCalledOnce();
+        expect(sendEmail).toHaveBeenCalledTimes(mails);
         expect(sendWebhook).toHaveBeenCalledOnce();
         await vi.advanceTimersByTimeAsync(deadlineMs - 60_002);
-        expect(writes).not.toContainEqual(expect.objectContaining({ status: "retryable" }));
+        expect(writes).toHaveLength(1);
         await vi.advanceTimersByTimeAsync(1);
-        expect(writes).toContainEqual(expect.objectContaining({ status: "retryable" }));
-        expect(await run).toMatchObject({ sent: 1, retried: 1 });
-        expect(sendEmail).toHaveBeenCalledOnce();
+        expect(writes).toHaveLength(2);
+        expect(await run).toMatchObject(counts);
+        expect(sendEmail).toHaveBeenCalledTimes(mails);
       } finally {
         vi.useRealTimers();
       }

@@ -1198,13 +1198,10 @@ dbDescribe("stored attention list", () => {
       advance(180_000);
       await raiseAttention(disk("critical"), fixture.db);
       advance(120_000);
-      expect(await dispatchAttentionNotifications(deps())).toMatchObject({
-        sent: 0,
-        canceled: 2,
-      });
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 0, canceled: 0 });
       expect(await rows({ severity: "warning" })).toEqual([
-        expect.objectContaining({ status: "canceled", last_error_code: "superseded" }),
-        expect.objectContaining({ status: "canceled", last_error_code: "superseded" }),
+        expect.objectContaining({ status: "pending", last_error_code: "superseded" }),
+        expect.objectContaining({ status: "pending", last_error_code: "superseded" }),
       ]);
       advance(180_000);
       expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 2 });
@@ -1221,6 +1218,26 @@ dbDescribe("stored attention list", () => {
         expect.objectContaining({
           to: "a@example.net",
           text: expect.stringContaining("Critical: Disk space low (data)"),
+        }),
+      ]);
+      advance(30_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 0, canceled: 2 });
+      expect(ownMail()).toHaveLength(1);
+    });
+
+    it("still sends the warning when the escalation it waited for drops back", async () => {
+      await admins("a@example.net");
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(180_000);
+      await raiseAttention(disk("critical"), fixture.db);
+      advance(120_000);
+      await dispatchAttentionNotifications(deps());
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(180_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 2, canceled: 2 });
+      expect(ownMail()).toEqual([
+        expect.objectContaining({
+          text: expect.stringContaining("Warning: Disk space low (data)"),
         }),
       ]);
     });

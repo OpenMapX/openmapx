@@ -162,18 +162,19 @@ export interface NotifiedItem {
 
 /**
  * Splits one channel's claimed rows into those to send and those to cancel.
- * Higher severities are decided first, so a lower row is superseded only by a
- * higher row that is itself sent, or still waits and does not exceed the
- * item's current severity; a key is sent once per batch. A row the daily rate
- * stops waits for the end of that day if the message sent was about an earlier
- * occurrence, so a problem that came back and stays is still announced.
+ * Higher severities are decided first and a key is sent once per batch. A lower
+ * row waits for a higher one that is sent or still open and does not exceed the
+ * item's current severity: if that one is never sent because the item drops
+ * back, the lower row still is. A row the daily rate stops waits for the end of
+ * that day if the message sent was about an earlier occurrence, so a problem
+ * that came back and stays is still announced.
  */
 export function planNotificationBatch(input: {
   claimed: readonly ClaimedNotification[];
   items: ReadonlyMap<string, NotifiedItem>;
   /** Pending and retryable rows of the claimed keys on this channel. */
   openRows: ReadonlyArray<
-    Pick<ClaimedNotification, "id" | "attentionKey" | "severity" | "occurrence">
+    Pick<ClaimedNotification, "id" | "attentionKey" | "severity" | "occurrence" | "dueAt">
   >;
   lastSent: ReadonlyMap<string, { severity: string; sentAt: Date; occurrence: string }>;
   newestRestoreAt: Date | null;
@@ -181,14 +182,14 @@ export function planNotificationBatch(input: {
   now: Date;
 }): {
   send: ClaimedNotification[];
-  postpone: Array<{ row: ClaimedNotification; dueAt: Date }>;
+  postpone: Array<{ row: ClaimedNotification; reason: CancelReason; dueAt: Date }>;
   cancel: Array<{ row: ClaimedNotification; reason: CancelReason }>;
 } {
   const ordered = [...input.claimed].sort(
     (a, b) => rank(b.severity) - rank(a.severity) || a.dueAt.getTime() - b.dueAt.getTime(),
   );
   const send: ClaimedNotification[] = [];
-  const postpone: Array<{ row: ClaimedNotification; dueAt: Date }> = [];
+  const postpone: Array<{ row: ClaimedNotification; reason: CancelReason; dueAt: Date }> = [];
   const cancel: Array<{ row: ClaimedNotification; reason: CancelReason }> = [];
   for (const row of ordered) {
     const sameKey = (other: { id: string; attentionKey: string }) =>
@@ -199,7 +200,7 @@ export function planNotificationBatch(input: {
     // A higher row above the item's current severity will be canceled as
     // downgraded, so it cannot stand in for this one.
     const itemRank = item ? rank(item.severity) : -1;
-    const higherOpenRow = [...input.openRows, ...send].some(
+    const higherRow = [...input.openRows, ...send].find(
       (other) =>
         sameKey(other) &&
         prefix &&
@@ -218,21 +219,24 @@ export function planNotificationBatch(input: {
         : null,
       settings: input.settings,
       lastSent,
-      higherOpenRow,
+      higherOpenRow: higherRow !== undefined,
       newestRestoreAt: input.newestRestoreAt,
       now: input.now,
     });
-    if (!reason) send.push(row);
+    if (!reason) {
+      send.push(row);
+      continue;
+    }
+    let dueAt: Date | undefined;
+    if (reason === "superseded") dueAt = higherRow?.dueAt;
     else if (
       reason === "rate-limited" &&
       lastSent &&
       prefix &&
       !lastSent.occurrence.startsWith(prefix)
     )
-      postpone.push({
-        row,
-        dueAt: new Date(lastSent.sentAt.getTime() + NOTIFICATION_RATE_WINDOW_MS),
-      });
+      dueAt = new Date(lastSent.sentAt.getTime() + NOTIFICATION_RATE_WINDOW_MS);
+    if (dueAt) postpone.push({ row, reason, dueAt });
     else cancel.push({ row, reason });
   }
   return { send, postpone, cancel };
@@ -394,6 +398,14 @@ interface ChannelContext extends DispatchOptions {
   newestRestoreAt: Date | null;
 }
 
+/** How far a channel's delivery has come, for when it does not end by itself. */
+interface DeliveryProgress {
+  /** The rows still to settle. */
+  rows: readonly ClaimedNotification[];
+  /** Whether the mail reached an administrator. */
+  reached: boolean;
+}
+
 /**
  * Claims one channel's due rows and delivers them. A throw after the claim
  * counts as a failed send of every row not yet settled, so retries, `failed`
@@ -406,7 +418,7 @@ async function dispatchChannel(
 ): Promise<void> {
   const claimed = await claimDue(channel, context);
   if (claimed.length === 0) return;
-  let pending: readonly ClaimedNotification[] = claimed;
+  const progress: DeliveryProgress = { rows: claimed, reached: false };
   // Reserve the last minute of the scheduler deadline for settlement.
   const deliveryBudgetMs = periodicTaskDeadlineMs(NOTIFICATIONS_INTERVAL_MS) - 60_000;
   const deadline = new AbortController();
@@ -417,12 +429,14 @@ async function dispatchChannel(
   let outcome: DeliveryOutcome | null;
   try {
     outcome = await Promise.race([
-      planAndSend(channel, claimed, { ...context, signal }, counts, (send) => {
-        pending = send;
-      }),
+      planAndSend(channel, claimed, { ...context, signal }, counts, progress),
       new Promise<DeliveryOutcome>((resolve) => {
         timer = setTimeout(() => {
-          resolve({ ok: false, code: "DELIVERY_TIMEOUT" });
+          resolve(
+            progress.reached
+              ? { ok: true, missedRecipient: true }
+              : { ok: false, code: "DELIVERY_TIMEOUT" },
+          );
           deadline.abort();
         }, deliveryBudgetMs);
         timer.unref?.();
@@ -434,7 +448,7 @@ async function dispatchChannel(
     clearTimeout(timer);
   }
   if (outcome === null || context.signal?.aborted) return;
-  await settle(channel, pending, outcome, context, counts);
+  await settle(channel, progress.rows, outcome, context, counts);
 }
 
 async function claimDue(
@@ -496,7 +510,7 @@ async function planAndSend(
   claimed: readonly ClaimedNotification[],
   context: ChannelContext,
   counts: DispatchCounts,
-  onPlanned: (send: readonly ClaimedNotification[]) => void,
+  progress: DeliveryProgress,
 ): Promise<DeliveryOutcome | null> {
   const { database, settings, at } = context;
   const keys = [...new Set(claimed.map((row) => row.attentionKey))];
@@ -531,6 +545,7 @@ async function planAndSend(
         occurrence: attentionNotification.occurrence,
         attentionKey: attentionNotification.attentionKey,
         severity: attentionNotification.severity,
+        dueAt: attentionNotification.dueAt,
       })
       .from(attentionNotification)
       .where(
@@ -540,7 +555,9 @@ async function planAndSend(
           inArray(attentionNotification.status, ["pending", "retryable"]),
         ),
       )
-  ).filter((row) => !claimedIds.has(row.id));
+  )
+    .filter((row) => !claimedIds.has(row.id))
+    .map((row) => ({ ...row, dueAt: toDate(row.dueAt) }));
   const sentRows = await database
     .select({
       attentionKey: attentionNotification.attentionKey,
@@ -591,12 +608,12 @@ async function planAndSend(
     const canceled = await cancelRows(database, rows, reason, at);
     counts.canceled += canceled;
   }
-  for (const { row, dueAt } of postpone) {
+  for (const { row, reason, dueAt } of postpone) {
     if (context.signal?.aborted) return null;
-    await postponeRow(database, row, dueAt, at);
+    await postponeRow(database, row, reason, dueAt, at);
   }
   if (context.signal?.aborted) return null;
-  onPlanned(send);
+  progress.rows = send;
   if (send.length === 0) return null;
 
   const scrubContext = {
@@ -623,7 +640,6 @@ async function planAndSend(
       return null;
     }
     const mail = notificationEmail(entries, process.env.DOMAIN);
-    let reached = false;
     let failure: string | null = null;
     for (const recipient of recipients) {
       if (context.signal?.aborted) return null;
@@ -633,13 +649,13 @@ async function planAndSend(
           ...mail,
           disclosure: { userId: recipient.userId, operationCode: "admin-operations-alert" },
         });
-        reached = true;
+        progress.reached = true;
       } catch (error) {
         failure = errorNameCode(error, "NOTIFICATION_DELIVERY_FAILED");
       }
     }
     outcome =
-      failure !== null && !reached
+      failure !== null && !progress.reached
         ? { ok: false, code: failure }
         : { ok: true, missedRecipient: failure !== null };
   } else {
@@ -751,6 +767,7 @@ async function raiseDeliveryFailure(channel: NotificationChannel, database: type
 async function postponeRow(
   database: typeof defaultDb,
   row: ClaimedNotification,
+  reason: CancelReason,
   dueAt: Date,
   at: Date,
 ): Promise<void> {
@@ -760,7 +777,7 @@ async function postponeRow(
       status: "pending",
       dueAt,
       attempts: row.attempts - 1,
-      lastErrorCode: "rate-limited" satisfies CancelReason,
+      lastErrorCode: reason,
       updatedAt: at,
     })
     .where(ownsClaim([row]));

@@ -6194,7 +6194,7 @@
       "tls-certificate-expiring": "Das TLS-Zertifikat läuft in {days, plural, one {# Tag} other {# Tagen}} ab",
       "tls-certificate-expired": "Das TLS-Zertifikat ist abgelaufen",
       "tls-certificate-untrusted": "Das TLS-Zertifikat ist nicht vertrauenswürdig",
-      "notifications-unconfigured": "Es ist kein Benachrichtigungskanal eingerichtet",
+      "notifications-unconfigured": "Kein Benachrichtigungskanal erreicht eine Administratorin oder einen Administrator",
       "notification-delivery-failing": "Benachrichtigungen über {channel} schlagen fehl"
     },
     "attentionSource": "{source, select, operations {Quelle: Betrieb} backups {Quelle: Sicherungen} updates {Quelle: Aktualisierungen} extensions {Quelle: Erweiterungen} privacy {Quelle: Datenschutz} safeMode {Quelle: Abgesicherter Modus} other {Quelle: {source}}}",

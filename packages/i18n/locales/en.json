@@ -6194,7 +6194,7 @@
       "tls-certificate-expiring": "The TLS certificate expires in {days, plural, one {# day} other {# days}}",
       "tls-certificate-expired": "The TLS certificate has expired",
       "tls-certificate-untrusted": "The TLS certificate is not trusted",
-      "notifications-unconfigured": "No notification channel is configured",
+      "notifications-unconfigured": "No notification channel can reach an administrator",
       "notification-delivery-failing": "Notifications by {channel} are failing"
     },
     "attentionSource": "{source, select, operations {Source: Operations} backups {Source: Backups} updates {Source: Updates} extensions {Source: Extensions} privacy {Source: Privacy} safeMode {Source: Safe mode} other {Source: {source}}}",
