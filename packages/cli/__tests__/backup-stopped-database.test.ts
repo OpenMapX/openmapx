@@ -26,6 +26,7 @@ const run = () =>
         { id: "photon", volumes: [{ mode: "tar" }] },
       ],
       remove: vi.fn(),
+      prune: async () => undefined,
       restoreTest: async () => null,
     },
     () => new Date("2026-03-16T06:00:00Z"),

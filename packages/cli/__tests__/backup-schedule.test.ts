@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { services } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { deleteBackup, pruneExpiredBackups } from "../src/commands/backup";
-import { dockerCompose, listRunningServices } from "../src/lib/backup-common";
+import { dockerCompose, listReadyServices } from "../src/lib/backup-common";
 import { runDueBackup } from "../src/lib/backup-schedule";
 import { formatOneManifest, writeScheduledBackup } from "./helpers/backup-manifest";
 import { writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
@@ -12,7 +12,7 @@ import { writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 vi.mock("../src/lib/backup-common", async (original) => ({
   ...(await original<typeof import("../src/lib/backup-common")>()),
   dockerCompose: vi.fn(),
-  listRunningServices: vi.fn(async () => new Set(["postgis"])),
+  listReadyServices: vi.fn(async () => new Set(["postgis"])),
 }));
 
 const JOB = "6f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0b";
@@ -37,7 +37,7 @@ const run = () =>
     root,
     {
       create,
-      discover: async () => [{ id: "postgis" }],
+      discover: async () => [{ id: "postgis", volumes: [{ mode: "pg_dump" }] }],
       remove,
       prune: async (options) => {
         await pruneExpiredBackups({ ...options, rootDir: root, now: NOW });
@@ -169,7 +169,7 @@ it("reports the failed daily backup when old backups cannot be deleted either", 
 
 it("leaves expired backups alone while the database is stopped", async () => {
   configure("BACKUPS_SCHEDULE_TIME=04:23");
-  vi.mocked(listRunningServices).mockResolvedValueOnce(new Set());
+  vi.mocked(listReadyServices).mockResolvedValueOnce(new Set());
   await expect(run()).resolves.toBe("busy");
   expect(kept("expired")).toBe(true);
 });
