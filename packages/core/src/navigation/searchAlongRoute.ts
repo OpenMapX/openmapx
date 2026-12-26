@@ -194,28 +194,72 @@ function splitAntimeridian(west: number, east: number): Array<[number, number]> 
   return boxes;
 }
 
-/** Unwrapped-longitude, plain-latitude extent of an ordered list of points. */
-function boundsFromPoints(points: readonly LngLat[]): {
-  west: number;
-  east: number;
-  south: number;
-  north: number;
-} {
-  let west = Number.POSITIVE_INFINITY;
-  let east = Number.NEGATIVE_INFINITY;
-  let south = Number.POSITIVE_INFINITY;
-  let north = Number.NEGATIVE_INFINITY;
-  // Unwrapping starts from the first point, so its own longitude stays as given.
-  let previousLng: number | undefined;
-  for (const [lng, lat] of points) {
-    const unwrapped = previousLng === undefined ? lng : unwrapLongitude(lng, previousLng);
+/** First vertex index whose cumulative distance is at or past `along`. */
+function firstVertexAtOrPast(cum: readonly number[], along: number): number {
+  let lo = 0;
+  let hi = cum.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (distanceAtVertex(cum, mid) < along) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * Compute padded bounding box(es) for the along-route window `[fromAlongMeters,
+ * endAlongMeters]`, starting the vertex scan at `startVertexIndex` (the first
+ * vertex with `cum[i] >= fromAlongMeters`). Sharing a single `cumulativeDistances`
+ * array and advancing a monotonic cursor lets whole-route chunking run in O(V)
+ * instead of O(chunks × V) while producing bit-for-bit identical boxes.
+ */
+function paddedBoundsForWindow(
+  geometry: LngLat[],
+  cum: number[],
+  fromAlongMeters: number,
+  endAlongMeters: number,
+  padMeters: number,
+  startVertexIndex: number,
+): BoundingBox[] {
+  const startPt = positionAt(geometry, cum, fromAlongMeters).point;
+  let previousLng = startPt[0];
+  let west = previousLng;
+  let east = previousLng;
+  let south = startPt[1];
+  let north = startPt[1];
+
+  const extend = ([lng, lat]: LngLat): void => {
+    const unwrapped = unwrapLongitude(lng, previousLng);
     previousLng = unwrapped;
     if (unwrapped < west) west = unwrapped;
     if (unwrapped > east) east = unwrapped;
     if (lat < south) south = lat;
     if (lat > north) north = lat;
+  };
+
+  for (
+    let i = startVertexIndex;
+    i < geometry.length && distanceAtVertex(cum, i) <= endAlongMeters;
+    i++
+  ) {
+    const vertex = geometry[i];
+    if (vertex) extend(vertex);
   }
-  return { west, east, south, north };
+  extend(positionAt(geometry, cum, endAlongMeters).point);
+
+  const worstLat = Math.max(Math.abs(south), Math.abs(north));
+  const latPad = metersToLatDegrees(padMeters);
+  const lonPad = metersToLonDegrees(padMeters, worstLat);
+
+  const paddedSouth = Math.max(-90, south - latPad);
+  const paddedNorth = Math.min(90, north + latPad);
+
+  return splitAntimeridian(west - lonPad, east + lonPad).map(([boxWest, boxEast]) => ({
+    west: boxWest,
+    east: boxEast,
+    south: paddedSouth,
+    north: paddedNorth,
+  }));
 }
 
 /** Physical corridor padding applied to {@link paddedRouteAheadBounds} by default. */
@@ -255,28 +299,8 @@ export function paddedRouteAheadBounds(
 
   const cum = cumulativeDistances(geometry);
   const end = fromAlongMeters + Math.max(lookaheadMeters, 0);
-
-  const points: LngLat[] = [positionAt(geometry, cum, fromAlongMeters).point];
-  for (const [i, vertex] of geometry.entries()) {
-    const along = distanceAtVertex(cum, i);
-    if (along >= fromAlongMeters && along <= end) points.push(vertex);
-  }
-  points.push(positionAt(geometry, cum, end).point);
-
-  const { west, east, south, north } = boundsFromPoints(points);
-  const worstLat = Math.max(Math.abs(south), Math.abs(north));
-  const latPad = metersToLatDegrees(padMeters);
-  const lonPad = metersToLonDegrees(padMeters, worstLat);
-
-  const paddedSouth = Math.max(-90, south - latPad);
-  const paddedNorth = Math.min(90, north + latPad);
-
-  return splitAntimeridian(west - lonPad, east + lonPad).map(([boxWest, boxEast]) => ({
-    west: boxWest,
-    east: boxEast,
-    south: paddedSouth,
-    north: paddedNorth,
-  }));
+  const startVertexIndex = firstVertexAtOrPast(cum, fromAlongMeters);
+  return paddedBoundsForWindow(geometry, cum, fromAlongMeters, end, padMeters, startVertexIndex);
 }
 
 /**
@@ -333,18 +357,31 @@ export function routeSearchChunks(
     padMeters = ROUTE_SEARCH_CORRIDOR_METERS,
   }: { chunkMeters?: number; maxChunks?: number; padMeters?: number } = {},
 ): RouteSearchChunks {
-  if (geometry.length < 2 || !(chunkMeters > 0) || !(maxChunks > 0)) {
+  if (
+    geometry.length < 2 ||
+    !(chunkMeters > 0) ||
+    !(maxChunks > 0) ||
+    !Number.isFinite(padMeters)
+  ) {
     return { chunks: [], totalMeters: 0, searchedMeters: 0 };
+  }
+  for (const [lng, lat] of geometry) {
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+      return { chunks: [], totalMeters: 0, searchedMeters: 0 };
+    }
   }
   const cumulative = cumulativeDistances(geometry);
   const totalMeters = cumulative[cumulative.length - 1] ?? 0;
   if (!Number.isFinite(totalMeters)) return { chunks: [], totalMeters: 0, searchedMeters: 0 };
   const searchedMeters = Math.min(totalMeters, chunkMeters * maxChunks);
   const chunks: RouteSearchChunk[] = [];
+  let cursor = 0;
   for (let start = 0; start < searchedMeters || chunks.length === 0; start += chunkMeters) {
     const end = Math.min(start + chunkMeters, searchedMeters);
-    const boxes = paddedRouteAheadBounds(geometry, start, end - start, padMeters);
-    if (!boxes) return { chunks: [], totalMeters: 0, searchedMeters: 0 };
+    while (cursor < geometry.length && distanceAtVertex(cumulative, cursor) < start) {
+      cursor++;
+    }
+    const boxes = paddedBoundsForWindow(geometry, cumulative, start, end, padMeters, cursor);
     chunks.push({ startMeters: start, endMeters: end, boxes });
   }
   return { chunks, totalMeters, searchedMeters };
