@@ -61,6 +61,7 @@ import {
   validateOfflineStyleAssets,
 } from "@/lib/offlineAreas";
 import { withOfflinePackageLock } from "@/lib/offlineAreas/packageLock";
+import { deleteStoredNames, prepareOfflineNames } from "@/lib/offlineSearch";
 import { requestPersistentStorage } from "@/lib/persistentStorage";
 import {
   isRecentMapDataCacheEnabled,
@@ -192,6 +193,7 @@ export function OfflineSettingsClient() {
   const deletePackage = async (record: OfflinePackageEntry) => {
     const storage = createOfflinePackageStorage();
     await withOfflinePackageLock(record.id, "remove", async () => {
+      await deleteStoredNames(record.id);
       if (record.status === "unsupported" && record.unavailable)
         await storage.delete(record.id, record.unavailable);
       else await storage.delete(record.id);
@@ -714,6 +716,7 @@ function DownloadAreaDialog({
         return;
       }
       if (result.status !== "ready") throw new Error(t("offlinePackageNotReady"));
+      void prepareOfflineNames();
       haptics.success();
       onSaved();
     } catch (reason) {

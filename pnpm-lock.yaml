@@ -617,6 +617,9 @@ importers:
       '@iconify-json/meteocons':
         specifier: ^1.2.5
         version: 1.2.5
+      '@mapbox/vector-tile':
+        specifier: ^3.0.0
+        version: 3.0.0
       '@mui/icons-material':
         specifier: ^9.6.0
         version: 9.6.0(@mui/material@9.6.0(@emotion/react@11.14.0(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.4)(react@19.3.1)
@@ -737,6 +740,9 @@ importers:
       papaparse:
         specifier: 5.7.2
         version: 5.7.2
+      pbf:
+        specifier: ^5.2.1
+        version: 5.2.1
       pure-web-bottom-sheet:
         specifier: 1.1.1
         version: 1.1.1(react@19.3.1)
@@ -774,6 +780,9 @@ importers:
       '@maplibre/maplibre-gl-style-spec':
         specifier: ^27.4.0
         version: 27.4.0
+      '@maplibre/vt-pbf':
+        specifier: ^4.3.5
+        version: 4.3.5
       '@rapideditor/temaki':
         specifier: ^5.13.0
         version: 5.13.0

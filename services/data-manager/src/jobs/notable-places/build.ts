@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { normalizeSearchTerm } from "@openmapx/core";
+import { fameFromLanguages, normalizeSearchTerm } from "@openmapx/core";
 import type {
   NotablePlacesBuildProgress as CanonicalNotablePlacesBuildProgress,
   NotablePlacesBuildResult as CanonicalNotablePlacesBuildResult,
@@ -38,26 +38,6 @@ import type { NotablePlacesRuntimeState } from "./state.js";
 export type NotablePlacesBuildStage = CanonicalNotablePlacesBuildStage;
 export type NotablePlacesBuildProgress = CanonicalNotablePlacesBuildProgress;
 export type NotablePlacesBuildResult = CanonicalNotablePlacesBuildResult;
-
-/** Sitelinks at which a place counts as known beyond its town, and fame there. */
-const FAME_FLOOR_SITELINKS = 8;
-const FAME_AT_FLOOR = 0.3;
-/** Sitelinks of a place known everywhere: the Eiffel Tower has 191, the Colosseum 170. */
-const FAME_FULL_SITELINKS = 300;
-
-/**
- * How widely known a place is, 0–1, from how many Wikipedia language editions
- * cover it, on a log scale: 8 editions → 0.3 (worth opening from anywhere),
- * 40 → 0.6, 150 → 0.87, 300 or more → 1.
- */
-export function fameFromSitelinks(sitelinks: number): number {
-  if (sitelinks <= 0) return 0;
-  const fame =
-    FAME_AT_FLOOR +
-    ((1 - FAME_AT_FLOOR) * Math.log(sitelinks / FAME_FLOOR_SITELINKS)) /
-      Math.log(FAME_FULL_SITELINKS / FAME_FLOOR_SITELINKS);
-  return Math.min(1, Math.max(0, fame));
-}
 
 const BATCH_SIZE = 5_000;
 /** Fewer places than this means the endpoint answered with a fragment, not the set. */
@@ -105,7 +85,7 @@ async function insertPlaces(sql: postgres.Sql, rows: PlaceRow[]): Promise<number
       rows.map((row) => row.lat),
       rows.map((row) => row.lng),
       rows.map((row) => row.sitelinks),
-      rows.map((row) => fameFromSitelinks(row.sitelinks)),
+      rows.map((row) => fameFromLanguages(row.sitelinks)),
     ],
   );
   return result.count;

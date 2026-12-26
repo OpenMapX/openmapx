@@ -179,6 +179,7 @@ export {
 } from "./usePersonalTimeline";
 export { usePlaceDetails } from "./usePlaceDetails";
 export { usePlacePhotos } from "./usePlacePhotos";
+export { sharesPrefix } from "./usePrefixPlaceholder";
 export { useResolvedHotelProviders } from "./useResolvedHotelProviders";
 export { useRestaurantLinks } from "./useRestaurantLinks";
 export { useRestaurantMenu } from "./useRestaurantMenu";

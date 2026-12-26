@@ -8,8 +8,8 @@ import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useMapStyleEffect } from "@/integration-api/map/useMapStyleEffect";
+import { resolveLabelName } from "@/lib/labelNames";
 import { createManagedAnimationFrame, createManagedTimeout } from "@/lib/timers";
-import { resolveLabelName } from "./localizeTextField";
 import {
   STOP_LABEL_LAYER_ID,
   STOP_LABEL_SOURCE_ID,
