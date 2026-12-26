@@ -1,6 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { execa } from "execa";
-import { recordValidateOutcome } from "./feed-state-writer.js";
+import { recordValidateOutcomes, type ValidateOutcome } from "./feed-state-writer.js";
 import { scanGtfsArchives } from "./internal.js";
 import type { JobContext, StageFn, StageResult, StageStatus } from "./types.js";
 
@@ -104,24 +104,27 @@ async function persistValidateOutcomes(
   perFeed: Array<{ id: string; ok: boolean; reason?: string }>,
   ctx: JobContext,
 ): Promise<void> {
+  const outcomes: ValidateOutcome[] = [];
   for (const entry of perFeed) {
     const split = entry.id.indexOf("_");
     if (split <= 0) continue;
     const region = entry.id.slice(0, split).toLowerCase();
     const name = entry.id.slice(split + 1).toLowerCase();
     if (!region || !name) continue;
-    try {
-      await recordValidateOutcome({
-        region,
-        name,
-        ok: entry.ok,
-        message: entry.reason,
-      });
-    } catch (err) {
-      ctx.logger.warn(
-        `transitous-validate: feed_state write failed for ${entry.id}: ${(err as Error).message}`,
-      );
-    }
+    outcomes.push({
+      region,
+      name,
+      ok: entry.ok,
+      message: entry.reason,
+    });
+  }
+  if (outcomes.length === 0) return;
+  try {
+    await recordValidateOutcomes(outcomes);
+  } catch (err) {
+    ctx.logger.warn(
+      `transitous-validate: feed_state write failed for ${outcomes.length} archive(s): ${(err as Error).message}`,
+    );
   }
 }
 

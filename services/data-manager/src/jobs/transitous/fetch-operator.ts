@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { scrubSecrets, scrubSecretsOptional } from "../../utils/scrub-secrets.js";
-import { feedKeyForSource, recordFetchOutcome } from "./feed-state-writer.js";
+import { feedKeyForSource, recordFetchOutcomes } from "./feed-state-writer.js";
 import { operatorFeedScript, runFetchPipeline } from "./internal.js";
 import { finalizeTransitSourceManifest } from "./source-manifest.js";
 import type { FeedDownloadFailure, FeedFileEntry, StageFn } from "./types.js";
@@ -73,20 +73,22 @@ async function persistOutcomes(
   // key diverges from it for subdivision regions and sanitized names, which
   // would record a failed source as fetched.
   const failed = new Set(failures.map((failure) => failure.id.toLowerCase()));
-  for (const feed of feeds) {
-    for (const source of feed.activeScheduleSources) {
+  const outcomes = feeds.flatMap((feed) =>
+    feed.activeScheduleSources.map((source) => {
       const key = feedKeyForSource(feed, source.name, source.region);
-      try {
-        await recordFetchOutcome({
-          ...key,
-          ok: !failed.has(source.id.toLowerCase()),
-        });
-      } catch (error) {
-        ctx.logger.warn(
-          `transitous-fetch-operator: feed_state write failed for ${key.region}/${key.name}: ${(error as Error).message}`,
-        );
-      }
-    }
+      return {
+        ...key,
+        ok: !failed.has(source.id.toLowerCase()),
+      };
+    }),
+  );
+  if (outcomes.length === 0) return;
+  try {
+    await recordFetchOutcomes(outcomes);
+  } catch (error) {
+    ctx.logger.warn(
+      `transitous-fetch-operator: feed_state write failed for ${outcomes.length} source(s): ${(error as Error).message}`,
+    );
   }
 }
 
