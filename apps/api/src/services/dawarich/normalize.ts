@@ -90,22 +90,28 @@ function visitCollection(
   };
 }
 
-/** The extent of a day. Dawarich leaves out visits it locates by an area. */
-function dayBounds(
-  stated: DawarichTimelineDay["bounds"],
-  visits: ReturnType<typeof visitCollection>,
-): PersonalTimelineDayV1["bounds"] {
-  const positions = visits.features.map((feature) => feature.geometry.coordinates);
-  if (stated) positions.push([stated.sw_lng, stated.sw_lat], [stated.ne_lng, stated.ne_lat]);
-  if (positions.length === 0) return null;
-  const longitudes = positions.map(([longitude = 0]) => longitude);
-  const latitudes = positions.map(([, latitude = 0]) => latitude);
-  return [
-    Math.min(...longitudes),
-    Math.min(...latitudes),
-    Math.max(...longitudes),
-    Math.max(...latitudes),
-  ];
+/**
+ * The extent of what the map shows. Dawarich states one too, but it leaves out
+ * visits at an area and could reveal where a hidden visit is.
+ */
+function dayBounds({
+  tracks,
+  visits,
+}: PersonalTimelineDayV1["map"]): PersonalTimelineDayV1["bounds"] {
+  let bounds: PersonalTimelineDayV1["bounds"] = null;
+  for (const [longitude = 0, latitude = 0] of [
+    ...visits.features.map((feature) => feature.geometry.coordinates),
+    ...tracks.features.flatMap((feature) => feature.geometry.coordinates),
+  ]) {
+    const [west, south, east, north] = bounds ?? [longitude, latitude, longitude, latitude];
+    bounds = [
+      Math.min(west, longitude),
+      Math.min(south, latitude),
+      Math.max(east, longitude),
+      Math.max(north, latitude),
+    ];
+  }
+  return bounds;
 }
 
 export function normalizeDawarichDay(input: NormalizeDawarichDayInput): PersonalTimelineDayV1 {
@@ -149,7 +155,7 @@ export function normalizeDawarichDay(input: NormalizeDawarichDayInput): Personal
       movingMinutes: input.day.summary.time_moving_minutes,
       stationaryMinutes: input.day.summary.time_stationary_minutes,
     },
-    bounds: dayBounds(input.day.bounds, visits),
+    bounds: dayBounds({ tracks, visits }),
     entries,
     map: { tracks, visits },
     capabilities: {

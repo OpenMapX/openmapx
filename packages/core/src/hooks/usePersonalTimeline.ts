@@ -96,6 +96,8 @@ export function usePersonalTimelineDay(ownerId: string, date: string, enabled: b
     enabled,
     staleTime: 30_000,
     gcTime: 5 * 60_000,
+    // Privacy zones may have changed in Dawarich since the timeline was last open.
+    refetchOnMount: "always",
     retry: (failureCount, error) =>
       failureCount === 0 &&
       error instanceof PersonalTimelineApiError &&

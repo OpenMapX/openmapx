@@ -34,17 +34,6 @@ export const timelineSummarySchema = z.object({
   time_stationary_minutes: finiteNumber.nonnegative(),
 });
 
-export const timelineBoundsSchema = z
-  .object({
-    sw_lng: longitude,
-    sw_lat: latitude,
-    ne_lng: longitude,
-    ne_lat: latitude,
-  })
-  .refine((bounds) => bounds.sw_lng <= bounds.ne_lng && bounds.sw_lat <= bounds.ne_lat, {
-    message: "bounds must be southwest to northeast",
-  });
-
 export const timelineVisitSchema = z.object({
   type: z.literal("visit"),
   visit_id: identifier,
@@ -87,7 +76,6 @@ export const timelineEntrySchema = z.discriminatedUnion("type", [
 export const timelineDaySchema = z.object({
   date: z.iso.date(),
   summary: timelineSummarySchema,
-  bounds: timelineBoundsSchema.nullable(),
   entries: z.array(timelineEntrySchema),
 });
 

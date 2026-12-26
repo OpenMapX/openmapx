@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { SafeFetchHttpError, type SafeJsonResponse } from "@openmapx/core/server";
 import { describe, expect, it, vi } from "vitest";
 import { currentUserFixture, timelineResponseFixture } from "../__fixtures__/timeline-day";
@@ -10,7 +12,7 @@ function response<T>(data: T, headers: Record<string, string> = {}): SafeJsonRes
     text: JSON.stringify(data),
     status: 200,
     headers: new Headers(headers),
-    finalUrl: "https://fixture.invalid/api",
+    finalUrl: "https://fixture.invalid/api?mask_privacy_zones=true",
   };
 }
 
@@ -116,6 +118,47 @@ describe("DawarichClient", () => {
 
     expect(vi.mocked(fetchJsonResponse).mock.calls[0]?.[0]).toContain("mask_privacy_zones=true");
     expect(tracks.data.features).toEqual([crossing]);
+  });
+
+  it("refuses the answer to a redirect that no longer leaves out privacy zones", async () => {
+    let keepsQuery = true;
+    const server = createServer((request, reply) => {
+      const { pathname, search } = new URL(request.url ?? "", "http://127.0.0.1");
+      if (!pathname.startsWith("/moved")) {
+        const query = keepsQuery ? search : search.replace("&mask_privacy_zones=true", "");
+        reply.writeHead(307, { location: `/moved${pathname}${query}` }).end();
+        return;
+      }
+      reply
+        .writeHead(200, {
+          "content-type": "application/json",
+          "x-current-page": "1",
+          "x-total-pages": "1",
+          "x-total-count": "1",
+        })
+        .end(
+          JSON.stringify(
+            pathname.endsWith("/tracks") ? tracksPageFixture : timelineResponseFixture,
+          ),
+        );
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const client = new DawarichClient({
+        baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        apiKey: "fixture-token",
+        allowPrivateHosts: ["127.0.0.1"],
+      });
+      const range = { startAt: "2026-01-02T00:00:00Z", endAt: "2026-01-03T00:00:00Z" };
+      await expect(client.getTimeline(range, "km")).resolves.toHaveProperty("days");
+      await expect(client.getTracksPage(range, 1)).resolves.toHaveProperty("data");
+      keepsQuery = false;
+      const refused = { kind: "invalid_response" };
+      await expect(client.getTimeline(range, "km")).rejects.toMatchObject(refused);
+      await expect(client.getTracksPage(range, 1)).rejects.toMatchObject(refused);
+    } finally {
+      server.close();
+    }
   });
 
   it("accepts the explicit first-page empty result metadata", async () => {
