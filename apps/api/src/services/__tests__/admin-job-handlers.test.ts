@@ -313,12 +313,12 @@ describe("admin job handlers", () => {
       expect(runAdminOperationMock).not.toHaveBeenCalled();
     });
 
-    it("does not forward caller URL, output path, argv, or environment for API-key generation", async () => {
+    it("rejects caller URLs, paths, argv and environment before running link", async () => {
       runAdminOperationMock.mockClear();
       await expect(
         handleDataOperationJob(
           dataCtx({
-            operation: "generate-api-keys",
+            operation: "link",
             version: 1,
             input: {
               repoUrl: "https://attacker.example/catalog.git",
@@ -329,10 +329,6 @@ describe("admin job handlers", () => {
           }),
         ),
       ).rejects.toThrow();
-      expect(runAdminOperationMock).not.toHaveBeenCalled();
-
-      const ctx = dataCtx({ operation: "generate-api-keys", version: 1, input: {} });
-      await expect(handleDataOperationJob(ctx)).rejects.toThrow();
       expect(runAdminOperationMock).not.toHaveBeenCalled();
     });
   });

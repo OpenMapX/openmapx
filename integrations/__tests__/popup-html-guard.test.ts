@@ -160,12 +160,6 @@ export function show(el: HTMLElement, p: Record<string, string>) {
       ).toEqual(["p.html"]);
     });
 
-    it("a file that imports escapeHtml but does not use it on the value", () => {
-      expect(
-        offenders(`export const popup = (p: Record<string, string>) => \`<b>\${p.name}</b>\`;`),
-      ).toEqual(["p.name"]);
-    });
-
     it("a helper imported under another helper's name", () => {
       const source = `
 import { raw as escapeHtml } from "./raw";

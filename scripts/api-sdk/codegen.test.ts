@@ -162,30 +162,10 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
       // @ts-expect-error Native navigation cannot send custom headers.
       getDownloadAdminDiagnosticsReportTarget("00000000-0000-4000-8000-000000000001",{headers:{Authorization:"x"}});
       getAdminPlatformConfiguration().then(response => {if (response.status === 200) {const domain: string = response.data.values.domain;}});
-      // @ts-expect-error Only the host renders deployment configuration.
-      import("./service-admin.generated").then(sdk => sdk.getAdminComposePreview);
-      // @ts-expect-error Deployment settings are read-only.
-      import("./service-admin.generated").then(sdk => sdk.applyAdminPlatformConfiguration);
       getAdminServiceSelection().then(response => {if (response.status === 200) {const roots: string[] = response.data.selectedRoots;}});
-      // @ts-expect-error Only the host chooses which services to deploy.
-      import("./service-admin.generated").then(sdk => sdk.setAdminServiceSelection);
-      // @ts-expect-error Only the host can start the whole stack.
-      import("./service-admin.generated").then(sdk => sdk.startAdminCompose);
-      // @ts-expect-error No administrator stack shutdown operation exists.
-      import("./service-admin.generated").then(sdk => sdk.stopAdminCompose);
-      // @ts-expect-error The operator pulls images on the host.
-      import("./service-admin.generated").then(sdk => sdk.pullAdminServiceImages);
-      // @ts-expect-error The operator starts, stops, restarts and builds services on the host.
-      import("./service-admin.generated").then(sdk => sdk.runAdminServicesBulkAction);
-      // @ts-expect-error Service settings are set on the host.
-      import("./service-admin.generated").then(sdk => sdk.updateAdminServiceConfig);
       copyAdminServiceBackup("sample", {"idempotency-key":"synthetic-intent-0001"});
       // @ts-expect-error A copy requires an explicit idempotency key even with no body.
       copyAdminServiceBackup("sample");
-      // @ts-expect-error Only the host deletes a local backup.
-      import("./service-admin.generated").then(sdk => sdk.deleteAdminServiceBackup);
-      // @ts-expect-error Live restores are unavailable to administrator clients.
-      import("./service-admin.generated").then(sdk => sdk.restoreAdminServiceBackup);
     `,
     );
   }
@@ -1020,7 +1000,7 @@ describe("integration administration generation", () => {
 });
 
 describe("service administration custom-client generation", () => {
-  it("generates adopted service operations without container logs, statistics, checks or deployment commands", async () => {
+  it("generates exactly the approved service operations and their URL and download helpers", async () => {
     const { serviceAdminOperations } = await import(
       "../../packages/core/src/api/contracts/service-admin"
     );
@@ -1141,8 +1121,6 @@ describe("service administration custom-client generation", () => {
       );
       expect(service, "The service-admin tag needs its own supported custom client").toBeDefined();
       if (!service) throw new Error("Missing service family");
-      for (const id of Object.keys(serviceAdminOperations))
-        expect(service.content).toContain(`export const ${id}`);
       expect(
         files.some((file: { filename: string }) =>
           file.filename.startsWith("admin/service-models/"),
@@ -1195,28 +1173,18 @@ describe("service administration custom-client generation", () => {
       const sdk = await import(
         `data:text/javascript;base64,${Buffer.from(nth(bundled.outputFiles, 0).text).toString("base64")}`
       );
-      expect(sdk).not.toHaveProperty("getRestoreAdminServiceBackupUrl");
-      expect(sdk).not.toHaveProperty("restoreAdminServiceBackup");
+      const exports = Object.keys(serviceAdminOperations).flatMap((id) => [
+        id,
+        `get${id[0]?.toUpperCase()}${id.slice(1)}Url`,
+      ]);
+      exports.push(
+        "getDownloadAdminServiceBackupTarget",
+        "getDownloadAdminDiagnosticsReportTarget",
+      );
+      expect(Object.keys(sdk).sort()).toEqual(exports.sort());
       expect(sdk.getDeleteAdminServiceBackupCopyUrl("a/b?#")).toBe(
         "/api/admin/services/backups/a%2Fb%3F%23/copy",
       );
-      for (const name of [
-        "streamAdminServiceLogs",
-        "getAdminServiceStats",
-        "checkAdminServices",
-        "checkAdminSystemUpdates",
-        "getAdminComposePreview",
-        "renderAdminComposeConfiguration",
-        "previewAdminPlatformConfiguration",
-        "applyAdminPlatformConfiguration",
-        "setAdminServiceSelection",
-        "startAdminCompose",
-        "stopAdminCompose",
-        "pullAdminServiceImages",
-      ]) {
-        expect(sdk).not.toHaveProperty(name);
-        expect(sdk).not.toHaveProperty(`get${name[0]?.toUpperCase()}${name.slice(1)}Url`);
-      }
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();
