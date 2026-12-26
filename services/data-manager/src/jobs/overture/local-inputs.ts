@@ -25,7 +25,7 @@ function availableFile(directory: AnchoredDirectory, name: string): boolean {
 function osmExtractIn(root: AnchoredDirectory, slug: string): boolean {
   let osm: AnchoredDirectory | undefined;
   try {
-    osm = new AnchoredDirectory(root.name("osm"), root, false, true);
+    osm = new AnchoredDirectory(root.name("osm"), root, "shared-data", true);
     return availableFile(osm, `${slug}.osm.pbf`);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
@@ -38,7 +38,7 @@ function osmExtractIn(root: AnchoredDirectory, slug: string): boolean {
 /** Whether the region's OSM extract is there with content, as the Overture jobs require. */
 export function osmExtractAvailable(dataDir: string, selectedRegion: string): boolean {
   const slug = regionSchema.parse(selectedRegion).replaceAll("/", "-"),
-    root = new AnchoredDirectory(realpathSync(dataDir), undefined, false, true);
+    root = new AnchoredDirectory(realpathSync(dataDir), undefined, "shared-data", true);
   try {
     return osmExtractIn(root, slug);
   } finally {
@@ -49,7 +49,7 @@ export function osmExtractAvailable(dataDir: string, selectedRegion: string): bo
 export function inspectOvertureLocalInputs(dataDir: string, selectedRegion: string) {
   const region = regionSchema.parse(selectedRegion),
     slug = region.replaceAll("/", "-"),
-    root = new AnchoredDirectory(realpathSync(dataDir), undefined, false, true);
+    root = new AnchoredDirectory(realpathSync(dataDir), undefined, "shared-data", true);
   const opened: AnchoredDirectory[] = [root];
   try {
     const osmAvailable = osmExtractIn(root, slug);

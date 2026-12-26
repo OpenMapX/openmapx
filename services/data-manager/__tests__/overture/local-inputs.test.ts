@@ -1,5 +1,6 @@
 /** Producer-contract metadata inspection, not a parquet ingestion proof. */
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -118,6 +119,17 @@ it("accepts only an OSM extract with content", () => {
   expect(osmExtractAvailable(path, region)).toBe(false);
   writeFileSync(extract, "PBF fixture");
   expect(osmExtractAvailable(path, region)).toBe(true);
+});
+it("accepts a data directory that its group can write", () => {
+  const path = root(),
+    region = "europe/germany";
+  mkdirSync(join(path, "osm"));
+  writeFileSync(join(path, "osm/europe-germany.osm.pbf"), "PBF fixture");
+  for (const directory of [join(path, "osm"), path]) chmodSync(directory, 0o775);
+  expect(osmExtractAvailable(path, region)).toBe(true);
+  expect(inspectOvertureLocalInputs(path, region)).toMatchObject({ osmAvailable: true });
+  chmodSync(path, 0o777);
+  expect(() => osmExtractAvailable(path, region)).toThrow("unsafe");
 });
 it("reports a complete pull without a valid catalogue instead of skipping to an older release", async () => {
   const path = root();
