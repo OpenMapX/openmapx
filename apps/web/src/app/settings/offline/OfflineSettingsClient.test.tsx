@@ -452,5 +452,9 @@ describe("OfflineSettingsClient download dialog", () => {
     await waitFor(() => expect(mocks.downloadOfflinePackage).toHaveBeenCalledTimes(2));
     expect(mocks.api.prepare.mock.calls[0]?.[0]).toMatchObject({ bbox, minZoom: 10, maxZoom: 14 });
     expect(mocks.downloadOfflinePackage.mock.calls[1]?.[2]).toBe(prepared);
+    expect(mocks.storage.delete.mock.calls).toEqual([["fixture"]]);
+    expect(mocks.storage.delete.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.downloadOfflinePackage.mock.invocationCallOrder[1] ?? 0,
+    );
   });
 });

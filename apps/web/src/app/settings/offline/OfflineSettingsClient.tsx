@@ -666,6 +666,7 @@ function DownloadAreaDialog({
   const prepareAndDownload = async (
     submission: SubmittedDownload,
     signal: AbortSignal,
+    replacedId?: string,
   ): Promise<OfflinePackageRecord> => {
     await requestPersistentStorage();
     if (recentDataOptInVisible && recentDataOptIn) await setRecentMapDataCacheEnabled(true);
@@ -680,6 +681,14 @@ function DownloadAreaDialog({
       prepared.status === "ready-to-download" && prepared.manifest
         ? prepared.manifest
         : await waitForManifest(api, prepared.jobId, setProgress, signal);
+    // Free the bytes of the part that can never be completed before asking for new space.
+    if (replacedId && replacedId !== manifest.packageId) {
+      const storage = createOfflinePackageStorage();
+      await withOfflinePackageLock(replacedId, "remove", async () => {
+        if ((await storage.get(replacedId))?.status !== "ready") await storage.delete(replacedId);
+      });
+      notifyOfflinePackageChanged(replacedId);
+    }
     return await downloadManifest(manifest, submission.name, signal);
   };
 
@@ -773,7 +782,7 @@ function DownloadAreaDialog({
       } catch (reason) {
         // The server makes room by deleting archives nobody asked for in a while.
         if (!(reason instanceof OfflinePackageApiError && reason.status === 404)) throw reason;
-        return await prepareAndDownload(submitted, signal);
+        return await prepareAndDownload(submitted, signal, record.id);
       }
     });
   };
