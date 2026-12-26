@@ -328,8 +328,7 @@ describe("typed MOTIS functional probes", () => {
     it("tries the next departures, up to five, when one cannot be planned", async () => {
       const ferry = departure("nz_ferry", stop("nz_island", -44, 183));
       const bus = departure("nz_bus", beach);
-      const closed = departure("nz_closed", beach);
-      Object.assign(closed.place, { pickupType: "NOT_ALLOWED" });
+      const closed = { ...departure("nz_closed", beach), pickupDropoffType: "NOT_ALLOWED" };
       const { run, query } = setup(
         () => [departure("nz_last"), closed, ferry, bus],
         (from) => (from === "nz_bus" ? ride : noRide),

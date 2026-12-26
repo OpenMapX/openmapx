@@ -277,13 +277,13 @@ function operatorJourney(
  * It is planned between the stops themselves: from coordinates, MOTIS finds no way to a stop outside
  * the street data, and the timetable can cover more than that.
  */
-function departureJourney({ place, nextStops = [] }: StopTime): CanaryJourney[] {
+function departureJourney({ place, pickupDropoffType, nextStops = [] }: StopTime): CanaryJourney[] {
   const distance = (stop: StopTime["place"]) =>
     haversineMeters(place.lat, place.lon, stop.lat, stop.lon);
   const [farthest] = nextStops
     .filter(({ dropoffType }) => dropoffType !== "NOT_ALLOWED")
     .sort((a, b) => distance(b) - distance(a));
-  if (!place.stopId || place.pickupType === "NOT_ALLOWED" || !farthest?.stopId) return [];
+  if (!place.stopId || pickupDropoffType === "NOT_ALLOWED" || !farthest?.stopId) return [];
   return [
     {
       from: place.stopId,
