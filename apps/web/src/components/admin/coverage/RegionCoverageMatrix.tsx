@@ -167,7 +167,7 @@ export function RegionCoverageMatrix({
                           }}
                         >
                           <Box component="span" sx={VISUALLY_HIDDEN}>
-                            {t(`domain.${domain}`)} · {regionLabel(row.region)}
+                            {t(`domain.${domain}`)}, {regionLabel(row.region)}
                           </Box>
                           <CoverageStatus status={summary.status} />
                           <Typography
@@ -280,7 +280,7 @@ export function RegionCoverageMatrix({
                     onClick={() => onSelect(row.region.key, domain)}
                     aria-description={
                       regionLabel(row.region) +
-                      " · " +
+                      ", " +
                       t("matrix.operationCount", { count: summary.operational, total })
                     }
                     sx={{

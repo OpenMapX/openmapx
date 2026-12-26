@@ -23,7 +23,6 @@ const ports = vi.hoisted(() => ({
   installedRecord: vi.fn(),
   hostRecord: vi.fn(),
   installedManifest: vi.fn(),
-  activeJob: vi.fn(),
   remove: vi.fn(),
   releaseStatus: vi.fn(),
   enqueue: vi.fn(),
@@ -76,7 +75,6 @@ vi.mock("../extension-settings", async (original) => ({
 }));
 vi.mock("../extension-admin-state", async (original) => ({
   ...(await original<typeof import("../extension-admin-state")>()),
-  activeJobRefusal: (...a: unknown[]) => ports.activeJob(...a),
   admitRemove: (...a: unknown[]) => ports.remove(...a),
 }));
 vi.mock("../release-status", () => ({
@@ -263,7 +261,6 @@ beforeEach(() => {
   ports.installedRecord.mockResolvedValue(null);
   ports.hostRecord.mockReturnValue(null);
   ports.installedManifest.mockResolvedValue(null);
-  ports.activeJob.mockResolvedValue(null);
   ports.remove.mockResolvedValue(null);
   ports.releaseStatus.mockResolvedValue({ update: null, progress: null, open: false });
   ports.enqueue.mockResolvedValue(JOB_ID);

@@ -283,6 +283,25 @@ describe("Wikimedia photo provider — Category tag", () => {
     });
     expect(String(mockFetch.mock.calls[0]?.[0])).toContain("mime%7Cmediatype");
   });
+  it("leaves out logos and plans drawn as SVG", async () => {
+    routes = {
+      "generator=categorymembers": {
+        query: {
+          pages: {
+            "1": commonsPage({
+              title: "File:Logo.svg",
+              imageinfo: [{ ...commonsPage().imageinfo[0], mime: "image/svg+xml" }],
+            }),
+            "2": commonsPage(),
+          },
+        },
+      },
+    };
+    const photos = await searchByTags({ wikimedia_commons: "Category:Paris" });
+    expect(photos.map((photo) => photo.pageUrl)).toEqual([
+      "https://commons.wikimedia.org/wiki/File:Eiffel_Tower.jpg",
+    ]);
+  });
   it.each(["Category:Paris", "Paris"])(
     "requests categorymembers for %s and parses each page",
     async (tag) => {
@@ -361,6 +380,26 @@ describe("Wikimedia category request bounds and failures", () => {
 });
 
 describe("Wikimedia photo provider — geosearch", () => {
+  it("returns the nearest file first, not the one uploaded first", async () => {
+    routes = {
+      "generator=geosearch": {
+        query: {
+          pages: {
+            "1": commonsPage({ title: "File:Far.jpg", index: 1 }),
+            "2": commonsPage({ title: "File:Farthest.jpg", index: 2 }),
+            "3": commonsPage({ title: "File:Near.jpg", index: 0 }),
+          },
+        },
+      },
+    };
+    const photos = await wikimediaProvider.search({ lat: 48.8584, lng: 2.2945 });
+    expect(photos.map((photo) => photo.pageUrl?.split("File:")[1])).toEqual([
+      "Near.jpg",
+      "Far.jpg",
+      "Farthest.jpg",
+    ]);
+  });
+
   it("filters out oversized originals and rejected extensions", async () => {
     routes = {
       "generator=geosearch": {

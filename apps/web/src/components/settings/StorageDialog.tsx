@@ -234,6 +234,7 @@ export function StorageDialog({ open, onClose }: { open: boolean; onClose: () =>
                 <LinearProgress
                   variant="determinate"
                   value={info.total.percent}
+                  aria-hidden
                   sx={{ height: 6, borderRadius: RADIUS.full }}
                 />
               </Box>

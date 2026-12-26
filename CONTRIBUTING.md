@@ -96,15 +96,15 @@ For upstream schema refreshes, see the Entur [GraphQL](packages/mobility-formats
 
 Give each contract a clear test owner. Prefer a real public entry point with controlled external dependencies; a fake should not implement the behavior the test claims to verify. Keep distinct security, persistence, lifecycle, wire and platform risks, including static checks that enforce operational contracts. Combine repeated scenarios and carry their unique assertions into the surviving owner before deleting them. For repaired or transferred regression coverage, confirm that a temporary production defect makes the intended assertion fail, restore the source, and rerun the owner. Test size and coverage overlap alone do not establish redundancy.
 
-Run the repository suite from the root. `vitest.config.ts` defines two projects. `node` covers the API, integrations, packages, services and scripts. `web` covers the Next.js app and React packages in jsdom. Check individual package scripts for additional suites.
+Run the repository suite from the root. `vitest.config.ts` defines the projects. `node` covers the API, integrations, packages, services and scripts. `web` covers the Next.js app and React packages in jsdom, with one shared process per worker. A web test that needs Node's own `crypto.subtle`, `ReadableStream` or decompression, or that redefines `window` or `location`, fails there. Add it to the `webOwnProcess` list in that file. Check individual package scripts for additional suites.
 
 ```bash
 pnpm test                            # whole suite
-pnpm test --project web              # scope to one environment (web | node)
+pnpm test --project 'web*'           # scope to one environment ('web*' | node)
 pnpm exec vitest run packages/core   # scope by path or test-name substring
 pnpm test:database api-privacy       # migrated disposable PostGIS + Docker required
 pnpm test:database ingestion         # isolated ingestion fixtures + Docker required
-pnpm test:database ingestion 1/2     # run just the first CI partition
+pnpm test:database crash-points 1/7  # run just the first CI partition
 pnpm test:database export-restore    # migrated disposable PostGIS + Docker required
 pnpm test:database crash-points      # process-level crash points (Linux, sudo)
 pnpm test:database crash-points-nightly   # nightly crash points (Linux, sudo)
@@ -114,7 +114,9 @@ pnpm check-packed-packages           # clean tarball consumer smoke test
 pnpm test:coverage                   # V8 coverage report (written to coverage/)
 ```
 
-The normal suite skips database tests. `test:database` enables them explicitly, including restore replay for `export-restore` and the all-groups command. Each CI group owns a separate runner and PostGIS service with the full production Drizzle migrations. Suites stay serial within a group because some fixtures mutate shared state. The launcher stops at the first failing test so native recovery failures report promptly; successful groups run every selected test. Missing databases, schemas or Docker fail the run.
+A local run takes the share of the processor cores that other work leaves free. Pass `--maxWorkers` to decide yourself. When several agents or worktrees share the machine, keep to one heavy job at a time: run the tests of the files you changed and check types with `pnpm exec turbo run check-types --filter=<package>`, which reuses results from every worktree. Leave complete suites, database groups and image builds to CI unless the change is about them.
+
+The normal suite skips database tests. `test:database` enables them explicitly, including restore replay for `export-restore` and the all-groups command. Each CI group owns a separate runner and PostGIS service with the full production Drizzle migrations. CI runs four files of `api-privacy` and `ingestion` at a time and gives each worker its own copy of the migrated database. Set `OPENMAPX_TEST_DATABASE_WORKERS` to do the same locally. Put the database name in the URL path and use a role that can create databases. Each parallel run creates fresh copies and drops only the copies it created. Without this setting, and in every other group, files run one after another. The launcher stops at the first failing test so native recovery failures report promptly; successful groups run every selected test. Missing databases, schemas or Docker fail the run.
 
 For a local run, use an owned disposable PostgreSQL 19 / PostGIS 3.7 database, export its `DATABASE_URL`, and apply production migrations first. API/privacy, export/restore and all-groups runs require that variable explicitly:
 
@@ -150,6 +152,7 @@ Conventions:
 ### Code style
 
 - Biome handles formatting and basic linting; configuration lives in `biome.json`. Don't reformat unrelated code in a feature PR.
+- `pnpm lint` also reads `biome.project.json`, which adds the rules that make Biome read the whole repository first: import cycles and floating promises. Leave such rules out of `biome.json`, so that `pnpm exec biome check --write <files>` answers at once while you edit.
 - Biome cannot parse Markdown or YAML, so Prettier owns exactly those two extensions and nothing else (`.prettierrc.json`, `.prettierignore`). One tool per file type, so the two never format the same file. Generated documents are excluded, because their generators compare the committed bytes.
 - TypeScript everywhere. Avoid `any`; prefer `unknown` plus a narrowing type guard at the boundary.
 - Don't add divider comments (`// ----` or `// ====`).

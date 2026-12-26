@@ -24,6 +24,7 @@ import {
 } from "../../../../../packages/core/src/hooks/useNlpSearch";
 import businessLocationFixture from "../../../../../packages/core/src/search/__tests__/fixtures/business-location-intent.json";
 import distinctBusinesses from "../../../../../packages/core/src/search/__tests__/fixtures/distinct-businesses.json";
+import { dbNavigatorExamples } from "../../../../../packages/core/src/travel-plans/__fixtures__/dbNavigator";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
@@ -162,6 +163,7 @@ import { IntegrationDisclosuresProvider } from "@/lib/integrationDisclosuresCont
 import { localStorageAdapter } from "@/lib/storage";
 import { SessionAuthorityBoundary } from "@/providers/SessionAuthorityBoundary";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
+import { useSharedTripStore } from "@/stores/sharedTripStore";
 import { SearchBar } from "./SearchBar";
 
 // The bar's measured map registration observes its element, and jsdom ships no
@@ -260,7 +262,7 @@ const cloudDisclosure: AiSearchDisclosure = {
   cloudAvailable: true,
   cloudConsentRequired: true,
   cloudRequiresSignIn: true,
-  cloudProviderLabels: ["Gemini · gemini-3.5-flash-lite"],
+  cloudProviderLabels: ["Gemini (gemini-3.5-flash-lite)"],
   cloudProcessors: [
     {
       id: "google",
@@ -1511,6 +1513,106 @@ describe("SearchBar", () => {
     expect(useRecentSearchStore.getState().entries).toEqual(["50.7753N 6.0839E"]);
   });
 
+  it("opens the position in a pasted map link under the name it carries", () => {
+    renderBar();
+    const input = screen.getByLabelText("search.ariaLabel");
+    fireEvent.focus(input);
+    fireEvent.change(input, {
+      target: {
+        value:
+          "https://www.google.com/maps/place/Brandenburger+Tor/@52.51,13.36,15z/data=!8m2!3d52.5163!4d13.3777",
+      },
+    });
+
+    fireEvent.click(screen.getByRole("option", { name: /Brandenburger Tor.*52\.5163, 13\.3777/ }));
+
+    expect(usePlaceStore.getState().selectedPlace).toMatchObject({
+      name: "Brandenburger Tor",
+      coordinates: [13.3777, 52.5163],
+    });
+    expect(screen.queryByRole("option", { name: /searchQueryInArea/ })).toBeNull();
+  });
+
+  it("opens a pasted train connection instead of searching for its text", () => {
+    renderBar();
+    const input = screen.getByLabelText("search.ariaLabel");
+    fireEvent.focus(input);
+    const paste = (text: string) =>
+      fireEvent.paste(input, { clipboardData: { getData: () => text } });
+    try {
+      // `fireEvent` returns whether the browser goes on to insert the text.
+      expect(paste("Köln Hbf")).toBe(true);
+      expect(useSharedTripStore.getState().trip).toBeNull();
+
+      expect(paste(dbNavigatorExamples[0])).toBe(false);
+      expect(useSharedTripStore.getState().trip).toMatchObject({
+        plan: { origin: "Aachen Hbf", destination: "Köln Hbf" },
+      });
+      expect(useSearchStore.getState()).toMatchObject({ query: "", isFocused: false });
+    } finally {
+      useSharedTripStore.getState().close();
+    }
+  });
+
+  it("searches for the name in a pasted map link without a position", () => {
+    renderBar();
+    fireEvent.change(screen.getByLabelText("search.ariaLabel"), {
+      target: { value: "https://www.google.com/maps/place/Caf%C3%A9+Central/" },
+    });
+    expect(useSearchStore.getState().query).toBe("Café Central");
+  });
+
+  it.each([
+    ["opens", 0],
+    ["offers", 3_000],
+  ])("%s the element of a pasted OpenStreetMap link found after %i ms", async (outcome, delay) => {
+    vi.useFakeTimers();
+    const place = createPlace({
+      primaryScheme: "osm",
+      ids: { osm: "way/518071791" },
+      name: "Brandenburger Tor",
+      address: "Pariser Platz, Berlin",
+      coordinates: [13.3777, 52.5163],
+    });
+    let answer = (_place: Place) => {};
+    const get = vi.spyOn(apiClient, "get").mockImplementation((path) =>
+      path.includes("osm%3Away%2F518071791")
+        ? new Promise((resolve) => {
+            answer = resolve;
+          })
+        : Promise.resolve(undefined),
+    );
+    try {
+      renderBar();
+      const input = screen.getByLabelText("search.ariaLabel");
+      fireEvent.focus(input);
+      fireEvent.change(input, {
+        target: { value: "https://www.openstreetmap.org/way/518071791#map=19/52.51/13.36" },
+      });
+      fireEvent.submit(input.closest("form") as HTMLFormElement);
+      await act(async () => vi.advanceTimersByTimeAsync(delay));
+      expect(usePlaceStore.getState().selectedPlace).toBeNull();
+      expect(screen.queryByRole("option", { name: /52\.51/ })).toBeNull();
+
+      await act(async () => {
+        answer(place);
+        await vi.advanceTimersByTimeAsync(10);
+      });
+
+      if (outcome === "offers")
+        fireEvent.click(screen.getByRole("option", { name: /Brandenburger Tor/ }));
+      expect(usePlaceStore.getState().selectedPlace).toMatchObject({
+        id: "osm:way/518071791",
+        name: "Brandenburger Tor",
+        coordinates: [13.3777, 52.5163],
+      });
+      expect(launchTextSearch).not.toHaveBeenCalled();
+    } finally {
+      get.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("does not submit blank text or text during IME composition", () => {
     renderBar();
     const input = screen.getByLabelText("search.ariaLabel");
@@ -2171,7 +2273,8 @@ describe("SearchBar", () => {
               intent: cloudIntent,
               resolvedBbox: null,
               provider: "gemini",
-              providerLabel: "Gemini · gemini-3.5-flash-lite",
+              providerLabel: "Gemini (gemini-3.5-flash-lite)",
+              ai: true,
             },
             isFetching: false,
           }
@@ -2596,6 +2699,7 @@ describe("SearchBar NLP submission ownership", () => {
     resolvedBbox: { west: 0, south: 0, east: 1, north: 1 },
     provider: "local",
     providerLabel: "Local",
+    ai: true,
     cloud: false,
     cloudAvailable: false,
     cloudConsentRequired: false,

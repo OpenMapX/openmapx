@@ -68,6 +68,20 @@ async function fetchWindow(
 }
 
 /**
+ * The followed route. The shell sends its route anew with every full snapshot,
+ * for example when the voice is switched off. The same road stays the same
+ * route here, so its warnings do not disappear until the next answer.
+ */
+function useFollowedRoute(): Route | null {
+  const route = useNavigationStore((s) => s.route);
+  const road = useNavigationStore((s) => s.nativeRouteFingerprint);
+  const [held, setHeld] = useState({ route, road });
+  if (held.route === route || (road !== null && held.road === road)) return held.route;
+  setHeld({ route, road });
+  return route;
+}
+
+/**
  * The single owner of ground-navigation road-condition data. Fetches the
  * route-ahead window from the `road-conditions` capability, keyed on route
  * identity + 5 km progress bucket (not on every fix), projects each response
@@ -78,7 +92,7 @@ async function fetchWindow(
  * that context instead of calling this hook again.
  */
 export function useNavIncidents(): NavIncidentResource {
-  const route = useNavigationStore((s) => s.route);
+  const route = useFollowedRoute();
   const kind = useNavigationStore((s) => s.kind);
   const navStatus = useNavigationStore((s) => s.status);
   const along = useNavigationStore((s) => s.progress?.alongMeters ?? 0);
@@ -87,11 +101,10 @@ export function useNavIncidents(): NavIncidentResource {
   const connectivity = useNavigationStore((s) => s.connectivity);
   const setLiveDataUnavailable = useNavigationStore((s) => s.setLiveDataUnavailable);
   const reportLiveDataSource = useNavigationStore((s) => s.reportLiveDataSource);
-  // Under native authority the shell already fetches road conditions for the
-  // route it is guiding, and acts on them. A second poller here would fetch the
-  // same data to feed a reroute decision this page does not get to make.
+  // In the installed app the page warns of incidents, but a new closure does
+  // not change the route the shell guides on, so it is no reason to ask there.
   const browserAuthority = useNavigationStore((s) => s.navigationAuthority) === "browser";
-  const fetchEnabled = browserAuthority && (incidentAlerts || avoidIncidents);
+  const fetchEnabled = incidentAlerts || (browserAuthority && avoidIncidents);
   // Transit and post-arrival sessions keep `route` populated for other UI, but
   // road conditions are a driving/cycling/walking concern — never fetch for them.
   const active = kind === "ground" && isLiveNavigationStatus(navStatus);

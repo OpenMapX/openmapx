@@ -2,17 +2,18 @@ const localLocks = new Set<string>();
 
 /**
  * Downloads may wait for another tab. A removal must fail promptly if busy
- * so it cannot run after the user has left the confirmation dialog.
+ * so it cannot run after the user has left the confirmation dialog. So must
+ * storing an area's names, which can be read from its archive again.
  */
 export async function withOfflinePackageLock<T>(
   packageId: string,
-  operation: "download" | "remove",
+  operation: "download" | "remove" | "store-names",
   task: () => Promise<T>,
 ): Promise<T> {
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
   if (locks) {
     const options: LockOptions = { mode: "exclusive" };
-    if (operation === "remove") options.ifAvailable = true;
+    if (operation !== "download") options.ifAvailable = true;
     return await locks.request(`openmapx-offline-package:${packageId}`, options, async (lock) => {
       if (!lock) throw new Error("Offline package is busy");
       return await task();

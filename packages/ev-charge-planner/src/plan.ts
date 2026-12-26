@@ -244,7 +244,6 @@ function dayBefore(day: Day): Day {
  * elements never apply to a charging stop.
  */
 export function tariffMatches(
-  _tariff: EnergyTariff,
   element: TariffElement,
   session: SessionFacts & { connector: ChargingConnector },
 ): boolean {
@@ -393,7 +392,7 @@ function costOn(
     .map((element) => ({ element, span: shareSpan(element.restrictions, session) }))
     .filter(({ span: [from, until] }) => from < until);
   const appliesAt = (element: TariffElement, share: number) =>
-    tariffMatches(tariff, element, {
+    tariffMatches(element, {
       ...session,
       arrivalLocal: localAfter(session.arrivalLocal, share * session.chargeSeconds),
     });

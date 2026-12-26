@@ -33,6 +33,20 @@ describe("simulatePositions", () => {
     expect(Math.abs(edges(fixes).second.coords[1])).toBeGreaterThan(0); // pushed off the line
   });
 
+  it("keeps intermediate fixes close to the date line on a westbound crossing", () => {
+    const fixes = simulatePositions(
+      [
+        [-179.999, 0],
+        [179.999, 0],
+      ],
+      { stepMeters: 100 },
+    );
+    expect(fixes).toHaveLength(4);
+    expect(fixes[1]?.coords[0]).toBeCloseTo(-179.999898, 6);
+    expect(fixes[2]?.coords[0]).toBeCloseTo(179.999203, 6);
+    expect(fixes.at(-1)?.coords).toEqual([179.999, 0]);
+  });
+
   it("offsets perpendicular to travel — east of a northbound route, not along it", () => {
     const north: [number, number][] = [
       [0, 0],

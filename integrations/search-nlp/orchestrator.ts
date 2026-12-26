@@ -5,6 +5,7 @@ export interface ChainResult {
   provider: {
     id: string;
     label: string;
+    ai: boolean;
     cloud: boolean;
   };
 }
@@ -27,7 +28,7 @@ export function createChain(providers: NlpProvider[], options: ChainOptions = {}
         try {
           return {
             intent: await p.parseQuery(query, ctx),
-            provider: { id: p.id, label: p.label, cloud: p.requiresNetwork },
+            provider: { id: p.id, label: p.label, ai: p.isAi, cloud: p.requiresNetwork },
           };
         } catch (err) {
           await options.onProviderFailure?.(p, err);

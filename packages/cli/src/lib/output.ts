@@ -15,6 +15,18 @@ export const log = {
   dim: (msg: string) => console.log(kleur.dim(msg)),
 };
 
+/** The message of an error, then those of its causes that it does not repeat. */
+export function failureMessage(error: unknown): string {
+  const messages: string[] = [];
+  let current = error;
+  for (let depth = 0; depth < 5 && current !== undefined; depth += 1) {
+    const message = current instanceof Error ? current.message || current.name : String(current);
+    if (!messages.some((earlier) => earlier.includes(message))) messages.push(message);
+    current = current instanceof Error ? (current.cause ?? undefined) : undefined;
+  }
+  return messages.join("\nCaused by: ");
+}
+
 /** Keep stdout clean for a command that streams binary data there. */
 export function routeLogsToStderr(): void {
   log.info = (msg) => console.error(msg);

@@ -53,13 +53,22 @@ let response: {
     },
   ],
 };
+const failed = {
+  data: undefined,
+  isError: true,
+  isPending: false,
+  fetchStatus: "idle",
+  refetch: vi.fn(),
+};
+let forecast: object = failed;
 vi.mock("next-intl", () => ({
   useLocale: () => "en",
   useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
 }));
 vi.mock("@openmapx/core", async (original) => ({
   ...(await original<typeof import("@openmapx/core")>()),
-  useCurrentWeather: () => ({ data: unavailable ? undefined : response, isLoading: false }),
+  useCurrentWeather: () => (unavailable ? failed : { data: response, isLoading: false }),
+  useWeatherForecast: () => forecast,
 }));
 vi.mock("@/integration-api/map/MapContext", () => ({
   useMap: () => ({ mapRef: MAP_REF, mapReady: true }),
@@ -75,6 +84,7 @@ afterEach(() => {
 beforeEach(() => {
   mobile = false;
   unavailable = false;
+  forecast = failed;
   fake = createFakeMap();
   useMapAttributionStore.setState({ byLayer: {} });
   response = {
@@ -98,6 +108,46 @@ it("widget tooltip shows the complete decoded notice with quoted greater-than at
 it("place weather credits captured receipts even when the live registry cannot identify the legacy source", () => {
   render(<PlaceWeather lat={51} lng={6} />);
   expect(screen.getByRole("link", { name: "Captured required notice" })).toBeVisible();
+});
+it("place weather credits the forecast's supplier too", () => {
+  forecast = {
+    data: {
+      hourly: {
+        source: "ahead",
+        points: [{ time: "2099-01-01T00:00:00Z", temperature: 5, weatherCode: 0 }],
+        contributors: [{ sourceId: "ahead", name: "Forecast supplier", url: "https://a.test" }],
+      },
+      daily: { source: null, points: [], contributors: [] },
+    },
+  };
+  render(<PlaceWeather lat={51} lng={6} />);
+  expect(screen.getByRole("link", { name: "Captured required notice" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Forecast supplier" })).toBeVisible();
+});
+it("place weather says what is missing once and retries all of it", () => {
+  const { rerender } = render(<PlaceWeather lat={51} lng={6} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("forecastUnavailable");
+  unavailable = true;
+  rerender(<PlaceWeather lat={51} lng={6} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("noData");
+  failed.refetch.mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "retry" }));
+  expect(failed.refetch).toHaveBeenCalledTimes(2);
+});
+it("place weather keeps the forecast when only the current weather fails", () => {
+  unavailable = true;
+  forecast = {
+    data: {
+      hourly: { source: null, points: [] },
+      daily: {
+        source: "ahead",
+        points: [{ date: "2099-01-01", temperatureMax: 5, temperatureMin: 1, weatherCode: 0 }],
+      },
+    },
+  };
+  render(<PlaceWeather lat={51} lng={6} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("currentUnavailable");
+  expect(screen.getByRole("list", { name: "nextDays" })).toBeVisible();
 });
 it("keeps the weather credit below the displayed reading until its replacement arrives, with no map registration", () => {
   vi.useFakeTimers();

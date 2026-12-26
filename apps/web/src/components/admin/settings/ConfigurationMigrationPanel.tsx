@@ -246,7 +246,7 @@ export function ConfigurationMigrationPanel() {
                 key={JSON.stringify([change.scope, change.id, change.keys])}
                 variant="body2"
               >
-                {change.scope}/{change.id} · {change.keys.join(", ")}
+                {change.scope}/{change.id}: {change.keys.join(", ")}
               </Typography>
             ))}
             {preview.prerequisites.map((p) => (

@@ -104,7 +104,7 @@ describe("usePlannedRouteSearch", () => {
     const far: CategoryPlace = { id: "far", name: "Other café", coordinates: [6.13, 50.8] };
     let line = eastLine(10);
     const { result, rerender } = renderHookWithQuery(() =>
-      usePlannedRouteSearch(line, { category: "cafes" }, "en"),
+      usePlannedRouteSearch(line, { category: "cafes" }, "en", "driving"),
     );
     await waitFor(() => expect(search.pending).toHaveLength(1));
     line = aachen;
@@ -118,9 +118,23 @@ describe("usePlannedRouteSearch", () => {
     expect(nth(result.current.results, 0).deviationMeters).toBeLessThan(1000);
   });
 
+  it("keeps closer to a walking route, in the area it asks for and in the results", async () => {
+    const geometry = eastLine(5);
+    const { result } = renderHookWithQuery(() =>
+      usePlannedRouteSearch(geometry, { category: "toilets" }, "en", "walking"),
+    );
+    await waitFor(() => expect(search.pending).toHaveLength(1));
+    expect(nth(search.pending, 0).bbox.north * 111_320).toBeLessThan(600);
+    await settle(0, [place("close", 2, 400), place("far", 3, 900)]);
+    await waitFor(() => expect(result.current.isSearching).toBe(false));
+    expect(result.current.results.map((r) => r.place.id)).toEqual(["close"]);
+  });
+
   it("issues no request without a search", () => {
     const geometry = eastLine(60);
-    const { result } = renderHookWithQuery(() => usePlannedRouteSearch(geometry, null, "en"));
+    const { result } = renderHookWithQuery(() =>
+      usePlannedRouteSearch(geometry, null, "en", "driving"),
+    );
     expect(search.calls).toEqual([]);
     expect(result.current.results).toEqual([]);
     expect(result.current.isSearching).toBe(false);
@@ -129,7 +143,7 @@ describe("usePlannedRouteSearch", () => {
   it("keeps at most two areas in flight, in route order", async () => {
     const geometry = eastLine(60);
     const { result } = renderHookWithQuery(() =>
-      usePlannedRouteSearch(geometry, { category: "ev_charging" }, "en"),
+      usePlannedRouteSearch(geometry, { category: "ev_charging" }, "en", "driving"),
     );
     await waitFor(() => expect(search.calls).toHaveLength(2));
     expect(result.current).toMatchObject({ totalChunks: 3, settledChunks: 0, isSearching: true });
@@ -142,7 +156,7 @@ describe("usePlannedRouteSearch", () => {
   it("merges overlapping areas once each, in route order, within the corridor", async () => {
     const geometry = eastLine(40);
     const { result } = renderHookWithQuery(() =>
-      usePlannedRouteSearch(geometry, { category: "preset:amenity/fuel" }, "en"),
+      usePlannedRouteSearch(geometry, { category: "preset:amenity/fuel" }, "en", "driving"),
     );
     await waitFor(() => expect(search.calls).toHaveLength(2));
     await settle(1, [place("late", 30), place("shared", 25)]);
@@ -162,7 +176,7 @@ describe("usePlannedRouteSearch", () => {
   it("reports how far a very long route was searched", async () => {
     const geometry = eastLine(1200);
     const { result } = renderHookWithQuery(() =>
-      usePlannedRouteSearch(geometry, { category: "hotels" }, "en"),
+      usePlannedRouteSearch(geometry, { category: "hotels" }, "en", "driving"),
     );
     await waitFor(() => expect(search.calls).toHaveLength(2));
     expect(result.current).toMatchObject({
@@ -175,7 +189,7 @@ describe("usePlannedRouteSearch", () => {
   it("does not let a failed area block the rest, and retries only that area", async () => {
     const geometry = eastLine(60);
     const { result } = renderHookWithQuery(() =>
-      usePlannedRouteSearch(geometry, { category: "parking" }, "en"),
+      usePlannedRouteSearch(geometry, { category: "parking" }, "en", "driving"),
     );
     await waitFor(() => expect(search.calls).toHaveLength(2));
     await act(async () => nth(search.pending, 0).reject(new Error("overpass_unavailable")));
@@ -193,7 +207,7 @@ describe("usePlannedRouteSearch", () => {
   it("does not refetch every cached area at once when the search is shown again", async () => {
     const geometry = eastLine(60);
     const first = renderHookWithQuery(() =>
-      usePlannedRouteSearch(geometry, { category: "hotels" }, "en"),
+      usePlannedRouteSearch(geometry, { category: "hotels" }, "en", "driving"),
     );
     await waitFor(() => expect(search.calls).toHaveLength(2));
     await settle(0, []);
@@ -204,7 +218,7 @@ describe("usePlannedRouteSearch", () => {
     await first.queryClient.invalidateQueries();
     const before = search.calls.length;
     const again = renderHookWithQuery(
-      () => usePlannedRouteSearch(geometry, { category: "hotels" }, "en"),
+      () => usePlannedRouteSearch(geometry, { category: "hotels" }, "en", "driving"),
       { queryClient: first.queryClient },
     );
     await act(async () => {});
@@ -215,7 +229,7 @@ describe("usePlannedRouteSearch", () => {
   it("retries failed areas two at a time", async () => {
     const geometry = eastLine(60);
     const { result } = renderHookWithQuery(() =>
-      usePlannedRouteSearch(geometry, { category: "parking" }, "en"),
+      usePlannedRouteSearch(geometry, { category: "parking" }, "en", "driving"),
     );
     await waitFor(() => expect(search.calls).toHaveLength(2));
     await act(async () => nth(search.pending, 0).reject(new Error("down")));
@@ -239,7 +253,7 @@ describe("usePlannedRouteSearch", () => {
   it("marks a partial area answer as incomplete", async () => {
     const geometry = eastLine(20);
     const { result } = renderHookWithQuery(() =>
-      usePlannedRouteSearch(geometry, { category: "cafes" }, "en"),
+      usePlannedRouteSearch(geometry, { category: "cafes" }, "en", "driving"),
     );
     await waitFor(() => expect(search.calls).toHaveLength(1));
     await settle(0, [], { partial: true });
@@ -251,7 +265,7 @@ describe("usePlannedRouteSearch", () => {
     const filter: OverpassFilter = {
       selectors: [{ tags: [{ key: "brand:wikidata", op: "=", value: "Q1" }] }],
     };
-    renderHookWithQuery(() => usePlannedRouteSearch(geometry, { filter }, "en"));
+    renderHookWithQuery(() => usePlannedRouteSearch(geometry, { filter }, "en", "driving"));
     await waitFor(() => expect(search.filterCalls).toHaveLength(1));
     expect(search.calls).toEqual([]);
   });
@@ -259,7 +273,7 @@ describe("usePlannedRouteSearch", () => {
   it("looks up the prices of the fuel stations it lists", async () => {
     const geometry = eastLine(20);
     const { result } = renderHookWithQuery(() =>
-      usePlannedRouteSearch(geometry, { category: "preset:amenity/fuel" }, "en"),
+      usePlannedRouteSearch(geometry, { category: "preset:amenity/fuel" }, "en", "driving"),
     );
     await waitFor(() => expect(search.calls).toHaveLength(1));
     await settle(0, [place("aral", 5), place("jet", 15)]);
@@ -287,7 +301,7 @@ describe("usePlannedRouteSearch", () => {
   it("makes no fuel lookup for other kinds of stop or a chain", async () => {
     const geometry = eastLine(20);
     const { result } = renderHookWithQuery(() =>
-      usePlannedRouteSearch(geometry, { category: "parking" }, "en"),
+      usePlannedRouteSearch(geometry, { category: "parking" }, "en", "driving"),
     );
     await waitFor(() => expect(search.calls).toHaveLength(1));
     await settle(0, [place("p", 5)]);
@@ -295,7 +309,7 @@ describe("usePlannedRouteSearch", () => {
     const filter: OverpassFilter = {
       selectors: [{ tags: [{ key: "brand:wikidata", op: "=", value: "Q1" }] }],
     };
-    renderHookWithQuery(() => usePlannedRouteSearch(geometry, { filter }, "en"));
+    renderHookWithQuery(() => usePlannedRouteSearch(geometry, { filter }, "en", "driving"));
     await waitFor(() => expect(search.filterCalls).toHaveLength(1));
     await act(async () =>
       nth(search.pending, 1).resolve({ results: [place("q", 5)], partial: false }),
@@ -308,7 +322,7 @@ describe("usePlannedRouteSearch", () => {
   it("keeps listing fuel stations when their price lookup fails", async () => {
     const geometry = eastLine(20);
     const { result } = renderHookWithQuery(() =>
-      usePlannedRouteSearch(geometry, { category: "preset:amenity/fuel" }, "en"),
+      usePlannedRouteSearch(geometry, { category: "preset:amenity/fuel" }, "en", "driving"),
     );
     await waitFor(() => expect(search.calls).toHaveLength(1));
     await settle(0, [place("aral", 5)]);

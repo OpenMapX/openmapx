@@ -93,12 +93,13 @@ it.each([
   try {
     const host = {
       create: vi.fn(),
-      discover: async () => [{ id: "postgis" }],
+      discover: async () => [{ id: "postgis", volumes: [{ mode: "pg_dump" }] }],
       remove: vi.fn(),
+      prune: vi.fn(),
       restoreTest: vi.fn(),
     };
     await expect(runDueBackup(root, host)).resolves.toBe("busy");
-    for (const effect of [host.create, host.remove, host.restoreTest])
+    for (const effect of [host.create, host.remove, host.prune, host.restoreTest])
       expect(effect).not.toHaveBeenCalled();
     expect(held()).toEqual(["postgis"]);
   } finally {

@@ -9,7 +9,6 @@ import {
 } from "@tanstack/react-query";
 import { integrationRuntimeQueryKey } from "@/lib/integrationRuntimeQuery";
 import { AdminRequestError } from "./adminRequestError";
-import type { AdminTranslator } from "./adminTranslator";
 
 export const SERVICE_READ_TIMEOUT_MS = 30_000;
 
@@ -140,26 +139,4 @@ export async function invalidateServiceAdministration(
   await queryClient.cancelQueries(filters);
   // Default active-only refetch preserves invalidation for inactive queries too.
   await queryClient.invalidateQueries(filters);
-}
-
-/** Display the same decision used by the server, without inferring permission from status. */
-export function serviceActionReason(
-  decision: import("@openmapx/core/ops").ServiceActionDecision | undefined,
-  t: AdminTranslator<"adminServices">,
-): string | null {
-  if (decision?.available) return null;
-  switch (decision?.reason) {
-    case "disabled":
-      return t("actionReasonDisabled");
-    case "not_owned":
-      return t("actionReasonNotOwned");
-    case "not_running":
-      return t("actionReasonNotRunning");
-    case "control_plane":
-      return t("actionReasonControlPlane");
-    case "host_only":
-      return t("actionReasonHostOnly");
-    default:
-      return t("actionReasonUnavailable");
-  }
 }

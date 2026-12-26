@@ -27,6 +27,7 @@ describe.each(POLICIES)("%s request parsing", (_label, policy) => {
         avoidClosures: "1",
         units: "imperial",
         lang: "de",
+        heading: "0",
         departAt: "2026-09-02T08:30:45+02:00",
       },
       policy,
@@ -48,6 +49,7 @@ describe.each(POLICIES)("%s request parsing", (_label, policy) => {
         avoidFerries: true,
         units: "imperial",
         lang: "de",
+        heading: 0,
         departAt: "2026-09-02T08:30",
         arriveBy: undefined,
         useLiveTraffic: true,
@@ -99,6 +101,9 @@ describe.each(POLICIES)("%s request parsing", (_label, policy) => {
     ],
     [{ waypoints: THREE_WAYPOINTS, mode: "flying" }, 'Invalid mode: "flying"'],
     [{ waypoints: THREE_WAYPOINTS, departAt: "not-a-date" }, "Invalid departAt"],
+    [{ waypoints: THREE_WAYPOINTS, heading: "north" }, "Invalid heading"],
+    [{ waypoints: THREE_WAYPOINTS, heading: "360" }, "Invalid heading"],
+    [{ waypoints: THREE_WAYPOINTS, heading: "-1" }, "Invalid heading"],
     [
       {
         waypoints: THREE_WAYPOINTS,
@@ -152,6 +157,7 @@ describe("directions cache identity", () => {
       avoidTolls: true,
       departAt: null,
       exclusionsHash: "excl:abc",
+      heading: null,
       lang: "en",
       mode: "driving",
       providerOrder: "order",
@@ -176,6 +182,18 @@ describe("directions cache identity", () => {
       createDirectionsCacheIdentity(closureOn, null, "order"),
       createDirectionsCacheIdentity(closureOn, "excl:abc", "order"),
     ];
+
+    expect(new Set(identities.map((identity) => JSON.stringify(identity))).size).toBe(3);
+  });
+
+  it.each(POLICIES)("separates %s identities by the direction of travel", (_label, policy) => {
+    const identities = [undefined, "0", "180"].map((heading) =>
+      createDirectionsCacheIdentity(
+        parseDirectionsRequest({ waypoints: THREE_WAYPOINTS, heading }, policy),
+        null,
+        "order",
+      ),
+    );
 
     expect(new Set(identities.map((identity) => JSON.stringify(identity))).size).toBe(3);
   });

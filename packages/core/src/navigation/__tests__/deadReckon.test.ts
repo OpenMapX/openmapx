@@ -27,6 +27,21 @@ describe("positionAt", () => {
     expect(point[1]).toBeCloseTo(0, 6);
   });
 
+  it.each([1, -1])("follows the short segment across the date line (direction %i)", (sign) => {
+    const crossing: LngLat[] = [
+      [sign * 179.95, 0],
+      [sign * -179.95, 0.1],
+    ];
+    const distances = cumulativeDistances(crossing);
+    const length = distanceAtVertex(distances, 1);
+    const pointAt = (t: number) => positionAt(crossing, distances, t * length).point;
+    expect(pointAt(0.25)[0]).toBeCloseTo(sign * 179.975, 6);
+    expect(Math.abs(pointAt(0.5)[0])).toBeCloseTo(180, 6);
+    expect(pointAt(0.75)[0]).toBeCloseTo(sign * -179.975, 6);
+    expect(pointAt(0.75)[1]).toBeCloseTo(0.075, 6);
+    expect(pointAt(1)).toEqual(crossing[1]);
+  });
+
   it("reports the travel bearing of the segment (~90° due east)", () => {
     const { bearing } = positionAt(geometry, cum, 100);
     expect(bearing).toBeCloseTo(90, 0);

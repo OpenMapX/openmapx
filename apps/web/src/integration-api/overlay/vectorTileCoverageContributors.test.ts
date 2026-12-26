@@ -137,8 +137,6 @@ describe("conservative vector tile coverage credits", () => {
     const first = f.read();
     first.pop();
     expect(f.read()).toEqual([receipt("First notice")]);
-    // A pending/failed refresh retaining drawable raw data keeps its credit.
-    expect(f.read()).toEqual([receipt("First notice")]);
     f.replace("Changed notice");
     expect(f.read()).toEqual([receipt("Changed notice")]);
     f.replace("Ratio must not leak", null);

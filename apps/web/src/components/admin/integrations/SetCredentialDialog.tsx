@@ -168,10 +168,11 @@ export function SetCredentialDialog({
                 endAdornment: (
                   <InputAdornment position="end">
                     <IconButton
+                      aria-label={t("showValue")}
+                      aria-pressed={showValue}
                       onClick={() => setShowValue((v) => !v)}
                       edge="end"
                       size="small"
-                      tabIndex={-1}
                     >
                       {showValue ? (
                         <VisibilityOffIcon fontSize="small" />

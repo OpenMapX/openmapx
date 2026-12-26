@@ -7,4 +7,5 @@ export type CreateShare201ShareMode =
 export const CreateShare201ShareMode = {
   live: "live",
   snapshot: "snapshot",
+  invite: "invite",
 } as const;

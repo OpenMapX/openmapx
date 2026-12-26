@@ -23,46 +23,18 @@ describe("Integration manifests", () => {
     expect(integrationDirs.length).toBeGreaterThan(0);
   });
 
-  for (const dir of integrationDirs) {
-    const manifestPath = join(INTEGRATIONS_DIR, dir, "manifest.json");
+  it.each(integrationDirs)("%s has a valid manifest and entry point", (dir) => {
+    const directory = join(INTEGRATIONS_DIR, dir);
+    const manifest = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
+    expect(validateManifest(manifest, { firstParty: true }).errors).toEqual([]);
+    expect(manifest.id).toBe(dir);
 
-    describe(dir, () => {
-      it("has a manifest.json", () => {
-        expect(existsSync(manifestPath)).toBe(true);
-      });
+    if (manifest.frontend?.layerSelector) {
+      expect(manifest.frontend.layerSelector.preview).toBe("preview.svg");
+      expect(resolveLayerSelectorPreview(directory, manifest)).toMatch(/preview\.svg$/);
+    }
 
-      if (existsSync(manifestPath)) {
-        const raw = JSON.parse(readFileSync(manifestPath, "utf-8"));
-
-        it("passes manifest validation", () => {
-          const result = validateManifest(raw, { firstParty: true });
-          expect(result.errors).toEqual([]);
-          expect(result.valid).toBe(true);
-        });
-
-        it("has a matching id", () => {
-          expect(raw.id).toBe(dir);
-        });
-
-        if (raw.frontend?.layerSelector) {
-          it("owns a valid layer-selector preview", () => {
-            expect(raw.frontend.layerSelector.preview).toBe("preview.svg");
-            const preview = resolveLayerSelectorPreview(join(INTEGRATIONS_DIR, dir), raw);
-            expect(preview).not.toBeNull();
-            expect(preview?.endsWith("preview.svg")).toBe(true);
-          });
-        }
-
-        it("has an entry point or is frontend-only", () => {
-          const indexTs = join(INTEGRATIONS_DIR, dir, "index.ts");
-          const indexJs = join(INTEGRATIONS_DIR, dir, "index.js");
-          const mapLayer = join(INTEGRATIONS_DIR, dir, "map-layer.tsx");
-          const panel = join(INTEGRATIONS_DIR, dir, "panel.tsx");
-          const hasBackend = existsSync(indexTs) || existsSync(indexJs);
-          const hasFrontend = existsSync(mapLayer) || existsSync(panel);
-          expect(hasBackend || hasFrontend).toBe(true);
-        });
-      }
-    });
-  }
+    const entries = ["index.ts", "index.js", "map-layer.tsx", "panel.tsx"];
+    expect(entries.some((file) => existsSync(join(directory, file)))).toBe(true);
+  });
 });

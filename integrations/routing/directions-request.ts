@@ -11,7 +11,7 @@ import {
   scalarQueries,
 } from "@openmapx/integration-framework";
 import { round } from "./closure-exclusions.js";
-import { parseDateTime, parseTravelMode } from "./validation.js";
+import { parseDateTime, parseHeading, parseTravelMode } from "./validation.js";
 
 export const MAX_ROUTE_WAYPOINTS = 50;
 
@@ -39,7 +39,7 @@ export const OPTIMIZE_DIRECTIONS_REQUEST_POLICY: DirectionsRequestPolicy = {
 type ParsedRoutingOptions = Required<
   Pick<RoutingOptions, "avoidFerries" | "avoidHighways" | "avoidTolls" | "units" | "useLiveTraffic">
 > &
-  Pick<RoutingOptions, "arriveBy" | "departAt" | "lang"> &
+  Pick<RoutingOptions, "arriveBy" | "departAt" | "heading" | "lang"> &
   BikeRoutingOptions;
 
 export interface ParsedDirectionsRequest {
@@ -158,6 +158,7 @@ export function parseDirectionsRequest(
         avoidFerries: query.avoidFerries === "true",
         units: (query.units ?? "metric") as "metric" | "imperial",
         lang: query.lang,
+        heading: parseHeading(query.heading),
         departAt,
         arriveBy,
         useLiveTraffic: isMotorisedMode(travelMode),
@@ -191,6 +192,7 @@ export function createDirectionsCacheIdentity(
     avoidTolls: routingOptions.avoidTolls,
     departAt: routingOptions.departAt ?? null,
     exclusionsHash,
+    heading: routingOptions.heading ?? null,
     lang: routingOptions.lang ?? "en",
     mode: request.travelMode,
     ...(request.provider && { provider: request.provider }),

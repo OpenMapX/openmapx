@@ -298,11 +298,12 @@ export function SchemaConfigForm({
         const label = osmGrant ? "platform-service:overpass" : sourceLabel(source);
         const envVar = ownership?.[field.key]?.envVar;
         const displayValue = isEnvOverridden ? toFormValue(field, entry?.value) : values[field.key];
+        const titleId = `${localId}-${field.key}`;
 
         return (
           <Stack key={field.key} sx={{ gap: 0.5 }}>
             <Stack direction="row" sx={{ alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+              <Typography id={titleId} variant="body2" sx={{ fontWeight: 600 }}>
                 {field.title}
               </Typography>
               <Tooltip title={t("currentlySourcedFrom", { sourceLabel: label })}>
@@ -376,6 +377,7 @@ export function SchemaConfigForm({
                       setValues((prev) => ({ ...prev, [field.key]: e.target.checked }))
                     }
                     disabled={isEnvOverridden || saving}
+                    slotProps={{ input: { "aria-labelledby": titleId } }}
                   />
                 }
                 label={
@@ -398,6 +400,7 @@ export function SchemaConfigForm({
                 maxRows={24}
                 spellCheck={false}
                 helperText={t("json")}
+                slotProps={{ htmlInput: { "aria-labelledby": titleId } }}
                 sx={{
                   maxWidth: 760,
                   "& textarea": { fontFamily: "monospace", typography: "body2" },
@@ -405,6 +408,7 @@ export function SchemaConfigForm({
               />
             ) : field.enum ? (
               <Select
+                labelId={titleId}
                 size="small"
                 value={String(displayValue ?? "")}
                 onChange={(e) => setValues((prev) => ({ ...prev, [field.key]: e.target.value }))}
@@ -443,6 +447,7 @@ export function SchemaConfigForm({
                 }
                 slotProps={{
                   htmlInput: {
+                    "aria-labelledby": titleId,
                     min: field.minimum,
                     max: field.maximum,
                     step: field.type === "integer" ? 1 : "any",

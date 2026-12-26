@@ -68,7 +68,7 @@ Scaffold a `service.json` for a new community service:
 openmapx-ext scaffold service my-data-service --out ./services/my-data-service
 ```
 
-Creates `service.json` with the id substituted and `"platform": "1.0"`, version `1.0.0` and `quality: "community"` declared. If your service owns a database schema, add `ownsSchema` yourself. Fill in the service definition, validate it as a community service, then reference it from an extension bundle. Scaffolding does not install or register the service in a running host.
+Creates `service.json` with the id substituted and `"platform": "1.0"`, version `1.0.0` and `quality: "community"` declared. If your service owns a database schema, add `ownsSchema` yourself. Fill in the service definition, add the `sha256:` digest of the published image as `container.digest`, validate it as a community service, then reference it from an extension bundle. Scaffolding does not install or register the service in a running host.
 
 ### lint
 
@@ -112,7 +112,7 @@ openmapx-ext validate ./extension.json --kind extension
 openmapx-ext validate ./contributors.json --kind contributors
 ```
 
-Contributor input is an array of canonical captured receipts, including an explicit `[]` when no external credit is owed. Service validation always uses community provenance and prints the grants an administrator approves when installing it (for example `Grants an admin must approve: reachable-by-platform` or `Grants an admin must approve: none`). `bindMounts` and host paths that reach the Docker daemon, `/run`, `/proc`, `/sys` or `/dev` are refused. Service and extension validation also check compatibility with this CLI's extension protocol version.
+Contributor input is an array of canonical captured receipts, including an explicit `[]` when no external credit is owed. Service validation always uses community provenance and prints the grants an administrator approves when installing it (for example `Grants an admin must approve: reachable-by-platform` or `Grants an admin must approve: none`). `bindMounts` and host paths that reach the Docker daemon, `/run`, `/proc`, `/sys` or `/dev` are refused, and so is an image without a `container.digest`. Service and extension validation also check compatibility with this CLI's extension protocol version.
 
 Invalid input exits non-zero with diagnostics. These checks do not prove download access, host configuration, runtime readiness or trust. The installing host still applies its own checks.
 

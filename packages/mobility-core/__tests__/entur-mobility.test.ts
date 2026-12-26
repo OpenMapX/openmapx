@@ -484,6 +484,7 @@ describe("enrichEnturMobilityItems", () => {
               rentalApps: null,
             },
             vehicleTypesAvailable: [
+              { vehicleType: { id: "bike", formFactor: "BICYCLE" } },
               {
                 vehicleType: {
                   id: "scooter",
@@ -511,9 +512,14 @@ describe("enrichEnturMobilityItems", () => {
       },
     });
 
-    const stations = [makeStation()];
+    const listed = { id: "transitous/type/scooter", nativeId: "scooter", name: "", available: 2 };
+    const stations = [makeStation({ vehicleTypeDetails: [listed] })];
     await enrichEnturMobilityItems(stations, [], dependencies());
 
     expect(stations[0]?.pricingSummary).toBe("10.00 NOK + 150.00 NOK/h");
+    // Entur describes the type the station already counts and adds none to it.
+    expect(stations[0]?.vehicleTypeDetails).toEqual([
+      expect.objectContaining({ ...listed, formFactor: "scooter_standing" }),
+    ]);
   });
 });

@@ -186,14 +186,17 @@ export function allowProviderRequest(
     return false;
   if (url.username || url.password || url.hash) return false;
   const read = request.method === "GET" && !request.hasBody;
-  if (matches("transitous.org"))
+  if (matches("transitous.org")) {
+    // MOTIS looks an exact trip up by its legs, which it takes as a POST body.
+    const exactTrip = request.method === "POST" && url.pathname === "/api/v6/refresh-itinerary";
     return (
       sources.some((ds) => ds.sourceId === "transitous") &&
-      read &&
+      (read || exactTrip) &&
       decide("transitous") &&
       url.origin === "https://api.transitous.org" &&
       transitPaths[id]?.includes(url.pathname) === true
     );
+  }
   if (matches("overpass.ch")) {
     const operation = paidOperation(id);
     return (

@@ -285,6 +285,7 @@ export async function fetchGbfsSystem(
       currentRangeMeters: v.current_range_meters,
       currentFuelPercent: v.current_fuel_percent,
       stationId: v.station_id,
+      rentalUris: v.rental_uris,
     }));
 
   const vehicleTypes = new Map<string, GbfsVehicleType>();

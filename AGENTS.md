@@ -64,6 +64,10 @@ Select checks and shared test fixtures from [Contributing: Quality bar](CONTRIBU
 and the affected packages' current scripts. Verify the affected runtime and report which
 checks ran, including any database, browser or native-device verification left unperformed.
 
+Other agents may share this machine. Run the tests of the files you changed, one heavy command at
+a time, and leave complete suites, database groups and image builds to CI unless the change is
+about them. [Testing](CONTRIBUTING.md#testing) has the commands.
+
 Before every push to a pull request, run `pnpm lint`, `pnpm check:policy` and
 `pnpm check-release-information` as [Contributing](CONTRIBUTING.md#quality-bar) describes.
 A push starts the whole pipeline on shared runners, and a failed `lint` job cancels the

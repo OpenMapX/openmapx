@@ -114,6 +114,23 @@ describe("normalizeFptfDeparture line name", () => {
     expect(dep.serviceInfo?.trainNumber).toBe("33192");
   });
 
+  it.each([
+    ["Bus 132", "132"],
+    ["Straßenbahn 62", "62"],
+    ["Tra 18", "18"],
+    ["Tram D", "D"],
+    ["Vienna Airport Bus VAB 1", "VAB 1"],
+    ["BusRE22X", "RE22X"],
+    ["ICE 859", "ICE 859"],
+    ["SEV RE8", "SEV RE8"],
+    ["AST 809", "AST 809"],
+    ["FlixBus 1360", "FlixBus 1360"],
+    ["Metro North", "Metro North"],
+  ])("shows %j as %j", (name, shown) => {
+    const dep = normalizeFptfDeparture({ line: { name, product: "bus" } }, "vor:");
+    expect(dep.route.shortName).toBe(shown);
+  });
+
   it("leaves a plain line name and sets no train number", () => {
     const dep = normalizeFptfDeparture({ line: { name: "RE1", product: "regional" } }, "vsn:");
     expect(dep.route.shortName).toBe("RE1");

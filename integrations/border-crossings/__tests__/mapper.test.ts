@@ -153,15 +153,15 @@ describe("mapCrossingToResult", () => {
       observedAt: CBP_AT,
       sources: ["ca-cbsa-waits", "us-cbp-waits"],
     });
-    expect(text(result.summary)).toBe("Into Canada: 2 min · Into the US: 25 min");
-    expect(text(result.summary, "de")).toBe("Nach Kanada: 2 Min. · In die USA: 25 Min.");
+    expect(text(result.summary)).toBe("Into Canada: 2 min, Into the US: 25 min");
+    expect(text(result.summary, "de")).toBe("Nach Kanada: 2 Min., In die USA: 25 Min.");
   });
 
   it("sums up a one-way crossing by its cars, trucks and pedestrians", () => {
     const result = mapCrossingToResult(douglas());
     expect(result).toMatchObject({ variant: "long", sortValues: { waitMinutes: 60 } });
-    expect(text(result.summary)).toBe("Cars: 1 h · Pedestrians: 3 min");
-    expect(text(result.summary, "de")).toBe("Pkw: 1 Std. · Fußgänger: 3 Min.");
+    expect(text(result.summary)).toBe("Cars: 1 h, Pedestrians: 3 min");
+    expect(text(result.summary, "de")).toBe("Pkw: 1 Std., Fußgänger: 3 Min.");
   });
 
   it("bands waits at 15 and 45 minutes, and a no-delay without minutes is short", () => {
@@ -238,12 +238,12 @@ describe("mapCrossingToDetail", () => {
     ]);
     expect(detail.sections[0]).toMatchObject({ captionTimestamp: CBSA_AT });
     expect(rows(detail.sections[1])).toEqual([
-      ["Cars", "25 min · 1 lane open"],
-      ["Cars, NEXUS/SENTRI", "0 min · 1 lane open"],
+      ["Cars", "25 min, 1 lane open"],
+      ["Cars, NEXUS/SENTRI", "0 min, 1 lane open"],
       ["Cars, Ready Lane", "Closed"],
-      ["Trucks", "6 min · 4 lanes open"],
+      ["Trucks", "6 min, 4 lanes open"],
     ]);
-    expect(rows(detail.sections[1], "de")[3]).toEqual(["Lkw", "6 Min. · 4 Spuren offen"]);
+    expect(rows(detail.sections[1], "de")[3]).toEqual(["Lkw", "6 Min., 4 Spuren offen"]);
     expect(text(detail.sections[1]?.title, "de")).toBe("Einreise in die USA");
     expect(rows(detail.sections[2])).toEqual([
       ["Status", "Open"],

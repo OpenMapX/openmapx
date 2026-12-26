@@ -174,8 +174,8 @@ describe("impactLines", () => {
       ),
     ).toEqual([
       "Road closed",
-      "Road closed · from 2026-09-12T20:00:00Z",
-      "Road closed · not in force now",
+      "Road closed, from 2026-09-12T20:00:00Z",
+      "Road closed, not in force now",
     ]);
   });
 
@@ -193,9 +193,9 @@ describe("impactLines", () => {
         effect("3", "closure", { applicability: { kind: "unknown", raw: ["LKW > 7,5 t"] } }),
       ]),
     ).toEqual([
-      "Road closed · Heavy goods vehicles, Buses (with conditions) except Emergency vehicles",
-      "Road closed · except Buses",
-      "Road closed · LKW > 7,5 t",
+      "Road closed for heavy goods vehicles, buses (with conditions) except emergency vehicles",
+      "Road closed except buses",
+      "Road closed for LKW > 7,5 t",
     ]);
   });
 
@@ -207,7 +207,7 @@ describe("impactLines", () => {
         effect("3", "unsupported", { normalization: "unsupported" }),
         effect("4", "advisory", { text: [{ lang: "en", text: "Expect delays" }] }),
       ]),
-    ).toEqual(["Road closed", "Speed limit: 80 km/h · advisory", "Advice: Expect delays"]);
+    ).toEqual(["Road closed", "Speed limit: 80 km/h, advisory", "Advice: Expect delays"]);
   });
 
   it("asks only for strings the German catalog has too", () => {

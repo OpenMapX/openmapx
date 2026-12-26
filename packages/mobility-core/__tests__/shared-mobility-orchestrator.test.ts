@@ -191,6 +191,41 @@ describe("mergeMotisFirstInventory", () => {
     ]);
   });
 
+  it("leaves out the vehicles a listed station already counts", () => {
+    const empty = station({
+      id: "empty",
+      nativeId: "empty",
+      coordinates: [10.6, 50.5],
+      availableVehicles: 0,
+    });
+    const parked = (nativeId: string, stationId?: string) =>
+      vehicle({ id: nativeId, nativeId, stationId });
+    const merged = mergeMotisFirstInventory(
+      {
+        stations: [station(), empty],
+        vehicles: [
+          parked("counted", "station"),
+          parked("uncounted", "empty"),
+          parked("out-of-view", "elsewhere"),
+          parked("free"),
+        ],
+      },
+      [{ stations: [], vehicles: [vehicle({ id: "direct", nativeId: "counted" })] }],
+    );
+    expect(merged.vehicles.map(({ id }) => id)).toEqual(["uncounted", "out-of-view", "free"]);
+  });
+
+  it("leaves out the vehicles at a station that is listed under another ID", () => {
+    const merged = mergeMotisFirstInventory({ stations: [station()], vehicles: [] }, [
+      {
+        stations: [station({ id: "direct", sources: ["direct"] })],
+        vehicles: [vehicle({ id: "parked", stationId: "direct" })],
+      },
+    ]);
+    expect(merged.stations.map(({ id }) => id)).toEqual(["station"]);
+    expect(merged.vehicles).toEqual([]);
+  });
+
   it("does not merge the same native id across providers", () => {
     const merged = mergeMotisFirstInventory({ stations: [], vehicles: [vehicle()] }, [
       { stations: [], vehicles: [vehicle({ providerId: "competitor", id: "other" })] },

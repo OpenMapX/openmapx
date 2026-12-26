@@ -1,4 +1,5 @@
 import { CATEGORY_FILTERS } from "@openmapx/core";
+import { chipTagSet } from "./chip-overlap";
 import { canonicalTagSet } from "./matcher";
 import type { PresetIndexEntry } from "./types";
 
@@ -29,23 +30,15 @@ export function buildChipTranslations(
 
   const out: Record<string, ChipTranslation> = {};
   for (const [chipId, filters] of Object.entries(CATEGORY_FILTERS)) {
-    const tagObj: Record<string, string> = {};
-    let multiValue = false;
-    for (const f of filters) {
-      if (f.key in tagObj && tagObj[f.key] !== f.value) {
-        multiValue = true;
-        break;
-      }
-      tagObj[f.key] = f.value;
-    }
-    if (multiValue) {
+    const tagSet = chipTagSet(filters);
+    if (!tagSet) {
       if (chipId === "supermarkets") {
         const preset = langSlice.find((item) => item.presetId === "shop/supermarket");
         if (preset) out[chipId] = { name: preset.displayName, terms: [] };
       }
       continue;
     }
-    const entry = byTagSet.get(canonicalTagSet(tagObj));
+    const entry = byTagSet.get(canonicalTagSet(tagSet));
     if (entry) {
       const name =
         chipId === "pharmacies" && entry.displayName === "Pharmacy Counter"

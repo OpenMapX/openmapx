@@ -12,7 +12,6 @@ const ports = vi.hoisted(() => ({
   installedRecord: vi.fn(),
   installedManifest: vi.fn(),
   valueProblems: vi.fn(() => [] as { key: string; reason: string }[]),
-  activeJob: vi.fn(),
   enable: vi.fn(),
   disable: vi.fn(),
   remove: vi.fn(),
@@ -70,7 +69,6 @@ vi.mock("../extension-admin-state", () => ({
   admitDisable: ports.disable,
   admitRemove: ports.remove,
   admitPurge: ports.purge,
-  activeJobRefusal: (...a: unknown[]) => ports.activeJob(...a),
 }));
 vi.mock("../release-status", () => ({
   readReleaseStatus: (...a: unknown[]) => {
@@ -203,7 +201,6 @@ beforeEach(() => {
   ports.installedRecord.mockResolvedValue(null);
   ports.installedManifest.mockResolvedValue(null);
   ports.valueProblems.mockReturnValue([]);
-  ports.activeJob.mockResolvedValue(null);
   ports.releaseStatus.mockResolvedValue({ update: null, progress: null, open: false });
   ports.enqueue.mockResolvedValue(JOB_ID);
   ports.audit.mockResolvedValue(undefined);

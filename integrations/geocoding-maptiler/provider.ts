@@ -22,6 +22,7 @@ import {
 import type { HttpClient, Logger } from "@openmapx/integration-framework";
 import type { ProviderDailyBudget } from "@openmapx/integration-framework/provider-daily-budget";
 import {
+  boundingBoxOf,
   formatAddress,
   formatStreetLine,
   type GeocodingBias,
@@ -66,6 +67,7 @@ interface MaptilerFeature {
   place_name: string;
   place_type: string[];
   relevance: number;
+  bbox?: number[];
   geometry: { coordinates: [number, number] };
   address?: string;
   context?: Array<{ id: string; text: string; place_designation?: string; country_code?: string }>;
@@ -360,6 +362,7 @@ export function createMaptilerGeocodingService(
           ...(f.matching_text ? { aliases: [f.matching_text] } : {}),
           ...(localities.length ? { localities } : {}),
           coordinates,
+          boundingBox: boundingBoxOf(f.bbox),
           type: mapType(f.place_type),
           confidence: f.relevance,
           rawCategory: f.properties?.categories?.[0],
@@ -414,6 +417,7 @@ export function createMaptilerGeocodingService(
           label: autocompleteLabel(f) || displayLabel(f),
           sublabel: f.place_name,
           coordinates,
+          boundingBox: boundingBoxOf(f.bbox),
           type: mapType(f.place_type),
           iconPath: category ? resolvePoiIconPath(category) : undefined,
           rawCategory: rawCategoryOf(f),

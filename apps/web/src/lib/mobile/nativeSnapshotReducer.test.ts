@@ -2,7 +2,6 @@ import { nativeSnapshotWireSchema } from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
 import {
   applyNativeSnapshot,
-  browserEngineAllowed,
   envelopeOf,
   type NativeReadModel,
   projectionOf,
@@ -177,15 +176,20 @@ describe("applyNativeSnapshot", () => {
   });
 });
 
-describe("browserEngineAllowed", () => {
-  it("allows the browser engine only in an ordinary browser", () => {
-    expect(browserEngineAllowed("browser")).toBe(true);
-  });
-
-  it.each(["native", "negotiating", "error"] as const)("refuses it while %s", (authority) => {
-    // Two engines would produce two answers to "where am I", spoken over each
-    // other.
-    expect(browserEngineAllowed(authority)).toBe(false);
+describe("projectionOf for ground", () => {
+  it("shows no speed limit off the route", () => {
+    const limitOf = (type: SnapshotEnvelope["type"], raw: unknown, onto?: NativeReadModel) => {
+      const outcome = applyNativeSnapshot(onto ?? null, envelope(raw));
+      if (!outcome.ok) throw new Error("not applied");
+      return projectionOf(outcome.model, type).currentSpeedLimit;
+    };
+    const limit = { currentSpeedLimit: 100 };
+    expect(limitOf("full", fullSnapshot(limit))).toBe(100);
+    expect(limitOf("full", fullSnapshot({ ...limit, offRoute: true }))).toBeNull();
+    expect(limitOf("progress", progressSnapshot(limit), seeded())).toBe(100);
+    expect(
+      limitOf("progress", progressSnapshot({ ...limit, offRoute: true }), seeded()),
+    ).toBeNull();
   });
 });
 

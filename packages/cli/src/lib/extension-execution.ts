@@ -12,6 +12,7 @@ import {
   transaction,
 } from "./extension-components";
 import {
+  HostExtensionError,
   planExtensionInstall,
   reconcileStableExtension,
   reviewHostExtension,
@@ -308,10 +309,14 @@ async function begin(
     // purge, including for standalone installs that never consult SQL.
     if (prior?.retainedClaims) next.retainedClaims = prior.retainedClaims;
   } else {
-    if (!prior)
+    if (!prior) {
+      // Only the API can tell an unknown ID from an installation without host records.
+      if (action !== "disable" || !input.offline)
+        await sendHostExtension({ action: "preflight", target: { id, operation: action } });
       throw new ExtensionChangeError(
-        "Missing extension host record. Rebuild an existing installation without records and reinstall the extension with openmapx ext install.",
+        "This host has no record of this extension. Check the ID. Nothing was changed.",
       );
+    }
     if ((prior.state === "retained") !== (action === "purge"))
       throw new ExtensionChangeError("Extension state does not allow this operation");
     if (action === "purge" && !input.confirmed)
@@ -326,6 +331,12 @@ async function begin(
               operation: action,
               ...(old?.pending ? { transactionId: old.pending.transactionId } : {}),
             },
+          }).catch((error: unknown) => {
+            if (!(error instanceof HostExtensionError) || error.reason !== "not-installed")
+              throw error;
+            throw new ExtensionChangeError(
+              `The database has no entry for this extension, but this host has its record. Run openmapx ext recover ${id} to restore the entry, then repeat the command. Nothing was changed.`,
+            );
           });
     if (result.outcome !== "admitted") throw Error("Extension preflight refused");
     next = {
@@ -421,7 +432,13 @@ async function begin(
         review?.schemas ?? priorChildren?.schemas,
         installPlan?.enabledIds,
       );
-    if (action === "update") await prepareExtensionBackup(record, registry, publishIntent);
+    if (action === "update")
+      await prepareExtensionBackup(
+        record,
+        registry,
+        Array.from(review?.inspected.values() ?? [], ({ manifest }) => manifest),
+        publishIntent,
+      );
     else await publishIntent();
     if (review) {
       await store.publish(record);

@@ -5,6 +5,7 @@ import {
   drivingWallClocks,
   placedCoordinates,
   tripComplete,
+  tripWallClocks,
 } from "./directionsRequests";
 
 const stop = (id: string, coords: [number, number] | null): Waypoint => ({
@@ -48,6 +49,7 @@ describe("drivingWallClocks", () => {
     expect(drivingWallClocks("driving", "now", at)).toEqual({});
     expect(drivingWallClocks("driving", "depart", null)).toEqual({});
     expect(drivingWallClocks("cycling", "depart", at)).toEqual({});
+    expect(tripWallClocks("depart", at)).toEqual({ departAt: "2026-11-20T08:05" });
   });
 });
 

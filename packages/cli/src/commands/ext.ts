@@ -98,7 +98,7 @@ function change(input: Parameters<typeof executeExtensionChange>[0]) {
         `Restart the API to unload integrations. Run openmapx ext recover ${input.id} when the API is available.`,
       );
     } else {
-      log.ok(`Extension ${input.id} · ${input.action} complete.`);
+      log.ok(`Extension ${input.id}: ${input.action} complete.`);
       log.info("Restart any serve-only API processes to pick up the change.");
     }
   }, hostRefusal);

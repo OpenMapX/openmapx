@@ -77,7 +77,7 @@ export function OptimizeStopsRow({
       >
         {pending ? (
           <>
-            <CircularProgress size={14} sx={{ color: BRAND }} />
+            <CircularProgress size={14} sx={{ color: BRAND }} aria-hidden />
             {t("optimizing")}
           </>
         ) : (

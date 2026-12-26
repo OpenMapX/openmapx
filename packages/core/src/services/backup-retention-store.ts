@@ -137,11 +137,13 @@ function retainEntryCeiling(root: AnchoredDirectory, name: string, retentionDays
  * The lock and import leftovers are passed over; any other entry that has an
  * unsafe name, is not a directory, or cannot be read or rewritten is left as
  * it is and returned in `skipped`, so one bad entry stops no retention change.
- * Only a store root that cannot be trusted throws.
+ * Only a store root that cannot be trusted throws. The backups in `reading`
+ * keep their manifest, since an off-host copy fails when it changes underneath.
  */
 export function retainBackupExpiryCeilings(
   infraDir: string,
   retentionDays: number,
+  reading: readonly (string | null)[] = [],
 ): { skipped: string[] } {
   backupRetentionExpiry(new Date(0).toISOString(), retentionDays);
   const infra = new AnchoredDirectory(infraDir);
@@ -156,6 +158,7 @@ export function retainBackupExpiryCeilings(
     }
     for (const name of root.listBounded(BACKUP_STORE_MAX_ENTRIES).sort()) {
       if (isBackupStoreLockEntry(name) || isBackupImportEntry(name)) continue;
+      if (reading.includes(name)) continue;
       try {
         if (!namePattern.test(name)) throw Error("Backup entry name is unsafe");
         retainEntryCeiling(root, name, retentionDays);

@@ -181,8 +181,8 @@ export interface Place extends Identified, ContributingRecord {
    */
   boundary?: AreaGeometry;
   /**
-   * [west, south, east, north] extent of {@link boundary} — used to fit the map
-   * to the whole area instead of zooming to the centre point.
+   * [west, south, east, north] extent of the place or its {@link boundary} — used
+   * to fit the map to the whole area instead of zooming to the centre point.
    */
   boundingBox?: BBox;
   /** Brand identity enriched from Overture Places (name + optional Wikidata Q-id). */

@@ -23,6 +23,7 @@ import type {
   RoutingProvider,
 } from "@openmapx/provider-kit/routing";
 import { drivingSideIn } from "./driving-side.js";
+import { correctGermanGuidance } from "./german-guidance.js";
 import { requestValhallaIsochrone } from "./isochrone.js";
 import { type CoverageTraceResponse, traceRouteCoverage } from "./live-coverage.js";
 import { viaSummaries } from "./route-names.js";
@@ -290,13 +291,13 @@ async function refineWalkingRoutes(
       lookups.flatMap((lookup, i) => (lookup.p === p ? [{ ...lookup, name: names[i] }] : [])),
     );
     leg.steps = composeWalkingSteps(plan, lang);
-    [leg.summary] = viaSummaries([leg]);
+    [leg.summary] = viaSummaries([leg], lang);
   });
   for (const route of routes) route.steps = route.legs.flatMap((leg) => leg.steps);
 }
 
-function summarizeRoutes(routes: Route[]): void {
-  const summaries = viaSummaries(routes);
+function summarizeRoutes(routes: Route[], lang: string | undefined): void {
+  const summaries = viaSummaries(routes, lang);
   routes.forEach((route, i) => {
     route.summary = summaries[i];
   });
@@ -391,6 +392,8 @@ interface ValhallaTrip {
   };
   legs: ValhallaLeg[];
   units?: "miles" | "mi" | "kilometers" | "km";
+  /** The language of the directions, as it was asked for. */
+  language?: string;
   locations?: ValhallaLocation[];
 }
 
@@ -605,7 +608,11 @@ function maneuverDrivingSides(leg: ValhallaLeg): ("left" | "right" | undefined)[
   });
 }
 
-function transformLeg(leg: ValhallaLeg, distanceMetresPerUnit: number): RouteLeg {
+function transformLeg(
+  leg: ValhallaLeg,
+  distanceMetresPerUnit: number,
+  lang: string | undefined,
+): RouteLeg {
   const coords = decodePolyline(leg.shape, 6);
   const sides = maneuverDrivingSides(leg);
   const steps: RouteStep[] = leg.maneuvers.map((m, i) => ({
@@ -633,7 +640,7 @@ function transformLeg(leg: ValhallaLeg, distanceMetresPerUnit: number): RouteLeg
     duration: leg.summary.time,
     geometry: coords,
     steps,
-    summary: viaSummaries([{ steps }])[0],
+    summary: viaSummaries([{ steps }], lang)[0],
   };
 }
 
@@ -641,6 +648,7 @@ export function transformTrip(
   trip: ValhallaTrip,
   mode: TravelMode,
   requestedUnits: RoutingOptions["units"] = "metric",
+  lang?: string,
 ): Route {
   // Valhalla narrates in the requested units. Normalize only numeric fields
   // before exposing them through Route's metre-based contract.
@@ -652,7 +660,14 @@ export function transformTrip(
         : requestedUnits === "imperial";
   const distanceMetresPerUnit = miles ? 1609.344 : 1000;
   const elevationMetresPerUnit = miles ? 0.3048 : 1;
-  const legs = trip.legs.map((leg) => transformLeg(leg, distanceMetresPerUnit));
+  const german = trip.language?.startsWith("de") ?? false;
+  const legs = trip.legs.map((leg) =>
+    transformLeg(
+      german ? { ...leg, maneuvers: correctGermanGuidance(leg.maneuvers) } : leg,
+      distanceMetresPerUnit,
+      lang,
+    ),
+  );
 
   const allCoords = legs.flatMap((leg) => leg.geometry);
   const steps: RouteStep[] = legs.flatMap((leg) => leg.steps);
@@ -921,6 +936,12 @@ export function buildTrafficRequestExtras(
  */
 const DIRECTED_EXCLUSION_TOLERANCE_DEG = 45;
 
+/**
+ * How far from the direction of travel the street at the start may run. The
+ * engine prefers such a street and takes another one when there is none.
+ */
+const DEPARTURE_HEADING_TOLERANCE_DEG = 60;
+
 type ValhallaExclusions = {
   exclude_locations?: Array<{
     lon: number;
@@ -973,6 +994,8 @@ interface ValhallaLocation {
   lat: number;
   type: "break" | "through" | "via";
   waiting?: number;
+  heading?: number;
+  heading_tolerance?: number;
   /** 0 lets an end snap onto a street only reachable through a closed road. */
   minimum_reachability?: number;
   search_filter?: { exclude_closures: false };
@@ -1002,6 +1025,9 @@ export function buildLocations(
       lat: wp[1],
       type: "break" as const,
       ...(waiting > 0 ? { waiting } : {}),
+      ...(index === 0 && options.heading !== undefined
+        ? { heading: options.heading, heading_tolerance: DEPARTURE_HEADING_TOLERANCE_DEG }
+        : {}),
       ...(end ? { minimum_reachability: 0 } : {}),
       ...(end?.snapOntoClosure ? { search_filter: { exclude_closures: false as const } } : {}),
     };
@@ -1203,10 +1229,12 @@ export function createValhallaService(
           : undefined;
 
       const trips = [data.trip, ...(data.alternates ?? []).map((alt) => alt.trip)];
-      const routes: Route[] = trips.map((trip) => transformTrip(trip, travelMode, options.units));
+      const routes: Route[] = trips.map((trip) =>
+        transformTrip(trip, travelMode, options.units, options.lang),
+      );
       if (!hosted && mode === "walking")
         await refineWalkingRoutes(client, routes, trips, options.lang);
-      summarizeRoutes(routes);
+      summarizeRoutes(routes, options.lang);
 
       for (const route of routes) {
         route.sourceIds = sourceIds;
@@ -1277,9 +1305,9 @@ export function createValhallaService(
             )
           : undefined;
 
-      const routes: Route[] = [transformTrip(data.trip, travelMode, options.units)];
+      const routes: Route[] = [transformTrip(data.trip, travelMode, options.units, options.lang)];
       if (mode === "walking") await refineWalkingRoutes(client, routes, [data.trip], options.lang);
-      summarizeRoutes(routes);
+      summarizeRoutes(routes, options.lang);
 
       // Extract optimized order from trip.locations[].original_index
       const optimizedOrder =

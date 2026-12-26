@@ -192,7 +192,7 @@ esac
     });
     const needs = {
       ...Object.fromEntries(Object.keys(plan.jobs).map((job) => [job, { result: "success" }])),
-      "docker-changes": { result: "success", outputs: { apps } },
+      select: { result: "success", outputs: { "docker-apps": apps } },
       "docker-build": { result },
     };
     if (shouldFail) expect(() => verifyResults(plan, needs, "pull_request")).toThrow();
