@@ -19,21 +19,32 @@ const DATA_PATH = join(
 const CACHE_CONTROL = "public, max-age=604800";
 
 export function setup(ctx: IntegrationContext): void {
-  // Attach the vendored dataset's exact receipt once before retaining serialized
-  // bytes. Requests do not parse or stringify the collection, and the ETag
-  // hashes the exact receipt-bearing response rather than the original asset.
+  // Snapshot the vendored dataset's exact receipt during setup so later
+  // mutations to manifest metadata cannot drift, but defer reading, parsing,
+  // and serializing the 1.2 MB boundary collection until the first request.
   const source = ctx.manifest.dataSources?.find(
     (source) => source.sourceId === "timezone-boundary-builder",
   );
   const contributors = snapshotContributors(source ? [dataSourceToAttribution(source)] : []);
-  const collection = JSON.parse(readFileSync(DATA_PATH, "utf8")) as GeoJSON.FeatureCollection;
-  const raw = JSON.stringify({
-    ...collection,
-    features: collection.features.map((feature) => withFeatureContributors(feature, contributors)),
-  });
-  const etag = `"${createHash("sha256").update(raw).digest("hex").slice(0, 16)}"`;
+  let cachedPayload: { raw: string; etag: string } | undefined;
+
+  function getPayload(): { raw: string; etag: string } {
+    if (cachedPayload === undefined) {
+      const collection = JSON.parse(readFileSync(DATA_PATH, "utf8")) as GeoJSON.FeatureCollection;
+      const raw = JSON.stringify({
+        ...collection,
+        features: collection.features.map((feature) =>
+          withFeatureContributors(feature, contributors),
+        ),
+      });
+      const etag = `"${createHash("sha256").update(raw).digest("hex").slice(0, 16)}"`;
+      cachedPayload = { raw, etag };
+    }
+    return cachedPayload;
+  }
 
   ctx.registerRoute("GET", "/timezones", (req, reply) => {
+    const { raw, etag } = getPayload();
     reply.header("ETag", etag);
     reply.header("Cache-Control", CACHE_CONTROL);
 

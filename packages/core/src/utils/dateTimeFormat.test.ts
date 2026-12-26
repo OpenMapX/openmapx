@@ -147,6 +147,19 @@ describe("formatRelativeTime", () => {
   it("is empty for an unreadable timestamp", () => {
     expect(formatRelativeTime("not a date", { locale: "en", now: NOW })).toBe("");
   });
+
+  it("does not cache invalid locales and remains consistent across >256 distinct locales", () => {
+    for (let i = 0; i < 3; i++) {
+      expect(() =>
+        formatRelativeTime(ago(60), { locale: "not_a_valid_locale_!!!", now: NOW }),
+      ).toThrow(RangeError);
+    }
+    for (let i = 0; i < 300; i++) {
+      expect(formatRelativeTime(ago(120), { locale: `en-US-x-t${i}`, now: NOW })).toBe(
+        "2 minutes ago",
+      );
+    }
+  });
 });
 
 describe("formatRelativeTime clock skew", () => {
