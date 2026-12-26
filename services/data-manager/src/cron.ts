@@ -225,8 +225,9 @@ export interface CronHandles extends CronJobs {
   /**
    * Admits a data job that nobody is waiting for. Data Manager runs one data
    * job at a time, so a run that meets another job retries its admission until
-   * that job has finished. Only one run per job waits. The two-minute
-   * live-traffic cycle runs beside other jobs and does not come through here.
+   * that job has finished. Until it is admitted, later runs of the same job are
+   * skipped. The two-minute live-traffic cycle runs beside other jobs and does
+   * not come through here.
    */
   admitInTurn: <T>(job: string, admit: () => Promise<T>) => Promise<T>;
   /** Test seam: directly invoke the sync handler as if the cron fired. */
@@ -379,8 +380,12 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   );
 
   const shutdown = new AbortController();
-  const waitingJobs = new Set<string>();
+  const pendingJobs = new Set<string>();
   const admitInTurn: CronHandles["admitInTurn"] = async (job, admit) => {
+    // Taken before the first attempt: while a run waits for its next one, a later
+    // run could otherwise get in between and do the same work.
+    if (pendingJobs.has(job)) throw new ScheduledJobDeferred(job, "an earlier run is pending");
+    pendingJobs.add(job);
     const giveUpAt = Date.now() + SCHEDULED_RUN_MAX_WAIT_MINUTES * 60_000;
     let waiting = false;
     try {
@@ -391,10 +396,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
           if (!isDataAdmissionBusy(err)) throw err;
         }
         if (!waiting) {
-          if (waitingJobs.has(job))
-            throw new ScheduledJobDeferred(job, "an earlier run is already waiting");
           waiting = true;
-          waitingJobs.add(job);
           log.info(`${job}: waiting for another data job to finish`);
         }
         if (Date.now() >= giveUpAt)
@@ -408,7 +410,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
         );
       }
     } finally {
-      if (waiting) waitingJobs.delete(job);
+      pendingJobs.delete(job);
     }
   };
 

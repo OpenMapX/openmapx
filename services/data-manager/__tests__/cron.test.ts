@@ -575,10 +575,15 @@ describe("setupCron", () => {
       // Later ticks of the schedule, and a run from elsewhere, find one waiting.
       await vi.advanceTimersByTimeAsync(10 * minute);
       await handles.runSyncNow();
-      expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("already waiting"));
+      expect(logger.info).toHaveBeenCalledWith(
+        expect.stringContaining("an earlier run is pending"),
+      );
       handles.syncCron?.pause();
       admitLocal.mockClear();
       free = true;
+      // Nor does a run overtake the one that sleeps until its next attempt.
+      await handles.runSyncNow();
+      expect(admitLocal).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(10 * minute);
 
       expect(admitLocal).toHaveBeenCalledOnce();
