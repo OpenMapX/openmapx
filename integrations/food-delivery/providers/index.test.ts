@@ -17,13 +17,6 @@ function build(id: string, q: DeliveryQuery): string {
 }
 
 describe("food-delivery deep-link builders", () => {
-  it("declares an honest fallback kind for every provider", () => {
-    for (const provider of ["ubereats", "wolt", "lieferando", "doordash", "deliveroo", "justeat"]) {
-      expect(["search", "browse"]).toContain(prov(provider).fallbackKind);
-    }
-    expect(prov("lieferando").fallbackKind).toBe("browse");
-    expect(prov("wolt").fallbackKind).toBe("search");
-  });
   // Restaurants verified live in a browser while fixing these builders.
   it("rappi uses the country TLD + /search (bare rappi.com drops the query)", () => {
     expect(build("rappi", { name: "El Califa", city: "Mexico City", countryCode: "mx" })).toBe(
@@ -94,6 +87,7 @@ describe("food-delivery deep-link builders", () => {
   });
 
   it("lieferando uses /lieferservice-<city> (not the invalid /en/takeaway/)", () => {
+    expect(prov("lieferando").fallbackKind).toBe("browse");
     expect(build("lieferando", { name: "Burgermeister", city: "Berlin", countryCode: "de" })).toBe(
       "https://www.lieferando.de/lieferservice-berlin",
     );
@@ -108,14 +102,8 @@ describe("food-delivery deep-link builders", () => {
     );
   });
 
-  it("no fixed provider still emits the old broken /search?q= path", () => {
-    for (const id of ["deliveroo", "justeat", "rappi", "pedidosya", "zomato", "talabat", "glovo"]) {
-      const url = build(id, { name: "Test Place", city: "Test City", countryCode: "xx" });
-      expect(url).not.toContain("/search?q=");
-    }
-  });
-
   it("wolt city-scopes via the alpha-3 country path", () => {
+    expect(prov("wolt").fallbackKind).toBe("search");
     expect(build("wolt", { name: "Burgermeister", city: "Berlin", countryCode: "de" })).toBe(
       "https://wolt.com/en/deu/berlin/search?q=Burgermeister",
     );

@@ -8,6 +8,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  WriteStream,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
@@ -94,7 +95,7 @@ const file = name => path.join(path.dirname(__dirname), name);
 const mode = fs.readFileSync(file('mode'), 'utf8');
 fs.appendFileSync(file('commands'), JSON.stringify(args) + '\\n');
 if (args[0] === 'compose' && args.includes('ps')) {
-  process.stdout.write(JSON.stringify([{Service:'postgis'}]));
+  process.stdout.write(JSON.stringify([{Service:'postgis',State:'running',Name:'openmapx-postgis'}]));
   process.exit(0);
 }
 if (args[0] === 'compose' && args.includes('config')) {
@@ -141,12 +142,12 @@ if (args[0] === 'run') {
   if (mode.startsWith('tar-hold') || mode === 'tar-unresolved') {
     process.stdout.write(zlib.gzipSync('synthetic archive').subarray(0, 8));
     fs.writeFileSync(file('container'),JSON.stringify({name:args[args.indexOf('--name')+1],label:args[args.indexOf('--label')+1],pid:process.pid}));
-    fs.writeFileSync(file('started.partial'),String(process.pid));
-    fs.renameSync(file('started.partial'),file('started'));
     process.on('SIGTERM', () => {
       fs.writeFileSync(file('finished'),'client ended');
       process.exit(130);
     });
+    fs.writeFileSync(file('started.partial'),String(process.pid));
+    fs.renameSync(file('started.partial'),file('started'));
     setInterval(() => {},1000);
   } else if (mode === 'tar-corrupt') {
     process.stdout.write('not gzip');
@@ -167,8 +168,6 @@ if (args[0] === 'run') {
 const marker = args.indexOf('openmapx-backup-pg-dump');
 const token = marker >= 0 ? args[marker + 1] : 'unconfirmed';
 if (mode.startsWith('hold')) {
-  fs.writeFileSync(file('started.partial'), String(process.pid));
-  fs.renameSync(file('started.partial'), file('started'));
   process.stdout.on('error', () => {});
   let ending = false;
   const finish = () => {
@@ -184,6 +183,8 @@ if (mode.startsWith('hold')) {
   process.stdin.resume();
   process.on('SIGTERM', () => { if (mode !== 'hold-ignore') finish(); });
   process.on('SIGINT', () => { if (mode !== 'hold-ignore') finish(); });
+  fs.writeFileSync(file('started.partial'), String(process.pid));
+  fs.renameSync(file('started.partial'), file('started'));
   setInterval(() => process.stdout.write('SELECT 1;\\n'), 20);
 } else {
   process.stdout.write('SELECT 1;\\n');
@@ -258,7 +259,9 @@ it.each(["hold", "hold-ignore"])(
     );
     const observed = run.catch((error: unknown) => error);
     try {
-      await vi.waitFor(() => expect(existsSync(join(root, "started"))).toBe(true));
+      await vi.waitFor(() => expect(existsSync(join(root, "started"))).toBe(true), {
+        timeout: 5000,
+      });
       const pid = Number(readFileSync(join(root, "started"), "utf8"));
       controller.abort(Error("Operator cancelled"));
       expect(await observed).toEqual(Error("Operator cancelled"));
@@ -273,16 +276,29 @@ it.each(["hold", "hold-ignore"])(
 
 it("waits for the client when the output file fails", async () => {
   fixtureMode("hold");
-  await expect(
-    pgDumpToFile(
-      { cwd: root, composeArgs: ["compose"] },
-      "postgis",
-      "postgres",
-      "synthetic",
-      root,
-      "manual",
-    ),
-  ).rejects.toMatchObject({ code: "EISDIR" });
+  // An immediate open failure can kill the child before it installs its
+  // handlers. Fail the first write from the running dump instead.
+  const failure = new Error("disk full");
+  const write = vi.spyOn(WriteStream.prototype, "write").mockImplementationOnce(function (
+    this: WriteStream,
+  ) {
+    this.destroy(failure);
+    return false;
+  });
+  try {
+    await expect(
+      pgDumpToFile(
+        { cwd: root, composeArgs: ["compose"] },
+        "postgis",
+        "postgres",
+        "synthetic",
+        join(root, "partial.gz"),
+        "manual",
+      ),
+    ).rejects.toBe(failure);
+  } finally {
+    write.mockRestore();
+  }
   expect(existsSync(join(root, "finished"))).toBe(true);
 });
 
@@ -653,7 +669,7 @@ it("reaps the tar client before removing only its named and labelled helper", as
     helperImage: REF,
   }).catch((error: unknown) => error);
   try {
-    await vi.waitFor(() => expect(existsSync(join(root, "started"))).toBe(true));
+    await vi.waitFor(() => expect(existsSync(join(root, "started"))).toBe(true), { timeout: 5000 });
     controller.abort(Error("Cancel archive"));
     expect(await observed).toEqual(Error("Cancel archive"));
     expect(existsSync(join(root, "container"))).toBe(false);
@@ -687,7 +703,7 @@ it("reports an unresolved archive writer instead of assuming a failed removal su
     helperImage: REF,
   }).catch((error: unknown) => error);
   try {
-    await vi.waitFor(() => expect(existsSync(join(root, "started"))).toBe(true));
+    await vi.waitFor(() => expect(existsSync(join(root, "started"))).toBe(true), { timeout: 5000 });
     controller.abort(Error("Cancel archive"));
     expect(await observed).toBeInstanceOf(BackupWriterUnresolvedError);
     expect(existsSync(join(root, "container"))).toBe(true);

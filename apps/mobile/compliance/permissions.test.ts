@@ -111,28 +111,31 @@ describe("diffPermissionSurface", () => {
     expect(diffPermissionSurface(expectedPermissionSurface())).toEqual([]);
   });
 
-  it.each(Object.keys(FORBIDDEN_ANDROID_PERMISSIONS))("rejects %s with its reason", (id) => {
+  it("reports all forbidden permissions together with their platform and reason", () => {
+    const allowed = expectedPermissionSurface();
     const violations = diffPermissionSurface({
-      androidPermissions: [...expectedPermissionSurface().androidPermissions, id],
+      androidPermissions: [
+        ...allowed.androidPermissions,
+        ...Object.keys(FORBIDDEN_ANDROID_PERMISSIONS),
+      ],
+      iosUsageDescriptionKeys: [
+        ...allowed.iosUsageDescriptionKeys,
+        ...Object.keys(FORBIDDEN_IOS_KEYS),
+      ],
+      iosBackgroundModes: [
+        ...allowed.iosBackgroundModes,
+        ...Object.keys(FORBIDDEN_IOS_BACKGROUND_MODES),
+      ],
     });
-
-    expect(violations).toHaveLength(1);
-    expect(violations[0]).toMatchObject({ kind: "forbidden", id });
-    expect(violations[0]?.reason).toBe(FORBIDDEN_ANDROID_PERMISSIONS[id]);
-  });
-
-  it.each(Object.keys(FORBIDDEN_IOS_KEYS))("rejects the iOS key %s", (id) => {
-    const violations = diffPermissionSurface({
-      iosUsageDescriptionKeys: [...expectedPermissionSurface().iosUsageDescriptionKeys, id],
-    });
-
-    expect(violations[0]).toMatchObject({ kind: "forbidden", id });
-  });
-
-  it.each(Object.keys(FORBIDDEN_IOS_BACKGROUND_MODES))("rejects the background mode %s", (id) => {
-    const violations = diffPermissionSurface({ iosBackgroundModes: ["location", id] });
-
-    expect(violations[0]).toMatchObject({ kind: "forbidden", id });
+    const forbidden = (platform: string, rules: Record<string, string>) =>
+      Object.entries(rules).map(([id, reason]) => ({ platform, kind: "forbidden", id, reason }));
+    const expected = [
+      ...forbidden("ios", FORBIDDEN_IOS_KEYS),
+      ...forbidden("ios", FORBIDDEN_IOS_BACKGROUND_MODES),
+      ...forbidden("android", FORBIDDEN_ANDROID_PERMISSIONS),
+    ];
+    expect(violations).toHaveLength(expected.length);
+    expect(violations).toEqual(expect.arrayContaining(expected));
   });
 
   it("reports something nobody has considered as unexpected, not forbidden", () => {

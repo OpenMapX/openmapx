@@ -14,7 +14,7 @@ import { transitClockText } from "@/lib/transitTime";
 
 /**
  * Transit arrival summary: names the destination and recaps the trip (total
- * travel time · arrival clock time), rather than the generic driving
+ * travel time and arrival clock time), rather than the generic driving
  * {@link ArrivalCard}. Shown when the last leg completes.
  */
 export function TransitArrivalCard({
@@ -45,8 +45,8 @@ export function TransitArrivalCard({
             </Typography>
           )}
           <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            {formatDuration(itinerary.duration, locale)} ·{" "}
-            {transitClockText(fmt.time, itinerary.endTime, last?.to)}
+            {transitClockText(fmt.time, itinerary.endTime, last?.to)} (
+            {formatDuration(itinerary.duration, locale)})
           </Typography>
         </Box>
       </Box>

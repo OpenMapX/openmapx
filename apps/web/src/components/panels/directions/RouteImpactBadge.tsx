@@ -44,7 +44,7 @@ export function formatImpactCost(
   labels: ImpactCostLabels = DEFAULT_COST_LABELS,
 ): string {
   const { amount, caveat } = formatImpactCostParts(cost, locale, labels);
-  return caveat ? `${amount} · ${caveat}` : amount;
+  return caveat ? `${amount}, ${caveat}` : amount;
 }
 
 function formatImpactCostParts(

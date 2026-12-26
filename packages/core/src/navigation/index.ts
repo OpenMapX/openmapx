@@ -58,11 +58,14 @@ export {
 } from "./deadReckon";
 export { eta } from "./eta";
 export {
-  evaluateFasterRoute,
+  compareWithRouteAhead,
+  type DivergentRoute,
   FASTER_ROUTE_DEFAULTS,
   type FasterRouteCandidate,
-  type FasterRouteEvaluation,
   type FasterRouteOptions,
+  pointAheadAwayFrom,
+  type RouteAheadComparison,
+  selectFasterRoute,
 } from "./fasterRoute";
 export {
   flowSeverityRank,
@@ -333,6 +336,7 @@ export {
   shouldReroute,
   shouldRerouteForClosure,
   updateOffRouteScore,
+  visitedRouteMeters,
 } from "./reroute";
 export { type AlongRange, projectRoadAlertsOntoRoute } from "./roadAlertProjection";
 export {
@@ -347,6 +351,7 @@ export {
 export { isNearRoute, ROUTE_CORRIDOR_METERS } from "./routeCorridor";
 export {
   appendCountrySpans,
+  countriesBetweenMeters,
   countryAtMeters,
   matchCountriesByPoint,
   type RouteCountrySpan,
@@ -380,6 +385,12 @@ export {
   routeStopInsertIndex,
   routeStopWaypointPositions,
 } from "./routeStopDetours";
+export {
+  type RouteTiming,
+  timedDurationRemaining,
+  withPlannedTiming,
+  withRouteTiming,
+} from "./routeTiming";
 export { metresToPixels, type RouteWidthExpression, routeWidthExpression } from "./routeWidth";
 export {
   type AlongRouteOptions,
@@ -398,6 +409,7 @@ export {
   type RouteSearchChunks,
   routeAheadBounds,
   routeSearchChunks,
+  routeSearchReach,
 } from "./searchAlongRoute";
 export {
   cleanSignTexts,
@@ -449,6 +461,7 @@ export {
   convexHull,
   DESTINATION_RADIUS_METERS,
   defaultStopAreaShape,
+  isTransitRide,
   isWithinStopArea,
   resolveTransitLegTargets,
   spanMeters,
@@ -462,6 +475,7 @@ export {
   transitStopsNeedingAreas,
 } from "./transitStopAreas";
 export {
+  alightingStop,
   type CapturableLeg,
   captureTransitLegStops,
   type JourneyStopLike,

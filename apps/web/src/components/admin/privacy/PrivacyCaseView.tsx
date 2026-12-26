@@ -134,7 +134,7 @@ export function PrivacyCaseView({
           {nav("privacyDue", {
             date: format.dateTime(request.dueAt, { timeZone: request.timeZone }),
           })}{" "}
-          · {request.timeZone}
+          ({request.timeZone})
         </Typography>
         {next && (
           <Button
@@ -222,11 +222,11 @@ export function PrivacyCaseView({
                         key={`${event.createdAt}-${event.eventType}-${event.actorKind}`}
                         variant="body2"
                       >
-                        {event.createdAt} · {event.eventType}
+                        {event.createdAt}: {event.eventType}
                         {event.eventType === "status_changed" && event.payload?.to
                           ? ` ${event.payload.from ?? "?"} → ${event.payload.to}`
-                          : ""}{" "}
-                        · {event.actorKind} {event.payload?.reasonCode ?? ""}
+                          : ""}
+                        , {event.actorKind} {event.payload?.reasonCode ?? ""}
                       </Typography>
                     ))}
                     {detail.events.length > eventCount && (

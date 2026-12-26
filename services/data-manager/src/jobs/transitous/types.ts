@@ -12,7 +12,9 @@ import type { MotisSlotLayout } from "./slot-state.js";
 export type { TransitSource };
 
 export interface FeedDownloadFailure {
+  /** The source's id. The regions of a country can repeat it. */
   id: string;
+  region: string;
   country: string;
   url: string;
   message: string;

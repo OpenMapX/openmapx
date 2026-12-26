@@ -5,12 +5,7 @@ import CircularProgress from "@mui/material/CircularProgress";
 import Divider from "@mui/material/Divider";
 import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
-import type {
-  AutocompleteResult,
-  DistanceReference,
-  LabeledPlace,
-  SearchIntent,
-} from "@openmapx/core";
+import type { AutocompleteResult, DistanceReference, LabeledPlace } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useTranslations } from "next-intl";
 import type { FocusEventHandler } from "react";
@@ -19,13 +14,16 @@ import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { SEARCH_BAR_CLEARANCE } from "@/lib/layout";
 import { servedAttributions } from "@/lib/servedAttributions";
 import { AutocompleteDropdown } from "./AutocompleteDropdown";
-import { NlpSearchCard } from "./NlpSearchCard";
+import { NlpSearchCard, type NlpSearchCardProps } from "./NlpSearchCard";
+import { OfflineSearchNote, type OfflineSearchNoteProps } from "./OfflineSearchNote";
 import { SearchCoverage } from "./SearchCoverage";
 import { SearchEmptyState } from "./SearchEmptyState";
 
 export interface SuggestionListProps {
   rows: AutocompleteResult[];
   showCoverage?: boolean;
+  /** Set while the rows come from this device instead of the server. */
+  offline?: OfflineSearchNoteProps;
   highlightedIndex: number;
   onHighlight: (index: number) => void;
   onSelect: (row: AutocompleteResult) => void;
@@ -33,7 +31,7 @@ export interface SuggestionListProps {
   query: string;
   idPrefix: string;
   /** The parsed natural-language search offered above the rows. */
-  nlpCard: { intent: SearchIntent; providerLabel: string; onActivate: () => void } | null;
+  nlpCard: NlpSearchCardProps | null;
   /** Whether a submitted natural-language query is still being parsed. */
   nlpParsing: boolean;
 }
@@ -52,6 +50,8 @@ interface SearchVisibilityInput {
   query: string;
   rows: readonly AutocompleteResult[];
   fetching: boolean;
+  /** Whether the rows come from this device, which the list then explains even without any. */
+  offline: boolean;
   syntheticResult: AutocompleteResult | null;
   nlpShowCard: boolean;
   nlpPending: boolean;
@@ -65,6 +65,7 @@ export function searchVisibility({
   query,
   rows,
   fetching,
+  offline,
   syntheticResult,
   nlpShowCard,
   nlpPending,
@@ -74,7 +75,11 @@ export function searchVisibility({
   // for a list; the loading skeleton shows instead until real rows arrive.
   const awaitingFirstRows = fetching && rows.every((row) => row.type === "text_search");
   const showSuggestions =
-    focused && ((rows.length > 0 && !awaitingFirstRows) || showNlpCard || nlpPending);
+    focused &&
+    ((rows.length > 0 && !awaitingFirstRows) ||
+      (offline && query.length >= 2) ||
+      showNlpCard ||
+      nlpPending);
   return {
     showNlpCard,
     showSuggestions,
@@ -102,6 +107,7 @@ function SuggestionList({
   nlpParsing,
   fullScreen = false,
   showCoverage,
+  offline,
 }: SuggestionListProps & { fullScreen?: boolean }) {
   const t = useTranslations("search");
   const registry = useIntegrationRegistry();
@@ -113,20 +119,18 @@ function SuggestionList({
           during the (slow) inference instead of a frozen-looking bar. */}
       {nlpParsing && (
         <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, px: 2, py: 1.5 }}>
-          <CircularProgress size={18} />
+          <CircularProgress size={18} aria-hidden />
           <Typography variant="body2" sx={{ color: "text.secondary" }}>
             {t("aiUnderstanding")}
           </Typography>
         </Box>
       )}
-      {nlpCard && (
-        <NlpSearchCard
-          intent={nlpCard.intent}
-          providerLabel={nlpCard.providerLabel}
-          onActivate={nlpCard.onActivate}
-        />
+      {nlpCard && <NlpSearchCard {...nlpCard} />}
+      {offline ? (
+        <OfflineSearchNote {...offline} />
+      ) : (
+        showCoverage && <SearchCoverage query={query} onSelect={onSelect} />
       )}
-      {showCoverage && <SearchCoverage query={query} onSelect={onSelect} />}
       <AutocompleteDropdown
         suggestions={rows}
         onSelect={onSelect}

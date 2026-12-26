@@ -25,6 +25,7 @@ import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
+import { downloadFile } from "@/lib/downloadFile";
 
 interface Props {
   open: boolean;
@@ -59,14 +60,7 @@ export function MangroveExportDialog({ open, onClose }: Props) {
   function handleDownload() {
     if (!jwkCompact) return;
     const blob = new Blob([jwkCompact], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `mangrove-keypair-${new Date().toISOString().slice(0, 10)}.jwk.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    downloadFile(blob, `mangrove-keypair-${new Date().toISOString().slice(0, 10)}.jwk.json`);
   }
 
   return (

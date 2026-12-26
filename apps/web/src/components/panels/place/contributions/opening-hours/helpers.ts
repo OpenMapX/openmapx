@@ -1,4 +1,11 @@
-import type { OsmNthEntry, OsmNthValue, OsmSolarEvent, OsmWeekday } from "@openmapx/core";
+import {
+  OSM_MONTHS,
+  type OsmMonth,
+  type OsmNthEntry,
+  type OsmNthValue,
+  type OsmSolarEvent,
+  type OsmWeekday,
+} from "@openmapx/core";
 
 export const WEEKDAY_LABEL_KEY: Record<OsmWeekday, string> = {
   Mo: "ohDayMo",
@@ -9,6 +16,13 @@ export const WEEKDAY_LABEL_KEY: Record<OsmWeekday, string> = {
   Sa: "ohDaySa",
   Su: "ohDaySu",
 };
+
+/** A month's short name in the reader's language; the saved value stays in OSM's own. */
+export function monthLabel(month: OsmMonth, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" }).format(
+    Date.UTC(2024, OSM_MONTHS.indexOf(month), 1),
+  );
+}
 
 export const SOLAR_LABEL_KEY: Record<OsmSolarEvent, string> = {
   dawn: "ohSolarDawn",

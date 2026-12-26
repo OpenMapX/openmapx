@@ -143,6 +143,8 @@ export const STORAGE_KEY_PREFIXES = {
     true,
   ),
   adminCredentialPreview: session("openmapx:admin:credential-preview:", true),
+  /** The names in a downloaded area, by package id and block. */
+  offlineSearchIndex: record("openmapx:offline:search-index:", "keyValue", true),
 } as const satisfies Record<string, BrowserStorageKey>;
 
 export type StorageKeyPrefixName = keyof typeof STORAGE_KEY_PREFIXES;

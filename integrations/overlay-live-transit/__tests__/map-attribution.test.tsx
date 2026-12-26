@@ -1,6 +1,6 @@
 import { contributorsForField } from "@openmapx/mobility-core/contributors";
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@/test";
+import { createQueryWrapper, fireEvent, render, screen, within } from "@/test";
 import { prepareVehicleTransition, toFeature, vehicleMapContributors } from "../map-layer";
 import { LiveTransitPopup } from "../popup";
 
@@ -112,6 +112,7 @@ describe("live transit surface ownership", () => {
           },
         }}
       />,
+      { wrapper: createQueryWrapper() },
     );
     fireEvent.click(screen.getByRole("button", { name: "attributions" }));
     const dialog = screen.getByRole("dialog");
@@ -119,7 +120,7 @@ describe("live transit surface ownership", () => {
     expect(within(dialog).queryByText("Hidden classification")).toBeNull();
   });
   it("shows captured vehicle and exactly the visible alert receipts in popup details", () => {
-    render(<LiveTransitPopup vehicle={vehicle} />);
+    render(<LiveTransitPopup vehicle={vehicle} />, { wrapper: createQueryWrapper() });
     expect(screen.queryByText("Hidden alert")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "attributions" }));
     const dialog = screen.getByRole("dialog");

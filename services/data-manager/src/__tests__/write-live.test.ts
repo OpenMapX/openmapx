@@ -16,7 +16,6 @@ import { createLiveTrafficWriter } from "../jobs/traffic/live-writer-client.js";
 import type { ShortcutEdges } from "../jobs/traffic/shortcut-edges.js";
 import { encodeClosedTrafficSpeed, encodeTrafficSpeed } from "../jobs/traffic/traffic-speed.js";
 import type { WayEdge } from "../jobs/traffic/ways-to-edges.js";
-import { writeLiveTraffic as writeDirect } from "../jobs/traffic/write-live.js";
 
 /**
  * Hand-crafted USTAR tar fixture matching the CONFIRMED Valhalla
@@ -181,10 +180,13 @@ function backwardRecordOffset(): number {
   return TILE_DATA_OFFSET + TRAFFIC_TILE_HEADER_SIZE + TRAFFIC_SPEED_RECORD_SIZE * BACKWARD_INDEX;
 }
 
-describe.each(["direct", "worker"] as const)("writeLiveTraffic %s", (mode) => {
-  const owner = createLiveTrafficWriter();
-  const writeLiveTraffic = mode === "direct" ? writeDirect : owner.write;
-  afterAll(() => owner.close());
+// Exercise the real writer through its production worker boundary. This also
+// checks that maps, warnings and results survive the round trip.
+const owner = createLiveTrafficWriter();
+const writeLiveTraffic = owner.write;
+afterAll(() => owner.close());
+
+describe("writeLiveTraffic", () => {
   let dir: string;
   let tarPath: string;
   let statePath: string;
@@ -584,10 +586,7 @@ function overrideMap(
   return new Map(entries.map((entry) => [edgeKey(entry.edge), entry]));
 }
 
-describe.each(["direct", "worker"] as const)("writeLiveTraffic overrides %s", (mode) => {
-  const owner = createLiveTrafficWriter();
-  const writeLiveTraffic = mode === "direct" ? writeDirect : owner.write;
-  afterAll(() => owner.close());
+describe("writeLiveTraffic overrides", () => {
   let dir: string;
   let tarPath: string;
   let statePath: string;
@@ -1114,10 +1113,7 @@ const SHORTCUT: ShortcutEdges = {
 const recordOffsetOf = (index: number): number =>
   TILE_DATA_OFFSET + TRAFFIC_TILE_HEADER_SIZE + TRAFFIC_SPEED_RECORD_SIZE * index;
 
-describe.each(["direct", "worker"] as const)("writeLiveTraffic shortcuts %s", (mode) => {
-  const owner = createLiveTrafficWriter();
-  const writeLiveTraffic = mode === "direct" ? writeDirect : owner.write;
-  afterAll(() => owner.close());
+describe("writeLiveTraffic shortcuts", () => {
   let dir: string;
   let tarPath: string;
   let statePath: string;
@@ -1250,7 +1246,6 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic shortcuts %s", (m
   });
 
   it("withdraws a closure whose shortcut record cannot be written", async () => {
-    const warn = vi.fn();
     const res = await writeLiveTraffic({
       tarPath,
       statePath,
@@ -1258,7 +1253,6 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic shortcuts %s", (m
       waysToEdges,
       overrides: overrideMap({ closed: true, observationId: "a:1", edge: FORWARD_EDGE }),
       shortcuts: [{ ...SHORTCUT, index: EDGE_COUNT + 3 }],
-      ...(mode === "direct" ? { logger: { warn } } : {}),
     });
 
     // The edge itself is closed, but a search travelling the shortcut would

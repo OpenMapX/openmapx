@@ -20,6 +20,10 @@ import type { SessionEffect } from "../../storage/SessionRepository";
  * "turn left in 200 metres" already in the spoken ledger and stay silent at the
  * one turn the user did not expect.
  *
+ * Where a route passes one place twice and the trip goes back to the earlier
+ * pass, its cues are due again. They get identifiers of their own, because the
+ * native audio module speaks each one only once.
+ *
  * Localisation happens here, in TypeScript, against the same catalogs the web
  * app uses — not in Swift or Kotlin. Two implementations of the same sentence
  * would drift, and only one of them would have a translator.
@@ -49,6 +53,7 @@ export function groundCueEffect(
   session: GroundMobileSession,
   routeFingerprint: string,
   cue: VoiceCue,
+  restarts = 0,
 ): GroundCueEffect | null {
   const instruction = spokenInstructionFor(cue);
   if (!instruction) return null;
@@ -75,7 +80,11 @@ export function groundCueEffect(
   }
   if (text.length === 0 || text.length > MAX_SPEECH_TEXT_LENGTH) return null;
 
-  const cueId = groundCueId(session.sessionId, routeFingerprint, cue.key);
+  const cueId = groundCueId(
+    session.sessionId,
+    routeFingerprint,
+    restarts > 0 ? `restart-${restarts}:${cue.key}` : cue.key,
+  );
   return { cueId, effect: { kind: "speak", cueId, text, locale: session.locale } };
 }
 

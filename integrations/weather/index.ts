@@ -1,4 +1,4 @@
-import type { LngLat, WeatherOptions } from "@openmapx/core";
+import type { LngLat, WeatherForecast, WeatherOptions } from "@openmapx/core";
 import { type HostIntegrationContext, scalarQueries } from "@openmapx/integration-framework";
 import { createWeatherOrchestrator } from "./orchestrator.js";
 
@@ -65,7 +65,7 @@ export function setup(ctx: HostIntegrationContext): void {
       const disallowed = (await ctx.getDisallowedSourceIds?.()) ?? new Set<string>();
       const policyKey = JSON.stringify([...disallowed].sort());
       const key = `weather:forecast:contributors-v3:${roundCoord2(lat)},${roundCoord2(lng)}:${hours}:${days}:${options.units}:${policyKey}:${ctx.getProviderOrderFingerprint("weather")}`;
-      const result = await ctx.cache.withCache(key, 600, async () => {
+      const result = await ctx.cache.withCache(key, 600, async (): Promise<WeatherForecast> => {
         const [hourly, daily] = await Promise.all([
           orchestrator.getHourlyForecast(coords, hours, options),
           orchestrator.getDailyForecast(coords, days, options),

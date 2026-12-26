@@ -1,5 +1,6 @@
 import { assert, describe, expect, it } from "vitest";
 import type { AutocompleteResult } from "../../types/geocoding";
+import type { BBox } from "../../types/geometry";
 import {
   CONFIDENT_TEXT_SCORE,
   compareSearchSuggestions,
@@ -927,6 +928,15 @@ describe("retained suggestion contributor receipts", () => {
     );
     expect(result?.contributors).toEqual([a]);
     expect(result?.contributingProviders).toEqual(["a"]);
+  });
+  it("takes the extent from a duplicate that knows it", () => {
+    const boundingBox: BBox = [13.08, 52.33, 13.77, 52.68];
+    const [result] = mergeAutocompleteSuggestions(
+      [row("a", [a], { importance: 1 }), row("b", [b], { importance: 0, boundingBox })],
+      { query: "Landmark" },
+    );
+    expect(result?.boundingBox).toEqual(boundingBox);
+    expect(result?.contributors).toEqual([a, b]);
   });
   it("unions the supplier of a genuinely retained identity field", () => {
     const [result] = mergeAutocompleteSuggestions(

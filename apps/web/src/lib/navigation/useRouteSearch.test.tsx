@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 
 import {
+  type BoundingBox,
   type DirectionsResult,
+  type JourneyIntent,
   type OverpassFilter,
   readRouteMatcherCounters,
   resetRouteMatcherCounters,
@@ -20,6 +22,10 @@ vi.mock("./useRouteFuelPrices", async (importOriginal) => ({
   useRouteFuelPrices: () => null,
 }));
 const directions = vi.hoisted(() => vi.fn());
+const replaceNativeRoute = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/mobile/useGroundRouteChange", () => ({
+  useGroundRouteChange: () => ({ replaceNativeRoute }),
+}));
 
 // POIs along the corridor, standing in for the category search response.
 type Poi = { id: string; name: string; coordinates: [number, number] };
@@ -28,6 +34,7 @@ const places: [Poi, Poi, Poi] = [
   { id: "b", name: "B", coordinates: [0.002, -0.0003] },
   { id: "c", name: "C", coordinates: [0.003, 0.0001] },
 ];
+let searchedArea: BoundingBox | null = null;
 let categoryPlaces: (Poi & { routingEntrance?: [number, number] })[] = places;
 
 // A deliberately different-shaped fixture for the filter search response —
@@ -59,11 +66,10 @@ vi.mock("@openmapx/core", async (importOriginal) => {
   return {
     ...actual,
     fetchDirections: directions,
-    useCategorySearch: () => ({
-      data: { results: categoryPlaces },
-      isLoading: false,
-      isError: false,
-    }),
+    useCategorySearch: (_category: string | null, bbox: BoundingBox | null) => {
+      searchedArea = bbox;
+      return { data: { results: categoryPlaces }, isLoading: false, isError: false };
+    },
     useFilterSearch: () => filterSearchResult,
   };
 });
@@ -92,14 +98,14 @@ const freshRoute = (): Route => {
   } as unknown as Route;
 };
 
-const publishProgress = (alongMeters: number) => {
+const publishProgress = (alongMeters: number, bearing = 90) => {
   useNavigationStore.getState().applyProgress({
     snapped: [alongMeters / 111_000, 0],
     alongMeters,
     deviationMeters: 0,
     segmentIndex: 0,
     etaEpochMs: Date.now() + 60_000,
-    bearing: 90,
+    bearing,
     speedMps: 12,
   } as never);
 };
@@ -169,6 +175,21 @@ describe("useRouteSearch route index ownership", () => {
       schedules: [null, null, null, { dwellSeconds: 120 }],
     });
   });
+  it("adds a stop from the current direction of travel, not from where detours were measured", async () => {
+    const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
+    await act(async () => {});
+    expect(directions.mock.calls[0]?.[0]).toMatchObject({ heading: 90 });
+
+    act(() => publishProgress(40, 75));
+    directions.mockClear();
+    await act(async () => {
+      await result.current.addStop(places[2]);
+    });
+    expect(directions.mock.calls[0]?.[0]).toMatchObject({
+      waypoints: [[40 / 111_000, 0], places[2].coordinates, waypoints[1]],
+      heading: 75,
+    });
+  });
   it("pins and retains the baseline-selected provider when the active route has none", async () => {
     directions.mockResolvedValue({
       waypoints,
@@ -224,6 +245,20 @@ describe("useRouteSearch route index ownership", () => {
     setRouteMatcherCounting(true);
   });
 
+  it.each([
+    ["walking", 500, ["close"]],
+    ["cycling", 1200, ["close", "far"]],
+  ] as const)("asks for and keeps what lies within reach on a %s route", (mode, meters, found) => {
+    useNavigationStore.setState({ mode });
+    categoryPlaces = [
+      { id: "close", name: "Close", coordinates: [0.002, 400 / 111_320] },
+      { id: "far", name: "Far", coordinates: [0.003, 1000 / 111_320] },
+    ];
+    const { result } = renderHook(() => useRouteSearch({ category: "drinking_water" }));
+    expect((searchedArea?.north ?? 0) * 110_540).toBeCloseTo(meters, 0);
+    expect(result.current.results.map((poi) => poi.place.id)).toEqual(found);
+  });
+
   it("publishes network deltas and keeps provider/options on every comparison", async () => {
     const route = freshRoute();
     useNavigationStore
@@ -258,6 +293,7 @@ describe("useRouteSearch route index ownership", () => {
     for (const [params, , options] of directions.mock.calls) {
       expect(params).toMatchObject({
         provider: "routing-fixture",
+        heading: 90,
         avoidTolls: true,
         avoidHighways: true,
         avoidFerries: true,
@@ -426,11 +462,153 @@ describe("useRouteSearch route index ownership", () => {
     }
   });
 
-  it("does not evaluate or add stops in a native-owned session", async () => {
-    useNavigationStore.setState({ navigationAuthority: "native" });
-    const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
-    expect(await result.current.addStop(places[1])).toBe(false);
-    expect(directions).not.toHaveBeenCalled();
+  describe("in the installed app", () => {
+    const journey: JourneyIntent = {
+      version: 2,
+      mode: "driving",
+      waypoints: [
+        { lng: 0, lat: 0 },
+        { lng: 0.004, lat: 0, label: "Museum" },
+      ],
+      avoidTolls: true,
+    };
+    const snapshot = (revision: number, fingerprint: string) =>
+      useNavigationStore.getState().applyNativeFullSnapshot({
+        sessionId: "trip",
+        revision,
+        fingerprint,
+        kind: "ground",
+        status: "navigating",
+        mode: "driving",
+        route: { ...freshRoute(), legs: [{} as never] },
+        journey,
+      });
+    const answer: DirectionsResult = {
+      waypoints,
+      activeRouteIndex: 0,
+      provider: "routing-fixture",
+      routes: [freshRoute()],
+    };
+    beforeEach(() => {
+      replaceNativeRoute.mockReset().mockResolvedValue(true);
+      snapshot(1, "followed");
+    });
+    afterEach(() => useNavigationStore.getState().clearNativeReadModel());
+
+    it("measures detours and hands the new route to the app", async () => {
+      directions.mockResolvedValue(answer);
+      const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
+      await waitFor(() => expect(nth(result.current.results, 0).detour?.kind).toBe("network"));
+      const before = useNavigationStore.getState();
+      const statuses = new Set<string>();
+      const unsubscribe = useNavigationStore.subscribe((s) => statuses.add(s.status));
+      await act(async () => {
+        expect(await result.current.addStop(places[1])).toBe(true);
+      });
+      unsubscribe();
+
+      expect(directions.mock.calls.at(-1)?.[0]).toMatchObject({
+        waypoints: [[0, 0], places[1].coordinates, [0.004, 0]],
+        avoidTolls: true,
+        provider: "routing-fixture",
+      });
+      expect(replaceNativeRoute).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          route: answer.routes[0],
+          alternatives: [],
+          waypoints: [[0, 0], places[1].coordinates, [0.004, 0]],
+          provider: "routing-fixture",
+          journey: expect.objectContaining({
+            waypoints: [
+              journey.waypoints[0],
+              expect.objectContaining({ label: "B", lng: 0.002, lat: -0.0003 }),
+              journey.waypoints[1],
+            ],
+          }),
+        }),
+      );
+      // The app says itself what it follows; the page only shows it.
+      expect(useNavigationStore.getState().route).toBe(before.route);
+      expect(statuses).toEqual(new Set());
+    });
+
+    it("does not add a stop the driver has given up on", async () => {
+      directions.mockResolvedValue(answer);
+      let release!: (value: boolean) => void;
+      replaceNativeRoute.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      );
+      const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
+      let pending!: Promise<boolean>;
+      await act(async () => {
+        pending = result.current.addStop(places[1]);
+      });
+      const { wanted } = nth(replaceNativeRoute.mock.calls, 0)[0] as { wanted: () => boolean };
+      snapshot(2, "followed");
+      expect(wanted()).toBe(true);
+      act(() => result.current.cancelAddStop());
+      expect(wanted()).toBe(false);
+      release(false);
+      await expect(pending).resolves.toBe(false);
+    });
+
+    it("says when the app keeps its route", async () => {
+      directions.mockResolvedValue(answer);
+      replaceNativeRoute.mockResolvedValue(false);
+      const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
+      await act(async () => {
+        expect(await result.current.addStop(places[1])).toBe(false);
+      });
+      expect(useNavigationStore.getState().rerouteFailedNonce).toBe(0);
+    });
+
+    it("drops the stop when the app has rerouted meanwhile", async () => {
+      const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
+      await act(async () => {});
+      let finish!: (value: DirectionsResult) => void;
+      directions.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+      let pending!: Promise<boolean>;
+      act(() => {
+        pending = result.current.addStop(places[1]);
+      });
+      const finishStop = finish;
+      act(() => {
+        snapshot(2, "rerouted");
+      });
+      await act(async () => {
+        finishStop(answer);
+        expect(await pending).toBe(false);
+      });
+      expect(replaceNativeRoute).not.toHaveBeenCalled();
+    });
+
+    it("keeps an added stop through position updates", async () => {
+      const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
+      await act(async () => {});
+      directions.mockResolvedValue(answer);
+      let pending!: Promise<boolean>;
+      act(() => {
+        pending = result.current.addStop(places[1]);
+        useNavigationStore.getState().applyNativeDelta({
+          sessionId: "trip",
+          revision: 2,
+          fingerprint: "followed",
+          kind: "ground",
+          status: "navigating",
+        });
+      });
+      await act(async () => {
+        expect(await pending).toBe(true);
+      });
+    });
   });
 
   it("aborts evaluation on unmount and never issues remaining candidate requests", async () => {

@@ -122,11 +122,11 @@ describe("RegionCoverageMatrix", () => {
     expect(onSelect).toHaveBeenCalledWith("extract:first");
 
     await user.click(
-      nth(screen.getAllByRole("button", { name: /^Addresses · First extract Unknown/ }), 0),
+      nth(screen.getAllByRole("button", { name: /^Addresses, First extract Unknown/ }), 0),
     );
     expect(onSelect).toHaveBeenCalledWith("extract:first", "addresses");
     expect(screen.getByRole("columnheader", { name: "Cameras" })).toBeTruthy();
-    const cameras = screen.getAllByRole("button", { name: /^Cameras · First extract Operational/ });
+    const cameras = screen.getAllByRole("button", { name: /^Cameras, First extract Operational/ });
     await user.click(nth(cameras, -1));
     expect(onSelect).toHaveBeenCalledWith("extract:first", "cameras");
   });

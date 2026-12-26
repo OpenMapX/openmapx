@@ -10,6 +10,9 @@ let fake = createFakeMap({
 const receipt = { sourceId: "acquired-boundary", name: "Acquired boundary supplier" };
 let hasBoundary = true;
 const fitBounds = vi.fn();
+const flyTo = vi.fn();
+/** The state of a details request without an answer, or undefined once it has one. */
+let unanswered: { isPaused?: boolean; isError?: boolean; failureReason?: Error } | undefined;
 let boundingBox: number[] | undefined = [6.6, 51.1, 6.8, 51.3];
 const selectedPlace = {
   id: "area:1",
@@ -18,6 +21,7 @@ const selectedPlace = {
   coordinates: [6.6879, 51.198] as [number, number],
   primaryScheme: "osm",
   address: "Neuss",
+  boundingBox: undefined as number[] | undefined,
 };
 
 let boundary: { type: "Polygon"; coordinates: number[][][] };
@@ -41,23 +45,24 @@ vi.mock("@/integration-api/map/MapContext", () => ({
     mapReady: true,
     styleVersion: 0,
     fitBounds,
-    flyTo: vi.fn(),
+    flyTo,
   }),
 }));
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   usePlaceStore: (selector: (s: { selectedPlace: typeof selectedPlace }) => unknown) =>
     selector({ selectedPlace }),
-  usePlaceDetails: () => ({
-    data: {
-      boundary: hasBoundary ? boundary : undefined,
-      boundingBox,
-      fieldContributors: {
-        boundary: [receipt],
-        name: [{ sourceId: "other", name: "Name supplier" }],
+  usePlaceDetails: () =>
+    unanswered ?? {
+      data: {
+        boundary: hasBoundary ? boundary : undefined,
+        boundingBox,
+        fieldContributors: {
+          boundary: [receipt],
+          name: [{ sourceId: "other", name: "Name supplier" }],
+        },
       },
     },
-  }),
 }));
 
 import type { MapGeoJSONFeature } from "maplibre-gl";
@@ -69,7 +74,10 @@ beforeEach(() => {
   hasBoundary = true;
   boundary = squareBoundary;
   boundingBox = [6.6, 51.1, 6.8, 51.3];
+  selectedPlace.boundingBox = undefined;
+  unanswered = undefined;
   fitBounds.mockReset();
+  flyTo.mockReset();
   useMapAttributionStore.setState({ byLayer: {} });
 });
 afterEach(() => vi.useRealTimers());
@@ -84,6 +92,46 @@ it("fits the boundary's own extent when the place carries no bounding box", () =
     ],
     60,
   );
+});
+
+it("leaves the camera alone when the search has shown the place", () => {
+  selectedPlace.boundingBox = [6.6, 51.1, 6.8, 51.3];
+  render(<PlaceBoundaryLayer />).unmount();
+  hasBoundary = false;
+  render(<PlaceBoundaryLayer />).unmount();
+  expect(fitBounds).not.toHaveBeenCalled();
+  expect(flyTo).not.toHaveBeenCalled();
+});
+
+it("fits an area again after another place was shown", () => {
+  const view = render(<PlaceBoundaryLayer />);
+  selectedPlace.id = "area:2";
+  selectedPlace.boundingBox = [6.6, 51.1, 6.8, 51.3];
+  view.rerender(<PlaceBoundaryLayer />);
+  selectedPlace.id = "area:1";
+  selectedPlace.boundingBox = undefined;
+  view.rerender(<PlaceBoundaryLayer />);
+  expect(fitBounds).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  ["the device is offline", { isPaused: true }],
+  ["the server cannot be reached", { failureReason: new TypeError("Failed to fetch") }],
+  ["the request failed", { isError: true }],
+])("moves to the area without its boundary when %s, once", (_, state) => {
+  unanswered = state;
+  const view = render(<PlaceBoundaryLayer />);
+  expect(flyTo).toHaveBeenCalledExactlyOnceWith([6.6879, 51.198], 11);
+  unanswered = undefined;
+  view.rerender(<PlaceBoundaryLayer />);
+  expect(fitBounds).not.toHaveBeenCalled();
+  view.unmount();
+});
+
+it("waits for the boundary while the server can still answer", () => {
+  unanswered = { failureReason: new Error("Too many requests") };
+  render(<PlaceBoundaryLayer />).unmount();
+  expect(flyTo).not.toHaveBeenCalled();
 });
 
 it("leaves the camera alone for a boundary without a single position", () => {

@@ -5,6 +5,7 @@ import type { AdminExtensionInstallPreview } from "@openmapx/core/api-contracts"
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerExtCommands } from "../src/commands/ext";
+import { SettingsInputError } from "../src/lib/extension-admin";
 
 const transport = vi.hoisted(() => {
   class HostExtensionError extends Error {}
@@ -720,6 +721,18 @@ describe("review, install and update on the host", () => {
       expect(stdout()).toContain("Nobody at OpenMapX has reviewed Bundle x\\u001b[2J");
       expect(stdout()).toContain("\\u202e\\u2066y");
     });
+  });
+
+  it("says why a setting was refused, inert for the terminal, and that nothing changed", async () => {
+    execute.mockRejectedValueOnce(
+      new SettingsInputError('This extension has no setting "zo\u001b[31mne"'),
+    );
+    await host("install", "synthetic", "--confirmation", fingerprint, "--set", "zone=eu");
+    expect(process.exitCode).toBe(1);
+    expect(stderr()).toContain(
+      'This extension has no setting "zo\\u001b[31mne". Nothing was changed.',
+    );
+    expect(stderr()).not.toContain("ext recover");
   });
 
   it.each(["install", "update"])("passes the exact review and settings to %s", async (action) => {

@@ -58,7 +58,10 @@ describe("bikeSharingProvider.search", () => {
   it("fetches every source and prioritizes MOTIS before fallback stations", async () => {
     vi.mocked(mapStationToResult).mockImplementation((s) => makeResult(s.id));
     vi.mocked(mapVehicleToResult).mockImplementation((v) => makeResult(v.id));
-    vi.mocked(searchNextbike).mockResolvedValue([makeStation("nb1", "nextbike")]);
+    vi.mocked(searchNextbike).mockResolvedValue({
+      stations: [makeStation("nb1", "nextbike")],
+      vehicles: [],
+    });
     vi.mocked(searchCityBikes).mockResolvedValue([makeStation("cb1", "citybikes")]);
     vi.mocked(searchDonkey).mockResolvedValue([makeStation("dk1", "donkey")]);
     vi.mocked(fetchGbfsData).mockResolvedValue({
@@ -102,7 +105,7 @@ describe("bikeSharingProvider.search", () => {
       stations: [makeStation("ch-station-1", "gbfs/sharedmobility.ch")],
       vehicles: [],
     });
-    vi.mocked(searchNextbike).mockResolvedValue([]);
+    vi.mocked(searchNextbike).mockResolvedValue({ stations: [], vehicles: [] });
     vi.mocked(searchCityBikes).mockResolvedValue([]);
     vi.mocked(searchDonkey).mockResolvedValue([]);
     vi.mocked(searchDbBikes).mockResolvedValue({ stations: [], vehicles: [] });
@@ -158,7 +161,7 @@ describe("bikeSharingProvider.search", () => {
     const dbVehicle = makeVehicle("db-v1", "db");
     const motisVehicle = makeVehicle("mo-v1", "motis");
 
-    vi.mocked(searchNextbike).mockResolvedValue([]);
+    vi.mocked(searchNextbike).mockResolvedValue({ stations: [], vehicles: [] });
     vi.mocked(searchCityBikes).mockResolvedValue([]);
     vi.mocked(searchDonkey).mockResolvedValue([]);
     vi.mocked(fetchGbfsData).mockResolvedValue({ stations: [], vehicles: [] });

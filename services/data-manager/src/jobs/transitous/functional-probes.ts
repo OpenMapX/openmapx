@@ -7,15 +7,21 @@ import type {
   PlanResponse,
   RentalsResponse,
   StopsResponse,
+  StopTime,
+  StoptimesResponse,
 } from "@motis-project/motis-client";
+import { haversineMeters } from "@openmapx/core/utils/geo-server";
 import type { TransitousLock } from "@openmapx/transitous-core";
 import { MOTIS_VERSION } from "@openmapx/transitous-core";
 import { atomicWriteJsonSync } from "../../utils/atomic-write.js";
 import { dataWorkerDeadline, dataWorkerSignal } from "../execution/worker-scope.js";
 import { CAPABILITY_SNAPSHOT_FILENAME, type MotisCandidateManifest } from "./candidate.js";
 import {
+  type BboxQuery,
+  departuresUrl,
   elevationPlanUrl,
   healthUrl,
+  type JourneyQuery,
   mapInitialUrl,
   mapStopsUrl,
   oneToManyIntermodalUrl,
@@ -23,6 +29,7 @@ import {
   rentalPlanUrl,
   rentalsUrl,
   routedTransferPlanUrl,
+  scheduledPlanUrl,
 } from "./motis-endpoints.js";
 import { DEFAULT_PROBE_TIMEOUT_MS, fetchWithTimeout, parseIntEnv } from "./motis-probe.js";
 
@@ -121,6 +128,12 @@ function decodeStops(value: unknown): StopsResponse {
   return value as StopsResponse;
 }
 
+function decodeDepartures(value: unknown): StopTime[] {
+  if (!isRecord(value) || !Array.isArray(value.stopTimes))
+    throw new Error("departures response lacks a stopTimes array");
+  return (value as StoptimesResponse).stopTimes;
+}
+
 function decodePlan(value: unknown, requireItinerary: boolean): PlanResponse {
   if (!isRecord(value) || !Array.isArray(value.itineraries) || !Array.isArray(value.direct)) {
     throw new Error("plan response lacks itineraries/direct arrays");
@@ -200,12 +213,14 @@ async function execute<T>(
   url: string,
   deadline: number,
   decode: (value: unknown) => T,
-): Promise<{ outcome: ProbeOutcome; value?: T }> {
+): Promise<{ outcome: ProbeOutcome; value?: T; status?: number }> {
   const start = Date.now();
+  let status: number | undefined;
   try {
     const remaining = deadline - start;
     if (remaining <= 0) throw new Error("functional probe deadline exceeded");
     const response = await fetchWithTimeout(url, Math.min(DEFAULT_PROBE_TIMEOUT_MS, remaining));
+    status = response.status;
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const contentType = response.headers.get("content-type") ?? "";
     if (!contentType.toLowerCase().includes("json"))
@@ -221,13 +236,144 @@ async function execute<T>(
         ok: false,
         evidence: (error as Error).message,
       },
+      status,
     };
   }
 }
 
+interface Point {
+  lat: number;
+  lng: number;
+}
+
+/** A journey the candidate has to plan, with the coordinates of both ends. */
+interface CanaryJourney extends JourneyQuery {
+  origin: Point;
+  destination: Point;
+}
+
+const formatPoint = ({ lat, lng }: Point) => `${lat},${lng}`;
+
+function around({ lat, lng }: Point): BboxQuery {
+  const degrees = 0.01;
+  return {
+    minLat: lat - degrees,
+    minLng: lng - degrees,
+    maxLat: lat + degrees,
+    maxLng: lng + degrees,
+  };
+}
+
+function operatorJourney(
+  plan: NonNullable<MotisCandidateManifest["canary"]["plan"]>,
+): CanaryJourney {
+  const origin = { lat: plan.fromLat, lng: plan.fromLng };
+  const destination = { lat: plan.toLat, lng: plan.toLng };
+  return { from: formatPoint(origin), to: formatPoint(destination), origin, destination };
+}
+
+/**
+ * The ride to the farthest stop a departure still serves. The last stop of a ring line is near its first.
+ * It is planned between the stops themselves: from coordinates, MOTIS finds no way to a stop outside
+ * the street data, and the timetable can cover more than that.
+ */
+function departureJourney({ place, pickupDropoffType, nextStops = [] }: StopTime): CanaryJourney[] {
+  const distance = (stop: StopTime["place"]) =>
+    haversineMeters(place.lat, place.lon, stop.lat, stop.lon);
+  const [farthest] = nextStops
+    .filter(({ dropoffType }) => dropoffType !== "NOT_ALLOWED")
+    .sort((a, b) => distance(b) - distance(a));
+  if (!place.stopId || pickupDropoffType === "NOT_ALLOWED" || !farthest?.stopId) return [];
+  return [
+    {
+      from: place.stopId,
+      to: farthest.stopId,
+      time: place.departure,
+      origin: { lat: place.lat, lng: place.lon },
+      destination: { lat: farthest.lat, lng: farthest.lon },
+    },
+  ];
+}
+
+/** A single departure can be impossible to plan, such as a ride that takes more than a day. */
+const DEPARTURES_TRIED = 5;
+const HALF_EARTH_METERS = 20_040_000;
+/** From one kilometre to half the Earth takes nine circles; the others narrow one that is too wide. */
+const CIRCLES_TRIED = 16;
+/** How MOTIS answers when more departures than it may return leave a circle in one minute. */
+const TOO_MANY_DEPARTURES = 422;
+
+/** Journeys of the next departures around a point, from a circle just wide enough to hold some. */
+async function timetableJourneys(
+  baseUrl: string,
+  center: Point,
+  deadline: number,
+): Promise<{ outcome: ProbeOutcome; journeys: CanaryJourney[] }> {
+  let radiusMeters = 1_000;
+  let empty = 0;
+  let refused = Number.POSITIVE_INFINITY;
+  for (let circle = 1; ; circle++) {
+    const {
+      outcome,
+      value: journeys = [],
+      status,
+    } = await execute(
+      "departures",
+      departuresUrl(baseUrl, { ...center, radiusMeters, count: DEPARTURES_TRIED }),
+      deadline,
+      (value) => decodeDepartures(value).flatMap(departureJourney).slice(0, DEPARTURES_TRIED),
+    );
+    const failed = !outcome.ok && status !== TOO_MANY_DEPARTURES;
+    if (journeys.length > 0 || failed) return { outcome, journeys };
+    if (outcome.ok && (radiusMeters === HALF_EARTH_METERS || circle === CIRCLES_TRIED)) {
+      const evidence = "found no departures ahead in the timetable";
+      return { outcome: { ...outcome, ok: false, evidence }, journeys };
+    }
+    if (circle === CIRCLES_TRIED) return { outcome, journeys };
+    if (outcome.ok) empty = radiusMeters;
+    else refused = radiusMeters;
+    radiusMeters = Math.min(
+      Number.isFinite(refused) ? Math.round((empty + refused) / 2) : radiusMeters * 4,
+      HALF_EARTH_METERS,
+    );
+  }
+}
+
+/**
+ * Plans the operator's journey, or else one from the candidate's own timetable.
+ * When it returns no journey, the last outcome says why.
+ */
+async function planCanary(
+  baseUrl: string,
+  plan: MotisCandidateManifest["canary"]["plan"],
+  center: Point,
+  deadline: number,
+): Promise<{ outcomes: ProbeOutcome[]; journey?: CanaryJourney }> {
+  if (plan) {
+    const journey = operatorJourney(plan);
+    const { outcome } = await execute("plan", planUrl(baseUrl, journey), deadline, (value) =>
+      decodePlan(value, true),
+    );
+    return { outcomes: [outcome], ...(outcome.ok && { journey }) };
+  }
+  const { outcome: departures, journeys } = await timetableJourneys(baseUrl, center, deadline);
+  const outcomes = [departures];
+  for (const journey of journeys) {
+    const url = scheduledPlanUrl(baseUrl, journey);
+    const { outcome } = await execute("plan", url, deadline, (value) => {
+      const { itineraries } = decodePlan(value, false);
+      if (!itineraries.some(({ legs }) => legs?.some(({ tripId }) => tripId)))
+        throw new Error("plan response contains no journey by public transport");
+    });
+    outcomes.push(outcome);
+    if (outcome.ok) return { outcomes, journey };
+  }
+  return { outcomes };
+}
+
 async function executeOneToManyCanary(
   baseUrl: string,
-  manifest: MotisCandidateManifest,
+  { origin, destination }: CanaryJourney,
   deadline: number,
 ): Promise<ProbeOutcome> {
   const url = oneToManyIntermodalUrl(baseUrl);
@@ -246,8 +392,8 @@ async function executeOneToManyCanary(
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          one: `${manifest.canary.plan.fromLat},${manifest.canary.plan.fromLng}`,
-          many: [`${manifest.canary.plan.toLat},${manifest.canary.plan.toLng}`],
+          one: formatPoint(origin),
+          many: [formatPoint(destination)],
           maxTravelTime: 15,
           arriveBy: false,
           pedestrianProfile: "FOOT",
@@ -327,6 +473,16 @@ async function executeWithWarmup<T>(
   return result;
 }
 
+interface ProbeSpec {
+  name: string;
+  url: string;
+  decode: (value: unknown) => unknown;
+  accept: (value: unknown) => void;
+  required?: boolean;
+  /** When set, re-poll on failure for this long to absorb GBFS warm-up. */
+  warmupMs?: number;
+}
+
 /** Identical, bounded capability gate used before and after dataset activation. */
 export async function runFunctionalProbes(
   baseUrl: string,
@@ -360,15 +516,38 @@ export async function runFunctionalProbes(
     canaryDurationMs: null,
   };
   const planningFeatures = { hasRoutedTransfers: false, hasElevation: false };
-  const specs: Array<{
-    name: string;
-    url: string;
-    decode: (value: unknown) => unknown;
-    accept: (value: unknown) => void;
-    required?: boolean;
-    /** When set, re-poll on failure for this long to absorb GBFS warm-up. */
-    warmupMs?: number;
-  }> = [
+  let center: Point = { lat: 0, lng: 0 };
+  const failed = (failure: ProbeOutcome | undefined): FunctionalProbeReport => ({
+    ok: false,
+    outcomes,
+    failure,
+    health,
+    rentals,
+    planningFeatures,
+    reachability,
+  });
+  /** Runs the probes in order and returns the first required one that fails. */
+  const run = async (specs: ProbeSpec[]): Promise<ProbeOutcome | undefined> => {
+    for (const spec of specs) {
+      const result =
+        spec.warmupMs && spec.warmupMs > 0
+          ? await executeWithWarmup(
+              spec.name,
+              spec.url,
+              spec.decode,
+              spec.warmupMs,
+              rentalsPollIntervalMs,
+              sleep,
+            )
+          : await execute(spec.name, spec.url, deadline, spec.decode);
+      outcomes.push(result.outcome);
+      if (result.outcome.ok) spec.accept(result.value);
+      else if (spec.required !== false) return result.outcome;
+    }
+    return undefined;
+  };
+
+  const startFailure = await run([
     {
       name: "health",
       url: healthUrl(baseUrl),
@@ -382,24 +561,29 @@ export async function runFunctionalProbes(
       url: mapInitialUrl(baseUrl),
       decode: decodeInitial,
       accept: (value) => {
-        reachability = observedReachability(value as InitialResponse);
+        const initial = value as InitialResponse;
+        center = { lat: initial.lat, lng: initial.lon };
+        reachability = observedReachability(initial);
       },
     },
+  ]);
+  if (startFailure) return failed(startFailure);
+
+  const planned = await planCanary(baseUrl, manifest.canary.plan, center, deadline);
+  outcomes.push(...planned.outcomes);
+  const { journey } = planned;
+  if (!journey) return failed(outcomes.at(-1));
+
+  const specs: ProbeSpec[] = [
     {
       name: "stops",
-      url: mapStopsUrl(baseUrl, manifest.canary.bbox),
+      url: mapStopsUrl(baseUrl, manifest.canary.bbox ?? around(journey.origin)),
       decode: decodeStops,
       accept: () => undefined,
     },
     {
-      name: "plan",
-      url: planUrl(baseUrl, manifest.canary.plan),
-      decode: (v) => decodePlan(v, true),
-      accept: () => undefined,
-    },
-    {
       name: "plan-routed-transfers",
-      url: routedTransferPlanUrl(baseUrl, manifest.canary.plan),
+      url: routedTransferPlanUrl(baseUrl, journey),
       decode: (v) => decodePlan(v, false),
       accept: () => {
         planningFeatures.hasRoutedTransfers = true;
@@ -408,7 +592,7 @@ export async function runFunctionalProbes(
     },
     {
       name: "plan-elevation",
-      url: elevationPlanUrl(baseUrl, manifest.canary.plan),
+      url: elevationPlanUrl(baseUrl, journey),
       decode: (v) => decodePlan(v, false),
       accept: () => {
         planningFeatures.hasElevation = true;
@@ -435,35 +619,11 @@ export async function runFunctionalProbes(
       accept: () => undefined,
     });
   }
-  for (const spec of specs) {
-    const result =
-      spec.warmupMs && spec.warmupMs > 0
-        ? await executeWithWarmup(
-            spec.name,
-            spec.url,
-            spec.decode,
-            spec.warmupMs,
-            rentalsPollIntervalMs,
-            sleep,
-          )
-        : await execute(spec.name, spec.url, deadline, spec.decode);
-    outcomes.push(result.outcome);
-    if (!result.outcome.ok) {
-      if (spec.required === false) continue;
-      return {
-        ok: false,
-        outcomes,
-        failure: result.outcome,
-        health,
-        rentals,
-        planningFeatures,
-        reachability,
-      };
-    }
-    spec.accept(result.value);
-  }
+  const failure = await run(specs);
+  if (failure) return failed(failure);
+
   if (reachability.hasStreetRouting && reachability.maxOneToManySize > 0) {
-    const canary = await executeOneToManyCanary(baseUrl, manifest, deadline);
+    const canary = await executeOneToManyCanary(baseUrl, journey, deadline);
     outcomes.push(canary);
     reachability = {
       ...reachability,

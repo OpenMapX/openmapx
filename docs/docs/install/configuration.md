@@ -144,11 +144,13 @@ Set a sender in **Settings → Email** (`EMAIL_FROM_ADDRESS`). OpenMapX selects 
 
 1. EmailLabs with `EMAILLABS_APP_KEY`, `EMAILLABS_SECRET_KEY` and `EMAILLABS_SMTP_ACCOUNT`.
 2. Lettermint with `LETTERMINT_API_TOKEN`.
-3. SMTP with `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_SECURITY`. Use `starttls` (default, port 587) or `tls` (port 465). `none` sends unencrypted.
+3. SMTP with `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_SECURITY`. Use `starttls` (default, port 587) or `tls` (port 465). `none` sends unencrypted. Leave `SMTP_USER` empty for a relay that accepts mail without a login.
 
 Save the fields together, then choose **Test saved settings** to send a message to your account. The test ignores unsaved edits. SMTP testing requires an explicit host. Check for a higher-priority provider or host override if your changes have no effect. Set `LEGAL_EMAIL_PROVIDER_NAME`, `LEGAL_EMAIL_PROVIDER_COUNTRY`, `LEGAL_EMAIL_PROVIDER_PRIVACY_URL` and `LEGAL_EMAIL_PROVIDER_TRANSFER` for SMTP disclosures.
 
-`AUTH_EMAIL_VERIFICATION_REQUIRED` defaults to `true`. Sign-up verification, resends, password resets and email-change codes share a limit of ten messages per mailbox per hour. Case and common address aliases count together. Responses hide whether the mailbox exists or reached the limit. Test mail, administrator invitations and privacy requests are separate. If Valkey is unavailable, the API can send uncounted messages and logs a warning. IP limits still apply.
+New accounts must verify their email address by default. `AUTH_EMAIL_VERIFICATION_REQUIRED` takes effect only after an administrator [activates the authentication policy](../administration/users-and-access.md#effective-authentication-policy).
+
+Sign-up verification, resends, password resets and email-change codes share a limit of ten messages per mailbox per hour. Case and common address aliases count together. Responses hide whether the mailbox exists or reached the limit. Test mail, administrator invitations and privacy requests are separate. If Valkey is unavailable, the API can send uncounted messages and logs a warning. IP limits still apply.
 
 ## Sign-in and app links
 
@@ -156,10 +158,10 @@ Save the fields together, then choose **Test saved settings** to send a message 
 
 Register the exact public callback for each provider, replacing `maps.example.org`. Set the corresponding ID and secret together. OpenMapX offers a provider for sign-in only when both are set.
 
-| Provider                                                           | Callback and credentials                                                                                     |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| [OpenStreetMap](https://www.openstreetmap.org/oauth2/applications) | `https://maps.example.org/api/auth/callback/openstreetmap` · `OSM_CLIENT_ID` and `OSM_CLIENT_SECRET`         |
-| [Mapillary](https://www.mapillary.com/dashboard/developers)        | `https://maps.example.org/api/auth/callback/mapillary` · `MAPILLARY_CLIENT_ID` and `MAPILLARY_CLIENT_SECRET` |
+| Provider                                                           | Callback and credentials                                                                                        |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| [OpenStreetMap](https://www.openstreetmap.org/oauth2/applications) | `https://maps.example.org/api/auth/callback/openstreetmap` with `OSM_CLIENT_ID` and `OSM_CLIENT_SECRET`         |
+| [Mapillary](https://www.mapillary.com/dashboard/developers)        | `https://maps.example.org/api/auth/callback/mapillary` with `MAPILLARY_CLIENT_ID` and `MAPILLARY_CLIENT_SECRET` |
 
 For a standalone development API use its `BETTER_AUTH_URL`, typically `http://127.0.0.1:3001`, as the origin. A redirect mismatch or a 404 after authorization often means the public origin or callback path is wrong.
 
@@ -217,7 +219,7 @@ Related features can contact different servers. For example, `INTEGRATION_ROUTIN
 
 ### Overture Maps POIs
 
-`OVERTURE_ENABLED=true` refreshes regional Places for `OPENMAPX_REGION`. `OVERTURE_SYNC_CRON` defaults to Tuesday at 05:00 UTC. `OVERTURE_CONFLATION_RETRY_CRON` retries unfinished matching every 15 minutes. A valid import can remain active while links to OpenStreetMap are incomplete. Check [import and matching status](./preparing-data.md#search-index-and-overture-places) before enabling `poi-overture` for search and `knowledge-overture` for place details.
+`OVERTURE_ENABLED=true` refreshes regional Places for `OPENMAPX_REGION`. Without a region, the schedule stays off. After you change the region and [apply it](#deployment-settings), the next scheduled refresh replaces the imported places. Run `openmapx data overture-sync` to replace them sooner. `OVERTURE_SYNC_CRON` defaults to Tuesday at 06:00 UTC. If another data job is running then, the refresh waits up to an hour for it to finish. `OVERTURE_CONFLATION_RETRY_CRON` retries unfinished matching every 15 minutes. A valid import can remain active while links to OpenStreetMap are incomplete. Check [import and matching status](./preparing-data.md#search-index-and-overture-places) before enabling `poi-overture` for search and `knowledge-overture` for place details.
 
 `OVERTURE_RELEASE_RETENTION` keeps 1–12 snapshots (default 2) after validation and link publication. Retaining local copies can preserve data that the upstream has withdrawn. Plan for staging space and `OVERTURE_DISK_RESERVE_BYTES` (default 5 GiB) in addition to the active snapshot. For global builds use the [publication resource guide](../developer/ambient-places-publication.md#resource-sizing-and-configuration).
 

@@ -1,11 +1,8 @@
 "use client";
 
 import Button from "@mui/material/Button";
-import FormControl from "@mui/material/FormControl";
-import InputLabel from "@mui/material/InputLabel";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
-import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import {
@@ -33,46 +30,46 @@ export function WeekdayItemEditor({ item, disabled, onChange, onRemove }: Weekda
   return (
     <Paper variant="outlined" sx={{ p: 1 }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
-        <FormControl size="small" sx={{ minWidth: 120 }}>
-          <InputLabel>{t("ohDaysAndHolidays")}</InputLabel>
-          <Select
-            label={t("ohDaysAndHolidays")}
-            value={item.kind}
-            disabled={disabled}
-            onChange={(e) => {
-              const nextKind = e.target.value as "weekday" | "holiday";
-              setNthText(null);
-              if (nextKind === "holiday") {
-                onChange({ kind: "holiday", holiday: "PH" });
-              } else {
-                onChange({ kind: "weekday", from: "Mo" });
-              }
-            }}
-          >
-            <MenuItem value="weekday">{t("ohWeekdayKindWeekday")}</MenuItem>
-            <MenuItem value="holiday">{t("ohWeekdayKindHoliday")}</MenuItem>
-          </Select>
-        </FormControl>
+        <TextField
+          select
+          size="small"
+          sx={{ minWidth: 120 }}
+          label={t("ohDaysAndHolidays")}
+          value={item.kind}
+          disabled={disabled}
+          onChange={(e) => {
+            const nextKind = e.target.value as "weekday" | "holiday";
+            setNthText(null);
+            if (nextKind === "holiday") {
+              onChange({ kind: "holiday", holiday: "PH" });
+            } else {
+              onChange({ kind: "weekday", from: "Mo" });
+            }
+          }}
+        >
+          <MenuItem value="weekday">{t("ohWeekdayKindWeekday")}</MenuItem>
+          <MenuItem value="holiday">{t("ohWeekdayKindHoliday")}</MenuItem>
+        </TextField>
 
         {item.kind === "holiday" ? (
           <>
-            <FormControl size="small" sx={{ minWidth: 150 }}>
-              <InputLabel>{t("ohWeekdayKindHoliday")}</InputLabel>
-              <Select
-                label={t("ohWeekdayKindHoliday")}
-                value={item.holiday}
-                disabled={disabled}
-                onChange={(e) =>
-                  onChange({
-                    kind: "holiday",
-                    holiday: e.target.value as OsmHoliday,
-                  })
-                }
-              >
-                <MenuItem value="PH">{t("ohHolidayPH")}</MenuItem>
-                <MenuItem value="SH">{t("ohHolidaySH")}</MenuItem>
-              </Select>
-            </FormControl>
+            <TextField
+              select
+              size="small"
+              sx={{ minWidth: 150 }}
+              label={t("ohWeekdayKindHoliday")}
+              value={item.holiday}
+              disabled={disabled}
+              onChange={(e) =>
+                onChange({
+                  kind: "holiday",
+                  holiday: e.target.value as OsmHoliday,
+                })
+              }
+            >
+              <MenuItem value="PH">{t("ohHolidayPH")}</MenuItem>
+              <MenuItem value="SH">{t("ohHolidaySH")}</MenuItem>
+            </TextField>
 
             {item.holiday === "PH" && (
               <NumberField
@@ -90,42 +87,42 @@ export function WeekdayItemEditor({ item, disabled, onChange, onRemove }: Weekda
           </>
         ) : (
           <>
-            <FormControl size="small" sx={{ minWidth: 95 }}>
-              <InputLabel>{t("ohWeekdayFrom")}</InputLabel>
-              <Select
-                label={t("ohWeekdayFrom")}
-                value={item.from}
-                disabled={disabled}
-                onChange={(e) => onChange({ ...item, from: e.target.value as OsmWeekday })}
-              >
-                {OSM_WEEKDAYS.map((w) => (
-                  <MenuItem key={w} value={w}>
-                    {t(WEEKDAY_LABEL_KEY[w])}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
+            <TextField
+              select
+              size="small"
+              sx={{ minWidth: 95 }}
+              label={t("ohWeekdayFrom")}
+              value={item.from}
+              disabled={disabled}
+              onChange={(e) => onChange({ ...item, from: e.target.value as OsmWeekday })}
+            >
+              {OSM_WEEKDAYS.map((w) => (
+                <MenuItem key={w} value={w}>
+                  {t(WEEKDAY_LABEL_KEY[w])}
+                </MenuItem>
+              ))}
+            </TextField>
 
-            <FormControl size="small" sx={{ minWidth: 130 }}>
-              <InputLabel>{t("ohWeekdayTo")}</InputLabel>
-              <Select
-                label={t("ohWeekdayTo")}
-                value={item.to ?? ""}
-                disabled={disabled}
-                onChange={(e) => {
-                  const val = e.target.value as OsmWeekday | "";
-                  const { to: _t, nth: _n, dayOffset: _d, ...rest } = item;
-                  onChange(val ? { ...rest, to: val } : rest);
-                }}
-              >
-                <MenuItem value="">{t("ohWeekdayNone")}</MenuItem>
-                {OSM_WEEKDAYS.map((w) => (
-                  <MenuItem key={w} value={w}>
-                    {t(WEEKDAY_LABEL_KEY[w])}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
+            <TextField
+              select
+              size="small"
+              sx={{ minWidth: 130 }}
+              label={t("ohWeekdayTo")}
+              value={item.to ?? ""}
+              disabled={disabled}
+              onChange={(e) => {
+                const val = e.target.value as OsmWeekday | "";
+                const { to: _t, nth: _n, dayOffset: _d, ...rest } = item;
+                onChange(val ? { ...rest, to: val } : rest);
+              }}
+            >
+              <MenuItem value="">{t("ohWeekdayNone")}</MenuItem>
+              {OSM_WEEKDAYS.map((w) => (
+                <MenuItem key={w} value={w}>
+                  {t(WEEKDAY_LABEL_KEY[w])}
+                </MenuItem>
+              ))}
+            </TextField>
 
             {!item.to && (
               <>

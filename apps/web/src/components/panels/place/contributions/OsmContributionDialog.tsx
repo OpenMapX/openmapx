@@ -1,15 +1,11 @@
 "use client";
 
-import CloseIcon from "@mui/icons-material/Close";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import CircularProgress from "@mui/material/CircularProgress";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
-import DialogContentText from "@mui/material/DialogContentText";
-import DialogTitle from "@mui/material/DialogTitle";
-import IconButton from "@mui/material/IconButton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import {
@@ -328,7 +324,7 @@ export function OsmContributionDialog({ open, ref_, onClose }: Props) {
 
         {state.step === "reviewing" && (
           <Stack spacing={2} sx={{ py: 4, alignItems: "center" }}>
-            <CircularProgress size={28} />
+            <CircularProgress size={28} aria-hidden />
             <Typography variant="body2" sx={{ color: "text.secondary" }}>
               {t("reviewLoading")}
             </Typography>

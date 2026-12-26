@@ -28,7 +28,6 @@ import {
   parseReceivedOpsResult,
 } from "./contract";
 
-const _issuedAt = "2026-08-23T18:00:00.000Z";
 /** An inventory entry of an instance backup as the agent lists it. */
 function inventoryEntry(backupId: string) {
   const at = "2026-08-23T18:00:00.000Z";

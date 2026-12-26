@@ -288,8 +288,8 @@ describe("NavManeuverSlot", () => {
     // Switzerland (green motorway signs).
     useNavigationStore.setState({
       routeCountries: [
-        { fromMeters: 0, countryCode: "DE" },
-        { fromMeters: 900, countryCode: "CH" },
+        { fromMeters: 0, toMeters: 800, countryCode: "DE" },
+        { fromMeters: 900, toMeters: 2000, countryCode: "CH" },
       ],
     });
     const view = mount();
@@ -298,7 +298,9 @@ describe("NavManeuverSlot", () => {
 
   it("falls back to the origin's colours where the route's countries are not known", () => {
     // Only a stretch past the exit is matched so far.
-    useNavigationStore.setState({ routeCountries: [{ fromMeters: 5000, countryCode: "CH" }] });
+    useNavigationStore.setState({
+      routeCountries: [{ fromMeters: 5000, toMeters: 6000, countryCode: "CH" }],
+    });
     const view = mount();
     expect(view.getByTestId("exit-number-badge")).toHaveStyle({ backgroundColor: "#154889" });
   });

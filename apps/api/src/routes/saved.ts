@@ -45,7 +45,7 @@ import {
   projectJourney,
   projectSavedRow,
 } from "../services/destination-projection";
-import { planSavedImport, suffixedListName } from "../services/saved-import-plan";
+import { MAX_SORT_ORDER, planSavedImport, suffixedListName } from "../services/saved-import-plan";
 import { savedImportLimit } from "../utils/rate-limit";
 import { getUserId, requireAuthHook } from "../utils/require-auth";
 import { declareRouteAuth } from "../utils/route-auth";
@@ -92,10 +92,13 @@ function labelIs(label: string) {
 const LIST_ORDER = [savedList.sortOrder, savedList.createdAt, savedList.id] as const;
 export const PLACE_ORDER = [savedPlace.sortOrder, savedPlace.createdAt, savedPlace.id] as const;
 
-const DEFAULT_LISTS: { name: string; icon: string; sortOrder: number }[] = [
-  { name: "$favorites", icon: "heart", sortOrder: 0 },
-  { name: "$wantToGo", icon: "flag", sortOrder: 1 },
-  { name: "$starredPlaces", icon: "star", sortOrder: 2 },
+/** How many places a selected list holds. */
+export const PLACE_COUNT = sql<number>`(SELECT COUNT(*) FROM saved_place WHERE saved_place.list_id = saved_list.id)::int`;
+
+const DEFAULT_LISTS: { name: string; icon: string }[] = [
+  { name: "$favorites", icon: "heart" },
+  { name: "$wantToGo", icon: "flag" },
+  { name: "$starredPlaces", icon: "star" },
 ];
 
 type SavedTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -199,6 +202,22 @@ async function countSavedPlaces(tx: SavedTransaction, userId: string): Promise<n
     .innerJoin(savedList, eq(savedPlace.listId, savedList.id))
     .where(eq(savedList.userId, userId));
   return row?.count ?? 0;
+}
+
+// The position after an account's last list or a list's last place. Hold
+// lockSavedQuota, or two inserts can get the same one. A client may set any
+// position, so after the highest one the column holds, rows share it and
+// follow each other by creation time. `index` counts the rows of one insert.
+function nextPosition(index = 0) {
+  return sql`LEAST(COALESCE(MAX(sort_order), -1), ${MAX_SORT_ORDER - 1 - index}) + ${1 + index}`;
+}
+
+function nextListPosition(userId: string, index?: number) {
+  return sql`(SELECT ${nextPosition(index)} FROM saved_list WHERE user_id = ${userId})`;
+}
+
+function nextPlacePosition(listId: string) {
+  return sql`(SELECT ${nextPosition()} FROM saved_place WHERE list_id = ${listId})`;
 }
 
 type TripRow = Omit<typeof savedJourney.$inferSelect, "userId">;
@@ -329,8 +348,6 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
   registerSavedRoute(fastify, "listSavedLists", async (req, _reply) => {
     const userId = getUserId(req);
 
-    const placeCount = sql<number>`(SELECT COUNT(*) FROM saved_place WHERE saved_place.list_id = saved_list.id)::int`;
-
     const readLists = () =>
       db
         .select({
@@ -341,7 +358,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
           sortOrder: savedList.sortOrder,
           createdAt: savedList.createdAt,
           updatedAt: savedList.updatedAt,
-          placeCount,
+          placeCount: PLACE_COUNT,
         })
         .from(savedList)
         .where(eq(savedList.userId, userId))
@@ -350,16 +367,24 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
     let lists = await readLists();
 
     if (lists.length === 0) {
-      const now = new Date();
-      const rows = DEFAULT_LISTS.map((d) => ({
-        userId,
-        name: d.name,
-        icon: d.icon,
-        sortOrder: d.sortOrder,
-        createdAt: now,
-        updatedAt: now,
-      }));
-      await db.insert(savedList).values(rows).onConflictDoNothing();
+      await db.transaction(async (tx) => {
+        await lockSavedQuota(tx, userId);
+        // Another request may have added a list since the read above. Position
+        // and time are taken under the lock, so the built-in lists follow it.
+        const now = new Date();
+        await tx
+          .insert(savedList)
+          .values(
+            DEFAULT_LISTS.map((list, index) => ({
+              ...list,
+              userId,
+              sortOrder: nextListPosition(userId, index),
+              createdAt: now,
+              updatedAt: now,
+            })),
+          )
+          .onConflictDoNothing();
+      });
       // A concurrent request may have inserted these names with different IDs.
       // Return the persisted rows, including any places already saved to them.
       lists = await readLists();
@@ -388,6 +413,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
             name: body.name,
             icon: body.icon ?? null,
             isPrivate: body.isPrivate ?? true,
+            sortOrder: nextListPosition(userId),
             createdAt: now,
             updatedAt: now,
           })
@@ -447,7 +473,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
               // ON CONFLICT permits concurrent imports and ordinary list creation to race safely.
               const [inserted] = await tx
                 .insert(savedList)
-                .values({ userId, name })
+                .values({ userId, name, sortOrder: nextListPosition(userId) })
                 .onConflictDoNothing({ target: [savedList.userId, savedList.name] })
                 .returning({ id: savedList.id });
               if (inserted) {
@@ -710,6 +736,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
           listId,
           ...fieldContributorsColumns(place.fieldContributors),
           note: body.note ?? null,
+          sortOrder: nextPlacePosition(listId),
         })
         .returning({ id: savedPlace.id });
       if (!created) throw new Error("Saved place was not created");

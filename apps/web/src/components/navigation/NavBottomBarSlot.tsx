@@ -4,6 +4,7 @@ import { useNavigationStore, useSettingsStore } from "@openmapx/core";
 import type { ReactNode } from "react";
 import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
 import { useRouteSearchStore } from "@/lib/navigation/routeSearchStore";
+import { useTripStops } from "@/lib/navigation/useTripStops";
 import { NavBottomBar } from "./NavBottomBar";
 
 interface Props {
@@ -26,7 +27,10 @@ export function NavBottomBarSlot({ menuToggle }: Props) {
 
   const distanceRemaining = progress?.distanceRemaining ?? route?.distance ?? 0;
   const durationRemaining = progress?.durationRemaining ?? route?.duration ?? 0;
-  const etaEpochMs = progress?.etaEpochMs ?? Date.now() + durationRemaining * 1000;
+  // The arrival counts the stays planned at stops ahead; the remaining time is the drive alone.
+  const destination = useTripStops().at(-1);
+  const etaEpochMs =
+    destination?.arrivalMs ?? progress?.etaEpochMs ?? Date.now() + durationRemaining * 1000;
 
   return (
     <NavBottomBar

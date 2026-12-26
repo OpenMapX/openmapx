@@ -28,8 +28,6 @@ const INLINE_WORKFLOWS = [
   "pr-title.yml",
   "update-smoke.yml",
 ];
-/** Jobs whose install differs from the plain frozen install. */
-const INLINE_JOBS = ["ci.yml#warm-dependency-cache"];
 
 const jobs = Object.entries(workflows).flatMap(([file, workflow]) =>
   Object.entries(workflow.jobs).map(([id, job]) => ({ file, id, steps: job.steps ?? [] })),
@@ -48,7 +46,7 @@ function triggers(on: unknown): string[] {
 }
 
 describe("workspace setup in workflows", () => {
-  it("installs pnpm, the .nvmrc Node with the pnpm cache, and the frozen lockfile", () => {
+  it("installs pnpm, the .nvmrc Node and the frozen lockfile", () => {
     const { using, steps } = action.runs;
     expect(using).toBe("composite");
     expect(steps.map((step) => step.uses?.split("@")[0] ?? step.run)).toEqual([
@@ -56,14 +54,24 @@ describe("workspace setup in workflows", () => {
       "actions/setup-node",
       "pnpm install --frozen-lockfile",
     ]);
-    expect(steps[1]?.with).toEqual({ "node-version-file": ".nvmrc", cache: "pnpm" });
+    expect(steps[1]?.with).toEqual({
+      "node-version-file": ".nvmrc",
+      "package-manager-cache": false,
+    });
   });
 
-  it("uses the shared setup everywhere except the inline workflows and jobs", () => {
+  it("restores no pnpm store, which takes longer than fetching the packages", () => {
+    for (const { file, id, steps } of jobs)
+      for (const step of steps)
+        if (usesAction(step, "actions/setup-node"))
+          expect(step.with?.cache, `${file}#${id}`).toBeUndefined();
+  });
+
+  it("uses the shared setup everywhere except the inline workflows", () => {
     const inline = jobs
       .filter(({ steps }) => steps.some((step) => usesAction(step, "pnpm/action-setup")))
       .map(({ file, id }) => (INLINE_WORKFLOWS.includes(file) ? file : `${file}#${id}`));
-    expect([...new Set(inline)].sort()).toEqual([...INLINE_WORKFLOWS, ...INLINE_JOBS].sort());
+    expect([...new Set(inline)].sort()).toEqual([...INLINE_WORKFLOWS].sort());
   });
 
   it("reads every form of a workflow trigger", () => {

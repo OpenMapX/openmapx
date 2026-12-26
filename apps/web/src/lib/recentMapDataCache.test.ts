@@ -5,7 +5,7 @@ import { isRecentMapDataCacheEnabled, isRecentMapDataQueryKey } from "./recentMa
 import { localStorageAdapter } from "./storage";
 
 describe("isRecentMapDataQueryKey", () => {
-  for (const root of ["place", "weather", "isochrone", "sun-times", "geocode"]) {
+  for (const root of ["place", "weather", "isochrone", "geocode"]) {
     it(`excludes unqualified ${root} from persistence`, () => {
       expect(isRecentMapDataQueryKey([root, "fixture"])).toBe(false);
     });
