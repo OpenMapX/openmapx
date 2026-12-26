@@ -43,6 +43,8 @@ openmapx services logs api --tail 100
 openmapx services logs postgis --tail 100
 ```
 
+`openmapx check` names every selected service that is not running and exits with a nonzero code. `openmapx services status` lists stopped containers too, but not services that were never started.
+
 If the host works but public access fails, check DNS, the certificate, proxy logs and [network exposure](../install/managing-services.md#check-network-exposure). If the API cannot start, collect [offline diagnostics](#health-page-and-the-report). If PostgreSQL is down, admin sessions and internal monitoring also stop. Check space, permissions and database startup messages before attempting a [restore](./backup-and-restore.md#restoring).
 
 If Admin shows missing or stale host status, check the [watchdog timer](#set-up-the-watchdog-timer). From the instance directory, run `openmapx services recover-due` as the deployment account. This updates service health, free space, backup policy and release information. It can also restart unhealthy services under the watchdog policy. If the reading is three minutes old or newer than the API clock, Admin treats it as unavailable. Data Manager refuses an Overture import without a fresh PostGIS capacity reading. Restore the timer and retry the import.
