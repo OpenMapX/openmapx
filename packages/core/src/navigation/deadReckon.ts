@@ -2,6 +2,7 @@ import type { LngLat } from "../types/geometry";
 import { haversineDistance } from "../utils/coordinates";
 import { numberAt } from "../utils/numberAt";
 import { bearingBetween } from "./bearing";
+import { interpolateSegment } from "./interpolateSegment";
 
 /**
  * Cumulative great-circle distance (metres) from the route start to each
@@ -62,10 +63,8 @@ export function positionAt(
   if (!from || !to) return { point: first, bearing: 0 };
   const segLen = distanceAtVertex(cum, i + 1) - distanceAtVertex(cum, i);
   const t = segLen > 0 ? (d - distanceAtVertex(cum, i)) / segLen : 0;
-  const [x1, y1] = from;
-  const [x2, y2] = to;
   return {
-    point: [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t],
+    point: interpolateSegment(from, to, t),
     bearing: bearingBetween(from, to),
   };
 }

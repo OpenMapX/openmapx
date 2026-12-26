@@ -28,6 +28,22 @@ describe("computeDawarichDayRange", () => {
       durationSeconds: 90_000,
     },
     {
+      name: "a Cairo day whose clocks skip midnight",
+      date: "2026-04-24",
+      timeZone: "Africa/Cairo",
+      startAt: "2026-04-23T22:00:00Z",
+      endAt: "2026-04-24T20:59:59.999999999Z",
+      durationSeconds: 82_800,
+    },
+    {
+      name: "the day before a calendar date Apia skipped",
+      date: "2011-12-29",
+      timeZone: "Pacific/Apia",
+      startAt: "2011-12-29T10:00:00Z",
+      endAt: "2011-12-30T09:59:59.999999999Z",
+      durationSeconds: 86_400,
+    },
+    {
       name: "a UTC leap day",
       date: "2024-02-29",
       timeZone: "UTC",

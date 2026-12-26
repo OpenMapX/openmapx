@@ -580,10 +580,6 @@ describeLive("transitous pipeline end-to-end against real motis containers", () 
     // staging/primary fails fast WITH diagnostics. Respect an explicit override.
     process.env.MOTIS_IMPORT_TIMEOUT_MS ??= "300000";
     process.env.MOTIS_PROMOTE_RESTART_TIMEOUT_MS ??= "120000";
-    process.env.MOTIS_HEALTH_PLAN_FROM_LAT ??= "52.525";
-    process.env.MOTIS_HEALTH_PLAN_FROM_LNG ??= "13.369";
-    process.env.MOTIS_HEALTH_PLAN_TO_LAT ??= "52.521";
-    process.env.MOTIS_HEALTH_PLAN_TO_LNG ??= "13.413";
 
     tmp = mkdtempSync(join(tmpdir(), "openmapx-e9-live-"));
     dataDir = join(tmp, `data-${process.pid}`);

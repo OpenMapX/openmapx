@@ -91,10 +91,6 @@ export interface MotisRentalsClient {
   ): Promise<MotisRentalSnapshot>;
 }
 
-function encodedSegment(value: string): string {
-  return encodeURIComponent(value);
-}
-
 function decodedSegment(value: string): string | null {
   try {
     return decodeURIComponent(value);
@@ -109,7 +105,7 @@ export function createMotisRentalId(
   kind: DecodedMotisRentalId["kind"],
   nativeId: string,
 ): string {
-  return `${origin}/${encodedSegment(providerId)}/${kind}/${encodedSegment(nativeId)}`;
+  return `${origin}/${encodeURIComponent(providerId)}/${kind}/${encodeURIComponent(nativeId)}`;
 }
 
 export function decodeMotisRentalId(id: string): DecodedMotisRentalId | null {

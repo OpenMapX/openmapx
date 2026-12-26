@@ -5,14 +5,16 @@ import { services } from "@openmapx/core/server";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { registerCheckCommand } from "../src/commands/check";
+import { dockerCompose } from "../src/lib/docker";
 import { selectedReleaseServiceFiles } from "../src/lib/release-service-files";
 
-// The check stops at its first Docker call; what it reported before that is
-// what this test reads.
+// The check stops at its first Docker call unless a test answers it; what it
+// reported before that is what the override test reads.
 vi.mock("../src/lib/docker", () => ({
   dockerCompose: vi.fn(async () => ({ exitCode: 1, stdout: "", stderr: "no Docker in this test" })),
   dockerRun: vi.fn(),
 }));
+vi.mock("execa", () => ({ execa: vi.fn(async () => ({ exitCode: 1, stdout: "", stderr: "" })) }));
 // No release is selected unless a test selects one.
 vi.mock("../src/lib/release-service-files", () => ({
   selectedReleaseServiceFiles: vi.fn(async () => "none"),
@@ -93,4 +95,28 @@ it("reports the overrides in use without comparing the checkout to the release",
   } finally {
     vi.mocked(selectedReleaseServiceFiles).mockResolvedValue("none");
   }
+});
+
+it.each([
+  ["the whole stack is down", "", "Not running: postgis, web."],
+  [
+    "one service exited",
+    '{"Service":"postgis","State":"running","Health":"healthy"}\n{"Service":"web","State":"exited","ExitCode":1}\n',
+    "Not running: web.",
+  ],
+])("names what does not run and exits 1 when %s", async (_case, listed, expected) => {
+  const all = vi.fn();
+  vi.mocked(dockerCompose).mockImplementation(async (args) => {
+    if (args[0] === "ps") all(args.includes("--all"));
+    const config = { services: { postgis: {}, web: { restart: "unless-stopped" } } };
+    return { exitCode: 0, stdout: args[0] === "ps" ? listed : JSON.stringify(config), stderr: "" };
+  });
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  const program = new Command();
+  registerCheckCommand(program);
+  await expect(program.parseAsync(["check", "--no-probe"], { from: "user" })).rejects.toThrow(
+    "exit:1",
+  );
+  expect(all).toHaveBeenCalledWith(true);
+  expect(errors.mock.calls.flat().join("\n")).toContain(expected);
 });

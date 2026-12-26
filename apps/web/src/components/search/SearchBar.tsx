@@ -47,6 +47,7 @@ import {
   finishSubmit,
   type SearchEnterContext,
   submitSearch,
+  submitStop,
 } from "./searchEnter";
 import type { NlpSubmissionContext, SearchBarSurface } from "./searchSubmission";
 import { useSearchSubmission } from "./useSearchSubmission";
@@ -132,6 +133,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     query: q,
     rows,
     fetching: suggestions.fetching,
+    offline: suggestions.offline !== undefined,
     syntheticResult: suggestions.syntheticResult,
     nlpShowCard: nlp.showCard,
     nlpPending: nlp.pending,
@@ -252,6 +254,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     syntheticResult: suggestions.syntheticResult,
     namesPoint: suggestions.namesPoint,
     settled: submitReady,
+    offline: suggestions.offline,
     mapCenter,
     mapZoom,
     geocodeQuery: suggestions.geocodeQuery,
@@ -276,10 +279,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     query,
     isFocused,
     settled,
-    onPickFirstStop: () => {
-      const first = rows[0];
-      if (first) handleSelect(first);
-    },
+    onPickFirstStop: () => submitStop(rows, enter),
   });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -294,7 +294,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
       pendingStop.current = { request: stopSearch, query };
       return;
     }
-    if (rows[0]) handleSelect(rows[0]);
+    submitStop(rows, enter);
   };
 
   function executeResolvedSubmit(nlpContext: NlpSubmissionContext) {
@@ -349,6 +349,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     },
     list: {
       showCoverage: !nearbyMode && !stopSearch && !suggestions.syntheticResult && q.length >= 3,
+      offline: nearbyMode || suggestions.syntheticResult ? undefined : suggestions.offline,
       rows,
       highlightedIndex,
       onHighlight: keyboard.highlightAt,

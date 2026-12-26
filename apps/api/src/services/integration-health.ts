@@ -1065,12 +1065,6 @@ const healthCacheIntervalMs = new Map<string, number>();
 const unprobed = new Set<string>();
 let healthCacheUpdatedAt = 0;
 
-/** How fresh the cache is (ms since last update). */
-export function healthCacheAge(): number {
-  return healthCacheUpdatedAt ? Date.now() - healthCacheUpdatedAt : Infinity;
-}
-
-/** Get cached health status for a single integration. */
 export function getCachedHealthStatus(id: string): ServiceStatus | undefined {
   return healthCache.get(id);
 }

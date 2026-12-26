@@ -22,7 +22,7 @@ import {
   nightlyDatabaseShards,
   shardDatabaseCommand,
 } from "./database-test-shards.mjs";
-import { createDatabaseTestCommand, createWorkerDatabases } from "./test-database.mjs";
+import { createDatabaseTestCommand, withWorkerDatabases } from "./test-database.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 
@@ -628,26 +628,6 @@ describe("required database test gate", () => {
         command("ingestion", { ...parallel, OPENMAPX_TEST_DATABASE_WORKERS: workers }),
       ).toThrow(/number from 1 to 8/);
 
-    const statements: string[] = [];
-    const servers: string[] = [];
-    await createWorkerDatabases(command("ingestion", parallel).env, 3, (server: string) => {
-      servers.push(server);
-      return {
-        unsafe: async (statement: string) => void statements.push(statement),
-        end: async () => {},
-      };
-    });
-    // The three variables name one database here, which is copied once.
-    expect(servers).toEqual(["postgresql://postgres:secret@127.0.0.1:1/postgres"]);
-    expect(statements.filter((statement) => statement.startsWith("CREATE"))).toEqual(
-      [1, 2, 3].map((n) => `CREATE DATABASE "openmapx_test_w${n}" TEMPLATE "openmapx_test"`),
-    );
-    await expect(
-      createWorkerDatabases({ DATABASE_URL: `${url}"; DROP` }, 3, () => {
-        throw new Error("connected");
-      }),
-    ).rejects.toThrow(/a-z, 0-9 and _/);
-
     const step = parse(read(".github/workflows/ci.yml")).jobs.database.steps.find(
       (entry: { run?: string }) => entry.run?.startsWith("pnpm test:database"),
     );
@@ -658,6 +638,89 @@ describe("required database test gate", () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the setup file's own template.
     expect(setup).toContain("url.pathname += `_w${process.env.VITEST_POOL_ID}`");
   });
+
+  it("uses fresh, bounded worker names even for a 63-byte template and cleans up after a failed run", async () => {
+    const source = "a".repeat(63);
+    const url = `postgresql://postgres@localhost/${source}?sslmode=disable`;
+    const env = command("ingestion", { DATABASE_URL: url }).env;
+    const statements: string[] = [];
+    const connect = (server: string) => {
+      expect(server).toBe("postgresql://postgres@localhost/postgres?sslmode=disable");
+      return {
+        unsafe: async (statement: string) => void statements.push(statement),
+        end: async () => {},
+      };
+    };
+    const seen = new Set<string>();
+    for (let run = 0; run < 2; run++) {
+      statements.length = 0;
+      await expect(
+        withWorkerDatabases(env, 2, connect, (child: NodeJS.ProcessEnv) => {
+          expect(child.DATABASE_URL).toBe(child.OPENMAPX_ADMIN_JOB_TEST_DATABASE_URL);
+          expect(child.DATABASE_URL).toBe(child.OPENMAPX_DATA_EXECUTION_TEST_DATABASE_URL);
+          const base = new URL(child.DATABASE_URL ?? "");
+          expect(base.search).toBe("?sslmode=disable");
+          const names = [1, 2].map((n) => `${base.pathname.slice(1)}_w${n}`);
+          expect(statements).toEqual(
+            names.map((name) => `CREATE DATABASE "${name}" TEMPLATE "${source}"`),
+          );
+          for (const name of names) {
+            expect(Buffer.byteLength(name)).toBeLessThanOrEqual(63);
+            expect(name).not.toBe(source);
+            seen.add(name);
+          }
+          throw new Error("test failed");
+        }),
+      ).rejects.toThrow("test failed");
+      expect(statements).toHaveLength(4);
+      for (const create of statements.slice(0, 2)) {
+        const name = create.split('"')[1];
+        expect(statements).toContain(`DROP DATABASE "${name}" WITH (FORCE)`);
+      }
+    }
+    expect(seen.size).toBe(4);
+    expect(env.DATABASE_URL).toBe(url);
+  });
+
+  it("never drops a database it failed to create", async () => {
+    const statements: string[] = [];
+    const connect = () => ({
+      unsafe: async (statement: string) => {
+        statements.push(statement);
+        if (statements.length === 2) throw new Error("already exists");
+      },
+      end: async () => {},
+    });
+    await expect(
+      withWorkerDatabases(command("ingestion").env, 2, connect, () => {
+        throw new Error("unexpected run");
+      }),
+    ).rejects.toThrow("already exists");
+    expect(statements).toHaveLength(3);
+    expect(statements[0]).toMatch(/^CREATE DATABASE/);
+    expect(statements[1]).toMatch(/^CREATE DATABASE/);
+    expect(statements[2]).toBe(`DROP DATABASE "${statements[0]?.split('"')[1]}" WITH (FORCE)`);
+  });
+
+  it.each(['invalid"; DROP', "a".repeat(64), "ok?dbname=other", "ok?database=other"])(
+    "checks every database before connecting for %s",
+    async (path) => {
+      const env = command("ingestion", {
+        DATABASE_URL: "postgresql://postgres@localhost/valid",
+        OPENMAPX_ADMIN_JOB_TEST_DATABASE_URL: `postgresql://postgres@localhost/${path}`,
+      }).env;
+      await expect(
+        withWorkerDatabases(
+          env,
+          2,
+          () => {
+            throw new Error("unexpected connection");
+          },
+          () => {},
+        ),
+      ).rejects.toThrow(/parallel database run/);
+    },
+  );
 
   it("runs the complete union serially with both opt-ins despite inherited disabling flags", () => {
     const selected = command("all", {

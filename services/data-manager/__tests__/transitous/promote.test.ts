@@ -9,17 +9,23 @@ vi.mock("../../src/jobs/transitous/slot-state.js", async () =>
 );
 vi.mock("../../src/jobs/transitous/feed-state-writer.js", () => ({
   recordPromotedSource: vi.fn(async () => {}),
+  removeUnpromotedFeeds: vi.fn(async () => {}),
 }));
 
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DataExecutionContext } from "../../src/jobs/execution/runtime.js";
+import { withDataExecutionScope } from "../../src/jobs/execution/worker-scope.js";
 import {
   CANDIDATE_PROXY_DIRNAME,
   createCandidateManifest,
 } from "../../src/jobs/transitous/candidate.js";
-import { recordPromotedSource } from "../../src/jobs/transitous/feed-state-writer.js";
+import {
+  recordPromotedSource,
+  removeUnpromotedFeeds,
+} from "../../src/jobs/transitous/feed-state-writer.js";
 import { IMPORT_MARKER_FILE } from "../../src/jobs/transitous/internal.js";
 import { probeHttp } from "../../src/jobs/transitous/motis-probe.js";
 import { buildJobContext } from "../../src/jobs/transitous/pipeline.js";
@@ -41,7 +47,8 @@ const originalProbeGet = probeHttp.get;
 beforeEach(() => {
   originalFetch = globalThis.fetch;
   probeHttp.get = (url) => fetch(url);
-  vi.mocked(recordPromotedSource).mockClear();
+  vi.mocked(recordPromotedSource).mockReset();
+  vi.mocked(removeUnpromotedFeeds).mockReset();
   wrapper.reset();
 });
 afterEach(() => {
@@ -61,7 +68,21 @@ function successfulBody(url: string): unknown {
   if (url.includes("/health")) return { rt: true };
   if (url.includes("/map/initial")) return { lat: 1, lon: 2, zoom: 3, serverConfig: {} };
   if (url.includes("/map/stops")) return [];
-  return { itineraries: [{}], direct: [], requestParameters: {}, debugOutput: {} };
+  if (url.includes("/stoptimes"))
+    return {
+      stopTimes: [
+        {
+          place: { stopId: "a", lat: 1, lon: 2, departure: "2026-05-01T06:00:00Z" },
+          nextStops: [{ stopId: "b", lat: 1.1, lon: 2.1 }],
+        },
+      ],
+    };
+  return {
+    itineraries: [{ legs: [{ mode: "BUS", tripId: "trip" }] }],
+    direct: [],
+    requestParameters: {},
+    debugOutput: {},
+  };
 }
 function healthyMotis(primaryHealth = 200) {
   globalThis.fetch = vi.fn(async (input: unknown) => {
@@ -179,6 +200,30 @@ describe("promote stage", () => {
     expect(recordPromotedSource).toHaveBeenCalledWith(
       expect.objectContaining({ sourceId: "catalog:de:demo" }),
     );
+    expect(removeUnpromotedFeeds).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ sourceId: "catalog:de:demo" }),
+    ]);
+  });
+
+  it("keeps a served promotion when the freshness records cannot be written", async () => {
+    const ctx = readyContext();
+    vi.mocked(recordPromotedSource).mockRejectedValue(new Error("connection refused"));
+    vi.mocked(removeUnpromotedFeeds).mockRejectedValue(new Error("connection refused"));
+    const publications: unknown[] = [];
+    const execution = {
+      execution: { deadlineAt: Date.now() + 60_000 },
+      signal: ctx.abortSignal,
+      assertForward: async () => {},
+      record: async () => ({ status: { publication: "not_started" } }),
+      checkpoint: async (patch: { publication?: unknown }) => {
+        publications.push(patch.publication);
+      },
+    } as unknown as DataExecutionContext;
+
+    const result = await withDataExecutionScope(execution, () => promoteRun(ctx));
+
+    expect(result).toMatchObject({ status: "succeeded" });
+    expect(publications.at(-1)).toBe("committed");
   });
 
   it("does not touch either MOTIS when staging probes fail", async () => {
@@ -219,6 +264,23 @@ describe("promote stage", () => {
     expect(readMotisSlotState(ctx.dataDir)).toMatchObject({ activeSlot: "A" });
     expect(readMotisSlotState(ctx.dataDir)?.datasetEpoch).toBeUndefined();
     expect(recordPromotedSource).not.toHaveBeenCalled();
+    expect(removeUnpromotedFeeds).not.toHaveBeenCalled();
+  });
+
+  it("rolls back and says why when the primary finds no journey", async () => {
+    const ctx = readyContext();
+    const staging = globalThis.fetch;
+    globalThis.fetch = vi.fn((input: unknown) =>
+      `${input}`.includes(":8081/api/v1/stoptimes")
+        ? Promise.resolve(jsonResponse({ stopTimes: [] }))
+        : staging(input as string),
+    ) as unknown as typeof fetch;
+    const result = await promoteRun(ctx);
+    expect(result.status).toBe("failed");
+    expect(result.message).toMatch(
+      /probe "departures" failed: found no departures ahead in the timetable.*rollback ok/,
+    );
+    expect(aliasSlot(ctx.slotLayout, "live")).toBe("A");
   });
 
   it("rolls back when the primary serves the candidate but does not become healthy", async () => {
