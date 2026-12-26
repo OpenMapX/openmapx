@@ -148,6 +148,25 @@ describe("TripStopsDialog in the browser", () => {
     await waitFor(() => expect(rows()).toHaveLength(2));
   });
 
+  it("counts a jam only towards the arrivals behind it", () => {
+    const whole = routeThrough(start, bakery, museum, hotel);
+    const jammed = {
+      ...whole,
+      steps: [start, bakery, museum].map((from, i) => {
+        const to = [bakery, museum, hotel][i] as Point;
+        const leg = routeThrough(from, to);
+        // Half an hour more between the museum and the hotel.
+        return { ...leg, coordinates: leg.geometry, duration: leg.duration + (i === 2 ? 1800 : 0) };
+      }),
+    } as unknown as Route;
+    driveTo(0);
+    act(() => useNavigationStore.getState().setRouteTiming({ route: jammed, fromMeters: 0 }));
+    const { result } = renderHook(() => useTripStops());
+    expect(
+      result.current.map((stop) => Math.round((stop.arrivalMs - Date.now()) / 60_000)),
+    ).toEqual([2, 4, 36]);
+  });
+
   it("drives on without the stop, from where the driver is", async () => {
     const without = routeThrough([0.015, 0], hotel);
     directions.mockResolvedValue(answer(without));

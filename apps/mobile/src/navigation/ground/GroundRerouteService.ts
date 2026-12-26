@@ -167,6 +167,7 @@ export class GroundRerouteService {
         locale: session.locale,
         units: session.units,
         route: candidate,
+        ...(result.provider && { routeProvider: result.provider }),
         alternatives: [],
         destinationWaypoints: waypoints,
       };

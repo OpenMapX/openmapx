@@ -2,6 +2,7 @@
 
 import type { NavigationSessionSnapshot, NavProgress, Route } from "@openmapx/core";
 import {
+  computeProgress,
   createNavigationSessionSnapshot,
   parseNavigationSessionSnapshot,
   useNavigationStore,
@@ -401,6 +402,26 @@ describe("useNavigationSessionPersistence", () => {
     nowMs += 15_000;
     act(() => useNavigationStore.getState().applyProgress(progressAt(1_100, nowMs + 45_000)));
     await waitFor(() => expect(storage.writes.length).toBe(3));
+  });
+
+  it("stores the arrival of the plan, because the newer time is not stored", async () => {
+    let nowMs = Date.now() + 1_000;
+    const arrival = nowMs + 95_000;
+    const storage = memoryStorage();
+    renderHook(() => useNavigationSessionPersistence(storage, undefined, () => nowMs));
+    act(start);
+    act(() => useNavigationStore.getState().applyProgress(progressAt(500, arrival)));
+    await waitFor(() => expect(storage.writes.length).toBe(1));
+
+    nowMs += 15_000;
+    const newer = { ...route, steps: route.steps.map((step) => ({ ...step, duration: 400 })) };
+    act(() => useNavigationStore.getState().setRouteTiming({ route: newer, fromMeters: 0 }));
+    await waitFor(() => expect(storage.writes.length).toBe(2));
+    const planned = computeProgress(route, 500).durationRemaining;
+    expect(useNavigationStore.getState().progress?.durationRemaining).toBeCloseTo(4 * planned, 5);
+    const { progress } = storage.writes.at(-1) as NavigationSessionSnapshot;
+    expect(progress?.durationRemaining).toBeCloseTo(planned, 5);
+    expect(progress?.etaEpochMs).toBeCloseTo(arrival + (planned - 95) * 1000, 0);
   });
 
   it("discards the pending route without starting navigation", async () => {
