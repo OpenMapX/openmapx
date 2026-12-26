@@ -522,6 +522,7 @@ it("keeps hover while the pointer crosses a focused pin and clears it after leav
   act(() => fake.emit("mousemove", { point: { x: 30, y: 14 } }));
   expect(useCategorySearchStore.getState().hoveredCategoryPlaceId).toBe("osm:node/1");
   act(() => fake.emit("mousemove", { point: { x: 100, y: 100 } }));
+  await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
   expect(useCategorySearchStore.getState().hoveredCategoryPlaceId).toBeNull();
   view.unmount();
   reach.filtered = [result];
@@ -578,6 +579,7 @@ it("keeps hover over the focused name outside the pin symbol", async () => {
   act(() => fake.emit("mousemove", { point: { x: 150, y: 14 }, originalEvent: { target: name } }));
   expect(useCategorySearchStore.getState().hoveredCategoryPlaceId).toBe("osm:node/1");
   act(() => fake.emit("mousemove", { point: { x: 150, y: 14 } }));
+  await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
   expect(useCategorySearchStore.getState().hoveredCategoryPlaceId).toBeNull();
   view.unmount();
   reach.filtered = [result];
@@ -607,6 +609,7 @@ it("keeps hover on the pinned result while the pointer is on the pin over a neig
   act(() => fake.emit("mousemove", { point: { x: 30, y: 14 }, originalEvent: { target: head } }));
   expect(useCategorySearchStore.getState().hoveredCategoryPlaceId).toBe("osm:node/1");
   act(() => fake.emit("mousemove", { point: { x: 30, y: 14 } }));
+  await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
   expect(useCategorySearchStore.getState().hoveredCategoryPlaceId).toBe("osm:node/2");
   view.unmount();
   reach.filtered = [result];

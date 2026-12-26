@@ -108,10 +108,63 @@ function interpolateBearing(
   return (from + delta * t + 360) % 360;
 }
 
-/** Prepare receipt ownership once per snapshot update, never inside the animation loop. */
-export function prepareVehicleTransition(previous: ParsedVehicle, target: ParsedVehicle) {
-  const fields = ["lat", "lng", "bearing", "speed"] as const;
-  if (fields.every((field) => previous[field] === target[field])) return () => target;
+const TRANSITION_FIELDS = ["lat", "lng", "bearing", "speed"] as const;
+const DISPLAYED_TRANSITION_FIELDS = [
+  "lat",
+  "lng",
+  "mode",
+  "bearing",
+  "positionKind",
+  "displayLabel",
+  "tripId",
+  "updatedAt",
+  "secondaryLabel",
+  "codespaceId",
+  "speed",
+] as const;
+
+type ContributorOverride = {
+  fieldContributors?: ParsedVehicle["fieldContributors"];
+  contributors?: ParsedVehicle["contributors"];
+};
+
+type ContributorPhase = "initial" | "blended" | "target";
+
+interface AnimatedVehicleEntry {
+  index: number;
+  id: string;
+  previous: ParsedVehicle;
+  target: ParsedVehicle;
+  targetFeature: VehicleFeature;
+  initial: ContributorOverride;
+  blended: ContributorOverride;
+  initialProps: VehicleFeature["properties"];
+  blendedProps: VehicleFeature["properties"];
+  prevLng: number;
+  prevLat: number;
+  prevBearing: number;
+  prevSpeedKmh: number | null;
+  prevAttributions: string;
+  prevFieldAttributions: string | undefined;
+}
+
+interface ActiveAnimation {
+  targetVehicles: ParsedVehicle[];
+  animated: AnimatedVehicleEntry[];
+  animatedById: Map<string, AnimatedVehicleEntry>;
+  targetById: Map<string, ParsedVehicle>;
+  frameFeatures: VehicleFeature[];
+  hasRenderedFrame: boolean;
+  lastEased: number;
+  lastPopupPhase: ContributorPhase | null;
+  lastPopupSpeedKmh: number | null | undefined;
+  lastPopupVehicleId: string | null;
+}
+
+function computeTransitionContributorPhases(
+  previous: ParsedVehicle,
+  target: ParsedVehicle,
+): { initial: ContributorOverride; blended: ContributorOverride } {
   const same = (
     a: ReturnType<typeof snapshotContributors>,
     b: ReturnType<typeof snapshotContributors>,
@@ -121,9 +174,9 @@ export function prepareVehicleTransition(previous: ParsedVehicle, target: Parsed
       const other = b[index];
       return other !== undefined && contributorKey(receipt) === contributorKey(other);
     });
-  const capture = (start: boolean) => {
+  const capture = (start: boolean): ContributorOverride => {
     const changes: Record<string, ReturnType<typeof snapshotContributors>> = {};
-    for (const field of fields) {
+    for (const field of TRANSITION_FIELDS) {
       const from = previous[field];
       const to = target[field];
       // Nullable endpoints are retained rather than interpolated by lerpMaybe.
@@ -134,15 +187,10 @@ export function prepareVehicleTransition(previous: ParsedVehicle, target: Parsed
       if (!same(selected, b)) changes[field] = selected;
     }
     if (!Object.keys(changes).length) return {};
-    const displayed = [
-      ...new Set(
-        Object.values(VEHICLE_MAP_FIELDS)
-          .flat()
-          .concat(["updatedAt", "secondaryLabel", "codespaceId", "speed"]),
-      ),
-    ];
     const fieldContributors = {
-      ...Object.fromEntries(displayed.map((field) => [field, contributorsForField(target, field)])),
+      ...Object.fromEntries(
+        DISPLAYED_TRANSITION_FIELDS.map((field) => [field, contributorsForField(target, field)]),
+      ),
       ...target.fieldContributors,
       ...changes,
     };
@@ -158,8 +206,15 @@ export function prepareVehicleTransition(previous: ParsedVehicle, target: Parsed
       snapshotContributors(previous.contributors ?? []),
       snapshotContributors(target.contributors ?? []),
     );
-  const initial = unchanged ? {} : capture(true);
-  const blended = unchanged ? {} : capture(false);
+  return unchanged
+    ? { initial: {}, blended: {} }
+    : { initial: capture(true), blended: capture(false) };
+}
+
+/** Prepare receipt ownership once per snapshot update, never inside the animation loop. */
+export function prepareVehicleTransition(previous: ParsedVehicle, target: ParsedVehicle) {
+  if (TRANSITION_FIELDS.every((field) => previous[field] === target[field])) return () => target;
+  const { initial, blended } = computeTransitionContributorPhases(previous, target);
   return (progress: number): ParsedVehicle => {
     if (progress >= 1) return target;
     const speed = lerpMaybe(previous.speed, target.speed, progress);
@@ -173,6 +228,64 @@ export function prepareVehicleTransition(previous: ParsedVehicle, target: Parsed
       speedKmh: speed != null ? Math.round(speed * 3.6) : target.speedKmh,
     };
   };
+}
+
+function materializeAnimatedVehicle(entry: AnimatedVehicleEntry, eased: number): ParsedVehicle {
+  if (eased >= 1) return entry.target;
+  const speed = lerpMaybe(entry.previous.speed, entry.target.speed, eased);
+  return {
+    ...entry.target,
+    ...(eased <= 0 ? entry.initial : entry.blended),
+    lat: lerp(entry.previous.lat, entry.target.lat, eased),
+    lng: lerp(entry.previous.lng, entry.target.lng, eased),
+    bearing: interpolateBearing(entry.previous.bearing, entry.target.bearing, eased),
+    speed,
+    speedKmh: speed != null ? Math.round(speed * 3.6) : entry.target.speedKmh,
+  };
+}
+
+function buildPhaseProperties(
+  target: ParsedVehicle,
+  targetProps: VehicleFeature["properties"],
+  override: ContributorOverride,
+): VehicleFeature["properties"] {
+  if (override.fieldContributors === undefined && override.contributors === undefined) {
+    return targetProps;
+  }
+  const merged = { ...target, ...override };
+  return {
+    ...targetProps,
+    _mapAttributions: serializeContributors(
+      contributorsForRecordFields(merged, [
+        "lat",
+        "lng",
+        "mode",
+        "bearing",
+        "displayLabel",
+        "tripId",
+        "positionKind",
+      ]),
+    ),
+    ...(merged.fieldContributors === undefined
+      ? {}
+      : {
+          _mapFieldAttributions: JSON.stringify(
+            readCapturedFieldContributors(merged.fieldContributors),
+          ),
+        }),
+  };
+}
+
+function getOrCreateFeature(
+  vehicle: ParsedVehicle,
+  features: WeakMap<ParsedVehicle, VehicleFeature>,
+): VehicleFeature {
+  let feature = features.get(vehicle);
+  if (!feature) {
+    feature = toFeature(vehicle);
+    features.set(vehicle, feature);
+  }
+  return feature;
 }
 
 function hasPositionChange(previous: ParsedVehicle, next: ParsedVehicle): boolean {
@@ -496,11 +609,13 @@ export function LiveTransitLayer() {
   } | null>(null);
   const popupVehicleIdRef = useRef<string | null>(null);
   const animationFrameRef = useRef<number | null>(null);
+  const activeAnimationRef = useRef<ActiveAnimation | null>(null);
   const renderVehiclesRef = useRef<ParsedVehicle[]>([]);
   // Stationary vehicles retain identity throughout an animation. Reuse
   // their serialized credits without retaining completed frames.
   const features = useRef(new WeakMap<ParsedVehicle, VehicleFeature>());
   const sourceFeaturesRef = useRef<Map<string, VehicleFeature>>(new Map());
+  const lastPublishedVehiclesRef = useRef<ParsedVehicle[] | null>(null);
   const { publish: publishGeoJson, beginRequest } = useGeoJsonSourceDataBridge({
     mapRef,
     mapReady,
@@ -516,10 +631,19 @@ export function LiveTransitLayer() {
     [excludedCodespaces, excludedModes, excludedProviders, parsedVehicles],
   );
 
-  const cancelAnimation = useCallback(() => {
+  const cancelAnimation = useCallback((materialize = true) => {
     if (animationFrameRef.current != null) {
       window.cancelAnimationFrame(animationFrameRef.current);
       animationFrameRef.current = null;
+    }
+    const active = activeAnimationRef.current;
+    activeAnimationRef.current = null;
+    if (materialize && active?.hasRenderedFrame) {
+      const materialized = active.targetVehicles.slice();
+      for (const entry of active.animated) {
+        materialized[entry.index] = materializeAnimatedVehicle(entry, active.lastEased);
+      }
+      renderVehiclesRef.current = materialized;
     }
   }, []);
 
@@ -535,12 +659,16 @@ export function LiveTransitLayer() {
 
       const previousFeatures = sourceFeaturesRef.current;
       // The layer descriptor already installs an empty collection.
-      if (!vehicles.length && !previousFeatures.size) return;
+      if (!vehicles.length && !previousFeatures.size) {
+        lastPublishedVehiclesRef.current = vehicles;
+        return;
+      }
       const nextFeatures = buildFeatureMap(vehicles, features.current);
       const diff = previousFeatures.size
         ? buildSourceDiff(previousFeatures, nextFeatures)
         : undefined;
       sourceFeaturesRef.current = nextFeatures;
+      lastPublishedVehiclesRef.current = vehicles;
       if (diff === null) return;
       publishGeoJson([{ sourceId: SOURCE_ID, data: buildGeoJson(nextFeatures), update: diff }]);
     },
@@ -555,7 +683,16 @@ export function LiveTransitLayer() {
       if (!map) return;
 
       const vehicleId = String(feature.properties?.id ?? "");
-      const vehicle = renderVehiclesRef.current.find((candidate) => candidate.id === vehicleId);
+      const active = activeAnimationRef.current;
+      let vehicle: ParsedVehicle | undefined;
+      if (active?.hasRenderedFrame) {
+        const animatedEntry = active.animatedById.get(vehicleId);
+        vehicle = animatedEntry
+          ? materializeAnimatedVehicle(animatedEntry, active.lastEased)
+          : active.targetById.get(vehicleId);
+      } else {
+        vehicle = renderVehiclesRef.current.find((candidate) => candidate.id === vehicleId);
+      }
       if (!vehicle) return;
 
       const coords = (feature.geometry as GeoJSON.Point).coordinates as [number, number];
@@ -627,25 +764,281 @@ export function LiveTransitLayer() {
       return;
     }
 
-    const transitions = filteredVehicles.map((target) => {
-      const previous = previousById.get(target.id);
-      return previous ? prepareVehicleTransition(previous, target) : () => target;
-    });
+    // Prepare target features, pre-serialized contributor phases, and the subset
+    // of vehicles that actually change during this transition once per snapshot.
+    const animated: AnimatedVehicleEntry[] = [];
+    const animatedById = new Map<string, AnimatedVehicleEntry>();
+    const targetById = new Map<string, ParsedVehicle>();
+    const frameFeatures = new Array<VehicleFeature>(filteredVehicles.length);
+
+    for (let index = 0; index < filteredVehicles.length; index++) {
+      const target = filteredVehicles[index];
+      if (!target) continue;
+      targetById.set(target.id, target);
+      const targetFeature = getOrCreateFeature(target, features.current);
+      frameFeatures[index] = targetFeature;
+      const prev = previousById.get(target.id);
+      if (!prev || TRANSITION_FIELDS.every((field) => prev[field] === target[field])) continue;
+
+      const { initial, blended } = computeTransitionContributorPhases(prev, target);
+      const initialProps = buildPhaseProperties(target, targetFeature.properties, initial);
+      const blendedProps = buildPhaseProperties(target, targetFeature.properties, blended);
+      const entry: AnimatedVehicleEntry = {
+        index,
+        id: target.id,
+        previous: prev,
+        target,
+        targetFeature,
+        initial,
+        blended,
+        initialProps,
+        blendedProps,
+        prevLng: target.lng,
+        prevLat: target.lat,
+        prevBearing: targetFeature.properties.bearing,
+        prevSpeedKmh: targetFeature.properties.speedKmh,
+        prevAttributions: targetFeature.properties._mapAttributions,
+        prevFieldAttributions: targetFeature.properties._mapFieldAttributions,
+      };
+      animated.push(entry);
+      animatedById.set(target.id, entry);
+    }
+
+    const anim: ActiveAnimation = {
+      targetVehicles: filteredVehicles,
+      animated,
+      animatedById,
+      targetById,
+      frameFeatures,
+      hasRenderedFrame: false,
+      lastEased: 0,
+      lastPopupPhase: null,
+      lastPopupSpeedKmh: undefined,
+      lastPopupVehicleId: null,
+    };
+    activeAnimationRef.current = anim;
+
     const start = performance.now();
 
-    const step = (now: number) => {
-      const progress = Math.min((now - start) / MOVE_ANIMATION_MS, 1);
-      const eased = easeInOutCubic(progress);
-      const nextFrame = transitions.map((transition) => transition(eased));
-
-      commitRenderVehicles(nextFrame);
-
-      if (progress < 1) {
-        animationFrameRef.current = window.requestAnimationFrame(step);
-      } else {
-        animationFrameRef.current = null;
-        commitRenderVehicles(filteredVehicles);
+    const syncPopup = (eased: number) => {
+      const popupId = popupVehicleIdRef.current;
+      if (!popupId || !popupRef.current) return;
+      const animatedEntry = anim.animatedById.get(popupId);
+      if (animatedEntry) {
+        const lat = lerp(animatedEntry.previous.lat, animatedEntry.target.lat, eased);
+        const lng = lerp(animatedEntry.previous.lng, animatedEntry.target.lng, eased);
+        popupRef.current.setLngLat([lng, lat]);
+        const speed = lerpMaybe(animatedEntry.previous.speed, animatedEntry.target.speed, eased);
+        const speedKmh = speed != null ? Math.round(speed * 3.6) : animatedEntry.target.speedKmh;
+        const phase: ContributorPhase =
+          animatedEntry.initialProps === animatedEntry.blendedProps
+            ? "target"
+            : eased <= 0
+              ? "initial"
+              : "blended";
+        if (
+          anim.lastPopupVehicleId !== popupId ||
+          anim.lastPopupPhase !== phase ||
+          anim.lastPopupSpeedKmh !== speedKmh
+        ) {
+          anim.lastPopupVehicleId = popupId;
+          anim.lastPopupPhase = phase;
+          anim.lastPopupSpeedKmh = speedKmh;
+          const vehicle = materializeAnimatedVehicle(animatedEntry, eased);
+          setPopupContent((held) => (held ? { ...held, vehicle } : null));
+        }
+        return;
       }
+      const staticVehicle = anim.targetById.get(popupId);
+      if (!staticVehicle) {
+        popupRef.current.remove();
+        popupVehicleIdRef.current = null;
+        selectVehicle(null);
+        return;
+      }
+      if (anim.lastPopupVehicleId !== popupId) {
+        anim.lastPopupVehicleId = popupId;
+        anim.lastPopupPhase = "target";
+        anim.lastPopupSpeedKmh = staticVehicle.speedKmh;
+        popupRef.current.setLngLat([staticVehicle.lng, staticVehicle.lat]);
+        setPopupContent((held) => (held ? { ...held, vehicle: staticVehicle } : null));
+      }
+    };
+
+    const step = (now: number) => {
+      if (activeAnimationRef.current !== anim) return;
+      const progress = Math.min(Math.max(0, (now - start) / MOVE_ANIMATION_MS), 1);
+
+      if (progress >= 1) {
+        animationFrameRef.current = null;
+        activeAnimationRef.current = null;
+        if (anim.hasRenderedFrame && mapRef.current) {
+          const updates: GeoJSONFeatureDiff[] = [];
+          const sourceFeatures = sourceFeaturesRef.current;
+          for (const entry of anim.animated) {
+            const targetFeature = entry.targetFeature;
+            const targetProps = targetFeature.properties;
+            const [lng, lat] = targetFeature.geometry.coordinates;
+            const moved = lng !== entry.prevLng || lat !== entry.prevLat;
+            const changed: Array<{ key: string; value: unknown }> = [];
+            if (targetProps.bearing !== entry.prevBearing) {
+              changed.push({ key: "bearing", value: targetProps.bearing });
+            }
+            if (targetProps.speedKmh !== entry.prevSpeedKmh) {
+              changed.push({ key: "speedKmh", value: targetProps.speedKmh });
+            }
+            if (targetProps._mapAttributions !== entry.prevAttributions) {
+              changed.push({ key: "_mapAttributions", value: targetProps._mapAttributions });
+            }
+            let removeFieldAttr = false;
+            if (targetProps._mapFieldAttributions !== entry.prevFieldAttributions) {
+              if (targetProps._mapFieldAttributions !== undefined) {
+                changed.push({
+                  key: "_mapFieldAttributions",
+                  value: targetProps._mapFieldAttributions,
+                });
+              } else {
+                removeFieldAttr = true;
+              }
+            }
+            anim.frameFeatures[entry.index] = targetFeature;
+            sourceFeatures.set(entry.id, targetFeature);
+            if (!moved && changed.length === 0 && !removeFieldAttr) continue;
+            updates.push({
+              id: entry.id,
+              ...(moved ? { newGeometry: targetFeature.geometry } : {}),
+              ...(changed.length > 0 ? { addOrUpdateProperties: changed } : {}),
+              ...(removeFieldAttr ? { removeProperties: ["_mapFieldAttributions"] } : {}),
+            });
+          }
+          lastPublishedVehiclesRef.current = filteredVehicles;
+          if (updates.length > 0) {
+            publishGeoJson([
+              {
+                sourceId: SOURCE_ID,
+                data: { type: "FeatureCollection", features: anim.frameFeatures.slice() },
+                update: { update: updates },
+              },
+            ]);
+          }
+        }
+        commitRenderVehicles(filteredVehicles);
+        return;
+      }
+
+      const eased = easeInOutCubic(progress);
+
+      if (mapRef.current) {
+        if (!anim.hasRenderedFrame) {
+          for (const entry of anim.animated) {
+            const lat = lerp(entry.previous.lat, entry.target.lat, eased);
+            const lng = lerp(entry.previous.lng, entry.target.lng, eased);
+            const bearing =
+              interpolateBearing(entry.previous.bearing, entry.target.bearing, eased) ?? 0;
+            const speed = lerpMaybe(entry.previous.speed, entry.target.speed, eased);
+            const speedKmh = speed != null ? Math.round(speed * 3.6) : entry.target.speedKmh;
+            const phaseProps = eased <= 0 ? entry.initialProps : entry.blendedProps;
+            const feature: VehicleFeature = {
+              id: entry.id,
+              type: "Feature",
+              geometry: { type: "Point", coordinates: [lng, lat] },
+              properties: { ...phaseProps, bearing, speedKmh },
+            };
+            anim.frameFeatures[entry.index] = feature;
+            entry.prevLng = lng;
+            entry.prevLat = lat;
+            entry.prevBearing = bearing;
+            entry.prevSpeedKmh = speedKmh;
+            entry.prevAttributions = phaseProps._mapAttributions;
+            entry.prevFieldAttributions = phaseProps._mapFieldAttributions;
+          }
+          const previousFeatures = sourceFeaturesRef.current;
+          const nextFeatures = new Map<string, VehicleFeature>();
+          for (const feature of anim.frameFeatures) {
+            nextFeatures.set(feature.id, feature);
+          }
+          const diff = previousFeatures.size
+            ? buildSourceDiff(previousFeatures, nextFeatures)
+            : undefined;
+          sourceFeaturesRef.current = nextFeatures;
+          lastPublishedVehiclesRef.current = null;
+          if (diff !== null) {
+            publishGeoJson([
+              {
+                sourceId: SOURCE_ID,
+                data: { type: "FeatureCollection", features: anim.frameFeatures.slice() },
+                update: diff,
+              },
+            ]);
+          }
+        } else {
+          const updates: GeoJSONFeatureDiff[] = [];
+          const sourceFeatures = sourceFeaturesRef.current;
+          for (const entry of anim.animated) {
+            const lat = lerp(entry.previous.lat, entry.target.lat, eased);
+            const lng = lerp(entry.previous.lng, entry.target.lng, eased);
+            const bearing =
+              interpolateBearing(entry.previous.bearing, entry.target.bearing, eased) ?? 0;
+            const speed = lerpMaybe(entry.previous.speed, entry.target.speed, eased);
+            const speedKmh = speed != null ? Math.round(speed * 3.6) : entry.target.speedKmh;
+            const phaseProps = eased <= 0 ? entry.initialProps : entry.blendedProps;
+            const moved = lng !== entry.prevLng || lat !== entry.prevLat;
+            const changed: Array<{ key: string; value: unknown }> = [];
+            if (bearing !== entry.prevBearing) changed.push({ key: "bearing", value: bearing });
+            if (speedKmh !== entry.prevSpeedKmh) changed.push({ key: "speedKmh", value: speedKmh });
+            if (phaseProps._mapAttributions !== entry.prevAttributions) {
+              changed.push({ key: "_mapAttributions", value: phaseProps._mapAttributions });
+            }
+            let removeFieldAttr = false;
+            if (phaseProps._mapFieldAttributions !== entry.prevFieldAttributions) {
+              if (phaseProps._mapFieldAttributions !== undefined) {
+                changed.push({
+                  key: "_mapFieldAttributions",
+                  value: phaseProps._mapFieldAttributions,
+                });
+              } else {
+                removeFieldAttr = true;
+              }
+            }
+            if (!moved && changed.length === 0 && !removeFieldAttr) continue;
+            const nextGeometry: GeoJSON.Point = { type: "Point", coordinates: [lng, lat] };
+            const nextFeature: VehicleFeature = {
+              id: entry.id,
+              type: "Feature",
+              geometry: nextGeometry,
+              properties: { ...phaseProps, bearing, speedKmh },
+            };
+            anim.frameFeatures[entry.index] = nextFeature;
+            sourceFeatures.set(entry.id, nextFeature);
+            entry.prevLng = lng;
+            entry.prevLat = lat;
+            entry.prevBearing = bearing;
+            entry.prevSpeedKmh = speedKmh;
+            entry.prevAttributions = phaseProps._mapAttributions;
+            entry.prevFieldAttributions = phaseProps._mapFieldAttributions;
+            updates.push({
+              id: entry.id,
+              ...(moved ? { newGeometry: nextGeometry } : {}),
+              ...(changed.length > 0 ? { addOrUpdateProperties: changed } : {}),
+              ...(removeFieldAttr ? { removeProperties: ["_mapFieldAttributions"] } : {}),
+            });
+          }
+          if (updates.length > 0) {
+            publishGeoJson([
+              {
+                sourceId: SOURCE_ID,
+                data: { type: "FeatureCollection", features: anim.frameFeatures.slice() },
+                update: { update: updates },
+              },
+            ]);
+          }
+        }
+      }
+
+      anim.hasRenderedFrame = true;
+      anim.lastEased = eased;
+      syncPopup(eased);
+      animationFrameRef.current = window.requestAnimationFrame(step);
     };
 
     animationFrameRef.current = window.requestAnimationFrame(step);
@@ -653,7 +1046,15 @@ export function LiveTransitLayer() {
     return () => {
       cancelAnimation();
     };
-  }, [cancelAnimation, commitRenderVehicles, filteredVehicles, layerVisible]);
+  }, [
+    cancelAnimation,
+    commitRenderVehicles,
+    filteredVehicles,
+    layerVisible,
+    mapRef,
+    publishGeoJson,
+    selectVehicle,
+  ]);
 
   useMapLayerGroup(
     useMemo(
@@ -664,10 +1065,11 @@ export function LiveTransitLayer() {
 
   useEffect(() => {
     if (!mapReady || layerVisible) return;
-    cancelAnimation();
+    cancelAnimation(false);
     popupRef.current?.remove();
     popupVehicleIdRef.current = null;
     sourceFeaturesRef.current = new Map();
+    lastPublishedVehiclesRef.current = null;
     setSnapshot(null);
     commitRenderVehicles([]);
     selectVehicle(null);
@@ -694,6 +1096,7 @@ export function LiveTransitLayer() {
   // collection into it before any further diff, so the last published features
   // stay a valid base for the next incremental update.
   useEffect(() => {
+    if (lastPublishedVehiclesRef.current === renderVehicles) return;
     updateSourceData(renderVehicles);
   }, [renderVehicles, updateSourceData]);
 
@@ -721,7 +1124,7 @@ export function LiveTransitLayer() {
       cancelRequest = request.cancel;
 
       if (map.getZoom() < minFetchZoom) {
-        cancelAnimation();
+        cancelAnimation(false);
         useLiveTransitStore.setState({ status: "zoom", lastUpdated: null });
         setLoading(false);
         setSnapshot({ vehicles: [], alerts: [] });
@@ -787,7 +1190,7 @@ export function LiveTransitLayer() {
 
   useEffect(() => {
     return () => {
-      cancelAnimation();
+      cancelAnimation(false);
     };
   }, [cancelAnimation]);
 
