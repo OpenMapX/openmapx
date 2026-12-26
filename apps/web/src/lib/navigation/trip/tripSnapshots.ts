@@ -127,7 +127,9 @@ function groundTrip(ground: GroundSnapshotWire) {
     route,
     routes: route && [route, ...((ground.alternatives ?? []) as unknown as Route[])],
     routeProvider: ground.routeProvider,
-    routeSelectionIntent: intent === "automatic" || intent === "userSelected" ? intent : undefined,
+    routeSelectionIntent: (intent === "automatic" || intent === "userSelected"
+      ? intent
+      : undefined) as TripSnapshot["routeSelectionIntent"],
     roadConditionImpact: ground.roadConditionImpact as TripSnapshot["roadConditionImpact"],
     signalsAlong: ground.signalsAlong,
     routeCountries: ground.routeCountries,
