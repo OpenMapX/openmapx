@@ -362,6 +362,9 @@ function validateProgress(value: unknown): value is NavProgress | null {
     isLngLat(progress.snapped) &&
     isFiniteNumber(progress.alongMeters) &&
     progress.alongMeters >= 0 &&
+    (progress.onRouteMeters === undefined ||
+      progress.onRouteMeters === null ||
+      (isFiniteNumber(progress.onRouteMeters) && progress.onRouteMeters >= 0)) &&
     isFiniteNumber(progress.deviationMeters) &&
     progress.deviationMeters >= 0 &&
     Number.isInteger(progress.segmentIndex) &&

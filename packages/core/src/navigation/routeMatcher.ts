@@ -2,6 +2,7 @@ import { degreesToRadians, earthRadius, lineString, point, radiansToLength } fro
 import nearestPointOnLine from "@turf/nearest-point-on-line";
 import { coreLog } from "../diagnostics/coreLog";
 import type { LngLat } from "../types/geometry";
+import { haversineDistance } from "../utils/coordinates";
 import { indexAt } from "../utils/indexAt";
 import { numberAt } from "../utils/numberAt";
 import { positionAt } from "./deadReckon";
@@ -726,6 +727,35 @@ export function routeLengthMeters(prepared: PreparedRouteMatcher): number {
 export function routePointAt(prepared: PreparedRouteMatcher, alongMeters: number): LngLat {
   const { prefix } = (prepared as IndexedMatcher)[INTERNALS];
   return positionAt(prepared.geometry, prefix, alongMeters).point;
+}
+
+/**
+ * The closest projection on the first pass of the route by a place: the first
+ * stretch that lies within `limitMeters` of it without a gap, or null when there
+ * is none. Where the route has gone on for more than that and comes closer again,
+ * it may have turned round and be a second pass, so only a point that is closer
+ * by more than `uncertaintyMeters` counts there.
+ */
+export function snapOntoFirstPass(
+  prepared: PreparedRouteMatcher,
+  raw: LngLat,
+  limitMeters: number,
+  uncertaintyMeters: number,
+): SnapResult | null {
+  const idx = (prepared as IndexedMatcher)[INTERNALS];
+  const inputPoint = point(raw);
+  let best: SnapResult | null = null;
+  for (let edge = 0; edge < idx.edges; edge++) {
+    const projection = projectOntoEdge(idx, edge, inputPoint);
+    if (!projection) continue;
+    const { alongMeters, deviationMeters } = projection;
+    const goneOn = best !== null && alongMeters - best.alongMeters > limitMeters;
+    const closerThan = best ? best.deviationMeters - (goneOn ? uncertaintyMeters : 0) : Infinity;
+    if (deviationMeters <= limitMeters && deviationMeters < closerThan) best = projection;
+    const end = idx.coords[edge + 1];
+    if (best && end && haversineDistance(raw, end) > limitMeters) break;
+  }
+  return best;
 }
 
 /**

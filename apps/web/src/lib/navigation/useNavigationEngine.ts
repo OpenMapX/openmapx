@@ -61,13 +61,17 @@ import { useSimulatedPosition } from "./useSimulatedPosition";
  * already and goes on from there: where a route passes a place twice, only the
  * trip so far says which pass the traveller is on.
  */
-const freshTick = (restored: NavProgress | null = null): NavTickState => ({
-  offRouteScore: 0,
-  lastRerouteAtMs: null,
-  rerouteBackoffMs: 0,
-  spokenCues: [],
-  ...(restored && { onRoute: { alongMeters: restored.alongMeters } }),
-});
+const freshTick = (restored: NavProgress | null = null): NavTickState => {
+  // Before the first position on the route the trip has not begun.
+  const { onRouteMeters = restored?.alongMeters } = restored ?? {};
+  return {
+    offRouteScore: 0,
+    lastRerouteAtMs: null,
+    rerouteBackoffMs: 0,
+    spokenCues: [],
+    ...(onRouteMeters != null && { onRoute: { alongMeters: onRouteMeters } }),
+  };
+};
 
 const REFERENCE_MODES: ReadonlySet<TravelMode> = new Set(["driving", "motorcycle"]);
 

@@ -156,7 +156,8 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
   let needsReroute = false;
   let offRouteEpisodeStart: number | null = null;
 
-  const cueCandidates: CueCandidate[] = [];
+  const ledger = session.cueLedger.spoken;
+  let cueCandidates: CueCandidate[] = [];
   const spokenCueIds: string[] = [];
   const eventIds: string[] = [];
 
@@ -220,9 +221,16 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
     offRoute = result.offRoute;
     if (result.needsReroute) needsReroute = true;
 
+    // Back on an earlier pass of the route, a cue for the pass just left would be wrong.
+    if (result.restarted) cueCandidates = [];
     if (result.voiceCue) {
-      const built = groundCueEffect(session, fingerprint, result.voiceCue);
-      if (built && !session.cueLedger.spoken.includes(built.cueId)) {
+      const built = groundCueEffect(
+        session,
+        fingerprint,
+        result.voiceCue,
+        result.nextState.restarts,
+      );
+      if (built && !ledger.includes(built.cueId)) {
         spokenCueIds.push(built.cueId);
         cueCandidates.push({ ...built, atMs: fix.timestampMs });
       }
@@ -280,7 +288,7 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
       updatedAtMs: nowMs,
       status: arrived ? "arrived" : session.status,
       cueLedger: {
-        spoken: appendBounded(session.cueLedger.spoken, spokenCueIds),
+        spoken: appendBounded(ledger, spokenCueIds),
         events: appendBounded(session.cueLedger.events, eventIds),
       },
       ...(lastAcceptedFix ? { lastAcceptedFix } : {}),

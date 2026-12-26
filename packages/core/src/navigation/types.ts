@@ -22,6 +22,12 @@ export interface ProgressResult {
 export interface NavProgress extends ProgressResult {
   snapped: LngLat;
   alongMeters: number;
+  /**
+   * The last `alongMeters` measured on the route, neither estimated nor off it. A
+   * trip restored after a reload goes on from here. Null before the first one,
+   * missing in progress stored by an earlier version.
+   */
+  onRouteMeters?: number | null;
   deviationMeters: number;
   /**
    * Index of the `route.geometry` segment the snapped position lies on (0-based,
@@ -155,6 +161,8 @@ export interface NavTickState {
   /** Current reroute debounce (ms); grows on repeat reroutes, resets on route. 0 = use base. */
   rerouteBackoffMs: number;
   spokenCues: string[];
+  /** How often the trip went back to an earlier pass of the route, where its cues are due again. */
+  restarts?: number;
   /** Snapped arc-length of the previous fix, m. */
   lastAlongMeters?: number;
   /** The last position measured on the route, which the next measured one is matched against. */
@@ -201,5 +209,7 @@ export interface NavTickResult {
   needsReroute: boolean;
   arrived: boolean;
   voiceCue: VoiceCue | null;
+  /** True when the position went back to an earlier pass of the route. */
+  restarted: boolean;
   nextState: NavTickState;
 }

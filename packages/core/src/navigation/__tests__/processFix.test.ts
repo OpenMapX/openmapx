@@ -946,8 +946,7 @@ describe("processFix on a route that passes one place twice", () => {
   }
 
   /** Feeds one fix per second at 10 m/s; the returned function takes metres. */
-  function drive(trip: Route, options = opts) {
-    let state = emptyState;
+  function drive(trip: Route, options = opts, state = emptyState) {
     let timestampMs = 0;
     return (x: number, y: number, extra: Partial<FixInput> = {}) => {
       timestampMs += 1000;
@@ -1159,13 +1158,80 @@ describe("processFix on a route that passes one place twice", () => {
     expect(tick.arrived).toBe(false);
   });
 
-  it("finds the right one of two passes side by side after a wrong start in the middle", () => {
-    const fix = drive(sideBySide);
-    expect(fix(6, 500).progress).toMatchObject({ currentStepIndex: 4 });
-    const ticks = Array.from({ length: 40 }, (_, i) => fix(0, 510 + i * 10, { accuracy: 8 }));
-    expect(ticks.at(-1)?.progress?.alongMeters).toBeCloseTo(900, 0);
+  it("does not arrive with a first position at a light on a way that returns beside itself", () => {
+    const trip = routeThrough([0, 0], [0, 1000], [100, 1000], [100, 0], [10, 0], [10, 310]);
+    const tick = drive(trip)(6, 300, { speed: 0, accuracy: 8 });
+    expect(tick.progress).toMatchObject({ currentStepIndex: 0, segmentIndex: 0 });
+    expect(tick.arrived).toBe(false);
+  });
+
+  it("does not arrive with the first position of a trip that turns round within its accuracy", () => {
+    const hairpin = routeThrough([0, 0], [0, 45], [14, 45], [14, 0]);
+    const tick = drive(hairpin)(8, 3, { speed: 0, accuracy: 8 });
+    expect(tick.progress).toMatchObject({ currentStepIndex: 0, segmentIndex: 0 });
+    expect(tick.arrived).toBe(false);
+  });
+
+  it("begins at the nearest point of a bend, not before it", () => {
+    const bend = routeThrough([0, 0], [0, 175], [0, 200], [500, 200]);
+    const tick = drive(bend)(30, 200, { heading: 90 });
+    expect(tick.progress?.alongMeters).toBeCloseTo(230, 0);
+    expect(tick.voiceCue).toBeNull();
+  });
+
+  it("begins behind a sharp bend when the first position comes after it", () => {
+    const bend = routeThrough([0, 0], [0, 20], [70, -15], [270, 385]);
+    const tick = drive(bend)(36, 2, { heading: 117 });
+    expect(tick.progress?.alongMeters).toBeCloseTo(60, 0);
+    expect(tick.progress).toMatchObject({ currentStepIndex: 1, segmentIndex: 1 });
+  });
+
+  /** The state of a trip that follows the route at a distance along it. */
+  const following = (alongMeters: number, committedStepIndex: number): NavTickState => ({
+    ...emptyState,
+    onRoute: { alongMeters },
+    lastAlongMeters: alongMeters,
+    committedStepIndex,
+  });
+
+  it("finds the right one of two passes side by side after following the wrong one", () => {
+    const fix = drive(sideBySide, opts, following(2590, 4));
+    const ticks = Array.from({ length: 40 }, (_, i) => fix(0, 500 + i * 10, { accuracy: 8 }));
+    expect(ticks[0]?.progress).toMatchObject({ currentStepIndex: 4 });
+    expect(ticks.at(-1)?.progress?.alongMeters).toBeCloseTo(890, 0);
     expect(ticks.at(-1)?.progress).toMatchObject({ currentStepIndex: 0, segmentIndex: 0 });
     expect(ticks.some((tick) => tick.arrived)).toBe(false);
+  });
+
+  it("announces the turns again where the road of a wrong pass leaves the traveller", () => {
+    const trip = routeThrough(
+      [0, 0],
+      [0, 1000],
+      [100, 1000],
+      [100, 0],
+      [10, 0],
+      [10, 570],
+      [210, 970],
+    );
+    const fix = drive(trip, opts, following(2590, 4));
+    const ticks = Array.from({ length: 50 }, (_, i) => fix(4, 500 + i * 10, { accuracy: 8 }));
+    expect(ticks.filter((tick) => tick.restarted)).toHaveLength(1);
+    expect(ticks.at(-1)?.progress).toMatchObject({ currentStepIndex: 0, segmentIndex: 0 });
+    expect(ticks.map((tick) => tick.voiceCue?.key)).toContain("1:now");
+  });
+
+  it("finds the way back after a turnaround in a gap that was estimated", () => {
+    const trip = routeThrough([0, 0], [0, 1000], [0, 0]);
+    const fix = drive(trip);
+    for (let y = 760; y <= 800; y += 10) fix(0, y);
+    for (let along = 810; along <= 1180; along += 10)
+      fix(0, along <= 1000 ? along : 2000 - along, {
+        coasted: true,
+        accuracy: 1,
+        heading: along < 1000 ? 0 : 180,
+      });
+    expect(fix(0, 850).progress?.alongMeters).toBeCloseTo(1150, 0);
+    expect(fix(0, 840, { heading: 180 }).progress?.alongMeters).toBeCloseTo(1160, 0);
   });
 
   it("goes on with a trip stored without a position on the route", () => {

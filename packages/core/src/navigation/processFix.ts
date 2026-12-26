@@ -12,6 +12,7 @@ import {
   routeLengthMeters,
   routeMatcherFor,
   routePointAt,
+  snapOntoFirstPass,
   snapWithinStretch,
   snapWithProgress,
 } from "./routeMatcher";
@@ -38,8 +39,6 @@ const MIN_MOTION_METERS = 3;
 const SAME_ROAD_METERS = 1e-6;
 /** Travel (m) beside another pass in the same direction that shows the trip is on that one. */
 const SIDE_BY_SIDE_METERS = 200;
-/** How far into a new route (s of travel) its first position can lie: a reroute takes a while. */
-const FIRST_FIX_DELAY_S = 30;
 
 /**
  * The direction the traveller is actually moving (deg clockwise from north), or
@@ -156,14 +155,15 @@ function nearestVisit(
  * its own outbound road passes one place more than once, and GPS noise can make
  * the wrong pass the nearest. The trip therefore stays on its current pass while
  * that is still on route, and changes to another only once the traveller has
- * advanced along it: `corrected` says that the pass so far was the wrong one.
+ * advanced along it. `jumpMeters` says how far along the route such a change
+ * goes, negative towards the start.
  */
 function snapFix(
   matcher: PreparedRouteMatcher,
   fix: FixInput,
   state: NavTickState,
   opts: NavTickOptions,
-): Pick<NavTickState, "otherPass"> & { snap: SnapResult; corrected?: boolean } {
+): Pick<NavTickState, "otherPass"> & { snap: SnapResult; jumpMeters?: number } {
   const limit = onRouteMeters(fix, opts);
   // Around a bend the nearest point can move on by more than the traveller did.
   // Two passes have a longer stretch of the route between them.
@@ -174,17 +174,13 @@ function snapFix(
 
   const origin = originOf(fix, state, opts);
   if (!origin) {
-    // A trip begins at the start of its route, and a round trip also ends there.
+    // A trip begins at the start of its route, and a round trip also ends there. A
+    // later pass that is the right one shows as soon as the traveller moves along
+    // it, but an arrival with the first fix would be final.
     const nearest = snapWithProgress(matcher, fix.coords, (along) => along);
-    const begun = limit + Math.max(0, fix.speed ?? 0) * FIRST_FIX_DELAY_S;
-    let start = snapWithinStretch(matcher, fix.coords, 0, begun);
-    // A short start can pass the place twice as well, and a trip can end there.
-    while (start) {
-      const earlier = snapWithinStretch(matcher, fix.coords, 0, start.alongMeters - limit);
-      if (!isOtherPass(earlier, start)) break;
-      start = earlier;
-    }
-    return { snap: isOtherPass(start, nearest) ? start : nearest };
+    if (nearest.deviationMeters > limit) return { snap: nearest };
+    const uncertainty = alongUncertaintyMeters(fix, opts);
+    return { snap: snapOntoFirstPass(matcher, fix.coords, limit, uncertainty) ?? nearest };
   }
 
   const nearest = nearestVisit(matcher, fix, state, origin, opts);
@@ -206,11 +202,15 @@ function snapFix(
     };
   }
 
+  const jumpMeters = nearest.alongMeters - previous;
   const current = snapWithinStretch(matcher, fix.coords, previous - reach, previous + reach);
-  if (!isOtherPass(current, nearest)) return { snap: nearest };
+  if (!isOtherPass(current, nearest)) {
+    // Too far for a bend, so the current pass has left the traveller's road.
+    return { snap: nearest, jumpMeters: Math.abs(jumpMeters) > limit ? jumpMeters : undefined };
+  }
   // On a retraced road the trip so far has already decided between the visits.
   if (current.deviationMeters - nearest.deviationMeters <= SAME_ROAD_METERS) {
-    return { snap: nearest, corrected: true };
+    return { snap: nearest, jumpMeters };
   }
 
   // Position noise while standing still is no advance.
@@ -231,13 +231,13 @@ function snapFix(
   const remaining = routeLengthMeters(matcher) - since.nearestMeters;
   const needed =
     previous > limit ? Math.min(settled, Math.max(uncertainty, remaining / 2)) : settled;
-  if (advance >= needed && gained >= needed) return { snap: nearest, corrected: true };
+  if (advance >= needed && gained >= needed) return { snap: nearest, jumpMeters };
   // Passes that run side by side in one direction both advance. The traveller is
   // on the other one after a long stretch with every fix clearly nearer to it.
   if (currentAdvance >= MIN_MOTION_METERS) {
     const clearlyNearer = current.deviationMeters - nearest.deviationMeters > fix.accuracy;
     if (!clearlyNearer) return { snap: current, otherPass: here };
-    if (advance >= SIDE_BY_SIDE_METERS) return { snap: nearest, corrected: true };
+    if (advance >= SIDE_BY_SIDE_METERS) return { snap: nearest, jumpMeters };
   }
   return { snap: current, otherPass: since };
 }
@@ -279,23 +279,36 @@ export function processFix(
       needsReroute: false,
       arrived: false,
       voiceCue: null,
+      restarted: false,
       nextState: state,
     };
   }
 
   const weakGps = fix.accuracy > opts.weakGpsMeters;
-  const { snap, otherPass, corrected } = snapFix(
+  const { snap, otherPass, jumpMeters } = snapFix(
     routeMatcherFor(route.geometry, matcher),
     fix,
     state,
     opts,
   );
+
+  // Off-route test, with the threshold widened by the fix's reported accuracy so
+  // a noisy fix in an urban canyon doesn't read as a deviation.
+  const offRoute = snap.deviationMeters > onRouteMeters(fix, opts);
+  // Only a measured position on the route moves the trip on for good. An estimate
+  // can overshoot a turn the traveller has yet to make, and a fix off the route
+  // projects onto any part of it, while the gate never goes back.
+  const measuredOnRoute = !fix.coasted && !offRoute;
+  // Back on an earlier pass, because the trip followed the wrong one or the
+  // traveller turned round, the turns from there on are ahead again.
+  const restarted = measuredOnRoute && jumpMeters !== undefined && jumpMeters < 0;
+
   // Gate which step is shown/announced on maneuver completion, so the banner
   // doesn't flip before the turn is made and a brief forward GPS jump can't skip
   // a step. The gate is monotonic; arrival (below) stays distance-based so it's
-  // never blocked by the gate. What was shown and said on a wrong pass is void.
+  // never blocked by the gate.
   const guided: Pick<NavTickState, "committedStepIndex" | "reachedStepEnd" | "spokenCues"> =
-    corrected ? { spokenCues: [] } : state;
+    restarted ? { spokenCues: [] } : state;
   const gate = advanceStepGate(
     route,
     snap.alongMeters,
@@ -313,10 +326,6 @@ export function processFix(
     fix,
     snap.alongMeters,
   );
-
-  // Off-route test, with the threshold widened by the fix's reported accuracy so
-  // a noisy fix in an urban canyon doesn't read as a deviation.
-  const offRoute = snap.deviationMeters > onRouteMeters(fix, opts);
   const moving = speedMps > opts.minMovingSpeedMps;
 
   // Compare the travel heading to the route's heading here to spot wrong-way
@@ -406,11 +415,6 @@ export function processFix(
 
   const spokenCues = cue ? [...guided.spokenCues, cue.key] : guided.spokenCues;
 
-  // Only a measured position on the route moves the trip on for good. An estimate
-  // can overshoot a turn the traveller has yet to make, and a fix off the route
-  // projects onto any part of it, while the gate never goes back.
-  const measuredOnRoute = !fix.coasted && !offRoute;
-
   // Grow the back-off on each reroute, reset it once back on route (or to allow
   // a prompt wrong-direction reroute), otherwise hold it.
   let nextBackoff: number;
@@ -422,11 +426,16 @@ export function processFix(
     nextBackoff = currentBackoff;
   }
 
+  const onRoute = measuredOnRoute
+    ? { alongMeters: snap.alongMeters, timestampMs: fix.timestampMs }
+    : state.onRoute;
+
   return {
     progress: {
       ...prog,
       snapped: snap.snapped,
       alongMeters: snap.alongMeters,
+      onRouteMeters: onRoute?.alongMeters ?? null,
       deviationMeters: snap.deviationMeters,
       segmentIndex: snap.segmentIndex,
       etaEpochMs: eta(prog.durationRemaining, fix.timestampMs),
@@ -439,15 +448,15 @@ export function processFix(
     needsReroute,
     arrived,
     voiceCue: cue,
+    restarted,
     nextState: {
       offRouteScore: needsReroute ? 0 : score,
       lastRerouteAtMs: needsReroute ? fix.timestampMs : state.lastRerouteAtMs,
       rerouteBackoffMs: nextBackoff,
       spokenCues,
+      restarts: restarted ? (state.restarts ?? 0) + 1 : state.restarts,
       lastAlongMeters: snap.alongMeters,
-      onRoute: measuredOnRoute
-        ? { alongMeters: snap.alongMeters, timestampMs: fix.timestampMs }
-        : state.onRoute,
+      onRoute,
       otherPass,
       approachMeters:
         offRoute || weakGps || fix.coasted
@@ -458,7 +467,8 @@ export function processFix(
             : snap.alongMeters,
       lastFixMs: fix.timestampMs,
       speedEstimate,
-      lastRaw: fix.coords,
+      // The way from an estimate to the next real position is no direction of travel.
+      lastRaw: fix.coasted ? undefined : fix.coords,
       lastDeviation: snap.deviationMeters,
       uTurnSinceMs: needsReroute ? null : uTurnSinceMs,
       committedStepIndex: measuredOnRoute ? gate.committedStepIndex : state.committedStepIndex,
