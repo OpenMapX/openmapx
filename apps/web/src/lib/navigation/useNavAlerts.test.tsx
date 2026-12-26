@@ -417,6 +417,9 @@ describe("useNavAlerts — speed-camera country gate", () => {
     expect(result.current).toBeNull();
     act(() => setCountries([0, 1000, "NL"]));
     expect(result.current).toBeNull();
+    // Past the camera, but a border just behind it would still count.
+    act(() => setCountries([0, 1500, "NL"]));
+    expect(result.current).toBeNull();
     act(() => setCountries([0, 780, "NL"], [790, 1050, "DE"], [1060, 2226, "NL"]));
     expect(result.current).toBeNull();
     act(() => setCountries([0, 2226, "NL"]));

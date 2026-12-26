@@ -57,7 +57,30 @@ describe("route countries", () => {
       { fromMeters: 0, toMeters: 200, countryCode: "NL" },
       { fromMeters: 200, toMeters: 400, countryCode: "DE" },
     ]);
-    expect(appendCountrySpans(both, cum, 0, ["NL", "NL", "NL"])).toEqual(first);
+    expect(appendCountrySpans(both, cum, 0, ["NL", "BE", "NL"])).toEqual([
+      { fromMeters: 0, toMeters: 0, countryCode: "NL" },
+      { fromMeters: 100, toMeters: 100, countryCode: "BE" },
+      { fromMeters: 200, toMeters: 200, countryCode: "NL" },
+      { fromMeters: 200, toMeters: 400, countryCode: "DE" },
+    ]);
+  });
+
+  it("keeps the countries of a window after the one that is fetched again", () => {
+    const cum = [0, 100, 200, 300, 400];
+    const first = appendCountrySpans([], cum, 0, ["NL", "NL", "NL"]);
+    const both = appendCountrySpans(first, cum, 2, ["NL", "DE", "DE"]);
+    const refreshed = appendCountrySpans(both, cum, 0, ["NL", "NL", "NL"]);
+    expect(refreshed).toEqual(both);
+    expect(appendCountrySpans(refreshed, cum, 2, [null, null, null])).toEqual(both);
+  });
+
+  it("keeps a known country where a window that is fetched again has none", () => {
+    const cum = [0, 100, 200, 300, 400];
+    const first = appendCountrySpans([], cum, 0, ["NL", "NL", "DE", null, "NL"]);
+    expect(appendCountrySpans(first, cum, 0, ["NL", null, null, null, "NL"])).toEqual(first);
+    expect(appendCountrySpans(first, cum, 0, ["NL", "NL", "NL", "NL", null])).toEqual([
+      { fromMeters: 0, toMeters: 400, countryCode: "NL" },
+    ]);
   });
 
   it("answers the country at a distance along the route", () => {

@@ -127,7 +127,7 @@ describe("offline live-data gating", () => {
     await waitFor(() =>
       expect(useNavigationStore.getState().failedLiveDataSources).toEqual(["routeAttributes"]),
     );
-    expect(useNavigationStore.getState().routeCountries).toBe(known);
+    expect(useNavigationStore.getState().routeCountries).toEqual(known);
 
     // A new route starts without any, and says so where the match has none.
     act(() => useNavigationStore.getState().applyReroute({ ...route }));

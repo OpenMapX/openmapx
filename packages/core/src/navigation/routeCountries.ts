@@ -31,8 +31,8 @@ export function matchCountriesByPoint(match: MatchResult): (string | null)[] {
 /**
  * Extend the spans with one window's per-point countries. `startIndex` is the
  * window's first `route.geometry` index and `cum` the route's cumulative
- * distances. Windows arrive in route order; one that is fetched again replaces
- * everything from its start.
+ * distances. A window that is fetched again replaces its own stretch only, and a
+ * point it has no country for keeps the one known before.
  */
 export function appendCountrySpans(
   spans: RouteCountrySpan[],
@@ -41,16 +41,29 @@ export function appendCountrySpans(
   countriesByPoint: (string | null)[],
 ): RouteCountrySpan[] {
   const start = cum[startIndex] ?? 0;
+  const end = cum[startIndex + countriesByPoint.length - 1] ?? start;
   const next = spans
     .filter((span) => span.fromMeters < start)
     .map((span) => ({ ...span, toMeters: Math.min(span.toMeters, start) }));
-  countriesByPoint.forEach((countryCode, j) => {
+  const add = (span: RouteCountrySpan) => {
+    const last = next.at(-1);
+    if (last?.countryCode === span.countryCode) last.toMeters = span.toMeters;
+    else next.push(span);
+  };
+  const known = (meters: number) =>
+    spans.find((span) => span.countryCode && span.fromMeters <= meters && span.toMeters >= meters)
+      ?.countryCode;
+  countriesByPoint.forEach((answer, j) => {
     const meters = cum[startIndex + j];
     if (meters === undefined) return;
-    const last = next.at(-1);
-    if (last?.countryCode === countryCode) last.toMeters = meters;
-    else next.push({ fromMeters: meters, toMeters: meters, countryCode });
+    add({
+      fromMeters: meters,
+      toMeters: meters,
+      countryCode: answer ?? known(meters) ?? null,
+    });
   });
+  for (const span of spans)
+    if (span.toMeters > end) add({ ...span, fromMeters: Math.max(span.fromMeters, end) });
   return next;
 }
 

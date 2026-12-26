@@ -183,14 +183,11 @@ export function useNavAlerts(incidentResource: NavIncidentResource): ActiveAlert
   // ends of the stretch are looked up. Until it has answered, nobody knows
   // whether the route crosses a border in between.
   const approachStart = camera ? Math.max(0, camera.alongMeters - MAX_APPROACH_M) : 0;
+  const decisiveEnd = camera ? Math.min(camera.alongMeters + BORDER_MARGIN_M, cum.at(-1) ?? 0) : 0;
   const spans = routeCountries ?? [];
   const matched =
-    camera && (spans.at(-1)?.toMeters ?? 0) >= camera.alongMeters
-      ? countriesBetweenMeters(
-          spans,
-          approachStart - BORDER_MARGIN_M,
-          camera.alongMeters + BORDER_MARGIN_M,
-        )
+    camera && (spans.at(-1)?.toMeters ?? 0) >= decisiveEnd
+      ? countriesBetweenMeters(spans, approachStart - BORDER_MARGIN_M, decisiveEnd)
       : [];
   const lookUp = matched.includes(null);
   const { data: countryAtStart } = useCountryFromCoordinates(

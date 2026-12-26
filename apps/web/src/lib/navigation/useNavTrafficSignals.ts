@@ -94,13 +94,10 @@ export function useNavTrafficSignals(): LngLat[] {
   const cum = useMemo(() => (route ? cumulativeDistances(route.geometry) : []), [route]);
 
   // Record one window's countries, also where it has none: whoever waits for the
-  // countries of a stretch can then tell that no further answer will come. A
-  // failed request after a reconnect keeps the countries known before.
+  // countries of a stretch can then tell that no further answer will come.
   const publishCountries = useCallback(
     (answer: RouteMatchWindow, startIndex: number, points: number) => {
       const known = useNavigationStore.getState().routeCountries ?? [];
-      const end = cum[startIndex + points - 1] ?? 0;
-      if (answer.failed && (known.at(-1)?.toMeters ?? -1) >= end) return;
       const byPoint = Array.from({ length: points }, (_, j) => answer.countriesByPoint[j] ?? null);
       setRouteCountries(appendCountrySpans(known, cum, startIndex, byPoint));
     },
