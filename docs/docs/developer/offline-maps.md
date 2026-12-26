@@ -1,11 +1,11 @@
 ---
 title: Offline map packages and route snapshots
-description: Offline preparation, archive validation, storage, rendering, and route-snapshot contracts.
+description: Offline preparation, archive validation, storage, rendering, search, and route-snapshot contracts.
 ---
 
 # Offline map packages and route snapshots
 
-Offline packages retain selected OpenMapX map coverage and support continuation of a ground route planned online. For the user workflow and limits, see [Offline maps and navigation](../features/offline-maps.md).
+Offline packages retain selected OpenMapX map coverage, can be searched by name and address, and support continuation of a ground route planned online. For the user workflow and limits, see [Offline maps and navigation](../features/offline-maps.md).
 
 ## What a package contains
 
@@ -13,7 +13,7 @@ The data-manager extracts an immutable PMTiles archive from the deployment's loc
 
 Preparing a new area and checking its preparation status require a signed-in OpenMapX session. Already-downloaded areas remain visible, removable, and usable on the device after sign-out. Capability discovery, immutable manifests, glyphs, and content-addressed archive downloads remain public so an issued download URL can finish without exposing account metadata.
 
-Preparation is limited to two authenticated requests in any rolling ten-minute window, including duplicate or rejected requests. A deployment also keeps an independent conservative IP limit. Data-manager permits at most one running and two queued requests per opaque account principal, and retains at most five artifact references totaling 5 GiB of logical bytes. Shared physical archives are charged at their full size to each retaining principal. A `429` response includes a bounded `Retry-After` value; wait that many seconds before retrying. Signing out closes and aborts a pending preparation UI, while a later sign-in may resume only jobs owned by that same derived principal.
+Preparation is limited to two authenticated requests in any rolling ten-minute window, including duplicate or rejected requests. A deployment also keeps an independent conservative IP limit. Data-manager permits at most one running and two queued requests per opaque account principal, and retains at most five artifact references totaling 5 GiB of logical bytes. Shared physical archives are charged at their full size to each retaining principal. A deployment stores 32 packages or 20 GB by default. When that is full, data-manager deletes the oldest packages that nobody requested in the last 24 hours. Devices keep their own copies, and an unfinished download prepares its area again. A `429` response includes a bounded `Retry-After` value; wait that many seconds before retrying. Signing out closes and aborts a pending preparation UI, while a later sign-in may resume only jobs owned by that same derived principal.
 
 Packages do **not** contain another style bundle, sprite bundle, or copied layer definitions. In a hosted page, online and offline rendering both load the web app's configured OpenMapX style and sprites. Going offline rewrites only:
 
@@ -58,6 +58,20 @@ All compatible ready areas are exposed as one MapLibre vector source and reuse t
 
 A local archive is compatible when it uses the OpenMapTiles tile schema the bundled OpenMapX style expects. Dataset refreshes do not make already verified tiles structurally unreadable. Corrupt or missing archives are excluded and can be downloaded again from Settings.
 
+## Offline search
+
+Offline search reads the ready archives. Packages contain no search index, so every downloaded area can be searched, including areas in the installed app. The code is in `apps/web/src/lib/offlineSearch/`.
+
+- **Names:** `tileNames.ts` extracts the features of the OpenMapTiles name layers from the most detailed tiles, up to zoom 14. A result keeps the OpenStreetMap ID that Planetiler encodes in the feature ID. Streets have none that covers all their pieces and are identified by their position. A name that exists only in the local script (`name:nonlatin`) is kept as well. The number of languages that name a place gives its `fame` for ranking.
+- **Index:** `nameIndex.ts` stores the names in blocks of 16 × 16 tiles as searchable lines under the `openmapx:offline:search-index:` prefix in the key-value IndexedDB. The settlements of a block have a record of their own, because every search needs those of all blocks, but the other names only of the blocks around the map. The index is a cache: a missing record, or one with another `INDEX_VERSION`, is built from the archive again. Raise the version when the stored form or `matchKey` changes.
+- **Removal:** delete an area's names with `deleteStoredNames` and then the package, both under its `withOfflinePackageLock`. Names are stored under the same lock, only while the package record is ready, so they do not outlive their area in any tab. While a download or removal holds the lock, the names are used but not stored. A browser without Web Locks has the lock only within one tab; opening the index deletes names whose area is gone. A search looks the packages up in storage before it starts and again before it answers, and starts over when one is gone. The search bar repeats its search when the window gets the focus or is shown again, and on `OFFLINE_PACKAGE_CHANGED_EVENT`.
+- **Matching:** `searchNames.ts` finds names whose words start with the words typed, folded with `matchKey`, and ranks them with the same `suggestionScore` as the server. A word that is not in the name has to name a settlement nearby. Settlements are found in every area. Other names are read from up to 32 parts of the map, closest to the visible map or a named settlement first. A part that several areas cover counts once, and `sameSuggestion` removes duplicates as it does online. A row credits the areas that supplied it and its town. `fieldContributors` keeps the two apart.
+- **House numbers:** tiles list house numbers without their street. `findTileHouse` takes the closest house with that number, unless it stands clearly closer to another named street. A wrong address is worse than none, so an ambiguous house is left out and the street is offered. Where areas overlap, the one the map shows is asked first, then the others until one has the house. The number has to match as typed: `12/3` and `12-3` do not find house 12 or 3. Tiles do not name the country either, so the language of the street's name decides the order: the number comes first for English and French names, otherwise last.
+
+The search bar uses these results while the browser reports no connection. It also uses them when a search request cannot reach the server and at least one area is ready. In that case it keeps sending the typed text to the server, to notice when the server answers again. The downloaded results stay until the server has answered the current text. An answer that is `partial` and empty does not count, because the sources that failed can have results. Clearing or closing the search ends this state, and the next search asks the server first. The downloaded results credit the sources in the package manifest.
+
+Enter never starts a server search in this state. `decideOfflineEnter` decides whether it opens a result, in the search bar and for a trip stop on a phone. The result has to be a clear match, and every area must have been read and searched for the text. An address also needs a `searchMatch`, which `searchNames.ts` sets only when the text is the whole street name and the number, in either order, with nothing else than the names of the district and town that the maps have there. A postcode, a second number or a separator at the end is something else. In all other cases Enter highlights the first result. For a trip stop it first waits until the areas have been read.
+
 ## Offline navigation
 
 In a browser, OpenMapX can continue a ground route that was planned online. It stores one bounded, schema-versioned snapshot containing the starting account ID (or `null` for signed out), route geometry, maneuvers, alternatives, waypoints, options, progress, and intersecting offline package IDs. Route-to-package matching checks complete line segments, including a segment that crosses a package even when neither endpoint lies inside it.
@@ -70,7 +84,7 @@ After reload, wait for the session lookup before offering to resume. Discard a s
 
 Reconnection does not silently replace the route. The user can deliberately retry rerouting when connectivity returns. Snapshots expire after 24 hours and exclude raw GPS history, live responses, and transient route proposals.
 
-Planning a new route, arbitrary rerouting, live traffic, live transit, search, and network-backed overlays are not offline capabilities.
+Planning a new route, arbitrary rerouting, live traffic, live transit, category search, and network-backed overlays are not offline capabilities.
 
 ## Source and attribution boundary
 

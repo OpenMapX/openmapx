@@ -217,7 +217,6 @@ export async function buildReleasePlan(input: {
   }
 }
 
-/** Return the plan to the caller. */
 export async function runPlanMode(input: {
   rootDir: string;
   attempt: ReleasePlanAttempt;

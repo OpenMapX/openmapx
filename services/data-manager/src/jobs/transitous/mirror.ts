@@ -83,6 +83,7 @@ export const run: StageFn = async (ctx): Promise<StageResult> => {
         if (!present) {
           failures.push({
             id: source.id,
+            region: feed.id,
             country: feed.country,
             url: feed.url,
             message: `mirror: no published archive for ${feed.id}_${source.name}`,

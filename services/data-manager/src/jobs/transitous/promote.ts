@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type MotisCandidateManifest, verifyCandidateManifestAsync } from "./candidate.js";
-import { recordPromotedSource } from "./feed-state-writer.js";
+import { recordPromotedSource, removeUnpromotedFeeds } from "./feed-state-writer.js";
 import { runFunctionalProbes, verifyCapabilitySnapshot } from "./functional-probes.js";
 import { IMPORT_MARKER_FILE } from "./internal.js";
 import { healthUrl } from "./motis-endpoints.js";
@@ -162,7 +162,8 @@ async function promoteTwoSlot(
     : await runFunctionalProbes(PRIMARY_URL, manifest, Date.now() + SMOKE_BUDGET_MS);
   if (healthError || !primaryReport?.ok)
     return failed(
-      healthError ?? `post-activation probe ${primaryReport?.failure?.name} failed`,
+      healthError ??
+        `post-activation probe "${primaryReport?.failure?.name}" failed: ${primaryReport?.failure?.evidence}`,
       await rollback(),
     );
   try {
@@ -255,15 +256,23 @@ export const run: StageFn = async (ctx) => {
 
     const result = await promoteTwoSlot(ctx, manifest, startedAt, start, smokeTestDurationMs);
     if (result.status === "succeeded") {
+      // Freshness records are not published data: a failed write leaves the
+      // promotion as it is instead of making its outcome unknown.
       for (const source of sourceManifest.sources) {
         try {
-          await publishTransitChange(ctx, () => recordPromotedSource(source));
+          await recordPromotedSource(source);
         } catch (error) {
-          preserveTransitPending(ctx, error);
           ctx.logger.warn(
             `transitous-promote: feed_state import timestamp failed for ${source.sourceId}: ${(error as Error).message}`,
           );
         }
+      }
+      try {
+        await removeUnpromotedFeeds(sourceManifest.sources);
+      } catch (error) {
+        ctx.logger.warn(
+          `transitous-promote: removing feed_state rows outside the dataset failed: ${(error as Error).message}`,
+        );
       }
     }
     return result;

@@ -180,8 +180,6 @@ export function extractICUVariables(value: string): string[] {
 }
 
 function main() {
-  // Load locale files
-
   const localeFiles = readdirSync(MESSAGES_DIR)
     .filter((f) => f.endsWith(".json"))
     .sort();

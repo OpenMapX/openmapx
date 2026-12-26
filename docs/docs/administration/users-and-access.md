@@ -51,6 +51,8 @@ Password reset and email verification cannot bypass the second factor. Users wit
 
 Review the active settings under **Settings → Authentication**. The defaults require verified email, allow new second-factor enrollment, set a password minimum of eight characters and expire sessions after seven days regardless of activity.
 
-Compare each proposed value with the current one. Confirm that you reviewed all four settings, then choose **Activate authentication policy** for a new policy or **Apply authentication policy** for an existing one. Session lifetime accepts 1–8,760 whole hours. Set a minimum password length from 8 to 128 characters. The maximum is 128. `AUTH_EMAIL_VERIFICATION_REQUIRED` locks the corresponding setting when active.
+Compare each proposed value with the current one. Confirm that you reviewed all four settings, then choose **Activate authentication policy** for a new policy or **Apply authentication policy** for an existing one. Session lifetime accepts 1–8,760 whole hours. Set a minimum password length from 8 to 128 characters. The maximum is 128.
+
+`AUTH_EMAIL_VERIFICATION_REQUIRED` has no effect until you activate the policy. If it is set, give **Require email verification** the same value before the first activation, or OpenMapX refuses the change. After activation the variable decides the setting and locks it here.
 
 Existing sessions keep their original expiry. Disabling enrollment preserves existing factors and challenges. After a conflict, reload to review the current policy before trying again.

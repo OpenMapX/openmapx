@@ -400,7 +400,6 @@ export function MeasurementLayer() {
       const state = useMeasurementStore.getState();
       if (state.isFinalized) return;
 
-      // Check if clicking on an existing vertex
       const vertexFeatures = map.queryRenderedFeatures(e.point, { layers: [VERTICES_LAYER] });
       const clickedVertex = vertexFeatures.find(
         (f) => f.properties?.index !== undefined && f.properties?.type === undefined,

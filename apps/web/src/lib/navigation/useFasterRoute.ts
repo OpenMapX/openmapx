@@ -11,6 +11,7 @@ import {
   remainingWaypoints,
   useNavigationStore,
   useSettingsStore,
+  visitedRouteMeters,
 } from "@openmapx/core";
 import {
   compareWithRouteAhead,
@@ -153,7 +154,7 @@ export function useFasterRoute(): void {
           matcher,
           trip.waypoints,
           progress.snapped,
-          alongMeters,
+          visitedRouteMeters(progress),
         );
         const { routes: candidates, provider } = await request(waypoints);
         const [preferred] = candidates;

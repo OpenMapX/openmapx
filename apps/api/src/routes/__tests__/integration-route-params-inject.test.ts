@@ -109,13 +109,9 @@ async function plugin(fastify: FastifyInstance): Promise<void> {
   );
 }
 
-const TRANSIT_IDS = [
-  "ms:stop:de:08111:6008:1/2",
-  "mo:feed_50%_off:stop",
-  "db:A=1@O=Berlin Hbf@X=13369549@Y=52525589@L=8011160@",
-  "ms:stop#3:a%20b",
-  "ms:stop:a?b=c&d",
-];
+// Combine reserved characters in one provider ID. In particular, decoding
+// twice would turn the literal %20 into a space, or throw on the bare %.
+const TRANSIT_ID = "ms:stop:Berlin Hbf@1/2#3:a%20b?x=c&d=50%_off";
 
 describe("integration route params over the production dispatcher", () => {
   let app: FastifyInstance;
@@ -134,7 +130,8 @@ describe("integration route params over the production dispatcher", () => {
 
   const transit = (path: string) => `/api/integrations/transit${path}`;
 
-  it.each(TRANSIT_IDS)("a stop id reaches the provider decoded exactly once: %s", async (id) => {
+  it("a stop id reaches the provider decoded exactly once", async () => {
+    const id = TRANSIT_ID;
     const response = await app.inject({
       method: "GET",
       url: transit(`/stops/${encodeURIComponent(id)}`),
@@ -145,7 +142,8 @@ describe("integration route params over the production dispatcher", () => {
     expect(response.json().data.id).toBe(id);
   });
 
-  it.each(TRANSIT_IDS)("a stop subroute receives the id decoded exactly once: %s", async (id) => {
+  it("a stop subroute receives the id decoded exactly once", async () => {
+    const id = TRANSIT_ID;
     const response = await app.inject({
       method: "GET",
       url: transit(`/stops/${encodeURIComponent(id)}/departures?minutes=30`),
@@ -155,7 +153,8 @@ describe("integration route params over the production dispatcher", () => {
     expect(calls).toEqual([{ op: "getDepartures", ids: [id] }]);
   });
 
-  it.each(TRANSIT_IDS)("a route id and its hint stop are decoded exactly once: %s", async (id) => {
+  it("a route id and its hint stop are decoded exactly once", async () => {
+    const id = TRANSIT_ID;
     const route = await app.inject({
       method: "GET",
       url: transit(`/routes/${encodeURIComponent(id)}`),
@@ -187,19 +186,17 @@ describe("integration route params over the production dispatcher", () => {
     expect(new Set(calls.flatMap((call) => call.ids))).toEqual(new Set([id]));
   });
 
-  it.each(TRANSIT_IDS)(
-    "a vehicle id and its fallbacks are decoded exactly once: %s",
-    async (id) => {
-      const query = new URLSearchParams({ fallback_ids: id });
-      const response = await app.inject({
-        method: "GET",
-        url: transit(`/vehicles/${encodeURIComponent(id)}?${query}`),
-      });
+  it("a vehicle id and its fallbacks are decoded exactly once", async () => {
+    const id = TRANSIT_ID;
+    const query = new URLSearchParams({ fallback_ids: id });
+    const response = await app.inject({
+      method: "GET",
+      url: transit(`/vehicles/${encodeURIComponent(id)}?${query}`),
+    });
 
-      expect(response.statusCode, response.body).toBe(200);
-      expect(calls).toEqual([{ op: "getVehicleJourney", ids: [id, [id]] }]);
-    },
-  );
+    expect(response.statusCode, response.body).toBe(200);
+    expect(calls).toEqual([{ op: "getVehicleJourney", ids: [id, [id]] }]);
+  });
 
   it("fallback ids built by the client reach the provider verbatim, commas and edge spaces kept", async () => {
     const tripId = "ms:trip:a,b";

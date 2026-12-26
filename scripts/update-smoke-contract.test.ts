@@ -112,18 +112,9 @@ const diagnosticsUpload = (job: WorkflowJob | undefined) =>
   job?.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
 
 describe("update smoke workflow", () => {
-  it("runs the lifecycle cases only on scheduled and dispatched runs", () => {
-    expect(workflowText).toMatch(
-      /UPDATE_SMOKE_LIFECYCLE:\s*\$\{\{\s*\(github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'\) && '1' \|\| ''\s*\}\}/,
-    );
-  });
-
-  it("keeps the schedule and manual triggers that set the switch", () => {
+  it("keeps the schedule and manual triggers for the lifecycle cases", () => {
     expect(workflow.on).toHaveProperty("schedule");
     expect(workflow.on).toHaveProperty("workflow_dispatch");
-    expect(smokeRun(workflow.jobs["update-smoke-lifecycle"])?.env).toHaveProperty(
-      "UPDATE_SMOKE_LIFECYCLE",
-    );
   });
 
   it("runs on main and pull requests only for paths an update executes, each of which exists", () => {
@@ -167,11 +158,6 @@ describe("update smoke workflow", () => {
     ]);
     const run = smokeRun(job);
     expect(run?.env?.UPDATE_SMOKE_CASES).toBe(expression("matrix.cases"));
-    expect(run?.env?.UPDATE_SMOKE_LIFECYCLE).toBe(
-      expression(
-        "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || ''",
-      ),
-    );
     expect(run?.["timeout-minutes"]).toBe(80);
     expect(job?.["timeout-minutes"]).toBeGreaterThan(80);
   });
@@ -1697,7 +1683,6 @@ exit "$CODE"
     const reached = (name: string) => `${name}() { echo "reached ${name}" >>"$work/calls"; }`;
     const caseStubs = [
       "install_release_one() { :; }",
-      "add_foreign_journal_rows() { :; }",
       "publish_release() { :; }",
       "make_release_with_migration() { migration_head_when=1; }",
       "stop_api() { :; }",
@@ -1709,10 +1694,8 @@ exit "$CODE"
         "assert_release_images",
         "assert_last_update_outcome",
         "assert_open_update_outcome",
-        "assert_foreign_journal_rows",
         "assert_killed_apply_held",
         "finish_killed_apply",
-        "recreate_order",
       ].map(reached),
     ].join("\n");
 

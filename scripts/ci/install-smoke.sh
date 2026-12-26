@@ -816,15 +816,24 @@ assert_data_manager_status() {
 }
 
 # `check` logs ownership problems as errors without failing the command, so the
-# assertion reads its output as well as its status.
+# assertion reads its output as well as its status. With a service that is not
+# started yet as argument, the check has to fail and name it, and may report
+# nothing but stopped services.
 assert_check_clean() {
   step "Check the deployment with openmapx check"
-  local status=0
+  local not_started="${1:-}" status=0 problems
   logged check openmapx check --no-probe || status=$?
-  ((status == 0)) || fail "openmapx check exited with $status"
-  if grep -q '✗' "$work/check.log"; then
+  if [[ -n "$not_started" ]]; then
+    ((status == 1)) || fail "openmapx check exited with $status while $not_started is not running"
+    grep 'Not running: ' "$work/check.log" | grep -qw -- "$not_started" ||
+      fail "openmapx check did not name $not_started as not running"
+  else
+    ((status == 0)) || fail "openmapx check exited with $status"
+  fi
+  problems="$(grep '✗' "$work/check.log" | grep -v 'Not running: ' || true)"
+  if [[ -n "$problems" ]]; then
     echo "--- problems reported by openmapx check ---" >&2
-    grep '✗' "$work/check.log" >&2
+    echo "$problems" >&2
     fail "openmapx check reported problems"
   fi
   assert_no_legacy_warnings check
@@ -916,7 +925,7 @@ case_install() {
   configure_environment
   render_stack
   start_infrastructure
-  assert_check_clean
+  assert_check_clean web
   step "Bring up the full stack"
   logged up openmapx compose up || service_start_failed "compose up failed"
   assert_stack_healthy
@@ -944,7 +953,7 @@ case_retry_after_failed_start() {
   step "Free port 80 and retry"
   docker rm --force "$blocker" >/dev/null
   start_infrastructure
-  assert_check_clean
+  assert_check_clean web
 }
 
 record_extension_baseline() {

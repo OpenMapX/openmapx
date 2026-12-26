@@ -3,25 +3,34 @@ import type { Command } from "commander";
 import { dockerCompose } from "../lib/docker";
 import { log, table } from "../lib/output";
 
+/**
+ * Signs in as the service's health check does, with the password file mounted
+ * in its container, so the password never reaches the host. `-e` reports a
+ * refused command in the exit code, which is 0 without it.
+ */
+const REDIS_CLI = `
+if [ -s /run/secrets/redis-password ]; then
+  REDISCLI_AUTH="$(cat /run/secrets/redis-password)"
+  export REDISCLI_AUTH
+fi
+exec redis-cli -e "$@"`;
+
 /** Run `redis-cli` inside the compose `redis` service. */
 async function redisCli(args: string[]) {
-  return dockerCompose(["exec", "-T", "redis", "redis-cli", ...args]);
+  return dockerCompose(["exec", "-T", "redis", "sh", "-ec", REDIS_CLI, "sh", ...args]);
 }
 
-function parseKeyList(stdout: string): string[] {
-  return stdout
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-}
-
-async function scanKeys(pattern: string): Promise<string[] | null> {
-  const result = await redisCli(["--scan", "--pattern", pattern]);
+/**
+ * The matching keys in the quoted form of `redis-cli --no-raw`, which escapes a
+ * line break inside a key. `--quoted-input` takes the same form back.
+ */
+async function scanQuotedKeys(pattern: string): Promise<string[] | null> {
+  const result = await redisCli(["--no-raw", "--scan", "--pattern", pattern]);
   if (result.exitCode !== 0) {
     log.err(result.stderr.trim() || "could not reach the redis service (is the stack running?)");
     return null;
   }
-  return parseKeyList(result.stdout);
+  return result.stdout.split("\n").filter((line) => line.length > 0);
 }
 
 export function registerCacheCommands(program: Command): void {
@@ -31,13 +40,13 @@ export function registerCacheCommands(program: Command): void {
     .command("list")
     .description("List cache key namespaces and their counts")
     .action(async () => {
-      const keys = await scanKeys("*");
+      const keys = await scanQuotedKeys("*");
       if (keys === null) process.exit(1);
       if (keys.length === 0) {
         log.info("Cache is empty.");
         return;
       }
-      const rows = aggregateCacheNamespaces(keys).map((r) => ({
+      const rows = aggregateCacheNamespaces(keys.map((key) => key.slice(1, -1))).map((r) => ({
         namespace: r.namespace,
         count: String(r.count),
       }));
@@ -72,7 +81,7 @@ export function registerCacheCommands(program: Command): void {
       }
 
       if (opts.all) {
-        const keys = await scanKeys("*");
+        const keys = await scanQuotedKeys("*");
         if (keys === null) process.exit(1);
         if (opts.dryRun) {
           log.info(`Would flush the entire cache: ${keys.length} keys.`);
@@ -88,7 +97,7 @@ export function registerCacheCommands(program: Command): void {
       }
 
       const pattern = resolveCachePattern(target as string);
-      const keys = await scanKeys(pattern);
+      const keys = await scanQuotedKeys(pattern);
       if (keys === null) process.exit(1);
       if (keys.length === 0) {
         log.info(`No cache keys match "${pattern}".`);
@@ -104,7 +113,7 @@ export function registerCacheCommands(program: Command): void {
       let deleted = 0;
       for (let i = 0; i < keys.length; i += 500) {
         const batch = keys.slice(i, i + 500);
-        const result = await redisCli(["del", ...batch]);
+        const result = await redisCli(["--quoted-input", "del", ...batch]);
         if (result.exitCode !== 0) {
           log.err(result.stderr.trim() || "DEL failed");
           process.exit(1);

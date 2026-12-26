@@ -69,7 +69,7 @@ When you drive and your instance can route with current traffic speeds, OpenMapX
 
 <span id="3d-navigation" />Use the navigation menu to adjust voice guidance, timing and screen wake settings. Pan to look ahead and recenter to follow your position again. On a trip with stops, **Stops** lists the ones ahead with their distance and arrival time. Remove a stop there to drive on without it. Arrival times include the visits you planned on the way. **Overview** shows the whole route north-up. **3D view** brings the camera closer on driving and motorcycle trips and remembers your choice.
 
-If you leave the route, OpenMapX tries to replan from your location. Repeated reroutes can pause briefly. In a tunnel or another gap in reception, the displayed position can advance along the route for up to two minutes without a new location fix. [Download map coverage](./offline-maps.md) before losing connectivity. Offline continuation cannot plan an arbitrary new route.
+If you leave the route, OpenMapX tries to replan from your location and keeps the stops you have not reached yet. Repeated reroutes can pause briefly. In a tunnel or another gap in reception, the displayed position can advance along the route for up to two minutes without a new location fix. [Download map coverage](./offline-maps.md) before losing connectivity. Offline continuation cannot plan an arbitrary new route.
 
 When you drive in the browser, a new route starts in your direction of travel if your device reports it and a road there allows it.
 

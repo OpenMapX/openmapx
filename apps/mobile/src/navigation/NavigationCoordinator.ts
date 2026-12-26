@@ -436,11 +436,6 @@ export class NavigationCoordinator {
     return committed;
   }
 
-  /** Effects awaiting nothing; exposed so lifecycle code can run cleanup intents. */
-  async runEffects(effects: readonly SessionEffect[]): Promise<void> {
-    await this.queue.run(() => this.deps.effects.run(effects));
-  }
-
   /** Resolves once every queued operation has settled. */
   async settle(): Promise<void> {
     await this.queue.drain();

@@ -7,6 +7,7 @@ import {
   type LngLat,
   maneuverStartMeters,
   type NavigationRouteOptions,
+  type NavProgress,
   type NavTickState,
   navOptionsForMode,
   type PreparedRouteMatcher,
@@ -19,6 +20,7 @@ import {
   useNavigationStore,
   useSettingsStore,
   type VoiceCue,
+  visitedRouteMeters,
 } from "@openmapx/core";
 import {
   COAST_TICK_MS,
@@ -56,12 +58,28 @@ import { useNavRecorder } from "./useNavRecorder";
 import { useReplayPosition } from "./useReplayPosition";
 import { useSimulatedPosition } from "./useSimulatedPosition";
 
-const freshTick = (): NavTickState => ({
-  offRouteScore: 0,
-  lastRerouteAtMs: null,
-  rerouteBackoffMs: 0,
-  spokenCues: [],
-});
+/**
+ * Tick state at the start of a route. A trip restored after a reload has progress
+ * already and goes on from there: where a route passes a place twice, only the
+ * trip so far says which pass the traveller is on.
+ */
+const freshTick = (restored: NavProgress | null = null): NavTickState => {
+  // Before the first position on the route the trip has not begun.
+  const {
+    onRouteMeters = restored?.alongMeters,
+    visitedMeters = restored?.alongMeters,
+    laterPasses,
+  } = restored ?? {};
+  return {
+    offRouteScore: 0,
+    lastRerouteAtMs: null,
+    rerouteBackoffMs: 0,
+    spokenCues: [],
+    ...(onRouteMeters != null && { onRoute: { alongMeters: onRouteMeters } }),
+    visitedMeters,
+    laterPasses,
+  };
+};
 
 /** The reported direction of travel. A receiver that stands still reports none or a random one. */
 function travelHeading(fix: FixInput, moving: boolean): number | undefined {
@@ -103,7 +121,8 @@ interface RerouteExecutionRequest {
   route: Route;
   matcher: PreparedRouteMatcher;
   origin: LngLat;
-  alongMeters: number;
+  /** How much of the route counts as visited, for the stops still ahead. */
+  visitedMeters: number;
   destinationWaypoints: LngLat[];
   /** Direction of travel at the origin, where it is known. */
   heading?: number;
@@ -206,7 +225,7 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
         request.matcher,
         request.destinationWaypoints,
         request.origin,
-        request.alongMeters,
+        request.visitedMeters,
       );
       fetchDirections({
         waypoints,
@@ -402,7 +421,7 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
             route,
             matcher,
             origin: fix.coords,
-            alongMeters: result.progress.alongMeters,
+            visitedMeters: visitedRouteMeters(result.progress),
             destinationWaypoints,
             heading: travelHeading(fix, result.progress.speedMps > opts.minMovingSpeedMps),
             mode,
@@ -428,7 +447,7 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
   const { incidents, status: incidentStatus, successfulRevision } = incidentResource;
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset is keyed on route identity, not tickRef.
   useEffect(() => {
-    tickRef.current = freshTick();
+    tickRef.current = freshTick(useNavigationStore.getState().progress);
     knownClosureIdsRef.current = new Set();
     baselineReadyRef.current = false;
     lastSeenRevisionRef.current = 0;
@@ -506,7 +525,7 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
       route,
       matcher: matcherFor(route.geometry),
       origin: progress.snapped,
-      alongMeters: progress.alongMeters,
+      visitedMeters: visitedRouteMeters(progress),
       destinationWaypoints,
       heading: progress.bearing,
       mode,

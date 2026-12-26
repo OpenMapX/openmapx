@@ -823,7 +823,8 @@ function suggestionPoint(item: AutocompleteResult, [lng, lat]: LngLat): Conflati
   };
 }
 
-function sameSuggestion(a: AutocompleteResult, b: AutocompleteResult): boolean {
+/** Whether two rows are one place, so only the better one is listed. */
+export function sameSuggestion(a: AutocompleteResult, b: AutocompleteResult): boolean {
   if (a.id === b.id) return true;
   const kinds = new Set([transitKind(a), transitKind(b)]);
   const poiPair = a.type === "poi" && b.type === "poi" && !kinds.has("transit");

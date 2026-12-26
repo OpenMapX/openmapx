@@ -215,6 +215,13 @@ describe("GroundRerouteService", () => {
       b,
       destination,
     ]);
+    current.payload.progress = { alongMeters: 2500, visitedMeters: 1500 } as never;
+    expect(rerouteWaypoints({ requestId: "around-a", session: current, origin: from })).toEqual([
+      from,
+      a,
+      b,
+      destination,
+    ]);
     current.payload.progress = { alongMeters: 2500 } as never;
     const answer = routeAnswer();
     nth(answer.routes, 0).geometry = [from, b, destination];

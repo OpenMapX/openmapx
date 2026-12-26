@@ -74,7 +74,7 @@ describe("collectChecks", () => {
     });
   });
 
-  it("keeps today's exit rule", () => {
+  it("fails the command for a service problem only", () => {
     expect(
       checkExitCode(
         collectChecks({ ...base, userProblems: ["uid mismatch"], stateErrors: ["bad state"] }),
@@ -83,14 +83,11 @@ describe("collectChecks", () => {
     expect(
       checkExitCode(collectChecks({ ...base, rows: [{ Service: "api", State: "restarting" }] })),
     ).toBe(1);
-    expect(
-      checkExitCode(collectChecks({ ...base, rows: [{ Service: "api", State: "exited" }] })),
-    ).toBe(0);
     const stopped = collectChecks({
       ...base,
       rows: [{ Service: "api", State: "exited", Health: "unhealthy" }],
     });
-    expect(checkExitCode(stopped)).toBe(0);
+    expect(checkExitCode(stopped)).toBe(1);
     expect(stopped.find((entry) => entry.id === "service.health:api")).toMatchObject({
       status: "pass",
       message: "not running",
@@ -152,21 +149,27 @@ describe("collectChecks", () => {
     expect(byId.get("deployment.user")?.status).toBe("pass");
   });
 
-  it("warns for a starting or exited service and leaves out a row without a service id", () => {
+  it("fails a stopped service without a reason and leaves out a row without a service id", () => {
     const checks = collectChecks({
       ...base,
       rows: [
         { Service: "api", State: "running", Health: "starting" },
         { Service: "osrm", State: "exited" },
+        { Service: "motis-staging", State: "exited", stoppedReason: "runs only when needed" },
         { State: "running" },
       ],
     });
     expect(checks.filter((c) => c.id.startsWith("service.")).map((c) => [c.id, c.status])).toEqual([
       ["service.state:api", "pass"],
       ["service.health:api", "warn"],
-      ["service.state:osrm", "warn"],
+      ["service.state:osrm", "fail"],
       ["service.health:osrm", "pass"],
+      ["service.state:motis-staging", "pass"],
+      ["service.health:motis-staging", "pass"],
     ]);
+    expect(checks.find((c) => c.id === "service.state:motis-staging")?.message).toBe(
+      "exited (runs only when needed)",
+    );
   });
 
   it("warns about a logging value this release does not know", () => {
@@ -217,6 +220,27 @@ describe("parseLogDrivers", () => {
 });
 
 describe("printCheckReport", () => {
+  it("names the services that are down and not those that may be stopped", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const output = vi.spyOn(console, "log").mockImplementation(() => {});
+    const facts: CheckFacts = {
+      ...base,
+      rows: [
+        { Service: "api", State: "running", Health: "healthy" },
+        { Service: "motis-staging", State: "exited", stoppedReason: "runs only when needed" },
+      ],
+    };
+    printCheckReport(facts, collectChecks(facts), { probe: false });
+    expect(errors).not.toHaveBeenCalled();
+    expect(output.mock.calls.flat().join("\n")).toContain("All running services look healthy.");
+
+    facts.rows.push({ Service: "web", State: "exited" }, { Service: "osrm", State: "not created" });
+    output.mockClear();
+    printCheckReport(facts, collectChecks(facts), { probe: false });
+    expect(errors.mock.calls.flat().join("\n")).toContain("Not running: web, osrm.");
+    expect(output.mock.calls.flat().join("\n")).not.toContain("look healthy");
+  });
+
   it("prints storage and logging problems as warnings, never with ✗", () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "log").mockImplementation(() => {});
