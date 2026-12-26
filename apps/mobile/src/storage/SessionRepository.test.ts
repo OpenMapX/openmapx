@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   type MobileNavigationSession,
   parseMobileSession,
@@ -7,13 +10,21 @@ import { selectInstance } from "../instances/instances";
 import type { Database } from "./database";
 import { migrateSessionSchema } from "./migrations";
 import {
+  MAX_DIAGNOSTIC_BYTES,
   MAX_DIAGNOSTIC_ROWS,
   MAX_PROCESSED_COMMANDS,
   MAX_QUARANTINE_RECORDS,
   type RepositoryMutation,
   SessionRepository,
 } from "./SessionRepository";
-import { DELETE_ACTIVE, INSERT_SCHEDULED_ALERT, INSERT_START_PACKAGE, UPSERT_ACTIVE } from "./sql";
+import {
+  DELETE_ACTIVE,
+  DIAGNOSTIC_USAGE,
+  INSERT_DIAGNOSTIC,
+  INSERT_SCHEDULED_ALERT,
+  INSERT_START_PACKAGE,
+  UPSERT_ACTIVE,
+} from "./sql";
 import { openTestDatabase } from "./testing/nodeSqliteDatabase";
 import { groundSessionFixture, nextRevision } from "./testing/sessionFixture";
 
@@ -490,6 +501,21 @@ describe("SessionRepository", () => {
   });
 
   describe("diagnostics", () => {
+    function countDiagnosticUsageScans(database: Database): () => number {
+      let scans = 0;
+      const runTx = database.withExclusiveTransactionAsync.bind(database);
+      database.withExclusiveTransactionAsync = (task) =>
+        runTx(async (tx) => {
+          const readFirst = tx.getFirstAsync.bind(tx);
+          tx.getFirstAsync = async <T>(source: string, params?: readonly unknown[]) => {
+            if (source === DIAGNOSTIC_USAGE) scans += 1;
+            return readFirst<T>(source, params);
+          };
+          await task(tx);
+        });
+      return () => scans;
+    }
+
     it("keeps the ring under the row ceiling", async () => {
       const { database, repository } = await freshRepository();
       for (let index = 0; index < MAX_DIAGNOSTIC_ROWS + 50; index += 1) {
@@ -513,8 +539,147 @@ describe("SessionRepository", () => {
         "SELECT SUM(LENGTH(fields_json)) AS bytes FROM diagnostic_events",
       );
       expect(usage?.bytes).toBeGreaterThan(0);
-      expect(usage?.bytes).toBeLessThanOrEqual(1024 * 1024);
+      expect(usage?.bytes).toBeLessThanOrEqual(MAX_DIAGNOSTIC_BYTES);
       expect((await repository.listDiagnostics()).at(-1)?.createdAtMs).toBe(NOW + 11);
+    });
+
+    it("avoids scanning diagnostic usage on steady-state writes below the ceiling", async () => {
+      const { database, repository } = await freshRepository();
+      const usageScans = countDiagnosticUsageScans(database);
+
+      for (let index = 0; index < 100; index += 1) {
+        await repository.recordDiagnostic("location.batch", { accepted: 1, index }, NOW + index);
+      }
+
+      // One scan warms the counter on the first write; the remaining 99 stay O(1).
+      expect(usageScans()).toBe(1);
+      expect(await repository.listDiagnostics()).toHaveLength(100);
+    });
+
+    it("matches SQLite LENGTH() for multi-byte UTF-8, emoji surrogate pairs and NUL bytes", async () => {
+      const { database, repository } = await freshRepository();
+      const usageScans = countDiagnosticUsageScans(database);
+      // 100,000 emoji = 200,000 UTF-16 units / 400,000 UTF-8 bytes, but 100,000 SQLite LENGTH() chars.
+      const emojiPayload = { text: "🚀".repeat(100_000) };
+
+      // 10 rows stay just under 1 MiB in SQLite LENGTH() characters; UTF-16 or UTF-8 counting
+      // would miscount and trigger unnecessary scans/trims well before row 10.
+      for (let index = 0; index < 10; index += 1) {
+        await repository.recordDiagnostic("utf8\0ignored", emojiPayload, NOW + index);
+      }
+      expect(usageScans()).toBe(1);
+      expect(await repository.listDiagnostics()).toHaveLength(10);
+
+      // The 11th row crosses MAX_DIAGNOSTIC_BYTES (~1.1M chars) and must trim under the ceiling.
+      await repository.recordDiagnostic("utf8.👨‍👩‍👧‍👦", emojiPayload, NOW + 10);
+      const usage = await database.getFirstAsync<{ rows_used: number; bytes_used: number }>(
+        DIAGNOSTIC_USAGE,
+      );
+      expect(usage?.rows_used).toBeLessThan(11);
+      expect(usage?.bytes_used).toBeGreaterThan(0);
+      expect(usage?.bytes_used).toBeLessThanOrEqual(MAX_DIAGNOSTIC_BYTES);
+    });
+
+    it("stays exact when two repositories share one connection or separate connections", async () => {
+      // Same connection: sibling writes advance the AUTOINCREMENT ID and force a resync.
+      const { database, repository: repoA } = await freshRepository();
+      const repoB = new SessionRepository(database, INSTANCE);
+      await database.withExclusiveTransactionAsync(async (tx) => {
+        for (let index = 0; index < MAX_DIAGNOSTIC_ROWS - 3; index += 1) {
+          await tx.runAsync(INSERT_DIAGNOSTIC, [NOW + index, "seed", "{}"]);
+        }
+      });
+
+      await repoA.recordDiagnostic("a", { step: 1 }, NOW + 10_000);
+      for (let index = 0; index < 4; index += 1) {
+        await repoB.recordDiagnostic("b", { step: index }, NOW + 10_001 + index);
+      }
+      await repoA.recordDiagnostic("a", { step: 2 }, NOW + 10_010);
+
+      const sameConnUsage = await database.getFirstAsync<{ rows_used: number; bytes_used: number }>(
+        DIAGNOSTIC_USAGE,
+      );
+      expect(sameConnUsage?.rows_used).toBeLessThanOrEqual(MAX_DIAGNOSTIC_ROWS);
+      expect(sameConnUsage?.bytes_used).toBeLessThanOrEqual(MAX_DIAGNOSTIC_BYTES);
+
+      // Same connection clear by sibling: repoA must verify before trimming so it never drops
+      // rows that are actually far below the ceiling.
+      const beforeClearCount = sameConnUsage?.rows_used ?? 0;
+      for (let index = beforeClearCount; index < MAX_DIAGNOSTIC_ROWS; index += 1) {
+        await repoA.recordDiagnostic("a", { fill: index }, NOW + 20_000 + index);
+      }
+      await repoB.clearDiagnostics();
+      await repoA.recordDiagnostic("a", { survivor: true }, NOW + 30_000);
+      expect(await repoA.listDiagnostics()).toMatchObject([
+        { type: "a", fields: { survivor: true } },
+      ]);
+
+      // Separate file-backed SQLite connections: PRAGMA data_version catches external updates
+      // even when no new row ID is allocated.
+      const dir = mkdtempSync(join(tmpdir(), "openmapx-diag-"));
+      try {
+        const filePath = join(dir, "session.db");
+        const db1 = openTestDatabase(filePath);
+        const db2 = openTestDatabase(filePath);
+        databases.push(db1, db2);
+        await db1.execAsync("PRAGMA journal_mode = WAL");
+        await db1.execAsync("PRAGMA busy_timeout = 5000");
+        await db2.execAsync("PRAGMA busy_timeout = 5000");
+        await migrateSessionSchema(db1, 1_000);
+
+        const writer1 = new SessionRepository(db1, INSTANCE);
+        const writer2 = new SessionRepository(db2, INSTANCE);
+        await writer1.recordDiagnostic("c1", { n: 1 }, NOW + 1);
+        await writer1.recordDiagnostic("c1", { n: 2 }, NOW + 2);
+        // External connection mutates stored size without inserting a row.
+        await db2.runAsync("UPDATE diagnostic_events SET fields_json = ? WHERE id = 1", [
+          JSON.stringify({ huge: "x".repeat(MAX_DIAGNOSTIC_BYTES) }),
+        ]);
+        await writer1.recordDiagnostic("c1", { n: 3 }, NOW + 3);
+
+        const multiConnUsage = await db1.getFirstAsync<{ rows_used: number; bytes_used: number }>(
+          DIAGNOSTIC_USAGE,
+        );
+        expect(multiConnUsage?.bytes_used).toBeLessThanOrEqual(MAX_DIAGNOSTIC_BYTES);
+        // Also verify normal cross-connection inserts resync cleanly.
+        await writer2.recordDiagnostic("c2", { n: 4 }, NOW + 4);
+        await writer1.recordDiagnostic("c1", { n: 5 }, NOW + 5);
+        expect((await writer1.listDiagnostics()).at(-1)?.fields).toEqual({ n: 5 });
+      } finally {
+        // Close file-backed handles before removing the temporary directory.
+        for (const handle of databases.splice(-2)) await handle.closeAsync();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("resets tracked usage on clearDiagnostics and does not drift after a rolled-back write", async () => {
+      const { database, repository } = await freshRepository();
+      await repository.recordDiagnostic("ok", { n: 1 }, NOW + 1);
+      await repository.recordDiagnostic("ok", { n: 2 }, NOW + 2);
+      await repository.clearDiagnostics();
+
+      const usageScans = countDiagnosticUsageScans(database);
+      await repository.recordDiagnostic("after-clear", { n: 3 }, NOW + 3);
+      await repository.recordDiagnostic("after-clear", { n: 4 }, NOW + 4);
+      expect(usageScans()).toBe(1);
+      expect(await repository.listDiagnostics()).toHaveLength(2);
+
+      // Force an insert failure so the exclusive transaction rolls back.
+      await database.execAsync(
+        "CREATE TRIGGER refuse_diag BEFORE INSERT ON diagnostic_events WHEN NEW.type = 'boom' BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+      await expect(repository.recordDiagnostic("boom", { n: 5 }, NOW + 5)).rejects.toThrow(
+        "disk full",
+      );
+
+      // The next write must resync from SQLite instead of relying on pre-failure state.
+      await repository.recordDiagnostic("after-rollback", { n: 6 }, NOW + 6);
+      expect(usageScans()).toBe(2);
+      expect((await repository.listDiagnostics()).map((row) => row.type)).toEqual([
+        "after-clear",
+        "after-clear",
+        "after-rollback",
+      ]);
     });
   });
 
