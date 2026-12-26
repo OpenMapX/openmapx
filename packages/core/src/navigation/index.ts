@@ -58,11 +58,14 @@ export {
 } from "./deadReckon";
 export { eta } from "./eta";
 export {
-  evaluateFasterRoute,
+  compareWithRouteAhead,
+  type DivergentRoute,
   FASTER_ROUTE_DEFAULTS,
   type FasterRouteCandidate,
-  type FasterRouteEvaluation,
   type FasterRouteOptions,
+  pointAheadAwayFrom,
+  type RouteAheadComparison,
+  selectFasterRoute,
 } from "./fasterRoute";
 export {
   flowSeverityRank,
@@ -95,6 +98,7 @@ export {
   onRerouteRequested,
   onRerouteRetryRequested,
   onRerouteSucceeded,
+  onStillOffRoute,
   REROUTE_CHURN_COOLDOWN_MS,
   REROUTE_CHURN_LIMIT,
   REROUTE_CHURN_WINDOW_MS,
@@ -184,6 +188,8 @@ export {
   prepareManeuverPositions,
 } from "./maneuverPosition";
 export {
+  AUTH_PURPOSES,
+  type AuthPurpose,
   type CarDestination,
   type CarDestinations,
   carDestinationSchema,
@@ -333,6 +339,7 @@ export {
   shouldReroute,
   shouldRerouteForClosure,
   updateOffRouteScore,
+  visitedRouteMeters,
 } from "./reroute";
 export { type AlongRange, projectRoadAlertsOntoRoute } from "./roadAlertProjection";
 export {
@@ -347,6 +354,7 @@ export {
 export { isNearRoute, ROUTE_CORRIDOR_METERS } from "./routeCorridor";
 export {
   appendCountrySpans,
+  countriesBetweenMeters,
   countryAtMeters,
   matchCountriesByPoint,
   type RouteCountrySpan,
@@ -380,6 +388,12 @@ export {
   routeStopInsertIndex,
   routeStopWaypointPositions,
 } from "./routeStopDetours";
+export {
+  type RouteTiming,
+  timedDurationRemaining,
+  withPlannedTiming,
+  withRouteTiming,
+} from "./routeTiming";
 export { metresToPixels, type RouteWidthExpression, routeWidthExpression } from "./routeWidth";
 export {
   type AlongRouteOptions,
@@ -425,6 +439,7 @@ export {
   changedFromPlatform,
   collectActiveAlerts,
   connectionRisk,
+  continuingRideFor,
   itineraryTransferRisk,
   nextTransferFor,
   SEVERITY_PRIORITY,
@@ -445,11 +460,13 @@ export {
   stopsUntilAlight,
   type TransitProgress,
 } from "./transitProgress";
+export { type TransitPrompt, transitAlightPrompt, transitBoardPrompt } from "./transitPrompt";
 export { mergeTransitRefresh } from "./transitRefresh";
 export {
   convexHull,
   DESTINATION_RADIUS_METERS,
   defaultStopAreaShape,
+  isTransitRide,
   isWithinStopArea,
   resolveTransitLegTargets,
   spanMeters,
@@ -463,6 +480,7 @@ export {
   transitStopsNeedingAreas,
 } from "./transitStopAreas";
 export {
+  alightingStop,
   type CapturableLeg,
   captureTransitLegStops,
   type JourneyStopLike,

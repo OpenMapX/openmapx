@@ -114,7 +114,6 @@ const TRAIN_ICON_PATH =
 const MUI_FALLBACK_PATHS: Readonly<Record<string, string>> = {
   // Airport (FlightTakeoff)
   airport: "M2.5 19h19v2h-19zm7.18-1.73L12 18l2.32-.73L21.5 5.5 19 4 12 8 5 4 2.5 5.5z",
-  // Train station
   train_station: TRAIN_ICON_PATH,
   railway_station: TRAIN_ICON_PATH,
 };

@@ -13,14 +13,20 @@ import type { LocationProfile } from "./LocationDriver";
  * Deferred updates are not requested anywhere: they may delay a cue, and no
  * physical-device evidence yet exists to show they are safe.
  *
- * The distance filters below are iOS's. Android requests every profile with no
- * distance filter, so updates arrive on the time interval even while the user
- * stands still. A backgrounded Android app's JavaScript timers do not fire, even
- * under the location foreground service, and changing the profile there is not
- * allowed (see `backgroundSafeDriver.ts`), so a time-driven batch is the only
- * dependable wake-up: it is what releases the stream after an arrival. iOS
- * ignores the time interval, and keeps JavaScript timers running while the
- * location stream runs, so it keeps its filters.
+ * Ground profiles have no distance filter. Between fixes, ground guidance
+ * estimates the position from the last known speed, so it needs the fixes that
+ * keep arriving while the user stands still: with a filter, waiting at a red
+ * light looks like driving into a tunnel.
+ *
+ * The distance filters of the transit profiles are iOS's. Android requests every
+ * profile with no distance filter, so updates arrive on the time interval even
+ * while the user stands still. A backgrounded Android app's JavaScript timers do
+ * not fire, even under the location foreground service, and changing the profile
+ * there is not allowed (see `backgroundSafeDriver.ts`), so a time-driven batch is
+ * the only dependable wake-up: it is what releases the stream after an arrival.
+ * iOS ignores the time interval, and keeps JavaScript timers running while the
+ * location stream runs, so transit, which does not estimate a position from
+ * speed, keeps its filters there.
  */
 
 export const LOCATION_PROFILE_KINDS = [
@@ -38,28 +44,28 @@ const PROFILES: Record<LocationProfileKind, LocationProfile> = {
   driving: Object.freeze({
     accuracy: "navigation",
     timeIntervalMs: 1_000,
-    distanceIntervalMeters: 3,
+    distanceIntervalMeters: 0,
     activityType: "automotive-navigation",
     pausesUpdatesAutomatically: false,
   }),
   motorcycle: Object.freeze({
     accuracy: "navigation",
     timeIntervalMs: 1_000,
-    distanceIntervalMeters: 3,
+    distanceIntervalMeters: 0,
     activityType: "automotive-navigation",
     pausesUpdatesAutomatically: false,
   }),
   cycling: Object.freeze({
     accuracy: "navigation",
     timeIntervalMs: 1_500,
-    distanceIntervalMeters: 5,
+    distanceIntervalMeters: 0,
     activityType: "fitness",
     pausesUpdatesAutomatically: false,
   }),
   walking: Object.freeze({
     accuracy: "high",
     timeIntervalMs: 2_500,
-    distanceIntervalMeters: 5,
+    distanceIntervalMeters: 0,
     activityType: "other-navigation",
     pausesUpdatesAutomatically: false,
   }),

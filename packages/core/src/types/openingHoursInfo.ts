@@ -84,6 +84,7 @@ export interface LocationContext {
   lat: number;
   lon: number;
   countryCode?: string;
+  /** ISO 3166-2 code, or its name in the holiday data of `opening_hours`. */
   state?: string;
 }
 

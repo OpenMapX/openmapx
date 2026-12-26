@@ -34,12 +34,26 @@ export interface TransitTransfer {
 }
 
 /**
+ * The ride the same vehicle goes on to after `currentIndex`: its line or trip
+ * number changes and the rider stays seated. Null when the rider leaves the
+ * vehicle there, which includes an onward ride that is cancelled.
+ */
+export function continuingRideFor<T extends Pick<TripLeg, "interlineWithPrevious" | "cancelled">>(
+  legs: readonly T[],
+  currentIndex: number,
+): T | null {
+  const next = legs[currentIndex + 1];
+  return next?.interlineWithPrevious && !next.cancelled ? next : null;
+}
+
+/**
  * Find the transit leg the rider changes onto after `currentIndex`, plus the
  * walking time to reach it (summed across any intervening walk legs). Returns
- * null when no further transit leg follows — i.e. the current leg is the last
- * ride and the rider is arriving, not transferring.
+ * null when the rider changes nowhere: the current leg is the last ride, or its
+ * vehicle continues as the next one (see {@link continuingRideFor}).
  */
 export function nextTransferFor(legs: TripLeg[], currentIndex: number): TransitTransfer | null {
+  if (continuingRideFor(legs, currentIndex)) return null;
   let walkSeconds = 0;
   for (const leg of legs.slice(currentIndex + 1)) {
     if (leg.mode !== "walking" && leg.route) {

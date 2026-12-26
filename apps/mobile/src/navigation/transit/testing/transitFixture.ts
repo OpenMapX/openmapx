@@ -68,7 +68,7 @@ export function transitStartPackageFixture(overrides: Record<string, unknown> = 
         capturedAtMs: START,
         status: "captured" as const,
         stops: [
-          { stopId: "stop-a", name: "Hauptbahnhof", lat: 50.11, lng: 8.68 },
+          { stopId: "stop-a", name: "Hauptbahnhof", lat: 50.11, lng: 8.68, platform: "3" },
           { stopId: "stop-b", name: "Galluswarte", lat: 50.11, lng: 8.66 },
           { stopId: "stop-c", name: "Messe West", lat: 50.11, lng: 8.65 },
           { stopId: "stop-d", name: "Messe", lat: 50.11, lng: 8.64 },

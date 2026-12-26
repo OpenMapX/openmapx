@@ -18,7 +18,7 @@ Web administration cannot deploy executable extensions, render a generation, cha
 ## Install from the catalogue {/* #browsing-and-installing */}
 
 1. Open **Admin → Extensions → Browse**. Check the ID, version, compatibility, [trust tier](#trust-tiers) and last successful [revocation check](#revocations-and-installed-extensions).
-2. On the host, run `openmapx ext preview <id>`. For a direct install, replace the ID with a public HTTPS URL for `extension.json` in both the preview and install commands. Omit credentials, queries and fragments. Direct installs always have community trust.
+2. On the host, run `openmapx ext preview <id>`. For a direct install, replace the ID with a public HTTPS URL for `extension.json` in both the preview and install commands. Omit credentials, queries and fragments. Direct installs always have community trust. Updates use the same URL, so [choose one that always serves the newest release](#update-a-direct-install).
 3. If the preview lists **Optional services to start**, decide which ones to run. To leave one off, repeat the preview with `--skip-service <service-id>`. Repeat the flag for each service you want to skip. The host refuses to skip a service that another selected service needs.
 4. Check which integrations run server or browser code. For each service, check the repository commit, image digest, [access](#service-security-rating), exposed ports and bind addresses. Verify what data each component sends outside your instance and which components receive each secret. Resolve any problems before proceeding.
 5. Run `openmapx ext install <id> --confirmation <fingerprint>` with the fingerprint and the same `--skip-service` options from that review. Supply required settings as shown in the [CLI example](#use-the-cli). OpenMapX creates generated secrets for you. If the review changes, inspect it again.
@@ -215,13 +215,21 @@ openmapx services restart api
 
 On **Installed**, open **Settings** to edit values used only by integrations. A setting that reaches any service or platform capability is read-only in Admin, including when an integration also receives it. On the host, run `openmapx ext settings <id> --set key=value` for ordinary values. For a secret, use `--set-file token=/private/path` or read one secret from standard input with `--set-file token=-`. Replace the example keys with names from the review. The host applies the affected services and updates any integration that shares the value. Preserve private settings in your [recovery kit](./backup-and-restore.md).
 
-Check **Installed** for a newer compatible version. **Show pre-releases** opts in for that extension. On the host, run `openmapx ext preview <id>` and check the new code, access, ports and secret recipients. Run `openmapx ext update <id> --confirmation <fingerprint>`. Every update needs confirmation, even when permissions stay the same. Before it changes any components, the command creates a backup named `pre-extension-update-<id>-<time>` of the OpenMapX database and the extension's backup-enabled service volumes. If the backup fails, the update stops before replacing components. [Preserve host recovery state separately](./backup-and-restore.md).
+Check **Installed** for a newer compatible version. **Show pre-releases** opts in for that extension. On the host, run `openmapx ext preview <id>` and check the new code, access, ports and secret recipients. Run `openmapx ext update <id> --confirmation <fingerprint>`. Every update needs confirmation, even when permissions stay the same. Before it changes any components, the command creates a backup named `pre-extension-update-<id>-<time>` of the OpenMapX database and the extension's backup-enabled service volumes. It includes the volumes of services that are off, also when the extension is disabled, and existing volumes that only the new version marks for backup. If the backup fails, the update stops before replacing components. [Preserve host recovery state separately](./backup-and-restore.md).
 
 Updates keep your optional service selections. New optional services stay off, even if they start by default on fresh installs. Changing the default leaves existing selections alone. Required dependencies still apply. Removing and reinstalling the extension applies the install defaults again, even if you kept its data.
 
 Updating a disabled extension enables it on success. A changed publisher or trust tier blocks the update even after confirmation. The publisher is the original catalogue URL or, for a direct installation, the full manifest URL. The default catalogue retains its identity when switching between latest and pinned. An override has its own identity.
 
 If the publisher removed a component, uninstall before installing the replacement. To change publishers, you must remove the old data too. Check backups and the implications below first.
+
+### Update a direct install
+
+The same commands update an extension that you installed from a manifest URL and that no catalogue offers. `openmapx ext preview <id>` reads the URL again and shows the version it serves now. **Installed** does not check these URLs for new versions.
+
+An update always uses the URL you installed from, so choose one that serves the newest release. For a GitHub release, that is `https://github.com/<owner>/<repository>/releases/latest/download/extension.json`. A URL with a version in it cannot deliver a later release, and the URL of the next release counts as another publisher.
+
+If a catalogue you use offers the extension later, its entry is used and also counts as another publisher. A pre-release is offered only after you select **Show pre-releases** for the extension.
 
 ### Disabling and enabling
 
@@ -233,7 +241,7 @@ Run `openmapx ext enable <id>` after addressing any [critical advisory](#revocat
 
 ### Extensions this version cannot run {/* #extensions-this-version-cannot-run */}
 
-At startup and every five minutes until a check completes, the API compares each installed extension with what this OpenMapX version supports. If it cannot run an enabled extension, the API leaves the extension's integrations unloaded and raises a critical item under **Needs attention**. When the extension's own `extension.json` needs a newer version, its integrations are not loaded from the first start on. The extension's services keep running. Run `openmapx ext disable <id>` on the host, then update or uninstall the extension. The API never disables an extension itself.
+At startup and every five minutes until a check completes, the API compares each installed extension with what this OpenMapX version supports. If it cannot run an enabled extension, the API leaves the extension's integrations unloaded and raises a critical item under **Needs attention**. **Installed** and `openmapx ext list` show the extension as enabled but not loaded. When the extension's own `extension.json` needs a newer version, its integrations are not loaded from the first start on. The extension's services keep running. Run `openmapx ext disable <id>` on the host, then update or uninstall the extension. The API never disables an extension itself.
 
 ### Uninstall and remove data {/* #uninstalling-and-what-happens-to-the-data */}
 
@@ -289,7 +297,7 @@ Use `--set-file key=path` or `--set-file key=-` for secrets. Command-line values
 
 In **Extensions → Sources**, **Latest (main branch)** reads the default catalogue's `main` branch. Its maintainers decide which entries can be verified. If that read fails the store tries the commit recorded in the release. **Pinned (as released with this version)** uses that commit directly. `EXTENSION_CATALOG_URL` replaces both addresses with one trusted source and no fallback.
 
-Add custom HTTPS catalogue URLs without credentials, queries or fragments. They are stored in the database. A source outage can leave a partial list. **Installed** still works even when update availability is unknown. Use **Refresh catalogue** to bypass the normal 24-hour cache. A failed or fallback read shortens caching to one hour. Without Valkey, browsing fetches each time and explicit refresh is unavailable.
+Add custom HTTPS catalogue URLs without credentials, queries or fragments. They are stored in the database. A source outage can leave a partial list. **Installed** still works even when update availability is unknown. Use **Refresh catalogue** to bypass the normal 24-hour cache. A failed or fallback read shortens caching to one hour. Without Valkey, browsing fetches each time and explicit refresh is unavailable. For a community entry, the host commands read the extension's current manifest, so a review can show a newer version than the list. You install only the version you reviewed.
 
 By default, catalogue and revocation requests go to `raw.githubusercontent.com`. Browsing, previewing and installing can also contact configured sources, manifest hosts and repositories. Hosts see the server address and user agent. Pinning the catalogue still requires network access and leaves the revocation feed on `main`.
 

@@ -43,6 +43,7 @@ function fixture() {
     "scripts/check-staged.mjs",
     "scripts/verify-full.sh",
     "biome.json",
+    "biome.project.json",
     // biome.json loads every plugin in this directory.
     ...readdirSync(join(root, "scripts/biome-plugins"))
       .filter((name) => name.endsWith(".grit"))

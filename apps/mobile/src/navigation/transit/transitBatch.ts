@@ -17,7 +17,12 @@ import { createTranslator } from "@openmapx/i18n";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import type { SessionEffect } from "../../storage/SessionRepository";
 import type { ProcessorMutation } from "../processor";
-import { transitCueEffect, transitWalkCueEffect } from "./transitCue";
+import {
+  type TransitCueEffect,
+  transitBoardCueEffect,
+  transitCueEffect,
+  transitWalkCueEffect,
+} from "./transitCue";
 import { transitProfileForTime } from "./transitSession";
 
 /**
@@ -127,16 +132,20 @@ export function processTransitBatch(input: ProcessTransitBatchInput): TransitBat
   // The engine's phase owns arrival; its arrival event is a one-shot that an undo may already have spent.
   const arrived = tickState.phase === "arrived" && session.status !== "arrived";
 
+  const speakOnce = (cue: TransitCueEffect | null) => {
+    if (!cue || session.cueLedger.spoken.includes(cue.cueId)) return;
+    spokenCueIds.push(cue.cueId);
+    if (startPackage.settings.voiceEnabled) effects.push(cue.effect);
+  };
+
   for (const event of allEvents) {
     if (session.cueLedger.events.includes(event.id)) continue;
     eventIds.push(event.id);
 
-    const cue = transitCueEffect(session, event);
-    if (!cue) continue;
-    if (session.cueLedger.spoken.includes(cue.cueId)) continue;
-    spokenCueIds.push(cue.cueId);
-    if (startPackage.settings.voiceEnabled) effects.push(cue.effect);
+    speakOnce(transitCueEffect(session, event));
   }
+
+  speakOnce(transitBoardCueEffect(session, tickState));
 
   if (tickState.phase === "walking" && tickState.progressConfidence === "gps") {
     const leg = (startPackage.itinerary as unknown as TripItinerary).legs[
@@ -146,7 +155,7 @@ export function processTransitBatch(input: ProcessTransitBatchInput): TransitBat
     if (step) {
       const t = createTranslator(session.locale, "navigation");
       const text = composeWalkInstruction(walkStepInfo(step), t);
-      const prefix = `walk:${tickState.currentLegIndex}:${tickState.walkRevision ?? 0}:`;
+      const prefix = `walk:${tickState.currentLegIndex}:${tickState.legEnteredAtMs}:${tickState.walkRevision ?? 0}:`;
       const namespace = `${session.sessionId}:transit:${startPackage.itineraryFingerprint}:`;
       const timing = transitWalkVoiceCue(
         step,
@@ -158,13 +167,8 @@ export function processTransitBatch(input: ProcessTransitBatchInput): TransitBat
           .filter((id) => id.startsWith(namespace + prefix))
           .map((id) => id.slice((namespace + prefix).length)),
       );
-      const cue = timing
-        ? transitWalkCueEffect(session, prefix + timing.key, text, undefined, timing)
-        : null;
-      if (cue && !session.cueLedger.spoken.includes(cue.cueId)) {
-        spokenCueIds.push(cue.cueId);
-        if (startPackage.settings.voiceEnabled) effects.push(cue.effect);
-      }
+      if (timing)
+        speakOnce(transitWalkCueEffect(session, prefix + timing.key, text, undefined, timing));
     }
   }
 
@@ -218,7 +222,7 @@ export function processTransitBatch(input: ProcessTransitBatchInput): TransitBat
   };
 }
 
-function appendBounded(existing: readonly string[], additions: readonly string[]): string[] {
+export function appendBounded(existing: readonly string[], additions: readonly string[]): string[] {
   const next = [...existing];
   for (const id of additions) if (!next.includes(id)) next.push(id);
   return next.length > 512 ? next.slice(next.length - 512) : next;

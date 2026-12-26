@@ -33,7 +33,7 @@ describe("searchByOsmTags", () => {
   it("renders wildcard '*' as a key-existence predicate, not literal equality", async () => {
     await searchByOsmTags({ shop: "*" }, bbox);
     const query = sentQuery();
-    expect(query).toContain('nwr["shop"](');
+    expect(query).toContain('nwr["shop"]["name"](');
     expect(query).not.toContain('"shop"="*"');
   });
 

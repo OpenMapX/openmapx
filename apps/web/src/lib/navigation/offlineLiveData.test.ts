@@ -95,7 +95,7 @@ describe("offline live-data gating", () => {
     expect(useNavigationStore.getState().liveSpeedLimits).toEqual([50, null]);
     await waitFor(() =>
       expect(useNavigationStore.getState().routeCountries).toEqual([
-        { fromMeters: 0, countryCode: "DE" },
+        { fromMeters: 0, toMeters: expect.any(Number), countryCode: "DE" },
       ]),
     );
 
@@ -104,8 +104,38 @@ describe("offline live-data gating", () => {
     expect(useNavigationStore.getState().liveSpeedLimits).toBeNull();
     expect(useNavigationStore.getState().route?.steps[0]?.speedLimit).toBe(50);
     expect(useNavigationStore.getState().routeCountries).toEqual([
-      { fromMeters: 0, countryCode: "DE" },
+      { fromMeters: 0, toMeters: expect.any(Number), countryCode: "DE" },
     ]);
+  });
+
+  it("keeps the countries of the route when the match fails after a reconnect", async () => {
+    useNavigationStore.getState().setConnectivity("online");
+    renderHook(() => useNavTrafficSignals());
+    await waitFor(() => expect(useNavigationStore.getState().routeCountries).toHaveLength(1));
+    const known = useNavigationStore.getState().routeCountries;
+
+    act(() => useNavigationStore.getState().setConnectivity("offline"));
+    fetchRouteMatchWindow.mockResolvedValue({
+      signals: [],
+      speedLimitsByPoint: [],
+      countriesByPoint: [],
+      edges: [],
+      geometry: [],
+      failed: true,
+    });
+    act(() => useNavigationStore.getState().setConnectivity("online"));
+    await waitFor(() =>
+      expect(useNavigationStore.getState().failedLiveDataSources).toEqual(["routeAttributes"]),
+    );
+    expect(useNavigationStore.getState().routeCountries).toEqual(known);
+
+    // A new route starts without any, and says so where the match has none.
+    act(() => useNavigationStore.getState().applyReroute({ ...route }));
+    await waitFor(() =>
+      expect(useNavigationStore.getState().routeCountries).toEqual([
+        { fromMeters: 0, toMeters: expect.any(Number), countryCode: null },
+      ]),
+    );
   });
 
   it("allows the live hooks to fetch again after connectivity returns", async () => {

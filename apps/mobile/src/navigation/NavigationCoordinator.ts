@@ -17,6 +17,7 @@ import {
   refreshActiveLocationProfile,
 } from "./coordinatorLocation";
 import {
+  commitOverdueReroute,
   commitReferencesOutcome,
   commitRerouteOutcome,
   commitTransitRefreshOutcome,
@@ -163,7 +164,21 @@ export class NavigationCoordinator {
   }
 
   async dispatch(command: WebToNativeMessage): Promise<CommandResponse | null> {
-    return this.queue.run(() => handleCoordinatorCommand(this.deps, this.sessionOps, command));
+    const response = await this.queue.run(() =>
+      handleCoordinatorCommand(this.deps, this.sessionOps, command),
+    );
+    if (response?.type === "session.started" || response?.type === "session.replaced") {
+      const session = await this.deps.repository.loadActive(this.deps.clock());
+      // A public transport trip can begin underground, where the first position is a long wait.
+      // A repeated command gets its old reply, whose revision the trip has left behind.
+      if (
+        session?.kind === "transit" &&
+        session.sessionId === response.sessionId &&
+        session.revision === response.revision
+      )
+        await this.handleLocationBatch({ locations: [] });
+    }
+    return response;
   }
 
   /** Car starts enter the same executor; authorization is checked again after planning. */
@@ -252,6 +267,17 @@ export class NavigationCoordinator {
     await this.queue.run(async () => {
       try {
         await commitRerouteOutcome(this.deps, this.sessionOps, outcome);
+      } catch {
+        this.deps.diagnostics.record("typed.error", { scope: "reroute" });
+      }
+    });
+  }
+
+  /** Ends a reroute request that is overdue, also while no position comes in. */
+  expireOverdueReroute(): Promise<void> {
+    return this.queue.run(async () => {
+      try {
+        await commitOverdueReroute(this.deps, this.sessionOps);
       } catch {
         this.deps.diagnostics.record("typed.error", { scope: "reroute" });
       }
@@ -434,11 +460,6 @@ export class NavigationCoordinator {
     );
     if (committed.ok) this.scheduleLocationRelease(committed.session, now);
     return committed;
-  }
-
-  /** Effects awaiting nothing; exposed so lifecycle code can run cleanup intents. */
-  async runEffects(effects: readonly SessionEffect[]): Promise<void> {
-    await this.queue.run(() => this.deps.effects.run(effects));
   }
 
   /** Resolves once every queued operation has settled. */

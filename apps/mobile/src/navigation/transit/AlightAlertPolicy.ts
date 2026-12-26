@@ -1,4 +1,4 @@
-import type { TransitMobileSession } from "@openmapx/core/navigation";
+import { continuingRideFor, type TransitMobileSession } from "@openmapx/core/navigation";
 import type {
   AlertTrigger,
   ScheduledNotification,
@@ -49,6 +49,7 @@ interface LegLike {
   endTime?: string;
   scheduledEndTime?: string;
   cancelled?: boolean;
+  interlineWithPrevious?: boolean;
 }
 
 function legsOf(session: TransitMobileSession): LegLike[] {
@@ -150,12 +151,15 @@ export function computeAlightAlert(
   const { tickState } = session.payload;
   if (tickState.phase !== "riding") return null;
 
-  const legIndex = tickState.currentLegIndex;
-  const leg = legsOf(session)[legIndex];
+  const legs = legsOf(session);
+  let legIndex = tickState.currentLegIndex;
+  if (legs[legIndex]?.cancelled) return null;
+  // A vehicle that continues as the next ride is left only at the end of that one.
+  while (continuingRideFor(legs, legIndex)) legIndex += 1;
+  const leg = legs[legIndex];
   if (!leg) return null;
   // Only a ride has a stop to miss; a walk does not.
   if (leg.mode === "walking" || !leg.route) return null;
-  if (leg.cancelled) return null;
 
   const stop = boundedName(leg.to?.name);
   if (!stop) return null;

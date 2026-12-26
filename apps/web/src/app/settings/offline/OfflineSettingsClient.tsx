@@ -54,12 +54,14 @@ import {
   notifyOfflinePackageChanged,
   OFFLINE_PACKAGE_CHANGED_EVENT,
   type OfflinePackageApi,
+  OfflinePackageApiError,
   type OfflinePackageDownloadProgress,
   type OfflinePackageEntry,
   type OfflinePackageRecord,
   validateOfflineStyleAssets,
 } from "@/lib/offlineAreas";
 import { withOfflinePackageLock } from "@/lib/offlineAreas/packageLock";
+import { deleteStoredNames, prepareOfflineNames } from "@/lib/offlineSearch";
 import { requestPersistentStorage } from "@/lib/persistentStorage";
 import {
   isRecentMapDataCacheEnabled,
@@ -79,9 +81,6 @@ const DEFAULT_MIN_ZOOM = 10;
 const DEFAULT_MAX_ZOOM = 14;
 const FALLBACK_REGION_HALF_DEG = 0.15;
 
-function getStorage() {
-  return createOfflinePackageStorage();
-}
 async function validateConfiguredOfflineStyleAssets(
   manifest: OfflineMapPackageManifest,
   env: ClientEnv,
@@ -143,7 +142,7 @@ export function OfflineSettingsClient() {
   const refreshGeneration = useRef(0);
   const refresh = useCallback(() => {
     const generation = ++refreshGeneration.current;
-    void getStorage()
+    void createOfflinePackageStorage()
       .list()
       .then(
         (items) => {
@@ -192,8 +191,9 @@ export function OfflineSettingsClient() {
   }, [session.isPending, signedIn]);
 
   const deletePackage = async (record: OfflinePackageEntry) => {
-    const storage = getStorage();
+    const storage = createOfflinePackageStorage();
     await withOfflinePackageLock(record.id, "remove", async () => {
+      await deleteStoredNames(record.id);
       if (record.status === "unsupported" && record.unavailable)
         await storage.delete(record.id, record.unavailable);
       else await storage.delete(record.id);
@@ -572,6 +572,8 @@ function DownloadAreaDialog({
   const [error, setError] = useState<string | null>(initialRecord?.lastError?.message ?? null);
   const [busy, setBusy] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  /** The partial package to delete once its replacement is ready, also after a pause. */
+  const replacedIdRef = useRef<string | null>(null);
   const locale = useLocale();
   const network = useNetworkStatus();
   const [meteredConfirmed, setMeteredConfirmed] = useState(false);
@@ -656,7 +658,7 @@ function DownloadAreaDialog({
     downloadName: string,
     signal: AbortSignal,
   ): Promise<OfflinePackageRecord> =>
-    await downloadOfflinePackage(api, getStorage(), manifest, {
+    await downloadOfflinePackage(api, createOfflinePackageStorage(), manifest, {
       name: downloadName,
       signal,
       onProgress: setProgress,
@@ -682,6 +684,16 @@ function DownloadAreaDialog({
       prepared.status === "ready-to-download" && prepared.manifest
         ? prepared.manifest
         : await waitForManifest(api, prepared.jobId, setProgress, signal);
+    // Free the bytes of the part that can never be completed before asking for new space.
+    const replacedId = replacedIdRef.current;
+    if (replacedId && replacedId !== manifest.packageId) {
+      const storage = createOfflinePackageStorage();
+      await withOfflinePackageLock(replacedId, "remove", async () => {
+        if ((await storage.get(replacedId))?.status !== "ready") await storage.delete(replacedId);
+      });
+      notifyOfflinePackageChanged(replacedId);
+    }
+    replacedIdRef.current = null;
     return await downloadManifest(manifest, submission.name, signal);
   };
 
@@ -704,6 +716,7 @@ function DownloadAreaDialog({
         return;
       }
       if (result.status !== "ready") throw new Error(t("offlinePackageNotReady"));
+      void prepareOfflineNames();
       haptics.success();
       onSaved();
     } catch (reason) {
@@ -767,11 +780,17 @@ function DownloadAreaDialog({
         initialRecord && initialRecord.id === packageId
           ? initialRecord
           : packageId && packageId !== "pending"
-            ? await getStorage().get(packageId)
+            ? await createOfflinePackageStorage().get(packageId)
             : undefined;
-      return record
-        ? await downloadManifest(record.manifest, record.name, signal)
-        : await prepareAndDownload(submitted, signal);
+      if (!record || replacedIdRef.current) return await prepareAndDownload(submitted, signal);
+      try {
+        return await downloadManifest(record.manifest, record.name, signal);
+      } catch (reason) {
+        // The server makes room by deleting archives nobody asked for in a while.
+        if (!(reason instanceof OfflinePackageApiError && reason.status === 404)) throw reason;
+        replacedIdRef.current = record.id;
+        return await prepareAndDownload(submitted, signal);
+      }
     });
   };
 

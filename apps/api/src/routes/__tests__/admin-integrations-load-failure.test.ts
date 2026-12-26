@@ -31,7 +31,7 @@ vi.mock("../../services/attribution/index.js", () => ({
   setAttributionIndex: () => {},
 }));
 vi.mock("../../services/installed-extension-state.js", () => ({
-  disabledExtensionIntegrationIds: async () => new Set(),
+  heldBackExtensionIntegrations: async () => new Map(),
 }));
 vi.mock("../../services/capability-bindings.js", () => ({
   loadAllBindingsByIntegration: async () => new Map(),
@@ -83,7 +83,7 @@ const {
   initIntegrations,
   reloadIntegrations,
   setCompatibilityResolver,
-  setDisabledExtensionResolver,
+  setHeldBackExtensionResolver,
   shutdownIntegrations,
 } = await import("../../integration-host");
 const { initSafeMode } = await import("../../safe-mode");
@@ -176,7 +176,7 @@ describe("an installed integration the loader holds back, through the real host"
   afterEach(async () => {
     await shutdownIntegrations();
     initSafeMode({}, join(parent, "runtime"));
-    setDisabledExtensionResolver(null);
+    setHeldBackExtensionResolver(null);
     setCompatibilityResolver(null);
     vi.unstubAllEnvs();
     rmSync(parent, { recursive: true, force: true });
@@ -246,14 +246,14 @@ describe("an installed integration the loader holds back, through the real host"
   });
 
   it("is switched off when its extension is disabled", async () => {
-    setDisabledExtensionResolver(async () => new Set(["held"]));
+    setHeldBackExtensionResolver(async () => new Map([["held", null]]));
     expect(await listed()).toEqual([
       expect.objectContaining({ loadState: "disabled", loadError: null, status: "disabled" }),
     ]);
   });
 
   it("failed when the extension state could not be read", async () => {
-    setDisabledExtensionResolver(async () => {
+    setHeldBackExtensionResolver(async () => {
       throw new Error("db down");
     });
     expect(await reloadedList()).toEqual([
@@ -266,10 +266,10 @@ describe("an installed integration the loader holds back, through the real host"
   });
 
   async function reloadedList(): Promise<unknown[]> {
-    const resolver = vi.fn(async (): Promise<ReadonlySet<string>> => new Set());
-    setDisabledExtensionResolver(resolver);
+    const resolver = vi.fn(async () => new Map<string, null>());
+    setHeldBackExtensionResolver(resolver);
     await listed();
-    setDisabledExtensionResolver(async () => {
+    setHeldBackExtensionResolver(async () => {
       throw new Error("db down");
     });
     await reloadIntegrations();

@@ -441,14 +441,14 @@ describe("Docker release trust gate", () => {
   });
 
   it("builds only affected deployable Docker targets without publishing on pull requests", () => {
-    expect(ci).toMatch(/^ {2}docker-changes:\n/m);
     expect(ci).not.toContain("dorny/paths-filter@");
     expect(ci).toContain('node scripts/docker-release-plan.mjs changed "$BASE_SHA" "$HEAD_SHA"');
-    expect(ci).toContain(`apps: \${{ steps.select.outputs.apps }}`);
+    // The selection runs in `select`, so the builds queue for one runner less.
+    expect(ci).toContain(`docker-apps: \${{ steps.docker.outputs.apps }}`);
     expect(ci).toMatch(/^ {2}docker-build:\n/m);
-    expect(ci).toContain(`app: \${{ fromJSON(needs.docker-changes.outputs.apps) }}`);
-    expect(ci).toContain("needs: [select, docker-changes]");
-    expect(ci).toContain("needs.docker-changes.outputs.apps != '[]'");
+    expect(ci).toContain(`app: \${{ fromJSON(needs.select.outputs['docker-apps']) }}`);
+    expect(ci).toMatch(/^ {2}docker-build:\n {4}name: .*\n {4}needs: select\n/m);
+    expect(ci).toContain("needs.select.outputs['docker-apps'] != '[]'");
     expect(ci).toContain("push: false");
     expect(ci).toMatch(/needs:\s*\[[^\]]*\bdocker-build\b[^\]]*\]/);
     expect(read("apps/web/Dockerfile")).toContain(

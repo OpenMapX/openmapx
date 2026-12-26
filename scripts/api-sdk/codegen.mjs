@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { generate } from "orval";
 import { collectArtifacts, writeOrCheckArtifacts as writeOrCheck } from "../codegen/artifacts.mjs";
 import {
+  accountSessionOperationBindings,
   adminOperationBindings,
   createCodegenConfig,
   garageOperationBindings,
@@ -36,6 +37,7 @@ export async function generateArtifacts({
       "saved-sdk-transport.ts",
       "garage-sdk-transport.ts",
       "sharing-sdk-transport.ts",
+      "account-sessions-sdk-transport.ts",
       "client.ts",
     ])
       await cp(join(root, "packages/core/src/api", name), join(directory, name));
@@ -63,6 +65,13 @@ export async function generateArtifacts({
       await writeFile(
         join(directory, "generated/sharing/operation-bindings.generated.ts"),
         sharingOperationBindings(inputDocument),
+      );
+    }
+    if (Object.keys(selectTaggedDocument(inputDocument, "account-sessions").paths).length) {
+      await mkdir(join(directory, "generated/account-sessions"), { recursive: true });
+      await writeFile(
+        join(directory, "generated/account-sessions/operation-bindings.generated.ts"),
+        accountSessionOperationBindings(inputDocument),
       );
     }
     const config = createCodegenConfig({ inputDocument, outputDirectory: directory });

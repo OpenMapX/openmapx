@@ -168,13 +168,14 @@ describe("round trip", () => {
     expect((source.cueLedger as { spoken: string[] }).spoken).toEqual(["a"]);
   });
 
-  it("keeps an undoable transit tap's event snapshot", () => {
+  it("keeps what an undoable transit tap restores", () => {
     const previous: Record<string, unknown> = {
       currentLegIndex: 1,
       phase: "riding",
       currentWalkStepIndex: 0,
       stopCursor: 1,
       alongMeters: 0,
+      offPlan: true,
       emittedEventIds: ["fp-1:board:1"],
     };
     const source = transitSession();
@@ -183,9 +184,8 @@ describe("round trip", () => {
     const restored = parseMobileSession(JSON.stringify(source));
     if (!restored.ok || restored.session.kind !== "transit")
       throw new Error("expected transit session");
-    expect(restored.session.payload.tickState.lastAction?.previous.emittedEventIds).toEqual([
-      "fp-1:board:1",
-    ]);
+    expect(restored.session.payload.tickState.lastAction?.previous).toEqual(previous);
+    delete previous.offPlan;
     delete previous.emittedEventIds;
     expect(parseMobileSession(JSON.stringify(source)).ok).toBe(true);
   });

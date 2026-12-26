@@ -7,7 +7,7 @@
   {
     "id": "poi-preset",
     "caller": "packages/core/src/places/overpass.service.ts",
-    "ql": "[out:json][timeout:15];\n(\n  nwr[\"amenity\"=\"fuel\"][\"brand\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
+    "ql": "[out:json][timeout:15];\n(\n  nwr[\"amenity\"=\"fuel\"][\"brand\"][\"name\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
   },
   {
     "id": "poi-preset-list",

@@ -45,15 +45,18 @@ export interface SpeedLimitRoute {
  * limit comes first, then a limit matched along the route for this journey
  * (`liveSpeedLimits`, indexed by the same segment), then the current step's
  * limit. A zero or negative value is a "no data" marker, never a limit.
+ *
+ * Off the route there is none: every limit here belongs to a road of the route.
  */
 export function groundSpeedLimit(input: {
   mode: string;
+  offRoute: boolean;
   route: SpeedLimitRoute;
   liveSpeedLimits?: ReadonlyArray<number | null> | null;
   segmentIndex: number;
   stepIndex: number;
 }): number | null {
-  if (input.mode !== "driving" && input.mode !== "motorcycle") return null;
+  if (input.offRoute || (input.mode !== "driving" && input.mode !== "motorcycle")) return null;
   const stepLimit = input.route.steps[input.stepIndex]?.speedLimit;
   return pickSpeedLimit(
     input.route.segmentSpeedLimits?.[input.segmentIndex],
@@ -286,6 +289,22 @@ export function onRerouteFailed(
     nextAttemptAtMs: nowMs + rerouteRetryDelayMs(attempts, jitter01),
     lastFailureCode: code.slice(0, 64),
   };
+}
+
+/**
+ * Off route, a request whose answer is overdue has failed. The user would
+ * otherwise read that a route is on its way until the engine asks again, which
+ * it does not do for someone who has stopped. It failed at its deadline, so
+ * noticing it late does not put off the next request.
+ */
+export function onStillOffRoute(
+  runtime: RerouteRuntime,
+  nowMs: number,
+  jitter01: number,
+): RerouteRuntime {
+  if (runtime.status !== "in-flight" || awaitingReroute(runtime, nowMs)) return runtime;
+  const deadlineMs = (runtime.requestedAtMs ?? nowMs) + REROUTE_IN_FLIGHT_STALE_MS;
+  return onRerouteFailed(runtime, "timeout", Math.min(deadlineMs, nowMs), jitter01);
 }
 
 /**

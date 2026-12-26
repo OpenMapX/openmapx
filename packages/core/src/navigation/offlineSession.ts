@@ -346,6 +346,17 @@ function validateRoute(value: unknown): value is Route {
   return true;
 }
 
+function validateLaterPass(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const { alongMeters, visitedMeters } = value as { alongMeters: unknown; visitedMeters: unknown };
+  return (
+    isFiniteNumber(alongMeters) &&
+    alongMeters >= 0 &&
+    isFiniteNumber(visitedMeters) &&
+    visitedMeters >= 0
+  );
+}
+
 function validateProgress(value: unknown): value is NavProgress | null {
   if (value === null) return true;
   if (!value || typeof value !== "object") return false;
@@ -362,6 +373,13 @@ function validateProgress(value: unknown): value is NavProgress | null {
     isLngLat(progress.snapped) &&
     isFiniteNumber(progress.alongMeters) &&
     progress.alongMeters >= 0 &&
+    (progress.onRouteMeters === undefined ||
+      progress.onRouteMeters === null ||
+      (isFiniteNumber(progress.onRouteMeters) && progress.onRouteMeters >= 0)) &&
+    (progress.visitedMeters === undefined ||
+      (isFiniteNumber(progress.visitedMeters) && progress.visitedMeters >= 0)) &&
+    (progress.laterPasses === undefined ||
+      (Array.isArray(progress.laterPasses) && progress.laterPasses.every(validateLaterPass))) &&
     isFiniteNumber(progress.deviationMeters) &&
     progress.deviationMeters >= 0 &&
     Number.isInteger(progress.segmentIndex) &&

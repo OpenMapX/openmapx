@@ -72,6 +72,9 @@ export function parseGeojson(
       nameFromGoogleUrl(url) ||
       (coords.status !== "needsLookup" ? options.droppedPin || "Dropped pin" : "");
     if (!name) return [];
+    // An empty map says that the owners are unknown. Without credits, a lookup would take the
+    // name and address for the user's own.
+    const unread = coords.status !== "exact" && p.fieldContributors != null ? {} : undefined;
     const comment = text(p.Comment);
     const note =
       text(p.note) ||
@@ -84,7 +87,7 @@ export function parseGeojson(
         note,
         ...coords,
         placeId: text(p.placeId),
-        fieldContributors: parseSavedPlaceContributors(p.fieldContributors),
+        fieldContributors: parseSavedPlaceContributors(p.fieldContributors) ?? unread,
       }),
     ];
   });

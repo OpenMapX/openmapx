@@ -363,7 +363,6 @@ export function DataSourceSections({ detail, domain }: Props) {
           </BrandMark>
         </Box>
       )}
-      {/* Usage info */}
       {detail.usageInfo && (
         <Box sx={{ display: "flex", gap: 2, alignItems: "flex-start", py: 1.25, px: 2 }}>
           <Box sx={{ color: BRAND, flexShrink: 0, display: "flex", mt: 0.25 }}>

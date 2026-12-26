@@ -295,7 +295,6 @@ export function TransitItineraryCard({
   onRefreshed?: (itinerary: TripItinerary, changed: boolean, fallbackOccurred: boolean) => void;
 }) {
   const t = useTranslations("directions");
-  const _tc = useTranslations("common");
   const tNav = useTranslations("navigation");
   const locale = useLocale();
   const fmt = useDateTimeFormat();

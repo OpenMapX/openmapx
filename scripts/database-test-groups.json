@@ -23,6 +23,7 @@
     "apps/api/src/privacy/preservation-postgres.test.ts",
     "apps/api/src/privacy/primary-db-archive-memory-postgres.test.ts",
     "apps/api/src/privacy/primary-streaming-postgres.test.ts",
+    "apps/api/src/routes/__tests__/account-sessions-postgres.test.ts",
     "apps/api/src/routes/__tests__/auth-before-body-postgres.test.ts",
     "apps/api/src/routes/__tests__/data-manager-actor-postgres.test.ts",
     "apps/api/src/routes/__tests__/list-grants-postgres.test.ts",

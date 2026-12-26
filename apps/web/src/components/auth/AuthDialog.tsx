@@ -392,7 +392,6 @@ export function AuthDialog({
           </Alert>
         )}
 
-        {/* Forgot password */}
         {mode === "forgot-password" ? (
           <Box component="form" onSubmit={handleForgotPassword}>
             <TextField

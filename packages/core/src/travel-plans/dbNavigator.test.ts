@@ -45,6 +45,12 @@ describe("DB Navigator share adapter", () => {
     expect(parseSharedTravelPlan(change(dbNavigatorExamples[0])).kind).toBe("invalid-travel-plan");
     expect(classifySharedText(change(dbNavigatorExamples[0]), config).kind).not.toBe("map");
   });
+  it("reads a connection whose booking link arrives as a separate line", () => {
+    const [example] = dbNavigatorExamples;
+    expect(parseSharedTravelPlan(example.replace("Verbindung ansehen: ", ""))).toEqual(
+      parseSharedTravelPlan(example),
+    );
+  });
   it("requires full text for a DB URL and leaves ordinary text alone", () => {
     expect(parseSharedTravelPlan("https://www.bahn.de/buchung/start?vbid=abc")).toMatchObject({
       kind: "invalid-travel-plan",

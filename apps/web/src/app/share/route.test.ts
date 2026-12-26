@@ -16,12 +16,12 @@ it.each([
       title: "Brandenburger Tor",
       text: "Brandenburger Tor\nPariser Platz, 10117 Berlin\n\nhttps://maps.app.goo.gl/example",
     },
-    "Brandenburger Tor\nPariser Platz, 10117 Berlin\nhttps://maps.app.goo.gl/example",
+    "Brandenburger Tor\nPariser Platz, 10117 Berlin\n\nhttps://maps.app.goo.gl/example",
   ],
   [
-    "puts a link inside the text on its own line",
-    { text: "Café Central https://cafe.example/ in Wien" },
-    "Café Central\nhttps://cafe.example/\nin Wien",
+    "adds a link the text lacks",
+    { title: "Wien", text: "Café Central", url: "https://cafe.example/" },
+    "Café Central\nhttps://cafe.example/",
   ],
   [
     "names a bare link by its title",
