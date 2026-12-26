@@ -1147,8 +1147,8 @@ describe("processFix on a route that passes one place twice", () => {
   });
 
   it("begins on the first pass when the first position comes late", () => {
-    const fix = drive(sideBySide);
-    expect(fix(6, 60).progress?.alongMeters).toBeCloseTo(60, 0);
+    expect(drive(sideBySide)(6, 60).progress?.alongMeters).toBeCloseTo(60, 0);
+    expect(drive(sideBySide)(10, 60, { accuracy: 3 }).progress?.alongMeters).toBeCloseTo(60, 0);
   });
 
   it("does not arrive with the first position of a short trip that ends beside its start", () => {
@@ -1179,12 +1179,28 @@ describe("processFix on a route that passes one place twice", () => {
     expect(tick.voiceCue).toBeNull();
   });
 
-  it("begins behind a sharp bend when the first position comes after it", () => {
-    const bend = routeThrough([0, 0], [0, 20], [70, -15], [270, 385]);
-    const tick = drive(bend)(36, 2, { heading: 117 });
-    expect(tick.progress?.alongMeters).toBeCloseTo(60, 0);
-    expect(tick.progress).toMatchObject({ currentStepIndex: 1, segmentIndex: 1 });
-  });
+  it.each([
+    [36, 20],
+    [46, 25],
+  ])(
+    "begins behind a sharp bend when the first position is %i m beside the road before it",
+    (x, corner) => {
+      const bend = routeThrough([0, 0], [0, corner], [70, corner - 35], [270, corner + 365]);
+      const tick = drive(bend)(x, corner - x / 2, { heading: 117 });
+      expect(tick.progress?.alongMeters).toBeCloseTo(corner + Math.hypot(x, x / 2), 0);
+      expect(tick.progress).toMatchObject({ currentStepIndex: 1, segmentIndex: 1 });
+    },
+  );
+
+  it.each([5, 20, 30])(
+    "does not arrive with a first position beside the last road of a short round trip (%i m)",
+    (accuracy) => {
+      const small = routeThrough([0, 0], [0, 50], [50, 50], [50, 0], [0, 0]);
+      const tick = drive(small)(27, 3, { speed: 0, accuracy });
+      expect(tick.progress).toMatchObject({ currentStepIndex: 0, segmentIndex: 0 });
+      expect(tick.arrived).toBe(false);
+    },
+  );
 
   /** The state of a trip that follows the route at a distance along it. */
   const following = (alongMeters: number, committedStepIndex: number): NavTickState => ({

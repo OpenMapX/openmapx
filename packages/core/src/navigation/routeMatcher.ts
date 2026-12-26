@@ -2,7 +2,6 @@ import { degreesToRadians, earthRadius, lineString, point, radiansToLength } fro
 import nearestPointOnLine from "@turf/nearest-point-on-line";
 import { coreLog } from "../diagnostics/coreLog";
 import type { LngLat } from "../types/geometry";
-import { haversineDistance } from "../utils/coordinates";
 import { indexAt } from "../utils/indexAt";
 import { numberAt } from "../utils/numberAt";
 import { positionAt } from "./deadReckon";
@@ -730,30 +729,36 @@ export function routePointAt(prepared: PreparedRouteMatcher, alongMeters: number
 }
 
 /**
- * The closest projection on the first pass of the route by a place: the first
- * stretch that lies within `limitMeters` of it without a gap, or null when there
- * is none. Where the route has gone on for more than that and comes closer again,
- * it may have turned round and be a second pass, so only a point that is closer
- * by more than `uncertaintyMeters` counts there.
+ * How much closer (m) than an earlier one a point has to be for each metre of the
+ * route between them, to be the place where a trip begins.
+ */
+const LATER_PASS_RATIO = 1 / 4;
+
+/**
+ * The closest projection on the first pass of the route by a place, or null when
+ * the route stays more than `limitMeters` away. A pass ends where the route has
+ * gone on for more than that. A point behind it counts only if it is much closer
+ * for its distance, as after a sharp bend, and not when the route comes back to
+ * the place later.
  */
 export function snapOntoFirstPass(
   prepared: PreparedRouteMatcher,
   raw: LngLat,
   limitMeters: number,
-  uncertaintyMeters: number,
 ): SnapResult | null {
   const idx = (prepared as IndexedMatcher)[INTERNALS];
   const inputPoint = point(raw);
   let best: SnapResult | null = null;
   for (let edge = 0; edge < idx.edges; edge++) {
+    // Nothing is closer by more than the limit.
+    if (best && numberAt(idx.prefix, edge) - best.alongMeters > limitMeters / LATER_PASS_RATIO) {
+      break;
+    }
     const projection = projectOntoEdge(idx, edge, inputPoint);
-    if (!projection) continue;
-    const { alongMeters, deviationMeters } = projection;
-    const goneOn = best !== null && alongMeters - best.alongMeters > limitMeters;
-    const closerThan = best ? best.deviationMeters - (goneOn ? uncertaintyMeters : 0) : Infinity;
-    if (deviationMeters <= limitMeters && deviationMeters < closerThan) best = projection;
-    const end = idx.coords[edge + 1];
-    if (best && end && haversineDistance(raw, end) > limitMeters) break;
+    if (!projection || projection.deviationMeters > limitMeters) continue;
+    const gap: number = best ? projection.alongMeters - best.alongMeters : 0;
+    const advantage = gap > limitMeters ? gap * LATER_PASS_RATIO : 0;
+    if (!best || projection.deviationMeters < best.deviationMeters - advantage) best = projection;
   }
   return best;
 }

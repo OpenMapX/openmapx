@@ -174,13 +174,12 @@ function snapFix(
 
   const origin = originOf(fix, state, opts);
   if (!origin) {
-    // A trip begins at the start of its route, and a round trip also ends there. A
-    // later pass that is the right one shows as soon as the traveller moves along
-    // it, but an arrival with the first fix would be final.
+    // Most trips begin near the start of their route, and a round trip also ends
+    // there. A later pass that is the right one shows as soon as the traveller moves
+    // along it, but an arrival with the first fix would be final.
     const nearest = snapWithProgress(matcher, fix.coords, (along) => along);
     if (nearest.deviationMeters > limit) return { snap: nearest };
-    const uncertainty = alongUncertaintyMeters(fix, opts);
-    return { snap: snapOntoFirstPass(matcher, fix.coords, limit, uncertainty) ?? nearest };
+    return { snap: snapOntoFirstPass(matcher, fix.coords, limit) ?? nearest };
   }
 
   const nearest = nearestVisit(matcher, fix, state, origin, opts);
