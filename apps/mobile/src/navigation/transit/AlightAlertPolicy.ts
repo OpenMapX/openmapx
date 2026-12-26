@@ -61,10 +61,16 @@ function parseTime(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-/** When the server planned or last refreshed an itinerary. */
-export function itineraryTimeMs(itinerary: unknown): number | null {
+/**
+ * When the server planned or last refreshed an itinerary, 0 if it does not say.
+ *
+ * Captured stops get the time of the itinerary they came with, or were renewed
+ * for: older stops are the ones a later itinerary arrived without. The phone's
+ * clock has no part in it, since it can be ahead of the server's or behind.
+ */
+export function itineraryTimeMs(itinerary: unknown): number {
   const { refreshedAt, plannedAt } = itinerary as { refreshedAt?: string; plannedAt?: string };
-  return parseTime(refreshedAt ?? plannedAt);
+  return parseTime(refreshedAt ?? plannedAt) ?? 0;
 }
 
 /**
@@ -90,7 +96,7 @@ function triggerFor(
   // Itinerary and stops are renewed by separate requests, and either can fail:
   // the arrival comes from whichever is newer.
   const stopsAreCurrent =
-    (capture?.capturedAtMs ?? 0) >= (itineraryTimeMs(session.payload.startPackage.itinerary) ?? 0);
+    (capture?.capturedAtMs ?? 0) >= itineraryTimeMs(session.payload.startPackage.itinerary);
   const arrivalMs =
     (stopsAreCurrent ? parseTime(last?.expectedArrival) : null) ??
     parseTime(leg.endTime) ??
@@ -101,11 +107,8 @@ function triggerFor(
     parseTime(penultimate?.expectedDeparture) ?? parseTime(penultimate?.scheduledDeparture);
   const departureMs = leftMs !== null && leftMs < arrivalMs ? leftMs : null;
 
-  const atMs = Math.max(departureMs ?? 0, arrivalMs - ALIGHT_LEAD_MS);
-  // Boarding can be confirmed after that moment, on a short hop or a late tap.
-  const catchUpMs = session.payload.tickState.legEnteredAtMs + CATCH_UP_DELAY_MS;
   return {
-    atMs: atMs < catchUpMs && catchUpMs < arrivalMs ? catchUpMs : atMs,
+    atMs: Math.max(departureMs ?? 0, arrivalMs - ALIGHT_LEAD_MS),
     arrivalMs,
     basis: departureMs === null ? "schedule" : "captured",
   };
@@ -190,13 +193,10 @@ export function computeAlightAlert(
     return null;
   if (trigger.atMs - nowMs >= MIN_LEAD_MS) return alert;
 
-  // A live update can bring the arrival forward past the warning still pending,
-  // or make an earlier stop the one to warn of.
+  // Nothing has warned of this stop although its moment is over: boarding was
+  // confirmed late, the arrival came forward, a cancellation was taken back or
+  // another stop became the one to get off at.
   const catchUpMs = nowMs + CATCH_UP_DELAY_MS;
-  const warned = pending.some(({ alertId }) =>
-    legsOf(session).some((_, index) => alertId === alertIdFor(session, index)),
-  );
-  if (!warned) return null;
   const triggerAtMs = Math.min(heldMs ?? catchUpMs, catchUpMs);
   return triggerAtMs < arrivalMs ? { ...alert, triggerAtMs } : null;
 }

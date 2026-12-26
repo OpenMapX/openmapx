@@ -351,7 +351,7 @@ describe("alighting alerts through the Expo scheduler", () => {
     expect(await context.rows()).toEqual([first]);
   });
 
-  it("keeps an armed alert in the final five seconds while declining a new late request", async () => {
+  it("keeps an armed alert in the final five seconds and catches up on one the platform lost", async () => {
     const context = await harness();
     await context.repository.createPreparing(riding());
     await context.reconcile();
@@ -361,8 +361,57 @@ describe("alighting alerts through the Expo scheduler", () => {
     expect(context.held.has(before.alertId)).toBe(true);
     context.held.clear();
     await context.reconcile();
+    const triggerAtMs = context.clock.value + CATCH_UP_DELAY_MS;
+    expect(schedule).toHaveBeenCalledTimes(2);
+    expect(await context.rows()).toEqual([{ ...before, triggerAtMs }]);
+  });
+
+  it("reminds once of a ride that was cancelled before the reminder and runs after all", async () => {
+    const context = await harness();
+    await context.repository.createPreparing(riding());
+    await context.reconcile();
+    const first = nth(await context.rows(), 0);
+    const cancelRide = (cancelled: boolean) =>
+      context.update((session) => {
+        const { legs } = session.payload.startPackage.itinerary as {
+          legs: Array<{ cancelled?: boolean }>;
+        };
+        nth(legs, 1).cancelled = cancelled;
+      });
+    await cancelRide(true);
+    await context.reconcile();
+    expect(context.held.size).toBe(0);
+
+    context.clock.value = first.triggerAtMs + 30_000;
+    await cancelRide(false);
+    await context.reconcile();
+    const triggerAtMs = context.clock.value + CATCH_UP_DELAY_MS;
+    expect(context.held.get(first.alertId)?.trigger).toMatchObject({ date: new Date(triggerAtMs) });
+
+    context.held.clear();
+    context.clock.value = triggerAtMs + 1_000;
+    await context.reconcile();
+    await cancelRide(true);
+    await context.reconcile();
+    await cancelRide(false);
+    await context.reconcile();
+    expect(schedule).toHaveBeenCalledTimes(2);
+  });
+
+  it("remembers a delivered alert when the platform's list cannot be read", async () => {
+    const context = await harness();
+    await context.repository.createPreparing(riding());
+    await context.reconcile();
+    const first = nth(await context.rows(), 0);
+    context.held.clear();
+    context.clock.value = first.triggerAtMs + 5_000;
+    pending.mockRejectedValueOnce(new Error("unavailable"));
+    await expect(context.reconcile()).rejects.toThrow("unavailable");
+    expect(await context.rows()).toEqual([first]);
+
+    await context.shift(first.triggerAtMs + 60_000);
+    await context.create().reconcile("session-t1");
     expect(schedule).toHaveBeenCalledTimes(1);
-    expect(await context.rows()).toEqual([]);
   });
 
   it("waits for the held trigger even after an earlier estimate and allows inexact delivery", async () => {

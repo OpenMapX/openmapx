@@ -138,7 +138,14 @@ export function createAlertPort(deps: AlertPortDeps): AlertPort & {
         if (sessionId === undefined) return;
         clear = false;
       } catch (error) {
-        if (session) await repository.replaceScheduledAlerts(session, [], now());
+        // What is still to come is no longer confirmed, what was due stays on record:
+        // without it the rider would be reminded of the same stop again.
+        if (session)
+          await repository.replaceScheduledAlerts(
+            session,
+            recorded.filter((row) => row.triggerAtMs <= now()),
+            now(),
+          );
         throw error;
       }
     }

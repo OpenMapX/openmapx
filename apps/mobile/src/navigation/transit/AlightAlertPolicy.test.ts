@@ -106,8 +106,8 @@ describe("computeAlightAlert", () => {
     // A refresh renewed the itinerary but could not reach the journey.
     ["a refreshed itinerary", "refreshedAt", 0, 30_000, 8],
     ["an itinerary planned again", "plannedAt", 0, 30_000, 8],
-    // Without a refresh token only the stops are renewed.
-    ["the captured stops", "refreshedAt", 30_000, 0, -10],
+    // Stops renewed for an itinerary are never older than it.
+    ["the captured stops", "refreshedAt", 0, 0, -10],
   ])("takes the arrival from %s when that is newer", (_, field, capturedMs, renewedMs, minutes) => {
     const session = leaving(110, 70);
     const { startPackage } = session.payload;
@@ -132,23 +132,19 @@ describe("computeAlightAlert", () => {
   });
 
   describe("when the moment to warn is already over", () => {
-    const boardedAt = (ms: number) => {
-      const session = leaving(5, 4);
-      session.payload.tickState.legEnteredAtMs = ms;
-      return session;
-    };
-
     it("warns once, soon after a boarding confirmed that late", () => {
+      const session = leaving(5, 4);
       const tapped = ARRIVAL_MS - 2 * 60_000;
       const due = tapped + CATCH_UP_DELAY_MS;
 
-      expect(computeAlightAlert(boardedAt(tapped), tapped + 500, COPY)?.triggerAtMs).toBe(due);
-      expect(computeAlightAlert(boardedAt(tapped), due + 1, COPY)).toBeNull();
+      const alert = computeAlightAlert(session, tapped, COPY);
+      expect(alert?.triggerAtMs).toBe(due);
+      const shown = { alertId: alert?.id ?? "", triggerAtMs: due };
+      expect(computeAlightAlert(session, due + 1, COPY, [], shown)).toBeNull();
     });
 
     it("stays silent when the stop is as good as reached", () => {
-      const tapped = ARRIVAL_MS - 5_000;
-      expect(computeAlightAlert(boardedAt(tapped), tapped, COPY)).toBeNull();
+      expect(computeAlightAlert(leaving(5, 4), ARRIVAL_MS - 5_000, COPY)).toBeNull();
     });
 
     it("brings a pending warning forward when the arrival moves ahead of it", () => {
@@ -190,12 +186,11 @@ describe("computeAlightAlert", () => {
     const session = leaving(110, 70);
     const alert = computeAlightAlert(session, nowMs, COPY, pending);
     expect(alert).toMatchObject({ legIndex: 1, triggerAtMs: nowMs + CATCH_UP_DELAY_MS });
-    // Even one the platform is about to deliver names the wrong stop.
-    const due = [{ alertId: later?.id ?? "", triggerAtMs: nowMs + 1_000 }];
-    expect(computeAlightAlert(session, nowMs, COPY, due)).toEqual(alert);
-    // One left over from another trip says nothing about this one.
-    const foreign = [{ alertId: "omx-alight-00000000000000", triggerAtMs: nowMs + 60_000 }];
-    expect(computeAlightAlert(session, nowMs, COPY, foreign)).toBeNull();
+    // Even one the platform is about to deliver, or has delivered, names the wrong stop.
+    const due = { alertId: later?.id ?? "", triggerAtMs: nowMs + 1_000 };
+    expect(computeAlightAlert(session, nowMs, COPY, [due])).toEqual(alert);
+    const shown = { ...due, triggerAtMs: nowMs - 1_000 };
+    expect(computeAlightAlert(session, nowMs, COPY, [], shown)).toEqual(alert);
   });
 
   it("repeats a delivered warning only for an arrival that moved on by a whole lead", () => {
@@ -309,11 +304,10 @@ describe("computeAlightAlert", () => {
     expect(computeAlightAlert(off, NOW, COPY)).toBeNull();
   });
 
-  it("schedules nothing for a moment that has effectively passed", () => {
-    // Firing immediately would say nothing the spoken cue has not already said.
+  it("moves a moment too close to hand over a little later", () => {
     const late = ARRIVAL_MS - ALIGHT_LEAD_MS - MIN_LEAD_MS + 1;
 
-    expect(computeAlightAlert(riding(), late, COPY)).toBeNull();
+    expect(computeAlightAlert(riding(), late, COPY)?.triggerAtMs).toBe(late + CATCH_UP_DELAY_MS);
   });
 
   it("schedules nothing beyond the session's own lifetime", () => {

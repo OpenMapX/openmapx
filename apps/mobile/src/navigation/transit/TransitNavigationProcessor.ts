@@ -345,9 +345,7 @@ function adoptRefresh(
       current.legs,
       // Each stop is read defensively: one without a usable id and position is skipped.
       outcome.journeys as Readonly<Record<string, readonly JourneyStopLike[] | undefined>>,
-      // Stops that came with an itinerary get its time, which is the server's:
-      // by the phone's clock they could seem newer than the next itinerary.
-      (outcome.capturesOnly ? null : itineraryTimeMs(refreshed.itinerary)) ?? nowMs,
+      itineraryTimeMs(refreshed.itinerary),
     ),
   });
   const payload: TransitMobileSession["payload"] = {
