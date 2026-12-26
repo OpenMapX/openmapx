@@ -26,7 +26,7 @@ export function cumulativeDistances(geometry: LngLat[]): number[] {
  * Arc-length at `index` of a {@link cumulativeDistances} result. Callers pass a
  * vertex of the same geometry; any other index reads as NaN (see {@link numberAt}).
  */
-export function distanceAtVertex(cum: readonly number[], index: number): number {
+export function distanceAtVertex(cum: ArrayLike<number>, index: number): number {
   return numberAt(cum, index);
 }
 
@@ -38,7 +38,7 @@ export function distanceAtVertex(cum: readonly number[], index: number): number 
  */
 export function positionAt(
   geometry: LngLat[],
-  cum: number[],
+  cum: ArrayLike<number>,
   distanceMeters: number,
 ): { point: LngLat; bearing: number } {
   const n = geometry.length;

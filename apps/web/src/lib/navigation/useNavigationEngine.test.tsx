@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  createNavigationSessionSnapshot,
   type FixInput,
   type IncidentAlert,
   type RouteStep,
@@ -724,6 +725,127 @@ describe("useNavigationEngine fix publications", () => {
     // Weak GPS is already flagged; a second bad fix must not publish again.
     expect(publicationsForFix({ ...rejected, timestampMs: 3000 })).toBe(0);
     expect(useNavigationStore.getState().progress).toBe(accepted);
+  });
+});
+
+describe("useNavigationEngine after a reload", () => {
+  const outAndBack = {
+    ...route,
+    geometry: [geometry[0], geometry[2], geometry[0]],
+    distance: 888,
+    steps: [
+      {
+        instruction: "Head east",
+        distance: 444,
+        duration: 60,
+        coordinates: [
+          [0, 0],
+          [0.004, 0],
+        ],
+      },
+      {
+        instruction: "Turn around",
+        distance: 444,
+        duration: 60,
+        coordinates: [
+          [0.004, 0],
+          [0, 0],
+        ],
+      },
+    ],
+  } as unknown as Route;
+
+  /** Drives, reloads the page and returns the progress with the first position after that. */
+  function progressAfterReload(
+    track: Partial<FixInput>[],
+    position: [number, number],
+    trip: Route = outAndBack,
+  ) {
+    const waypoints: [number, number][] = [
+      [0, 0],
+      [0.004, 0],
+      [0, 0],
+    ];
+    const store = useNavigationStore.getState();
+    store.stopNavigation();
+    store.startGroundNavigation(trip, "driving", waypoints);
+    const { unmount } = renderHook(() => useNavigationEngine(disabledResource));
+    act(() => {
+      for (const [i, fix] of track.entries())
+        fixHandler?.({
+          coords: [0, 0],
+          accuracy: 5,
+          speed: 11,
+          timestampMs: 1000 * (i + 1),
+          ...fix,
+        });
+    });
+    const before = useNavigationStore.getState();
+    unmount();
+
+    act(() =>
+      store.restoreGroundNavigation(
+        createNavigationSessionSnapshot({
+          ownerId: null,
+          route: trip,
+          routes: [trip],
+          activeRouteIndex: 0,
+          routeSelectionIntent: "automatic",
+          mode: "driving",
+          routeOptions: before.routeOptions,
+          routeProvider: null,
+          destinationWaypoints: waypoints,
+          progress: before.progress,
+          packageIds: [],
+          startedAtMs: 1000,
+          updatedAtMs: 6000,
+        }),
+      ),
+    );
+    renderHook(() => useNavigationEngine(disabledResource));
+    act(() => fixHandler?.({ coords: position, accuracy: 5, timestampMs: 60_000 }));
+    return { before: before.progress, after: useNavigationStore.getState().progress };
+  }
+
+  it("resumes on the return leg of a trip that goes back along the same road", () => {
+    const track = [0.0038, 0.0039, 0.004, 0.0039, 0.0038, 0.0037].map((longitude, i) => ({
+      coords: [longitude, 0] as [number, number],
+      heading: i < 3 ? 90 : 270,
+    }));
+    const { before, after } = progressAfterReload(track, [0.0035, 0]);
+    expect(before?.currentStepIndex).toBe(1);
+    expect(after?.currentStepIndex).toBe(1);
+    expect(after?.distanceRemaining).toBeCloseTo(0.0035 * 111_195, -1);
+  });
+
+  it("resumes before the turnaround when only an estimate had passed it", () => {
+    const track = [0.0036, 0.0037, 0.0038, 0.0039, 0.004, 0.0039, 0.0038].map((longitude, i) => ({
+      coords: [longitude, 0] as [number, number],
+      heading: i < 5 ? 90 : 270,
+      ...(i > 1 && { accuracy: 1, coasted: true }),
+    }));
+    const { before, after } = progressAfterReload(track, [0.0037, 0]);
+    expect(before?.distanceRemaining).toBeLessThan(444);
+    expect(after?.currentStepIndex).toBe(0);
+    expect(after?.distanceRemaining).toBeCloseTo((0.0003 + 0.004) * 111_195, -1);
+  });
+
+  it("begins a round trip at its start when it had not reached the route before", () => {
+    const corners: [number, number][] = [
+      [0, 0],
+      [0, 0.004],
+      [0.003, 0.004],
+      [0.003, 0],
+      [0, 0],
+    ];
+    const roundTrip = { ...outAndBack, geometry: corners, distance: 1557 } as unknown as Route;
+    const { before, after } = progressAfterReload(
+      [{ coords: [0.0001, -0.0006] }],
+      [0.00005, 0.00001],
+      roundTrip,
+    );
+    expect(before?.alongMeters).toBeGreaterThan(1500);
+    expect(after?.alongMeters).toBeLessThan(10);
   });
 });
 

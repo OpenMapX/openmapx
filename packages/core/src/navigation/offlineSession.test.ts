@@ -82,6 +82,7 @@ const progress: NavProgress = {
   durationRemaining: 90,
   snapped: geometry[0],
   alongMeters: 0,
+  onRouteMeters: 0,
   deviationMeters: 2,
   segmentIndex: 0,
   etaEpochMs: 1_000_090_000,
@@ -403,6 +404,18 @@ describe("navigation session snapshot", () => {
         progress: { ...base.progress, speedMps: -1 },
       }),
     ).toBeNull();
+    expect(
+      parseNavigationSessionSnapshot({
+        ...base,
+        progress: { ...base.progress, onRouteMeters: -1 },
+      }),
+    ).toBeNull();
+    expect(
+      parseNavigationSessionSnapshot({
+        ...base,
+        progress: { ...base.progress, onRouteMeters: null },
+      }),
+    ).not.toBeNull();
   });
 
   it("expires after the bounded retention window", () => {
