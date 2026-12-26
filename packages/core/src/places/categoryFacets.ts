@@ -1,6 +1,7 @@
 import type { CategoryPlace } from "../types/category";
 import { FOOD_FILTER_CATEGORY_IDS, HOURS_FILTER_CATEGORY_IDS } from "../types/category";
 import { BRAND_QID_KEYS, firstBrandIdentity } from "./brandFilter";
+import { osmListValues } from "./osmValues";
 import { CATEGORY_FILTERS } from "./overpass.service";
 
 export type FacetType = "toggle" | "multi";
@@ -33,20 +34,9 @@ export interface CategoryFacet {
   allCategories?: true;
   /** For `toggle` facets: OSM tag values that count as a match. */
   matchValues?: readonly string[];
-  /** For `multi` facets: further spellings of a value, each offered and filtered as that value. */
-  synonyms?: ReadonlyMap<string, string>;
   /** Optional grouping for panel layout (e.g. "dietary" renders under a subheading). */
   group?: string;
 }
-
-/** Tags mappers use side by side for one cuisine. */
-const CUISINE_SYNONYMS: ReadonlyMap<string, string> = new Map([
-  ["coffee", "coffee_shop"],
-  ["dumplings", "dumpling"],
-  ["friture", "fries"],
-  ["noodles", "noodle"],
-  ["oriental", "middle_eastern"],
-]);
 
 /**
  * Facet filter registry. The OSM tags here must also be present in the
@@ -161,7 +151,20 @@ export const CATEGORY_FACETS: readonly CategoryFacet[] = [
     placement: "panel",
     tag: "cuisine",
     categoryIds: FOOD_FILTER_CATEGORY_IDS,
-    synonyms: CUISINE_SYNONYMS,
+  },
+  {
+    id: "speciality",
+    type: "multi",
+    placement: "panel",
+    tag: "healthcare:speciality",
+    categoryIds: new Set(["doctors", "dentists", "hospitals"]),
+  },
+  {
+    id: "sport",
+    type: "multi",
+    placement: "panel",
+    tag: "sport",
+    categoryIds: new Set(["gyms"]),
   },
   {
     id: "brand",
@@ -192,13 +195,21 @@ function isActive(selection: string[] | undefined): boolean {
   return (selection?.length ?? 0) > 0;
 }
 
-/** The single values of a `;`-separated tag, each in the spelling the facet offers. */
-function facetValues(facet: Pick<CategoryFacet, "synonyms">, raw: string | undefined): string[] {
+/**
+ * True when the facet's choices are values of its OSM tag, named by its id. A
+ * `brand` choice is a Wikidata id instead, named by {@link brandOptions}.
+ */
+export function isTagValueFacet(facet: Pick<CategoryFacet, "id" | "type">): boolean {
+  return facet.type === "multi" && facet.id !== "brand";
+}
+
+/** The single values of a `;`-separated tag, as the facet offers and matches them. */
+function facetValues(facet: Pick<CategoryFacet, "id" | "type">, raw: string | undefined): string[] {
+  if (isTagValueFacet(facet)) return osmListValues(facet.id, raw);
   return (raw ?? "")
     .split(";")
     .map((s) => s.trim())
-    .filter(Boolean)
-    .map((value) => facet.synonyms?.get(value) ?? value);
+    .filter(Boolean);
 }
 
 /**
@@ -229,13 +240,12 @@ export function applyFacetFilters(
   );
 }
 
-/** Distinct, sorted cuisine values present in the result set (for the multi-select). */
-export function cuisineOptions(results: readonly CategoryPlace[]): string[] {
-  const set = new Set<string>();
-  for (const p of results) {
-    for (const v of facetValues({ synonyms: CUISINE_SYNONYMS }, p.osmTags?.cuisine)) set.add(v);
-  }
-  return [...set].sort();
+/** The facet's distinct values in the result set, sorted (for the multi-select). */
+export function facetOptions(
+  facet: Pick<CategoryFacet, "id" | "type" | "tag">,
+  results: readonly CategoryPlace[],
+): string[] {
+  return [...new Set(results.flatMap((p) => facetValues(facet, p.osmTags?.[facet.tag])))].sort();
 }
 
 /**

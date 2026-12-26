@@ -205,6 +205,33 @@ describe("CategoryFilterBar facet discovery", () => {
     expect(screen.getByText("Küche: Türkisch")).toBeInTheDocument();
   });
 
+  it("filters doctors by what they treat, and offers no choice the results lack", async () => {
+    localeRef.current = "de";
+    useCategorySearchStore.setState({ activeCategory: "doctors" });
+    const doctor = (id: string, speciality?: string): CategoryPlace => ({
+      id,
+      name: id,
+      coordinates: [0, 0],
+      osmTags: speciality ? { "healthcare:speciality": speciality } : {},
+    });
+    resultsRef.current = [doctor("a")];
+    const view = renderBar();
+    expect(screen.queryByText("Fachrichtung")).toBeNull();
+
+    resultsRef.current = [doctor("a", "internal;cardiology"), doctor("b", "ophthalmology")];
+    view.rerender(<CategoryFilterBar />);
+    const user = userEvent.setup();
+    await user.click(screen.getByText("Fachrichtung"));
+    expect(
+      screen
+        .getAllByText(/^(Augenheilkunde|Innere Medizin|Kardiologie)$/)
+        .map((chip) => chip.textContent),
+    ).toEqual(["Augenheilkunde", "Innere Medizin", "Kardiologie"]);
+    await user.click(screen.getByText("Kardiologie"));
+    expect(useCategoryFacetStore.getState().selections.speciality).toEqual(["cardiology"]);
+    expect(screen.getByText("Fachrichtung: Kardiologie")).toBeInTheDocument();
+  });
+
   it("counts active facet groups and leaves opening times as a separate control", async () => {
     const user = userEvent.setup();
     useCategoryFacetStore.getState().setMultiFacet("brand", ["Q0", "Q1"]);

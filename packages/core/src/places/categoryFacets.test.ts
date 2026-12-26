@@ -3,7 +3,8 @@ import type { CategoryPlace } from "../types/category";
 import {
   applyFacetFilters,
   brandOptions,
-  cuisineOptions,
+  CATEGORY_FACETS,
+  facetOptions,
   facetsForCategory,
 } from "./categoryFacets";
 
@@ -115,7 +116,13 @@ describe("facetsForCategory", () => {
   });
 });
 
-describe("cuisineOptions", () => {
+const facet = (id: string) => {
+  const found = CATEGORY_FACETS.find((candidate) => candidate.id === id);
+  assert.isDefined(found);
+  return found;
+};
+
+describe("facetOptions", () => {
   it("collects distinct, sorted cuisine values across results", () => {
     const results = [
       place("a", { cuisine: "italian;pizza" }),
@@ -123,7 +130,7 @@ describe("cuisineOptions", () => {
       place("c", { cuisine: "burger" }),
       place("d"),
     ];
-    expect(cuisineOptions(results)).toEqual(["burger", "italian", "pizza"]);
+    expect(facetOptions(facet("cuisine"), results)).toEqual(["burger", "italian", "pizza"]);
   });
 
   it("offers and filters two tags for one cuisine as one", () => {
@@ -132,11 +139,49 @@ describe("cuisineOptions", () => {
       place("b", { cuisine: "noodles;soup" }),
       place("c", { cuisine: "soup" }),
     ];
-    expect(cuisineOptions(results)).toEqual(["noodle", "soup"]);
+    expect(facetOptions(facet("cuisine"), results)).toEqual(["noodle", "soup"]);
     expect(applyFacetFilters(results, { cuisine: ["noodle"] }).map((p) => p.id)).toEqual([
       "a",
       "b",
     ]);
+  });
+});
+
+describe("speciality and sport facets", () => {
+  it("offers what doctors treat and which sports gyms have", () => {
+    for (const category of ["doctors", "dentists", "hospitals"])
+      expect(facetsForCategory(category).map((f) => f.id)).toContain("speciality");
+    expect(facetsForCategory("gyms").map((f) => f.id)).toContain("sport");
+    expect(facetsForCategory("restaurants").map((f) => f.id)).not.toContain("speciality");
+  });
+
+  it("finds a doctor by any of their specialities, under one name for two tags", () => {
+    const results = [
+      place("a", { "healthcare:speciality": "internal;cardiology" }),
+      place("b", { "healthcare:speciality": "otorhinolaryngology" }),
+      place("c", { "healthcare:speciality": "otolaryngology" }),
+      place("d"),
+    ];
+    expect(facetOptions(facet("speciality"), results)).toEqual([
+      "cardiology",
+      "internal",
+      "otolaryngology",
+    ]);
+    const ids = (selected: string) =>
+      applyFacetFilters(results, { speciality: [selected] }).map((p) => p.id);
+    expect(ids("cardiology")).toEqual(["a"]);
+    expect(ids("otolaryngology")).toEqual(["b", "c"]);
+  });
+
+  it("offers one choice however a sport is written, and none for a placeholder", () => {
+    const results = [
+      place("a", { sport: "Soccer" }),
+      place("b", { sport: "soccer; exercise" }),
+      place("c", { sport: "unknown" }),
+      place("d", { sport: "yes" }),
+    ];
+    expect(facetOptions(facet("sport"), results)).toEqual(["fitness", "soccer"]);
+    expect(applyFacetFilters(results, { sport: ["soccer"] }).map((p) => p.id)).toEqual(["a", "b"]);
   });
 });
 

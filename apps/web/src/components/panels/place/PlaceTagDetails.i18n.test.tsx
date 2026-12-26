@@ -46,3 +46,13 @@ it("shows metres in the reader's units", async () => {
   useSettingsStore.setState({ units: "imperial" });
   expect(await textsOf({ ele: "173.4", height: "12.5" })).toEqual(["Höhe 569 ft", "41 ft hoch"]);
 });
+
+it("says what a doctor treats and which sports a place offers", async () => {
+  expect(await textsOf({ "healthcare:speciality": "general; internal;dentist" })).toEqual([
+    "Allgemeinmedizin, Innere Medizin, Zahnmedizin",
+  ]);
+  expect(await textsOf({ sport: "soccer;beachvolleyball;tennis" })).toEqual([
+    "Fußball, Beachvolleyball, Tennis",
+  ]);
+  expect(await textsOf({ sport: "yes" })).toEqual([]);
+});
