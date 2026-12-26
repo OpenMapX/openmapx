@@ -250,9 +250,10 @@ describe("Overture cron durable ownership", () => {
         }),
       );
     const admitLocal = vi.fn(async () => dataReceipt({ kind: "overture-sync" }));
+    const installed = vi.fn(async (): Promise<string | null> => null);
     const h = start({
       configurationInfraDir: dataDir,
-      getInstalledOvertureRelease: async () => null,
+      getInstalledOvertureRelease: installed,
       executionReceiver: receiverFixture({ admitLocal }),
     });
     for (const facts of [true, false])
@@ -260,6 +261,13 @@ describe("Overture cron durable ownership", () => {
         publish(region, facts);
         await h.runOvertureNow();
       }
+    // The host can also finish the change while this run looks up what is installed.
+    publish("europe/germany/berlin");
+    installed.mockImplementationOnce(async () => {
+      publish("europe/monaco");
+      return null;
+    });
+    await h.runOvertureNow();
     expect(admitLocal).not.toHaveBeenCalled();
     expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("the region has changed"));
 

@@ -587,16 +587,16 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     try {
       const latest = await (options.discoverOvertureRelease ?? discoverLatestOvertureRelease)();
       const admitted = await admitInTurn("overture-sync", async () => {
-        // Both are checked on every attempt, because the job this run waited for
-        // may have changed them. Data Manager keeps its region until it is
-        // recreated, and an import then would replace the places of the new one.
+        const installed = await installedOvertureRelease(overtureRegion);
+        // Read after everything this run waited for, which leaves time to change it.
+        // Data Manager keeps its region until it is recreated, and an import then
+        // would replace the places of the new one.
         const applied = appliedRegion(options.configurationInfraDir);
         if (applied !== undefined && applied !== overtureRegion)
           throw new ScheduledJobDeferred(
             "overture-sync",
             "the region has changed. Run openmapx system converge to start Data Manager with it",
           );
-        const installed = await installedOvertureRelease(overtureRegion);
         if (installed && compareOvertureReleases(latest, installed) <= 0) return null;
         return receiver().admitLocal(
           { kind: "overture-sync", region: overtureRegion },
