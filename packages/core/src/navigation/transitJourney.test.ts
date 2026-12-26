@@ -66,6 +66,24 @@ describe("selected transit journey", () => {
     const undo = tick({ state: alight.state, action: { type: "undo", legIndex: 0 } });
     expect(undo.state.phase).toBe("riding");
   });
+  it("keeps the entry into a leg through an undone board, and renews it for a ride resumed", () => {
+    const board = tick({
+      state: freshTransitTickState(now - 60000, trip),
+      action: { type: "board", legIndex: 0 },
+    });
+    const waiting = tick({ state: board.state, action: { type: "undo", legIndex: 0 } });
+    expect(waiting.state).toMatchObject({
+      phase: "waiting-to-board",
+      legEnteredAtMs: now - 60000,
+    });
+    const alight = tick({ state: board.state, action: { type: "alight", legIndex: 0 } });
+    const riding = tick({
+      state: alight.state,
+      action: { type: "undo", legIndex: 0 },
+      nowMs: now + 5000,
+    });
+    expect(riding.state).toMatchObject({ phase: "riding", legEnteredAtMs: now + 5000 });
+  });
   it("rejects a stale action without skipping legs", () => {
     const r = tick({ action: { type: "board", legIndex: 3 } });
     expect(r.state.phase).toBe("waiting-to-board");
@@ -277,7 +295,7 @@ it("resynchronizes stop progress after a detour and after a single forward GPS j
   expect(state.stopCursor).toBe(2);
   expect(state.progressConfidence).toBe("gps");
 });
-it("clears an early-alight recovery warning on boarding the next selected service", () => {
+it("clears an early-alight recovery warning on boarding the next selected service until that is undone", () => {
   const next = { ...trip, legs: [tripLeg, { ...tripLeg, tripId: "t2" }] };
   const board = tick({
     itinerary: next,
@@ -290,9 +308,62 @@ it("clears an early-alight recovery warning on boarding the next selected servic
     action: { type: "alight", legIndex: 0 },
   }).state;
   expect(off.offPlan).toBe(true);
+  const boarded = tick({
+    itinerary: next,
+    state: off,
+    action: { type: "board", legIndex: 1 },
+  }).state;
+  expect(boarded.offPlan).toBe(false);
   expect(
-    tick({ itinerary: next, state: off, action: { type: "board", legIndex: 1 } }).state.offPlan,
-  ).toBe(false);
+    tick({ itinerary: next, state: boarded, action: { type: "undo", legIndex: 1 } }).state.offPlan,
+  ).toBe(true);
+});
+
+it.each([
+  ["at the next ride's stop", { ...tripLeg.to, stopId: "c", name: "C", lng: 0.03 }, 0.03],
+  ["at the same stop", tripLeg.to, 0.02],
+])("clears an early-alight recovery warning on reaching the next ride %s", (_, from, lng) => {
+  const itinerary = { ...trip, legs: [tripLeg, { ...tripLeg, tripId: "t2", from }] };
+  const at = (state: TransitTickInput["state"], longitude: number, seconds: number) =>
+    tick({
+      itinerary,
+      state,
+      nowMs: now + seconds * 1000,
+      fix: { coords: [longitude, 0], accuracy: 5, timestampMs: now + seconds * 1000 },
+    }).state;
+  const board = tick({ itinerary, action: { type: "board", legIndex: 0 } }).state;
+  const off = tick({
+    itinerary,
+    state: at(board, 0.005, 0),
+    action: { type: "alight", legIndex: 0 },
+  }).state;
+  expect(at(off, 0.01, 5).offPlan).toBe(true);
+  expect(at(off, lng, 5)).toMatchObject({
+    offPlan: false,
+    phase: "waiting-to-board",
+    currentLegIndex: 1,
+  });
+});
+
+it("waits for the next ride's own stop when that ride has no trip id", () => {
+  // The stop is about 145 m past the end of the ride before it.
+  const from = { ...tripLeg.to, stopId: "c", name: "C", lng: 0.0213 };
+  const itinerary = { ...trip, legs: [tripLeg, { ...tripLeg, tripId: undefined, from }] };
+  const at = (state: TransitTickInput["state"], longitude: number, seconds: number) =>
+    tick({
+      itinerary,
+      state,
+      nowMs: now + seconds * 1000,
+      fix: { coords: [longitude, 0], accuracy: 5, timestampMs: now + seconds * 1000 },
+    }).state;
+  const board = tick({ itinerary, action: { type: "board", legIndex: 0 } }).state;
+  const off = tick({
+    itinerary,
+    state: at(board, 0.005, 0),
+    action: { type: "alight", legIndex: 0 },
+  }).state;
+  expect(at(off, tripLeg.to.lng, 5).offPlan).toBe(true);
+  expect(at(off, from.lng, 5)).toMatchObject({ offPlan: false, phase: "waiting-to-board" });
 });
 
 it("anchors a stop capture arriving midride and rejects an isolated forward jump", () => {
@@ -367,4 +438,36 @@ it("does not sound the next-stop alarm at boarding on a long nonstop ride", () =
     nowMs: now + 60000,
   });
   expect(near.events.some((e) => e.type === "approaching-alight")).toBe(true);
+});
+
+it("still announces the stop when a ride reported cancelled near it runs after all", () => {
+  const captures = [
+    {
+      legIndex: 0,
+      tripId: "t1",
+      capturedAtMs: now,
+      status: "captured" as const,
+      stops: [
+        { stopId: "a", name: "A", lat: 0, lng: 0 },
+        { stopId: "b", name: "B", lat: 0, lng: 0.02 },
+      ],
+    },
+  ];
+  const boarded = tick({
+    captures,
+    action: { type: "board", legIndex: 0 },
+    fix: { coords: [0, 0], accuracy: 5, timestampMs: now },
+  });
+  const nearStop = (cancelled: boolean, state: TransitTickInput["state"], nowMs: number) =>
+    tick({
+      itinerary: { ...trip, legs: [{ ...tripLeg, cancelled }] },
+      captures,
+      state,
+      fix: { coords: [0.018, 0], accuracy: 5, timestampMs: nowMs },
+      nowMs,
+    });
+  const cancelled = nearStop(true, boarded.state, now + 60000);
+  expect(cancelled.events).toEqual([]);
+  const reinstated = nearStop(false, cancelled.state, now + 70000);
+  expect(reinstated.events).toMatchObject([{ type: "approaching-alight" }]);
 });

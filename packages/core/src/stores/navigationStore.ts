@@ -837,7 +837,7 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
           s.transitTickState?.currentLegIndex ?? 0,
           s.transitTickState?.walkRevision ?? 0,
         )
-      : { itinerary, resetWalk: false };
+      : { itinerary, resetWalk: false, reinstated: false };
     if (!merged) {
       set({ liveDataUnavailable: true, transitRefreshUnavailable: true });
       return;
@@ -854,6 +854,9 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
               walkRevision: (s.transitTickState.walkRevision ?? 0) + 1,
             },
           }
+        : {}),
+      ...(merged.reinstated && s.transitTickState
+        ? { transitTickState: { ...s.transitTickState, legEnteredAtMs: Date.now() } }
         : {}),
     });
   },

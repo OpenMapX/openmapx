@@ -9,7 +9,12 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { type TransitProgress, useNavigationStore, useVehicleJourney } from "@openmapx/core";
 import type { TransitTransfer } from "@openmapx/core/navigation";
-import { isApproachingTransitAlight, selectLegPlatform } from "@openmapx/core/navigation";
+import {
+  isApproachingTransitAlight,
+  selectLegPlatform,
+  transitAlightPrompt,
+  transitBoardPrompt,
+} from "@openmapx/core/navigation";
 import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef } from "react";
@@ -125,14 +130,12 @@ export function TransitLegBanner({
       if (typeof document !== "undefined" && document.hidden) {
         void notifyGetOff(t("alightSoon"), t("alightAt", { place: leg.to.name }));
       }
-      if (voiceEnabled) {
+      const prompt = transitAlightPrompt(leg, transfer);
+      if (voiceEnabled && prompt) {
         speak(
-          transfer && !transfer.nextLeg.cancelled
-            ? t("voiceTransfer", {
-                stop: leg.to.name,
-                line: transfer.nextLeg.route?.shortName || transfer.nextLeg.route?.longName || "",
-              })
-            : t("voiceAlight", { stop: leg.to.name }),
+          prompt.kind === "transfer"
+            ? t("voiceTransfer", { stop: prompt.stop, line: prompt.line })
+            : t("voiceAlight", { stop: prompt.stop }),
         );
       }
     } else if (!alightSoon) {
@@ -140,18 +143,25 @@ export function TransitLegBanner({
     }
   }, [alightSoon]);
 
-  // Speak the boarding cue once when a transit leg becomes current, before you've
-  // boarded (it's moot once under way).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: announce once per leg (keyed on tripId).
+  // Speak the boarding cue once while the rider waits for a ride: when the ride
+  // becomes the current leg, or once a cancelled one runs after all. Off the
+  // plan after getting off early, the rider is not at its stop. An undone tap
+  // or a replaced trip can lead to the same ride anew, which makes it due again.
+  const legEnteredAtMs = useNavigationStore((s) => s.transitTickState?.legEnteredAtMs);
+  const waiting = transitProgress?.phase === "waiting-to-board" && !transitProgress.offPlan;
+  const boardPrompt = waiting ? transitBoardPrompt(leg, legIndex, captures) : null;
+  const mayBoard = boardPrompt !== null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: announce once per entry into the leg, not for each change of its wording.
   useEffect(() => {
-    if (!browserAuthority || !isTransitLeg || !voiceEnabled || departed || leg.cancelled) return;
-    if (!claimBrowserTransitCue(`boarding:${legIndex}`)) return;
+    if (!browserAuthority || !boardPrompt) return;
+    if (!claimBrowserTransitCue(`boarding:${legIndex}:${legEnteredAtMs}`) || !voiceEnabled) return;
+    const { destination, platform } = boardPrompt;
     speak(
-      boardingPlatform
-        ? t("voiceBoardPlatform", { line, destination: leg.to.name, platform: boardingPlatform })
-        : t("voiceBoard", { line, destination: leg.to.name }),
+      platform
+        ? t("voiceBoardPlatform", { line, destination, platform })
+        : t("voiceBoard", { line, destination }),
     );
-  }, [leg.tripId]);
+  }, [legIndex, leg.tripId, legEnteredAtMs, mayBoard]);
 
   const leading =
     leg.mode === "walking" || !leg.route ? (

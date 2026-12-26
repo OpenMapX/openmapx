@@ -50,10 +50,12 @@ export interface TransitTickState {
     atMs: number;
     previous: {
       currentLegIndex: number;
+      legEnteredAtMs?: number;
       phase: TransitPhase;
       currentWalkStepIndex: number;
       stopCursor: number;
       alongMeters: number;
+      offPlan?: boolean;
       /** Events already emitted before the tap; an undo makes later ones available again. */
       emittedEventIds?: string[];
     };
@@ -203,8 +205,9 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
         if (emittedEventIds) state.emittedEventIds = [...emittedEventIds];
         state.lastAction = undefined;
         state.stopTracking = undefined;
-        state.offPlan = false;
-        state.legEnteredAtMs = nowMs;
+        state.offPlan = restored.offPlan ?? false;
+        // The get-off reminder of a ride resumed starts over; waiting for one just goes on.
+        if (state.phase === "riding") state.legEnteredAtMs = nowMs;
       } else result.actionRejected = true;
     } else {
       const index = state.currentLegIndex;
@@ -232,10 +235,12 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
           atMs: nowMs,
           previous: {
             currentLegIndex: index,
+            legEnteredAtMs: state.legEnteredAtMs,
             phase: state.phase,
             currentWalkStepIndex: state.currentWalkStepIndex,
             stopCursor: state.stopCursor ?? 1,
             alongMeters: state.alongMeters ?? 0,
+            offPlan: state.offPlan,
             emittedEventIds: [...state.emittedEventIds],
           },
         };
@@ -288,6 +293,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
           state.alongMeters = progress.alongMeters;
           state.progressConfidence = progress.trusted ? "gps" : "uncertain";
           if (
+            !leg.cancelled &&
             progress.trusted &&
             isApproachingTransitAlight(capture.stops, state.stopCursor ?? 1, accepted.coords)
           )
@@ -346,6 +352,9 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
             emit({ type: "arrival", legIndex: index });
           } else resetLeg(index + 1);
         }
+      } else if (state.phase === "waiting-to-board" && state.offPlan) {
+        const stop = targets[index]?.board ?? targets[index - 1]?.end ?? [];
+        if (isWithinStopArea(stop, accepted.coords, accepted.accuracy)) state.offPlan = false;
       }
       const board = selectLegPlatform(leg, index, input.captures, "departure");
       if (isTransitRide(leg) && state.phase !== "riding" && board.changed && board.code)
