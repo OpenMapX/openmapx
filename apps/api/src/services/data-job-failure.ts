@@ -1,5 +1,7 @@
 import {
   dataExecutionDiagnostic,
+  MAX_DIAGNOSTIC_LINE_LENGTH,
+  normalizeDiagnosticLine,
   safeProcessDiagnostic,
   scrubPersonalData,
 } from "@openmapx/core/diagnostics";
@@ -15,7 +17,9 @@ export const dataJobFailureReason = sql<
 
 /** One line of a data job's message that is safe to show: it can quote the output of a script. */
 export function dataJobMessage(message: string): string {
-  // One line before anything is redacted: a credential can stand on the line after its name.
-  const line = dataExecutionDiagnostic(message.replace(/\s+/g, " ")).message;
+  // One line before anything is redacted: a line break can stand between a credential
+  // and its name, or within the name.
+  const joined = normalizeDiagnosticLine(message.slice(0, MAX_DIAGNOSTIC_LINE_LENGTH));
+  const line = dataExecutionDiagnostic(joined.replace(/\s+/g, " ")).message;
   return scrubPersonalData(safeProcessDiagnostic(line), {}).trim().slice(0, 1024);
 }
