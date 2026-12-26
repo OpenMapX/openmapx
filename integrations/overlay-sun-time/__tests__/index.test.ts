@@ -129,3 +129,45 @@ it("captures boundary receipt before serialized response retention", async () =>
     "Original timezone required notice",
   );
 });
+
+it("defers reading timezones.simplified.json until the first request and caches it afterwards", async () => {
+  let tzReads = 0;
+  vi.resetModules();
+  vi.doMock("node:fs", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("node:fs")>();
+    return {
+      ...actual,
+      readFileSync: ((...args: Parameters<typeof actual.readFileSync>) => {
+        if (String(args[0]).includes("timezones.simplified.json")) tzReads++;
+        return actual.readFileSync(...args);
+      }) as typeof actual.readFileSync,
+    };
+  });
+  try {
+    const fresh = await import("../index");
+    let handler: RouteHandler | undefined;
+    fresh.setup({
+      manifest: { dataSources: manifest.dataSources },
+      registerRoute: (_method: string, _path: string, h: RouteHandler) => {
+        handler = h;
+      },
+      log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    } as never);
+    if (!handler) throw new Error("route was not registered");
+    expect(tzReads).toBe(0);
+
+    const first = mockReply();
+    await handler(baseReq(), first);
+    expect(first.statusCode).toBe(200);
+    expect(tzReads).toBe(1);
+
+    const second = mockReply();
+    await handler(baseReq(), second);
+    expect(second.statusCode).toBe(200);
+    expect(second.headers.ETag).toBe(first.headers.ETag);
+    expect(tzReads).toBe(1);
+  } finally {
+    vi.doUnmock("node:fs");
+    vi.resetModules();
+  }
+});
