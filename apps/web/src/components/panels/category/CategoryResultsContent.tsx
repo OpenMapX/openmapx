@@ -4,7 +4,13 @@ import { useTravelTimeStore } from "@integrations/overlay-tool-travel-time/store
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
-import type { CategoryPlace, TagPredicate } from "@openmapx/core";
+import type {
+  BrandDetail,
+  CategoryCardEnrichmentResponse,
+  CategoryPlace,
+  DistanceReference,
+  TagPredicate,
+} from "@openmapx/core";
 import {
   AD_HOC_CATEGORY_ID,
   categoryPlaceToPlace,
@@ -28,7 +34,7 @@ import {
 } from "@openmapx/mobility-core/contributors";
 import type { TransitStop } from "@openmapx/mobility-core/transit";
 import { useLocale, useTranslations } from "next-intl";
-import { useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { distinctBrandQids } from "@/components/map/CategoryResultMarkers";
 import { useExpandOnBackgroundTap } from "@/components/panels/sheet/sheetState";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
@@ -163,7 +169,6 @@ export function CategoryResultsContent() {
   const searchBbox = useCategorySearchStore((s) => s.searchBbox);
   const setSearchBbox = useCategorySearchStore((s) => s.setSearchBbox);
   const setMapMoved = useCategorySearchStore((s) => s.setMapMoved);
-  const hoveredCategoryPlaceId = useCategorySearchStore((s) => s.hoveredCategoryPlaceId);
   const setHoveredCategoryPlaceId = useCategorySearchStore((s) => s.setHoveredCategoryPlaceId);
   const anchor = useCategorySearchStore((s) => s.anchor);
   const adHocLabel = useCategorySearchStore((s) => s.adHocLabel);
@@ -182,7 +187,7 @@ export function CategoryResultsContent() {
   // Viewport text search (top search bar, no anchor) behaves like a category:
   // panning offers "search this area" + the auto-refresh toggle.
   const isViewportText = mode === "text" && anchor === null;
-  const { setSelectedPlace } = usePlaceStore();
+  const setSelectedPlace = usePlaceStore((s) => s.setSelectedPlace);
   const { selectWithEnrichment } = usePlaceEnrichment();
   const { flyTo, mapRef, mapReady, zoomIn, zoomOut } = useMap();
   const expandOnBackgroundTap = useExpandOnBackgroundTap();
@@ -290,11 +295,19 @@ export function CategoryResultsContent() {
     setMapMoved,
   });
 
-  const handleSelectPlace = (place: CategoryPlace) => {
-    flyTo(place.coordinates, 17);
-    setSelectedPlace(categoryPlaceToPlace(place, activeCategory ?? undefined));
-    useSidebarStore.getState().openDetail(PANEL.PLACE_CARD);
-  };
+  const handleSelectPlace = useCallback(
+    (place: CategoryPlace) => {
+      flyTo(place.coordinates, 17);
+      setSelectedPlace(categoryPlaceToPlace(place, activeCategory ?? undefined));
+      useSidebarStore.getState().openDetail(PANEL.PLACE_CARD);
+    },
+    [activeCategory, flyTo, setSelectedPlace],
+  );
+
+  const handleHoverEnd = useCallback(
+    () => setHoveredCategoryPlaceId(null),
+    [setHoveredCategoryPlaceId],
+  );
 
   const handleSelectStop = (s: TransitStop) => {
     flyTo([s.lng, s.lat], 16);
@@ -441,18 +454,15 @@ export function CategoryResultsContent() {
             items={results}
             getKey={(place) => place.id}
             renderItem={(place) => (
-              <Box data-card-id={place.id}>
-                <PlaceResultRow
-                  place={place}
-                  summary={cachedSummary(cardSummaries, place, locale)}
-                  isHovered={hoveredCategoryPlaceId === place.id}
-                  onSelect={handleSelectPlace}
-                  onHover={setHoveredCategoryPlaceId}
-                  onHoverEnd={() => setHoveredCategoryPlaceId(null)}
-                  brandLogos={brandLogos}
-                  distanceReference={distanceReference}
-                />
-              </Box>
+              <CategoryPlaceRow
+                place={place}
+                summary={cachedSummary(cardSummaries, place, locale)}
+                onSelect={handleSelectPlace}
+                onHover={setHoveredCategoryPlaceId}
+                onHoverEnd={handleHoverEnd}
+                brandLogos={brandLogos}
+                distanceReference={distanceReference ?? null}
+              />
             )}
           />
         )}
@@ -460,3 +470,37 @@ export function CategoryResultsContent() {
     </Box>
   );
 }
+
+const CategoryPlaceRow = memo(function CategoryPlaceRow({
+  place,
+  summary,
+  onSelect,
+  onHover,
+  onHoverEnd,
+  brandLogos,
+  distanceReference,
+}: {
+  place: CategoryPlace;
+  summary?: CategoryCardEnrichmentResponse["results"][number];
+  onSelect: (place: CategoryPlace) => void;
+  onHover: (id: string) => void;
+  onHoverEnd: () => void;
+  brandLogos?: Map<string, BrandDetail | undefined>;
+  distanceReference: DistanceReference | null;
+}) {
+  const isHovered = useCategorySearchStore((s) => s.hoveredCategoryPlaceId === place.id);
+  return (
+    <Box data-card-id={place.id}>
+      <PlaceResultRow
+        place={place}
+        summary={summary}
+        isHovered={isHovered}
+        onSelect={onSelect}
+        onHover={onHover}
+        onHoverEnd={onHoverEnd}
+        brandLogos={brandLogos}
+        distanceReference={distanceReference}
+      />
+    </Box>
+  );
+});

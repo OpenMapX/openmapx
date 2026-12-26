@@ -14,10 +14,12 @@ import { nth } from "@/test";
 const LEGACY_CUSTOM_LIST = "$trip";
 const state = vi.hoisted(() => ({
   places: [] as SavedPlace[],
+  placesByList: null as Record<string, SavedPlace[]> | null,
   name: "",
   update: vi.fn(),
   remove: vi.fn(),
   updatePlace: vi.fn(),
+  resultRowRenders: 0,
 }));
 vi.mock("@emoji-mart/react", () => ({ default: () => null }));
 vi.mock("@/integration-api/map/MapContext", () => ({ useMap: () => ({ flyTo: vi.fn() }) }));
@@ -25,14 +27,34 @@ vi.mock("@openmapx/integration-framework/react", () => ({
   useIntegrationRegistry: () => ({ findDataSource: () => undefined, getAll: () => [] }),
 }));
 vi.mock("./ShareListDialog", () => ({ ShareListDialog: () => null }));
+vi.mock("@/components/ui/ResultListItem", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/ui/ResultListItem")>();
+  return {
+    ...actual,
+    ResultListItem: (props: Parameters<typeof actual.ResultListItem>[0]) => {
+      state.resultRowRenders++;
+      return actual.ResultListItem(props);
+    },
+  };
+});
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
   useSavedLists: () => ({
     data: [
       { id: "list-1", name: state.name, icon: null, isPrivate: true, placeCount: 0 } as SavedList,
+      {
+        id: "list-2",
+        name: "Second list",
+        icon: null,
+        isPrivate: true,
+        placeCount: 0,
+      } as SavedList,
     ],
   }),
-  useSavedListPlaces: () => ({ data: state.places, isLoading: false }),
+  useSavedListPlaces: (listId: string | null) => ({
+    data: (listId && state.placesByList?.[listId]) ?? state.places,
+    isLoading: false,
+  }),
   useUpdateList: () => ({ mutate: state.update }),
   useDeleteList: () => ({ mutate: state.remove }),
   useUpdatePlace: () => ({ mutate: state.updatePlace }),
@@ -52,6 +74,8 @@ function renderDetail() {
 beforeEach(() => {
   state.name = LEGACY_CUSTOM_LIST;
   state.places = [];
+  state.placesByList = null;
+  state.resultRowRenders = 0;
   state.update.mockClear();
   state.remove.mockClear();
   state.updatePlace.mockClear();
@@ -362,6 +386,45 @@ describe("saved note editor ownership", () => {
     fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Escape" });
     expect(screen.queryByPlaceholderText("Note")).not.toBeInTheDocument();
     expect(open).not.toHaveBeenCalled();
+  });
+
+  it("does not re-render sibling rows while typing a note, keeps draft on error, and resets when switching lists", () => {
+    const list1Places = Array.from({ length: 12 }, (_, i) =>
+      notePlace(`p-${i}`, i === 0 ? "Initial" : null),
+    );
+    const list2Places = [
+      { ...notePlace("p-0", "Other list note"), listId: "list-2", name: "List 2 place" },
+    ];
+    state.placesByList = { "list-1": list1Places, "list-2": list2Places };
+
+    renderDetail();
+    expect(state.resultRowRenders).toBe(12);
+
+    state.resultRowRenders = 0;
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    const input = screen.getByPlaceholderText("Note");
+    for (const next of ["Initial!", "Initial! ", "Initial! More", "Initial! More text"]) {
+      fireEvent.change(input, { target: { value: next } });
+    }
+    // Opening and typing in the isolated note editor never re-renders sibling rows.
+    expect(state.resultRowRenders).toBe(0);
+
+    // Failed save (onSuccess never called) keeps the draft open for retry.
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(state.updatePlace).toHaveBeenCalledWith(
+      { id: "p-0", note: "Initial! More text" },
+      expect.objectContaining({ onSuccess: expect.any(Function) }),
+    );
+    expect(screen.getByPlaceholderText("Note")).toHaveValue("Initial! More text");
+
+    // Switching lists closes any active note editor even if a place shares an id.
+    act(() => useSavedPlacesStore.getState().selectList("list-2"));
+    expect(screen.queryByPlaceholderText("Note")).not.toBeInTheDocument();
+    expect(screen.getByText("Other list note")).toBeInTheDocument();
+
+    // Switching back to the first list does not reopen the previous draft.
+    act(() => useSavedPlacesStore.getState().selectList("list-1"));
+    expect(screen.queryByPlaceholderText("Note")).not.toBeInTheDocument();
   });
 });
 

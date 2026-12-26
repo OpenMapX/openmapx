@@ -31,7 +31,7 @@ import {
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import { useLocale, useTranslations } from "next-intl";
-import { type ReactNode, useState } from "react";
+import { memo, type ReactNode, useState } from "react";
 import { placeBrandIdentity } from "@/components/map/CategoryResultMarkers";
 import { selectResultAttributes } from "@/components/panels/category/resultAttributes";
 import { PhotoAttribution } from "@/components/panels/place/PhotoAttribution";
@@ -40,6 +40,7 @@ import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { ResultItemName, ResultListItem, ResultRowSkeleton } from "@/components/ui/ResultListItem";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { routeFromOrTo } from "@/lib/locationActions";
+import { getOneDecimalNumberFormat } from "@/lib/numberFormatCache";
 import { openingHoursTone } from "@/lib/openingHoursTone";
 import { useOpeningHoursText } from "@/lib/useOpeningHoursText";
 import { useOsmValueLabel } from "@/lib/useOsmValueLabel";
@@ -142,7 +143,7 @@ function ResultQuickActions({ place }: { place: CategoryPlace }) {
   );
 }
 
-export function PlaceResultRow({
+export const PlaceResultRow = memo(function PlaceResultRow({
   place,
   summary,
   isHovered,
@@ -267,8 +268,8 @@ export function PlaceResultRow({
                 variant="caption"
                 sx={{ color: "text.secondary", display: "block", mb: 0.25 }}
               >
-                ★ {new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(rating.stars)}{" "}
-                ({rating.count} {tp("ratedReviews")}, {categoryRatingSourceName(rating, registry)})
+                ★ {getOneDecimalNumberFormat(locale).format(rating.stars)} ({rating.count}{" "}
+                {tp("ratedReviews")}, {categoryRatingSourceName(rating, registry)})
               </Typography>
             )}
             {(distanceMetres !== null || attributes.length > 0) && (
@@ -394,4 +395,4 @@ export function PlaceResultRow({
   ) : (
     renderCard()
   );
-}
+});
