@@ -20,7 +20,6 @@ import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
 import { useMobilePanelClearance, useWindowHeight } from "@/lib/mobilePanelHeight";
 import type { OfflineRouteCoverage } from "@/lib/navigation/offlineRouteCoverage";
 import { useNavChromeObstructions } from "@/lib/navigation/useNavChromeObstructions";
-import { useSheetFollowTrack } from "@/lib/sheetFollow";
 import { ArrivalCard } from "./ArrivalCard";
 import { ArrivalFrame } from "./ArrivalFrame";
 import { FasterRouteBanner } from "./FasterRouteBanner";
@@ -81,7 +80,6 @@ export function GroundNavigationChrome({ coverage }: Props) {
   // and LegendHost lift the map's own bottom-anchored chrome.
   const vh = useWindowHeight();
   const sheetClearance = useMobilePanelClearance(vh);
-  const followTrack = useSheetFollowTrack();
 
   const rerouting = status === "rerouting";
 

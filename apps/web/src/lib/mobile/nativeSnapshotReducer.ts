@@ -32,8 +32,6 @@ import {
   type TransitSnapshotWire,
 } from "@openmapx/core/navigation";
 
-export type NativeAuthority = "browser" | "native";
-
 interface SnapshotIdentity {
   type: "full" | "progress";
   sessionId: string;
@@ -285,18 +283,4 @@ function transitConfidenceOf(value: string | undefined): NativeNavigationProject
   if (value === "schedule") return "coasting";
   if (value === "stale") return "stale";
   return undefined;
-}
-
-/**
- * Whether the page may run its own navigation engine.
- *
- * The only affirmative answer is `browser`. Every native state — negotiating,
- * compatible, incompatible, errored — is a refusal, because an installed app
- * running its own engine alongside a native session would produce two answers to
- * "where am I", spoken over each other.
- */
-export function browserEngineAllowed(
-  authority: NativeAuthority | "negotiating" | "error",
-): boolean {
-  return authority === "browser";
 }

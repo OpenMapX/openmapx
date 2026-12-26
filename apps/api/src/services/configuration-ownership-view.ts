@@ -182,13 +182,6 @@ export async function inspectServiceConfiguration(serviceId: string) {
   });
 }
 
-export async function inspectIntegrationOwnership(id: string) {
-  return (await inspectIntegrationConfiguration(id)).ownership;
-}
-export async function inspectServiceOwnership(id: string) {
-  return (await inspectServiceConfiguration(id)).ownership;
-}
-
 export function configurationRejection(error: unknown) {
   return error instanceof ConfigurationSourceOwned
     ? { code: error.code, error: error.message, ownership: error.ownership }

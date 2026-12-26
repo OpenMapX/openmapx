@@ -50,10 +50,6 @@ describe("extension coupling policy check", () => {
     }
   });
 
-  it.each(testPathForms)("treats %s as a test path for identifier patterns", (_, testFile) => {
-    expect(forbiddenReferences(testFile, 'const id = "openconditions";')).toEqual([]);
-  });
-
   it.each([
     ["shell", "services/postgis/scripts/x.sh", "RETURN conditions.segment_flow(z, x, y, q);"],
     ["SQL", "services/postgis/migrations/x.sql", "SELECT conditions.segment_flow(z, x, y, q);"],

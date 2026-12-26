@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -58,12 +58,11 @@ vi.mock("../src/lib/docker", async (original) => ({
 }));
 
 let root: string;
-let infraDir: string;
 let printed: string[];
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "openmapx-host-only-deployment-"));
-  infraDir = join(root, "infra/docker");
+  const infraDir = join(root, "infra/docker");
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
   mkdirSync(infraDir, { recursive: true });
   vi.stubEnv("OPENMAPX_ROOT_DIR", root);
@@ -104,20 +103,6 @@ async function run(args: string[]): Promise<{ error: string | null }> {
     () => ({ error: null }),
     (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }),
   );
-}
-
-function expectNoDeploymentEffect(): void {
-  expect(enableSelectedServices).not.toHaveBeenCalled();
-  expect(disableSelectedServices).not.toHaveBeenCalled();
-  expect(getServiceSelectionSummary).not.toHaveBeenCalled();
-  expect(runCliServiceLifecycle).not.toHaveBeenCalled();
-  expect(pullComposeImages).not.toHaveBeenCalled();
-  expect(ensureComposeImages).not.toHaveBeenCalled();
-  expect(releaseForStart).not.toHaveBeenCalled();
-  expect(dockerComposeStream).not.toHaveBeenCalled();
-  expect(execa).not.toHaveBeenCalled();
-  // No selection file, generation, lease or lock was written.
-  expect(readdirSync(infraDir)).toEqual([]);
 }
 
 describe("service deployment commands on the host", () => {

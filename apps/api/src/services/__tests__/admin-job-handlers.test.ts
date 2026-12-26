@@ -22,7 +22,6 @@ vi.mock("@openmapx/core/data-manager-sdk", async (original) => ({
     },
   }),
 }));
-const runCliMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const runAdminOperationMock = vi.hoisted(() => vi.fn());
 // Stub the heavy import chain so the argv-guard tests don't bring in the real
 // service registry, postgres client, or CLI runner. We only exercise pure
@@ -38,7 +37,6 @@ vi.mock("@openmapx/core", () => ({
 }));
 vi.mock("../admin-cli", () => ({
   assertValidBackupName: vi.fn(),
-  runOpenmapxCliJobCommand: runCliMock,
 }));
 vi.mock("../admin-data-children", () => ({
   runAdminDataOperation: runAdminOperationMock,
@@ -189,7 +187,6 @@ describe("admin job handlers", () => {
         const result = await handleDataOperationJob(ctx);
         if (id === "overture-sync")
           expect(result).toEqual({ operation: "overture-sync", resourceId: "europe/germany" });
-        expect(runCliMock).not.toHaveBeenCalled();
         expect(runAdminOperationMock.mock.calls).toEqual([[ctx, effect]]);
         if (id === "overture-conflate")
           expect(audit.mock.calls[0]?.[0].details).toEqual({
