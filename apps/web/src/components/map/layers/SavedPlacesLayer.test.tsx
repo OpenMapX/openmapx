@@ -446,3 +446,30 @@ it("replaces the opened list marker image with its complete emoji", () => {
     vi.unstubAllGlobals();
   }
 });
+
+it("deduplicates repeated saved-place marker receipts via featureContributorKey", async () => {
+  vi.useFakeTimers();
+  const contributors = await import("@openmapx/mobility-core/contributors");
+  const parseSpy = vi.spyOn(contributors, "readCapturedContributors");
+  places = Array.from({ length: 200 }, (_, i) => ({
+    ...originalPlaces[0],
+    id: `saved-${i}`,
+    lng: 8 + i * 0.001,
+  }));
+  const view = render(<SavedPlacesLayer />);
+  const data = fake.state.sources.get("saved-places-source")?.data as GeoJSON.FeatureCollection;
+  fake.setRenderedFeatures("saved-places-layer", renderedFeatures(data, "saved-places-layer"));
+  parseSpy.mockClear();
+  act(() => {
+    fake.emit("render");
+    vi.advanceTimersByTime(250);
+  });
+  expect(parseSpy).toHaveBeenCalledTimes(1);
+  expect(
+    Object.values(useMapAttributionStore.getState().byLayer)
+      .flat()
+      .map((entry) => entry.fullHtml)
+      .join(" "),
+  ).toContain("Acquired coordinate receipt");
+  view.unmount();
+});

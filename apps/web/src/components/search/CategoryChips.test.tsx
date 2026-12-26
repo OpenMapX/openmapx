@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getMapObstructionInsets, publishMapObstruction } from "@/lib/mapObstructions";
 import { act, fireEvent, render, screen } from "@/test";
@@ -32,6 +33,7 @@ import {
   useDirectionsStore,
   useMapStore,
   usePlaceStore,
+  useSearchStore,
   useSidebarStore,
 } from "@openmapx/core";
 import { CategoryChips } from "./CategoryChips";
@@ -292,5 +294,32 @@ describe("CategoryChips scroll arrows", () => {
     fireEvent.click(screen.getByLabelText(LEFT));
     expect(row.scrollLeft).toBe(0);
     expect(screen.queryByLabelText(LEFT)).toBeNull();
+  });
+
+  it("does not re-render on unrelated search query, hover, data-source viewport, or same-side zoom updates", () => {
+    let renders = 0;
+    const view = render(
+      <Profiler
+        id="category-chips"
+        onRender={() => {
+          renders += 1;
+        }}
+      >
+        <CategoryChips />
+      </Profiler>,
+    );
+    renders = 0;
+
+    act(() => {
+      useSearchStore.getState().setQuery("pizza");
+      useCategorySearchStore.getState().setHoveredCategoryPlaceId("osm:node/1");
+      useDataSourceStore
+        .getState()
+        .setViewport({ south: 48, west: 11, north: 48.2, east: 11.2 }, 13);
+      useMapStore.setState({ zoom: 13.5 });
+    });
+
+    expect(renders).toBe(0);
+    view.unmount();
   });
 });
