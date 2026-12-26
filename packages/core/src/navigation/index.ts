@@ -84,13 +84,11 @@ export type {
 export { buildGroundNavigationPackage, fittingAlternatives } from "./groundPackage";
 export {
   COAST_START_DELAY_MS,
-  COAST_TICK_MS,
   type CoastAnchor,
   canRequestReroute,
   coastedFix,
   EMPTY_REROUTE_CHURN,
   groundSpeedLimit,
-  IDLE_REROUTE,
   MAX_COAST_METERS,
   MAX_COAST_MS,
   mayCoast,
@@ -98,7 +96,6 @@ export {
   onRerouteFailed,
   onRerouteOffline,
   onRerouteRequested,
-  onRerouteRetryRequested,
   onRerouteSucceeded,
   onStillOffRoute,
   REROUTE_CHURN_COOLDOWN_MS,
@@ -110,9 +107,7 @@ export {
   REROUTE_RETRY_DELAYS_MS,
   REROUTE_RETRY_JITTER_MS,
   REROUTE_UPDATE_REQUIRED,
-  type RerouteChurn,
   type RerouteDecision,
-  type RerouteRuntime,
   type RerouteStatus,
   recordRerouteSuccess,
   rerouteCandidate,
@@ -270,7 +265,6 @@ export {
   groundFullSnapshotSchema,
   groundProgressSnapshotSchema,
   groundSnapshotWireSchema,
-  NATIVE_SNAPSHOT_HOT_FIELDS,
   NATIVE_SNAPSHOT_VERSION,
   type NativeSnapshot,
   type NativeSnapshotWire,
@@ -338,7 +332,7 @@ export {
   updateOffRouteScore,
   visitedRouteMeters,
 } from "./reroute";
-export { type AlongRange, projectRoadAlertsOntoRoute } from "./roadAlertProjection";
+export { projectRoadAlertsOntoRoute } from "./roadAlertProjection";
 export {
   type GuidanceGlyph,
   type RoundaboutCirculation,

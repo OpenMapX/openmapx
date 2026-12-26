@@ -54,7 +54,6 @@ export * from "./http";
 export * from "./impact";
 export {
   type ActiveAlert,
-  type AlongRange,
   type AlongRouteOptions,
   type AlongRoutePoi,
   type ApproachLaneGuidance,

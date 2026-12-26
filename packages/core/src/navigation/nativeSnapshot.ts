@@ -218,26 +218,6 @@ export type TransitProgressSnapshot = z.infer<typeof transitProgressSnapshotSche
 export type NativeSnapshot =
   GroundFullSnapshot | GroundProgressSnapshot | TransitFullSnapshot | TransitProgressSnapshot;
 
-const IDENTITY_FIELDS = new Set([
-  "version",
-  "type",
-  "kind",
-  "sessionId",
-  "routeFingerprint",
-  "itineraryFingerprint",
-]);
-
-/**
- * The values a progress snapshot may move. A commit that changes anything else
- * publishes a full snapshot, and a page folds only these into what it holds.
- */
-export const NATIVE_SNAPSHOT_HOT_FIELDS: readonly string[] = [
-  ...new Set([
-    ...Object.keys(groundProgressSnapshotSchema.shape),
-    ...Object.keys(transitProgressSnapshotSchema.shape),
-  ]),
-].filter((field) => !IDENTITY_FIELDS.has(field));
-
 /** A value from an open vocabulary: what a page accepts may be newer than it knows. */
 const openText = z.string().max(64);
 

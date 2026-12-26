@@ -69,8 +69,6 @@ export const COAST_START_DELAY_MS = 3_000;
 export const MAX_COAST_MS = 120_000;
 /** The furthest a coast may travel, whatever the speed suggests. */
 export const MAX_COAST_METERS = 3_000;
-/** How often a visible shell redraws a coasting position. */
-export const COAST_TICK_MS = 250;
 
 /** The last real fix's place on the route, which every estimate starts from. */
 export interface CoastAnchor {
@@ -303,16 +301,6 @@ export function onStillOffRoute(
   if (runtime.status !== "in-flight" || awaitingReroute(runtime, nowMs)) return runtime;
   const deadlineMs = (runtime.requestedAtMs ?? nowMs) + REROUTE_IN_FLIGHT_STALE_MS;
   return onRerouteFailed(runtime, "timeout", Math.min(deadlineMs, nowMs), jitter01);
-}
-
-/**
- * The user asked for a reroute again. Their request skips the failure delay,
- * but not an open request or the churn pause.
- */
-export function onRerouteRetryRequested(runtime: RerouteRuntime): RerouteRuntime {
-  if (runtime.nextAttemptAtMs === undefined) return runtime;
-  const { nextAttemptAtMs: _skipped, ...rest } = runtime;
-  return rest;
 }
 
 /** The network was the obstacle: keep the captured route and wait for it. */

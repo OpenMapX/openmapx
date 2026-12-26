@@ -44,7 +44,6 @@ export type {
   NavKind,
   RouteIncidents,
   RouteOffer,
-  RouteSelectionIntent,
   TransitReplanOptions,
   TripApplyOutcome,
   TripProgress,

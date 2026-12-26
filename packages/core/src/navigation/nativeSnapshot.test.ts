@@ -3,7 +3,6 @@ import type { NativeToWebPayload } from "./mobileProtocol";
 import { MOBILE_PROTOCOL_MAX, nativeToWebSchema } from "./mobileProtocol";
 import {
   groundFullSnapshotSchema,
-  NATIVE_SNAPSHOT_HOT_FIELDS,
   type NativeSnapshot,
   transitProgressSnapshotSchema,
 } from "./nativeSnapshot";
@@ -85,30 +84,6 @@ describe("produced snapshots", () => {
     expect(
       groundFullSnapshotSchema.safeParse({ ...groundFull, currentSpeedLimit: 0 }).success,
     ).toBe(false);
-  });
-
-  it("move only their hot values in a progress snapshot", () => {
-    expect([...NATIVE_SNAPSHOT_HOT_FIELDS].sort()).toEqual(
-      [
-        "activeAlert",
-        "coasting",
-        "confidence",
-        "connectivity",
-        "currentLegIndex",
-        "currentSpeedLimit",
-        "currentWalkStepIndex",
-        "liveDataUnavailable",
-        "liveStatus",
-        "offRoute",
-        "phase",
-        "progress",
-        "reroute",
-        "revision",
-        "status",
-        "transitProgress",
-        "weakGps",
-      ].sort(),
-    );
   });
 });
 
