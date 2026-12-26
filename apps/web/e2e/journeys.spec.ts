@@ -79,8 +79,8 @@ test("a three-stop driving trip starts from the planner, announces and passes th
     "/?panel=directions&mode=driving&navsim=1&waypoint=52.5100,13.3800,Origin&waypoint=52.5100,13.3845,Midstop&waypoint=52.5100,13.3890,Goal";
   await page.goto(multiStopUrl);
 
-  await expect(page.getByText(/Origin→ Midstop/)).toBeVisible();
-  await expect(page.getByText(/Midstop→ Goal/)).toBeVisible();
+  await expect(page.getByText(/Origin → Midstop/)).toBeVisible();
+  await expect(page.getByText(/Midstop → Goal/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Details" })).toBeVisible();
 
   await page.getByRole("button", { name: "Start" }).click();
