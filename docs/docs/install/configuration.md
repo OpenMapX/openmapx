@@ -144,7 +144,7 @@ Set a sender in **Settings → Email** (`EMAIL_FROM_ADDRESS`). OpenMapX selects 
 
 1. EmailLabs with `EMAILLABS_APP_KEY`, `EMAILLABS_SECRET_KEY` and `EMAILLABS_SMTP_ACCOUNT`.
 2. Lettermint with `LETTERMINT_API_TOKEN`.
-3. SMTP with `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_SECURITY`. Use `starttls` (default, port 587) or `tls` (port 465). `none` sends unencrypted.
+3. SMTP with `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_SECURITY`. Use `starttls` (default, port 587) or `tls` (port 465). `none` sends unencrypted. Leave `SMTP_USER` empty for a relay that accepts mail without a login.
 
 Save the fields together, then choose **Test saved settings** to send a message to your account. The test ignores unsaved edits. SMTP testing requires an explicit host. Check for a higher-priority provider or host override if your changes have no effect. Set `LEGAL_EMAIL_PROVIDER_NAME`, `LEGAL_EMAIL_PROVIDER_COUNTRY`, `LEGAL_EMAIL_PROVIDER_PRIVACY_URL` and `LEGAL_EMAIL_PROVIDER_TRANSFER` for SMTP disclosures.
 
