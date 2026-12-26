@@ -43,21 +43,39 @@ describe("transitBoardPrompt", () => {
     expect(transitBoardPrompt(leg, 0, [])).toMatchObject({ destination: "Messe" });
   });
 
+  /** The separately fetched stops, with the platform they give for boarding. */
+  const stopsFrom = (platform: string): TransitLegCapture[] => [
+    {
+      legIndex: 0,
+      tripId: "trip-S1",
+      capturedAtMs: 0,
+      status: "captured",
+      stops: [
+        { stopId: "a", name: "Hauptbahnhof", lat: 0, lng: 0, platform },
+        { stopId: "b", name: "Messe", lat: 0, lng: 0 },
+      ],
+    },
+  ];
+
   it("prefers the platform a live update gave the captured boarding stop", () => {
-    const captures: TransitLegCapture[] = [
-      {
-        legIndex: 0,
-        tripId: "trip-S1",
-        capturedAtMs: 0,
-        status: "captured",
-        stops: [
-          { stopId: "a", name: "Hauptbahnhof", lat: 0, lng: 0, platform: "7" },
-          { stopId: "b", name: "Messe", lat: 0, lng: 0 },
-        ],
-      },
-    ];
-    expect(transitBoardPrompt(ride("S1", "Messe"), 0, captures)).toMatchObject({ platform: "7" });
+    expect(transitBoardPrompt(ride("S1", "Messe"), 0, stopsFrom("7"))).toMatchObject({
+      platform: "7",
+    });
   });
+
+  it.each([
+    ["3", undefined],
+    ["7", undefined],
+    ["4", "4"],
+    ["4 A-B", "4 A-B"],
+  ])(
+    "when the trip reports a move to platform 4 and its stops say %s, names %s",
+    (stops, platform) => {
+      const moved = ride("S1", "Messe");
+      moved.from = { ...moved.from, platformCode: "4", scheduledPlatformCode: "3" };
+      expect(transitBoardPrompt(moved, 0, stopsFrom(stops))?.platform).toBe(platform);
+    },
+  );
 
   it("has nothing to say for a walk, a cancelled ride, or a missing name", () => {
     const legs = [

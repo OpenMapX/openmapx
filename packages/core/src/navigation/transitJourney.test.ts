@@ -345,6 +345,27 @@ it.each([
   });
 });
 
+it("waits for the next ride's own stop when that ride has no trip id", () => {
+  // The stop is about 145 m past the end of the ride before it.
+  const from = { ...tripLeg.to, stopId: "c", name: "C", lng: 0.0213 };
+  const itinerary = { ...trip, legs: [tripLeg, { ...tripLeg, tripId: undefined, from }] };
+  const at = (state: TransitTickInput["state"], longitude: number, seconds: number) =>
+    tick({
+      itinerary,
+      state,
+      nowMs: now + seconds * 1000,
+      fix: { coords: [longitude, 0], accuracy: 5, timestampMs: now + seconds * 1000 },
+    }).state;
+  const board = tick({ itinerary, action: { type: "board", legIndex: 0 } }).state;
+  const off = tick({
+    itinerary,
+    state: at(board, 0.005, 0),
+    action: { type: "alight", legIndex: 0 },
+  }).state;
+  expect(at(off, tripLeg.to.lng, 5).offPlan).toBe(true);
+  expect(at(off, from.lng, 5)).toMatchObject({ offPlan: false, phase: "waiting-to-board" });
+});
+
 it("anchors a stop capture arriving midride and rejects an isolated forward jump", () => {
   const captures = [
     {

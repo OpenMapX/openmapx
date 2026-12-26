@@ -204,7 +204,7 @@ describe("spoken transit prompts", () => {
     function Trip() {
       const progress = useNavigationStore((s) => s.transitProgress);
       const index = progress?.currentLegIndex ?? 0;
-      const leg = itinerary.legs[index];
+      const leg = useNavigationStore((s) => s.itinerary)?.legs[index];
       return leg ? (
         <TransitLegBanner leg={leg} legIndex={index} transitProgress={progress} />
       ) : null;
@@ -243,6 +243,27 @@ describe("spoken transit prompts", () => {
       tap("undo");
       tap("alight");
       expect(spoken()).toEqual([U4, U4]);
+    });
+
+    it("prompts again when the ride just announced is cancelled and then runs after all", () => {
+      const refresh = (cancelled: boolean) =>
+        act(() => {
+          vi.advanceTimersByTime(5_000);
+          const legs = [{ ...ride, cancelled }, next];
+          useNavigationStore.getState().updateItinerary({ ...itinerary, legs });
+        });
+      render(<Trip />);
+      tap("board");
+      tap("undo");
+      refresh(false);
+      refresh(true);
+      expect(spoken()).toEqual([S1]);
+      refresh(false);
+      expect(spoken()).toEqual([S1, S1]);
+      refresh(false);
+      tap("board");
+      tap("undo");
+      expect(spoken()).toEqual([S1, S1]);
     });
 
     it("does not repeat the prompt when the tap on board is undone", () => {

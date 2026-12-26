@@ -368,6 +368,7 @@ function adoptRefresh(
         ? merged.itinerary.refreshToken
         : null,
     refresh: onRefreshSucceeded(session.payload.refresh, nowMs),
+    ...(merged.reinstated ? { tickState: { ...tickState, legEnteredAtMs: nowMs } } : {}),
   };
   if (!merged.resetWalk) return payload;
 

@@ -1,4 +1,4 @@
-import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
+import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import type { TransitLegCapture } from "./mobileProtocol";
 import { navOptionsForMode } from "./options";
 import { snapPreparedRoute } from "./routeMatcher";
@@ -11,6 +11,7 @@ import {
   type TransitProgress,
 } from "./transitProgress";
 import {
+  isTransitRide,
   isWithinStopArea,
   resolveTransitLegTargets,
   type TransitStopAreaIndex,
@@ -99,9 +100,6 @@ export interface TransitTickInput {
   options: TransitTickOptions;
   prepared?: PreparedTransitProgress;
   stopAreas?: TransitStopAreaIndex;
-}
-export function isTransitRide(leg: TripLeg | undefined): boolean {
-  return !!leg && (!!leg.tripId || (!!leg.route && leg.mode !== "walking"));
 }
 export function freshTransitTickState(nowMs: number, itinerary?: TripItinerary): TransitTickState {
   return {
