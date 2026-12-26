@@ -58,7 +58,7 @@ let state: Record<string, unknown> = makeState();
 
 function dependencies() {
   return {
-    fileExists: vi.fn(() => true),
+    extractAvailable: vi.fn(() => true),
     fingerprint: vi.fn(() => "1234:5678"),
     extract: vi.fn(async () => ({ emitted: 12, extracted: 10 })),
     score: vi.fn(async () => ({
@@ -339,9 +339,25 @@ describe("rebuildOvertureLinks", () => {
     expect(mocks.unsafe).toHaveBeenCalledWith(expect.stringContaining("TRUNCATE TABLE"));
   });
 
+  it("cleans up after finished links although the extract is no longer usable", async () => {
+    state = makeState({
+      status: "completed",
+      phase: "complete",
+      linked_count: "7",
+      source_fingerprint: "1234:5678",
+    });
+    const deps = dependencies();
+    deps.extractAvailable.mockReturnValue(false);
+    deps.fingerprint.mockReturnValue("empty-pbf");
+    const result = await rebuildOvertureLinksUnlocked(OPTIONS, deps as never);
+    expect(result).toEqual({ status: "already_completed", linked: 7 });
+    expect(deps.cleanup).toHaveBeenCalledTimes(1);
+    expect(deps.extract).not.toHaveBeenCalled();
+  });
+
   it("moves a claimed attempt to waiting_for_osm when the PBF is absent", async () => {
     const deps = dependencies();
-    deps.fileExists.mockReturnValueOnce(false);
+    deps.extractAvailable.mockReturnValueOnce(false);
     const result = await rebuildOvertureLinksUnlocked(OPTIONS, deps as never);
     expect(result).toEqual(expect.objectContaining({ status: "waiting_for_osm", linked: 0 }));
     expect(deps.extract).not.toHaveBeenCalled();

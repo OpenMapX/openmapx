@@ -275,7 +275,7 @@ describe.skipIf(skipE2e)("Overture publication beside readers", () => {
     );
     let failAfterSwap = true;
     const dependencies = {
-      fileExists: () => true,
+      extractAvailable: () => true,
       fingerprint: () => "snapshot",
       extract: async () => ({ emitted: 2, extracted: 2 }),
       score: async () => ({
@@ -425,7 +425,7 @@ describe.skipIf(skipE2e)("Overture publication beside readers", () => {
         await insertLink(table, osmId, gersId);
       const scored: unknown[] = [];
       const dependencies = {
-        fileExists: () => true,
+        extractAvailable: () => true,
         fingerprint: () => "snapshot",
         extract: vi.fn(async () => ({ emitted: 2, extracted: 2 })),
         score: async (options: { resume?: unknown }) => {
@@ -502,7 +502,7 @@ describe.skipIf(skipE2e)("Overture publication beside readers", () => {
           dataDir: "/nonexistent",
         },
         {
-          fileExists: () => true,
+          extractAvailable: () => true,
           fingerprint: () => "snapshot",
           extract,
           score: vi.fn(),

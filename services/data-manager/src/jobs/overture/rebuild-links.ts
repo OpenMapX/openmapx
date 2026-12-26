@@ -1,4 +1,4 @@
-import { existsSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import type postgres from "postgres";
 import { scrubSecrets } from "../../utils/scrub-secrets.js";
@@ -82,7 +82,7 @@ export interface RebuildOvertureLinksOptions {
 }
 
 interface RebuildDependencies {
-  fileExists: typeof existsSync;
+  extractAvailable: typeof osmExtractAvailable;
   fingerprint: (path: string) => string;
   extract: typeof extractOsmPois;
   score: typeof scoreOvertureCandidates;
@@ -102,7 +102,7 @@ export function fingerprintOsmSnapshot(path: string): string {
 }
 
 const defaultDependencies: RebuildDependencies = {
-  fileExists: existsSync,
+  extractAvailable: osmExtractAvailable,
   fingerprint: fingerprintOsmSnapshot,
   extract: extractOsmPois,
   score: scoreOvertureCandidates,
@@ -367,8 +367,8 @@ export async function rebuildOvertureLinksUnlocked(
     );
   }
   const pbfPath = join(opts.dataDir, "osm", osmPbfName(opts.region));
-  const pbfExists = dependencies.fileExists(pbfPath);
-  const sourceFingerprint = pbfExists ? dependencies.fingerprint(pbfPath) : null;
+  const extractAvailable = dependencies.extractAvailable(opts.dataDir, opts.region);
+  const sourceFingerprint = extractAvailable ? dependencies.fingerprint(pbfPath) : null;
   const sourceChanged =
     sourceFingerprint !== null &&
     current.sourceFingerprint !== null &&
@@ -426,14 +426,14 @@ export async function rebuildOvertureLinksUnlocked(
     return { status: "already_running", linked: latest?.linkedCount ?? 0 };
   }
 
-  if (!pbfExists) {
+  if (!extractAvailable) {
     await sql.unsafe(
       `UPDATE "${schema}".conflation_state
        SET status = 'waiting_for_osm', last_error = $1, updated_at = NOW()
        WHERE singleton = 1 AND status = 'running' AND attempt_count = $2`,
-      [`OSM PBF not found at ${pbfPath}`, state.attemptCount],
+      [`OSM PBF missing or empty at ${pbfPath}`, state.attemptCount],
     );
-    opts.onProgress?.(`OSM PBF not found at ${pbfPath}; link rebuild remains retryable.`);
+    opts.onProgress?.(`OSM PBF missing or empty at ${pbfPath}; link rebuild remains retryable.`);
     return { status: "waiting_for_osm", linked: current.linkedCount ?? 0, pbfPath };
   }
 
