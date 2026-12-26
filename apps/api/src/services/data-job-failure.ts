@@ -19,7 +19,8 @@ export const dataJobFailureReason = sql<
 export function dataJobMessage(message: string): string {
   // One line before anything is redacted: a line break can stand between a credential
   // and its name, or within the name.
-  const joined = normalizeDiagnosticLine(message.slice(0, MAX_DIAGNOSTIC_LINE_LENGTH));
+  const lines = message.slice(0, MAX_DIAGNOSTIC_LINE_LENGTH).replace(/[\r\n]\s*/g, "\n");
+  const joined = normalizeDiagnosticLine(lines);
   const line = dataExecutionDiagnostic(joined.replace(/\s+/g, " ")).message;
   return scrubPersonalData(safeProcessDiagnostic(line), {}).trim().slice(0, 1024);
 }
