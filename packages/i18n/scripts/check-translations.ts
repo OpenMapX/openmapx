@@ -31,14 +31,16 @@ const REPO_ROOT = join(PKG_ROOT, "..", "..");
 const MESSAGES_DIR = join(PKG_ROOT, "locales");
 const INTEGRATIONS_DIR = join(REPO_ROOT, "integrations");
 /**
- * Catalogues keyed by server codes and read with a computed key. Their keys
- * are checked against the code that writes the codes, in both directions, by
- * `scripts/admin-code-catalogue.test.ts`, so they are not reported as unused.
+ * Catalogues read with a computed key, so not reported as unused. The admin ones
+ * are keyed by server codes and checked against the code that writes them, in both
+ * directions, by `scripts/admin-code-catalogue.test.ts`; `osmValues` is keyed by
+ * OpenStreetMap tag values.
  */
 const CODE_KEYED_NAMESPACES = [
   "adminShared.jobTypes.",
   "adminShared.jobStages.",
   "adminShared.auditActions.",
+  "osmValues.",
 ];
 const SRC_DIRS = [
   join(REPO_ROOT, "apps", "web", "src"),

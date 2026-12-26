@@ -33,9 +33,20 @@ export interface CategoryFacet {
   allCategories?: true;
   /** For `toggle` facets: OSM tag values that count as a match. */
   matchValues?: readonly string[];
+  /** For `multi` facets: further spellings of a value, each offered and filtered as that value. */
+  synonyms?: ReadonlyMap<string, string>;
   /** Optional grouping for panel layout (e.g. "dietary" renders under a subheading). */
   group?: string;
 }
+
+/** Tags mappers use side by side for one cuisine. */
+const CUISINE_SYNONYMS: ReadonlyMap<string, string> = new Map([
+  ["coffee", "coffee_shop"],
+  ["dumplings", "dumpling"],
+  ["friture", "fries"],
+  ["noodles", "noodle"],
+  ["oriental", "middle_eastern"],
+]);
 
 /**
  * Facet filter registry. The OSM tags here must also be present in the
@@ -58,7 +69,22 @@ export const CATEGORY_FACETS: readonly CategoryFacet[] = [
     placement: "panel",
     tag: "outdoor_seating",
     categoryIds: FOOD_FILTER_CATEGORY_IDS,
-    matchValues: ["yes"],
+    // The value may name the kind of seating.
+    matchValues: [
+      "yes",
+      "only",
+      "sidewalk",
+      "street",
+      "parklet",
+      "pedestrian_zone",
+      "terrace",
+      "patio",
+      "veranda",
+      "balcony",
+      "roof",
+      "garden",
+      "beach",
+    ],
   },
   {
     id: "takeaway",
@@ -74,7 +100,7 @@ export const CATEGORY_FACETS: readonly CategoryFacet[] = [
     placement: "panel",
     tag: "delivery",
     categoryIds: FOOD_FILTER_CATEGORY_IDS,
-    matchValues: ["yes"],
+    matchValues: ["yes", "only"],
   },
   {
     id: "wifi",
@@ -82,7 +108,7 @@ export const CATEGORY_FACETS: readonly CategoryFacet[] = [
     placement: "panel",
     tag: "internet_access",
     categoryIds: FOOD_FILTER_CATEGORY_IDS,
-    matchValues: ["wlan", "yes", "wired", "terminal"],
+    matchValues: ["wlan", "wifi", "yes"],
   },
   {
     id: "vegetarian",
@@ -135,6 +161,7 @@ export const CATEGORY_FACETS: readonly CategoryFacet[] = [
     placement: "panel",
     tag: "cuisine",
     categoryIds: FOOD_FILTER_CATEGORY_IDS,
+    synonyms: CUISINE_SYNONYMS,
   },
   {
     id: "brand",
@@ -165,16 +192,18 @@ function isActive(selection: string[] | undefined): boolean {
   return (selection?.length ?? 0) > 0;
 }
 
-function tagValues(raw: string | undefined): string[] {
+/** The single values of a `;`-separated tag, each in the spelling the facet offers. */
+function facetValues(facet: Pick<CategoryFacet, "synonyms">, raw: string | undefined): string[] {
   return (raw ?? "")
     .split(";")
     .map((s) => s.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((value) => facet.synonyms?.get(value) ?? value);
 }
 
 /**
  * Filters results against the active facet selections. A `toggle` facet keeps
- * places whose tag matches one of its `matchValues`; a `multi` facet keeps
+ * places with one of its `matchValues` in the tag; a `multi` facet keeps
  * places whose (`;`-separated) tag values intersect the selected values. Multiple
  * active facets are ANDed together.
  */
@@ -187,8 +216,7 @@ export function applyFacetFilters(
   return results.filter((p) =>
     active.every((f) => {
       if (f.type === "toggle") {
-        const raw = p.osmTags?.[f.tag];
-        return !!raw && (f.matchValues ?? []).includes(raw);
+        return facetValues(f, p.osmTags?.[f.tag]).some((v) => f.matchValues?.includes(v));
       }
       const selected = selections[f.id] ?? [];
       const keys = f.tags ?? [f.tag];
@@ -196,7 +224,7 @@ export function applyFacetFilters(
         .map((k) => p.osmTags?.[k])
         .filter((v): v is string => !!v)
         .join(";");
-      return tagValues(raw).some((v) => selected.includes(v));
+      return facetValues(f, raw).some((v) => selected.includes(v));
     }),
   );
 }
@@ -205,7 +233,7 @@ export function applyFacetFilters(
 export function cuisineOptions(results: readonly CategoryPlace[]): string[] {
   const set = new Set<string>();
   for (const p of results) {
-    for (const v of tagValues(p.osmTags?.cuisine)) set.add(v);
+    for (const v of facetValues({ synonyms: CUISINE_SYNONYMS }, p.osmTags?.cuisine)) set.add(v);
   }
   return [...set].sort();
 }

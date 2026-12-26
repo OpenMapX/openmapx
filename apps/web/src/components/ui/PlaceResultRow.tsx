@@ -42,6 +42,7 @@ import { RADIUS } from "@/integration-api/runtime/theme";
 import { routeFromOrTo } from "@/lib/locationActions";
 import { openingHoursTone } from "@/lib/openingHoursTone";
 import { useOpeningHoursText } from "@/lib/useOpeningHoursText";
+import { osmListLabels, useOsmValueLabel } from "@/lib/useOsmValueLabel";
 import { plugFields, useStationText } from "@/lib/useStationText";
 
 type CardSummary = CategoryCardEnrichmentResponse["results"][number];
@@ -172,6 +173,7 @@ export function PlaceResultRow({
   const registry = useIntegrationRegistry();
   const tc = useTranslations("common");
   const tcat = useTranslations("category");
+  const osmLabel = useOsmValueLabel();
   const units = useSettingsStore((s) => s.units);
   const ohText = useOpeningHoursText();
   const station = useStationText();
@@ -289,7 +291,7 @@ export function PlaceResultRow({
                     {attribute.kind === "plugs"
                       ? station.plugsSummary(attribute.plugs)
                       : attribute.kind === "cuisine"
-                        ? `${tcat("cuisine")}: ${attribute.value}`
+                        ? `${tcat("cuisine")}: ${osmListLabels(attribute.value, (value) => osmLabel("cuisine", value)).join(", ")}`
                         : attribute.kind === "outdoor_seating"
                           ? tp("outdoorSeating")
                           : attribute.kind === "wheelchair_yes"

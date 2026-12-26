@@ -9,7 +9,13 @@ describe("result attribute selection", () => {
         outdoor_seating: "yes",
         wheelchair: "limited",
       }),
-    ).toEqual([{ kind: "cuisine", value: "Italian, pizza" }, { kind: "outdoor_seating" }]);
+    ).toEqual([{ kind: "cuisine", value: "italian;pizza" }, { kind: "outdoor_seating" }]);
+  });
+
+  it("reads a kind of outdoor seating as outdoor seating", () => {
+    expect(selectResultAttributes({ outdoor_seating: "terrace" })).toEqual([
+      { kind: "outdoor_seating" },
+    ]);
   });
 
   it("leads with the plugs of a charging station", () => {
@@ -42,7 +48,7 @@ describe("result attribute selection", () => {
         cuisine: "fixme; n/a; none; undefined; null; ?; smoked_fish",
         outdoor_seating: "yes",
       }),
-    ).toEqual([{ kind: "cuisine", value: "Smoked fish" }, { kind: "outdoor_seating" }]);
+    ).toEqual([{ kind: "cuisine", value: "smoked_fish" }, { kind: "outdoor_seating" }]);
     expect(selectResultAttributes({ cuisine: "N/A; FixMe; none", wheelchair: "limited" })).toEqual([
       { kind: "wheelchair_limited" },
     ]);

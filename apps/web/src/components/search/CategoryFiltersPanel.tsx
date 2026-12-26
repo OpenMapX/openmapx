@@ -9,15 +9,11 @@ import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
 import type { CategoryFacet } from "@openmapx/core";
 import { useCategoryFacetStore } from "@openmapx/core";
-import { capitalizeWords } from "@openmapx/mobility-core/capitalize-words";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { FilterChip } from "@/components/ui/FilterChip";
 import Popover from "@/components/ui/Popover";
 import { BRAND } from "@/integration-api/runtime/theme";
-
-function prettifyCuisine(value: string): string {
-  return capitalizeWords(value.replace(/_/g, " "));
-}
+import { useOsmValueLabel } from "@/lib/useOsmValueLabel";
 
 interface Props {
   anchorEl: HTMLElement | null;
@@ -39,6 +35,8 @@ export function CategoryFiltersPanel({
 }: Props) {
   const t = useTranslations("category");
   const tc = useTranslations("common");
+  const locale = useLocale();
+  const osmLabel = useOsmValueLabel();
   const selections = useCategoryFacetStore((s) => s.selections);
   const toggleFacet = useCategoryFacetStore((s) => s.toggleFacet);
   const setMultiFacet = useCategoryFacetStore((s) => s.setMultiFacet);
@@ -60,7 +58,9 @@ export function CategoryFiltersPanel({
   ];
   // Show the cuisines present in the current results plus any still-selected
   // ones, so a selection stays visible (and removable) after panning away.
-  const displayedCuisines = [...new Set([...cuisineOptions, ...selectedCuisines])].sort();
+  const displayedCuisines = [...new Set([...cuisineOptions, ...selectedCuisines])]
+    .map((value) => ({ value, label: osmLabel("cuisine", value) }))
+    .sort((a, b) => a.label.localeCompare(b.label, locale));
 
   const toggleCuisine = (value: string) => {
     const next = selectedCuisines.includes(value)
@@ -141,12 +141,12 @@ export function CategoryFiltersPanel({
                 {t("cuisine")}
               </Typography>
               <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
-                {displayedCuisines.map((value) => {
+                {displayedCuisines.map(({ value, label }) => {
                   const selected = selectedCuisines.includes(value);
                   return (
                     <FilterChip
                       key={value}
-                      label={prettifyCuisine(value)}
+                      label={label}
                       size="small"
                       onClick={() => toggleCuisine(value)}
                       selected={selected}
