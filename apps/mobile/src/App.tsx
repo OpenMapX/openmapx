@@ -282,7 +282,9 @@ function ProductShell({
               text: copy.end,
               style: "destructive",
               onPress: () => {
-                void composed.coordinator.stopNatively(sessionId).catch(() => undefined);
+                void composed.coordinator
+                  .stopNatively(sessionId)
+                  .catch(() => Alert.alert(copy.endFailed));
               },
             },
           ]);
@@ -585,13 +587,13 @@ function ProductShell({
             .then((event) => {
               if (event) dispatchShell({ type: event });
             })
-            .catch(() => undefined);
+            .catch(() => Alert.alert(surfaceCopy[locale].endFailed));
           return;
         case "dismiss":
           dispatchShell({ type: "dismissed" });
       }
     },
-    [navigation, replaceDocument],
+    [navigation, replaceDocument, locale],
   );
 
   return (
