@@ -10,12 +10,13 @@ import {
   type TripSnapshot,
   useNavigationStore,
 } from "@openmapx/core";
-import type {
-  ActiveRouteAlert,
-  GroundSnapshotWire,
-  NativeSnapshotWire,
-  TransitLegCapture,
-  TransitSnapshotWire,
+import {
+  type ActiveRouteAlert,
+  type GroundSnapshotWire,
+  isRoadAlertType,
+  type NativeSnapshotWire,
+  type TransitLegCapture,
+  type TransitSnapshotWire,
 } from "@openmapx/core/navigation";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 
@@ -75,6 +76,11 @@ function statusOf(status: string | undefined): NavStatus {
   return "navigating";
 }
 
+/** There is no picture and no wording for an alert of a type that this build does not know. */
+function alertOf(alert: GroundSnapshotWire["activeAlert"]): ActiveRouteAlert | null | undefined {
+  return alert && !isRoadAlertType(alert.type) ? null : (alert as ActiveRouteAlert);
+}
+
 function groundPosition(ground: GroundSnapshotWire) {
   const { reroute } = ground;
   const status = statusOf(ground.status);
@@ -88,7 +94,7 @@ function groundPosition(ground: GroundSnapshotWire) {
     weakGps: ground.weakGps,
     coasting: ground.coasting,
     currentSpeedLimit: ground.currentSpeedLimit,
-    activeAlert: ground.activeAlert as ActiveRouteAlert | null | undefined,
+    activeAlert: alertOf(ground.activeAlert),
     liveDataUnavailable: ground.liveDataUnavailable,
     // Online again, the session retries by itself.
     rerouteUnavailable: reroute && reroute.status === "unavailable" && connectivity === "offline",

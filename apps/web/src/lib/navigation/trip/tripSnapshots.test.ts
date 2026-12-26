@@ -166,6 +166,14 @@ describe("what is known about the route", () => {
     });
   });
 
+  it("shows no alert of a type it does not know", () => {
+    const alert = { id: "a", distanceMeters: 300, warn: true };
+    receive(full({ activeAlert: { ...alert, type: "speed_camera" } }));
+    expect(shown().activeAlert).toMatchObject({ type: "speed_camera" });
+    receive(progress({ activeAlert: { ...alert, type: "falling_rocks" } }));
+    expect(shown().activeAlert).toBeNull();
+  });
+
   it("claims a clear road only for a status it knows", () => {
     receive(
       full({ hazards: { incidents: [], incidentStatus: "from-a-later-app", incidentRevision: 1 } }),

@@ -167,6 +167,20 @@ describe("a snapshot of the whole trip", () => {
     expect(store().routes).toEqual([route, other]);
   });
 
+  it("brings what has been learned about the route shown", () => {
+    const geometry = Array.from({ length: 3 }, (_, i): [number, number] => [i, 0]);
+    const shown = { ...route, geometry };
+    store().applyTripSnapshot(snapshot({ route: shown, routes: [shown] }));
+
+    const fieldContributors = { "steps.landmarks": [{ sourceId: "osm", name: "OpenStreetMap" }] };
+    const learned = { ...structuredClone(shown), fieldContributors };
+    store().applyTripSnapshot(snapshot({ revision: 5, route: learned, routes: [learned] }));
+    expect(store().route).toEqual(learned);
+    expect(store().routes[0]).toBe(store().route);
+    // What is drawn from the line alone need not be drawn again.
+    expect(store().route?.geometry).toBe(geometry);
+  });
+
   it("brings the new route objects with another route", () => {
     store().applyTripSnapshot(snapshot());
     const next = routeOf(100);

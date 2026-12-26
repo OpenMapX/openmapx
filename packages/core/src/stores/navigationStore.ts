@@ -1,4 +1,5 @@
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
+import { replaceEqualDeep } from "@tanstack/react-query";
 import { create } from "zustand";
 import type { IncidentAlert } from "../navigation/incidentProjection";
 import type { TransitLegCapture } from "../navigation/mobileProtocol";
@@ -266,18 +267,14 @@ const NO_TRIP: TripState = {
   cameraMode: "follow",
 };
 
-const sameRoad = (a: Route, b: Route | undefined) =>
-  a.distance === b?.distance && a.geometry.length === b.geometry.length;
-
 /**
- * The routes of a snapshot of the route already shown, as the objects shown
- * while they are the same roads. What a route is drawn and prepared from hangs
- * on that identity, and a snapshot that crossed the bridge brings copies.
+ * The routes of a snapshot, as the objects already shown where they say the
+ * same. What a route is drawn and prepared from hangs on that identity, and a
+ * snapshot that crossed the bridge brings copies.
  */
-function heldRoutes({ route, routes }: NavigationState, next: readonly Route[] = []) {
-  if (!route) return {};
-  const unchanged = next.length === routes.length && next.every((r, i) => sameRoad(r, routes[i]));
-  return { route, routes: unchanged ? routes : [route, ...next.slice(1)] };
+function sharedRoutes(shown: readonly Route[], next: Route[]) {
+  const routes = replaceEqualDeep(shown, next) as Route[];
+  return { route: routes[0], routes };
 }
 
 export const useNavigationStore = create<NavigationState>((set, get) => ({
@@ -298,7 +295,7 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
       connectivity: current.connectivity,
       ...(sameTrip && { cameraMode: current.cameraMode }),
       ...trip,
-      ...(sameRoute && trip.route && heldRoutes(current, trip.routes)),
+      ...(sameRoute && trip.route && sharedRoutes(current.routes, trip.routes ?? [trip.route])),
       roadConditionImpact,
       liveDataUnavailable:
         trip.liveDataUnavailable === true || roadConditionImpact?.availability === "expired",
