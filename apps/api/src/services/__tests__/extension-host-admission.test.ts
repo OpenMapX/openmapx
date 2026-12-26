@@ -49,6 +49,7 @@ vi.mock("../extension-preview", () => ({
 }));
 vi.mock("../extension-state", () => ({
   installedExtensionRecord: (...a: unknown[]) => ports.installedRecord(...a),
+  directInstallSource: () => null,
 }));
 vi.mock("../extension-settings", () => ({
   installedExtensionManifest: (...a: unknown[]) => ports.installedManifest(...a),

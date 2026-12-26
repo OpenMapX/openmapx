@@ -84,7 +84,12 @@ function change(input: Parameters<typeof executeExtensionChange>[0]) {
         input.id = response.manifest.id;
       }
     }
-    if (!isComponentId(input.id)) throw new HostExtensionError("Expected an extension id.");
+    if (!isComponentId(input.id))
+      throw new HostExtensionError(
+        input.action === "update"
+          ? "Expected an extension ID. An extension that no catalog offers is updated from the manifest URL it was installed from."
+          : "Expected an extension ID.",
+      );
     await withInstalledCommandSignals(AbortSignal.timeout(2 * 3600_000), (signal) =>
       executeExtensionChange(input, signal),
     );
@@ -276,7 +281,7 @@ export function registerExtCommands(program: Command): void {
       .description(
         action === "install"
           ? "Install a reviewed extension by catalog id or manifest URL"
-          : "Back up the extension data and install the reviewed catalog version",
+          : "Back up the extension data and install the reviewed version",
       )
       .requiredOption(
         "--confirmation <fingerprint>",

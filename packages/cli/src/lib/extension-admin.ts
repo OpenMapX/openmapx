@@ -96,7 +96,7 @@ function localRefusal(error: unknown): string | null {
   if (error instanceof ReviewRequired)
     return error.problems.length > 0
       ? `This extension cannot be installed here: ${error.problems.map(terminalText).join("; ")}`
-      : "The confirmation is missing or no longer matches the current review. Run ext preview <idOrUrl>, inspect the complete current review, then deliberately supply --confirmation <fingerprint>. For an update, preview the same catalog ID. Review again if the snapshot changed.";
+      : "The confirmation is missing or no longer matches the current review. Run ext preview <idOrUrl>, inspect the complete current review, then deliberately supply --confirmation <fingerprint>. For an update, preview the same extension ID. Review again if the snapshot changed.";
   if (error instanceof SettingsInputError)
     return `${terminalText(error.message)}. Nothing was changed.`;
   return null;

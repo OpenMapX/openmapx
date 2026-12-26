@@ -548,6 +548,16 @@ it("installs pinned files, updates once, changes private settings, retains, rein
   await recover();
   expect(read()).toBeNull();
 }, 60000);
+it("names the update command when an installed extension is installed again", async () => {
+  await executeExtensionChange(install);
+  const before = read();
+  await offer("2.0.0");
+  await expect(executeExtensionChange(install)).rejects.toThrow(
+    /already installed.*openmapx ext update sample-maps/,
+  );
+  expect(read()).toEqual(before);
+}, 60000);
+
 it("leaves version one intact on backup refusal or archive substitution", async () => {
   await executeExtensionChange(install);
   const first = read();

@@ -18,7 +18,7 @@ Web administration cannot deploy executable extensions, render a generation, cha
 ## Install from the catalogue {/* #browsing-and-installing */}
 
 1. Open **Admin → Extensions → Browse**. Check the ID, version, compatibility, [trust tier](#trust-tiers) and last successful [revocation check](#revocations-and-installed-extensions).
-2. On the host, run `openmapx ext preview <id>`. For a direct install, replace the ID with a public HTTPS URL for `extension.json` in both the preview and install commands. Omit credentials, queries and fragments. Direct installs always have community trust.
+2. On the host, run `openmapx ext preview <id>`. For a direct install, replace the ID with a public HTTPS URL for `extension.json` in both the preview and install commands. Omit credentials, queries and fragments. Direct installs always have community trust. Updates use the same URL, so [choose one that always serves the newest release](#update-a-direct-install).
 3. If the preview lists **Optional services to start**, decide which ones to run. To leave one off, repeat the preview with `--skip-service <service-id>`. Repeat the flag for each service you want to skip. The host refuses to skip a service that another selected service needs.
 4. Check which integrations run server or browser code. For each service, check the repository commit, image digest, [access](#service-security-rating), exposed ports and bind addresses. Verify what data each component sends outside your instance and which components receive each secret. Resolve any problems before proceeding.
 5. Run `openmapx ext install <id> --confirmation <fingerprint>` with the fingerprint and the same `--skip-service` options from that review. Supply required settings as shown in the [CLI example](#use-the-cli). OpenMapX creates generated secrets for you. If the review changes, inspect it again.
@@ -222,6 +222,14 @@ Updates keep your optional service selections. New optional services stay off, e
 Updating a disabled extension enables it on success. A changed publisher or trust tier blocks the update even after confirmation. The publisher is the original catalogue URL or, for a direct installation, the full manifest URL. The default catalogue retains its identity when switching between latest and pinned. An override has its own identity.
 
 If the publisher removed a component, uninstall before installing the replacement. To change publishers, you must remove the old data too. Check backups and the implications below first.
+
+### Update a direct install
+
+The same commands update an extension that you installed from a manifest URL and that no catalogue offers. `openmapx ext preview <id>` reads the URL again and shows the version it serves now. **Installed** does not check these URLs for new versions.
+
+An update always uses the URL you installed from, so choose one that serves the newest release. For a GitHub release, that is `https://github.com/<owner>/<repository>/releases/latest/download/extension.json`. A URL with a version in it cannot deliver a later release, and the URL of the next release counts as another publisher.
+
+If a catalogue you use offers the extension later, its entry is used and also counts as another publisher. A pre-release is offered only after you select **Show pre-releases** for the extension.
 
 ### Disabling and enabling
 

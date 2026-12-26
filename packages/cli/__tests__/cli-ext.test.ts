@@ -5,7 +5,7 @@ import type { AdminExtensionInstallPreview } from "@openmapx/core/api-contracts"
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerExtCommands } from "../src/commands/ext";
-import { SettingsInputError } from "../src/lib/extension-admin";
+import { requireReviewedConfirmation, SettingsInputError } from "../src/lib/extension-admin";
 
 const transport = vi.hoisted(() => {
   class HostExtensionError extends Error {}
@@ -733,6 +733,23 @@ describe("review, install and update on the host", () => {
       'This extension has no setting "zo\\u001b[31mne". Nothing was changed.',
     );
     expect(stderr()).not.toContain("ext recover");
+  });
+
+  it("asks for the ID when an update names a manifest URL", async () => {
+    await host("update", "https://example.test/extension.json", "--confirmation", fingerprint);
+    expect(process.exitCode).toBe(1);
+    expect(stderr()).toMatch(/ID.*manifest URL it was installed from/);
+    expectNoHostChange();
+  });
+
+  it("asks to review the same extension ID again when an update changed after its review", async () => {
+    execute.mockImplementationOnce(async ({ confirmation }) =>
+      requireReviewedConfirmation({ ...preview, confirmation: "c".repeat(64) }, confirmation),
+    );
+    await host("update", "synthetic", "--confirmation", fingerprint);
+    expect(process.exitCode).toBe(1);
+    expect(stderr()).toContain("no longer matches the current review");
+    expect(stderr()).toContain("For an update, preview the same extension ID.");
   });
 
   it.each(["install", "update"])("passes the exact review and settings to %s", async (action) => {
