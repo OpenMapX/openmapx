@@ -8,12 +8,12 @@ import type { MatchResult } from "../types/routing";
  * request of their own.
  */
 
-/** A stretch of the route in one country, as far as every matched point confirms it. */
+/** A stretch of the route whose points all have the same answer. */
 export interface RouteCountrySpan {
   fromMeters: number;
   toMeters: number;
-  /** ISO 3166-1 alpha-2, upper case. */
-  countryCode: string;
+  /** ISO 3166-1 alpha-2, upper case. `null` where the map-match found no country. */
+  countryCode: string | null;
 }
 
 /**
@@ -31,9 +31,8 @@ export function matchCountriesByPoint(match: MatchResult): (string | null)[] {
 /**
  * Extend the spans with one window's per-point countries. `startIndex` is the
  * window's first `route.geometry` index and `cum` the route's cumulative
- * distances. Windows arrive in route order, so a point extends the last span
- * where that one reaches the point before it. A point without a country leaves
- * a gap, because the route can cross a border there.
+ * distances. Windows arrive in route order; one that is fetched again replaces
+ * everything from its start.
  */
 export function appendCountrySpans(
   spans: RouteCountrySpan[],
@@ -41,16 +40,16 @@ export function appendCountrySpans(
   startIndex: number,
   countriesByPoint: (string | null)[],
 ): RouteCountrySpan[] {
-  const next = [...spans];
+  const start = cum[startIndex] ?? 0;
+  const next = spans
+    .filter((span) => span.fromMeters < start)
+    .map((span) => ({ ...span, toMeters: Math.min(span.toMeters, start) }));
   countriesByPoint.forEach((countryCode, j) => {
     const meters = cum[startIndex + j];
-    if (!countryCode || meters === undefined) return;
+    if (meters === undefined) return;
     const last = next.at(-1);
-    if (last?.countryCode === countryCode && last.toMeters >= (cum[startIndex + j - 1] ?? 0)) {
-      next[next.length - 1] = { ...last, toMeters: meters };
-    } else {
-      next.push({ fromMeters: meters, toMeters: meters, countryCode });
-    }
+    if (last?.countryCode === countryCode) last.toMeters = meters;
+    else next.push({ fromMeters: meters, toMeters: meters, countryCode });
   });
   return next;
 }
@@ -60,18 +59,25 @@ export function countryAtMeters(spans: RouteCountrySpan[], meters: number): stri
   let found: string | undefined;
   for (const span of spans) {
     if (span.fromMeters > meters) break;
-    found = span.countryCode;
+    found = span.countryCode ?? found;
   }
   return found;
 }
 
-/** Every country the route is known to touch between two distances along it. */
+/**
+ * Every answer the map-match gave for the stretch between two distances. Where
+ * two neighbouring points differ, the route between them belongs to both.
+ */
 export function countriesBetweenMeters(
   spans: RouteCountrySpan[],
   fromMeters: number,
   toMeters: number,
-): string[] {
+): (string | null)[] {
   return spans
-    .filter((span) => span.fromMeters <= toMeters && span.toMeters >= fromMeters)
+    .filter((span, i) => {
+      const start = spans[i - 1]?.toMeters ?? span.fromMeters;
+      const end = spans[i + 1]?.fromMeters ?? span.toMeters;
+      return start <= toMeters && end >= fromMeters;
+    })
     .map((span) => span.countryCode);
 }

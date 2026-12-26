@@ -108,6 +108,36 @@ describe("offline live-data gating", () => {
     ]);
   });
 
+  it("keeps the countries of the route when the match fails after a reconnect", async () => {
+    useNavigationStore.getState().setConnectivity("online");
+    renderHook(() => useNavTrafficSignals());
+    await waitFor(() => expect(useNavigationStore.getState().routeCountries).toHaveLength(1));
+    const known = useNavigationStore.getState().routeCountries;
+
+    act(() => useNavigationStore.getState().setConnectivity("offline"));
+    fetchRouteMatchWindow.mockResolvedValue({
+      signals: [],
+      speedLimitsByPoint: [],
+      countriesByPoint: [],
+      edges: [],
+      geometry: [],
+      failed: true,
+    });
+    act(() => useNavigationStore.getState().setConnectivity("online"));
+    await waitFor(() =>
+      expect(useNavigationStore.getState().failedLiveDataSources).toEqual(["routeAttributes"]),
+    );
+    expect(useNavigationStore.getState().routeCountries).toBe(known);
+
+    // A new route starts without any, and says so where the match has none.
+    act(() => useNavigationStore.getState().applyReroute({ ...route }));
+    await waitFor(() =>
+      expect(useNavigationStore.getState().routeCountries).toEqual([
+        { fromMeters: 0, toMeters: expect.any(Number), countryCode: null },
+      ]),
+    );
+  });
+
   it("allows the live hooks to fetch again after connectivity returns", async () => {
     const { rerender } = renderHook(() => {
       const resource = useNavIncidents();

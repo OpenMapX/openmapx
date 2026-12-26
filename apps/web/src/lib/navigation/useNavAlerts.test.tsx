@@ -364,10 +364,18 @@ describe("useNavAlerts — on foot", () => {
 describe("useNavAlerts — speed-camera country gate", () => {
   const route = makeRoute();
   const camera = onRoad("cam1", 0.01, "speed_camera");
+  const setCountries = (...spans: [from: number, to: number, countryCode: string | null][]) =>
+    useNavigationStore
+      .getState()
+      .setRouteCountries(
+        spans.map(([fromMeters, toMeters, countryCode]) => ({ fromMeters, toMeters, countryCode })),
+      );
 
   beforeEach(() => {
     const expected = snapOnRoute(geometry, [camera.lng, camera.lat]);
     start(route, expected.alongMeters - 90, 20);
+    // The map-match has answered and found no country.
+    setCountries([0, 2226, null]);
     fetchRoadAlerts.mockResolvedValue([camera]);
   });
 
@@ -396,6 +404,22 @@ describe("useNavAlerts — speed-camera country gate", () => {
     // Resolves to a permitted country: now surfaced.
     countryValue = "us";
     rerender();
+    expect(result.current?.alert.id).toBe("cam1");
+  });
+
+  it("stays silent until the map-match has answered for the way to the camera", async () => {
+    useSettingsStore.setState({ speedCameraAlerts: true });
+    // Both ends of the way would permit it.
+    countryValue = "nl";
+    useNavigationStore.getState().setRouteCountries(null);
+    const { result } = renderHook(() => useNavAlerts(noIncidents));
+    await flush();
+    expect(result.current).toBeNull();
+    act(() => setCountries([0, 1000, "NL"]));
+    expect(result.current).toBeNull();
+    act(() => setCountries([0, 780, "NL"], [790, 1050, "DE"], [1060, 2226, "NL"]));
+    expect(result.current).toBeNull();
+    act(() => setCountries([0, 2226, "NL"]));
     expect(result.current?.alert.id).toBe("cam1");
   });
 
@@ -432,18 +456,12 @@ describe("useNavAlerts — speed-camera country gate", () => {
     // counts up to 1000 m before that.
     const farCamera = onRoad("cam1", 0.018, "speed_camera");
 
-    const show = async (...countries: [from: number, to: number, countryCode: string][]) => {
+    const show = async (...countries: Parameters<typeof setCountries>) => {
       const { alongMeters } = snapOnRoute(geometry, [farCamera.lng, farCamera.lat]);
       start(route, alongMeters - 90, 20);
       fetchRoadAlerts.mockResolvedValue([farCamera]);
       useSettingsStore.setState({ speedCameraAlerts: true });
-      useNavigationStore.setState({
-        routeCountries: countries.map(([fromMeters, toMeters, countryCode]) => ({
-          fromMeters,
-          toMeters,
-          countryCode,
-        })),
-      });
+      setCountries(...countries);
       const { result } = renderHook(() => useNavAlerts(noIncidents));
       await flush();
       return result.current?.alert.id;
@@ -465,19 +483,24 @@ describe("useNavAlerts — speed-camera country gate", () => {
       expect(await show([0, 2100, "NL"], [2200, 2226, "DE"])).toBeUndefined();
     });
 
-    it("looks the countries up where a part of the way was not matched", async () => {
+    it("looks the countries up where a part of the way has none", async () => {
       countryValue = "de";
-      expect(await show([0, 0, "NL"])).toBeUndefined();
-      expect(await show([0, 1900, "NL"])).toBeUndefined();
-      expect(await show([1600, 2226, "NL"])).toBeUndefined();
+      expect(await show([0, 1900, "NL"], [1910, 2226, null])).toBeUndefined();
+      expect(await show([0, 1590, null], [1600, 2226, "NL"])).toBeUndefined();
       expect(lookedUp()).toBe(true);
       countryValue = "nl";
-      expect(await show([1600, 2226, "NL"])).toBe("cam1");
+      expect(await show([0, 1590, null], [1600, 2226, "NL"])).toBe("cam1");
     });
 
-    it("keeps to the country the driver is still in, whatever the lookups say", async () => {
+    it("keeps to a country on the way, whatever the lookups say", async () => {
       countryValue = "nl";
-      expect(await show([0, 1950, "DE"])).toBeUndefined();
+      expect(await show([0, 1950, "DE"], [1960, 2226, null])).toBeUndefined();
+    });
+
+    it("counts both countries where a border lies between two points far apart", async () => {
+      expect(await show([0, 0, "DE"], [2226, 2226, "NL"])).toBeUndefined();
+      expect(await show([0, 0, "BE"], [2226, 2226, "NL"])).toBe("cam1");
+      expect(lookedUp()).toBe(false);
     });
   });
 });

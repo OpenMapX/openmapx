@@ -37,20 +37,34 @@ describe("route countries", () => {
     expect(first).toEqual([{ fromMeters: 0, toMeters: 200, countryCode: "NL" }]);
   });
 
-  it("leaves a gap where a point or a window has no country", () => {
+  it("records where a point or a window has no country", () => {
     const cum = [0, 100, 200, 300, 400, 500];
     const first = appendCountrySpans([], cum, 0, ["NL", null, "NL", null]);
-    expect(appendCountrySpans(first, cum, 5, ["NL"])).toEqual([
+    expect(appendCountrySpans(first, cum, 3, [null, null, "NL"])).toEqual([
       { fromMeters: 0, toMeters: 0, countryCode: "NL" },
+      { fromMeters: 100, toMeters: 100, countryCode: null },
       { fromMeters: 200, toMeters: 200, countryCode: "NL" },
+      { fromMeters: 300, toMeters: 400, countryCode: null },
       { fromMeters: 500, toMeters: 500, countryCode: "NL" },
     ]);
+  });
+
+  it("replaces a window that is fetched again", () => {
+    const cum = [0, 100, 200, 300, 400];
+    const first = appendCountrySpans([], cum, 0, ["NL", "NL", "NL"]);
+    const both = appendCountrySpans(first, cum, 2, ["DE", "DE", "DE"]);
+    expect(both).toEqual([
+      { fromMeters: 0, toMeters: 200, countryCode: "NL" },
+      { fromMeters: 200, toMeters: 400, countryCode: "DE" },
+    ]);
+    expect(appendCountrySpans(both, cum, 0, ["NL", "NL", "NL"])).toEqual(first);
   });
 
   it("answers the country at a distance along the route", () => {
     const spans = [
       { fromMeters: 50, toMeters: 300, countryCode: "NL" },
       { fromMeters: 400, toMeters: 900, countryCode: "DE" },
+      { fromMeters: 1000, toMeters: 1100, countryCode: null },
     ];
     expect(countryAtMeters(spans, 10)).toBeUndefined();
     expect(countryAtMeters(spans, 50)).toBe("NL");
@@ -66,7 +80,9 @@ describe("route countries", () => {
     expect(countriesBetweenMeters(spans, 1_500, 3_500)).toEqual(["NL"]);
     expect(countriesBetweenMeters(spans, 2_200, 4_200)).toEqual(["NL", "DE"]);
     expect(countriesBetweenMeters(spans, 3_900, 5_900)).toEqual(["NL", "DE"]);
-    expect(countriesBetweenMeters(spans, 3_950, 5_950)).toEqual(["DE"]);
+    expect(countriesBetweenMeters(spans, 3_940, 3_960)).toEqual(["NL", "DE"]);
+    expect(countriesBetweenMeters(spans, 4_000, 5_950)).toEqual(["NL", "DE"]);
+    expect(countriesBetweenMeters(spans, 4_100, 5_950)).toEqual(["DE"]);
     expect(countriesBetweenMeters(spans, -1_000, 100)).toEqual([]);
   });
 });
