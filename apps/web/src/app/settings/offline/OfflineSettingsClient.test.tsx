@@ -439,8 +439,13 @@ describe("OfflineSettingsClient download dialog", () => {
     mocks.storage.list.mockResolvedValue([
       { ...paused, bytesReceived: 256, bytesTotal: 1024, verifiedPrefixBytes: 256 },
     ]);
-    mocks.storage.get.mockResolvedValue(undefined);
     const prepared = { ...manifest, packageId: "again" };
+    // The device can already hold the new package from an earlier download.
+    mocks.storage.get.mockImplementation(async (id) =>
+      id === "again"
+        ? { id, name: "Fixture", manifest: prepared, status: "ready" }
+        : { ...paused, bytesReceived: 256 },
+    );
     mocks.api.prepare
       .mockResolvedValueOnce({ status: "preparing", jobId: "job" })
       .mockResolvedValue({ status: "ready-to-download", manifest: prepared });

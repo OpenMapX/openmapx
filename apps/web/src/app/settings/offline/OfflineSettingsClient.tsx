@@ -779,7 +779,7 @@ function DownloadAreaDialog({
           : packageId && packageId !== "pending"
             ? await createOfflinePackageStorage().get(packageId)
             : undefined;
-      if (!record) return await prepareAndDownload(submitted, signal);
+      if (!record || replacedIdRef.current) return await prepareAndDownload(submitted, signal);
       try {
         return await downloadManifest(record.manifest, record.name, signal);
       } catch (reason) {
