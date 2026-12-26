@@ -58,7 +58,7 @@ const base = {
   item: live,
   settings,
   lastSent: null,
-  higherOpenRow: false,
+  higherRow: false,
   newestRestoreAt: null,
   now: NOW,
 };
@@ -76,7 +76,7 @@ describe("cancelReason", () => {
     [{ lastSent: { severity: "critical", sentAt: hoursAgo(1) } }, "rate-limited"],
     [{ row: { ...row, dueAt: hoursAgo(25) } }, "too-old"],
     [{ newestRestoreAt: minutesAgo(1) }, "restored"],
-    [{ higherOpenRow: true }, "superseded"],
+    [{ higherRow: true }, "superseded"],
     [
       { settings: { ...settings, webhookUrl: null }, row: { ...row, channel: "webhook" } },
       "channel-off",
@@ -95,13 +95,13 @@ describe("cancelReason", () => {
       }),
     ).toBe("too-old");
     expect(cancelReason({ ...base, item: null, newestRestoreAt: NOW })).toBe("restored");
-    expect(
-      cancelReason({ ...base, item: { ...live, acknowledgedAt: "x" }, higherOpenRow: true }),
-    ).toBe("acknowledged");
+    expect(cancelReason({ ...base, item: { ...live, acknowledgedAt: "x" }, higherRow: true })).toBe(
+      "acknowledged",
+    );
     expect(
       cancelReason({
         ...base,
-        higherOpenRow: true,
+        higherRow: true,
         settings: { ...settings, severity: "off" },
       }),
     ).toBe("superseded");
@@ -166,7 +166,7 @@ describe("planNotificationBatch", () => {
     planNotificationBatch({
       claimed: [],
       items: new Map(),
-      openRows: [],
+      unsentRows: [],
       lastSent: new Map(),
       newestRestoreAt: null,
       settings,
@@ -191,7 +191,7 @@ describe("planNotificationBatch", () => {
       }),
     });
     expect(
-      plan({ claimed: [current], items, openRows: [{ ...old, severity: "critical" }] }).send,
+      plan({ claimed: [current], items, unsentRows: [{ ...old, severity: "critical" }] }).send,
     ).toEqual([current]);
   });
 
@@ -228,7 +228,7 @@ describe("planNotificationBatch", () => {
       plan({
         claimed: [claimed()],
         items,
-        openRows: [
+        unsentRows: [
           {
             id: "p",
             occurrence: claimed().occurrence,
@@ -243,7 +243,7 @@ describe("planNotificationBatch", () => {
       plan({
         claimed: [claimed()],
         items,
-        openRows: [
+        unsentRows: [
           {
             id: "p",
             occurrence: claimed().occurrence,
@@ -256,12 +256,35 @@ describe("planNotificationBatch", () => {
     ).toEqual([claimed()]);
   });
 
+  it("cancels a lower row once the higher one could not be delivered, unless the item dropped back", () => {
+    const warning = claimed();
+    const failed = {
+      id: "f",
+      occurrence: warning.occurrence,
+      attentionKey: warning.attentionKey,
+      severity: "critical",
+      dueAt: null,
+    };
+    const planned = (severity: string, unsentRows: Array<typeof failed | ClaimedNotification>) =>
+      plan({
+        claimed: [warning],
+        items: new Map([["storage-low:data", storedItem({ severity })]]),
+        unsentRows,
+      });
+    expect(planned("critical", [failed]).cancel).toEqual([{ row: warning, reason: "superseded" }]);
+    expect(planned("warning", [failed]).send).toEqual([warning]);
+    const again = claimed({ id: "again", severity: "critical" });
+    expect(planned("critical", [failed, again]).postpone).toEqual([
+      { row: warning, reason: "superseded", dueAt: NOW },
+    ]);
+  });
+
   it("sends at the item's current severity after an escalation dropped back inside the delay", () => {
     const warning = claimed();
     const result = plan({
       claimed: [warning],
       items: new Map([["storage-low:data", storedItem({ severity: "warning" })]]),
-      openRows: [
+      unsentRows: [
         {
           id: "p",
           occurrence: claimed().occurrence,

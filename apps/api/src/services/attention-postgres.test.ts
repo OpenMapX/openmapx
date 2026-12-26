@@ -14,6 +14,7 @@ import { acknowledgeAttention, listAttention, raiseAttention, resolveAttention }
 import {
   dispatchAttentionNotifications,
   enqueueNotifications,
+  NOTIFICATION_MAX_ATTEMPTS,
   type NotificationSettings,
   notificationOccurrence,
   type WebhookSender,
@@ -1239,6 +1240,30 @@ dbDescribe("stored attention list", () => {
         expect.objectContaining({
           text: expect.stringContaining("Warning: Disk space low (data)"),
         }),
+      ]);
+    });
+
+    it("does not send the warning in place of an escalation that could not be delivered", async () => {
+      sendWebhook.mockResolvedValue({ ok: false, code: "ENOTFOUND" });
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(180_000);
+      await raiseAttention(disk("critical"), fixture.db);
+      advance(120_000);
+      await dispatchAttentionNotifications(deps());
+      for (let attempt = 0; attempt < NOTIFICATION_MAX_ATTEMPTS; attempt += 1) {
+        advance(3_600_000);
+        await dispatchAttentionNotifications(deps());
+      }
+      expect(await rows({ channel: "webhook", key: "storage-low:data" })).toEqual([
+        expect.objectContaining({ severity: "warning", status: "pending" }),
+        expect.objectContaining({ severity: "critical", status: "failed" }),
+      ]);
+      sendWebhook.mockClear().mockResolvedValue({ ok: true });
+      advance(60_000);
+      await dispatchAttentionNotifications(deps());
+      expect(sendWebhook).not.toHaveBeenCalled();
+      expect(await rows({ channel: "webhook", severity: "warning" })).toEqual([
+        expect.objectContaining({ status: "canceled", last_error_code: "superseded" }),
       ]);
     });
 

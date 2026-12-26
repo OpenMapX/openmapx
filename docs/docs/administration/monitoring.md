@@ -110,7 +110,7 @@ For systemd logs, run `sudo journalctl -u openmapx-watchdog.service`. Each resta
 
 ## Notifications
 
-Open **Settings → Notifications**. Choose the lowest severity to send (`warning` by default, `critical` or `off`). Email goes to active administrators through the [configured mail provider](../install/configuration.md#email). A webhook is optional. Choose **Test saved alert channels** to check delivery. The test ignores unsaved edits and the severity threshold. It reaches all active administrators if email is enabled and also goes to the saved webhook if configured. Review host overrides if your changes have no effect.
+Open **Settings → Notifications**. Choose the lowest severity to send (`warning` by default, `critical` or `off`). Email goes to active administrators through the [configured mail provider](../install/configuration.md#email). An account without an email address, as after a sign-in with OpenStreetMap or Mapillary, gets none. A webhook is optional. Choose **Test saved alert channels** to check delivery. The test ignores unsaved edits and the severity threshold. It reaches the same administrators if email is enabled and also goes to the saved webhook if configured. Review host overrides if your changes have no effect.
 
 OpenMapX waits five minutes before sending an alert. Resolved or acknowledged items, informational notices and old notifications recovered from backups stay silent. A channel sends a given problem at most once in 24 hours unless the severity rises. If the problem returns in that time and is still open at its end, another message follows then. There is no separate recovery message.
 

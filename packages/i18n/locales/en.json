@@ -6961,8 +6961,8 @@
       "deliveryFailing": "{channel, select, email {Notifications by email are failing. Check the mail provider, then send a test notification.} webhook {Notifications by webhook are failing. Check the webhook URL and its receiver, then send a test notification.} other {Notifications are failing on one channel. Send a test notification to check it.}}",
       "delivery": "Alert delivery",
       "recovery": "Automatic recovery",
-      "testHelp": "Tests use saved channels and ignore severity and unsaved changes. All active administrators receive email if enabled. A configured webhook also receives the test.",
-      "nextStep": "{channel, select, email {{outcome, select, failed {Check the sender and saved mail provider.} other {Check whether email is enabled and a mail provider is configured.}}} other {{outcome, select, failed {Check the saved webhook URL and its receiver.} other {Check whether a webhook URL is saved.}}}}"
+      "testHelp": "Tests use saved channels and ignore severity and unsaved changes. All active administrators with an email address receive email if enabled. A configured webhook also receives the test.",
+      "nextStep": "{channel, select, email {{outcome, select, failed {Check the sender and saved mail provider.} other {Check whether email is enabled, a mail provider is configured and an active administrator has an email address.}}} other {{outcome, select, failed {Check the saved webhook URL and its receiver.} other {Check whether a webhook URL is saved.}}}}"
     },
     "editor": {
       "envOverrides": "env overrides",

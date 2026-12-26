@@ -92,17 +92,17 @@ export type CancelReason =
   | "restored";
 
 /**
- * Why a claimed row must not be sent, or null to send it. `higherOpenRow`:
- * a row of the same key and channel with a higher severity waits or is sent
- * in the same batch. `lastSent`: the highest-severity row of the same key and
- * channel sent within the rate window, whatever its occurrence.
+ * Why a claimed row must not be sent, or null to send it. `higherRow`: a row
+ * of the same key and channel with a higher severity waits, is sent in the same
+ * batch or could not be delivered. `lastSent`: the highest-severity row of the
+ * same key and channel sent within the rate window, whatever its occurrence.
  */
 export function cancelReason(input: {
   row: { severity: string; channel: string; dueAt: Date; createdAt: Date };
   item: { severity: string; acknowledgedAt: string | null } | null;
   settings: NotificationSettings;
   lastSent: { severity: string; sentAt: Date } | null;
-  higherOpenRow: boolean;
+  higherRow: boolean;
   newestRestoreAt: Date | null;
   now: Date;
 }): CancelReason | null {
@@ -113,7 +113,7 @@ export function cancelReason(input: {
   if (!item) return "item-gone";
   if (item.acknowledgedAt !== null) return "acknowledged";
   if (rank(item.severity) < rank(row.severity)) return "downgraded";
-  if (input.higherOpenRow) return "superseded";
+  if (input.higherRow) return "superseded";
   if (settings.severity === "off" || rank(row.severity) < rank(settings.severity))
     return "below-setting";
   const channelOn =
@@ -165,16 +165,19 @@ export interface NotifiedItem {
  * Higher severities are decided first and a key is sent once per batch. A lower
  * row waits for a higher one that is sent or still open and does not exceed the
  * item's current severity: if that one is never sent because the item drops
- * back, the lower row still is. A row the daily rate stops waits for the end of
- * that day if the message sent was about an earlier occurrence, so a problem
- * that came back and stays is still announced.
+ * back, the lower row still is. If it could not be delivered, the lower one
+ * would understate the item and is canceled. A row the daily rate stops waits
+ * for the end of that day if the message sent was about an earlier occurrence,
+ * so a problem that came back and stays is still announced.
  */
 export function planNotificationBatch(input: {
   claimed: readonly ClaimedNotification[];
   items: ReadonlyMap<string, NotifiedItem>;
-  /** Pending and retryable rows of the claimed keys on this channel. */
-  openRows: ReadonlyArray<
-    Pick<ClaimedNotification, "id" | "attentionKey" | "severity" | "occurrence" | "dueAt">
+  /** The other unsent rows of the claimed keys on this channel. `dueAt` is null once all sends failed. */
+  unsentRows: ReadonlyArray<
+    Pick<ClaimedNotification, "id" | "attentionKey" | "severity" | "occurrence"> & {
+      dueAt: Date | null;
+    }
   >;
   lastSent: ReadonlyMap<string, { severity: string; sentAt: Date; occurrence: string }>;
   newestRestoreAt: Date | null;
@@ -200,7 +203,7 @@ export function planNotificationBatch(input: {
     // A higher row above the item's current severity will be canceled as
     // downgraded, so it cannot stand in for this one.
     const itemRank = item ? rank(item.severity) : -1;
-    const higherRow = [...input.openRows, ...send].find(
+    const higherRows = [...input.unsentRows, ...send].filter(
       (other) =>
         sameKey(other) &&
         prefix &&
@@ -219,7 +222,7 @@ export function planNotificationBatch(input: {
         : null,
       settings: input.settings,
       lastSent,
-      higherOpenRow: higherRow !== undefined,
+      higherRow: higherRows.length > 0,
       newestRestoreAt: input.newestRestoreAt,
       now: input.now,
     });
@@ -227,8 +230,8 @@ export function planNotificationBatch(input: {
       send.push(row);
       continue;
     }
-    let dueAt: Date | undefined;
-    if (reason === "superseded") dueAt = higherRow?.dueAt;
+    let dueAt: Date | null | undefined;
+    if (reason === "superseded") dueAt = higherRows.find((other) => other.dueAt)?.dueAt;
     else if (
       reason === "rate-limited" &&
       lastSent &&
@@ -538,13 +541,14 @@ async function planAndSend(
       },
     ]),
   );
-  const openRows = (
+  const unsentRows = (
     await database
       .select({
         id: attentionNotification.id,
         occurrence: attentionNotification.occurrence,
         attentionKey: attentionNotification.attentionKey,
         severity: attentionNotification.severity,
+        status: attentionNotification.status,
         dueAt: attentionNotification.dueAt,
       })
       .from(attentionNotification)
@@ -552,12 +556,12 @@ async function planAndSend(
         and(
           eq(attentionNotification.channel, channel),
           inArray(attentionNotification.attentionKey, keys),
-          inArray(attentionNotification.status, ["pending", "retryable"]),
+          inArray(attentionNotification.status, ["pending", "retryable", "sending", "failed"]),
         ),
       )
   )
     .filter((row) => !claimedIds.has(row.id))
-    .map((row) => ({ ...row, dueAt: toDate(row.dueAt) }));
+    .map((row) => ({ ...row, dueAt: row.status === "failed" ? null : toDate(row.dueAt) }));
   const sentRows = await database
     .select({
       attentionKey: attentionNotification.attentionKey,
@@ -594,7 +598,7 @@ async function planAndSend(
   const { send, postpone, cancel } = planNotificationBatch({
     claimed,
     items,
-    openRows,
+    unsentRows,
     lastSent,
     newestRestoreAt: context.newestRestoreAt,
     settings,
