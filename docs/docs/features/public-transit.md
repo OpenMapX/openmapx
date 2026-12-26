@@ -26,6 +26,12 @@ Select vehicle categories to restrict modes or leave the selection empty to allo
 
 For a trip with intermediate stops, set each stop's time or stay duration. Check each segment. If no journey appears, try nearby stops, another departure time or fewer optional restrictions. Keep any accessibility requirements you need.
 
+### Open a connection from DB Navigator
+
+Share a connection from DB Navigator to OpenMapX. This works with the native app and, on Android, with the installed web app. In a browser, copy the shared text and paste it into the search bar.
+
+OpenMapX reads the German text with its date, trains, stations and times, looks up every train in the timetable of your instance and opens the matching journey in **Directions**. A booking link without this text does not say which trains it means. Connections with a walk between two stations are not recognized. If the journey is not found, the timetable may not cover that date or operator.
+
 ## Departures, stops and alerts {/* #departures-stops-and-alerts */}
 
 Open a station to see departures and arrivals. The board may combine nearby stops with related names. Check the stop printed beside each line. If your bus is missing, search for its stop directly. Open a departure to see the service details.
