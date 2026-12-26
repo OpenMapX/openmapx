@@ -383,18 +383,18 @@ describe("channelsOff", () => {
 });
 
 describe("failedDelivery", () => {
-  it("retries after 1, 2, 4 and 8 minutes, then fails", () => {
-    expect(NOTIFICATION_RETRY_DELAYS_MS).toEqual([60_000, 120_000, 240_000, 480_000]);
+  it("retries at growing intervals, then every hour until a day has passed", () => {
+    expect(NOTIFICATION_RETRY_DELAYS_MS.reduce((sum, delay) => sum + delay)).toBe(86_400_000);
     expect(NOTIFICATION_STALE_SENDING_MS).toBe(300_000);
     expect(NOTIFICATION_MAX_AGE_MS).toBe(86_400_000);
-    expect([1, 2, 3, 4].map((attempts) => failedDelivery(attempts, NOW))).toEqual(
-      [1, 2, 4, 8].map((minutes) => ({
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 29].map((attempts) => failedDelivery(attempts, NOW))).toEqual(
+      [1, 2, 4, 8, 15, 30, 60, 60, 60].map((minutes) => ({
         status: "retryable",
         dueAt: new Date(NOW.getTime() + minutes * 60_000),
       })),
     );
-    expect(failedDelivery(5, NOW)).toEqual({ status: "failed" });
-    expect(failedDelivery(6, NOW)).toEqual({ status: "failed" });
+    expect(failedDelivery(30, NOW)).toEqual({ status: "failed" });
+    expect(failedDelivery(31, NOW)).toEqual({ status: "failed" });
   });
 });
 

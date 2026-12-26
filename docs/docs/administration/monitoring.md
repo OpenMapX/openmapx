@@ -116,7 +116,9 @@ Open **Settings → Notifications**. Choose the lowest severity to send (`warnin
 
 OpenMapX waits five minutes before sending an alert. Resolved or acknowledged items, informational notices and old notifications recovered from backups stay silent. A channel sends a given problem at most once in 24 hours unless the severity rises. If the problem returns in that time and is still open at its end, another message follows then. There is no separate recovery message.
 
-Failed sends retry after 1, 2, 4 and 8 minutes. An email that reached at least one administrator is not sent again. After the last attempt, or if one administrator could not be reached, check `notification-delivery-failing:<channel>` and test again after fixing delivery. A successful test clears the warning.
+OpenMapX repeats a failed send for a day: five times in the first half hour, again half an hour later and then every hour. An alert therefore still arrives when the host had no connection or the mail server was down for some hours, unless the problem is over by then. An email that reached at least one administrator is not sent again.
+
+After five failed attempts, or if one administrator could not be reached, the warning `notification-delivery-failing:<channel>` appears in the administration. The other channel sends it if it is on and the lowest severity is `warning`. Fix delivery and test again. A successful test clears the warning, and the next successful alert does too.
 
 ### Webhook
 
