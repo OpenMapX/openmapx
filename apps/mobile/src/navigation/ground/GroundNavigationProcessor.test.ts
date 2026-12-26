@@ -255,6 +255,27 @@ describe("processGroundBatch rejected and stale fixes", () => {
   });
 });
 
+it("shows no speed limit while the driver is off the route", () => {
+  const current = session();
+  Object.assign(current.payload.startPackage.route, {
+    segmentSpeedLimits: Array.from({ length: 59 }, () => 100),
+  });
+  const run = (from: GroundMobileSession, fix: FixInput) =>
+    processGroundBatch({
+      session: from,
+      fixes: [fix],
+      nowMs: fix.timestampMs,
+      cache: new GroundRouteCache(),
+    }).session as GroundMobileSession;
+
+  const onRoute = run(current, fixAt(5, NOW));
+  expect(onRoute.payload.currentSpeedLimit).toBe(100);
+  const away = run(onRoute, fixAt(6, NOW + 5_000, { coords: [8.686, 50.112] }));
+  expect(away.payload.offRoute).toBe(true);
+  expect(away.payload.currentSpeedLimit).toBeNull();
+  expect(run(away, fixAt(7, NOW + 10_000)).payload.currentSpeedLimit).toBe(100);
+});
+
 describe("processGroundBatch cue selection", () => {
   /** Runs the whole trace as one late batch and returns the speak effects. */
   function spokenFor(nowMs: number) {

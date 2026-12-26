@@ -746,6 +746,25 @@ describe("useNavigationEngine fix publications", () => {
     expect(s.coasting).toBe(false);
   });
 
+  it("clears the speed limit once the driver is off the route", () => {
+    const limited = { ...route, segmentSpeedLimits: [50, 70] } as Route;
+    useNavigationStore.getState().startGroundNavigation(limited, "driving", waypoints);
+    renderHook(() => useNavigationEngine(disabledResource));
+    act(() => fixHandler?.(onRouteFix));
+    expect(useNavigationStore.getState().currentSpeedLimit).toBe(50);
+
+    const [lng, lat] = onRouteFix.coords;
+    act(() =>
+      fixHandler?.({
+        ...onRouteFix,
+        coords: [lng + 0.002, lat + 0.002],
+        timestampMs: onRouteFix.timestampMs + 5_000,
+      }),
+    );
+    expect(useNavigationStore.getState().offRoute).toBe(true);
+    expect(useNavigationStore.getState().currentSpeedLimit).toBeNull();
+  });
+
   it("falls back to the live map-matched speed limit", () => {
     useNavigationStore.getState().startGroundNavigation(route, "driving", waypoints);
     renderHook(() => useNavigationEngine(disabledResource));

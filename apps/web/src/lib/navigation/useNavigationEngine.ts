@@ -372,6 +372,7 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
       // windowed map-match. Both are indexed by the snap's segment.
       const currentSpeedLimit = groundSpeedLimit({
         mode,
+        offRoute: result.offRoute,
         route,
         liveSpeedLimits: store.liveSpeedLimits,
         segmentIndex: result.progress.segmentIndex,

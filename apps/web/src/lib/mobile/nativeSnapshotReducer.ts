@@ -208,7 +208,8 @@ export function projectionOf(
     assign("offRoute", ground.offRoute);
     assign("weakGps", ground.weakGps);
     assign("coasting", ground.coasting);
-    assign("currentSpeedLimit", ground.currentSpeedLimit);
+    // An older app, or a trip it stored, still names the limit of the road left behind.
+    assign("currentSpeedLimit", ground.offRoute ? null : ground.currentSpeedLimit);
     // A coasting ground session makes the same claim as transit's dead reckoning.
     if (ground.coasting !== undefined) assign("confidence", ground.coasting ? "coasting" : "live");
 

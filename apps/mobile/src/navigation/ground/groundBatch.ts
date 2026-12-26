@@ -192,6 +192,7 @@ export function processGroundBatch(input: ProcessGroundBatchInput): GroundBatchO
       progress = result.progress as never;
       currentSpeedLimit = groundSpeedLimit({
         mode: startPackage.mode,
+        offRoute: result.offRoute,
         route: startPackage.route as SpeedLimitRoute,
         liveSpeedLimits: startPackage.capturedLiveSpeedLimits,
         segmentIndex: result.progress.segmentIndex,
