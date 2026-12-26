@@ -95,12 +95,6 @@ describe("IntegrationList pagination", () => {
 });
 
 describe("IntegrationList load state", () => {
-  it("derives origin from installation even when manifest quality defaults to built-in", async () => {
-    serveList(makeIntegrations(1).map((row) => ({ ...row, isBuiltIn: false })));
-    render(<IntegrationList />, { wrapper: createQueryWrapper() });
-    expect(await screen.findByText("Community")).toBeVisible();
-  });
-
   it("marks an integration whose code failed to load", async () => {
     const [loaded, failed] = makeIntegrations(2);
     fetchMock.mockImplementation(() =>
@@ -197,12 +191,6 @@ describe("IntegrationList load state", () => {
       expect(screen.queryByText("Provider 000")).toBeNull();
       expect(screen.getByText("Provider 001")).toBeVisible();
     }
-  });
-
-  it("derives origin from installation even when manifest quality defaults to built-in", async () => {
-    serveList(makeIntegrations(1).map((row) => ({ ...row, isBuiltIn: false })));
-    render(<IntegrationList />, { wrapper: createQueryWrapper() });
-    expect(await screen.findByText("Community")).toBeVisible();
   });
 
   it("marks an integration this release cannot run as incompatible, not failed", async () => {

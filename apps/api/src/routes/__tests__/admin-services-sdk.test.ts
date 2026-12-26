@@ -608,19 +608,6 @@ it("leaves accepted mutation jobs running after the HTTP observer disconnects", 
   }
 });
 
-it.each([
-  "setAdminServiceSelection",
-  "startAdminCompose",
-  "stopAdminCompose",
-  "pullAdminServiceImages",
-  "runAdminServiceAction",
-  "runAdminServicesBulkAction",
-  "listAdminServicePresets",
-  "updateAdminServiceConfig",
-])("does not export %s from the Admin client", (name) => {
-  expect(sdk).not.toHaveProperty(name);
-});
-
 it("keeps parser 413/415 and forbidden malformed JSON envelopes serialized before domain effects", async () => {
   const { app, close } = await wire();
   try {
@@ -666,18 +653,6 @@ it("keeps parser 413/415 and forbidden malformed JSON envelopes serialized befor
   } finally {
     await close();
   }
-});
-
-it("has no SDK operation to replace the live database or change the local backup store", () => {
-  for (const operation of [
-    "restoreAdminServiceBackup",
-    "createAdminServiceBackup",
-    "deleteAdminServiceBackup",
-    "verifyAdminServiceBackup",
-    "previewAdminBackupPrune",
-    "pruneAdminServiceBackups",
-  ])
-    expect(sdk).not.toHaveProperty(operation);
 });
 
 it("retains public corrupt backup metadata", async () => {

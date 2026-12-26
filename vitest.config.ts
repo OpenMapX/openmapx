@@ -73,6 +73,9 @@ const web = {
 export default defineConfig({
   test: {
     sequence: { sequencer: TimedTestSequencer },
+    // The VM pool retains modules from earlier jsdom contexts. Recycle a
+    // worker between files before six growing heaps push the host into swap.
+    vmMemoryLimit: "512MiB",
     // CI runners are ours alone. `--maxWorkers` still decides where it is given.
     ...(process.env.CI ? {} : { maxWorkers: localTestWorkers() }),
     // Collected non-gating in CI for now (no thresholds) to establish an honest

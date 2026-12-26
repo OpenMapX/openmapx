@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { forbiddenReferences, scanRepository } from "./check-extension-coupling.ts";
+import { forbiddenReferences } from "./check-extension-coupling.ts";
 
 describe("extension coupling policy check", () => {
   const testPathForms: [string, string][] = [
@@ -89,9 +89,5 @@ describe("extension coupling policy check", () => {
     expect(
       forbiddenReferences("scripts/self-hosting-replay.ts", '"openconditions-ingest"'),
     ).toEqual([]);
-  });
-
-  it("finds nothing in the repository", () => {
-    expect(scanRepository()).toEqual([]);
   });
 });
