@@ -303,6 +303,7 @@ export const DIAGNOSTIC_USAGE =
 export const DELETE_OLDEST_DIAGNOSTICS =
   "DELETE FROM diagnostic_events WHERE id IN (SELECT id FROM diagnostic_events ORDER BY id ASC LIMIT ?)";
 export const DELETE_ALL_DIAGNOSTICS = "DELETE FROM diagnostic_events";
+export const SELECT_DATA_VERSION = "PRAGMA data_version";
 
 export const INSERT_QUARANTINE = `INSERT INTO quarantined_sessions (
   quarantined_at_ms, reason, session_id, schema_version
