@@ -1,166 +1,76 @@
-import { useNavigationStore, useSettingsStore } from "@openmapx/core";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Route } from "@openmapx/core";
+import { useNavigationStore } from "@openmapx/core";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@/test";
+import { showGroundTrip } from "@/test/trips";
 
 const runtime = vi.hoisted(() => ({
-  browserAuthority: true,
   commands: null as null | {
     stop: ReturnType<typeof vi.fn>;
     requestSnapshot: ReturnType<typeof vi.fn>;
-    updateSettings?: ReturnType<typeof vi.fn>;
   },
 }));
 
-vi.mock("./MobileRuntimeProvider", () => ({
-  useMobileRuntimeContext: () => runtime,
-}));
+vi.mock("../../mobile/MobileRuntimeProvider", () => ({ useMobileRuntimeContext: () => runtime }));
 
 import { CommandError } from "./tripCommands";
-import { useNativeEndFailure } from "./tripEndFailure";
+import { useTripEndFailure } from "./tripEndFailure";
 import { useNavigationMutations } from "./useNavigationMutations";
 
-describe("useNavigationMutations.endNavigation", () => {
-  beforeEach(() => {
-    runtime.browserAuthority = false;
-    useNativeEndFailure.getState().dismiss();
+const answering = (stop: () => Promise<void>) => {
+  runtime.commands = { stop: vi.fn(stop), requestSnapshot: vi.fn(async () => undefined) };
+  return runtime.commands;
+};
+const refusing = (error: Error) =>
+  answering(async () => {
+    throw error;
   });
 
-  it("tells the user and reconciles when native refuses to end the trip", async () => {
-    const clear = vi.spyOn(useNavigationStore.getState(), "clearNativeReadModel");
-    const requestSnapshot = vi.fn(async () => undefined);
-    runtime.commands = {
-      stop: vi.fn(async () => {
-        throw new Error("native stop refused");
-      }),
-      requestSnapshot,
-    };
-    const { result } = renderHook(() => useNavigationMutations());
+const mutations = () => renderHook(() => useNavigationMutations()).result.current;
+const isShown = () => useNavigationStore.getState().tripSessionId !== null;
 
-    await act(() => result.current.endNavigation());
-
-    expect(useNativeEndFailure.getState().failure).toMatchObject({ kind: "refused" });
-    expect(requestSnapshot).toHaveBeenCalledTimes(1);
-    expect(clear).not.toHaveBeenCalled();
-    clear.mockRestore();
-  });
-
-  it("says the end is unconfirmed, not refused, when native did not answer", async () => {
-    runtime.commands = {
-      stop: vi.fn(async () => {
-        throw new CommandError("timeout");
-      }),
-      requestSnapshot: vi.fn(async () => undefined),
-    };
-    const { result } = renderHook(() => useNavigationMutations());
-
-    await act(() => result.current.endNavigation());
-    await act(() => result.current.endNavigation());
-
-    expect(useNativeEndFailure.getState().failure).toEqual({ id: 2, kind: "unconfirmed" });
-  });
-
-  it("clears the page's copy once native has ended the trip, reporting nothing", async () => {
-    const clear = vi.spyOn(useNavigationStore.getState(), "clearNativeReadModel");
-    runtime.commands = { stop: vi.fn(async () => undefined), requestSnapshot: vi.fn() };
-    const { result } = renderHook(() => useNavigationMutations());
-
-    await act(() => result.current.endNavigation());
-
-    expect(clear).toHaveBeenCalledTimes(1);
-    expect(useNativeEndFailure.getState().failure).toBeNull();
-    clear.mockRestore();
-  });
+beforeEach(() => {
+  runtime.commands = null;
+  useTripEndFailure.getState().dismiss();
+  showGroundTrip({ mode: "driving", distance: 1, geometry: [] } as unknown as Route);
 });
 
-describe("useNavigationMutations.completeArrival", () => {
-  beforeEach(() => {
-    runtime.browserAuthority = true;
-    runtime.commands = null;
+describe("ending a trip", () => {
+  it.each([
+    ["endNavigation", false],
+    ["completeArrival", true],
+  ] as const)("%s hides the trip once its session has ended it", async (how, arrived) => {
+    const commands = answering(async () => {});
+    const { [how]: end } = mutations();
+    await expect(act(end)).resolves.toBe(true);
+    expect(commands.stop).toHaveBeenCalledWith(arrived);
+    expect(isShown()).toBe(false);
+    expect(useTripEndFailure.getState().failure).toBeNull();
   });
 
-  it("acknowledges browser-owned completion", async () => {
-    const stopNavigation = vi.spyOn(useNavigationStore.getState(), "stopNavigation");
-    const { result } = renderHook(() => useNavigationMutations());
+  it.each(["endNavigation", "completeArrival"] as const)(
+    "%s says so and asks how the trip stands when it is refused",
+    async (how) => {
+      const commands = refusing(new Error("refused"));
+      const { [how]: end } = mutations();
+      await expect(act(end)).resolves.toBe(false);
+      expect(useTripEndFailure.getState().failure).toMatchObject({ kind: "refused" });
+      expect(commands.requestSnapshot).toHaveBeenCalledTimes(1);
+      expect(isShown()).toBe(true);
+    },
+  );
 
-    await expect(act(() => result.current.completeArrival())).resolves.toBe(true);
-    expect(stopNavigation).toHaveBeenCalledTimes(1);
+  it("is unconfirmed, not refused, when there was no answer", async () => {
+    refusing(new CommandError("timeout"));
+    const { endNavigation } = mutations();
+    await act(() => endNavigation());
+    await act(() => endNavigation());
+    expect(useTripEndFailure.getState().failure).toEqual({ id: 2, kind: "unconfirmed" });
   });
 
-  it("returns false and reconciles when native refuses to stop", async () => {
-    const requestSnapshot = vi.fn(async () => undefined);
-    runtime.browserAuthority = false;
-    runtime.commands = {
-      stop: vi.fn(async () => {
-        throw new Error("native stop failed");
-      }),
-      requestSnapshot,
-    };
-    const { result } = renderHook(() => useNavigationMutations());
-
-    await expect(act(() => result.current.completeArrival())).resolves.toBe(false);
-    expect(requestSnapshot).toHaveBeenCalledTimes(1);
-  });
-
-  it("returns false when native authority has no command channel", async () => {
-    runtime.browserAuthority = false;
-    const { result } = renderHook(() => useNavigationMutations());
-
-    await expect(act(() => result.current.completeArrival())).resolves.toBe(false);
-  });
-});
-
-describe("useNavigationMutations.setVoiceTiming", () => {
-  const initialTiming = useSettingsStore.getState().voiceGuidanceTiming;
-  beforeEach(() => {
-    runtime.browserAuthority = true;
-    runtime.commands = null;
-  });
-  afterEach(() => {
-    useSettingsStore.getState().setVoiceGuidanceTiming(initialTiming);
-  });
-
-  it("stores the preference for a browser-owned trip", async () => {
-    const { result } = renderHook(() => useNavigationMutations());
-
-    await act(() => result.current.setVoiceTiming("early"));
-
-    expect(useSettingsStore.getState().voiceGuidanceTiming).toBe("early");
-  });
-
-  it("tells the native session as well as storing the preference", async () => {
-    const updateSettings = vi.fn(async () => undefined);
-    runtime.browserAuthority = false;
-    runtime.commands = { stop: vi.fn(), requestSnapshot: vi.fn(), updateSettings };
-    const { result } = renderHook(() => useNavigationMutations());
-
-    await act(() => result.current.setVoiceTiming("late"));
-
-    expect(useSettingsStore.getState().voiceGuidanceTiming).toBe("late");
-    expect(updateSettings).toHaveBeenCalledWith({ voiceTiming: "late" });
-  });
-});
-
-describe("useNavigationMutations toggles before the page has a native read model", () => {
-  const initial = useNavigationStore.getState();
-  afterEach(() => {
-    useNavigationStore.setState({
-      voiceEnabled: initial.voiceEnabled,
-      keepScreenOn: initial.keepScreenOn,
-      nativeSessionId: initial.nativeSessionId,
-    });
-  });
-
-  it("still sends the change, so a session started a moment ago receives it", async () => {
-    const updateSettings = vi.fn(async () => undefined);
-    useNavigationStore.setState({ voiceEnabled: true, keepScreenOn: true, nativeSessionId: null });
-    runtime.browserAuthority = false;
-    runtime.commands = { stop: vi.fn(), requestSnapshot: vi.fn(), updateSettings };
-    const { result } = renderHook(() => useNavigationMutations());
-
-    await act(() => result.current.toggleVoice());
-    await act(() => result.current.toggleKeepScreenOn());
-
-    expect(updateSettings).toHaveBeenCalledWith({ voiceEnabled: false });
-    expect(updateSettings).toHaveBeenCalledWith({ keepScreenOn: false });
+  it("does not happen without a way to the session", async () => {
+    const { completeArrival } = mutations();
+    await expect(act(completeArrival)).resolves.toBe(false);
+    expect(isShown()).toBe(true);
   });
 });

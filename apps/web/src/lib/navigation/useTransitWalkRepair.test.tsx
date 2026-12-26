@@ -1,13 +1,25 @@
-import { apiClient, useNavigationStore } from "@openmapx/core";
-import { freshTransitTickState } from "@openmapx/core/navigation";
+import { apiClient, type TransitProgress, useNavigationStore } from "@openmapx/core";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { nth } from "@/test";
 
 vi.mock("next-intl", () => ({ useLocale: () => "en" }));
+vi.mock("./trip/pageTripChannel", async () => (await import("@/test/trips")).mockPageTripChannel());
 
+import { moveTrip, sentToPageTrip, showTransitTrip } from "@/test/trips";
+import { MobileRuntimeProvider } from "../mobile/MobileRuntimeProvider";
 import { useTransitWalkRepair } from "./useTransitWalkRepair";
+
+const repair = () =>
+  renderHook(() => useTransitWalkRepair(), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <MobileRuntimeProvider webBuildId="web-build-1" scope={{}}>
+        {children}
+      </MobileRuntimeProvider>
+    ),
+  });
 
 function start(wheelchair = false) {
   const trip = {
@@ -38,9 +50,8 @@ function start(wheelchair = false) {
       },
     ],
   } as TripItinerary;
-  useNavigationStore.getState().startTransitNavigation(trip, { wheelchairRequired: wheelchair });
-  useNavigationStore.setState({
-    transitTickState: freshTransitTickState(Date.now(), trip),
+  showTransitTrip(trip, {
+    transitReplanOptions: { wheelchairRequired: wheelchair },
     transitProgress: {
       currentLegIndex: 0,
       phase: "walking",
@@ -52,58 +63,57 @@ function start(wheelchair = false) {
       arrived: false,
     },
   });
-  return trip;
 }
-function nextFix() {
+/** Moves the trip shown on by one position. */
+function next(change: Partial<TransitProgress> = {}) {
+  const { transitProgress } = useNavigationStore.getState();
+  if (!transitProgress) throw Error("Expected walking progress");
   act(() =>
-    useNavigationStore.setState((s) =>
-      s.transitProgress
-        ? {
-            transitProgress: { ...s.transitProgress, positionTimestampMs: Date.now() },
-          }
-        : {},
-    ),
+    moveTrip({
+      transitProgress: { ...transitProgress, positionTimestampMs: Date.now(), ...change },
+    }),
   );
 }
 afterEach(() => {
-  useNavigationStore.getState().stopNavigation();
+  useNavigationStore.getState().clearTrip();
+  sentToPageTrip.length = 0;
   vi.restoreAllMocks();
 });
 it("repairs walking to the same stop without replacing the selected bus", async () => {
-  const original = start();
-  const get = vi.spyOn(apiClient, "get").mockResolvedValue({
-    routes: [
+  start();
+  const { tripFingerprint } = useNavigationStore.getState();
+  const route = {
+    mode: "walking",
+    geometry: [
+      [0.001, 0.001],
+      [0.002, 0],
+    ],
+    steps: [
       {
-        mode: "walking",
-        geometry: [
+        instruction: "Continue",
+        distance: 200,
+        duration: 150,
+        coordinates: [
           [0.001, 0.001],
           [0.002, 0],
         ],
-        steps: [
-          {
-            instruction: "Continue",
-            distance: 200,
-            duration: 150,
-            coordinates: [
-              [0.001, 0.001],
-              [0.002, 0],
-            ],
-          },
-        ],
-        distance: 200,
-        duration: 150,
       },
     ],
-  });
-  renderHook(() => useTransitWalkRepair());
-  nextFix();
+    distance: 200,
+    duration: 150,
+  };
+  const get = vi.spyOn(apiClient, "get").mockResolvedValue({ routes: [route] });
+  const { result } = repair();
+  next();
   await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
-  await waitFor(() =>
-    expect(useNavigationStore.getState().itinerary?.legs[0]?.steps?.[0]?.instructionText).toBe(
-      "Continue",
-    ),
-  );
-  expect(useNavigationStore.getState().itinerary?.legs[1]).toBe(original.legs[1]);
+  await waitFor(() => expect(sentToPageTrip).toHaveLength(1));
+  expect(sentToPageTrip).toEqual([
+    {
+      type: "transit.walk-route",
+      payload: { itineraryFingerprint: tripFingerprint, legIndex: 0, route },
+    },
+  ]);
+  await waitFor(() => expect(result.current).toBe("idle"));
   expect(nth(get.mock.calls, 0)[1]).toMatchObject({
     mode: "walking",
     waypoints: "0.001,0.001;0.002,0",
@@ -112,13 +122,13 @@ it("repairs walking to the same stop without replacing the selected bus", async 
 it("keeps an accessibility requirement rather than querying a provider without that contract", () => {
   start(true);
   const get = vi.spyOn(apiClient, "get");
-  const { result } = renderHook(() => useTransitWalkRepair());
-  nextFix();
+  const { result } = repair();
+  next();
   expect(get).not.toHaveBeenCalled();
   expect(result.current).toBe("accessibility");
 });
 it("drops a walking repair once the rider has boarded", async () => {
-  const original = start();
+  start();
   let finish: (v: unknown) => void = () => {};
   const get = vi.spyOn(apiClient, "get").mockImplementation(
     () =>
@@ -126,10 +136,10 @@ it("drops a walking repair once the rider has boarded", async () => {
         finish = r;
       }),
   );
-  renderHook(() => useTransitWalkRepair());
-  nextFix();
+  repair();
+  next();
   await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
-  act(() => useNavigationStore.getState().applyTransitAction({ type: "board", legIndex: 1 }));
+  next({ phase: "riding", currentLegIndex: 1 });
   await act(async () =>
     finish({
       routes: [
@@ -146,5 +156,5 @@ it("drops a walking repair once the rider has boarded", async () => {
       ],
     }),
   );
-  expect(useNavigationStore.getState().itinerary).toBe(original);
+  expect(sentToPageTrip).toEqual([]);
 });

@@ -1,5 +1,4 @@
-import { useNavigationStore } from "@openmapx/core";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MobileRuntimeProvider } from "@/lib/mobile/MobileRuntimeProvider";
 import { render, screen } from "@/test";
 import { createNativeShellScope } from "@/test/nativeShell";
@@ -15,8 +14,6 @@ const show = (scope: unknown) =>
   );
 
 describe("NavigationSettingsDialog", () => {
-  afterEach(() => useNavigationStore.setState({ navigationAuthority: "browser" }));
-
   it("offers the browser's voices and a test in a browser", () => {
     show({});
     expect(screen.getByText("navigationSettings.voice")).toBeInTheDocument();

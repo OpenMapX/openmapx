@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { nth } from "@/test";
-import type { BridgeClient } from "./bridgeClient";
-import { BridgeError, NativeCommandError } from "./bridgeClient";
-import { CommandError, NativeNavigationCommands } from "./tripCommands";
+import type { BridgeClient } from "../../mobile/bridgeClient";
+import { BridgeError, NativeCommandError } from "../../mobile/bridgeClient";
+import { CommandError, TripCommands } from "./tripCommands";
 
 interface Call {
   type: string;
@@ -66,7 +66,7 @@ function deferred<T>() {
   return { promise, settle, fail };
 }
 
-describe("NativeNavigationCommands start", () => {
+describe("TripCommands start", () => {
   it("prepares before it starts", async () => {
     const { client, calls, answers, reply } = fakeClient();
     answers.set("session.prepare", async () =>
@@ -76,7 +76,7 @@ describe("NativeNavigationCommands start", () => {
       reply("session.started", { sessionId: "s1", revision: 2 }),
     );
 
-    const started = await new NativeNavigationCommands(client, acknowledged()).start({ any: 1 });
+    const started = await new TripCommands(client, acknowledged()).start({ any: 1 });
 
     expect(calls.map((call) => call.type)).toEqual(["session.prepare", "session.start"]);
     expect(started).toEqual({ sessionId: "s1", revision: 2 });
@@ -89,7 +89,7 @@ describe("NativeNavigationCommands start", () => {
       throw new BridgeError("timeout");
     });
     answers.set("snapshot.request", () => snapshot.promise);
-    const commands = new NativeNavigationCommands(client, acknowledged());
+    const commands = new TripCommands(client, acknowledged());
 
     await expect(commands.start({})).rejects.toMatchObject({ code: "timeout" });
     expect(calls.map((call) => call.type)).toEqual([
@@ -104,13 +104,13 @@ describe("NativeNavigationCommands start", () => {
     const { client, answers, reply } = fakeClient();
     answers.set("session.prepare", async () => reply("session.stopped", {}));
 
-    await expect(
-      new NativeNavigationCommands(client, acknowledged()).start({}),
-    ).rejects.toBeInstanceOf(CommandError);
+    await expect(new TripCommands(client, acknowledged()).start({})).rejects.toBeInstanceOf(
+      CommandError,
+    );
   });
 });
 
-describe("NativeNavigationCommands failure classification", () => {
+describe("TripCommands failure classification", () => {
   it.each([
     { label: "incompatible", from: "incompatible", to: "incompatible" },
     { label: "a timeout", from: "timeout", to: "timeout" },
@@ -123,7 +123,7 @@ describe("NativeNavigationCommands failure classification", () => {
     });
 
     // "Try again" and "this shell will never do it" need different UI.
-    const code = await new NativeNavigationCommands(client, acknowledged()).start({}).then(
+    const code = await new TripCommands(client, acknowledged()).start({}).then(
       () => "resolved",
       (error: CommandError) => error.code,
     );
@@ -132,13 +132,13 @@ describe("NativeNavigationCommands failure classification", () => {
   });
 });
 
-describe("NativeNavigationCommands refusals", () => {
+describe("TripCommands refusals", () => {
   function refusing(type: string, code: string) {
     const { client, answers } = fakeClient();
     answers.set(type, async () => {
       throw new NativeCommandError(code);
     });
-    return new NativeNavigationCommands(client, acknowledged());
+    return new TripCommands(client, acknowledged());
   }
 
   it("rejects End when the shell refuses, keeping the shell's reason", async () => {
@@ -175,9 +175,9 @@ describe("NativeNavigationCommands refusals", () => {
       throw new NativeCommandError("permission-denied");
     });
 
-    await expect(
-      new NativeNavigationCommands(client, acknowledged()).start({}),
-    ).rejects.toMatchObject({ code: "permission-denied" });
+    await expect(new TripCommands(client, acknowledged()).start({})).rejects.toMatchObject({
+      code: "permission-denied",
+    });
   });
 
   it("treats no session as done for End and for a settings change", async () => {
@@ -194,7 +194,7 @@ describe("NativeNavigationCommands refusals", () => {
   });
 });
 
-describe("NativeNavigationCommands road route replacement", () => {
+describe("TripCommands road route replacement", () => {
   const conflict = async () => {
     throw new NativeCommandError("revision-conflict");
   };
@@ -210,7 +210,7 @@ describe("NativeNavigationCommands road route replacement", () => {
       );
       return reply("snapshot.update");
     });
-    const commands = new NativeNavigationCommands(client, () => ({ sessionId: "s1", revision }));
+    const commands = new TripCommands(client, () => ({ sessionId: "s1", revision }));
 
     await expect(commands.replaceRoute({ any: 1 }, () => true)).resolves.toEqual({
       sessionId: "s1",
@@ -226,7 +226,7 @@ describe("NativeNavigationCommands road route replacement", () => {
   it("gives up after three conflicts, and at once on any other refusal", async () => {
     const { client, calls, answers } = fakeClient();
     const sent = () => calls.filter((call) => call.type === "session.replace").length;
-    const commands = new NativeNavigationCommands(client, acknowledged());
+    const commands = new TripCommands(client, acknowledged());
 
     answers.set("session.replace", conflict);
     await expect(commands.replaceRoute({}, () => true)).rejects.toMatchObject({
@@ -247,7 +247,7 @@ describe("NativeNavigationCommands road route replacement", () => {
     const slow = deferred<unknown>();
     answers.set("settings.update", () => slow.promise);
     let wanted = true;
-    const commands = new NativeNavigationCommands(client, acknowledged());
+    const commands = new TripCommands(client, acknowledged());
     const settings = commands.updateSettings({ voiceEnabled: false });
     const replacing = commands.replaceRoute({}, () => wanted);
     wanted = false;
@@ -259,13 +259,13 @@ describe("NativeNavigationCommands road route replacement", () => {
   });
 });
 
-describe("NativeNavigationCommands serialization", () => {
+describe("TripCommands serialization", () => {
   it("runs mutations one at a time", async () => {
     const { client, calls, answers, reply } = fakeClient();
     const slow = deferred<unknown>();
     answers.set("session.prepare", () => slow.promise);
 
-    const commands = new NativeNavigationCommands(client, acknowledged());
+    const commands = new TripCommands(client, acknowledged());
     const starting = commands.start({});
     const stopping = commands.stop();
     // The queue is a promise chain, so the first task runs a microtask later.
@@ -290,7 +290,7 @@ describe("NativeNavigationCommands serialization", () => {
     answers.set("session.prepare", () => slow.promise);
 
     // Before the first snapshot the page knows no session to stamp.
-    const commands = new NativeNavigationCommands(client, acknowledged(null, null));
+    const commands = new TripCommands(client, acknowledged(null, null));
     const starting = commands.start({});
     const settings = commands.updateSettings({ keepScreenOn: false });
     await Promise.resolve();
@@ -312,7 +312,7 @@ describe("NativeNavigationCommands serialization", () => {
       throw new BridgeError("timeout");
     });
 
-    const commands = new NativeNavigationCommands(client, acknowledged());
+    const commands = new TripCommands(client, acknowledged());
     const failing = commands.start({});
     const settings = commands.updateSettings({ voiceEnabled: false });
 
@@ -326,7 +326,7 @@ describe("NativeNavigationCommands serialization", () => {
     const slow = deferred<unknown>();
     answers.set("session.prepare", () => slow.promise);
 
-    const commands = new NativeNavigationCommands(client, acknowledged());
+    const commands = new TripCommands(client, acknowledged());
     void commands.start({}).catch(() => undefined);
     await commands.requestSnapshot();
 
@@ -337,11 +337,11 @@ describe("NativeNavigationCommands serialization", () => {
   });
 });
 
-describe("NativeNavigationCommands revision stamping", () => {
+describe("TripCommands revision stamping", () => {
   it("stamps a mutation with the rendered session and revision", async () => {
     const { client, calls } = fakeClient();
 
-    await new NativeNavigationCommands(client, acknowledged("s7", 12)).stop();
+    await new TripCommands(client, acknowledged("s7", 12)).stop();
 
     expect(nth(calls, 0).options).toMatchObject({ sessionId: "s7", revision: 12 });
   });
@@ -349,7 +349,7 @@ describe("NativeNavigationCommands revision stamping", () => {
   it("omits a stamp it does not have", async () => {
     const { client, calls } = fakeClient();
 
-    await new NativeNavigationCommands(client, acknowledged(null, null)).updateSettings({
+    await new TripCommands(client, acknowledged(null, null)).updateSettings({
       voiceEnabled: true,
     });
 
@@ -360,7 +360,7 @@ describe("NativeNavigationCommands revision stamping", () => {
   it("sends arrival as its own command", async () => {
     const { client, calls } = fakeClient();
 
-    await new NativeNavigationCommands(client, acknowledged()).stop(true);
+    await new TripCommands(client, acknowledged()).stop(true);
 
     expect(nth(calls, 0).type).toBe("session.complete");
   });

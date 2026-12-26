@@ -23,10 +23,7 @@ const routeWithLegs = (legs: number) =>
     ],
     legs: Array.from({ length: legs }, () => ({})),
   }) as unknown as Route;
-const native = {
-  navigationAuthority: "native" as const,
-  destinationWaypoints: [],
-  routeOptions: {} as never,
+const trip = {
   journey,
   parkingLeg: false,
   route: routeWithLegs(3),
@@ -34,22 +31,8 @@ const native = {
 };
 
 describe("groundTripPlan", () => {
-  it("uses the page's own trip in the browser", () => {
-    const destinationWaypoints: [number, number][] = [
-      [1, 1],
-      [2, 2],
-    ];
-    const routeOptions = { avoidTolls: false } as never;
-    const plan = groundTripPlan(
-      { ...native, navigationAuthority: "browser", destinationWaypoints, routeOptions },
-      true,
-    );
-    expect(plan?.waypoints).toBe(destinationWaypoints);
-    expect(plan?.options).toBe(routeOptions);
-  });
-
-  it("reads the stops, entrances and options of an app trip from its journey", () => {
-    expect(groundTripPlan(native, true)).toEqual({
+  it("reads the stops, entrances and options from the journey of the trip", () => {
+    expect(groundTripPlan(trip, true)).toEqual({
       waypoints: [
         [8.05, 50],
         [8.1, 50],
@@ -65,8 +48,8 @@ describe("groundTripPlan", () => {
     });
   });
 
-  it("leaves out the stops a rerouted app trip has passed", () => {
-    expect(groundTripPlan({ ...native, route: routeWithLegs(1) }, false)?.waypoints).toEqual([
+  it("leaves out the stops a rerouted trip has passed", () => {
+    expect(groundTripPlan({ ...trip, route: routeWithLegs(1) }, false)?.waypoints).toEqual([
       [8.05, 50],
       [8.3, 50],
     ]);
@@ -74,12 +57,12 @@ describe("groundTripPlan", () => {
 
   it("keeps every stop when the legs do not say how many are ahead", () => {
     const { legs: _, ...route } = routeWithLegs(1);
-    expect(groundTripPlan({ ...native, route: route as Route }, false)?.waypoints).toHaveLength(4);
+    expect(groundTripPlan({ ...trip, route: route as Route }, false)?.waypoints).toHaveLength(4);
   });
 
   it("ends a trip led to a car park there", () => {
     expect(
-      groundTripPlan({ ...native, parkingLeg: true, route: routeWithLegs(2) }, false)?.waypoints,
+      groundTripPlan({ ...trip, parkingLeg: true, route: routeWithLegs(2) }, false)?.waypoints,
     ).toEqual([
       [8.05, 50],
       [8.21, 50],
@@ -87,8 +70,8 @@ describe("groundTripPlan", () => {
     ]);
   });
 
-  it("knows nothing before the app has sent the trip", () => {
-    expect(groundTripPlan({ ...native, journey: null }, false)).toBeNull();
-    expect(groundTripPlan({ ...native, route: null }, false)).toBeNull();
+  it("knows nothing before the trip is known", () => {
+    expect(groundTripPlan({ ...trip, journey: null }, false)).toBeNull();
+    expect(groundTripPlan({ ...trip, route: null }, false)).toBeNull();
   });
 });

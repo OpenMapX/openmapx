@@ -22,9 +22,6 @@ vi.mock("@/integration-api/map/MapContext", () => ({
 }));
 vi.mock("@/integration-api/overlay/useMapAttributions", () => ({ useMapAttributions: vi.fn() }));
 vi.mock("@/lib/routeAttributions", () => ({ routeAttributions: () => [] }));
-vi.mock("@/lib/navigation/useNavTrafficSignals", () => ({
-  useNavTrafficSignals: () => [[8, 50] as [number, number]],
-}));
 vi.mock("@/lib/trafficLightMarker", () => ({
   TRAFFIC_LIGHT_IMAGE_ID: "nav-traffic-light",
   loadTrafficLightImage: (m: {
@@ -48,12 +45,11 @@ const navState = {
   status: "navigating",
   route,
   routes: [route],
-  activeRouteIndex: 0,
+  signalsAlong: [0],
   progress: { alongMeters: 100, speedMps: 10 },
   routeProvider: "routing-valhalla",
-  fasterRoute: null,
+  routeOffer: null,
   mode: "driving",
-  selectRoute: vi.fn(),
 };
 
 vi.mock("@openmapx/core", async (importOriginal) => ({

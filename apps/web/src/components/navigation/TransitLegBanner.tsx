@@ -13,7 +13,7 @@ import type { TransitTransfer } from "@openmapx/core/navigation";
 import { isApproachingTransitAlight, selectLegPlatform } from "@openmapx/core/navigation";
 import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { tripPlaceName } from "@/components/panels/directions/transitSummary";
 import { OccupancyIndicator } from "@/components/panels/transit/OccupancyIndicator";
 import { PlatformBadge } from "@/components/panels/transit/PlatformBadge";
@@ -28,6 +28,9 @@ import { trainLabel } from "@/lib/trainLabel";
 import { useNow } from "@/lib/useNow";
 import { NavBannerShell } from "./NavBannerShell";
 import { TransitTransferCard } from "./TransitTransferCard";
+
+/** The ride whose get-off alarm sounded last. Kept beyond the banner, which comes and goes with a ride. */
+let alarmedRide: string | null = null;
 
 /**
  * Transit follow-along banner for the current leg. Reuses {@link NavBannerShell}
@@ -101,15 +104,15 @@ export function TransitLegBanner({
   // woken in time. The installed app has an alarm of its own.
   const { isInstalledShell } = useMobileRuntime();
   const alightNow = alightSoon && !continuesAs && !isInstalledShell;
-  const alarmedLeg = useRef<number | null>(null);
+  const ride = useNavigationStore((s) => `${s.tripSessionId}:${s.tripFingerprint}:${legIndex}`);
   // biome-ignore lint/correctness/useExhaustiveDependencies: one alarm per ride, not for each change of its wording.
   useEffect(() => {
-    if (!alightNow || alarmedLeg.current === legIndex) return;
-    alarmedLeg.current = legIndex;
+    if (!alightNow || alarmedRide === ride) return;
+    alarmedRide = ride;
     haptics.warn();
     playAlarmTone();
     if (document.hidden) void notifyGetOff(t("alightSoon"), t("alightAt", { place: leg.to.name }));
-  }, [alightNow, legIndex]);
+  }, [alightNow, ride]);
 
   const leading =
     leg.mode === "walking" || !leg.route ? (

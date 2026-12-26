@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { moveTrip, showGroundTrip } from "@/test/trips";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
@@ -73,11 +74,11 @@ function mount() {
 describe("GroundNavigationChrome overview", () => {
   beforeEach(() => {
     mapCtx.fitBounds.mockClear();
-    useNavigationStore.setState({ status: "navigating", kind: "ground", route });
+    showGroundTrip(route);
   });
   afterEach(() => {
     cleanup();
-    useNavigationStore.getState().stopNavigation();
+    useNavigationStore.getState().clearTrip();
   });
 
   it("frames the whole route north-up and level", () => {
@@ -102,26 +103,18 @@ describe("GroundNavigationChrome overview", () => {
 describe("GroundNavigationChrome arrival metadata", () => {
   beforeEach(() => {
     arrivalProps.destinationName = null;
-    useNavigationStore.setState({
-      status: "arrived",
-      kind: "ground",
-      mode: "driving",
-      route,
-      destinationWaypoints: [
-        [8, 50],
-        [8.1, 50.1],
-      ],
-    });
+    showGroundTrip(route, { status: "arrived" });
   });
 
   afterEach(() => {
     cleanup();
-    useNavigationStore.getState().stopNavigation();
+    useNavigationStore.getState().clearTrip();
     useDirectionsStore.getState().close();
   });
 
   it("keeps the destination after the planner closes and guidance moves to parking", () => {
-    useNavigationStore.setState({
+    showGroundTrip(route, {
+      status: "arrived",
       journey: {
         version: 2,
         mode: "driving",
@@ -156,19 +149,19 @@ describe("GroundNavigationChrome reroute failures", () => {
   const FAILED = "navigation.rerouteFailed";
 
   beforeEach(() => {
-    useNavigationStore.setState({ status: "navigating", kind: "ground", route });
+    showGroundTrip(route);
   });
   afterEach(() => {
     cleanup();
-    useNavigationStore.getState().stopNavigation();
+    useNavigationStore.getState().clearTrip();
   });
 
   it("reports each failure, but none from before the page was loaded", () => {
-    useNavigationStore.setState({ rerouteFailedNonce: 1_000 });
+    moveTrip({ rerouteFailedNonce: 1_000 });
     const view = mount();
     expect(view.queryByText(FAILED)).toBeNull();
 
-    act(() => useNavigationStore.setState({ rerouteFailedNonce: 2_000 }));
+    act(() => moveTrip({ rerouteFailedNonce: 2_000 }));
     expect(view.getByText(FAILED)).toBeTruthy();
   });
 });

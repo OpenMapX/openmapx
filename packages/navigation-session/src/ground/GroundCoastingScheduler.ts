@@ -14,8 +14,7 @@ import {
  *
  * A location update arrives about once a second at best, and often far less
  * often. Between them the map would freeze, so the session extrapolates along
- * the route from the last real fix at the last known speed, by the rules the
- * browser follows too (`groundSessionPolicy`). That is a rendering
+ * the route from the last real fix at the last known speed. That is a rendering
  * convenience, not a measurement, and it is bounded accordingly.
  *
  * What it deliberately does **not** do is pretend a JavaScript timer runs while

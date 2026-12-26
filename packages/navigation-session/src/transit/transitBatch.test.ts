@@ -403,6 +403,15 @@ describe("processTransitBatch speech", () => {
     expect(rider.tap("alight")).toEqual([U4]);
   });
 
+  it("prompts for a ride that has no trip id", () => {
+    const rider = trip("nothing", true);
+    rider.refresh({ tripId: undefined });
+    rider.at(8.68);
+    rider.tap("board");
+    rider.at(8.64);
+    expect(rider.tap("alight")).toEqual([U4]);
+  });
+
   it("corrects the prompt to stay aboard when the onward ride is then cancelled", () => {
     const rider = trip("nothing", true);
     rider.refresh({ interlineWithPrevious: true });

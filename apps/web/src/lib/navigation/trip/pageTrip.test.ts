@@ -1,7 +1,14 @@
-import { encodeJourneyIntent, type LngLat, type Route, useNavigationStore } from "@openmapx/core";
+import {
+  encodeJourneyIntent,
+  type LngLat,
+  type NavRecording,
+  type Route,
+  useNavigationStore,
+} from "@openmapx/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type GroundTripInput, groundPackage } from "./groundPackage";
 import { PageTripChannel } from "./pageTripChannel";
+import { replayTrip } from "./replayTrip";
 import { TripCommands } from "./tripCommands";
 import { endTrip, showTrip } from "./tripSnapshots";
 
@@ -192,6 +199,39 @@ describe("a trip that the page guides itself", () => {
     expect(request?.searchParams.get("heading")).toBe("0");
     expect(spoken).toContain("You are off the route");
     expect(shown()).toMatchObject({ status: "navigating", route: { summary: "Detour Road" } });
+  });
+
+  it("drives a recording again and asks for no route on the way", async () => {
+    const page = openPage();
+    const fixes = Array.from({ length: 12 }, (_, i) => ({
+      // From the sixth fix on, on the road that the recorded reroute led to.
+      coords: at((i * 20) / METERS, i < 6 ? 0 : 2),
+      accuracy: 5,
+      heading: 0,
+      speed: 20,
+      timestampMs: 1_000 * i,
+    }));
+    const second = road(0, 20, "Second Street");
+    second.geometry = second.geometry.map(([lng, lat]) => [lng + 0.002, lat]);
+    const recording: NavRecording = {
+      version: 1,
+      startedAtMs: 0,
+      mode: "driving",
+      route: road(0, 20, "Main Street"),
+      reroutes: [{ afterFixCount: 6, route: second }],
+      fixes,
+    };
+    const replay = replayTrip(recording, page.commands, page.trip);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(shown()).toMatchObject({ status: "navigating", route: { summary: "Main Street" } });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(shown()).toMatchObject({ offRoute: false, route: { summary: "Second Street" } });
+    expect(shown().progress?.alongMeters).toBeGreaterThan(150);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    await replay;
+    expect(shown().status).toBe("idle");
+    expect(asked.some(({ pathname }) => pathname.endsWith("/directions"))).toBe(false);
   });
 
   it("goes on after the page was loaded anew", async () => {

@@ -87,6 +87,7 @@ function cueEffect(
   session: TransitMobileSession,
   cueKey: string,
   intent: NavigationCueIntent,
+  options: { wait?: true } = {},
 ): TransitCueEffect | null {
   const { locale, units } = session;
   const cueId = transitCueId(
@@ -102,7 +103,7 @@ function cueEffect(
     return null;
   }
   if (text.length === 0 || text.length > MAX_SPEECH_TEXT_LENGTH) return null;
-  return { cueId, critical: true, effect: { kind: "speak", cueId, text, locale } };
+  return { cueId, critical: true, effect: { kind: "speak", cueId, text, locale, ...options } };
 }
 
 /**
@@ -167,7 +168,8 @@ export function transitCueEffect(
     case "platform-change": {
       const platform = boundedName(event.platform, 64);
       if (!platform) return null;
-      return cueEffect(session, cueKey, { kind: "platform-change", platform });
+      // The prompt that sent the rider to the stop finishes first.
+      return cueEffect(session, cueKey, { kind: "platform-change", platform }, { wait: true });
     }
 
     case "approaching-alight": {

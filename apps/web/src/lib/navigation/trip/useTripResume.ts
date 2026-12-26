@@ -65,7 +65,10 @@ export function useTripResume(): TripResume {
     // A cross-tab change can reach the session atom before React redraws the prompt.
     if (resumeOwner(authClient.$store.atoms.session?.get()) !== pending.ownerId) return;
     // Without the code that guides, the prompt stays and can be answered again.
-    pageTrip?.resume(pending.ownerId, pending.session).catch(() => undefined);
+    pageTrip?.resume(pending.ownerId, pending.session).then(
+      () => setSaved(null),
+      () => undefined,
+    );
   }, [pending, pageTrip]);
 
   const discard = useCallback(() => {

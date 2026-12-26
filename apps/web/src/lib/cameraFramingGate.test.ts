@@ -22,8 +22,6 @@ const ALLOWED = new Set([
   "apps/web/src/lib/navigation/useNavCamera.ts",
   // The phone's bundled offline page: a standalone map with its own layout.
   "apps/web/src/lib/mobile/offlineEntry.ts",
-  // Reveals the next transit leg through the navigation camera's own pipeline.
-  "apps/web/src/lib/navigation/useTransitNavigationEngine.ts",
   // Eases between the flat and globe projections, keeping the current framing.
   "apps/web/src/components/map/layers/GlobeProjection.tsx",
   // Framing for the offline settings page's standalone maps, which have no app

@@ -19,7 +19,7 @@ function view(load: OnDemandView<{ name: string }>["load"], loaded = false) {
 
 afterEach(() => {
   endNavigation.mockClear();
-  useNavigationStore.getState().stopNavigation();
+  useNavigationStore.getState().clearTrip();
 });
 
 it("shows an already fetched screen in the first render", () => {

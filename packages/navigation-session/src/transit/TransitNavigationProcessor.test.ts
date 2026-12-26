@@ -454,13 +454,15 @@ describe("TransitNavigationProcessor.repairTransitWalk", () => {
   });
 
   it("copies a walking route's checked steps into the walking leg", () => {
-    const outcome = processor().repairTransitWalk(session(), 0, walkRoute(), NOW);
+    const before = session();
+    const outcome = processor().repairTransitWalk(before, 0, walkRoute(), NOW);
     if ("ok" in outcome) throw new Error(`refused: ${outcome.code}`);
-    const itinerary = (outcome.session as TransitMobileSession).payload.startPackage.itinerary as {
-      legs: Array<{ steps?: unknown[] }>;
-    };
+    const legsOf = ({ payload }: TransitMobileSession) =>
+      (payload.startPackage.itinerary as { legs: Array<{ steps?: unknown[] }> }).legs;
+    const [walk, ...rides] = legsOf(outcome.session as TransitMobileSession);
 
-    expect(itinerary.legs[0]?.steps).toEqual([
+    expect(rides).toEqual(legsOf(before).slice(1));
+    expect(walk?.steps).toEqual([
       expect.objectContaining({
         instruction: "LEFT",
         instructionText: "Turn left onto Main Street",

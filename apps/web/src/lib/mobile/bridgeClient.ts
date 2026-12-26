@@ -414,8 +414,8 @@ export class BridgeClient {
       }
       entry.resolve(message);
       // Snapshot replies have two consumers: the requesting command needs its
-      // promise settled, while the runtime subscriber owns the native read
-      // model and must apply the snapshot. Correlation must not turn that state
+      // promise settled, while the runtime subscriber shows the trip
+      // and must apply the snapshot. Correlation must not turn that state
       // update into a request-private message.
       if (message.type === "snapshot.update") {
         for (const listener of this.listeners) listener(message);

@@ -2,18 +2,16 @@ import { useNavigationStore } from "@openmapx/core";
 import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { showTransitTrip } from "@/test/trips";
 import { TransitJourneySheet } from "./TransitJourneySheet";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 vi.mock("@/integration-api/runtime/useDateTimeFormat", () => ({
   useDateTimeFormat: () => ({ time: (v: string) => v.slice(11, 16) }),
 }));
-vi.mock("@/lib/mobile/useMobileRuntime", () => ({
-  useMobileRuntime: () => ({ browserAuthority: false }),
-}));
 vi.mock("@openmapx/core", async (original) => ({
   ...(await original<typeof import("@openmapx/core")>()),
-  useVehicleJourney: () => ({ isError: false }),
+  useVehicleJourney: () => ({ data: undefined }),
   useRouteAlerts: () => ({ data: undefined }),
   useStopTransfers: () => ({ data: undefined }),
 }));
@@ -46,7 +44,7 @@ const itinerary = {
   transfers: 0,
   walkDistance: 0,
 } satisfies TripItinerary;
-afterEach(() => useNavigationStore.getState().stopNavigation());
+afterEach(() => useNavigationStore.getState().clearTrip());
 it("credits the displayed legs, including a common parent, and captured stops only once", () => {
   const current = [{ name: "Current operator", sourceId: "current" }];
   const earlier = [{ name: "Previous operator", sourceId: "earlier" }];
@@ -58,7 +56,7 @@ it("credits the displayed legs, including a common parent, and captured stops on
     scheduledDeparture: time("08:47"),
     fieldContributors: { name: [{ sourceId: "local", name: "Local stop source" }] },
   }));
-  useNavigationStore.setState({
+  showTransitTrip(itinerary, {
     transitCaptures: [
       { legIndex: 1, tripId: "bus-21", status: "captured", capturedAtMs: 0, stops },
     ],
@@ -171,7 +169,7 @@ it("shows captured stop delays without delaySeconds and anchors endpoints to the
     },
     { name: "Liebigstraße", scheduledArrival: time("08:52"), expectedArrival: time("08:54") },
   ].map((s, i) => ({ ...s, stopId: String(i), lat: 50, lng: 6 }));
-  useNavigationStore.setState({
+  showTransitTrip(itinerary, {
     transitCaptures: [
       { legIndex: 0, tripId: "bus-21", status: "captured", capturedAtMs: 0, stops },
     ],

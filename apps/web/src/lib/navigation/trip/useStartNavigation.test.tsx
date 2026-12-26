@@ -1,12 +1,12 @@
 import {
-  apiClient,
+  type ApiClient,
+  type JourneyIntent,
   type Route,
   useDirectionsStore,
-  useNavigationStore,
   useSettingsStore,
 } from "@openmapx/core";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@/test";
 
 vi.mock("@openmapx/core", async (original) => ({
@@ -15,17 +15,16 @@ vi.mock("@openmapx/core", async (original) => ({
 }));
 
 const runtime = vi.hoisted(() => ({
-  browserAuthority: false,
-  state: "native-compatible",
-  commands: { start: vi.fn(async () => undefined) },
+  state: "browser",
+  commands: { start: vi.fn(async (_startPackage: Record<string, unknown>) => undefined) },
+  pageTrip: { startFor: vi.fn(async (_ownerId: string | null | undefined) => undefined) },
 }));
 
-vi.mock("./MobileRuntimeProvider", () => ({
-  useMobileRuntimeContext: () => runtime,
-}));
+vi.mock("../../mobile/MobileRuntimeProvider", () => ({ useMobileRuntimeContext: () => runtime }));
 
-import { providerPlanSelection } from "../../../../../packages/core/src/travel-plans/__fixtures__/providerPlan";
-import { NavigationViewLoadersContext } from "../navigation/navigationViewLoaders";
+import { providerPlanSelection } from "../../../../../../packages/core/src/travel-plans/__fixtures__/providerPlan";
+import { NavigationViewLoadersContext } from "../navigationViewLoaders";
+import { CommandError } from "./tripCommands";
 import { useStartNavigation } from "./useStartNavigation";
 
 const route = {
@@ -41,59 +40,24 @@ const route = {
   mode: "driving",
 } as unknown as Route;
 
-it.each([
-  [{}, "owner"],
-  [{ continuationOwnerId: "driver" }, "driver"],
-  [{ continuationOwnerId: null }, null],
-  [{ continuationOwnerId: undefined }, undefined],
-] as const)(
-  "keeps the original owner when continuing browser guidance with %o",
-  async (input, owner) => {
-    runtime.browserAuthority = true;
-    try {
-      const { result } = renderHook(() => useStartNavigation());
-      await act(() =>
-        result.current.startGround({
-          ...input,
-          route,
-          mode: "driving",
-          destinationWaypoints: [[8.7, 50.13]],
-          routeSelectionIntent: "automatic",
-          routeOptions: {
-            avoidTolls: false,
-            avoidHighways: false,
-            avoidFerries: false,
-            avoidClosures: false,
-          },
-          locale: "en",
-          units: "metric",
-        }),
-      );
-      expect(useNavigationStore.getState().navigationOwnerId).toBe(owner);
-    } finally {
-      useNavigationStore.getState().stopNavigation();
-      runtime.browserAuthority = false;
-    }
-  },
-);
+const trip = {
+  route,
+  mode: "driving" as const,
+  destinationWaypoints: [[8.7, 50.13]] as [number, number][],
+  routeSelectionIntent: "automatic" as const,
+  routeOptions: {} as never,
+  locale: "en" as const,
+  units: "metric" as const,
+};
+const started = () => runtime.commands.start.mock.calls.at(-1)?.[0];
 
-describe("useStartNavigation in a browser that shows trips", () => {
-  const input = {
-    route,
-    mode: "driving" as const,
-    destinationWaypoints: [[8.7, 50.13]] as [number, number][],
-    routeSelectionIntent: "automatic" as const,
-    routeOptions: {} as never,
-    locale: "en" as const,
-    units: "metric" as const,
-  };
-  beforeEach(() => {
-    runtime.browserAuthority = true;
-  });
-  afterEach(() => {
-    useNavigationStore.getState().stopNavigation();
-    runtime.browserAuthority = false;
-  });
+beforeEach(() => {
+  runtime.state = "browser";
+  runtime.commands.start.mockReset();
+  runtime.pageTrip.startFor.mockClear();
+});
+
+describe("starting a road trip", () => {
   const mount = (ground: () => Promise<unknown>) =>
     renderHook(() => useStartNavigation(), {
       wrapper: ({ children }: { children: ReactNode }) => (
@@ -109,131 +73,65 @@ describe("useStartNavigation in a browser that shows trips", () => {
     const { result } = mount(ground);
     expect(ground).toHaveBeenCalled();
 
-    const started = result.current.startGround(input);
+    const starting = result.current.startGround(trip);
     await Promise.resolve();
-    expect(useNavigationStore.getState().status).toBe("idle");
+    expect(runtime.commands.start).not.toHaveBeenCalled();
     screenLoad.resolve();
-    await act(async () => expect(await started).toEqual({ ok: true }));
-    expect(useNavigationStore.getState().status).not.toBe("idle");
+    await act(async () => expect(await starting).toEqual({ ok: true }));
+    expect(runtime.commands.start).toHaveBeenCalledTimes(1);
   });
 
   it("does not start a trip whose screen cannot be fetched", async () => {
     const { result } = mount(() => Promise.reject(new Error("offline")));
     await act(async () =>
-      expect(await result.current.startGround(input)).toEqual({ ok: false, code: "unavailable" }),
+      expect(await result.current.startGround(trip)).toEqual({ ok: false, code: "unavailable" }),
     );
-    expect(useNavigationStore.getState().status).toBe("idle");
-  });
-});
-
-describe("useStartNavigation.startGround under native authority", () => {
-  const initialTiming = useSettingsStore.getState().voiceGuidanceTiming;
-  afterEach(() => {
-    useSettingsStore.getState().setVoiceGuidanceTiming(initialTiming);
-    runtime.commands.start.mockClear();
+    expect(runtime.commands.start).not.toHaveBeenCalled();
   });
 
-  it("starts the native session with the user's voice timing", async () => {
-    useSettingsStore.getState().setVoiceGuidanceTiming("late");
+  it("leaves the next leg of a trip with whoever started the first", async () => {
     const { result } = renderHook(() => useStartNavigation());
+    await act(() => result.current.startGround({ ...trip, continuesTrip: true }));
+    expect(runtime.commands.start).toHaveBeenCalledTimes(1);
+    expect(runtime.pageTrip.startFor).not.toHaveBeenCalled();
 
-    await act(() =>
-      result.current.startGround({
-        route,
-        mode: "driving",
-        destinationWaypoints: [[8.7, 50.13]],
-        routeSelectionIntent: "automatic",
-        routeOptions: {} as never,
-        locale: "en",
-        units: "metric",
-      }),
-    );
-
-    expect(runtime.commands.start).toHaveBeenCalledWith(
-      expect.objectContaining({
-        settings: expect.objectContaining({ voiceTiming: "late" }),
-      }),
-    );
+    await act(() => result.current.startGround(trip));
+    expect(runtime.pageTrip.startFor).toHaveBeenCalledWith("owner");
   });
 
-  describe("voice references", () => {
-    afterEach(() => useNavigationStore.getState().stopNavigation());
+  it("uses the guidance settings of the traveller", async ({ onTestFinished }) => {
+    const settings = useSettingsStore.getState();
+    onTestFinished(() => settings.setVoiceGuidanceTiming(settings.voiceGuidanceTiming));
+    settings.setVoiceGuidanceTiming("late");
+    const { result } = renderHook(() => useStartNavigation());
+    await act(() => result.current.startGround(trip));
+    expect(started()).toMatchObject({ settings: { voiceTiming: "late" } });
+  });
 
-    const start = async (forRoute: Route) => {
-      const { result } = renderHook(() => useStartNavigation());
-      await act(() =>
-        result.current.startGround({
-          route: forRoute,
-          mode: "driving",
-          destinationWaypoints: [[8.7, 50.13]],
-          routeSelectionIntent: "automatic",
-          routeOptions: {} as never,
-          locale: "en",
-          units: "metric",
-        }),
-      );
-      return runtime.commands.start.mock.calls.at(-1)?.[0 as never] as unknown as Record<
-        string,
-        unknown
-      >;
-    };
+  it.each([
+    ["pending", "unavailable"],
+    ["native-incompatible", "incompatible"],
+  ])("does not begin while the app around the page is %s", async (state, code) => {
+    runtime.state = state;
+    const { result } = renderHook(() => useStartNavigation());
+    await expect(result.current.startGround(trip)).resolves.toEqual({ ok: false, code });
+  });
 
-    it("hands the store's references for this route to the native session", async () => {
-      useNavigationStore.setState({
-        route,
-        signalsAlong: [120],
-        signalSpans: [{ from: 0, to: 1_000 }],
-        landmarkReferences: {
-          route,
-          byStep: { 2: { stepIndex: 2, category: "fuel", brand: "Aral" } },
-        },
-        liveSpeedLimits: route.geometry.map(() => 50),
-      });
-      const startPackage = await start(route);
-      expect(startPackage.signalsAlong).toEqual([120]);
-      expect(startPackage.signalSpans).toEqual([{ from: 0, to: 1_000 }]);
-      expect(startPackage.landmarkReferences).toEqual([
-        { stepIndex: 2, category: "fuel", brand: "Aral" },
-      ]);
-      expect(startPackage.capturedLiveSpeedLimits).toEqual(route.geometry.slice(1).map(() => 50));
-    });
-
-    it("hands nothing over for another route", async () => {
-      useNavigationStore.setState({
-        route,
-        signalsAlong: [120],
-        signalSpans: [{ from: 0, to: 1_000 }],
-        landmarkReferences: { route, byStep: { 2: { stepIndex: 2, category: "fuel" } } },
-      });
-      const startPackage = await start({ ...route });
-      expect(startPackage).not.toHaveProperty("signalsAlong");
-      expect(startPackage).not.toHaveProperty("landmarkReferences");
-    });
-
-    it("drops signal evidence beyond the package bounds rather than failing the start", async () => {
-      useNavigationStore.setState({
-        route,
-        signalsAlong: Array.from({ length: 2_001 }, (_, i) => i),
-        signalSpans: [{ from: 0, to: 1_000 }],
-      });
-      const startPackage = await start(route);
-      expect(startPackage.kind).toBe("ground");
-      expect(startPackage).not.toHaveProperty("signalsAlong");
-      expect(startPackage).not.toHaveProperty("signalSpans");
+  it("says why it was refused", async () => {
+    runtime.commands.start.mockRejectedValue(new CommandError("permission-denied"));
+    const { result } = renderHook(() => useStartNavigation());
+    await expect(result.current.startGround(trip)).resolves.toEqual({
+      ok: false,
+      code: "permission-denied",
     });
   });
 });
 
-it("fills an imported origin only for guidance and keeps the chosen destination on replan", async ({
+it("fills an imported origin only for guidance and keeps the chosen destination", async ({
   onTestFinished,
 }) => {
   const planner = useDirectionsStore.getState();
-  runtime.browserAuthority = true;
-  onTestFinished(() => {
-    runtime.browserAuthority = false;
-    planner.close();
-    useNavigationStore.getState().stopNavigation();
-  });
+  onTestFinished(() => planner.close());
   const place = { placeId: "osm:node/9" };
   planner.setWaypoint(1, [6.96, 50.94], "Museum", place);
   planner.insertWaypoint(1, [6.5, 50.9], "Cafe");
@@ -242,18 +140,16 @@ it("fills an imported origin only for guidance and keeps the chosen destination 
   expect(planner.openTransitSelection(selection)).toBe(true);
   const itinerary = selection.plan.data.itineraries[0];
   if (!itinerary) throw new Error("Missing itinerary");
+  const client = { get: async () => Promise.reject(new Error("offline")) } as unknown as ApiClient;
   const { result } = renderHook(() => useStartNavigation());
   await act(() =>
-    result.current.startTransit({ itinerary, client: apiClient, locale: "en", units: "metric" }),
+    result.current.startTransit({ itinerary, client, locale: "en", units: "metric" }),
   );
-  const nav = useNavigationStore.getState();
-  expect(nav.journey?.waypoints).toMatchObject([
+  expect((started()?.journey as JourneyIntent).waypoints).toMatchObject([
     { lng: 6.091, lat: 50.768, label: "Provider Aachen" },
     { label: "Cafe" },
     { lng: 6.96, lat: 50.94, label: "Museum", place },
   ]);
-  nav.replaceItinerary({ ...itinerary, id: "alternative" });
-  expect(useNavigationStore.getState().journey?.waypoints.at(-1)?.place).toEqual(place);
   expect(useDirectionsStore.getState().waypoints).toBe(stops);
   expect(stops[0]?.coords).toBeNull();
 });

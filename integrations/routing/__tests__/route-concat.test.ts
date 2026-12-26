@@ -1,7 +1,4 @@
-import {
-  createNavigationSessionSnapshot,
-  parseNavigationSessionSnapshot,
-} from "@openmapx/core/navigation";
+import { buildGroundNavigationPackage, groundStartPackageSchema } from "@openmapx/core/navigation";
 import { nth } from "@openmapx/integration-framework/testing";
 import type { Route, RouteStep } from "@openmapx/provider-kit/routing";
 import { describe, expect, it } from "vitest";
@@ -27,6 +24,30 @@ function route(overrides: Partial<Route> & { geometry: [number, number][] }): Ro
     mode: "driving",
     ...overrides,
   };
+}
+
+/** The route as a trip session reads it back from the trip it stored. */
+function storedRoute(followed: Route) {
+  const built = buildGroundNavigationPackage({
+    route: followed,
+    mode: "driving",
+    destinationWaypoints: followed.geometry.slice(-1),
+    routeSelectionIntent: "automatic",
+    locale: "en",
+    units: "metric",
+    settings: {
+      voiceEnabled: true,
+      keepScreenOn: true,
+      voiceTiming: "normal",
+      speedCameraAlerts: false,
+      incidentAlerts: true,
+      avoidIncidents: false,
+      fasterRoutes: true,
+      autoSwitchFasterRoutes: false,
+    },
+  });
+  if (!built.ok) throw new Error(built.code);
+  return groundStartPackageSchema.parse(JSON.parse(JSON.stringify(built.startPackage))).route;
 }
 
 describe("concatenateRoutes", () => {
@@ -178,32 +199,9 @@ describe("concatenateRoutes", () => {
         segmentSpeedLimits: [30],
       }),
     ]);
-    const snapshot = createNavigationSessionSnapshot({
-      ownerId: null,
-      route: merged,
-      routes: [merged],
-      activeRouteIndex: 0,
-      routeSelectionIntent: "automatic",
-      mode: "driving",
-      routeOptions: {
-        avoidHighways: false,
-        avoidTolls: false,
-        avoidFerries: false,
-        avoidClosures: false,
-      },
-      routeProvider: "osrm",
-      destinationWaypoints: [
-        [13.4, 52.5],
-        [13.402, 52.5],
-      ],
-      progress: null,
-      packageIds: [`omp2-${"a".repeat(64)}`],
-      startedAtMs: 1_000,
-      updatedAtMs: 2_000,
-    });
-    const restored = parseNavigationSessionSnapshot(JSON.parse(JSON.stringify(snapshot)));
-    expect(restored?.route.segmentSpeedLimits).toEqual([50, null, 30]);
-    expect(restored?.route.geometry).toEqual(merged.geometry);
+    const restored = storedRoute(merged);
+    expect(restored.segmentSpeedLimits).toEqual([50, null, 30]);
+    expect(restored.geometry).toEqual(merged.geometry);
   });
 
   it("omits segmentSpeedLimits when any leg lacks them", () => {
@@ -440,33 +438,11 @@ it("retains uniform field ownership beside a partial route and preserves spatial
     { startIndex: 0, endIndex: 1, contributors: [a] },
     { startIndex: 1, endIndex: 2, contributors: [] },
   ]);
-  const snapshot = createNavigationSessionSnapshot({
-    ownerId: null,
-    route: joined,
-    routes: [joined],
-    activeRouteIndex: 0,
-    routeSelectionIntent: "automatic",
-    mode: "driving",
-    routeOptions: {
-      avoidHighways: false,
-      avoidTolls: false,
-      avoidFerries: false,
-      avoidClosures: false,
-    },
-    routeProvider: "test",
-    destinationWaypoints: [[2, 0]],
-    progress: null,
-    packageIds: [],
-    startedAtMs: 1000,
-    updatedAtMs: 1000,
-  });
-  const restored = parseNavigationSessionSnapshot(JSON.parse(JSON.stringify(snapshot)));
-  expect(restored?.route.geometryContributors).toEqual(joined.geometryContributors);
-  expect(restored?.route.fieldContributors).toEqual(joined.fieldContributors);
+  const restored = storedRoute(joined);
+  expect(restored.geometryContributors).toEqual(joined.geometryContributors);
+  expect(restored.fieldContributors).toEqual(joined.fieldContributors);
   a.attributionText = "later mutation";
-  expect(restored?.route.geometryContributors?.[0]?.contributors?.[0]?.attributionText).toBe(
-    "A required",
-  );
+  expect(restored.geometryContributors?.[0]?.contributors?.[0]?.attributionText).toBe("A required");
 });
 
 it("keeps canonical empty child authority over a parent's stale detailed tree", () => {

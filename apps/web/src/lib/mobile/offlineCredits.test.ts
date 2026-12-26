@@ -1,8 +1,8 @@
-import type { NativeNavigationProjection } from "@openmapx/core";
 import { expect, it } from "vitest";
 import { offlineMapCredits } from "../map";
 import {
   fittingOfflinePackages,
+  type OfflineTrip,
   offlineCredits,
   renderOfflineCredits,
   supportsPackageCredits,
@@ -65,7 +65,7 @@ it("credits the next instruction, but derives the distance from the active endpo
   const view = {
     route,
     progress: { currentStepIndex: 0, distanceToNextManeuver: 50 },
-  } as unknown as NativeNavigationProjection;
+  } as unknown as OfflineTrip;
   expect(offlineCredits([], view, false, labels).visible).toEqual([
     "Directions",
     "Current distance",
@@ -82,7 +82,7 @@ it("credits the next instruction, but derives the distance from the active endpo
         ],
       })),
     },
-  } as unknown as NativeNavigationProjection;
+  } as unknown as OfflineTrip;
   const visible = offlineCredits([], projected, false, labels).visible;
   expect(visible).toContain("Directions");
   expect(visible).toContain("Geometry");
@@ -122,7 +122,7 @@ it("refuses an offline credit with missing required branding before accepting th
         },
       ],
     },
-  } as unknown as NativeNavigationProjection;
+  } as unknown as OfflineTrip;
   const projection = offlineCredits([], view, true, labels);
   const footer = document.createElement("footer");
   expect(renderOfflineCredits(footer, projection, labels, {})).toBe(false);
@@ -175,7 +175,7 @@ it("recomputes the displayed step independently of the two painted geometry supp
   const view = {
     route,
     progress: { currentStepIndex: 0 },
-  } as unknown as NativeNavigationProjection;
+  } as unknown as OfflineTrip;
   const shown = offlineCredits([], view, true, labels);
   expect(shown.visible.join(" ")).toBe("West East Cue");
   route.steps[1] = { instruction: "left", contributors: [] };
@@ -192,7 +192,7 @@ it("keeps a displayed transit leg independent of map coverage and ignores hidden
         { from: { name: "A" }, to: { name: "B" }, contributors: [credit("Current")] },
       ],
     },
-  } as unknown as NativeNavigationProjection;
+  } as unknown as OfflineTrip;
   expect(offlineCredits([], view, false, labels).visible).toEqual(["Current"]);
   expect(offlineCredits([], { ...view, weakGps: true }, false, labels).visible).toEqual([]);
   const leg = view.itinerary?.legs[1];

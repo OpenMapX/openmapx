@@ -3,6 +3,7 @@ import { haversineDistance, useNavigationStore } from "@openmapx/core";
 import { renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
+import { showGroundTrip } from "@/test/trips";
 import { useNavSimStore } from "./navSimStore";
 import { useSimulatedPosition } from "./useSimulatedPosition";
 
@@ -21,17 +22,13 @@ const ROUTE = {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  useNavigationStore.getState().stopNavigation();
-  useNavigationStore.getState().startGroundNavigation(ROUTE as never, "driving", [
-    [6.6852, 51.1985],
-    [6.72, 51.1985],
-  ]);
+  showGroundTrip(ROUTE as never);
   useNavSimStore.setState({ enabled: true, speedMps: 14, playbackRate: 1, offsetMeters: 0 });
 });
 
 afterEach(() => {
   vi.useRealTimers();
-  useNavigationStore.getState().stopNavigation();
+  useNavigationStore.getState().clearTrip();
   useNavSimStore.setState({ enabled: false, playbackRate: 1, offsetMeters: 0 });
 });
 

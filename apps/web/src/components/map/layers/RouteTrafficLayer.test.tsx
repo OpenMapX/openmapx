@@ -3,6 +3,7 @@ import { IntegrationRegistryContext } from "@openmapx/integration-framework/reac
 import { act, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFakeMap, expectStyleSwapIsLossless, nth } from "@/test";
+import { moveTrip, showGroundTrip } from "@/test/trips";
 
 const fake = createFakeMap({
   styleLoaded: true,
@@ -82,7 +83,10 @@ const NAV_ROUTE = {
   ],
   distance: 2000,
   duration: 100,
+  mode: "driving",
 } as unknown as Route;
+
+const at = (alongMeters: number) => ({ alongMeters }) as NavProgress;
 
 const SPANS = {
   r0: [
@@ -92,7 +96,7 @@ const SPANS = {
 
 describe("RouteTrafficLayer", () => {
   afterEach(() => {
-    useNavigationStore.getState().stopNavigation();
+    useNavigationStore.getState().clearTrip();
     drawn.mode = "driving";
   });
 
@@ -142,16 +146,8 @@ describe("RouteTrafficLayer", () => {
   });
 
   it("widens bands and moves the active route's current span into the current-span source while navigating", () => {
-    useNavigationStore.getState().startGroundNavigation(
-      NAV_ROUTE,
-      "driving",
-      [
-        [8, 50],
-        [8, 50.02],
-      ],
-      [{ ...NAV_ROUTE, geometry: nth(drawn.routes, 1).geometry } as Route],
-    );
-    useNavigationStore.getState().applyProgress({ alongMeters: 300 } as NavProgress);
+    const other = { ...NAV_ROUTE, geometry: nth(drawn.routes, 1).geometry } as Route;
+    showGroundTrip(NAV_ROUTE, { routes: [NAV_ROUTE, other], progress: at(300) });
 
     render(<RouteTrafficLayer />);
 
@@ -213,11 +209,7 @@ describe("RouteTrafficLayer", () => {
   });
 
   it("stops polling once the driver arrives but keeps drawing the last-fetched bands", () => {
-    useNavigationStore.getState().startGroundNavigation(NAV_ROUTE, "driving", [
-      [8, 50],
-      [8, 50.02],
-    ]);
-    useNavigationStore.getState().applyProgress({ alongMeters: 300 } as NavProgress);
+    showGroundTrip(NAV_ROUTE, { progress: at(300) });
 
     const { rerender } = render(<RouteTrafficLayer />);
     expect(useRouteFlow.mock.calls.at(-1)?.[1]).toBe(true);
@@ -227,7 +219,7 @@ describe("RouteTrafficLayer", () => {
     const widthBefore = fake.state.paint.get("route-traffic-active")?.["line-width"];
 
     act(() => {
-      useNavigationStore.getState().completeArrival();
+      moveTrip({ status: "arrived" });
     });
     rerender(<RouteTrafficLayer />);
 
@@ -243,11 +235,7 @@ describe("RouteTrafficLayer", () => {
   });
 
   it("keeps useRouteFlow's routes array identity stable, never re-publishes the static traffic source, and never removes/re-adds a traffic layer across 100 progress updates", () => {
-    useNavigationStore.getState().startGroundNavigation(NAV_ROUTE, "driving", [
-      [8, 50],
-      [8, 50.02],
-    ]);
-    useNavigationStore.getState().applyProgress({ alongMeters: 0 } as NavProgress);
+    showGroundTrip(NAV_ROUTE, { progress: at(0) });
     useRouteFlow.mockClear();
 
     const { rerender } = render(<RouteTrafficLayer />);
@@ -263,7 +251,7 @@ describe("RouteTrafficLayer", () => {
 
     for (let i = 1; i <= 100; i++) {
       act(() => {
-        useNavigationStore.getState().applyProgress({ alongMeters: i * 10 } as NavProgress);
+        moveTrip({ progress: at(i * 10) });
       });
       rerender(<RouteTrafficLayer />);
     }
@@ -284,11 +272,7 @@ describe("RouteTrafficLayer", () => {
   });
 
   it("restores the latest (not zero-progress) active filter across two consecutive style swaps at mid-route progress, with traffic spans present", () => {
-    useNavigationStore.getState().startGroundNavigation(NAV_ROUTE, "driving", [
-      [8, 50],
-      [8, 50.02],
-    ]);
-    useNavigationStore.getState().applyProgress({ alongMeters: 300 } as NavProgress);
+    showGroundTrip(NAV_ROUTE, { progress: at(300) });
     render(<RouteTrafficLayer />);
 
     const expectedFilter = activeSpanFilter(300);

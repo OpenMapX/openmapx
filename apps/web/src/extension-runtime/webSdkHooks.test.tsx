@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 
-import { useNavigationStore } from "@openmapx/core";
-import { renderHook } from "@testing-library/react";
+import { type Route, useNavigationStore } from "@openmapx/core";
+import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   INTERACTIVE_LAYER_IDS,
   retainInteractiveLayers,
 } from "@/integration-api/map/interactiveLayers";
+import { moveTrip, showGroundTrip } from "@/test/trips";
 import { IntegrationSlotContext, type IntegrationSlotValue } from "./slotContext";
 import {
   useAssetUrl,
@@ -56,6 +57,7 @@ function slot(value: Partial<IntegrationSlotValue> = {}) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  useNavigationStore.getState().clearTrip();
 });
 
 describe("web SDK hooks", () => {
@@ -108,9 +110,20 @@ describe("web SDK hooks", () => {
     expect(result.current).toBeNull();
   });
 
-  it("useNavIncidents returns no incidents outside the provider", () => {
+  it("useNavIncidents reports the incidents ahead on a live trip", () => {
     const { result } = renderHook(() => useNavIncidents());
     expect(result.current).toEqual({ incidents: [] });
+
+    const route = { mode: "driving", distance: 90_000, geometry: [] } as unknown as Route;
+    const incidents = [1_000, 20_000, 40_000].map((alongMeters) => ({ alongMeters }) as never);
+    const routeIncidents = { incidents, status: "fresh" as const, revision: 1 };
+    act(() => showGroundTrip(route, { routeIncidents }));
+    expect(result.current.incidents).toEqual([{ alongMeters: 1_000 }, { alongMeters: 20_000 }]);
+
+    act(() => moveTrip({ progress: { alongMeters: 16_000 } as never }));
+    expect(result.current.incidents).toEqual([{ alongMeters: 20_000 }, { alongMeters: 40_000 }]);
+    act(() => moveTrip({ connectivity: "offline" }));
+    expect(result.current.incidents).toEqual([]);
   });
 
   it("retainInteractiveLayers adds the layers and removes them again", () => {

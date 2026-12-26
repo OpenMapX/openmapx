@@ -159,7 +159,7 @@ describe("transitCueEffect", () => {
     );
   });
 
-  it("announces a platform change", () => {
+  it("announces a platform change after the prompt being spoken", () => {
     const cue = transitCueEffect(session(), {
       id: "ev-4",
       type: "platform-change",
@@ -168,7 +168,7 @@ describe("transitCueEffect", () => {
     });
 
     expect(cue?.effect.text).toContain("7");
-    expect(cue?.critical).toBe(true);
+    expect(cue).toMatchObject({ critical: true, effect: { wait: true } });
   });
 
   it("announces a missed connection and an arrival", () => {

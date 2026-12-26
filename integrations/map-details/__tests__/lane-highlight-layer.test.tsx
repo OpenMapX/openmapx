@@ -3,6 +3,7 @@ import { useNavigationStore } from "@openmapx/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useNavigationSceneStore } from "@/integration-api/map/navigationScene";
 import { act, createFakeMap, type FakeMap, render } from "@/test";
+import { moveTrip, showGroundTrip } from "@/test/trips";
 import type { LaneHighlightAnswer } from "../web/derive/lane-highlight";
 import type { LaneHighlightQuery, MapDetailsWorkerClient } from "../web/worker-client";
 
@@ -113,19 +114,12 @@ beforeEach(() => {
   answers.length = 0;
   queries.length = 0;
   (client.laneHighlight as ReturnType<typeof vi.fn>).mockClear();
-  useNavigationStore.getState().stopNavigation();
-  useNavigationStore
-    .getState()
-    .startGroundNavigation(makeRoute(), "driving", [
-      geometry[0] as [number, number],
-      geometry[3] as [number, number],
-    ]);
-  useNavigationStore.setState({ progress: progress(50), approachWayIds: { 1: 1234 } });
+  showGroundTrip(makeRoute(), { progress: progress(50), approachWayIds: { 1: 1234 } });
   useNavigationSceneStore.getState().setActive(true);
 });
 afterEach(() => {
   useNavigationSceneStore.getState().setActive(false);
-  useNavigationStore.getState().stopNavigation();
+  useNavigationStore.getState().clearTrip();
 });
 
 describe("LaneHighlight", () => {
@@ -176,7 +170,7 @@ describe("LaneHighlight", () => {
   });
 
   it("nothing outside the approach window", async () => {
-    useNavigationStore.setState({ progress: progress(5000) });
+    moveTrip({ progress: progress(5000) });
     mount();
     await flush();
     expect(queries).toHaveLength(0);
@@ -184,7 +178,7 @@ describe("LaneHighlight", () => {
 
   it("drops a worker answer for a superseded route", async () => {
     mount();
-    act(() => useNavigationStore.getState().applyReroute(makeRoute(301)));
+    act(() => showGroundTrip(makeRoute(301)));
     await act(async () =>
       answers[0]?.({
         polygons: [POLYGON],
@@ -217,7 +211,7 @@ describe("LaneHighlight", () => {
   it("requests once per manoeuvre, not per frame", async () => {
     mount();
     for (let d = 49; d > 30; d--) {
-      act(() => useNavigationStore.setState({ progress: progress(d) }));
+      act(() => moveTrip({ progress: progress(d) }));
     }
     await flush();
     expect(queries).toHaveLength(1);
@@ -234,10 +228,9 @@ describe("LaneHighlight", () => {
       }),
     );
     expect(drawn()).toBe(1);
-    act(() => {
-      useNavigationStore.getState().applyReroute(makeRoute(302));
-      useNavigationStore.setState({ progress: progress(50), approachWayIds: { 1: 1234 } });
-    });
+    act(() =>
+      showGroundTrip(makeRoute(302), { progress: progress(50), approachWayIds: { 1: 1234 } }),
+    );
     await flush();
     expect(drawn()).toBe(0);
     expect(queries).toHaveLength(2);

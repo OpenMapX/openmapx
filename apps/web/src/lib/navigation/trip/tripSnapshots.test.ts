@@ -1,206 +1,185 @@
+import { useNavigationStore } from "@openmapx/core";
 import { nativeSnapshotWireSchema } from "@openmapx/core/navigation";
-import { describe, expect, it } from "vitest";
-import {
-  applyNativeSnapshot,
-  envelopeOf,
-  type NativeReadModel,
-  projectionOf,
-  type SnapshotEnvelope,
-} from "./tripSnapshots";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { endTrip, placeSnapshot, showTrip } from "./tripSnapshots";
 
-function fullSnapshot(overrides: Record<string, unknown> = {}) {
-  return {
-    version: 1,
-    type: "full",
-    kind: "ground",
-    sessionId: "s1",
-    revision: 4,
-    routeFingerprint: "route-a",
-    route: { geometry: [[8.68, 50.11]] },
-    status: "active",
-    progress: { alongMeters: 100 },
-    offRoute: false,
+const route = { distance: 100, geometry: [[8.68, 50.11]] };
+
+const full = (overrides: Record<string, unknown> = {}) => ({
+  version: 1,
+  type: "full",
+  kind: "ground",
+  sessionId: "s1",
+  revision: 4,
+  routeFingerprint: "route-a",
+  route,
+  status: "active",
+  progress: { alongMeters: 100 },
+  offRoute: false,
+  ...overrides,
+});
+
+const progress = (overrides: Record<string, unknown> = {}) => ({
+  version: 1,
+  type: "progress",
+  sessionId: "s1",
+  revision: 5,
+  routeFingerprint: "route-a",
+  status: "active",
+  progress: { alongMeters: 200 },
+  offRoute: false,
+  ...overrides,
+});
+
+const transitFull = (overrides: Record<string, unknown> = {}) =>
+  full({
+    kind: "transit",
+    routeFingerprint: undefined,
+    route: undefined,
+    progress: undefined,
+    itineraryFingerprint: "itinerary-a",
+    itinerary: { legs: [] },
     ...overrides,
-  };
-}
-
-function progressSnapshot(overrides: Record<string, unknown> = {}) {
-  return {
-    version: 1,
-    type: "progress",
-    sessionId: "s1",
-    revision: 5,
-    routeFingerprint: "route-a",
-    status: "active",
-    progress: { alongMeters: 200 },
-    offRoute: false,
-    ...overrides,
-  };
-}
-
-/** A snapshot as the page receives it: checked by the bridge's wire schema, then placed. */
-const wire = (raw: unknown) => nativeSnapshotWireSchema.parse(raw);
-const envelope = (raw: unknown) => envelopeOf(wire(raw)) as SnapshotEnvelope;
-
-function seeded(): NativeReadModel {
-  const outcome = applyNativeSnapshot(null, envelope(fullSnapshot()));
-  if (!outcome.ok) throw new Error("seed failed");
-  return outcome.model;
-}
-
-describe("envelopeOf", () => {
-  it("normalises a ground fingerprint", () => {
-    expect(envelopeOf(wire(fullSnapshot()))).toMatchObject({
-      type: "full",
-      sessionId: "s1",
-      revision: 4,
-      fingerprint: "route-a",
-      kind: "ground",
-    });
   });
 
-  it("normalises a transit fingerprint", () => {
-    // Ground and transit name it differently on the wire; spreading that
-    // conditional through every consumer is how one of them gets it wrong.
-    const transit = { ...fullSnapshot(), kind: "transit", itineraryFingerprint: "it-a" };
-    delete (transit as Record<string, unknown>).routeFingerprint;
-
-    expect(envelopeOf(wire(transit))).toMatchObject({ fingerprint: "it-a", kind: "transit" });
+const transitProgress = (overrides: Record<string, unknown> = {}) =>
+  progress({
+    routeFingerprint: undefined,
+    progress: undefined,
+    itineraryFingerprint: "itinerary-a",
+    ...overrides,
   });
 
-  it("places nothing for the empty answer that means there is no session", () => {
-    expect(envelopeOf(wire({}))).toBeNull();
+const behind = vi.fn();
+/** Receives a snapshot as the page does: checked by the wire schema, then shown. */
+const receive = (raw: unknown) => showTrip(nativeSnapshotWireSchema.parse(raw), behind);
+const shown = () => useNavigationStore.getState();
+
+beforeEach(() => {
+  useNavigationStore.getState().clearTrip();
+  behind.mockClear();
+});
+
+describe("what a snapshot is about", () => {
+  const place = (raw: unknown) => placeSnapshot(nativeSnapshotWireSchema.parse(raw));
+
+  it("is told by the fingerprint of a route or of an itinerary", () => {
+    expect(place(full())).toMatchObject({ kind: "ground", fingerprint: "route-a" });
+    expect(place(progress())).toMatchObject({ kind: "ground", fingerprint: "route-a" });
+    expect(place(transitFull())).toMatchObject({ kind: "transit", fingerprint: "itinerary-a" });
+    expect(place(transitProgress())).toMatchObject({ kind: "transit", fingerprint: "itinerary-a" });
+  });
+
+  it("is nothing for the empty answer that means there is no trip", () => {
+    expect(place({})).toBeNull();
   });
 
   it.each([
     { label: "nothing", value: undefined },
     { label: "a string", value: "snapshot" },
-    { label: "an unknown type", value: { ...fullSnapshot(), type: "guess" } },
-    { label: "no session", value: { ...fullSnapshot(), sessionId: "" } },
-    { label: "a non-numeric revision", value: { ...fullSnapshot(), revision: "4" } },
-    { label: "no fingerprint", value: { ...fullSnapshot(), routeFingerprint: "" } },
-  ])("is never handed $label: the bridge refuses it", ({ value }) => {
+    { label: "an unknown type", value: full({ type: "guess" }) },
+    { label: "no session", value: full({ sessionId: "" }) },
+    { label: "a non-numeric revision", value: full({ revision: "4" }) },
+    { label: "no fingerprint", value: full({ routeFingerprint: "" }) },
+  ])("is never asked of $label: the schema refuses it", ({ value }) => {
     expect(nativeSnapshotWireSchema.safeParse(value).success).toBe(false);
   });
 });
 
-describe("applyNativeSnapshot", () => {
-  it("accepts a full snapshot from nothing", () => {
-    const outcome = applyNativeSnapshot(null, envelope(fullSnapshot()));
-
-    expect(outcome.ok).toBe(true);
-    if (!outcome.ok) return;
-    expect(outcome.model.revision).toBe(4);
-    expect(outcome.changed).toBe(true);
-  });
-
-  it("applies the next delta", () => {
-    const outcome = applyNativeSnapshot(seeded(), envelope(progressSnapshot()));
-
-    expect(outcome.ok).toBe(true);
-    if (!outcome.ok) return;
-    expect(outcome.model.revision).toBe(5);
-    expect(outcome.model.snapshot.route).toEqual({ geometry: [[8.68, 50.11]] });
-    expect((outcome.model.snapshot.progress as { alongMeters: number }).alongMeters).toBe(200);
-  });
-
-  it("asks for a full snapshot when there is nothing to apply a delta to", () => {
-    expect(applyNativeSnapshot(null, envelope(progressSnapshot()))).toEqual({
-      ok: false,
-      reason: "need-full-snapshot",
+describe("showing a trip", () => {
+  it("shows the whole trip, then how it moves on", () => {
+    receive(full({ alternatives: [{ ...route, distance: 120 }] }));
+    expect(shown()).toMatchObject({
+      kind: "ground",
+      status: "navigating",
+      routes: [{ distance: 100 }, { distance: 120 }],
+      progress: { alongMeters: 100 },
     });
+
+    receive(progress());
+    expect(shown()).toMatchObject({ tripRevision: 5, progress: { alongMeters: 200 } });
+    expect(behind).not.toHaveBeenCalled();
   });
 
-  it("refuses a delta for a different session", () => {
-    expect(applyNativeSnapshot(seeded(), envelope(progressSnapshot({ sessionId: "s2" })))).toEqual({
-      ok: false,
-      reason: "need-full-snapshot",
-    });
+  it("takes only the position from news of the way", () => {
+    receive(full());
+    receive(progress({ route: { geometry: [] }, alternatives: [route] }));
+    expect(shown()).toMatchObject({ route, routes: [route] });
   });
 
-  it("refuses a delta whose route changed underneath it", () => {
-    // Its progress describes a line the page does not have.
-    expect(
-      applyNativeSnapshot(seeded(), envelope(progressSnapshot({ routeFingerprint: "route-b" }))),
-    ).toEqual({ ok: false, reason: "need-full-snapshot" });
+  it("asks for the whole trip when the page has missed something", () => {
+    receive(progress());
+    expect(behind).toHaveBeenCalledTimes(1);
+
+    receive(full());
+    receive(progress({ routeFingerprint: "route-b" }));
+    expect(behind).toHaveBeenCalledTimes(2);
+    expect(shown().progress).toMatchObject({ alongMeters: 100 });
   });
 
-  it.each([4, 3, 0])("refuses a delta at non-increasing revision %i", (revision) => {
-    expect(applyNativeSnapshot(seeded(), envelope(progressSnapshot({ revision })))).toEqual({
-      ok: false,
-      reason: "stale",
-    });
+  it("ends with the empty answer and with its own end, not with that of another", () => {
+    receive(full());
+    receive({});
+    expect(shown().tripSessionId).toBeNull();
+
+    receive(full());
+    endTrip("s0");
+    expect(shown().tripSessionId).toBe("s1");
+    endTrip("s1");
+    expect(shown().tripSessionId).toBeNull();
   });
 
-  it("applies a newer delta after a dropped one, because deltas are absolute", () => {
-    // The shell throttles progress and drops the deltas in between; the newest
-    // one carries every value they would have set.
-    const outcome = applyNativeSnapshot(seeded(), envelope(progressSnapshot({ revision: 9 })));
-
-    expect(outcome.ok).toBe(true);
-    if (!outcome.ok) return;
-    expect(outcome.model.revision).toBe(9);
-    expect(outcome.baseRevision).toBe(4);
-    expect((outcome.model.snapshot.progress as { alongMeters: number }).alongMeters).toBe(200);
-    expect(projectionOf(outcome.model, "progress", outcome.baseRevision).baseRevision).toBe(4);
+  it.each([
+    ["active", "navigating"],
+    ["arrived", "arrived"],
+    ["stopped", "idle"],
+    ["expired", "idle"],
+    ["error", "idle"],
+  ])("shows the state %s as %s", (status, expected) => {
+    receive(full({ status }));
+    expect(shown().status).toBe(expected);
   });
 
-  it("accepts a full snapshot that moves the revision backwards", () => {
-    // A full snapshot is what the session actually is, and a reload legitimately
-    // produces one at any revision.
-    const outcome = applyNativeSnapshot(seeded(), envelope(fullSnapshot({ revision: 2 })));
-
-    expect(outcome.ok).toBe(true);
-    if (!outcome.ok) return;
-    expect(outcome.model.revision).toBe(2);
+  it("does not take an unknown connection for a reading", () => {
+    receive(full({ connectivity: "offline" }));
+    receive(progress({ connectivity: "unknown" }));
+    expect(shown().connectivity).toBe("offline");
   });
+});
 
-  it("applies only the fields a delta is allowed to move", () => {
-    const outcome = applyNativeSnapshot(
-      seeded(),
-      envelope(progressSnapshot({ route: { geometry: [] }, settings: { voiceEnabled: false } })),
+describe("what is known about the route", () => {
+  it("hands over the hazards, the offer and the timing", () => {
+    const offer = { offerId: "o1", route: { ...route, distance: 90 }, savedSeconds: 120 };
+    receive(
+      full({
+        hazards: { incidents: [{ id: "i1" }], incidentStatus: "fresh", incidentRevision: 3 },
+        offer,
+        signalsAlong: [40],
+        namesLandmarks: true,
+      }),
     );
-
-    expect(outcome.ok).toBe(true);
-    if (!outcome.ok) return;
-    // A delta rewriting the route would be a route change with no fingerprint
-    // change, which is exactly what the fingerprint check exists to catch.
-    expect(outcome.model.snapshot.route).toEqual({ geometry: [[8.68, 50.11]] });
-    expect(outcome.model.snapshot).not.toHaveProperty("settings");
+    expect(shown()).toMatchObject({
+      routeIncidents: { incidents: [{ id: "i1" }], status: "fresh", revision: 3 },
+      routeOffer: offer,
+      signalsAlong: [40],
+      namesLandmarks: true,
+    });
   });
 
-  it("reports an unchanged full snapshot as unchanged", () => {
-    const outcome = applyNativeSnapshot(seeded(), envelope(fullSnapshot()));
-
-    expect(outcome).toMatchObject({ ok: true, changed: false });
-  });
-});
-
-describe("projectionOf for ground", () => {
-  it("shows no speed limit off the route", () => {
-    const limitOf = (type: SnapshotEnvelope["type"], raw: unknown, onto?: NativeReadModel) => {
-      const outcome = applyNativeSnapshot(onto ?? null, envelope(raw));
-      if (!outcome.ok) throw new Error("not applied");
-      return projectionOf(outcome.model, type).currentSpeedLimit;
-    };
-    const limit = { currentSpeedLimit: 100 };
-    expect(limitOf("full", fullSnapshot(limit))).toBe(100);
-    expect(limitOf("full", fullSnapshot({ ...limit, offRoute: true }))).toBeNull();
-    expect(limitOf("progress", progressSnapshot(limit), seeded())).toBe(100);
-    expect(
-      limitOf("progress", progressSnapshot({ ...limit, offRoute: true }), seeded()),
-    ).toBeNull();
+  it("claims a clear road only for a status it knows", () => {
+    receive(
+      full({ hazards: { incidents: [], incidentStatus: "from-a-later-app", incidentRevision: 1 } }),
+    );
+    expect(shown().routeIncidents?.status).toBe("stale");
   });
 });
 
-describe("projectionOf for a reroute", () => {
+describe("a reroute", () => {
   const during = (reroute: Record<string, unknown>, connectivity = "online") => {
-    const outcome = applyNativeSnapshot(
-      seeded(),
-      envelope(progressSnapshot({ offRoute: true, connectivity, reroute })),
-    );
-    if (!outcome.ok) throw new Error("not applied");
-    return projectionOf(outcome.model, "progress");
+    useNavigationStore.getState().clearTrip();
+    receive(full());
+    receive(progress({ offRoute: true, connectivity, reroute }));
+    return shown();
   };
 
   it("says that a new route is being calculated", () => {
@@ -213,11 +192,16 @@ describe("projectionOf for a reroute", () => {
 
   it("reports each failure once", () => {
     const failure = { status: "pending", lastFailureCode: "no-route" };
-    const first = during({ ...failure, attempts: 1, nextAttemptAtMs: 5_000 });
-    const second = during({ ...failure, attempts: 2, nextAttemptAtMs: 15_000 });
-    expect(first).toMatchObject({ status: "navigating", rerouteFailedNonce: 5_000 });
-    expect(second.rerouteFailedNonce).toBe(15_000);
-    expect(during({ status: "in-flight", attempts: 2 })).not.toHaveProperty("rerouteFailedNonce");
+    expect(during({ ...failure, attempts: 1, nextAttemptAtMs: 5_000 })).toMatchObject({
+      status: "navigating",
+      rerouteFailedNonce: 5_000,
+    });
+    receive(
+      progress({ revision: 6, reroute: { ...failure, attempts: 2, nextAttemptAtMs: 15_000 } }),
+    );
+    expect(shown().rerouteFailedNonce).toBe(15_000);
+    receive(progress({ revision: 7, reroute: { status: "in-flight", attempts: 2 } }));
+    expect(shown().rerouteFailedNonce).toBe(15_000);
   });
 
   it("says that rerouting waits for a connection only while offline", () => {
@@ -227,35 +211,8 @@ describe("projectionOf for a reroute", () => {
   });
 });
 
-describe("projectionOf for transit", () => {
-  it("hands the shell engine's leg and phase to the page as transitProgress", () => {
-    const transitProgress = {
-      currentLegIndex: 1,
-      snapped: [8.68, 50.11],
-      fractionAlongLeg: 0,
-      deviationMeters: 3,
-      arrived: false,
-      phase: "waiting-to-board",
-    };
-    const raw = {
-      version: 1,
-      type: "full",
-      kind: "transit",
-      sessionId: "t1",
-      revision: 2,
-      itineraryFingerprint: "it-a",
-      status: "active",
-      itinerary: { legs: [] },
-      transitProgress,
-    };
-    const outcome = applyNativeSnapshot(null, envelope(raw));
-    if (!outcome.ok) throw new Error("not applied");
-    expect(projectionOf(outcome.model, "full").transitProgress).toEqual(transitProgress);
-  });
-});
-
-it("projects consecutive transit producer deltas without requiring a resume snapshot", () => {
-  const initial = {
+describe("a public transport trip", () => {
+  const walking = {
     currentLegIndex: 0,
     currentWalkStepIndex: 0,
     distanceToNextStepMeters: 100,
@@ -265,96 +222,37 @@ it("projects consecutive transit producer deltas without requiring a resume snap
     deviationMeters: 0,
     arrived: false,
   };
-  const full = applyNativeSnapshot(
-    null,
-    envelope({
-      type: "full",
-      kind: "transit",
-      sessionId: "t",
-      revision: 1,
-      itineraryFingerprint: "trip",
-      status: "active",
-      transitProgress: initial,
-    }),
-  );
-  if (!full.ok) throw Error("full refused");
-  const nextProgress = {
-    ...initial,
-    currentWalkStepIndex: 1,
-    distanceToNextStepMeters: 70,
-    position: [8.001, 50],
-    fractionAlongLeg: 0.4,
-  };
-  // Same shape as transitProgressSnapshot, including the nested read model.
-  const next = applyNativeSnapshot(
-    full.model,
-    envelope({
-      version: 1,
-      type: "progress",
-      sessionId: "t",
-      revision: 2,
-      itineraryFingerprint: "trip",
-      status: "active",
-      currentLegIndex: 0,
-      currentWalkStepIndex: 1,
-      phase: "walking",
-      confidence: "gps",
-      transitProgress: nextProgress,
-      connectivity: "online",
-      liveStatus: { refresh: "stale", hasLiveToken: true },
-      itinerary: { legs: ["must not replace the selected trip"] },
-    }),
-  );
-  if (!next.ok) throw Error("delta refused");
-  expect(projectionOf(next.model, "progress")).toMatchObject({
-    transitProgress: nextProgress,
-    liveDataUnavailable: true,
-    connectivity: "online",
-    confidence: "live",
-  });
-  expect(next.model.snapshot.itinerary).toBeUndefined();
-  const empty = applyNativeSnapshot(
-    next.model,
-    envelope({
-      type: "progress",
-      sessionId: "t",
-      revision: 3,
-      itineraryFingerprint: "trip",
-      status: "active",
-      transitProgress: null,
-    }),
-  );
-  if (!empty.ok) throw Error("empty delta refused");
-  expect(projectionOf(empty.model, "progress").transitProgress).toEqual(nextProgress);
-});
 
-it("never rolls a transit timetable back when an older full snapshot arrives late", () => {
-  const full = (revision: number, departure: string, fingerprint = "selected") =>
-    envelope(
-      fullSnapshot({
-        kind: "transit",
-        routeFingerprint: undefined,
-        itineraryFingerprint: fingerprint,
-        revision,
-        itinerary: { legs: [{ startTime: departure, scheduledStartTime: "2026-11-06T08:44:00Z" }] },
-        captures: [
-          { stops: [{ expectedDeparture: departure, scheduledDeparture: "2026-11-06T08:44:00Z" }] },
-        ],
-        liveStatus: { refresh: "broken", hasLiveToken: true },
+  it("shows the leg and phase and keeps the last known ones", () => {
+    receive(transitFull({ transitProgress: walking }));
+    expect(shown().transitProgress).toEqual(walking);
+
+    const next = { ...walking, currentWalkStepIndex: 1, distanceToNextStepMeters: 70 };
+    receive(
+      transitProgress({
+        transitProgress: next,
+        itinerary: { legs: ["must not replace the trip"] },
+        liveStatus: { refresh: "stale", hasLiveToken: true },
       }),
     );
-  const delayed = applyNativeSnapshot(null, full(8, "2026-11-06T08:45:00Z"));
-  if (!delayed.ok) throw Error("fixture");
-  expect(applyNativeSnapshot(delayed.model, full(7, "2026-11-06T08:44:00Z"))).toEqual({
-    ok: false,
-    reason: "stale",
+    expect(shown()).toMatchObject({
+      transitProgress: next,
+      liveDataUnavailable: true,
+      itinerary: { legs: [] },
+    });
+
+    receive(transitProgress({ revision: 6, transitProgress: null }));
+    expect(shown().transitProgress).toEqual(next);
+    expect(behind).not.toHaveBeenCalled();
   });
-  expect(applyNativeSnapshot(delayed.model, full(7, "2026-11-06T08:44:00Z", "older-trip"))).toEqual(
-    { ok: false, reason: "stale" },
-  );
-  const onTime = applyNativeSnapshot(delayed.model, full(9, "2026-11-06T08:44:00Z"));
-  expect(onTime.ok && onTime.model.revision).toBe(9);
-  const newSession = { ...full(1, "2026-11-06T08:44:00Z"), sessionId: "new-session" };
-  expect(applyNativeSnapshot(delayed.model, newSession).ok).toBe(true);
-  expect(applyNativeSnapshot(null, full(1, "2026-11-06T08:44:00Z")).ok).toBe(true);
+
+  it("never goes back to an older timetable that arrives late", () => {
+    const at = (revision: number, startTime: string) =>
+      receive(transitFull({ revision, itinerary: { legs: [{ startTime }] } }));
+    at(8, "2026-11-06T08:45:00Z");
+    at(7, "2026-11-06T08:44:00Z");
+    expect(shown().itinerary?.legs[0]?.startTime).toBe("2026-11-06T08:45:00Z");
+    at(9, "2026-11-06T08:46:00Z");
+    expect(shown().itinerary?.legs[0]?.startTime).toBe("2026-11-06T08:46:00Z");
+  });
 });

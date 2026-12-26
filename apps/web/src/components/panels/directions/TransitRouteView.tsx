@@ -300,8 +300,7 @@ export function TransitItineraryCard({
   const fmt = useDateTimeFormat();
   const { startTransit } = useStartNavigation();
   const units = useSettingsStore((s) => s.units);
-  // Only meaningful under native authority, where Start captures each ridden
-  // leg's stops before the session exists.
+  // Start captures each ridden leg's stops before the trip begins.
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<StartFailure | null>(null);
   const refreshMutation = useRefreshTransitItinerary(CALLER_SHOWS_ERRORS);

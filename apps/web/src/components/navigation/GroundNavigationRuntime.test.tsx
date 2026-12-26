@@ -1,53 +1,23 @@
-import { setNavigationAuthority, useNavigationStore } from "@openmapx/core";
-import { render } from "@testing-library/react";
+import { type Route, useNavigationStore } from "@openmapx/core";
+import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useMapAttributionStore } from "@/integration-api/overlay/mapAttributionStore";
 import { CHANNEL_GLOBAL } from "@/lib/mobile/mobileShellEnvironment";
+import { showGroundTrip } from "@/test/trips";
 
-const calls = { engine: 0, camera: 0, offers: 0, wakeLock: [] as boolean[], incidentResource: 0 };
-
-vi.mock("@/lib/navigation/useNavigationEngine", () => ({
-  useNavigationEngine: () => {
-    calls.engine += 1;
-  },
-}));
-vi.mock("@/lib/navigation/useNavCamera", () => ({
-  useNavCamera: () => {
-    calls.camera += 1;
-  },
-}));
-vi.mock("@/lib/navigation/useFasterRoute", () => ({
-  useFasterRoute: () => {
-    calls.offers += 1;
-  },
-}));
-vi.mock("@/lib/navigation/useNavLaneGuidance", () => ({
-  useNavLaneGuidance: () => {},
-}));
-vi.mock("@/lib/navigation/useNavLandmarks", () => ({
-  useNavLandmarks: () => {},
-}));
-vi.mock("@/lib/useWakeLock", () => ({
-  useWakeLock: (enabled: boolean) => {
-    calls.wakeLock.push(enabled);
-  },
-}));
-vi.mock("@openmapx/integration-framework/react", () => ({
-  useNavIncidentResource: () => {
-    calls.incidentResource += 1;
-    return null;
-  },
-}));
+const camera = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/navigation/useNavCamera", () => ({ useNavCamera: camera }));
+vi.mock("@/lib/navigation/useNavLaneGuidance", () => ({ useNavLaneGuidance: () => {} }));
 
 const { GroundNavigationRuntime } = await import("./GroundNavigationRuntime");
 const { MobileRuntimeProvider } = await import("@/lib/mobile/MobileRuntimeProvider");
 
-function mount(scope?: unknown) {
-  return render(
+const mount = (scope: unknown) =>
+  render(
     <MobileRuntimeProvider webBuildId="web-build-1" scope={scope}>
       <GroundNavigationRuntime />
     </MobileRuntimeProvider>,
   );
-}
 
 const shellScope = () => ({
   [CHANNEL_GLOBAL]: { nonce: "abc123" },
@@ -56,57 +26,41 @@ const shellScope = () => ({
   ReactNativeWebView: { postMessage: () => {} },
 });
 
+const route: Route = {
+  distance: 1000,
+  duration: 60,
+  geometry: [
+    [8, 50],
+    [8.01, 50],
+  ],
+  legs: [],
+  steps: [],
+  mode: "driving",
+};
+
 describe("GroundNavigationRuntime", () => {
   beforeEach(() => {
-    calls.engine = 0;
-    calls.camera = 0;
-    calls.offers = 0;
-    calls.wakeLock = [];
-    calls.incidentResource = 0;
+    camera.mockClear();
+    useMapAttributionStore.setState({ byLayer: {} });
+    showGroundTrip(route);
+  });
+  afterEach(() => useNavigationStore.getState().clearTrip());
+
+  it.each([
+    ["a browser", () => ({})],
+    ["the installed app", shellScope],
+  ])("keeps the camera following in %s", (_name, scope) => {
+    mount(scope());
+    expect(camera).toHaveBeenCalled();
   });
 
-  afterEach(() => {
-    setNavigationAuthority("browser");
-    useNavigationStore.getState().clearNativeReadModel();
-  });
-
-  it("runs the browser engine, wake lock and incidents in an ordinary browser", () => {
+  it("credits the source of the landmarks while prompts name them", () => {
     mount({});
-
-    expect(calls.engine).toBeGreaterThan(0);
-    expect(calls.wakeLock.length).toBeGreaterThan(0);
-    expect(calls.incidentResource).toBeGreaterThan(0);
-  });
-
-  it("runs none of them inside the installed shell", () => {
-    mount(shellScope());
-
-    // Each has a native owner already. A second GPS watch, a second reroute
-    // decision, or a second wake lock is a way for the two to disagree.
-    expect(calls.engine).toBe(0);
-    expect(calls.wakeLock).toEqual([]);
-    expect(calls.incidentResource).toBe(0);
-  });
-
-  it("keeps the camera following in both runtimes", () => {
-    mount({});
-    const inBrowser = calls.camera;
-    calls.camera = 0;
-    mount(shellScope());
-
-    // Rendering is the one thing both authorities share: under native authority
-    // the store still says where the puck is, it just did not decide it.
-    expect(inBrowser).toBeGreaterThan(0);
-    expect(calls.camera).toBeGreaterThan(0);
-  });
-
-  it("offers faster routes in both runtimes", () => {
-    mount({});
-    const inBrowser = calls.offers;
-    calls.offers = 0;
-    mount(shellScope());
-
-    expect(inBrowser).toBeGreaterThan(0);
-    expect(calls.offers).toBeGreaterThan(0);
+    const credits = () => JSON.stringify(useMapAttributionStore.getState().byLayer);
+    expect(credits()).not.toContain("OpenStreetMap");
+    act(() => showGroundTrip(route, { namesLandmarks: true }));
+    expect(credits()).toContain("OpenStreetMap");
+    act(() => showGroundTrip(route));
+    expect(credits()).not.toContain("OpenStreetMap");
   });
 });

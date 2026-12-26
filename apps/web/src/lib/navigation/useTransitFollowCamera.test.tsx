@@ -19,20 +19,18 @@ vi.mock("@/lib/cameraPadding", () => ({
   subscribeCameraPaddingTarget: () => () => {},
 }));
 
+import type { TripItinerary } from "@openmapx/mobility-core/transit";
+import { moveTrip, showTransitTrip } from "@/test/trips";
 import { useTransitFollowCamera } from "./useTransitFollowCamera";
 
 afterEach(() => {
-  useNavigationStore.getState().stopNavigation();
+  useNavigationStore.getState().clearTrip();
   useSettingsStore.setState({ mapNorthUp: true });
   map.getZoom.mockReturnValue(14);
   vi.clearAllMocks();
 });
-it("follows the raw transit position in either authority and releases follow for a user pan", () => {
-  useNavigationStore.setState({
-    kind: "transit",
-    status: "navigating",
-    navigationAuthority: "native",
-    cameraMode: "follow",
+it("follows the raw transit position and releases follow for a user pan", () => {
+  showTransitTrip({ legs: [] } as unknown as TripItinerary, {
     transitProgress: {
       currentLegIndex: 0,
       phase: "riding",
@@ -66,23 +64,20 @@ function walkingProgress() {
 }
 function startWalking() {
   useSettingsStore.setState({ mapNorthUp: false });
-  useNavigationStore.setState({
-    kind: "transit",
-    status: "navigating",
-    cameraMode: "follow",
-    itinerary: {
-      legs: [
-        {
-          mode: "walking",
-          geometry: {
-            coordinates: [
-              [0, 0],
-              [0.01, 0],
-            ],
-          },
+  const itinerary = {
+    legs: [
+      {
+        mode: "walking",
+        geometry: {
+          coordinates: [
+            [0, 0],
+            [0.01, 0],
+          ],
         },
-      ],
-    } as never,
+      },
+    ],
+  } as unknown as TripItinerary;
+  showTransitTrip(itinerary, {
     transitProgress: {
       currentLegIndex: 0,
       phase: "walking",
@@ -119,14 +114,14 @@ it("honors north-up and does not rotate toward a distant walking line", () => {
   });
   act(() => {
     useSettingsStore.setState({ mapNorthUp: false });
-    useNavigationStore.setState(() => ({
+    moveTrip({
       transitProgress: {
         ...walkingProgress(),
         position: [0.003, 0.01],
         deviationMeters: 200,
         confidence: "uncertain",
       },
-    }));
+    });
   });
   expect(map.easeTo).toHaveBeenLastCalledWith(
     expect.objectContaining({ center: [0.003, 0.01], bearing: 0 }),
@@ -146,13 +141,13 @@ it("does not interrupt a pinch and resumes on the latest position at the user's 
       emit("zoomstart");
     });
     act(() =>
-      useNavigationStore.setState(() => ({
+      moveTrip({
         transitProgress: {
           ...walkingProgress(),
           position: [0.002, 0],
           positionTimestampMs: Date.now(),
         },
-      })),
+      }),
     );
     expect(map.easeTo).not.toHaveBeenCalled();
     map.getZoom.mockReturnValue(18);
@@ -173,7 +168,7 @@ it("returns to north-up ride framing at boarding and refuses stale position upda
   startWalking();
   renderHook(() => useTransitFollowCamera());
   act(() =>
-    useNavigationStore.setState({
+    moveTrip({
       transitProgress: { ...walkingProgress(), currentLegIndex: 1, phase: "waiting-to-board" },
     }),
   );
@@ -187,7 +182,7 @@ it("returns to north-up ride framing at boarding and refuses stale position upda
   );
   map.easeTo.mockClear();
   act(() =>
-    useNavigationStore.setState({
+    moveTrip({
       transitProgress: { ...walkingProgress(), positionTimestampMs: Date.now() - 31000 },
     }),
   );

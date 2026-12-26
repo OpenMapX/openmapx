@@ -1,9 +1,9 @@
-import { setNavigationAuthority, useNavigationStore } from "@openmapx/core";
+import { useNavigationStore } from "@openmapx/core";
 import { MOBILE_PROTOCOL_MAX, MOBILE_PROTOCOL_MIN } from "@openmapx/core/navigation";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
-import { MobileRuntimeProvider } from "./MobileRuntimeProvider";
+import { MobileRuntimeProvider, useMobileRuntimeContext } from "./MobileRuntimeProvider";
 import { CHANNEL_GLOBAL } from "./mobileShellEnvironment";
 import { useMobileRuntime, useNavigationModeAvailable } from "./useMobileRuntime";
 
@@ -72,17 +72,20 @@ function deliverHello(
 
 function Probe() {
   const runtime = useMobileRuntime();
+  const { pageTrip, awaitsTrip } = useMobileRuntimeContext();
+  const revision = useNavigationStore((s) => s.tripRevision);
   const ground = useNavigationModeAvailable("ground");
   const transit = useNavigationModeAvailable("transit");
   return (
     <div>
       <span data-testid="state">{runtime.state}</span>
-      <span data-testid="browser-authority">{String(runtime.browserAuthority)}</span>
+      <span data-testid="page-trip">{String(pageTrip !== null)}</span>
+      <span data-testid="awaits-trip">{String(awaitsTrip)}</span>
       <span data-testid="in-shell">{String(runtime.isInstalledShell)}</span>
       <span data-testid="microphone">{String(runtime.features.microphone)}</span>
       <span data-testid="ground">{String(ground)}</span>
       <span data-testid="transit">{String(transit)}</span>
-      <span data-testid="revision">{runtime.session?.revision ?? "none"}</span>
+      <span data-testid="revision">{revision ?? "none"}</span>
     </div>
   );
 }
@@ -95,19 +98,20 @@ function mount(scope?: unknown) {
   );
 }
 
+beforeEach(() => useNavigationStore.getState().clearTrip());
+
 const text = (testId: string) => screen.getByTestId(testId).textContent;
 
 describe("MobileRuntimeProvider in an ordinary browser", () => {
-  it("reports browser authority", () => {
+  it("runs trips in the page", () => {
     mount({});
 
     expect(text("state")).toBe("browser");
-    expect(text("browser-authority")).toBe("true");
+    expect(text("page-trip")).toBe("true");
     expect(text("in-shell")).toBe("false");
     expect(text("microphone")).toBe("true");
     expect(text("ground")).toBe("true");
     expect(text("transit")).toBe("true");
-    expect(useNavigationStore.getState().navigationAuthority).toBe("browser");
   });
 
   it("leaves page zoom alone", () => {
@@ -123,9 +127,9 @@ describe("MobileRuntimeProvider in an ordinary browser", () => {
 });
 
 describe("MobileRuntimeProvider inside the shell", () => {
-  it("starts negotiating rather than in browser authority", () => {
-    // Even one frame of `browser` inside an installed app would let the browser
-    // navigation engine start.
+  it("starts negotiating rather than as a browser", () => {
+    // Even one frame of `browser` inside an installed app would let the page
+    // run a trip of its own.
 
     document.head.innerHTML =
       '<meta name="viewport" content="width=device-width, maximum-scale=5">';
@@ -134,10 +138,9 @@ describe("MobileRuntimeProvider inside the shell", () => {
       mount(shell.scope);
 
       expect(text("state")).toBe("negotiating");
-      expect(text("browser-authority")).toBe("false");
+      expect(text("page-trip")).toBe("false");
       expect(text("in-shell")).toBe("true");
       expect(text("microphone")).toBe("false");
-      expect(useNavigationStore.getState().navigationAuthority).toBe("native");
       expect(shell.sent).toHaveLength(1);
       expect(JSON.parse(nth(shell.sent, 0)).type).toBe("web.hello");
       expect(document.querySelector('meta[name="viewport"]')?.getAttribute("content")).toBe(
@@ -156,7 +159,7 @@ describe("MobileRuntimeProvider inside the shell", () => {
 
     await waitFor(() => expect(text("ground")).toBe("true"));
     expect(text("state")).toBe("native-compatible");
-    expect(text("browser-authority")).toBe("false");
+    expect(text("page-trip")).toBe("false");
     // Claiming transit would strand the rider on a session nothing can advance.
     expect(text("transit")).toBe("false");
   });
@@ -177,7 +180,7 @@ describe("MobileRuntimeProvider inside the shell", () => {
     });
 
     await waitFor(() => expect(text("state")).toBe("native-incompatible"));
-    expect(text("browser-authority")).toBe("false");
+    expect(text("page-trip")).toBe("false");
     expect(text("ground")).toBe("false");
   });
 
@@ -185,7 +188,7 @@ describe("MobileRuntimeProvider inside the shell", () => {
     mount(shellScope({ transport: false }).scope);
 
     await waitFor(() => expect(text("state")).toBe("native-error"));
-    expect(text("browser-authority")).toBe("false");
+    expect(text("page-trip")).toBe("false");
   });
 });
 
@@ -268,15 +271,14 @@ describe("MobileRuntimeProvider read model", () => {
 
     await waitFor(() => expect(shell.sent.length).toBeGreaterThan(1));
     expect(shell.sent.some((raw) => JSON.parse(raw).type === "snapshot.request")).toBe(true);
+    expect(text("awaits-trip")).toBe("true");
+    shell.deliver(snapshot({ revision: 12 }));
+    await waitFor(() => expect(text("revision")).toBe("12"));
+    expect(text("awaits-trip")).toBe("false");
   });
 });
 
 describe("MobileRuntimeProvider store integration", () => {
-  afterEach(() => {
-    setNavigationAuthority("browser");
-    useNavigationStore.getState().clearNativeReadModel();
-  });
-
   const snapshot = (overrides: Record<string, unknown> = {}) => ({
     protocolVersion: MOBILE_PROTOCOL_MAX,
     type: "snapshot.update",
@@ -331,18 +333,18 @@ describe("MobileRuntimeProvider store integration", () => {
         ],
       });
     shell.deliver(transit(8, "2026-11-06T08:45:00Z"));
-    await waitFor(() => expect(useNavigationStore.getState().nativeRevision).toBe(8));
+    await waitFor(() => expect(useNavigationStore.getState().tripRevision).toBe(8));
     const delayed = useNavigationStore.getState();
     expect(delayed.itinerary?.legs[0]?.startTime).toBe("2026-11-06T08:45:00Z");
     expect(delayed.liveDataUnavailable).toBe(true);
     shell.sent.length = 0;
     shell.deliver(transit(7, "2026-11-06T08:44:00Z"));
-    expect(useNavigationStore.getState().nativeRevision).toBe(8);
+    expect(useNavigationStore.getState().tripRevision).toBe(8);
     expect(useNavigationStore.getState().itinerary).toBe(delayed.itinerary);
     expect(useNavigationStore.getState().transitCaptures).toBe(delayed.transitCaptures);
     expect(shell.sent).toEqual([]);
     shell.deliver(transit(9, "2026-11-06T08:44:00Z"));
-    await waitFor(() => expect(useNavigationStore.getState().nativeRevision).toBe(9));
+    await waitFor(() => expect(useNavigationStore.getState().tripRevision).toBe(9));
     expect(useNavigationStore.getState().itinerary?.legs[0]?.startTime).toBe(
       "2026-11-06T08:44:00Z",
     );
@@ -354,50 +356,36 @@ describe("MobileRuntimeProvider store integration", () => {
   it("updates the store when a snapshot arrives, never while React renders", async () => {
     // Applying the store inside a state updater ran it during the provider's
     // render, updating every map layer subscribed to the store mid-render.
-    function RouteSubscriber() {
-      const revision = useNavigationStore((s) => s.nativeRevision);
-      return <span data-testid="store-revision">{revision ?? "none"}</span>;
-    }
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const shell = shellScope();
-    render(
-      <MobileRuntimeProvider webBuildId="web-build-1" scope={shell.scope}>
-        <Probe />
-        <RouteSubscriber />
-      </MobileRuntimeProvider>,
-    );
+    mount(shell.scope);
     deliverHello(shell);
     await waitFor(() => expect(text("state")).toBe("native-compatible"));
 
     shell.deliver(snapshot());
-    await waitFor(() => expect(text("store-revision")).toBe("4"));
-    expect(text("revision")).toBe("4");
+    await waitFor(() => expect(text("revision")).toBe("4"));
     expect(useNavigationStore.getState()).toMatchObject({
-      nativeRevision: 4,
+      tripRevision: 4,
       status: "navigating",
       currentSpeedLimit: 50,
-      permissionMode: "background",
       progress: { alongMeters: 100 },
     });
     shell.deliver(
       snapshot({ type: "progress", revision: 5, kind: undefined, progress: { alongMeters: 200 } }),
     );
-    await waitFor(() => expect(text("store-revision")).toBe("5"));
-    expect(text("revision")).toBe("5");
+    await waitFor(() => expect(text("revision")).toBe("5"));
     expect(useNavigationStore.getState().progress).toEqual({ alongMeters: 200 });
     shell.deliver(
       snapshot({ type: "progress", revision: 6, kind: undefined, progress: { alongMeters: 300 } }),
     );
 
-    // Preserve the original batched-update regression after the per-step projection controls.
     shell.deliver(
       snapshot({ type: "progress", revision: 7, kind: undefined, progress: { alongMeters: 400 } }),
     );
     shell.deliver(
       snapshot({ type: "progress", revision: 8, kind: undefined, progress: { alongMeters: 500 } }),
     );
-    await waitFor(() => expect(text("store-revision")).toBe("8"));
-    expect(text("revision")).toBe("8");
+    await waitFor(() => expect(text("revision")).toBe("8"));
     const renderPhaseUpdates = errors.mock.calls.filter((call) =>
       String(call[0]).includes("while rendering a different component"),
     );

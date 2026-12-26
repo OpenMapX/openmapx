@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const runtime: {
   state: string;
-  browserAuthority: boolean;
+  isInstalledShell: boolean;
   handshake: { platform: string } | null;
   client: { request: ReturnType<typeof vi.fn> } | null;
-} = { state: "native-compatible", browserAuthority: false, handshake: null, client: null };
+} = { state: "native-compatible", isInstalledShell: true, handshake: null, client: null };
 
 vi.mock("./MobileRuntimeProvider", () => ({ useMobileRuntimeContext: () => runtime }));
 const verify = vi.fn();
@@ -27,7 +27,7 @@ const run = (purpose: AuthPurpose = "sign-in") => systemAuth().runSystemAuth(pur
 
 beforeEach(() => {
   runtime.state = "native-compatible";
-  runtime.browserAuthority = false;
+  runtime.isInstalledShell = true;
   runtime.handshake = null;
   runtime.client = { request: vi.fn() };
   verify.mockReset().mockResolvedValue({ error: null });
@@ -47,7 +47,7 @@ describe("useSystemAuth routes", () => {
   });
 
   it("keeps everything in the page of an ordinary browser", () => {
-    runtime.browserAuthority = true;
+    runtime.isInstalledShell = false;
     runtime.state = "browser";
 
     expect(systemAuth().routeFor("link-provider")).toBe("in-page");

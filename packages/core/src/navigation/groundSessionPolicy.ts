@@ -5,16 +5,14 @@ import { pickSpeedLimit } from "./speedLimits";
 import type { FixInput, NavTickState } from "./types";
 
 /**
- * The rules a road session follows around the engine, shared by the browser's
- * navigation and the installed app's native session so that the same trip
- * behaves the same way in both.
+ * The rules a road session follows around the engine.
  *
  * `processFix` decides where the user is and what the engine wants. This
  * module decides what the session does about it: how early cues fire for the
  * user's timing preference, when a reroute may be asked for, which speed limit
  * is shown, when and how far the position coasts through a gap in location
  * delivery, and which route of a directions answer is followed. Everything
- * here is pure; each shell supplies its state and runs the effects.
+ * here is pure; the session supplies its state and runs the effects.
  */
 
 export type VoiceTiming = "early" | "normal" | "late";

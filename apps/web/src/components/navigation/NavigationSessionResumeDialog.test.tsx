@@ -1,38 +1,43 @@
-import {
-  type NavigationSessionSnapshot,
-  useNavigationStore,
-  useSettingsStore,
-} from "@openmapx/core";
+import { type JourneyIntent, useNavigationStore, useSettingsStore } from "@openmapx/core";
+import type { MobileNavigationSession } from "@openmapx/core/navigation";
 import { en } from "@openmapx/i18n";
+import type { TripItinerary } from "@openmapx/mobility-core/transit";
+import { groundSessionFixture, transitSessionFixture } from "@openmapx/navigation-session/testing";
 import { render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NavigationSessionResumeDialog } from "./NavigationSessionResumeDialog";
 
-const snapshot = {
-  route: { distance: 1000, summary: "via Main Street" },
-} as NavigationSessionSnapshot;
+type GroundSession = ReturnType<typeof groundSessionFixture>;
 
-function renderDialog(
-  onResume = vi.fn(),
-  onDiscard = vi.fn(),
-  route: NavigationSessionSnapshot["route"] = snapshot.route,
-  overrides: Partial<NavigationSessionSnapshot> = {},
-) {
-  return {
-    onResume,
-    onDiscard,
-    ...render(
-      <NextIntlClientProvider locale="en" messages={en}>
-        <NavigationSessionResumeDialog
-          snapshot={{ ...snapshot, route, ...overrides }}
-          coverage={{ kind: "route-line-only", packageIds: [] }}
-          onResume={onResume}
-          onDiscard={onDiscard}
-        />
-      </NextIntlClientProvider>,
-    ),
-  };
+/** A saved drive of a kilometre. */
+function savedDrive(
+  startPackage: Partial<GroundSession["payload"]["startPackage"]> = {},
+  status: GroundSession["status"] = "active",
+): GroundSession {
+  const session = groundSessionFixture({ status });
+  const { route } = session.payload.startPackage;
+  Object.assign(session.payload.startPackage, {
+    route: { ...route, distance: 1000, summary: "via Main Street" },
+    ...startPackage,
+  });
+  return session;
+}
+
+function renderDialog(session: MobileNavigationSession = savedDrive()) {
+  const onResume = vi.fn();
+  const onDiscard = vi.fn();
+  render(
+    <NextIntlClientProvider locale="en" messages={en}>
+      <NavigationSessionResumeDialog
+        session={session}
+        coverage={{ kind: "route-line-only", packageIds: [] }}
+        onResume={onResume}
+        onDiscard={onDiscard}
+      />
+    </NextIntlClientProvider>,
+  );
+  return { onResume, onDiscard };
 }
 
 afterEach(() => useNavigationStore.setState({ connectivity: "online" }));
@@ -47,7 +52,8 @@ describe("NavigationSessionResumeDialog", () => {
   });
 
   it("says nothing about offline use while online", () => {
-    renderDialog(vi.fn(), vi.fn(), { distance: 1000 } as NavigationSessionSnapshot["route"]);
+    const { route } = savedDrive().payload.startPackage;
+    renderDialog(savedDrive({ route: { ...route, summary: undefined } }));
     const text = screen.getByTestId("navigation-session-resume-dialog").textContent ?? "";
     expect(text).toContain("Continue guidance where you left off.");
     expect(text).toContain("1.0 km");
@@ -55,23 +61,29 @@ describe("NavigationSessionResumeDialog", () => {
   });
 
   it("names the walk instead of showing the completed drive after parking", () => {
-    renderDialog(undefined, undefined, snapshot.route, {
-      parkingLeg: true,
-      arrivedAtParking: true,
-      journey: {
-        version: 2,
-        mode: "driving",
-        waypoints: [
-          { lng: 8, lat: 50 },
-          { lng: 9, lat: 51, label: "Museum" },
-        ],
-      },
-    });
+    const journey: JourneyIntent = {
+      version: 2,
+      mode: "driving",
+      waypoints: [
+        { lng: 8, lat: 50 },
+        { lng: 9, lat: 51, label: "Museum" },
+      ],
+    };
+    renderDialog(savedDrive({ parkingLeg: true, journey }, "arrived"));
     const text = screen.getByTestId("navigation-session-resume-dialog").textContent;
     expect(text).toContain("Walk to destination");
     expect(text).toContain("Museum");
     expect(text).not.toContain("via Main Street");
     expect(text).not.toContain("1.0 km");
+  });
+
+  it("names the destination of a public transport trip", () => {
+    const session = transitSessionFixture();
+    const { itinerary } = session.payload.startPackage as unknown as { itinerary: TripItinerary };
+    renderDialog(session);
+    expect(screen.getByTestId("navigation-session-resume-dialog")).toHaveTextContent(
+      itinerary.legs.at(-1)?.to.name ?? "a destination",
+    );
   });
 
   it("requires explicit confirmation before resuming", () => {

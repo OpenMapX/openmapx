@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 
-import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
-import { primeSpeechSynthesis, useNavigationVoice } from "./useNavigationVoice";
+import { primeSpeechSynthesis, speakOnce, stopSpeaking } from "./useNavigationVoice";
 
 class FakeUtterance {
   text: string;
@@ -17,8 +16,11 @@ class FakeUtterance {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("useNavigationVoice", () => {
-  it("speaks text via speechSynthesis", () => {
+describe("speakOnce", () => {
+  it.each([
+    [{}, ["cancel", "speak"]],
+    [{ wait: true }, ["speak"]],
+  ])("speaks in the language of the trip, with %o in the order %o", (options, expected) => {
     const order: string[] = [];
     const speak = vi.fn((_utterance: FakeUtterance) => {
       order.push("speak");
@@ -28,20 +30,17 @@ describe("useNavigationVoice", () => {
       SpeechSynthesisUtterance: FakeUtterance,
     });
     vi.stubGlobal("navigator", {});
-    const { result } = renderHook(() => useNavigationVoice("de"));
-    result.current("Turn right");
+    speakOnce("Turn right", "de", null, options);
     expect(speak).toHaveBeenCalledTimes(1);
-    const utterance = speak.mock.calls[0]?.[0];
-    expect(utterance?.text).toBe("Turn right");
-    expect(utterance?.lang).toBe("de");
-    expect(order).toEqual(["cancel", "speak"]);
+    expect(speak.mock.calls[0]?.[0]).toMatchObject({ text: "Turn right", lang: "de" });
+    expect(order).toEqual(expected);
   });
 
   it("is a no-op without speechSynthesis", () => {
     vi.stubGlobal("window", {});
     vi.stubGlobal("navigator", {});
-    const { result } = renderHook(() => useNavigationVoice("en"));
-    expect(() => result.current("hi")).not.toThrow();
+    expect(() => speakOnce("hi", "en")).not.toThrow();
+    expect(stopSpeaking).not.toThrow();
   });
 });
 

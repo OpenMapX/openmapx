@@ -17,8 +17,6 @@ export function PreferencesClient() {
   const t = useTranslations("settings");
   const voiceEnabled = useNavigationStore((s) => s.voiceEnabled);
   const keepScreenOn = useNavigationStore((s) => s.keepScreenOn);
-  // Through the navigation mutations, so a change made here during an
-  // installed-app trip reaches the native session too.
   const toggleVoice = useNavigationStore((s) => s.toggleVoice);
   const toggleKeepScreenOn = useNavigationStore((s) => s.toggleKeepScreenOn);
   return (

@@ -1,4 +1,11 @@
-import { configureStorage, getStorage, STORAGE_KEYS, useDirectionsStore } from "@openmapx/core";
+import {
+  configureStorage,
+  getStorage,
+  STORAGE_KEYS,
+  useDirectionsStore,
+  useNavigationStore,
+  useSettingsStore,
+} from "@openmapx/core";
 import { type CarDestination, carDestinationSchema } from "@openmapx/core/navigation";
 import { act, render } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -30,12 +37,6 @@ vi.mock("@openmapx/core", async (original) => ({
     state.carEnabled(enabled);
     return { data: enabled && !state.loading ? state.places : undefined };
   },
-  useSettingsStore: () => ({
-    units: "imperial",
-    voiceGuidanceTiming: "normal",
-    avoidIncidents: true,
-  }),
-  useNavigationStore: () => ({ voiceEnabled: true, keepScreenOn: true }),
 }));
 vi.mock("next-intl", () => ({ useLocale: () => "de" }));
 vi.mock("@/stores/recentSearchStore", () => ({
@@ -52,6 +53,8 @@ vi.mock("./MobileRuntimeProvider", () => ({
 import { CarDestinationsPublisher } from "./CarDestinationsPublisher";
 
 beforeEach(() => {
+  useSettingsStore.setState({ units: "imperial", avoidIncidents: true });
+  useNavigationStore.setState({ voiceEnabled: true, keepScreenOn: true });
   state.account = "a";
   state.loading = false;
   state.error = null;
@@ -115,6 +118,20 @@ it("publishes the public destination name after opening a private saved suggesti
       recent: [{ id: "osm:node/42", label: "Museum", coordinates: [6, 50] }],
     }),
   );
+});
+
+it("publishes how a trip from the car is guided, and each change of it", () => {
+  const sent = (settings: object) =>
+    expect(state.request).toHaveBeenLastCalledWith(
+      "destinations.update",
+      expect.objectContaining({ settings: expect.objectContaining(settings) }),
+    );
+  render(<CarDestinationsPublisher />);
+  sent({ voiceEnabled: true, keepScreenOn: true, voiceTiming: "normal", avoidIncidents: true });
+  act(() => useNavigationStore.setState({ voiceEnabled: false }));
+  sent({ voiceEnabled: false });
+  act(() => useSettingsStore.setState({ avoidIncidents: false }));
+  sent({ avoidIncidents: false });
 });
 
 it("never fetches saved places for car destinations in an ordinary browser", () => {

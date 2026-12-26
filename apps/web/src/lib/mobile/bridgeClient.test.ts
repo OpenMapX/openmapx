@@ -1,8 +1,9 @@
 import { MOBILE_PROTOCOL_MAX } from "@openmapx/core/navigation";
+import { groundSettingsFixture } from "@openmapx/navigation-session/testing";
 import { describe, expect, it, vi } from "vitest";
 import { SAMPLE_TRANSIT_ITINERARY } from "@/components/panels/directions/TransitRouteView.fixtures";
 import { nth } from "@/test";
-import { type CommandError, NativeNavigationCommands } from "../navigation/trip/tripCommands";
+import { type CommandError, TripCommands } from "../navigation/trip/tripCommands";
 import {
   BridgeClient,
   BridgeError,
@@ -203,9 +204,9 @@ describe("voice dispatch", () => {
     };
     h.deliver({ ...event, channelNonce: "old" });
     h.deliver({ ...event, protocolVersion: MOBILE_PROTOCOL_MAX + 1 });
-    h.deliver({ ...event, payload: { ...event.payload, extra: true } });
+    h.deliver({ ...event, payload: { ...event.payload, state: "unheard-of" } });
     expect(received).toEqual([]);
-    h.deliver(event);
+    h.deliver({ ...event, payload: { ...event.payload, added: true } });
     expect(received).toEqual([event]);
     unsubscribe();
     h.deliver(event);
@@ -282,12 +283,14 @@ describe("BridgeClient.hello", () => {
     },
   );
 
-  it("rejects extra fields on a compatible hello", async () => {
+  it("leaves out what a newer app adds to a compatible hello", async () => {
     const context = harness();
     context.client.attach();
     const pending = context.client.hello();
     deliverHello(context, { futureField: true });
-    await expect(pending).rejects.toMatchObject({ code: "invalid-response" });
+    const result = await pending;
+    expect(result.selectedProtocolVersion).toBe(MOBILE_PROTOCOL_MAX);
+    expect(result).not.toHaveProperty("futureField");
   });
 
   it("times out rather than waiting forever for a shell that never answers", async () => {
@@ -647,7 +650,7 @@ describe("navigation Start with production timers", () => {
     const hello = client.hello();
     shell.deliver(helloReply(JSON.parse(nth(shell.sent, 0)).messageId));
     await hello;
-    const commands = new NativeNavigationCommands(client, () => ({
+    const commands = new TripCommands(client, () => ({
       sessionId: null,
       revision: null,
     }));
@@ -707,7 +710,7 @@ describe("navigation End against a refusing shell", () => {
     const hello = client.hello();
     shell.deliver(helloReply(JSON.parse(nth(shell.sent, 0)).messageId));
     await hello;
-    const commands = new NativeNavigationCommands(client, () => ({
+    const commands = new TripCommands(client, () => ({
       sessionId: "s1",
       revision: 7,
     }));
@@ -750,10 +753,7 @@ it("correlates a negotiated destination acknowledgement with its write", async (
     avoidHighways: false,
     avoidTolls: false,
     avoidFerries: false,
-    avoidClosures: false,
-    voiceEnabled: true,
-    keepScreenOn: true,
-    voiceTiming: "normal",
+    settings: groundSettingsFixture(),
   });
   const forMessageId = JSON.parse(nth(h.sent, 1)).messageId;
   h.deliver({

@@ -77,7 +77,7 @@ describe("forbidden dependencies", () => {
     ["/packages/core/src/stores/navigationStore.ts", "a Zustand store"],
     ["/packages/core/src/hooks/transit/useTransitPlan.ts", "a React hook"],
     ["/packages/core/src/platform/storage/indexedDb.ts", "browser storage"],
-    ["/apps/web/src/lib/navigation/useNavigationEngine.ts", "the web app"],
+    ["/apps/web/src/lib/navigation/trip/pageTrip.ts", "the web app"],
   ])("rejects %s (%s)", (offender) => {
     const report = analyze([...HEALTHY_SOURCES, offender]);
     expect(report.failures.length).toBeGreaterThan(0);

@@ -7,15 +7,12 @@ import type {
 
 /**
  * Transfer, connection-risk, platform and service-alert logic, shared by the
- * browser and the installed shell.
+ * navigation session and the screens: two implementations of "is this
+ * connection missed?" would tell one rider two different things about the same
+ * train.
  *
- * These were browser-only until the shell needed to reach the same conclusions
- * while the page was suspended. Two implementations of "is this connection
- * missed?" would eventually disagree, and the disagreement would surface as the
- * app and the site telling one rider two different things about the same train.
- *
- * Everything here is pure and free of React, so it runs identically in a
- * background callback.
+ * Everything here is pure and free of React, so it also runs in a background
+ * callback.
  */
 
 /** Most severe first. Shared so a banner and a spoken cue rank alerts alike. */

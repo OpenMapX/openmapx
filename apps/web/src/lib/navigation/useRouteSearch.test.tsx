@@ -8,12 +8,14 @@ import {
   readRouteMatcherCounters,
   resetRouteMatcherCounters,
   setRouteMatcherCounting,
+  type TripSnapshot,
   useNavigationStore,
 } from "@openmapx/core";
 import type { Route } from "@openmapx/provider-kit/routing";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
+import { moveTrip, showGroundTrip } from "@/test/trips";
 
 vi.mock("next-intl", () => ({ useLocale: () => "en" }));
 // Fuel prices have their own tests (useRouteSearch.fuel.test.tsx); these run without a query client.
@@ -22,9 +24,9 @@ vi.mock("./useRouteFuelPrices", async (importOriginal) => ({
   useRouteFuelPrices: () => null,
 }));
 const directions = vi.hoisted(() => vi.fn());
-const replaceNativeRoute = vi.hoisted(() => vi.fn());
+const replaceRoute = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/navigation/trip/useGroundRouteChange", () => ({
-  useGroundRouteChange: () => ({ replaceNativeRoute }),
+  useGroundRouteChange: () => ({ replaceRoute }),
 }));
 
 // POIs along the corridor, standing in for the category search response.
@@ -74,6 +76,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
   };
 });
 
+import type { GroundRouteReplacement } from "./trip/useGroundRouteChange";
 import { useRouteSearch } from "./useRouteSearch";
 
 const waypoints: [number, number][] = [
@@ -98,16 +101,33 @@ const freshRoute = (): Route => {
   } as unknown as Route;
 };
 
+const journey: JourneyIntent = {
+  version: 2,
+  mode: "driving",
+  waypoints: [
+    { lng: 0, lat: 0 },
+    { lng: 0.004, lat: 0, label: "Museum" },
+  ],
+  avoidTolls: true,
+};
+const follow = (route = freshRoute(), trip: Partial<TripSnapshot> = {}) =>
+  showGroundTrip(route, { journey, ...trip });
+/** The routes the trip was given to follow instead, which were still wanted then. */
+const accepted: GroundRouteReplacement[] = [];
+const sent = () => nth(accepted, -1);
+
 const publishProgress = (alongMeters: number, bearing = 90) => {
-  useNavigationStore.getState().applyProgress({
-    snapped: [alongMeters / 111_000, 0],
-    alongMeters,
-    deviationMeters: 0,
-    segmentIndex: 0,
-    etaEpochMs: Date.now() + 60_000,
-    bearing,
-    speedMps: 12,
-  } as never);
+  moveTrip({
+    progress: {
+      snapped: [alongMeters / 111_000, 0],
+      alongMeters,
+      deviationMeters: 0,
+      segmentIndex: 0,
+      etaEpochMs: Date.now() + 60_000,
+      bearing,
+      speedMps: 12,
+    } as never,
+  });
 };
 
 describe("useRouteSearch route index ownership", () => {
@@ -129,12 +149,14 @@ describe("useRouteSearch route index ownership", () => {
       expect(await result.current.addStop(previous)).toBe(true);
     });
     unmount();
-    expect(useNavigationStore.getState().destinationWaypoints[1]).toEqual([0.0019, 0]);
+    expect(sent().destinationWaypoints[1]).toEqual([0.0019, 0]);
   });
   it("inserts the selected entrance after passed stops and keeps appointments aligned", async () => {
     const final = { lng: 0.004, lat: 0, label: "Museum", place: { placeId: "osm:node/9" } };
     const passed = { lng: -0.001, lat: 0, label: "Bakery" };
-    useNavigationStore.setState({
+    // One leg is left, so only the destination is still ahead.
+    const route = { ...freshRoute(), legs: [{}] } as unknown as Route;
+    follow(route, {
       journey: {
         version: 2,
         mode: "driving",
@@ -159,8 +181,8 @@ describe("useRouteSearch route index ownership", () => {
         true,
       );
     });
-    expect(useNavigationStore.getState().destinationWaypoints[1]).toEqual([0.0021, 0]);
-    expect(useNavigationStore.getState().journey).toMatchObject({
+    expect(sent().destinationWaypoints[1]).toEqual([0.0021, 0]);
+    expect(sent().journey).toMatchObject({
       waypoints: [
         expect.anything(),
         passed,
@@ -204,7 +226,7 @@ describe("useRouteSearch route index ownership", () => {
       expect(await result.current.addStop(places[0])).toBe(true);
     });
     expect(nth(directions.mock.calls, 0)[0]).toMatchObject({ provider: "routing-a" });
-    expect(useNavigationStore.getState().routeProvider).toBe("routing-a");
+    expect(sent().routeProvider).toBe("routing-a");
   });
   it("rejects an old entrance after the selected candidate target refreshes", async () => {
     const { result, rerender } = renderHook(() => useRouteSearch({ category: "fuel" }));
@@ -234,13 +256,18 @@ describe("useRouteSearch route index ownership", () => {
       });
       expect(await pending).toBe(false);
     });
-    expect(useNavigationStore.getState().destinationWaypoints).toEqual(waypoints);
-    expect(useNavigationStore.getState().status).toBe("navigating");
+    expect(accepted).toEqual([]);
   });
   beforeEach(() => {
     directions.mockReset().mockRejectedValue(new Error("offline"));
-    useNavigationStore.getState().stopNavigation();
-    useNavigationStore.getState().startGroundNavigation(freshRoute(), "driving", waypoints);
+    accepted.length = 0;
+    replaceRoute.mockReset().mockImplementation(async (next) => {
+      if (!next.wanted()) return false;
+      accepted.push(next);
+      return true;
+    });
+    useNavigationStore.getState().clearTrip();
+    follow();
     resetRouteMatcherCounters();
     setRouteMatcherCounting(true);
   });
@@ -249,7 +276,7 @@ describe("useRouteSearch route index ownership", () => {
     ["walking", 500, ["close"]],
     ["cycling", 1200, ["close", "far"]],
   ] as const)("asks for and keeps what lies within reach on a %s route", (mode, meters, found) => {
-    useNavigationStore.setState({ mode });
+    follow(freshRoute(), { mode, journey: { ...journey, mode } });
     categoryPlaces = [
       { id: "close", name: "Close", coordinates: [0.002, 400 / 111_320] },
       { id: "far", name: "Far", coordinates: [0.003, 1000 / 111_320] },
@@ -261,16 +288,10 @@ describe("useRouteSearch route index ownership", () => {
 
   it("publishes network deltas and keeps provider/options on every comparison", async () => {
     const route = freshRoute();
-    useNavigationStore
-      .getState()
-      .startGroundNavigation(route, "driving", waypoints, [], "routing-fixture", {
-        routeOptions: {
-          avoidTolls: true,
-          avoidHighways: true,
-          avoidFerries: true,
-          avoidClosures: true,
-        },
-      });
+    follow(route, {
+      routeProvider: "routing-fixture",
+      journey: { ...journey, avoidHighways: true, avoidFerries: true },
+    });
     directions.mockImplementation(async (value: unknown) => {
       const { waypoints: points } = value as { waypoints: [number, number][] };
       return {
@@ -340,8 +361,8 @@ describe("useRouteSearch route index ownership", () => {
     });
     const finishStop = finish;
     act(() => {
-      useNavigationStore.getState().stopNavigation();
-      useNavigationStore.getState().startGroundNavigation(original, "driving", waypoints);
+      useNavigationStore.getState().clearTrip();
+      follow(original, { sessionId: "another-trip" });
     });
     await act(async () => {
       finishStop({
@@ -352,15 +373,13 @@ describe("useRouteSearch route index ownership", () => {
       });
       expect(await pending).toBe(false);
     });
-    expect(useNavigationStore.getState().destinationWaypoints).toEqual(waypoints);
-    expect(useNavigationStore.getState().route).toBe(original);
+    expect(accepted).toEqual([]);
   });
 
-  it("cancels its stop request and restores navigation without committing a late response", async () => {
+  it("cancels its stop request and ignores a late answer", async () => {
     const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
     await act(async () => {});
     directions.mockClear();
-    const original = useNavigationStore.getState().route;
     let finish!: (value: DirectionsResult) => void;
     directions.mockImplementation(
       () =>
@@ -377,7 +396,6 @@ describe("useRouteSearch route index ownership", () => {
       ?.signal;
     act(() => result.current.cancelAddStop());
     expect(signal?.aborted).toBe(true);
-    expect(useNavigationStore.getState().status).toBe("navigating");
     await act(async () => {
       finishStop({
         waypoints,
@@ -387,7 +405,7 @@ describe("useRouteSearch route index ownership", () => {
       });
       expect(await pending).toBe(false);
     });
-    expect(useNavigationStore.getState().route).toBe(original);
+    expect(accepted).toEqual([]);
   });
 
   it("lets only the latest competing stop selection commit", async () => {
@@ -434,7 +452,8 @@ describe("useRouteSearch route index ownership", () => {
       });
       expect(await first).toBe(false);
     });
-    expect(useNavigationStore.getState().destinationWaypoints).toEqual([
+    expect(accepted).toHaveLength(1);
+    expect(sent().destinationWaypoints).toEqual([
       waypoints[0],
       places[2].coordinates,
       waypoints[1],
@@ -462,40 +481,15 @@ describe("useRouteSearch route index ownership", () => {
     }
   });
 
-  describe("in the installed app", () => {
-    const journey: JourneyIntent = {
-      version: 2,
-      mode: "driving",
-      waypoints: [
-        { lng: 0, lat: 0 },
-        { lng: 0.004, lat: 0, label: "Museum" },
-      ],
-      avoidTolls: true,
-    };
-    const snapshot = (revision: number, fingerprint: string) =>
-      useNavigationStore.getState().applyNativeFullSnapshot({
-        sessionId: "trip",
-        revision,
-        fingerprint,
-        kind: "ground",
-        status: "navigating",
-        mode: "driving",
-        route: { ...freshRoute(), legs: [{} as never] },
-        journey,
-      });
+  describe("handing the new route to the trip", () => {
     const answer: DirectionsResult = {
       waypoints,
       activeRouteIndex: 0,
       provider: "routing-fixture",
       routes: [freshRoute()],
     };
-    beforeEach(() => {
-      replaceNativeRoute.mockReset().mockResolvedValue(true);
-      snapshot(1, "followed");
-    });
-    afterEach(() => useNavigationStore.getState().clearNativeReadModel());
 
-    it("measures detours and hands the new route to the app", async () => {
+    it("measures detours, then has the trip follow the route with the stop", async () => {
       directions.mockResolvedValue(answer);
       const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
       await waitFor(() => expect(nth(result.current.results, 0).detour?.kind).toBe("network"));
@@ -512,12 +506,11 @@ describe("useRouteSearch route index ownership", () => {
         avoidTolls: true,
         provider: "routing-fixture",
       });
-      expect(replaceNativeRoute).toHaveBeenCalledExactlyOnceWith(
+      expect(replaceRoute).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           route: answer.routes[0],
-          alternatives: [],
-          waypoints: [[0, 0], places[1].coordinates, [0.004, 0]],
-          provider: "routing-fixture",
+          destinationWaypoints: [[0, 0], places[1].coordinates, [0.004, 0]],
+          routeProvider: "routing-fixture",
           journey: expect.objectContaining({
             waypoints: [
               journey.waypoints[0],
@@ -527,7 +520,7 @@ describe("useRouteSearch route index ownership", () => {
           }),
         }),
       );
-      // The app says itself what it follows; the page only shows it.
+      // The trip says itself what it follows; the page only shows it.
       expect(useNavigationStore.getState().route).toBe(before.route);
       expect(statuses).toEqual(new Set());
     });
@@ -535,7 +528,7 @@ describe("useRouteSearch route index ownership", () => {
     it("does not add a stop the driver has given up on", async () => {
       directions.mockResolvedValue(answer);
       let release!: (value: boolean) => void;
-      replaceNativeRoute.mockImplementation(
+      replaceRoute.mockImplementation(
         () =>
           new Promise((resolve) => {
             release = resolve;
@@ -546,8 +539,8 @@ describe("useRouteSearch route index ownership", () => {
       await act(async () => {
         pending = result.current.addStop(places[1]);
       });
-      const { wanted } = nth(replaceNativeRoute.mock.calls, 0)[0] as { wanted: () => boolean };
-      snapshot(2, "followed");
+      const { wanted } = nth(replaceRoute.mock.calls, 0)[0] as { wanted: () => boolean };
+      publishProgress(10);
       expect(wanted()).toBe(true);
       act(() => result.current.cancelAddStop());
       expect(wanted()).toBe(false);
@@ -555,9 +548,9 @@ describe("useRouteSearch route index ownership", () => {
       await expect(pending).resolves.toBe(false);
     });
 
-    it("says when the app keeps its route", async () => {
+    it("says when the trip keeps its route", async () => {
       directions.mockResolvedValue(answer);
-      replaceNativeRoute.mockResolvedValue(false);
+      replaceRoute.mockResolvedValue(false);
       const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
       await act(async () => {
         expect(await result.current.addStop(places[1])).toBe(false);
@@ -565,7 +558,7 @@ describe("useRouteSearch route index ownership", () => {
       expect(useNavigationStore.getState().rerouteFailedNonce).toBe(0);
     });
 
-    it("drops the stop when the app has rerouted meanwhile", async () => {
+    it("drops the stop when the trip has rerouted meanwhile", async () => {
       const { result } = renderHook(() => useRouteSearch({ category: "fuel" }));
       await act(async () => {});
       let finish!: (value: DirectionsResult) => void;
@@ -580,14 +573,12 @@ describe("useRouteSearch route index ownership", () => {
         pending = result.current.addStop(places[1]);
       });
       const finishStop = finish;
-      act(() => {
-        snapshot(2, "rerouted");
-      });
+      act(() => follow());
       await act(async () => {
         finishStop(answer);
         expect(await pending).toBe(false);
       });
-      expect(replaceNativeRoute).not.toHaveBeenCalled();
+      expect(accepted).toEqual([]);
     });
 
     it("keeps an added stop through position updates", async () => {
@@ -597,13 +588,7 @@ describe("useRouteSearch route index ownership", () => {
       let pending!: Promise<boolean>;
       act(() => {
         pending = result.current.addStop(places[1]);
-        useNavigationStore.getState().applyNativeDelta({
-          sessionId: "trip",
-          revision: 2,
-          fingerprint: "followed",
-          kind: "ground",
-          status: "navigating",
-        });
+        publishProgress(10);
       });
       await act(async () => {
         expect(await pending).toBe(true);
@@ -637,8 +622,7 @@ describe("useRouteSearch route index ownership", () => {
   afterEach(() => {
     setRouteMatcherCounting(false);
     resetRouteMatcherCounters();
-    useNavigationStore.setState({ navigationAuthority: "browser" });
-    useNavigationStore.getState().stopNavigation();
+    useNavigationStore.getState().clearTrip();
     filterSearchResult = { data: undefined, isLoading: false, isError: false };
     categoryPlaces = places;
   });
@@ -726,7 +710,7 @@ describe("useRouteSearch route index ownership", () => {
     const { rerender } = renderHook(() => useRouteSearch({ category: "fuel" }));
     expect(readRouteMatcherCounters().preparations).toBe(1);
 
-    act(() => useNavigationStore.getState().applyReroute(freshRoute()));
+    act(() => follow());
     rerender();
     act(() => publishProgress(25));
 
