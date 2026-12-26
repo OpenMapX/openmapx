@@ -164,8 +164,6 @@ it("plans a test drive from the given origin without reading the phone's positio
     expect.anything(),
     expect.anything(),
   );
-  expect(planner.candidateGeometry(0)).toEqual(route.geometry);
-  expect(planner.candidateGeometry(5)).toBeNull();
 });
 
 it("keeps eight candidates, field-specific metrics and geometry spans independently", async () => {

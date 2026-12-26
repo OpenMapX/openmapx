@@ -72,7 +72,7 @@ export async function handleCoordinatorCommand(
 export async function executeCarTripStart(
   deps: CoordinatorDeps,
   ops: CoordinatorSessionOps,
-  { startPackage, allowed, valid, replaceSessionId, commit }: CarTripStart,
+  { startPackage, allowed, valid, replaceSessionId, commit, prepareLocation }: CarTripStart,
 ): Promise<TripReply> {
   const mayStart = async () => (await deps.permissions?.state()) === "background" && allowed();
   if (!valid()) return refusal("invalid-state");
@@ -114,6 +114,7 @@ export async function executeCarTripStart(
       ...referenceRequestEffects(active),
     ],
     now,
+    prepareLocation,
   );
 }
 
@@ -249,10 +250,14 @@ async function finishStart(
   session: MobileNavigationSession,
   effects: SessionEffect[],
   now: number,
+  prepareLocation?: CarTripStart["prepareLocation"],
 ): Promise<TripReply> {
   const startsLocation = ({ kind }: SessionEffect) => kind === "start-location";
-  const { failed } = await deps.effects.run(effects.filter(startsLocation));
-  if (failed > 0) {
+  const startLocation = async () => {
+    await prepareLocation?.(session.sessionId);
+    return (await deps.effects.run(effects.filter(startsLocation))).failed === 0;
+  };
+  if (!(await startLocation().catch(() => false))) {
     // Without positions there is no trip, and nobody has heard of this one yet.
     await ops.endSession(session, "error", now, "command");
     return refusal("driver-start-failed");

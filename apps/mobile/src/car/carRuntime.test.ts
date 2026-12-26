@@ -25,10 +25,11 @@ jest.mock("./CarCommands", () => ({
   })),
 }));
 jest.mock("./publishCarState", () => ({ publishCarState: async () => {} }));
+const mockPrepareAutoDrive = jest.fn(async () => {});
 jest.mock("./testDrive", () => ({
   stopTestDrive: async () => {},
   startTestDrive: async () => {},
-  prepareAutoDrive: async () => {},
+  prepareAutoDrive: (...args: unknown[]) => mockPrepareAutoDrive(...(args as [])),
   simulatedSessionId: () => null,
 }));
 jest.mock("./nativeCar", () => ({ nativeCar: jest.fn() }));
@@ -163,6 +164,48 @@ it("ends the trip that the car showed, even if another has taken its place", asy
   connected = false;
   listener?.({ command: "detach" });
   await task;
+  unregister();
+});
+it("simulates the location of a test drive only, and only while the car is there", async () => {
+  const startCarTrip = jest.fn();
+  const unregister = registerForegroundCoordinator({
+    instance: "https://example.com",
+    startCarTrip,
+  } as unknown as NavigationCoordinator);
+  let connected = true;
+  let listener: ((event: { command: string }) => void) | undefined;
+  (nativeCar as jest.Mock).mockReturnValue({
+    destinations: jest.fn(),
+    configure: jest.fn(),
+    runtimeReady: jest.fn(),
+    isConnected: async () => connected,
+    attach: jest.fn(async () => {}),
+    detach: jest.fn(),
+    acknowledge: jest.fn(),
+    addListener: (_name: string, fn: typeof listener) => {
+      listener = fn;
+      return { remove: jest.fn() };
+    },
+  });
+  const task = startCarRuntime();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const startTrip = (CarCommands as jest.Mock).mock.calls.at(-1)?.[3];
+  const start = { startPackage: { route: { geometry: [[13.41, 52.52]] } } };
+
+  await startTrip(start, false);
+  expect(startCarTrip.mock.calls.at(-1)?.[0]).not.toHaveProperty("prepareLocation");
+
+  await startTrip(start, true);
+  const { prepareLocation } = startCarTrip.mock.calls.at(-1)?.[0] ?? {};
+  await prepareLocation("car-trip");
+  expect(mockPrepareAutoDrive.mock.calls).toEqual([
+    [[[13.41, 52.52]], "car-trip", expect.any(Function), expect.anything()],
+  ]);
+
+  connected = false;
+  listener?.({ command: "detach" });
+  await task;
+  await expect(prepareLocation("car-trip")).rejects.toThrow("car-disconnected");
   unregister();
 });
 it("ignores a detach from an ended session once the next car session is connected", async () => {

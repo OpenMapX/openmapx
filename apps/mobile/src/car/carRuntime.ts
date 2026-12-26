@@ -95,13 +95,22 @@ async function runCarRuntime(current: number): Promise<void> {
     native,
     config.webOrigin,
     config.apiOrigin,
-    async (start) =>
-      (await ensureOwner()).startCarTrip({
+    async (start, simulated) => {
+      const prepareLocation = async (sessionId: string) => {
+        if (!connected) throw new Error("car-disconnected");
+        await prepareAutoDrive(
+          start.startPackage.route.geometry,
+          sessionId,
+          ensureOwner,
+          repository,
+        );
+      };
+      return (await ensureOwner()).startCarTrip({
         ...start,
         commit: (...change) => repository.commitCarStart(...change),
-      }),
-    async (geometry) => prepareAutoDrive(geometry, await ensureOwner(), repository),
-    () => stopTestDrive(repository),
+        ...(simulated ? { prepareLocation } : {}),
+      });
+    },
   );
   let detach: () => void = () => {};
   const finished = new Promise<void>((resolve) => {
@@ -136,11 +145,10 @@ async function runCarRuntime(current: number): Promise<void> {
       const [action, shownTrip] = event.command.split(":", 2);
       if (action === "stop") {
         commands.cancel();
-        await stopTestDrive(repository);
         // Only the trip that the car showed: another may have taken its place since.
         if (shownTrip) await owner.stopNatively(shownTrip);
       }
-      if (__DEV__ && event.command === "simulate") await startTestDrive(owner, repository);
+      if (__DEV__ && event.command === "simulate") await startTestDrive(ensureOwner, repository);
       await publishCarState(repository, Date.now(), true);
       await native.acknowledge(event.command);
     })().catch(async () => {
@@ -164,7 +172,7 @@ async function runCarRuntime(current: number): Promise<void> {
     const simulated = simulatedSessionId();
     const owner = foregroundCoordinator(config.webOrigin) ?? (await runtime)?.coordinator;
     if (owner && simulated) await owner.stopNatively(simulated).catch(() => {});
-    await stopTestDrive(repository);
+    await stopTestDrive();
     subscription.remove();
     unregister();
     (await runtime)?.dispose();
