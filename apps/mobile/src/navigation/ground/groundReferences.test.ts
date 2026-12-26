@@ -220,9 +220,9 @@ describe("applyGroundReferences", () => {
     return next.payload.startPackage;
   }
 
-  it("keeps the signals when the same stretch is answered twice", () => {
+  it("writes nothing when the same stretch is answered twice", () => {
     const s = session({ signalsAlong: [400], signalSpans: [{ from: 0, to: 1_000 }] });
-    const next = applyGroundReferences(
+    const mutation = applyGroundReferences(
       s,
       {
         ok: true,
@@ -233,9 +233,7 @@ describe("applyGroundReferences", () => {
         signalSpans: [{ from: 0, to: 1_000 }],
       },
       2_000,
-    )?.session;
-    if (next?.kind !== "ground") throw new Error("no mutation");
-    expect(next.payload.startPackage.signalsAlong).toEqual([400]);
-    expect(next.payload.startPackage.signalSpans).toHaveLength(1);
+    );
+    expect(mutation).toBeNull();
   });
 });

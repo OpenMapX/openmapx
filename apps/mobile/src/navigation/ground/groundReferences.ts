@@ -119,8 +119,8 @@ function withSignals(
 
 /**
  * The mutation that writes an answer into the start package, or null when it
- * is a failure, belongs to another session or route, or does not fit the
- * package's bounds. Prompts stay plain in every null case. Only what the
+ * is a failure, belongs to another session or route, adds nothing, or does not
+ * fit the package's bounds. Prompts stay plain in every null case. Only what the
  * package lacks is filled: evidence the page handed over is kept until the
  * driver has passed it.
  */
@@ -139,14 +139,15 @@ export function applyGroundReferences(
   const landmarks = (outcome.landmarkReferences ?? []).filter(
     ({ stepIndex }) => !known.some((landmark) => landmark.stepIndex === stepIndex),
   );
-  const validated = validateGroundStartPackage({
-    ...startPackage,
+  const added = {
     ...(speedLimits && { capturedLiveSpeedLimits: withSpeedLimits(startPackage, speedLimits) }),
     ...withSignals(session, signalsAlong, signalSpans),
     ...(landmarks.length > 0 && {
       landmarkReferences: [...known, ...landmarks].slice(-MAX_LANDMARKS),
     }),
-  });
+  };
+  if (Object.keys(added).length === 0) return null;
+  const validated = validateGroundStartPackage({ ...startPackage, ...added });
   if (!validated.ok) return null;
   return {
     session: {
