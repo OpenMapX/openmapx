@@ -247,9 +247,9 @@ For `backup verify <name> --restore-test`, exit 0 means the database loaded. Exi
 
 ## `cache`
 
-Use [System → Cache](../administration/admin-panel.md#clear-stale-cached-results) on a managed deployment. The CLI's `cache list` and `cache clear [target]` invoke `redis-cli` without the managed Valkey password and can fail with `NOAUTH`. Keep authentication enabled.
+`cache list` counts the keys of each namespace. `cache clear <target>` deletes the keys of a namespace or key pattern, and `--dry-run` only counts them. **`cache clear --all` flushes the entire database**, including keys outside OpenMapX cache prefixes. To clear only cached results, use [System → Cache](../administration/admin-panel.md#clear-stale-cached-results).
 
-Where the CLI has access, `--dry-run` counts matching keys. A target is a namespace or key pattern. **`cache clear --all` flushes the entire database**, including keys outside OpenMapX cache prefixes.
+The commands run in the `redis` container and sign in with the password file mounted there.
 
 ## `check`
 
