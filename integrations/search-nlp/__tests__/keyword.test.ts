@@ -168,7 +168,7 @@ describe("keywordProvider", () => {
     "alcohol-free bars",
     "non-vegan restaurants",
     // More kinds than one search takes.
-    "restaurants or hotels or supermarkets or parking",
+    "restaurants or hotels or supermarkets or parking or temples or atms",
     // A cuisine only says something about places that serve food.
     "Italian pharmacy",
   ])("leaves %j to the search by name", async (query) => {

@@ -12,22 +12,28 @@ const EDITOR_NOTES = / Grounds$| Counter$| \/ (?:-k|C)omplex$| \([^()]*\)$/u;
 const GERMAN_PLACE_NAMES: Record<string, string | undefined> = {
   "Bank-Filiale": "Bank",
   "Car Sharing Station": "Carsharing-Station",
+  "Christliche Kirche": "Kirche",
   "Eisenbahn-Station": "Bahnhof",
   Gefängnisanlage: "Gefängnis",
   Hochschulgelände: "Hochschule",
   Kindergartengelände: "Kindergarten",
   Klostergelände: "Kloster",
+  "Jüdische Synagoge": "Synagoge",
   Kraftwerksgelände: "Kraftwerk",
+  "Muslimische Moschee": "Moschee",
   Parken: "Parkplatz",
   Schulgelände: "Schule",
   Universitätsgelände: "Universität",
 };
 
+/** What the schema says twice: "Muslim Mosque". */
+const EDITOR_PREFIX = /^Christian (?=Church$)|^Jewish (?=Synagogue$)|^Muslim (?=Mosque$)/u;
+
 /** What the places of a preset are, in the given language or English. */
 export function getPresetLabel(presetId: string, lang?: string): string | undefined {
   const known = resolveLang(lang);
   const name = (getTranslations(known)[presetId] ?? getTranslations("en")[presetId])?.name;
-  const label = name?.replace(EDITOR_NOTES, "");
+  const label = name?.replace(EDITOR_NOTES, "").replace(EDITOR_PREFIX, "");
   return label && ((known === "de" && GERMAN_PLACE_NAMES[label]) || label);
 }
 
@@ -40,8 +46,8 @@ export function getTagLabel(key: string, value: string, lang?: string): string {
 
 /**
  * The same as exactly as the place's other tags allow: the pitch of a certain
- * sport, what a vending machine sells, or the tag that is named after the kind,
- * as `information=guidepost` is for `tourism=information`.
+ * sport, what a vending machine sells, who worships at a place, or the tag that
+ * is named after the kind, as `information=guidepost` is for `tourism=information`.
  */
 export function getExactTagLabel(
   key: string,
@@ -49,7 +55,8 @@ export function getExactTagLabel(
   osmTags: Readonly<Record<string, string>>,
   lang?: string,
 ): string {
-  const exact = [osmTags[value], osmTags.sport, osmTags.vending].find((detail) => {
+  const details = [osmTags[value], osmTags.sport, osmTags.vending, osmTags.religion];
+  const exact = details.find((detail) => {
     const preset = getRawPresets()[`${key}/${value}/${detail}`];
     return preset && Object.entries(preset.tags).every(([k, v]) => osmTags[k] === v);
   });
@@ -69,5 +76,6 @@ export function getCategoryLabel(
   const key = POI_CATEGORY_KEYS.find((candidate) => osmTags?.[candidate] === category);
   if (key && osmTags) return getExactTagLabel(key, category, osmTags, lang);
   const main = CATEGORY_FILTERS[category]?.[0];
-  return main && getTagLabel(main.key, main.value, lang);
+  if (!main) return undefined;
+  return getTagLabel(main.key, [main.value, ...Object.values(main.tags ?? {})].join("/"), lang);
 }

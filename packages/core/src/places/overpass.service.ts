@@ -10,7 +10,7 @@ import type { BoundingBox } from "../types/geometry";
 import type { PlaceProvenance } from "../types/place";
 import { addressComponentsFromOsmTags } from "./addressEvidence";
 import { contactsFromOsmTags } from "./contacts";
-import { CATEGORY_FILTERS, type OsmFilter } from "./osmCategoryFilters";
+import { CATEGORY_FILTERS, type CategoryFilter, type OsmFilter } from "./osmCategoryFilters";
 import { isOverpassRuntimeLimit, OverpassTimeoutError, overpassQuery } from "./overpass";
 import type { OverpassElement } from "./overpass/types";
 import { stationPlugs } from "./stationTags";
@@ -143,11 +143,12 @@ export function needsName(kind: OsmFilter): boolean {
 }
 
 /** One selector for each kind of a category; only its first kind may do without names. */
-function categorySelectors(filters: OsmFilter[], attributes: string, bbox: string): string {
+function categorySelectors(filters: CategoryFilter[], attributes: string, bbox: string): string {
   return filters
     .map((filter, index) => {
+      const further = buildAttributePredicates(filter.tags ?? {});
       const named = index > 0 || needsName(filter) ? '["name"]' : "";
-      return `nwr["${filter.key}"="${filter.value}"]${attributes}${named}(${bbox});`;
+      return `nwr["${filter.key}"="${filter.value}"]${further}${attributes}${named}(${bbox});`;
     })
     .join("\n  ");
 }
@@ -156,7 +157,7 @@ function categorySelectors(filters: OsmFilter[], attributes: string, bbox: strin
  * Like every place query, this asks for relations too: many parks, hospitals and
  * museums with several buildings or an inner courtyard are mapped as one.
  */
-export function buildCategoryQuery(filters: OsmFilter[], bbox: BoundingBox): string {
+export function buildCategoryQuery(filters: CategoryFilter[], bbox: BoundingBox): string {
   const { south, west, north, east } = bbox;
   const bboxStr = `${south},${west},${north},${east}`;
   const lines = categorySelectors(filters, "", bboxStr);
@@ -199,6 +200,7 @@ const FILTERABLE_TAG_KEYS = [
   "sport",
   "vending",
   "information",
+  "religion",
   "outdoor_seating",
   "takeaway",
   "delivery",
@@ -355,7 +357,7 @@ export function mapOverpassElements(
 }
 
 export async function searchByCategory(
-  filters: OsmFilter[],
+  filters: CategoryFilter[],
   bbox: BoundingBox,
   signal?: AbortSignal,
   dispatch?: typeof overpassQuery,
@@ -417,7 +419,7 @@ export function tagPredicate(key: string, value: string, negate = false): string
     : `["${k}"${negate ? "!=" : "="}"${escapeOverpassLiteral(value)}"]`;
 }
 
-function buildAttributePredicates(attributes: Record<string, string>): string {
+function buildAttributePredicates(attributes: Readonly<Record<string, string>>): string {
   return Object.entries(attributes)
     .map(([key, value]) =>
       key === "cuisine"
@@ -428,7 +430,7 @@ function buildAttributePredicates(attributes: Record<string, string>): string {
 }
 
 export function buildCategoryWithAttributesQuery(
-  filters: OsmFilter[],
+  filters: CategoryFilter[],
   attributes: Record<string, string>,
   bbox: BoundingBox,
 ): string {
@@ -439,7 +441,7 @@ export function buildCategoryWithAttributesQuery(
 }
 
 export async function searchByCategoryWithAttributes(
-  filters: OsmFilter[],
+  filters: CategoryFilter[],
   attributes: Record<string, string>,
   bbox: BoundingBox,
   signal?: AbortSignal,

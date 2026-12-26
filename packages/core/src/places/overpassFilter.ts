@@ -39,7 +39,7 @@ export interface OverpassFilter {
 }
 
 export const FILTER_LIMITS = {
-  MAX_SELECTORS: 12,
+  MAX_SELECTORS: 24,
   MAX_PREDS_PER_LIST: 8,
   MAX_TOTAL_PREDS: 40,
   MAX_VALUE_LEN: 60,
@@ -303,7 +303,7 @@ export function normalizeFilter(filter: OverpassFilter): OverpassFilter {
 /**
  * Build an `OverpassFilter` from a list of category IDs and optional attribute
  * constraints. Each known category entry in `CATEGORY_FILTERS` contributes one
- * selector per `{key,value}` pair (OR semantics across selectors). Attribute
+ * selector per kind of place (OR semantics across selectors). Attribute
  * keys are ANDed as `require` predicates; `cuisine` uses regex (`~`), all
  * others use exact match (`=`). Returns `null` if none of the given IDs map to
  * a known category.
@@ -316,8 +316,9 @@ export function categoriesToFilter(
   for (const id of categoryIds) {
     const filters = CATEGORY_FILTERS[id];
     if (!filters) continue;
-    for (const { key, value } of filters) {
-      selectors.push({ tags: [{ key, op: "=", value }] });
+    for (const { key, value, tags = {} } of filters) {
+      const kind = Object.entries({ [key]: value, ...tags });
+      selectors.push({ tags: kind.map(([k, v]) => ({ key: k, op: "=", value: v })) });
     }
   }
   if (selectors.length === 0) return null;

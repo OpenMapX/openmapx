@@ -286,8 +286,9 @@ export function brandOptions(
 const VALUE_TO_CATEGORY: Record<string, string> = (() => {
   const map: Record<string, string> = {};
   for (const [categoryId, filters] of Object.entries(CATEGORY_FILTERS)) {
-    for (const f of filters) {
-      if (!(f.value in map)) map[f.value] = categoryId;
+    for (const { value, tags } of filters) {
+      // A bank with an ATM is still a bank.
+      if (!tags && !(value in map)) map[value] = categoryId;
     }
   }
   return map;

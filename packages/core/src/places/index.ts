@@ -28,6 +28,7 @@ export { contactsFromOsmTags, contactValues, phoneHref } from "./contacts";
 export { isFoodPlace, resolveOsmMenuUrl } from "./foodPlace";
 export { isLodging } from "./lodgingPlace";
 export { matchesAnyOperator, normalizeOperator, operatorKeyMatches } from "./normalize-operator";
+export { type CategoryFilter, matchesCategoryFilter } from "./osmCategoryFilters";
 export { osmListValues } from "./osmValues";
 export {
   isOverpassRuntimeLimit,

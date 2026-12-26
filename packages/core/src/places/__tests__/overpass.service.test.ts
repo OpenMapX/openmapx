@@ -24,6 +24,17 @@ describe("buildCategoryQuery", () => {
     expect(lines("activities")).toContain('nwr["leisure"="playground"]["name"]');
     expect(lines("dentists")).toEqual(['nwr["amenity"="dentist"]["name"]']);
   });
+
+  it("asks for the further tags a kind of place needs to belong to a category", () => {
+    expect(lines("mosques")).toEqual([
+      'nwr["amenity"="place_of_worship"]["religion"="muslim"]["name"]',
+      'nwr["building"="mosque"]["name"]',
+    ]);
+    expect(lines("atms")?.slice(0, 2)).toEqual([
+      'nwr["amenity"="atm"]',
+      'nwr["amenity"="bank"]["atm"="yes"]["name"]',
+    ]);
+  });
 });
 
 describe("buildCategoryWithAttributesQuery", () => {

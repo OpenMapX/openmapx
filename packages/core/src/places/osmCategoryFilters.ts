@@ -3,6 +3,24 @@ export interface OsmFilter {
   value: string;
 }
 
+export interface CategoryFilter extends OsmFilter {
+  /** What else the place has to be tagged with, such as the religion of a place of worship. */
+  tags?: Readonly<Record<string, string>>;
+}
+
+export function matchesCategoryFilter(
+  { key, value, tags = {} }: CategoryFilter,
+  osmTags: Readonly<Record<string, string>>,
+): boolean {
+  return osmTags[key] === value && Object.entries(tags).every(([k, v]) => osmTags[k] === v);
+}
+
+const worship = (religion: string): CategoryFilter => ({
+  key: "amenity",
+  value: "place_of_worship",
+  tags: { religion },
+});
+
 /**
  * Overpass query filters for each category.
  * CategoryId strings are the shared contract with packages/core.
@@ -11,7 +29,7 @@ export interface OsmFilter {
  * leave out the preset for it, since the category already stands for it, and
  * the only one whose places may be listed without a name.
  */
-export const CATEGORY_FILTERS: Record<string, OsmFilter[]> = {
+export const CATEGORY_FILTERS: Record<string, CategoryFilter[]> = {
   restaurants: [
     { key: "amenity", value: "restaurant" },
     { key: "amenity", value: "cafe" },
@@ -46,7 +64,12 @@ export const CATEGORY_FILTERS: Record<string, OsmFilter[]> = {
     { key: "amenity", value: "ferry_terminal" },
   ],
   pharmacies: [{ key: "amenity", value: "pharmacy" }],
-  atms: [{ key: "amenity", value: "atm" }],
+  atms: [
+    { key: "amenity", value: "atm" },
+    { key: "amenity", value: "bank", tags: { atm: "yes" } },
+    { key: "amenity", value: "post_office", tags: { atm: "yes" } },
+    { key: "shop", value: "convenience", tags: { atm: "yes" } },
+  ],
   cafes: [{ key: "amenity", value: "cafe" }],
   bars: [
     { key: "amenity", value: "bar" },
@@ -104,7 +127,7 @@ export const CATEGORY_FILTERS: Record<string, OsmFilter[]> = {
     { key: "leisure", value: "garden" },
   ],
   churches: [
-    { key: "amenity", value: "place_of_worship" },
+    worship("christian"),
     { key: "building", value: "church" },
     { key: "building", value: "chapel" },
   ],
@@ -157,18 +180,17 @@ export const CATEGORY_FILTERS: Record<string, OsmFilter[]> = {
   drinking_water: [{ key: "amenity", value: "drinking_water" }],
   veterinarians: [{ key: "amenity", value: "veterinary" }],
   blood_donation: [{ key: "healthcare", value: "blood_donation" }],
-  mosques: [
-    { key: "building", value: "mosque" },
-    { key: "amenity", value: "mosque" },
-  ],
-  synagogues: [
-    { key: "building", value: "synagogue" },
-    { key: "amenity", value: "synagogue" },
-  ],
+  mosques: [worship("muslim"), { key: "building", value: "mosque" }],
+  synagogues: [worship("jewish"), { key: "building", value: "synagogue" }],
   temples: [
+    worship("buddhist"),
+    worship("hindu"),
+    worship("shinto"),
+    worship("sikh"),
+    worship("taoist"),
+    worship("jain"),
     { key: "building", value: "temple" },
     { key: "building", value: "shrine" },
-    { key: "amenity", value: "temple" },
   ],
   markets: [{ key: "amenity", value: "marketplace" }],
   shopping_malls: [
