@@ -15,10 +15,7 @@ export const dataJobFailureReason = sql<
 
 /** One line of a data job's message that is safe to show: it can quote the output of a script. */
 export function dataJobMessage(message: string): string {
-  return dataExecutionDiagnostic(message)
-    .message.split("\n")
-    .map((line) => scrubPersonalData(safeProcessDiagnostic(line), {}))
-    .join(" ")
-    .replace(/\s+/g, " ")
-    .slice(0, 1024);
+  // One line before anything is redacted: a credential can stand on the line after its name.
+  const line = dataExecutionDiagnostic(message.replace(/\s+/g, " ")).message;
+  return scrubPersonalData(safeProcessDiagnostic(line), {}).trim().slice(0, 1024);
 }
