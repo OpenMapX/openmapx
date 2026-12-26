@@ -1,10 +1,13 @@
-import type { AirportInfo, AirportType, LngLat } from "@openmapx/core";
+import type { AirportInfo, LngLat } from "@openmapx/core";
 import type { Logger } from "@openmapx/integration-framework";
+import { type BboxQueryOptions, queryBboxIndex } from "./bboxIndex.js";
 import { type DataStore, getStore } from "./loader.js";
 import type { AirportSearchMatch } from "./search.js";
 import type { AirportRecord } from "./types.js";
 
 const EARTH_RADIUS_KM = 6371;
+
+export type { BboxQueryOptions };
 
 export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const toRad = (deg: number) => (deg * Math.PI) / 180;
@@ -132,29 +135,6 @@ function normalizeCode(code: string | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-export interface BboxQueryOptions {
-  west: number;
-  south: number;
-  east: number;
-  north: number;
-  /** Airport types to include. Empty means all. */
-  types?: AirportType[];
-  /** Cap on the number of returned records, ordered by importance (large → small). */
-  limit?: number;
-  /** When set, exclude airports with `scheduledService=false`. */
-  scheduledOnly?: boolean;
-}
-
-const QUERY_TYPE_RANK: Record<AirportType, number> = {
-  large_airport: 0,
-  medium_airport: 1,
-  small_airport: 2,
-  seaplane_base: 3,
-  heliport: 4,
-  balloonport: 5,
-  closed_airport: 6,
-};
-
 /**
  * Return airport records in the given bbox. Ordered by importance (large
  * first) and capped at `limit` so high-zoom queries don't ship megabytes of
@@ -166,32 +146,7 @@ export async function queryAirportsInBbox(
 ): Promise<AirportRecord[]> {
   const data = await getStore(log);
   if (!data) return [];
-
-  const { west, south, east, north, types, limit = 2000, scheduledOnly = false } = opts;
-  const typeFilter = types && types.length > 0 ? new Set(types) : null;
-  const crossesAntimeridian = west > east;
-
-  const results: AirportRecord[] = [];
-  for (const r of data.all) {
-    if (r.lat < south || r.lat > north) continue;
-    if (crossesAntimeridian) {
-      if (r.lng < west && r.lng > east) continue;
-    } else {
-      if (r.lng < west || r.lng > east) continue;
-    }
-    if (typeFilter && !typeFilter.has(r.type)) continue;
-    if (scheduledOnly && !r.scheduledService) continue;
-    results.push(r);
-  }
-
-  results.sort((a, b) => {
-    const ar = QUERY_TYPE_RANK[a.type] ?? 99;
-    const br = QUERY_TYPE_RANK[b.type] ?? 99;
-    if (ar !== br) return ar - br;
-    return a.name.localeCompare(b.name);
-  });
-
-  return results.slice(0, limit);
+  return queryBboxIndex(data.bboxIndex, opts);
 }
 
 /**
