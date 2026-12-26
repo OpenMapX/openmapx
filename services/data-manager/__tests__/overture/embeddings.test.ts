@@ -1,3 +1,4 @@
+import type postgres from "postgres";
 import { describe, expect, it, vi } from "vitest";
 import {
   cosineSimilarity,
@@ -5,6 +6,7 @@ import {
   embed,
   embedUncached,
   ensureEmbeddingModel,
+  SqlEmbeddingCache,
 } from "../../src/jobs/overture/embeddings.js";
 
 function deferredVoid() {
@@ -192,5 +194,206 @@ describe("ensureEmbeddingModel", () => {
     await expect(
       ensureEmbeddingModel("bad-model", "http://localhost:11434", fetchImpl),
     ).rejects.toThrow(/pull request failed/);
+  });
+});
+
+function createFakeEmbeddingSql() {
+  const store = new Map<string, number[]>();
+  const calls: Array<{ kind: "ddl" | "select" | "insert"; rowCount: number }> = [];
+  let failNextSelect: Error | null = null;
+  let failNextInsert: Error | null = null;
+  let failNextDdl: Error | null = null;
+
+  const unsafe = vi.fn(async (query: string, params: unknown[] = []) => {
+    const normalized = query.trim().replace(/\s+/g, " ");
+    if (
+      normalized.startsWith("SELECT pg_advisory_xact_lock") ||
+      normalized.includes("CREATE SCHEMA")
+    ) {
+      if (failNextDdl) {
+        const err = failNextDdl;
+        failNextDdl = null;
+        throw err;
+      }
+      calls.push({ kind: "ddl", rowCount: 0 });
+      return [];
+    }
+    if (normalized.startsWith("SELECT text_hash, embedding FROM")) {
+      if (failNextSelect) {
+        const err = failNextSelect;
+        failNextSelect = null;
+        throw err;
+      }
+      const hashes = params[0] as string[];
+      calls.push({ kind: "select", rowCount: hashes.length });
+      const rows: Array<{ text_hash: string; embedding: number[] }> = [];
+      for (const hash of hashes) {
+        const embedding = store.get(hash);
+        if (embedding) rows.push({ text_hash: hash, embedding });
+      }
+      return rows;
+    }
+    if (normalized.startsWith("SELECT embedding FROM")) {
+      if (failNextSelect) {
+        const err = failNextSelect;
+        failNextSelect = null;
+        throw err;
+      }
+      const hash = params[0] as string;
+      calls.push({ kind: "select", rowCount: 1 });
+      const embedding = store.get(hash);
+      return embedding ? [{ embedding }] : [];
+    }
+    if (normalized.startsWith("INSERT INTO")) {
+      if (failNextInsert) {
+        const err = failNextInsert;
+        failNextInsert = null;
+        throw err;
+      }
+      const rowCount = params.length / 3;
+      calls.push({ kind: "insert", rowCount });
+      for (let i = 0; i < params.length; i += 3) {
+        const hash = params[i] as string;
+        const embedding = params[i + 2] as number[];
+        if (!store.has(hash)) store.set(hash, embedding);
+      }
+      return [];
+    }
+    return [];
+  });
+
+  const sql = {
+    unsafe,
+    begin: vi.fn(async (fn: (tx: { unsafe: typeof unsafe }) => Promise<unknown>) => fn({ unsafe })),
+  } as unknown as postgres.Sql;
+
+  return {
+    sql,
+    store,
+    calls,
+    setFailNextSelect(error: Error) {
+      failNextSelect = error;
+    },
+    setFailNextInsert(error: Error) {
+      failNextInsert = error;
+    },
+    setFailNextDdl(error: Error) {
+      failNextDdl = error;
+    },
+  };
+}
+
+describe("SqlEmbeddingCache bulk operations", () => {
+  it("chunks getMany (>5,000 hashes) and setMany (>1,000 rows) to eliminate N+1 SQL queries", async () => {
+    const fake = createFakeEmbeddingSql();
+    const cache = new SqlEmbeddingCache(fake.sql);
+    const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const prompt = (JSON.parse(String(init?.body)) as { prompt: string }).prompt;
+      const id = Number(prompt.slice(5));
+      return { ok: true, json: async () => ({ embedding: [id, id + 0.5] }) } as Response;
+    });
+
+    const texts = Array.from({ length: 5_500 }, (_, i) => `place${i}`);
+    // Append a duplicate to confirm deduplication and output ordering.
+    texts.push("place42");
+
+    const cold = await embed(texts, { fetchImpl, cache });
+    expect(cold).toHaveLength(5_501);
+    expect(cold[0]).toEqual([0, 0.5]);
+    expect(cold[5_499]).toEqual([5_499, 5_499.5]);
+    expect(cold[5_500]).toEqual([42, 42.5]);
+    expect(fetchImpl).toHaveBeenCalledTimes(5_500);
+
+    const coldSelects = fake.calls.filter((c) => c.kind === "select");
+    const coldInserts = fake.calls.filter((c) => c.kind === "insert");
+    expect(coldSelects.map((c) => c.rowCount)).toEqual([5_000, 500]);
+    expect(coldInserts.map((c) => c.rowCount)).toEqual([1_000, 1_000, 1_000, 1_000, 1_000, 500]);
+
+    // Warm run should hit cache in 2 chunked SELECTs and 0 INSERTs / 0 fetches.
+    fake.calls.length = 0;
+    const warm = await embed(texts, { fetchImpl, cache });
+    expect(warm).toEqual(cold);
+    expect(fetchImpl).toHaveBeenCalledTimes(5_500);
+    expect(fake.calls.filter((c) => c.kind === "select").map((c) => c.rowCount)).toEqual([
+      5_000, 500,
+    ]);
+    expect(fake.calls.filter((c) => c.kind === "insert")).toHaveLength(0);
+  });
+
+  it("handles partial cache hits with bulk reads and inserts only misses in input order", async () => {
+    const fake = createFakeEmbeddingSql();
+    const cache = new SqlEmbeddingCache(fake.sql);
+    const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const prompt = (JSON.parse(String(init?.body)) as { prompt: string }).prompt;
+      return {
+        ok: true,
+        json: async () => ({ embedding: [prompt.length, prompt.charCodeAt(0)] }),
+      } as Response;
+    });
+
+    await embed(["alpha", "gamma"], { fetchImpl, cache });
+    fake.calls.length = 0;
+    fetchImpl.mockClear();
+
+    const mixed = await embed(["alpha", "beta", "gamma", "delta"], { fetchImpl, cache });
+    expect(mixed).toEqual([
+      [5, 97],
+      [4, 98],
+      [5, 103],
+      [5, 100],
+    ]);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(fake.calls.filter((c) => c.kind === "select")).toEqual([
+      { kind: "select", rowCount: 4 },
+    ]);
+    expect(fake.calls.filter((c) => c.kind === "insert")).toEqual([
+      { kind: "insert", rowCount: 2 },
+    ]);
+  });
+
+  it("falls back cleanly to single-item get/set when cache does not implement bulk methods", async () => {
+    const store = new Map<string, number[]>();
+    const get = vi.fn(async (hash: string) => store.get(hash) ?? null);
+    const set = vi.fn(async (hash: string, _model: string, vec: number[]) => {
+      store.set(hash, vec);
+    });
+    const legacyCache: EmbeddingCache = { get, set };
+    const fetchImpl = makeFetchImpl([1, 2, 3]);
+
+    const first = await embed(["one", "two", "one"], { fetchImpl, cache: legacyCache });
+    expect(first).toEqual([
+      [1, 2, 3],
+      [1, 2, 3],
+      [1, 2, 3],
+    ]);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(set).toHaveBeenCalledTimes(2);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("surfaces dropped DB errors on setup, bulk read, and bulk write and recovers on retry", async () => {
+    const fake = createFakeEmbeddingSql();
+    const cache = new SqlEmbeddingCache(fake.sql);
+    const fetchImpl = makeFetchImpl([0.25, 0.75]);
+
+    fake.setFailNextDdl(new Error("ECONNRESET: ddl dropped"));
+    await expect(embed(["a"], { fetchImpl, cache })).rejects.toThrow("ECONNRESET: ddl dropped");
+
+    fake.setFailNextSelect(new Error("ECONNRESET: select dropped"));
+    await expect(embed(["a", "b"], { fetchImpl, cache })).rejects.toThrow(
+      "ECONNRESET: select dropped",
+    );
+
+    fake.setFailNextInsert(new Error("ECONNRESET: insert dropped"));
+    await expect(embed(["a", "b"], { fetchImpl, cache })).rejects.toThrow(
+      "ECONNRESET: insert dropped",
+    );
+
+    // Next call after recovery succeeds cleanly.
+    const recovered = await embed(["a", "b"], { fetchImpl, cache });
+    expect(recovered).toEqual([
+      [0.25, 0.75],
+      [0.25, 0.75],
+    ]);
   });
 });

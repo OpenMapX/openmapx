@@ -117,9 +117,73 @@ function mapRow(row: SearchRow): SearchSuggestion {
   };
 }
 
+const INDEX_STATE_TTL_MS = 5_000;
+
+type CachedIndexState = { ready: true; epoch: string } | { ready: false };
+
+function awaitWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 export function createOsmAliasSuggestionProvider(
   ctx: IntegrationContext,
 ): SearchSuggestionProvider {
+  let cachedState: { value: CachedIndexState; expiresAt: number } | undefined;
+  let inFlightState: Promise<CachedIndexState> | undefined;
+
+  async function readIndexState(
+    db: NonNullable<IntegrationContext["db"]>,
+    signal: AbortSignal,
+  ): Promise<CachedIndexState> {
+    const now = Date.now();
+    if (cachedState && now < cachedState.expiresAt) {
+      return cachedState.value;
+    }
+    if (!inFlightState) {
+      inFlightState = (async (): Promise<CachedIndexState> => {
+        // Until the data-manager builds a first index there is no schema to
+        // read, which is not a fault of the provider.
+        const published = await db.execute<{ exists: boolean }[]>(
+          "SELECT to_regclass('osm_search.index_state') IS NOT NULL AS exists",
+        );
+        if (!published[0]?.exists) return { ready: false };
+        const states = await db.execute<IndexStateRow[]>(
+          "SELECT epoch, status, schema_version FROM osm_search.index_state WHERE singleton = 1",
+        );
+        const state = states[0];
+        // A snapshot of another layout version waits for data-manager's rebuild.
+        if (state?.status !== "ready" || state.schema_version !== OSM_SEARCH_SCHEMA_VERSION) {
+          return { ready: false };
+        }
+        return { ready: true, epoch: state.epoch };
+      })()
+        .then((value) => {
+          cachedState = { value, expiresAt: Date.now() + INDEX_STATE_TTL_MS };
+          return value;
+        })
+        .finally(() => {
+          inFlightState = undefined;
+        });
+    }
+    return awaitWithSignal(inFlightState, signal);
+  }
+
   return {
     id: "search-osm-aliases",
     async searchSuggestions(
@@ -127,27 +191,10 @@ export function createOsmAliasSuggestionProvider(
       { signal },
     ): Promise<SearchSuggestionProviderResult> {
       signal.throwIfAborted();
-      if (!ctx.db) return { suggestions: [], attributions: [], freshnessSeconds: 86_400 };
-      // Until the data-manager builds a first index there is no schema to
-      // read, which is not a fault of the provider.
-      const published = await ctx.db.execute<{ exists: boolean }[]>(
-        "SELECT to_regclass('osm_search.index_state') IS NOT NULL AS exists",
-        undefined,
-        { signal },
-      );
-      if (!published[0]?.exists) {
-        return { suggestions: [], attributions: [], freshnessSeconds: 86_400 };
-      }
-      const states = await ctx.db.execute<IndexStateRow[]>(
-        "SELECT epoch, status, schema_version FROM osm_search.index_state WHERE singleton = 1",
-        undefined,
-        { signal },
-      );
-      const state = states[0];
-      // A snapshot of another layout version waits for data-manager's rebuild.
-      if (state?.status !== "ready" || state.schema_version !== OSM_SEARCH_SCHEMA_VERSION) {
-        return { suggestions: [], attributions: [], freshnessSeconds: 86_400 };
-      }
+      const empty = { suggestions: [], attributions: [], freshnessSeconds: 86_400 };
+      if (!ctx.db) return empty;
+      const state = await readIndexState(ctx.db, signal);
+      if (!state.ready) return empty;
       const normalized = normalizeSearchTerm(query.query);
       const proximity = query.proximity;
       const key = [
