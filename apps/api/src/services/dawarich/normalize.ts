@@ -98,20 +98,19 @@ function dayBounds({
   tracks,
   visits,
 }: PersonalTimelineDayV1["map"]): PersonalTimelineDayV1["bounds"] {
-  let bounds: PersonalTimelineDayV1["bounds"] = null;
-  for (const [longitude = 0, latitude = 0] of [
+  const positions = [
     ...visits.features.map((feature) => feature.geometry.coordinates),
     ...tracks.features.flatMap((feature) => feature.geometry.coordinates),
-  ]) {
-    const [west, south, east, north] = bounds ?? [longitude, latitude, longitude, latitude];
-    bounds = [
-      Math.min(west, longitude),
-      Math.min(south, latitude),
-      Math.max(east, longitude),
-      Math.max(north, latitude),
-    ];
+  ];
+  if (positions.length === 0) return null;
+  let [west, south, east, north] = [180, 90, -180, -90];
+  for (const [longitude = 0, latitude = 0] of positions) {
+    west = Math.min(west, longitude);
+    south = Math.min(south, latitude);
+    east = Math.max(east, longitude);
+    north = Math.max(north, latitude);
   }
-  return bounds;
+  return [west, south, east, north];
 }
 
 export function normalizeDawarichDay(input: NormalizeDawarichDayInput): PersonalTimelineDayV1 {
