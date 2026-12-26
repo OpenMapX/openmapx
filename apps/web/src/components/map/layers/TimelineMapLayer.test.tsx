@@ -220,6 +220,7 @@ describe("TimelineMapLayer", () => {
         [14, 53],
       ],
       80,
+      { maxZoom: 16 },
     );
 
     act(() => usePersonalTimelineStore.getState().selectEntry("journey-1"));

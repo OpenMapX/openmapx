@@ -2,6 +2,7 @@ import { personalTimelineDayV1Schema } from "@openmapx/core";
 import { describe, expect, it } from "vitest";
 import { timelineDayFixture, visitEntryFixture } from "../__fixtures__/timeline-day";
 import { trackFeatureFixture, tracksPageFixture } from "../__fixtures__/tracks-page";
+import { timelineResponseSchema } from "../contracts";
 import { normalizeDawarichDay } from "../normalize";
 
 describe("normalizeDawarichDay", () => {
@@ -93,6 +94,20 @@ describe("normalizeDawarichDay", () => {
     expect(result.entries[0]?.startedAt).toBe("2026-01-02T08:00:00.000Z");
   });
 
+  it.each([
+    ["grows the extent of the day", timelineDayFixture.bounds, [12.3, 45.6, 12.7, 45.8]],
+    ["is the extent of a day without one", null, [12.7, 45.7, 12.7, 45.7]],
+  ])("a visit at an area %s", (_, bounds, expected) => {
+    const visit = { ...visitEntryFixture, place: null, area: { lat: 45.7, lng: 12.7 } };
+    const result = normalizeDawarichDay({
+      day: { ...timelineDayFixture, bounds, entries: [visit] },
+      selectedDate: "2026-01-02",
+      timeZone: "Etc/UTC",
+      distanceUnit: "km",
+    });
+    expect(result.bounds).toEqual(expected);
+  });
+
   it("preserves missing optional numbers and creates longitude-latitude visit points", () => {
     const journey = timelineDayFixture.entries.find(
       (entry): entry is Extract<typeof entry, { type: "journey" }> => entry.type === "journey",
@@ -120,6 +135,38 @@ describe("normalizeDawarichDay", () => {
     expect(normalizedJourney).not.toHaveProperty("averageSpeed");
     expect(normalizedJourney).not.toHaveProperty("elevationGain");
     expect(result.map.visits.features[0]?.geometry.coordinates).toEqual([12.4, 45.7]);
+  });
+
+  it.each([
+    ["its area", { place: null, area: { lat: 45.8, lng: 12.5 }, center: null }, [12.5, 45.8]],
+    [
+      "the centre of its points",
+      { place: null, area: null, center: { lat: 45.9, lng: 12.6 } },
+      [12.6, 45.9],
+    ],
+    ["nothing", { place: null, area: null, center: null }, null],
+    ["nothing in an older response", { place: null }, null],
+  ])("locates a visit by %s", (_, position, coordinates) => {
+    const { days } = timelineResponseSchema.parse({
+      days: [{ ...timelineDayFixture, entries: [{ ...visitEntryFixture, ...position }] }],
+    });
+    const [day] = days;
+    if (!day) throw new Error("the response needs a day");
+    const result = normalizeDawarichDay({
+      day,
+      selectedDate: "2026-01-02",
+      timeZone: "Etc/UTC",
+      distanceUnit: "km",
+    });
+
+    expect(personalTimelineDayV1Schema.parse(result)).toEqual(result);
+    expect(result.entries[0]).toMatchObject({
+      name: "Fixture Plaza",
+      location: coordinates && { longitude: coordinates[0], latitude: coordinates[1] },
+    });
+    expect(result.map.visits.features.map((feature) => feature.geometry.coordinates)).toEqual(
+      coordinates ? [coordinates] : [],
+    );
   });
 
   it("omits null optional visit and journey fields", () => {

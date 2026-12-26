@@ -116,6 +116,8 @@ function ActiveTimelineGeometry({ ownerId, date }: { ownerId: string; date: stri
         [east, north],
       ],
       80,
+      // A day at a single place has an extent without a size.
+      { maxZoom: 16 },
     );
   }, [date, day, fitBounds, ownerId]);
 

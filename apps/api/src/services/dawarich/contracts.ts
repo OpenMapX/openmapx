@@ -6,10 +6,7 @@ const latitude = finiteNumber.min(-90).max(90);
 const timestamp = z.iso.datetime({ offset: true });
 const identifier = z.union([z.string().min(1), z.number().int().nonnegative()]);
 
-const locationSchema = z.object({
-  lat: latitude,
-  lng: longitude,
-});
+const visitPositionSchema = z.object({ lat: latitude, lng: longitude }).nullable();
 
 export const currentUserSchema = z.object({
   user: z.object({
@@ -56,7 +53,9 @@ export const timelineVisitSchema = z.object({
   started_at: timestamp,
   ended_at: timestamp,
   duration: finiteNumber.nonnegative(),
-  place: locationSchema.nullable(),
+  place: visitPositionSchema,
+  area: visitPositionSchema.optional(),
+  center: visitPositionSchema.optional(),
 });
 
 export const timelineJourneySchema = z.object({

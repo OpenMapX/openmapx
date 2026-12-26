@@ -22,7 +22,9 @@ function toIsoString(value: string): string {
 function normalizeVisit(
   visit: Extract<DawarichTimelineDay["entries"][number], { type: "visit" }>,
 ): PersonalTimelineVisitV1 {
-  const location = visit.place ? { longitude: visit.place.lng, latitude: visit.place.lat } : null;
+  // In Dawarich's own order.
+  const position = visit.place ?? visit.area ?? visit.center;
+  const location = position ? { longitude: position.lng, latitude: position.lat } : null;
   return {
     type: "visit",
     id: String(visit.visit_id),
@@ -87,6 +89,24 @@ function visitCollection(
   };
 }
 
+/** The extent of a day. Dawarich leaves out visits it locates by an area. */
+function dayBounds(
+  stated: DawarichTimelineDay["bounds"],
+  visits: ReturnType<typeof visitCollection>,
+): PersonalTimelineDayV1["bounds"] {
+  const positions = visits.features.map((feature) => feature.geometry.coordinates);
+  if (stated) positions.push([stated.sw_lng, stated.sw_lat], [stated.ne_lng, stated.ne_lat]);
+  if (positions.length === 0) return null;
+  const longitudes = positions.map(([longitude = 0]) => longitude);
+  const latitudes = positions.map(([, latitude = 0]) => latitude);
+  return [
+    Math.min(...longitudes),
+    Math.min(...latitudes),
+    Math.max(...longitudes),
+    Math.max(...latitudes),
+  ];
+}
+
 export function normalizeDawarichDay(input: NormalizeDawarichDayInput): PersonalTimelineDayV1 {
   const entries = input.day.entries
     .map((entry) => (entry.type === "visit" ? normalizeVisit(entry) : normalizeJourney(entry)))
@@ -111,6 +131,7 @@ export function normalizeDawarichDay(input: NormalizeDawarichDayInput): Personal
         }),
       }
     : emptyLineCollection();
+  const visits = visitCollection(entries);
   const warnings: PersonalTimelineDayV1["warnings"] = [];
   if (input.trackFetchFailed) warnings.push("TRACK_GEOMETRY_UNAVAILABLE");
   if (input.acceptedPartialTrackPageLimit) warnings.push("PARTIAL_TRACK_PAGE_LIMIT");
@@ -126,16 +147,9 @@ export function normalizeDawarichDay(input: NormalizeDawarichDayInput): Personal
       movingMinutes: input.day.summary.time_moving_minutes,
       stationaryMinutes: input.day.summary.time_stationary_minutes,
     },
-    bounds: input.day.bounds
-      ? [
-          input.day.bounds.sw_lng,
-          input.day.bounds.sw_lat,
-          input.day.bounds.ne_lng,
-          input.day.bounds.ne_lat,
-        ]
-      : null,
+    bounds: dayBounds(input.day.bounds, visits),
     entries,
-    map: { tracks, visits: visitCollection(entries) },
+    map: { tracks, visits },
     capabilities: {
       trackGeometry: tracks.features.length > 0,
       elevation: entries.some(
