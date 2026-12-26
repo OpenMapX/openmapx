@@ -136,6 +136,14 @@ export function SavedPlacesLayer() {
     [shown, places, imageId],
   );
   useRenderedMapAttributions("saved-places", LAYERS, Boolean(projected?.hasContributors), {
+    featureContributorKey: (feature) => {
+      const raw =
+        feature.properties?.[
+          feature.layer.id === LABEL_LAYER_ID ? "_mapLabelAttributions" : "_mapAttributions"
+        ];
+      if (raw === undefined) return "";
+      return typeof raw === "string" ? raw : undefined;
+    },
     resolveFeatureContributors: (feature) =>
       readCapturedContributors(
         feature.properties?.[

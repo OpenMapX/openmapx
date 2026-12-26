@@ -421,6 +421,16 @@ export function CategoryResultMarkers() {
     [LAYER_ID, LABEL_LAYER_ID, TRANSIT_LAYER_ID, TRANSIT_LABEL_LAYER_ID],
     true,
     {
+      featureContributorKey: (feature) => {
+        const raw =
+          feature.properties?.[
+            feature.layer.id === LABEL_LAYER_ID || feature.layer.id === TRANSIT_LABEL_LAYER_ID
+              ? "_mapLabelAttributions"
+              : "_mapMarkerAttributions"
+          ];
+        if (raw === undefined) return "";
+        return typeof raw === "string" ? raw : undefined;
+      },
       resolveFeatureContributors: (feature) =>
         readCapturedContributors(
           feature.properties?.[
@@ -437,7 +447,7 @@ export function CategoryResultMarkers() {
   const searchBbox = useCategorySearchStore((s) => s.searchBbox);
   const hoveredCategoryPlaceId = useCategorySearchStore((s) => s.hoveredCategoryPlaceId);
   const setHoveredCategoryPlaceId = useCategorySearchStore((s) => s.setHoveredCategoryPlaceId);
-  const { setSelectedPlace } = usePlaceStore();
+  const setSelectedPlace = usePlaceStore((state) => state.setSelectedPlace);
   const { selectWithEnrichment } = usePlaceEnrichment();
   const selectedPlace = usePlaceStore((state) => state.selectedPlace);
 

@@ -19,17 +19,15 @@ const FLOATING_CARD_RIGHT_EDGE = 800;
 
 export function SearchInAreaChip() {
   const t = useTranslations("search");
-  const {
-    activeCategory,
-    autoRefresh,
-    mapMoved: categoryMoved,
-    setSearchBbox: setCategorySearchBbox,
-    setMapMoved: setCategoryMapMoved,
-  } = useCategorySearchStore();
+  const activeCategory = useCategorySearchStore((s) => s.activeCategory);
+  const autoRefresh = useCategorySearchStore((s) => s.autoRefresh);
+  const categoryMoved = useCategorySearchStore((s) => s.mapMoved);
+  const setCategorySearchBbox = useCategorySearchStore((s) => s.setSearchBbox);
+  const setCategoryMapMoved = useCategorySearchStore((s) => s.setMapMoved);
   const mode = useCategorySearchStore((s) => s.mode);
   const anchor = useCategorySearchStore((s) => s.anchor);
   const isViewportText = mode === "text" && anchor === null;
-  const { selectedPlace } = usePlaceStore();
+  const hasSelectedPlace = usePlaceStore((s) => s.selectedPlace !== null);
   const activeSource = useDataSourceStore((s) => s.activeSource);
   const dsMapMoved = useDataSourceStore((s) => s.mapMoved);
   const viewportZoom = useDataSourceStore((s) => s.viewportZoom);
@@ -43,7 +41,7 @@ export function SearchInAreaChip() {
     return sourcesData.sources.find((s) => s.id === activeSource)?.minZoom ?? 0;
   }, [activeSource, sourcesData]);
 
-  const floatingCardOpen = (activeCategory !== null || isViewportText) && selectedPlace !== null;
+  const floatingCardOpen = (activeCategory !== null || isViewportText) && hasSelectedPlace;
 
   // Show when a category search, a viewport text search, or a data source is
   // active and the map has moved.

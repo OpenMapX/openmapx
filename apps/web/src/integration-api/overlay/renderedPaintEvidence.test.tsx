@@ -314,4 +314,44 @@ describe("retained paint evidence", () => {
     flush();
     expect(html()).toBe("");
   });
+
+  it("verifies cloned 10k-vertex route geometries, property order independence, and mid-route mismatches without JSON serialization", () => {
+    add("route", "line", { "line-gradient": true });
+    const coords = Array.from({ length: 10_000 }, (_, i) => [5 + i * 0.0001, 52 + i * 0.0001]);
+    const tileRecord = {
+      type: "Feature",
+      id: 7,
+      properties: { b: 2, a: 1, _mapAttributions: JSON.stringify([credit]) },
+      geometry: { type: "LineString", coordinates: coords },
+    } as unknown as MapGeoJSONFeature;
+    const clonedMatch = {
+      type: "Feature",
+      id: 7,
+      properties: { a: 1, b: 2, _mapAttributions: JSON.stringify([credit]) },
+      geometry: { type: "LineString", coordinates: coords.map(([x, y]) => [x, y]) },
+    } as unknown as MapGeoJSONFeature;
+    const midMismatchCoords = coords.map(([x, y]) => [x, y]);
+    midMismatchCoords[4321] = [99, 99];
+    const clonedMismatch = {
+      type: "Feature",
+      id: 7,
+      properties: { a: 1, b: 2, _mapAttributions: JSON.stringify([credit]) },
+      geometry: { type: "LineString", coordinates: midMismatchCoords },
+    } as unknown as MapGeoJSONFeature;
+
+    const value = tile([tileRecord], { route: [255, 255] });
+    retained.set("visible", value);
+    coordinates = ["visible"];
+    renderHook(() => useRenderedMapAttributions("route", ["route"], true));
+
+    // A feature whose middle vertex differs cannot borrow the ready tile's proof.
+    fake.setRenderedFeatures("route", [clonedMismatch]);
+    flush();
+    expect(html()).toBe("");
+
+    // Cloned coordinates and reordered property keys match the ready tile.
+    fake.setRenderedFeatures("route", [clonedMatch]);
+    flush();
+    expect(html()).toContain("exact-visible-credit");
+  });
 });

@@ -150,7 +150,11 @@ export function MapCanvas({
   const styleRequestRef = useRef(0);
   // Loads the current selection into the map. Only a ready map has one.
   const applySelectionRef = useRef<(() => void) | null>(null);
-  const { setCenter, setZoom, setBearing, setPitch, setUserLocation } = useMapStore();
+  const setCenter = useMapStore((s) => s.setCenter);
+  const setZoom = useMapStore((s) => s.setZoom);
+  const setBearing = useMapStore((s) => s.setBearing);
+  const setPitch = useMapStore((s) => s.setPitch);
+  const setUserLocation = useMapStore((s) => s.setUserLocation);
   const requestFix = useForegroundLocation();
   const { browserAuthority, permission: nativePermission } = useMobileRuntime();
   const locationAuthority = browserAuthority ? "browser" : "native";

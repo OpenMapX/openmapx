@@ -244,40 +244,54 @@ export function DataSourceLayer() {
         : [],
     [activeSource],
   );
+  const rawDataSourceContributors = (
+    feature: maplibregl.MapGeoJSONFeature,
+  ): { handled: false } | { handled: true; raw: unknown } => {
+    const properties = feature.properties ?? {};
+    if (!activeSource) return { handled: true, raw: undefined };
+    if (feature.layer.id === labelsLayerId(activeSource)) {
+      const summaryZoom = Math.max(11, (activeMeta?.minZoom ?? 0) + 2) + 2;
+      return {
+        handled: true,
+        raw: properties[
+          (mapRef.current?.getZoom() ?? 0) >= summaryZoom
+            ? "_mapSummaryLabelAttributions"
+            : "_mapLabelAttributions"
+        ],
+      };
+    }
+    if (feature.layer.id === brandLogosLayerId(activeSource))
+      return {
+        handled: true,
+        raw: properties.brandImageId ? properties._mapBrandAttributions : undefined,
+      };
+    if (feature.layer.id === brandHalosLayerId(activeSource))
+      return {
+        handled: true,
+        raw: properties.brandImageId ? properties._mapHaloAttributions : undefined,
+      };
+    if (feature.layer.id === markersLayerId(activeSource))
+      return { handled: true, raw: properties._mapMarkerAttributions };
+    if (feature.layer.id === tracksLayerId(activeSource))
+      return { handled: true, raw: properties._mapTrackAttributions };
+    // Shared-mobility context geometry carries its own producer receipts.
+    return { handled: false };
+  };
   useRenderedMapAttributions(
     activeSource ? `data-source:${activeSource}` : "data-source",
     attributionLayerIds,
     activeSource !== null && !!activeMeta && viewportZoom >= activeMeta.minZoom,
     {
+      featureContributorKey: (feature) => {
+        const result = rawDataSourceContributors(feature);
+        if (!result.handled) return undefined;
+        if (result.raw === undefined) return "";
+        return typeof result.raw === "string" ? result.raw : undefined;
+      },
       resolveFeatureContributors: (feature) => {
-        const properties = feature.properties ?? {};
-        if (!activeSource) return [];
-        if (feature.layer.id === labelsLayerId(activeSource)) {
-          const summaryZoom = Math.max(11, (activeMeta?.minZoom ?? 0) + 2) + 2;
-          return (
-            readCapturedContributors(
-              properties[
-                (mapRef.current?.getZoom() ?? 0) >= summaryZoom
-                  ? "_mapSummaryLabelAttributions"
-                  : "_mapLabelAttributions"
-              ],
-            ) ?? []
-          );
-        }
-        if (feature.layer.id === brandLogosLayerId(activeSource))
-          return properties.brandImageId
-            ? (readCapturedContributors(properties._mapBrandAttributions) ?? [])
-            : [];
-        if (feature.layer.id === brandHalosLayerId(activeSource))
-          return properties.brandImageId
-            ? (readCapturedContributors(properties._mapHaloAttributions) ?? [])
-            : [];
-        if (feature.layer.id === markersLayerId(activeSource))
-          return readCapturedContributors(properties._mapMarkerAttributions) ?? [];
-        if (feature.layer.id === tracksLayerId(activeSource))
-          return readCapturedContributors(properties._mapTrackAttributions) ?? [];
-        // Shared-mobility context geometry carries its own producer receipts.
-        return undefined;
+        const result = rawDataSourceContributors(feature);
+        if (!result.handled) return undefined;
+        return readCapturedContributors(result.raw) ?? [];
       },
     },
   );
