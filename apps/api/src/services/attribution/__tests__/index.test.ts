@@ -227,6 +227,41 @@ describe("AttributionIndex", () => {
     idx.close();
   });
 
+  it("caches listMotisFeedTags between reloads and invalidates it on reload", async () => {
+    const idx = await AttributionIndex.init({
+      log: noopLog,
+      motisLicenseFile: licenseFile,
+      enableMtimePoller: false,
+    });
+
+    const first = idx.listMotisFeedTags();
+    const second = idx.listMotisFeedTags();
+    expect(first).toBe(second);
+    expect(Object.isFrozen(first)).toBe(true);
+    expect([...first].sort()).toEqual(["ch_SBB", "de_DELFI"]);
+
+    const updatedFixture: MotisLicenseEntry[] = [
+      ...LICENSE_FIXTURE,
+      {
+        filename: "at_OEBB.gtfs.zip",
+        human_name: "ÖBB Austria",
+        spdx_license_identifier: "CC-BY-4.0",
+      },
+    ];
+    writeFileSync(licenseFile, JSON.stringify(updatedFixture), "utf-8");
+    const future = new Date(Date.now() + 10_000);
+    utimesSync(licenseFile, future, future);
+
+    await idx.reload();
+
+    const afterReload = idx.listMotisFeedTags();
+    expect(afterReload).not.toBe(first);
+    expect(Object.isFrozen(afterReload)).toBe(true);
+    expect([...afterReload].sort()).toEqual(["at_OEBB", "ch_SBB", "de_DELFI"]);
+
+    idx.close();
+  });
+
   it("health returns sane counts", async () => {
     const manifests: ManifestDataSource[] = [
       {

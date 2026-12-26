@@ -219,6 +219,15 @@ describe("transit-motis feed attribution", () => {
     expect(extractFeedTags([{ foo: "bar" }], FEED_TAGS_BY_LENGTH)).toEqual([]);
   });
 
+  it("extractFeedTags picks the longest underscore-delimited prefix among colliding feed tags", () => {
+    const collidingTags = ["de", "de_DELFI", "de_DELFI_v2"];
+    expect(extractFeedTags({ id: "ms:de_DELFI_v2_stop1" }, collidingTags)).toEqual(["de_DELFI_v2"]);
+    expect(extractFeedTags({ id: "ms:de_DELFI_stop1" }, collidingTags)).toEqual(["de_DELFI"]);
+    expect(extractFeedTags({ id: "ms:de_DELFI" }, collidingTags)).toEqual(["de_DELFI"]);
+    expect(extractFeedTags({ id: "ms:de_DELFI2_stop1" }, collidingTags)).toEqual(["de"]);
+    expect(extractFeedTags({ id: "ms:_stop1" }, collidingTags)).toEqual([]);
+  });
+
   it("annotateLegsWithAttribution fans out per-leg attribution across a multi-feed itinerary", () => {
     const itinerary: TripItinerary = {
       duration: 7200,
