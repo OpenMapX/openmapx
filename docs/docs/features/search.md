@@ -32,6 +32,8 @@ To search somewhere else, type a kind of place and a town, district, station or 
 
 <span id="keeping-distinct-places-in-the-list" />In category results, **Open now** hides places known to be closed. If the hours are unconfirmed, check with the place before you go. Missing addresses or category tags can leave places out. For more results, try a simpler term, move the map closer or remove a filter. A chain may have several nearby branches, and a station and its entrance can appear separately.
 
+Many places have no name in OpenStreetMap, for example post boxes, benches or table tennis tables. Search for the kind of place, such as `Briefkasten`, and choose it from the suggestions. Results without a name are listed by what they are or by who runs them, such as the bank of an ATM.
+
 ## Search in a sentence {/* #natural-language-search */}
 
 Try “vegan cafes with wifi open now” or “Italian restaurants near the Louvre” and press Enter. Choose the sentence suggestion above the ordinary results if it appears. OpenMapX looks for categories, hours, location and supported attributes. Words like “quiet” may have no matching filter, and the results say so. Check the actual results and times.

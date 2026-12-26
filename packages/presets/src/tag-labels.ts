@@ -23,18 +23,19 @@ const GERMAN_PLACE_NAMES: Record<string, string | undefined> = {
   Universitätsgelände: "Universität",
 };
 
+/** What the places of a preset are, in the given language or English. */
+export function getPresetLabel(presetId: string, lang?: string): string | undefined {
+  const known = resolveLang(lang);
+  const name = (getTranslations(known)[presetId] ?? getTranslations("en")[presetId])?.name;
+  const label = name?.replace(EDITOR_NOTES, "");
+  return label && ((known === "de" && GERMAN_PLACE_NAMES[label]) || label);
+}
+
 /** What an OSM tag says a place is, in the given language or English. */
 export function getTagLabel(key: string, value: string, lang?: string): string {
-  const known = resolveLang(lang);
   // "yes" says no more than the key, which has a name of its own.
-  const presetId = value === "yes" ? key : `${key}/${value}`;
-  const name = (getTranslations(known)[presetId] ?? getTranslations("en")[presetId])?.name;
-  if (name) {
-    const label = name.replace(EDITOR_NOTES, "");
-    return (known === "de" && GERMAN_PLACE_NAMES[label]) || label;
-  }
-  const raw = value !== "yes" ? value : key;
-  return capitalizeWords(raw.replace(/_/g, " "));
+  const [presetId, raw] = value === "yes" ? [key, key] : [`${key}/${value}`, value];
+  return getPresetLabel(presetId, lang) ?? capitalizeWords(raw.replace(/_/g, " "));
 }
 
 /**
@@ -66,7 +67,7 @@ export function getCategoryLabel(
   lang?: string,
 ): string | undefined {
   const key = POI_CATEGORY_KEYS.find((candidate) => osmTags?.[candidate] === category);
-  if (key) return getTagLabel(key, category, lang);
+  if (key && osmTags) return getExactTagLabel(key, category, osmTags, lang);
   const main = CATEGORY_FILTERS[category]?.[0];
   return main && getTagLabel(main.key, main.value, lang);
 }

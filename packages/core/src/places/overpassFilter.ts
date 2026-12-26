@@ -3,6 +3,7 @@ import type { CategoryPlaceResult, OverpassPoiOutcome } from "./overpass.service
 import {
   CATEGORY_FILTERS,
   escapeOverpassLiteral,
+  needsName,
   OVERPASS_QUERY_MAX_LENGTH,
   overpassOutStatement,
   overpassPoiSearch,
@@ -230,7 +231,8 @@ function compilePredicate(pred: TagPredicate, exclude: boolean): string {
 /**
  * Compile a validated `OverpassFilter` to an Overpass QL query string.
  * Selectors are OR-ed; require and exclude predicates are AND-ed onto every
- * line. The result is wrapped in `[out:json][timeout:15]` and bounded by the
+ * line. Of kinds such as restaurants and parks only the named places are asked
+ * for. The result is wrapped in `[out:json][timeout:15]` and bounded by the
  * shared Overpass fetch ceiling.
  */
 export function buildFilterQuery(filter: OverpassFilter, bbox: BoundingBox): string {
@@ -243,9 +245,16 @@ export function buildFilterQuery(filter: OverpassFilter, bbox: BoundingBox): str
 
   const lines: string[] = [];
   for (const selector of filter.selectors) {
+    // `|` separates the values of a `~` predicate; only naming keys asks for every shop.
+    const named =
+      selector.tags.every(({ op }) => op === "exists") ||
+      selector.tags.some(({ key, value = "" }) =>
+        value.split("|").some((alternative) => needsName({ key, value: alternative })),
+      );
     const selectorStr = selector.tags.map((p) => compilePredicate(p, false)).join("");
+    const nameStr = named ? '["name"]' : "";
     for (const type of elementTypes) {
-      lines.push(`${type}${selectorStr}${requireStr}${excludeStr}(${bboxStr});`);
+      lines.push(`${type}${selectorStr}${requireStr}${excludeStr}${nameStr}(${bboxStr});`);
     }
   }
 

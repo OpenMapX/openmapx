@@ -480,6 +480,13 @@ describe("fusePoiResults", () => {
     expect(filled.openingHours).toBe("24/7");
     expect(filled.openingHoursSource).toEqual(overture.openingHoursSource);
   });
+  it("takes the name from the other source when OpenStreetMap has none", () => {
+    const osm = makePoi("osm:node/1", "", 52.52, 13.4, { category: "atm" });
+    const other = makePoi("acme:1", "Sparkasse", 52.52, 13.4, { gersId: "gers-1" });
+    const link = new Map([["node/1", "gers-1"]]);
+    const fused = fusePoiResults([osm], [other], DEFAULT_CONFLATION_THRESHOLDS, link);
+    expect(fused).toMatchObject([{ id: "osm:node/1", name: "Sparkasse", category: "atm" }]);
+  });
   it("takes a category's label from the provider that supplied the category", () => {
     const osm = makePoi("osm:node/1", "Backhaus", 52.52, 13.4, { category: "bakery" });
     const other = makePoi("acme:1", "Backhaus", 52.52, 13.4, {
