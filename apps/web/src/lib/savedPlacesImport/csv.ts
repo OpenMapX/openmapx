@@ -34,6 +34,7 @@ export function parseCsv(
   for (const [index, line] of lines.entries()) {
     if (headerIndex >= 0) break;
     for (const candidate of [",", ";", "\t", "|"]) {
+      if (!line.includes(candidate)) continue;
       const row = Papa.parse<string[]>(line, { delimiter: candidate }).data[0] || [];
       const headers = row.map((h) => h.trim().toLowerCase());
       if (

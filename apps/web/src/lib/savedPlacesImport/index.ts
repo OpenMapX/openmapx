@@ -13,6 +13,50 @@ import {
 
 const MAX_BYTES = 200 * 1024 * 1024;
 const MAX_ENTRIES = 10_000;
+const READ_SLICE_BYTES = 256 * 1024;
+const SKIP_CHUNK_BYTES = 32 * 1024;
+const INFLATE_CHUNK_BYTES = 1024;
+const YIELD_INTERVAL_MS = 16;
+
+const SAVED_CSV_PATH = /(?:^|\/)(?:saved|gespeichert)\/.*\.csv$/i;
+const EXCLUDED_JSON_NAME =
+  /(?:^|\/)(?:Labelled places|Labeled places|Reviews|Records|Settings)\.json$/i;
+const MEDIA_METADATA_JSON =
+  /\.(?:supplemental-metadat(?:a)?|jpe?g|png|heic|heif|webp|gif|mp4|mov|avi|mkv|raw|dng|cr2|nef|arw)\.json$/i;
+const EXCLUDED_TAKEOUT_SUBPATH =
+  /(?:^|\/)(?:Semantic Location History|Answers to automated questions|My labelled places|My labeled places|Commute|Electric vehicle)\//i;
+// Takeout product folders that contain large JSON payloads unrelated to Maps Saved Places.
+// Localized Maps/Places folders (e.g. "Maps (your places)", "Meine Orte") are intentionally left
+// unmatched so they continue to be inspected by content.
+const NON_MAPS_TAKEOUT_PRODUCT =
+  /^(?:location history|standortverlauf|historique des positions|historial de ubicaciones|cronologia delle posizioni|histórico de localização|locatiegeschiedenis|timeline|google photos|google fotos|photos|fotos|chrome|youtube|my activity|meine aktivitäten|mon activité|mi actividad|le mie attività|minha atividade|mijn activiteit|drive|google drive|mail|gmail|calendar|kalender|agenda|contacts|kontakte|contactos|keep|google keep|notizen|fit|google fit|google chat|hangouts|chat|google pay|google wallet|wallet|google play|tasks|aufgaben|groups|blogger|classroom|home app|google home|android device configuration|access log activity|profile|profil|google account|google-konto|google workspace|search contributions|shopping|google shopping|street view|voice|google voice|discover|news|google news|newsstand|purchases|recorder|reminders|arts & culture|google arts|assistant|books|business profile|google business|cloud|google cloud|earth|google earth|finance|google finance|google help|google one|google store)/i;
+
+function isRelevantArchiveEntry(path: string, kmz: boolean): boolean {
+  if (kmz) return /\.kml$/i.test(path);
+  if (SAVED_CSV_PATH.test(path)) return true;
+  if (!/\.json$/i.test(path)) return false;
+  if (
+    EXCLUDED_JSON_NAME.test(path) ||
+    MEDIA_METADATA_JSON.test(path) ||
+    EXCLUDED_TAKEOUT_SUBPATH.test(path)
+  ) {
+    return false;
+  }
+  const takeoutMatch = /^Takeout\/([^/]+)\//i.exec(path);
+  if (takeoutMatch?.[1] && NON_MAPS_TAKEOUT_PRODUCT.test(takeoutMatch[1])) return false;
+  return true;
+}
+
+function concatChunks(chunks: readonly Uint8Array[], size: number): Uint8Array {
+  if (chunks.length === 1 && chunks[0]) return chunks[0];
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
 
 export function parseImportText(
   filename: string,
@@ -41,80 +85,118 @@ async function archive(file: File, options: ParseOptions): Promise<ParsedImport>
   let total = 0;
   let count = 0;
   let failure: Error | undefined;
+  let activeInflate = false;
   const kmz = file.name.toLowerCase().endsWith(".kmz");
   let takeout = false;
   let hasSavedContent = false;
-  const savedCsv = (path: string) => /(?:^|\/)(?:saved|gespeichert)\/.*\.csv$/i.test(path);
-  const data = new Uint8Array(await file.arrayBuffer());
-  options.signal?.throwIfAborted();
-  const entries: { path: string; chunks: Uint8Array[]; size: number }[] = [];
+  const decoder = new TextDecoder();
+  const result: ParsedImport = { lists: [], errors: [], skippedLists: [] };
+  const ready: { path: string; chunks: Uint8Array[]; size: number }[] = [];
+
+  const flushReady = () => {
+    for (const entry of ready) {
+      const { path, chunks, size } = entry;
+      const bytes = concatChunks(chunks, size);
+      // Drop chunk references immediately so parsed entries can be collected before the ZIP ends.
+      entry.chunks = [];
+      options.signal?.throwIfAborted();
+      const source = `${file.name}/${path}`;
+      try {
+        result.lists.push(
+          ...parseImportText(path, decoder.decode(bytes), options, !kmz).map((list) => ({
+            ...list,
+            source,
+          })),
+        );
+      } catch (error) {
+        if (
+          !kmz &&
+          SAVED_CSV_PATH.test(path) &&
+          error instanceof ImportFileError &&
+          error.code === "empty"
+        ) {
+          result.skippedLists.push(fileList(path, [], path).name);
+          continue;
+        }
+        // Other Takeout products also contain JSON; only recognized saved content is relevant.
+        if (kmz || /saved places|saved\/|gespeichert\//i.test(path))
+          result.errors.push({
+            file: source,
+            code: error instanceof ImportFileError ? error.code : "malformed",
+          });
+      }
+    }
+    ready.length = 0;
+  };
+
   const unzip = new Unzip((entry) => {
     if (++count > MAX_ENTRIES) failure = new ImportFileError("tooLarge");
     takeout ||= /^Takeout\//i.test(entry.name);
-    hasSavedContent ||= savedCsv(entry.name) || /(?:^|\/)Saved Places\.json$/i.test(entry.name);
-    const relevant = kmz
-      ? /\.kml$/i.test(entry.name)
-      : (/\.json$/i.test(entry.name) &&
-          !/(?:^|\/)(?:Labelled places|Labeled places|Reviews)\.json$/i.test(entry.name)) ||
-        savedCsv(entry.name);
-    if (failure || !relevant) return;
+    hasSavedContent ||=
+      SAVED_CSV_PATH.test(entry.name) || /(?:^|\/)Saved Places\.json$/i.test(entry.name);
+    if (failure || !isRelevantArchiveEntry(entry.name, kmz)) return;
     const extracted = { path: entry.name, chunks: [] as Uint8Array[], size: 0 };
-    entries.push(extracted);
-    entry.ondata = (error, chunk) => {
+    activeInflate = true;
+    entry.ondata = (error, chunk, final) => {
       if (failure) return;
       if (error) {
+        activeInflate = false;
         failure = error;
         return;
       }
       total += chunk.byteLength;
       if (total > MAX_BYTES) {
+        activeInflate = false;
         failure = new ImportFileError("tooLarge");
         entry.terminate();
         return;
       }
-      extracted.chunks.push(chunk);
-      extracted.size += chunk.byteLength;
+      if (chunk.byteLength > 0) {
+        extracted.chunks.push(chunk);
+        extracted.size += chunk.byteLength;
+      }
+      if (final) {
+        activeInflate = false;
+        ready.push(extracted);
+      }
     };
     entry.start();
   });
   unzip.register(UnzipInflate);
-  // Bound each inflate call as well as the retained output, regardless of ZIP size headers.
-  for (let offset = 0; offset < data.length; offset += 1024) {
-    options.signal?.throwIfAborted();
-    unzip.push(data.subarray(offset, offset + 1024), offset + 1024 >= data.length);
-    if (failure) throw failure;
-    if (offset % (64 * 1024) === 0) await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-  const result: ParsedImport = { lists: [], errors: [], skippedLists: [] };
-  for (const { path, chunks, size } of entries) {
-    const bytes = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    options.signal?.throwIfAborted();
-    const source = `${file.name}/${path}`;
-    try {
-      result.lists.push(
-        ...parseImportText(path, new TextDecoder().decode(bytes), options, !kmz).map((list) => ({
-          ...list,
-          source,
-        })),
-      );
-    } catch (error) {
-      if (!kmz && savedCsv(path) && error instanceof ImportFileError && error.code === "empty") {
-        result.skippedLists.push(fileList(path, [], path).name);
-        continue;
+
+  // Stream the archive in bounded slices without buffering the full file in RAM.
+  // Use small sub-chunks while inflating an active entry to bound each inflate call
+  // regardless of ZIP size headers, and larger steps while skipping irrelevant entries.
+  let lastYield = performance.now();
+  if (file.size === 0) {
+    unzip.push(new Uint8Array(0), true);
+  } else {
+    for (let fileOffset = 0; fileOffset < file.size; fileOffset += READ_SLICE_BYTES) {
+      options.signal?.throwIfAborted();
+      const sliceEnd = Math.min(fileOffset + READ_SLICE_BYTES, file.size);
+      const isLastSlice = sliceEnd >= file.size;
+      const slice = new Uint8Array(await file.slice(fileOffset, sliceEnd).arrayBuffer());
+      options.signal?.throwIfAborted();
+
+      let pos = 0;
+      while (pos < slice.length) {
+        const step = activeInflate ? INFLATE_CHUNK_BYTES : SKIP_CHUNK_BYTES;
+        const nextPos = Math.min(pos + step, slice.length);
+        const final = isLastSlice && nextPos >= slice.length;
+        unzip.push(slice.subarray(pos, nextPos), final);
+        if (failure) throw failure;
+        if (ready.length > 0) flushReady();
+        pos = nextPos;
+        if (performance.now() - lastYield >= YIELD_INTERVAL_MS) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          options.signal?.throwIfAborted();
+          lastYield = performance.now();
+        }
       }
-      // Other Takeout products also contain JSON; only recognized saved content is relevant.
-      if (kmz || /saved places|saved\/|gespeichert\//i.test(path))
-        result.errors.push({
-          file: source,
-          code: error instanceof ImportFileError ? error.code : "malformed",
-        });
     }
   }
+  if (failure) throw failure;
+  if (ready.length > 0) flushReady();
   if (!result.lists.length && !result.errors.length && !result.skippedLists.length)
     result.errors.push({
       file: file.name,

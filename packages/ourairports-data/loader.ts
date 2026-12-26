@@ -5,7 +5,8 @@ import type {
   AirportType,
 } from "@openmapx/core";
 import type { HttpClient, Logger } from "@openmapx/integration-framework";
-import { type CsvRecord, parseCsv, parseOptionalFloat, parseOptionalInt } from "./csv.js";
+import { type BboxSpatialIndex, buildBboxIndex } from "./bboxIndex.js";
+import { parseCsvRows, parseOptionalFloat, parseOptionalInt } from "./csv.js";
 import { buildSearchIndex, type SearchIndex } from "./search.js";
 import type { AirportRecord } from "./types.js";
 
@@ -60,6 +61,8 @@ export interface DataStore {
    * found.
    */
   spatialBuckets: Map<string, AirportRecord[]>;
+  /** Spatial grid index over all airports for fast bbox overlay queries. */
+  bboxIndex: BboxSpatialIndex;
   /** All airport records — used by overlay bbox queries and search. */
   all: AirportRecord[];
   /** IATA / ICAO / name / keyword search index. */
@@ -170,45 +173,116 @@ async function doLoad(http: HttpClient, log: Logger): Promise<DataStore> {
     fetchText(http, `${BASE_URL}/navaids.csv`),
   ]);
 
-  const airportRows = parseCsv(airportsCsv);
-  const runwayRows = parseCsv(runwaysCsv);
-  const frequencyRows = parseCsv(frequenciesCsv);
-  const navaidRows = parseCsv(navaidsCsv);
-
   const runwaysByAirportId = new Map<number, AirportRunwayInfo[]>();
-  for (const row of runwayRows) {
-    const airportId = parseOptionalInt(row.airport_ref);
-    if (airportId === undefined) continue;
-    if (!runwaysByAirportId.has(airportId)) runwaysByAirportId.set(airportId, []);
-    runwaysByAirportId.get(airportId)?.push(toRunway(row));
-  }
+  let runwayCols: {
+    airportRef: number;
+    leIdent: number;
+    heIdent: number;
+    lengthFt: number;
+    widthFt: number;
+    surface: number;
+    closed: number;
+    lighted: number;
+    leHeadingDegT: number;
+  } | null = null;
+  parseCsvRows(runwaysCsv, (fields, headers) => {
+    if (!runwayCols) {
+      runwayCols = {
+        airportRef: headers.indexOf("airport_ref"),
+        leIdent: headers.indexOf("le_ident"),
+        heIdent: headers.indexOf("he_ident"),
+        lengthFt: headers.indexOf("length_ft"),
+        widthFt: headers.indexOf("width_ft"),
+        surface: headers.indexOf("surface"),
+        closed: headers.indexOf("closed"),
+        lighted: headers.indexOf("lighted"),
+        leHeadingDegT: headers.indexOf("le_heading_degT"),
+      };
+    }
+    const airportId = parseOptionalInt(col(fields, runwayCols.airportRef));
+    if (airportId === undefined) return;
+    let list = runwaysByAirportId.get(airportId);
+    if (!list) {
+      list = [];
+      runwaysByAirportId.set(airportId, list);
+    }
+    const le = col(fields, runwayCols.leIdent).trim();
+    const he = col(fields, runwayCols.heIdent).trim();
+    list.push({
+      ident: le && he ? `${le}/${he}` : le || he || "?",
+      lengthFt: parseOptionalInt(col(fields, runwayCols.lengthFt)),
+      widthFt: parseOptionalInt(col(fields, runwayCols.widthFt)),
+      surface: col(fields, runwayCols.surface).trim() || undefined,
+      closed: col(fields, runwayCols.closed) === "1",
+      lighted: col(fields, runwayCols.lighted) === "1",
+      headingDegT: parseOptionalInt(col(fields, runwayCols.leHeadingDegT)),
+    });
+  });
 
   const frequenciesByAirportId = new Map<number, AirportFrequencyInfo[]>();
-  for (const row of frequencyRows) {
-    const airportId = parseOptionalInt(row.airport_ref);
-    const freq = parseOptionalFloat(row.frequency_mhz);
-    if (airportId === undefined || freq === undefined) continue;
-    if (!frequenciesByAirportId.has(airportId)) frequenciesByAirportId.set(airportId, []);
-    frequenciesByAirportId.get(airportId)?.push({
-      type: row.type || "UNKNOWN",
-      description: row.description || undefined,
+  let freqCols: {
+    airportRef: number;
+    type: number;
+    description: number;
+    frequencyMhz: number;
+  } | null = null;
+  parseCsvRows(frequenciesCsv, (fields, headers) => {
+    if (!freqCols) {
+      freqCols = {
+        airportRef: headers.indexOf("airport_ref"),
+        type: headers.indexOf("type"),
+        description: headers.indexOf("description"),
+        frequencyMhz: headers.indexOf("frequency_mhz"),
+      };
+    }
+    const airportId = parseOptionalInt(col(fields, freqCols.airportRef));
+    const freq = parseOptionalFloat(col(fields, freqCols.frequencyMhz));
+    if (airportId === undefined || freq === undefined) return;
+    let list = frequenciesByAirportId.get(airportId);
+    if (!list) {
+      list = [];
+      frequenciesByAirportId.set(airportId, list);
+    }
+    list.push({
+      type: col(fields, freqCols.type) || "UNKNOWN",
+      description: col(fields, freqCols.description) || undefined,
       frequencyMhz: freq,
     });
-  }
+  });
 
   // Navaids are keyed by associated_airport (ident), not airport_ref.
   const navaidsByIdent = new Map<string, AirportNavaidInfo[]>();
-  for (const row of navaidRows) {
-    const ident = row.associated_airport?.trim().toUpperCase();
-    if (!ident) continue;
-    if (!navaidsByIdent.has(ident)) navaidsByIdent.set(ident, []);
-    navaidsByIdent.get(ident)?.push({
-      ident: row.ident || "?",
-      name: row.name || undefined,
-      type: row.type || "UNKNOWN",
-      frequencyKhz: parseOptionalInt(row.frequency_khz),
+  let navaidCols: {
+    associatedAirport: number;
+    ident: number;
+    name: number;
+    type: number;
+    frequencyKhz: number;
+  } | null = null;
+  parseCsvRows(navaidsCsv, (fields, headers) => {
+    if (!navaidCols) {
+      navaidCols = {
+        associatedAirport: headers.indexOf("associated_airport"),
+        ident: headers.indexOf("ident"),
+        name: headers.indexOf("name"),
+        type: headers.indexOf("type"),
+        frequencyKhz: headers.indexOf("frequency_khz"),
+      };
+    }
+    const ident = col(fields, navaidCols.associatedAirport).trim().toUpperCase();
+    if (!ident) return;
+    let list = navaidsByIdent.get(ident);
+    if (!list) {
+      list = [];
+      navaidsByIdent.set(ident, list);
+    }
+    list.push({
+      ident: col(fields, navaidCols.ident) || "?",
+      name: col(fields, navaidCols.name) || undefined,
+      type: col(fields, navaidCols.type) || "UNKNOWN",
+      frequencyKhz: parseOptionalInt(col(fields, navaidCols.frequencyKhz)),
     });
-  }
+  });
 
   const byIata = new Map<string, AirportRecord>();
   const byIcao = new Map<string, AirportRecord>();
@@ -218,43 +292,95 @@ async function doLoad(http: HttpClient, log: Logger): Promise<DataStore> {
   const spatialBuckets = new Map<string, AirportRecord[]>();
   const all: AirportRecord[] = [];
 
-  for (const row of airportRows) {
-    const id = parseOptionalInt(row.id);
-    if (id === undefined) continue;
-    const type = AIRPORT_TYPES.has(row.type as AirportType)
-      ? (row.type as AirportType)
+  let airportCols: {
+    id: number;
+    type: number;
+    ident: number;
+    lat: number;
+    lng: number;
+    name: number;
+    iataCode: number;
+    icaoCode: number;
+    gpsCode: number;
+    localCode: number;
+    elevationFt: number;
+    scheduledService: number;
+    municipality: number;
+    isoCountry: number;
+    isoRegion: number;
+    homeLink: number;
+    wikipediaLink: number;
+    continent: number;
+    keywords: number;
+  } | null = null;
+
+  parseCsvRows(airportsCsv, (fields, headers) => {
+    if (!airportCols) {
+      airportCols = {
+        id: headers.indexOf("id"),
+        type: headers.indexOf("type"),
+        ident: headers.indexOf("ident"),
+        lat: headers.indexOf("latitude_deg"),
+        lng: headers.indexOf("longitude_deg"),
+        name: headers.indexOf("name"),
+        iataCode: headers.indexOf("iata_code"),
+        icaoCode: headers.indexOf("icao_code"),
+        gpsCode: headers.indexOf("gps_code"),
+        localCode: headers.indexOf("local_code"),
+        elevationFt: headers.indexOf("elevation_ft"),
+        scheduledService: headers.indexOf("scheduled_service"),
+        municipality: headers.indexOf("municipality"),
+        isoCountry: headers.indexOf("iso_country"),
+        isoRegion: headers.indexOf("iso_region"),
+        homeLink: headers.indexOf("home_link"),
+        wikipediaLink: headers.indexOf("wikipedia_link"),
+        continent: headers.indexOf("continent"),
+        keywords: headers.indexOf("keywords"),
+      };
+    }
+
+    const id = parseOptionalInt(col(fields, airportCols.id));
+    if (id === undefined) return;
+    const rawType = col(fields, airportCols.type);
+    const type = AIRPORT_TYPES.has(rawType as AirportType)
+      ? (rawType as AirportType)
       : "small_airport";
-    const ident = row.ident?.trim().toUpperCase();
-    if (!ident) continue;
-    const lat = parseOptionalFloat(row.latitude_deg);
-    const lng = parseOptionalFloat(row.longitude_deg);
-    if (lat === undefined || lng === undefined) continue;
-    const name = row.name?.trim();
-    if (!name) continue;
+    const ident = col(fields, airportCols.ident).trim().toUpperCase();
+    if (!ident) return;
+    const lat = parseOptionalFloat(col(fields, airportCols.lat));
+    const lng = parseOptionalFloat(col(fields, airportCols.lng));
+    if (lat === undefined || lng === undefined) return;
+    const name = col(fields, airportCols.name).trim();
+    if (!name) return;
+
+    const rawIata = col(fields, airportCols.iataCode);
+    const rawIcao = col(fields, airportCols.icaoCode);
+    const rawGps = col(fields, airportCols.gpsCode);
+    const rawLocal = col(fields, airportCols.localCode);
 
     const record: AirportRecord = {
       id,
       ident,
       type,
-      iata: row.iata_code ? row.iata_code.trim().toUpperCase() : undefined,
-      icao: row.icao_code ? row.icao_code.trim().toUpperCase() : undefined,
-      gpsCode: row.gps_code ? row.gps_code.trim().toUpperCase() : undefined,
-      localCode: row.local_code ? row.local_code.trim().toUpperCase() : undefined,
-      elevationFt: parseOptionalInt(row.elevation_ft),
-      scheduledService: row.scheduled_service?.toLowerCase() === "yes",
-      municipality: row.municipality || undefined,
-      isoCountry: row.iso_country || undefined,
-      isoRegion: row.iso_region || undefined,
-      homeLink: row.home_link || undefined,
-      wikipediaLink: row.wikipedia_link || undefined,
+      iata: rawIata ? rawIata.trim().toUpperCase() : undefined,
+      icao: rawIcao ? rawIcao.trim().toUpperCase() : undefined,
+      gpsCode: rawGps ? rawGps.trim().toUpperCase() : undefined,
+      localCode: rawLocal ? rawLocal.trim().toUpperCase() : undefined,
+      elevationFt: parseOptionalInt(col(fields, airportCols.elevationFt)),
+      scheduledService: col(fields, airportCols.scheduledService).toLowerCase() === "yes",
+      municipality: col(fields, airportCols.municipality) || undefined,
+      isoCountry: col(fields, airportCols.isoCountry) || undefined,
+      isoRegion: col(fields, airportCols.isoRegion) || undefined,
+      homeLink: col(fields, airportCols.homeLink) || undefined,
+      wikipediaLink: col(fields, airportCols.wikipediaLink) || undefined,
       runways: dedupeRunways(runwaysByAirportId.get(id)),
       frequencies: sortFrequencies(frequenciesByAirportId.get(id)),
       navaids: sortNavaids(navaidsByIdent.get(ident)),
       lat,
       lng,
       name,
-      continent: row.continent || undefined,
-      keywords: row.keywords || undefined,
+      continent: col(fields, airportCols.continent) || undefined,
+      keywords: col(fields, airportCols.keywords) || undefined,
     };
 
     byIdent.set(ident, record);
@@ -270,8 +396,9 @@ async function doLoad(http: HttpClient, log: Logger): Promise<DataStore> {
       if (bucket) bucket.push(record);
       else spatialBuckets.set(key, [record]);
     }
-  }
+  });
 
+  const bboxIndex = buildBboxIndex(all);
   const search = buildSearchIndex(all);
 
   log.info(
@@ -286,25 +413,15 @@ async function doLoad(http: HttpClient, log: Logger): Promise<DataStore> {
     byGpsCode,
     byLocalCode,
     spatialBuckets,
+    bboxIndex,
     all,
     search,
     loadedAt: Date.now(),
   };
 }
 
-function toRunway(row: CsvRecord): AirportRunwayInfo {
-  const le = row.le_ident?.trim() ?? "";
-  const he = row.he_ident?.trim() ?? "";
-  const ident = le && he ? `${le}/${he}` : le || he || "?";
-  return {
-    ident,
-    lengthFt: parseOptionalInt(row.length_ft),
-    widthFt: parseOptionalInt(row.width_ft),
-    surface: row.surface?.trim() || undefined,
-    closed: row.closed === "1",
-    lighted: row.lighted === "1",
-    headingDegT: parseOptionalInt(row.le_heading_degT),
-  };
+function col(fields: readonly string[], index: number): string {
+  return index >= 0 ? (fields[index] ?? "") : "";
 }
 
 function dedupeRunways(runways: AirportRunwayInfo[] | undefined): AirportRunwayInfo[] | undefined {
