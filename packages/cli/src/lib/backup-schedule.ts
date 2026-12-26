@@ -19,12 +19,17 @@ import { repoPaths } from "./paths";
 
 /** What a check changes on the host. No name or path reaches it from the command line. */
 export interface DueBackupEffects {
-  create(options: { name: string; labels: Record<string, string> }): Promise<unknown>;
+  /** Takes the daily backup. It need not delete expired ones, since `prune` always follows. */
+  create(options: {
+    name: string;
+    labels: Record<string, string>;
+    retentionDays: number;
+  }): Promise<unknown>;
   discover(): Promise<{ id: string }[]>;
   /** Deletes one local backup. The caller holds the store lock. */
   remove(name: string): void;
   /** Deletes the expired local backups except those `reading` names. The caller holds the store lock. */
-  prune(reading: readonly (string | null)[]): Promise<void>;
+  prune(options: { retentionDays: number; reading: readonly (string | null)[] }): Promise<void>;
   /** Tests and records one backup, or returns null when interrupted. The caller holds the restore-test lock. */
   restoreTest(name: string): Promise<services.RestoreTestResult | null>;
 }
@@ -55,6 +60,7 @@ function schedule(infraDir: string) {
     scheduleEnabled,
     scheduleTime,
     keepLocal: Number(keep),
+    retentionDays: services.hostBackupRetentionDays(env),
     verifyWeekly: on("BACKUPS_VERIFY_WEEKLY"),
   };
 }
@@ -295,7 +301,11 @@ function localBackups(infraDir: string, instanceId: string) {
             ? (manifest.labels[labels.extension] ?? null)
             : null,
           foreign: owner.foreign || owner.incompatibleKeys,
-          corrupt: !complete || services.checksFor(checks, manifest)?.integrity?.ok === false,
+          // A backup that a full restore refuses must not displace one that it takes.
+          corrupt:
+            !complete ||
+            services.fullRestoreRefusal(manifest) !== null ||
+            services.checksFor(checks, manifest)?.integrity?.ok === false,
           scope: manifest.scope,
         },
       ];
@@ -393,7 +403,11 @@ async function dailyBackup(
   try {
     existing = existingBackup(infraDir, instanceId, name);
     if (!existing)
-      await create({ name, labels: { [labels.purpose]: "scheduled", [labels.job]: job.id } });
+      await create({
+        name,
+        labels: { [labels.purpose]: "scheduled", [labels.job]: job.id },
+        retentionDays: policy.retentionDays,
+      });
   } catch (error) {
     try {
       await finish(ctx, job, null);
@@ -413,11 +427,11 @@ async function applyRetention(
   infraDir: string,
   ctx: ComposeContext,
   instanceId: string,
-  keepLocal: number,
+  { retentionDays, keepLocal }: ReturnType<typeof schedule>,
   host: DueBackupEffects,
 ) {
   const { reading } = await adminWork(ctx);
-  await host.prune(reading);
+  await host.prune({ retentionDays, reading });
   const backups = localBackups(infraDir, instanceId);
   // An open update defers the whole check, so none names a backup to keep here.
   for (const name of services.planLocalCountRetention({ backups, keepLocal })) {
@@ -458,7 +472,7 @@ export async function runDueBackup(
         if (!(await listRunningServices(ctx)).has(services.CORE_SERVICE_ID.postgis)) return busy;
         const instanceId = services.readInstanceId(infraDir);
         if (!instanceId) throw Error("Render this instance before scheduling backups");
-        const retain = () => applyRetention(infraDir, ctx, instanceId, policy.keepLocal, host);
+        const retain = () => applyRetention(infraDir, ctx, instanceId, policy, host);
         let daily: Status;
         try {
           daily = await dailyBackup(infraDir, ctx, instanceId, policy, host.create, now());

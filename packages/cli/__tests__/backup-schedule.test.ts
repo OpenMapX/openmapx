@@ -1,11 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { pruneExpiredBackups } from "../src/commands/backup";
+import { deleteBackup, pruneExpiredBackups } from "../src/commands/backup";
 import { dockerCompose, listRunningServices } from "../src/lib/backup-common";
 import { runDueBackup } from "../src/lib/backup-schedule";
-import { formatOneManifest } from "./helpers/backup-manifest";
+import { formatOneManifest, writeScheduledBackup } from "./helpers/backup-manifest";
 import { writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
 vi.mock("../src/lib/backup-common", async (original) => ({
@@ -30,20 +30,16 @@ function backup(name: string, createdAt: string) {
 }
 
 const create = vi.fn(async (_options: { name: string }): Promise<unknown> => undefined);
+const remove = vi.fn((name: string) => deleteBackup({ rootDir: root, name }));
 const run = () =>
   runDueBackup(
     root,
     {
       create,
       discover: async () => [{ id: "postgis" }],
-      remove: vi.fn(),
-      prune: async (copied) => {
-        await pruneExpiredBackups({
-          rootDir: root,
-          retentionDays: 30,
-          reading: copied,
-          now: NOW,
-        });
+      remove,
+      prune: async (options) => {
+        await pruneExpiredBackups({ ...options, rootDir: root, now: NOW });
       },
       restoreTest: async () => null,
     },
@@ -82,15 +78,45 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   create.mockReset();
+  remove.mockClear();
   rmSync(root, { recursive: true, force: true });
 });
 
 it("deletes expired backups without daily backups, except one an off-host copy reads", async () => {
   configure("BACKUPS_SCHEDULE_ENABLED=false");
   reading = ["copied"];
+  const manifest = join(infraDir, "backups", "copied", "manifest.json");
+  const before = readFileSync(manifest, "utf8");
   await expect(run()).resolves.toBe("idle");
   expect(create).not.toHaveBeenCalled();
   expect([kept("expired"), kept("copied"), kept("recent")]).toEqual([false, true, true]);
+  // The copy refuses a manifest that changed since it was queued.
+  expect(readFileSync(manifest, "utf8")).toBe(before);
+  reading = [];
+  await run();
+  expect(kept("copied")).toBe(false);
+});
+
+it("keeps to the age limit it read at the start while .env is being rewritten", async () => {
+  configure("BACKUPS_SCHEDULE_TIME=04:23\nRETENTION_BACKUP_DAYS=90");
+  create.mockImplementation(async () => writeFileSync(join(infraDir, ".env"), ""));
+  await expect(run()).resolves.toBe("created");
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ retentionDays: 90 }));
+  expect(kept("expired")).toBe(true);
+});
+
+it("does not count a backup that a full restore refuses", async () => {
+  configure("BACKUPS_SCHEDULE_TIME=04:23\nBACKUPS_KEEP_LOCAL=1");
+  writeScheduledBackup(infraDir, "older", { createdAt: "2026-03-13T04:23:00.000Z" });
+  writeScheduledBackup(infraDir, "good", { createdAt: "2026-03-14T04:23:00.000Z" });
+  writeScheduledBackup(infraDir, "refused", {
+    createdAt: "2026-03-15T04:23:00.000Z",
+    databaseMigration: null,
+  });
+  create.mockRejectedValue(Error("disk full"));
+  await expect(run()).rejects.toThrow("disk full");
+  expect(remove.mock.calls).toEqual([["older"]]);
+  expect([kept("good"), kept("refused")]).toEqual([true, true]);
 });
 
 it("deletes expired backups after a failed daily backup and reports its failure", async () => {
