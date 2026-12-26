@@ -6320,6 +6320,9 @@
           "excludePolygons?": {
             "signature": "LngLat[][] | undefined"
           },
+          "heading?": {
+            "signature": "number | undefined"
+          },
           "lang?": {
             "signature": "string | undefined"
           },

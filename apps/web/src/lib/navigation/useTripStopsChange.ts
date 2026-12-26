@@ -99,6 +99,7 @@ export function useTripStopsChange() {
           {
             waypoints: change.waypoints,
             mode: store.mode,
+            heading: store.progress?.bearing,
             provider: requestedProvider,
             ...trip.options,
             units,

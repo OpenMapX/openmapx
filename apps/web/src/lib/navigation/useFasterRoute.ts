@@ -117,6 +117,7 @@ export function useFasterRoute(): void {
         void fetchDirections({
           waypoints,
           mode: "driving",
+          heading: progress.bearing,
           units: useSettingsStore.getState().units,
           lang: locale,
           ...trip.options,

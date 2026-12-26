@@ -80,6 +80,11 @@ const freshTick = (restored: NavProgress | null = null): NavTickState => {
   };
 };
 
+/** The reported direction of travel. A receiver that stands still reports none or a random one. */
+function travelHeading(fix: FixInput, moving: boolean): number | undefined {
+  return moving && fix.heading != null && fix.heading >= 0 ? fix.heading : undefined;
+}
+
 const REFERENCE_MODES: ReadonlySet<TravelMode> = new Set(["driving", "motorcycle"]);
 
 /**
@@ -118,6 +123,8 @@ interface RerouteExecutionRequest {
   /** How much of the route counts as visited, for the stops still ahead. */
   visitedMeters: number;
   destinationWaypoints: LngLat[];
+  /** Direction of travel at the origin, where it is known. */
+  heading?: number;
   mode: TravelMode;
   routeOptions: NavigationRouteOptions;
 }
@@ -222,6 +229,7 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
       fetchDirections({
         waypoints,
         mode: request.mode,
+        heading: request.heading,
         units: useSettingsStore.getState().units,
         lang: locale,
         ...request.routeOptions,
@@ -412,6 +420,7 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
             origin: fix.coords,
             visitedMeters: visitedRouteMeters(result.progress),
             destinationWaypoints,
+            heading: travelHeading(fix, result.progress.speedMps > opts.minMovingSpeedMps),
             mode,
             routeOptions,
           });
@@ -515,6 +524,7 @@ export function useNavigationEngine(incidentResource: NavIncidentResource): void
       origin: progress.snapped,
       visitedMeters: visitedRouteMeters(progress),
       destinationWaypoints,
+      heading: progress.bearing,
       mode,
       routeOptions,
     });

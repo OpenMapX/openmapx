@@ -67,6 +67,7 @@ const driveTo = (lng: number, visitedMeters?: number) =>
       alongMeters: lng * METERS_PER_DEGREE,
       visitedMeters,
       deviationMeters: 0,
+      bearing: 90,
       segmentIndex: 0,
       distanceRemaining: (hotel[0] - lng) * METERS_PER_DEGREE,
       durationRemaining: ((hotel[0] - lng) * METERS_PER_DEGREE) / 10,
@@ -155,7 +156,10 @@ describe("TripStopsDialog in the browser", () => {
     fireEvent.click(remove(0));
     await waitFor(() => expect(useNavigationStore.getState().route).toBe(without));
 
-    expect(directions.mock.calls[0]?.[0]).toMatchObject({ waypoints: [[0.015, 0], hotel] });
+    expect(directions.mock.calls[0]?.[0]).toMatchObject({
+      waypoints: [[0.015, 0], hotel],
+      heading: 90,
+    });
     const trip = useNavigationStore.getState();
     expect(trip.status).toBe("navigating");
     expect(trip.destinationWaypoints).toEqual([[0.015, 0], hotel]);

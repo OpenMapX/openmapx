@@ -30,6 +30,11 @@ const OSRM_NO_ROUTE_CODES = new Set(["NoRoute", "NoSegment"]);
 
 const OSRM_NO_TRIP_CODES = new Set(["NoTrips", "NoSegment"]);
 
+/** How far from the direction of travel the street at the start may run. */
+const DEPARTURE_HEADING_TOLERANCE_DEG = 60;
+/** OSRM looks for such a street at any distance unless told otherwise. */
+const DEPARTURE_HEADING_RADIUS_METERS = 50;
+
 /** Only an explicit HTTP 400 with a matching code constitutes a no-route answer. */
 async function fetchOsrmPath<T>(
   http: HttpClient,
@@ -496,8 +501,23 @@ export function createOsrmService(http: HttpClient, OSRM_URL: string): RoutingPr
         url.searchParams.set("alternatives", "3");
       }
       if (exclude.length > 0) url.searchParams.set("exclude", exclude.join(","));
+      if (options.heading !== undefined) {
+        const heading = Math.round(options.heading) % 360;
+        const otherWaypoints = ";".repeat(waypoints.length - 1);
+        url.searchParams.set(
+          "bearings",
+          `${heading},${DEPARTURE_HEADING_TOLERANCE_DEG}${otherWaypoints}`,
+        );
+        url.searchParams.set("radiuses", `${DEPARTURE_HEADING_RADIUS_METERS}${otherWaypoints}`);
+      }
 
-      const data = await fetchOsrmPath<OsrmResponse>(http, url, "OSRM", OSRM_NO_ROUTE_CODES);
+      let data = await fetchOsrmPath<OsrmResponse>(http, url, "OSRM", OSRM_NO_ROUTE_CODES);
+      if (data === null && options.heading !== undefined) {
+        // OSRM finds no route when no street near the start runs that way.
+        url.searchParams.delete("bearings");
+        url.searchParams.delete("radiuses");
+        data = await fetchOsrmPath<OsrmResponse>(http, url, "OSRM", OSRM_NO_ROUTE_CODES);
+      }
       if (data === null || (data.code === "Ok" && data.routes.length === 0)) {
         return { waypoints, routes: [], activeRouteIndex: 0 };
       }
