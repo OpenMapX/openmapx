@@ -82,11 +82,13 @@ export function parseStoredSnapshot(
   return null;
 }
 
-export async function projectPublicList(
+export type DestinationFacts = Awaited<ReturnType<typeof loadDestinationFacts>>;
+
+function projectPublicListWithFacts(
   snapshot: StoredListSnapshot | null,
-): Promise<StoredListSnapshot | null> {
+  facts: DestinationFacts,
+): StoredListSnapshot | null {
   if (!snapshot) return null;
-  const facts = await loadDestinationFacts();
   const places = [];
   for (const raw of snapshot.places) {
     const place = projectDestination(raw, facts, "public");
@@ -96,19 +98,36 @@ export async function projectPublicList(
   return { ...snapshot, places };
 }
 
+export function projectStoredSnapshotWithFacts(
+  stored: StoredShareSnapshot,
+  facts: DestinationFacts,
+): StoredShareSnapshot | null {
+  if (stored.targetType === "route") {
+    return { ...stored, route: projectJourney(stored.route, facts, "public") };
+  }
+  const list = projectPublicListWithFacts(stored.list, facts);
+  return list && { ...stored, list };
+}
+
+export async function projectPublicList(
+  snapshot: StoredListSnapshot | null,
+  facts?: DestinationFacts,
+): Promise<StoredListSnapshot | null> {
+  if (!snapshot) return null;
+  return projectPublicListWithFacts(snapshot, facts ?? (await loadDestinationFacts()));
+}
+
 export async function projectPublicSnapshot(
   targetType: string,
   version: number | null,
   value: unknown,
+  facts?: DestinationFacts,
 ) {
   const stored = parseStoredSnapshot(targetType, version, value);
   if (!stored) return null;
-  if (stored.targetType === "route") {
-    const facts = await loadDestinationFacts([stored.route]);
-    return { ...stored, route: projectJourney(stored.route, facts, "public") };
-  }
-  const list = await projectPublicList(stored.list);
-  return list && { ...stored, list };
+  const resolvedFacts =
+    facts ?? (await loadDestinationFacts(stored.targetType === "route" ? [stored.route] : []));
+  return projectStoredSnapshotWithFacts(stored, resolvedFacts);
 }
 
 // The share manager reads only metadata, without access to the snapshot's
