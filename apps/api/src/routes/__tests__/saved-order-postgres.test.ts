@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { savedList, savedPlace, user } from "../../db/schema";
+import { MAX_SORT_ORDER } from "../../services/saved-import-plan";
 import { buildTestApp } from "../../test/app";
 import { createMigratedPostgresFixture } from "../../test/postgres-fixture";
 
@@ -196,6 +197,63 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       });
       expect(saved.statusCode).toBe(200);
       expect(await placeNames(listId)).toEqual(["First", "Second", "Third", "Saved"]);
+    });
+
+    it("still adds lists and places after one at the highest position", async () => {
+      await fixture.db.delete(savedList);
+      const importList = async (target: { name: string } | { listId: string }, names: string[]) =>
+        app.inject({
+          method: "POST",
+          url: "/api/saved/lists/import",
+          payload: { target, places: names.map((name, i) => ({ name, lat: 50 + i, lng: 13 })) },
+        });
+      const last = await importList({ name: "Last" }, ["Last"]);
+      expect(last.statusCode).toBe(200);
+      const { listId } = last.json();
+      await fixture.db.update(savedList).set({ sortOrder: MAX_SORT_ORDER });
+      await fixture.db.update(savedPlace).set({ sortOrder: MAX_SORT_ORDER });
+
+      for (const name of ["Created", "Created later"]) {
+        const created = await app.inject({
+          method: "POST",
+          url: "/api/saved/lists",
+          payload: { name },
+        });
+        expect(created.statusCode).toBe(200);
+      }
+      expect((await importList({ name: "Imported" }, ["Cafe"])).statusCode).toBe(200);
+      expect(await listNames()).toEqual(["Last", "Created", "Created later", "Imported"]);
+
+      const saved = await app.inject({
+        method: "POST",
+        url: `/api/saved/lists/${listId}/places`,
+        payload: { name: "Saved", lat: 40, lng: 13 },
+      });
+      expect(saved.statusCode).toBe(200);
+      expect((await importList({ listId }, ["First", "Second", "Third"])).statusCode).toBe(200);
+      expect(await placeNames(listId)).toEqual(["Last", "Saved", "First", "Second", "Third"]);
+    });
+
+    it("puts the built-in lists after a list created while they are being added", async () => {
+      await fixture.db.delete(savedList);
+      let lists: ReturnType<typeof listNames> | undefined;
+      await fixture.db.transaction(async (tx) => {
+        await tx.select().from(user).for("no key update");
+        await tx.insert(savedList).values({ userId: "order-user", name: "Created" });
+        let settled = false;
+        lists = listNames().finally(() => {
+          settled = true;
+        });
+        await vi.waitFor(async () => {
+          const [waiting] = await fixture.sql`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
+          expect(settled || waiting?.n === 1).toBe(true);
+        }, 10_000);
+      });
+      expect(await lists).toEqual(["Created", "$favorites", "$wantToGo", "$starredPlaces"]);
+      const rows = await fixture.db.select({ position: savedList.sortOrder }).from(savedList);
+      expect(rows.map((row) => row.position).sort()).toEqual([0, 1, 2, 3]);
     });
   },
 );

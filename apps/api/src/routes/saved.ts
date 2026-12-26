@@ -45,7 +45,7 @@ import {
   projectJourney,
   projectSavedRow,
 } from "../services/destination-projection";
-import { planSavedImport, suffixedListName } from "../services/saved-import-plan";
+import { MAX_SORT_ORDER, planSavedImport, suffixedListName } from "../services/saved-import-plan";
 import { savedImportLimit } from "../utils/rate-limit";
 import { getUserId, requireAuthHook } from "../utils/require-auth";
 import { declareRouteAuth } from "../utils/route-auth";
@@ -205,13 +205,17 @@ async function countSavedPlaces(tx: SavedTransaction, userId: string): Promise<n
 }
 
 // The position after an account's last list or a list's last place. Hold
-// lockSavedQuota, or two inserts can get the same one.
+// lockSavedQuota, or two inserts can get the same one. A client may set any
+// position, so after the highest one the column holds, rows share it and
+// follow each other by creation time.
+const nextPosition = sql`LEAST(COALESCE(MAX(sort_order), -1), ${MAX_SORT_ORDER - 1}) + 1`;
+
 function nextListPosition(userId: string) {
-  return sql`(SELECT COALESCE(MAX(sort_order) + 1, 0) FROM saved_list WHERE user_id = ${userId})`;
+  return sql`(SELECT ${nextPosition} FROM saved_list WHERE user_id = ${userId})`;
 }
 
 function nextPlacePosition(listId: string) {
-  return sql`(SELECT COALESCE(MAX(sort_order) + 1, 0) FROM saved_place WHERE list_id = ${listId})`;
+  return sql`(SELECT ${nextPosition} FROM saved_place WHERE list_id = ${listId})`;
 }
 
 type TripRow = Omit<typeof savedJourney.$inferSelect, "userId">;
@@ -366,11 +370,15 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
         userId,
         name: d.name,
         icon: d.icon,
-        sortOrder: d.sortOrder,
+        // Another request may have added a list since the read above.
+        sortOrder: sql`${nextListPosition(userId)} + ${d.sortOrder}`,
         createdAt: now,
         updatedAt: now,
       }));
-      await db.insert(savedList).values(rows).onConflictDoNothing();
+      await db.transaction(async (tx) => {
+        await lockSavedQuota(tx, userId);
+        await tx.insert(savedList).values(rows).onConflictDoNothing();
+      });
       // A concurrent request may have inserted these names with different IDs.
       // Return the persisted rows, including any places already saved to them.
       lists = await readLists();
