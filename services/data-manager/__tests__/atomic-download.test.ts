@@ -47,6 +47,19 @@ it("publishes the new bytes inside the publication lock", async () => {
   await onlyTarget();
 });
 
+it("names every partial file so that the clean-up of the OSM extracts knows it", async () => {
+  vi.spyOn(Math, "random").mockReturnValueOnce(0.5);
+  let partial = "";
+  await withLoopbackServer(serve("new bytes"), (url) =>
+    curlAtomicWithResult(url, target, {
+      beforePublish: async (path) => {
+        partial = path;
+      },
+    }),
+  );
+  expect(partial).toBe(`${target}.tmp.i0000000`);
+});
+
 it("keeps the existing target when the server answers 304 Not Modified", async () => {
   let conditional = false;
   let locked = false;

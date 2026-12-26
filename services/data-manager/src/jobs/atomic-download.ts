@@ -77,7 +77,7 @@ export async function curlAtomicWithResult(
 ): Promise<CurlAtomicResult> {
   opts = { ...opts, signal: dataWorkerSignal(opts.signal) };
   opts.signal?.throwIfAborted();
-  const rand = Math.random().toString(36).slice(2, 10);
+  const rand = Math.random().toString(36).slice(2, 10).padEnd(8, "0");
   const tmpPath = `${targetPath}.tmp.${rand}`;
 
   // Skip the download entirely if the upstream resource hasn't changed since
