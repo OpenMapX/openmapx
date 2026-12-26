@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { validateServiceManifest } from "@openmapx/extension-contracts/service";
 import {
   packageIntegration,
   validateIntegrationDirectory,
@@ -338,6 +339,8 @@ it("gives the engine shape a service the integration requires and that asks to b
   expect(service.id).toBe("my-engine-engine");
   expect(service.requests).toEqual({ reachableByPlatform: true });
   expect(manifest.requires).toEqual([{ service: "my-engine-engine" }]);
+  // The author adds the digest after publishing the image.
+  service.container.digest = `sha256:${"a".repeat(64)}`;
   expect(validateServiceAuthoringInput(service)).toEqual({
     valid: true,
     errors: [],
@@ -364,9 +367,7 @@ it("keeps the derived engine service id within the contract limit", () => {
     /41/,
   );
   const dir = scaffoldExtension({ shape: "engine", id: "a".repeat(41), outDir: tmp });
-  expect(
-    validateServiceAuthoringInput(
-      JSON.parse(readFileSync(join(dir, "service/service.json"), "utf8")),
-    ).valid,
-  ).toBe(true);
+  const service = JSON.parse(readFileSync(join(dir, "service/service.json"), "utf8"));
+  expect(service.id).toHaveLength(48);
+  expect(validateServiceManifest(service, { firstParty: false }).errors).toEqual([]);
 });
