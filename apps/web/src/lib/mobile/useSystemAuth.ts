@@ -1,6 +1,6 @@
 "use client";
 
-import { apiUrl, authClient } from "@openmapx/core";
+import { apiUrl, authClient, refreshSession } from "@openmapx/core";
 import type { AuthPurpose } from "@openmapx/core/navigation";
 import { useCallback } from "react";
 import { useMobileRuntimeContext } from "./MobileRuntimeProvider";
@@ -144,9 +144,7 @@ export function useSystemAuth(): SystemAuthRuntime {
             const { error } = await authClient.oneTimeToken.verify({ token });
             return !error;
           },
-          refreshSession: async () => {
-            await authClient.getSession();
-          },
+          refreshSession,
         },
       );
       return redeemed === "ok" ? "ok" : "failed";

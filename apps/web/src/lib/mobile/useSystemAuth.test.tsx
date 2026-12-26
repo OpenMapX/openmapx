@@ -11,10 +11,12 @@ const runtime: {
 
 vi.mock("./MobileRuntimeProvider", () => ({ useMobileRuntimeContext: () => runtime }));
 const verify = vi.fn();
+const refreshSession = vi.fn();
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
   apiUrl: (path: string) => `https://openmapx.test${path}`,
-  authClient: { oneTimeToken: { verify }, getSession: vi.fn() },
+  authClient: { oneTimeToken: { verify } },
+  refreshSession,
 }));
 
 const { ACCOUNT_CHANGE_CODE } = await import("./systemAuth");
@@ -76,6 +78,7 @@ describe("useSystemAuth redemption", () => {
 
   beforeEach(() => {
     exchange.mockClear();
+    refreshSession.mockClear();
     vi.stubGlobal("fetch", exchange);
   });
 
@@ -89,6 +92,7 @@ describe("useSystemAuth redemption", () => {
       expect.objectContaining({ method: "POST" }),
     );
     expect(verify).toHaveBeenCalledWith({ token: "one-time-token" });
+    expect(refreshSession).toHaveBeenCalledOnce();
   });
 
   it.each<AuthPurpose>(["link-provider", "add-passkey"])(
