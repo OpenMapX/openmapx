@@ -245,6 +245,8 @@ export class FakeDockerEngine {
   private readonly secret = randomBytes(24).toString("hex");
   /** Where named volumes of created containers are backed on the host. */
   volumeRoot = "/tmp";
+  /** The named volumes containers were created with. They outlive the containers. */
+  private readonly volumes = new Set<string>();
   /** Where each answered invocation is appended, for diagnosing a failed run. */
   traceFile?: string;
 
@@ -524,6 +526,10 @@ export class FakeDockerEngine {
         return this.image(rest);
       case "inspect":
         return this.inspectAny(rest);
+      case "volume":
+        if (rest.join(" ") === "ls --format {{.Name}}")
+          return { code: 0, stdout: [...this.volumes].map((name) => `${name}\n`).join("") };
+        return this.unsupportedAnswer(request.args);
       case "manifest":
         if (rest[0] === "inspect") return this.manifestInspect(rest.slice(1));
         return this.unsupportedAnswer(request.args);
@@ -1857,6 +1863,7 @@ export class FakeDockerEngine {
         const name = model.volumes?.[volume.source]?.name ?? `${project}_${volume.source}`;
         const source = join(this.volumeRoot, name);
         mkdirSync(source, { recursive: true, mode: 0o755 });
+        this.volumes.add(name);
         mounts.push({
           Type: "volume",
           Name: name,
