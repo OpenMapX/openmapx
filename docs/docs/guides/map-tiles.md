@@ -27,7 +27,7 @@ The first hosted tile also triggers a request for the provider’s TileJSON meta
 
 ## Host a worldwide basemap
 
-Use the [OpenFreeMap planet archive](https://btrfs.openfreemap.com/) to serve worldwide vector tiles without building them from an OpenStreetMap extract. This changes the basemap only. You can still run regional routing, search and street detail. The server contacts OpenFreeMap to check and download releases, exposing its IP address. Browsers fetch the managed tiles and fonts locally. The regional hosted fallback stays off for this source, even during an outage.
+Use the planet archive of [OpenFreeMap](https://openfreemap.org/) to serve worldwide vector tiles without building them from an OpenStreetMap extract. This changes the basemap only. You can still run regional routing, search and street detail. The server contacts OpenFreeMap to check and download releases, exposing its IP address. Browsers fetch the managed tiles and fonts locally. The regional hosted fallback stays off for this source, even during an outage.
 
 ### Plan disk space and updates
 
