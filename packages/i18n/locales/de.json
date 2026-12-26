@@ -6887,7 +6887,7 @@
       "tls-certificate-expiring": "Das TLS-Zertifikat läuft in {days, plural, one {# Tag} other {# Tagen}} ab",
       "tls-certificate-expired": "Das TLS-Zertifikat ist abgelaufen",
       "tls-certificate-untrusted": "Das TLS-Zertifikat ist nicht vertrauenswürdig",
-      "notifications-unconfigured": "Es ist kein Benachrichtigungskanal eingerichtet",
+      "notifications-unconfigured": "Kein Benachrichtigungskanal erreicht eine Administratorin oder einen Administrator",
       "notification-delivery-failing": "Benachrichtigungen über {channel} schlagen fehl"
     },
     "attentionSource": "{source, select, operations {Quelle: Betrieb} backups {Quelle: Sicherungen} updates {Quelle: Aktualisierungen} extensions {Quelle: Erweiterungen} privacy {Quelle: Datenschutz} safeMode {Quelle: Abgesicherter Modus} other {Quelle: {source}}}",
@@ -7690,8 +7690,8 @@
       "deliveryFailing": "{channel, select, email {Benachrichtigungen per E-Mail schlagen fehl. Prüfen Sie den E-Mail-Anbieter und senden Sie dann eine Testbenachrichtigung.} webhook {Benachrichtigungen per Webhook schlagen fehl. Prüfen Sie die Webhook-URL und ihren Empfänger und senden Sie dann eine Testbenachrichtigung.} other {Benachrichtigungen schlagen auf einem Kanal fehl. Senden Sie eine Testbenachrichtigung, um ihn zu prüfen.}}",
       "delivery": "Benachrichtigungen",
       "recovery": "Automatische Wiederherstellung",
-      "testHelp": "Der Test verwendet die gespeicherten Kanäle unabhängig von Schweregrad und ungespeicherten Änderungen. Bei aktivierter E-Mail erhalten alle aktiven Administratoren die Nachricht. Auch der konfigurierte Webhook erhält sie.",
-      "nextStep": "{channel, select, email {{outcome, select, failed {Prüfen Sie Absender und gespeicherten E-Mail-Anbieter.} other {Prüfen Sie, ob E-Mail aktiviert und ein Anbieter eingerichtet ist.}}} other {{outcome, select, failed {Prüfen Sie die gespeicherte Webhook-URL und ihren Empfänger.} other {Prüfen Sie, ob eine Webhook-URL gespeichert ist.}}}}"
+      "testHelp": "Der Test verwendet die gespeicherten Kanäle unabhängig von Schweregrad und ungespeicherten Änderungen. Bei aktivierter E-Mail erhalten alle aktiven Administratoren mit E-Mail-Adresse die Nachricht. Auch der konfigurierte Webhook erhält sie.",
+      "nextStep": "{channel, select, email {{outcome, select, failed {Prüfen Sie Absender und gespeicherten E-Mail-Anbieter.} other {Prüfen Sie, ob E-Mail aktiviert und ein Anbieter eingerichtet ist und ein aktiver Administrator eine E-Mail-Adresse hat.}}} other {{outcome, select, failed {Prüfen Sie die gespeicherte Webhook-URL und ihren Empfänger.} other {Prüfen Sie, ob eine Webhook-URL gespeichert ist.}}}}"
     },
     "editor": {
       "envOverrides": "durch Umgebung vorgegeben",

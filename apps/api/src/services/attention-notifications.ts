@@ -92,17 +92,17 @@ export type CancelReason =
   | "restored";
 
 /**
- * Why a claimed row must not be sent, or null to send it. `higherOpenRow`:
- * a row of the same key and channel with a higher severity waits or is sent
- * in the same batch. `lastSent`: the highest-severity row of the same key and
- * channel sent within the rate window, whatever its occurrence.
+ * Why a claimed row must not be sent, or null to send it. `higherRow`: a row
+ * of the same key and channel with a higher severity waits, is sent in the same
+ * batch or could not be delivered. `lastSent`: the highest-severity row of the
+ * same key and channel sent within the rate window, whatever its occurrence.
  */
 export function cancelReason(input: {
   row: { severity: string; channel: string; dueAt: Date; createdAt: Date };
   item: { severity: string; acknowledgedAt: string | null } | null;
   settings: NotificationSettings;
   lastSent: { severity: string; sentAt: Date } | null;
-  higherOpenRow: boolean;
+  higherRow: boolean;
   newestRestoreAt: Date | null;
   now: Date;
 }): CancelReason | null {
@@ -113,7 +113,7 @@ export function cancelReason(input: {
   if (!item) return "item-gone";
   if (item.acknowledgedAt !== null) return "acknowledged";
   if (rank(item.severity) < rank(row.severity)) return "downgraded";
-  if (input.higherOpenRow) return "superseded";
+  if (input.higherRow) return "superseded";
   if (settings.severity === "off" || rank(row.severity) < rank(settings.severity))
     return "below-setting";
   const channelOn =
@@ -162,29 +162,37 @@ export interface NotifiedItem {
 
 /**
  * Splits one channel's claimed rows into those to send and those to cancel.
- * Higher severities are decided first, so a lower row is superseded only by a
- * higher row that is itself sent, or still waits and does not exceed the
- * item's current severity; a key is sent once per batch.
+ * Higher severities are decided first and a key is sent once per batch. A lower
+ * row waits for a higher one that is sent or still open and does not exceed the
+ * item's current severity: if that one is never sent because the item drops
+ * back, the lower row still is. If it could not be delivered, the lower one
+ * would understate the item and is canceled. A row the daily rate stops waits
+ * for the end of that day if the message sent was about an earlier occurrence,
+ * so a problem that came back and stays is still announced.
  */
 export function planNotificationBatch(input: {
   claimed: readonly ClaimedNotification[];
   items: ReadonlyMap<string, NotifiedItem>;
-  /** Pending and retryable rows of the claimed keys on this channel. */
-  openRows: ReadonlyArray<
-    Pick<ClaimedNotification, "id" | "attentionKey" | "severity" | "occurrence">
+  /** The other unsent rows of the claimed keys on this channel. `dueAt` is null once all sends failed. */
+  unsentRows: ReadonlyArray<
+    Pick<ClaimedNotification, "id" | "attentionKey" | "severity" | "occurrence"> & {
+      dueAt: Date | null;
+    }
   >;
-  lastSent: ReadonlyMap<string, { severity: string; sentAt: Date }>;
+  lastSent: ReadonlyMap<string, { severity: string; sentAt: Date; occurrence: string }>;
   newestRestoreAt: Date | null;
   settings: NotificationSettings;
   now: Date;
 }): {
   send: ClaimedNotification[];
+  postpone: Array<{ row: ClaimedNotification; reason: CancelReason; dueAt: Date }>;
   cancel: Array<{ row: ClaimedNotification; reason: CancelReason }>;
 } {
   const ordered = [...input.claimed].sort(
     (a, b) => rank(b.severity) - rank(a.severity) || a.dueAt.getTime() - b.dueAt.getTime(),
   );
   const send: ClaimedNotification[] = [];
+  const postpone: Array<{ row: ClaimedNotification; reason: CancelReason; dueAt: Date }> = [];
   const cancel: Array<{ row: ClaimedNotification; reason: CancelReason }> = [];
   for (const row of ordered) {
     const sameKey = (other: { id: string; attentionKey: string }) =>
@@ -195,7 +203,7 @@ export function planNotificationBatch(input: {
     // A higher row above the item's current severity will be canceled as
     // downgraded, so it cannot stand in for this one.
     const itemRank = item ? rank(item.severity) : -1;
-    const higherOpenRow = [...input.openRows, ...send].some(
+    const higherRows = [...input.unsentRows, ...send].filter(
       (other) =>
         sameKey(other) &&
         prefix &&
@@ -204,23 +212,37 @@ export function planNotificationBatch(input: {
         rank(other.severity) <= itemRank,
     );
     const sentInBatch = send.find(sameKey);
+    const lastSent = sentInBatch
+      ? { ...sentInBatch, sentAt: input.now }
+      : (input.lastSent.get(row.attentionKey) ?? null);
     const reason = cancelReason({
       row,
       item: item
         ? { severity: item.severity, acknowledgedAt: item.acknowledgedAt?.toISOString() ?? null }
         : null,
       settings: input.settings,
-      lastSent: sentInBatch
-        ? { severity: sentInBatch.severity, sentAt: input.now }
-        : (input.lastSent.get(row.attentionKey) ?? null),
-      higherOpenRow,
+      lastSent,
+      higherRow: higherRows.length > 0,
       newestRestoreAt: input.newestRestoreAt,
       now: input.now,
     });
-    if (reason) cancel.push({ row, reason });
-    else send.push(row);
+    if (!reason) {
+      send.push(row);
+      continue;
+    }
+    let dueAt: Date | null | undefined;
+    if (reason === "superseded") dueAt = higherRows.find((other) => other.dueAt)?.dueAt;
+    else if (
+      reason === "rate-limited" &&
+      lastSent &&
+      prefix &&
+      !lastSent.occurrence.startsWith(prefix)
+    )
+      dueAt = new Date(lastSent.sentAt.getTime() + NOTIFICATION_RATE_WINDOW_MS);
+    if (dueAt) postpone.push({ row, reason, dueAt });
+    else cancel.push({ row, reason });
   }
-  return { send, cancel };
+  return { send, postpone, cancel };
 }
 
 /** The next state of a row whose batch failed after `attempts` sends. */
@@ -284,8 +306,9 @@ function warn(message: string, error: unknown): void {
 /**
  * One run of the dispatcher: requeues stale claims, claims due rows per
  * channel, cancels those a rule stops and sends the rest as one batch per
- * channel: one mail per administrator, one webhook call. Delivery is at least
- * once: a retried batch reaches the recipients it already reached again.
+ * channel: one mail per administrator, one webhook call. A mail that reached
+ * at least one administrator is not retried, so a refused address does not
+ * repeat it to the others. Delivery is at least once.
  * Neither addresses, message bodies nor the webhook URL are logged.
  */
 export async function dispatchAttentionNotifications(
@@ -367,7 +390,8 @@ export async function dispatchAttentionNotifications(
   return counts;
 }
 
-type DeliveryOutcome = { ok: true } | { ok: false; code: string };
+/** `missedRecipient`: the mail reached some administrators, but not all. */
+type DeliveryOutcome = { ok: true; missedRecipient?: boolean } | { ok: false; code: string };
 
 interface ChannelContext extends DispatchOptions {
   database: typeof defaultDb;
@@ -375,6 +399,14 @@ interface ChannelContext extends DispatchOptions {
   at: Date;
   clock: () => Date;
   newestRestoreAt: Date | null;
+}
+
+/** How far a channel's delivery has come, for when it does not end by itself. */
+interface DeliveryProgress {
+  /** The rows still to settle. */
+  rows: readonly ClaimedNotification[];
+  /** Whether the mail reached an administrator. */
+  reached: boolean;
 }
 
 /**
@@ -389,7 +421,7 @@ async function dispatchChannel(
 ): Promise<void> {
   const claimed = await claimDue(channel, context);
   if (claimed.length === 0) return;
-  let pending: readonly ClaimedNotification[] = claimed;
+  const progress: DeliveryProgress = { rows: claimed, reached: false };
   // Reserve the last minute of the scheduler deadline for settlement.
   const deliveryBudgetMs = periodicTaskDeadlineMs(NOTIFICATIONS_INTERVAL_MS) - 60_000;
   const deadline = new AbortController();
@@ -400,12 +432,14 @@ async function dispatchChannel(
   let outcome: DeliveryOutcome | null;
   try {
     outcome = await Promise.race([
-      planAndSend(channel, claimed, { ...context, signal }, counts, (send) => {
-        pending = send;
-      }),
+      planAndSend(channel, claimed, { ...context, signal }, counts, progress),
       new Promise<DeliveryOutcome>((resolve) => {
         timer = setTimeout(() => {
-          resolve({ ok: false, code: "DELIVERY_TIMEOUT" });
+          resolve(
+            progress.reached
+              ? { ok: true, missedRecipient: true }
+              : { ok: false, code: "DELIVERY_TIMEOUT" },
+          );
           deadline.abort();
         }, deliveryBudgetMs);
         timer.unref?.();
@@ -417,7 +451,7 @@ async function dispatchChannel(
     clearTimeout(timer);
   }
   if (outcome === null || context.signal?.aborted) return;
-  await settle(channel, pending, outcome, context, counts);
+  await settle(channel, progress.rows, outcome, context, counts);
 }
 
 async function claimDue(
@@ -479,7 +513,7 @@ async function planAndSend(
   claimed: readonly ClaimedNotification[],
   context: ChannelContext,
   counts: DispatchCounts,
-  onPlanned: (send: readonly ClaimedNotification[]) => void,
+  progress: DeliveryProgress,
 ): Promise<DeliveryOutcome | null> {
   const { database, settings, at } = context;
   const keys = [...new Set(claimed.map((row) => row.attentionKey))];
@@ -507,26 +541,31 @@ async function planAndSend(
       },
     ]),
   );
-  const openRows = (
+  const unsentRows = (
     await database
       .select({
         id: attentionNotification.id,
         occurrence: attentionNotification.occurrence,
         attentionKey: attentionNotification.attentionKey,
         severity: attentionNotification.severity,
+        status: attentionNotification.status,
+        dueAt: attentionNotification.dueAt,
       })
       .from(attentionNotification)
       .where(
         and(
           eq(attentionNotification.channel, channel),
           inArray(attentionNotification.attentionKey, keys),
-          inArray(attentionNotification.status, ["pending", "retryable"]),
+          inArray(attentionNotification.status, ["pending", "retryable", "sending", "failed"]),
         ),
       )
-  ).filter((row) => !claimedIds.has(row.id));
+  )
+    .filter((row) => !claimedIds.has(row.id))
+    .map((row) => ({ ...row, dueAt: row.status === "failed" ? null : toDate(row.dueAt) }));
   const sentRows = await database
     .select({
       attentionKey: attentionNotification.attentionKey,
+      occurrence: attentionNotification.occurrence,
       severity: attentionNotification.severity,
       sentAt: attentionNotification.sentAt,
     })
@@ -539,7 +578,7 @@ async function planAndSend(
         gt(attentionNotification.sentAt, new Date(at.getTime() - NOTIFICATION_RATE_WINDOW_MS)),
       ),
     );
-  const lastSent = new Map<string, { severity: string; sentAt: Date }>();
+  const lastSent = new Map<string, { severity: string; sentAt: Date; occurrence: string }>();
   for (const row of sentRows) {
     if (row.sentAt === null) continue;
     const sentAt = toDate(row.sentAt);
@@ -549,13 +588,17 @@ async function planAndSend(
       rank(row.severity) > rank(known.severity) ||
       (rank(row.severity) === rank(known.severity) && sentAt > known.sentAt)
     )
-      lastSent.set(row.attentionKey, { severity: row.severity, sentAt });
+      lastSent.set(row.attentionKey, {
+        severity: row.severity,
+        sentAt,
+        occurrence: row.occurrence,
+      });
   }
 
-  const { send, cancel } = planNotificationBatch({
+  const { send, postpone, cancel } = planNotificationBatch({
     claimed,
     items,
-    openRows,
+    unsentRows,
     lastSent,
     newestRestoreAt: context.newestRestoreAt,
     settings,
@@ -569,8 +612,12 @@ async function planAndSend(
     const canceled = await cancelRows(database, rows, reason, at);
     counts.canceled += canceled;
   }
+  for (const { row, reason, dueAt } of postpone) {
+    if (context.signal?.aborted) return null;
+    await postponeRow(database, row, reason, dueAt, at);
+  }
   if (context.signal?.aborted) return null;
-  onPlanned(send);
+  progress.rows = send;
   if (send.length === 0) return null;
 
   const scrubContext = {
@@ -597,7 +644,7 @@ async function planAndSend(
       return null;
     }
     const mail = notificationEmail(entries, process.env.DOMAIN);
-    outcome = { ok: true };
+    let failure: string | null = null;
     for (const recipient of recipients) {
       if (context.signal?.aborted) return null;
       try {
@@ -606,10 +653,15 @@ async function planAndSend(
           ...mail,
           disclosure: { userId: recipient.userId, operationCode: "admin-operations-alert" },
         });
+        progress.reached = true;
       } catch (error) {
-        outcome = { ok: false, code: errorNameCode(error, "NOTIFICATION_DELIVERY_FAILED") };
+        failure = errorNameCode(error, "NOTIFICATION_DELIVERY_FAILED");
       }
     }
+    outcome =
+      failure !== null && !progress.reached
+        ? { ok: false, code: failure }
+        : { ok: true, missedRecipient: failure !== null };
   } else {
     const url = settings.webhookUrl;
     const sender = context.sendWebhook ?? httpWebhookSender;
@@ -671,6 +723,10 @@ async function settle(
       .returning({ id: attentionNotification.id });
     if (!sent.length) return;
     counts.sent += sent.length;
+    if (outcome.missedRecipient) {
+      await raiseDeliveryFailure(channel, database);
+      return;
+    }
     await resolveAttention(failingKey, database).catch((error) =>
       warn(`The ${failingKey} item could not be resolved`, error),
     );
@@ -709,6 +765,26 @@ async function raiseDeliveryFailure(channel: NotificationChannel, database: type
   } catch (error) {
     warn(`The ${failingKey} item could not be raised`, error);
   }
+}
+
+/** Puts a claimed row back until `dueAt`. Its claim was no delivery attempt. */
+async function postponeRow(
+  database: typeof defaultDb,
+  row: ClaimedNotification,
+  reason: CancelReason,
+  dueAt: Date,
+  at: Date,
+): Promise<void> {
+  await database
+    .update(attentionNotification)
+    .set({
+      status: "pending",
+      dueAt,
+      attempts: row.attempts - 1,
+      lastErrorCode: reason,
+      updatedAt: at,
+    })
+    .where(ownsClaim([row]));
 }
 
 async function cancelRows(
