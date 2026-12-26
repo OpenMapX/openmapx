@@ -23,6 +23,7 @@ export type ListAdminInstalledExtensions200ExtensionsItem = {
   latestVersion: string | null;
   critical: ListAdminInstalledExtensions200ExtensionsItemCritical;
   enabled: boolean;
+  incompatible: boolean;
   disabledReason: ListAdminInstalledExtensions200ExtensionsItemDisabledReason;
   advisoryKey: string | null;
   /**

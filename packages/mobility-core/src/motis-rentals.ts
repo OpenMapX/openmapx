@@ -13,6 +13,7 @@ import type {
 import { withContributors } from "./contributors.js";
 import { cssHexColor } from "./hex-color";
 import { decodePolyline } from "./polyline.js";
+import { stableHash } from "./stable-hash.js";
 import type { Attribution } from "./types/attribution.js";
 import type { LngLat } from "./types/geometry.js";
 import type {
@@ -30,6 +31,7 @@ import type {
   VehiclePropulsion,
   VehicleTypeDetail,
 } from "./types/shared-mobility.js";
+import { vehicleTypeName } from "./vehicle-type-name.js";
 
 /**
  * The text request the rental client needs. The integration host's `ctx.http`
@@ -89,10 +91,6 @@ export interface MotisRentalsClient {
   ): Promise<MotisRentalSnapshot>;
 }
 
-function encodedSegment(value: string): string {
-  return encodeURIComponent(value);
-}
-
 function decodedSegment(value: string): string | null {
   try {
     return decodeURIComponent(value);
@@ -107,7 +105,7 @@ export function createMotisRentalId(
   kind: DecodedMotisRentalId["kind"],
   nativeId: string,
 ): string {
-  return `${origin}/${encodedSegment(providerId)}/${kind}/${encodedSegment(nativeId)}`;
+  return `${origin}/${encodeURIComponent(providerId)}/${kind}/${encodeURIComponent(nativeId)}`;
 }
 
 export function decodeMotisRentalId(id: string): DecodedMotisRentalId | null {
@@ -223,11 +221,12 @@ function mapVehicleType(
   origin: RentalServingOrigin,
   vehicleType: RentalProvider["vehicleTypes"][number],
 ): VehicleTypeDetail {
+  const formFactor = mapFormFactor(vehicleType.formFactor);
   return {
     id: scopedTypeId(origin, providerId, vehicleType.id),
     nativeId: vehicleType.id,
-    name: vehicleType.name || vehicleType.id,
-    formFactor: mapFormFactor(vehicleType.formFactor),
+    name: vehicleTypeName(vehicleType, formFactor),
+    formFactor,
     propulsion: mapPropulsion(vehicleType.propulsionType),
     returnConstraint: mapReturnConstraint(vehicleType.returnConstraint),
     returnConstraintGuessed: vehicleType.returnConstraintGuessed,
@@ -325,46 +324,33 @@ function decodeMultiPolygon(
   return coordinates.length > 0 ? { type: "MultiPolygon", coordinates } : undefined;
 }
 
-function typeLookups(provider: RentalProvider | undefined, origin: RentalServingOrigin) {
-  const byNativeId = new Map<
-    string,
-    { stableId: string; formFactor: VehicleFormFactor; returnConstraint: RentalReturnConstraint }
-  >();
-  for (const vehicleType of provider?.vehicleTypes ?? []) {
-    byNativeId.set(vehicleType.id, {
-      stableId: scopedTypeId(origin, provider?.id ?? "unknown", vehicleType.id),
-      formFactor: mapFormFactor(vehicleType.formFactor),
-      returnConstraint: mapReturnConstraint(vehicleType.returnConstraint),
-    });
-  }
-  return byNativeId;
-}
+/** The vehicle types of one provider by their native ID. */
+type ProviderVehicleTypes = ReadonlyMap<string, VehicleTypeDetail>;
 
-function matchingNativeTypeIds(
-  provider: RentalProvider | undefined,
+/** The counts by native type ID without the types that are filtered out. */
+function matchingCounts(
+  counts: Record<string, number>,
+  types: ProviderVehicleTypes | undefined,
   filters: Set<VehicleFormFactor> | null,
-): Set<string> | null {
-  if (!filters) return null;
-  return new Set(
-    (provider?.vehicleTypes ?? [])
-      .filter((vehicleType) => filters.has(mapFormFactor(vehicleType.formFactor)))
-      .map((vehicleType) => vehicleType.id),
+): Map<string, number> {
+  return new Map(
+    Object.entries(counts).filter(([typeId]) => {
+      const formFactor = types?.get(typeId)?.formFactor;
+      return !filters || (formFactor !== undefined && filters.has(formFactor));
+    }),
   );
 }
 
-function sumMatchingCounts(counts: Record<string, number>, matching: Set<string> | null): number {
-  return Object.entries(counts).reduce(
-    (sum, [typeId, count]) => (matching === null || matching.has(typeId) ? sum + count : sum),
-    0,
-  );
+function sumCounts(counts: ReadonlyMap<string, number>): number {
+  return [...counts.values()].reduce((sum, count) => sum + count, 0);
 }
 
 function stationReturnConstraint(
   typeIds: string[],
-  lookup: ReturnType<typeof typeLookups>,
+  types: ProviderVehicleTypes | undefined,
 ): RentalReturnConstraint | undefined {
   const values = new Set(
-    typeIds.map((typeId) => lookup.get(typeId)?.returnConstraint).filter(Boolean),
+    typeIds.map((typeId) => types?.get(typeId)?.returnConstraint).filter(Boolean),
   );
   return values.size === 1 ? [...values][0] : undefined;
 }
@@ -377,25 +363,20 @@ function mapStation(
   filters: Set<VehicleFormFactor> | null,
   warnings: string[],
   sourceByProvider: ReadonlyMap<string, string>,
+  types: ProviderVehicleTypes | undefined,
 ): SharedMobilityStation | null {
-  const matching = matchingNativeTypeIds(provider, filters);
-  const lookup = typeLookups(provider, origin);
-  const availableNativeTypeIds = Object.keys(station.vehicleTypesAvailable).filter(
-    (typeId) => matching === null || matching.has(typeId),
-  );
-  const dockNativeTypeIds = Object.keys(station.vehicleDocksAvailable).filter(
-    (typeId) => matching === null || matching.has(typeId),
-  );
-  const relevantNativeTypeIds = [...new Set([...availableNativeTypeIds, ...dockNativeTypeIds])];
+  const vehicleCounts = matchingCounts(station.vehicleTypesAvailable, types, filters);
+  const dockCounts = matchingCounts(station.vehicleDocksAvailable, types, filters);
+  const relevantNativeTypeIds = [...new Set([...vehicleCounts.keys(), ...dockCounts.keys()])];
   const stationFormFactors = station.formFactors.map(mapFormFactor);
   const filteredFormFactors = filters
     ? stationFormFactors.filter((formFactor) => filters.has(formFactor))
     : stationFormFactors;
   if (filters && filteredFormFactors.length === 0 && relevantNativeTypeIds.length === 0)
     return null;
-  const availableVehicles = sumMatchingCounts(station.vehicleTypesAvailable, matching);
-  const emptySlots = sumMatchingCounts(station.vehicleDocksAvailable, matching);
-  const hasDockCounts = dockNativeTypeIds.length > 0;
+  const availableVehicles = sumCounts(vehicleCounts);
+  const emptySlots = sumCounts(dockCounts);
+  const hasDockCounts = dockCounts.size > 0;
   const sourceId = sourceIdForProvider(station.providerId, sourceByProvider);
   return {
     id: createMotisRentalId(origin, station.providerId, "station", station.id),
@@ -423,12 +404,12 @@ function mapStation(
       : undefined,
     vehicleTypes: filteredFormFactors.length > 0 ? filteredFormFactors : ["other"],
     vehicleTypeIds: relevantNativeTypeIds.map(
-      (typeId) => lookup.get(typeId)?.stableId ?? scopedTypeId(origin, station.providerId, typeId),
+      (typeId) => types?.get(typeId)?.id ?? scopedTypeId(origin, station.providerId, typeId),
     ),
     isActive: station.isRenting || station.isReturning,
     isRenting: station.isRenting,
     isReturning: station.isReturning,
-    returnConstraint: stationReturnConstraint(relevantNativeTypeIds, lookup),
+    returnConstraint: stationReturnConstraint(relevantNativeTypeIds, types),
     sources: [sourceId],
     address: station.address ? { street: station.address } : undefined,
     crossStreet: station.crossStreet,
@@ -441,9 +422,10 @@ function mapStation(
     stationArea: station.stationArea
       ? decodeMultiPolygon(station.stationArea, `station ${station.id} area`, warnings)
       : undefined,
-    vehicleTypeDetails: provider?.vehicleTypes.map((type) =>
-      mapVehicleType(station.providerId, origin, type),
-    ),
+    vehicleTypeDetails: [...vehicleCounts].flatMap(([typeId, available]) => {
+      const type = types?.get(typeId);
+      return type ? [{ ...type, available }] : [];
+    }),
   };
 }
 
@@ -453,6 +435,7 @@ function mapVehicle(
   providerGroup: RentalProviderGroup | undefined,
   origin: RentalServingOrigin,
   sourceByProvider: ReadonlyMap<string, string>,
+  types: ProviderVehicleTypes | undefined,
 ): SharedMobilityVehicle {
   const sourceId = sourceIdForProvider(vehicle.providerId, sourceByProvider);
   return {
@@ -472,6 +455,7 @@ function mapVehicle(
     servingOrigin: origin,
     systemId: vehicle.providerId,
     coordinates: [vehicle.lon, vehicle.lat] satisfies LngLat,
+    typeName: types?.get(vehicle.typeId)?.name || undefined,
     formFactor: mapFormFactor(vehicle.formFactor),
     propulsion: mapPropulsion(vehicle.propulsionType),
     vehicleTypeId: scopedTypeId(origin, vehicle.providerId, vehicle.typeId),
@@ -495,15 +479,6 @@ function mapVehicle(
     },
     sources: [sourceId],
   };
-}
-
-function stableHash(value: string): string {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < value.length; index++) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
 function mapZone(
@@ -550,6 +525,12 @@ export function mapMotisRentalSnapshot(
   const filters = formFactors && formFactors.length > 0 ? new Set(formFactors) : null;
   const rawProviders = response.providers ?? [];
   const providerById = new Map(rawProviders.map((provider) => [provider.id, provider]));
+  const typesByProvider = new Map<string, ProviderVehicleTypes>(
+    rawProviders.map(({ id, vehicleTypes }) => [
+      id,
+      new Map(vehicleTypes.map((type) => [type.id, mapVehicleType(id, origin, type)])),
+    ]),
+  );
   const providerGroupById = new Map(
     (response.providerGroups ?? []).map((group) => [group.id, group]),
   );
@@ -580,24 +561,23 @@ export function mapMotisRentalSnapshot(
         filters,
         warnings,
         sourceByProvider,
+        typesByProvider.get(station.providerId),
       ),
     )
     .filter((station): station is SharedMobilityStation => station !== null);
   const vehicles: SharedMobilityVehicle[] = [];
-  const unavailableVehicles: NonNullable<MotisRentalSnapshot["unavailableVehicles"]> = [];
+  const unavailableVehicles: SharedMobilityVehicle[] = [];
   for (const vehicle of response.vehicles ?? []) {
     if (filters && !filters.has(mapFormFactor(vehicle.formFactor))) continue;
-    if (vehicle.isReserved || vehicle.isDisabled) {
-      unavailableVehicles.push({ systemId: vehicle.providerId, nativeId: vehicle.id });
-      continue;
-    }
-    vehicles.push(
+    const list = vehicle.isReserved || vehicle.isDisabled ? unavailableVehicles : vehicles;
+    list.push(
       mapVehicle(
         vehicle,
         providerById.get(vehicle.providerId),
         providerGroupById.get(vehicle.providerGroupId),
         origin,
         sourceByProvider,
+        typesByProvider.get(vehicle.providerId),
       ),
     );
   }

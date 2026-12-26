@@ -121,10 +121,10 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
             value={timeFormat}
             choices={TIME_FORMAT_OPTIONS.map((o) => ({
               value: o.value,
-              label: `${t(o.labelKey)} · ${formatClockTime(SAMPLE_DATETIME, {
+              label: `${t(o.labelKey)} (${formatClockTime(SAMPLE_DATETIME, {
                 locale,
                 timeFormat: o.value,
-              })}`,
+              })})`,
             }))}
             onChange={(next) => setTimeFormat(next as TimeFormat)}
           />
@@ -133,10 +133,10 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
             value={dateFormat}
             choices={DATE_FORMAT_OPTIONS.map((o) => ({
               value: o.value,
-              label: `${t(o.labelKey)} · ${formatCalendarDate(SAMPLE_DATETIME, {
+              label: `${t(o.labelKey)} (${formatCalendarDate(SAMPLE_DATETIME, {
                 locale,
                 dateFormat: o.value,
-              })}`,
+              })})`,
             }))}
             onChange={(next) => setDateFormat(next as DateFormat)}
           />

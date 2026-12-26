@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { useInterval } from "@/hooks/useTimers";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { haptics } from "@/lib/haptics";
+import { useGroundRouteChange } from "@/lib/mobile/useGroundRouteChange";
 import { useNavigationVoice } from "@/lib/navigation/useNavigationVoice";
 
 /** Seconds the offer stands before it is taken automatically. */
@@ -27,7 +28,7 @@ export function FasterRouteBanner() {
   const proposal = useNavigationStore((s) => s.fasterRoute);
   const routeSelectionIntent = useNavigationStore((s) => s.routeSelectionIntent);
   const voiceEnabled = useNavigationStore((s) => s.voiceEnabled);
-  const accept = useNavigationStore((s) => s.acceptFasterRoute);
+  const { acceptFasterRoute } = useGroundRouteChange();
   const dismiss = useNavigationStore((s) => s.dismissFasterRoute);
   const fasterRoutesEnabled = useSettingsStore((s) => s.fasterRoutes);
   const autoSwitchSetting = useSettingsStore((s) => s.autoSwitchFasterRoutes);
@@ -72,7 +73,7 @@ export function FasterRouteBanner() {
       setRemaining(left);
       if (left <= 0) {
         autoAcceptedProposalRef.current = proposal.proposedAtMs;
-        accept("automatic");
+        void acceptFasterRoute("automatic");
       }
     },
     proposal && autoSwitch ? 1000 : null,
@@ -100,10 +101,12 @@ export function FasterRouteBanner() {
       <AltRouteIcon fontSize="small" color="success" />
       <Box>
         <Typography variant="body2" sx={{ fontWeight: 600 }}>
-          {t("fasterRouteTitle")} · {t("fasterRouteSaving", { saving: savedText })}
+          {t("fasterRouteTitle")} {t("fasterRouteSaving", { saving: savedText })}
         </Typography>
-        <Typography variant="caption" sx={{ color: "text.secondary" }}>
-          {proposal.route.summary ? `${proposal.route.summary} · ` : ""}
+        {proposal.route.summary && (
+          <Typography variant="body2">{proposal.route.summary}</Typography>
+        )}
+        <Typography component="p" variant="caption" sx={{ color: "text.secondary" }}>
           {autoSwitch ? t("fasterRouteCountdown", { seconds: remaining }) : t("fasterRouteManual")}
         </Typography>
       </Box>
@@ -114,7 +117,7 @@ export function FasterRouteBanner() {
         data-testid="faster-route-accept"
         size="small"
         variant="outlined"
-        onClick={() => accept("userSelected")}
+        onClick={() => void acceptFasterRoute("userSelected")}
       >
         {t("fasterRouteAccept")}
       </Button>

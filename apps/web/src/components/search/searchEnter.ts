@@ -5,7 +5,11 @@ import type { RefObject } from "react";
 import { launchExploreTextSearch, launchTextSearch } from "@/lib/launchExplore";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
 import { resolveGeocodeAction, type SearchAction } from "./searchAction";
-import { decideSearchSubmission, type NlpSubmissionContext } from "./searchSubmission";
+import {
+  decideOfflineEnter,
+  decideSearchSubmission,
+  type NlpSubmissionContext,
+} from "./searchSubmission";
 
 /** What Enter in the search box acts on, captured at the render it happened in. */
 export interface SearchEnterContext {
@@ -16,10 +20,17 @@ export interface SearchEnterContext {
   /** The place a nearby search is anchored to. */
   anchor: Place | null;
   rankedSuggestions: readonly AutocompleteResult[];
-  /** A row the typed text names outright, such as coordinates. */
+  /** The row of the point the text names outright, such as coordinates. */
   syntheticResult: AutocompleteResult | null;
+  /** Whether the text names such a point, even while its row is still looked up. */
+  namesPoint: boolean;
   /** Whether the rows answer exactly the typed text. */
   settled: boolean;
+  /**
+   * Set while the server cannot be asked; Enter then never starts a search of the area.
+   * `complete` tells whether every downloaded area was searched for exactly the typed text.
+   */
+  offline: { complete: boolean } | undefined;
   mapCenter: LngLat | null;
   mapZoom: number | undefined;
   geocodeQuery: string;
@@ -45,9 +56,7 @@ export function submitSearch(ctx: SearchEnterContext): void {
     return;
   }
   if (ctx.syntheticResult) {
-    useRecentSearchStore.getState().add(q);
-    ctx.inputRef.current?.blur();
-    ctx.select(ctx.syntheticResult, false);
+    openTypedPoint(q, ctx.syntheticResult, ctx);
     return;
   }
   // Act on the suggestions for exactly this text: wait for them to arrive
@@ -59,9 +68,22 @@ export function submitSearch(ctx: SearchEnterContext): void {
   ctx.runSubmission(nlpContext);
 }
 
+function openTypedPoint(q: string, row: AutocompleteResult, ctx: SearchEnterContext): void {
+  useRecentSearchStore.getState().add(q);
+  ctx.inputRef.current?.blur();
+  ctx.select(row, false);
+}
+
 /** Enter once the rows answer the typed text: open, choose, parse or search the area. */
 export function finishSubmit(nlpContext: NlpSubmissionContext, ctx: SearchEnterContext): void {
   const q = ctx.query.trim();
+  // The point was still being looked up when Enter was pressed.
+  if (ctx.syntheticResult) {
+    openTypedPoint(q, ctx.syntheticResult, ctx);
+    return;
+  }
+  // Searching for a link or code as words finds nothing; its row still appears once found.
+  if (ctx.namesPoint) return;
   useRecentSearchStore.getState().add(q);
   const action = decideSearchSubmission({
     query: ctx.query,
@@ -70,6 +92,7 @@ export function finishSubmit(nlpContext: NlpSubmissionContext, ctx: SearchEnterC
     zoom: ctx.mapZoom,
     geocodeQuery: ctx.geocodeQuery,
     geocodeResults: ctx.geocodeResults,
+    offline: ctx.offline,
   });
   switch (action.kind) {
     case "open-row":
@@ -94,6 +117,22 @@ export function finishSubmit(nlpContext: NlpSubmissionContext, ctx: SearchEnterC
   useSearchStore.getState().setIsFocused(false);
   ctx.inputRef.current?.blur();
   launchTextSearch(ctx.mapRef.current, q);
+}
+
+/** Enter while directions choose a stop, once `rows` answer the typed text. */
+export function submitStop(rows: readonly AutocompleteResult[], ctx: SearchEnterContext): void {
+  const context = {
+    query: ctx.query.trim(),
+    proximity: ctx.mapCenter ?? undefined,
+    zoom: ctx.mapZoom,
+  };
+  const { kind, row } =
+    ctx.offline && !ctx.syntheticResult
+      ? decideOfflineEnter(rows, context, ctx.offline.complete)
+      : { kind: "open-row", row: rows[0] };
+  if (!row) return;
+  if (kind === "open-row") ctx.select(row);
+  else ctx.chooseRow(row);
 }
 
 /** The viewport an explicit submission is anchored to, read from the map at that moment. */

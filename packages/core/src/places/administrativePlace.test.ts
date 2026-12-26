@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Place } from "../types/place";
-import { isCityOrSmaller } from "./administrativePlace";
+import { isCityOrSmaller, isLargerThanCity } from "./administrativePlace";
 
 function place(partial: Partial<Place>): Place {
   return {
@@ -44,5 +44,20 @@ describe("isCityOrSmaller", () => {
     expect(isCityOrSmaller(place({ osmTags: { tourism: "hotel" } }))).toBe(false);
     expect(isCityOrSmaller(place({ category: "Restaurant" }))).toBe(false);
     expect(isCityOrSmaller(place({}))).toBe(false);
+  });
+});
+
+describe("isLargerThanCity", () => {
+  it.each([
+    [{ place: "country" }, true],
+    [{ place: "state" }, true],
+    [{ boundary: "administrative", admin_level: "2" }, true],
+    [{ boundary: "administrative", admin_level: "8" }, false],
+    // A city that is a state of its own, such as Berlin.
+    [{ boundary: "administrative", admin_level: "4", place: "city" }, false],
+    [{ tourism: "hotel" }, false],
+    [undefined, false],
+  ])("%j: %s", (osmTags, larger) => {
+    expect(isLargerThanCity(place({ osmTags }))).toBe(larger);
   });
 });

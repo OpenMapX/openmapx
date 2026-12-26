@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { rootLeaseAdmission } from "@openmapx/core/build-artifacts";
 import { services } from "@openmapx/core/server";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -8,6 +9,9 @@ import { registerComposeCommands, renderComposeForRepo } from "../src/commands/c
 import { dockerComposeStream, engineDocker, pulledImageIds } from "../src/lib/docker";
 import { withHostTargets } from "../src/lib/host-effect";
 import { ensureComposeImages, pullComposeImages } from "../src/lib/image-acquisition";
+
+// These tests refuse held targets; none waits for a holder to finish.
+rootLeaseAdmission.waitMs = 250;
 
 vi.setConfig({ testTimeout: 60000 });
 

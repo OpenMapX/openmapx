@@ -7,7 +7,7 @@ The output field "filter" uses an OverpassFilter structure:
 - "selectors": array of { tags: TagPredicate[] }. Selectors are OR'd — a place matches if ANY selector matches it. Within one selector, all tags are AND'd.
 - "require": TagPredicate[] AND'd onto EVERY selector (cross-cutting requirements, e.g. wheelchair=yes). Use [] when empty.
 - "exclude": TagPredicate[] negated and AND'd onto every selector (e.g. exclude chain brands). Use [] when empty.
-- "elementTypes": subset of ["node","way","relation"]. Use [] for the default node+way behavior.
+- "elementTypes": subset of ["node","way","relation"]. Use [] for all three.
 - TagPredicate = { key, op, value } where op is one of:
     "=" — exact match
     "~" — regex/alternation, e.g. value "yes|only"

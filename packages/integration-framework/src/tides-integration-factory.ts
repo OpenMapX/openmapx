@@ -31,10 +31,27 @@ export type TideStationResponse = Omit<TidesPayload, "station"> & {
   station: Omit<TideResponseStation, "distanceKm">;
 };
 
+/**
+ * The time a prediction cached for the current UTC day has to cover: today and
+ * tomorrow in every time zone for the high and low events, and the twelve hours
+ * around any moment of the day for the curve. An open app keeps an answer for
+ * another six hours.
+ */
+export function tidePredictionWindow(series: "events" | "curve"): { from: Date; to: Date } {
+  const midnight = new Date().setUTCHours(0, 0, 0, 0);
+  const [before, after] = series === "events" ? [24, 78] : [12, 42];
+  return {
+    from: new Date(midnight - before * 3_600_000),
+    to: new Date(midnight + after * 3_600_000),
+  };
+}
+
 /** A station record carrying at least coordinates — provider types extend this. */
 export interface TideStationBase {
   lat: number;
   lng: number;
+  /** How far away (km) the station is still used, if not `maxStationDistanceKm`. */
+  reachKm?: number;
 }
 
 export interface TidesIntegrationConfig<S extends TideStationBase> {
@@ -83,7 +100,7 @@ export interface TidesIntegrationConfig<S extends TideStationBase> {
     onIncomplete: () => void,
   ): Promise<TideStationResponse | null>;
 
-  /** Search radius for `findNearest` (km). */
+  /** Search radius for `findNearest` (km), unless a station names its own. */
   readonly maxStationDistanceKm: number;
 
   /**
@@ -94,7 +111,7 @@ export interface TidesIntegrationConfig<S extends TideStationBase> {
 
   /**
    * Key segment for `nearest:` cache entries. Change it when entries cached by
-   * earlier code would carry wrong values. Defaults to `height-source-v1`.
+   * earlier code would carry wrong values. Defaults to `window-v1`.
    */
   readonly nearestCacheGeneration?: string;
 
@@ -135,7 +152,8 @@ function findNearest<S extends TideStationBase>(
   let best: { station: S; distanceKm: number } | null = null;
   for (const s of stations) {
     const d = haversineKm(lat, lng, s.lat, s.lng);
-    if (d <= maxKm && (!best || d < best.distanceKm)) best = { station: s, distanceKm: d };
+    if (d <= (s.reachKm ?? maxKm) && (!best || d < best.distanceKm))
+      best = { station: s, distanceKm: d };
   }
   return best;
 }
@@ -192,7 +210,7 @@ export function createTidesIntegration<S extends TideStationBase>(
       // client, so a cached response that spans midnight UTC would land
       // yesterday's events under today's label until the TTL expires.
       const dayKey = new Date().toISOString().slice(0, 10);
-      const generation = config.nearestCacheGeneration ?? "height-source-v1";
+      const generation = config.nearestCacheGeneration ?? "window-v1";
       const cacheKey = `nearest:${generation}:${round4(lat)},${round4(lng)}:${dayKey}`;
       const cached = await ctx.cache.get<TidesPayload | { notFound: true }>(cacheKey);
       if (cached) {

@@ -1,9 +1,9 @@
 {
   "name": "Bright Sky Wetter",
-  "description": "Aktuelles Wetter und Vorhersagen für Deutschland über DWD-Offene-Daten",
+  "description": "Gemessenes Wetter in Deutschland und Vorhersagen weltweit aus offenen Daten des DWD",
   "dataSources": {
     "bright-sky": {
-      "purpose": "Aktuelles Wetter und Vorhersagen für Deutschland (DWD-Daten)",
+      "purpose": "Aktuelles Wetter und Vorhersagen (DWD-Daten). Außerhalb Deutschlands steht die Vorhersage für die nächstgelegene Stunde anstelle von Messwerten",
       "dataSent": "Koordinaten (Breitengrad, Längengrad), Datumsbereich für Vorhersagen",
       "dataReceived": "Aktuelle Bedingungen und stündliche Einträge: Temperatur, Bewölkung, Symbol, Niederschlag, Druck, Feuchtigkeit, Wind"
     }

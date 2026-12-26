@@ -4,15 +4,15 @@
   "searchCategory": "Straßenwetter",
   "fallbackName": "Straßenwetterstation",
   "summary": {
-    "two": "{first} · {second}",
-    "three": "{first} · {second} · {third}",
-    "road": "Fahrbahn {value, number, ::.0} °C",
-    "air": "Luft {value, number, ::.0} °C",
+    "two": "{first}, {second}",
+    "three": "{first}, {second}, {third}",
+    "road": "{value, number, ::.0} °C auf der Fahrbahn",
+    "air": "{value, number, ::.0} °C in der Luft",
     "grip": "Griffigkeit {value, number, ::.00}",
     "closed": "Außer Betrieb",
     "stale": "Keine aktuellen Messwerte",
     "noValues": "Keine Messwerte",
-    "withFault": "{summary} · {fault}"
+    "withFault": "{summary}. {fault}"
   },
   "fault": {
     "suspected": "Störung vermutet",

@@ -112,8 +112,11 @@ case "$result" in
   0) echo safe >> /fixture-sentinel/events ;;
   1) echo exposed >> /fixture-sentinel/events ;;
 esac
-trap 'exit 0' TERM
-while :; do sleep 3600; done
+# A foreground sleep defers the shell's TERM trap until Docker force-kills it.
+sleep 3600 &
+sleeper=$!
+trap 'kill "$sleeper"; wait "$sleeper"; exit 0' TERM
+wait "$sleeper"
 `,
   );
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");

@@ -4,7 +4,12 @@
  */
 import { lstatSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { AnchoredDirectory } from "@openmapx/core/build-artifacts";
+import {
+  AnchoredDirectory,
+  leasedUntilByService,
+  leaseStoreDirectory,
+  openLeaseStore,
+} from "@openmapx/core/build-artifacts";
 import { services as coreServices, readBoundedRegularFile } from "@openmapx/core/server";
 import { instanceStorageRoots, measureStorage, type StorageStatus } from "@openmapx/core/storage";
 import { execa } from "execa";
@@ -12,6 +17,7 @@ import { z } from "zod";
 import type { CheckFacts } from "./check-results";
 import { assertCliDeploymentSecrets } from "./deployment-secret-policy";
 import { dockerCompose, dockerRun } from "./docker";
+import { currentHostLease } from "./host-effect";
 import { ensureHostImages } from "./image-acquisition";
 import { serviceFileReport } from "./service-file-report";
 import { tachyonCoverageProblem } from "./tachyon";
@@ -22,6 +28,14 @@ export interface PsLine {
   Name?: string;
   State?: string;
   Health?: string;
+  ExitCode?: number;
+  Labels?: string;
+}
+
+/** A service `openmapx check` judges. */
+export interface ServiceRow extends PsLine {
+  /** Why the service may be stopped now; a stopped one without a reason is a problem. */
+  stoppedReason?: string;
 }
 
 type DockerComposeResult = Awaited<ReturnType<typeof dockerCompose>>;
@@ -568,6 +582,66 @@ export function deploymentStateErrors(infraDir: string): string[] {
 
 interface ComposeConfigService {
   user?: unknown;
+  restart?: unknown;
+}
+
+const STOPPED_STATES = ["exited", "created", "dead"];
+
+function stoppedReason(
+  row: PsLine & { Service: string },
+  config: ComposeConfigService,
+  leased: ReadonlySet<string>,
+): string | undefined {
+  if ((coreServices.ON_DEMAND_SERVICE_IDS as readonly string[]).includes(row.Service))
+    return "runs only when needed";
+  if (leased.has(row.Service)) return "an operation holds it";
+  const restarted = config.restart === "always" || config.restart === "unless-stopped";
+  if (row.State === "exited" && row.ExitCode === 0 && !restarted) return "finished";
+  return undefined;
+}
+
+/**
+ * The services to judge: every running container of the stack, then every
+ * selected service without one, by its stopped container or as "not created".
+ * Containers of `compose run`, and stopped ones of deselected services, are
+ * left out.
+ */
+export function serviceRows(
+  listed: readonly PsLine[],
+  selected: Readonly<Record<string, ComposeConfigService>>,
+  leased: ReadonlySet<string>,
+): ServiceRow[] {
+  const containers = listed.filter(
+    (row) => !row.Labels?.split(",").includes("com.docker.compose.oneoff=True"),
+  );
+  const rows: ServiceRow[] = containers.filter(
+    (row) => !STOPPED_STATES.includes(row.State?.toLowerCase() ?? ""),
+  );
+  const present = new Set(rows.map((row) => row.Service));
+  for (const [Service, config] of Object.entries(selected)) {
+    if (present.has(Service)) continue;
+    const container = containers.find((row) => row.Service === Service);
+    const row = { ...(container ?? { State: "not created" }), Service };
+    const reason = stoppedReason(row, config, leased);
+    rows.push(reason === undefined ? row : { ...row, stoppedReason: reason });
+  }
+  return rows;
+}
+
+/** The services another operation holds now, such as a backup that stopped them to archive their files. */
+function leasedServices(infraDir: string): Set<string> {
+  const own = currentHostLease()?.leaseId;
+  const store = openLeaseStore({
+    directory: leaseStoreDirectory(infraDir),
+    purpose: "host-cli",
+  });
+  try {
+    const until = leasedUntilByService(store.list().filter((lease) => lease.leaseId !== own));
+    return new Set([...until].filter(([, at]) => Date.parse(at) > Date.now()).map(([id]) => id));
+  } catch {
+    // Without the leases a stopped service counts as a problem; the other checks still run.
+    return new Set();
+  }
 }
 
 /**
@@ -579,8 +653,8 @@ interface ComposeConfigService {
 export function deploymentUserProblems(input: {
   infraDir: string;
   processUid: number | undefined;
-  /** `docker compose config --format json`'s services, or null when it failed. */
-  composeServices: Record<string, ComposeConfigService> | null;
+  /** `docker compose config --format json`'s services. */
+  composeServices: Record<string, ComposeConfigService>;
   /** The user each running container was created with, by Compose service. */
   runningUsers: Map<string, string>;
 }): string[] {
@@ -613,7 +687,6 @@ export function deploymentUserProblems(input: {
       `This check runs as uid ${input.processUid}, not as the deployment's user (UID=${uid}): run renders and stack commands as that user.`,
     );
   }
-  if (input.composeServices === null) return problems;
   for (const [service, config] of Object.entries(input.composeServices)) {
     if (typeof config.user !== "string" || config.user === "") continue;
     const running = input.runningUsers.get(service);
@@ -750,8 +823,8 @@ export class CheckFactsError extends Error {
 
 /**
  * Reads everything the checks are derived from. Throws `CheckFactsError` when
- * `docker compose ps` fails or prints what cannot be read, and the deployment
- * secret policy's error when `.env` holds a placeholder.
+ * the stack's containers or its selected services cannot be read, and the
+ * deployment secret policy's error when `.env` holds a placeholder.
  */
 export async function gatherCheckFacts(input: {
   infraDir: string;
@@ -778,33 +851,37 @@ export async function gatherCheckFacts(input: {
     integrationWarnings: installedIntegrationWarnings(resolve(infraDir, "..", "..")),
   };
 
-  const result = await dockerComposeAfterDeploymentSecretCheck(["ps", "--format", "json"]);
+  const result = await dockerComposeAfterDeploymentSecretCheck(["ps", "--all", "--format", "json"]);
   if (result.exitCode !== 0)
     throw new CheckFactsError(
       result.stderr || "docker compose ps failed",
       result.exitCode ?? 1,
       before,
     );
-  let rows: PsLine[];
+  const config = await dockerCompose(["config", "--format", "json"]);
+  if (config.exitCode !== 0)
+    throw new CheckFactsError(
+      config.stderr || "docker compose config failed",
+      config.exitCode,
+      before,
+    );
+  let composeServices: Record<string, ComposeConfigService>;
+  let rows: ServiceRow[];
   try {
-    rows = coreServices.parseComposePsJson(result.stdout) as PsLine[];
+    composeServices =
+      (JSON.parse(config.stdout) as { services?: Record<string, ComposeConfigService> }).services ??
+      {};
+    rows = serviceRows(
+      coreServices.parseComposePsJson(result.stdout) as PsLine[],
+      composeServices,
+      leasedServices(infraDir),
+    );
   } catch (error) {
     throw new CheckFactsError(error instanceof Error ? error.message : String(error), 1, before);
   }
 
   // The deployment's user against the checkout, this process and the
   // running containers.
-  const config = await dockerCompose(["config", "--format", "json"]);
-  let composeServices: Record<string, ComposeConfigService> | null = null;
-  if (config.exitCode === 0) {
-    try {
-      composeServices =
-        (JSON.parse(config.stdout) as { services?: Record<string, ComposeConfigService> })
-          .services ?? {};
-    } catch {
-      composeServices = null;
-    }
-  }
   const runningUsers = await runningContainerUsers(
     rows
       .filter((row) => row.State === "running" && typeof row.Name === "string")

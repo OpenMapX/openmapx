@@ -3,32 +3,30 @@
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ScheduleIcon from "@mui/icons-material/Schedule";
 import Typography from "@mui/material/Typography";
-import { useLocale, useTranslations } from "next-intl";
+import type { TravelMode } from "@openmapx/core";
+import { useLocale } from "next-intl";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { BRAND, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { otherDayText } from "@/lib/transitTime";
-import type { TimeMode } from "./TimeModePicker";
+import { type TimeMode, useTimeModeLabel } from "./TimeModePicker";
 
 interface TripTimeChipProps {
   mode: TimeMode;
+  travelMode: TravelMode;
   value: Date | null;
   open: boolean;
   onToggle: () => void;
 }
 
-/** Leave now / depart at / arrive by, for transit and timed driving. */
-export function TripTimeChip({ mode, value, open, onToggle }: TripTimeChipProps) {
-  const t = useTranslations("directions");
+/** Leave now / depart at / arrive by, for transit and the ground modes. */
+export function TripTimeChip({ mode, travelMode, value, open, onToggle }: TripTimeChipProps) {
+  const label = useTimeModeLabel(travelMode);
   const locale = useLocale();
   const fmt = useDateTimeFormat();
   const timed = mode !== "now";
   const clock = value ? fmt.time(value) : "";
   const day = timed && value ? otherDayText(value.getTime(), { locale }) : undefined;
-  const label =
-    mode === "now"
-      ? t("departNow")
-      : `${mode === "depart" ? t("departAt") : t("arriveBy")} ${clock}`;
   return (
     <ClickableRow
       aria-expanded={open}
@@ -46,7 +44,7 @@ export function TripTimeChip({ mode, value, open, onToggle }: TripTimeChipProps)
     >
       <ScheduleIcon fontSize="small" sx={{ color: timed ? BRAND : "text.primary" }} />
       <Typography variant="body2" sx={{ color: timed ? BRAND : "text.primary", fontWeight: 500 }}>
-        {label}
+        {timed ? `${label(mode)} ${clock}` : label(mode)}
         {day && (
           <Typography component="span" variant="caption" sx={{ display: "block" }}>
             {day}

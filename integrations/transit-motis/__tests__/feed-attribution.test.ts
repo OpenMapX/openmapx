@@ -12,7 +12,7 @@ import * as adapter from "../adapter.js";
 import { attribution } from "../attributions.js";
 import { setupCloud } from "../cloud.js";
 import { __testing, annotateLegsWithAttribution, extractFeedTags } from "../local.js";
-import { encodeMotisRoutePatternId } from "../route-pattern-id.js";
+import { encodeMotisLineReference, encodeMotisRoutePatternId } from "../route-pattern-id.js";
 
 // Mirror the manifest dataSources the host loads at runtime so the local
 // fallback attribution has data to read.
@@ -202,6 +202,15 @@ describe("transit-motis feed attribution", () => {
         FEED_TAGS_BY_LENGTH,
       ),
     ).toEqual(["de_DELFI"]);
+  });
+
+  it("extractFeedTags reads the feeds of an alert from the lines and stops it concerns", () => {
+    const alert = {
+      id: "ms:alert:1",
+      affectedRouteIds: [encodeMotisLineReference("epoch", "de_DELFI_route")],
+      affectedStopIds: ["ms:ch_SBB_8503000"],
+    };
+    expect(extractFeedTags(alert, FEED_TAGS_BY_LENGTH)).toEqual(["de_DELFI", "ch_SBB"]);
   });
 
   it("returns an empty tag list for shapes without recognisable ids", () => {

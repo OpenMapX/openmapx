@@ -52,7 +52,7 @@ export function SearchCoverage(props: Props) {
         : t("addressCountries", { countries: regions.join(", ") });
     regional = regions.length > 0;
     if (regions.length > 4) countries = regions.join(", ");
-    if (regions.length && search.towns) coverage += ` · ${t("worldTowns")}`;
+    if (regions.length && search.towns) coverage += `; ${t("worldTowns")}`;
   }
   return (
     <Box sx={{ px: 2, py: 1, borderBottom: 1, borderColor: "divider" }}>

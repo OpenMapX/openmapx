@@ -146,6 +146,8 @@ export async function setup(ctx: HostIntegrationContext): Promise<void> {
         },
         departures: !!adapter.getDepartures,
         arrivals: false,
+        // HAFAS lists the departures of the stops it groups with the one asked for.
+        stationBoards: entry.protocol === "hafasMgate",
         routes: { lookup: false, forStop: false, stops: false, geometry: false },
         planning: false,
         vehiclePositions: false,

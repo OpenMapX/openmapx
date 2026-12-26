@@ -3,7 +3,6 @@
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import CircularProgress from "@mui/material/CircularProgress";
 import DialogContent from "@mui/material/DialogContent";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -71,8 +70,14 @@ function ResetPasswordFlowDialog({
               autoComplete="new-password"
               autoFocus
             />
-            <Button type="submit" variant="contained" fullWidth disabled={loading || !newPassword}>
-              {loading ? <CircularProgress size={22} color="inherit" /> : t("resetPassword")}
+            <Button
+              type="submit"
+              variant="contained"
+              fullWidth
+              loading={loading}
+              disabled={!newPassword}
+            >
+              {t("resetPassword")}
             </Button>
           </Box>
         )}

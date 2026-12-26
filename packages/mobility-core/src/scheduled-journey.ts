@@ -67,7 +67,7 @@ export function observedJourneys(
  * Regional and suburban names (`RE5`, `S1`) name a line too, so none of them
  * is read as a train number.
  */
-const LONG_DISTANCE_NAME = /^(?:ICE|IC|EC|ECE|EN|NJ|RJ|RJX|TGV|FLX|ES|EST|D) +0*(\d{1,6})$/u;
+const LONG_DISTANCE_NAME = /^(?:ICE|IC|EC|ECE|EIC|EN|NJ|RJ|RJX|TGV|FLX|ES|EST|D) +0*(\d{1,6})$/u;
 /** A line name followed by the run's operating number, as DELFI names regional trains: `RB10 (25055)`. */
 const LINE_WITH_NUMBER = /^\S.*\(0*(\d{1,6})\)$/u;
 

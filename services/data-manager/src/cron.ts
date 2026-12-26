@@ -18,12 +18,18 @@ import { Cron } from "croner";
 import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod/v4";
 import { consumedEndpoint } from "./capability-endpoints.js";
+import { appliedRegion } from "./data-operations.js";
 import { db, sql } from "./db/index.js";
-import { assertDataMutationAdmission, ScheduledJobDeferred } from "./jobs/execution/admission.js";
+import {
+  assertDataMutationAdmission,
+  isDataAdmissionBusy,
+  ScheduledJobDeferred,
+} from "./jobs/execution/admission.js";
 import type { DataExecutionReceiver } from "./jobs/execution/api.js";
-import { runLocalDataExecution } from "./jobs/execution/local.js";
+import { startLocalDataExecution } from "./jobs/execution/local.js";
 import { createGithubIssueSink, type GithubIssueSink } from "./jobs/github-issue-sink.js";
 import { discoverLatestOvertureRelease } from "./jobs/overture/pull.js";
+import { overtureLinksOutstanding } from "./jobs/overture/rebuild-links.js";
 import { compareOvertureReleases } from "./jobs/overture/retention.js";
 import {
   type BakePredictedDeps,
@@ -95,6 +101,11 @@ const TRAFFIC_LIVE_CRON_DEFAULT = "*/2 * * * *";
  * Valhalla, so it runs far less often.
  */
 const TRAFFIC_PREDICTED_CRON_DEFAULT = "0 6 * * 1";
+/** Overture release check: weekly, Tuesday 06:00 UTC, after the daily extract guard. */
+const OVERTURE_SYNC_CRON_DEFAULT = "0 6 * * 2";
+/** How long a scheduled run waits for another data job before it is given up. */
+const SCHEDULED_RUN_MAX_WAIT_MINUTES = 60;
+const SCHEDULED_RUN_RETRY_MS = 15_000;
 
 export interface CronLogger {
   info: (msg: string, extra?: Record<string, unknown>) => void;
@@ -127,8 +138,10 @@ export interface CronSetupOptions extends TrafficLiveOptions {
   runStalenessCheck?: () => Promise<void>;
   /** Test seam: pre-built GitHub sink. Overrides env-var lookup. */
   githubIssueSink?: GithubIssueSink | null;
-  /** Region used by the Overture release sync. A Geofabrik path; defaults to OPENMAPX_REGION or "europe/germany/berlin". */
+  /** Region the Overture jobs refresh. A Geofabrik path; defaults to OPENMAPX_REGION. Without one they do not run. */
   overtureRegion?: string;
+  /** Override where the host publishes the applied configuration (e.g. for tests). */
+  configurationInfraDir?: string;
   /** Override the Overture release-check schedule (e.g. for tests). */
   overtureCronExpression?: string;
   /** Retry schedule for the independently durable OSM↔Overture link rebuild. */
@@ -140,8 +153,10 @@ export interface CronSetupOptions extends TrafficLiveOptions {
   overtureEnabled?: boolean;
   /** Test seam: resolve the latest published Overture release. */
   discoverOvertureRelease?: () => Promise<string>;
-  /** Test seam: read the release currently installed in Postgres. */
-  getInstalledOvertureRelease?: () => Promise<string | null>;
+  /** Test seam: read the release installed in Postgres for a region. */
+  getInstalledOvertureRelease?: (region: string) => Promise<string | null>;
+  /** Test seam: whether a rebuild of the Overture links would do anything. */
+  overtureLinksOutstanding?: (region: string) => Promise<boolean>;
   /** Test seam: whether another builder version wrote the installed places. */
   hasOutdatedOverturePlaces?: () => Promise<boolean>;
   /** Override the traffic-extract guard cron schedule (e.g. for tests). */
@@ -213,6 +228,14 @@ export interface CronHandles extends CronJobs {
   stop: () => void;
   /** The live-speed writer: run a cycle, read what it applied, close its writer. */
   trafficLive: TrafficLiveService;
+  /**
+   * Admits a data job that nobody is waiting for. Data Manager runs one data
+   * job at a time, so a run that meets another job retries its admission until
+   * that job has finished. Until it is admitted, later runs of the same job are
+   * skipped. The two-minute live-traffic cycle runs beside other jobs and does
+   * not come through here.
+   */
+  admitInTurn: <T>(job: string, admit: () => Promise<T>) => Promise<T>;
   /** Test seam: directly invoke the sync handler as if the cron fired. */
   runSyncNow: () => Promise<void>;
   /** Test seam: directly invoke the heartbeat as if the cron fired. */
@@ -295,13 +318,16 @@ function startJob(job: ScheduledJob, log: CronLogger): Cron | null {
   return cron;
 }
 
-/** The installed Overture release; none when an older builder wrote the places. */
-export async function getInstalledOvertureRelease(): Promise<string | null> {
+/**
+ * The Overture release installed for `region`; none when the places are those
+ * of another region or an older builder wrote them.
+ */
+export async function getInstalledOvertureRelease(region: string): Promise<string | null> {
   try {
-    const rows = await db.execute<{ release: string }>(
-      `SELECT release FROM overture_places.conflation_state
-       WHERE singleton = 1 AND schema_version = ${OVERTURE_PLACES_SCHEMA_VERSION}`,
-    );
+    const rows = await sql<{ release: string }[]>`
+      SELECT release FROM overture_places.conflation_state
+       WHERE singleton = 1 AND region = ${region}
+         AND schema_version = ${OVERTURE_PLACES_SCHEMA_VERSION}`;
     return rows[0]?.release ?? null;
   } catch {
     return null;
@@ -362,6 +388,41 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     FEED_PROXY_CONFIG_FILENAME,
   );
 
+  const shutdown = new AbortController();
+  const pendingJobs = new Set<string>();
+  const admitInTurn: CronHandles["admitInTurn"] = async (job, admit) => {
+    // Taken before the first attempt: while a run waits for its next one, a later
+    // run could otherwise get in between and do the same work.
+    if (pendingJobs.has(job)) throw new ScheduledJobDeferred(job, "an earlier run is pending");
+    pendingJobs.add(job);
+    const giveUpAt = Date.now() + SCHEDULED_RUN_MAX_WAIT_MINUTES * 60_000;
+    let waiting = false;
+    try {
+      for (;;) {
+        try {
+          return await admit();
+        } catch (err) {
+          if (!isDataAdmissionBusy(err)) throw err;
+        }
+        if (!waiting) {
+          waiting = true;
+          log.info(`${job}: waiting for another data job to finish`);
+        }
+        if (Date.now() >= giveUpAt)
+          throw Error(
+            `Another data job or host update was still running after ${SCHEDULED_RUN_MAX_WAIT_MINUTES} minutes`,
+          );
+        await durableDelay(SCHEDULED_RUN_RETRY_MS, undefined, { signal: shutdown.signal }).catch(
+          () => {
+            throw new ScheduledJobDeferred(job, "Data Manager is stopping");
+          },
+        );
+      }
+    } finally {
+      pendingJobs.delete(job);
+    }
+  };
+
   const receiver = () => {
     if (!options.executionReceiver) throw Error("Durable data execution receiver is unavailable");
     return options.executionReceiver;
@@ -394,9 +455,11 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   };
   const runSync = async (): Promise<void> => {
     try {
-      const admitted = await receiver().admitLocal(
-        { kind: "transit-sync", countries: options.countries },
-        { trigger: "cron" },
+      const admitted = await admitInTurn("transit-sync", () =>
+        receiver().admitLocal(
+          { kind: "transit-sync", countries: options.countries },
+          { trigger: "cron" },
+        ),
       );
       log.info("transitous-cron: queued durable sync", { jobId: admitted.id });
       const result = await observeOwned(admitted);
@@ -448,11 +511,14 @@ export function setupCron(options: CronSetupOptions): CronHandles {
 
   /** Scheduled checks create paired proposals only. Activation always requires review. */
   const runAutoBump = async (): Promise<void> => {
-    if (!options.catalogReview) throw Error("Installed paired catalog resolver is unavailable");
-    const proposal = await options.catalogReview.resolveCatalogProposal({
-      branch: envString("TRANSITOUS_AUTO_BUMP_BRANCH", DEFAULT_CATALOG_BRANCH),
-      actor: { trigger: "cron" },
-    });
+    const { catalogReview } = options;
+    if (!catalogReview) throw Error("Installed paired catalog resolver is unavailable");
+    const proposal = await admitInTurn("transit-proposal", () =>
+      catalogReview.resolveCatalogProposal({
+        branch: envString("TRANSITOUS_AUTO_BUMP_BRANCH", DEFAULT_CATALOG_BRANCH),
+        actor: { trigger: "cron" },
+      }),
+    );
     log.info("transitous-auto-bump: paired proposal retained for administrator review", {
       proposalId: proposal.proposalId,
     });
@@ -478,7 +544,9 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     }
     try {
       await requireSuccessful(
-        await receiver().admitMaintenance("reload-feed-proxy", { trigger: "cron" }),
+        await admitInTurn("reload-feed-proxy", () =>
+          receiver().admitMaintenance("reload-feed-proxy", { trigger: "cron" }),
+        ),
       );
       lastFeedProxyReloadAt = mtimeMs;
       log.info("transitous-cron: feed-proxy reloaded", { mtimeMs });
@@ -493,13 +561,27 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   const overtureEnabled =
     options.overtureEnabled ?? (process.env.OVERTURE_ENABLED || "").trim().toLowerCase() === "true";
 
+  // Compose passes an unset region as an empty string.
+  const overtureRegion = options.overtureRegion ?? envString("OPENMAPX_REGION", "").trim();
+  const installedOvertureRelease =
+    options.getInstalledOvertureRelease ?? getInstalledOvertureRelease;
+
+  const linksOutstanding =
+    options.overtureLinksOutstanding ??
+    ((region: string) => overtureLinksOutstanding({ sql, region, dataDir: options.dataDir }));
+
   const runOvertureConflationRetry = async (): Promise<void> => {
-    const region = options.overtureRegion ?? process.env.OPENMAPX_REGION ?? "europe/germany/berlin";
+    if (!overtureRegion) return;
     try {
-      if (!(await (options.getInstalledOvertureRelease ?? getInstalledOvertureRelease)())) return;
-      await requireSuccessful(
-        await receiver().admitLocal({ kind: "overture-conflate", region }, { trigger: "cron" }),
-      );
+      const admitted = await admitInTurn("overture-conflate", async () => {
+        if (!(await installedOvertureRelease(overtureRegion))) return null;
+        if (!(await linksOutstanding(overtureRegion))) return null;
+        return receiver().admitLocal(
+          { kind: "overture-conflate", region: overtureRegion },
+          { trigger: "cron" },
+        );
+      });
+      if (admitted) await requireSuccessful(admitted);
     } catch (err) {
       if (err instanceof ScheduledJobDeferred) return log.info(err.message);
       log.error("overture-conflation: durable retry failed or remains pending", {
@@ -509,17 +591,31 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   };
 
   const runOvertureSync = async (): Promise<void> => {
-    const region = options.overtureRegion ?? process.env.OPENMAPX_REGION ?? "europe/germany/berlin";
+    if (!overtureRegion) return;
     try {
-      const latest = await (options.discoverOvertureRelease ?? discoverLatestOvertureRelease)(),
-        installed = await (options.getInstalledOvertureRelease ?? getInstalledOvertureRelease)();
-      if (installed && compareOvertureReleases(latest, installed) <= 0) {
+      const latest = await (options.discoverOvertureRelease ?? discoverLatestOvertureRelease)();
+      const admitted = await admitInTurn("overture-sync", async () => {
+        const installed = await installedOvertureRelease(overtureRegion);
+        // Read after everything this run waited for, which leaves time to change it.
+        // Data Manager keeps its region until it is recreated, and an import then
+        // would replace the places of the new one.
+        const applied = appliedRegion(options.configurationInfraDir);
+        if (applied !== undefined && applied !== overtureRegion)
+          throw new ScheduledJobDeferred(
+            "overture-sync",
+            "the region has changed. Run openmapx system converge to start Data Manager with it",
+          );
+        if (installed && compareOvertureReleases(latest, installed) <= 0) return null;
+        return receiver().admitLocal(
+          { kind: "overture-sync", region: overtureRegion },
+          { trigger: "cron" },
+        );
+      });
+      if (!admitted) {
         await runOvertureConflationRetry();
         return;
       }
-      const result = await requireSuccessful(
-        await receiver().admitLocal({ kind: "overture-sync", region }, { trigger: "cron" }),
-      );
+      const result = await requireSuccessful(admitted);
       if (result.status === "partially_succeeded")
         log.warn("overture-cron: Places imported; link rebuild remains incomplete", {
           jobId: result.id,
@@ -535,6 +631,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   };
 
   const runOvertureStartup = async (): Promise<void> => {
+    if (!overtureRegion) return;
     if (await (options.hasOutdatedOverturePlaces ?? hasOutdatedOverturePlaces)()) {
       log.info("overture: installed places use an outdated layout; re-importing");
       await runOvertureSync();
@@ -578,22 +675,28 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   };
   /** Runs `steps` in order as one traffic-maintenance execution. A failed step
    * does not skip the next; the execution fails if any step failed. */
-  const trafficMaintenance = (
+  const trafficMaintenance = async (
     task: "extract-startup" | "extract-guard" | "ways-to-edges",
     ...steps: Array<() => Promise<void>>
-  ): Promise<void> =>
-    runLocalDataExecution(
-      { kind: "traffic-maintenance", task },
-      async () => {
-        let failure: unknown;
-        for (const step of steps) await step().catch((err: unknown) => (failure ??= err));
-        if (failure) throw failure;
-      },
-      { trigger: "cron" },
-    ).catch((err: unknown) => {
+  ): Promise<void> => {
+    try {
+      const { completion } = await admitInTurn(`traffic-maintenance ${task}`, () =>
+        startLocalDataExecution(
+          { kind: "traffic-maintenance", task },
+          async () => {
+            let failure: unknown;
+            for (const step of steps) await step().catch((err: unknown) => (failure ??= err));
+            if (failure) throw failure;
+          },
+          { trigger: "cron" },
+        ),
+      );
+      await completion;
+    } catch (err) {
       if (err instanceof ScheduledJobDeferred) return log.info(err.message);
       log.error(`traffic-maintenance: ${task} failed`, { err: (err as Error).message });
-    });
+    }
+  };
 
   // The extract exists for the traffic writers, which read OpenConditions.
   const trafficExtractUnused = (phase: string): boolean => {
@@ -695,11 +798,14 @@ export function setupCron(options: CronSetupOptions): CronHandles {
       return;
     }
     try {
-      const result = await runLocalDataExecution(
-        { kind: "traffic-predicted" },
-        () => bake({ roadConditionsFeedUrl, roadConditionsFeedToken, logger: log }),
-        { trigger: "cron" },
+      const { completion } = await admitInTurn("traffic-predicted", () =>
+        startLocalDataExecution(
+          { kind: "traffic-predicted" },
+          () => bake({ roadConditionsFeedUrl, roadConditionsFeedToken, logger: log }),
+          { trigger: "cron" },
+        ),
       );
+      const result = await completion;
       log.info("traffic-predicted: cycle complete", { ...result });
     } catch (err) {
       if (err instanceof ScheduledJobDeferred) return log.info(err.message);
@@ -707,8 +813,13 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     }
   };
 
-  const overtureExpr = overtureEnabled
-    ? pickCronExpression(options.overtureCronExpression, "OVERTURE_SYNC_CRON", "0 5 * * 2")
+  const overtureScheduled = overtureEnabled && overtureRegion !== "";
+  const overtureExpr = overtureScheduled
+    ? pickCronExpression(
+        options.overtureCronExpression,
+        "OVERTURE_SYNC_CRON",
+        OVERTURE_SYNC_CRON_DEFAULT,
+      )
     : null;
   const trafficLiveExpr = pickCronExpression(
     options.trafficLiveCronExpression,
@@ -721,7 +832,6 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     TRAFFIC_PREDICTED_CRON_DEFAULT,
   );
 
-  const shutdown = new AbortController();
   const world =
     process.env.TILESERVER_BASEMAP?.trim().toLowerCase() === "openfreemap"
       ? startJob(
@@ -807,13 +917,15 @@ export function setupCron(options: CronSetupOptions): CronHandles {
       run: runOvertureSync,
       onReject: { level: "error", message: "overture-cron: unexpected rejection" },
       scheduled: "overture-cron: scheduled",
-      disabled: overtureEnabled
-        ? "overture-cron: disabled by cron expression sentinel"
-        : "overture-cron: disabled (OVERTURE_ENABLED not set or false)",
+      disabled: !overtureEnabled
+        ? "overture-cron: disabled (OVERTURE_ENABLED not set or false)"
+        : !overtureRegion
+          ? "overture-cron: disabled (no region; set OPENMAPX_REGION to the region to import)"
+          : "overture-cron: disabled by cron expression sentinel",
     },
     overtureConflationRetryCron: {
       name: "overture-conflation-retry",
-      expression: overtureEnabled
+      expression: overtureScheduled
         ? pickCronExpression(
             options.overtureConflationRetryCronExpression,
             "OVERTURE_CONFLATION_RETRY_CRON",
@@ -900,6 +1012,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     ...crons,
     stop,
     trafficLive,
+    admitInTurn,
     runSyncNow: runSync,
     runFeedProxyReloadNow: runFeedProxyReload,
     runStalenessCheckNow: runStalenessCheck,

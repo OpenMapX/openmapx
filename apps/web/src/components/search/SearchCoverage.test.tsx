@@ -45,7 +45,7 @@ it("shows verified address and town coverage, sending only the typed text on exp
   };
   fixture.get.mockResolvedValue([row]);
   const view = render(component("Paris"));
-  expect(screen.getByText(/Germany · Towns worldwide/)).toBeVisible();
+  expect(screen.getByText(/Germany; Towns worldwide/)).toBeVisible();
   expect(fixture.get).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: /Search online once with overpass.ch/ }));
   expect(fixture.get).toHaveBeenCalledWith(

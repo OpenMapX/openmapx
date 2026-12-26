@@ -447,7 +447,16 @@ it("captures explicit GBFS owner receipts before parsed-system caching and prese
       systemInfo: { systemId: "native-network", name: "Bikes", timezone: "Europe/Berlin" },
       stations: [],
       stationStatuses: new Map(),
-      vehicles: [{ bikeId: "one", lat: 50.5, lon: 10.5, isReserved: false, isDisabled: false }],
+      vehicles: [
+        {
+          bikeId: "one",
+          lat: 50.5,
+          lon: 10.5,
+          isReserved: false,
+          isDisabled: false,
+          rentalUris: { web: "https://example.com/one" },
+        },
+      ],
       vehicleTypes: new Map(),
       pricingPlans: new Map(),
     },
@@ -461,6 +470,7 @@ it("captures explicit GBFS owner receipts before parsed-system caching and prese
   );
   expect(first.vehicles[0]?.sources).toEqual(["gbfs/native-network"]);
   expect(first.vehicles[0]?.contributors).toEqual([receipt]);
+  expect(first.vehicles[0]?.rentalUris).toEqual({ web: "https://example.com/one" });
   expect([...values.values()]).toContainEqual(
     expect.objectContaining({ vehicles: [expect.objectContaining({ contributors: [receipt] })] }),
   );

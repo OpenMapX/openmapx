@@ -1,7 +1,7 @@
 "use client";
 
 import type { NavigationConnectivity } from "@openmapx/core";
-import { useNavigationStore } from "@openmapx/core";
+import { isApiRequestAbortedError, useNavigationStore } from "@openmapx/core";
 import { useEffect } from "react";
 
 export function readNavigationConnectivity(): NavigationConnectivity {
@@ -20,6 +20,14 @@ export function isConnectivityFailure(
   if (value.name === "NetworkError" || value.name === "OfflineError") return true;
   return (
     typeof value.message === "string" && /network|failed to fetch|offline/i.test(value.message)
+  );
+}
+
+/** Whether a request got no answer from the server at all, which includes one that ran out of time. */
+export function isUnanswered(error: unknown): boolean {
+  return (
+    isConnectivityFailure(error, "online") ||
+    (isApiRequestAbortedError(error) && error.code === "timeout")
   );
 }
 

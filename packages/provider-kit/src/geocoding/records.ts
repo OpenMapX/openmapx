@@ -1,3 +1,4 @@
+import type { BBox } from "@openmapx/core";
 import { latLngOrNull } from "@openmapx/core/coordinates";
 import { ProviderPayloadError } from "@openmapx/integration-framework/provider-execution";
 
@@ -5,6 +6,19 @@ import { ProviderPayloadError } from "@openmapx/integration-framework/provider-e
 export function lngLatOrNull(lng: unknown, lat: unknown): [number, number] | null {
   const position = latLngOrNull(lat, lng);
   return position ? [position.lng, position.lat] : null;
+}
+
+/**
+ * A `[west, south, east, north]` extent in range, or undefined. One of an area on
+ * both sides of the 180th meridian spans the whole world and says nothing of it.
+ */
+export function boundingBoxOf(extent: readonly unknown[] = []): BBox | undefined {
+  const [west, south, east, north] = extent;
+  const southWest = lngLatOrNull(west, south);
+  const northEast = lngLatOrNull(east, north);
+  if (!southWest || !northEast) return undefined;
+  const [width, height] = [northEast[0] - southWest[0], northEast[1] - southWest[1]];
+  return width >= 0 && width <= 180 && height >= 0 ? [...southWest, ...northEast] : undefined;
 }
 
 /**

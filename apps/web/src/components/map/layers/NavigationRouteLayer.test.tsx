@@ -43,6 +43,7 @@ const navState = {
 // itself changed.
 const mapRef: { current: unknown } = { current: fake.map };
 let mapReady = true;
+vi.mock("next-intl", () => ({ useLocale: () => "en" }));
 vi.mock("@/integration-api/map/MapContext", () => ({
   useMap: () => ({ mapRef, mapReady, styleVersion: 0 }),
 }));

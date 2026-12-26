@@ -1,3 +1,5 @@
+import type { ChildProcess, spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +10,7 @@ import {
   transitousRunnerArgv,
   transitousRunnerScriptSchema,
 } from "@openmapx/core/transitous-runner";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTransitousRunner, TransitousRunnerError } from "./runner";
 import { buildTransitousRunnerServer } from "./server";
 
@@ -310,46 +312,50 @@ describe("private Transitous runner", () => {
     expect(calls).toEqual([]);
   });
 
-  it("bounds captured output and reports truncation", async () => {
-    const { catalogDir, stagingDir } = fixture();
+  it.each([
+    { reason: "clipped output", descendant: false, output: "x".repeat(500), ok: true, exitCode: 0 },
+    { reason: "a descendant timeout", descendant: true, output: "", ok: false, exitCode: 1 },
+  ])("reports a clean parent exit with $reason", async ({ descendant, output, ok, exitCode }) => {
+    const child = new EventEmitter() as ChildProcess;
+    const stdout = new EventEmitter();
+    Object.assign(child, { pid: 4242, stdout });
     const runner = createTransitousRunner({
-      catalogDir,
-      stagingDir,
+      ...fixture(),
       capabilityKey: KEY,
       now: () => NOW,
+      timeoutMs: 10,
       maxOutputBytes: 32,
-      spawnImpl: ((_file: string, _args: string[]) => {
-        const handlers: Array<(chunk: Buffer) => void> = [];
-        const child = {
-          pid: 4242,
-          stdout: {
-            on: (_event: string, listener: (chunk: Buffer) => void) => {
-              handlers.push(listener);
-            },
-          },
-          stderr: { on: () => undefined },
-          kill: () => undefined,
-          on(event: string, listener: (value?: unknown) => void) {
-            if (event === "close") {
-              setTimeout(() => {
-                for (const handler of handlers) handler(Buffer.from("x".repeat(500)));
-                listener(0);
-              }, 0);
-            }
-            return child;
-          },
-        };
-        return child;
-      }) as never,
+      spawnImpl: (() => child) as typeof spawn,
     });
-
-    const result = await runner.run({
-      version: 1,
-      capability: capability(),
-      run: { script: "garbage-collect" },
+    let alive = descendant;
+    const kill = vi.spyOn(process, "kill").mockImplementation((_pid, signal) => {
+      if (signal === "SIGKILL") alive = false;
+      if (signal === 0 && !alive) throw Object.assign(Error("Group exited"), { code: "ESRCH" });
+      return true;
     });
-    expect(result.truncated).toBe(true);
-    expect(Buffer.byteLength(result.output, "utf8")).toBeLessThanOrEqual(32);
+    vi.useFakeTimers();
+    try {
+      const result = runner.run({
+        version: 1,
+        capability: capability(),
+        run: { script: "garbage-collect" },
+      });
+      stdout.emit("data", Buffer.from(output));
+      child.emit("close", 0);
+      vi.advanceTimersByTime(100);
+      await expect(result).resolves.toMatchObject({
+        ok,
+        exitCode,
+        truncated: true,
+        output: output.slice(0, 32),
+      });
+      expect(kill).toHaveBeenNthCalledWith(1, -4242, 0);
+      if (descendant) expect(kill).toHaveBeenNthCalledWith(2, -4242, "SIGKILL");
+      expect(kill).toHaveBeenLastCalledWith(-4242, 0);
+    } finally {
+      vi.useRealTimers();
+      kill.mockRestore();
+    }
   });
 
   it("bounds multibyte and invalid output by encoded bytes", async () => {

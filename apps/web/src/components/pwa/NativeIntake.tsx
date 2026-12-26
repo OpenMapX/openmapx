@@ -10,28 +10,17 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import {
-  PANEL,
-  transitPlanningCapabilitiesQueryOptions,
-  transitPlanQueryKey,
-  useDirectionsStore,
-  useImportedGeometryStore,
-  useNavigationStore,
-  useSidebarStore,
-} from "@openmapx/core";
+import { useDirectionsStore, useImportedGeometryStore, useNavigationStore } from "@openmapx/core";
 import { classifySharedText, type IntakeItem } from "@openmapx/core/navigation";
-import {
-  createTravelPlanPort,
-  resolveSharedTravelPlan,
-  TravelPlanResolutionError,
-} from "@openmapx/core/navigation/api";
+import { TravelPlanResolutionError } from "@openmapx/core/navigation/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { transitPlanningMetadata } from "@/components/panels/directions/useTransitPlanRequest";
+import { findSharedTrip, openSharedTrip } from "@/components/panels/directions/sharedTrip";
 import Dialog from "@/components/ui/Dialog";
 import { DEEPLINK_OPEN_EVENT } from "@/lib/deepLink";
+import { showImportedGeometry } from "@/lib/importedTracks";
 import { parseGeoFile } from "@/lib/importGeoFile";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
 import { applyNativeDeepLink } from "@/lib/mobile/nativeDeepLink";
@@ -278,33 +267,13 @@ export function NativeIntake() {
         setBlocked(true);
         return;
       }
-      let resolved: Awaited<ReturnType<typeof resolveSharedTravelPlan>> | undefined;
+      let trip: Awaited<ReturnType<typeof findSharedTrip>> | undefined;
       if (selectedItem.kind === "text" && textIntent.kind === "travel-plan") {
         if (useDirectionsStore.getState().requireBikeTransport) {
           setError("trip-bike-requirement");
           return;
         }
-        const capabilities = await queryClient.ensureQueryData(
-          transitPlanningCapabilitiesQueryOptions(),
-        );
-        if (!fresh()) return;
-        const directions = useDirectionsStore.getState();
-        resolved = await resolveSharedTravelPlan(
-          textIntent.plan,
-          createTravelPlanPort(),
-          abort.signal,
-          {
-            wheelchairRequired: directions.wheelchairRequired,
-            requireBikeTransport: directions.requireBikeTransport,
-            bikeHillPreference: "default",
-            capabilityEpoch: transitPlanningMetadata(capabilities)?.datasetEpoch || undefined,
-          },
-        );
-        if (!fresh()) return;
-        await queryClient.cancelQueries({
-          queryKey: transitPlanQueryKey(resolved.query),
-          exact: true,
-        });
+        trip = await findSharedTrip(textIntent.plan, queryClient, abort.signal);
         if (!fresh()) return;
         // Resolution crossed an async boundary: native ownership/authority must be checked again.
         current = await client.list();
@@ -321,16 +290,10 @@ export function NativeIntake() {
       }
       // No await between the final authority check and synchronous publication.
       if (selectedItem.kind === "file" && geometry)
-        useImportedGeometryStore
-          .getState()
-          .setImported({ name: selectedItem.name, geojson: geometry });
+        showImportedGeometry({ name: selectedItem.name, geojson: geometry });
       else if (selectedItem.kind === "text") {
-        if (textIntent.kind === "travel-plan" && resolved) {
-          queryClient.setQueryData(transitPlanQueryKey(resolved.query), resolved.plan);
-          if (!useDirectionsStore.getState().openTransitSelection(resolved))
-            throw new TravelPlanResolutionError("unavailable");
-          useSidebarStore.getState().openSidebar(PANEL.DIRECTIONS);
-        } else if (textIntent.kind === "map") {
+        if (textIntent.kind === "travel-plan" && trip) openSharedTrip(trip, queryClient);
+        else if (textIntent.kind === "map") {
           applyNativeDeepLink(textIntent, {
             replaceSearch: (query) => {
               const url = new URL(window.location.href);

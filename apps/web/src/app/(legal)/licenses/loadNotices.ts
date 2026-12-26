@@ -116,7 +116,7 @@ function loadCommunityGroups(skipKeys: Set<string>): LicenseGroup[] {
 
     groups.push({
       scope: entry.name,
-      label: `Community integration · ${manifest.name ?? integrationId}`,
+      label: `Community integration: ${manifest.name ?? integrationId}`,
       description:
         bundledNotices.length > 0
           ? "Integration license and bundled runtime dependencies."

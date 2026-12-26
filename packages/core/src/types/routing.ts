@@ -322,6 +322,13 @@ export interface RoutingOptions extends BikeRoutingOptions {
   units?: "metric" | "imperial";
   lang?: string;
   /**
+   * The direction a vehicle on the move travels in at the first waypoint, in
+   * degrees clockwise from north. A provider starts the route that way where a
+   * road there allows it, and ignores the direction where none does. Providers
+   * that cannot take it into account ignore it as well.
+   */
+  heading?: number;
+  /**
    * Wall-clock departure time as `YYYY-MM-DDTHH:mm`. Mutually exclusive with `arriveBy`.
    * Providers that support time-aware routing map this generic value to their
    * engine-specific time model.

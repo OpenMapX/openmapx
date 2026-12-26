@@ -17,14 +17,13 @@ import {
   contributorsForRecords,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
-import { humanizeOsmTagValue } from "@/lib/humanizeOsmTagValue";
+import { osmListLabels, useOsmValueLabel } from "@/lib/useOsmValueLabel";
 import { PanelSectionTitle } from "../shared/PanelSectionTitle";
 import { buildExternalRefs, type ExternalRef } from "./externalIdLinks";
 import { copyActionSx, PlaceCopyButton } from "./PlaceCopyButton";
-import { getOverviewConsumedKeys } from "./PlaceTagDetails";
 import { usePlaceFactLabel } from "./usePlaceFactLabel";
 
 interface Props {
@@ -32,86 +31,15 @@ interface Props {
   isLoading: boolean;
 }
 
-interface TagGroup {
-  labelKey: string;
-  keys: readonly string[];
+interface TagEntry {
+  key: string;
+  label: string;
+  value: string;
 }
 
-const TAG_GROUPS: TagGroup[] = [
-  {
-    labelKey: "accessibility",
-    keys: ["wheelchair", "wheelchair:description", "tactile_paving", "kerb"],
-  },
-  {
-    labelKey: "serviceOptions",
-    keys: [
-      "takeaway",
-      "delivery",
-      "drive_through",
-      "outdoor_seating",
-      "indoor_seating",
-      "dog",
-      "smoking",
-    ],
-  },
-  {
-    labelKey: "paymentMethods",
-    keys: [
-      "payment:cash",
-      "payment:credit_cards",
-      "payment:debit_cards",
-      "payment:contactless",
-      "payment:coins",
-      "payment:notes",
-      "payment:visa",
-      "payment:mastercard",
-    ],
-  },
-  {
-    labelKey: "foodAndDrink",
-    keys: ["cuisine", "diet:vegan", "diet:vegetarian", "diet:halal", "diet:kosher"],
-  },
-  {
-    labelKey: "internet",
-    keys: ["internet_access", "internet_access:fee", "wifi"],
-  },
-  {
-    labelKey: "recycling",
-    keys: [
-      "recycling:batteries",
-      "recycling:cans",
-      "recycling:glass",
-      "recycling:paper",
-      "recycling:plastic",
-      "recycling:light_bulbs",
-    ],
-  },
-];
-
-/** Converts an OSM tag key into a human-readable label. */
-function formatTagKey(key: string): string {
-  if (key.startsWith("payment:")) {
-    return formatPaymentMethodLabel(key.slice("payment:".length));
-  }
-  return key
-    .replace(/^[^:]+:/, (prefix) => `${prefix.slice(0, -1).replace(/_/g, " ")} · `)
-    .replace(/_/g, " ")
-    .replace(/^\w/, (c) => c.toUpperCase());
-}
-
-function formatTagValue(key: string, value: string): string {
-  if (key.endsWith(":description")) return value;
-  return value
-    .split(";")
-    .map((part) => {
-      const readable = humanizeOsmTagValue(part.trim());
-      return readable.charAt(0).toUpperCase() + readable.slice(1);
-    })
-    .join(", ");
-}
-
-function TagItem({ tagKey, value }: { tagKey: string; value: string }) {
-  const label = formatTagKey(tagKey);
+function TagItem({ entry }: { entry: TagEntry }) {
+  const osmLabel = useOsmValueLabel();
+  const { key, label, value } = entry;
   const isYes = value === "yes";
   const isNo = value === "no";
 
@@ -120,13 +48,13 @@ function TagItem({ tagKey, value }: { tagKey: string; value: string }) {
       {isYes ? (
         <CheckIcon fontSize="inline" sx={{ color: "success.main", flexShrink: 0 }} />
       ) : isNo ? (
-        <CloseIcon fontSize="inline" sx={{ color: "text.disabled", flexShrink: 0 }} />
+        <CloseIcon fontSize="inline" sx={{ color: "text.secondary", flexShrink: 0 }} />
       ) : (
-        <CheckIcon fontSize="inline" sx={{ color: "text.disabled", flexShrink: 0 }} />
+        <CheckIcon fontSize="inline" sx={{ color: "text.secondary", flexShrink: 0 }} />
       )}
       <Typography
         variant="body2"
-        sx={{ color: isNo ? "text.disabled" : "text.primary", wordBreak: "break-word" }}
+        sx={{ color: isNo ? "text.secondary" : "text.primary", wordBreak: "break-word" }}
       >
         {label}
         {!isYes && !isNo && (
@@ -137,8 +65,12 @@ function TagItem({ tagKey, value }: { tagKey: string; value: string }) {
               color: "text.secondary",
             }}
           >
-            {" · "}
-            {formatTagValue(tagKey, value)}
+            {" "}
+            (
+            {osmListLabels(value, (part) =>
+              osmLabel(key === "kerb" ? "kerb" : "answer", part),
+            ).join(", ")}
+            )
           </Typography>
         )}
       </Typography>
@@ -146,41 +78,41 @@ function TagItem({ tagKey, value }: { tagKey: string; value: string }) {
   );
 }
 
-interface RenderedGroup {
+interface TagGroup {
   labelKey: string;
-  entries: Array<{ key: string; value: string }>;
+  entries: TagEntry[];
 }
 
-function buildGroups(osmTags: Record<string, string>): RenderedGroup[] {
-  const groups: RenderedGroup[] = [];
-  const overviewKeys = getOverviewConsumedKeys(osmTags);
+function useTagGroups(tags: Record<string, string>): TagGroup[] {
+  const t = useTranslations("place");
+  const osmLabel = useOsmValueLabel();
+  const locale = useLocale();
 
-  for (const group of TAG_GROUPS) {
-    const entries: Array<{ key: string; value: string }> = [];
-    const keys =
-      group.labelKey === "paymentMethods"
-        ? [
-            ...group.keys,
-            ...Object.keys(osmTags)
-              .filter((key) => key.startsWith("payment:") && !group.keys.includes(key))
-              .sort(),
-          ]
-        : group.keys;
-    for (const key of keys) {
-      if (overviewKeys.has(key)) {
-        continue;
-      }
-      const value = osmTags[key];
-      if (value !== undefined) {
-        entries.push({ key, value });
-      }
-    }
-    if (entries.length > 0) {
-      groups.push({ labelKey: group.labelKey, entries });
-    }
-  }
+  const entry = (key: string, label: string): TagEntry[] => {
+    const value = tags[key];
+    return value && value !== "unknown" ? [{ key, label, value }] : [];
+  };
+  /** Every `prefix:name` tag but texts, those that do not apply last. */
+  const prefixed = (prefix: string, fallback?: (name: string) => string) =>
+    Object.keys(tags)
+      .filter((key) => key.startsWith(`${prefix}:`) && key.split(":").length === 2)
+      .filter((key) => !/:(?:note|description)$/.test(key))
+      .flatMap((key) => entry(key, osmLabel(prefix, key.slice(prefix.length + 1), fallback)))
+      .sort(
+        (a, b) =>
+          Number(a.value === "no") - Number(b.value === "no") ||
+          a.label.localeCompare(b.label, locale),
+      );
 
-  return groups;
+  return [
+    {
+      labelKey: "accessibility",
+      entries: [...entry("tactile_paving", t("tactilePaving")), ...entry("kerb", t("kerb"))],
+    },
+    { labelKey: "paymentMethods", entries: prefixed("payment", formatPaymentMethodLabel) },
+    { labelKey: "foodAndDrink", entries: prefixed("diet") },
+    { labelKey: "recycling", entries: prefixed("recycling") },
+  ].filter((group) => group.entries.length > 0);
 }
 
 function ExternalRefRow({ ref }: { ref: ExternalRef }) {
@@ -259,7 +191,7 @@ export function PlaceInfoTab({ place, isLoading }: Props) {
   const hasOsmTags = Boolean(place.osmTags && Object.keys(place.osmTags).length > 0);
   const externalRefs = buildExternalRefs(place.ids, place.coordinates);
   const hasExternalRefs = externalRefs.length > 0;
-  const osmGroups = hasOsmTags ? buildGroups(place.osmTags as Record<string, string>) : [];
+  const osmGroups = useTagGroups(place.osmTags ?? {});
   const displayedTagKeys = rawTagsExpanded
     ? Object.keys(place.osmTags ?? {})
     : osmGroups.flatMap((group) => group.entries.map((entry) => entry.key));
@@ -382,8 +314,8 @@ export function PlaceInfoTab({ place, isLoading }: Props) {
                 columnGap: 1,
               }}
             >
-              {group.entries.map(({ key, value }) => (
-                <TagItem key={key} tagKey={key} value={value} />
+              {group.entries.map((entry) => (
+                <TagItem key={entry.key} entry={entry} />
               ))}
             </Box>
           </Box>

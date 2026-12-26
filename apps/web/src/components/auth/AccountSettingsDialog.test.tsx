@@ -12,6 +12,9 @@ vi.mock("@/integration-api/runtime/useDateTimeFormat", () => ({
 }));
 vi.mock("./MangroveAccountSection", () => ({ MangroveAccountSection: () => null }));
 vi.mock("./PrivacyDataSection", () => ({ PrivacyDataSection: () => null }));
+vi.mock("./accountSettings/SignedInDevicesSection", () => ({
+  SignedInDevicesSection: () => null,
+}));
 vi.mock("./SharedLinksSection", () => ({ SharedLinksSection: () => null }));
 vi.mock("./TimelineConnectionSection", async () => {
   const { forwardRef, useState } = await import("react");
@@ -1101,8 +1104,12 @@ describe("AccountSettingsDialog email change", () => {
     },
   );
 
+  // Account A-B-A exercises all three completion paths even though the user
+  // ID matches again. Each other way of retiring a request must also ignore
+  // a late success, with and without a newer request in flight.
   describe.each(Object.keys(retirements))("after %s", (retirement) => {
-    it.each(outcomes)(
+    const completions: Outcome[] = retirement === "account A-B-A" ? outcomes : ["success"];
+    it.each(completions)(
       "ignores an old send that settles as %s before any replacement starts",
       async (outcome) => {
         const stale = pendingEmail();
@@ -1129,7 +1136,7 @@ describe("AccountSettingsDialog email change", () => {
       },
     );
 
-    it.each(outcomes)("ignores an old send that settles as %s", async (outcome) => {
+    it.each(completions)("ignores an old send that settles as %s", async (outcome) => {
       const stale = pendingEmail();
       const current = pendingEmail();
       serve(credentials.requestEmail, stale.promise, current.promise);
@@ -1163,7 +1170,7 @@ describe("AccountSettingsDialog email change", () => {
       expect(await screen.findByText("account.verificationCodeSent")).toBeInTheDocument();
     });
 
-    it.each(outcomes)("ignores an old confirmation that settles as %s", async (outcome) => {
+    it.each(completions)("ignores an old confirmation that settles as %s", async (outcome) => {
       const stale = pendingEmail();
       const current = pendingEmail();
       serve(credentials.changeEmail, stale.promise, current.promise);

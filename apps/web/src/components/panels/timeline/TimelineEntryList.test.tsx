@@ -78,11 +78,11 @@ describe("TimelineEntryList", () => {
     ]);
     const visit = screen.getByRole("button", { name: /timeline.visitFallback/ });
     expect(visit).toHaveTextContent("90 min");
-    expect(screen.getByText("coffee · work")).toBeInTheDocument();
+    expect(screen.getByText("coffee, work")).toBeInTheDocument();
     // A journey reads as one line: how, how long, how far, and any climb.
     const ride = screen.getByRole("button", { name: /timeline.modes.cycling/ });
     expect(ride).toHaveTextContent(
-      "timeline.modes.cycling · 30 min · 12.5 km · timeline.elevationGain 42 m",
+      "timeline.modes.cycling, 30 min, 12.5 km, timeline.elevationGain 42 m",
     );
     // A zero descent and the point count are noise, not information.
     expect(ride).not.toHaveTextContent("timeline.elevationLoss");

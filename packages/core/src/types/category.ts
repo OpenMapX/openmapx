@@ -602,6 +602,7 @@ export interface PoiSearchResult extends ContributingRecord {
   id: string;
   /** GERS id when the result originated from (or was matched to) Overture Places. */
   gersId?: string;
+  /** Empty when the source has none; the place is then shown under its kind. */
   name: string;
   coordinates: LngLat;
   category?: string;

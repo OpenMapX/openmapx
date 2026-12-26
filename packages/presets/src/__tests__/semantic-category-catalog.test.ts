@@ -22,6 +22,14 @@ describe("buildSemanticCategoryCatalog", () => {
     expect(byId.get("activities")?.document.toLowerCase()).not.toContain("leisure=park");
   });
 
+  it("tells places of worship apart by their religion", () => {
+    const byId = new Map(buildSemanticCategoryCatalog().map((item) => [item.categoryId, item]));
+    expect(byId.get("mosques")?.document).toContain("Moschee");
+    expect(byId.get("temples")?.document).toContain("Hindutempel");
+    expect(byId.get("churches")?.document).toContain("Christliche Kirche");
+    expect(byId.get("churches")?.document).not.toMatch(/Moschee|Synagoge|Tempel/);
+  });
+
   it("emits executable filters and deterministic documents", () => {
     const first = buildSemanticCategoryCatalog();
     const second = buildSemanticCategoryCatalog();

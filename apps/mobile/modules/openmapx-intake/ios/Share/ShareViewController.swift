@@ -71,7 +71,7 @@ final class ShareViewController: UIViewController {
           let name = IntakePolicy.name(providers[file.index].suggestedName ?? "")
           summary.addArrangedSubview(text(name.isEmpty ? copy("Geographic file", "Geodatei") : name, style: .headline))
         }
-        summary.addArrangedSubview(text(files.map { $0.type == "com.topografix.gpx" ? "GPX" : $0.type == "public.geojson" ? "GeoJSON" : "KML" }.joined(separator: " · "), style: .subheadline, secondary: true))
+        summary.addArrangedSubview(text(files.map { $0.type == "com.topografix.gpx" ? "GPX" : $0.type == "public.geojson" ? "GeoJSON" : "KML" }.joined(separator: ", "), style: .subheadline, secondary: true))
       default:
         summary.addArrangedSubview(text(copy("Shared location", "Geteilter Ort"), style: .headline))
         summary.addArrangedSubview(text(copy("Address or map link", "Adresse oder Kartenlink"), style: .subheadline, secondary: true))

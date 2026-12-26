@@ -13,6 +13,7 @@ import { groundSessionFixture } from "../../storage/testing/sessionFixture";
 import { nth } from "../../testing/nth";
 import { GroundNavigationProcessor } from "./GroundNavigationProcessor";
 import { GroundRouteCache, processGroundBatch } from "./groundBatch";
+import { groundCueId } from "./groundCue";
 import { GROUND_MODES, type GroundMode } from "./groundSession";
 
 const NOW = 1_700_000_100_000;
@@ -254,6 +255,27 @@ describe("processGroundBatch rejected and stale fixes", () => {
   });
 });
 
+it("shows no speed limit while the driver is off the route", () => {
+  const current = session();
+  Object.assign(current.payload.startPackage.route, {
+    segmentSpeedLimits: Array.from({ length: 59 }, () => 100),
+  });
+  const run = (from: GroundMobileSession, fix: FixInput) =>
+    processGroundBatch({
+      session: from,
+      fixes: [fix],
+      nowMs: fix.timestampMs,
+      cache: new GroundRouteCache(),
+    }).session as GroundMobileSession;
+
+  const onRoute = run(current, fixAt(5, NOW));
+  expect(onRoute.payload.currentSpeedLimit).toBe(100);
+  const away = run(onRoute, fixAt(6, NOW + 5_000, { coords: [8.686, 50.112] }));
+  expect(away.payload.offRoute).toBe(true);
+  expect(away.payload.currentSpeedLimit).toBeNull();
+  expect(run(away, fixAt(7, NOW + 10_000)).payload.currentSpeedLimit).toBe(100);
+});
+
 describe("processGroundBatch cue selection", () => {
   /** Runs the whole trace as one late batch and returns the speak effects. */
   function spokenFor(nowMs: number) {
@@ -293,6 +315,106 @@ describe("processGroundBatch cue selection", () => {
     expect((outcome.effects ?? []).filter((e) => e.kind === "speak")).toEqual([]);
     // The engine still progressed, so turning voice back on does not replay.
     expect((outcome.session as GroundMobileSession).cueLedger.spoken.length).toBeGreaterThan(0);
+  });
+});
+
+describe("processGroundBatch on a route that passes one place twice", () => {
+  const M = 1 / 111_195;
+  // North, around, and north again on a road 10 m beside the first one, which then turns off.
+  const geometry = [
+    [0, 0],
+    [0, 1000],
+    [100, 1000],
+    [100, 0],
+    [10, 0],
+    [10, 570],
+    [210, 970],
+  ].map(([x = 0, y = 0]): [number, number] => [x * M, y * M]);
+  const lengths = [1000, 100, 1000, 90, 570, 447, 0];
+
+  /** A session that follows the last road although the traveller is on the first one. */
+  function onTheWrongPass(spokenKeys: string[]): GroundMobileSession {
+    const base = session();
+    const fingerprint = routeFingerprint(geometry);
+    return {
+      ...base,
+      cueLedger: {
+        ...base.cueLedger,
+        spoken: spokenKeys.map((key) => groundCueId(base.sessionId, fingerprint, key)),
+      },
+      payload: {
+        ...base.payload,
+        startPackage: {
+          ...base.payload.startPackage,
+          route: {
+            ...longRoute("driving"),
+            geometry,
+            distance: 3207,
+            steps: lengths.map((distance, i) => ({
+              instruction: `Turn ${i}`,
+              maneuver: { type: i === 6 ? "arrive" : "turn" },
+              geometry: geometry.slice(i, i + 2),
+              distance,
+              duration: distance / 10,
+            })),
+          } as never,
+        },
+        tickState: {
+          ...base.payload.tickState,
+          onRoute: { alongMeters: 2690 },
+          lastAlongMeters: 2690,
+          committedStepIndex: 4,
+          spokenCues: spokenKeys,
+        } as never,
+      },
+    };
+  }
+
+  it("speaks the prompts of the first pass again once it turns out to be the right one", () => {
+    let current = onTheWrongPass(["1:far", "1:near", "1:now", "5:far"]);
+    const cache = new GroundRouteCache();
+    const spoken: string[] = [];
+    const before = current.cueLedger.spoken;
+    for (let i = 0; i < 50; i++) {
+      const timestampMs = NOW + i * 1_000;
+      const coords: [number, number] = [4 * M, (500 + i * 10) * M];
+      const fix = { coords, accuracy: 8, speed: 10, timestampMs };
+      const outcome = processGroundBatch({
+        session: current,
+        fixes: [fix],
+        nowMs: timestampMs,
+        cache,
+      });
+      current = outcome.session as GroundMobileSession;
+      for (const effect of outcome.effects ?? [])
+        if (effect.kind === "speak") spoken.push(effect.cueId);
+    }
+    expect(spoken.slice(-3).map((id) => id.split(":").slice(-2).join(":"))).toEqual([
+      "1:far",
+      "1:near",
+      "1:now",
+    ]);
+    // The native audio module skips every identifier it has spoken before.
+    expect(new Set([...before, ...spoken]).size).toBe(before.length + spoken.length);
+  });
+
+  it("does not speak a prompt of the wrong pass from the batch that shows the right one", () => {
+    const fixes = Array.from({ length: 22 }, (_, i) => ({
+      coords: [4 * M, (500 + i * 10) * M] as [number, number],
+      accuracy: 8,
+      speed: 10,
+      timestampMs: NOW + i * 1_000,
+    }));
+    const outcome = processGroundBatch({
+      session: onTheWrongPass([]),
+      fixes,
+      nowMs: NOW + 22_000,
+      cache: new GroundRouteCache(),
+    });
+    const next = outcome.session as GroundMobileSession;
+    expect((next.payload.progress as { currentStepIndex: number }).currentStepIndex).toBe(0);
+    for (const effect of outcome.effects ?? [])
+      if (effect.kind === "speak") expect(effect.cueId).toContain(":1:");
   });
 });
 

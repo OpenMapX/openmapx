@@ -1,7 +1,4 @@
-import type {
-  AdminExtensionInstallPreview,
-  AdminExtensionSecurityRating,
-} from "@openmapx/core/api-contracts";
+import type { AdminExtensionSecurityRating } from "@openmapx/core/api-contracts";
 
 export const extensionCatalogFixture = {
   id: "sample/ext ?#",
@@ -125,82 +122,6 @@ export const extensionSourcesFixture = [
   { url: "https://example.test/default", label: "Default", isDefault: true },
   { url: " https://example.test/custom ", label: " Custom ", isDefault: false },
 ];
-export const extensionPreviewFixture: AdminExtensionInstallPreview = {
-  extension: { id: extensionCatalogFixture.id, name: extensionCatalogFixture.name, version: "2.0" },
-  sourceTrust: "community",
-  sourceUrl: null,
-  changelog: null,
-  code: { backend: true, web: false },
-  integrations: [
-    { id: "synthetic-integration", sha256: "b".repeat(64), backend: true, web: false },
-  ],
-  services: [
-    {
-      id: "synthetic",
-      name: "Synthetic service",
-      version: "1.0",
-      optional: false,
-      repositoryCommit: "a".repeat(40),
-      imageDigest: `sha256:${"d".repeat(64)}`,
-      grants: [],
-      hostPorts: [
-        { host: 8080, container: 80, protocol: "tcp", bindAddress: "127.0.0.1" },
-        { host: 5353, container: 53, protocol: "udp", bindAddress: "::1" },
-      ],
-      securityRating: {
-        score: 3,
-        grants: [],
-        hostPorts: 2,
-        secretCount: 1,
-        deploymentVariables: ["SYNTHETIC_LABEL"],
-        factors: ["Synthetic factor"],
-      },
-    },
-    {
-      id: "second",
-      name: "Second service",
-      version: "2",
-      optional: true,
-      repositoryCommit: "c".repeat(40),
-      imageDigest: `sha256:${"e".repeat(64)}`,
-      grants: [{ id: "gpu", kind: "gpu", risk: "elevated" }],
-      hostPorts: [],
-      securityRating: {
-        score: 7,
-        grants: [],
-        hostPorts: 0,
-        secretCount: 0,
-        deploymentVariables: [],
-        factors: ["+1 no host ports published (inter-container only)"],
-      },
-    },
-  ],
-  databaseRoles: [],
-  missingHostPaths: [],
-  providedCapabilities: [],
-  settings: [
-    {
-      key: "instanceId",
-      secret: false,
-      generated: false,
-      required: true,
-      hasValue: false,
-      targets: [{ component: "service:synthetic", key: "INSTANCE_ID" }],
-    },
-    {
-      key: "relayToken",
-      secret: true,
-      generated: false,
-      required: false,
-      hasValue: false,
-      targets: [{ component: "integration:synthetic-integration", key: "token" }],
-    },
-  ],
-  changes: null,
-  warnings: [],
-  problems: [],
-  confirmation: "b".repeat(64),
-};
 
 // Independent method/path/operation inventory: never derive expectations from the registry.
 export const extensionOperationInventory = [

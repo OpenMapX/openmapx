@@ -1,5 +1,6 @@
 import { roundaboutTurnAt } from "@openmapx/core";
 
+import { createTranslator, locales } from "@openmapx/i18n";
 import { fetchFixtureHttpClient, nth } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import roundabouts from "./__fixtures__/roundabouts.json";
@@ -198,7 +199,50 @@ describe("transformOsrmStep", () => {
 // roundabout, and the way out.
 type RawStep = Parameters<typeof transformOsrmStep>[0];
 const demo = (key: keyof typeof roundabouts) =>
-  (roundabouts[key] as unknown as RawStep[]).map(transformOsrmStep);
+  (roundabouts[key] as unknown as RawStep[]).map((step) => transformOsrmStep(step));
+
+// Every maneuver type and turn OSRM documents.
+const OSRM_TYPES = [
+  "turn",
+  "new name",
+  "depart",
+  "arrive",
+  "merge",
+  "on ramp",
+  "off ramp",
+  "fork",
+  "end of road",
+  "continue",
+  "roundabout",
+  "rotary",
+  "roundabout turn",
+  "notification",
+  "exit roundabout",
+  "exit rotary",
+];
+const OSRM_MODIFIERS = [
+  "uturn",
+  "sharp right",
+  "right",
+  "slight right",
+  "straight",
+  "slight left",
+  "left",
+  "sharp left",
+];
+
+it.each(locales)("has an instruction for every OSRM maneuver in %s", (locale) => {
+  const texts = createTranslator(locale, "directions.driveManeuvers");
+  for (const type of OSRM_TYPES)
+    for (const modifier of OSRM_MODIFIERS) {
+      const maneuver = { ...osrmStep.maneuver, type, modifier, exit: 2 };
+      const named = transformOsrmStep({ ...osrmStep, maneuver }, texts).instruction;
+      if (type !== "arrive") expect(named, `${type} ${modifier}`).toContain("Main St");
+      const unnamed = transformOsrmStep({ ...osrmStep, name: "", maneuver }, texts).instruction;
+      expect(unnamed, `${type} ${modifier}`).not.toMatch(/Main St|[{}]|\s$/);
+    }
+  expect(texts.fallbacks()).toEqual([]);
+});
 
 describe("roundabouts from the demo server", () => {
   it("carries the exit number on the step that enters the roundabout", () => {
@@ -231,6 +275,10 @@ describe("roundabouts from the demo server", () => {
     const [, rotary] = roundabouts.strausbergerPlatz as unknown as RawStep[];
     expect(transformOsrmStep({ ...(rotary as RawStep), name: "Karl-Marx-Allee" }).instruction).toBe(
       "At Strausberger Platz, take exit 2 onto Karl-Marx-Allee (B 1; B 5)",
+    );
+    const german = createTranslator("de", "directions.driveManeuvers");
+    expect(transformOsrmStep(rotary as RawStep, german).instruction).toBe(
+      "Im Kreisverkehr Strausberger Platz die 2. Ausfahrt nehmen",
     );
   });
 
@@ -458,6 +506,56 @@ describe("osrmService requests", () => {
       expect(result.routes[0]?.segmentSpeedLimits).toEqual([50]);
     },
   );
+});
+
+describe("osrmService departure heading", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const waypoints: [number, number][] = [
+    [0, 0],
+    [0.001, 0],
+    [0.002, 0],
+  ];
+  const answer = {
+    code: "Ok",
+    routes: [{ distance: 120, duration: 30, geometry: osrmStep.geometry, legs: [] }],
+  };
+
+  function stubOsrm(replies: Response[]): URL[] {
+    const urls: URL[] = [];
+    vi.stubGlobal("fetch", async (input: string) => {
+      urls.push(new URL(input));
+      return replies.shift();
+    });
+    return urls;
+  }
+
+  it("asks for a street near the start that runs in the direction of travel", async () => {
+    const urls = stubOsrm([Response.json(answer)]);
+    const result = await osrmService.getRoute(waypoints, "driving", { heading: 359.6 });
+
+    expect(result.routes).toHaveLength(1);
+    expect(urls.map((url) => url.searchParams.get("bearings"))).toEqual(["0,60;;"]);
+    expect(urls.map((url) => url.searchParams.get("radiuses"))).toEqual(["50;;"]);
+  });
+
+  it("starts in any direction where no street runs that way", async () => {
+    const urls = stubOsrm([
+      Response.json({ code: "NoSegment", message: "x" }, { status: 400 }),
+      Response.json(answer),
+    ]);
+    const result = await osrmService.getRoute(waypoints, "driving", { heading: 90 });
+
+    expect(result.routes).toHaveLength(1);
+    expect(urls).toHaveLength(2);
+    expect(urls[1]?.searchParams.has("bearings")).toBe(false);
+    expect(urls[1]?.searchParams.has("radiuses")).toBe(false);
+  });
+
+  it("asks once when no direction is given", async () => {
+    const urls = stubOsrm([Response.json({ code: "NoRoute", message: "x" }, { status: 400 })]);
+    await expect(osrmService.getRoute(waypoints, "driving")).resolves.toMatchObject({ routes: [] });
+    expect(urls).toHaveLength(1);
+  });
 });
 
 it.each(["", "https://router.project-osrm.org/", "http://ROUTER.project-osrm.org.:8000/other"])(

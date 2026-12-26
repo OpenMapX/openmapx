@@ -7,6 +7,7 @@
   "dependencies": {
     "@openmapx/core": "workspace:^",
     "@openmapx/integration-framework": "workspace:^",
-    "@openmapx/provider-kit": "workspace:^"
+    "@openmapx/provider-kit": "workspace:^",
+    "@rapideditor/country-coder": "^6.0.0"
   }
 }
