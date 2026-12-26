@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type MotisCandidateManifest, verifyCandidateManifestAsync } from "./candidate.js";
-import { recordPromotedSource } from "./feed-state-writer.js";
+import { recordPromotedSources } from "./feed-state-writer.js";
 import { runFunctionalProbes, verifyCapabilitySnapshot } from "./functional-probes.js";
 import { IMPORT_MARKER_FILE } from "./internal.js";
 import { healthUrl } from "./motis-endpoints.js";
@@ -254,16 +254,14 @@ export const run: StageFn = async (ctx) => {
     }
 
     const result = await promoteTwoSlot(ctx, manifest, startedAt, start, smokeTestDurationMs);
-    if (result.status === "succeeded") {
-      for (const source of sourceManifest.sources) {
-        try {
-          await publishTransitChange(ctx, () => recordPromotedSource(source));
-        } catch (error) {
-          preserveTransitPending(ctx, error);
-          ctx.logger.warn(
-            `transitous-promote: feed_state import timestamp failed for ${source.sourceId}: ${(error as Error).message}`,
-          );
-        }
+    if (result.status === "succeeded" && sourceManifest.sources.length > 0) {
+      try {
+        await publishTransitChange(ctx, () => recordPromotedSources(sourceManifest.sources));
+      } catch (error) {
+        preserveTransitPending(ctx, error);
+        ctx.logger.warn(
+          `transitous-promote: feed_state import timestamp failed for ${sourceManifest.sources.length} source(s): ${(error as Error).message}`,
+        );
       }
     }
     return result;

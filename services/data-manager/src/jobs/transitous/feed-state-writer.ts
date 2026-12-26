@@ -89,6 +89,34 @@ export interface ValidateOutcome extends FeedStateKey {
 }
 
 /**
+ * Maximum rows per multi-row insert statement. Each row binds at most 6
+ * columns (3,000 bind parameters at 500 rows), well below PostgreSQL's 65,535
+ * wire-protocol parameter limit.
+ */
+export const FEED_STATE_BATCH_SIZE = 500;
+
+/**
+ * Deduplicate records keyed on `(region, name)` keeping the last entry for each
+ * key so a multi-row `ON CONFLICT DO UPDATE` statement never targets the same
+ * primary key twice (PostgreSQL error 21000).
+ */
+function deduplicateByFeedKey<T extends FeedStateKey>(items: readonly T[]): T[] {
+  const byKey = new Map<string, T>();
+  for (const item of items) {
+    byKey.set(`${item.region}\u0000${item.name}`, item);
+  }
+  return [...byKey.values()];
+}
+
+function chunkItems<T>(items: readonly T[], chunkSize: number): T[][] {
+  const chunks: T[][] = [];
+  for (let offset = 0; offset < items.length; offset += chunkSize) {
+    chunks.push(items.slice(offset, offset + chunkSize));
+  }
+  return chunks;
+}
+
+/**
  * Mark the fetch attempt. `lastFetchedAt` advances on success (the upstream
  * payload landed on disk); we do not bump it on failure because the alerting
  * threshold ("48h stale") is meant to catch a feed that hasn't successfully
@@ -116,6 +144,53 @@ export async function recordFetchOutcome(outcome: FetchOutcome): Promise<void> {
         region: outcome.region,
         name: outcome.name,
         values: { status: "failed" },
+      }),
+    );
+  }
+}
+
+/**
+ * Batched equivalent of {@link recordFetchOutcome}. Deduplicates duplicate
+ * `(region, name)` keys (last entry wins), partitions successful and failed
+ * outcomes so failures never touch `lastFetchedAt` or `hash`, and writes in
+ * bounded multi-row chunks under the timeout and circuit breaker.
+ */
+export async function recordFetchOutcomes(outcomes: readonly FetchOutcome[]): Promise<void> {
+  if (outcomes.length === 0) return;
+  const deduped = deduplicateByFeedKey(outcomes);
+  const now = new Date();
+  const succeeded: Array<FeedStateKey & FeedStateValues> = [];
+  const failed: Array<FeedStateKey & FeedStateValues> = [];
+  for (const outcome of deduped) {
+    if (outcome.ok) {
+      succeeded.push({
+        region: outcome.region,
+        name: outcome.name,
+        lastFetchedAt: now,
+        hash: outcome.hash ?? null,
+        status: "active",
+      });
+    } else {
+      failed.push({
+        region: outcome.region,
+        name: outcome.name,
+        status: "failed",
+      });
+    }
+  }
+  for (const chunk of chunkItems(succeeded, FEED_STATE_BATCH_SIZE)) {
+    await withTimeout(() =>
+      upsertFeedStateBatch(chunk, {
+        lastFetchedAt: sql`excluded.last_fetched_at`,
+        hash: sql`excluded.hash`,
+        status: sql`excluded.status`,
+      }),
+    );
+  }
+  for (const chunk of chunkItems(failed, FEED_STATE_BATCH_SIZE)) {
+    await withTimeout(() =>
+      upsertFeedStateBatch(chunk, {
+        status: sql`excluded.status`,
       }),
     );
   }
@@ -158,6 +233,61 @@ export async function recordValidateOutcome(outcome: ValidateOutcome): Promise<v
   );
 }
 
+/**
+ * Batched equivalent of {@link recordValidateOutcome}. Scrubs validation
+ * messages, deduplicates duplicate `(region, name)` keys (last entry wins),
+ * resets `consecutive_failures` to 0 on success, and atomically increments it
+ * on failure in bounded multi-row chunks.
+ */
+export async function recordValidateOutcomes(outcomes: readonly ValidateOutcome[]): Promise<void> {
+  if (outcomes.length === 0) return;
+  const deduped = deduplicateByFeedKey(outcomes);
+  const succeeded: Array<FeedStateKey & FeedStateValues> = [];
+  const failed: Array<FeedStateKey & FeedStateValues> = [];
+  for (const outcome of deduped) {
+    const validationMessage = scrubSecretsOptional(outcome.message) ?? null;
+    if (outcome.ok) {
+      succeeded.push({
+        region: outcome.region,
+        name: outcome.name,
+        validationStatus: "ok",
+        validationMessage,
+        consecutiveFailures: 0,
+        status: "active",
+      });
+    } else {
+      failed.push({
+        region: outcome.region,
+        name: outcome.name,
+        validationStatus: "error",
+        validationMessage,
+        status: "failed",
+        consecutiveFailures: 1,
+      });
+    }
+  }
+  for (const chunk of chunkItems(succeeded, FEED_STATE_BATCH_SIZE)) {
+    await withTimeout(() =>
+      upsertFeedStateBatch(chunk, {
+        validationStatus: sql`excluded.validation_status`,
+        validationMessage: sql`excluded.validation_message`,
+        consecutiveFailures: sql`excluded.consecutive_failures`,
+        status: sql`excluded.status`,
+      }),
+    );
+  }
+  for (const chunk of chunkItems(failed, FEED_STATE_BATCH_SIZE)) {
+    await withTimeout(() =>
+      upsertFeedStateBatch(chunk, {
+        validationStatus: sql`excluded.validation_status`,
+        validationMessage: sql`excluded.validation_message`,
+        status: sql`excluded.status`,
+        consecutiveFailures: sql`${feedState.consecutiveFailures} + 1`,
+      }),
+    );
+  }
+}
+
 interface FeedStateValues {
   lastFetchedAt?: Date | null;
   lastImportedAt?: Date | null;
@@ -184,6 +314,20 @@ async function upsertFeedState(args: UpsertArgs): Promise<void> {
     .onConflictDoUpdate({
       target: [feedState.region, feedState.name],
       set: { ...args.values, ...args.onConflict },
+    });
+}
+
+/** One multi-row statement keyed on `(region, name)` for a deduplicated chunk. */
+async function upsertFeedStateBatch(
+  rows: Array<FeedStateKey & FeedStateValues>,
+  set: Partial<Record<keyof FeedStateValues, SQL>>,
+): Promise<void> {
+  await db
+    .insert(feedState)
+    .values(rows)
+    .onConflictDoUpdate({
+      target: [feedState.region, feedState.name],
+      set,
     });
 }
 
@@ -234,4 +378,33 @@ export async function recordPromotedSource(source: {
       values: { lastImportedAt: new Date(), status: "active" },
     }),
   );
+}
+
+/**
+ * Batched equivalent of {@link recordPromotedSource}. Normalizes `(region, name)`
+ * to lowercase, deduplicates duplicate keys, and writes import timestamps in
+ * bounded multi-row chunks.
+ */
+export async function recordPromotedSources(sources: readonly FeedStateKey[]): Promise<void> {
+  if (sources.length === 0) return;
+  const normalized = sources.map((source) => ({
+    region: source.region.toLowerCase(),
+    name: source.name.toLowerCase(),
+  }));
+  const deduped = deduplicateByFeedKey(normalized);
+  const now = new Date();
+  const rows: Array<FeedStateKey & FeedStateValues> = deduped.map((source) => ({
+    region: source.region,
+    name: source.name,
+    lastImportedAt: now,
+    status: "active",
+  }));
+  for (const chunk of chunkItems(rows, FEED_STATE_BATCH_SIZE)) {
+    await withTimeout(() =>
+      upsertFeedStateBatch(chunk, {
+        lastImportedAt: sql`excluded.last_imported_at`,
+        status: sql`excluded.status`,
+      }),
+    );
+  }
 }

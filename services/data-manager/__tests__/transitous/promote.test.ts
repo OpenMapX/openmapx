@@ -9,6 +9,7 @@ vi.mock("../../src/jobs/transitous/slot-state.js", async () =>
 );
 vi.mock("../../src/jobs/transitous/feed-state-writer.js", () => ({
   recordPromotedSource: vi.fn(async () => {}),
+  recordPromotedSources: vi.fn(async () => {}),
 }));
 
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -19,7 +20,10 @@ import {
   CANDIDATE_PROXY_DIRNAME,
   createCandidateManifest,
 } from "../../src/jobs/transitous/candidate.js";
-import { recordPromotedSource } from "../../src/jobs/transitous/feed-state-writer.js";
+import {
+  recordPromotedSource,
+  recordPromotedSources,
+} from "../../src/jobs/transitous/feed-state-writer.js";
 import { IMPORT_MARKER_FILE } from "../../src/jobs/transitous/internal.js";
 import { probeHttp } from "../../src/jobs/transitous/motis-probe.js";
 import { buildJobContext } from "../../src/jobs/transitous/pipeline.js";
@@ -42,6 +46,7 @@ beforeEach(() => {
   originalFetch = globalThis.fetch;
   probeHttp.get = (url) => fetch(url);
   vi.mocked(recordPromotedSource).mockClear();
+  vi.mocked(recordPromotedSources).mockClear();
   wrapper.reset();
 });
 afterEach(() => {
@@ -176,9 +181,9 @@ describe("promote stage", () => {
       previousHealthySlot: "A",
       datasetEpoch: "test-epoch",
     });
-    expect(recordPromotedSource).toHaveBeenCalledWith(
+    expect(recordPromotedSources).toHaveBeenCalledWith([
       expect.objectContaining({ sourceId: "catalog:de:demo" }),
-    );
+    ]);
   });
 
   it("does not touch either MOTIS when staging probes fail", async () => {
@@ -218,7 +223,7 @@ describe("promote stage", () => {
     expect(aliasSlot(ctx.slotLayout, "live")).toBe("A");
     expect(readMotisSlotState(ctx.dataDir)).toMatchObject({ activeSlot: "A" });
     expect(readMotisSlotState(ctx.dataDir)?.datasetEpoch).toBeUndefined();
-    expect(recordPromotedSource).not.toHaveBeenCalled();
+    expect(recordPromotedSources).not.toHaveBeenCalled();
   });
 
   it("rolls back when the primary serves the candidate but does not become healthy", async () => {

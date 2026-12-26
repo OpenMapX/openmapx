@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import { feedKeyForSource, recordFetchOutcome } from "./feed-state-writer.js";
+import { feedKeyForSource, recordFetchOutcomes } from "./feed-state-writer.js";
 import { runFetchPipeline, scanGtfsArchives } from "./internal.js";
 import { finalizeTransitSourceManifest } from "./source-manifest.js";
 import type {
@@ -108,18 +108,22 @@ async function persistFetchOutcomes(
   // key diverges from it for subdivision regions and sanitized names, which
   // would record a failed source as fetched.
   const failedIds = new Set(failures.map((failure) => failure.id.toLowerCase()));
-  for (const feed of selectedFeedFiles) {
-    for (const source of feed.activeScheduleSources) {
+  const outcomes = selectedFeedFiles.flatMap((feed) =>
+    feed.activeScheduleSources.map((source) => {
       const key = feedKeyForSource(feed, source.name, source.region);
-      const fingerprint = `${key.region}::${key.name}`;
-      const ok = !failedIds.has(source.id.toLowerCase());
-      try {
-        await recordFetchOutcome({ region: key.region, name: key.name, ok });
-      } catch (err) {
-        ctx.logger.warn(
-          `transitous-fetch: feed_state write failed for ${fingerprint}: ${(err as Error).message}`,
-        );
-      }
-    }
+      return {
+        region: key.region,
+        name: key.name,
+        ok: !failedIds.has(source.id.toLowerCase()),
+      };
+    }),
+  );
+  if (outcomes.length === 0) return;
+  try {
+    await recordFetchOutcomes(outcomes);
+  } catch (err) {
+    ctx.logger.warn(
+      `transitous-fetch: feed_state write failed for ${outcomes.length} source(s): ${(err as Error).message}`,
+    );
   }
 }

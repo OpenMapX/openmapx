@@ -27,7 +27,11 @@ vi.mock("../../src/jobs/transitous/internal.js", async (importOriginal) => {
 vi.mock("../../src/jobs/transitous/feed-state-writer.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../src/jobs/transitous/feed-state-writer.js")>();
-  return { ...actual, recordFetchOutcome: vi.fn(async () => undefined) };
+  return {
+    ...actual,
+    recordFetchOutcome: vi.fn(async () => undefined),
+    recordFetchOutcomes: vi.fn(async () => undefined),
+  };
 });
 
 interface Deferred {

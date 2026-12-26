@@ -9,7 +9,7 @@ import {
   transitousRunnerScriptSchema,
 } from "@openmapx/core/transitous-runner";
 import { afterEach, describe, expect, it } from "vitest";
-import { createTransitousRunner, TransitousRunnerError } from "./runner";
+import { boundCapturedOutput, createTransitousRunner, TransitousRunnerError } from "./runner";
 import { buildTransitousRunnerServer } from "./server";
 
 const roots: string[] = [];
@@ -392,5 +392,152 @@ describe("private Transitous runner", () => {
     expect(Buffer.byteLength(result.output, "utf8")).toBeLessThanOrEqual(5);
     expect(result.output).toBe("😀");
     expect(result.truncated).toBe(true);
+  });
+
+  it("reassembles multi-byte UTF-8 sequences split across chunk boundaries without corruption", async () => {
+    const { catalogDir, stagingDir } = fixture();
+    const text = "Übung München — 🚆 Bahnhof 日本語 ß\n".repeat(400);
+    const raw = Buffer.from(text, "utf8");
+    // Slice into odd 7-byte chunks so 2-, 3-, and 4-byte UTF-8 sequences split across boundaries.
+    const chunks: Buffer[] = [];
+    for (let off = 0; off < raw.byteLength; off += 7) {
+      chunks.push(raw.subarray(off, Math.min(off + 7, raw.byteLength)));
+    }
+    const runner = createTransitousRunner({
+      catalogDir,
+      stagingDir,
+      capabilityKey: KEY,
+      now: () => NOW,
+      maxOutputBytes: raw.byteLength,
+      spawnImpl: ((_file: string, _args: string[]) => {
+        const handlers: Array<(chunk: Buffer) => void> = [];
+        const child = {
+          pid: 4242,
+          stdout: {
+            on: (_event: string, listener: (chunk: Buffer) => void) => handlers.push(listener),
+          },
+          stderr: { on: () => undefined },
+          kill: () => undefined,
+          on(event: string, listener: (value?: unknown) => void) {
+            if (event === "close") {
+              setTimeout(() => {
+                for (const chunk of chunks) {
+                  for (const handler of handlers) handler(chunk);
+                }
+                listener(0);
+              }, 0);
+            }
+            return child;
+          },
+        };
+        return child;
+      }) as never,
+    });
+
+    const result = await runner.run({
+      version: 1,
+      capability: capability(),
+      run: { script: "garbage-collect" },
+    });
+    expect(result.truncated).toBe(false);
+    expect(result.output).toBe(text);
+    expect(result.output).not.toContain("\uFFFD");
+  });
+
+  it("bounds large 2 MiB output streams to maxOutputBytes without losing tail safety", async () => {
+    const { catalogDir, stagingDir } = fixture();
+    const limit = 1024 * 1024;
+    const chunk = Buffer.from("INFO fetched gtfs archive chunk 0123456789abcdef\n".repeat(128));
+    const runner = createTransitousRunner({
+      catalogDir,
+      stagingDir,
+      capabilityKey: KEY,
+      now: () => NOW,
+      maxOutputBytes: limit,
+      spawnImpl: ((_file: string, _args: string[]) => {
+        const handlers: Array<(c: Buffer) => void> = [];
+        const child = {
+          pid: 4242,
+          stdout: {
+            on: (_event: string, listener: (c: Buffer) => void) => handlers.push(listener),
+          },
+          stderr: { on: () => undefined },
+          kill: () => undefined,
+          on(event: string, listener: (value?: unknown) => void) {
+            if (event === "close") {
+              setTimeout(() => {
+                // Emit >2 MiB total in chunks.
+                for (let i = 0; i < 400; i++) {
+                  for (const handler of handlers) handler(chunk);
+                }
+                listener(0);
+              }, 0);
+            }
+            return child;
+          },
+        };
+        return child;
+      }) as never,
+    });
+
+    const result = await runner.run({
+      version: 1,
+      capability: capability(),
+      run: { script: "garbage-collect" },
+    });
+    expect(result.truncated).toBe(true);
+    expect(Buffer.byteLength(result.output, "utf8")).toBe(limit);
+  });
+
+  it("matches exact per-codepoint UTF-8 byte bounding on invalid, surrogate, and boundary inputs", () => {
+    const cases: Array<{ chunks: Buffer[]; cap: number; initialTruncated: boolean }> = [
+      { chunks: [], cap: 16, initialTruncated: false },
+      { chunks: [Buffer.from("hello\n", "utf8")], cap: 16, initialTruncated: false },
+      { chunks: [Buffer.from("äöüß€😀", "utf8")], cap: 10, initialTruncated: false },
+      // Truncated mid-4-byte emoji: [0xf0, 0x9f] expands to 3-byte U+FFFD
+      {
+        chunks: [Buffer.from("ab", "utf8"), Buffer.from([0xf0, 0x9f])],
+        cap: 4,
+        initialTruncated: true,
+      },
+      // All invalid bytes expanding 3x
+      { chunks: [Buffer.alloc(100, 0xff)], cap: 100, initialTruncated: false },
+      // Split 4-byte emoji across 4 single-byte chunks
+      {
+        chunks: [
+          Buffer.from([0xf0]),
+          Buffer.from([0x9f]),
+          Buffer.from([0x98]),
+          Buffer.from([0x80]),
+          Buffer.from([0xff]),
+        ],
+        cap: 5,
+        initialTruncated: false,
+      },
+    ];
+
+    for (const c of cases) {
+      const total = c.chunks.reduce((sum, buf) => sum + buf.byteLength, 0);
+      const fast = boundCapturedOutput(c.chunks, total, c.cap, c.initialTruncated);
+
+      // Reference codepoint-by-codepoint implementation
+      let refTruncated = c.initialTruncated;
+      const decoded = Buffer.concat(c.chunks, total).toString("utf8");
+      let refOutput = "";
+      let refBytes = 0;
+      for (const ch of decoded) {
+        const chBytes = Buffer.byteLength(ch, "utf8");
+        if (refBytes + chBytes > c.cap) {
+          refTruncated = true;
+          break;
+        }
+        refOutput += ch;
+        refBytes += chBytes;
+      }
+
+      expect(fast.output).toBe(refOutput);
+      expect(fast.truncated).toBe(refTruncated);
+      expect(Buffer.byteLength(fast.output, "utf8")).toBeLessThanOrEqual(c.cap);
+    }
   });
 });
