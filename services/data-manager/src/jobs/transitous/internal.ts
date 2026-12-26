@@ -472,6 +472,7 @@ export function listTransitousFeedFiles(
           ],
           parseFailure: {
             id,
+            region: id,
             country,
             url: entry.url,
             message: `Failed to parse Transitous feed file ${name}: ${(error as Error).message}`,
@@ -551,6 +552,7 @@ export async function runFetchPipeline(
       for (const id of failedSourceIds(feed, error as Error)) {
         failures.push({
           id,
+          region: feed.id,
           country: feed.country,
           url: feed.url,
           message,

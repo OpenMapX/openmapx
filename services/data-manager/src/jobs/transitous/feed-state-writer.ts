@@ -4,6 +4,7 @@ import { db } from "../../db/index.js";
 import { scrubSecretsOptional } from "../../utils/scrub-secrets.js";
 import type { DataExecutionContext } from "../execution/runtime.js";
 import { dataExecutionWorkerContext } from "../execution/worker-scope.js";
+import type { FeedDownloadFailure } from "./types.js";
 
 /**
  * Short timeout applied to every feed_state write so a missing Postgres
@@ -196,6 +197,17 @@ export function feedKeyForSource(
     region: (sourceRegion ?? feed.country).toLowerCase(),
     name: sourceName.toLowerCase(),
   };
+}
+
+/** Whether one of the failures is that of `source`. */
+export function sourceFailed(
+  source: { id: string; region: string },
+  failures: readonly FeedDownloadFailure[],
+): boolean {
+  const id = source.id.toLowerCase();
+  return failures.some(
+    (failure) => failure.region === source.region && failure.id.toLowerCase() === id,
+  );
 }
 
 /** Advance import evidence only after the corresponding source manifest is live. */
