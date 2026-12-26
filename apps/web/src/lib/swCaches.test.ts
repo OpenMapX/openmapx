@@ -6,7 +6,6 @@ import openApiDocument from "../../../api/openapi.json";
 import { RECENT_MAP_DATA_CACHE_NAMES } from "./recentMapExpirations";
 import { createNavigationRuntimeRoute } from "./serviceWorkerNavigation";
 import {
-  appShellCacheNames,
   CLEARABLE_TILE_CACHES,
   handleNetworkOnlyNavigation,
   INTEGRATION_FILES_CACHE,
@@ -41,24 +40,6 @@ const packageId = `omp2-${"a".repeat(64)}`;
 const current = { appShell: "openmapx:app-shell-NEW", style: "openmapx:style-assets-NEW" };
 
 describe("service-worker cache names", () => {
-  it("lists only existing app-shell caches", async () => {
-    vi.stubGlobal("caches", {
-      keys: async () => [
-        "openmapx:app-shell-abc",
-        "openmapx:style-assets-abc",
-        "openmapx:map-tiles",
-      ],
-    });
-
-    expect(await appShellCacheNames()).toEqual(["openmapx:app-shell-abc"]);
-  });
-
-  it("returns no app-shell caches when Cache Storage is unavailable", async () => {
-    vi.stubGlobal("caches", undefined);
-
-    expect(await appShellCacheNames()).toEqual([]);
-  });
-
   it("keeps current build caches and removes older build caches", () => {
     expect(isStalePrecacheName("openmapx:app-shell-NEW", current)).toBe(false);
     expect(isStalePrecacheName("openmapx:style-assets-NEW", current)).toBe(false);

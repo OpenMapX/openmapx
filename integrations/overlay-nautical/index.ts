@@ -602,7 +602,7 @@ export function setup(ctx: IntegrationContext): void {
     const networkFilter = parseNetworks(scalarQueries(req.query).networks);
     const k4 = (n: number) => Math.round(n * 10000) / 10000;
     const cacheKey = [
-      "stations:bbox-merged-contributors-v1",
+      "stations:bbox-merged-contributors-v2",
       k4(west),
       k4(south),
       k4(east),

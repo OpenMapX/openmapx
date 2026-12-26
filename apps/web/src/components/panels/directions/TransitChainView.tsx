@@ -90,7 +90,7 @@ export function TransitChainView({
                 index: String(index + 1),
                 total: String(plan.segments.length),
               })}
-              {" · "}
+              {": "}
               {labelFor(segment.fromIndex)} – {labelFor(segment.toIndex)}
             </Typography>
             {segment.boardingWaitSeconds > 0 && (

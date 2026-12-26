@@ -144,6 +144,17 @@ function DetailsHarness({ route, onBack }: { route: Route; onBack: () => void })
   );
 }
 
+it("says when the trip arrives", () => {
+  const { view } = renderSummary({
+    arrivalContext: {
+      kind: "scheduled",
+      arrival: "2026-07-04T17:00:00+02:00",
+      destinationTimeZone: "Europe/Berlin",
+    },
+  });
+  expect(view.getByTestId("route-arrival")).toHaveTextContent(/^Arrives ~.*5:00\sPM/);
+});
+
 describe("MultiStopRouteSummary Start under browser authority", () => {
   beforeEach(() => {
     useDirectionsStore.setState({

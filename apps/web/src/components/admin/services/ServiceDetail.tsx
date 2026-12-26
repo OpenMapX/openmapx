@@ -260,7 +260,7 @@ function OverviewTab({ data }: { data: ServiceDetailData }) {
                       <Typography
                         variant="caption"
                         sx={{
-                          color: "text.disabled",
+                          color: "text.secondary",
                         }}
                       >
                         {t.rich("defaultValue", {

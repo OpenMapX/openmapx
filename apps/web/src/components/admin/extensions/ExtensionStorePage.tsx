@@ -457,7 +457,7 @@ function BrowseTab({ onInstalled }: { onInstalled: () => void }) {
                 <Typography variant="caption" sx={{ color: "text.secondary" }}>
                   {[e.version ? `v${e.version}` : t("versionUnknown"), e.author]
                     .filter(Boolean)
-                    .join(" · ")}
+                    .join(", ")}
                   <WhatsNewLink changelog={e.changelog} />
                 </Typography>
                 <Typography
@@ -516,7 +516,7 @@ function BrowseTab({ onInstalled }: { onInstalled: () => void }) {
                     selected.version ? `v${selected.version}` : t("versionUnknown"),
                   ]
                     .filter(Boolean)
-                    .join(" · ")}
+                    .join(", ")}
                 </Typography>
                 <WhatsNewLink changelog={selected.changelog} />
               </Stack>
@@ -535,7 +535,7 @@ function BrowseTab({ onInstalled }: { onInstalled: () => void }) {
                   })}
                   {selected.hasUpdate &&
                     selected.version &&
-                    ` · ${t("latestVersion", { latestVersion: selected.version })}`}
+                    ` ${t("latestVersion", { latestVersion: selected.version })}`}
                 </Typography>
               )}
               {data && <CatalogNotices catalog={data} />}
@@ -584,6 +584,15 @@ const isAdvised = (ext: AdminInstalledExtension) =>
 /** The state of an installed extension in words, with an icon, so it never rests on colour alone. */
 function ExtensionStateChip({ ext }: { ext: AdminInstalledExtension }) {
   const t = useTranslations("adminExtensions");
+  if (ext.enabled && ext.incompatible)
+    return (
+      <Chip
+        size="small"
+        color="error"
+        icon={<WarningIcon />}
+        label={t("stateEnabledIncompatible")}
+      />
+    );
   if (ext.enabled)
     return isAdvised(ext) ? (
       <Chip size="small" color="error" icon={<WarningIcon />} label={t("stateEnabledAdvisory")} />
@@ -596,7 +605,7 @@ function ExtensionStateChip({ ext }: { ext: AdminInstalledExtension }) {
         label={t("stateEnabled")}
       />
     );
-  if (ext.disabledReason === "incompatible")
+  if (ext.incompatible)
     return (
       <Chip
         size="small"
@@ -617,15 +626,15 @@ function ExtensionStateChip({ ext }: { ext: AdminInstalledExtension }) {
 /** Why a row is in its state and what the operator can do about it on the host. */
 function ExtensionStateDetail({ ext }: { ext: AdminInstalledExtension }) {
   const t = useTranslations("adminExtensions");
-  const incompatible = !ext.enabled && ext.disabledReason === "incompatible";
+  const incompatibleHint = ext.enabled ? "incompatibleEnabledHint" : "incompatibleHint";
   if (!isAdvised(ext))
-    return incompatible ? (
+    return ext.incompatible ? (
       <Typography variant="caption" component="p" sx={{ mt: 0.5, color: "text.secondary" }}>
-        {t("incompatibleHint")}
+        {t(incompatibleHint)}
       </Typography>
     ) : null;
-  const hint = incompatible
-    ? "incompatibleHint"
+  const hint = ext.incompatible
+    ? incompatibleHint
     : ext.enabled
       ? "advisoryRunningHint"
       : "advisoryDisabledHint";
@@ -696,9 +705,7 @@ function InstalledTab() {
   const [settingsOf, setSettingsOf] = useState<AdminInstalledExtension | null>(null);
   const [hostCommandsOf, setHostCommandsOf] = useState<AdminInstalledExtension | null>(null);
   const list = (names: string[]) => format.list(names, { type: "conjunction" });
-  const incompatible = rows
-    .filter((row) => !row.enabled && row.disabledReason === "incompatible")
-    .map((row) => row.name);
+  const incompatible = rows.filter((row) => row.incompatible).map((row) => row.name);
   const runningAdvised = rows.filter((row) => row.enabled && isAdvised(row)).map((row) => row.name);
 
   if (isLoading)
@@ -740,7 +747,7 @@ function InstalledTab() {
       )}
       {!isError && incompatible.length > 0 && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          {t("autoDisabledIncompatible", {
+          {t("incompatibleInstalled", {
             count: incompatible.length,
             names: list(incompatible),
           })}

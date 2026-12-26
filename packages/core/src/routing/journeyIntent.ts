@@ -237,6 +237,35 @@ export function decodeJourneyIntent(intent: JourneyIntent): JourneyDraft {
   };
 }
 
+/**
+ * The journey with a stop added on the way. `route` lists the points the new
+ * route visits: the current position, then the stops still ahead, with the new
+ * one at `index`. Counting back from the last one keeps the stops already
+ * passed.
+ */
+export function journeyWithStop(
+  journey: JourneyIntent,
+  route: readonly LngLat[],
+  { index, waypoint }: { index: number; waypoint: JourneyIntent["waypoints"][number] },
+): JourneyIntent {
+  const at = journey.waypoints.length + 1 - route.length + index;
+  const waypoints = [...journey.waypoints];
+  const schedules = journey.schedules?.slice();
+  waypoints.splice(at, 0, waypoint);
+  schedules?.splice(at, 0, null);
+  return { ...journey, waypoints, schedules };
+}
+
+/** The journey without the stop at `index` of its points. */
+export function journeyWithoutStop(journey: JourneyIntent, index: number): JourneyIntent {
+  const kept = (_: unknown, i: number) => i !== index;
+  return {
+    ...journey,
+    waypoints: journey.waypoints.filter(kept),
+    schedules: journey.schedules?.filter(kept),
+  };
+}
+
 export interface LabeledPointDeepLink {
   coords: LngLat;
   label: string;

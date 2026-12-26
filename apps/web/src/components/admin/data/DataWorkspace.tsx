@@ -210,7 +210,7 @@ function OsmWorkspace() {
             {selected.region ?? serviceText("regionNotRecorded")}
           </Typography>
           <Typography variant="body2">
-            {selected.filename} · {format.bytes(selected.sizeBytes)} ·{" "}
+            {selected.filename} ({format.bytes(selected.sizeBytes)}){", "}
             {serviceText("fingerprintStatus", { state: selected.fingerprintState })}
           </Typography>
           {single ? (

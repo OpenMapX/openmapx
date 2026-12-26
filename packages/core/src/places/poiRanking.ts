@@ -1,6 +1,6 @@
 import type { PoiSearchResult } from "../types/category";
 import type { BoundingBox } from "../types/geometry";
-import { haversineMeters, normalizeName, normalizePhone, websiteDomain } from "../utils/geo-server";
+import { haversineMeters, normalizeName, parsePhones, websiteDomain } from "../utils/geo-server";
 
 /**
  * How many results a POI search returns to the client.
@@ -24,9 +24,8 @@ function completeness(result: PoiSearchResult): number {
 }
 
 function hasSharedIdentitySignal(a: PoiSearchResult, b: PoiSearchResult): boolean {
-  const aPhone = a.phone ? normalizePhone(a.phone) : "";
-  const bPhone = b.phone ? normalizePhone(b.phone) : "";
-  if (aPhone && aPhone === bPhone) return true;
+  const bPhones = parsePhones(b.phone);
+  if (parsePhones(a.phone).some((phone) => bPhones.includes(phone))) return true;
 
   const aDomain = websiteDomain(a.website);
   const bDomain = websiteDomain(b.website);
@@ -78,8 +77,8 @@ function dedupeRanked(ranked: readonly PoiSearchResult[]): PoiSearchResult[] {
 
   for (const candidate of ranked) {
     if (candidate.gersId && byGers.has(candidate.gersId)) continue;
-    // An unnamed record can never match the name rule, so it is always kept.
-    const name = normalizeName(candidate.name);
+    // Places without a name go by their kind: two benches side by side are one result.
+    const name = normalizeName(candidate.name || (candidate.category ?? ""));
     const peers = name ? byName.get(name) : undefined;
     if (peers?.some((existing) => isDuplicateWithinNameBucket(existing, candidate))) continue;
 

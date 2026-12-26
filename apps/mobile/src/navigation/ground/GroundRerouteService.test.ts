@@ -179,7 +179,8 @@ describe("GroundRerouteService", () => {
   it("pairs a successful replacement with the requested itinerary", async () => {
     const current = session();
     current.payload.progress = { alongMeters: 4000 } as never;
-    const { client, calls } = fakeClient(routeAnswer());
+    current.payload.startPackage.routeProvider = "routing-osrm";
+    const { client, calls } = fakeClient({ ...routeAnswer(), provider: "routing-valhalla" });
     const outcome = await service(client).request({
       requestId: "r1",
       session: current,
@@ -190,6 +191,7 @@ describe("GroundRerouteService", () => {
     expect(calls[0]?.params.waypoints).toBe("8.7,50.15;8.727,50.11");
     const next = applyGroundReplacement(current, outcome.route as never, NOW)
       .session as GroundMobileSession;
+    expect(next.payload.startPackage.routeProvider).toBe("routing-valhalla");
     expect(next.payload.startPackage.destinationWaypoints).toEqual([ORIGIN, [8.727, 50.11]]);
     expect(rerouteWaypoints({ requestId: "r2", session: next, origin: [8.701, 50.15] })).toEqual([
       [8.701, 50.15],
@@ -208,6 +210,13 @@ describe("GroundRerouteService", () => {
     current.payload.startPackage.destinationWaypoints = [origin, a, b, destination];
     current.payload.progress = { alongMeters: 1500 } as never;
     expect(rerouteWaypoints({ requestId: "before-a", session: current, origin: from })).toEqual([
+      from,
+      a,
+      b,
+      destination,
+    ]);
+    current.payload.progress = { alongMeters: 2500, visitedMeters: 1500 } as never;
+    expect(rerouteWaypoints({ requestId: "around-a", session: current, origin: from })).toEqual([
       from,
       a,
       b,

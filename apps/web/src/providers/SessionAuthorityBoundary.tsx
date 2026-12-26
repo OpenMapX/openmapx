@@ -26,6 +26,7 @@ import {
 import { paramsWithoutDeepLink } from "@/lib/deepLink";
 import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
 import { scopeRecentHistory } from "@/stores/recentSearchStore";
+import { useSharedTripStore } from "@/stores/sharedTripStore";
 import { useStopSearchStore } from "@/stores/stopSearchStore";
 
 type SettledSessionAuthority = {
@@ -92,6 +93,7 @@ export function SessionAuthorityBoundary({ children }: { children: ReactNode }) 
     useSearchStore.getState().reset();
     useCategorySearchStore.getState().clearCategory();
     useStopSearchStore.getState().close();
+    useSharedTripStore.getState().close();
     useDirectionsStore.getState().close();
     useSavedPlacesStore.getState().clearSelectedList();
     useDataSourceStore.getState().setActiveSource(null);

@@ -1,10 +1,11 @@
 import { sharingOwnerSchema, sharingPublicSchema } from "@openmapx/core/api-contracts";
 import { itemAt } from "@openmapx/core/item-at";
 import { httpError } from "@openmapx/integration-framework";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, or, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { db } from "../db/index";
-import { savedList, savedPlace, shareLink, user } from "../db/schema";
+import { savedList, savedListGrant, savedPlace, shareLink, user } from "../db/schema";
+import { loadDestinationFacts, projectSavedRow } from "../services/destination-projection";
 import {
   generateShareToken,
   hashShareToken,
@@ -24,7 +25,7 @@ import {
 import { shareMintLimit, shareResolveLimit } from "../utils/rate-limit";
 import { getUserId, requireAuthHook } from "../utils/require-auth";
 import { declareRouteAuth } from "../utils/route-auth";
-import { PLACE_ORDER } from "./saved";
+import { PLACE_COUNT, PLACE_ORDER } from "./saved";
 import { registerSharingRoute } from "./sharing-contract";
 
 /** Test hook: drop limiter buckets so injected requests never hit a stale 429. */
@@ -77,12 +78,21 @@ export const sharesRoute: FastifyPluginAsync = async (fastify) => {
       if (!share.targetId || !sharingOwnerSchema.shape.targetId.safeParse(share.targetId).success)
         throw gone();
       const lists = await db
-        .select()
+        .select({ id: savedList.id, name: savedList.name, icon: savedList.icon, owner: user.name })
         .from(savedList)
+        .innerJoin(user, eq(user.id, savedList.userId))
         .where(and(eq(savedList.id, share.targetId), eq(savedList.userId, share.userId)))
         .limit(1);
       const list = lists[0];
       if (!list) throw gone();
+      if (share.mode === "invite") {
+        return sendPublic({
+          type: "invite",
+          name: list.name,
+          icon: list.icon,
+          ownerName: list.owner,
+        });
+      }
       const places = await db
         .select()
         .from(savedPlace)
@@ -234,7 +244,19 @@ export const sharesRoute: FastifyPluginAsync = async (fastify) => {
         .from(shareLink)
         .where(eq(shareLink.userId, userId))
         .orderBy(desc(shareLink.createdAt));
-      return { shares: rows.map(toOwnerShare) };
+      const grants = await db
+        .select({
+          id: savedListGrant.id,
+          listId: savedListGrant.listId,
+          recipientName: user.name,
+          createdAt: savedListGrant.createdAt,
+        })
+        .from(savedListGrant)
+        .innerJoin(savedList, eq(savedList.id, savedListGrant.listId))
+        .innerJoin(user, eq(user.id, savedListGrant.recipientUserId))
+        .where(eq(savedList.userId, userId))
+        .orderBy(asc(savedListGrant.createdAt), asc(savedListGrant.id));
+      return { shares: rows.map(toOwnerShare), grants };
     });
 
     registerSharingRoute(
@@ -264,6 +286,127 @@ export const sharesRoute: FastifyPluginAsync = async (fastify) => {
         .returning({ id: shareLink.id });
       if (deleted.length === 0) throw httpError(404, "Share link not found");
       return reply.send({ ok: true });
+    });
+
+    // Both sides can end the access: the list's owner and the account that has it.
+    registerSharingRoute(authenticated, "revokeListGrant", async (req, reply) => {
+      const userId = getUserId(req);
+      const deleted = await db
+        .delete(savedListGrant)
+        .where(
+          and(
+            eq(savedListGrant.id, req.params.id),
+            or(
+              eq(savedListGrant.recipientUserId, userId),
+              exists(
+                db
+                  .select({ id: savedList.id })
+                  .from(savedList)
+                  .where(
+                    and(eq(savedList.id, savedListGrant.listId), eq(savedList.userId, userId)),
+                  ),
+              ),
+            ),
+          ),
+        )
+        .returning({ id: savedListGrant.id });
+      if (deleted.length === 0) throw httpError(404, "Shared list access not found");
+      return reply.send({ ok: true });
+    });
+
+    registerSharingRoute(
+      authenticated,
+      "acceptListInvite",
+      async (req, reply) => {
+        const userId = getUserId(req);
+        const listId = await db.transaction(async (tx) => {
+          // The lock lets only one of several accounts accept, and keeps the list until then.
+          const [invite] = await tx
+            .select({
+              id: shareLink.id,
+              expiresAt: shareLink.expiresAt,
+              listId: savedList.id,
+              ownerId: savedList.userId,
+            })
+            .from(shareLink)
+            .innerJoin(
+              savedList,
+              and(eq(savedList.id, shareLink.targetId), eq(savedList.userId, shareLink.userId)),
+            )
+            .where(
+              and(
+                eq(shareLink.tokenHash, hashShareToken(req.body.token)),
+                eq(shareLink.mode, "invite"),
+              ),
+            )
+            .for("update");
+          if (!invite || isExpired(invite, new Date()))
+            throw httpError(404, "Invitation not found");
+          if (invite.ownerId === userId) throw httpError(409, "This is your own list");
+          const granted = await tx
+            .insert(savedListGrant)
+            .values({ listId: invite.listId, recipientUserId: userId })
+            .onConflictDoNothing()
+            .returning({ id: savedListGrant.id });
+          // An account that already has the list leaves the invitation for someone else.
+          if (granted.length > 0) await tx.delete(shareLink).where(eq(shareLink.id, invite.id));
+          return invite.listId;
+        });
+        return reply.send({ listId });
+      },
+      { preHandler: shareResolveLimit.preHandler() },
+    );
+
+    registerSharingRoute(authenticated, "listReceivedLists", async (req, _reply) => {
+      const lists = await db
+        .select({
+          id: savedList.id,
+          name: savedList.name,
+          icon: savedList.icon,
+          placeCount: PLACE_COUNT,
+          grantId: savedListGrant.id,
+          ownerName: user.name,
+        })
+        .from(savedListGrant)
+        .innerJoin(savedList, eq(savedList.id, savedListGrant.listId))
+        .innerJoin(user, eq(user.id, savedList.userId))
+        .where(eq(savedListGrant.recipientUserId, getUserId(req)))
+        .orderBy(asc(savedListGrant.createdAt), asc(savedListGrant.id));
+      return { lists };
+    });
+
+    registerSharingRoute(authenticated, "listReceivedListPlaces", async (req, _reply) => {
+      // One statement, so no place is read after the access ended. An empty list has one row.
+      const rows = await db
+        .select({
+          place: {
+            id: savedPlace.id,
+            listId: savedPlace.listId,
+            name: savedPlace.name,
+            address: savedPlace.address,
+            lat: savedPlace.lat,
+            lng: savedPlace.lng,
+            placeId: savedPlace.placeId,
+            ids: savedPlace.ids,
+            fieldContributors: savedPlace.fieldContributors,
+          },
+        })
+        .from(savedListGrant)
+        .leftJoin(savedPlace, eq(savedPlace.listId, savedListGrant.listId))
+        .where(
+          and(
+            eq(savedListGrant.listId, req.params.id),
+            eq(savedListGrant.recipientUserId, getUserId(req)),
+          ),
+        )
+        .orderBy(...PLACE_ORDER);
+      if (rows.length === 0) throw httpError(404, "List not found");
+      const facts = await loadDestinationFacts();
+      return {
+        places: rows.flatMap(({ place }) =>
+          place ? [projectSavedRow(place, facts, "public")] : [],
+        ),
+      };
     });
   });
 };

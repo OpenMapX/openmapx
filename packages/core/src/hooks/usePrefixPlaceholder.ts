@@ -1,5 +1,11 @@
 import type { QueryKey } from "@tanstack/react-query";
 
+/** Whether one text only continues or shortens the other, so rows for one still suit the other. */
+export function sharesPrefix(a: string, b: string): boolean {
+  const [first, second] = [a.trim().toLowerCase(), b.trim().toLowerCase()];
+  return first.startsWith(second) || second.startsWith(first);
+}
+
 /**
  * Returns a `placeholderData` function for React Query that keeps previous results
  * only when the new query is a prefix continuation of the old one ("Ful" → "Fuld").
@@ -23,9 +29,6 @@ export function usePrefixPlaceholder<T>(
       prevExtra.some((part, i) => !Object.is(part, extraKeyParts[i]))
     )
       return undefined;
-    const prevNorm = prev.trim().toLowerCase();
-    const nextNorm = query.trim().toLowerCase();
-    if (nextNorm.startsWith(prevNorm) || prevNorm.startsWith(nextNorm)) return previousData;
-    return undefined;
+    return sharesPrefix(prev, query) ? previousData : undefined;
   };
 }

@@ -449,7 +449,7 @@ function ModeCard({
                 <Typography
                   variant="caption"
                   sx={{
-                    color: "text.disabled",
+                    color: "text.secondary",
                     mt: 0.5,
                     display: "block",
                   }}

@@ -63,7 +63,7 @@ export function PopupCard({
       {rows
         .filter((row) => row.value)
         .map((row) => (
-          <div key={row.label} className="omx-overlay-popup__row">
+          <div key={`${row.label}:${row.value}`} className="omx-overlay-popup__row">
             <span className="omx-overlay-popup__label">{row.label}</span>
             <span className="omx-overlay-popup__value">{row.value}</span>
           </div>

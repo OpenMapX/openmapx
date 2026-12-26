@@ -1,6 +1,6 @@
 import { encodePolyline } from "@openmapx/core";
 import { nth } from "@openmapx/integration-framework/testing";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   routeDetails: vi.fn(),
@@ -27,6 +27,7 @@ import {
   getRouteStops,
   getRoutesForStop,
   getRoutesInBbox,
+  getStopAlerts,
   getStopPlatforms,
   getStopTimetable,
   mapItinerary,
@@ -937,6 +938,74 @@ describe("MOTIS line names", () => {
   });
 });
 
+describe("MOTIS lines without a short name", () => {
+  const nameOf = (displayName: string, routeLongName: string) =>
+    normalizeStoptime(
+      instance,
+      {
+        place: { scheduledDeparture: "2026-10-31T17:08:00Z" },
+        mode: "REGIONAL_RAIL",
+        displayName,
+        routeShortName: "",
+        routeLongName,
+        tripShortName: displayName,
+      } as never,
+      "departure",
+    );
+
+  it.each([
+    ["XR409000", "Elizabeth line"],
+    ["95", "Northeast Regional"],
+    ["SZ 2968", "S80"],
+  ])("names the line of train %s by its long name", (displayName, longName) => {
+    expect(nameOf(displayName, longName).route.shortName).toBe(longName);
+  });
+
+  it("keeps the number of a train named by its line apart", () => {
+    expect(nameOf("95", "Northeast Regional").serviceInfo?.trainNumber).toBe("95");
+    expect(nameOf("SZ 2968", "S80").serviceInfo?.trainNumber).toBe("2968");
+    expect(nameOf("XR409000", "Elizabeth line").serviceInfo).toBeUndefined();
+  });
+
+  it.each([
+    ["433", "Beograd Centar - Bar"],
+    ["EC 143", "EC SZAMOS"],
+    ["TER 830306", ""],
+    ["Red Line", "Red Line"],
+  ])("keeps %s, which riders know", (displayName, longName) => {
+    expect(nameOf(displayName, longName).route.shortName).toBe(displayName);
+  });
+});
+
+describe("MOTIS headsigns", () => {
+  const headsignOf = (headsign: string | undefined, to?: string, mode = "departure") =>
+    normalizeStoptime(
+      instance,
+      {
+        place: { scheduledDeparture: "2026-10-31T17:08:00Z" },
+        mode: "REGIONAL_RAIL",
+        headsign,
+        tripFrom: { name: "Budapest-Keleti" },
+        ...(to ? { tripTo: { name: to } } : {}),
+      } as never,
+      mode as "departure" | "arrival",
+    ).headsign;
+
+  it("shows the sign, or the last stop when the sign is missing or a code", () => {
+    expect(headsignOf("Köln Messe/Deutz", "Köln Hbf")).toBe("Köln Messe/Deutz");
+    expect(headsignOf("", "Lyon Perrache")).toBe("Lyon Perrache");
+    expect(headsignOf("TAXE", "Poissy")).toBe("Poissy");
+    expect(headsignOf("0", "Steyr City Point")).toBe("Steyr City Point");
+    expect(headsignOf("ASTI", "Asti")).toBe("ASTI");
+    expect(headsignOf("TAXE")).toBe("TAXE");
+    expect(headsignOf(undefined)).toBe("");
+  });
+
+  it("names where an arriving trip comes from", () => {
+    expect(headsignOf("Wien Hbf", "Wien Hbf", "arrival")).toBe("Budapest-Keleti");
+  });
+});
+
 describe("MOTIS timetable transport evidence", () => {
   beforeEach(() => mocks.stoptimes.mockReset());
   it.each([getDepartures, getArrivals])(
@@ -965,6 +1034,8 @@ describe("MOTIS timetable transport evidence", () => {
       arriveBy,
       direction: "LATER",
       window: 3600,
+      n: 20,
+      withAlerts: false,
     });
   });
   it("accepts a successfully empty timetable", async () => {
@@ -1034,5 +1105,88 @@ describe("MOTIS places without coordinates", () => {
 
     expect(mapItinerary(instance, itinerary(unplaced))).toBeNull();
     expect(mapItinerary(instance, itinerary({ ...placed, stopId: "c" }))?.legs).toHaveLength(1);
+  });
+});
+
+describe("MOTIS stop alerts", () => {
+  const alert = (headerText: string, extra: object = {}) => ({
+    headerText,
+    descriptionText: "Text",
+    ...extra,
+  });
+  const departure = (platform: string, ...alerts: object[]) => ({
+    place: { ...stop(platform, 8, 47), alerts },
+  });
+  const answer = (...stopTimes: object[]) =>
+    mocks.stoptimes.mockResolvedValue({ data: { stopTimes } });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ now: Date.parse("2026-12-25T12:00:00Z"), toFake: ["Date"] });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("collects each alert of the departures once with its stops", async () => {
+    const works = alert("Works", { effect: "MODIFIED_SERVICE" });
+    const lift = alert("Lift closed");
+    answer(
+      departure("a", works, lift),
+      departure("a", lift),
+      departure("b", works),
+      departure("b"),
+    );
+    const alerts = await getStopAlerts(instance, "ms:root");
+    expect(
+      alerts.map(({ title, severity, affectedStopIds }) => [title, severity, affectedStopIds]),
+    ).toEqual([
+      ["Works", "warning", ["ms:a", "ms:b"]],
+      ["Lift closed", "info", ["ms:a"]],
+    ]);
+    expect(nth(mocks.stoptimes.mock.calls, 0)[0].query).toMatchObject({
+      stopId: "root",
+      withAlerts: true,
+    });
+  });
+
+  it("leaves out alerts of other days and untitled remarks on one train", async () => {
+    const during = (start: string, end: string) => ({ impactPeriod: [{ start, end }] });
+    answer(
+      departure(
+        "a",
+        alert("Tonight", during("2026-12-25T22:00:00Z", "2026-12-26T02:00:00Z")),
+        alert("Next month", during("2027-01-18T22:00:00Z", "2027-01-19T02:00:00Z")),
+        alert("Yesterday", during("2026-12-24T08:00:00Z", "2026-12-25T10:00:00Z")),
+        alert(""),
+        alert("", { descriptionText: "No trains." }),
+        alert("", { descriptionText: "Buses replace this train.", effect: "NO_SERVICE" }),
+      ),
+      departure("a", alert("", { descriptionText: "No trains." })),
+    );
+    const alerts = await getStopAlerts(instance, "ms:root");
+    expect(alerts.map(({ title }) => title)).toEqual([
+      "Tonight",
+      "No trains.",
+      "Buses replace this train.",
+    ]);
+  });
+
+  it("keeps the alerts that apply while a journey is at a stop", () => {
+    const from = (start: string) => ({ impactPeriod: [{ start, end: "2026-12-25T13:00:00Z" }] });
+    const called = {
+      ...stop("a", 8, 47),
+      arrival: "2026-12-25T09:55:00Z",
+      departure: "2026-12-25T10:05:00Z",
+      alerts: [
+        alert("At the stop", from("2026-12-25T10:00:00Z")),
+        alert("After it", from("2026-12-25T11:00:00Z")),
+      ],
+    } as unknown as Parameters<typeof motisPlaceToJourneyStop>[1];
+    const journeyStop = motisPlaceToJourneyStop(instance, called);
+    expect(journeyStop?.alerts?.map(({ title }) => title)).toEqual(["At the stop"]);
+  });
+
+  it("rejects when the departures are unavailable", async () => {
+    mocks.stoptimes.mockResolvedValue({ data: undefined, error: { e: 1 } });
+    await expect(getStopAlerts(instance, "ms:root")).rejects.toThrow("MOTIS alerts unavailable");
   });
 });

@@ -348,7 +348,10 @@ export function buildDepartureFromStopEvent(
     delaySeconds: computeDelaySeconds(scheduledAt, expectedAt),
     expectedAt,
     formation: mapOjpFormation(service.datedTrainNumberRefs),
-    headsign: service.destinationText || route.longName || route.shortName,
+    headsign:
+      type === "arrival"
+        ? (service.originText ?? "")
+        : service.destinationText || route.longName || route.shortName,
     occupancy:
       mapSwissOccupancy(service.occupancy) ??
       mapSwissOccupancy(type === "departure" ? call.departureOccupancy : call.arrivalOccupancy),

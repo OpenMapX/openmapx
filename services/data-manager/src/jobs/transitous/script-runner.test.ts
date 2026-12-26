@@ -98,6 +98,28 @@ describe("Transitous script runner client", () => {
     );
   });
 
+  it("marks a failure whose output the runner cut off", async () => {
+    const { impl } = stubFetch(() => ({
+      payload: {
+        ...okResult,
+        ok: false,
+        exitCode: 1,
+        truncated: true,
+        output: "Error: Could not fetch de-delfi: HTTP 500",
+      },
+    }));
+    const run = createTransitousScriptRunner({
+      baseUrl: "http://transitous-runner:4400",
+      capabilityKey: KEY,
+      fetchImpl: impl,
+      now: () => NOW,
+    });
+
+    await expect(run({ script: "fetch", feedPath: "feeds/de.json" })).rejects.toMatchObject({
+      truncated: true,
+    });
+  });
+
   it("scrubs credentials out of the surfaced output", async () => {
     const { impl } = stubFetch(() => ({
       payload: {

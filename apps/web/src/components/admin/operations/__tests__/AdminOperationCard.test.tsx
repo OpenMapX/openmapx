@@ -230,7 +230,7 @@ describe("AdminOperationCard", () => {
     expect(await screen.findByText("Confirm data cleanup")).toBeTruthy();
     expect(JSON.parse(String(fetchCalls[0]?.[1]?.body))).toEqual({ target: "all" });
     expect(screen.getByText("This removes local data files.")).toBeTruthy();
-    expect(screen.getByText("Remove local data files for target all")).toBeTruthy();
+    expect(screen.getByText(/^Remove local data files for every data type\./)).toBeTruthy();
   });
 
   it("disables queueing while a required field is blank", async () => {

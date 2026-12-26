@@ -16,6 +16,7 @@ import {
   type TripUpdate,
 } from "@openmapx/integration-framework";
 import { freshnessNow } from "@openmapx/mobility-core/freshness";
+import { splitLineName } from "@openmapx/mobility-core/line-name";
 import { mapMotisAlert } from "@openmapx/mobility-core/motis-alerts";
 import { createMotisInstance, type MotisInstance } from "@openmapx/mobility-core/motis-client";
 import { wrapMotisWithFeedAttribution } from "@openmapx/mobility-core/motis-contributors";
@@ -158,7 +159,7 @@ async function getInterpolatedVehicles(
       ...vehicle,
       sourceId,
       mode,
-      displayLabel: vehicle.label ?? "Transit",
+      displayLabel: splitLineName(vehicle.label ?? "Transit").name,
       positionKind: "interpolated",
       ...(scheduledJourney ? { scheduledJourney } : {}),
       ...(trainNumber ? { trainNumber } : {}),
@@ -204,9 +205,8 @@ export function setup(ctx: HostIntegrationContext): void {
           query: { stopId: stripPrefix(stopId), n: 0, window: 0, withAlerts: true },
         });
         const motisAlerts: MotisAlert[] = data?.place?.alerts ?? [];
-        const mapped = motisAlerts.map((alert, index) =>
+        const mapped = motisAlerts.map((alert) =>
           mapMotisAlert(alert, {
-            index,
             idPrefix: ALERT_PREFIX,
             providers: [sourceId],
             affectedStopIds: [stopId],

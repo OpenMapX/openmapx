@@ -21,8 +21,10 @@ export interface MotisCandidateManifest {
   operationsPolicy?: MotisOperationsPolicy;
   expectations: MotisConfigExpectations;
   canary: {
-    bbox: { minLat: number; minLng: number; maxLat: number; maxLng: number };
-    plan: { fromLat: number; fromLng: number; toLat: number; toLng: number };
+    /** Set by the operator; without it the health check looks around a stop of the candidate. */
+    bbox?: { minLat: number; minLng: number; maxLat: number; maxLng: number };
+    /** Set by the operator; without it the health check plans a journey from the candidate's timetable. */
+    plan?: { fromLat: number; fromLng: number; toLat: number; toLng: number };
     expectedRentalProviderIds: string[];
     rentalPlan?: {
       fromLat: number;
@@ -98,13 +100,15 @@ const manifestSchema = z.strictObject({
     feedProxyUrls: identifiers,
   }),
   canary: z.strictObject({
-    bbox: z.strictObject({
-      minLat: z.number().min(-90).max(90),
-      minLng: z.number().min(-180).max(180),
-      maxLat: z.number().min(-90).max(90),
-      maxLng: z.number().min(-180).max(180),
-    }),
-    plan: z.strictObject(point),
+    bbox: z
+      .strictObject({
+        minLat: z.number().min(-90).max(90),
+        minLng: z.number().min(-180).max(180),
+        maxLat: z.number().min(-90).max(90),
+        maxLng: z.number().min(-180).max(180),
+      })
+      .optional(),
+    plan: z.strictObject(point).optional(),
     expectedRentalProviderIds: identifiers,
     rentalPlan: z
       .strictObject({

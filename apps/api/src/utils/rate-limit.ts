@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
+import type { OsmContributionErrorBody } from "@openmapx/core";
 import type { FastifyReply, FastifyRequest } from "fastify";
 // The `adminSession` request property, for every program that compiles this file.
 import type {} from "./require-admin";
@@ -446,10 +447,10 @@ function userDigestKeyFn(req: FastifyRequest): string {
  * write are deliberately tight, because abuse here lands in a public database.
  */
 /** The shared contribution error body, so a 429 matches every other failure. */
-function osmContributionLimitBody(retryAfterSeconds: number) {
+function osmContributionLimitBody(retryAfterSeconds: number): OsmContributionErrorBody {
   return {
     code: "RATE_LIMITED",
-    message: "You have made too many contribution requests. Try again shortly.",
+    error: "You have made too many contribution requests. Try again shortly.",
     retryAfterSeconds,
   };
 }

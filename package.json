@@ -5,7 +5,7 @@
     "build": "turbo run build --filter='!@openmapx/web' && turbo run build:deploy --filter=@openmapx/web",
     "dev": "turbo run dev",
     "start": "turbo run start",
-    "lint": "biome check . && prettier --check \"**/*.{md,yml,yaml}\" && pnpm check-translations",
+    "lint": "biome check --config-path=biome.project.json . && prettier --check \"**/*.{md,yml,yaml}\" && pnpm check-translations",
     "format": "biome format --write . && prettier --write \"**/*.{md,yml,yaml}\"",
     "clean": "turbo clean && rm -rf node_modules",
     "check-types": "turbo run check-types",

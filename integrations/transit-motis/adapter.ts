@@ -37,7 +37,7 @@ import {
 } from "@openmapx/core";
 import { latLngOrNull } from "@openmapx/core/coordinates";
 import { type LineName, splitLineName } from "@openmapx/mobility-core/line-name";
-import { mapMotisAlert } from "@openmapx/mobility-core/motis-alerts";
+import { appliesBetween, mapMotisAlert } from "@openmapx/mobility-core/motis-alerts";
 import type { MotisInstance } from "@openmapx/mobility-core/motis-client";
 import { motisMode } from "@openmapx/mobility-core/motis-radar";
 import type {
@@ -356,25 +356,66 @@ export async function searchByName(
   }
 }
 
-/**
- * Compute a Departure from a MOTIS StopTime entry.
- * Handles both departures (arriveBy=false) and arrivals (arriveBy=true).
- */
+/** Codes some feeds give as the sign: "TAXE" for a stopping pattern, "XDB" or "0". */
+const HEADSIGN_CODE = /^(?:[A-Z]{3,4}|\d+)$/;
+/** What MOTIS shows as the name of a line without a short name: "95", "XR409000", "SZ 2968". */
+const TRAIN_CODE = /^[A-Z]{0,2}(?: (\d+)|\d+)$/;
+
 /**
  * The line riders know and the train number. MOTIS's `displayName` appends the
  * train number to regional lines ("RE1 (26826)") but is the only good name for
  * long-distance trains, whose route short name is a bare number ("ICE 203").
+ * Where a feed only gives the line a long name, it is the train's number or an
+ * internal code, and the long name is what riders know: "Elizabeth line", "S80".
  */
 function motisLineName(service: {
   displayName?: string | null;
   routeShortName?: string | null;
+  routeLongName?: string | null;
   tripShortName?: string | null;
 }): LineName {
-  return splitLineName(
-    service.displayName ?? service.routeShortName ?? service.tripShortName ?? "",
-  );
+  const displayName = service.displayName ?? service.routeShortName ?? service.tripShortName ?? "";
+  const longName = service.routeLongName?.trim();
+  const code = service.routeShortName ? null : TRAIN_CODE.exec(displayName);
+  if (code && longName) {
+    const isLineCode = /^[A-Z]{1,2}\d{1,3}$/.test(longName);
+    // "Beograd Centar - Bar" describes the route; riders know the train by its number.
+    const isLineName = !code[1] && !/\s[-–]|[-–]\s/.test(longName);
+    if (isLineCode && code[1]) return { name: longName, trainNumber: code[1] };
+    if (isLineCode || isLineName) return { name: longName };
+  }
+  return splitLineName(displayName);
 }
 
+/**
+ * The number riders find a train by, which on the RER has its mission in front
+ * ("KADO28", as on the train itself). Other trip names are internal codes.
+ */
+function motisTrainNumber(service: {
+  mode?: string;
+  tripShortName?: string | null;
+}): string | undefined {
+  const number = service.tripShortName?.trim() ?? "";
+  if (motisMode(service.mode) !== "rail") return undefined;
+  if (!/^(?:[A-Z]{4}\d{2}|\d{1,8})$/.test(number)) return undefined;
+  return number.replace(/^0+(?=\d)/, "");
+}
+
+/** Where a vehicle is heading: its sign, or its last stop when that is missing or a code. */
+function motisHeadsign(service: { headsign?: string | null; tripTo?: Place }): string {
+  const sign = service.headsign?.trim() ?? "";
+  const terminus = service.tripTo?.name;
+  if (!terminus) return sign;
+  // "ASTI" and "SUSA" are places, which their last stop's name shows.
+  const isCode = HEADSIGN_CODE.test(sign) && !terminus.toLowerCase().includes(sign.toLowerCase());
+  return !sign || isCode ? terminus : sign;
+}
+
+/**
+ * Compute a Departure from a MOTIS StopTime entry.
+ * Handles both departures (arriveBy=false) and arrivals (arriveBy=true), whose
+ * headsign names where the trip comes from.
+ */
 export function normalizeStoptime(
   instance: MotisInstance,
   st: StopTime,
@@ -408,12 +449,7 @@ export function normalizeStoptime(
   const lineName = motisLineName(st);
   // GTFS-backed MOTIS can expose "RE9" as displayName and "010935" only
   // in tripShortName. Keep the operational number distinct from the line.
-  const nativeNumber = st.tripShortName?.trim();
-  const trainNumber =
-    lineName.trainNumber ??
-    (motisMode(st.mode) === "rail" && /^\d{1,8}$/.test(nativeNumber ?? "")
-      ? nativeNumber?.replace(/^0+(?=\d)/, "")
-      : undefined);
+  const trainNumber = lineName.trainNumber ?? motisTrainNumber(st);
 
   return {
     tripId: st.tripId ? `${instance.prefix}${st.tripId}` : "",
@@ -434,7 +470,7 @@ export function normalizeStoptime(
       color: hexColorDigits(st.routeColor),
       textColor: hexColorDigits(st.routeTextColor),
     },
-    headsign: st.headsign ?? "",
+    headsign: mode === "arrival" ? (st.tripFrom?.name ?? "") : motisHeadsign(st),
     scheduledAt,
     expectedAt,
     delaySeconds,
@@ -522,6 +558,7 @@ export async function getStopTimetable(
           direction: "LATER",
           n: 200,
           language: DISPLAY_LANGUAGE,
+          withAlerts: false,
           ...(pageCursor ? { pageCursor } : {}),
         },
       });
@@ -557,6 +594,12 @@ export async function getStopTimetable(
   }
 }
 
+/**
+ * MOTIS answers with every event in the window, or this many when there are
+ * fewer. A larger number fills a station's board with hours of later departures.
+ */
+const QUIET_STOP_EVENTS = 20;
+
 /** Fetch departures for a stop. */
 export async function getDepartures(
   instance: MotisInstance,
@@ -572,11 +615,12 @@ export async function getDepartures(
       query: {
         stopId: id,
         time: time ?? new Date().toISOString(),
-        n: Math.min(200, Math.max(20, minutes * 2)),
+        n: QUIET_STOP_EVENTS,
         window: minutes * 60,
         arriveBy: false,
         direction: "LATER",
         language: DISPLAY_LANGUAGE,
+        withAlerts: false,
       },
     });
     if (error || !Array.isArray(data?.stopTimes)) throw new Error("MOTIS timetable unavailable");
@@ -600,13 +644,14 @@ export async function getArrivals(
       query: {
         stopId: id,
         time: new Date().toISOString(),
-        n: Math.min(200, Math.max(20, minutes * 2)),
+        n: QUIET_STOP_EVENTS,
         window: minutes * 60,
         arriveBy: true,
         // With arriveBy, MOTIS searches EARLIER by default, which would list the
         // arrivals of the hour before `time` instead of the upcoming ones.
         direction: "LATER",
         language: DISPLAY_LANGUAGE,
+        withAlerts: false,
       },
     });
     if (error || !Array.isArray(data?.stopTimes)) throw new Error("MOTIS timetable unavailable");
@@ -614,6 +659,72 @@ export async function getArrivals(
   } catch {
     throw new Error("MOTIS timetable unavailable");
   }
+}
+
+/** Where an alert comes from, as {@link mapMotisAlert} takes it. */
+function alertSource(instance: MotisInstance) {
+  return {
+    idPrefix: `${instance.prefix}alert:`,
+    providers: [instance.provider === "ms" ? "transit-motis-local" : "transitous"],
+  };
+}
+
+/** A stop shows the alerts of the day ahead. */
+const STOP_ALERT_HORIZON_MS = 24 * 60 * 60_000;
+
+/**
+ * The alerts of the next departures at a stop. MOTIS lists none for the stop
+ * itself, but repeats each at all the departures it concerns. They name no
+ * line: a train that runs on as another line also brings the alerts of the line
+ * it arrives as.
+ */
+export async function getStopAlerts(
+  instance: MotisInstance,
+  stopId: string,
+): Promise<ServiceAlert[]> {
+  const now = Date.now();
+  let departures: StopTime[];
+  try {
+    const { data, error } = await stoptimes({
+      client: instance.client,
+      query: {
+        stopId: rawId(instance, stopId),
+        time: new Date(now).toISOString(),
+        n: 60,
+        window: 30 * 60,
+        arriveBy: false,
+        direction: "LATER",
+        withAlerts: true,
+        language: DISPLAY_LANGUAGE,
+      },
+    });
+    if (error || !Array.isArray(data?.stopTimes)) throw new Error("MOTIS alerts unavailable");
+    departures = data.stopTimes;
+  } catch {
+    throw new Error("MOTIS alerts unavailable");
+  }
+
+  const byId = new Map<string, ServiceAlert>();
+  // An untitled note of a single departure is a remark on that train, and doesn't say on which.
+  const remarks = new Set<string>();
+  for (const { place } of departures) {
+    for (const source of place.alerts ?? []) {
+      const alert = mapMotisAlert(source, {
+        ...alertSource(instance),
+        affectedStopIds: place.stopId ? [`${instance.prefix}${place.stopId}`] : [],
+      });
+      if (!appliesBetween(alert, now, now + STOP_ALERT_HORIZON_MS)) continue;
+      const known = byId.get(alert.id);
+      if (!known) {
+        byId.set(alert.id, alert);
+        if (!source.headerText.trim() && alert.severity === "info") remarks.add(alert.id);
+      } else {
+        remarks.delete(alert.id);
+        known.affectedStopIds = [...new Set([...known.affectedStopIds, ...alert.affectedStopIds])];
+      }
+    }
+  }
+  return [...byId.values()].filter(({ id }) => !remarks.has(id));
 }
 
 function stopMatchesRequested(place: Place | undefined, requestedIds: Set<string>): boolean {
@@ -910,33 +1021,42 @@ function mapFlex(leg: Leg): TransitFlexInfo | null {
  * Collect the service alerts affecting a leg — from the leg itself plus its
  * board/alight `Place.alerts` — into a deduped list. MOTIS attaches the same
  * alert to the leg and its endpoint places, so we key by id and keep the first.
+ * It also attaches those of other days, which don't concern this trip.
  */
 function mapLegAlerts(
   instance: MotisInstance,
   leg: Leg,
   datasetEpoch?: string,
 ): ServiceAlert[] | undefined {
-  const idPrefix = `${instance.prefix}alert:`;
-  const providers = [instance.provider === "ms" ? "transit-motis-local" : "transitous"];
   const routeId =
     leg.routeId && datasetEpoch ? encodeMotisLineReference(datasetEpoch, leg.routeId) : undefined;
+  const start = Date.parse(leg.startTime);
+  const end = Date.parse(leg.endTime);
   const byId = new Map<string, ServiceAlert>();
   const add = (alerts: Leg["alerts"], affectedStopId?: string) => {
-    (alerts ?? []).forEach((alert, index) => {
+    for (const alert of alerts ?? []) {
       const mapped = mapMotisAlert(alert, {
-        index,
-        idPrefix,
-        providers,
+        ...alertSource(instance),
         affectedRouteIds: routeId ? [routeId] : [],
         affectedStopIds: affectedStopId ? [affectedStopId] : [],
       });
-      if (!byId.has(mapped.id)) byId.set(mapped.id, mapped);
-    });
+      if (!byId.has(mapped.id) && appliesBetween(mapped, start, end)) byId.set(mapped.id, mapped);
+    }
   };
   add(leg.alerts);
   add(leg.from.alerts, leg.from.stopId ? `${instance.prefix}${leg.from.stopId}` : undefined);
   add(leg.to.alerts, leg.to.stopId ? `${instance.prefix}${leg.to.stopId}` : undefined);
   return byId.size > 0 ? Array.from(byId.values()) : undefined;
+}
+
+/** A ride's headsign. Feeds that end a train at the border name a stop it runs on from. */
+function legHeadsign(leg: Leg): string | undefined {
+  const sign = motisHeadsign(leg);
+  const { tripTo } = leg;
+  const runsOn =
+    sign === tripTo?.name &&
+    leg.intermediateStops?.some((stop) => stop.stopId && stop.stopId === tripTo.stopId);
+  return (runsOn ? leg.to.name : sign) || undefined;
 }
 
 /** Map a single MOTIS Leg to our TripLeg. Callers check {@link legIsPlaceable} first. */
@@ -977,6 +1097,8 @@ function mapLeg(instance: MotisInstance, leg: Leg, datasetEpoch?: string): TripL
     }
   }
 
+  const lineName = motisLineName(leg);
+
   return {
     mode,
     startTime: legStart,
@@ -1005,15 +1127,15 @@ function mapLeg(instance: MotisInstance, leg: Leg, datasetEpoch?: string): TripL
     },
     route: isTransit
       ? {
-          shortName: motisLineName(leg).name,
+          shortName: lineName.name,
           longName: leg.routeLongName ?? "",
           color: hexColorDigits(leg.routeColor),
           textColor: hexColorDigits(leg.routeTextColor),
         }
       : undefined,
-    headsign: isTransit ? (leg.headsign ?? undefined) : undefined,
+    headsign: isTransit ? legHeadsign(leg) : undefined,
     category: isTransit ? leg.category?.shortName || leg.category?.name || undefined : undefined,
-    tripShortName: isTransit ? (leg.tripShortName ?? undefined) : undefined,
+    tripShortName: isTransit ? (lineName.trainNumber ?? motisTrainNumber(leg)) : undefined,
     operatorName: isTransit ? (leg.agencyName ?? undefined) : undefined,
     geometry,
     distanceMeters: leg.distance,
@@ -1064,7 +1186,7 @@ function mapLeg(instance: MotisInstance, leg: Leg, datasetEpoch?: string): TripL
       : undefined,
     fareTransferIndex: leg.fareTransferIndex,
     effectiveFareLegIndex: leg.effectiveFareLegIndex,
-    alerts: mapLegAlerts(instance, leg, datasetEpoch),
+    alerts: mapLegAlerts(instance, { ...leg, startTime: legStart, endTime: legEnd }, datasetEpoch),
   };
 }
 
@@ -1421,6 +1543,16 @@ export function motisPlaceToJourneyStop(
     const diff = (new Date(actual).getTime() - new Date(scheduled).getTime()) / 1000;
     if (Number.isFinite(diff)) delaySec = Math.round(diff);
   }
+  const arrival = actual ?? scheduled ?? "";
+  const departure = place.departure ?? place.scheduledDeparture ?? arrival;
+  const alerts = (place.alerts ?? [])
+    .map((alert) =>
+      mapMotisAlert(alert, {
+        ...alertSource(instance),
+        affectedStopIds: place.stopId ? [`${instance.prefix}${place.stopId}`] : [],
+      }),
+    )
+    .filter((alert) => appliesBetween(alert, Date.parse(arrival), Date.parse(departure)));
   return {
     stopId: `${instance.prefix}${place.stopId ?? ""}`,
     name: place.name ?? "",
@@ -1438,16 +1570,7 @@ export function motisPlaceToJourneyStop(
     delaySeconds: delaySec,
     canceled: place.cancelled ?? false,
     departed: actual != null && new Date(actual).getTime() < Date.now(),
-    alerts: place.alerts?.length
-      ? place.alerts.map((alert, index) =>
-          mapMotisAlert(alert, {
-            index,
-            idPrefix: `${instance.prefix}alert:`,
-            providers: [instance.provider === "ms" ? "transit-motis-local" : "transitous"],
-            affectedStopIds: place.stopId ? [`${instance.prefix}${place.stopId}`] : [],
-          }),
-        )
-      : undefined,
+    alerts: alerts.length > 0 ? alerts : undefined,
   };
 }
 

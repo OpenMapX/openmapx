@@ -163,6 +163,7 @@ export function createTransitousRunner(options: TransitousRunnerOptions) {
       const outputChunks: Buffer[] = [];
       let capturedBytes = 0;
       let truncated = false;
+      let timedOut = false;
       let settled = false;
       const capture = (chunk: Buffer) => {
         if (truncated) return;
@@ -194,6 +195,7 @@ export function createTransitousRunner(options: TransitousRunnerOptions) {
       signal.addEventListener("abort", abort, { once: true });
       if (signal.aborted) abort();
       const timer = setTimeout(() => {
+        timedOut = true;
         truncated = true;
         terminate();
       }, timeoutMs);
@@ -242,7 +244,8 @@ export function createTransitousRunner(options: TransitousRunnerOptions) {
             }
             await processGroupDelay(100);
           }
-          settle(signal.aborted ? 1 : (code ?? 1));
+          // A clean parent exit can precede the deadline that kills its descendants.
+          settle(signal.aborted || (timedOut && code === 0) ? 1 : (code ?? 1));
         })();
       });
       child.on("error", () => {

@@ -469,6 +469,107 @@ describe("saved place file parsers", () => {
     expect(list?.places).toMatchObject([{ name: "Cafe", lat: 52.5163, lng: -13.3777 }]);
     expect(list?.skippedRows).toBeUndefined();
   });
+  describe("file encodings", () => {
+    const single = (text: string) => Uint8Array.from(text, (char) => char.charCodeAt(0));
+    const utf16 = (text: string, littleEndian: boolean) => {
+      const view = new DataView(new ArrayBuffer(text.length * 2));
+      for (let i = 0; i < text.length; i++) view.setUint16(i * 2, text.charCodeAt(i), littleEndian);
+      return new Uint8Array(view.buffer);
+    };
+    const csv = "Name;Latitude;Longitude;Note\r\nCafé Müller;52,5;13,4;schön\r\n";
+    const gpx = (declaration: string, name = "Café Müller") =>
+      `${declaration}<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><wpt lat="52.5" lon="13.4"><name>${name}</name></wpt></gpx>`;
+    const kml = `<?xml version='1.0' encoding='iso-8859-1'?><kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><name>Café Müller</name><Point><coordinates>13.4,52.5</coordinates></Point></Placemark></kml>`;
+
+    it.each<[string, string, Uint8Array<ArrayBuffer>]>([
+      ["Windows-1252 CSV", "places.csv", single(csv)],
+      ["UTF-8 CSV", "places.csv", strToU8(csv)],
+      ["UTF-8 CSV with a mark", "places.csv", strToU8(`\uFEFF${csv}`)],
+      ["UTF-16 little-endian CSV", "places.csv", utf16(`\uFEFF${csv}`, true)],
+      ["UTF-16 big-endian CSV", "places.csv", utf16(`\uFEFF${csv}`, false)],
+      ["declared Latin-1 KML", "places.kml", single(kml)],
+      ["Latin-1 KML in a KMZ", "places.kmz", zipSync({ "doc.kml": single(kml) })],
+      ["undeclared Latin-1 GPX", "places.gpx", single(gpx(""))],
+      ["UTF-8 GPX", "places.gpx", strToU8(gpx('<?xml version="1.0" encoding="UTF-8"?>'))],
+      [
+        "Latin-1 GPX declared as UTF-8",
+        "places.gpx",
+        single(gpx('<?xml version="1.0" encoding="UTF-8"?>')),
+      ],
+      [
+        "UTF-8 GPX declared as UTF-16",
+        "places.gpx",
+        strToU8(gpx('<?xml version="1.0" encoding="utf-16"?>')),
+      ],
+      [
+        "UTF-8 GPX declared as Latin-1",
+        "places.gpx",
+        strToU8(gpx('<?xml version="1.0" encoding="ISO-8859-1"?>')),
+      ],
+      [
+        "UTF-8 CSV with one note cut inside a letter",
+        "places.csv",
+        new Uint8Array([...strToU8(csv), ...strToU8("Kiosk;52,6;13,5;gr"), 0xc3]),
+      ],
+      [
+        "UTF-8 CSV with as many cut letters as intact ones",
+        "places.csv",
+        new Uint8Array([
+          ...strToU8(csv),
+          ...["52", "53", "54"].flatMap((lat) => [...strToU8(`Kiosk;${lat};13;gr`), 0xc3, 0x0a]),
+        ]),
+      ],
+      [
+        "UTF-8 GPX with replacement characters and one letter cut",
+        "places.gpx",
+        new Uint8Array([
+          ...strToU8(gpx("<!-- \uFFFD\uFFFD\uFFFD -->")),
+          ...strToU8("<!-- gr"),
+          0xc3,
+          ...strToU8(" -->"),
+        ]),
+      ],
+      [
+        // "é" with a no-break space and "»" after it is also a valid Chinese letter in UTF-8.
+        "Windows-1252 CSV with a French quotation",
+        "places.csv",
+        single(`${csv}Kiosk;52,6;13,5;«\u00A0Thé glacé\u00A0»\r\n`),
+      ],
+      [
+        "UTF-8 GPX declared as Latin-1 with one letter cut",
+        "places.gpx",
+        new Uint8Array([
+          ...strToU8(gpx('<?xml version="1.0" encoding="ISO-8859-1"?>')),
+          ...strToU8("<!-- gr"),
+          0xc3,
+          ...strToU8(" -->"),
+        ]),
+      ],
+      [
+        "UTF-8 GPX that already contains a replacement character",
+        "places.gpx",
+        strToU8(gpx("<!-- \uFFFD\uFFFD\uFFFD -->")),
+      ],
+      [
+        "GPX declared in an unknown encoding",
+        "places.gpx",
+        strToU8(gpx('<?xml version="1.0" encoding="none"?>')),
+      ],
+    ])("reads accented letters: %s", async (_, name, bytes) => {
+      const result = await parseImportFiles([new File([bytes], name)]);
+      expect(result.errors).toEqual([]);
+      expect(result.lists[0]?.places[0]).toMatchObject({ name: "Café Müller", lat: 52.5 });
+    });
+
+    it("follows the encoding an XML file declares", async () => {
+      // "Кафе" in Windows-1251.
+      const bytes = single(
+        gpx('<?xml version="1.0" encoding="windows-1251"?>', "\xca\xe0\xf4\xe5"),
+      );
+      const result = await parseImportFiles([new File([bytes], "places.gpx")]);
+      expect(result.lists[0]?.places[0]?.name).toBe("Кафе");
+    });
+  });
   it("counts the rows it has to leave out", () => {
     const [list] = parse(
       "points.csv",

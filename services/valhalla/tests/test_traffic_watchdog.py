@@ -89,9 +89,13 @@ class HttpFixture:
             lambda: self.child_alive,
             **proxy_options,
         )
+        # Poll for fixture shutdown promptly. Both servers still drain their
+        # handlers and the real proxy keeps its production request deadlines.
         self.threads = [
-            threading.Thread(target=self.backend.serve_forever, daemon=True),
-            threading.Thread(target=self.proxy.serve_forever, daemon=True),
+            threading.Thread(
+                target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+            )
+            for server in (self.backend, self.proxy)
         ]
         for thread in self.threads:
             thread.start()

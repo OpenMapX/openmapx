@@ -89,7 +89,7 @@ export function verifyShardReceipts(receipts, matrix, source) {
   }
 }
 
-export function selectFilePartition({ filters, part, total, collect, cwd = process.cwd() }) {
+function selectFilePartition({ filters, part, total, collect, cwd = process.cwd() }) {
   const list = (paths) =>
     collect(["list", ...paths, "--project", "node", "--maxWorkers=1", "--filesOnly", "--json"])
       .map((row) => relative(cwd, typeof row === "string" ? row : row.file))
@@ -143,7 +143,7 @@ export function shardDatabaseCommand({
 
 if (import.meta.main) {
   try {
-    if (!["verify", "verify-linux"].includes(process.argv[2]) || !process.argv[3])
+    if (process.argv[2] !== "verify" || !process.argv[3])
       throw new Error("Usage: database-test-shards.mjs verify <receipt-directory>");
     const directory = process.argv[3];
     const receipts = readdirSync(directory)
@@ -155,9 +155,7 @@ if (import.meta.main) {
     if (!Array.isArray(deferred)) throw new Error("Invalid deferred database groups");
     verifyShardReceipts(
       receipts,
-      process.argv[2] === "verify-linux"
-        ? [1, 2].map((part) => ({ group: "linux-user", part, total: 2 }))
-        : databaseMatrix.filter((entry) => !deferred.includes(entry.group)),
+      databaseMatrix.filter((entry) => !deferred.includes(entry.group)),
       process.env.GITHUB_SHA,
     );
     console.log(

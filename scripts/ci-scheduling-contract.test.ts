@@ -70,13 +70,14 @@ describe("CI scheduling and context preservation", () => {
       ).with.overwrite,
     ).toBe(true);
   });
-  it("gives every database, Linux and node partition a separate cancellation key", () => {
+  it("gives every test partition a separate cancellation key", () => {
     const keys = databaseMatrix.map((matrix) =>
       evaluate(ci.jobs.database.concurrency.group, { ...event(1), matrix }),
     );
     expect(new Set(keys).size).toBe(databaseMatrix.length);
-    expect(ci.jobs["test-linux-user"].strategy.matrix.part).toEqual([1, 2]);
-    for (const id of ["test-linux-user", "test-node"]) {
+    const partitioned = validationJobs.filter((id) => ci.jobs[id].strategy?.matrix?.part);
+    expect(partitioned).toContain("test-node");
+    for (const id of partitioned) {
       const job = ci.jobs[id];
       expect(job.strategy["fail-fast"]).toBe(false);
       const parts: number[] = job.strategy.matrix.part;
@@ -86,16 +87,20 @@ describe("CI scheduling and context preservation", () => {
       expect(new Set(keys).size).toBe(parts.length);
     }
   });
-  it("runs each partition of the complete Node project exactly once", () => {
-    const job = ci.jobs["test-node"];
+  it.each([
+    ["test-node", 6, "node"],
+    ["test-web", 2, "'web*'"],
+  ])("runs each partition of the complete project exactly once (%s)", (id, total, project) => {
+    const job = ci.jobs[id];
     const parts: number[] = job.strategy.matrix.part;
     const commands = job.steps.flatMap((step: { run?: string }) => (step.run ? [step.run] : []));
     expect(commands).toHaveLength(1);
-    expect(parts.map((part) => evaluate(commands[0], { matrix: { part } }))).toEqual([
-      "pnpm test --project node --shard=1/3",
-      "pnpm test --project node --shard=2/3",
-      "pnpm test --project node --shard=3/3",
-    ]);
+    expect(parts.map((part) => evaluate(commands[0], { matrix: { part } }))).toEqual(
+      Array.from(
+        { length: total },
+        (_, n) => `pnpm test --project ${project} --shard=${n + 1}/${total}`,
+      ),
+    );
   });
   it("queues edits behind the PR validation and always runs the required gate", () => {
     const context = event(1, "edited");
@@ -182,13 +187,6 @@ describe("CI scheduling and context preservation", () => {
       "needs.select.result == 'success' && needs.select.outputs.code == 'false' && needs.select.outputs.reason == 'merge-queue-validated'",
     );
     expect(ci.jobs.release.needs).toBe("ci");
-
-    const warm = ci.jobs["warm-dependency-cache"];
-    expect(warm.if).toBe(
-      "github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.select.outputs.reason == 'merge-queue-validated'",
-    );
-    expect(warm.permissions).toEqual({ contents: "read" });
-    expect(ci.jobs.ci.needs).not.toContain("warm-dependency-cache");
   });
   it("saves Actions caches only where another run can restore them", () => {
     type Step = { name?: string; if?: string; uses?: string; with?: Record<string, string> };
@@ -201,10 +199,43 @@ describe("CI scheduling and context preservation", () => {
     expect(
       build.find((step) => step.name === "Prune Turbo build outputs this build did not use")?.if,
     ).toBe(main);
-    const docker: Step[] = ci.jobs["docker-build"].steps;
-    const image = docker.find((step) => step.uses?.startsWith("docker/build-push-action@"));
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a JS template
-    expect(image?.with?.["cache-to"]).toBe("type=gha,mode=min,scope=${{ matrix.app }}");
+    // A pull request reads the image caches main publishes and saves none.
+    const imageOf = (job: string) =>
+      (ci.jobs[job].steps as Step[]).find((step) =>
+        step.uses?.startsWith("docker/build-push-action@"),
+      )?.with ?? {};
+    for (const job of ["docker-build", "test-cli-image"])
+      expect(imageOf(job)["cache-to"], job).toBeUndefined();
+    const cacheFrom = (app: string) =>
+      evaluate(imageOf("docker-build")["cache-from"] ?? "", {
+        ...event(1),
+        matrix: { app },
+      }).trim();
+    const release = readFileSync(
+      new URL("../.github/workflows/docker.yml", import.meta.url),
+      "utf8",
+    );
+    expect(cacheFrom("api")).toBe("type=registry,ref=ghcr.io/openmapx/api:buildcache");
+    expect(release).toMatch(/cache-to: type=registry,ref=\S+ env\.IMAGE_PREFIX .*:buildcache,/);
+    expect(imageOf("test-cli-image")["cache-from"]).toBe(cacheFrom("cli"));
+    expect(cacheFrom("docs")).toBe("type=gha,scope=docs");
+    expect(
+      readFileSync(new URL("../.github/workflows/docs.yml", import.meta.url), "utf8"),
+    ).toContain("cache-to: type=gha,mode=max,scope=docs");
+  });
+  it("scans everything but tests for security problems", () => {
+    const codeql = parse(
+      readFileSync(new URL("../.github/workflows/codeql.yml", import.meta.url), "utf8"),
+    );
+    const init = codeql.jobs.analyze.steps.find((step: { uses?: string }) =>
+      step.uses?.startsWith("github/codeql-action/init@"),
+    );
+    expect(init.with.queries).toBe("security-extended");
+    const config = parse(
+      readFileSync(new URL(`../${init.with["config-file"]}`, import.meta.url), "utf8"),
+    );
+    expect(Object.keys(config).sort()).toEqual(["name", "paths-ignore"]);
+    expect(config["paths-ignore"]).toEqual(["**/*.test.ts", "**/*.test.tsx", "**/__tests__/**"]);
   });
   it("reports every required check for a merge-queue entry", () => {
     const load = (name: string) =>

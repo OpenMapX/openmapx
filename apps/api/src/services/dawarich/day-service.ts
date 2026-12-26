@@ -101,7 +101,6 @@ function emptyDay(date: string, distanceUnit: string): DawarichTimelineDay {
       time_moving_minutes: 0,
       time_stationary_minutes: 0,
     },
-    bounds: null,
     entries: [],
   };
 }

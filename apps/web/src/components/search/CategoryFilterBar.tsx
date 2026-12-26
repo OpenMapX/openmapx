@@ -19,9 +19,11 @@ import {
   AD_HOC_CATEGORY_ID,
   brandOptions,
   CATEGORY_FACETS,
+  type CategoryFacet,
+  facetOptions,
   facetsForCategory,
-  cuisineOptions as getCuisineOptions,
   HOURS_FILTER_CATEGORY_IDS,
+  isTagValueFacet,
   removeFilterPredicate,
   useCategoryFacetStore,
   useCategorySearchStore,
@@ -30,12 +32,12 @@ import {
   useNlpSearchStore,
   useOpeningHoursStore,
 } from "@openmapx/core";
-import { capitalizeWords } from "@openmapx/mobility-core/capitalize-words";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import Popover from "@/components/ui/Popover";
 import { BRAND, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { useMeasuredMapObstruction } from "@/lib/mapObstructions";
+import { useOsmValueLabel } from "@/lib/useOsmValueLabel";
 import { CategoryFiltersPanel } from "./CategoryFiltersPanel";
 import { floatingChipSx, floatingToolbarSx } from "./floatingChipSx";
 import { NlpUnmappedNotice } from "./NlpFilterChips";
@@ -72,20 +74,26 @@ const DAYS: { key: string; idx: number }[] = [
   { key: "sunday", idx: 0 },
 ];
 
-const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** The short name of a JS day index; 7 January 2024 was a Sunday. */
+function shortDay(day: number, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(
+    Date.UTC(2024, 0, 7 + day),
+  );
+}
 
 function chipLabel(
   filter: OpeningHoursFilter,
   openAtDay: number | null,
   openAtHour: number | null,
   t: (key: string) => string,
+  locale: string,
 ): string {
   if (filter === "open_now") return t("openNow");
   if (filter === "open_24h") return t("open24h");
   if (filter === "open_at") {
-    const d = openAtDay !== null ? DAY_SHORT[openAtDay] : null;
+    const d = openAtDay !== null ? shortDay(openAtDay, locale) : null;
     const h = openAtHour !== null ? `${String(openAtHour).padStart(2, "0")}:00` : null;
-    if (d && h) return `${d} · ${h}`;
+    if (d && h) return `${d} ${h}`;
     if (d) return d;
     if (h) return h;
   }
@@ -140,6 +148,7 @@ function predicateChipLabel(
   pred: { key: string; op?: string; value?: string },
   exclude: boolean,
   t: (key: string, values?: Record<string, string>) => string,
+  osmLabel: ReturnType<typeof useOsmValueLabel>,
 ): string {
   const facet = CATEGORY_FACETS.find((candidate) => candidate.tag === pred.key);
   const namedAttribute = predicateAttributeLabel(pred.key, t);
@@ -170,19 +179,20 @@ function predicateChipLabel(
     });
   }
 
-  const describesFacet =
+  if (
+    !exclude &&
     facet?.type === "toggle" &&
     facet.matchValues?.includes(value) &&
     (facet.id !== "wifi" || value === "wlan") &&
-    (facet.id !== "wheelchairAccessible" || value !== "limited");
-  if (describesFacet && (!exclude || facet.matchValues?.length === 1)) {
-    const label = t(facet.id);
-    return exclude ? t("predicateExcludeFacet", { label }) : label;
+    (facet.id !== "wheelchairAccessible" || value !== "limited")
+  ) {
+    return t(facet.id);
   }
 
+  const shown = facet && isTagValueFacet(facet) ? osmLabel(facet.id, value) : value;
   const summary = exclude
-    ? t("predicateExcludeValue", { label: attribute, value })
-    : t("predicateValue", { label: attribute, value });
+    ? t("predicateExcludeValue", { label: attribute, value: shown })
+    : t("predicateValue", { label: attribute, value: shown });
   return t("predicateTechnical", {
     summary,
     detail: `${pred.key}${exclude ? "!=" : "="}${value}`,
@@ -226,8 +236,40 @@ function PickerButton({
   );
 }
 
-export function CategoryFilterBar() {
+/** A chip that opens the choices of one facet, next to the panel with all of them. */
+function ValueFacetChip({
+  facet,
+  options,
+}: {
+  facet: CategoryFacet;
+  options: Readonly<Record<string, readonly string[]>>;
+}) {
   const t = useTranslations("category");
+  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
+  const active = useCategoryFacetStore((s) => (s.selections[facet.id]?.length ?? 0) > 0);
+  return (
+    <>
+      <Chip
+        label={t(facet.id)}
+        onClick={(e) => setAnchorEl(e.currentTarget)}
+        variant={active ? "filled" : "outlined"}
+        sx={{ ...toggleChipSx(active), flexShrink: 0 }}
+      />
+      <CategoryFiltersPanel
+        anchorEl={anchorEl}
+        onClose={() => setAnchorEl(null)}
+        facets={[facet]}
+        valueOptions={options}
+        brandOptions={[]}
+      />
+    </>
+  );
+}
+
+export function CategoryFilterBar() {
+  const locale = useLocale();
+  const t = useTranslations("category");
+  const osmLabel = useOsmValueLabel();
   const tc = useTranslations("common");
   const activeCategory = useCategorySearchStore((s) => s.activeCategory);
   const mode = useCategorySearchStore((s) => s.mode);
@@ -269,37 +311,47 @@ export function CategoryFilterBar() {
   const setAdHocFilter = useCategorySearchStore((s) => s.setAdHocFilter);
   const isAdHocMode = activeCategory === AD_HOC_CATEGORY_ID;
 
-  const { rawResults, dominantCategory } = useExploreResults(useLocale());
+  const { rawResults, dominantCategory } = useExploreResults(locale);
   // In text mode there is no active category chip — reuse the facets of the
   // category that the results predominantly belong to (e.g. "McDonald's" →
   // restaurants), so a text search shows the same filters as that category.
   const effectiveCategory = activeCategory ?? dominantCategory;
 
-  const cuisineOpts = useMemo(() => getCuisineOptions(rawResults ?? []), [rawResults]);
+  const valueOpts = useMemo(
+    () =>
+      Object.fromEntries(
+        CATEGORY_FACETS.filter(isTagValueFacet).map((facet) => [
+          facet.id,
+          facetOptions(facet, rawResults ?? []),
+        ]),
+      ),
+    [rawResults],
+  );
   const brandOpts = useMemo(() => brandOptions(rawResults ?? []), [rawResults]);
   const panelFacets = useMemo(() => {
     const applicable = new Set(facetsForCategory(effectiveCategory).map((facet) => facet.id));
+    const hasChoice = (facet: CategoryFacet) =>
+      facet.id === "brand"
+        ? brandOpts.length >= 2
+        : !isTagValueFacet(facet) || (valueOpts[facet.id]?.length ?? 0) > 0;
     return CATEGORY_FACETS.filter(
       (facet) =>
         facet.placement === "panel" &&
-        (applicable.has(facet.id) ||
-          (facetSelections[facet.id]?.length ?? 0) > 0 ||
-          (facet.allCategories && brandOpts.length >= 2)) &&
-        (facet.id !== "brand" || brandOpts.length >= 2 || (facetSelections.brand?.length ?? 0) > 0),
+        ((facetSelections[facet.id]?.length ?? 0) > 0 ||
+          ((facet.allCategories || applicable.has(facet.id)) && hasChoice(facet))),
     );
-  }, [effectiveCategory, brandOpts.length, facetSelections]);
+  }, [effectiveCategory, brandOpts.length, valueOpts, facetSelections]);
   const activeFacetCount = panelFacets.filter(
     (f) => (facetSelections[f.id]?.length ?? 0) > 0,
   ).length;
-  const cuisineFacet = panelFacets.find((f) => f.id === "cuisine");
   const activeFacetChips = panelFacets.flatMap((facet) => {
     const values = facetSelections[facet.id] ?? [];
     return values.map((value) => {
       const name =
         facet.id === "brand"
           ? (brandOpts.find((option) => option.qid === value)?.name ?? value)
-          : facet.id === "cuisine"
-            ? capitalizeWords(value.replace(/_/g, " "))
+          : isTagValueFacet(facet)
+            ? osmLabel(facet.id, value)
             : t(facet.id);
       const chipText = facet.type === "multi" ? `${t(facet.id)}: ${name}` : name;
       const remove = () => {
@@ -325,7 +377,6 @@ export function CategoryFilterBar() {
 
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const [panelAnchorEl, setPanelAnchorEl] = useState<HTMLElement | null>(null);
-  const [cuisineAnchorEl, setCuisineAnchorEl] = useState<HTMLElement | null>(null);
   const [barEl, setBarEl] = useState<HTMLDivElement | null>(null);
   // Pending state — committed only on Apply
   const [pendingMode, setPendingMode] = useState<OpeningHoursFilter>(openingHoursFilter);
@@ -373,7 +424,7 @@ export function CategoryFilterBar() {
     const requireChips = (adHocFilter.require ?? []).map((pred, i) => (
       <Chip
         key={`require-${pred.key}-${pred.op ?? "="}-${pred.value ?? ""}`}
-        label={predicateChipLabel(pred, false, t)}
+        label={predicateChipLabel(pred, false, t, osmLabel)}
         onDelete={() =>
           setAdHocFilter(removeFilterPredicate(adHocFilter, "require", i), adHocLabel ?? "", {
             preserveSearch: true,
@@ -386,7 +437,7 @@ export function CategoryFilterBar() {
     const excludeChips = (adHocFilter.exclude ?? []).map((pred, i) => (
       <Chip
         key={`exclude-${pred.key}-${pred.op ?? "="}-${pred.value ?? ""}`}
-        label={predicateChipLabel(pred, true, t)}
+        label={predicateChipLabel(pred, true, t, osmLabel)}
         onDelete={() =>
           setAdHocFilter(removeFilterPredicate(adHocFilter, "exclude", i), adHocLabel ?? "", {
             preserveSearch: true,
@@ -423,7 +474,7 @@ export function CategoryFilterBar() {
   const hasHours = !!effectiveCategory && HOURS_FILTER_CATEGORY_IDS.has(effectiveCategory);
   if (!hasHours && panelFacets.length === 0 && !unmappedNotice) return null;
   const isFiltered = openingHoursFilter !== "any";
-  const label = chipLabel(openingHoursFilter, openAtDay, openAtHour, t);
+  const label = chipLabel(openingHoursFilter, openAtDay, openAtHour, t, locale);
 
   const handleApply = () => {
     if (pendingMode === "open_at") {
@@ -484,7 +535,7 @@ export function CategoryFilterBar() {
             anchorEl={panelAnchorEl}
             onClose={() => setPanelAnchorEl(null)}
             facets={panelFacets}
-            cuisineOptions={cuisineOpts}
+            valueOptions={valueOpts}
             brandOptions={brandOpts}
           />
         </>
@@ -654,23 +705,9 @@ export function CategoryFilterBar() {
           </Popover>
         </>
       )}
-      {cuisineFacet && (
-        <>
-          <Chip
-            label={t("cuisine")}
-            onClick={(e) => setCuisineAnchorEl(e.currentTarget)}
-            variant={(facetSelections.cuisine?.length ?? 0) > 0 ? "filled" : "outlined"}
-            sx={{ ...toggleChipSx((facetSelections.cuisine?.length ?? 0) > 0), flexShrink: 0 }}
-          />
-          <CategoryFiltersPanel
-            anchorEl={cuisineAnchorEl}
-            onClose={() => setCuisineAnchorEl(null)}
-            facets={[cuisineFacet]}
-            cuisineOptions={cuisineOpts}
-            brandOptions={[]}
-          />
-        </>
-      )}
+      {panelFacets.filter(isTagValueFacet).map((facet) => (
+        <ValueFacetChip key={facet.id} facet={facet} options={valueOpts} />
+      ))}
       {activeFacetChips}
       {unmappedNotice}
     </Box>

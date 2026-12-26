@@ -4,8 +4,10 @@ import {
   darkRegion,
   solarAltitudeDeg,
   solarAzimuthDeg,
+  solarNoon,
   solarPosition,
   subsolarPoint,
+  sunAbove,
   twilightBands,
 } from "../solar";
 
@@ -49,6 +51,60 @@ describe("antisolarPoint", () => {
   });
 });
 
+describe("sunAbove", () => {
+  const HORIZON = -0.833;
+  const TROMSO = { lat: 69.65, lng: 18.96 };
+  const minutes = (at: Date | null, iso: string) =>
+    Math.abs((at?.getTime() ?? Number.NaN) - Date.parse(iso)) / 60_000;
+
+  // Sunrise, noon and sunset as published by sunrise-sunset.org.
+  it.each([
+    [
+      "Berlin",
+      52.52,
+      13.405,
+      "2026-12-25T07:16:24Z",
+      "2026-12-25T11:06:24Z",
+      "2026-12-25T14:56:25Z",
+    ],
+    ["Hamburg", 53.55, 10, "2026-06-21T02:50:18Z", "2026-06-21T11:21:49Z", "2026-06-21T19:53:19Z"],
+    [
+      "Sydney",
+      -33.87,
+      151.21,
+      "2026-06-20T20:59:55Z",
+      "2026-06-21T01:56:53Z",
+      "2026-06-21T06:53:51Z",
+    ],
+  ])("finds sunrise and sunset in %s", (_name, lat, lng, sunrise, noon, sunset) => {
+    // Three hours off, as clocks can be in a wide time zone.
+    const at = solarNoon(new Date(Date.parse(noon) + 3 * 3_600_000), lng);
+    expect(minutes(at, noon)).toBeLessThan(0.5);
+    const day = sunAbove(at, HORIZON, lat);
+    expect(minutes(day.from, sunrise)).toBeLessThan(1);
+    expect(minutes(day.to, sunset)).toBeLessThan(1);
+  });
+
+  it("finds none where the sun stays up or down all day", () => {
+    const never = { from: null, to: null };
+    expect(sunAbove(solarNoon(JUN_SOLSTICE, TROMSO.lng), HORIZON, TROMSO.lat)).toEqual(never);
+    expect(sunAbove(solarNoon(DEC_SOLSTICE, TROMSO.lng), HORIZON, TROMSO.lat)).toEqual(never);
+    expect(sunAbove(solarNoon(DEC_SOLSTICE, 0), HORIZON, 90)).toEqual(never);
+  });
+
+  it("finds one of the two on the days when the midnight sun begins and ends", () => {
+    const on = (day: string) =>
+      sunAbove(solarNoon(new Date(`${day}T11:00:00Z`), TROMSO.lng), HORIZON, TROMSO.lat);
+
+    const first = on("2026-05-18");
+    expect(minutes(first.from, "2026-05-17T22:52:00Z")).toBeLessThan(1);
+    expect(first.to).toBeNull();
+    const last = on("2026-07-25");
+    expect(last.from).toBeNull();
+    expect(minutes(last.to, "2026-07-25T22:37:00Z")).toBeLessThan(1);
+  });
+});
+
 describe("solarAltitudeDeg", () => {
   it("has the sun up at midday and down at midnight in Berlin", () => {
     const berlin = { lat: 52.52, lng: 13.405 };
@@ -66,31 +122,16 @@ describe("solarAltitudeDeg", () => {
   });
 });
 
-/** The minute of the UTC day with the highest sun at a place. */
-function solarNoon(day: Date, lat: number, lng: number): Date {
-  let best = day;
-  let bestAltitude = -Infinity;
-  for (let minute = 0; minute < 24 * 60; minute += 1) {
-    const date = new Date(day.getTime() + minute * 60_000);
-    const altitude = solarAltitudeDeg(date, lat, lng);
-    if (altitude > bestAltitude) {
-      best = date;
-      bestAltitude = altitude;
-    }
-  }
-  return best;
-}
-
 describe("solarAzimuthDeg", () => {
   const berlin = { lat: 52.52, lng: 13.405 };
 
   it("points due south at local solar noon in the northern mid-latitudes", () => {
-    const noon = solarNoon(new Date("2026-03-20T00:00:00Z"), 50, 8);
+    const noon = solarNoon(MAR_EQUINOX, 8);
     expect(solarAzimuthDeg(noon, 50, 8)).toBeCloseTo(180, 0);
   });
 
   it("points due north at local solar noon in the southern mid-latitudes", () => {
-    const noon = solarNoon(new Date("2026-06-21T00:00:00Z"), -34, 151);
+    const noon = solarNoon(JUN_SOLSTICE, 151);
     const azimuth = solarAzimuthDeg(noon, -34, 151);
     expect(Math.min(azimuth, 360 - azimuth)).toBeLessThan(0.5);
   });

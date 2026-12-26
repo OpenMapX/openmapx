@@ -73,6 +73,41 @@ describe("MOTIS radar conversion", () => {
     expect(vehicles[0]?.bearing).toBeCloseTo(90, 0);
   });
 
+  const options = { prefix: "mo:", provider: "mo", precision: 6, nowMs: NOW };
+  const minutes = (offset: number) => new Date(NOW + offset * 60_000).toISOString();
+
+  it("keeps a vehicle at its stop until it leaves again", () => {
+    const arrived = segment({ departure: minutes(-4), arrival: minutes(-1) });
+    const leaving = segment({ departure: minutes(1), arrival: minutes(3) });
+
+    const [vehicle] = tripSegmentsToVehicles(options, [arrived, leaving]);
+
+    expect(vehicle).toMatchObject({ lat: 50, lng: 9 });
+  });
+
+  it("places a vehicle on the part of its trip it departed on last", () => {
+    const polyline = encodePolyline(
+      [
+        [9, 50],
+        [10, 50],
+      ],
+      6,
+    );
+    const vehicles = tripSegmentsToVehicles(options, [
+      segment({ departure: minutes(-1), arrival: minutes(1), polyline }),
+      segment({ departure: minutes(-1), arrival: minutes(-1) }),
+      segment({ departure: minutes(-3), arrival: minutes(-1) }),
+    ]);
+
+    expect(vehicles).toEqual([expect.objectContaining({ lng: 9.5 })]);
+  });
+
+  it("leaves out a vehicle that has yet to depart", () => {
+    expect(
+      tripSegmentsToVehicles(options, [segment({ departure: minutes(1), arrival: minutes(3) })]),
+    ).toEqual([]);
+  });
+
   it("requests active map trips with the instance client", async () => {
     trips.mockResolvedValueOnce({ data: [segment()] });
     const instance = createMotisInstance({
@@ -95,6 +130,17 @@ describe("MOTIS radar conversion", () => {
       },
     });
     expect(result[0]).toMatchObject({ id: "mo:trip-1", provider: "mo" });
+  });
+
+  it("leaves out trains outside the box that their route crosses", async () => {
+    trips.mockResolvedValueOnce({ data: [segment()] });
+    const instance = createMotisInstance({
+      baseUrl: "https://motis.example",
+      prefix: "mo:",
+      provider: "mo",
+    });
+
+    expect(await getMotisVehicleRadar(instance, [8.6, 49, 10, 51])).toEqual([]);
   });
 
   it("returns an empty list for empty responses and request errors", async () => {

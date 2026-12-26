@@ -72,7 +72,7 @@ function day(date = "2026-08-09", bounds: PersonalTimelineDayV1["bounds"] = [13,
 
 const queryState = {
   connection: { data: connection },
-  day: { data: day(), isSuccess: true },
+  day: { data: day(), isSuccess: true, error: null as Error | null },
 };
 
 vi.mock("@openmapx/core", async (importOriginal) => {
@@ -121,7 +121,7 @@ beforeEach(() => {
   connectionHook.mockClear();
   session.current = { data: { user: { id: "user-a" } }, isPending: false };
   queryState.connection = { data: connection };
-  queryState.day = { data: day(), isSuccess: true };
+  queryState.day = { data: day(), isSuccess: true, error: null };
   usePersonalTimelineStore.getState().resetForSession();
   useSidebarStore.getState().closeAll();
 });
@@ -258,13 +258,18 @@ describe("TimelineMapLayer", () => {
         [14, 53],
       ],
       80,
+      { maxZoom: 16 },
     );
 
     act(() => usePersonalTimelineStore.getState().selectEntry("journey-1"));
     view.rerender(<TimelineMapLayer />);
     expect(fitBounds).toHaveBeenCalledTimes(1);
 
-    queryState.day = { data: day("2026-08-08", [10, 40, 12, 42]), isSuccess: true };
+    queryState.day = {
+      data: day("2026-08-08", [10, 40, 12, 42]),
+      isSuccess: true,
+      error: null,
+    };
     act(() => usePersonalTimelineStore.getState().setSelectedDate("2026-08-08"));
     expect(fitBounds).toHaveBeenCalledTimes(2);
   });
@@ -292,6 +297,17 @@ describe("TimelineMapLayer", () => {
     fake.setRenderedFeatures(PERSONAL_TIMELINE_VISITS_LAYER_ID, []);
     act(() => fake.emit("mousemove", at));
     expect(fake.map.getCanvas().style.cursor).toBe("");
+  });
+
+  it("removes the day from the map when reading it again fails", () => {
+    openTimeline();
+    const view = render(<TimelineMapLayer />);
+    expect(fake.state.sources.has(PERSONAL_TIMELINE_VISITS_SOURCE_ID)).toBe(true);
+
+    queryState.day = { ...queryState.day, isSuccess: false, error: new Error("unavailable") };
+    view.rerender(<TimelineMapLayer />);
+    expect(fake.state.sources.has(PERSONAL_TIMELINE_TRACKS_SOURCE_ID)).toBe(false);
+    expect(fake.state.sources.has(PERSONAL_TIMELINE_VISITS_SOURCE_ID)).toBe(false);
   });
 
   it("removes all sources, layers, handlers, cursor and selection when the panel closes", () => {

@@ -4,7 +4,9 @@ import ErrorOutlineIcon from "@mui/icons-material/ErrorOutlined";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import ReportProblemOutlinedIcon from "@mui/icons-material/ReportProblemOutlined";
 import Box from "@mui/material/Box";
+import Link from "@mui/material/Link";
 import Typography from "@mui/material/Typography";
+import { safeHref } from "@openmapx/core";
 import type { AlertSeverity, ServiceAlert } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -74,17 +76,18 @@ export function boardAlertSeverities(alerts: readonly ServiceAlert[] = []) {
 
 interface AlertCardProps {
   alert: ServiceAlert;
-  /** Compact mode: smaller text, no description, no attribution. Used in leg alerts. */
+  /** Smaller, for the alerts of a leg. */
   compact?: boolean;
   /** Whether the description is expandable (default true). */
   expandable?: boolean;
 }
 
 export function AlertCard({ alert, compact = false, expandable = true }: AlertCardProps) {
-  const _t = useTranslations("transit");
+  const t = useTranslations("transit");
   const [descExpanded, setDescExpanded] = useState(false);
   const config = SEVERITY_CONFIG[alert.severity];
   const Icon = config.icon;
+  const href = safeHref(alert.url);
 
   return (
     <Box
@@ -118,24 +121,24 @@ export function AlertCard({ alert, compact = false, expandable = true }: AlertCa
         >
           {alert.title}
         </Typography>
-        {!compact &&
-          alert.description &&
+        {alert.description &&
           (() => {
             const description = (
               <Typography
                 variant="caption"
                 sx={{
-                  color: "text.secondary",
+                  color: "text.primary",
                   display: "block",
                   mt: 0.25,
                   lineHeight: 1.4,
-                  ...(!descExpanded &&
-                    expandable && {
-                      display: "-webkit-box",
-                      WebkitLineClamp: 2,
-                      WebkitBoxOrient: "vertical",
-                      overflow: "hidden",
-                    }),
+                  ...(!descExpanded && expandable
+                    ? {
+                        display: "-webkit-box",
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: "vertical",
+                        overflow: "hidden",
+                      }
+                    : { whiteSpace: "pre-line" }),
                 }}
               >
                 {alert.description}
@@ -153,6 +156,17 @@ export function AlertCard({ alert, compact = false, expandable = true }: AlertCa
               description
             );
           })()}
+        {href && (
+          <Link
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            variant="caption"
+            sx={{ display: "inline-block", mt: 0.5 }}
+          >
+            {t("alertMoreInfo")}
+          </Link>
+        )}
       </Box>
     </Box>
   );

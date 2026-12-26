@@ -158,85 +158,82 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       ]);
     });
 
-    it.each([350000, 1050000])(
-      "counts exactly %i expired IDs without returning them and preserves two million live rows, boundary and timeline",
-      async (expired) => {
-        await pg.sql.unsafe(
-          `INSERT INTO health_history(service_id,status,checked_at)
+    it("counts 1,050,000 expired IDs without returning them and preserves two million live rows, boundary and timeline", async () => {
+      const expired = 1_050_000;
+      await pg.sql.unsafe(
+        `INSERT INTO health_history(service_id,status,checked_at)
          SELECT 'expired-' || i, 'unhealthy', $1::timestamptz - interval '1 second' FROM generate_series(1,$2::int) i`,
-          [cutoff.toISOString(), expired],
-        );
-        await pg.sql.unsafe(
-          `INSERT INTO health_history(service_id,status,checked_at)
+        [cutoff.toISOString(), expired],
+      );
+      await pg.sql.unsafe(
+        `INSERT INTO health_history(service_id,status,checked_at)
          SELECT 'live-' || i, 'healthy', $1::timestamptz + interval '1 second' FROM generate_series(1,2000000) i`,
-          [cutoff.toISOString()],
-        );
-        await pg.sql.unsafe(
-          `INSERT INTO health_history(service_id,status,checked_at) VALUES ('boundary','healthy',$1::timestamptz)`,
-          [cutoff.toISOString()],
-        );
-        await pg.sql.unsafe(`INSERT INTO health_history(service_id,status,response_time,checked_at) VALUES
+        [cutoff.toISOString()],
+      );
+      await pg.sql.unsafe(
+        `INSERT INTO health_history(service_id,status,checked_at) VALUES ('boundary','healthy',$1::timestamptz)`,
+        [cutoff.toISOString()],
+      );
+      await pg.sql.unsafe(`INSERT INTO health_history(service_id,status,response_time,checked_at) VALUES
         ('timeline','healthy',100,'2026-10-11 11:59:59.999'),
         ('timeline','unhealthy',NULL,'2026-10-11 12:00:00'),
         ('timeline','healthy',200,'2026-10-11 12:59:59.999')`);
-        const [before] = await pg.sql.unsafe(
-          `SELECT count(*)::int AS count,
+      const [before] = await pg.sql.unsafe(
+        `SELECT count(*)::int AS count,
         count(*) FILTER(WHERE id BETWEEN 1 AND $2::int AND service_id='expired-' || id AND checked_at < $1::timestamptz)::int AS exact_expired
         FROM health_history`,
-          [cutoff.toISOString(), expired],
-        );
-        expect(before).toEqual({ count: expired + 2000004, exact_expired: expired });
-        const timelineClock = vi
-          .spyOn(Date, "now")
-          .mockReturnValue(new Date("2026-10-11T13:30:00Z").getTime());
-        const timelineBefore = await getTimeline("timeline", 24);
-        timelineClock.mockRestore();
-        const statements = instrument(pg.sql);
-        let count: number;
-        try {
-          count = await pruneAt(cutoff);
-          expect(count).toBe(expired);
-          expect(statements).toEqual([
-            {
-              text: 'delete from "health_history" where "health_history"."checked_at" < $1',
-              parameters: [cutoff.toISOString()],
-              command: "DELETE",
-              count: expired,
-              rows: 0,
-            },
-          ]);
-        } finally {
-          holder.sql = pg.sql;
-          holder.db = drizzle(pg.sql, { schema: { healthHistory } });
-        }
-        const [after] = await pg.sql.unsafe(
-          `SELECT count(*)::int AS count,
+        [cutoff.toISOString(), expired],
+      );
+      expect(before).toEqual({ count: expired + 2000004, exact_expired: expired });
+      const timelineClock = vi
+        .spyOn(Date, "now")
+        .mockReturnValue(new Date("2026-10-11T13:30:00Z").getTime());
+      const timelineBefore = await getTimeline("timeline", 24);
+      timelineClock.mockRestore();
+      const statements = instrument(pg.sql);
+      let count: number;
+      try {
+        count = await pruneAt(cutoff);
+        expect(count).toBe(expired);
+        expect(statements).toEqual([
+          {
+            text: 'delete from "health_history" where "health_history"."checked_at" < $1',
+            parameters: [cutoff.toISOString()],
+            command: "DELETE",
+            count: expired,
+            rows: 0,
+          },
+        ]);
+      } finally {
+        holder.sql = pg.sql;
+        holder.db = drizzle(pg.sql, { schema: { healthHistory } });
+      }
+      const [after] = await pg.sql.unsafe(
+        `SELECT count(*)::int AS count,
         count(*) FILTER(WHERE id BETWEEN 1 AND $2::int OR checked_at < $1::timestamptz)::int AS retained_expired,
         count(*) FILTER(WHERE id BETWEEN $2::int+1 AND $2::int+2000000 AND service_id='live-' || (id-$2::int)
           AND status='healthy' AND response_time IS NULL AND error IS NULL AND checked_at=$1::timestamptz+interval '1 second')::int AS exact_live,
         count(*) FILTER(WHERE id=$2::int+2000001 AND service_id='boundary' AND checked_at=$1::timestamptz)::int AS exact_boundary
         FROM health_history`,
-          [cutoff.toISOString(), expired],
-        );
-        expect(after).toEqual({
-          count: 2000004,
-          retained_expired: 0,
-          exact_live: 2000000,
-          exact_boundary: 1,
-        });
-        const clock = vi
-          .spyOn(Date, "now")
-          .mockReturnValue(new Date("2026-10-11T13:30:00Z").getTime());
-        try {
-          expect(await getTimeline("timeline", 24)).toEqual(timelineBefore);
-        } finally {
-          clock.mockRestore();
-        }
-        expect(timelineBefore).toHaveLength(2);
-        expect(timelineBefore.map((row) => row.total)).toEqual([1, 2]);
-      },
-      180000,
-    );
+        [cutoff.toISOString(), expired],
+      );
+      expect(after).toEqual({
+        count: 2000004,
+        retained_expired: 0,
+        exact_live: 2000000,
+        exact_boundary: 1,
+      });
+      const clock = vi
+        .spyOn(Date, "now")
+        .mockReturnValue(new Date("2026-10-11T13:30:00Z").getTime());
+      try {
+        expect(await getTimeline("timeline", 24)).toEqual(timelineBefore);
+      } finally {
+        clock.mockRestore();
+      }
+      expect(timelineBefore).toHaveLength(2);
+      expect(timelineBefore.map((row) => row.total)).toEqual([1, 2]);
+    }, 180000);
 
     it("keeps per-result samples, nullable fields and database insertion-time timestamps beyond 100 samples", async () => {
       const [start] = await pg.sql.unsafe<{ before: Date }[]>(

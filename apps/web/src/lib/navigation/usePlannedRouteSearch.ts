@@ -20,7 +20,9 @@ import {
   type RouteStopDetour,
   routeFingerprint,
   routeSearchChunks,
+  routeSearchReach,
   routeStopAccess,
+  type TravelMode,
 } from "@openmapx/core";
 import {
   hashKey,
@@ -81,8 +83,13 @@ export function usePlannedRouteSearch(
   geometry: LngLat[] | null,
   query: RouteSearchQuery | null,
   lang: string,
+  mode: TravelMode,
 ): PlannedRouteSearch {
-  const plan = useMemo(() => (geometry ? routeSearchChunks(geometry) : NO_CHUNKS), [geometry]);
+  const { corridorMeters, speedMps } = routeSearchReach(mode);
+  const plan = useMemo(
+    () => (geometry ? routeSearchChunks(geometry, { padMeters: corridorMeters }) : NO_CHUNKS),
+    [geometry, corridorMeters],
+  );
   const boxes = useMemo(() => plan.chunks.flatMap((chunk) => chunk.boxes), [plan]);
   const category = query?.category ?? null;
   const filter = query?.filter && query.filter.selectors.length > 0 ? query.filter : null;
@@ -160,8 +167,10 @@ export function usePlannedRouteSearch(
     if (!active || !matcher) return [];
     return filterRoutePois(projectRoutePois(places, matcher), 0, {
       lookaheadMeters: plan.searchedMeters,
+      corridorMeters,
+      speedMps,
     });
-  }, [active, matcher, places, plan.searchedMeters]);
+  }, [active, matcher, places, plan.searchedMeters, corridorMeters, speedMps]);
   const resultPlaces = useMemo(() => results.map((poi) => poi.place), [results]);
   const fuelPrices = useRouteFuelPrices(
     resultPlaces,

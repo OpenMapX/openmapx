@@ -6,7 +6,7 @@ language js
 // object members that show text, label maps, the values handed to a
 // translator, and toast, snackbar and setter calls that carry a message.
 //
-// A string is copy when it holds a word. Separators such as "·" or "—" are not.
+// A string is copy when it holds a word. Separators such as "|" or "—" are not.
 // A literal also counts when it is a branch of a conditional, either side of
 // `??`, `||` or `&&`, or a `+` operand, because those values are shown as they
 // are. Literals inside a call, such as translator keys, are not followed.

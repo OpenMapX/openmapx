@@ -268,6 +268,53 @@ describe("dedupStations", () => {
     expect(result.map((s) => s.id)).toEqual(["s1", "s2", "s3"]);
   });
 
+  it("keeps two IDs of one system apart, however close and alike they are", () => {
+    mockHaversine.mockReturnValue(10);
+    mockDice.mockReturnValue(0.9);
+    const north = makeStation({
+      id: "north",
+      nativeId: "1",
+      name: "Rosenthaler Platz Nord",
+      coordinates: [13.4, 52.53],
+    });
+    const south = { ...north, id: "south", nativeId: "2", name: "Rosenthaler Platz Süd" };
+    const across = makeStation({
+      ...south,
+      id: "across",
+      nativeId: "3",
+      coordinates: [13.4002, 52.53],
+    });
+    const unnumbered = { ...south, id: "unnumbered", nativeId: undefined };
+
+    const result = dedupStations([north, south, across, unnumbered]);
+
+    expect(result.map((station) => station.id)).toEqual(["north", "south", "across"]);
+  });
+
+  it("recognizes a station of another system by its booking link and point", () => {
+    const motis = makeStation({
+      id: "motis",
+      nativeId: "72228",
+      systemId: "de-NextbikeBerlin",
+      name: "Halensee",
+      coordinates: [13.29121, 52.496986],
+      rentalUris: { web: "https://nxtb.it/p/72228" },
+    });
+    const direct = { ...motis, id: "direct", systemId: "nextbike_bn", capacity: 8 };
+    const elsewhere = makeStation({
+      ...direct,
+      id: "elsewhere",
+      nativeId: "1",
+      coordinates: [13.29122, 52.496986],
+    });
+    const unlinked = { ...direct, id: "unlinked", rentalUris: {} };
+
+    const result = dedupStations([motis, direct, elsewhere, unlinked]);
+
+    expect(result.map((station) => station.id)).toEqual(["motis", "elsewhere"]);
+    expect(result[0]?.capacity).toBe(8);
+  });
+
   it("passes lowercase trimmed names to diceSimilarity", () => {
     const a = makeStation({
       id: "s1",
@@ -422,5 +469,38 @@ describe("dedupVehicles", () => {
   it("uses an explicit provider as a fallback when a system ID is absent", () => {
     const viaProvider = { ...direct, systemId: undefined, providerId: "berlin" };
     expect(dedupVehicles([motis, viaProvider])).toEqual([motis]);
+  });
+
+  it("recognizes a vehicle that several systems list by its booking link and point", () => {
+    const car = { ...motis, rentalUris: { web: "https://rental.example/car-1" } };
+    const oslo = { ...car, id: "oslo", systemId: "oslo" };
+    const sandvika = { ...car, id: "sandvika", systemId: "sandvika", batteryLevel: 83 };
+    const direct = { ...sandvika, id: "direct", rentalUris: undefined };
+    expect(dedupVehicles([{ ...oslo }, sandvika, direct])).toEqual([{ ...oslo, batteryLevel: 83 }]);
+  });
+
+  it("recognizes a vehicle that a second feed of its system lists under another ID", () => {
+    const rentalUris = { web: "https://nxtb.it/p/7" };
+    const place = { ...direct, id: "nextbike/7", nativeId: "7", rentalUris };
+    const rotating = { ...place, id: "gbfs/x", nativeId: "x", sources: ["gbfs/nextbike"] };
+    expect(dedupVehicles([{ ...motis, rentalUris }, place, rotating])).toEqual([
+      { ...motis, rentalUris },
+    ]);
+  });
+
+  it("keeps the vehicles that share the operator's link and point, in any order", () => {
+    const shared = { ...motis, rentalUris: { ios: "https://operator.example/app" } };
+    const second = { ...shared, id: "second", nativeId: "two" };
+    const other = { ...shared, id: "other", systemId: "b" };
+    expect(dedupVehicles([other, shared, second])).toEqual([other, shared, second]);
+    expect(dedupVehicles([shared, second, other])).toEqual([shared, second, other]);
+  });
+
+  it("leaves out an unavailable vehicle that another system lists as available", () => {
+    const rentalUris = { web: "https://nxtb.it/p/7" };
+    const reserved = { ...motis, rentalUris, isReserved: true };
+    const listed = { ...direct, id: "nextbike/7", systemId: "nextbike", nativeId: "7", rentalUris };
+    const next = { ...listed, id: "nextbike/8", nativeId: "8", rentalUris: { web: "https://b" } };
+    expect(dedupVehicles([listed, next], [reserved])).toEqual([next]);
   });
 });

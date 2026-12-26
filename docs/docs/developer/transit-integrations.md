@@ -28,7 +28,7 @@ Advertise only methods you implement. Check each constraint independently, inclu
 
 For an anchored departure request, implement `getDeparturesAt`. A current-only provider must decline the operation. For journey reconstruction, bind the requested trip, station sequence and scheduled times to the same provider and dataset epoch. Keep directions and stop-specific route lookups within the request budget.
 
-For the departures of a place, OpenMapX asks `searchStopsByName` for its name and `getStopsNearby` for the stops within 500 m. It keeps the stops that name the place and asks for a board at each. Implement `getStopsNearby` even with a name search, because a search can miss a stop your feed spells differently. If a stop's board already covers the stops of the same name beside it, set `stationBoards` so that OpenMapX asks for only one.
+For the departures of a place, OpenMapX asks `searchStopsByName` for its name and `getStopsNearby` for the stops within 500 m. It keeps the stops that name the place and asks for a board at each. Implement `getStopsNearby` even with a name search, because a search can miss a stop your feed spells differently. If a stop's board already covers the stops of the same name beside it, set `stationBoards`. OpenMapX then asks at one stop first and leaves out the stops of that name and those the departures state as their `stop`.
 
 Pass the caller's signal through HTTP, cache refreshes and subrequests. Respect quota and source policy. Preserve the `MobilityResult` envelope, actual source IDs, credits, freshness and partial failures. A real empty result, unsupported method and acquisition failure have different meanings.
 

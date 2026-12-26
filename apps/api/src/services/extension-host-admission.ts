@@ -63,6 +63,7 @@ function refusalReason(error: unknown): RefusalReason {
   if (error instanceof ExtensionPreflightError) return CODE_REASONS[error.code] ?? "review";
   if (error instanceof ExtensionStoreError) {
     if (error.category === "digest_mismatch") return "manifest-digest";
+    if (error.category === "version_mismatch") return "catalog-version";
     return UNAVAILABLE_STORE_CATEGORIES.has(error.category) ? "unavailable" : "invalid";
   }
   if (error instanceof InvalidExtensionSourceError) return "invalid";

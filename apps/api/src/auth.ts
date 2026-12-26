@@ -20,6 +20,7 @@ import {
   endOtherSessionsAfterPasswordChange,
   limitImpersonatedSession,
   type PasswordChangeCtx,
+  requireImpersonatorSession,
 } from "./account/account-sessions";
 import { type AuthDatabase, currentAuthDatabase } from "./account/auth-database";
 import { createAuthRuntime } from "./account/auth-runtime";
@@ -293,10 +294,11 @@ function createPolicyAuth(
           // This hook runs after Better Auth has created the usable session. It
           // intentionally records nothing for unrecognised endpoints.
           after: async (createdSession, context) => {
+            await requireImpersonatorSession(createdSession, context);
             await recordSessionFromAuthContext(createdSession, context, currentAuthDatabase());
           },
         },
-        delete: { before: (ended) => endImpersonationsWithSession(ended) },
+        delete: { after: (ended) => endImpersonationsWithSession(ended) },
       },
       user: {
         ...passwordPolicy.userHooks,

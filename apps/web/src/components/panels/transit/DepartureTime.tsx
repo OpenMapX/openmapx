@@ -104,7 +104,7 @@ export function DepartureTime({
             lineHeight: 1.4,
             fontWeight: changed ? 400 : fontWeight,
             textDecoration: canceled || changed ? "line-through" : "none",
-            color: canceled ? "text.disabled" : changed ? "text.secondary" : "inherit",
+            color: canceled || changed ? "text.secondary" : "inherit",
           }}
         >
           {scheduled}
