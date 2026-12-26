@@ -25,6 +25,61 @@ export const HOURS_PER_WEEK = HOURS_PER_DAY * DAYS_PER_WEEK;
 /** Valhalla clamps predicted speeds to this range; out-of-range inputs are clamped, never rejected. */
 const MIN_SPEED_KPH = 5;
 const MAX_SPEED_KPH = 140;
+const DCT_SCALE = Math.sqrt(2 / BUCKETS_PER_WEEK);
+const INV_SQRT2 = 1 / Math.sqrt(2);
+
+/**
+ * Lazily-built 200 x 2016 cosine matrix (~3.2 MB) for arbitrary 5-minute bucket
+ * inputs. Stored unscaled so applying `INV_SQRT2` and `DCT_SCALE` after the
+ * inner summation preserves the exact IEEE-754 operation order of the direct
+ * formula.
+ */
+let cosMatrix2016: Float64Array | null = null;
+/**
+ * Lazily-built 200 x 168 hourly-collapsed cosine matrix (~269 KB). Because each
+ * hour repeats one clamped speed across 12 consecutive 5-minute buckets, the 12
+ * cosine weights per hour factor out and sum once at initialization instead of
+ * per road way.
+ */
+let cosMatrix168: Float64Array | null = null;
+
+/** Synchronous scratch buffers shared across calls to avoid per-way allocations. */
+const bucketsScratch = new Float64Array(BUCKETS_PER_WEEK);
+const hourlyScratch = new Float64Array(HOURS_PER_WEEK);
+const encodedScratch = Buffer.allocUnsafe(COEFFICIENT_COUNT * 2);
+
+function getCosMatrix2016(): Float64Array {
+  if (cosMatrix2016 !== null) return cosMatrix2016;
+  const table = new Float64Array(COEFFICIENT_COUNT * BUCKETS_PER_WEEK);
+  const angleStep = Math.PI / BUCKETS_PER_WEEK;
+  for (let c = 0; c < COEFFICIENT_COUNT; c++) {
+    const rowOffset = c * BUCKETS_PER_WEEK;
+    for (let b = 0; b < BUCKETS_PER_WEEK; b++) {
+      table[rowOffset + b] = Math.cos(angleStep * (b + 0.5) * c);
+    }
+  }
+  cosMatrix2016 = table;
+  return table;
+}
+
+function getCosMatrix168(): Float64Array {
+  if (cosMatrix168 !== null) return cosMatrix168;
+  const table = new Float64Array(COEFFICIENT_COUNT * HOURS_PER_WEEK);
+  const angleStep = Math.PI / BUCKETS_PER_WEEK;
+  for (let c = 0; c < COEFFICIENT_COUNT; c++) {
+    const rowOffset = c * HOURS_PER_WEEK;
+    for (let h = 0; h < HOURS_PER_WEEK; h++) {
+      let sum = 0;
+      const base = h * BUCKETS_PER_HOUR;
+      for (let k = 0; k < BUCKETS_PER_HOUR; k++) {
+        sum += Math.cos(angleStep * (base + k + 0.5) * c);
+      }
+      table[rowOffset + h] = sum;
+    }
+  }
+  cosMatrix168 = table;
+  return table;
+}
 
 /**
  * Rounds half away from zero, matching C++ `roundf`/`std::round` (which
@@ -75,24 +130,65 @@ export function expandHourlyToBuckets(
  * `encode_compressed_speeds` byte-for-byte.
  */
 export function encodePredictedSpeeds(buckets2016: readonly number[]): string {
-  const buf = Buffer.alloc(COEFFICIENT_COUNT * 2);
-  const dctScale = Math.sqrt(2 / BUCKETS_PER_WEEK);
+  if (buckets2016.length < BUCKETS_PER_WEEK) {
+    throw new RangeError("Predicted speeds need 2016 buckets");
+  }
+  for (let b = 0; b < BUCKETS_PER_WEEK; b++) {
+    const speed = buckets2016[b];
+    if (speed === undefined) throw new RangeError("Predicted speeds need 2016 buckets");
+    bucketsScratch[b] = speed;
+  }
 
+  const cos = getCosMatrix2016();
   for (let c = 0; c < COEFFICIENT_COUNT; c++) {
     let sum = 0;
+    const rowOffset = c * BUCKETS_PER_WEEK;
     for (let b = 0; b < BUCKETS_PER_WEEK; b++) {
-      const speed = buckets2016[b];
-      if (speed === undefined) throw new RangeError("Predicted speeds need 2016 buckets");
-      sum += speed * Math.cos((Math.PI / BUCKETS_PER_WEEK) * (b + 0.5) * c);
+      sum += (bucketsScratch[b] as number) * (cos[rowOffset + b] as number);
     }
-    if (c === 0) sum *= 1 / Math.sqrt(2);
-    sum *= dctScale;
+    if (c === 0) sum *= INV_SQRT2;
+    sum *= DCT_SCALE;
 
     // roundHalfAwayFromZero matches Valhalla's roundf, not JS Math.round.
     const rounded = roundHalfAwayFromZero(sum);
     const clamped = Math.min(32767, Math.max(-32768, rounded));
-    buf.writeInt16BE(clamped, c * 2);
+    encodedScratch.writeInt16BE(clamped, c * 2);
   }
 
-  return buf.toString("base64");
+  return encodedScratch.toString("base64");
+}
+
+/**
+ * Encodes 168 hourly speeds (Sunday-first, `hourly[24*day + hour]`) directly
+ * into Valhalla's base64 predicted-speed payload using the algebraically
+ * collapsed 200 x 168 DCT-II cosine matrix, avoiding per-way 2016-element
+ * expansion and matching `encodePredictedSpeeds(expandHourlyToBuckets(...))`.
+ */
+export function encodeHourlyPredictedSpeeds(
+  hourly: readonly (number | null)[],
+  freeFlowKph: number,
+): string {
+  for (let h = 0; h < HOURS_PER_WEEK; h++) {
+    const raw = hourly[h] ?? null;
+    const value = raw === null ? freeFlowKph : raw;
+    hourlyScratch[h] = Math.min(MAX_SPEED_KPH, Math.max(MIN_SPEED_KPH, value));
+  }
+
+  const cos = getCosMatrix168();
+  for (let c = 0; c < COEFFICIENT_COUNT; c++) {
+    let sum = 0;
+    const rowOffset = c * HOURS_PER_WEEK;
+    for (let h = 0; h < HOURS_PER_WEEK; h++) {
+      sum += (hourlyScratch[h] as number) * (cos[rowOffset + h] as number);
+    }
+    if (c === 0) sum *= INV_SQRT2;
+    sum *= DCT_SCALE;
+
+    // roundHalfAwayFromZero matches Valhalla's roundf, not JS Math.round.
+    const rounded = roundHalfAwayFromZero(sum);
+    const clamped = Math.min(32767, Math.max(-32768, rounded));
+    encodedScratch.writeInt16BE(clamped, c * 2);
+  }
+
+  return encodedScratch.toString("base64");
 }

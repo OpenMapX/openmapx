@@ -1,4 +1,4 @@
-import {
+import fs, {
   closeSync,
   mkdtempSync,
   openSync,
@@ -8,6 +8,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,7 +17,8 @@ import { createLiveTrafficWriter } from "../jobs/traffic/live-writer-client.js";
 import type { ShortcutEdges } from "../jobs/traffic/shortcut-edges.js";
 import { encodeClosedTrafficSpeed, encodeTrafficSpeed } from "../jobs/traffic/traffic-speed.js";
 import type { WayEdge } from "../jobs/traffic/ways-to-edges.js";
-import { writeLiveTraffic as writeDirect } from "../jobs/traffic/write-live.js";
+import { expireLiveTraffic, writeLiveTraffic as writeDirect } from "../jobs/traffic/write-live.js";
+import { trafficFixture } from "./live-writer-fixture.js";
 
 /**
  * Hand-crafted USTAR tar fixture matching the CONFIRMED Valhalla
@@ -1414,5 +1416,214 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic shortcuts %s", (m
       shortcuts: [{ ...SHORTCUT, index: FORWARD_INDEX, parts: [SHORTCUT.parts[0] as never] }],
     });
     expect(readRecordBytes(tarPath, forwardRecordOffset())).toEqual(encodeTrafficSpeed(10));
+  });
+});
+
+describe("writeLiveTraffic multi-tile batching and recovery", () => {
+  let dir: string;
+  let tarPath: string;
+  let statePath: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "openmapx-traffic-batch-"));
+    tarPath = join(dir, "traffic.tar");
+    statePath = join(dir, "live-state.json");
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function tileDataOffsetFor(tileCount: number, edgesPerTile: number, tileIndex: number): number {
+    const padded = (n: number) => Math.ceil(n / 512) * 512;
+    const indexSize = tileCount * 16;
+    const memberSize = TRAFFIC_TILE_HEADER_SIZE + edgesPerTile * TRAFFIC_SPEED_RECORD_SIZE;
+    const firstHeader = USTAR_HEADER_SIZE + padded(indexSize);
+    return firstHeader + tileIndex * (USTAR_HEADER_SIZE + padded(memberSize)) + USTAR_HEADER_SIZE;
+  }
+
+  it("batches contiguous, sparse, and split-gap updates across tiles without disturbing untouched edges or headers", async () => {
+    // 3 tiles x 5000 edges exercises contiguous runs (tile 0), sparse coalesced
+    // gaps (tile 1), and a gap wider than TILE_BATCH_MAX_GAP_RECORDS=4096 (tile 2).
+    const tileCount = 3;
+    const edgesPerTile = 5000;
+    writeFileSync(tarPath, trafficFixture(tileCount, edgesPerTile));
+
+    const waysToEdges = new Map<number, WayEdge[]>();
+    const cycle1Lines = ["way_id,dir,current_kph,free_flow_kph,los"];
+    let nextWay = 1;
+    const addEdge = (tile: number, index: number, kph: number, includeInCycle1 = true) => {
+      const wayId = nextWay++;
+      waysToEdges.set(wayId, [{ forward: true, level: 2, tile, index }]);
+      if (includeInCycle1) cycle1Lines.push(`${wayId},f,${kph},100,free`);
+      return wayId;
+    };
+
+    // Tile 0: contiguous indices 10..29 (20 edges)
+    const tile0Ways: number[] = [];
+    for (let idx = 10; idx < 30; idx++) tile0Ways.push(addEdge(0, idx, 40 + (idx % 20)));
+
+    // Tile 1: sparse every-3rd-edge indices 0, 3, 6, ..., 57 (20 edges)
+    const tile1Ways: number[] = [];
+    for (let k = 0; k < 20; k++) tile1Ways.push(addEdge(1, k * 3, 60 + k));
+
+    // Tile 2: two clusters separated by > 4096 untouched edges (indices 2, 3 and 4990, 4991)
+    addEdge(2, 2, 80);
+    addEdge(2, 3, 82);
+    addEdge(2, 4990, 90);
+    addEdge(2, 4991, 92);
+
+    const res1 = await writeDirect({
+      tarPath,
+      statePath,
+      waysToEdges,
+      csv: `${cycle1Lines.join("\n")}\n`,
+    });
+    expect(res1.written).toBe(44);
+
+    // Every tile header stays Valhalla-valid and last_update is stamped on all 3 tiles.
+    for (let t = 0; t < tileCount; t++) {
+      const dataOffset = tileDataOffsetFor(tileCount, edgesPerTile, t);
+      expectTileValhallaValid(tarPath, dataOffset, {
+        baseGraphId: (BigInt(t) << 3n) | 2n,
+        edgeCount: edgesPerTile,
+        version: 3,
+      });
+      expect(readTileHeader(tarPath, dataOffset).lastUpdate).toBeGreaterThan(1_700_000_000n);
+    }
+
+    const t0Off = tileDataOffsetFor(tileCount, edgesPerTile, 0);
+    const t1Off = tileDataOffsetFor(tileCount, edgesPerTile, 1);
+    const t2Off = tileDataOffsetFor(tileCount, edgesPerTile, 2);
+    const recAt = (dataOff: number, idx: number) =>
+      readRecordBytes(
+        tarPath,
+        dataOff + TRAFFIC_TILE_HEADER_SIZE + idx * TRAFFIC_SPEED_RECORD_SIZE,
+      );
+
+    // Spot-check written edges and untouched neighbors (still all-zero).
+    expect(recAt(t0Off, 9)).toEqual(Buffer.alloc(8));
+    expect(recAt(t0Off, 10)).toEqual(encodeTrafficSpeed(50));
+    expect(recAt(t0Off, 29)).toEqual(encodeTrafficSpeed(49));
+    expect(recAt(t0Off, 30)).toEqual(Buffer.alloc(8));
+
+    expect(recAt(t1Off, 0)).toEqual(encodeTrafficSpeed(60));
+    expect(recAt(t1Off, 1)).toEqual(Buffer.alloc(8));
+    expect(recAt(t1Off, 2)).toEqual(Buffer.alloc(8));
+    expect(recAt(t1Off, 3)).toEqual(encodeTrafficSpeed(61));
+    expect(recAt(t1Off, 57)).toEqual(encodeTrafficSpeed(79));
+
+    expect(recAt(t2Off, 2)).toEqual(encodeTrafficSpeed(80));
+    expect(recAt(t2Off, 2500)).toEqual(Buffer.alloc(8));
+    expect(recAt(t2Off, 4990)).toEqual(encodeTrafficSpeed(90));
+    expect(recAt(t2Off, 4991)).toEqual(encodeTrafficSpeed(92));
+
+    // Cycle 2: update only tile 0's even ways, leaving tile 1 & tile 2 purely stale-cleared.
+    // Record tile 1 & tile 2 last_update before cycle 2 so we verify stale-clear-only tiles
+    // keep their exact prior last_update timestamp (matching pre-batching behavior).
+    const t1PrevLastUpdate = readTileHeader(tarPath, t1Off).lastUpdate;
+    const t2PrevLastUpdate = readTileHeader(tarPath, t2Off).lastUpdate;
+    const cycle2Lines = ["way_id,dir,current_kph,free_flow_kph,los"];
+    for (let i = 0; i < tile0Ways.length; i += 2) {
+      cycle2Lines.push(`${tile0Ways[i]},f,110,120,free`);
+    }
+
+    const res2 = await writeDirect({
+      tarPath,
+      statePath,
+      waysToEdges,
+      csv: `${cycle2Lines.join("\n")}\n`,
+    });
+    expect(res2.written).toBe(10);
+
+    // Tile 0 even indices updated, odd indices cleared to unknown, untouched neighbors still zero.
+    expect(recAt(t0Off, 10)).toEqual(encodeTrafficSpeed(110));
+    expect(recAt(t0Off, 11)).toEqual(encodeTrafficSpeed(null));
+    expect(recAt(t0Off, 9)).toEqual(Buffer.alloc(8));
+
+    // Tile 1 & tile 2 previously written edges cleared; untouched edges still zero; headers intact.
+    expect(recAt(t1Off, 0)).toEqual(encodeTrafficSpeed(null));
+    expect(recAt(t1Off, 1)).toEqual(Buffer.alloc(8));
+    expect(recAt(t1Off, 57)).toEqual(encodeTrafficSpeed(null));
+    expect(recAt(t2Off, 2)).toEqual(encodeTrafficSpeed(null));
+    expect(recAt(t2Off, 4991)).toEqual(encodeTrafficSpeed(null));
+    expect(readTileHeader(tarPath, t1Off).lastUpdate).toBe(t1PrevLastUpdate);
+    expect(readTileHeader(tarPath, t2Off).lastUpdate).toBe(t2PrevLastUpdate);
+    expect(tile1Ways).toHaveLength(20);
+  });
+
+  it("leaves a durable pending journal on a mid-batch write failure and recovers cleanly on the next cycle", async () => {
+    const tileCount = 4;
+    const edgesPerTile = 50;
+    writeFileSync(tarPath, trafficFixture(tileCount, edgesPerTile));
+
+    const waysToEdges = new Map<number, WayEdge[]>();
+    const lines = ["way_id,dir,current_kph,free_flow_kph,los"];
+    for (let i = 0; i < 80; i++) {
+      const wayId = 100 + i;
+      waysToEdges.set(wayId, [
+        { forward: true, level: 2, tile: i % tileCount, index: Math.floor(i / tileCount) },
+      ]);
+      lines.push(`${wayId},f,70,100,free`);
+    }
+
+    // Cycle 1 establishes committed baseline state.
+    await writeDirect({ tarPath, statePath, waysToEdges, csv: `${lines.join("\n")}\n` });
+
+    // Cycle 2 injects an ENOSPC on the 2nd batched tar writeSync call.
+    const originalWriteSync = fs.writeSync;
+    let writeCalls = 0;
+    fs.writeSync = ((...args: Parameters<typeof fs.writeSync>) => {
+      writeCalls++;
+      if (writeCalls === 2) {
+        const err = new Error("ENOSPC: simulated disk full") as NodeJS.ErrnoException;
+        err.code = "ENOSPC";
+        throw err;
+      }
+      return Reflect.apply(originalWriteSync, fs, args);
+    }) as typeof fs.writeSync;
+    syncBuiltinESMExports();
+
+    try {
+      await expect(
+        writeDirect({
+          tarPath,
+          statePath,
+          waysToEdges,
+          csv: "way_id,dir,current_kph,free_flow_kph,los\n100,f,30,100,jam\n",
+        }),
+      ).rejects.toThrow(/ENOSPC/);
+    } finally {
+      fs.writeSync = originalWriteSync;
+      syncBuiltinESMExports();
+    }
+
+    const pending = JSON.parse(readFileSync(`${statePath}.journal.json`, "utf8"));
+    expect(pending.phase).toBe("pending");
+    expect(pending.identities).toHaveLength(80);
+
+    // Next cycle (or expiry) clears every edge from the pending journal and commits cleanly.
+    const expired = await expireLiveTraffic({
+      tarPath,
+      statePath,
+      now: Date.now() + 10 * 60_000,
+    });
+    expect(expired).toBe(true);
+
+    const committed = JSON.parse(readFileSync(`${statePath}.journal.json`, "utf8"));
+    expect(committed.phase).toBe("committed");
+    expect(committed.uncertain).toBe(false);
+    expect(committed.identities).toEqual([]);
+
+    for (let t = 0; t < tileCount; t++) {
+      const dataOff = tileDataOffsetFor(tileCount, edgesPerTile, t);
+      for (let idx = 0; idx < 20; idx++) {
+        const rec = readRecordBytes(
+          tarPath,
+          dataOff + TRAFFIC_TILE_HEADER_SIZE + idx * TRAFFIC_SPEED_RECORD_SIZE,
+        );
+        expect(rec).toEqual(encodeTrafficSpeed(null));
+      }
+    }
   });
 });

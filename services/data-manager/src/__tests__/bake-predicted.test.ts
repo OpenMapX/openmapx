@@ -454,4 +454,60 @@ describe("bakePredicted", () => {
     expect(result.built).toBe(false);
     expect(warn).toHaveBeenCalledTimes(1);
   });
+
+  it("yields to the event loop and preserves exact encoded CSV output on large bakes", async () => {
+    const count = 600;
+    const profiles: ProfileSegment[] = Array.from({ length: count }, (_, idx) => ({
+      way_id: String(10_000 + idx),
+      dir: idx % 2 === 0 ? "f" : "b",
+      free_flow_kph: 50 + (idx % 60),
+      constrained_kph: 30 + (idx % 40),
+      hourly: Array.from({ length: 168 }, (_, h) =>
+        h % 24 === 8 ? null : 20 + ((idx * 7 + h * 3) % 100),
+      ),
+    }));
+    const waysToEdges = new Map<number, WayEdge[]>(
+      profiles.map((p, idx) => [
+        Number(p.way_id),
+        [{ forward: p.dir === "f", level: 0, tile: 3196 + (idx % 3), index: idx }],
+      ]),
+    );
+
+    let immediateTicks = 0;
+    let keepTicking = true;
+    const scheduleTick = (): void => {
+      if (!keepTicking) return;
+      setImmediate(() => {
+        immediateTicks++;
+        scheduleTick();
+      });
+    };
+    scheduleTick();
+
+    const result = await bakePredicted(
+      makeDeps({
+        fetchProfiles: async () => profiles,
+        getCoveredWayIds: async () => new Set(waysToEdges.keys()),
+        loadWaysToEdges: async () => waysToEdges,
+      }),
+    );
+    keepTicking = false;
+
+    expect(result.rows).toBe(count);
+    expect(result.tiles).toBe(3);
+    // 600 encoded profiles trigger at least two periodic yields inside the loop
+    // plus async I/O turns, keeping concurrent handlers responsive.
+    expect(immediateTicks).toBeGreaterThanOrEqual(2);
+
+    const tile0Csv = readFileSync(join(csvDir, "0/003/196.csv"), "utf8").trim().split("\n");
+    expect(tile0Csv).toHaveLength(200);
+    for (const checkIdx of [0, 99, 199]) {
+      const profileIdx = checkIdx * 3;
+      const p = profiles[profileIdx] as ProfileSegment;
+      const expected = encodePredictedSpeeds(expandHourlyToBuckets(p.hourly, p.free_flow_kph));
+      expect(tile0Csv[checkIdx]).toBe(
+        `0/3196/${profileIdx},${p.free_flow_kph},${p.constrained_kph},${expected}`,
+      );
+    }
+  });
 });
