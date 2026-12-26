@@ -30,7 +30,6 @@ import {
   deleteBackup,
   discoverBackupableServices,
   extensionBackupOptions,
-  extensionBackupServiceIds,
   formatBackupsTable,
   listBackupInventory,
   listBackups,
@@ -2570,25 +2569,6 @@ describe("backup create command", () => {
     } finally {
       vi.unstubAllEnvs();
     }
-  });
-
-  it("adds the extension's enabled services that flag a volume for backup", () => {
-    const service = (id: string, extensionId: string | null, backup: boolean) => ({
-      manifest: { id, volumes: [{ backup }] },
-      ...(extensionId === null ? {} : { extension: { id: extensionId } }),
-    });
-    expect(
-      extensionBackupServiceIds(
-        [
-          service("maps-db", "maps", true),
-          service("maps-cache", "maps", false),
-          service("wx-db", "wx", true),
-          service("redis", null, true),
-          service("maps-tiles", "maps", true),
-        ],
-        "maps",
-      ),
-    ).toEqual(["maps-db", "maps-tiles"]);
   });
 
   it("the host backup restore command holds the store lock across restoreBackup", async () => {

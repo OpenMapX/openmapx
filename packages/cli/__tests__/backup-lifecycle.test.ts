@@ -39,6 +39,7 @@ import {
   tarVolumeToFile,
 } from "../src/commands/backup-processes";
 import { readBackupManifest } from "../src/lib/backup-common";
+import { restoreBackup } from "../src/lib/backup-restore";
 import { hostLeases, runDueBackup } from "../src/lib/backup-schedule";
 import { databaseClientExec } from "../src/lib/database-session";
 import { currentHostLease, withHostTargets } from "../src/lib/host-effect";
@@ -368,7 +369,9 @@ it.each(["exited", "created", "dead", "restarting", "paused"])(
         step("ps");
         return Promise.resolve({
           exitCode: 0,
-          stdout: JSON.stringify(args.includes("--all") ? [{ Service: "postgis", State }] : []),
+          stdout: JSON.stringify(
+            args.includes("--all") ? [{ Service: "postgis", State, Name: "openmapx-postgis" }] : [],
+          ),
           stderr: "",
         });
       }
@@ -1624,7 +1627,8 @@ it("prunes after a timer run's backup, by the age limit read at its start and ar
     if (sql.includes("WITH due AS") || sql.includes("UPDATE public.admin_job"))
       return answer("6f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0b");
     if (sql.includes("backup.schedule.run")) return answer("null");
-    if (args.includes("ps")) return answer('{"Service":"postgis","State":"running"}');
+    if (args.includes("ps"))
+      return answer('{"Service":"postgis","State":"running","Name":"openmapx-postgis"}');
     return Reflect.apply(docker, undefined, [command, args, options]);
   }) as never);
 
@@ -1733,29 +1737,28 @@ it("refuses to verify a backup whose manifest names another backup", async () =>
   await expect(verifyBackup("named", { rootDir: root })).rejects.toThrow("names another backup");
 });
 
-it.each([true, false])(
-  "restores only a running backup target after interruption (running=%s)",
-  async (initial) => {
-    dumpAndTwoTarServices({
-      fenceHeld: false,
-      replayPending: false,
-      installedExtensions: [{ id: "sample-ext", version: "1.0.0" }],
-    });
-    const infra = infraDir();
-    coreServices.prepareHostStores(infra);
-    const { community } = coreServices.hostStatePaths(infra);
-    const url = "https://example.test/one.git";
+const EXTENSION = "sample-ext";
+
+/** The installed `sample-ext`, each of its services in a repository of its own, and an update of it. */
+function installedExtension(
+  state: "enabled" | "disabled",
+  manifests: Array<{ id: string } & Record<string, unknown>>,
+) {
+  const infra = infraDir();
+  coreServices.prepareHostStores(infra);
+  const { community } = coreServices.hostStatePaths(infra);
+  const commit = "a".repeat(40);
+  const transactionId = `txn1_${"b".repeat(24)}`;
+  const services: Array<{ repo: string; ref: string; service: string }> = [];
+  const repositories: coreServices.ExtensionDecision["repositories"] = {};
+  for (const manifest of manifests) {
+    const url = `https://example.test/${manifest.id}.git`;
     const repository = createHash("sha256").update(url).digest("hex").slice(0, 16);
-    const svc = "sample-service";
-    const id = "sample-ext";
-    const commit = "a".repeat(40);
-    const transactionId = `txn1_${"b".repeat(24)}`;
     const checkout = join(community, repository, "svc");
     mkdirSync(checkout, { recursive: true });
     const bytes = Buffer.from(
       JSON.stringify({
-        id: svc,
-        name: svc,
+        name: manifest.id,
         version: "1.0.0",
         platform: "1.0",
         quality: "community",
@@ -1765,6 +1768,113 @@ it.each([true, false])(
           digest: `sha256:${"a".repeat(64)}`,
           memory: "256m",
         },
+        ...manifest,
+      }),
+    );
+    writeFileSync(join(checkout, "service.json"), bytes);
+    const recorded = [{ path: "svc", sha256: coreServices.manifestSha256(bytes) }];
+    writeFileSync(
+      join(community, coreServices.communityRecordFileName(repository)),
+      JSON.stringify({
+        version: 1,
+        repository,
+        url,
+        commit,
+        extensionId: EXTENSION,
+        manifests: recorded,
+        approvedGrants: {},
+        pending: null,
+      }),
+      { mode: 0o600 },
+    );
+    services.push({ repo: url, ref: commit, service: manifest.id });
+    repositories[repository] = {
+      commit,
+      transactionId,
+      digest: coreServices.sha256Hex(Buffer.from(coreServices.fingerprintJson(recorded))),
+    };
+  }
+  const stable: coreServices.ExtensionRecord = {
+    version: 1,
+    id: EXTENSION,
+    pending: null,
+    previous: null,
+    next: {
+      state,
+      transactionId,
+      manifest: {
+        id: EXTENSION,
+        name: EXTENSION,
+        version: "1.0.0",
+        platform: "1.0",
+        services,
+      },
+      sourceUrl: "https://example.test/ext.json",
+      sourceTrust: "community",
+      approvedGrants: {},
+      settingsRef: null,
+      integrations: {},
+      repositories,
+    },
+  };
+  coreServices.writeExtensionRecord(infra, stable);
+  const txn = `txn1_${"c".repeat(24)}`;
+  const update: coreServices.ExtensionRecord = {
+    ...stable,
+    previous: stable.next,
+    next: { ...stable.next, state: "enabled", transactionId: txn },
+    pending: {
+      action: "update",
+      transactionId: txn,
+      phase: "prepared",
+      selectionBefore: { source: "file", roots: [] },
+      runningBefore: [],
+      addedRoots: [],
+      resourcesBefore: { volumes: [], networks: [], roles: [], schemas: [] },
+    },
+  };
+  mkdirSync(join(infra, "backups"), { recursive: true });
+  return { infra, stable, update };
+}
+
+/** Docker as it answers during an extension update: which services run and which volumes exist. */
+function dockerWith(running: () => string[], volumes: string[]) {
+  const normal = vi.mocked(execa).getMockImplementation();
+  if (!normal) throw Error("missing mock");
+  vi.mocked(execa).mockImplementation(((cmd: string, args: string[], options: unknown) => {
+    const answer = (stdout: string) => Promise.resolve({ exitCode: 0, stdout, stderr: "" });
+    if (args.includes("ps"))
+      return answer(
+        JSON.stringify(
+          [...new Set(["postgis", ...running()])].map((Service) => ({
+            Service,
+            State: "running",
+            Name: `openmapx-${Service}`,
+          })),
+        ),
+      );
+    if (args[0] === "volume" && args[1] === "ls") return answer(volumes.join("\n"));
+    return Reflect.apply(normal, undefined, [cmd, args, options]);
+  }) as never);
+}
+
+it.each([true, false])(
+  "restores only a running backup target after interruption (running=%s)",
+  async (initial) => {
+    dumpAndTwoTarServices({
+      fenceHeld: false,
+      replayPending: false,
+      installedExtensions: [{ id: "sample-ext", version: "1.0.0" }],
+    });
+    const svc = "sample-service";
+    const id = EXTENSION;
+    const {
+      infra,
+      stable,
+      update: intent,
+    } = installedExtension("enabled", [
+      {
+        id: svc,
         volumes: [
           {
             name: "openmapx-sample-service-data",
@@ -1773,91 +1883,19 @@ it.each([true, false])(
             backupMode: "tar",
           },
         ],
-      }),
-    );
-    expect(coreServices.communityServiceManifestProblems(JSON.parse(bytes.toString()))).toEqual([]);
-    writeFileSync(join(checkout, "service.json"), bytes);
-    const manifests = [{ path: "svc", sha256: coreServices.manifestSha256(bytes) }];
-    const repoPath = join(community, coreServices.communityRecordFileName(repository));
-    writeFileSync(
-      repoPath,
-      JSON.stringify({
-        version: 1,
-        repository,
-        url,
-        commit,
-        extensionId: id,
-        manifests,
-        approvedGrants: {},
-        pending: null,
-      }),
-      { mode: 0o600 },
-    );
-    coreServices.writeExtensionRecord(infra, {
-      version: 1,
-      id,
-      pending: null,
-      previous: null,
-      next: {
-        state: "enabled",
-        transactionId,
-        manifest: {
-          id,
-          name: id,
-          version: "1.0.0",
-          platform: "1.0",
-          services: [{ repo: url, ref: commit, service: svc }],
-        },
-        sourceUrl: "https://example.test/ext.json",
-        sourceTrust: "community",
-        approvedGrants: {},
-        settingsRef: null,
-        integrations: {},
-        repositories: {
-          [repository]: {
-            commit,
-            transactionId,
-            digest: coreServices.sha256Hex(Buffer.from(coreServices.fingerprintJson(manifests))),
-          },
-        },
       },
-    });
+    ]);
     vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis,sample-service");
 
     const registry = new coreServices.ServiceRegistry({ rootDir: root });
     await registry.load();
     registry.applyEnabledIds(new Set(["postgis", svc]));
-    const stable = coreServices.readExtensionRecord(infra, id);
-    if (!stable) throw Error("missing fixture");
-    const txn = `txn1_${"c".repeat(24)}`;
-    const intent: coreServices.ExtensionRecord = {
-      ...stable,
-      previous: stable.next,
-      next: { ...stable.next, transactionId: txn },
-      pending: {
-        action: "update",
-        transactionId: txn,
-        phase: "prepared",
-        selectionBefore: { source: "file", roots: [svc] },
-        runningBefore: [],
-        addedRoots: [],
-        resourcesBefore: { volumes: [], networks: [], roles: [], schemas: [] },
-      },
-    };
-    const normal = vi.mocked(execa).getMockImplementation();
-    if (!normal) throw Error("missing mock");
     let running = initial;
     let crashed: coreServices.ExtensionRecord | null = null;
+    dockerWith(() => (running ? [svc] : []), ["fixture_openmapx-sample-service-data"]);
+    const normal = vi.mocked(execa).getMockImplementation();
+    if (!normal) throw Error("missing mock");
     vi.mocked(execa).mockImplementation(((cmd: string, args: string[], options: unknown) => {
-      if (args.includes("ps"))
-        return Promise.resolve({
-          exitCode: 0,
-          stdout: JSON.stringify([
-            { Service: "postgis", State: "running", Name: "openmapx-postgis" },
-            { Service: svc, State: running ? "running" : "exited" },
-          ]),
-          stderr: "",
-        });
       if (args.includes("stop")) running = false;
       if (args.includes("start")) running = true;
       return Reflect.apply(normal, undefined, [cmd, args, options]);
@@ -1870,10 +1908,9 @@ it.each([true, false])(
       throw Error("archive interrupted");
     });
     const targets = ["postgis", svc];
-    mkdirSync(join(infra, "backups"), { recursive: true });
     await coreServices.withBackupStoreLock(infra, () =>
       withHostTargets({ kind: "extension.update", targets }, async () => {
-        await expect(prepareExtensionBackup(intent, registry)).rejects.toThrow(
+        await expect(prepareExtensionBackup(intent, registry, [])).rejects.toThrow(
           "archive interrupted",
         );
         expect(crashed).toMatchObject({
@@ -1898,7 +1935,7 @@ it.each([true, false])(
           ...intent,
           pending: intent.pending ? { ...intent.pending, backup: undefined } : null,
         };
-        await prepareExtensionBackup(retry, registry);
+        await prepareExtensionBackup(retry, registry, []);
         const backup = coreServices.readExtensionRecord(infra, id)?.pending?.backup;
         if (!backup?.complete) throw Error("Missing published backup");
         const manifest = readBackupManifest(join(infra, "backups", backup.name, "manifest.json"));
@@ -1914,3 +1951,253 @@ it.each([true, false])(
     );
   },
 );
+
+it.each([
+  { state: "disabled", databaseRuns: false },
+  { state: "enabled", databaseRuns: true },
+] as const)(
+  "backs up every volume the extension has or uses again before an update (%o)",
+  async ({ state, databaseRuns }) => {
+    dumpAndTwoTarServices({
+      fenceHeld: false,
+      replayPending: false,
+      installedExtensions: [{ id: EXTENSION, version: "1.0.0" }],
+    });
+    const volume = (
+      name: string,
+      more: Partial<coreServices.ServiceVolume> = {},
+    ): coreServices.ServiceVolume => ({
+      name: `openmapx-sample-${name}`,
+      mountAt: `/${name}`,
+      backup: true,
+      backupMode: "tar",
+      ...more,
+    });
+    const { infra, update } = installedExtension(state, [
+      {
+        id: "sample-service",
+        volumes: [
+          volume("service-files"),
+          volume("service-new"),
+          volume("service-cache", { backup: false, backupMode: undefined }),
+        ],
+      },
+      {
+        id: "sample-database",
+        container: {
+          image: "registry.example.test/postgres",
+          tag: "17",
+          digest: `sha256:${"a".repeat(64)}`,
+          memory: "256m",
+          environment: { POSTGRES_USER: "sample", POSTGRES_DB: "sample" },
+        },
+        volumes: [volume("database-pgdata", { backupMode: "pg_dump" })],
+      },
+      { id: "sample-unused", volumes: [volume("unused-data")] },
+      // This release does not support the extension protocol the service needs.
+      {
+        id: "sample-future",
+        platform: "99.0",
+        volumes: [
+          volume("future-data"),
+          volume("future-cache", { backup: undefined, backupMode: undefined }),
+          volume("future-index", { backup: false, backupMode: undefined }),
+        ],
+      },
+    ]);
+    dockerWith(
+      () => ["postgis", ...(databaseRuns ? ["sample-database"] : [])],
+      [
+        "service-files",
+        "service-cache",
+        "database-pgdata",
+        "future-data",
+        "future-cache",
+        "future-index",
+        "service-old",
+        "returning-pgdata",
+        "returning-cache",
+      ].map((name) => `fixture_openmapx-sample-${name}`),
+    );
+    const database = {
+      image: "registry.example.test/postgres",
+      tag: "18",
+      environment: { POSTGRES_USER: "sample", POSTGRES_DB: "sample" },
+    };
+    // Versions before the installed one left volumes that the new version uses again.
+    const incoming = [
+      { id: "sample-service", volumes: [volume("service-files"), volume("service-old")] },
+      {
+        id: "sample-returning",
+        volumes: [
+          volume("returning-pgdata", { backupMode: "pg_dump" }),
+          volume("returning-new"),
+          volume("returning-cache", { backup: false, backupMode: undefined }),
+        ],
+      },
+    ].map(
+      (manifest): coreServices.ServiceManifest => ({
+        name: manifest.id,
+        version: "2.0.0",
+        quality: "community",
+        container: database,
+        ...manifest,
+      }),
+    );
+    const registry = new coreServices.ServiceRegistry({ rootDir: root });
+    await registry.load();
+    expect([...registry.retiredServiceIds()]).toEqual(["sample-future"]);
+    registry.applyEnabledIds(new Set(["postgis"]));
+    const targets = [
+      "postgis",
+      ...(update.next.manifest.services ?? []).map(({ service }) => service),
+      "sample-returning",
+    ];
+    await coreServices.withBackupStoreLock(infra, () =>
+      withHostTargets({ kind: "extension.update", targets }, () =>
+        prepareExtensionBackup(update, registry, incoming),
+      ),
+    );
+
+    const backup = coreServices.readExtensionRecord(infra, EXTENSION)?.pending?.backup;
+    expect(backup?.complete).toBe(true);
+    const manifest = readBackupManifest(
+      join(infra, "backups", backup?.name ?? "", "manifest.json"),
+    );
+    expect(manifest.services.map(({ id }) => id).sort()).toEqual([
+      "postgis",
+      "sample-database",
+      "sample-future",
+      "sample-returning",
+      "sample-service",
+    ]);
+    expect(
+      manifest.components
+        .flatMap((component) => (component.kind === "volume" ? [component.resolvedName] : []))
+        .sort(),
+    ).toEqual([
+      // Only a running database can be dumped.
+      ...(databaseRuns ? [] : ["fixture_openmapx-sample-database-pgdata"]),
+      "fixture_openmapx-sample-future-data",
+      "fixture_openmapx-sample-returning-pgdata",
+      "fixture_openmapx-sample-service-files",
+      "fixture_openmapx-sample-service-old",
+    ]);
+    expect(vi.mocked(pgDumpToFile).mock.calls.map(([, service]) => service)).toEqual([
+      "postgis",
+      ...(databaseRuns ? ["sample-database"] : []),
+    ]);
+    expect(events.filter((event) => /^(start|stop):/.test(event))).toEqual([]);
+    // Every other backup follows the service selection.
+    const selected = await discoverBackupableServices({ rootDir: root });
+    expect(selected.map(({ id }) => id).filter((id) => id.startsWith("sample-"))).toEqual([]);
+  },
+);
+
+it("stops the installed service that still uses a volume the new version moves to another", async () => {
+  dumpAndTwoTarServices({
+    fenceHeld: false,
+    replayPending: false,
+    installedExtensions: [{ id: EXTENSION, version: "1.0.0" }],
+  });
+  const volume = (name: string, backup: boolean): coreServices.ServiceVolume => ({
+    name: `openmapx-sample-${name}`,
+    mountAt: `/${name}`,
+    backup,
+    ...(backup ? { backupMode: "tar" } : {}),
+  });
+  // Neither flags the volume it mounts. This release cannot run the second one.
+  const { infra, update } = installedExtension("enabled", [
+    { id: "sample-writer", volumes: [volume("written", false)] },
+    { id: "sample-future", platform: "99.0", volumes: [volume("kept", false)] },
+    { id: "sample-reader", volumes: [volume("own", true)] },
+  ]);
+  dockerWith(
+    () => ["postgis", "sample-writer", "sample-reader"],
+    ["written", "kept", "own"].map((name) => `fixture_openmapx-sample-${name}`),
+  );
+  const registry = new coreServices.ServiceRegistry({ rootDir: root });
+  await registry.load();
+  const installed = ["sample-writer", "sample-future", "sample-reader"];
+  await coreServices.withBackupStoreLock(infra, () =>
+    withHostTargets({ kind: "extension.update", targets: ["postgis", ...installed] }, () =>
+      prepareExtensionBackup(update, registry, [
+        {
+          id: "sample-reader",
+          name: "sample-reader",
+          version: "2.0.0",
+          quality: "community",
+          container: { image: "registry.example.test/reader", tag: "2" },
+          volumes: ["written", "kept", "own"].map((name) => volume(name, true)),
+        },
+      ]),
+    ),
+  );
+
+  const backup = coreServices.readExtensionRecord(infra, EXTENSION)?.pending?.backup;
+  const manifest = readBackupManifest(join(infra, "backups", backup?.name ?? "", "manifest.json"));
+  expect(
+    manifest.components
+      .flatMap((component) =>
+        component.kind === "volume" ? [[component.service, component.resolvedName]] : [],
+      )
+      .sort(),
+  ).toEqual([
+    ["sample-future", "fixture_openmapx-sample-kept"],
+    ["sample-reader", "fixture_openmapx-sample-own"],
+    ["sample-writer", "fixture_openmapx-sample-written"],
+  ]);
+  const writer = steps.filter((name) => name.includes(":sample-writer["));
+  expect(writer.map((name) => name.split(":")[0])).toEqual(["stop", "archive", "start"]);
+});
+
+it("restores a stopped service and one this release cannot run from an update's backup", async () => {
+  dumpAndTwoTarServices({
+    fenceHeld: false,
+    replayPending: false,
+    installedExtensions: [{ id: EXTENSION, version: "1.0.0" }],
+  });
+  const volumes = (service: string) => [
+    { name: `openmapx-${service}-data`, mountAt: "/data", backup: true, backupMode: "tar" },
+  ];
+  const services = ["sample-future", "sample-service"];
+  const { infra, update } = installedExtension("disabled", [
+    { id: "sample-future", platform: "99.0", volumes: volumes("sample-future") },
+    { id: "sample-service", volumes: volumes("sample-service") },
+  ]);
+  dockerWith(
+    () => ["postgis"],
+    services.map((id) => `fixture_openmapx-${id}-data`),
+  );
+  const registry = new coreServices.ServiceRegistry({ rootDir: root });
+  await registry.load();
+  registry.applyEnabledIds(new Set(["postgis"]));
+  await coreServices.withBackupStoreLock(infra, () =>
+    withHostTargets({ kind: "extension.update", targets: ["postgis", ...services] }, () =>
+      prepareExtensionBackup(update, registry, []),
+    ),
+  );
+  const backupId = coreServices.readExtensionRecord(infra, EXTENSION)?.pending?.backup?.name ?? "";
+
+  const normal = vi.mocked(execa).getMockImplementation();
+  if (!normal) throw Error("missing mock");
+  const restored: string[][] = [];
+  vi.mocked(execa).mockImplementation(((cmd: string, args: string[], options: unknown) => {
+    if (args[0] === "image") return Promise.resolve({ exitCode: 0, stdout: "", stderr: "" });
+    if (args[0] === "run") {
+      expect(held()).toEqual(expect.arrayContaining(services));
+      restored.push(args.filter((arg) => arg.includes(":/target/")));
+      return Promise.resolve({ exitCode: 0, stdout: "", stderr: "" });
+    }
+    return Reflect.apply(normal, undefined, [cmd, args, options]);
+  }) as never);
+  await withHostTargets({ kind: "backup.restore", targets: "all" }, () =>
+    restoreBackup(infra, {
+      backupId,
+      serviceIds: services,
+      stopRunning: false,
+      leaveStopped: false,
+    }),
+  );
+  expect(restored.sort()).toEqual(services.map((id) => [`fixture_openmapx-${id}-data:/target/1`]));
+});

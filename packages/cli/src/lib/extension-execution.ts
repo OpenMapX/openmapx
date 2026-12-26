@@ -428,7 +428,13 @@ async function begin(
         review?.schemas ?? priorChildren?.schemas,
         installPlan?.enabledIds,
       );
-    if (action === "update") await prepareExtensionBackup(record, registry, publishIntent);
+    if (action === "update")
+      await prepareExtensionBackup(
+        record,
+        registry,
+        Array.from(review?.inspected.values() ?? [], ({ manifest }) => manifest),
+        publishIntent,
+      );
     else await publishIntent();
     if (review) {
       await store.publish(record);

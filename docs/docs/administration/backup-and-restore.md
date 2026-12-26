@@ -83,7 +83,7 @@ If the overlay exists, check that it is a regular file owned by the deployment a
 
 ### Backups during data publications
 
-By default, OpenMapX takes a rollback snapshot before a platform or extension update. It keeps published search and place data. A platform snapshot covers the OpenMapX database. An extension snapshot also includes the backup volumes declared by that extension's enabled services. Allow extra space for these snapshots and avoid running updates during large publications.
+By default, OpenMapX takes a rollback snapshot before a platform or extension update. It keeps published search and place data. A platform snapshot covers the OpenMapX database. An extension snapshot also includes the backup volumes declared by that extension's services, whether they are on or off, and existing volumes that only the new version marks for backup. It dumps an extension's own PostgreSQL database if it is running and copies its volume otherwise. Allow extra space for these snapshots and avoid running updates during large publications.
 
 A publication can time out after about two minutes while the snapshot runs. The previous data remains available. Retry the failed build or wait for its next scheduled refresh. If the snapshot fails during publication, including with a database deadlock, check the update status and retry after publication.
 
