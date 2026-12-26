@@ -6,6 +6,7 @@ import {
 } from "@openmapx/core/navigation";
 import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { nth } from "../../testing/nth";
+import { applyTransitReplacement } from "./TransitNavigationProcessor";
 import { FIXTURE_FINGERPRINT, transitSessionFixture } from "./testing/transitFixture";
 import { processTransitBatch, TransitItineraryCache } from "./transitBatch";
 
@@ -335,12 +336,24 @@ describe("processTransitBatch speech", () => {
       },
     } as TransitMobileSession;
     let nowMs = NOW;
+    // The phone's speech module never says a cue twice.
+    const said = new Set<string>();
     const spoken = (input: Omit<Parameters<typeof run>[0], "session" | "nowMs">) => {
       const outcome = run({ ...input, session: current, nowMs });
       current = outcome.session as TransitMobileSession;
-      return (outcome.effects ?? []).flatMap((e) => (e.kind === "speak" ? [e.text] : []));
+      return (outcome.effects ?? []).flatMap((e) => {
+        if (e.kind !== "speak" || said.has(e.cueId)) return [];
+        said.add(e.cueId);
+        return [e.text];
+      });
     };
     return {
+      /** Chooses the same trip again. */
+      chooseAgain() {
+        nowMs += 60_000;
+        current = applyTransitReplacement(current, current.payload.startPackage, nowMs)
+          .session as TransitMobileSession;
+      },
       /** Time that passes without a position. */
       pass(ms: number) {
         nowMs += ms;
@@ -396,6 +409,28 @@ describe("processTransitBatch speech", () => {
     expect(rider.at(8.641)).toEqual(["Get off at Messe and change to the U4"]);
     rider.at(8.64);
     expect(rider.tap("alight")).toEqual([U4]);
+  });
+
+  it("prompts for the next ride when the vehicle reaches the stop after an early tap", () => {
+    const rider = trip("nothing", true);
+    rider.at(8.68);
+    rider.tap("board");
+    rider.at(8.6413);
+    expect(rider.tap("alight")).toEqual([]);
+    expect(rider.at(8.64)).toEqual([U4]);
+  });
+
+  it("repeats every prompt when the same trip is chosen again", () => {
+    const rider = trip("nothing", true);
+    const ride = () => {
+      const heard = [rider.at(8.68), rider.tap("board")];
+      for (const lng of [8.67, 8.66, 8.65, 8.641]) heard.push(rider.at(lng));
+      return heard.flat();
+    };
+    const heard = [S1, "Get off at Messe and change to the U4"];
+    expect(ride()).toEqual(heard);
+    rider.chooseAgain();
+    expect(ride()).toEqual(heard);
   });
 
   it.each([

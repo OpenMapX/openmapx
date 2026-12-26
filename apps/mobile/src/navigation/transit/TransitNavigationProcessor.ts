@@ -33,7 +33,8 @@ import {
   shouldRefresh,
 } from "./refreshState";
 import type { RefreshOutcome } from "./TransitRefreshService";
-import { processTransitBatch, TransitItineraryCache } from "./transitBatch";
+import { appendBounded, processTransitBatch, TransitItineraryCache } from "./transitBatch";
+import { transitBoardCueEffect } from "./transitCue";
 import { createTransitPreparingSession, validateTransitStartPackage } from "./transitSession";
 
 /**
@@ -258,9 +259,19 @@ export class TransitNavigationProcessor implements NavigationProcessor<"transit"
     };
     // A terminal itinerary chain must not prevent the same owner polling journey evidence.
     if (payload.refresh.status === "broken") payload.refreshToken = null;
+    const next = { ...session, revision: session.revision + 1, updatedAtMs: nowMs, payload };
+    // A cancelled ride may run after all, and someone who stands still at its stop may get no fix.
+    const cue = transitBoardCueEffect(next, payload.tickState);
+    const prompt = cue && !session.cueLedger.spoken.includes(cue.cueId) ? cue : null;
+    if (prompt)
+      next.cueLedger = {
+        ...session.cueLedger,
+        spoken: appendBounded(session.cueLedger.spoken, [prompt.cueId]),
+      };
     return {
-      session: { ...session, revision: session.revision + 1, updatedAtMs: nowMs, payload },
+      session: next,
       effects: [
+        ...(prompt && payload.startPackage.settings.voiceEnabled ? [prompt.effect] : []),
         { kind: "reconcile-alerts", sessionId: session.sessionId },
         { kind: "publish-snapshot", immediate: true },
       ],
@@ -449,6 +460,8 @@ export function applyTransitReplacement(
     ...session,
     revision: session.revision + 1,
     updatedAtMs: nowMs,
+    // The same trip chosen again has the same events, and all of its prompts are due anew.
+    cueLedger: { spoken: [], events: [] },
     payload: {
       startPackage: structuredClone(startPackage),
       tickState: freshTransitTickState(nowMs, storedItinerary(startPackage.itinerary)),

@@ -354,6 +354,9 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
             emit({ type: "arrival", legIndex: index });
           } else resetLeg(index + 1);
         }
+      } else if (state.phase === "waiting-to-board" && state.offPlan) {
+        const stop = targets[index]?.board ?? targets[index - 1]?.end ?? [];
+        if (isWithinStopArea(stop, accepted.coords, accepted.accuracy)) state.offPlan = false;
       }
       const board = selectLegPlatform(leg, index, input.captures, "departure");
       if (isTransitRide(leg) && state.phase !== "riding" && board.changed && board.code)

@@ -87,7 +87,8 @@ export function TransitAlertBanner({
   const topId = topAlert?.id;
   // biome-ignore lint/correctness/useExhaustiveDependencies: announce once per distinct alert.
   useEffect(() => {
-    if (browserAuthority && topAlert && voiceEnabled) speak(topAlert.ttsTitle ?? topAlert.title);
+    if (browserAuthority && topAlert && voiceEnabled)
+      speak(topAlert.ttsTitle ?? topAlert.title, { wait: true });
   }, [topId]);
 
   if (shown.length === 0) return null;

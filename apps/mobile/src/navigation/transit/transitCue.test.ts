@@ -74,7 +74,11 @@ describe("transitCueId", () => {
 });
 
 describe("transitBoardCueEffect", () => {
-  const waitingFor = (legIndex: number) => ({ currentLegIndex: legIndex, legEnteredAtMs: 0 });
+  const waitingFor = (currentLegIndex: number) => ({
+    currentLegIndex,
+    legEnteredAtMs: 0,
+    phase: "waiting-to-board" as const,
+  });
 
   it("announces boarding with the line, destination and platform", () => {
     const cue = transitBoardCueEffect(session(), waitingFor(1));

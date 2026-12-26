@@ -319,6 +319,32 @@ it("clears an early-alight recovery warning on boarding the next selected servic
   ).toBe(true);
 });
 
+it.each([
+  ["at the next ride's stop", { ...tripLeg.to, stopId: "c", name: "C", lng: 0.03 }, 0.03],
+  ["at the same stop", tripLeg.to, 0.02],
+])("clears an early-alight recovery warning on reaching the next ride %s", (_, from, lng) => {
+  const itinerary = { ...trip, legs: [tripLeg, { ...tripLeg, tripId: "t2", from }] };
+  const at = (state: TransitTickInput["state"], longitude: number, seconds: number) =>
+    tick({
+      itinerary,
+      state,
+      nowMs: now + seconds * 1000,
+      fix: { coords: [longitude, 0], accuracy: 5, timestampMs: now + seconds * 1000 },
+    }).state;
+  const board = tick({ itinerary, action: { type: "board", legIndex: 0 } }).state;
+  const off = tick({
+    itinerary,
+    state: at(board, 0.005, 0),
+    action: { type: "alight", legIndex: 0 },
+  }).state;
+  expect(at(off, 0.01, 5).offPlan).toBe(true);
+  expect(at(off, lng, 5)).toMatchObject({
+    offPlan: false,
+    phase: "waiting-to-board",
+    currentLegIndex: 1,
+  });
+});
+
 it("anchors a stop capture arriving midride and rejects an isolated forward jump", () => {
   const captures = [
     {

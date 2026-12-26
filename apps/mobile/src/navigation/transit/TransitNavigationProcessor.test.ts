@@ -1,5 +1,5 @@
 import type { TransitMobileSession } from "@openmapx/core/navigation";
-import type { WalkRepairRoute } from "../processor";
+import type { ProcessorMutation, WalkRepairRoute } from "../processor";
 import { TransitNavigationProcessor } from "./TransitNavigationProcessor";
 import {
   FIXTURE_TOKEN,
@@ -74,6 +74,46 @@ it("keeps the previous itinerary if the refreshed snapshot exceeds the UTF-8 bud
   expect(next.payload.startPackage.itinerary.extra === undefined).toBe(true);
   expect(next.payload.navigationDataRevision).toEqual(active.payload.navigationDataRevision);
 });
+
+it.each([true, false])(
+  "prompts once to board a cancelled ride that runs after all, with voice %s",
+  (voiceEnabled) => {
+    const waiting = session();
+    const { startPackage, tickState } = waiting.payload;
+    const { itinerary } = startPackage;
+    const legs = itinerary.legs as Array<Record<string, unknown>>;
+    startPackage.settings.voiceEnabled = voiceEnabled;
+    startPackage.itinerary = {
+      ...itinerary,
+      legs: legs.map((leg, index) => (index === 1 ? { ...leg, cancelled: true } : leg)),
+    };
+    waiting.payload.tickState = { ...tickState, currentLegIndex: 1, phase: "waiting-to-board" };
+    waiting.payload.refresh = { status: "in-flight", generation: 4, requestId: "r1", attempts: 1 };
+    const speech = (mutation: ProcessorMutation | null) =>
+      (mutation?.effects ?? []).flatMap((e) => (e.kind === "speak" ? [e.text] : []));
+    expect(speech(processor().processFixes(waiting, [], NOW))).toEqual([]);
+
+    const refreshed = processor().applyRefresh(
+      waiting,
+      {
+        ok: true,
+        generation: 4,
+        requestId: "r1",
+        sessionId: waiting.sessionId,
+        itinerary,
+        journeys: {},
+      },
+      NOW,
+    );
+
+    expect(speech(refreshed)).toEqual(
+      voiceEnabled ? ["Board the S1 towards Wiesbaden on platform 3"] : [],
+    );
+    const next = refreshed?.session as TransitMobileSession;
+    next.payload.startPackage.settings.voiceEnabled = true;
+    expect(speech(processor().processFixes(next, [], NOW))).toEqual([]);
+  },
+);
 
 describe("TransitNavigationProcessor.replace", () => {
   const replacement = () =>

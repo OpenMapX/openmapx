@@ -7,6 +7,8 @@ import {
 import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nth } from "@/test";
+import { TransitAlertBanner } from "./TransitAlertBanner";
 import { TransitLegBanner } from "./TransitLegBanner";
 
 const state = vi.hoisted(() => ({ speak: vi.fn() }));
@@ -17,7 +19,18 @@ vi.mock("@/integration-api/runtime/useDateTimeFormat", () => ({
 vi.mock("@/lib/mobile/useMobileRuntime", () => ({
   useMobileRuntime: () => ({ browserAuthority: true }),
 }));
-vi.mock("@/lib/navigation/useNavigationVoice", () => ({ useNavigationVoice: () => state.speak }));
+vi.mock("@/lib/navigation/useNavigationVoice", async (importOriginal) => {
+  const voice = await importOriginal<typeof import("@/lib/navigation/useNavigationVoice")>();
+  return {
+    useNavigationVoice: (locale: string): ReturnType<typeof voice.useNavigationVoice> => {
+      const speak = voice.useNavigationVoice(locale);
+      return (...prompt) => {
+        state.speak(...prompt);
+        speak(...prompt);
+      };
+    },
+  };
+});
 vi.mock("@/lib/navigation/navNotify", () => ({ notifyGetOff: vi.fn(), playAlarmTone: vi.fn() }));
 vi.mock("./TransitTransferCard", () => ({ TransitTransferCard: () => null }));
 vi.mock("@openmapx/core", async (importOriginal) => ({
@@ -74,6 +87,24 @@ function banner(
 }
 const spoken = () => state.speak.mock.calls.map(([text]) => text);
 
+/** What a browser's speech engine still has to say. */
+function speechQueue() {
+  let queue: string[] = [];
+  vi.stubGlobal(
+    "SpeechSynthesisUtterance",
+    class {
+      constructor(readonly text: string) {}
+    },
+  );
+  vi.stubGlobal("speechSynthesis", {
+    speak: ({ text }: { text: string }) => queue.push(text),
+    cancel: () => {
+      queue = [];
+    },
+  });
+  return () => queue;
+}
+
 beforeEach(() => {
   state.speak.mockReset();
   useNavigationStore.setState({
@@ -96,6 +127,8 @@ beforeEach(() => {
     ],
   });
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("spoken transit prompts", () => {
   it("prompts for a ride once it is the current leg and stays silent on the rider's taps", () => {
@@ -220,6 +253,24 @@ describe("spoken transit prompts", () => {
       tap("undo");
       expect(spoken()).toEqual([U4]);
     });
+  });
+
+  it("says a change of platform after the prompt to board, not instead of it", () => {
+    const queue = speechQueue();
+    const legs = [walk, { ...ride, from: { ...ride.from, scheduledPlatformCode: "2" } }];
+    const trip = (legIndex: number, phase: TransitProgress["phase"]) => (
+      <>
+        {banner(nth(legs, legIndex), legIndex, phase)}
+        <TransitAlertBanner
+          itinerary={{ legs } as TripItinerary}
+          currentLegIndex={legIndex}
+          transitProgress={null}
+        />
+      </>
+    );
+    const { rerender } = render(trip(0, "walking"));
+    rerender(trip(1, "waiting-to-board"));
+    expect(queue()).toEqual([S1, "S1: platform 3 (was 2)"]);
   });
 
   it("does not catch up on a boarding prompt when voice is turned on later", () => {

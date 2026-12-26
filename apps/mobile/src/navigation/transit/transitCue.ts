@@ -104,7 +104,9 @@ function cueEffect(
 }
 
 /**
- * The cue to board the ride at `legIndex`, for while the rider waits for it.
+ * The cue to board the current ride, for while the rider waits for it; nothing in
+ * any other phase, or off the plan after getting off early, when the rider is not
+ * at the ride's stop.
  *
  * Its identifier belongs to the leg rather than to an event, because the prompt
  * is due as soon as the ride is the current leg: after the walk to the stop,
@@ -117,8 +119,11 @@ export function transitBoardCueEffect(
   {
     currentLegIndex: legIndex,
     legEnteredAtMs,
-  }: Pick<TransitTickState, "currentLegIndex" | "legEnteredAtMs">,
+    phase,
+    offPlan,
+  }: Pick<TransitTickState, "currentLegIndex" | "legEnteredAtMs" | "phase" | "offPlan">,
 ): TransitCueEffect | null {
+  if (phase !== "waiting-to-board" || offPlan) return null;
   const leg = legsOf(session)[legIndex];
   const prompt = leg && transitBoardPrompt(leg, legIndex, session.payload.startPackage.captures);
   const line = boundedName(prompt?.line);
@@ -139,11 +144,16 @@ export function transitBoardCueEffect(
  * Returning nothing is a normal outcome: an event whose names the feed did not
  * supply is still a real event worth persisting and publishing, it simply has no
  * sentence. Silence is better than "board the".
+ *
+ * As for the boarding prompt, the entry into the leg is part of the identifier:
+ * the same trip chosen again has the same events, and the speech module says
+ * each identifier only once.
  */
 export function transitCueEffect(
   session: TransitMobileSession,
   event: TransitNavigationEvent,
 ): TransitCueEffect | null {
+  const cueKey = `${event.id}:${session.payload.tickState.legEnteredAtMs}`;
   switch (event.type) {
     // The rider's own confirmations, and the change of leg that follows one or
     // ends a walk. Telling them to do what they have just done helps nobody.
@@ -155,7 +165,7 @@ export function transitCueEffect(
     case "platform-change": {
       const platform = boundedName(event.platform, 64);
       if (!platform) return null;
-      return cueEffect(session, event.id, { kind: "platform-change", platform });
+      return cueEffect(session, cueKey, { kind: "platform-change", platform });
     }
 
     case "approaching-alight": {
@@ -168,16 +178,16 @@ export function transitCueEffect(
       // Getting off is the one thing a rider cannot recover from missing.
       return cueEffect(
         session,
-        event.id,
+        cueKey,
         line ? { kind: "transfer", stop, line } : { kind: "alight", stop },
       );
     }
 
     case "missed-connection":
-      return cueEffect(session, event.id, { kind: "schedule-fallback" });
+      return cueEffect(session, cueKey, { kind: "schedule-fallback" });
 
     case "arrival":
-      return cueEffect(session, event.id, { kind: "arrival" });
+      return cueEffect(session, cueKey, { kind: "arrival" });
   }
 }
 

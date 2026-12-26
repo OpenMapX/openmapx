@@ -145,9 +145,7 @@ export function processTransitBatch(input: ProcessTransitBatchInput): TransitBat
     speakOnce(transitCueEffect(session, event));
   }
 
-  // Off the plan after getting off early, the rider is not at the next ride's stop.
-  if (tickState.phase === "waiting-to-board" && !tickState.offPlan)
-    speakOnce(transitBoardCueEffect(session, tickState));
+  speakOnce(transitBoardCueEffect(session, tickState));
 
   if (tickState.phase === "walking" && tickState.progressConfidence === "gps") {
     const leg = (startPackage.itinerary as unknown as TripItinerary).legs[
@@ -157,7 +155,7 @@ export function processTransitBatch(input: ProcessTransitBatchInput): TransitBat
     if (step) {
       const t = createTranslator(session.locale, "navigation");
       const text = composeWalkInstruction(walkStepInfo(step), t);
-      const prefix = `walk:${tickState.currentLegIndex}:${tickState.walkRevision ?? 0}:`;
+      const prefix = `walk:${tickState.currentLegIndex}:${tickState.legEnteredAtMs}:${tickState.walkRevision ?? 0}:`;
       const namespace = `${session.sessionId}:transit:${startPackage.itineraryFingerprint}:`;
       const timing = transitWalkVoiceCue(
         step,
@@ -224,7 +222,7 @@ export function processTransitBatch(input: ProcessTransitBatchInput): TransitBat
   };
 }
 
-function appendBounded(existing: readonly string[], additions: readonly string[]): string[] {
+export function appendBounded(existing: readonly string[], additions: readonly string[]): string[] {
   const next = [...existing];
   for (const id of additions) if (!next.includes(id)) next.push(id);
   return next.length > 512 ? next.slice(next.length - 512) : next;
