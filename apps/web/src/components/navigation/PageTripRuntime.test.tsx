@@ -2,6 +2,7 @@ import { type FixInput, type Route, useNavigationStore } from "@openmapx/core";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useLocationAccessStore } from "@/lib/navigation/locationAccessStore";
 import { useNavRecordingStore } from "@/lib/navigation/navRecordingStore";
 import { useNavSimStore } from "@/lib/navigation/navSimStore";
 import { moveTrip, showGroundTrip, showTransitTrip } from "@/test/trips";
@@ -30,6 +31,7 @@ const itinerary = { legs: [] } as unknown as TripItinerary;
 
 const locate = vi.fn<(fix: FixInput) => void>();
 const watches = new Map<number, PositionCallback>();
+let fail: PositionErrorCallback | null | undefined;
 const screenHeld = () => wakeLock.mock.calls.at(-1)?.[0] ?? false;
 
 /** The device reports a position to whoever watches it. */
@@ -51,8 +53,9 @@ beforeEach(() => {
     "navigator",
     Object.assign(Object.create(navigator), {
       geolocation: {
-        watchPosition: (onPosition: PositionCallback) => {
+        watchPosition: (onPosition: PositionCallback, onError: PositionErrorCallback) => {
           watches.set(++watch, onPosition);
+          fail = onError;
           return watch;
         },
         clearWatch: (id: number) => watches.delete(id),
@@ -90,6 +93,22 @@ describe("PageTripRuntime", () => {
     });
     act(() => moveTrip({ status: "arrived" }));
     expect(watches.size).toBe(0);
+  });
+
+  it("knows while the browser keeps the position from the trip, and not merely has none yet", () => {
+    const failWith = (code: number) => act(() => fail?.({ code } as GeolocationPositionError));
+    const denied = () => useLocationAccessStore.getState().denied;
+    showGroundTrip(route);
+    render(<PageTripRuntime />);
+    failWith(3);
+    expect(denied()).toBe(false);
+    failWith(1);
+    expect(denied()).toBe(true);
+    act(report);
+    expect(denied()).toBe(false);
+    failWith(1);
+    act(() => moveTrip({ status: "arrived" }));
+    expect(denied()).toBe(false);
   });
 
   it("neither watches the position nor holds the screen in the installed app", () => {

@@ -47,6 +47,7 @@
     "voiceReferenceLandmark": "{category, select, fuel_brand {Bei der {brand}-Tankstelle} fuel {Bei der Tankstelle} supermarket_brand {Beim {brand}-Supermarkt} supermarket {Beim Supermarkt} fast_food_brand {Bei {brand}} pharmacy {Bei der Apotheke} church {An der Kirche} mosque {An der Moschee} synagogue {An der Synagoge} other {Hier}} {instruction}",
     "weakGps": "Schwaches GPS-Signal",
     "waitingForGps": "Warte auf GPS-Signal…",
+    "locationDenied": "Der Standortzugriff ist blockiert. Erlaube ihn im Browser und lade die Seite neu.",
     "estimatedPosition": "Kein GPS – geschätzte Position",
     "walkTo": "Zu Fuß nach {place}",
     "ride": "{line} nach {to}",
