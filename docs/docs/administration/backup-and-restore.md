@@ -280,7 +280,13 @@ openmapx backup restore weekly --stop-running --yes
 
 `--yes` confirms replacement. Omit it to confirm at a terminal. `--stop-running` stops active volume targets and database clients, including the API, Data Manager and Martin. The restore loads a scratch database before replacing the live one, and unpacks all archived volumes of a service before replacing any of them. Targets recover independently. Check each service after a failure. If replacing a volume was interrupted, its service stays stopped until you run the restore again, and backups that include the volume fail until then. This command leaves the existing host configuration and installed extension files in place.
 
-Before the API restarts, OpenMapX replays later account erasures and closes unfinished jobs from the snapshot. Check **Restored from backup** for extension differences. Verify sign-in, a known saved place and affected services. The replaced database remains as `openmapx__previous`. Restrict access and have the database administrator drop it once you have verified recovery and no longer need it. Its objects can block removal of extension roles.
+Before the API restarts, OpenMapX replays later account erasures and closes unfinished jobs from the snapshot. Check **Restored from backup** for extension differences. Verify sign-in, a known saved place and affected services.
+
+A successful restore deletes the database it replaced. The only way back is a backup you took before the restore. If the command warns that the replaced database is kept as `openmapx__previous`, it could not delete it. The copy holds the old personal data and can block the removal of extension roles, and the next restore refuses to start while it exists. Once you have verified the recovery and no longer need the copy, run the command from the warning while the database service is running. For the OpenMapX database it is:
+
+```bash
+docker exec openmapx-postgis dropdb --force -U 'postgres' 'openmapx__previous'
+```
 
 ### Rebuild search and place data
 
