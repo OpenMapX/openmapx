@@ -13,10 +13,14 @@ const PASSWORD = "p".repeat(24);
 const SECRET = "/run/secrets/redis-password";
 let container: string;
 
-/** A `redis-cli` that records its password and arguments and answers with one key. */
+/** A `redis-cli` that records its password and arguments and lists two keys, one with a line break. */
 const REDIS_CLI = `#!/bin/sh
 { printf 'auth=%s\\n' "\${REDISCLI_AUTH-unset}"; printf 'arg=%s\\n' "$@"; } >>"$RECORD"
-case " $* " in *" --scan "*) echo int:geocoding:a ;; *) echo 1 ;; esac
+case " $* " in
+  *" --no-raw --scan "*) printf '%s\\n' '"int:geocoding:a"' '"int:geocoding:north\\nsouth"' ;;
+  *" --scan "*) printf 'int:geocoding:a\\nint:geocoding:north\\nsouth\\n' ;;
+  *) echo 1 ;;
+esac
 `;
 
 beforeEach(() => {
@@ -56,13 +60,26 @@ it("signs in with the service's password and keeps it out of host arguments and 
   writeFileSync(join(container, "password"), `${PASSWORD}\n`);
   const record = await cache("clear", "geocoding");
   expect(record.match(/^auth=.*$/gm)).toEqual([`auth=${PASSWORD}`, `auth=${PASSWORD}`]);
-  expect(record).toContain("arg=del\narg=int:geocoding:a\n");
+  expect(record).toContain("arg=del\n");
   const visible = [
     vi.mocked(dockerCompose).mock.calls,
     vi.mocked(console.log).mock.calls,
     vi.mocked(console.error).mock.calls,
   ];
   expect(JSON.stringify(visible)).not.toContain(PASSWORD);
+});
+
+it("deletes a key that contains a line break as one key", async () => {
+  expect(await cache("clear", "geocoding")).toContain(
+    'arg=--quoted-input\narg=del\narg="int:geocoding:a"\narg="int:geocoding:north\\nsouth"\n',
+  );
+});
+
+it("lists each namespace with the number of its keys", async () => {
+  await cache("list");
+  const output = vi.mocked(console.log).mock.calls.join("\n");
+  expect(output).toMatch(/^int:geocoding +2 *$/m);
+  expect(output).toContain("2 keys total");
 });
 
 it("works without a configured password", async () => {
