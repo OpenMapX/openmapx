@@ -16,6 +16,7 @@ import { AlertsBanner } from "./AlertsBanner";
 import { DepartureRow } from "./DepartureRow";
 import { type BoardTab, TransitBoardHeader } from "./TransitBoardHeader";
 import { TransitQueryNotice } from "./TransitDataStatus";
+import { useArrivalRows } from "./useArrivalRows";
 
 interface StopBoardViewProps {
   stopId: string;
@@ -49,7 +50,8 @@ export function StopBoardView({
   const departuresQuery = useDepartures(stopId);
   const { data: departures, isLoading: departuresLoading } = departuresQuery;
   const arrivalsQuery = useArrivals(stopId);
-  const { data: arrivals, isLoading: arrivalsLoading } = arrivalsQuery;
+  const { isLoading: arrivalsLoading } = arrivalsQuery;
+  const arrivals = useArrivalRows(arrivalsQuery.data);
   const alertsQuery = useStopAlerts(stopId);
   const { data: alerts } = alertsQuery;
 

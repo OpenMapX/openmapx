@@ -1,4 +1,8 @@
 version: 2
+# Dependabot normally rebases an open pull request whenever main changes a file it
+# touches, which for the lockfile is most days, and every rebase starts the
+# complete CI matrix. `rebase-strategy: disabled` leaves pull requests as opened.
+# Comment `@dependabot rebase` on one that is to be merged.
 updates:
   - package-ecosystem: npm
     directory: "/"
@@ -7,6 +11,7 @@ updates:
       day: monday
       time: "06:00"
       timezone: Europe/Berlin
+    rebase-strategy: disabled
     # Version updates wait long enough for ecosystem incidents to surface;
     # Dependabot security updates are explicitly exempt from cooldowns.
     cooldown:
@@ -19,25 +24,28 @@ updates:
       include: scope
     groups:
       # Every minor and patch update lands in one weekly pull request, so the
-      # full CI matrix runs once instead of once per package. Dependabot uses
-      # the first matching group, so the stack groups below only collect
-      # majors.
+      # full CI matrix runs once instead of once per package. Dependabot puts a
+      # dependency in the most specific group that takes its update, so the
+      # stack groups below must name majors as all they take.
       minor-and-patch:
         applies-to: version-updates
         update-types: [minor, patch]
         patterns: ["*"]
       eslint-and-formatters:
+        update-types: [major]
         patterns:
           - "@biomejs/*"
           - "eslint*"
           - "prettier*"
       typescript-toolchain:
+        update-types: [major]
         patterns:
           - "typescript"
           - "@types/*"
           - "tsx"
           - "tsup"
       next-stack:
+        update-types: [major]
         patterns:
           - "next"
           - "next-*"
@@ -46,22 +54,27 @@ updates:
           - "@types/react"
           - "@types/react-dom"
       mui-stack:
+        update-types: [major]
         patterns:
           - "@mui/*"
           - "@emotion/*"
       tanstack:
+        update-types: [major]
         patterns:
           - "@tanstack/*"
       maplibre-stack:
+        update-types: [major]
         patterns:
           - "maplibre-*"
           - "@maplibre/*"
           - "mapillary-*"
       better-auth:
+        update-types: [major]
         patterns:
           - "better-auth"
           - "@better-auth/*"
       turbo-changesets:
+        update-types: [major]
         patterns:
           - "turbo"
           - "@changesets/*"
@@ -112,6 +125,7 @@ updates:
       day: monday
       time: "06:00"
       timezone: Europe/Berlin
+    rebase-strategy: disabled
     cooldown:
       default-days: 7
     open-pull-requests-limit: 10
@@ -134,6 +148,7 @@ updates:
       day: monday
       time: "06:00"
       timezone: Europe/Berlin
+    rebase-strategy: disabled
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
@@ -165,6 +180,7 @@ updates:
       day: monday
       time: "06:00"
       timezone: Europe/Berlin
+    rebase-strategy: disabled
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5

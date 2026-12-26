@@ -4,8 +4,8 @@
   "searchCategory": "Border crossings",
   "fallbackName": "Border crossing",
   "summary": {
-    "two": "{first} · {second}",
-    "three": "{first} · {second} · {third}",
+    "two": "{first}, {second}",
+    "three": "{first}, {second}, {third}",
     "mode": "{mode}: {wait}",
     "closed": "Closed",
     "unknown": "No current wait times"
@@ -56,7 +56,7 @@
     "closed": "Closed",
     "unknown": "Not stated",
     "stale": "No current wait",
-    "withLanes": "{wait} · {lanes, plural, one {# lane} other {# lanes}} open"
+    "withLanes": "{wait}, {lanes, plural, one {# lane} other {# lanes}} open"
   },
   "row": {
     "status": "Status",

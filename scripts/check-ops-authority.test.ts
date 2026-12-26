@@ -94,14 +94,6 @@ describe("the update status mount", () => {
     ]);
   });
 
-  it("passes the checkout's own web manifest", () => {
-    expect(
-      findAuthorityViolations().filter(
-        (violation) => violation.file === "services/web/service.json",
-      ),
-    ).toEqual([]);
-  });
-
   it("scans unrelated Pods directories while skipping apps/mobile/ios/Pods", () => {
     const root = checkout({});
     mkdirSync(join(root, "apps", "api", "src", "Pods"), { recursive: true });

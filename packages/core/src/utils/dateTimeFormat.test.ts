@@ -5,11 +5,24 @@ import {
   formatDateAndTime,
   formatRecentOrDateTime,
   formatRelativeTime,
+  usesTwelveHourClock,
 } from "./dateTimeFormat";
 
 // Fixed instant: 2025-01-31 13:05 UTC. Tests pin timeZone: "UTC" so they are
 // stable regardless of the machine's local zone.
 const ISO = "2025-01-31T13:05:00Z";
+
+describe("usesTwelveHourClock", () => {
+  it("follows the time-format setting before the locale", () => {
+    expect(usesTwelveHourClock("de", "12h")).toBe(true);
+    expect(usesTwelveHourClock("en-US", "24h")).toBe(false);
+  });
+
+  it("uses the locale's convention on auto", () => {
+    expect(usesTwelveHourClock("en-US", "auto")).toBe(true);
+    expect(usesTwelveHourClock("de", "auto")).toBe(false);
+  });
+});
 
 describe("formatClockTime", () => {
   it("renders 24-hour time when timeFormat is 24h", () => {
@@ -20,7 +33,7 @@ describe("formatClockTime", () => {
 
   it("renders 12-hour time when timeFormat is 12h", () => {
     expect(formatClockTime(ISO, { locale: "en-US", timeFormat: "12h", timeZone: "UTC" })).toBe(
-      "01:05 PM",
+      "1:05 PM",
     );
   });
 
@@ -29,7 +42,19 @@ describe("formatClockTime", () => {
       "13:05",
     );
     expect(formatClockTime(ISO, { locale: "en-US", timeFormat: "auto", timeZone: "UTC" })).toBe(
-      "01:05 PM",
+      "1:05 PM",
+    );
+  });
+
+  it("pads the hour on the 24-hour clock only", () => {
+    const at = "2025-01-31T00:05:00Z";
+    const time = (locale: string, timeFormat?: "12h" | "24h") =>
+      formatClockTime(at, { locale, timeFormat, timeZone: "UTC" });
+    expect(time("de")).toBe("00:05");
+    expect(time("en", "24h")).toBe("00:05");
+    expect(time("en")).toBe("12:05 AM");
+    expect(formatClockTime("2025-01-31T09:05:00Z", { locale: "en", timeZone: "UTC" })).toBe(
+      "9:05 AM",
     );
   });
 
@@ -40,7 +65,7 @@ describe("formatClockTime", () => {
     ).toBe("13:05:09");
     expect(
       formatClockTime(at, { locale: "de-DE", timeFormat: "12h", timeZone: "UTC", seconds: true }),
-    ).toMatch(/^01:05:09\s?PM$/);
+    ).toMatch(/^1:05:09\s?PM$/);
   });
 
   it("returns an empty string for invalid input", () => {
@@ -158,7 +183,7 @@ describe("formatRecentOrDateTime", () => {
     expect(formatRecentOrDateTime(hoursAgo(24), base)).toBe("2025-01-30, 13:05");
     expect(formatRecentOrDateTime(hoursAgo(24 * 90), base)).toBe("2024-11-02, 13:05");
     expect(formatRecentOrDateTime(hoursAgo(24), { ...base, timeFormat: "12h" })).toBe(
-      "2025-01-30, 01:05 PM",
+      "2025-01-30, 1:05 PM",
     );
   });
 

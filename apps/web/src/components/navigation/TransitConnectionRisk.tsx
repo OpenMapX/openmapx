@@ -47,9 +47,7 @@ export function TransitConnectionRisk({
   const { data: journey } = useVehicleJourney(browserAuthority ? (leg.tripId ?? null) : null);
 
   const nextLeg = transfer.nextLeg;
-  const arrivalMs =
-    new Date(leg.endTime).getTime() +
-    liveArrivalDelayMs(journey?.stops, leg.to.stopId, leg.endTime);
+  const arrivalMs = new Date(leg.endTime).getTime() + liveArrivalDelayMs(journey?.stops, leg);
   const departureMs = new Date(nextLeg.startTime).getTime();
   const risk = connectionRisk({
     currentArrivalMs: arrivalMs,
@@ -95,7 +93,7 @@ export function TransitConnectionRisk({
             {t("connectionAlternative", {
               time: transitClockText(fmt.time, alt.startTime, nextLeg.from),
             })}
-            {alt.routeShortName ? ` · ${alt.routeShortName}` : ""}
+            {alt.routeShortName ? `, ${alt.routeShortName}` : ""}
           </Typography>
         )}
       </Box>

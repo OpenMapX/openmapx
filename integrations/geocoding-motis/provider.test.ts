@@ -25,6 +25,7 @@ const MATCH = {
   lon: 6.09,
   score: 90,
   modes: ["BUS"],
+  areas: [],
 };
 
 beforeEach(() => {
@@ -62,6 +63,87 @@ describe("MOTIS geocoder attribution", () => {
     vi.mocked(motisClient.reverseGeocode).mockResolvedValueOnce({ data: [] } as never);
     expect(await provider("http://motis:8080").reverseGeocode(50.776, 6.09)).toBeNull();
     expect(motisClient.reverseGeocode).toHaveBeenCalledOnce();
+  });
+});
+
+describe("MOTIS geocoder labels", () => {
+  const areas = [
+    { name: "Aachen", adminLevel: 6, matched: false, default: true },
+    { name: "North Rhine-Westphalia", adminLevel: 4, matched: false },
+    { name: "Germany", adminLevel: 2, matched: false },
+  ];
+
+  it("says in which town an address is, in the order of its country", async () => {
+    vi.mocked(motisClient.geocode).mockResolvedValue({
+      data: [
+        {
+          ...MATCH,
+          type: "ADDRESS",
+          name: "Hauptstraße 5",
+          street: "Hauptstraße",
+          houseNumber: "5",
+          zip: "52066",
+          country: "DE",
+          areas,
+        },
+        {
+          ...MATCH,
+          type: "ADDRESS",
+          name: "Main Street 5",
+          street: "Main Street",
+          houseNumber: "5",
+          country: "US",
+          areas: [
+            { name: "Springfield", adminLevel: 8, matched: false, default: true },
+            { name: "Illinois", adminLevel: 4, matched: false },
+            { name: "United States", adminLevel: 2, matched: false },
+          ],
+        },
+      ],
+    } as never);
+    const [aachen, springfield] = await provider().autocomplete("hauptstr 5", "en");
+    expect(aachen).toMatchObject({
+      label: "Hauptstraße 5",
+      sublabel: "Hauptstraße 5, 52066 Aachen, Germany",
+    });
+    expect(springfield).toMatchObject({
+      label: "5 Main Street",
+      sublabel: "5 Main Street, Springfield, Illinois, United States",
+    });
+    const [result] = await provider().geocode("hauptstr 5", "en");
+    expect(result).toMatchObject({
+      name: "Hauptstraße 5",
+      label: "Hauptstraße 5, 52066 Aachen, Germany",
+    });
+  });
+
+  it("keeps the postcode of an address whose town is unknown", async () => {
+    vi.mocked(motisClient.geocode).mockResolvedValue({
+      data: [
+        {
+          ...MATCH,
+          type: "ADDRESS",
+          name: "Hauptstraße 5,  - ",
+          street: "Hauptstraße",
+          houseNumber: "5",
+          zip: "52066",
+          country: "DE",
+        },
+      ],
+    } as never);
+    const [address] = await provider().autocomplete("hauptstr 5", "en");
+    expect(address).toMatchObject({ label: "Hauptstraße 5", sublabel: "Hauptstraße 5, 52066" });
+  });
+
+  it("tells stops of the same name apart by their town", async () => {
+    vi.mocked(motisClient.geocode).mockResolvedValue({
+      data: [{ ...MATCH, name: "Bahnhof", country: "DE", areas }],
+    } as never);
+    const [stop] = await provider().autocomplete("bahnhof", "en");
+    expect(stop).toMatchObject({
+      label: "Bahnhof",
+      sublabel: "Bahnhof, Aachen, North Rhine-Westphalia, Germany",
+    });
   });
 });
 

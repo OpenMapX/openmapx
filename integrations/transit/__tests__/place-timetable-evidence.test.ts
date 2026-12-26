@@ -1,4 +1,5 @@
 import type { IntegrationContext, TransitProvider } from "@openmapx/integration-framework";
+import { nth } from "@openmapx/integration-framework/testing";
 import type { MobilityResult } from "@openmapx/mobility-core/result";
 import type { Departure, TransitStop } from "@openmapx/mobility-core/transit";
 import { describe, expect, it, vi } from "vitest";
@@ -138,9 +139,52 @@ describe("the stops asked for a board", () => {
       ];
       const place = { lat: 50.775, lng: 6.084, name: "Aachen Central" };
       await resolver(fetch, linked, [source("mo:", true), source("ms:", false)])[method](place, 60);
-      expect(fetch.mock.calls.map(([id]) => id)).toEqual(["mo:1", "mo:3", "mo:4", "ms:1", "ms:2"]);
+      expect(fetch.mock.calls.map(([id]) => id).sort()).toEqual([
+        "mo:1",
+        "mo:3",
+        "mo:4",
+        "ms:1",
+        "ms:2",
+      ]);
     },
   );
+
+  describe("of a source whose boards cover the station", () => {
+    const place = { lat: 50.775, lng: 6.084, name: "Aachen Central" };
+    const linked = [
+      platform("mo:1", 0),
+      platform("mo:2", 40, "Aachen Central (tram)"),
+      platform("mo:3", 60, "Aachen Central (tram)"),
+      platform("mo:4", 80, "Aachen Central (bus)"),
+      platform("mo:5", 330, "Aachen Central (tram)"),
+    ];
+    const asked = async (first: () => Promise<MobilityResult<Departure[]>>) => {
+      const fetch = vi.fn((id: string) =>
+        id === "mo:1" ? first() : Promise.resolve(result([{ ...departure, tripId: id }])),
+      );
+      const board = await resolver(fetch, linked, [source("mo:", true)]).getMergedDepartures(
+        place,
+        60,
+      );
+      return { ids: fetch.mock.calls.map(([id]) => id), board };
+    };
+
+    it("leaves out the stops the first board names, and those of their name beside it", async () => {
+      const stop = { id: "mo:2", name: "Aachen Central (tram)" };
+      const { ids } = await asked(async () => result([{ ...departure, stop }]));
+      expect(ids).toEqual(["mo:1", "mo:4", "mo:5"]);
+    });
+
+    it.each([
+      ["is empty", async () => result<Departure[]>([]), undefined],
+      ["fails", () => Promise.reject(new Error("timeout")), true],
+    ])("asks the others when the first board %s", async (_, first, isPartial) => {
+      const { ids, board } = await asked(first);
+      expect(ids).toEqual(["mo:1", "mo:2", "mo:4"]);
+      expect(board.data).not.toEqual([]);
+      expect(board.freshness.isPartial).toBe(isPartial);
+    });
+  });
 });
 
 describe("linked timetable source failures", () => {
@@ -260,7 +304,11 @@ describe("linked stop line, alert and facility failures", () => {
     getMergedFacilities: ["getFacilities", "facility"],
   } as const;
 
-  function linked(lookup: (id: string) => Promise<MobilityResult<unknown[]>>) {
+  function linked(
+    lookup: (id: string) => Promise<MobilityResult<unknown[]>>,
+    discovered = stops,
+    providers: Partial<TransitProvider>[] = [],
+  ) {
     const ctx = {
       cache: {
         get: async () => null,
@@ -269,15 +317,40 @@ describe("linked stop line, alert and facility failures", () => {
       },
     } as unknown as IntegrationContext;
     const orchestrator = {
-      searchByNameRaw: vi.fn(async () => result(stops)),
+      searchByNameRaw: vi.fn(async () => result(discovered)),
       getStopsNearbyRaw: async () => result([]),
-      collectProviders: () => [],
+      collectProviders: () => providers,
       getRoutesForStop: lookup,
       getStopAlerts: lookup,
       getFacilities: lookup,
     } as unknown as TransitOrchestrator;
     return createPlaceTransit(ctx, orchestrator);
   }
+
+  it("lists the lines of a station once, asking a shared board for one of its stops", async () => {
+    const line = (shortName: string) => ({ id: shortName, shortName, longName: "", mode: "rail" });
+    const lines = ["S11", "ICE 859", "ICE 16", "RE 9", "26416", ""].map(line);
+    const lookup = vi.fn(async (id: string) =>
+      result(id.startsWith("mo:") ? lines : [line("RE9"), line("S1 59418")]),
+    );
+    const at = ["mo:1", "mo:2", "ms:1", "ms:2"].map((id) => ({ ...nth(stops, 0), id }));
+    const source = {
+      attribution: [],
+      capabilities: { stationBoards: true },
+      getDepartures: vi.fn(),
+    };
+    const api = linked(
+      lookup,
+      at.map((stop) => ({ ...stop, provider: stop.id.slice(0, 2) })),
+      [
+        { ...source, prefix: "mo:" },
+        { ...source, prefix: "ms:", getRoutesForStop: vi.fn() },
+      ] as unknown as TransitProvider[],
+    );
+    const { data } = await api.getMergedRoutes({ lat: 50.775, lng: 6.084, name: "Aachen Central" });
+    expect(lookup.mock.calls.map(([id]) => id).sort()).toEqual(["mo:1", "ms:1", "ms:2"]);
+    expect(data.map((route) => route.shortName)).toEqual(["ICE", "RE 9", "S1", "S11"]);
+  });
 
   it.each(Object.keys(panels) as (keyof typeof panels)[])(
     "%s keeps what one stop answered and marks the panel incomplete when another stop failed",
@@ -302,4 +375,18 @@ describe("linked stop line, alert and facility failures", () => {
       );
     },
   );
+
+  it("asks a source whose stops share a station's board for its alerts once", async () => {
+    const lookup = vi.fn(async (_id: string) => result([]));
+    const [first] = stops as [TransitStop];
+    const source = {
+      prefix: "ms:",
+      capabilities: { stationBoards: true },
+      getAlertsForStop: vi.fn(),
+    } as unknown as TransitProvider;
+    const platforms = [first, { ...first, id: "ms:platform", lat: first.lat + 0.001 }];
+    const api = linked(lookup, platforms, [source]);
+    await api.getMergedAlerts({ lat: 50.775, lng: 6.084, name: "Aachen Central" });
+    expect(lookup.mock.calls).toEqual([["ms:root", expect.anything()]]);
+  });
 });

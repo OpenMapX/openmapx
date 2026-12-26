@@ -119,7 +119,7 @@ function showGuidance() {
       current.snapshot.units === "imperial" ? "imperial" : "metric",
       locale,
     );
-    if (step) cue = `${distance} · ${step.instruction}`;
+    if (step) cue = `${distance}: ${step.instruction}`;
   } else if (view.transitProgress?.position) {
     const leg = view.itinerary?.legs[view.transitProgress.currentLegIndex];
     if (leg) cue = [leg.route?.shortName, leg.from.name, leg.to.name].filter(Boolean).join(" → ");

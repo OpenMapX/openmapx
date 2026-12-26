@@ -1,4 +1,4 @@
-import type { AutocompleteResult, CategoryId, LngLat, Place } from "@openmapx/core";
+import type { AutocompleteResult, CategoryId, Place } from "@openmapx/core";
 import {
   brandToFilter,
   makeSyntheticStopPlace,
@@ -23,11 +23,15 @@ import { useRecentSearchStore } from "@/stores/recentSearchStore";
 import type { StopSearchRequest } from "@/stores/stopSearchStore";
 import { findTransitStopPlace, type SearchAction } from "./searchAction";
 
+/** How close the map goes to a place picked. Larger places are shown whole. */
+const PLACE_ZOOM = 15;
+
 /** What carrying out a selection needs from the search bar that resolved it. */
 export interface SearchActionEffects {
   input: HTMLInputElement | null;
   mapRef: ReturnType<typeof useMap>["mapRef"];
-  flyTo: (center: LngLat, zoom?: number) => void;
+  flyTo: ReturnType<typeof useMap>["flyTo"];
+  fitBounds: ReturnType<typeof useMap>["fitBounds"];
   selectWithEnrichment: ReturnType<typeof usePlaceEnrichment>["selectWithEnrichment"];
   stopSearch: StopSearchRequest | null;
   finishStopSearch: () => void;
@@ -83,7 +87,17 @@ export function applySearchAction(action: SearchAction, effects: SearchActionEff
   }
   switch (target.kind) {
     case "place":
-      if (target.flyTo) effects.flyTo(target.flyTo, 15);
+      if (target.place.boundingBox) {
+        const [west, south, east, north] = target.place.boundingBox;
+        effects.fitBounds(
+          [
+            [west, south],
+            [east, north],
+          ],
+          60,
+          { maxZoom: PLACE_ZOOM },
+        );
+      } else if (target.flyTo) effects.flyTo(target.flyTo, PLACE_ZOOM);
       if (target.transitLookup) {
         const { coordinates, name } = target.transitLookup;
         effects.selectWithEnrichment(target.place, (isCurrent) =>
@@ -96,7 +110,7 @@ export function applySearchAction(action: SearchAction, effects: SearchActionEff
       return;
     case "stop": {
       const { stop } = target;
-      if (target.flyTo) effects.flyTo(target.flyTo, 15);
+      if (target.flyTo) effects.flyTo(target.flyTo, PLACE_ZOOM);
       effects.selectWithEnrichment(makeSyntheticStopPlace(stop), () => resolveStopAsPlace(stop));
       openSidebar(PANEL.PLACE);
       return;

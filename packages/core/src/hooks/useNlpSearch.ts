@@ -10,6 +10,8 @@ export interface NlpParseResponse {
   resolvedBbox: BoundingBox;
   provider: string;
   providerLabel: string;
+  /** False when the words were looked up rather than read by a language model. */
+  ai: boolean;
   cloud: boolean;
   cloudAvailable: boolean;
   cloudConsentRequired: boolean;

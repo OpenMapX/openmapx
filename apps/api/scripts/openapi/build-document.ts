@@ -39,6 +39,7 @@ const TAG_DESCRIPTIONS: Record<string, string> = {
   "extension-admin":
     "Extension administration: catalogs, installed components, previews, jobs and sources.",
   "runtime-metadata": "Public runtime capabilities, integration metadata and legal disclosures.",
+  "account-sessions": "The signed-in person's own sessions under /api/me/sessions.",
   admin: "Operator-facing administration of integrations, services, settings and jobs.",
   "data-manager": "Transit, POI and Overture data pipeline control.",
   integrations: "Routes contributed by integrations under /api/integrations/<id>.",

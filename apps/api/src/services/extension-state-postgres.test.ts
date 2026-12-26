@@ -15,8 +15,8 @@ vi.mock("../db", () => ({
 }));
 
 import {
-  disabledIntegrationIds,
   extensionEnabled,
+  heldBackIntegrations,
   installedExtensionManifests,
   installedExtensionRecord,
 } from "./extension-state";
@@ -55,7 +55,7 @@ dbDescribe("extension state", () => {
   it("returns integration components of disabled extensions only", async () => {
     const db = state.fixture?.db;
     if (!db) throw Error("no fixture");
-    expect(await disabledIntegrationIds()).toEqual(new Set());
+    expect(await heldBackIntegrations()).toEqual(new Map());
     expect(await extensionEnabled("acme")).toBe(true);
     await db
       .update(installedExtension)
@@ -63,7 +63,7 @@ dbDescribe("extension state", () => {
       .where(eq(installedExtension.id, "acme"));
     expect(await extensionEnabled("acme")).toBe(false);
     expect(await extensionEnabled("missing")).toBeNull();
-    expect(await disabledIntegrationIds()).toEqual(new Set(["acme-places"]));
+    expect(await heldBackIntegrations()).toEqual(new Map([["acme-places", null]]));
   });
 
   it("reads the stored manifests of installed extensions", async () => {

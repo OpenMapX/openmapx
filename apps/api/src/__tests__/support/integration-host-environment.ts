@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { vi } from "vitest";
+import type { IntegrationIncompatibility } from "../../integration-host-gates";
 import { integrationsRoute } from "../../routes/integrations";
 
 vi.mock("../../redis.js", () => ({ redis: null }));
@@ -47,7 +48,9 @@ const attentionMocks = vi.hoisted(() => ({
 vi.mock("../../services/attention.js", () => attentionMocks);
 
 const disabledExtensionMocks = vi.hoisted(() => ({
-  disabledExtensionIntegrationIds: vi.fn(async (): Promise<ReadonlySet<string>> => new Set()),
+  heldBackExtensionIntegrations: vi.fn(
+    async (): Promise<ReadonlyMap<string, IntegrationIncompatibility | null>> => new Map(),
+  ),
 }));
 
 // The default loader gate reads `installed_extension.enabled`: no extension is disabled.

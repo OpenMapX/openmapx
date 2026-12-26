@@ -175,7 +175,7 @@ export function buildAdminSearchEntries(
       entries.push({
         id: `setting:${setting.key}`,
         title: setting.label,
-        description: [topic, setting.description].filter(Boolean).join(" · "),
+        description: [topic, setting.description].filter(Boolean).join(": "),
         href,
         keywords: [setting.key],
       });

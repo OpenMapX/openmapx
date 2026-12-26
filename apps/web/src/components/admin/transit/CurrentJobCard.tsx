@@ -59,7 +59,7 @@ function RunningJobDetail({ jobId }: { jobId: string }) {
       {() => (
         <Stack spacing={1.25}>
           <AdminJobLink id={jobId} source="data-manager" />
-          <LinearProgress />
+          <LinearProgress aria-label={t("jobLabel", { jobId: jobId.slice(0, 8) })} />
           <Stack
             direction="row"
             spacing={2}

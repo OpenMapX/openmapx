@@ -1,4 +1,5 @@
 import { type Mode, trips as motisTrips, type TripSegment } from "@motis-project/motis-client";
+import { bboxContains } from "./geo.js";
 import { decodePolyline } from "./polyline.js";
 import type { MotisInstance } from "./server/motis-client.js";
 import type { BBox } from "./types/geometry.js";
@@ -20,6 +21,7 @@ const MOTIS_MODE_MAP: Partial<Record<Mode | "MONORAIL", TransportMode>> = {
   TRAM: "tram",
   SUBWAY: "subway",
   FERRY: "ferry",
+  AIRPLANE: "other",
   BUS: "bus",
   COACH: "bus",
   RAIL: "rail",
@@ -91,47 +93,58 @@ export function interpolateAlong(
   return { lng: last[0], lat: last[1], bearing: 0 };
 }
 
+/**
+ * The part of each trip its vehicle is on: the last one it departed on. When
+ * that has just ended, the vehicle stands at the stop it arrived at.
+ */
+function currentSegments(segments: TripSegment[], nowMs: number): TripSegment[] {
+  const current = new Map<string, TripSegment>();
+  for (const segment of segments) {
+    const tripId = segment.trips?.[0]?.tripId;
+    const departure = Date.parse(segment.departure);
+    const arrival = Date.parse(segment.arrival);
+    if (!tripId || !(departure <= nowMs) || !(arrival >= departure)) continue;
+    const held = current.get(tripId);
+    if (
+      !held ||
+      departure > Date.parse(held.departure) ||
+      (departure === Date.parse(held.departure) && arrival > Date.parse(held.arrival))
+    )
+      current.set(tripId, segment);
+  }
+  return [...current.values()];
+}
+
 export function tripSegmentsToVehicles(
   options: { prefix: string; provider: string; precision: number; nowMs: number },
   segments: TripSegment[],
 ): VehiclePosition[] {
-  const vehicles: VehiclePosition[] = [];
-  const seenTripIds = new Set<string>();
   const updatedAt = new Date(options.nowMs).toISOString();
-
-  for (const segment of segments) {
-    const departure = new Date(segment.departure).getTime();
-    const arrival = new Date(segment.arrival).getTime();
-    if (!Number.isFinite(departure) || !Number.isFinite(arrival) || arrival <= departure) continue;
-    if (options.nowMs < departure || options.nowMs > arrival) continue;
-
-    const trip = segment.trips?.[0];
-    if (!trip?.tripId) continue;
-    const tripId = `${options.prefix}${trip.tripId}`;
-    if (seenTripIds.has(tripId)) continue;
-
+  return currentSegments(segments, options.nowMs).flatMap((segment) => {
     const coordinates = decodePolyline(segment.polyline, options.precision);
-    if (coordinates.length < 2) continue;
-
+    if (coordinates.length < 2) return [];
+    const departure = Date.parse(segment.departure);
+    const duration = Date.parse(segment.arrival) - departure;
     const position = interpolateAlong(
       coordinates,
-      (options.nowMs - departure) / (arrival - departure),
+      duration > 0 ? (options.nowMs - departure) / duration : 1,
     );
-    seenTripIds.add(tripId);
-    vehicles.push({
-      id: tripId,
-      provider: options.provider,
-      tripId,
-      lat: position.lat,
-      lng: position.lng,
-      bearing: position.bearing,
-      mode: motisMode(segment.mode),
-      label: trip.routeShortName ?? trip.displayName ?? undefined,
-      updatedAt,
-    });
-  }
-
-  return vehicles;
+    const trip = segment.trips[0];
+    const tripId = `${options.prefix}${trip?.tripId}`;
+    return [
+      {
+        id: tripId,
+        provider: options.provider,
+        tripId,
+        lat: position.lat,
+        lng: position.lng,
+        bearing: position.bearing,
+        mode: motisMode(segment.mode),
+        label: trip?.routeShortName ?? trip?.displayName ?? undefined,
+        updatedAt,
+      },
+    ];
+  });
 }
 
 export async function getMotisVehicleRadar(
@@ -155,6 +168,7 @@ export async function getMotisVehicleRadar(
       },
     });
     if (!Array.isArray(data)) throw new Error("MOTIS vehicle radar unavailable");
+    // A long-distance train between two stops far away still answers for the box it crosses.
     return tripSegmentsToVehicles(
       {
         prefix: instance.prefix,
@@ -163,7 +177,7 @@ export async function getMotisVehicleRadar(
         nowMs,
       },
       data,
-    );
+    ).filter((vehicle) => bboxContains({ west, south, east, north }, vehicle.lat, vehicle.lng));
   } catch (error) {
     if (options.throwOnError) throw error;
     return [];

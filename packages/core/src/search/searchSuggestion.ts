@@ -9,7 +9,7 @@ import {
   DEFAULT_CONFLATION_THRESHOLDS,
   scoreConflationPair,
 } from "../places/poiConflation";
-import type { AutocompleteResult } from "../types/geocoding";
+import type { AutocompleteResult, SearchResult } from "../types/geocoding";
 import type { LngLat } from "../types/geometry";
 import type { SearchMatchKind } from "../types/searchSuggestion";
 import { haversineDistance } from "../utils/coordinates";
@@ -118,9 +118,14 @@ export function isRailwayStationCategory(category: string | undefined): boolean 
 /** What OpenStreetMap maps with its `highway` key although nobody would call it a street. */
 const HIGHWAY_PLACES = new Set(["bus_stop", "platform", "rest_area", "services"]);
 
-/** The result type of an OpenStreetMap object by the value of its `highway` tag. */
-export function osmHighwayResultType(value: string | undefined): "poi" | "street" {
-  return HIGHWAY_PLACES.has(value ?? "") ? "poi" : "street";
+/** The result type of an OpenStreetMap object by the tag that says what it is. */
+export function osmResultType(key: string, value: string | undefined): SearchResult["type"] {
+  if (key === "highway") return HIGHWAY_PLACES.has(value ?? "") ? "poi" : "street";
+  // Geocoders file an address that is mapped on its own as a place.
+  if (key === "place" && (value === "house" || value === "building")) return "address";
+  if (key === "boundary" || key === "place" || key === "natural" || key === "landuse")
+    return "region";
+  return "poi";
 }
 
 /**
@@ -818,7 +823,8 @@ function suggestionPoint(item: AutocompleteResult, [lng, lat]: LngLat): Conflati
   };
 }
 
-function sameSuggestion(a: AutocompleteResult, b: AutocompleteResult): boolean {
+/** Whether two rows are one place, so only the better one is listed. */
+export function sameSuggestion(a: AutocompleteResult, b: AutocompleteResult): boolean {
   if (a.id === b.id) return true;
   const kinds = new Set([transitKind(a), transitKind(b)]);
   const poiPair = a.type === "poi" && b.type === "poi" && !kinds.has("transit");
@@ -887,6 +893,7 @@ const DESCRIPTIVE_FIELD_GROUPS = [
   ["transitStop"],
   ["presetIconKey"],
   ["iconPath"],
+  ["boundingBox"],
   ["address", "addressEvidence"],
 ] as const satisfies readonly (readonly (keyof AutocompleteResult)[])[];
 

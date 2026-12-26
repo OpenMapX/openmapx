@@ -167,7 +167,7 @@ export function OsmContributionReview({ preview, draft, accountName, dispatch }:
         // Never suggested, autocompleted or derived from the diff.
         value={draft.comment}
         error={commentInvalid}
-        helperText={`${t("reviewCommentHelp")} · ${t("reviewCommentCount", {
+        helperText={`${t("reviewCommentHelp")} ${t("reviewCommentCount", {
           count: commentLength,
           max: OSM_MAX_COMMENT_CODE_POINTS,
         })}`}

@@ -25,10 +25,11 @@ const noBoundary = async () => {
 
 /**
  * Downloads with the real atomic `curl` download, from `url` on loopback
- * instead of the region's Geofabrik address.
+ * instead of the region's Geofabrik address, however little space is free here.
  */
 function fromLoopback(url: string): DownloadOsmOptions["downloadImpl"] {
-  return (_geofabrik, target, options) => curlAtomicWithResult(url, target, options);
+  return (_geofabrik, target, options) =>
+    curlAtomicWithResult(url, target, { ...options, reserveBytes: 0 });
 }
 
 it("publishes SHA256 metadata inside the same snapshot publication lock", async () => {

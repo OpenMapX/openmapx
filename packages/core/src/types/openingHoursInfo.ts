@@ -5,12 +5,19 @@
 
 /**
  * A span the place is open, as local wall-clock "HH:MM". `to` may be "24:00"
- * to mean end-of-day. Rendered client-side so the user's 12h/24h preference
- * and locale apply.
+ * to mean end-of-day, and one earlier than `from` is on the next day. Rendered
+ * client-side so the user's 12h/24h preference and locale apply.
  */
 export interface OpeningInterval {
   from: string;
   to: string;
+  /**
+   * The place may close later than `to`, as in "12:00-18:00+". Hours without
+   * any closing time, as in "17:00+", have `to` equal to `from`.
+   */
+  openEnd?: true;
+  /** Set when the place may be closed after all, with the note on it, like "by appointment". */
+  unknown?: { comment?: string };
 }
 
 export interface DaySchedule {
@@ -49,8 +56,13 @@ export interface OpeningHoursChange {
  */
 export interface OpeningHoursStatus {
   isOpen: boolean;
-  /** Absent when nothing changes within a year — i.e. always open or always closed. */
+  /**
+   * Absent when nothing changes within a year — i.e. always open or always
+   * closed — and when the closing time is not known (see `openEnd`).
+   */
   nextChange?: OpeningHoursChange;
+  /** Open now and may close later than `nextChange`, or at a time nobody knows without one. */
+  openEnd?: true;
   /** Per-day schedule starting from today, used for the expandable hours row. */
   weekSchedule?: DaySchedule[];
   /** Comment from the opening_hours value, e.g. "by appointment" or a holiday name. */
@@ -60,7 +72,8 @@ export interface OpeningHoursStatus {
   /**
    * True when the hours can't be stated definitively — ambiguous values like
    * "by appointment", or a value we failed to evaluate at all. Show `text`
-   * rather than an open/closed verdict.
+   * rather than an open/closed verdict. `weekSchedule` is then set if the
+   * week has hours to list.
    */
   isUnknown?: boolean;
   /** Free text for the `isUnknown` case: the comment, else the raw OSM value. */
@@ -71,6 +84,7 @@ export interface LocationContext {
   lat: number;
   lon: number;
   countryCode?: string;
+  /** ISO 3166-2 code, or its name in the holiday data of `opening_hours`. */
   state?: string;
 }
 

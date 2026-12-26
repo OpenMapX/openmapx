@@ -70,22 +70,6 @@ export function createManagedAnimationFrame(): ManagedAnimationFrame {
   };
 }
 
-/** Resolve after `delayMs`, or reject immediately when `signal` aborts. */
-export function sleepWithSignal(delayMs: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) return Promise.reject(signal.reason);
-  return new Promise((resolve, reject) => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(signal?.reason);
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, delayMs);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
 /** Resolve after `delayMs`, resolving early (without rejecting) if `signal` aborts. */
 export function waitMs(delayMs: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.resolve();

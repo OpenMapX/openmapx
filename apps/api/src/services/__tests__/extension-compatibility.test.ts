@@ -95,6 +95,7 @@ const { extensionManifestRequirement, incompatibleRequirements, integrationIncom
   await import("@openmapx/extension-contracts/platform");
 const { readRevocations } = await import("../extension-revocations");
 const {
+  extensionHeldBack,
   extensionManifestIncompatibilities,
   extensionRequirements,
   findIncompatibleExtensions,
@@ -626,7 +627,21 @@ describe("reconcileExtensionState", () => {
       retry: true,
     });
     expect(heldBackIncompatibility("overlay")).not.toBeNull();
+    expect(extensionHeldBack("maps")).toBe(true);
     expect(resolveAttention).not.toHaveBeenCalledWith("extension-incompatible:maps");
+  });
+
+  it("remembers the decision about an extension that has only services", async () => {
+    installed([{ id: "maps", name: "Maps", enabled: true }]);
+    requirements("maps", [{ kind: "service", id: "maps-tiles", platform: "9.0" }]);
+    await reconcileExtensionState();
+    readCommunityServices.mockRejectedValueOnce(new Error("unreachable"));
+    await reconcileExtensionState();
+    expect(extensionHeldBack("maps")).toBe(true);
+    community.services = [{ manifest: { id: "maps-tiles", platform: "1.0" } }];
+    await reconcileExtensionState();
+    expect(extensionHeldBack("maps")).toBe(false);
+    expect(reloadIntegrations).not.toHaveBeenCalled();
   });
 
   it("holds nothing back for a reinstall once the disabled or removed version was released", async () => {

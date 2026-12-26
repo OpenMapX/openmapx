@@ -389,6 +389,7 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
       <PlacePhotoGallery
         open={galleryOpen}
         onClose={() => setGalleryOpen(false)}
+        placePhotos={viableHeroPhotos}
         placeName={place.name}
         placeId={place.id}
         lat={place.coordinates[1]}

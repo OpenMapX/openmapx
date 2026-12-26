@@ -84,7 +84,12 @@ function change(input: Parameters<typeof executeExtensionChange>[0]) {
         input.id = response.manifest.id;
       }
     }
-    if (!isComponentId(input.id)) throw new HostExtensionError("Expected an extension id.");
+    if (!isComponentId(input.id))
+      throw new HostExtensionError(
+        input.action === "update"
+          ? "Expected an extension ID. An extension that no catalog offers is updated from the manifest URL it was installed from."
+          : "Expected an extension ID.",
+      );
     await withInstalledCommandSignals(AbortSignal.timeout(2 * 3600_000), (signal) =>
       executeExtensionChange(input, signal),
     );
@@ -93,7 +98,7 @@ function change(input: Parameters<typeof executeExtensionChange>[0]) {
         `Restart the API to unload integrations. Run openmapx ext recover ${input.id} when the API is available.`,
       );
     } else {
-      log.ok(`Extension ${input.id} · ${input.action} complete.`);
+      log.ok(`Extension ${input.id}: ${input.action} complete.`);
       log.info("Restart any serve-only API processes to pick up the change.");
     }
   }, hostRefusal);
@@ -102,15 +107,20 @@ function change(input: Parameters<typeof executeExtensionChange>[0]) {
 /** The state column of `extensions list`. */
 function stateOf(extension: {
   enabled: boolean;
-  disabledReason: string | null;
-  advisoryKey?: string | null;
+  incompatible: boolean;
+  critical: object | null;
+  advisoryKey: string | null;
 }): string {
-  if (extension.enabled)
-    return extension.advisoryKey === null || extension.advisoryKey === undefined
-      ? "enabled"
-      : "enabled (advisory)";
-  if (extension.disabledReason === "incompatible") return "disabled (incompatible)";
-  return extension.advisoryKey ? "disabled (advisory)" : "disabled";
+  // The feed or a catalogue can name the advisory.
+  const advised = extension.critical !== null || extension.advisoryKey !== null;
+  const state = extension.enabled ? "enabled" : "disabled";
+  const notes = [
+    ...(extension.incompatible
+      ? [extension.enabled ? "incompatible, not loaded" : "incompatible"]
+      : []),
+    ...(advised ? ["advisory"] : []),
+  ];
+  return notes.length > 0 ? `${state} (${notes.join("; ")})` : state;
 }
 
 export function registerExtCommands(program: Command): void {
@@ -276,7 +286,7 @@ export function registerExtCommands(program: Command): void {
       .description(
         action === "install"
           ? "Install a reviewed extension by catalog id or manifest URL"
-          : "Back up the extension data and install the reviewed catalog version",
+          : "Back up the extension data and install the reviewed version",
       )
       .requiredOption(
         "--confirmation <fingerprint>",

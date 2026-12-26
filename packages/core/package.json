@@ -160,6 +160,10 @@
       "types": "./src/types/placeIds.ts",
       "default": "./src/types/placeIds.ts"
     },
+    "./route-gpx": {
+      "types": "./src/route-gpx.ts",
+      "default": "./src/route-gpx.ts"
+    },
     "./saved-place-export": {
       "types": "./src/saved-place-export.ts",
       "default": "./src/saved-place-export.ts"
@@ -412,6 +416,7 @@
       "types": "./src/api/schema.ts",
       "default": "./src/api/schema.ts"
     },
+    "./account-sessions-sdk": "./src/api/account-sessions-sdk.ts",
     "./garage-sdk": "./src/api/garage-sdk.ts",
     "./sharing-sdk": "./src/api/sharing-sdk.ts",
     "./saved-places-sdk": {
@@ -441,6 +446,10 @@
     "./ops/release-helper-records": {
       "types": "./src/ops/release-helper-records.ts",
       "default": "./src/ops/release-helper-records.ts"
+    },
+    "./calendar-event": {
+      "types": "./src/calendar-event.ts",
+      "default": "./src/calendar-event.ts"
     },
     "./catalog-pins": {
       "types": "./src/catalog-pins/index.ts",
@@ -509,6 +518,7 @@
     "@openmapx/motis-feed-proxy-config": "workspace:^",
     "@openmapx/transitous-core": "workspace:^",
     "@photostructure/tz-lookup": "^11.8.0",
+    "@rapideditor/country-coder": "^6.0.0",
     "@tanstack/react-query": "^5.108.7",
     "@turf/helpers": "^7.5.1",
     "@turf/nearest-point-on-line": "^7.5.1",

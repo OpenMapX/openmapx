@@ -1,10 +1,27 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type CronSetupOptions, setupCron } from "../../src/cron.js";
+import { DataConfigurationMaintenanceBusy } from "../../src/jobs/execution/store.js";
 import { createSingleFlightController } from "../../src/jobs/transitous/single-flight.js";
 import { dataReceipt, receiverFixture } from "../helpers/execution-receiver.js";
+
+// Vitest's fake timers leave node:timers/promises alone, so the wait for another
+// job goes through the global timer here.
+vi.mock("node:timers/promises", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:timers/promises")>()),
+  setTimeout: (ms: number, value: unknown, options?: { signal?: AbortSignal }) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, ms, value);
+      const abort = () => {
+        clearTimeout(timer);
+        reject(options?.signal?.reason);
+      };
+      if (options?.signal?.aborted) abort();
+      else options?.signal?.addEventListener("abort", abort, { once: true });
+    }),
+}));
 
 describe("Overture cron durable ownership", () => {
   let dataDir: string;
@@ -28,8 +45,10 @@ describe("Overture cron durable ownership", () => {
       overtureCronExpression: "disabled",
       overtureConflationRetryCronExpression: "disabled",
       executionReceiver: receiverFixture(),
+      overtureRegion: "europe/germany/berlin",
       discoverOvertureRelease: async () => "2026-07-22.0",
       getInstalledOvertureRelease: async () => "2026-06-17.0",
+      overtureLinksOutstanding: async () => true,
       runStalenessCheck: async () => {},
       githubIssueSink: null,
       ...extra,
@@ -59,6 +78,19 @@ describe("Overture cron durable ownership", () => {
     expect(
       start({ overtureEnabled: true, overtureCronExpression: "0 5 1 * *" }).overtureCron,
     ).not.toBeNull();
+  });
+  it("keeps the default release check off the minute of the daily traffic guard", () => {
+    vi.stubEnv("OVERTURE_SYNC_CRON", "");
+    vi.stubEnv("TRAFFIC_EXTRACT_CRON", "");
+    const h = start({
+      overtureEnabled: true,
+      overtureCronExpression: undefined,
+      trafficExtractCronExpression: undefined,
+    });
+    const from = new Date("2026-10-19T12:00:00Z"); // Monday
+    const sync = h.overtureCron?.nextRun(from);
+    expect(sync?.getDay()).toBe(2);
+    expect(sync).not.toEqual(h.trafficExtractCron?.nextRun(from));
   });
   it("registers the enabled independent retry", () => {
     expect(
@@ -125,6 +157,31 @@ describe("Overture cron durable ownership", () => {
       { trigger: "cron" },
     );
   });
+  it("does not import a release that the job it waited for has installed", async () => {
+    vi.useFakeTimers();
+    try {
+      const getInstalledOvertureRelease = vi
+        .fn(async () => "2026-07-22.0")
+        .mockResolvedValueOnce("2026-06-17.0");
+      const admitLocal = vi
+        .fn(async () => dataReceipt({ kind: "overture-conflate" }))
+        .mockImplementationOnce(async () => {
+          throw new DataConfigurationMaintenanceBusy();
+        });
+      const run = start({
+        getInstalledOvertureRelease,
+        executionReceiver: receiverFixture({ admitLocal }),
+      }).runOvertureNow();
+      await vi.advanceTimersByTimeAsync(60_000);
+      await run;
+      expect(admitLocal.mock.calls).toEqual([
+        [{ kind: "overture-sync", region: "europe/germany/berlin" }, { trigger: "cron" }],
+        [{ kind: "overture-conflate", region: "europe/germany/berlin" }, { trigger: "cron" }],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("does not downgrade an installed newer release", async () => {
     const admitLocal = vi.fn(async () => dataReceipt({ kind: "overture-conflate" }));
     const h = start({
@@ -161,6 +218,102 @@ describe("Overture cron durable ownership", () => {
     }).runOvertureConflationRetryNow();
     expect(admitLocal).not.toHaveBeenCalled();
   });
+  it("starts no job while the links are complete", async () => {
+    const admitLocal = vi.fn();
+    const outstanding = vi.fn(async () => false);
+    const h = start({
+      getInstalledOvertureRelease: async () => "2026-07-22.0",
+      overtureLinksOutstanding: outstanding,
+      executionReceiver: receiverFixture({ admitLocal }),
+    });
+    await h.runOvertureConflationRetryNow();
+    await h.runOvertureNow();
+    expect(outstanding).toHaveBeenCalledWith("europe/germany/berlin");
+    expect(admitLocal).not.toHaveBeenCalled();
+  });
+  it("asks for the installed release of the configured region and imports a new region", async () => {
+    vi.stubEnv("OPENMAPX_REGION", "europe/monaco");
+    const installed = vi.fn(async () => null),
+      admitLocal = vi.fn(async () => dataReceipt({ kind: "overture-sync" }));
+    const h = start({
+      overtureRegion: undefined,
+      getInstalledOvertureRelease: installed,
+      executionReceiver: receiverFixture({ admitLocal }),
+    });
+    await h.runOvertureNow();
+    expect(installed).toHaveBeenCalledExactlyOnceWith("europe/monaco");
+    expect(admitLocal).toHaveBeenCalledExactlyOnceWith(
+      { kind: "overture-sync", region: "europe/monaco" },
+      { trigger: "cron" },
+    );
+  });
+  it("does not import its earlier region once the host has applied another one", async () => {
+    const applied = join(dataDir, "state/data-manager/applied");
+    mkdirSync(applied, { recursive: true });
+    // Without facts, the host has put back a configuration of an earlier release.
+    const publish = (region: string | null, facts = true) =>
+      writeFileSync(
+        join(applied, "plan.json"),
+        JSON.stringify({
+          revisionId: `cfg1_${"a".repeat(43)}`,
+          region,
+          plan: [],
+          ...(facts && {
+            facts: { version: 1, enabled: [], countries: [], region, basemap: "build" },
+          }),
+        }),
+      );
+    const admitLocal = vi.fn(async () => dataReceipt({ kind: "overture-sync" }));
+    const installed = vi.fn(async (): Promise<string | null> => null);
+    const h = start({
+      configurationInfraDir: dataDir,
+      getInstalledOvertureRelease: installed,
+      executionReceiver: receiverFixture({ admitLocal }),
+    });
+    for (const facts of [true, false])
+      for (const region of ["europe/monaco", null]) {
+        publish(region, facts);
+        await h.runOvertureNow();
+      }
+    // The host can also finish the change while this run looks up what is installed.
+    publish("europe/germany/berlin");
+    installed.mockImplementationOnce(async () => {
+      publish("europe/monaco");
+      return null;
+    });
+    await h.runOvertureNow();
+    expect(admitLocal).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("the region has changed"));
+
+    publish("europe/germany/berlin");
+    await h.runOvertureNow();
+    expect(admitLocal).toHaveBeenCalledOnce();
+  });
+  it.each(["", " "])("does nothing without a region (OPENMAPX_REGION=%j)", async (region) => {
+    vi.stubEnv("OPENMAPX_REGION", region);
+    const discover = vi.fn(async () => "2026-07-22.0"),
+      admitLocal = vi.fn(async () => dataReceipt());
+    const h = start({
+      overtureEnabled: true,
+      overtureRegion: undefined,
+      overtureCronExpression: "0 5 1 * *",
+      overtureConflationRetryCronExpression: "*/15 * * * *",
+      discoverOvertureRelease: discover,
+      hasOutdatedOverturePlaces: async () => true,
+      executionReceiver: receiverFixture({ admitLocal }),
+    });
+    expect(h.overtureCron).toBeNull();
+    expect(h.overtureConflationRetryCron).toBeNull();
+    await h.runOvertureStartupNow();
+    await h.runOvertureNow();
+    await h.runOvertureConflationRetryNow();
+    expect(discover).not.toHaveBeenCalled();
+    expect(admitLocal).not.toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(
+      logger.info.mock.calls.filter(([message]) => String(message).includes("OPENMAPX_REGION")),
+    ).toHaveLength(1);
+  });
   it("re-imports at startup the places an older builder wrote", async () => {
     const admitLocal = vi.fn(async () => dataReceipt({ kind: "overture-sync" }));
     await start({
@@ -187,7 +340,7 @@ describe("Overture cron durable ownership", () => {
   it("contains failed or unavailable admission without publication or a success check", async () => {
     const staleness = vi.fn(async () => {}),
       admitLocal = vi.fn(async () => {
-        throw Error("configuration_maintenance_busy");
+        throw Error("Data execution runtime is closed");
       });
     const h = start({
       executionReceiver: receiverFixture({ admitLocal }),

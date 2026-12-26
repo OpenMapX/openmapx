@@ -12,6 +12,7 @@ import {
   listUsers,
   markEmailVerified,
   promoteUserToAdmin,
+  resetTwoFactor,
 } from "../src/commands/users";
 
 const mockExeca = vi.mocked(execa);
@@ -63,7 +64,7 @@ afterEach(() => {
 });
 
 describe("user mutation commands", () => {
-  it("promotes a user as the API's database role with CTE update SQL", async () => {
+  it("promotes a user as the API's database role", async () => {
     await promoteUserToAdmin("a@b.test", tmp);
 
     expect(mockExeca).toHaveBeenCalledTimes(1);
@@ -91,9 +92,11 @@ describe("user mutation commands", () => {
     expect(args).not.toContain("omx");
     expect(args.indexOf("-d")).toBeLessThan(args.indexOf("openmapx"));
     const sql = lastSql();
-    expect(sql.startsWith('WITH updated AS (UPDATE "user" SET')).toBe(true);
-    expect(sql).toContain("role = 'admin'");
-    expect(sql).toContain("email = 'a@b.test'");
+    expect(sql).toBe(
+      `UPDATE "user" SET role = 'admin' WHERE email = 'a@b.test'; SELECT id FROM "user" WHERE email = 'a@b.test';`,
+    );
+    // Otherwise psql prints "UPDATE 1", which would count as another matching user.
+    expect(args).toContain("-q");
   });
 
   it("demotes with role = 'user'", async () => {
@@ -103,11 +106,32 @@ describe("user mutation commands", () => {
 
   it("ends the demoted user's sessions and the ones they impersonate, and no others", async () => {
     await demoteUserFromAdmin("a@b.test", tmp);
-    expect(lastSql()).toContain(
-      "DELETE FROM session WHERE user_id IN (SELECT id FROM updated) OR impersonated_by IN (SELECT id FROM updated)",
-    );
+    const theirs = `(SELECT id FROM "user" WHERE email = 'a@b.test')`;
+    const ending = `WHERE user_id IN ${theirs} OR impersonated_by IN ${theirs}`;
+    expect(lastSql().split("; ")).toEqual([
+      `UPDATE "user" SET role = 'user' WHERE email = 'a@b.test'`,
+      `SELECT FROM session WHERE user_id IN ${theirs} ORDER BY id FOR UPDATE`,
+      `SELECT FROM session WHERE impersonated_by IN ${theirs} ORDER BY id FOR UPDATE`,
+      `UPDATE oauth_access_token SET revoked = now() WHERE session_id IN (SELECT id FROM session ${ending}) AND revoked IS NULL`,
+      `UPDATE oauth_refresh_token SET revoked = now() WHERE session_id IN (SELECT id FROM session ${ending}) AND revoked IS NULL AND NOT scopes @> ARRAY['offline_access']`,
+      `DELETE FROM session ${ending}`,
+      `SELECT id FROM "user" WHERE email = 'a@b.test';`,
+    ]);
     await promoteUserToAdmin("a@b.test", tmp);
     expect(lastSql()).not.toContain("DELETE");
+  });
+
+  it("removes the second factor and ends the sessions of that user only", async () => {
+    await resetTwoFactor("a@b.test", tmp);
+    const sql = lastSql();
+    const theirs = `(SELECT id FROM "user" WHERE email = 'a@b.test')`;
+    expect(sql).toContain("SET two_factor_enabled = false WHERE email = 'a@b.test'");
+    expect(sql).toContain(`DELETE FROM session WHERE user_id IN ${theirs}`);
+    expect(sql).toContain(`DELETE FROM two_factor WHERE user_id IN ${theirs}`);
+    expect(sql).toContain(`DELETE FROM verification WHERE value IN ${theirs}`);
+    await demoteUserFromAdmin("a@b.test", tmp);
+    expect(lastSql()).not.toContain("two_factor");
+    expect(lastSql()).not.toContain("verification");
   });
 
   it("marks email verified", async () => {

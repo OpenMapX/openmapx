@@ -1,10 +1,6 @@
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { selectFilePartition } from "./database-test-shards.mjs";
-import { deploymentFiles } from "./test-linux-user.mjs";
 
 type Step = {
   name?: string;
@@ -38,30 +34,17 @@ describe("required Linux deployment-user gate", () => {
     expect(job["continue-on-error"]).toBeUndefined();
     for (const step of steps) expect(step["continue-on-error"]).toBeUndefined();
   });
-});
 
-it("covers the same complete deployment-user file inventory across isolated shards", () => {
-  const root = resolve(import.meta.dirname, "..");
-  const collect = (args: string[]) => {
-    const result = spawnSync(
-      process.execPath,
-      [resolve(root, "node_modules/vitest/vitest.mjs"), ...args],
-      { cwd: root, encoding: "utf8", timeout: 30000 },
+  it("runs every core and data-manager test file in one job, as the deployment user", () => {
+    expect(job.strategy).toBeUndefined();
+    const suites = steps.filter((step) => step.run?.includes("vitest run"));
+    expect(suites).toHaveLength(1);
+    expect(suites[0]?.if).toBeUndefined();
+    const [setup, vitest] = suites[0]?.run?.split(" pnpm exec ") ?? [];
+    expect(setup).toContain("umask 002 && ");
+    // Whole directories, so no file can be left out by a list or a shard.
+    expect(vitest?.trim()).toBe(
+      "vitest run --project node --maxWorkers=3 packages/core services/data-manager",
     );
-    expect(result.status, result.stderr).toBe(0);
-    return JSON.parse(result.stdout);
-  };
-  const full = collect(["list", ...deploymentFiles, "--project", "node", "--filesOnly", "--json"])
-    .map((row: { file: string }) => row.file.replace(`${root}/`, ""))
-    .sort();
-  const union = [1, 2]
-    .flatMap(
-      (part) =>
-        selectFilePartition({ filters: deploymentFiles, part, total: 2, collect, cwd: root })
-          .selected,
-    )
-    .sort();
-  expect(full.length).toBeGreaterThan(0);
-  expect(union).toEqual(full);
-  expect(new Set(union).size).toBe(union.length);
-}, 90000);
+  });
+});

@@ -92,7 +92,7 @@ export function NearbyParkingCarousel({
   return (
     <Box sx={{ width: "100%", mt: 1 }}>
       <Typography variant="caption" sx={{ fontWeight: 600, color: "text.secondary", px: 0.5 }}>
-        {t("nearbyParking")} · {t("parkingOptionsCount", { count: places.length })}
+        {t("nearbyParking")}: {t("parkingOptionsCount", { count: places.length })}
       </Typography>
       <Box
         ref={scrollerRef}

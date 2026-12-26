@@ -42,6 +42,7 @@ import { useMap } from "@/integration-api/map/MapContext";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { extractFareSummary, formatFare } from "@/lib/fareUtils";
 import { otherDayText } from "@/lib/transitTime";
+import { JourneyCalendarButton } from "./JourneyCalendarButton";
 import { legToMergedDeparture } from "./legDeparture";
 import { TimetableAge } from "./TimetableAge";
 import { arrivalClock } from "./useTripTimeZones";
@@ -215,7 +216,7 @@ export function TransitDetailsView({
               display: "block",
             }}
           >
-            {summaryBits.join(" · ")}
+            {summaryBits.join(", ")}
           </Typography>
         )}
         {itinerary.invalidRequirements && itinerary.invalidRequirements.length > 0 && (
@@ -230,6 +231,12 @@ export function TransitDetailsView({
             <TransitEmissionsBadge co2Grams={itinerary.co2Grams} isLowest={isLowestCo2} />
           </Box>
         )}
+        <JourneyCalendarButton
+          itinerary={itinerary}
+          originLabel={originLabel}
+          destinationLabel={destinationLabel}
+          attributions={selectedAttributions}
+        />
       </Box>
       <Divider />
       <TransitLegTimeline
@@ -247,13 +254,8 @@ export function TransitDetailsView({
       />
       {/* Fare */}
       {(() => {
-        const fareSummary = extractFareSummary(itinerary.fare);
+        const fareSummary = extractFareSummary(itinerary);
         if (!fareSummary) return null;
-        const mediaNames = [
-          ...new Set(
-            fareSummary.products.map((p) => p.media?.name).filter((n): n is string => Boolean(n)),
-          ),
-        ];
         return (
           <>
             <Divider />
@@ -280,9 +282,9 @@ export function TransitDetailsView({
                   })}
                 </Typography>
               </Box>
-              {fareSummary.byCategory.length > 1 && (
+              {fareSummary.reduced.length > 0 && (
                 <Box sx={{ mt: 0.75, display: "flex", flexDirection: "column", gap: 0.25 }}>
-                  {fareSummary.byCategory.map((cat) => (
+                  {fareSummary.reduced.map((cat) => (
                     <Box key={cat.name} sx={{ display: "flex", justifyContent: "space-between" }}>
                       <Typography
                         variant="caption"
@@ -304,16 +306,16 @@ export function TransitDetailsView({
                   ))}
                 </Box>
               )}
-              {mediaNames.length > 0 && (
+              {fareSummary.media.length > 0 && (
                 <Typography
                   variant="caption"
                   sx={{
-                    color: "text.disabled",
+                    color: "text.secondary",
                     mt: 0.5,
                     display: "block",
                   }}
                 >
-                  {mediaNames.join(", ")}
+                  {fareSummary.media.join(", ")}
                 </Typography>
               )}
             </Box>

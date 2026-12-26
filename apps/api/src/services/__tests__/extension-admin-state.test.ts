@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
     }
   >(),
   requirements: new Map<string, Array<{ kind: string; id: string; platform: string }>>(),
-  active: new Set<string>(),
+  heldBack: new Set<string>(),
   feed: {
     removed: [] as [string, string][],
     critical: [] as [string, { reason: string; maxVersion?: string }][],
@@ -44,13 +44,7 @@ vi.mock("../extension-revocations", async (importOriginal) => ({
     unverified: state.feed.unverified,
   })),
 }));
-vi.mock("../extension-rollback-retry", () => ({
-  findExtensionJobPendingRecovery: vi.fn(async () => null),
-}));
-const acknowledgedAdvisoryKeys = vi.hoisted(() => vi.fn(async () => new Set<string>()));
 vi.mock("../extension-state", () => ({
-  acknowledgedAdvisoryKeys,
-  activeExtensionJobIds: vi.fn(async () => new Set(state.active)),
   extensionPendingErasures: vi.fn(async () => 0),
   installedExtensionRecord: vi.fn(async (id: string) => {
     const record = state.records.get(id);
@@ -58,6 +52,7 @@ vi.mock("../extension-state", () => ({
   }),
 }));
 vi.mock("../extension-compatibility", () => ({
+  extensionHeldBack: (id: string) => state.heldBack.has(id),
   installedExtensionRequirements: vi.fn(
     async (ids: readonly string[]) =>
       new Map(ids.map((id) => [id, state.requirements.get(id) ?? []])),
@@ -74,7 +69,7 @@ beforeEach(() => {
     ["wx", { enabled: true, installedVersion: "2.0.0" }],
   ]);
   state.requirements.clear();
-  state.active.clear();
+  state.heldBack.clear();
   state.feed.removed = [];
   state.feed.critical = [];
   state.feed.unverified = false;
@@ -92,11 +87,10 @@ describe("admitEnable", () => {
     expect(readRevocations).toHaveBeenCalledWith({ maxAgeMs: 0 });
   });
 
-  it("refuses an extension a current critical advisory covers, whatever was acknowledged", async () => {
+  it("refuses an extension a current critical advisory covers", async () => {
     const advisory = { reason: "credential theft", maxVersion: "1.2.0" };
     const key = advisoryKey("critical", "maps", advisory);
     state.feed.critical = [["maps", advisory]];
-    vi.mocked(acknowledgedAdvisoryKeys).mockResolvedValue(new Set([key]));
     await expect(admitEnable("maps")).resolves.toEqual({
       refusal: {
         status: 409,
@@ -120,7 +114,6 @@ describe("admitEnable", () => {
         },
       },
     });
-    expect(acknowledgedAdvisoryKeys).not.toHaveBeenCalled();
   });
 
   it("refuses when neither the feed nor the stored copy can be read", async () => {
@@ -163,7 +156,7 @@ describe("admitDisable", () => {
 });
 
 describe("installedExtensionStates", () => {
-  it("reports the advisory as data and never labels a disabled extension with it", async () => {
+  it("reports an advisory and an incompatible release beside the state, not as the cause of it", async () => {
     const advisory = { reason: "credential theft" };
     state.feed.critical = [
       ["maps", advisory],
@@ -173,27 +166,47 @@ describe("installedExtensionStates", () => {
       enabled: false,
       installedVersion: "1.0.0",
     });
+    state.records.set("tides", { enabled: true, installedVersion: "1.0.0" });
     state.requirements.set("gps", [{ kind: "service", id: "gps-feed", platform: "9.0" }]);
+    state.requirements.set("tides", [{ kind: "integration", id: "tides", platform: "9.0" }]);
     const states = await installedExtensionStates([
       { id: "maps", installedVersion: "1.2.0", enabled: false },
       { id: "wx", installedVersion: "2.0.0", enabled: true },
       { id: "gps", installedVersion: "1.0.0", enabled: false },
+      { id: "tides", installedVersion: "1.0.0", enabled: true },
     ]);
     expect(states.get("maps")).toEqual({
+      incompatible: false,
       disabledReason: "admin",
       advisoryKey: advisoryKey("critical", "maps", advisory),
       pendingErasures: 0,
     });
     expect(states.get("wx")).toEqual({
+      incompatible: false,
       disabledReason: null,
       advisoryKey: advisoryKey("critical", "wx", advisory),
       pendingErasures: 0,
     });
     expect(states.get("gps")).toEqual({
+      incompatible: true,
       disabledReason: "incompatible",
       advisoryKey: null,
       pendingErasures: 0,
     });
-    expect(acknowledgedAdvisoryKeys).not.toHaveBeenCalled();
+    // Nothing disables an extension this release cannot run.
+    expect(states.get("tides")).toEqual({
+      incompatible: true,
+      disabledReason: null,
+      advisoryKey: null,
+      pendingErasures: 0,
+    });
+  });
+
+  it("reports what is held back while the services of an extension cannot be read", async () => {
+    state.heldBack.add("wx");
+    const states = await installedExtensionStates([
+      { id: "wx", installedVersion: "2.0.0", enabled: true },
+    ]);
+    expect(states.get("wx")).toMatchObject({ incompatible: true, disabledReason: null });
   });
 });
