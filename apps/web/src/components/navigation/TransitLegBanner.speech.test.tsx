@@ -100,6 +100,29 @@ function banner(
     />
   );
 }
+/** The banner with the news about the trip below it, as navigation shows them. */
+function bannerWithNews(
+  legs: TripLeg[],
+  transitProgress: TransitProgress | null,
+  extra?: { transfer?: TransitTransfer; continuesAs?: TripLeg },
+) {
+  const legIndex = transitProgress?.currentLegIndex ?? 0;
+  return (
+    <>
+      <TransitLegBanner
+        leg={nth(legs, legIndex)}
+        legIndex={legIndex}
+        transitProgress={transitProgress}
+        {...extra}
+      />
+      <TransitAlertBanner
+        itinerary={{ legs } as TripItinerary}
+        currentLegIndex={legIndex}
+        transitProgress={transitProgress}
+      />
+    </>
+  );
+}
 const spoken = () => state.speak.mock.calls.map(([text]) => text);
 
 /** What a browser's speech engine still has to say. */
@@ -300,26 +323,32 @@ describe("spoken transit prompts", () => {
     const changed = legs.map((leg) =>
       leg === ride ? { ...ride, from: { ...ride.from, scheduledPlatformCode: "2" } } : leg,
     );
-    const trip = (transitProgress: TransitProgress | null) => {
-      const legIndex = transitProgress?.currentLegIndex ?? 0;
-      return (
-        <>
-          <TransitLegBanner
-            leg={nth(changed, legIndex)}
-            legIndex={legIndex}
-            transitProgress={transitProgress}
-          />
-          <TransitAlertBanner
-            itinerary={{ legs: changed } as TripItinerary}
-            currentLegIndex={legIndex}
-            transitProgress={transitProgress}
-          />
-        </>
+    const { rerender } = render(bannerWithNews(changed, before));
+    rerender(bannerWithNews(changed, after));
+    expect(queue()).toEqual([S1, "S1: platform 3 (was 2)"]);
+  });
+
+  it("says that the onward ride is cancelled after the prompt to get off, not instead of it", () => {
+    const queue = speechQueue();
+    const nearStop = (cancelled: boolean) => {
+      const onward: TripLeg = {
+        ...ride,
+        tripId: "trip-2",
+        from: ride.to,
+        route: { shortName: "S8", longName: "" },
+        interlineWithPrevious: true,
+        cancelled,
+      };
+      return bannerWithNews(
+        [walk, ride, onward],
+        progressAt(1, "riding", { lng: 8.641 }),
+        cancelled ? { transfer: { nextLeg: onward, walkSeconds: 0 } } : { continuesAs: onward },
       );
     };
-    const { rerender } = render(trip(before));
-    rerender(trip(after));
-    expect(queue()).toEqual([S1, "S1: platform 3 (was 2)"]);
+    const { rerender } = render(nearStop(false));
+    expect(queue()).toEqual(["Stay on board at Messe, this service continues as the S8"]);
+    rerender(nearStop(true));
+    expect(queue()).toEqual(["Get off at the next stop, Messe", "S8 is canceled"]);
   });
 
   it("asks the rider to stay aboard where the vehicle continues as another line", () => {
