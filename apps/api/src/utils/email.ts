@@ -132,6 +132,9 @@ function loadEmailConfig(onProviderSelected?: (provider: Provider) => void): Pro
     async (database) => {
       const provider = await activeProvider(database);
       onProviderSelected?.(provider);
+      // A relay without a login needs no password, so an unreadable one must not stop its mail.
+      const withoutLogin =
+        provider === "smtp" && !(await resolveSetting("smtp.user", { database }));
       const values = await resolveSettingValues(
         [
           "email.fromAddress",
@@ -140,7 +143,7 @@ function loadEmailConfig(onProviderSelected?: (provider: Provider) => void): Pro
           "smtp.port",
           "smtp.user",
           "smtp.security",
-          ...PROVIDER_SECRETS[provider],
+          ...(withoutLogin ? [] : PROVIDER_SECRETS[provider]),
         ],
         { database },
       );
