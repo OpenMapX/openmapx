@@ -44,6 +44,12 @@ export const CURL_STALL_ARGS = [
   "300",
 ] as const;
 
+/** curl's exit code when a file is larger than `--max-filesize`. */
+const CURL_FILE_TOO_LARGE = 63;
+
+/** Room for the page of a redirect, or curl would not get to a file that has not changed. */
+const MIN_DOWNLOAD_LIMIT_BYTES = 1024 ** 2;
+
 const gib = (bytes: number): string => `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
 
 function freeBytes(directory: string): number {
@@ -105,15 +111,20 @@ export async function curlAtomicWithResult(
   }
   opts.signal?.throwIfAborted();
   const { reserveBytes } = opts;
-  if (reserveBytes !== undefined && totalBytes !== undefined) {
+  const limit: string[] = [];
+  if (reserveBytes !== undefined) {
     const free = freeBytes(dirname(targetPath));
-    if (free < totalBytes + reserveBytes)
+    if (totalBytes !== undefined && free < totalBytes + reserveBytes)
       throw new Error(
         `Insufficient disk for ${basename(targetPath)}: ${gib(free)} free, ${gib(totalBytes)} to download plus a reserve of ${gib(reserveBytes)}. Free space or increase storage before retrying.`,
       );
+    limit.push(
+      "--max-filesize",
+      String(Math.max(MIN_DOWNLOAD_LIMIT_BYTES, Math.floor(free - reserveBytes))),
+    );
   }
 
-  const args = ["-fSLR", ...CURL_STALL_ARGS, "-o", tmpPath, ...condition, url];
+  const args = ["-fSLR", ...CURL_STALL_ARGS, ...limit, "-o", tmpPath, ...condition, url];
 
   // Inventory rejects group/world-writable data. Reserve the file before curl
   // writes it so even umask 002 is safe, while respecting stricter masks.
@@ -125,13 +136,13 @@ export async function curlAtomicWithResult(
     cancelSignal: opts.signal,
     forceKillAfterDelay: 5000,
   });
-  // The server may not have stated the size, and others write to this disk too.
+  // curl stops at its limit. Others write to this disk too.
   let spaceError: Error | undefined;
-  const checkSpace = (): void => {
+  const checkSpace = (tooLarge = false): void => {
     const free = freeBytes(dirname(targetPath));
-    if (reserveBytes !== undefined && free < reserveBytes)
+    if (reserveBytes !== undefined && (tooLarge || free < reserveBytes))
       spaceError = new Error(
-        `Discarded the download of ${basename(targetPath)}: ${gib(free)} free, less than the reserve of ${gib(reserveBytes)}. Free space or increase storage before retrying.`,
+        `Discarded the download of ${basename(targetPath)}: with ${gib(free)} free, it does not leave the reserve of ${gib(reserveBytes)}. Free space or increase storage before retrying.`,
       );
   };
   const poll =
@@ -202,6 +213,8 @@ export async function curlAtomicWithResult(
     return { published: true };
   } catch (err) {
     if (poll) clearInterval(poll);
+    if (!spaceError && (err as { exitCode?: number }).exitCode === CURL_FILE_TOO_LARGE)
+      checkSpace(true);
     if (existsSync(tmpPath)) {
       try {
         unlinkSync(tmpPath);

@@ -200,10 +200,12 @@ export async function downloadOsm(opts: DownloadOsmOptions): Promise<DownloadOsm
   mkdirSync(targetDir, { recursive: true, mode: 0o700 });
   const targetPath = join(targetDir, fileName);
 
-  // A killed download leaves its partial file behind. Data jobs run one at a
-  // time, so none of them can still be written.
-  for (const name of readdirSync(targetDir)) {
-    if (/\.osm\.pbf\.tmp\.[a-z0-9]+$/.test(name)) rmSync(join(targetDir, name), { force: true });
+  // A killed download leaves its partial file behind, with at most eight
+  // characters at the end. Data jobs run one at a time, so none of them can
+  // still be written.
+  for (const entry of readdirSync(targetDir, { withFileTypes: true })) {
+    if (entry.isFile() && /\.osm\.pbf\.tmp\.[a-z0-9]{1,8}$/.test(entry.name))
+      rmSync(join(targetDir, entry.name), { force: true });
   }
 
   let md5: string | undefined;

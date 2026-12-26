@@ -240,6 +240,7 @@ describe("downloadOsm disk space", () => {
       "europe-germany.osm.pbf",
       "europe-germany.osm.pbf.tmp.x1y2z3a4",
       "europe-monaco.osm.pbf.tmp.k9",
+      "europe-monaco.osm.pbf.tmp.preupgrade",
     ])
       writeFileSync(join(osmDir, name), "data");
     let reserveBytes: number | undefined;
@@ -256,7 +257,12 @@ describe("downloadOsm disk space", () => {
       },
     });
     expect(reserveBytes).toBe(5 * 1024 ** 3);
-    expect(readdirSync(osmDir).sort()).toEqual(["europe-germany.osm.pbf", "europe-monaco.osm.pbf"]);
+    expect(readdirSync(osmDir).sort()).toEqual([
+      "europe-germany.osm.pbf",
+      "europe-monaco.osm.pbf",
+      // Longer than anything a download leaves, so somebody put it there.
+      "europe-monaco.osm.pbf.tmp.preupgrade",
+    ]);
   });
 });
 
