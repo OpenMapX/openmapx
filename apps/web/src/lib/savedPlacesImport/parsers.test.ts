@@ -261,6 +261,108 @@ describe("saved place file parsers", () => {
     expect(result.errors).toEqual([]);
     expect(result.lists[0]?.places[0]?.name).toBe("Cafe");
   });
+  it("skips non-Maps Takeout JSON entries without inflating them", async () => {
+    const data = zipSync({
+      "Takeout/Location History (Timeline)/Semantic Location History/2025/2025_01.json":
+        strToU8('{"timelineObjects":[]}'),
+      "Takeout/Google Photos/Photos from 2025/IMG_0001.jpg.supplemental-metadata.json": strToU8(
+        '{"title":"IMG_0001.jpg"}',
+      ),
+      "Takeout/Chrome/BrowserHistory.json": strToU8('{"Browser History":[]}'),
+      "Takeout/Maps (your places)/Saved Places.json": strToU8(JSON.stringify(current())),
+      "Takeout/Saved/Trips.csv": strToU8("Title,URL\nBakery,https://google.com/?q=52.5%2C13.4"),
+    });
+    // Corrupt the compression method of the first three non-Maps entries to 99 so any attempt
+    // to call entry.start() on them would fail immediately with an unknown-compression error.
+    const view = new DataView(data.buffer);
+    let localCorrupted = 0;
+    let centralCorrupted = 0;
+    for (let i = 0; i < data.length - 30; i++) {
+      const sig = view.getUint32(i, true);
+      if (sig === 0x04034b50 && localCorrupted < 3) {
+        view.setUint16(i + 8, 99, true);
+        localCorrupted++;
+      } else if (sig === 0x02014b50 && centralCorrupted < 3) {
+        view.setUint16(i + 10, 99, true);
+        centralCorrupted++;
+      }
+    }
+    expect(localCorrupted).toBe(3);
+    const result = await parseImportFiles([new File([data], "takeout.zip")]);
+    expect(result.errors).toEqual([]);
+    expect(result.lists.map((l) => l.name)).toEqual(["Saved Places", "Trips"]);
+    expect(result.lists[0]?.places[0]?.name).toBe("Cafe");
+    expect(result.lists[1]?.places[0]?.name).toBe("Bakery");
+  });
+  it("handles truncated or corrupted ZIP archives without throwing", async () => {
+    const features = Array.from({ length: 50 }, (_, i) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [13.4 + i * 0.01, 52.5 + i * 0.01] },
+      properties: {
+        google_maps_url: `https://maps.google.com/?cid=${1000000 + i}`,
+        location: { name: `Place ${i} ${"xyz".repeat((i % 7) + 1)}`, address: `Road ${i}` },
+      },
+    }));
+    const full = zipSync({
+      "Takeout/Maps (your places)/Saved Places.json": strToU8(
+        JSON.stringify({ type: "FeatureCollection", features }),
+      ),
+    });
+    // Truncate mid-stream inside the compressed entry payload to simulate a dropped upload.
+    const truncated = full.subarray(0, Math.floor(full.length * 0.4));
+    const result = await parseImportFiles([new File([truncated], "truncated.zip")]);
+    expect(result.errors).toEqual([{ file: "truncated.zip", code: "malformed" }]);
+  });
+  it("handles mixed non-Takeout ZIP, KMZ, CSV, GeoJSON, KML and GPX files together", async () => {
+    const zip = zipSync({
+      "Saved/Favorites.csv": strToU8("Title,URL\nZip Cafe,https://google.com/?q=52.5%2C13.4"),
+      "nested/places.json": strToU8(JSON.stringify(current())),
+    });
+    const kmz = zipSync({
+      "bookmarks.kml": strToU8(
+        "<kml><Document><name>KMZ Bookmarks</name><Placemark><name>Peak</name><Point><coordinates>11,48</coordinates></Point></Placemark></Document></kml>",
+      ),
+    });
+    const result = await parseImportFiles([
+      new File([zip], "archive.zip"),
+      new File([kmz], "bookmarks.kmz"),
+      new File(["name,lat,lon\nFlat Cafe,52.5,13.4"], "favorites.csv"),
+      new File(
+        [
+          JSON.stringify({
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                geometry: { type: "Point", coordinates: [13.4, 52.5] },
+                properties: { name: "GeoJSON Spot" },
+              },
+            ],
+          }),
+        ],
+        "places.geojson",
+      ),
+      new File(
+        ['<gpx><wpt lat="52.5" lon="13.4"><name>GPX Spot</name></wpt></gpx>'],
+        "waypoints.gpx",
+      ),
+    ]);
+    expect(result.errors).toEqual([]);
+    expect(result.lists.map((l) => l.name)).toEqual([
+      "Favorites",
+      "places",
+      "KMZ Bookmarks",
+      "favorites",
+      "places",
+      "waypoints",
+    ]);
+  });
+  it("rejects files whose declared size exceeds the 200 MiB guard", async () => {
+    const oversized = new File(["small"], "huge.zip");
+    Object.defineProperty(oversized, "size", { value: 200 * 1024 * 1024 + 1 });
+    const result = await parseImportFiles([oversized]);
+    expect(result.errors).toEqual([{ file: "huge.zip", code: "tooLarge" }]);
+  });
   it("rejects excessive archive entry counts even for irrelevant entries", async () => {
     const data = zipSync(
       Object.fromEntries(Array.from({ length: 10001 }, (_, i) => [`other/${i}`, new Uint8Array()])),
