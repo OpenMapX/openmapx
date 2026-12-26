@@ -246,4 +246,229 @@ describe("projectRoadAlertsOntoRoute", () => {
       expect.objectContaining({ id: "speed_camera:3", speedLimitKmh: 50 }),
     ]);
   });
+
+  it("matches naive brute-force projection across randomized, loop, high-latitude, polar, and antimeridian routes", () => {
+    const METERS_PER_DEGREE_LAT = 110_574;
+    const METERS_PER_DEGREE_LNG_EQUATOR = 111_320;
+    const ROAD_ALERT_ON_ROUTE_M = 3;
+    const APPROACH_SAMPLES_M = [5, 15, 30] as const;
+    const MIN_APPROACH_M = 2;
+    const SAME_PASS_M = 10;
+
+    const haversine = (a: LngLat, b: LngLat): number => {
+      const toRad = Math.PI / 180;
+      const dLat = (b[1] - a[1]) * toRad;
+      const dLng = (b[0] - a[0]) * toRad;
+      const s =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(a[1] * toRad) * Math.cos(b[1] * toRad) * Math.sin(dLng / 2) ** 2;
+      return 2 * 6_371_000 * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
+    };
+
+    const naiveProject = (
+      alerts: readonly RawRoadAlert[],
+      geometry: LngLat[],
+      cum: number[],
+      fromMeters: number,
+      toMeters: number,
+    ) => {
+      const scan = (
+        lo: number,
+        hi: number,
+        origin: LngLat,
+        visit: (distance: number, along: number) => void,
+      ) => {
+        if (geometry.length < 2 || hi < lo) return;
+        const total = distanceAtVertex(cum, cum.length - 1);
+        const from = Math.max(0, lo);
+        const to = Math.min(total, hi);
+        if (to < from) return;
+        const kx = Math.cos((origin[1] * Math.PI) / 180) * METERS_PER_DEGREE_LNG_EQUATOR;
+        for (let i = 0; i < geometry.length - 1; i++) {
+          if (distanceAtVertex(cum, i + 1) < from) continue;
+          if (distanceAtVertex(cum, i) > to) break;
+          const start = geometry[i];
+          const end = geometry[i + 1];
+          if (!start || !end) continue;
+          const startAlong = distanceAtVertex(cum, i);
+          const length = distanceAtVertex(cum, i + 1) - startAlong;
+          const ax = (start[0] - origin[0]) * kx;
+          const ay = (start[1] - origin[1]) * METERS_PER_DEGREE_LAT;
+          const bx = (end[0] - origin[0]) * kx;
+          const by = (end[1] - origin[1]) * METERS_PER_DEGREE_LAT;
+          const dx = bx - ax;
+          const dy = by - ay;
+          const l2 = dx * dx + dy * dy;
+          const tMin = length > 0 ? Math.max(0, (from - startAlong) / length) : 0;
+          const tMax = length > 0 ? Math.min(1, (to - startAlong) / length) : 0;
+          const t = l2 > 0 ? Math.min(tMax, Math.max(tMin, -(ax * dx + ay * dy) / l2)) : tMin;
+          visit(Math.hypot(ax + t * dx, ay + t * dy), startAlong + t * length);
+        }
+      };
+
+      const passesBy = (pt: LngLat) => {
+        const near: { along: number; distance: number }[] = [];
+        scan(fromMeters, toMeters, pt, (distance, along) => {
+          if (distance <= ROAD_ALERT_ON_ROUTE_M) near.push({ along, distance });
+        });
+        near.sort((a, b) => a.along - b.along);
+        const passes: { along: number; distance: number }[] = [];
+        for (const c of near) {
+          const last = passes[passes.length - 1];
+          if (last && c.along - last.along <= SAME_PASS_M) {
+            if (c.distance < last.distance) passes[passes.length - 1] = c;
+          } else {
+            passes.push(c);
+          }
+        }
+        return passes.map((p) => p.along);
+      };
+
+      const arrivesAlong = (r: RoadAlertRoad, forward: boolean, along: number) => {
+        const step = forward ? -1 : 1;
+        let available = 0;
+        for (let i = r.anchorIndex; i + step >= 0 && i + step < r.line.length; i += step) {
+          const a = r.line[i];
+          const b = r.line[i + step];
+          if (a && b) available += haversine(a, b);
+        }
+        if (available < MIN_APPROACH_M || along < MIN_APPROACH_M) return false;
+        const distances = [...new Set(APPROACH_SAMPLES_M.map((d) => Math.min(d, available)))];
+        for (const d of distances) {
+          if (d > along + ROAD_ALERT_ON_ROUTE_M) break;
+          let travelled = 0;
+          let sample: LngLat | null = null;
+          for (let i = r.anchorIndex; i + step >= 0 && i + step < r.line.length; i += step) {
+            const a = r.line[i];
+            const b = r.line[i + step];
+            if (!a || !b) break;
+            const len = haversine(a, b);
+            if (travelled + len >= d) {
+              const t = len > 0 ? (d - travelled) / len : 0;
+              sample = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+              break;
+            }
+            travelled += len;
+          }
+          if (!sample) return false;
+          let closest = Number.POSITIVE_INFINITY;
+          scan(along - 1.5 * d - 5, along, sample, (gap) => {
+            if (gap < closest) closest = gap;
+          });
+          if (closest > ROAD_ALERT_ON_ROUTE_M) return false;
+        }
+        return true;
+      };
+
+      const out = [];
+      for (const item of alerts) {
+        const accepted: { along: number; coord: LngLat }[] = [];
+        for (const r of item.roads) {
+          const anchor = r.line[r.anchorIndex];
+          if (!anchor) continue;
+          for (const along of passesBy(anchor)) {
+            const applies =
+              (r.forward && arrivesAlong(r, true, along)) ||
+              (r.backward && arrivesAlong(r, false, along));
+            if (applies) accepted.push({ along, coord: anchor });
+          }
+        }
+        accepted.sort((a, b) => a.along - b.along);
+        let prev = Number.NEGATIVE_INFINITY;
+        let pass = 0;
+        for (const { along, coord } of accepted) {
+          if (along - prev <= SAME_PASS_M) continue;
+          prev = along;
+          out.push({
+            id: pass === 0 ? item.id : `${item.id}#${pass}`,
+            type: item.type,
+            coord,
+            alongMeters: along,
+            ...(item.speedLimitKmh !== undefined ? { speedLimitKmh: item.speedLimitKmh } : {}),
+          });
+          pass++;
+        }
+      }
+      return out;
+    };
+
+    const makeRoute = (
+      n: number,
+      lng0: number,
+      lat0: number,
+      lng1: number,
+      lat1: number,
+    ): LngLat[] =>
+      Array.from({ length: n }, (_, i) => {
+        const t = i / (n - 1);
+        return [
+          lng0 + (lng1 - lng0) * t + Math.sin(t * 20) * 0.002,
+          lat0 + (lat1 - lat0) * t + Math.cos(t * 15) * 0.001,
+        ] as LngLat;
+      });
+
+    const makeAlertsFor = (geom: LngLat[], count: number): RawRoadAlert[] =>
+      Array.from({ length: count }, (_, i) => {
+        const idx = Math.max(2, Math.min(geom.length - 3, 2 + ((i * 7) % (geom.length - 4))));
+        const prev = geom[idx - 1] ?? geom[0] ?? [0, 0];
+        const curr = geom[idx] ?? geom[0] ?? [0, 0];
+        const next = geom[idx + 1] ?? geom[0] ?? [0, 0];
+        const offset = i % 3 === 0 ? 0 : (((i * 19) % 10) - 5) * 0.00005;
+        return {
+          id: `a-${i}`,
+          type: i % 2 === 0 ? "stop" : "speed_camera",
+          lng: curr[0] + offset,
+          lat: curr[1] + offset,
+          roads: [
+            {
+              wayId: i,
+              line: [
+                [prev[0] + offset, prev[1] + offset],
+                [curr[0] + offset, curr[1] + offset],
+                [next[0] + offset, next[1] + offset],
+              ],
+              anchorIndex: 1,
+              forward: i % 4 !== 1,
+              backward: i % 4 !== 0,
+            },
+          ],
+        };
+      });
+
+    // 1. Out-and-back loop triggering spatial grid (>32 segments, >4 anchors)
+    const half = makeRoute(120, 13.0, 52.0, 13.2, 52.1);
+    const loopRoute = [...half, ...[...half].reverse().slice(1)];
+    const loopAlerts = makeAlertsFor(half, 40);
+
+    // 2. High-latitude route (70°N)
+    const highLatRoute = makeRoute(150, 18.9, 70.0, 19.2, 70.15);
+    const highLatAlerts = makeAlertsFor(highLatRoute, 40);
+
+    // 3. Polar route (89.95°N -> triggers polar fallback where kx approaches 0)
+    const polarRoute = makeRoute(80, 10.0, 89.94, 12.0, 89.96);
+    const polarAlerts = makeAlertsFor(polarRoute, 20);
+
+    // 4. Antimeridian crossing route (segments spanning +179.99 -> -179.99 go to overflow)
+    const eastLeg = makeRoute(40, 179.92, 10.0, 179.995, 10.01);
+    const westLeg = makeRoute(40, -179.995, 10.01, -179.92, 10.02);
+    const antiRoute = [...eastLeg, ...westLeg];
+    const antiAlerts = [...makeAlertsFor(eastLeg, 12), ...makeAlertsFor(westLeg, 12)];
+
+    for (const [geom, alerts] of [
+      [loopRoute, loopAlerts],
+      [highLatRoute, highLatAlerts],
+      [polarRoute, polarAlerts],
+      [antiRoute, antiAlerts],
+    ] as const) {
+      const cum = cumulativeDistances(geom);
+      const total = distanceAtVertex(cum, cum.length - 1);
+      const actual = projectRoadAlertsOntoRoute(alerts, geom, cum, {
+        fromMeters: 0,
+        toMeters: total,
+      });
+      const expected = naiveProject(alerts, geom, cum, 0, total);
+      expect(actual).toEqual(expected);
+      expect(actual.length).toBeGreaterThan(0);
+    }
+  });
 });

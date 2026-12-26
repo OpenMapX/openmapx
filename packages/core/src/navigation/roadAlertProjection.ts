@@ -44,10 +44,31 @@ export interface AlongRange {
 
 const METERS_PER_DEGREE_LAT = 110_574;
 const METERS_PER_DEGREE_LNG_EQUATOR = 111_320;
+const MIN_GRID_CELL_DEG = 0.001;
+const MAX_GRID_CELL_DEG = 0.05;
+const MAX_CELLS_PER_SEGMENT = 64;
+const MAX_QUERY_CELLS = 64;
+const CELL_KEY_OFFSET = 2_000_000;
+const CELL_KEY_STRIDE = 4_000_000;
+const MIN_SEGMENTS_FOR_GRID = 32;
+const MIN_ANCHORS_FOR_GRID = 4;
+const MIN_ABS_KX_FOR_GRID = 1e-3;
+const GRID_PAD_EPS_DEG = 1e-9;
 
 interface Frame {
   origin: LngLat;
   kx: number;
+}
+
+interface RouteSegmentGrid {
+  readonly cellDeg: number;
+  readonly cells: Map<number, number[]>;
+  readonly overflow: number[];
+  readonly seenStamp: Int32Array;
+  stamp: number;
+  readonly firstSeg: number;
+  readonly from: number;
+  readonly to: number;
 }
 
 function frameAt(origin: LngLat): Frame {
@@ -61,6 +82,18 @@ function toLocal(frame: Frame, point: LngLat): [number, number] {
   ];
 }
 
+function packCellKey(cx: number, cy: number): number | null {
+  if (
+    cx <= -CELL_KEY_OFFSET ||
+    cx >= CELL_KEY_OFFSET ||
+    cy <= -CELL_KEY_OFFSET ||
+    cy >= CELL_KEY_OFFSET
+  ) {
+    return null;
+  }
+  return (cx + CELL_KEY_OFFSET) * CELL_KEY_STRIDE + (cy + CELL_KEY_OFFSET);
+}
+
 /** First segment index whose end is at or past `along`. */
 function segmentAt(cum: number[], along: number): number {
   let lo = 0;
@@ -71,6 +104,32 @@ function segmentAt(cum: number[], along: number): number {
     else hi = mid;
   }
   return lo;
+}
+
+function evaluateSegment(
+  geometry: LngLat[],
+  cum: number[],
+  from: number,
+  to: number,
+  frame: Frame,
+  i: number,
+  visit: (distance: number, along: number) => void,
+): void {
+  const start = geometry[i];
+  const end = geometry[i + 1];
+  if (!start || !end) return;
+  const startAlong = distanceAtVertex(cum, i);
+  const length = distanceAtVertex(cum, i + 1) - startAlong;
+  const [ax, ay] = toLocal(frame, start);
+  const [bx, by] = toLocal(frame, end);
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lengthSquared = dx * dx + dy * dy;
+  const tMin = length > 0 ? Math.max(0, (from - startAlong) / length) : 0;
+  const tMax = length > 0 ? Math.min(1, (to - startAlong) / length) : 0;
+  const t =
+    lengthSquared > 0 ? Math.min(tMax, Math.max(tMin, -(ax * dx + ay * dy) / lengthSquared)) : tMin;
+  visit(Math.hypot(ax + t * dx, ay + t * dy), startAlong + t * length);
 }
 
 /**
@@ -95,33 +154,103 @@ function scanRoute(
     i < geometry.length - 1 && distanceAtVertex(cum, i) <= to;
     i++
   ) {
-    const start = geometry[i];
-    const end = geometry[i + 1];
-    if (!start || !end) continue;
-    const startAlong = distanceAtVertex(cum, i);
-    const length = distanceAtVertex(cum, i + 1) - startAlong;
-    const [ax, ay] = toLocal(frame, start);
-    const [bx, by] = toLocal(frame, end);
-    const dx = bx - ax;
-    const dy = by - ay;
-    const lengthSquared = dx * dx + dy * dy;
-    const tMin = length > 0 ? Math.max(0, (from - startAlong) / length) : 0;
-    const tMax = length > 0 ? Math.min(1, (to - startAlong) / length) : 0;
-    const t =
-      lengthSquared > 0
-        ? Math.min(tMax, Math.max(tMin, -(ax * dx + ay * dy) / lengthSquared))
-        : tMin;
-    visit(Math.hypot(ax + t * dx, ay + t * dy), startAlong + t * length);
+    evaluateSegment(geometry, cum, from, to, frame, i, visit);
   }
 }
 
-/** Along-route positions where the route passes within tolerance of `point`. */
-function passesBy(geometry: LngLat[], cum: number[], range: AlongRange, point: LngLat): number[] {
-  const near: { along: number; distance: number }[] = [];
-  scanRoute(geometry, cum, range.fromMeters, range.toMeters, frameAt(point), (distance, along) => {
-    if (distance <= ROAD_ALERT_ON_ROUTE_M) near.push({ along, distance });
-  });
-  near.sort((a, b) => a.along - b.along);
+function buildSegmentGrid(
+  geometry: LngLat[],
+  cum: number[],
+  from: number,
+  to: number,
+): RouteSegmentGrid | null {
+  const firstSeg = segmentAt(cum, from);
+  let lastSeg = firstSeg;
+  while (lastSeg < geometry.length - 1 && distanceAtVertex(cum, lastSeg) <= to) {
+    lastSeg++;
+  }
+  const activeCount = lastSeg - firstSeg;
+  if (activeCount <= MIN_SEGMENTS_FOR_GRID) return null;
+
+  // Choose cell size adaptively from typical segment extent so coarser routes
+  // (e.g. ~1 km highway edges) do not spill every segment into `overflow`.
+  const sampleStep = Math.max(1, Math.floor(activeCount / 64));
+  let spanSum = 0;
+  let spanCount = 0;
+  for (let i = firstSeg; i < lastSeg; i += sampleStep) {
+    const start = geometry[i];
+    const end = geometry[i + 1];
+    if (!start || !end) continue;
+    const dx = Math.abs(end[0] - start[0]);
+    const dy = Math.abs(end[1] - start[1]);
+    if (Number.isFinite(dx) && Number.isFinite(dy) && dx < 1 && dy < 1) {
+      spanSum += Math.max(dx, dy);
+      spanCount++;
+    }
+  }
+  const avgSpan = spanCount > 0 ? spanSum / spanCount : MIN_GRID_CELL_DEG;
+  const cellDeg = Math.min(MAX_GRID_CELL_DEG, Math.max(MIN_GRID_CELL_DEG, avgSpan * 1.5));
+
+  const cells = new Map<number, number[]>();
+  const overflow: number[] = [];
+
+  for (let i = firstSeg; i < lastSeg; i++) {
+    const start = geometry[i];
+    const end = geometry[i + 1];
+    if (!start || !end) continue;
+    const [x0, y0] = start;
+    const [x1, y1] = end;
+    if (
+      !Number.isFinite(x0) ||
+      !Number.isFinite(y0) ||
+      !Number.isFinite(x1) ||
+      !Number.isFinite(y1)
+    ) {
+      overflow.push(i);
+      continue;
+    }
+    const minCx = Math.floor(Math.min(x0, x1) / cellDeg);
+    const maxCx = Math.floor(Math.max(x0, x1) / cellDeg);
+    const minCy = Math.floor(Math.min(y0, y1) / cellDeg);
+    const maxCy = Math.floor(Math.max(y0, y1) / cellDeg);
+    const span = (maxCx - minCx + 1) * (maxCy - minCy + 1);
+    if (
+      span > MAX_CELLS_PER_SEGMENT ||
+      packCellKey(minCx, minCy) === null ||
+      packCellKey(maxCx, maxCy) === null
+    ) {
+      overflow.push(i);
+      continue;
+    }
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cy = minCy; cy <= maxCy; cy++) {
+        const key = packCellKey(cx, cy);
+        if (key === null) continue;
+        let bucket = cells.get(key);
+        if (!bucket) {
+          bucket = [];
+          cells.set(key, bucket);
+        }
+        bucket.push(i);
+      }
+    }
+  }
+
+  return {
+    cellDeg,
+    cells,
+    overflow,
+    seenStamp: new Int32Array(activeCount),
+    stamp: 0,
+    firstSeg,
+    from,
+    to,
+  };
+}
+
+function collapsePasses(near: { along: number; distance: number; segIndex: number }[]): number[] {
+  if (near.length === 0) return [];
+  near.sort((a, b) => a.along - b.along || a.segIndex - b.segIndex);
   const passes: { along: number; distance: number }[] = [];
   for (const candidate of near) {
     const last = passes[passes.length - 1];
@@ -132,6 +261,111 @@ function passesBy(geometry: LngLat[], cum: number[], range: AlongRange, point: L
     }
   }
   return passes.map((pass) => pass.along);
+}
+
+/** Along-route positions where the route passes within tolerance of `point`. */
+function passesBy(geometry: LngLat[], cum: number[], range: AlongRange, point: LngLat): number[] {
+  const near: { along: number; distance: number; segIndex: number }[] = [];
+  let index = 0;
+  scanRoute(geometry, cum, range.fromMeters, range.toMeters, frameAt(point), (distance, along) => {
+    if (distance <= ROAD_ALERT_ON_ROUTE_M) near.push({ along, distance, segIndex: index });
+    index++;
+  });
+  return collapsePasses(near);
+}
+
+function testGridSegment(
+  grid: RouteSegmentGrid,
+  stamp: number,
+  geometry: LngLat[],
+  cum: number[],
+  frame: Frame,
+  segIndex: number,
+  near: { along: number; distance: number; segIndex: number }[],
+): void {
+  const localIdx = segIndex - grid.firstSeg;
+  if (grid.seenStamp[localIdx] === stamp) return;
+  grid.seenStamp[localIdx] = stamp;
+  const start = geometry[segIndex];
+  const end = geometry[segIndex + 1];
+  if (!start || !end) return;
+  const startAlong = distanceAtVertex(cum, segIndex);
+  const length = distanceAtVertex(cum, segIndex + 1) - startAlong;
+  const ax = (start[0] - frame.origin[0]) * frame.kx;
+  const ay = (start[1] - frame.origin[1]) * METERS_PER_DEGREE_LAT;
+  const bx = (end[0] - frame.origin[0]) * frame.kx;
+  const by = (end[1] - frame.origin[1]) * METERS_PER_DEGREE_LAT;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lengthSquared = dx * dx + dy * dy;
+  const tMin = length > 0 ? Math.max(0, (grid.from - startAlong) / length) : 0;
+  const tMax = length > 0 ? Math.min(1, (grid.to - startAlong) / length) : 0;
+  const t =
+    lengthSquared > 0 ? Math.min(tMax, Math.max(tMin, -(ax * dx + ay * dy) / lengthSquared)) : tMin;
+  const distance = Math.hypot(ax + t * dx, ay + t * dy);
+  if (distance <= ROAD_ALERT_ON_ROUTE_M) {
+    near.push({ along: startAlong + t * length, distance, segIndex });
+  }
+}
+
+function passesByGrid(
+  grid: RouteSegmentGrid,
+  geometry: LngLat[],
+  cum: number[],
+  range: AlongRange,
+  point: LngLat,
+): number[] {
+  const [ox, oy] = point;
+  const frame = frameAt(point);
+  const absKx = Math.abs(frame.kx);
+  if (
+    !Number.isFinite(ox) ||
+    !Number.isFinite(oy) ||
+    !Number.isFinite(absKx) ||
+    absKx < MIN_ABS_KX_FOR_GRID
+  ) {
+    return passesBy(geometry, cum, range, point);
+  }
+  const { cellDeg } = grid;
+  const padLat = ROAD_ALERT_ON_ROUTE_M / METERS_PER_DEGREE_LAT + GRID_PAD_EPS_DEG;
+  const padLng = ROAD_ALERT_ON_ROUTE_M / absKx + GRID_PAD_EPS_DEG;
+  const minCx = Math.floor((ox - padLng) / cellDeg);
+  const maxCx = Math.floor((ox + padLng) / cellDeg);
+  const minCy = Math.floor((oy - padLat) / cellDeg);
+  const maxCy = Math.floor((oy + padLat) / cellDeg);
+  const cellCount = (maxCx - minCx + 1) * (maxCy - minCy + 1);
+  if (
+    cellCount > MAX_QUERY_CELLS ||
+    packCellKey(minCx, minCy) === null ||
+    packCellKey(maxCx, maxCy) === null
+  ) {
+    return passesBy(geometry, cum, range, point);
+  }
+
+  let stamp = grid.stamp + 1;
+  if (stamp >= 0x7fffffff) {
+    grid.seenStamp.fill(0);
+    stamp = 1;
+  }
+  grid.stamp = stamp;
+
+  const near: { along: number; distance: number; segIndex: number }[] = [];
+  for (const segIndex of grid.overflow) {
+    testGridSegment(grid, stamp, geometry, cum, frame, segIndex, near);
+  }
+  for (let cx = minCx; cx <= maxCx; cx++) {
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      const key = packCellKey(cx, cy);
+      if (key === null) continue;
+      const bucket = grid.cells.get(key);
+      if (!bucket) continue;
+      for (const segIndex of bucket) {
+        testGridSegment(grid, stamp, geometry, cum, frame, segIndex, near);
+      }
+    }
+  }
+
+  return collapsePasses(near);
 }
 
 /**
@@ -208,13 +442,30 @@ export function projectRoadAlertsOntoRoute(
   cum: number[],
   range: AlongRange,
 ): RoadAlert[] {
+  if (alerts.length === 0 || geometry.length < 2 || range.toMeters < range.fromMeters) return [];
+  const total = distanceAtVertex(cum, cum.length - 1);
+  const from = Math.max(0, range.fromMeters);
+  const to = Math.min(total, range.toMeters);
+  if (to < from) return [];
+
+  let anchorCount = 0;
+  for (const alert of alerts) {
+    anchorCount += alert.roads.length;
+    if (anchorCount > MIN_ANCHORS_FOR_GRID) break;
+  }
+  const grid =
+    anchorCount > MIN_ANCHORS_FOR_GRID ? buildSegmentGrid(geometry, cum, from, to) : null;
+
   const out: RoadAlert[] = [];
   for (const alert of alerts) {
     const accepted: { along: number; coord: LngLat }[] = [];
     for (const road of alert.roads) {
       const anchor = road.line[road.anchorIndex];
       if (!anchor) continue;
-      for (const along of passesBy(geometry, cum, range, anchor)) {
+      const passes = grid
+        ? passesByGrid(grid, geometry, cum, range, anchor)
+        : passesBy(geometry, cum, range, anchor);
+      for (const along of passes) {
         const applies =
           (road.forward && arrivesAlong(road, true, along, geometry, cum)) ||
           (road.backward && arrivesAlong(road, false, along, geometry, cum));

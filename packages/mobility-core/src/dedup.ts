@@ -272,6 +272,174 @@ function spatialScope(station: SharedMobilityStation): string {
   return scope ? `system:${scope}` : `sources:${JSON.stringify([...station.sources].sort())}`;
 }
 
+const EARTH_RADIUS_M = 6_371_000;
+const METERS_PER_DEGREE_LAT = (EARTH_RADIUS_M * Math.PI) / 180;
+const FUZZY_LAT_DEG = STATION_DEDUP.FUZZY_RADIUS_M / METERS_PER_DEGREE_LAT;
+// 0.0005° ≈ 55.6 m > 50 m fuzzy radius, so latitude search is always at most ±1 cell.
+const GRID_CELL_LAT_DEG = 0.0005;
+// Exact divisor of 360° so longitude cell wrapping across ±180° is exact.
+const GRID_CELL_LNG_DEG = 0.001;
+const LNG_CELLS_PER_360 = 360_000;
+const CELL_KEY_LAT_OFFSET = 500_000;
+const CELL_KEY_LAT_STRIDE = 1_000_000;
+const MAX_GRID_LAT_DEG = 89;
+const LINEAR_SCAN_THRESHOLD = 16;
+
+interface IndexedStation {
+  readonly station: SharedMobilityStation;
+  readonly order: number;
+  readonly normalizedName: string;
+}
+
+interface ScopeIndex {
+  readonly byCoordKey: Map<string, SharedMobilityStation>;
+  readonly all: IndexedStation[];
+  readonly noId: IndexedStation[];
+  gridAll: Map<number, IndexedStation[]> | null;
+  gridNoId: Map<number, IndexedStation[]> | null;
+  readonly polarAll: IndexedStation[];
+  readonly polarNoId: IndexedStation[];
+}
+
+function wrapLngCell(cx: number): number {
+  return ((cx % LNG_CELLS_PER_360) + LNG_CELLS_PER_360) % LNG_CELLS_PER_360;
+}
+
+function packStationCellKey(lng: number, lat: number): number | null {
+  if (!Number.isFinite(lng) || !Number.isFinite(lat) || Math.abs(lat) >= MAX_GRID_LAT_DEG) {
+    return null;
+  }
+  const cx = wrapLngCell(Math.floor(lng / GRID_CELL_LNG_DEG));
+  const cy = Math.floor(lat / GRID_CELL_LAT_DEG);
+  return cx * CELL_KEY_LAT_STRIDE + (cy + CELL_KEY_LAT_OFFSET);
+}
+
+function insertStationIntoGrid(
+  grid: Map<number, IndexedStation[]>,
+  polar: IndexedStation[],
+  entry: IndexedStation,
+): void {
+  const [lng, lat] = entry.station.coordinates;
+  const key = packStationCellKey(lng, lat);
+  if (key === null) {
+    polar.push(entry);
+    return;
+  }
+  let bucket = grid.get(key);
+  if (!bucket) {
+    bucket = [];
+    grid.set(key, bucket);
+  }
+  bucket.push(entry);
+}
+
+function buildStationGrid(
+  entries: readonly IndexedStation[],
+  polar: IndexedStation[],
+): Map<number, IndexedStation[]> {
+  const grid = new Map<number, IndexedStation[]>();
+  for (const entry of entries) insertStationIntoGrid(grid, polar, entry);
+  return grid;
+}
+
+function findFuzzyStationMatch(
+  scopeIndex: ScopeIndex,
+  station: SharedMobilityStation,
+  identity: string | undefined,
+  lng: number,
+  lat: number,
+): SharedMobilityStation | undefined {
+  const list = identity ? scopeIndex.noId : scopeIndex.all;
+  if (list.length === 0) return undefined;
+
+  let nameA: string | undefined;
+  const normalizedNameA = (): string => {
+    nameA ??= station.name.toLowerCase().trim();
+    return nameA;
+  };
+
+  if (
+    list.length <= LINEAR_SCAN_THRESHOLD ||
+    !Number.isFinite(lng) ||
+    !Number.isFinite(lat) ||
+    Math.abs(lat) >= MAX_GRID_LAT_DEG
+  ) {
+    for (const entry of list) {
+      if (identity && entry.station.nativeId) continue;
+      const dist = haversineMeters(
+        lat,
+        lng,
+        entry.station.coordinates[1],
+        entry.station.coordinates[0],
+      );
+      if (dist > STATION_DEDUP.FUZZY_RADIUS_M) continue;
+      if (
+        diceSimilarity(normalizedNameA(), entry.normalizedName) > STATION_DEDUP.NAME_SIMILARITY_MIN
+      ) {
+        return entry.station;
+      }
+    }
+    return undefined;
+  }
+
+  let grid: Map<number, IndexedStation[]>;
+  let polar: IndexedStation[];
+  if (identity) {
+    scopeIndex.gridNoId ??= buildStationGrid(scopeIndex.noId, scopeIndex.polarNoId);
+    grid = scopeIndex.gridNoId;
+    polar = scopeIndex.polarNoId;
+  } else {
+    scopeIndex.gridAll ??= buildStationGrid(scopeIndex.all, scopeIndex.polarAll);
+    grid = scopeIndex.gridAll;
+    polar = scopeIndex.polarAll;
+  }
+
+  // Track minimum insertion order across all candidate cells so tie-breaking
+  // matches a linear scan over accepted stations identically.
+  let bestOrder = Number.POSITIVE_INFINITY;
+  let bestStation: SharedMobilityStation | undefined;
+
+  const scanBucket = (bucket: readonly IndexedStation[]): void => {
+    for (const entry of bucket) {
+      if (entry.order >= bestOrder) break;
+      if (identity && entry.station.nativeId) continue;
+      const dist = haversineMeters(
+        lat,
+        lng,
+        entry.station.coordinates[1],
+        entry.station.coordinates[0],
+      );
+      if (dist > STATION_DEDUP.FUZZY_RADIUS_M) continue;
+      if (
+        diceSimilarity(normalizedNameA(), entry.normalizedName) > STATION_DEDUP.NAME_SIMILARITY_MIN
+      ) {
+        bestOrder = entry.order;
+        bestStation = entry.station;
+        break;
+      }
+    }
+  };
+
+  if (polar.length > 0) scanBucket(polar);
+
+  const maxLatRad = (Math.min(Math.abs(lat) + FUZZY_LAT_DEG, 89.99) * Math.PI) / 180;
+  const dLngDeg = (FUZZY_LAT_DEG * 1.01) / Math.cos(maxLatRad);
+  const rx = Math.ceil(dLngDeg / GRID_CELL_LNG_DEG);
+  const baseCx = Math.floor(lng / GRID_CELL_LNG_DEG);
+  const baseCy = Math.floor(lat / GRID_CELL_LAT_DEG);
+
+  for (let dx = -rx; dx <= rx; dx++) {
+    const cx = wrapLngCell(baseCx + dx);
+    const colBase = cx * CELL_KEY_LAT_STRIDE + CELL_KEY_LAT_OFFSET;
+    for (let dy = -1; dy <= 1; dy++) {
+      const bucket = grid.get(colBase + (baseCy + dy));
+      if (bucket) scanBucket(bucket);
+    }
+  }
+
+  return bestStation;
+}
+
 /**
  * Match exact identities first, then a scoped coordinate grid or a nearby
  * station with a similar name. Two IDs of one system are two stations, however
@@ -281,8 +449,7 @@ export function dedupStations(
   stations: SharedMobilityStation[],
   authoritative?: ReadonlySet<SharedMobilityStation>,
 ): SharedMobilityStation[] {
-  const byScope = new Map<string, SharedMobilityStation[]>();
-  const byCoordKey = new Map<string, SharedMobilityStation>();
+  const byScope = new Map<string, ScopeIndex>();
   const byIdentity = new Map<string, SharedMobilityStation>();
   const byBooking = new BookingIndex(stations);
   const result: SharedMobilityStation[] = [];
@@ -290,35 +457,48 @@ export function dedupStations(
   for (const station of stations) {
     const identity = rentalIdentity(station);
     const scope = spatialScope(station);
-    const candidates = byScope.get(scope) ?? [];
+    let scopeIndex = byScope.get(scope);
+    if (!scopeIndex) {
+      scopeIndex = {
+        byCoordKey: new Map(),
+        all: [],
+        noId: [],
+        gridAll: null,
+        gridNoId: null,
+        polarAll: [],
+        polarNoId: [],
+      };
+      byScope.set(scope, scopeIndex);
+    }
+
     const [lng, lat] = station.coordinates;
-    const key = JSON.stringify([
-      scope,
-      lng.toFixed(STATION_DEDUP.GRID_DECIMALS),
-      lat.toFixed(STATION_DEDUP.GRID_DECIMALS),
-    ]);
-    const hasOtherId = (existing: SharedMobilityStation) => identity && existing.nativeId;
-    const inCell = byCoordKey.get(key);
+    const coordKey = `${lng.toFixed(STATION_DEDUP.GRID_DECIMALS)},${lat.toFixed(STATION_DEDUP.GRID_DECIMALS)}`;
+    const hasOtherId = (existing: SharedMobilityStation) => Boolean(identity && existing.nativeId);
+    const inCell = scopeIndex.byCoordKey.get(coordKey);
     const match =
       (identity ? byIdentity.get(identity) : undefined) ??
       byBooking.find(station) ??
       (inCell && !hasOtherId(inCell) ? inCell : undefined) ??
-      candidates.find((existing) => {
-        if (hasOtherId(existing)) return false;
-        const dist = haversineMeters(lat, lng, existing.coordinates[1], existing.coordinates[0]);
-        if (dist > STATION_DEDUP.FUZZY_RADIUS_M) return false;
-        const nameA = station.name.toLowerCase().trim();
-        const nameB = existing.name.toLowerCase().trim();
-        return diceSimilarity(nameA, nameB) > STATION_DEDUP.NAME_SIMILARITY_MIN;
-      });
+      findFuzzyStationMatch(scopeIndex, station, identity, lng, lat);
 
     if (match) {
       if (authoritative?.has(match)) fillMetadata(match, station, STATION_METADATA_FIELDS);
       else mergeStation(match, station);
     } else {
-      candidates.push(station);
-      byScope.set(scope, candidates);
-      byCoordKey.set(key, station);
+      const entry: IndexedStation = {
+        station,
+        order: scopeIndex.all.length,
+        normalizedName: station.name.toLowerCase().trim(),
+      };
+      scopeIndex.all.push(entry);
+      if (scopeIndex.gridAll) insertStationIntoGrid(scopeIndex.gridAll, scopeIndex.polarAll, entry);
+      if (!station.nativeId) {
+        scopeIndex.noId.push(entry);
+        if (scopeIndex.gridNoId) {
+          insertStationIntoGrid(scopeIndex.gridNoId, scopeIndex.polarNoId, entry);
+        }
+      }
+      scopeIndex.byCoordKey.set(coordKey, station);
       byBooking.add(station);
       result.push(station);
     }
