@@ -79,9 +79,6 @@ const DEFAULT_MIN_ZOOM = 10;
 const DEFAULT_MAX_ZOOM = 14;
 const FALLBACK_REGION_HALF_DEG = 0.15;
 
-function getStorage() {
-  return createOfflinePackageStorage();
-}
 async function validateConfiguredOfflineStyleAssets(
   manifest: OfflineMapPackageManifest,
   env: ClientEnv,
@@ -143,7 +140,7 @@ export function OfflineSettingsClient() {
   const refreshGeneration = useRef(0);
   const refresh = useCallback(() => {
     const generation = ++refreshGeneration.current;
-    void getStorage()
+    void createOfflinePackageStorage()
       .list()
       .then(
         (items) => {
@@ -192,7 +189,7 @@ export function OfflineSettingsClient() {
   }, [session.isPending, signedIn]);
 
   const deletePackage = async (record: OfflinePackageEntry) => {
-    const storage = getStorage();
+    const storage = createOfflinePackageStorage();
     await withOfflinePackageLock(record.id, "remove", async () => {
       if (record.status === "unsupported" && record.unavailable)
         await storage.delete(record.id, record.unavailable);
@@ -656,7 +653,7 @@ function DownloadAreaDialog({
     downloadName: string,
     signal: AbortSignal,
   ): Promise<OfflinePackageRecord> =>
-    await downloadOfflinePackage(api, getStorage(), manifest, {
+    await downloadOfflinePackage(api, createOfflinePackageStorage(), manifest, {
       name: downloadName,
       signal,
       onProgress: setProgress,
@@ -767,7 +764,7 @@ function DownloadAreaDialog({
         initialRecord && initialRecord.id === packageId
           ? initialRecord
           : packageId && packageId !== "pending"
-            ? await getStorage().get(packageId)
+            ? await createOfflinePackageStorage().get(packageId)
             : undefined;
       return record
         ? await downloadManifest(record.manifest, record.name, signal)

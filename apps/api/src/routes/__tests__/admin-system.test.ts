@@ -71,7 +71,6 @@ const nextCheck = new Date("2026-12-09T05:12:00.000Z");
 const scheduledUpdateCheckAt = vi.fn((_lastAttemptAt: Date | null) => nextCheck);
 vi.mock("../../services/update-check-store", () => ({
   readUpdateCheck: () => checkRow(),
-  readSavedPlatformConfiguration: async () => undefined,
 }));
 vi.mock("../../services/settings", () => ({
   resolveSetting: (key: string) => resolveSetting(key),

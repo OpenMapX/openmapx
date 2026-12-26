@@ -1,5 +1,6 @@
 // biome-ignore-all lint/suspicious/noUndeclaredEnvVars: Explicit uncached test launcher.
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
@@ -15,7 +16,7 @@ const databaseVariables = [
 ];
 
 /** How many test files run at once. CI sets it for the groups whose files share
- * nothing but the database, which `createWorkerDatabases` gives each worker. */
+ * nothing but the database, which `withWorkerDatabases` gives each worker. */
 export function databaseTestWorkers(env = process.env) {
   const value = env.OPENMAPX_TEST_DATABASE_WORKERS?.trim() || "1";
   if (!/^[1-8]$/.test(value))
@@ -23,29 +24,44 @@ export function databaseTestWorkers(env = process.env) {
   return Number(value);
 }
 
-/**
- * Copies every configured database once per worker, as `<name>_w<worker>`.
- * vitest.setup.node.ts points a worker at its own copies, so files that run at
- * the same time never see each other's rows, locks or sessions.
- */
-export async function createWorkerDatabases(env, workers, connect) {
-  const urls = new Set(databaseVariables.flatMap((name) => (env[name] ? [env[name]] : [])));
-  for (const url of urls) {
+/** Give each worker a fresh clone. Never reclaim a name from a previous run. */
+export async function withWorkerDatabases(env, workers, connect, run) {
+  const child = { ...env };
+  const templates = new Map();
+  for (const key of databaseVariables) {
+    if (!env[key]) continue;
+    const url = new URL(env[key]);
+    const name = decodeURIComponent(url.pathname.slice(1));
+    // postgres.js accepts database overrides independently of the URL path.
+    if (
+      !/^[a-z0-9_]{1,63}$/.test(name) ||
+      url.searchParams.has("dbname") ||
+      url.searchParams.has("database")
+    )
+      throw new Error(
+        "A parallel database run needs a 1–63 character database name (a-z, 0-9 and _) in the URL path only",
+      );
+    if (!templates.has(url.href))
+      templates.set(url.href, { name, base: `openmapx_${randomUUID().replaceAll("-", "")}` });
+    url.pathname = `/${templates.get(url.href).base}`;
+    child[key] = url.href;
+  }
+
+  // Register each drop only after CREATE succeeds. Dispose in reverse order,
+  // including when another clone fails or Vitest exits unsuccessfully.
+  await using cleanup = new AsyncDisposableStack();
+  for (const [url, { name, base }] of templates) {
     const admin = new URL(url);
-    const name = decodeURIComponent(admin.pathname.slice(1));
-    if (!/^[a-z0-9_]+$/.test(name))
-      throw new Error("A parallel database run needs a database name of a-z, 0-9 and _");
     admin.pathname = "/postgres";
     const sql = connect(admin.href, { max: 1, onnotice: () => {} });
-    try {
-      for (let worker = 1; worker <= workers; worker += 1) {
-        await sql.unsafe(`DROP DATABASE IF EXISTS "${name}_w${worker}" WITH (FORCE)`);
-        await sql.unsafe(`CREATE DATABASE "${name}_w${worker}" TEMPLATE "${name}"`);
-      }
-    } finally {
-      await sql.end({ timeout: 5 });
+    cleanup.defer(() => sql.end({ timeout: 5 }));
+    for (let worker = 1; worker <= workers; worker++) {
+      const copy = `${base}_w${worker}`;
+      await sql.unsafe(`CREATE DATABASE "${copy}" TEMPLATE "${name}"`);
+      cleanup.defer(() => sql.unsafe(`DROP DATABASE "${copy}" WITH (FORCE)`));
     }
   }
+  return await run(child);
 }
 
 export function createDatabaseTestCommand(group = "all", env = process.env) {
@@ -133,19 +149,23 @@ if (import.meta.main) {
       });
     const { args, env } = command;
     const workers = databaseTestWorkers(env);
+    const run = (environment) => {
+      const result = spawnSync(process.execPath, [vitest, ...args], {
+        cwd: fileURLToPath(new URL("..", import.meta.url)),
+        env: environment,
+        stdio: "inherit",
+      });
+      if (result.error) throw result.error;
+      process.exitCode = result.status ?? 1;
+    };
     if (workers > 1) {
       const { default: connect } = await import(
         createRequire(new URL("../apps/api/package.json", import.meta.url)).resolve("postgres")
       );
-      await createWorkerDatabases(env, workers, connect);
+      await withWorkerDatabases(env, workers, connect, run);
+    } else {
+      run(env);
     }
-    const result = spawnSync(process.execPath, [vitest, ...args], {
-      cwd: fileURLToPath(new URL("..", import.meta.url)),
-      env,
-      stdio: "inherit",
-    });
-    if (result.error) throw result.error;
-    process.exitCode = result.status ?? 1;
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

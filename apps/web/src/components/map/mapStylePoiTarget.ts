@@ -41,18 +41,10 @@ export function getStylePoiLayerIds(map: maplibregl.Map): string[] {
     .map((layer) => layer.id);
 }
 
-/**
- * The name a basemap POI label shows: uses the same `resolveLabelName` chain as
- * `localizeMapLabels`, so the selected place's pin and panel take the same
- * primary name the map printed beside the icon.
- */
-function displayedName(properties: MapGeoJSONFeature["properties"], locale?: string) {
-  return resolveLabelName(properties, locale);
-}
-
 function targetFromFeature(feature: MapGeoJSONFeature, locale?: string): StylePoiTarget | null {
   if (feature.geometry.type !== "Point") return null;
-  const name = displayedName(feature.properties, locale);
+  // Match localizeMapLabels so the pin and panel agree with the label on the map.
+  const name = resolveLabelName(feature.properties, locale);
   const [lng, lat] = feature.geometry.coordinates;
   if (name === null) return null;
   if (typeof lng !== "number" || typeof lat !== "number") return null;

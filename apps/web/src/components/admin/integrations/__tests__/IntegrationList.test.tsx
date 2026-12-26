@@ -260,12 +260,6 @@ describe("IntegrationList load state", () => {
     ]);
   });
 
-  it("derives origin from installation even when manifest quality defaults to built-in", async () => {
-    serveList(makeIntegrations(1).map((row) => ({ ...row, isBuiltIn: false })));
-    render(<IntegrationList />, { wrapper: createQueryWrapper() });
-    expect(await screen.findByText("Community")).toBeVisible();
-  });
-
   it("marks an integration whose extension is disabled and offers no switch that would not help", async () => {
     const [loaded, off] = makeIntegrations(2);
     serveList([

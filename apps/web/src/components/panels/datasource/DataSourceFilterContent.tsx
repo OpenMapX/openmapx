@@ -185,7 +185,6 @@ export function DataSourceFilterContent() {
     return [{ key: "available", labelKey: "availability" as const }];
   }, [activeSource, filters.fuelType]);
 
-  // Sort results when a sort key is active
   const sortedResults = useMemo(() => {
     if (!activeSortKey) return filteredResults;
     return [...filteredResults].sort((a, b) => {
@@ -195,7 +194,6 @@ export function DataSourceFilterContent() {
     });
   }, [filteredResults, activeSortKey, sortAsc]);
 
-  // Check if any filters are active
   const hasActiveFilters = Object.values(filters).some((v) => {
     if (Array.isArray(v)) return v.length > 0;
     return v !== undefined && v !== null;
@@ -478,7 +476,6 @@ export function DataSourceFilterContent() {
           />
         </>
       )}
-      {/* Status footer */}
       {showStatusFooter && (
         <>
           <Divider />

@@ -2,7 +2,6 @@ import { feedState } from "@openmapx/db-schema";
 import { type SQL, sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { scrubSecretsOptional } from "../../utils/scrub-secrets.js";
-import type { FeedFileEntry } from "./types.js";
 
 /**
  * Short timeout applied to every feed_state write so a missing Postgres
@@ -203,23 +202,6 @@ export function feedKeyForSource(
     region: (sourceRegion ?? feed.country).toLowerCase(),
     name: sourceName.toLowerCase(),
   };
-}
-
-/** Same resolution path for a `FeedDownloadFailure`. */
-export function feedKeyForFailure(failure: { country: string; id: string }): FeedStateKey {
-  // The failure record only carries the synthesized id (`<country>_<name>`)
-  // and the country. Split on the first `_` to recover the source name.
-  const stripped = failure.id.toLowerCase();
-  const region = failure.country.toLowerCase();
-  const prefix = `${region}_`;
-  const name = stripped.startsWith(prefix) ? stripped.slice(prefix.length) : stripped;
-  return { region, name };
-}
-
-export function feedKeysForEntry(entry: FeedFileEntry): FeedStateKey[] {
-  return entry.activeScheduleSources.map((source) =>
-    feedKeyForSource(entry, source.name, source.region),
-  );
 }
 
 /** Advance import evidence only after the corresponding source manifest is live. */

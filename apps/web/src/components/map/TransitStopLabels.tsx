@@ -25,10 +25,6 @@ const LABEL_MIN_ZOOM = 16;
 const REFRESH_INTERVAL_MS = 250;
 const STATION_SUBCLASSES = new Set(["station", "halt", "subway"]);
 
-function displayedName(properties: MapGeoJSONFeature["properties"], locale: string) {
-  return resolveLabelName(properties, locale);
-}
-
 function onGround(properties: MapGeoJSONFeature["properties"]) {
   return properties.level === undefined || properties.level === 0;
 }
@@ -76,7 +72,7 @@ export function TransitStopLabels() {
         for (const feature of map.querySourceFeatures(BASEMAP_SOURCE_ID, { sourceLayer: "poi" })) {
           if (feature.geometry.type !== "Point") continue;
           const { class: poiClass, subclass, rank } = feature.properties;
-          const name = displayedName(feature.properties, locale);
+          const name = resolveLabelName(feature.properties, locale);
           if (!name) continue;
           const coordinates = feature.geometry.coordinates as [number, number];
           if (isStop(poiClass, subclass)) {

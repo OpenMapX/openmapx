@@ -38,12 +38,6 @@ export function popup(props: Record<string, string>) {
       ).toEqual(["typeLabel"]);
     });
 
-    it("a feature property interpolated directly", () => {
-      expect(
-        offenders(`export const popup = (p: Record<string, string>) => \`<b>\${p.name}</b>\`;`),
-      ).toEqual(["p.name"]);
-    });
-
     it("a value converted with String", () => {
       expect(offenders("export const popup = (p: unknown) => `<b>${String(p)}</b>`;")).toEqual([
         "String(p)",

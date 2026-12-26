@@ -181,13 +181,9 @@ vi.mock("../../db/index.js", () => ({
 const mockGetServiceSelectionSummary = vi.fn().mockReturnValue({
   ...serviceSelectionFixture,
 });
-const mockListBackupSummaries = vi
-  .fn()
-  .mockReturnValue({ backups: [], warnings: [], root: "/data" });
 const mockAssertValidBackupName = vi.fn();
 vi.mock("../../services/admin-cli.js", () => ({
   getServiceSelectionSummary: (...args: unknown[]) => mockGetServiceSelectionSummary(...args),
-  listBackupSummaries: (...args: unknown[]) => mockListBackupSummaries(...args),
   assertValidBackupName: (...args: unknown[]) => mockAssertValidBackupName(...args),
 }));
 
@@ -519,7 +515,6 @@ describe("backup administration", () => {
       retentionDays: 30,
       target: null,
     });
-    expect(mockListBackupSummaries).not.toHaveBeenCalled();
   });
 
   it("does not expose a live restore to a signed-in administrator", async () => {
@@ -552,7 +547,6 @@ describe("backup administration", () => {
         expect(mockJobRunnerFindActive).not.toHaveBeenCalled();
         expect(mockHostRead).not.toHaveBeenCalled();
         expect(mockReadReleaseStatus).not.toHaveBeenCalled();
-        expect(mockListBackupSummaries).not.toHaveBeenCalled();
         expect(mockWriteAuditLog).not.toHaveBeenCalled();
       },
     );
