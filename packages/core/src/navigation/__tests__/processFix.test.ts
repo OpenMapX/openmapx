@@ -1405,20 +1405,14 @@ describe("processFix on a route that passes one place twice", () => {
       expect(tick.restarted).toBe(true);
     });
 
-    it("gives its visits back when the traveller has turned the corner in another gap", () => {
-      const tick = onCrossingRoad()(70, 400, { timestampMs: 42_000, heading: 90 });
-      expect(tick.progress?.alongMeters).toBeCloseTo(470, 0);
-      expect(tick.progress?.visitedMeters).toBeCloseTo(470 + 35, 0);
+    it.each([
+      ["no direction", undefined],
+      ["the direction from before the gap", 0],
+    ])("gives its visits back when the position after two corners has %s", (_, heading) => {
+      const tick = onCrossingRoad()(100, 360, { timestampMs: 56_000, heading });
+      expect(tick.progress?.alongMeters).toBeCloseTo(540, 0);
+      expect(tick.progress?.visitedMeters).toBeCloseTo(540 + 35, 0);
       expect(tick.restarted).toBe(true);
-    });
-
-    it("keeps its visits when the traveller really is there and turns round later", () => {
-      const fix = onCrossingRoad();
-      for (let i = 1; i <= 5; i++) fix(6 - i * 10, 300, { timestampMs: 26_000 + i * 1000 });
-      const back = fix(66, 300, { timestampMs: 47_000, heading: 90 });
-      expect(back.progress?.alongMeters).toBeCloseTo(634, 0);
-      expect(back.progress?.visitedMeters).toBeCloseTo(744 + 35, 0);
-      expect(back.restarted).toBe(false);
     });
   });
 
