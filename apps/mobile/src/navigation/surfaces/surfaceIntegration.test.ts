@@ -1,11 +1,13 @@
-import { sanitiseFixes } from "../../location/sanitiseFixes";
+import {
+  createPublishPort,
+  EffectRunner,
+  GroundNavigationProcessor,
+  sanitiseFixes,
+} from "@openmapx/navigation-session";
+import { groundSessionFixture } from "@openmapx/navigation-session/testing";
 import { migrateSessionSchema } from "../../storage/migrations";
 import { SessionRepository } from "../../storage/SessionRepository";
 import { openTestDatabase } from "../../storage/testing/nodeSqliteDatabase";
-import { groundSessionFixture } from "../../storage/testing/sessionFixture";
-import { EffectRunner } from "../effects";
-import { GroundNavigationProcessor } from "../ground/GroundNavigationProcessor";
-import { createPublishPort } from "../snapshots/createPublishPort";
 import { SurfaceController } from "./SurfaceController";
 
 it("preserves a schema-valid durable session after an iOS fractional-millisecond GPS fix", async () => {

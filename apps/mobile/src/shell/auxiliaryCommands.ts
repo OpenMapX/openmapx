@@ -1,9 +1,9 @@
 import type { AuthPurpose, WebToNativeMessage } from "@openmapx/core/navigation";
+import type { CommandResponse } from "@openmapx/navigation-session";
 import type { SystemAuthResult } from "../auth/SystemAuthSession";
 import type { AuxiliaryCommandHandler } from "../bridge/answerCommand";
 import type { ForegroundFixResult } from "../location/ForegroundLocationService";
 import type { CurrentFixOptions, LocationFix } from "../location/LocationDriver";
-import type { CommandResponse } from "../navigation/NavigationCoordinator";
 import type { SettingsOpenStatus, SettingsTarget } from "../settings/openAppSettings";
 
 /**

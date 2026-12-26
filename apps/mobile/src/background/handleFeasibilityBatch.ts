@@ -1,10 +1,10 @@
+import { type RawLocation, sanitiseRawLocations } from "@openmapx/navigation-session";
 import type { MobileLocale } from "../../config/nativeCopy";
 import type { LocationFix } from "../location/LocationDriver";
-import { type RawLocation, sanitiseRawLocations } from "../location/rawLocation";
 import { accuracyBucket, type FeasibilityProbeState } from "../storage/feasibilityRepository";
 
-export type { RawLocation } from "../location/rawLocation";
-export { MAX_FIX_AGE_MS, MAX_FIX_SKEW_MS } from "../location/rawLocation";
+export type { RawLocation } from "@openmapx/navigation-session";
+export { MAX_FIX_AGE_MS, MAX_FIX_SKEW_MS } from "@openmapx/navigation-session";
 
 /**
  * The body of the global TaskManager callback, extracted so it can be driven

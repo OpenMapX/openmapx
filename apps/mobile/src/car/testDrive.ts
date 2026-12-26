@@ -1,8 +1,9 @@
+import type { NavigationCoordinator } from "@openmapx/navigation-session";
+import { initialProfileFor } from "@openmapx/navigation-session";
 import { z } from "zod";
 import { createLocationDriver, setDebugLocationDriver } from "../location/createLocationDriver";
-import { initialProfileFor, profileFor } from "../location/profiles";
+import { profileFor } from "../location/profiles";
 import { foregroundCoordinator } from "../navigation/foregroundCoordinator";
-import type { NavigationCoordinator } from "../navigation/NavigationCoordinator";
 import type { SessionRepository } from "../storage/SessionRepository";
 import { SimulatedLocationDriver } from "./SimulatedLocationDriver";
 

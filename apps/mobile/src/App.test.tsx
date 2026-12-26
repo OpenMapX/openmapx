@@ -3,6 +3,8 @@ jest.mock("expo-speech-recognition", () => ({
 }));
 
 import { MOBILE_PROTOCOL_MAX, MOBILE_PROTOCOL_MIN } from "@openmapx/core/navigation";
+import { notificationIdFor } from "@openmapx/navigation-session";
+import { groundSessionFixture, transitSessionFixture } from "@openmapx/navigation-session/testing";
 import { act, fireEvent, render } from "@testing-library/react-native";
 import { StrictMode } from "react";
 import {
@@ -27,16 +29,13 @@ import * as intakeModule from "./intake/nativeIntakeModule";
 import { resetLaunchClaimForTests } from "./links/useIncomingLinks";
 import { createLocationDriver } from "./location/createLocationDriver";
 import { ForegroundLocationService } from "./location/ForegroundLocationService";
-import { getSharedCoordinatorCore, resetCoordinatorCache } from "./navigation/createCoordinator";
-import { transitSessionFixture } from "./navigation/transit/testing/transitFixture";
+import { getTripCore, resetTripCore } from "./navigation/tripCore";
 import { ExpoNotificationScheduler } from "./notifications/ExpoNotificationScheduler";
-import { notificationIdFor } from "./notifications/notificationIds";
 import * as storage from "./storage/database";
 import { migrateSessionSchema } from "./storage/migrations";
 import { SessionRepository } from "./storage/SessionRepository";
 import { CURRENT_INSTANCE, SELECT_INSTANCE } from "./storage/sql";
 import { openTestDatabase } from "./storage/testing/nodeSqliteDatabase";
-import { groundSessionFixture } from "./storage/testing/sessionFixture";
 import { VoiceInputController } from "./voice/VoiceInputController";
 
 /** Props of the most recently rendered WebView, captured by the mock below. */
@@ -133,7 +132,7 @@ afterEach(async () => {
 });
 beforeEach(async () => {
   resetLaunchClaimForTests();
-  resetCoordinatorCache();
+  resetTripCore();
   appDb = openTestDatabase();
   await migrateSessionSchema(appDb);
   jest.spyOn(storage, "getDatabase").mockResolvedValue(appDb);
@@ -1874,7 +1873,7 @@ describe("server selection", () => {
     const view = await renderApp();
     await fireEvent.press(view.getByTestId("open-servers"));
     await fireEvent.press(view.getByText("Remove server"));
-    const { repository } = await getSharedCoordinatorCore(origin);
+    const { repository } = await getTripCore(origin);
     await repository.createPreparing(groundSessionFixture({ status: "active" }));
     await act(async () => {
       alert.mock.calls.at(-1)?.[2]?.[1]?.onPress?.();
@@ -1904,7 +1903,7 @@ describe("server selection", () => {
   });
 
   it("opens the trip owner and repairs stale selection before rendering the phone map", async () => {
-    const { repository, executor } = await getSharedCoordinatorCore(RELEASE_MANIFEST.webOrigin);
+    const { repository, executor } = await getTripCore(RELEASE_MANIFEST.webOrigin);
     const trip = groundSessionFixture({ status: "active" });
     await repository.createPreparing(trip);
     const stale = executor.run(() => appDb.runAsync(SELECT_INSTANCE, ["https://other.example"]));
@@ -1957,7 +1956,7 @@ describe("server selection", () => {
   it.each(["confirm", "replacement", "alarm failure", "location failure"] as const)(
     "asks before ending guidance and binds consent to that trip (%s)",
     async (choice) => {
-      const { repository } = await getSharedCoordinatorCore(RELEASE_MANIFEST.webOrigin);
+      const { repository } = await getTripCore(RELEASE_MANIFEST.webOrigin);
       const now = Date.now();
       const trip = {
         ...transitSessionFixture(),
@@ -2031,7 +2030,7 @@ describe("server selection", () => {
   it.each(["active", "queued"] as const)(
     "refuses a switch when a phone or car start is %s",
     async (phase) => {
-      const { executor, repository } = await getSharedCoordinatorCore(RELEASE_MANIFEST.webOrigin);
+      const { executor, repository } = await getTripCore(RELEASE_MANIFEST.webOrigin);
       const now = Date.now();
       const session = groundSessionFixture({
         status: "active",

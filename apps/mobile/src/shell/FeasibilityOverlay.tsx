@@ -1,8 +1,9 @@
+import type { LocationProfileKind } from "@openmapx/navigation-session";
 import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react";
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ExpoLocationDriver } from "../location/ExpoLocationDriver";
 import type { LocationPermissionState } from "../location/LocationDriver";
-import { type LocationProfileKind, profileFor } from "../location/profiles";
+import { profileFor } from "../location/profiles";
 import { getDatabase } from "../storage/database";
 import {
   EMPTY_PROBE_STATE,

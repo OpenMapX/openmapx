@@ -7,10 +7,10 @@ import {
   navigationRouteSchema,
 } from "@openmapx/core/navigation";
 import { fetchDirections } from "@openmapx/core/navigation/api";
-import { createNativeApiClient, isUpdateRequired } from "../api/nativeApiClient";
+import type { NavigationCoordinator, NavigationStartContext } from "@openmapx/navigation-session";
+import { isUpdateRequired } from "@openmapx/navigation-session";
+import { createNativeApiClient } from "../api/nativeApiClient";
 import { createLocationDriver } from "../location/createLocationDriver";
-import type { NavigationCoordinator } from "../navigation/NavigationCoordinator";
-import type { NavigationStartContext } from "../navigation/startContext";
 import { carRowCredit, distinctReceipts, plannedLimitCredits } from "./carRowCredit";
 
 /** Car-facing failure codes; the car shows a distinct message for each. */

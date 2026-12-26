@@ -1,5 +1,5 @@
 import { MOBILE_PROTOCOL_MAX } from "@openmapx/core/navigation";
-import { NATIVE_CHANNEL, type NavigationCoordinator } from "../navigation/NavigationCoordinator";
+import { NATIVE_CHANNEL, type NavigationCoordinator } from "@openmapx/navigation-session";
 import type { SessionRepository } from "../storage/SessionRepository";
 
 /** Host stop enters the same serial executor as phone commands and GPS batches. */

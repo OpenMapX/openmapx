@@ -2,9 +2,9 @@ import type { WebToNativeMessage } from "@openmapx/core/navigation";
 import {
   type BridgePort,
   type CommandResponse,
+  replyTo,
   sendResponse,
-} from "../navigation/NavigationCoordinator";
-import { replyTo } from "./channel";
+} from "@openmapx/navigation-session";
 
 /**
  * The page's one-shot requests: a location fix, opening OS settings and a

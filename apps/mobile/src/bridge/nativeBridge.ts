@@ -12,8 +12,9 @@ import {
   WEB_TO_NATIVE_TYPES,
   type WebToNativeMessage,
 } from "@openmapx/core/navigation";
+import { replyTo, type SendOutcome } from "@openmapx/navigation-session";
 import { classifyNavigation } from "../shell/originPolicy";
-import { type ChannelRegistry, replyTo } from "./channel";
+import type { ChannelRegistry } from "./channel";
 import { buildOutboundScript } from "./outboundScript";
 
 /**
@@ -59,8 +60,6 @@ export type ReceiveOutcome =
   | { status: "handled"; type: WebToNativeMessage["type"] }
   | { status: "rejected"; code: BridgeRejectionCode }
   | { status: "failed"; code: "internal-error"; type: WebToNativeMessage["type"] };
-
-export type SendOutcome = "sent" | "queued" | "dropped" | "invalid";
 
 /** Outbound messages held while the page is loading or not yet handshaken. */
 export const MAX_QUEUED_OUTBOUND = 256;

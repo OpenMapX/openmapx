@@ -7,10 +7,11 @@ import {
   measurementDistanceParts,
 } from "@openmapx/core/navigation";
 import { fetchGeocode, nativeGeocodeResponseSchema } from "@openmapx/core/navigation/api";
-import { createNativeApiClient, isUpdateRequired } from "../api/nativeApiClient";
+import type { NavigationCoordinator } from "@openmapx/navigation-session";
+import { isUpdateRequired } from "@openmapx/navigation-session";
+import { createNativeApiClient } from "../api/nativeApiClient";
 import { readCarDestinations } from "../bridge/receiveCarDestinations";
 import { createLocationDriver } from "../location/createLocationDriver";
-import type { NavigationCoordinator } from "../navigation/NavigationCoordinator";
 import { CarRoutePlanner, carPlanError } from "./CarRoutePlanner";
 import { carRowCredit } from "./carRowCredit";
 import type { NativeCar } from "./nativeCar";

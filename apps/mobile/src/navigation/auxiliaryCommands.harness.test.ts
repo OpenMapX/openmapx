@@ -1,6 +1,6 @@
 import type { WebToNativeMessage } from "@openmapx/core/navigation";
+import type { CommandResponse } from "@openmapx/navigation-session";
 import { withPermissionPrompt } from "../permissions/permissionPromptLock";
-import type { CommandResponse } from "./NavigationCoordinator";
 import {
   createFakePhone,
   type ForegroundHarness,

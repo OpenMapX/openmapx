@@ -10,8 +10,8 @@ jest.mock("../bridge/receiveCarDestinations", () => ({
   forgetCarDestinations: jest.fn(),
   readCarDestinations: () => null,
 }));
-jest.mock("../navigation/createCoordinator", () => ({
-  getSharedCoordinatorCore: async () => ({ repository: { loadActive: async () => null } }),
+jest.mock("../navigation/tripCore", () => ({
+  getTripCore: async () => ({ repository: { loadActive: async () => null } }),
 }));
 jest.mock("../navigation/createForegroundNavigation", () => ({
   createInvisibleNavigation: jest.fn(),
@@ -28,10 +28,10 @@ jest.mock("./testDrive", () => ({
 }));
 jest.mock("./nativeCar", () => ({ nativeCar: jest.fn() }));
 
+import type { NavigationCoordinator } from "@openmapx/navigation-session";
 import { selectedConfig } from "../instances/instances";
 import { createInvisibleNavigation } from "../navigation/createForegroundNavigation";
 import { registerForegroundCoordinator } from "../navigation/foregroundCoordinator";
-import type { NavigationCoordinator } from "../navigation/NavigationCoordinator";
 import { CarCommands } from "./CarCommands";
 import { carInstanceChanged, startCarRuntime } from "./carRuntime";
 import { nativeCar } from "./nativeCar";

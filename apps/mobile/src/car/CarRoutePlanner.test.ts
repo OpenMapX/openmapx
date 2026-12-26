@@ -1,7 +1,7 @@
 import { carDestinationsSchema, MOBILE_PROTOCOL_MAX } from "@openmapx/core/navigation";
 import { ApiClientError, createApiClient, fetchDirections } from "@openmapx/core/navigation/api";
+import { groundSessionFixture } from "@openmapx/navigation-session/testing";
 import { createLocationDriver } from "../location/createLocationDriver";
-import { groundSessionFixture } from "../storage/testing/sessionFixture";
 import { CarRoutePlanner } from "./CarRoutePlanner";
 
 jest.mock("@openmapx/core/navigation/api", () => ({

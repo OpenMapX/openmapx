@@ -25,6 +25,7 @@
     "@openmapx/core": "workspace:^",
     "@openmapx/i18n": "workspace:^",
     "@openmapx/mobility-core": "workspace:^",
+    "@openmapx/navigation-session": "workspace:^",
     "@react-native-community/netinfo": "12.0.1",
     "babel-preset-expo": "~58.0.30",
     "expo": "~58.1.3",

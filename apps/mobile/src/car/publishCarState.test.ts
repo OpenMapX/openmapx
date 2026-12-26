@@ -4,7 +4,7 @@ import { publishCarState } from "./publishCarState";
 
 jest.mock("./nativeCar", () => ({ nativeCar: jest.fn() }));
 
-import { groundSessionFixture } from "../storage/testing/sessionFixture";
+import { groundSessionFixture } from "@openmapx/navigation-session/testing";
 
 it("publishes without a phone, drops stale revisions, coalesces and clears on termination", async () => {
   jest.useFakeTimers();

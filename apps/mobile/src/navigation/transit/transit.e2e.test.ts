@@ -3,18 +3,21 @@ import {
   type TransitMobileSession,
   type WebToNativeMessage,
 } from "@openmapx/core/navigation";
-import type { RawLocation } from "../../location/sanitiseFixes";
+import type { RawLocation } from "@openmapx/navigation-session";
+import {
+  type CoordinatorDeps,
+  createPublishPort,
+  EffectRunner,
+  NavigationCoordinator,
+  ProcessorRegistry,
+  TransitNavigationProcessor,
+} from "@openmapx/navigation-session";
+import { FIXTURE_TOKEN, transitStartPackageFixture } from "@openmapx/navigation-session/testing";
 import type { Database } from "../../storage/database";
 import { migrateSessionSchema } from "../../storage/migrations";
 import { SessionRepository } from "../../storage/SessionRepository";
 import { openTestDatabase } from "../../storage/testing/nodeSqliteDatabase";
 import { nth } from "../../testing/nth";
-import { EffectRunner } from "../effects";
-import { type CoordinatorDeps, NavigationCoordinator } from "../NavigationCoordinator";
-import { ProcessorRegistry } from "../processor";
-import { createPublishPort } from "../snapshots/createPublishPort";
-import { TransitNavigationProcessor } from "./TransitNavigationProcessor";
-import { FIXTURE_TOKEN, transitStartPackageFixture } from "./testing/transitFixture";
 
 /**
  * A whole transit journey through the production boundaries.

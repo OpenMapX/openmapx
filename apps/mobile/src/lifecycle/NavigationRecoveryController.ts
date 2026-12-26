@@ -1,8 +1,7 @@
 import type { MobileNavigationSession } from "@openmapx/core/navigation";
+import type { LocationProfileKind, SerialExecutor } from "@openmapx/navigation-session";
+import { profileForSession } from "@openmapx/navigation-session";
 import type { LocationPermissionState } from "../location/LocationDriver";
-import type { LocationProfileKind } from "../location/profiles";
-import type { SerialExecutor } from "../navigation/serialExecutor";
-import { profileForSession } from "../navigation/sessionProfile";
 import type { AppVisibility } from "./useAppLifecycle";
 
 /**

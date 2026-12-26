@@ -1,5 +1,5 @@
 import type { Attribution } from "@openmapx/mobility-core/attribution";
-import { groundSessionFixture } from "../storage/testing/sessionFixture";
+import { groundSessionFixture } from "@openmapx/navigation-session/testing";
 import { activeLimitCredit } from "./carRowCredit";
 
 const STEP_CREDIT: Attribution[] = [{ sourceId: "step", name: "Step source" }];

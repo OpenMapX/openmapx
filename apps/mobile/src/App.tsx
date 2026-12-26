@@ -1,3 +1,4 @@
+import { navigationExecutor } from "@openmapx/navigation-session";
 import {
   type ReactElement,
   useCallback,
@@ -38,9 +39,8 @@ import { useAppVisibility } from "./lifecycle/useAppLifecycle";
 import { buildWebVisibilityScript } from "./lifecycle/webVisibility";
 import type { DeepLinkIntent } from "./links/deepLinkIntent";
 import { useIncomingLinks } from "./links/useIncomingLinks";
-import { getSharedCoordinatorCore } from "./navigation/createCoordinator";
-import { navigationExecutor } from "./navigation/serialExecutor";
 import { surfaceCopy } from "./navigation/surfaces/surfaceModel";
+import { getTripCore } from "./navigation/tripCore";
 import { PermissionPrompts } from "./permissions/PermissionPrompts";
 import { FeasibilityOverlay } from "./shell/FeasibilityOverlay";
 import { LoadingOverlay } from "./shell/LoadingOverlay";
@@ -153,7 +153,7 @@ function ProductShell({
     switching.current = true;
     let committed = false;
     try {
-      const { executor, repository } = await getSharedCoordinatorCore(config.webOrigin);
+      const { executor, repository } = await getTripCore(config.webOrigin);
       const session = await repository.loadActive(Date.now());
       if (session) {
         const blocked = await checkInbox();

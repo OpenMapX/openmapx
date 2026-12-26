@@ -6,18 +6,22 @@ import {
   type WebToNativeMessage,
 } from "@openmapx/core/navigation";
 import type { ApiClient } from "@openmapx/core/navigation/api";
-import type { RawLocation } from "../../location/sanitiseFixes";
+import type { RawLocation } from "@openmapx/navigation-session";
+import {
+  type CoordinatorDeps,
+  createPublishPort,
+  createRemoteWork,
+  EffectRunner,
+  GroundNavigationProcessor,
+  GroundRerouteService,
+  NavigationCoordinator,
+  ProcessorRegistry,
+  type RemoteWork,
+} from "@openmapx/navigation-session";
 import type { Database } from "../../storage/database";
 import { migrateSessionSchema } from "../../storage/migrations";
 import { SessionRepository } from "../../storage/SessionRepository";
 import { openTestDatabase } from "../../storage/testing/nodeSqliteDatabase";
-import { createRemoteWork, type RemoteWork } from "../createRemoteWork";
-import { EffectRunner } from "../effects";
-import { type CoordinatorDeps, NavigationCoordinator } from "../NavigationCoordinator";
-import { ProcessorRegistry } from "../processor";
-import { createPublishPort } from "../snapshots/createPublishPort";
-import { GroundNavigationProcessor } from "./GroundNavigationProcessor";
-import { GroundRerouteService } from "./GroundRerouteService";
 
 /**
  * A whole ground journey through the production boundaries.
@@ -112,7 +116,6 @@ function buildHarness(
   processors.register(new GroundNavigationProcessor());
 
   const rerouteService = new GroundRerouteService({
-    apiOrigin: "https://openmapx.com",
     client: apiClient,
     now: () => clock.value,
   });

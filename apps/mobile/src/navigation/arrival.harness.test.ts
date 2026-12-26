@@ -1,6 +1,11 @@
 import { TRANSIT_UNDO_WINDOW_MS } from "@openmapx/core/navigation";
+import { ARRIVAL_CUE_GRACE_MS } from "@openmapx/navigation-session";
+import {
+  FIXTURE_FINGERPRINT,
+  transitItineraryFixture,
+  transitStartPackageFixture,
+} from "@openmapx/navigation-session/testing";
 import { nth } from "../testing/nth";
-import { ARRIVAL_CUE_GRACE_MS } from "./arrival";
 import {
   createFakePhone,
   driveStraightRoute,
@@ -12,11 +17,6 @@ import {
   straightRoutePoint,
   WHOLE_ROUTE_TIMEOUT_MS,
 } from "./testing/foregroundHarness";
-import {
-  FIXTURE_FINGERPRINT,
-  transitItineraryFixture,
-  transitStartPackageFixture,
-} from "./transit/testing/transitFixture";
 
 /**
  * Arrival ends the need for a position. High-accuracy GPS and the Android

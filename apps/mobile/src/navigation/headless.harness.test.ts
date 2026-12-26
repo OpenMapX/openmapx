@@ -1,4 +1,9 @@
 import type { GroundMobileSession } from "@openmapx/core/navigation";
+import {
+  FIXTURE_FINGERPRINT,
+  transitItineraryFixture,
+  transitStartPackageFixture,
+} from "@openmapx/navigation-session/testing";
 import { buildDiagnosticExport } from "../diagnostics/exportDiagnostics";
 import { selectInstance } from "../instances/instances";
 import { SessionRepository } from "../storage/SessionRepository";
@@ -14,11 +19,6 @@ import {
   startForegroundHarness,
   straightRoutePoint,
 } from "./testing/foregroundHarness";
-import {
-  FIXTURE_FINGERPRINT,
-  transitItineraryFixture,
-  transitStartPackageFixture,
-} from "./transit/testing/transitFixture";
 
 /**
  * The operating system can kill the app mid-trip and start the process again

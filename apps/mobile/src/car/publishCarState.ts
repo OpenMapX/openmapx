@@ -1,5 +1,5 @@
 import { MOBILE_PROTOCOL_MAX, routeFingerprint } from "@openmapx/core/navigation";
-import { groundFullSnapshot, groundProgressSnapshot } from "../navigation/snapshots/groundSnapshot";
+import { groundFullSnapshot, groundProgressSnapshot } from "@openmapx/navigation-session";
 import type { SessionRepository } from "../storage/SessionRepository";
 import { buildCarTripProjection } from "./CarTripProjection";
 import { activeLimitCredit } from "./carRowCredit";

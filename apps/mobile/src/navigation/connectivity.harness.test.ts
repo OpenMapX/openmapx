@@ -1,11 +1,11 @@
 import type { TransitMobileSession } from "@openmapx/core/navigation";
-import { CONNECTIVITY_DEBOUNCE_MS } from "../connectivity/ConnectivityDriver";
-import { groundSessionFixture } from "../storage/testing/sessionFixture";
-import { type ForegroundHarness, startForegroundHarness } from "./testing/foregroundHarness";
+import { CONNECTIVITY_DEBOUNCE_MS } from "@openmapx/navigation-session";
 import {
+  groundSessionFixture,
   transitItineraryFixture,
   transitStartPackageFixture,
-} from "./transit/testing/transitFixture";
+} from "@openmapx/navigation-session/testing";
+import { type ForegroundHarness, startForegroundHarness } from "./testing/foregroundHarness";
 
 /**
  * A rider underground loses the network for a minute or more. The itinerary

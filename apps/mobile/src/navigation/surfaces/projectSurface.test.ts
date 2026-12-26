@@ -1,10 +1,10 @@
-import { groundSessionFixture } from "../../storage/testing/sessionFixture";
-import { nth } from "../../testing/nth";
 import {
   FIXTURE_TOKEN,
+  groundSessionFixture,
   transitItineraryFixture,
   transitSessionFixture,
-} from "../transit/testing/transitFixture";
+} from "@openmapx/navigation-session/testing";
+import { nth } from "../../testing/nth";
 import { projectSurface } from "./projectSurface";
 import { surfaceText } from "./surfaceModel";
 

@@ -1,10 +1,10 @@
+import { navigationExecutor } from "@openmapx/navigation-session";
 import {
   createNativeArchivePort,
   instanceArchiveKey,
   type NativeArchivePort,
 } from "../archive/nativeArchiveModule";
 import { getRuntimeConfig, type MobileRuntimeConfig } from "../config/runtimeConfig";
-import { navigationExecutor } from "../navigation/serialExecutor";
 import { type Database, getDatabase } from "../storage/database";
 import {
   CURRENT_INSTANCE,

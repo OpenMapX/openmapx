@@ -6,7 +6,7 @@ jest.mock("../location/createLocationDriver", () => ({
 }));
 jest.mock("../navigation/foregroundCoordinator", () => ({ foregroundCoordinator: () => null }));
 
-import type { NavigationCoordinator } from "../navigation/NavigationCoordinator";
+import type { NavigationCoordinator } from "@openmapx/navigation-session";
 import type { SessionRepository } from "../storage/SessionRepository";
 import { prepareAutoDrive, simulatedSessionId, stopTestDrive } from "./testDrive";
 

@@ -5,28 +5,28 @@ import {
   type TransitMobileSession,
   type WebToNativeMessage,
 } from "@openmapx/core/navigation";
-import type { SendOutcome } from "../bridge/nativeBridge";
-import { migrateSessionSchema } from "../storage/migrations";
-import { SessionRepository } from "../storage/SessionRepository";
-import { openTestDatabase } from "../storage/testing/nodeSqliteDatabase";
-import { groundSessionFixture } from "../storage/testing/sessionFixture";
-import { nth } from "../testing/nth";
-import { EffectRunner } from "./effects";
+import type { RefreshOutcome, SendOutcome } from "@openmapx/navigation-session";
 import {
   type CommandResponse,
   type CoordinatorDeps,
+  EffectRunner,
   NavigationCoordinator,
+  type NavigationProcessor,
+  ProcessorRegistry,
   type SendStamp,
-} from "./NavigationCoordinator";
-import { type NavigationProcessor, ProcessorRegistry } from "./processor";
-import { TransitNavigationProcessor } from "./transit/TransitNavigationProcessor";
-import type { RefreshOutcome } from "./transit/TransitRefreshService";
+  TransitNavigationProcessor,
+} from "@openmapx/navigation-session";
 import {
   FIXTURE_TOKEN,
+  groundSessionFixture,
   transitItineraryFixture,
   transitSessionFixture,
   transitStartPackageFixture,
-} from "./transit/testing/transitFixture";
+} from "@openmapx/navigation-session/testing";
+import { migrateSessionSchema } from "../storage/migrations";
+import { SessionRepository } from "../storage/SessionRepository";
+import { openTestDatabase } from "../storage/testing/nodeSqliteDatabase";
+import { nth } from "../testing/nth";
 
 const NOW = 1_700_000_100_000;
 
@@ -870,7 +870,6 @@ describe("NavigationCoordinator effects", () => {
 
   it("strips captured transit refresh material from the requested snapshot", async () => {
     const context = await harness();
-    const { transitSessionFixture } = require("./transit/testing/transitFixture");
     const transit = transitSessionFixture();
     transit.payload.refreshToken = "private-refresh-material";
     await context.repository.createPreparing(transit);
@@ -1035,8 +1034,6 @@ describe("native rider action authority", () => {
     "commits against journey identity despite intervening revisions/phase %s, and deduplicates retries",
     async (phase) => {
       const context = await harness();
-      const { TransitNavigationProcessor } = require("./transit/TransitNavigationProcessor");
-      const { transitSessionFixture } = require("./transit/testing/transitFixture");
       context.deps.processors.register(new TransitNavigationProcessor());
       const s = transitSessionFixture({ revision: 9 });
       if (phase === "waiting-to-board") {

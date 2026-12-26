@@ -1,6 +1,6 @@
 import type { MobileNavigationSession } from "@openmapx/core/navigation";
-import { SerialExecutor } from "../navigation/serialExecutor";
-import { groundSessionFixture } from "../storage/testing/sessionFixture";
+import { SerialExecutor } from "@openmapx/navigation-session";
+import { groundSessionFixture } from "@openmapx/navigation-session/testing";
 import {
   NavigationRecoveryController,
   PREPARING_GRACE_MS,

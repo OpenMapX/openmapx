@@ -3,11 +3,15 @@ import {
   MOBILE_NAVIGATION_SESSION_MAX_AGE_MS,
   TRANSIT_UNDO_WINDOW_MS,
 } from "@openmapx/core/navigation";
-import { CONNECTIVITY_DEBOUNCE_MS } from "../connectivity/ConnectivityDriver";
+import { ARRIVAL_CUE_GRACE_MS, CONNECTIVITY_DEBOUNCE_MS } from "@openmapx/navigation-session";
+import {
+  FIXTURE_FINGERPRINT,
+  transitItineraryFixture,
+  transitStartPackageFixture,
+} from "@openmapx/navigation-session/testing";
 import { PREPARING_GRACE_MS } from "../lifecycle/NavigationRecoveryController";
 import { profileFor } from "../location/profiles";
 import { nth } from "../testing/nth";
-import { ARRIVAL_CUE_GRACE_MS } from "./arrival";
 import {
   createFakePhone,
   driveStraightRoute,
@@ -19,11 +23,6 @@ import {
   straightRoutePoint,
   WHOLE_ROUTE_TIMEOUT_MS,
 } from "./testing/foregroundHarness";
-import {
-  FIXTURE_FINGERPRINT,
-  transitItineraryFixture,
-  transitStartPackageFixture,
-} from "./transit/testing/transitFixture";
 
 /**
  * A session ends in one place. Whoever ends it (the page, the trip card, the

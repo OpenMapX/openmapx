@@ -1,7 +1,6 @@
 import { AppRegistry } from "react-native";
 import { forgetCarDestinations, readCarDestinations } from "../bridge/receiveCarDestinations";
 import { selectedConfig } from "../instances/instances";
-import { getSharedCoordinatorCore } from "../navigation/createCoordinator";
 import {
   createInvisibleNavigation,
   type ForegroundNavigation,
@@ -10,6 +9,7 @@ import {
   foregroundCoordinator,
   onForegroundCoordinatorChanged,
 } from "../navigation/foregroundCoordinator";
+import { getTripCore } from "../navigation/tripCore";
 import { deviceMobileLocale } from "../shell/shellCopy";
 import { CarCommands } from "./CarCommands";
 import { CarSessionAdapter } from "./CarSessionAdapter";
@@ -55,7 +55,7 @@ async function runCarRuntime(current: number): Promise<void> {
   const native = nativeCar();
   if (!native) return;
   const config = await selectedConfig();
-  const { repository } = await getSharedCoordinatorCore(config.webOrigin);
+  const { repository } = await getTripCore(config.webOrigin);
   if (!(await native.isConnected()) || generation !== current) return;
   const preferences = readCarDestinations(config.webOrigin);
   const session = await repository.loadActive(Date.now());
@@ -75,7 +75,7 @@ async function runCarRuntime(current: number): Promise<void> {
     createInvisibleNavigation({ webOrigin: config.webOrigin, apiOrigin: config.apiOrigin, locale });
   let connected = true;
   const ensureOwner = async (): Promise<
-    import("../navigation/NavigationCoordinator").NavigationCoordinator
+    import("@openmapx/navigation-session").NavigationCoordinator
   > => {
     if (!connected) throw new Error("car-disconnected");
     if (foregroundCoordinator(config.webOrigin)) {

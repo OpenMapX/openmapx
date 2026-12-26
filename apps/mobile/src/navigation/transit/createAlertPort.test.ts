@@ -1,17 +1,19 @@
 import type { TransitMobileSession } from "@openmapx/core/navigation";
+import {
+  ALIGHT_LEAD_MS,
+  CATCH_UP_DELAY_MS,
+  createAlertPort,
+  createPublishPort,
+  notificationIdFor,
+} from "@openmapx/navigation-session";
+import { groundSessionFixture, transitSessionFixture } from "@openmapx/navigation-session/testing";
 import * as Notifications from "expo-notifications";
 import { ExpoNotificationScheduler } from "../../notifications/ExpoNotificationScheduler";
-import { notificationIdFor } from "../../notifications/notificationIds";
 import { migrateSessionSchema } from "../../storage/migrations";
 import { SessionRepository } from "../../storage/SessionRepository";
 import { openTestDatabase } from "../../storage/testing/nodeSqliteDatabase";
-import { groundSessionFixture } from "../../storage/testing/sessionFixture";
 import { nth } from "../../testing/nth";
-import { createPublishPort } from "../snapshots/createPublishPort";
 import { createFakePhone, startForegroundHarness } from "../testing/foregroundHarness";
-import { ALIGHT_LEAD_MS, CATCH_UP_DELAY_MS } from "./AlightAlertPolicy";
-import { createAlertPort } from "./createAlertPort";
-import { transitSessionFixture } from "./testing/transitFixture";
 
 const ARRIVAL_MS = new Date("2026-08-09T08:40:00Z").getTime();
 const NOW = ARRIVAL_MS - 20 * 60_000;

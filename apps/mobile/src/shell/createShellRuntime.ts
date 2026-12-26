@@ -1,3 +1,4 @@
+import { replyTo } from "@openmapx/navigation-session";
 import { ExpoSpeechRecognitionModule } from "expo-speech-recognition";
 import { AccessibilityInfo, Platform } from "react-native";
 import type { MobileLocale } from "../../config/nativeCopy";
@@ -5,7 +6,6 @@ import { ArchiveController } from "../archive/ArchiveController";
 import { createNativeArchivePort, type NativeArchivePort } from "../archive/nativeArchiveModule";
 import { getNavigationAudio } from "../audio/navigationAudioModule";
 import { answerCommand } from "../bridge/answerCommand";
-import { replyTo } from "../bridge/channel";
 import { createShellBridge, type ShellBridge } from "../bridge/createShellBridge";
 import type { MobileRuntimeConfig } from "../config/runtimeConfig";
 import { IntakeController } from "../intake/IntakeController";

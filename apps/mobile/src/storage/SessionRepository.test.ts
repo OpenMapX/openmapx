@@ -3,6 +3,8 @@ import {
   parseMobileSession,
   parseMobileSessionState,
 } from "@openmapx/core/navigation";
+import type { SessionMutation } from "@openmapx/navigation-session";
+import { groundSessionFixture, nextRevision } from "@openmapx/navigation-session/testing";
 import { selectInstance } from "../instances/instances";
 import type { Database } from "./database";
 import { migrateSessionSchema } from "./migrations";
@@ -10,12 +12,10 @@ import {
   MAX_DIAGNOSTIC_ROWS,
   MAX_PROCESSED_COMMANDS,
   MAX_QUARANTINE_RECORDS,
-  type RepositoryMutation,
   SessionRepository,
 } from "./SessionRepository";
 import { DELETE_ACTIVE, INSERT_SCHEDULED_ALERT, INSERT_START_PACKAGE, UPSERT_ACTIVE } from "./sql";
 import { openTestDatabase } from "./testing/nodeSqliteDatabase";
-import { groundSessionFixture, nextRevision } from "./testing/sessionFixture";
 
 jest.mock("@openmapx/core/navigation", () => {
   const actual = jest.requireActual("@openmapx/core/navigation");
@@ -63,7 +63,7 @@ async function writeRow(
 }
 
 /** Bumps the revision and marks the session active, the common committed shape. */
-const activate = (current: MobileNavigationSession): RepositoryMutation => ({
+const activate = (current: MobileNavigationSession): SessionMutation => ({
   session: nextRevision(current, { status: "active" }),
   effects: [{ kind: "publish-snapshot", immediate: true }],
 });
