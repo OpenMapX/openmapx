@@ -512,6 +512,30 @@ describe("saved place file parsers", () => {
         new Uint8Array([...strToU8(csv), ...strToU8("Kiosk;52,6;13,5;gr"), 0xc3]),
       ],
       [
+        "UTF-8 CSV with as many cut letters as intact ones",
+        "places.csv",
+        new Uint8Array([
+          ...strToU8(csv),
+          ...["52", "53", "54"].flatMap((lat) => [...strToU8(`Kiosk;${lat};13;gr`), 0xc3, 0x0a]),
+        ]),
+      ],
+      [
+        "UTF-8 GPX with replacement characters and one letter cut",
+        "places.gpx",
+        new Uint8Array([
+          ...strToU8(gpx("<!-- \uFFFD\uFFFD\uFFFD -->")),
+          ...strToU8("<!-- gr"),
+          0xc3,
+          ...strToU8(" -->"),
+        ]),
+      ],
+      [
+        // "é" with a no-break space and "»" after it is also a valid Chinese letter in UTF-8.
+        "Windows-1252 CSV with a French quotation",
+        "places.csv",
+        single(`${csv}Kiosk;52,6;13,5;«\u00A0Thé glacé\u00A0»\r\n`),
+      ],
+      [
         "UTF-8 GPX declared as Latin-1 with one letter cut",
         "places.gpx",
         new Uint8Array([

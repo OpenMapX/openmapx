@@ -31,13 +31,16 @@ export function decodeImportedText(bytes: Uint8Array): string {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
-    // Letters of other encodings hardly ever form valid UTF-8, so a file with more
-    // intact than broken ones is UTF-8 that was damaged or cut in a few places.
+    // Letters of other encodings hardly ever form valid UTF-8, so a file with at least as many
+    // intact letters as broken ones is UTF-8 that was damaged or cut in a few places. A
+    // replacement character already in the file ("ï¿½" byte by byte) counts as neither.
     const text = new TextDecoder().decode(bytes);
-    const broken = text.match(/\uFFFD/g)?.length ?? 0;
-    const intact = text.match(/[^\p{ASCII}\uFFFD]/gu)?.length ?? 0;
-    return intact > broken
-      ? text
-      : new TextDecoder(declaredEncoding(bytes) ?? "windows-1252").decode(bytes);
+    const singleByte = new TextDecoder("windows-1252").decode(bytes);
+    const count = (value: string, pattern: RegExp) => value.match(pattern)?.length ?? 0;
+    const intact = count(text, /[^\p{ASCII}\uFFFD]/gu);
+    const broken = count(text, /\uFFFD/g) - count(singleByte, /ï¿½/g);
+    if (intact >= broken) return text;
+    const declared = declaredEncoding(bytes);
+    return declared ? new TextDecoder(declared).decode(bytes) : singleByte;
   }
 }
