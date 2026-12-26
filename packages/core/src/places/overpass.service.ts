@@ -4,9 +4,11 @@ import {
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import { openingHoursSourceFromOsm } from "../opening-hours/openingHoursSource";
+import type { PlaceAddressComponents } from "../types/address";
 import type { PoiSearchOutcome } from "../types/category";
 import type { BoundingBox } from "../types/geometry";
 import type { PlaceProvenance } from "../types/place";
+import { addressComponentsFromOsmTags } from "./addressEvidence";
 import { contactsFromOsmTags } from "./contacts";
 import type { OsmFilter } from "./osmCategoryFilters";
 import { isOverpassRuntimeLimit, OverpassTimeoutError, overpassQuery } from "./overpass";
@@ -47,7 +49,8 @@ export interface CategoryPlaceResult extends ContributingRecord {
   name: string;
   coordinates: [number, number];
   category?: string;
-  address?: string;
+  /** The parts of the address as mapped; their order depends on the country. */
+  addressComponents?: PlaceAddressComponents;
   phone?: string;
   website?: string;
   openingHours?: string;
@@ -57,6 +60,10 @@ export interface CategoryPlaceResult extends ContributingRecord {
   provenance?: PlaceProvenance[];
   /** Curated subset of OSM tags surfaced for client-side facet filters (see FILTERABLE_TAG_KEYS). */
   osmTags?: Record<string, string>;
+}
+
+export interface OverpassPoiOutcome extends PoiSearchOutcome {
+  results: CategoryPlaceResult[];
 }
 
 /**
@@ -78,7 +85,7 @@ export async function overpassPoiSearch(
   signal?: AbortSignal,
   bbox?: BoundingBox,
   dispatch: typeof overpassQuery = overpassQuery,
-): Promise<PoiSearchOutcome> {
+): Promise<OverpassPoiOutcome> {
   if (query.length > OVERPASS_QUERY_MAX_LENGTH) {
     throw Object.assign(new Error("The search is too complex"), { statusCode: 400 });
   }
@@ -188,14 +195,6 @@ function pickFilterableTags(
   return Object.keys(picked).length > 0 ? picked : undefined;
 }
 
-function formatAddress(tags: Record<string, string>): string | undefined {
-  const street = tags["addr:street"];
-  const number = tags["addr:housenumber"];
-  if (street && number) return `${street} ${number}`;
-  if (street) return street;
-  return undefined;
-}
-
 /** The keys a result's category comes from, most telling first. */
 export const POI_CATEGORY_KEYS = [
   "amenity",
@@ -299,7 +298,7 @@ export function mapOverpassElements(
       name,
       coordinates: [lon, lat],
       category: category?.value,
-      address: formatAddress(tags),
+      addressComponents: addressComponentsFromOsmTags(tags),
       ...contactsFromOsmTags(tags),
       openingHours: tags.opening_hours ?? undefined,
       openingHoursSource: tags.opening_hours
@@ -318,7 +317,7 @@ export async function searchByCategory(
   bbox: BoundingBox,
   signal?: AbortSignal,
   dispatch?: typeof overpassQuery,
-): Promise<PoiSearchOutcome> {
+): Promise<OverpassPoiOutcome> {
   // An empty union matches nothing, and regol-server refuses it outright.
   if (filters.length === 0) return { results: [], truncated: false };
   return overpassPoiSearch(buildCategoryQuery(filters, bbox), signal, bbox, dispatch);
@@ -335,7 +334,7 @@ export async function searchByOsmTags(
   bbox: BoundingBox,
   signal?: AbortSignal,
   dispatch?: typeof overpassQuery,
-): Promise<PoiSearchOutcome> {
+): Promise<OverpassPoiOutcome> {
   // An empty tag-set would match every element in the area; ask nothing.
   if (Object.keys(tags).length === 0) return { results: [], truncated: false };
   return overpassPoiSearch(buildPresetQuery(tags, bbox), signal, bbox, dispatch);
@@ -406,7 +405,7 @@ export async function searchByCategoryWithAttributes(
   bbox: BoundingBox,
   signal?: AbortSignal,
   dispatch?: typeof overpassQuery,
-): Promise<PoiSearchOutcome> {
+): Promise<OverpassPoiOutcome> {
   return overpassPoiSearch(
     buildCategoryWithAttributesQuery(filters, attributes, bbox),
     signal,
@@ -450,7 +449,7 @@ export async function searchByText(
   bbox: BoundingBox,
   signal?: AbortSignal,
   dispatch?: typeof overpassQuery,
-): Promise<PoiSearchOutcome> {
+): Promise<OverpassPoiOutcome> {
   if (query.trim().length === 0) return { results: [], truncated: false };
   return overpassPoiSearch(buildTextQuery(query, bbox), signal, bbox, dispatch);
 }

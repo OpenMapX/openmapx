@@ -2182,6 +2182,9 @@ importers:
       '@openmapx/provider-kit':
         specifier: workspace:^
         version: link:../../packages/provider-kit
+      '@rapideditor/country-coder':
+        specifier: ^6.0.0
+        version: 6.0.0
 
   integrations/poi-overture:
     dependencies:
