@@ -20,7 +20,7 @@ import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
 import { calendarDateInTimeZone, TimelineDayHeader } from "./TimelineDayHeader";
 import { TimelineEntryList } from "./TimelineEntryList";
 import { TimelineSummary } from "./TimelineSummary";
-import { useCloseTimelineWhenSignedOut, useDefaultTimelineDate } from "./useTimelinePanelSync";
+import { useCloseTimelineWhenSignedOut } from "./useTimelinePanelSync";
 
 function stableErrorKey(error: PersonalTimelineApiError | null): string {
   switch (error?.code) {
@@ -93,9 +93,7 @@ function ConnectedTimeline({
   const effectiveDate = selectedDate ?? today;
   const future = effectiveDate > today;
   const canRead = connection.status !== "invalid" && !future;
-  const dayQuery = usePersonalTimelineDay(ownerId, effectiveDate, canRead);
-
-  useDefaultTimelineDate(selectedDate, today, setSelectedDate);
+  const dayQuery = usePersonalTimelineDay(ownerId, effectiveDate, connection.timeZone, canRead);
 
   return (
     <>

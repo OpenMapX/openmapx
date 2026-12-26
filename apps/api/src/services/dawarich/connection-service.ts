@@ -65,6 +65,7 @@ export interface TimelineConnectionStore {
     userId: string,
     snapshot: TimelineConnectionSnapshot,
     updates: Partial<PersonalTimelineConnectionRow>,
+    expectedTimeZone?: string,
   ): Promise<PersonalTimelineConnectionRow | null>;
   deleteForUser(userId: string): Promise<void>;
 }
@@ -73,6 +74,8 @@ export interface TimelineConnectionSnapshot {
   id: string;
   /** Opaque encrypted credential generation. Never serialize or log this value. */
   credentialGeneration: string;
+  /** The time zone that was saved when the read began. */
+  timeZone: string;
 }
 
 export class DrizzleTimelineConnectionStore implements TimelineConnectionStore {
@@ -173,6 +176,7 @@ export class DrizzleTimelineConnectionStore implements TimelineConnectionStore {
     userId: string,
     snapshot: TimelineConnectionSnapshot,
     updates: Partial<PersonalTimelineConnectionRow>,
+    expectedTimeZone?: string,
   ): Promise<PersonalTimelineConnectionRow | null> {
     const [row] = await db
       .update(personalTimelineConnection)
@@ -182,6 +186,9 @@ export class DrizzleTimelineConnectionStore implements TimelineConnectionStore {
           eq(personalTimelineConnection.userId, userId),
           eq(personalTimelineConnection.id, snapshot.id),
           eq(personalTimelineConnection.apiKeyCiphertext, snapshot.credentialGeneration),
+          expectedTimeZone === undefined
+            ? undefined
+            : eq(personalTimelineConnection.upstreamTimeZone, expectedTimeZone),
         ),
       )
       .returning();
@@ -580,7 +587,11 @@ export class TimelineConnectionService {
       timeZone: row.upstreamTimeZone,
       distanceUnit: row.distanceUnit,
       allowPrivateHosts,
-      connectionSnapshot: { id: row.id, credentialGeneration: row.apiKeyCiphertext },
+      connectionSnapshot: {
+        id: row.id,
+        credentialGeneration: row.apiKeyCiphertext,
+        timeZone: row.upstreamTimeZone,
+      },
     };
   }
 
@@ -611,18 +622,25 @@ export class TimelineConnectionService {
     return row !== null;
   }
 
+  /** Null when the connection was replaced or removed meanwhile. */
   async updateReadMetadata(
     userId: string,
     snapshot: TimelineConnectionSnapshot,
     metadata: { timeZone: string; distanceUnit: string | null },
   ): Promise<TimelineConnectionSnapshot | null> {
     const now = this.now();
-    const row = await this.store.updateForSnapshot(userId, snapshot, {
+    const updates = {
       upstreamTimeZone: metadata.timeZone,
       distanceUnit: metadata.distanceUnit,
       updatedAt: now,
-    });
-    return row ? { id: row.id, credentialGeneration: row.apiKeyCiphertext } : null;
+    };
+    // A time zone that another request saved since this read began is newer and stays.
+    const row =
+      (await this.store.updateForSnapshot(userId, snapshot, updates, snapshot.timeZone)) ??
+      (await this.store.findByUserId(userId));
+    return row?.id === snapshot.id && row.apiKeyCiphertext === snapshot.credentialGeneration
+      ? { ...snapshot, timeZone: row.upstreamTimeZone }
+      : null;
   }
 
   async recordReadFailure(

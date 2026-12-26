@@ -23,8 +23,8 @@ export const personalTimelineOwnerQueryKey = (ownerId: string) =>
 export const personalTimelineConnectionQueryKey = (ownerId: string) =>
   [...personalTimelineOwnerQueryKey(ownerId), "connection"] as const;
 
-export const personalTimelineDayQueryKey = (ownerId: string, date: string) =>
-  [...personalTimelineOwnerQueryKey(ownerId), "day", date] as const;
+export const personalTimelineDayQueryKey = (ownerId: string, timeZone: string, date: string) =>
+  [...personalTimelineOwnerQueryKey(ownerId), "day", timeZone, date] as const;
 
 export function useTimelineConnection(ownerId: string) {
   return useQuery<TimelineConnectionView, PersonalTimelineApiError>({
@@ -89,23 +89,26 @@ export function useDisconnectTimeline(ownerId: string, options: MutationHookOpti
   });
 }
 
-export function usePersonalTimelineDay(ownerId: string, date: string, enabled: boolean) {
+/** One day in the connection's time zone, which decides where the day begins. */
+export function usePersonalTimelineDay(
+  ownerId: string,
+  date: string,
+  timeZone: string,
+  enabled: boolean,
+) {
   const queryClient = useQueryClient();
   return useQuery<PersonalTimelineDayV1, PersonalTimelineApiError>({
-    queryKey: personalTimelineDayQueryKey(ownerId, date),
+    queryKey: personalTimelineDayQueryKey(ownerId, timeZone, date),
     queryFn: async ({ signal }) => {
       const day = await getPersonalTimelineDay(date, { ...expectedOwner(ownerId), signal });
-      // Reading a day can reveal a time zone changed in Dawarich, which decides
-      // what "today" is and where the other days begin.
-      const { connection } =
-        queryClient.getQueryData<TimelineConnectionView>(
-          personalTimelineConnectionQueryKey(ownerId),
-        ) ?? {};
-      if (connection && connection.timeZone !== day.timeZone)
-        void queryClient.invalidateQueries({
-          queryKey: personalTimelineOwnerQueryKey(ownerId),
-          predicate: ({ queryKey }) => queryKey.at(-1) !== date,
+      // Reading a day can reveal a time zone changed in Dawarich. The connection is then
+      // read again, and this day is kept for the time zone it will name.
+      if (day.timeZone !== timeZone) {
+        queryClient.setQueryData(personalTimelineDayQueryKey(ownerId, day.timeZone, date), day);
+        await queryClient.invalidateQueries({
+          queryKey: personalTimelineConnectionQueryKey(ownerId),
         });
+      }
       return day;
     },
     enabled,

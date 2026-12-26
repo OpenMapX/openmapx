@@ -59,7 +59,7 @@ describe("personal timeline hooks", () => {
     const client = queryClient();
     const get = vi.spyOn(apiClient, "get").mockResolvedValue(day as never);
     const { result, rerender } = renderHook(
-      ({ enabled }) => usePersonalTimelineDay("user-a", "2026-08-09", enabled),
+      ({ enabled }) => usePersonalTimelineDay("user-a", "2026-08-09", "Etc/UTC", enabled),
       { wrapper: wrapperWith(client), initialProps: { enabled: false } },
     );
 
@@ -71,7 +71,7 @@ describe("personal timeline hooks", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     const query = client.getQueryCache().find({
-      queryKey: [...PERSONAL_TIMELINE_QUERY_KEY, "user-a", "day", "2026-08-09"],
+      queryKey: [...PERSONAL_TIMELINE_QUERY_KEY, "user-a", "day", "Etc/UTC", "2026-08-09"],
     });
     expect(query).toBeDefined();
     expect(query?.observers[0]?.options.staleTime).toBe(30_000);
@@ -98,11 +98,11 @@ describe("personal timeline hooks", () => {
     "uses the typed retry policy for $status/$code",
     ({ status, code, first, second }) => {
       const client = queryClient();
-      renderHook(() => usePersonalTimelineDay("user-a", "2026-08-09", false), {
+      renderHook(() => usePersonalTimelineDay("user-a", "2026-08-09", "Etc/UTC", false), {
         wrapper: wrapperWith(client),
       });
       const query = client.getQueryCache().find({
-        queryKey: [...PERSONAL_TIMELINE_QUERY_KEY, "user-a", "day", "2026-08-09"],
+        queryKey: [...PERSONAL_TIMELINE_QUERY_KEY, "user-a", "day", "Etc/UTC", "2026-08-09"],
       });
       const retry = query?.options.retry;
       expect(typeof retry).toBe("function");
@@ -117,7 +117,7 @@ describe("personal timeline hooks", () => {
     },
   );
 
-  it("reads the connection and the other days again when a day reveals another time zone", async () => {
+  it("never shows a day beside a connection in another time zone", async () => {
     const client = queryClient();
     let { timeZone } = day;
     const get = vi
@@ -126,27 +126,44 @@ describe("personal timeline hooks", () => {
         path === API_ENDPOINTS.timelineConnection
           ? { ...connected, connection: { ...connected.connection, timeZone } }
           : { ...day, timeZone }) as never);
+    const shown = new Set<string>();
     const { result, rerender } = renderHook(
-      ({ date }) => ({
-        connection: useTimelineConnection("user-a").data?.connection?.timeZone,
-        day: usePersonalTimelineDay("user-a", date, true).data?.timeZone,
-      }),
+      ({ date }) => {
+        const connection = useTimelineConnection("user-a").data?.connection?.timeZone;
+        const read = usePersonalTimelineDay("user-a", date, connection ?? "", !!connection).data;
+        if (read) shown.add(`${connection} ${read.timeZone}`);
+        return read?.timeZone;
+      },
       { wrapper: wrapperWith(client), initialProps: { date: day.date } },
     );
-    const read = { connection: "Etc/UTC", day: "Etc/UTC" };
-    await waitFor(() => expect(result.current).toEqual(read));
+    await waitFor(() => expect(result.current).toBe("Etc/UTC"));
     rerender({ date: "2026-08-02" });
-    await waitFor(() => expect(result.current).toEqual(read));
+    await waitFor(() => expect(result.current).toBe("Etc/UTC"));
     expect(get).toHaveBeenCalledTimes(3);
 
+    // A day reveals the change: the connection is read again, the day is not.
     timeZone = "Asia/Tokyo";
-    const changed = { connection: "Asia/Tokyo", day: "Asia/Tokyo" };
     rerender({ date: "2026-08-03" });
-    await waitFor(() => expect(result.current).toEqual(changed));
+    await waitFor(() => expect(result.current).toBe("Asia/Tokyo"));
     expect(get).toHaveBeenCalledTimes(5);
     rerender({ date: day.date });
-    await waitFor(() => expect(result.current).toEqual(changed));
+    await waitFor(() => expect(result.current).toBe("Asia/Tokyo"));
     expect(get).toHaveBeenCalledTimes(6);
+
+    // The connection reveals it: a day read a moment ago is read again.
+    timeZone = "Europe/Berlin";
+    await act(() =>
+      client.invalidateQueries({
+        queryKey: [...PERSONAL_TIMELINE_QUERY_KEY, "user-a", "connection"],
+      }),
+    );
+    await waitFor(() => expect(result.current).toBe("Europe/Berlin"));
+    expect(get).toHaveBeenCalledTimes(8);
+    expect([...shown]).toEqual([
+      "Etc/UTC Etc/UTC",
+      "Asia/Tokyo Asia/Tokyo",
+      "Europe/Berlin Europe/Berlin",
+    ]);
   });
 
   it("invalidates all connection/day queries after connect and test", async () => {
@@ -191,9 +208,12 @@ describe("personal timeline hooks", () => {
 
   it("removes only the settled owner's personal timeline query data after disconnect", async () => {
     const client = queryClient();
-    client.setQueryData([...PERSONAL_TIMELINE_QUERY_KEY, "user-a", "day", "2026-08-09"], {
-      private: true,
-    });
+    client.setQueryData(
+      [...PERSONAL_TIMELINE_QUERY_KEY, "user-a", "day", "Etc/UTC", "2026-08-09"],
+      {
+        private: true,
+      },
+    );
     vi.spyOn(apiClient, "delete").mockResolvedValue({ ok: true } as never);
     const remove = vi.spyOn(client, "removeQueries");
     const { result } = renderHook(() => useDisconnectTimeline("user-a"), {
@@ -211,7 +231,13 @@ describe("personal timeline hooks", () => {
       queryKey: [...PERSONAL_TIMELINE_QUERY_KEY, "user-a"],
     });
     expect(
-      client.getQueryData([...PERSONAL_TIMELINE_QUERY_KEY, "user-a", "day", "2026-08-09"]),
+      client.getQueryData([
+        ...PERSONAL_TIMELINE_QUERY_KEY,
+        "user-a",
+        "day",
+        "Etc/UTC",
+        "2026-08-09",
+      ]),
     ).toBeUndefined();
     expect(client.getMutationCache().getAll()[0]?.options).toMatchObject({
       mutationKey: [...PERSONAL_TIMELINE_QUERY_KEY, "user-a", "disconnect"],
@@ -290,14 +316,17 @@ describe("personal timeline hooks", () => {
     const userAConnection = { connected: true, connection: { displayName: "Alice" } };
     const userADay = { version: 1, date: "2026-08-09", entries: [{ id: "private-a" }] };
     client.setQueryData([...PERSONAL_TIMELINE_QUERY_KEY, "user-a", "connection"], userAConnection);
-    client.setQueryData([...PERSONAL_TIMELINE_QUERY_KEY, "user-a", "day", "2026-08-09"], userADay);
+    client.setQueryData(
+      [...PERSONAL_TIMELINE_QUERY_KEY, "user-a", "day", "Etc/UTC", "2026-08-09"],
+      userADay,
+    );
     // User B's connection loads on mount; it must not show user A's while it does.
     vi.spyOn(apiClient, "get").mockReturnValue(new Promise(() => {}) as never);
 
     const connection = renderHook(() => useTimelineConnection("user-b"), {
       wrapper: wrapperWith(client),
     });
-    const day = renderHook(() => usePersonalTimelineDay("user-b", "2026-08-09", false), {
+    const day = renderHook(() => usePersonalTimelineDay("user-b", "2026-08-09", "Etc/UTC", false), {
       wrapper: wrapperWith(client),
     });
 
@@ -307,7 +336,13 @@ describe("personal timeline hooks", () => {
       userAConnection,
     );
     expect(
-      client.getQueryData([...PERSONAL_TIMELINE_QUERY_KEY, "user-a", "day", "2026-08-09"]),
+      client.getQueryData([
+        ...PERSONAL_TIMELINE_QUERY_KEY,
+        "user-a",
+        "day",
+        "Etc/UTC",
+        "2026-08-09",
+      ]),
     ).toBe(userADay);
   });
 });

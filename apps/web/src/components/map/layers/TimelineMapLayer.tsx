@@ -90,9 +90,17 @@ function buildTimelineLayerGroup(
   };
 }
 
-function ActiveTimelineGeometry({ ownerId, date }: { ownerId: string; date: string }) {
+function ActiveTimelineGeometry({
+  ownerId,
+  date,
+  timeZone,
+}: {
+  ownerId: string;
+  date: string;
+  timeZone: string;
+}) {
   const { fitBounds } = useMap();
-  const dayQuery = usePersonalTimelineDay(ownerId, date, true);
+  const dayQuery = usePersonalTimelineDay(ownerId, date, timeZone, true);
   const selectedEntryId = usePersonalTimelineStore((state) => state.selectedEntryId);
   const selectEntry = usePersonalTimelineStore((state) => state.selectEntry);
   const day = dayQuery.data?.date === date ? dayQuery.data : null;
@@ -135,18 +143,21 @@ function ActiveTimelineGeometry({ ownerId, date }: { ownerId: string; date: stri
   return null;
 }
 
-function ActiveTimelineConnection({ ownerId, date }: { ownerId: string; date: string }) {
-  const connectionQuery = useTimelineConnection(ownerId);
-  const connection = connectionQuery.data?.connection ?? null;
-  const today = connection ? calendarDateInTimeZone(new Date(), connection.timeZone) : null;
-  const canRead =
-    connectionQuery.data?.connected === true &&
-    connection?.status !== "invalid" &&
-    today !== null &&
-    date <= today;
+function ActiveTimelineConnection({
+  ownerId,
+  selectedDate,
+}: {
+  ownerId: string;
+  selectedDate: string | null;
+}) {
+  const { data } = useTimelineConnection(ownerId);
+  if (!data?.connected || !data.connection || data.connection.status === "invalid") return null;
 
-  if (!canRead) return null;
-  return <ActiveTimelineGeometry ownerId={ownerId} date={date} />;
+  const { timeZone } = data.connection;
+  const today = calendarDateInTimeZone(new Date(), timeZone);
+  const date = selectedDate ?? today;
+  if (date > today) return null;
+  return <ActiveTimelineGeometry ownerId={ownerId} date={date} timeZone={timeZone} />;
 }
 
 /** Temporary, read-only geometry for the active personal-timeline day. */
@@ -156,6 +167,6 @@ export function TimelineMapLayer() {
   const { data: session, isPending } = useSession();
   const ownerId = session?.user?.id ?? null;
 
-  if (!active || isPending || !ownerId || !selectedDate) return null;
-  return <ActiveTimelineConnection ownerId={ownerId} date={selectedDate} />;
+  if (!active || isPending || !ownerId) return null;
+  return <ActiveTimelineConnection ownerId={ownerId} selectedDate={selectedDate} />;
 }

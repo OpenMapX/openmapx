@@ -247,7 +247,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           timeZone: "Europe/Berlin",
           distanceUnit: "mi",
         }),
-      ).toEqual(credential.connectionSnapshot);
+      ).toEqual({ ...credential.connectionSnapshot, timeZone: "Europe/Berlin" });
       expect(await service.recordReadSuccess(USER_ID, credential.connectionSnapshot)).toBe(true);
       expect(await store.findByUserId(USER_ID)).toMatchObject({
         upstreamTimeZone: "Europe/Berlin",
@@ -256,6 +256,30 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         consecutiveFailures: 0,
         lastReadAt: now,
       });
+    });
+
+    it("leaves a time zone that another read saved meanwhile", async () => {
+      const service = new ConnectionService({ store, audit: async () => {} });
+      const older = await service.decryptConnectionCredential(USER_ID);
+      const newer = await service.decryptConnectionCredential(USER_ID);
+      const saved = { ...older.connectionSnapshot, timeZone: "Asia/Tokyo" };
+      expect(
+        await service.updateReadMetadata(USER_ID, newer.connectionSnapshot, {
+          timeZone: "Asia/Tokyo",
+          distanceUnit: "km",
+        }),
+      ).toEqual(saved);
+      expect(
+        await service.updateReadMetadata(USER_ID, older.connectionSnapshot, {
+          timeZone: "Europe/Berlin",
+          distanceUnit: "mi",
+        }),
+      ).toEqual(saved);
+      expect(await store.findByUserId(USER_ID)).toMatchObject({
+        upstreamTimeZone: "Asia/Tokyo",
+        distanceUnit: "km",
+      });
+      expect(await service.recordReadSuccess(USER_ID, older.connectionSnapshot)).toBe(true);
     });
 
     it("scopes view, read-success and idempotent deletion to the supplied user", async () => {

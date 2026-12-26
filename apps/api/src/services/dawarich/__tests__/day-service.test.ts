@@ -19,10 +19,12 @@ const USER_ID = "user-day";
 const SNAPSHOT: TimelineConnectionSnapshot = {
   id: "connection-day",
   credentialGeneration: "opaque-ciphertext-generation-a",
+  timeZone: "Etc/UTC",
 };
 const REFRESHED_SNAPSHOT: TimelineConnectionSnapshot = {
   id: "connection-day",
   credentialGeneration: "opaque-ciphertext-generation-a",
+  timeZone: "Europe/Berlin",
 };
 
 function credential(overrides: Record<string, unknown> = {}) {

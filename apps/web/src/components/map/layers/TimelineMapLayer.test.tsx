@@ -143,7 +143,7 @@ describe("TimelineMapLayer", () => {
     render(<TimelineMapLayer />);
 
     expect(connectionHook).toHaveBeenCalledWith("user-a");
-    expect(dayHook).toHaveBeenCalledWith("user-a", "2026-08-09", true);
+    expect(dayHook).toHaveBeenCalledWith("user-a", "2026-08-09", "Europe/Berlin", true);
     expect(fake.state.sources.get(PERSONAL_TIMELINE_TRACKS_SOURCE_ID)?.data).toEqual(
       queryState.day.data.map.tracks,
     );
@@ -178,6 +178,16 @@ describe("TimelineMapLayer", () => {
       10,
       6,
     ]);
+  });
+
+  it("draws today in the connection's time zone until a day is chosen", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-08T23:00:00.000Z"));
+    useSidebarStore.getState().openSidebar(PANEL.TIMELINE);
+    render(<TimelineMapLayer />);
+
+    expect(dayHook).toHaveBeenLastCalledWith("user-a", "2026-08-09", "Europe/Berlin", true);
+    expect(fake.state.sources.has(PERSONAL_TIMELINE_VISITS_SOURCE_ID)).toBe(true);
   });
 
   it("does not call the day hook until an active readable connection exists", () => {
