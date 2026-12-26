@@ -238,6 +238,8 @@ export interface DirectionsState {
   /** Saved defaults while a link temporarily overrides the active route. */
   linkedRouteDefaults: ReturnType<typeof readRoutePrefs> | null;
   setTransitItineraries: (items: TripItinerary[], requestKey?: string) => void;
+  /** Puts a newer answer in the place of a listed itinerary. The chosen one stays chosen. */
+  updateTransitItinerary: (listed: TripItinerary, updated: TripItinerary) => void;
   setActiveItineraryIndex: (i: number) => void;
   setTransitDepartureTime: (t: "now" | Date) => void;
   setTransitArrivalTime: (t: Date | null) => void;
@@ -690,6 +692,12 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
         return;
       update({ transitItineraries, activeItineraryIndex: 0 });
     },
+    updateTransitItinerary: (listed, updated) =>
+      update({
+        transitItineraries: get().transitItineraries.map((item) =>
+          item === listed ? updated : item,
+        ),
+      }),
     setActiveItineraryIndex: (activeItineraryIndex) => update({ activeItineraryIndex }),
     setTransitDepartureTime: (transitDepartureTime) => update({ transitDepartureTime }),
     setTransitArrivalTime: (transitArrivalTime) => update({ transitArrivalTime }),

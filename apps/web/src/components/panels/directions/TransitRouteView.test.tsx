@@ -174,6 +174,22 @@ describe("starting a connection", () => {
     expect(signal.aborted).toBe(true);
   });
 
+  it("is given up when another segment of a chained trip is started", async () => {
+    render(
+      <>
+        {card()}
+        {card()}
+      </>,
+    );
+    startTransit.mockClear().mockReturnValue(new Promise(() => {}));
+    const [first, second] = screen.getAllByRole("button", { name: "start" });
+    await userEvent.click(first as HTMLElement);
+    await userEvent.click(second as HTMLElement);
+    const signals = startTransit.mock.calls.map(([input]) => input.signal.aborted);
+    startTransit.mockReset().mockResolvedValue({ ok: true });
+    expect(signals).toEqual([true, false]);
+  });
+
   it("is not offered for a connection without a ride", () => {
     const { route: _, tripId: _tripId, ...leg } = railLeg;
     render(card({ itinerary: itineraryWith([{ ...leg, mode: "cycling" } as typeof railLeg]) }));

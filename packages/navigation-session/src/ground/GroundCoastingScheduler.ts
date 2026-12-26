@@ -2,12 +2,11 @@ import {
   COAST_START_DELAY_MS,
   type CoastAnchor,
   coastedFix,
-  cumulativeDistances,
   type FixInput,
   type GroundMobileSession,
   mayCoast,
-  routeFingerprint,
 } from "@openmapx/core/navigation";
+import { routeLine } from "./routeLine";
 
 /**
  * Keeping the puck moving between fixes, and only where that is honest.
@@ -81,7 +80,6 @@ interface Coast {
   sessionId: string;
   anchor: CoastAnchor;
   geometry: GroundMobileSession["payload"]["startPackage"]["route"]["geometry"];
-  cumulative: number[];
 }
 
 /**
@@ -94,8 +92,6 @@ interface Coast {
 export class GroundCoastingScheduler {
   private cancelTick: (() => void) | null = null;
   private coast: Coast | null = null;
-  /** The followed route's cumulative distances, kept while its session and geometry stay. */
-  private route: { sessionId: string; fingerprint: string; cumulative: number[] } | null = null;
 
   constructor(private readonly ports: SchedulerPorts) {}
 
@@ -121,12 +117,7 @@ export class GroundCoastingScheduler {
     }
     this.cancelTick?.();
     const { geometry } = session.payload.startPackage.route;
-    this.coast = {
-      sessionId: session.sessionId,
-      anchor,
-      geometry,
-      cumulative: this.cumulativeFor(session.sessionId, geometry),
-    };
+    this.coast = { sessionId: session.sessionId, anchor, geometry };
     this.schedule(anchor.atMs + COAST_START_DELAY_MS - this.ports.now());
   }
 
@@ -134,21 +125,6 @@ export class GroundCoastingScheduler {
     this.cancelTick?.();
     this.cancelTick = null;
     this.coast = null;
-  }
-
-  /**
-   * Every real fix reanchors the coast, about once a second, while the route
-   * changes only with a replacement; its distances are worked out once per
-   * route rather than once per fix.
-   */
-  private cumulativeFor(sessionId: string, geometry: Coast["geometry"]): number[] {
-    const fingerprint = routeFingerprint(geometry);
-    if (this.route?.sessionId === sessionId && this.route.fingerprint === fingerprint) {
-      return this.route.cumulative;
-    }
-    const cumulative = cumulativeDistances(geometry);
-    this.route = { sessionId, fingerprint, cumulative };
-    return cumulative;
   }
 
   private schedule(delayMs: number): void {
@@ -160,7 +136,7 @@ export class GroundCoastingScheduler {
     const coast = this.coast;
     if (!coast) return;
     const now = this.ports.now();
-    const fix = coastedFix(coast.anchor, coast.geometry, coast.cumulative, now);
+    const fix = coastedFix(coast.anchor, coast.geometry, routeLine(coast.geometry).cumulative, now);
     if (!fix) {
       if (now - coast.anchor.atMs < COAST_START_DELAY_MS) {
         this.schedule(coast.anchor.atMs + COAST_START_DELAY_MS - now);

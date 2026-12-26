@@ -68,6 +68,7 @@ export function TransitLegBanner({
   const endLabels = useTripEndLabels();
   const line = leg.route?.shortName || leg.route?.longName || "";
 
+  const itinerary = useNavigationStore((s) => s.itinerary);
   const captures = useNavigationStore((s) => s.transitCaptures);
   const capture = captures.find(
     (c) => c.legIndex === legIndex && c.tripId === leg.tripId && c.status === "captured",
@@ -87,8 +88,8 @@ export function TransitLegBanner({
     transitProgress?.confidence === "gps" &&
     !leg.cancelled &&
     isApproachingTransitAlight(legStops, cursor, transitProgress.position);
-  const boarding = selectLegPlatform(leg, legIndex, captures, "departure");
-  const alighting = selectLegPlatform(leg, legIndex, captures, "arrival");
+  const boarding = selectLegPlatform(itinerary ?? {}, leg, legIndex, captures, "departure");
+  const alighting = selectLegPlatform(itinerary ?? {}, leg, legIndex, captures, "arrival");
   const boardingPlatform = boarding.code;
   const alightPlatform = alighting.code;
   // Show the vehicle's destination sign when it adds information beyond the
@@ -134,9 +135,7 @@ export function TransitLegBanner({
   // Aboard, what matters is where to get off and how long until then; the
   // next stop moves to the sub-row, where driving shows its "Then" line.
   const riding = departed && isTransitLeg && !leg.cancelled && legStops.length > 0;
-  const alightMs = useNavigationStore((s) =>
-    s.itinerary ? expectedArrivalMs(s.itinerary, s.transitCaptures, legIndex) : null,
-  );
+  const alightMs = itinerary ? expectedArrivalMs(itinerary, captures, legIndex) : null;
   const minutesToAlight =
     alightMs === null ? null : Math.max(0, Math.round((alightMs - now) / 60_000));
 

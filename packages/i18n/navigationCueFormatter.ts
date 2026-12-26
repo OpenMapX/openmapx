@@ -61,8 +61,6 @@ export type NavigationCueIntent =
   | { kind: "platform-change"; platform: string }
   | { kind: "off-route" }
   | { kind: "weak-gps" }
-  | { kind: "schedule-fallback" }
-  | { kind: "permission-lost" }
   | { kind: "arrival" };
 
 export interface FormatCueOptions {
@@ -98,8 +96,6 @@ export const NAVIGATION_CUE_KEYS = [
   "voicePlatformChange",
   "voiceOffRoute",
   "weakGps",
-  "voiceScheduleFallback",
-  "voicePermissionLost",
   "arrived",
 ] as const;
 /**
@@ -114,8 +110,6 @@ export const TRIP_MESSAGE_KEYS = [
   "alertSpeedCamera",
   "alertRailwayCrossing",
   "alertStop",
-  "alertGiveWay",
-  "alertPedestrianCrossing",
   "alertTrafficCalming",
   "alertTunnel",
   "incidentAhead",
@@ -350,10 +344,6 @@ export function createNavigationCueFormatter(catalogs: NavigationCueCatalogs) {
         return format(locale, "voiceOffRoute");
       case "weak-gps":
         return format(locale, "weakGps");
-      case "schedule-fallback":
-        return format(locale, "voiceScheduleFallback");
-      case "permission-lost":
-        return format(locale, "voicePermissionLost");
       case "arrival":
         return format(locale, "arrived");
       default: {

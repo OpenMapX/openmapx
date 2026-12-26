@@ -19,7 +19,7 @@ import { getNavigationAudio, isNavigationAudioAvailable } from "../audio/navigat
 import {
   type AuxiliaryCommandHandler,
   answerCommand,
-  answerTripCommand,
+  createTripCommandAnswerer,
 } from "../bridge/answerCommand";
 import type { BridgePort } from "../bridge/bridgePort";
 import type { ShellDescription } from "../bridge/nativeBridge";
@@ -70,6 +70,8 @@ export interface ForegroundNavigationOptions {
   send: BridgePort["send"];
   permissionUi: PermissionUi;
   isAppActive(): boolean;
+  /** Whether a native screen lies over the page, which then shows the user nothing. */
+  isPageCovered?(): boolean;
   /** Answers the page's one-shot requests, beside the navigation queue. */
   auxiliary: AuxiliaryCommandHandler;
   /**
@@ -171,8 +173,9 @@ export interface ForegroundNavigation {
   activeSession(): Promise<ShellDescription["activeSession"]>;
   /**
    * Re-reads visibility and the durable session for the work that runs only
-   * while the app is visible: keep-awake and coasting. Call it when the app's
-   * visibility changes and after anything outside this composition resumed or
+   * while the user can see the trip: keep-awake, coasting and a route on offer.
+   * Call it when the app's visibility changes, when a native screen covers or
+   * uncovers the page, and after anything outside this composition resumed or
    * ended the session.
    */
   reviewForegroundWork(): Promise<void>;
@@ -304,7 +307,7 @@ export async function createForegroundNavigation(
         options.send("session.stopped", ended);
       },
     },
-    isVisible: options.isAppActive,
+    isVisible: () => options.isAppActive() && !options.isPageCovered?.(),
     permissions: {
       state: () => driver.getPermissionState(),
       // The whole flow is one prompt sequence, so no other prompt interleaves.
@@ -424,6 +427,13 @@ export async function createForegroundNavigation(
     return event;
   };
 
+  const answerTripCommand = createTripCommandAnswerer({
+    coordinator,
+    repository,
+    now,
+    send: options.send,
+  });
+
   let unregister = () => {};
   if (options.registerAsForeground === false) {
     // An app update can drop the trip a reminder was for. The visible app's
@@ -452,7 +462,7 @@ export async function createForegroundNavigation(
     coordinator,
     dispatch: (command) =>
       isTripMessage(command)
-        ? answerTripCommand(command, { coordinator, repository, now, send: options.send })
+        ? answerTripCommand(command)
         : answerCommand(command, options.auxiliary, options.send),
     capabilities: () => ({
       groundNavigation: true,

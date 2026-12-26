@@ -6,7 +6,7 @@ import type {
   TransitRiderAction,
   WebToNativeMessage,
 } from "@openmapx/core/navigation";
-import type { SessionEffect } from "./sessionStore";
+import type { SessionMutation } from "./sessionStore";
 import type { RefreshOutcome } from "./transit/TransitRefreshService";
 
 /** A walking route for a transit leg, as the page sent it and the bridge validated it. */
@@ -28,11 +28,6 @@ export type WalkRepairRoute = Extract<
  * return the next one. They never write, speak, notify or fetch. That is what
  * lets the same code run identically against a recorded trace and a live device.
  */
-
-export interface ProcessorMutation<S extends MobileNavigationSession = MobileNavigationSession> {
-  session: S;
-  effects?: SessionEffect[];
-}
 
 type SessionOf<K extends "ground" | "transit"> = Extract<MobileNavigationSession, { kind: K }>;
 
@@ -58,12 +53,15 @@ export interface NavigationProcessor<K extends "ground" | "transit"> {
     context: { sessionId: string; nowMs: number; permissionMode: "background" | "foreground-only" },
   ): ProcessorPreparation;
 
-  /** Advances the session by one committed revision for a sanitised batch. */
+  /**
+   * Advances the session by one revision for a sanitised batch. The session it
+   * was given back means that nothing changed and there is nothing to commit.
+   */
   processFixes(
     session: SessionOf<K>,
     fixes: readonly FixInput[],
     nowMs: number,
-  ): ProcessorMutation<SessionOf<K>>;
+  ): SessionMutation<SessionOf<K>>;
 
   /**
    * Applies a replacement route or itinerary.
@@ -76,12 +74,12 @@ export interface NavigationProcessor<K extends "ground" | "transit"> {
     session: SessionOf<K>,
     replacement: unknown,
     nowMs: number,
-  ): ProcessorMutation<SessionOf<K>> | { ok: false; code: string };
+  ): SessionMutation<SessionOf<K>> | { ok: false; code: string };
 
   /** What a confirmed loss of the connection means for what is known, as the next revision. */
-  onConnectivityLost(session: SessionOf<K>, nowMs: number): ProcessorMutation<SessionOf<K>>;
+  onConnectivityLost(session: SessionOf<K>, nowMs: number): SessionMutation<SessionOf<K>>;
   /** A confirmed offline-to-online transition; may refresh or replan. */
-  onConnectivityRestored(session: SessionOf<K>, nowMs: number): ProcessorMutation<SessionOf<K>>;
+  onConnectivityRestored(session: SessionOf<K>, nowMs: number): SessionMutation<SessionOf<K>>;
 }
 
 /** What only a public transport trip can do. */
@@ -91,12 +89,12 @@ export interface TransitProcessor extends NavigationProcessor<"transit"> {
     legIndex: number,
     route: WalkRepairRoute,
     nowMs: number,
-  ): ProcessorMutation<TransitMobileSession> | { ok: false; code: string };
+  ): SessionMutation<TransitMobileSession> | { ok: false; code: string };
   transitAction(
     session: TransitMobileSession,
     action: TransitRiderAction,
     nowMs: number,
-  ): ProcessorMutation<TransitMobileSession> | { ok: false; code: string };
+  ): SessionMutation<TransitMobileSession> | { ok: false; code: string };
   /**
    * Applies the answer to an itinerary refresh, or returns null when the
    * session is no longer waiting on that request.
@@ -105,7 +103,7 @@ export interface TransitProcessor extends NavigationProcessor<"transit"> {
     session: TransitMobileSession,
     outcome: RefreshOutcome,
     nowMs: number,
-  ): ProcessorMutation<TransitMobileSession> | null;
+  ): SessionMutation<TransitMobileSession> | null;
 }
 
 export interface NavigationProcessors {

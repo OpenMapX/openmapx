@@ -10,11 +10,11 @@ import {
   routeFingerprint,
   setRouteMatcherCounting,
 } from "@openmapx/core/navigation";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { groundSessionFixture } from "../testing/groundFixture";
 import { nth } from "../testing/nth";
 import { GroundNavigationProcessor } from "./GroundNavigationProcessor";
-import { GroundRouteCache, processGroundBatch } from "./groundBatch";
+import { processGroundBatch } from "./groundBatch";
 import { groundCueId } from "./groundCue";
 
 const NOW = 1_700_000_100_000;
@@ -93,7 +93,6 @@ describe("processGroundBatch parity with processFix", () => {
       session: current,
       fixes: [fix],
       nowMs: NOW,
-      cache: new GroundRouteCache(),
     });
 
     const direct = processFix(
@@ -121,7 +120,6 @@ describe("processGroundBatch parity with processFix", () => {
         session: current,
         fixes: [fixAt(20, NOW)],
         nowMs: NOW,
-        cache: new GroundRouteCache(),
       });
     };
     expect(run("early").effects).toContainEqual(expect.objectContaining({ kind: "speak" }));
@@ -132,17 +130,14 @@ describe("processGroundBatch parity with processFix", () => {
 describe("processGroundBatch equivalence under restart and batching", () => {
   const trace = Array.from({ length: 12 }, (_, index) => fixAt(index, NOW + index * 1_000));
 
-  /** Feeds a trace one call at a time, optionally with a fresh cache each time. */
-  function drive(fixes: readonly FixInput[][], recreateCache: boolean) {
+  /** Feeds a trace one call at a time, optionally with the session read from storage each time. */
+  function drive(fixes: readonly FixInput[][], restart: boolean) {
     let current = session();
-    let cache = new GroundRouteCache();
     for (const group of fixes) {
-      if (recreateCache) cache = new GroundRouteCache();
       const outcome = processGroundBatch({
-        session: current,
+        session: restart ? structuredClone(current) : current,
         fixes: group,
         nowMs: nth(group, -1).timestampMs,
-        cache,
       });
       current = outcome.session as GroundMobileSession;
     }
@@ -168,7 +163,6 @@ describe("processGroundBatch equivalence under restart and batching", () => {
       session: session(),
       fixes: trace,
       nowMs: NOW + 12_000,
-      cache: new GroundRouteCache(),
     });
     expect(outcome.session.revision).toBe(session().revision + 1);
     expect(outcome.effects?.filter((effect) => effect.kind === "publish-snapshot")).toHaveLength(1);
@@ -182,7 +176,6 @@ describe("processGroundBatch rejected and stale fixes", () => {
       session: current,
       fixes: [fixAt(5, NOW)],
       nowMs: NOW,
-      cache: new GroundRouteCache(),
     }).session as GroundMobileSession;
     const progressBefore = first.payload.progress;
 
@@ -191,7 +184,6 @@ describe("processGroundBatch rejected and stale fixes", () => {
       // Far beyond the driving accuracy cap, so the engine rejects it outright.
       fixes: [fixAt(6, NOW + 1_000, { accuracy: 5_000 })],
       nowMs: NOW + 1_000,
-      cache: new GroundRouteCache(),
     }).session as GroundMobileSession;
 
     expect(second.payload.weakGps).toBe(true);
@@ -199,12 +191,25 @@ describe("processGroundBatch rejected and stale fixes", () => {
     expect(second.lastAcceptedFix).toEqual(first.lastAcceptedFix);
   });
 
+  it("does not take an estimated position as a sign of a better signal", () => {
+    const poor = processGroundBatch({
+      session: session(),
+      fixes: [fixAt(5, NOW), fixAt(6, NOW + 1_000, { accuracy: 5_000 })],
+      nowMs: NOW + 1_000,
+    }).session;
+    const next = (fix: FixInput) =>
+      processGroundBatch({ session: poor, fixes: [fix], nowMs: fix.timestampMs }).session.payload;
+
+    const estimated = fixAt(6, NOW + 4_000, { accuracy: 1, coasted: true });
+    expect(next(estimated)).toMatchObject({ weakGps: true, coasting: true });
+    expect(next(fixAt(6, NOW + 4_000))).toMatchObject({ weakGps: false, coasting: false });
+  });
+
   it("records the accepted fix, and only the accepted fix", () => {
     const outcome = processGroundBatch({
       session: session(),
       fixes: [fixAt(3, NOW), fixAt(4, NOW + 1_000, { accuracy: 5_000 })],
       nowMs: NOW + 1_000,
-      cache: new GroundRouteCache(),
     }).session as GroundMobileSession;
 
     expect(outcome.lastAcceptedFix?.timestampMs).toBe(NOW);
@@ -220,21 +225,18 @@ describe("processGroundBatch rejected and stale fixes", () => {
       // all that the user has returned to the route.
       fixes: [fixAt(5, NOW, { accuracy: 5_000 })],
       nowMs: NOW,
-      cache: new GroundRouteCache(),
     }).session as GroundMobileSession;
 
     expect(outcome.payload.offRoute).toBe(true);
   });
 
   it("waits for a real destination fix before completing a coasted session", () => {
-    const cache = new GroundRouteCache();
     const current = session();
     current.payload.coasting = true;
     const coasted = processGroundBatch({
       session: current,
       fixes: [fixAt(59, NOW, { coasted: true })],
       nowMs: NOW,
-      cache,
     });
     const estimated = coasted.session as GroundMobileSession;
     expect(estimated.payload.progress?.distanceRemaining).toBe(0);
@@ -250,7 +252,6 @@ describe("processGroundBatch rejected and stale fixes", () => {
       session: estimated,
       fixes: [fixAt(59, NOW + 1_000)],
       nowMs: NOW + 1_000,
-      cache,
     });
     expect(real.arrived).toBe(true);
     expect(real.session.status).toBe("arrived");
@@ -277,7 +278,6 @@ it.each([
       coordinates: [end],
     },
   ] as never;
-  const cache = new GroundRouteCache();
   const spoken: string[] = [];
   for (let i = 0; i <= 400 / metersPerFix && current.status === "active"; i++) {
     const timestampMs = NOW + i * 1_000;
@@ -286,7 +286,6 @@ it.each([
       session: current,
       fixes: [{ coords: [lng, 50.11], accuracy: 5, speed: metersPerFix, timestampMs }],
       nowMs: timestampMs,
-      cache,
     });
     current = outcome.session as GroundMobileSession;
     for (const effect of outcome.effects ?? [])
@@ -306,7 +305,6 @@ it("shows no speed limit while the driver is off the route", () => {
       session: from,
       fixes: [fix],
       nowMs: fix.timestampMs,
-      cache: new GroundRouteCache(),
     }).session as GroundMobileSession;
 
   const onRoute = run(current, fixAt(5, NOW));
@@ -324,7 +322,6 @@ describe("processGroundBatch cue selection", () => {
       session: session(),
       fixes: Array.from({ length: 28 }, (_, index) => fixAt(index, NOW + index * 1_000)),
       nowMs,
-      cache: new GroundRouteCache(),
     });
     return (outcome.effects ?? []).filter((effect) => effect.kind === "speak");
   }
@@ -337,7 +334,6 @@ describe("processGroundBatch cue selection", () => {
       session: session(),
       fixes: Array.from({ length: 28 }, (_, index) => fixAt(index, NOW + index * 1_000)),
       nowMs: NOW + 5 * 60_000,
-      cache: new GroundRouteCache(),
     });
     expect(late.session.cueLedger.spoken).toContain(nth(current, 0).cueId);
   });
@@ -350,7 +346,6 @@ describe("processGroundBatch cue selection", () => {
       session: current,
       fixes: Array.from({ length: 28 }, (_, index) => fixAt(index, NOW + index * 1_000)),
       nowMs: NOW + 28_000,
-      cache: new GroundRouteCache(),
     });
 
     expect((outcome.effects ?? []).filter((e) => e.kind === "speak")).toEqual([]);
@@ -413,7 +408,6 @@ describe("processGroundBatch on a route that passes one place twice", () => {
 
   it("speaks the prompts of the first pass again once it turns out to be the right one", () => {
     let current = onTheWrongPass(["1:far", "1:near", "1:now", "5:far"]);
-    const cache = new GroundRouteCache();
     const spoken: string[] = [];
     const before = current.cueLedger.spoken;
     for (let i = 0; i < 50; i++) {
@@ -424,7 +418,6 @@ describe("processGroundBatch on a route that passes one place twice", () => {
         session: current,
         fixes: [fix],
         nowMs: timestampMs,
-        cache,
       });
       current = outcome.session as GroundMobileSession;
       for (const effect of outcome.effects ?? [])
@@ -450,7 +443,6 @@ describe("processGroundBatch on a route that passes one place twice", () => {
       session: onTheWrongPass([]),
       fixes,
       nowMs: NOW + 22_000,
-      cache: new GroundRouteCache(),
     });
     const next = outcome.session as GroundMobileSession;
     expect((next.payload.progress as { currentStepIndex: number }).currentStepIndex).toBe(0);
@@ -459,260 +451,99 @@ describe("processGroundBatch on a route that passes one place twice", () => {
   });
 });
 
-describe("GroundRouteCache retention across reloaded sessions", () => {
-  beforeEach(() => {
-    resetRouteMatcherCounters();
-    setRouteMatcherCounting(true);
-  });
-  afterEach(() => {
-    setRouteMatcherCounting(false);
-    resetRouteMatcherCounters();
-  });
-
-  const preparations = () => readRouteMatcherCounters().preparations;
-
-  /** What storage does on every load: validated, deep-copied, fresh arrays. */
-  function reloaded(current: GroundMobileSession): GroundMobileSession {
-    return structuredClone(current);
-  }
-
-  function withGeometry(
-    current: GroundMobileSession,
-    geometry: Array<[number, number]>,
-  ): GroundMobileSession {
-    const next = structuredClone(current);
-    next.payload.startPackage.route.geometry = geometry as never;
-    return next;
-  }
-
-  /** Runs one fix on a brand-new cache, the reference for any reuse. */
-  function cold(current: GroundMobileSession, fix: FixInput) {
-    return processGroundBatch({
-      session: structuredClone(current),
-      fixes: [fix],
-      nowMs: fix.timestampMs,
-      cache: new GroundRouteCache(),
-    });
-  }
-
-  it("matches a cold cache after every reused call", () => {
-    const warm = new GroundRouteCache();
-    let reusedState = session();
-    let coldState = session();
-    for (let index = 0; index < 10; index += 1) {
-      const fix = fixAt(index, NOW + index * 1_000);
-      reusedState = processGroundBatch({
-        session: reloaded(reusedState),
-        fixes: [fix],
-        nowMs: fix.timestampMs,
-        cache: warm,
-      }).session as GroundMobileSession;
-      coldState = processGroundBatch({
-        session: reloaded(coldState),
-        fixes: [fix],
-        nowMs: fix.timestampMs,
-        cache: new GroundRouteCache(),
-      }).session as GroundMobileSession;
-      expect(reusedState).toEqual(coldState);
+it("works out the route once and leaves the session it was given as it is", () => {
+  const frozen = session();
+  const deepFreeze = (value: unknown): void => {
+    if (value && typeof value === "object" && !Object.isFrozen(value)) {
+      Object.freeze(value);
+      for (const child of Object.values(value)) deepFreeze(child);
     }
-  });
+  };
+  deepFreeze(frozen);
+  const before = structuredClone(frozen);
 
-  it("prepares again for a new session with identical geometry", () => {
-    const cache = new GroundRouteCache();
-    const first = session();
-    processGroundBatch({ session: first, fixes: [fixAt(1, NOW)], nowMs: NOW, cache });
-    const second = { ...reloaded(first), sessionId: "another-session" };
-    processGroundBatch({
-      session: second,
-      fixes: [fixAt(2, NOW + 1_000)],
-      nowMs: NOW + 1_000,
-      cache,
-    });
+  resetRouteMatcherCounters();
+  setRouteMatcherCounting(true);
+  let current = frozen;
+  for (let index = 0; index < 3; index += 1) {
+    const atMs = NOW + index * 1_000;
+    const fixes = [fixAt(index, atMs)];
+    current = processGroundBatch({ session: current, fixes, nowMs: atMs }).session;
+  }
+  const { preparations } = readRouteMatcherCounters();
+  setRouteMatcherCounting(false);
+  resetRouteMatcherCounters();
 
-    expect(preparations()).toBe(2);
-  });
-
-  it("prepares again when one interior coordinate changes beneath the same fingerprint", () => {
-    const cache = new GroundRouteCache();
-    const first = session();
-    const edited = withGeometry(first, structuredClone(first.payload.startPackage.route.geometry));
-    // A sub-metre edit (about 0.4 m) within the fingerprint's rounding: a
-    // fingerprint-keyed reuse would treat this as the same road.
-    nth(edited.payload.startPackage.route.geometry, 30)[1] += 4e-6;
-    expect(routeFingerprint(edited.payload.startPackage.route.geometry)).toBe(
-      routeFingerprint(first.payload.startPackage.route.geometry),
-    );
-
-    processGroundBatch({ session: first, fixes: [fixAt(1, NOW)], nowMs: NOW, cache });
-    const fix = fixAt(2, NOW + 1_000);
-    const reused = processGroundBatch({
-      session: edited,
-      fixes: [fix],
-      nowMs: fix.timestampMs,
-      cache,
-    });
-
-    expect(preparations()).toBe(2);
-    expect(cache.routeFor(edited).route.geometry[30]).toEqual(
-      edited.payload.startPackage.route.geometry[30],
-    );
-    expect(reused.session).toEqual(cold(edited, fix).session);
-  });
-
-  it("prepares again when the geometry gains or loses vertices", () => {
-    const cache = new GroundRouteCache();
-    const first = session();
-    const geometry = first.payload.startPackage.route.geometry as Array<[number, number]>;
-    processGroundBatch({ session: first, fixes: [fixAt(1, NOW)], nowMs: NOW, cache });
-
-    const shorter = withGeometry(first, geometry.slice(0, -1));
-    processGroundBatch({
-      session: shorter,
-      fixes: [fixAt(2, NOW + 1_000)],
-      nowMs: NOW + 1_000,
-      cache,
-    });
-    expect(preparations()).toBe(2);
-    expect(cache.routeFor(shorter).route.geometry).toHaveLength(geometry.length - 1);
-
-    const longer = withGeometry(first, [...geometry, [8.68 + 60 * 0.001, 50.11]]);
-    processGroundBatch({
-      session: longer,
-      fixes: [fixAt(3, NOW + 2_000)],
-      nowMs: NOW + 2_000,
-      cache,
-    });
-    expect(preparations()).toBe(3);
-    expect(cache.routeFor(longer).route.geometry).toHaveLength(geometry.length + 1);
-  });
-
-  it("prepares again after invalidate and on a cold cache", () => {
-    const cache = new GroundRouteCache();
-    const first = session();
-    processGroundBatch({ session: first, fixes: [fixAt(1, NOW)], nowMs: NOW, cache });
-    processGroundBatch({
-      session: reloaded(first),
-      fixes: [fixAt(2, NOW + 1_000)],
-      nowMs: NOW + 1_000,
-      cache,
-    });
-    expect(preparations()).toBe(1);
-
-    cache.invalidate();
-    processGroundBatch({
-      session: reloaded(first),
-      fixes: [fixAt(3, NOW + 2_000)],
-      nowMs: NOW + 2_000,
-      cache,
-    });
-    expect(preparations()).toBe(2);
-
-    processGroundBatch({
-      session: reloaded(first),
-      fixes: [fixAt(4, NOW + 3_000)],
-      nowMs: NOW + 3_000,
-      cache: new GroundRouteCache(),
-    });
-    expect(preparations()).toBe(3);
-  });
-
-  it("owns its geometry: later edits to an input array cannot poison the index", () => {
-    const cache = new GroundRouteCache();
-    const first = session();
-    processGroundBatch({ session: first, fixes: [fixAt(1, NOW)], nowMs: NOW, cache });
-    const owned = cache.routeFor(first).route.geometry;
-    const snapshot = structuredClone(owned);
-    expect(owned).not.toBe(first.payload.startPackage.route.geometry);
-
-    // The caller edits the array it handed in; the retained copy is unaffected.
-    nth(first.payload.startPackage.route.geometry as Array<[number, number]>, 10)[1] += 0.5;
-    expect(cache.routeFor(reloaded(session())).route.geometry).toEqual(snapshot);
-    expect(preparations()).toBe(1);
-
-    // And the edited geometry is recognised as a different road.
-    const edited = reloaded(first);
-    processGroundBatch({
-      session: edited,
-      fixes: [fixAt(2, NOW + 1_000)],
-      nowMs: NOW + 1_000,
-      cache,
-    });
-    expect(preparations()).toBe(2);
-    expect(cache.routeFor(edited).route.geometry[10]?.[1]).toBeCloseTo(50.61);
-  });
-
-  it("does not mutate the session or route it was given", () => {
-    const frozen = structuredClone(session());
-    const deepFreeze = (value: unknown): void => {
-      if (value && typeof value === "object" && !Object.isFrozen(value)) {
-        Object.freeze(value);
-        for (const child of Object.values(value)) deepFreeze(child);
-      }
-    };
-    deepFreeze(frozen);
-    const before = structuredClone(frozen);
-    const cache = new GroundRouteCache();
-
-    for (let index = 0; index < 3; index += 1) {
-      processGroundBatch({
-        session: frozen,
-        fixes: [fixAt(index, NOW + index * 1_000)],
-        nowMs: NOW + index * 1_000,
-        cache,
-      });
-    }
-
-    expect(frozen).toEqual(before);
-    expect(preparations()).toBe(1);
-  });
-
-  it("uses the newest route metadata even when the geometry is reused", () => {
-    const cache = new GroundRouteCache();
-    const first = session();
-    processGroundBatch({ session: first, fixes: [fixAt(1, NOW)], nowMs: NOW, cache });
-
-    const changed = reloaded(first);
-    const route = changed.payload.startPackage.route as unknown as {
-      distance: number;
-      duration: number;
-      steps: Array<{ distance: number; duration: number }>;
-      segmentSpeedLimits: number[];
-    };
-    route.distance = 5_300;
-    route.duration = 480;
-    Object.assign(nth(route.steps, 0), { distance: 1_300, duration: 100 });
-    Object.assign(nth(route.steps, 1), { distance: 4_000, duration: 380 });
-    route.segmentSpeedLimits = Array.from({ length: 59 }, () => 30);
-
-    const fixes = Array.from({ length: 25 }, (_, index) =>
-      fixAt(index + 2, NOW + (index + 1) * 1_000),
-    );
-    const reused = processGroundBatch({ session: changed, fixes, nowMs: NOW + 26_000, cache });
-    expect(preparations()).toBe(1);
-    const fresh = processGroundBatch({
-      session: structuredClone(changed),
-      fixes,
-      nowMs: NOW + 26_000,
-      cache: new GroundRouteCache(),
-    });
-
-    expect(reused).toEqual(fresh);
-    expect((reused.session as GroundMobileSession).payload.currentSpeedLimit).toBe(30);
-
-    // The metadata change is observable: the same fixes on the original route
-    // give a different result, so reusing the old route would have been caught.
-    const original = processGroundBatch({
-      session: reloaded(first),
-      fixes,
-      nowMs: NOW + 26_000,
-      cache: new GroundRouteCache(),
-    });
-    expect(original.session).not.toEqual(reused.session);
-  });
+  expect(preparations).toBe(1);
+  expect(frozen).toEqual(before);
 });
 
 describe("GroundNavigationProcessor", () => {
   const processor = () => new GroundNavigationProcessor();
+
+  describe("with fixes that are too poor to use", () => {
+    const poorAt = (timestampMs: number) => fixAt(6, timestampMs, { accuracy: 5_000 });
+
+    /** Coasted to 360 m, with a level crossing just ahead that nobody has heard of yet. */
+    function coasted(): GroundMobileSession {
+      const { session: moved } = processor().processFixes(session(), [fixAt(5, NOW)], NOW);
+      const { payload } = moved;
+      const coord: [number, number] = [8.6862, 50.11];
+      const hazards = {
+        incidents: [],
+        incidentsComplete: true,
+        incidentsMissing: false,
+        alerts: [{ id: "x1", type: "railway_crossing" as const, coord, alongMeters: 440 }],
+      };
+      return {
+        ...moved,
+        payload: {
+          ...payload,
+          coasting: true,
+          startPackage: { ...payload.startPackage, hazards },
+        },
+      };
+    }
+
+    it("warns of nothing and asks for nothing from a position that is an old one", () => {
+      const later = NOW + 600_000;
+      const effects = (fix: FixInput) =>
+        processor()
+          .processFixes(coasted(), [fix], later)
+          .effects?.map(({ kind }) => kind);
+      expect(effects(fixAt(5, later))).toEqual(
+        expect.arrayContaining(["speak", "request-hazards"]),
+      );
+      expect(effects(poorAt(later))).toEqual(["publish-snapshot"]);
+    });
+
+    it("tells the page at once, and only once", () => {
+      const first = processor().processFixes(coasted(), [poorAt(NOW + 1_000)], NOW + 1_000);
+      expect(first.session.payload.weakGps).toBe(true);
+      expect(first.effects).toEqual([{ kind: "publish-snapshot", immediate: true }]);
+
+      const second = processor().processFixes(first.session, [poorAt(NOW + 2_000)], NOW + 2_000);
+      expect(second).toEqual({ session: first.session });
+      expect(second.session).toBe(first.session);
+    });
+
+    it("still gives up a request for a route that nobody answered", () => {
+      const current = coasted();
+      current.payload.weakGps = true;
+      current.payload.offRoute = true;
+      current.payload.reroute = {
+        status: "in-flight",
+        requestId: "lost",
+        requestedAtMs: NOW,
+        attempts: 0,
+      };
+      const later = NOW + 600_000;
+      const { session: next, effects } = processor().processFixes(current, [poorAt(later)], later);
+      expect(next.payload.reroute).toMatchObject({ status: "pending", lastFailureCode: "timeout" });
+      expect(next.revision).toBe(current.revision + 1);
+      expect(effects).toEqual([{ kind: "publish-snapshot", immediate: true }]);
+    });
+  });
 
   it("refuses a package the engine could not guide", () => {
     const startPackage = session().payload.startPackage;
@@ -880,7 +711,6 @@ describe("GroundNavigationProcessor", () => {
       session: current,
       fixes: [fixAt(20, NOW)],
       nowMs: NOW,
-      cache: new GroundRouteCache(),
     }).session as GroundMobileSession;
     advanced.payload.offRoute = true;
     advanced.payload.coasting = true;

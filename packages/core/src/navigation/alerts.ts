@@ -62,6 +62,18 @@ export function isRoadAlertType(type: string): type is RoadAlertType {
   return Object.hasOwn(APPROACH, type);
 }
 
+/** The `navigation` catalogue key naming an alert; an incident is named by `incidentTypeLabelKey`. */
+export const ALERT_LABEL_KEY: Readonly<Record<Exclude<RoadAlertType, "traffic_incident">, string>> =
+  {
+    speed_camera: "alertSpeedCamera",
+    railway_crossing: "alertRailwayCrossing",
+    stop: "alertStop",
+    give_way: "alertGiveWay",
+    pedestrian_crossing: "alertPedestrianCrossing",
+    traffic_calming: "alertTrafficCalming",
+    tunnel: "alertTunnel",
+  };
+
 /** Frequent in town: shown, but never spoken or buzzed over the turn prompts. */
 export const SILENT_ALERT_TYPES: ReadonlySet<RoadAlertType> = new Set([
   "pedestrian_crossing",

@@ -8,8 +8,8 @@ import type {
 } from "@openmapx/core/navigation";
 import type { ConnectivityState } from "./connectivity/ConnectivityDriver";
 import type { DiagnosticSink, EffectRunner } from "./effects";
-import type { NavigationProcessors, ProcessorMutation } from "./processor";
-import type { CommitResult, NavigationSessionStore } from "./sessionStore";
+import type { NavigationProcessors } from "./processor";
+import type { CommitResult, NavigationSessionStore, SessionMutation } from "./sessionStore";
 
 const TRIP_COMMANDS = [
   "session.prepare",
@@ -38,9 +38,8 @@ export type TripCommand = {
   [T in TripCommandType]: {
     type: T;
     payload: Extract<TripMessage, { type: T }>["payload"];
-    /** The trip and the state of it that the page had in view. */
+    /** The trip that the page had in view. */
     sessionId?: string;
-    revision?: number;
   };
 }[TripCommandType];
 
@@ -60,6 +59,8 @@ export type TripReply = {
 
 /** The page that shows the trip, if there is one. */
 export interface PagePort {
+  /** Whether the trip runs in this page, so that no message limits the size of its routes. */
+  inPage?: boolean;
   /** Whether the page got the snapshot, or will. */
   show(snapshot: NativeSnapshot): boolean;
   /** The trip ended without the page asking for it; what it asked for is answered instead. */
@@ -143,7 +144,7 @@ export interface CarTripStart {
 export interface CoordinatorSessionOps {
   commit(
     current: MobileNavigationSession,
-    mutation: ProcessorMutation,
+    mutation: SessionMutation,
     now: number,
   ): Promise<CommitResult>;
   endSession(

@@ -2027,6 +2027,49 @@ describe("server selection", () => {
     },
   );
 
+  it("treats the page as covered while the list of servers is open", async () => {
+    mockCreateForegroundNavigation.mockResolvedValue(mockNavigation);
+    const view = await renderApp();
+    const { isPageCovered } = mockCreateForegroundNavigation.mock.calls[0]?.[0] as {
+      isPageCovered(): boolean;
+    };
+    expect(isPageCovered()).toBe(false);
+    mockNavigation.reviewForegroundWork.mockClear();
+    await fireEvent.press(view.getByTestId("open-servers"));
+    expect(isPageCovered()).toBe(true);
+    expect(mockNavigation.reviewForegroundWork).toHaveBeenCalledTimes(1);
+    await fireEvent.press(view.getByRole("button", { name: "Close" }));
+    expect(isPageCovered()).toBe(false);
+    expect(mockNavigation.reviewForegroundWork).toHaveBeenCalledTimes(2);
+  });
+
+  it("switches at once from a trip that was only prepared, which then cannot start", async () => {
+    const { repository } = await getTripCore(RELEASE_MANIFEST.webOrigin);
+    const now = Date.now();
+    await repository.createPreparing(
+      groundSessionFixture({ startedAtMs: now, updatedAtMs: now, expiresAtMs: now + 3600000 }),
+    );
+    const { createForegroundNavigation } = jest.requireActual<
+      typeof import("./navigation/createForegroundNavigation")
+    >("./navigation/createForegroundNavigation");
+    let coordinator: import("@openmapx/navigation-session").NavigationCoordinator | undefined;
+    mockCreateForegroundNavigation.mockImplementationOnce(async (options) => {
+      const composed = await createForegroundNavigation(options);
+      coordinator = composed.coordinator;
+      return { ...composed, recovery: mockRecoveryController };
+    });
+    const view = await renderApp();
+    await fireEvent.press(view.getByTestId("open-servers"));
+    await fireEvent.press(view.getByText("https://other.example"));
+    expect(mockWebViewProps.source).toEqual({ uri: "https://other.example/" });
+    const late = await coordinator?.dispatch({
+      type: "session.start",
+      payload: {},
+      sessionId: "session-1",
+    });
+    expect(late).toEqual({ type: "native.error", payload: { code: "no-session" } });
+  });
+
   it.each(["active", "queued"] as const)(
     "refuses a switch when a phone or car start is %s",
     async (phase) => {

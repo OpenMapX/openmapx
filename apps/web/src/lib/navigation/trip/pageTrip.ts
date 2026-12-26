@@ -65,13 +65,13 @@ export function createPageTrip(checkpoint: TripCheckpoint, screen: TripScreen): 
     core: { repository, processors, executor: new SerialExecutor() },
     client: apiClient,
     page: {
+      inPage: true,
       show(snapshot) {
         show(snapshot);
         return true;
       },
       ended: ({ sessionId }) => queueMicrotask(() => screen.ended(sessionId)),
     },
-    inPage: true,
     // A replay moves by its recording alone, so nothing coasts between its positions.
     isVisible: () => document.visibilityState === "visible" && !replaying(),
     audio: {

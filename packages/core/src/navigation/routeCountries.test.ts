@@ -4,10 +4,17 @@ import {
   appendCountrySpans,
   countriesBetweenMeters,
   countryAtMeters,
+  countryCodeOf,
   matchCountriesByPoint,
 } from "./routeCountries";
 
 describe("route countries", () => {
+  it("takes a code that stands for no country as unknown", () => {
+    for (const code of ["ZZ", "xx", "AA", "QM", "", "none", "GERMANY", 1, null])
+      expect(countryCodeOf(code)).toBeNull();
+    for (const code of ["NL", "de", "QA", "XK"]) expect(countryCodeOf(code)).toBe(code);
+  });
+
   it("reads each matched point's country from its edge", () => {
     const match: MatchResult = {
       geometry: [],

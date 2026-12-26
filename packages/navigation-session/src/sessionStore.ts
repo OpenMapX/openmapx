@@ -41,8 +41,8 @@ export type SessionEffect =
   | { kind: "request-route-check"; routeId: string }
   | { kind: "request-transit-refresh"; requestId: string };
 
-export interface SessionMutation {
-  session: MobileNavigationSession;
+export interface SessionMutation<S extends MobileNavigationSession = MobileNavigationSession> {
+  session: S;
   effects?: SessionEffect[];
 }
 

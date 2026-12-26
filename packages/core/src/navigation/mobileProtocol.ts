@@ -209,17 +209,6 @@ export type AuthPurpose = (typeof AUTH_PURPOSES)[number];
 export type WebToNativeType = (typeof WEB_TO_NATIVE_TYPES)[number];
 export type NativeToWebType = (typeof NATIVE_TO_WEB_TYPES)[number];
 
-export interface MobileBridgeEnvelope<TType extends string, TPayload> {
-  protocolVersion: number;
-  type: TType;
-  messageId: string;
-  channelNonce: string;
-  sessionId?: string;
-  revision?: number;
-  sentAtMs: number;
-  payload: TPayload;
-}
-
 // Schemas.
 
 const boundedId = z.string().min(1).max(MAX_ID_LENGTH);
@@ -366,6 +355,7 @@ export const transitLegCaptureSchema = z.object({
         scheduledDeparture: z.string().max(64).optional(),
         expectedArrival: z.string().max(64).optional(),
         expectedDeparture: z.string().max(64).optional(),
+        delaySeconds: z.number().finite().optional(),
         canceled: z.boolean().optional(),
         departed: z.boolean().optional(),
       }),
@@ -414,7 +404,6 @@ export const transitStartPackageSchema = z.object({
   settings: z.object({
     voiceEnabled: z.boolean(),
     keepScreenOn: z.boolean(),
-    alightAlertsEnabled: z.boolean(),
   }),
   itineraryFingerprint: boundedId,
 });
@@ -462,7 +451,6 @@ const envelope = <TType extends string, TPayload extends z.ZodTypeAny>(
     messageId: boundedId,
     channelNonce: boundedId,
     sessionId: boundedId.optional(),
-    revision: safeInteger.optional(),
     sentAtMs: safeInteger,
     payload,
   });
@@ -664,7 +652,8 @@ const webToNativeMessages = z.discriminatedUnion("type", [
     "session.replace",
     z.object({
       startPackage: navigationStartPackageSchema,
-      expectedItineraryFingerprint: boundedId.optional(),
+      // The `routeId` or `itineraryFingerprint` that the trip must still follow.
+      replaces: boundedId,
     }),
   ),
   envelope(
@@ -677,7 +666,6 @@ const webToNativeMessages = z.discriminatedUnion("type", [
     "settings.update",
     z.object({
       ...groundNavigationSettingsSchema.partial().shape,
-      alightAlertsEnabled: z.boolean().optional(),
       locale: localeSchema.optional(),
       units: unitsSchema.optional(),
     }),

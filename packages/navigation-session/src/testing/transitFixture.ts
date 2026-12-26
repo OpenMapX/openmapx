@@ -77,7 +77,7 @@ export function transitStartPackageFixture(overrides: Record<string, unknown> = 
     ],
     locale: "en" as const,
     units: "metric" as const,
-    settings: { voiceEnabled: true, keepScreenOn: true, alightAlertsEnabled: true },
+    settings: { voiceEnabled: true, keepScreenOn: true },
     itineraryFingerprint: FIXTURE_FINGERPRINT,
     ...overrides,
   };
@@ -107,7 +107,6 @@ export function transitSessionFixture(
         currentWalkStepIndex: 0,
         phase: "walking",
         legEnteredAtMs: START,
-        spokenCueIds: [],
         emittedEventIds: [],
       },
       progress: null,

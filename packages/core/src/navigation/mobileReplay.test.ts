@@ -105,7 +105,6 @@ function replayTransit(
     events,
     confidences,
     milestones,
-    needsReplan: last?.needsReplan ?? false,
   };
 }
 

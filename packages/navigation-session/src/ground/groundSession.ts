@@ -5,7 +5,6 @@ import {
   MOBILE_NAVIGATION_SESSION_MAX_AGE_MS,
   MOBILE_NAVIGATION_SESSION_SCHEMA_VERSION,
 } from "@openmapx/core/navigation";
-import type { LocationProfileKind } from "../location/profileKinds";
 
 /**
  * Turning a captured route into a trip session.
@@ -53,23 +52,9 @@ export function validateGroundStartPackage(value: unknown): GroundPackageResult 
   return { ok: true, startPackage };
 }
 
-/** Which qualified location cadence a mode asks the operating system for. */
-export function locationProfileForMode(
-  mode: GroundNavigationStartPackage["mode"],
-): LocationProfileKind {
-  return mode;
-}
-
 /** The id of the route a session got with this revision. */
 export function routeIdFor(sessionId: string, revision: number): string {
   return `${sessionId}:route:${revision}`;
-}
-
-export interface GroundSessionIdentity {
-  sessionId: string;
-  locale: "en" | "de";
-  units: "metric" | "imperial";
-  permissionMode: "background" | "foreground-only";
 }
 
 /**
@@ -80,27 +65,30 @@ export interface GroundSessionIdentity {
  */
 export function createGroundPreparingSession(
   startPackage: GroundNavigationStartPackage,
-  identity: GroundSessionIdentity,
-  nowMs: number,
+  {
+    sessionId,
+    nowMs,
+    permissionMode,
+  }: Pick<GroundMobileSession, "sessionId" | "permissionMode"> & { nowMs: number },
 ): GroundMobileSession {
   return {
     schemaVersion: MOBILE_NAVIGATION_SESSION_SCHEMA_VERSION,
-    sessionId: identity.sessionId,
+    sessionId,
     revision: 1,
     status: "preparing",
     startedAtMs: nowMs,
     updatedAtMs: nowMs,
     expiresAtMs: nowMs + MOBILE_NAVIGATION_SESSION_MAX_AGE_MS,
-    locale: identity.locale,
-    units: identity.units,
+    locale: startPackage.locale,
+    units: startPackage.units,
     connectivity: "unknown",
-    permissionMode: identity.permissionMode,
+    permissionMode,
     cueLedger: { spoken: [], events: [] },
     kind: "ground",
     payload: {
       startPackage: {
         ...structuredClone(startPackage),
-        routeId: routeIdFor(identity.sessionId, 1),
+        routeId: routeIdFor(sessionId, 1),
       },
       tickState: {
         offRouteScore: 0,

@@ -62,8 +62,6 @@ const ALL_INTENTS: NavigationCueIntent[] = [
   { kind: "platform-change", platform: "4" },
   { kind: "off-route" },
   { kind: "weak-gps" },
-  { kind: "schedule-fallback" },
-  { kind: "permission-lost" },
   { kind: "arrival" },
 ];
 

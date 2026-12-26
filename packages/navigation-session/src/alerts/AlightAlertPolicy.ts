@@ -2,6 +2,7 @@ import {
   continuingRideFor,
   expectedArrivalMs,
   parseTimeMs,
+  selectLegPlatform,
   type TransitMobileSession,
 } from "@openmapx/core/navigation";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
@@ -41,13 +42,12 @@ export const CATCH_UP_DELAY_MS = 15_000;
 
 export interface AlightAlert extends ScheduledNotification {
   legIndex: number;
-  /** Whether the time came from captured stop data or from the plan alone. */
-  basis: "captured" | "schedule";
 }
 
 interface LegLike {
   mode?: string;
   route?: unknown;
+  tripId?: string;
   to?: { name?: string; platformCode?: string };
   cancelled?: boolean;
   interlineWithPrevious?: boolean;
@@ -58,7 +58,7 @@ function legsOf(session: TransitMobileSession): LegLike[] {
 }
 
 /**
- * When to warn, and on what evidence.
+ * When to warn, and when the ride reaches the stop.
  *
  * Once the train leaves the penultimate captured stop, the next stop is the
  * rider's. That alone says little on a long last hop, and nothing on a nonstop
@@ -68,7 +68,7 @@ function legsOf(session: TransitMobileSession): LegLike[] {
 function triggerFor(
   { payload: { startPackage } }: TransitMobileSession,
   legIndex: number,
-): { atMs: number; arrivalMs: number; basis: AlightAlert["basis"] } | null {
+): { atMs: number; arrivalMs: number } | null {
   const { captures } = startPackage;
   const itinerary = startPackage.itinerary as unknown as TripItinerary;
   const arrivalMs = expectedArrivalMs(itinerary, captures, legIndex);
@@ -77,12 +77,10 @@ function triggerFor(
   const penultimate = capture?.stops.at(-2);
   const leftMs =
     parseTimeMs(penultimate?.expectedDeparture) ?? parseTimeMs(penultimate?.scheduledDeparture);
-  const departureMs = leftMs !== null && leftMs < arrivalMs ? leftMs : null;
-
+  const leadMs = arrivalMs - ALIGHT_LEAD_MS;
   return {
-    atMs: Math.max(departureMs ?? 0, arrivalMs - ALIGHT_LEAD_MS),
+    atMs: leftMs !== null && leftMs < arrivalMs ? Math.max(leftMs, leadMs) : leadMs,
     arrivalMs,
-    basis: departureMs === null ? "schedule" : "captured",
   };
 }
 
@@ -97,15 +95,16 @@ function alertIdFor(session: TransitMobileSession, legIndex: number): string {
 
 export interface AlightAlertCopy {
   title: (stop: string) => string;
-  body: (stop: string, basis: AlightAlert["basis"], platform?: string) => string;
+  body: (stop: string, platform?: string) => string;
 }
 
 /**
  * Computes the one alert this session should currently hold, or nothing.
  *
- * Content is composed here from the validated itinerary, never from anything a
- * bridge command supplied — a scheduler that accepted arbitrary text would let
- * the page post any notification it liked under the app's name.
+ * The sentences are the session's own. Only the names of the stop and the platform
+ * come with the trip, which the page supplied, and they are bounded: a scheduler
+ * that accepted arbitrary text would let the page post any notification it liked
+ * under the app's name.
  *
  * `delivered` is the alert the rider has already received, if any.
  */
@@ -116,7 +115,6 @@ export function computeAlightAlert(
   pending: readonly AlertTrigger[] = [],
   delivered?: AlertTrigger,
 ): AlightAlert | null {
-  if (!session.payload.startPackage.settings.alightAlertsEnabled) return null;
   if (session.status !== "active" && session.status !== "preparing") return null;
 
   const { tickState } = session.payload;
@@ -141,16 +139,17 @@ export function computeAlightAlert(
   if (nowMs >= arrivalMs) return null;
   if (nowMs >= session.expiresAtMs || trigger.atMs >= session.expiresAtMs) return null;
 
-  const platform = boundedName(leg.to?.platformCode, 64);
+  const { itinerary, captures } = session.payload.startPackage;
+  const { code } = selectLegPlatform(itinerary, leg, legIndex, captures, "arrival");
+  const platform = boundedName(code, 64);
 
   const alert: AlightAlert = {
     id: alertIdFor(session, legIndex),
     category: "alight",
     legIndex,
-    basis: trigger.basis,
     triggerAtMs: trigger.atMs,
     title: copy.title(stop),
-    body: copy.body(stop, trigger.basis, platform ?? undefined),
+    body: copy.body(stop, platform ?? undefined),
   };
   // A shift smaller than the scheduling floor keeps the actual alarm time. A fix
   // may arrive after the latest estimate, or while Android is still to deliver

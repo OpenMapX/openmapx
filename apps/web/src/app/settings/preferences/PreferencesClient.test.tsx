@@ -10,7 +10,7 @@ vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
 const request = vi.fn(async () => ({ type: "snapshot.update" as const, payload: {} }));
 const runtime = {
-  commands: new TripCommands({ request }, () => ({ sessionId: null, revision: null })),
+  commands: new TripCommands({ request }, () => null),
 };
 
 vi.mock("@/lib/mobile/MobileRuntimeProvider", () => ({
@@ -64,7 +64,7 @@ describe("PreferencesClient", () => {
       keepScreenOn: false,
     });
     await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
-    expect(request).toHaveBeenCalledWith("settings.update", { voiceEnabled: false }, {});
-    expect(request).toHaveBeenCalledWith("settings.update", { keepScreenOn: false }, {});
+    expect(request).toHaveBeenCalledWith("settings.update", { voiceEnabled: false });
+    expect(request).toHaveBeenCalledWith("settings.update", { keepScreenOn: false });
   });
 });

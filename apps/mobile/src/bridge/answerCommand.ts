@@ -43,25 +43,39 @@ interface TripCommandPorts {
 }
 
 /**
- * Runs a command about the trip. One that arrives again, even in another
- * process, gets the answer of the first time instead of running twice.
+ * Answers the commands about the trip. One that arrives again, even in another
+ * process, gets the answer of the first time instead of running twice, and one
+ * that arrives while the first still runs waits for the same answer.
  */
-export async function answerTripCommand(
-  message: TripMessage,
-  { coordinator, repository, now, send }: TripCommandPorts,
-): Promise<void> {
-  if (ANSWERED_ANEW.has(message.type)) {
-    sendReply(send, await coordinator.dispatch(message), message);
-    return;
-  }
-  const { messageId } = message;
-  const known = (await repository.lookupCommand(messageId, now())) as TripReply | null;
-  if (known) {
-    sendReply(send, known, message);
-    return;
-  }
-  const reply = await coordinator.dispatch(message);
-  const { sessionId = message.sessionId ?? null } = reply.payload as { sessionId?: string };
-  await repository.rememberCommand(messageId, sessionId, reply, now());
-  sendReply(send, reply, message);
+export function createTripCommandAnswerer({
+  coordinator,
+  repository,
+  now,
+  send,
+}: TripCommandPorts): (message: TripMessage) => Promise<void> {
+  const running = new Map<string, Promise<TripReply>>();
+
+  const answerOnce = async (message: TripMessage): Promise<TripReply> => {
+    const { messageId } = message;
+    const known = (await repository.lookupCommand(messageId, now())) as TripReply | null;
+    if (known) return known;
+    const reply = await coordinator.dispatch(message);
+    const { sessionId = message.sessionId ?? null } = reply.payload as { sessionId?: string };
+    await repository.rememberCommand(messageId, sessionId, reply, now());
+    return reply;
+  };
+
+  return async (message) => {
+    if (ANSWERED_ANEW.has(message.type)) {
+      sendReply(send, await coordinator.dispatch(message), message);
+      return;
+    }
+    const { messageId } = message;
+    let answer = running.get(messageId);
+    if (!answer) {
+      answer = answerOnce(message).finally(() => running.delete(messageId));
+      running.set(messageId, answer);
+    }
+    sendReply(send, await answer, message);
+  };
 }

@@ -20,7 +20,14 @@ type Labels = AttributionDetailLabels & { credits: string; close: string };
 /** What the screen shows of a trip, whose sources it has to credit. */
 export type OfflineTrip = Pick<
   TripSnapshot,
-  "status" | "weakGps" | "offRoute" | "route" | "progress" | "itinerary" | "transitProgress"
+  | "status"
+  | "weakGps"
+  | "coasting"
+  | "offRoute"
+  | "route"
+  | "progress"
+  | "itinerary"
+  | "transitProgress"
 >;
 
 /** Refuse an unbounded or empty list before it can replace a usable package. */
@@ -47,7 +54,9 @@ export function fittingOfflinePackages<T extends { createdAt: number }>(
 }
 
 function cueCredits(view: OfflineTrip | null) {
-  if (!view || view.status === "arrived" || view.weakGps || view.offRoute) return [];
+  if (!view || view.status === "arrived" || view.offRoute) return [];
+  // An estimated position keeps its turn on the screen; see `showGuidance`.
+  if (view.weakGps && !view.coasting) return [];
   if (view.progress && view.route?.steps) {
     const route = view.route;
     const i = upcomingManeuverIndex(view.progress.currentStepIndex, route.steps.length);

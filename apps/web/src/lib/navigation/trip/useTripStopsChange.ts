@@ -85,6 +85,7 @@ export function useTripStopsChange() {
         const next = res.routes?.[res.activeRouteIndex ?? 0];
         if (!next || (requestedProvider && res.provider !== requestedProvider)) return false;
         return await replaceRoute({
+          trip: store,
           route: next,
           destinationWaypoints: change.waypoints,
           routeOptions: trip.options,

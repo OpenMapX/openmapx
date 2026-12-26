@@ -1,3 +1,4 @@
+import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { assert, beforeEach, describe, expect, it } from "vitest";
 import { transitPlanQueryKey } from "../api/transit";
 import { resolveScheduleConstraints } from "../routing/scheduleConstraints";
@@ -346,6 +347,19 @@ describe("normal provider trip selection handoff", () => {
     useDirectionsStore.getState().setTransitItineraries([]);
     expect(useDirectionsStore.getState().transitItineraries).toHaveLength(0);
     expect(useDirectionsStore.getState().pendingTransitSelection).toBeNull();
+  });
+  it("keeps the chosen itinerary chosen while one of the list is updated", () => {
+    const [first, second, updated] = [1, 2, 3].map(
+      (transfers) => ({ transfers, legs: [] }) as unknown as TripItinerary,
+    ) as [TripItinerary, TripItinerary, TripItinerary];
+    const store = useDirectionsStore.getState();
+    store.setTransitItineraries([first, second]);
+    store.setActiveItineraryIndex(1);
+    store.updateTransitItinerary(second, updated);
+    expect(useDirectionsStore.getState()).toMatchObject({
+      transitItineraries: [first, updated],
+      activeItineraryIndex: 1,
+    });
   });
   it("does not consume a newer handoff with an old callback", () => {
     const result = selection();

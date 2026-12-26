@@ -25,14 +25,14 @@ export class PageTripChannel implements TripChannel {
   async request(
     type: TripCommand["type"],
     payload: unknown,
-    { sessionId, revision }: Pick<TripCommand, "sessionId" | "revision"> = {},
+    { sessionId }: Pick<TripCommand, "sessionId"> = {},
   ): Promise<TripReply> {
     // Only a preparation can begin a trip.
     if (!this.opening && type !== "session.prepare") throw new NativeCommandError("no-session");
     const { trip } = await this.open().catch(() => {
       throw new BridgeError("no-transport");
     });
-    const reply = await trip.dispatch({ type, payload, sessionId, revision } as TripCommand);
+    const reply = await trip.dispatch({ type, payload, sessionId } as TripCommand);
     if (reply.type === "native.error") throw new NativeCommandError(reply.payload.code);
     return reply;
   }

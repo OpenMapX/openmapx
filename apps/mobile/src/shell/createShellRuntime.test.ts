@@ -29,6 +29,7 @@ function compose(config: MobileRuntimeConfig = CONFIG) {
     locale: "en",
     inject: () => undefined,
     isAppActive: () => true,
+    isPageCovered: () => false,
     onNavigatingChanged: () => undefined,
     onSessionEnded: () => undefined,
   });

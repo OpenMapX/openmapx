@@ -11,7 +11,11 @@ import {
   incidentTypeLabelKey,
   useSettingsStore,
 } from "@openmapx/core";
-import type { ActiveRouteAlert, RoadAlertType } from "@openmapx/core/navigation";
+import {
+  type ActiveRouteAlert,
+  ALERT_LABEL_KEY,
+  type RoadAlertType,
+} from "@openmapx/core/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { RADIUS } from "@/integration-api/runtime/theme";
 
@@ -24,16 +28,6 @@ const ICON: Record<RoadAlertType, typeof WarningAmberIcon> = {
   pedestrian_crossing: WarningAmberIcon,
   traffic_calming: WarningAmberIcon,
   tunnel: WarningAmberIcon,
-};
-
-const LABEL_KEY: Record<Exclude<RoadAlertType, "traffic_incident">, string> = {
-  speed_camera: "alertSpeedCamera",
-  railway_crossing: "alertRailwayCrossing",
-  stop: "alertStop",
-  give_way: "alertGiveWay",
-  pedestrian_crossing: "alertPedestrianCrossing",
-  traffic_calming: "alertTrafficCalming",
-  tunnel: "alertTunnel",
 };
 
 /**
@@ -50,7 +44,7 @@ export function AlertWidget({ alert }: { alert: ActiveRouteAlert }) {
   const baseLabel = t(
     type === "traffic_incident"
       ? incidentTypeLabelKey({ eventType } as Parameters<typeof incidentTypeLabelKey>[0])
-      : LABEL_KEY[type],
+      : ALERT_LABEL_KEY[type],
   );
   const label =
     delaySeconds >= 60 ? `${baseLabel} +${formatDuration(delaySeconds, locale)}` : baseLabel;

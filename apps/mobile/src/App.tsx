@@ -90,6 +90,18 @@ function ProductShell({
   useEffect(() => {
     detached?.();
   }, [detached]);
+  /**
+   * Ends a trip that was only prepared. Nothing is guided yet, so another server
+   * is the later wish, and a start of that trip is refused from now on. One whose
+   * permission question is open stays: the user is answering it.
+   */
+  async function dropPreparation() {
+    const { repository } = await getTripCore(config.webOrigin);
+    const session = await repository.loadActive(Date.now());
+    if (session?.status !== "preparing" || prompter.current()) return;
+    await (await navigation)?.coordinator.closeFinishedSession(session.sessionId);
+  }
+
   async function clear(origin: string | null) {
     if (switching.current) throw new Error("Selection in progress");
     const replace = origin === config.webOrigin;
@@ -98,6 +110,7 @@ function ProductShell({
     switching.current = replace || origin === null;
     let committed = false;
     try {
+      if (replace) await dropPreparation();
       return await navigationExecutor.run(async () => {
         const db = await getDatabase();
         if (replace) {
@@ -152,13 +165,14 @@ function ProductShell({
     switching.current = true;
     let committed = false;
     try {
+      await dropPreparation();
       const { executor, repository } = await getTripCore(config.webOrigin);
       const session = await repository.loadActive(Date.now());
       if (session) {
         const blocked = await checkInbox();
         if (blocked) return blocked;
         const composed = await navigation;
-        // A start may be waiting for a permission screen below this modal.
+        // Its start is waiting for a permission screen below this modal.
         if (!composed || session.status === "preparing") return "activeTrip" as const;
         if (!confirmedTrip) return { sessionId: session.sessionId };
         // Stop through the normal terminal path, outside its own executor.
@@ -203,6 +217,9 @@ function ProductShell({
   const visibilityRef = useRef(visibility);
   visibilityRef.current = visibility;
   const connectivity = useConnectivity();
+  const [serversOpen, setServersOpen] = useState(false);
+  const serversOpenRef = useRef(serversOpen);
+  serversOpenRef.current = serversOpen;
 
   const webViewRef = useRef<WebView>(null);
   const webSource = useMemo(
@@ -226,6 +243,7 @@ function ProductShell({
         locale,
         inject: (script) => webViewRef.current?.injectJavaScript(script),
         isAppActive: () => visibilityRef.current === "active",
+        isPageCovered: () => serversOpenRef.current,
         onNavigatingChanged: (navigating) =>
           dispatchShell({ type: navigating ? "session-started" : "session-ended" }),
         onSessionEnded: () => dispatchShell({ type: "session-ended" }),
@@ -522,21 +540,22 @@ function ProductShell({
   }, [navigation, visibility]);
 
   /**
-   * Keep-awake and coasting, narrowly.
+   * Keep-awake, coasting and offered routes, narrowly.
    *
    * The navigation composition holds the screen only while the app is
    * foregrounded, a session is being tracked and its keep-screen-on setting is
    * on, and moves the puck through a gap in location delivery only while the
-   * app is foregrounded. It re-checks after its own commits; visibility changes
-   * and recovery outcomes (which change `navigating`) happen here, so they ask
-   * it to look again. Neither is part of the background task: holding a wake
+   * app is foregrounded. The list of servers covers the page, which counts as
+   * not seeing the trip. It re-checks after its own commits; visibility changes,
+   * that list and recovery outcomes (which change `navigating`) happen here, so
+   * they ask it to look again. Neither is part of the background task: holding a wake
    * lock or running a timer from a headless callback would drain the battery
    * for a screen nobody is looking at.
    */
-  // biome-ignore lint/correctness/useExhaustiveDependencies: visibility and navigating are the triggers for a fresh review, not values the effect reads.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: visibility, the list of servers and navigating are the triggers for a fresh review, not values the effect reads.
   useEffect(() => {
     void navigation.then((composed) => composed?.reviewForegroundWork()).catch(() => undefined);
-  }, [navigation, visibility, shellState.context.navigating]);
+  }, [navigation, visibility, serversOpen, shellState.context.navigating]);
 
   const handleShellAction = useCallback(
     (action: ShellAction) => {
@@ -575,7 +594,14 @@ function ProductShell({
     <View style={[styles.root, { backgroundColor: palette.background }]}>
       <ShellStatusBar palette={palette} />
       {!config.feasibilityMode && (
-        <ServerPicker config={config} locale={locale} select={select} clear={clear} />
+        <ServerPicker
+          config={config}
+          locale={locale}
+          open={serversOpen}
+          setOpen={setServersOpen}
+          select={select}
+          clear={clear}
+        />
       )}
       {/* Touching the server picker must not authorize web voice input. */}
       <View

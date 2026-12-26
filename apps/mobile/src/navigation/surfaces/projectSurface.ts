@@ -26,9 +26,8 @@ export function projectSurface(
   if (!s || !["active", "arrived"].includes(s.status) || s.expiresAtMs <= now) return null;
   const copy = surfaceCopy[s.locale];
   const fix = s.lastAcceptedFix;
-  const realFix = fix && !fix.coasted && fix.timestampMs <= now ? fix.timestampMs : 0;
-  const observed = realFix;
-  let freshnessAt = observed || s.startedAtMs;
+  const observed = fix && !fix.coasted && fix.timestampMs <= now ? fix.timestampMs : 0;
+  const freshnessAt = observed || s.startedAtMs;
   const fresh = observed > 0 && now - observed < SURFACE_FRESH_MS;
   let status: SurfaceModel["status"] =
     s.status === "arrived" ? "arrived" : fresh ? "active" : observed ? "stale" : "waiting";
@@ -112,21 +111,13 @@ export function projectSurface(
     if (stops.length && cursor >= 0 && cursor < stops.length)
       // The cursor names the next stop, which is still one of the remaining stops.
       detail = `${stops.length - cursor} ${copy.stops}`;
-    if (s.payload.confidence === "schedule") {
-      // Schedule progress is useful underground, but is never a fresh GPS fix.
-      const progressAt = finite(tick.lastProgressAtMs) ?? 0;
-      freshnessAt = progressAt <= now ? progressAt : 0;
-      status = freshnessAt > 0 && now - freshnessAt < SURFACE_FRESH_MS ? "active" : "stale";
-      detail = [detail, copy.schedule].filter(Boolean).join(", ");
-    } else if (s.payload.confidence === "stale") {
-      status = "stale";
-    }
+    if (s.payload.confidence === "stale") status = "stale";
     if (s.payload.refresh.updateRequired) detail = copy.liveUpdate;
     compactText = line || copy.transit;
   }
   if (status === "stale") {
     instruction = copy.stale;
-    detail = s.kind === "transit" && s.payload.confidence === "schedule" ? copy.schedule : "";
+    detail = "";
     compactText = copy.gpsCompact;
   }
   if (status === "waiting") {

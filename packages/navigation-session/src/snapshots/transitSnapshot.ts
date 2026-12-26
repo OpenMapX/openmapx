@@ -20,7 +20,7 @@ import { shownRefreshStatus } from "../transit/refreshState";
 
 /** What moves with every fix, in both shapes. */
 function transitProgressFields(session: TransitMobileSession) {
-  const { startPackage, tickState, confidence, refresh, refreshToken } = session.payload;
+  const { startPackage, tickState, refresh, refreshToken } = session.payload;
   const { legs } = startPackage.itinerary as { legs?: { route?: unknown }[] };
   // On the last walk there is no departure or arrival left that could be late.
   const rideAhead = legs?.slice(tickState.currentLegIndex).some(({ route }) => route);
@@ -30,10 +30,6 @@ function transitProgressFields(session: TransitMobileSession) {
     revision: session.revision,
     itineraryFingerprint: startPackage.itineraryFingerprint,
     status: session.status,
-    currentLegIndex: tickState.currentLegIndex,
-    currentWalkStepIndex: tickState.currentWalkStepIndex,
-    phase: tickState.phase,
-    confidence,
     connectivity: session.connectivity,
     liveStatus: {
       refresh: rideAhead ? shownRefreshStatus(refresh) : ("ready" as const),

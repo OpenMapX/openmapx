@@ -1,16 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   isCurrentGeneration,
-  MAX_CONSECUTIVE_FAILURES,
   onRefreshFailed,
   onRefreshRequested,
   onRefreshSucceeded,
-  onRefreshUnreachable,
   REFRESH_INTERVAL_MS,
   REQUEST_TIMEOUT_MS,
   RETRY_DELAYS_MS,
   type RefreshRuntime,
   shouldRefresh,
+  shownRefreshStatus,
 } from "./refreshState";
 
 const NOW = 1_700_000_100_000;
@@ -124,16 +123,20 @@ describe("refresh transitions", () => {
       attempts: 0,
     };
 
-    it("keeps the token when nothing left the device", () => {
-      // Offline means the request was never sent, so the token is still valid.
-      const offline = onRefreshFailed(inFlight, "offline");
-
-      expect(offline.status).toBe("stale");
-      expect(offline.attempts).toBe(0);
-    });
+    it.each(["rejected", "ambiguous", "retryable", "update-required"] as const)(
+      "stops calling the times live after a %s one, until the next answer",
+      (failure) => {
+        const failed = onRefreshFailed(inFlight, failure, NOW);
+        const shown = shownRefreshStatus(failed);
+        expect(shown).toBe(failed.status === "broken" ? "broken" : "stale");
+        const retried = onRefreshRequested(failed, "r2", NOW + 30_000);
+        expect(shownRefreshStatus(retried)).toBe("stale");
+        expect(shownRefreshStatus(onRefreshSucceeded(retried, NOW + 31_000))).toBe("ready");
+      },
+    );
 
     it("breaks the chain when the server rejected the token", () => {
-      expect(onRefreshFailed(inFlight, "rejected").status).toBe("broken");
+      expect(onRefreshFailed(inFlight, "rejected", NOW).status).toBe("broken");
     });
 
     it("stops refreshing and records the update when the server refused the protocol", () => {
@@ -163,32 +166,16 @@ describe("refresh transitions", () => {
       });
     });
 
-    it("retries with the same token only when the request never arrived", () => {
-      const unreachable = onRefreshUnreachable(inFlight, NOW);
-
-      expect(unreachable.status).toBe("ready");
-      expect(unreachable.attempts).toBe(1);
-      expect(unreachable.nextAttemptAtMs).toBe(NOW + RETRY_DELAYS_MS[0]);
-    });
-
-    it("backs off further with each unreachable attempt", () => {
+    it("backs off further with each request that was not carried out, but never gives up", () => {
       let runtime = inFlight;
       const delays: number[] = [];
-      for (let attempt = 0; attempt < RETRY_DELAYS_MS.length; attempt += 1) {
-        runtime = onRefreshUnreachable(runtime, NOW);
+      for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+        runtime = onRefreshFailed(runtime, "retryable", NOW);
+        expect(runtime).toMatchObject({ status: "ready", attempts: attempt + 1 });
         delays.push((runtime.nextAttemptAtMs ?? 0) - NOW);
       }
 
-      expect(delays).toEqual([...RETRY_DELAYS_MS]);
-    });
-
-    it("gives up on live data after the last unreachable attempt", () => {
-      let runtime = inFlight;
-      for (let attempt = 0; attempt < MAX_CONSECUTIVE_FAILURES; attempt += 1) {
-        runtime = onRefreshUnreachable(runtime, NOW);
-      }
-
-      expect(runtime.status).toBe("stale");
+      expect(delays).toEqual([...RETRY_DELAYS_MS, RETRY_DELAYS_MS.at(-1)]);
     });
   });
 });
@@ -248,5 +235,5 @@ it("bounds failure counters within the persisted-session schema", () => {
     ambiguousAttempts: 3,
   };
   expect(onRefreshFailed(runtime, "ambiguous", NOW).ambiguousAttempts).toBe(3);
-  expect(onRefreshUnreachable(runtime, NOW).attempts).toBe(64);
+  expect(onRefreshFailed(runtime, "retryable", NOW).attempts).toBe(64);
 });

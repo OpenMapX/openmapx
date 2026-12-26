@@ -91,6 +91,15 @@ describe("journeysToRefetch", () => {
 
     expect(journeysToRefetch(duplicated)).toEqual(["trip-1"]);
   });
+
+  it("asks for no more than the next four rides", () => {
+    const long = session();
+    const ride = (n: number) => ({ mode: "rail", route: { shortName: "S1" }, tripId: `trip-${n}` });
+    long.payload.startPackage.itinerary = { legs: [1, 2, 3, 4, 5, 6].map(ride) };
+    long.payload.tickState.currentLegIndex = 1;
+
+    expect(journeysToRefetch(long)).toEqual(["trip-2", "trip-3", "trip-4", "trip-5"]);
+  });
 });
 
 describe("TransitRefreshService.request", () => {
@@ -106,7 +115,6 @@ describe("TransitRefreshService.request", () => {
       ok: true,
       generation: 9,
       requestId: "r9",
-      sessionId: "session-t1",
       itinerary: refreshedItinerary().data.itinerary,
     });
     const refresh = nth(calls, 0);
@@ -114,6 +122,14 @@ describe("TransitRefreshService.request", () => {
     expect(refresh.options.timeoutMs).toBe(15_000);
     // Never abandoned by this side: only the answer carries the rotated token.
     expect(refresh.options.signal).toBeUndefined();
+  });
+
+  it("passes on that the server calls its own answer old", async () => {
+    const { client } = fakeClient({
+      refresh: async () => ({ ...refreshedItinerary(), freshness: { isStale: true } }),
+      journey: async () => ({ data: { stops: [] } }),
+    });
+    expect(await service(client).request(request())).toMatchObject({ ok: true, isStale: true });
   });
 
   it("retains captures when a hosted journey lookup fails", async () => {

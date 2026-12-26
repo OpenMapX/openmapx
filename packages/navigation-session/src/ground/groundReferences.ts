@@ -1,13 +1,12 @@
 import {
   appendCountrySpans,
-  cumulativeDistances,
   type GroundMobileSession,
   type GuidedRoute,
   type MobileNavigationSession,
 } from "@openmapx/core/navigation";
-import type { ProcessorMutation } from "../processor";
-import type { SessionEffect } from "../sessionStore";
+import type { SessionEffect, SessionMutation } from "../sessionStore";
 import type { ReferenceOutcome } from "./GroundReferenceService";
+import { routeLine } from "./routeLine";
 
 /**
  * What the map knows about the roads of the followed route: traffic lights and
@@ -54,8 +53,7 @@ export function askForNextReferences(session: GroundMobileSession): {
   if (covered === 0 && !referencesFailed) return nothing;
   if (along < (covered === 0 ? RETRY_METERS : covered - PREFETCH_METERS)) return nothing;
   if (askedAt !== undefined && along < askedAt + RETRY_METERS) return nothing;
-  const { geometry } = startPackage.route;
-  if (covered >= (cumulativeDistances(geometry).at(-1) ?? 0)) return nothing;
+  if (covered >= routeLine(startPackage.route.geometry).lengthMeters) return nothing;
   return {
     session: { ...session, payload: { ...session.payload, referencesAskedAtMeters: along } },
     effects: [{ kind: "request-references", routeId: startPackage.routeId }],
@@ -93,7 +91,7 @@ export function applyGroundReferences(
   session: MobileNavigationSession,
   outcome: ReferenceOutcome,
   nowMs: number,
-): ProcessorMutation | null {
+): SessionMutation | null {
   if (session.kind !== "ground") return null;
   const { startPackage } = session.payload;
   if (startPackage.routeId !== outcome.routeId) return null;
@@ -140,7 +138,7 @@ function withReferences(
     ...(countries && {
       routeCountries: appendCountrySpans(
         guided.routeCountries ?? [],
-        cumulativeDistances(guided.route.geometry),
+        routeLine(guided.route.geometry).cumulative,
         countries.startIndex,
         countries.byPoint,
       ),

@@ -10,7 +10,10 @@ vi.mock("@/lib/navigation/trip/pageTripChannel", async () =>
   (await import("@/test/trips")).mockPageTripChannel(),
 );
 const capture = vi.hoisted(() => ({ prepare: vi.fn() }));
-vi.mock("@/lib/navigation/trip/transitCapture", () => ({ prepareTransitStart: capture.prepare }));
+vi.mock("@/lib/navigation/trip/transitCapture", async (original) => ({
+  ...(await original<typeof import("@/lib/navigation/trip/transitCapture")>()),
+  prepareTransitStart: capture.prepare,
+}));
 
 import { TransitAlternativesDialog } from "./TransitAlternativesDialog";
 
@@ -95,7 +98,7 @@ it("retains the chosen place when a replan ends at a different station", async (
   expect(sentToPageTrip).toEqual([
     {
       type: "session.replace",
-      payload: { startPackage, expectedItineraryFingerprint: tripPlanId },
+      payload: { startPackage, replaces: tripPlanId },
     },
   ]);
 });
@@ -108,6 +111,20 @@ it("keeps the selected journey while querying and displaying alternatives", asyn
   expect(useNavigationStore.getState().itinerary).toBe(original);
   expect(capture.prepare).not.toHaveBeenCalled();
   expect(sentToPageTrip).toEqual([]);
+});
+it("offers only connections with something to ride, however late they come in the answer", async () => {
+  start();
+  const onFoot = trip();
+  onFoot.legs = onFoot.legs.map(({ route: _, tripId: _trip, ...leg }) => ({
+    ...leg,
+    mode: "walking",
+  }));
+  vi.spyOn(apiClient, "get").mockResolvedValue({
+    data: { itineraries: [...Array.from({ length: 5 }, () => onFoot), trip()] },
+  });
+  openDialog();
+  await screen.findByRole("button", { name: "navigation.useTransitJourney" });
+  expect(screen.getAllByRole("button", { name: "navigation.useTransitJourney" })).toHaveLength(1);
 });
 it("does not adopt a captured alternative after the actual location becomes stale", async () => {
   start();

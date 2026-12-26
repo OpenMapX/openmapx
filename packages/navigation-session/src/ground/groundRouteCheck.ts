@@ -13,8 +13,7 @@ import {
   withRouteTiming,
 } from "@openmapx/core/navigation";
 import { createTranslator } from "@openmapx/i18n/navigationCuesCompact";
-import type { ProcessorMutation } from "../processor";
-import type { SessionEffect } from "../sessionStore";
+import type { SessionEffect, SessionMutation } from "../sessionStore";
 import type { RouteCheckOutcome } from "./GroundRouteCheckService";
 import { tripOnRoute } from "./groundDirections";
 
@@ -103,14 +102,16 @@ function sameWayOn(held: { geometry: unknown[] }, next: { geometry: unknown[] })
  * The mutation that commits a comparison, or null when it belongs to another
  * route or the driver has left the route meanwhile. A route is offered only
  * while `visible`: behind a hidden screen nobody sees the offer, and it could
- * be taken without having been seen.
+ * be taken without having been seen. For the same reason a trip that does not
+ * run `inPage` offers none that no snapshot can carry beside the route.
  */
 export function applyRouteCheck(
   session: MobileNavigationSession,
   outcome: RouteCheckOutcome,
   nowMs: number,
   visible: boolean,
-): ProcessorMutation | null {
+  inPage: boolean,
+): SessionMutation | null {
   if (session.kind !== "ground" || !onItsWay(session)) return null;
   const { startPackage } = session.payload;
   if (startPackage.routeId !== outcome.routeId) return null;
@@ -139,9 +140,12 @@ export function applyRouteCheck(
         })
       : null;
   const offered =
-    faster && tripOnRoute(session, outcome.answer, faster.route, outcome.waypoints, true);
-  // An offer that no snapshot can carry beside the route could be taken without having been seen.
-  if (!faster || !offered || !fittingAlternatives(startPackage.route, [offered.route]).length)
+    faster && tripOnRoute(session, outcome.answer, faster.route, outcome.waypoints, inPage);
+  if (
+    !faster ||
+    !offered ||
+    !fittingAlternatives(startPackage.route, [offered.route], inPage).length
+  )
     return { session: checked, effects: [publish] };
 
   // An offer that still stands is updated, not announced a second time.
@@ -195,7 +199,7 @@ export function endOffer(
   session: GroundMobileSession,
   nowMs: number,
   declined: boolean,
-): ProcessorMutation<GroundMobileSession> {
+): SessionMutation<GroundMobileSession> {
   const { payload, ...rest } = withoutOffer(session);
   return {
     session: {

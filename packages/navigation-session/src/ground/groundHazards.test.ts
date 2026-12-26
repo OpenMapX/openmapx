@@ -1,6 +1,11 @@
-import type { GroundMobileSession, RoadHazards } from "@openmapx/core/navigation";
+import {
+  type GroundMobileSession,
+  groundProgressSnapshotSchema,
+  type RoadHazards,
+} from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
 import { applySettingsPatch } from "../sessionSettings";
+import { groundProgressSnapshot } from "../snapshots/groundSnapshot";
 import type { HazardOutcome } from "./GroundHazardService";
 import {
   activeAlertOf,
@@ -268,6 +273,15 @@ describe("followHazards", () => {
       delaySeconds: 600,
     });
     expect(effects).toEqual([expect.objectContaining({ kind: "speak", wait: true })]);
+  });
+
+  it("shows an incident of a class nobody has a word for as another one", () => {
+    const eventType = "x".repeat(65);
+    const session = near(5_000, { incidents: [incident(6_000, { eventType })] });
+    expect(shown(session)?.eventType).toBe("other");
+    expect(groundProgressSnapshotSchema.safeParse(groundProgressSnapshot(session)).success).toBe(
+      true,
+    );
   });
 
   it("warns of incidents neither offline nor when they are only wanted for the route", () => {

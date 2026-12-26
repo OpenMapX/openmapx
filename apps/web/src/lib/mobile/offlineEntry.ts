@@ -111,7 +111,7 @@ function showGuidance() {
   if (!view) return;
   let cue = navigation.waitingForGps;
   if (view.status === "arrived") cue = navigation.arrived;
-  else if (view.weakGps) cue = navigation.weakGps;
+  else if (view.weakGps && !view.coasting) cue = navigation.weakGps;
   else if (view.offRoute) cue = navigation.offlineRerouteUnavailable;
   else if (view.progress && view.route?.steps) {
     const { currentStepIndex, distanceToNextManeuver } = view.progress;
@@ -143,8 +143,10 @@ async function start() {
     if (message.type === "session.stopped") endTrip(message.payload.sessionId);
     else if (message.type === "snapshot.update") {
       const { snapshot } = message.payload;
-      if ("units" in snapshot && snapshot.units) units = snapshot.units as typeof units;
       showTrip(snapshot, requestSnapshot);
+      // Only a full snapshot of a road trip names them; they hold until the next one.
+      if ("units" in snapshot && (snapshot.units === "metric" || snapshot.units === "imperial"))
+        units = snapshot.units;
     } else return;
     showGuidance();
   });

@@ -59,7 +59,25 @@ describe("groundFullSnapshot", () => {
       currentSpeedLimit: null,
       connectivity: "online",
     });
-    expect(snapshot.reroute).toBeTruthy();
+  });
+
+  it("shows how the search for a new route goes, but not what the session keeps for it", () => {
+    const s = session({ units: "imperial" });
+    s.payload.reroute = {
+      status: "failed",
+      attempts: 2,
+      requestId: "r1",
+      requestedAtMs: 1_700_000_100_000,
+      lastFailureCode: "network",
+      nextAttemptAtMs: 1_700_000_110_000,
+    };
+    const snapshot = groundFullSnapshot(s);
+    expect(snapshot.units).toBe("imperial");
+    expect(snapshot.reroute).toEqual({
+      status: "failed",
+      lastFailureCode: "network",
+      nextAttemptAtMs: 1_700_000_110_000,
+    });
   });
 
   it("never carries the raw last fix", () => {
@@ -179,6 +197,8 @@ describe("groundFullSnapshot", () => {
     };
     s.payload.startPackage = { ...trip, offer };
     expect(groundFullSnapshot(s)).toMatchObject({ alternatives: [], offer: { offerId: "o1" } });
+    // No message carries it to a page that runs the trip itself.
+    expect(groundFullSnapshot(s, true).alternatives).toHaveLength(1);
   });
 
   it.each([

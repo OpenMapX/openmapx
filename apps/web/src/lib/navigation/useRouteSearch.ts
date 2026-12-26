@@ -130,8 +130,8 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
 
   // One snap index for the active route, so a results refresh projects the whole
   // POI set — and prunes the waypoints for an added stop — against the same
-  // index. A position fix alone never rebuilds it.
-  const geometry = route?.geometry;
+  // index. A position fix alone never rebuilds it, and without a search there is none.
+  const geometry = query ? route?.geometry : undefined;
   const matcher = useMemo(() => (geometry ? prepareRouteMatcher(geometry) : null), [geometry]);
   const cumulative = useMemo(() => (geometry ? cumulativeDistances(geometry) : []), [geometry]);
   const intermediate = useMemo(
@@ -151,15 +151,15 @@ export function useRouteSearch(query: RouteSearchQuery | null): UseRouteSearch {
   const bboxAlong = Math.floor(alongMeters / BBOX_STEP_M) * BBOX_STEP_M;
   const bbox = useMemo(
     () =>
-      route
+      geometry
         ? (paddedRouteAheadBounds(
-            route.geometry,
+            geometry,
             bboxAlong,
             LOOKAHEAD_M + BBOX_STEP_M,
             corridorMeters,
           )?.[0] ?? null)
         : null,
-    [route, bboxAlong, corridorMeters],
+    [geometry, bboxAlong, corridorMeters],
   );
 
   const categoryKey = query?.category ?? null;

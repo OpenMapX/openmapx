@@ -183,7 +183,9 @@ export function TransitJourneySheet({
           // The trip follows its live data itself.
           live={false}
           fromLegIndex={firstLeg}
-          legPlatform={(leg, index, event) => selectLegPlatform(leg, index, captures, event)}
+          legPlatform={(leg, index, event) =>
+            selectLegPlatform(itinerary, leg, index, captures, event)
+          }
           renderStops={(leg, index) =>
             index === currentLegIndex && legStops.length > 0 ? (
               <RideStops stops={legStops} nextIdx={nextIdx} leg={leg} />

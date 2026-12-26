@@ -242,7 +242,7 @@ describe("prepareTransitStart", () => {
       client,
     });
     expect(result).toMatchObject({
-      startPackage: { settings: { voiceEnabled: !voiceEnabled, alightAlertsEnabled: true } },
+      startPackage: { settings: { voiceEnabled: !voiceEnabled } },
     });
   });
 

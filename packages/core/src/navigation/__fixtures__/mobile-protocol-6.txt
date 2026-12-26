@@ -3,7 +3,6 @@ web-to-native:envelope/protocolVersion {"maximum":64,"minimum":1,"type":"integer
 web-to-native:envelope/messageId {"maxLength":128,"minLength":1,"type":"string"}
 web-to-native:envelope/channelNonce {"maxLength":128,"minLength":1,"type":"string"}
 web-to-native:envelope/sessionId? {"maxLength":128,"minLength":1,"type":"string"}
-web-to-native:envelope/revision? {"maximum":9007199254740991,"minimum":0,"type":"integer"}
 web-to-native:envelope/sentAtMs {"maximum":9007199254740991,"minimum":0,"type":"integer"}
 web-to-native:intake.list {"type":"object"}
 web-to-native:intake.read {"type":"object"}
@@ -415,6 +414,7 @@ web-to-native:session.prepare/startPackage/|1/captures?/[]/stops/[]/scheduledArr
 web-to-native:session.prepare/startPackage/|1/captures?/[]/stops/[]/scheduledDeparture? {"maxLength":64,"type":"string"}
 web-to-native:session.prepare/startPackage/|1/captures?/[]/stops/[]/expectedArrival? {"maxLength":64,"type":"string"}
 web-to-native:session.prepare/startPackage/|1/captures?/[]/stops/[]/expectedDeparture? {"maxLength":64,"type":"string"}
+web-to-native:session.prepare/startPackage/|1/captures?/[]/stops/[]/delaySeconds? {"type":"number"}
 web-to-native:session.prepare/startPackage/|1/captures?/[]/stops/[]/canceled? {"type":"boolean"}
 web-to-native:session.prepare/startPackage/|1/captures?/[]/stops/[]/departed? {"type":"boolean"}
 web-to-native:session.prepare/startPackage/|1/stopAreas? {"propertyNames":{"type":"string","maxLength":193},"type":"object"}
@@ -471,7 +471,6 @@ web-to-native:session.prepare/startPackage/|1/units {"enum":["metric","imperial"
 web-to-native:session.prepare/startPackage/|1/settings {"type":"object"}
 web-to-native:session.prepare/startPackage/|1/settings/voiceEnabled {"type":"boolean"}
 web-to-native:session.prepare/startPackage/|1/settings/keepScreenOn {"type":"boolean"}
-web-to-native:session.prepare/startPackage/|1/settings/alightAlertsEnabled {"type":"boolean"}
 web-to-native:session.prepare/startPackage/|1/itineraryFingerprint {"maxLength":128,"minLength":1,"type":"string"}
 web-to-native:session.start {"type":"object"}
 web-to-native:transit.walk-route {"type":"object"}
@@ -798,6 +797,7 @@ web-to-native:session.replace/startPackage/|1/captures?/[]/stops/[]/scheduledArr
 web-to-native:session.replace/startPackage/|1/captures?/[]/stops/[]/scheduledDeparture? {"maxLength":64,"type":"string"}
 web-to-native:session.replace/startPackage/|1/captures?/[]/stops/[]/expectedArrival? {"maxLength":64,"type":"string"}
 web-to-native:session.replace/startPackage/|1/captures?/[]/stops/[]/expectedDeparture? {"maxLength":64,"type":"string"}
+web-to-native:session.replace/startPackage/|1/captures?/[]/stops/[]/delaySeconds? {"type":"number"}
 web-to-native:session.replace/startPackage/|1/captures?/[]/stops/[]/canceled? {"type":"boolean"}
 web-to-native:session.replace/startPackage/|1/captures?/[]/stops/[]/departed? {"type":"boolean"}
 web-to-native:session.replace/startPackage/|1/stopAreas? {"propertyNames":{"type":"string","maxLength":193},"type":"object"}
@@ -854,9 +854,8 @@ web-to-native:session.replace/startPackage/|1/units {"enum":["metric","imperial"
 web-to-native:session.replace/startPackage/|1/settings {"type":"object"}
 web-to-native:session.replace/startPackage/|1/settings/voiceEnabled {"type":"boolean"}
 web-to-native:session.replace/startPackage/|1/settings/keepScreenOn {"type":"boolean"}
-web-to-native:session.replace/startPackage/|1/settings/alightAlertsEnabled {"type":"boolean"}
 web-to-native:session.replace/startPackage/|1/itineraryFingerprint {"maxLength":128,"minLength":1,"type":"string"}
-web-to-native:session.replace/expectedItineraryFingerprint? {"maxLength":128,"minLength":1,"type":"string"}
+web-to-native:session.replace/replaces {"maxLength":128,"minLength":1,"type":"string"}
 web-to-native:route.offer {"type":"object"}
 web-to-native:route.offer/offerId {"maxLength":128,"minLength":1,"type":"string"}
 web-to-native:route.offer/answer {"enum":["accept","switch","dismiss"],"type":"string"}
@@ -868,7 +867,6 @@ web-to-native:settings.update/speedCameraAlerts? {"type":"boolean"}
 web-to-native:settings.update/incidentAlerts? {"type":"boolean"}
 web-to-native:settings.update/avoidIncidents? {"type":"boolean"}
 web-to-native:settings.update/fasterRoutes? {"type":"boolean"}
-web-to-native:settings.update/alightAlertsEnabled? {"type":"boolean"}
 web-to-native:settings.update/locale? {"enum":["en","de"],"type":"string"}
 web-to-native:settings.update/units? {"enum":["metric","imperial"],"type":"string"}
 web-to-native:snapshot.request {"type":"object"}
@@ -890,7 +888,6 @@ web-to-native:refused-hello/type {"const":"web.hello","type":"string"}
 web-to-native:refused-hello/messageId {"maxLength":128,"minLength":1,"type":"string"}
 web-to-native:refused-hello/channelNonce {"maxLength":128,"minLength":1,"type":"string"}
 web-to-native:refused-hello/sessionId? {"maxLength":128,"minLength":1,"type":"string"}
-web-to-native:refused-hello/revision? {"maximum":9007199254740991,"minimum":0,"type":"integer"}
 web-to-native:refused-hello/sentAtMs {"maximum":9007199254740991,"minimum":0,"type":"integer"}
 web-to-native:refused-hello/payload {"type":"object"}
 web-to-native:refused-hello/payload/webBuildId {"maxLength":128,"minLength":1,"type":"string"}
@@ -901,7 +898,6 @@ native-to-web:envelope/protocolVersion {"maximum":64,"minimum":1,"type":"integer
 native-to-web:envelope/messageId {"maxLength":128,"minLength":1,"type":"string"}
 native-to-web:envelope/channelNonce {"maxLength":128,"minLength":1,"type":"string"}
 native-to-web:envelope/sessionId? {"maxLength":128,"minLength":1,"type":"string"}
-native-to-web:envelope/revision? {"maximum":9007199254740991,"minimum":0,"type":"integer"}
 native-to-web:envelope/sentAtMs {"maximum":9007199254740991,"minimum":0,"type":"integer"}
 native-to-web:intake.items {"type":"object"}
 native-to-web:intake.items/items {"maxItems":10,"type":"array"}
@@ -1175,6 +1171,7 @@ native-to-web:snapshot.update/snapshot/|0/connectivity? {"maxLength":64,"type":"
 native-to-web:snapshot.update/snapshot/|0/kind {"const":"ground","type":"string"}
 native-to-web:snapshot.update/snapshot/|0/routeId {"maxLength":128,"minLength":1,"type":"string"}
 native-to-web:snapshot.update/snapshot/|0/mode? {"maxLength":64,"type":"string"}
+native-to-web:snapshot.update/snapshot/|0/units? {"maxLength":64,"type":"string"}
 native-to-web:snapshot.update/snapshot/|0/route? {"propertyNames":{"type":"string"},"type":"object"}
 native-to-web:snapshot.update/snapshot/|0/alternatives? {"type":"array"}
 native-to-web:snapshot.update/snapshot/|0/alternatives?/[] {"propertyNames":{"type":"string"},"type":"object"}
@@ -1345,10 +1342,6 @@ native-to-web:snapshot.update/snapshot/|1/captures?/[] {"propertyNames":{"type":
 native-to-web:snapshot.update/snapshot/|1/transitReplanOptions? {}
 native-to-web:snapshot.update/snapshot/|1/transitReplanOptions?/|0 {"propertyNames":{"type":"string"},"type":"object"}
 native-to-web:snapshot.update/snapshot/|1/transitReplanOptions?/|1 {"type":"null"}
-native-to-web:snapshot.update/snapshot/|1/currentLegIndex? {"maximum":10000,"minimum":0,"type":"integer"}
-native-to-web:snapshot.update/snapshot/|1/currentWalkStepIndex? {"maximum":10000,"minimum":0,"type":"integer"}
-native-to-web:snapshot.update/snapshot/|1/phase? {"maxLength":64,"type":"string"}
-native-to-web:snapshot.update/snapshot/|1/confidence? {"maxLength":64,"type":"string"}
 native-to-web:snapshot.update/snapshot/|1/transitProgress? {}
 native-to-web:snapshot.update/snapshot/|1/transitProgress?/|0 {"propertyNames":{"type":"string"},"type":"object"}
 native-to-web:snapshot.update/snapshot/|1/transitProgress?/|1 {"type":"null"}
@@ -1394,7 +1387,6 @@ native-to-web:refused-hello/type {"const":"native.hello","type":"string"}
 native-to-web:refused-hello/messageId {"maxLength":128,"minLength":1,"type":"string"}
 native-to-web:refused-hello/channelNonce {"maxLength":128,"minLength":1,"type":"string"}
 native-to-web:refused-hello/sessionId? {"maxLength":128,"minLength":1,"type":"string"}
-native-to-web:refused-hello/revision? {"maximum":9007199254740991,"minimum":0,"type":"integer"}
 native-to-web:refused-hello/sentAtMs {"maximum":9007199254740991,"minimum":0,"type":"integer"}
 native-to-web:refused-hello/payload {"type":"object"}
 native-to-web:refused-hello/payload/shellVersion {"maxLength":128,"minLength":1,"type":"string"}

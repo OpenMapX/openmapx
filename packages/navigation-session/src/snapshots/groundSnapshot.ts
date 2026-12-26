@@ -33,7 +33,7 @@ import { activeAlertOf, wantsIncidents } from "../ground/groundHazards";
 /** What moves with every fix, in both shapes. */
 function groundProgressFields(session: GroundMobileSession) {
   const { connectivity, revision, sessionId, status, payload } = session;
-  const { startPackage } = payload;
+  const { startPackage, reroute } = payload;
   const unknownAhead = payload.referencesFailed || startPackage.hazards?.incidentsMissing;
   return {
     kind: "ground" as const,
@@ -49,11 +49,19 @@ function groundProgressFields(session: GroundMobileSession) {
     activeAlert: activeAlertOf(session),
     connectivity,
     liveDataUnavailable: connectivity === "offline" || unknownAhead === true,
-    reroute: payload.reroute,
+    reroute: {
+      status: reroute.status,
+      lastFailureCode: reroute.lastFailureCode,
+      nextAttemptAtMs: reroute.nextAttemptAtMs,
+    },
   };
 }
 
-export function groundFullSnapshot(session: GroundMobileSession): GroundFullSnapshot {
+/** Unless the trip runs `inPage`, one message has to carry the snapshot. */
+export function groundFullSnapshot(
+  session: GroundMobileSession,
+  inPage = false,
+): GroundFullSnapshot {
   const { payload } = session;
   const { startPackage } = payload;
   const { hazards, offer } = startPackage;
@@ -61,15 +69,17 @@ export function groundFullSnapshot(session: GroundMobileSession): GroundFullSnap
     ...groundProgressFields(session),
     type: "full",
     mode: startPackage.mode,
+    units: session.units,
     ...(startPackage.journey && { journey: startPackage.journey }),
     ...(startPackage.parkingLeg && { parkingLeg: true }),
     route: startPackage.route,
     // The offered route goes first where one message cannot carry them all.
     alternatives: offer
-      ? fittingAlternatives(startPackage.route, [
-          offer.startPackage.route,
-          ...startPackage.alternatives,
-        ]).slice(1)
+      ? fittingAlternatives(
+          startPackage.route,
+          [offer.startPackage.route, ...startPackage.alternatives],
+          inPage,
+        ).slice(1)
       : startPackage.alternatives,
     ...(startPackage.routeProvider && { routeProvider: startPackage.routeProvider }),
     routeSelectionIntent: startPackage.routeSelectionIntent,

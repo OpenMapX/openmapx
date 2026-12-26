@@ -14,7 +14,7 @@ import { drivingAt, pointAt, roadGeometry, routeAlong } from "./ground/testing/s
 import { MemorySessionStore } from "./MemorySessionStore";
 import type { SessionEnded, TripCommand } from "./navigationCoordinatorTypes";
 import { SerialExecutor } from "./serialExecutor";
-import { FakeClock, transitStartPackageFixture } from "./testing";
+import { FakeClock, FIXTURE_FINGERPRINT, transitStartPackageFixture } from "./testing";
 
 const LENGTH = 60_000;
 /** From 60 m on: the same road until 15 km, then a much shorter way. */
@@ -140,12 +140,12 @@ function memoryTrip(answers: Record<string, unknown> = {}) {
       const reply = await trip.command("session.start");
       expect(reply?.type).toBe("session.started");
     },
-    async drive(alongMeters: number, afterMs = 1_000) {
+    async drive(alongMeters: number, afterMs = 1_000, accuracy = 5) {
       clock.advance(afterMs);
       const [longitude, latitude] = pointAt(alongMeters);
       await host.coordinator.handleLocationBatch({
         locations: [
-          { coords: { longitude, latitude, accuracy: 5, speed: 20 }, timestamp: clock.now() },
+          { coords: { longitude, latitude, accuracy, speed: 20 }, timestamp: clock.now() },
         ],
       });
       await trip.settle();
@@ -232,6 +232,28 @@ describe("a road trip", () => {
     });
   });
 
+  it("does not take the offer by itself behind a hidden screen", async () => {
+    const { offerId } = await offered();
+    trip.device.visible = false;
+    const reply = await trip.command("route.offer", { offerId, answer: "switch" });
+    expect(reply).toEqual({ type: "native.error", payload: { code: "app-not-visible" } });
+    expect(await trip.guided()).toMatchObject({ route: { duration: 3_000 } });
+  });
+
+  it("commits and shows nothing for one more position that is too poor to use", async () => {
+    trip = memoryTrip();
+    await trip.begin(drivingAt(0, { lengthMeters: LENGTH }).payload.startPackage);
+    await trip.elapse(CONNECTIVITY_DEBOUNCE_MS);
+    await trip.drive(10);
+    await trip.drive(30, 1_000, 5_000);
+    expect(trip.snapshots.at(-1)).toMatchObject({ type: "full", weakGps: true });
+    const shown = trip.snapshots.length;
+    const stored = await trip.store.loadActive();
+    await trip.drive(50, 1_000, 5_000);
+    expect(await trip.store.loadActive()).toBe(stored);
+    expect(trip.snapshots.length).toBe(shown);
+  });
+
   it("withdraws the offer once nobody can see it", async () => {
     await offered();
     trip.device.visible = false;
@@ -243,6 +265,17 @@ describe("a road trip", () => {
 });
 
 describe("a trip without a connection", () => {
+  it("asks about its road once there is one", async () => {
+    const road = "/api/integrations/routing/match";
+    trip = memoryTrip();
+    await trip.connection("offline");
+    await trip.begin(drivingAt(0, { lengthMeters: LENGTH }).payload.startPackage);
+    await trip.drive(10);
+    expect(trip.asked).not.toContain(road);
+    await trip.connection("online");
+    expect(trip.asked).toContain(road);
+  });
+
   it("withdraws an offer at once", async () => {
     trip = memoryTrip({ [DIRECTIONS]: { routes: [BYPASS] } });
     const settings = { fasterRoutes: true };
@@ -266,7 +299,11 @@ describe("positions from before the route was replaced", () => {
     trip = memoryTrip();
     await trip.begin(startPackage());
     await trip.drive(100);
-    const reply = await trip.command("session.replace", { startPackage: startPackage() });
+    const shown = trip.snapshots.at(-1);
+    const reply = await trip.command("session.replace", {
+      startPackage: startPackage(),
+      replaces: shown?.kind === "ground" ? shown.routeId : shown?.itineraryFingerprint,
+    });
     expect(reply.type).toBe("session.replaced");
     const { lastAcceptedFix, revision } = (await trip.store.loadActive()) ?? {};
     expect(lastAcceptedFix?.timestampMs).toBe(trip.clock.now());
@@ -351,7 +388,7 @@ describe("a public transport trip", () => {
     const shown = trip.snapshots.at(-1) as TransitFullSnapshot;
     await trip.command("transit.action", {
       itineraryFingerprint: shown.itineraryFingerprint,
-      expectedPhase: shown.phase,
+      expectedPhase: shown.transitProgress?.phase,
       actionId: "a1",
       type: "board",
       legIndex: 0,
@@ -427,6 +464,33 @@ describe("a public transport trip", () => {
     await trip.elapse(20_000);
     expect(trip.snapshots.length).toBe(hidden);
   });
+
+  it("shows each of the rider's taps, however fast they follow each other", async () => {
+    trip = memoryTrip();
+    await trip.begin(transitStartPackageFixture());
+    const shown = () => {
+      const last = trip.snapshots.at(-1);
+      return last?.kind === "transit" ? last.transitProgress : null;
+    };
+    let expectedPhase = "walking";
+    for (const [type, phase] of [
+      ["board", "riding"],
+      ["undo", "walking"],
+      ["board", "riding"],
+    ] as const) {
+      const reply = await trip.command("transit.action", {
+        actionId: `tap-${trip.clock.now()}`,
+        itineraryFingerprint: FIXTURE_FINGERPRINT,
+        expectedPhase,
+        type,
+        legIndex: 1,
+      });
+      expect(reply.type).toBe("session.updated");
+      expect(shown()).toMatchObject({ phase });
+      expectedPhase = phase;
+      trip.clock.advance(100);
+    }
+  });
 });
 
 describe("the end of a trip", () => {
@@ -448,7 +512,8 @@ describe("the end of a trip", () => {
     const { coordinator } = trip.host;
     const { startPackage } = drivingAt(0, { lengthMeters: LENGTH }).payload;
     await coordinator.dispatch({ type: "session.prepare", payload: { startPackage } });
-    await coordinator.dispatch({ type: "session.start", payload: {} });
+    const sessionId = (await trip.store.loadActive())?.sessionId;
+    await coordinator.dispatch({ type: "session.start", payload: {}, sessionId });
     await vi.waitFor(() => expect(trip.signals).toHaveLength(1));
     expect(trip.signals[0]?.aborted).toBe(false);
     await coordinator.dispatch({ type: "session.stop", payload: {} });

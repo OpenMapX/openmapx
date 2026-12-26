@@ -1,10 +1,10 @@
 import { type JourneyIntent, type Route, useNavigationStore } from "@openmapx/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@/test";
-import { showGroundTrip } from "@/test/trips";
+import { showGroundTrip, TEST_TRIP } from "@/test/trips";
 
 const runtime = vi.hoisted(() => ({
-  commands: null as null | { replaceRoute: ReturnType<typeof vi.fn> },
+  commands: null as null | { replace: ReturnType<typeof vi.fn> },
 }));
 
 vi.mock("next-intl", () => ({ useLocale: () => "de" }));
@@ -56,7 +56,7 @@ describe("useGroundRouteChange", () => {
   beforeEach(() => {
     useNavigationStore.getState().clearTrip();
     runtime.commands = {
-      replaceRoute: vi.fn(async () => undefined),
+      replace: vi.fn(async () => undefined),
     };
     show();
   });
@@ -73,8 +73,8 @@ describe("useGroundRouteChange", () => {
 
     await act(() => result.current.selectRoute(1));
 
-    expect(runtime.commands?.replaceRoute).toHaveBeenCalledTimes(1);
-    expect(runtime.commands?.replaceRoute.mock.calls[0]?.[0]).toMatchObject({
+    expect(runtime.commands?.replace).toHaveBeenCalledTimes(1);
+    expect(runtime.commands?.replace.mock.calls[0]?.[0]).toMatchObject({
       kind: "ground",
       mode: "driving",
       route: { geometry: scenic.geometry },
@@ -98,24 +98,22 @@ describe("useGroundRouteChange", () => {
 
     await act(() => result.current.selectRoute(0));
 
-    expect(runtime.commands?.replaceRoute).not.toHaveBeenCalled();
+    expect(runtime.commands?.replace).not.toHaveBeenCalled();
   });
 
-  it("sends the route only while the trip follows the one it replaces", async () => {
+  it("names the route that the driver saw when choosing another", async () => {
     const { result } = renderHook(() => useGroundRouteChange());
     await act(() => result.current.selectRoute(1));
-    const wanted = runtime.commands?.replaceRoute.mock.calls[0]?.[1] as () => boolean;
-
-    show();
-    expect(wanted()).toBe(true);
-    // The route is another one although it runs along the same roads.
-    show("rerouted");
-    expect(wanted()).toBe(false);
+    expect(runtime.commands?.replace.mock.calls[0]?.[1]).toMatchObject({
+      tripSessionId: TEST_TRIP,
+      tripPlanId: "followed",
+    });
   });
 
-  it("says whether the trip took the route, and stops when it is no longer wanted", async () => {
+  it("says whether the trip took the route, and passes on whether it is still wanted", async () => {
     const { result } = renderHook(() => useGroundRouteChange());
     const next = {
+      trip: useNavigationStore.getState(),
       route: scenic,
       destinationWaypoints: [[8, 50]] as [number, number][],
       routeOptions: {} as never,
@@ -125,8 +123,8 @@ describe("useGroundRouteChange", () => {
     };
 
     await expect(result.current.replaceRoute(next)).resolves.toBe(true);
-    expect(runtime.commands?.replaceRoute.mock.calls[0]?.[1]()).toBe(false);
-    runtime.commands?.replaceRoute.mockRejectedValue(new Error("refused"));
+    expect(runtime.commands?.replace.mock.calls[0]?.[2]()).toBe(false);
+    runtime.commands?.replace.mockRejectedValue(new Error("refused"));
     await expect(result.current.replaceRoute(next)).resolves.toBe(false);
   });
 });

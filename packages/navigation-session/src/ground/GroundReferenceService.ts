@@ -1,6 +1,5 @@
 import {
   approachWayIdsFromWindow,
-  cumulativeDistances,
   eligibleLandmarkManeuvers,
   type GroundMobileSession,
   type LandmarkReference,
@@ -20,6 +19,7 @@ import {
 } from "@openmapx/core/navigation/api";
 import { RemoteRequests } from "../remoteRequests";
 import { alongMeters, coveredMeters } from "./groundReferences";
+import { routeLine } from "./routeLine";
 
 /**
  * What the map knows about the roads of the followed route: the traffic lights
@@ -73,7 +73,7 @@ export class GroundReferenceService {
     const { routeId } = startPackage;
     const route = startPackage.route as unknown as Route;
     const { geometry } = route;
-    const cum = cumulativeDistances(geometry);
+    const { cumulative: cum } = routeLine(geometry);
     const reached = Math.max(coveredMeters(startPackage), alongMeters(session) ?? 0);
     const startIndex = cum.findLastIndex((along) => along <= reached);
     const startMeters = cum[startIndex];

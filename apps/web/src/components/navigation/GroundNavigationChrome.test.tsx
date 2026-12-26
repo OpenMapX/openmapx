@@ -20,10 +20,17 @@ vi.mock("@/integration-api/map/MapContext", async () => ({
 // menu is reduced to the row that triggers it and the panel to the toggle that
 // reveals the menu. Every slot and dialog around them is covered on its own.
 vi.mock("./NavMenu", () => ({
-  NavMenu: ({ onOverview }: { onOverview: () => void }) => (
-    <button type="button" onClick={onOverview}>
-      overview
-    </button>
+  NavMenu: ({ onOverview, ...open }: Record<string, () => void>) => (
+    <>
+      <button type="button" onClick={onOverview}>
+        overview
+      </button>
+      {Object.entries(open).map(([name, onOpen]) => (
+        <button key={name} type="button" onClick={onOpen}>
+          {name}
+        </button>
+      ))}
+    </>
   ),
 }));
 vi.mock("./NavBottomBarSlot", () => ({
@@ -34,7 +41,14 @@ vi.mock("./NavOfflineBannerSlot", () => ({ NavOfflineBannerSlot: () => null }));
 vi.mock("./NavAlertSlot", () => ({ NavAlertSlot: () => null }));
 vi.mock("./NavStatusSlot", () => ({ NavStatusSlot: () => null }));
 vi.mock("./NavSpeedLimitSlot", () => ({ NavSpeedLimitSlot: () => null }));
-vi.mock("./FasterRouteBanner", () => ({ FasterRouteBanner: () => null }));
+vi.mock("./FasterRouteBanner", () => ({ FasterRouteBanner: () => <div>faster route</div> }));
+/** Stands for a dialog that can be opened and closed. */
+const dialog = ({ open, onClose }: { open: boolean; onClose: () => void }) =>
+  open && (
+    <button type="button" onClick={onClose}>
+      close
+    </button>
+  );
 const arrivalProps = vi.hoisted(() => ({ destinationName: null as string | null }));
 vi.mock("./ArrivalCard", () => ({
   ArrivalCard: ({ destinationName }: { destinationName?: string | null }) => {
@@ -42,15 +56,17 @@ vi.mock("./ArrivalCard", () => ({
     return null;
   },
 }));
-vi.mock("./NavDirectionsDialog", () => ({ NavDirectionsDialog: () => null }));
+vi.mock("./NavDirectionsDialog", () => ({ NavDirectionsDialog: dialog }));
+vi.mock("./TripStopsDialog", () => ({ TripStopsDialog: dialog }));
 vi.mock("./NavPerfControl", () => ({ NavPerfControl: () => null }));
 vi.mock("./NavSimControl", () => ({ NavSimControl: () => null }));
 vi.mock("./RouteSearchControl", () => ({ RouteSearchControl: () => null }));
 vi.mock("@/components/settings/NavigationSettingsDialog", () => ({
-  NavigationSettingsDialog: () => null,
+  NavigationSettingsDialog: dialog,
 }));
 
 const { GroundNavigationChrome } = await import("./GroundNavigationChrome");
+const { useRouteSearchStore } = await import("@/lib/navigation/routeSearchStore");
 const { MobileRuntimeProvider } = await import("@/lib/mobile/MobileRuntimeProvider");
 
 const route = {
@@ -97,6 +113,38 @@ describe("GroundNavigationChrome overview", () => {
       { bearing: 0, pitch: 0 },
     );
     expect(useNavigationStore.getState().cameraMode).toBe("overview");
+  });
+});
+
+describe("GroundNavigationChrome faster route", () => {
+  const offer = (view: ReturnType<typeof mount>) => view.queryByText("faster route");
+  beforeEach(() => showGroundTrip(route));
+  afterEach(() => {
+    cleanup();
+    useNavigationStore.getState().clearTrip();
+    useRouteSearchStore.getState().reset();
+  });
+
+  // The offer takes the route by itself after a while, which nobody must miss.
+  it.each(["onOpenDirections", "onOpenStops", "onOpenSettings"])(
+    "is not offered underneath the dialog of %s",
+    (menuRow) => {
+      const view = mount();
+      expect(offer(view)).toBeInTheDocument();
+      fireEvent.click(view.getByLabelText("navigation.moreOptions"));
+      fireEvent.click(view.getByText(menuRow));
+      expect(offer(view)).toBeNull();
+      fireEvent.click(view.getByText("close"));
+      expect(offer(view)).toBeInTheDocument();
+    },
+  );
+
+  it("is not offered underneath the search along the route", () => {
+    const view = mount();
+    act(() => useRouteSearchStore.getState().openPicker());
+    expect(offer(view)).toBeNull();
+    act(() => useRouteSearchStore.getState().closePicker());
+    expect(offer(view)).toBeInTheDocument();
   });
 });
 

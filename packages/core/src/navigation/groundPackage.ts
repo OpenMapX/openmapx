@@ -91,11 +91,16 @@ function fitsMessage(routes: readonly RouteExtent[]): boolean {
   );
 }
 
-/** The first alternatives that one message can carry beside the route. */
+/**
+ * The first alternatives that one message can carry beside the route. A trip
+ * that runs `inPage` sends none, so there every one fits.
+ */
 export function fittingAlternatives<R extends RouteExtent>(
   route: R,
   alternatives: readonly R[],
+  inPage = false,
 ): R[] {
+  if (inPage) return [...alternatives];
   const fitting: R[] = [];
   for (const alternative of alternatives) {
     if (!fitsMessage([route, ...fitting, alternative])) break;
@@ -170,10 +175,10 @@ export function buildGroundNavigationPackage(
   if (!inPage && !fitsMessage([route])) return { ok: false, code: "route-too-large" };
   // A trip can start without a way to switch to every alternative.
   const offered = input.alternatives ?? [];
-  const alternatives = (inPage ? offered : fittingAlternatives(route, offered)).slice(
-    0,
-    MAX_ALTERNATIVES,
-  );
+  // The session refuses a route for another means of travel, so none gets that far.
+  if ([route, ...offered].some(({ mode }) => mode !== input.mode))
+    return { ok: false, code: "invalid-package" };
+  const alternatives = fittingAlternatives(route, offered, inPage).slice(0, MAX_ALTERNATIVES);
 
   const candidate = {
     kind: "ground" as const,

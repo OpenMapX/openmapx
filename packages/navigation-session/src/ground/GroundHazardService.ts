@@ -1,5 +1,4 @@
 import {
-  cumulativeDistances,
   type GroundMobileSession,
   type IncidentAlert,
   type LngLat,
@@ -27,6 +26,7 @@ import {
   needsCountries,
   wantsIncidents,
 } from "./groundHazards";
+import { routeLine } from "./routeLine";
 
 /**
  * Fetches what lies on the road ahead, from outside the coordinator's queue:
@@ -138,7 +138,7 @@ export class GroundHazardService {
       items: projectRoadAlertsOntoRoute(
         [...found.values()],
         geometry,
-        cumulativeDistances(geometry),
+        routeLine(geometry).cumulative,
         { fromMeters, toMeters: fromMeters + ALERT_WINDOW_METERS },
       ),
       complete: answers.every((alerts) => alerts !== null),
@@ -156,7 +156,7 @@ export class GroundHazardService {
   ): Promise<MapAlert[]> {
     const { route, hazards } = session.payload.startPackage;
     const geometry = route.geometry as LngLat[];
-    const cum = cumulativeDistances(geometry);
+    const { cumulative: cum } = routeLine(geometry);
     const countryAt = (point: LngLat) =>
       fetchCountry(point, this.deps.client, { signal, timeoutMs: COUNTRY_TIMEOUT_MS }).catch(
         () => null,

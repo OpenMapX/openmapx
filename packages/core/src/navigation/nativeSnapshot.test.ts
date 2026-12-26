@@ -15,6 +15,7 @@ const groundFull = {
   routeId: "s1:route:1",
   status: "active",
   mode: "driving",
+  units: "metric",
   route: { geometry: [[8.68, 50.11]] },
   alternatives: [],
   routeSelectionIntent: "automatic",
@@ -28,7 +29,7 @@ const groundFull = {
   namesLandmarks: false,
   stopCount: 1,
   connectivity: "online",
-  reroute: { status: "idle", attempts: 0 },
+  reroute: { status: "failed", lastFailureCode: "timeout", nextAttemptAtMs: 1 },
 } as const;
 
 const transitProgress = {
@@ -38,10 +39,6 @@ const transitProgress = {
   revision: 9,
   itineraryFingerprint: "trip",
   status: "active",
-  currentLegIndex: 1,
-  currentWalkStepIndex: 0,
-  phase: "riding",
-  confidence: "schedule",
   transitProgress: null,
   connectivity: "offline",
   liveStatus: { refresh: "ready", itineraryLive: true },
@@ -67,6 +64,9 @@ describe("produced snapshots", () => {
       groundFullSnapshotSchema.safeParse({ ...groundFull, lastAcceptedFix: { coords: [8, 50] } })
         .success,
     ).toBe(false);
+    // Nor what the session keeps for its next request.
+    const reroute = { status: "in-flight", requestId: "r1" };
+    expect(groundFullSnapshotSchema.safeParse({ ...groundFull, reroute }).success).toBe(false);
     // A zero speed limit is a missing value, never a limit to show.
     expect(
       groundFullSnapshotSchema.safeParse({ ...groundFull, currentSpeedLimit: 0 }).success,
@@ -91,7 +91,7 @@ describe("what a page accepts", () => {
       }).success,
     ).toBe(true);
     expect(
-      snapshotUpdate({ ...transitProgress, phase: "boarding", confidence: "beacon" }).success,
+      snapshotUpdate({ ...transitProgress, connectivity: "metered", crowding: "high" }).success,
     ).toBe(true);
   });
 

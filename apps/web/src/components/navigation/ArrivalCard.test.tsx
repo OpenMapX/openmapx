@@ -18,7 +18,7 @@ const request = vi.fn<TripChannel["request"]>(async (type) => {
 const belongsTo = vi.fn();
 const runtime = {
   state: "browser",
-  commands: new TripCommands({ request }, () => ({ sessionId: TEST_TRIP, revision: 1 })),
+  commands: new TripCommands({ request }, () => TEST_TRIP),
   pageTrip: { load: async () => {}, belongsTo },
 };
 vi.mock("@/lib/mobile/MobileRuntimeProvider", () => ({ useMobileRuntimeContext: () => runtime }));

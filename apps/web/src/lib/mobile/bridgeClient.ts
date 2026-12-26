@@ -75,26 +75,8 @@ export class NativeCommandError extends Error {
   }
 }
 
-export interface HandshakeResult {
-  minProtocolVersion: number;
-  maxProtocolVersion: number;
-  selectedProtocolVersion: number | null;
-  shellVersion: string;
-  platform: "ios" | "android";
-  capabilities: {
-    groundNavigation: boolean;
-    transitNavigation: boolean;
-    transitActions?: boolean;
-    backgroundLocation: boolean;
-    localNotifications: boolean;
-    speech: boolean;
-    nativeIntake?: boolean;
-    nativeArchiveStore?: boolean;
-    carDestinations?: boolean;
-  };
-  permission: string;
-  activeSession: { sessionId: string; revision: number; kind: "ground" | "transit" } | null;
-}
+/** What the shell answers to the page's hello, also when it speaks no common version. */
+export type HandshakeResult = Extract<NativeToWebMessage, { type: "native.hello" }>["payload"];
 
 export interface BridgeClientOptions {
   webBuildId: string;
@@ -120,7 +102,6 @@ type Pending = {
 type RequestOptions = {
   timeoutMs?: number;
   sessionId?: string;
-  revision?: number;
   requireHandshake?: boolean;
 };
 
@@ -312,7 +293,6 @@ export class BridgeClient {
       messageId,
       channelNonce: this.nonce,
       ...(options.sessionId === undefined ? {} : { sessionId: options.sessionId }),
-      ...(options.revision === undefined ? {} : { revision: options.revision }),
       sentAtMs: this.options.now?.() ?? Date.now(),
       payload,
     };
@@ -360,7 +340,6 @@ export class BridgeClient {
       messageId: `w${this.messageCounter}-${(this.options.now?.() ?? Date.now()).toString(36)}`,
       channelNonce: this.nonce,
       ...(options.sessionId === undefined ? {} : { sessionId: options.sessionId }),
-      ...(options.revision === undefined ? {} : { revision: options.revision }),
       sentAtMs: this.options.now?.() ?? Date.now(),
       payload,
     };

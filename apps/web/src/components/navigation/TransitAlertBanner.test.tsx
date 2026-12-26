@@ -1,0 +1,79 @@
+// @vitest-environment jsdom
+import { type TransitProgress, useNavigationStore } from "@openmapx/core";
+import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@/test";
+import { showTransitTrip } from "@/test/trips";
+import { TransitAlertBanner } from "./TransitAlertBanner";
+import { TransitLegBanner } from "./TransitLegBanner";
+
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
+
+const CAPTURED_MS = Date.parse("2026-10-07T08:00:00Z");
+
+const ride = (from: Partial<TripLeg["from"]> = {}, alerts?: unknown) =>
+  ({
+    mode: "rail",
+    tripId: "t:1",
+    startTime: "2026-10-07T08:05:00Z",
+    endTime: "2026-10-07T08:20:00Z",
+    from: { name: "Board", stopId: "s0", lat: 0, lng: 0, ...from },
+    to: { name: "Alight", stopId: "s1", lat: 0, lng: 0.004 },
+    route: { shortName: "RE1", longName: "" },
+    alerts,
+  }) as TripLeg;
+
+const waiting = { currentLegIndex: 0, phase: "waiting-to-board" } as TransitProgress;
+
+afterEach(() => useNavigationStore.getState().clearTrip());
+
+describe("TransitAlertBanner", () => {
+  it("shows the alerts it can read and passes over broken ones", () => {
+    const alerts = [
+      null,
+      { id: "a0", severity: "severe" },
+      { id: "a1", severity: "unheard-of", title: "Unknown severity" },
+      { id: "a2", severity: "severe", title: "Short trains" },
+    ];
+    const itinerary = { legs: [ride({}, alerts), ride({}, "none")] } as TripItinerary;
+    render(
+      <TransitAlertBanner itinerary={itinerary} currentLegIndex={0} transitProgress={waiting} />,
+    );
+    expect(screen.getByText("Short trains")).toBeInTheDocument();
+    expect(screen.queryByText("Unknown severity")).toBeNull();
+  });
+
+  it("names the same platform as the ride's banner when only the itinerary was refreshed", () => {
+    const leg = ride({ platformCode: "7", scheduledPlatformCode: "3" });
+    const itinerary = { refreshedAt: "2026-10-07T08:01:00Z", legs: [leg] } as TripItinerary;
+    const stops = [leg.from, leg.to].map(({ name, stopId = "", lat, lng }) => ({
+      name,
+      stopId,
+      lat,
+      lng,
+      platform: "3",
+      scheduledPlatform: "3",
+    }));
+    const capture = { legIndex: 0, tripId: "t:1", status: "captured" as const, stops };
+    const view = () => (
+      <>
+        <TransitLegBanner leg={leg} legIndex={0} transitProgress={waiting} />
+        <TransitAlertBanner itinerary={itinerary} currentLegIndex={0} transitProgress={waiting} />
+      </>
+    );
+    showTransitTrip(itinerary, { transitCaptures: [{ ...capture, capturedAtMs: CAPTURED_MS }] });
+    const { unmount } = render(view());
+    expect(screen.getByText("RE1: platform 7 (was 3)")).toBeInTheDocument();
+    expect(screen.getByText(/3 → 7/)).toBeInTheDocument();
+    unmount();
+
+    // Stops that are as new as the itinerary know better.
+    showTransitTrip(itinerary, {
+      transitCaptures: [{ ...capture, capturedAtMs: CAPTURED_MS + 60_000 }],
+    });
+    render(view());
+    expect(screen.queryByText("RE1: platform 7 (was 3)")).toBeNull();
+    expect(screen.queryByText(/3 → 7/)).toBeNull();
+    expect(screen.getByText("Pl. 3")).toBeInTheDocument();
+  });
+});

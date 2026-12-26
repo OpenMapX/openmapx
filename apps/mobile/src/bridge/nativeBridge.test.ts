@@ -539,7 +539,7 @@ describe("NativeBridge.receive", () => {
     });
   });
 
-  it("forwards the session and revision a command claims, unmodified", async () => {
+  it("forwards the session a command names, unmodified", async () => {
     const { bridge, dispatched, nonce } = await handshaken();
 
     await bridge.receive({
@@ -548,14 +548,13 @@ describe("NativeBridge.receive", () => {
         messageId: "m-stop",
         type: "session.stop",
         sessionId: "s1",
-        revision: 3,
       }),
     });
 
-    // The bridge is not the authority on staleness — it hands the claim to the
-    // coordinator, which compares it against the persisted revision.
+    // The bridge does not decide which trip is meant: the coordinator compares
+    // the claim with the stored one.
     expect(dispatched).toHaveLength(1);
-    expect(dispatched[0]).toMatchObject({ sessionId: "s1", revision: 3 });
+    expect(dispatched[0]).toMatchObject({ sessionId: "s1" });
   });
 });
 

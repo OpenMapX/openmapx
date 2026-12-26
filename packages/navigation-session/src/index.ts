@@ -19,7 +19,6 @@ export * from "./processor";
 export * from "./serialExecutor";
 export { profileForSession } from "./sessionProfile";
 export * from "./sessionStore";
-export { createPublishPort } from "./snapshots/createPublishPort";
 export { groundFullSnapshot, groundProgressSnapshot } from "./snapshots/groundSnapshot";
 export * from "./speech";
 export type { RefreshOutcome } from "./transit/TransitRefreshService";

@@ -16,7 +16,6 @@ describe("applySettingsPatch", () => {
     const next = patched(groundSessionFixture(), {
       voiceTiming: "early",
       incidentAlerts: true,
-      alightAlertsEnabled: true,
       locale: "de",
     });
     expect(next.payload.startPackage.settings).toEqual(
@@ -42,17 +41,12 @@ describe("applySettingsPatch", () => {
   });
 
   it("keeps what is no setting of a public transport trip out of it", () => {
-    const patch = {
-      voiceTiming: "late",
-      incidentAlerts: true,
-      alightAlertsEnabled: false,
-    } as const;
+    const patch = { voiceTiming: "late", incidentAlerts: true, voiceEnabled: false } as const;
     const { session, effects } = applySettingsPatch(transitSessionFixture(), patch, NOW);
     expect(session.payload.startPackage.settings).toEqual({
-      voiceEnabled: true,
+      voiceEnabled: false,
       keepScreenOn: true,
-      alightAlertsEnabled: false,
     });
-    expect(effects.map(({ kind }) => kind)).toEqual(["reconcile-alerts", "publish-snapshot"]);
+    expect(effects.map(({ kind }) => kind)).toEqual(["stop-audio", "publish-snapshot"]);
   });
 });

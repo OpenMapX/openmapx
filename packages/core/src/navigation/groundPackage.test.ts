@@ -177,6 +177,16 @@ describe("buildGroundNavigationPackage", () => {
     expect(buildGroundNavigationPackage(input({ route: huge, inPage: true })).ok).toBe(true);
   });
 
+  it.each([{ route: route({ mode: "walking" }) }, { alternatives: [route({ mode: "walking" })] }])(
+    "has no place for a route for another means of travel",
+    (routes) => {
+      expect(buildGroundNavigationPackage(input(routes))).toEqual({
+        ok: false,
+        code: "invalid-package",
+      });
+    },
+  );
+
   it("keeps at most the eight alternatives the protocol allows", () => {
     const result = buildGroundNavigationPackage(
       input({ alternatives: Array.from({ length: 12 }, () => route()) }),

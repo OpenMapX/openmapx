@@ -45,6 +45,11 @@ export interface PrepareTransitStartInput {
 
 export type PrepareTransitStartResult = BuildTransitPackageResult | { ok: false; code: "aborted" };
 
+/** Whether there is anything to ride. The session refuses a trip without it. */
+export function hasRide(itinerary: TripItinerary): boolean {
+  return itinerary.legs.some((leg) => leg.mode !== "walking" && !!leg.route);
+}
+
 /** Legs the rider walks, cycles or drives; none has a stop list to count. */
 const STREET_MODES = new Set(["walking", "cycling", "driving"]);
 
@@ -124,7 +129,7 @@ export async function prepareTransitStart(
     replanOptions: input.replanOptions,
     locale: input.locale,
     units: input.units,
-    settings: { voiceEnabled, keepScreenOn, alightAlertsEnabled: true },
+    settings: { voiceEnabled, keepScreenOn },
     capturedAtMs: input.capturedAtMs,
   });
 }

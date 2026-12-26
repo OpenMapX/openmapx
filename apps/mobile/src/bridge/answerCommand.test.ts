@@ -1,6 +1,6 @@
 import type { WebToNativeMessage } from "@openmapx/core/navigation";
 import type { TripMessage, TripReply } from "@openmapx/navigation-session";
-import { answerCommand, answerTripCommand } from "./answerCommand";
+import { answerCommand, createTripCommandAnswerer } from "./answerCommand";
 import type { SendOutcome } from "./bridgePort";
 
 const message = (type: string, messageId: string) =>
@@ -45,11 +45,26 @@ it("answers a command that arrives again with the first answer, and does it once
   const { sent, send } = page();
   const update = message("settings.update", "m1") as TripMessage;
 
-  await answerTripCommand(update, { ...ports, send });
-  await answerTripCommand(update, { ...ports, send });
+  const answer = createTripCommandAnswerer({ ...ports, send });
+  await answer(update);
+  // Another process has only what was stored.
+  await createTripCommandAnswerer({ ...ports, send })(update);
 
-  const answer = ["session.updated", { sessionId: "trip", revision: 1 }, "m1"];
-  expect(sent).toEqual([answer, answer]);
+  const first = ["session.updated", { sessionId: "trip", revision: 1 }, "m1"];
+  expect(sent).toEqual([first, first]);
+  expect(dispatch).toHaveBeenCalledTimes(1);
+});
+
+it("runs a command once that arrives again while it still runs, and answers both", async () => {
+  const { dispatch, ports } = trip();
+  const { sent, send } = page();
+  const answer = createTripCommandAnswerer({ ...ports, send });
+  const update = message("settings.update", "m1") as TripMessage;
+
+  await Promise.all([answer(update), answer(update)]);
+
+  const first = ["session.updated", { sessionId: "trip", revision: 1 }, "m1"];
+  expect(sent).toEqual([first, first]);
   expect(dispatch).toHaveBeenCalledTimes(1);
 });
 
@@ -58,8 +73,9 @@ it.each(["snapshot.request", "session.stop", "session.complete"])(
   async (type) => {
     const { dispatch, ports } = trip();
     const { send } = page();
-    await answerTripCommand(message(type, "m1") as TripMessage, { ...ports, send });
-    await answerTripCommand(message(type, "m1") as TripMessage, { ...ports, send });
+    const answer = createTripCommandAnswerer({ ...ports, send });
+    await answer(message(type, "m1") as TripMessage);
+    await answer(message(type, "m1") as TripMessage);
     expect(dispatch).toHaveBeenCalledTimes(2);
   },
 );

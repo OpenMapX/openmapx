@@ -69,7 +69,9 @@ export function TransitJourneyControls({
     }
   };
   const departureTime = ride ? legTransitTime(ride) : {};
-  const boarding = ride ? selectLegPlatform(ride, rideIndex, captures, "departure") : undefined;
+  const boarding = ride
+    ? selectLegPlatform(itinerary, ride, rideIndex, captures, "departure")
+    : undefined;
   const timeChanged = (transitDelayMinutes(departureTime) ?? 0) !== 0;
   const departure = ride?.startTime ? new Date(ride.startTime).getTime() : NaN;
   const departurePassed =

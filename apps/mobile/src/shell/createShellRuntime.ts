@@ -42,6 +42,8 @@ export interface ShellRuntimeOptions {
   /** Runs a script in the WebView's current document, if one is mounted. */
   inject(script: string): void;
   isAppActive(): boolean;
+  /** Whether a native screen lies over the page. */
+  isPageCovered(): boolean;
   /** Told when guidance starts, or stops while its session remains. */
   onNavigatingChanged(navigating: boolean): void;
   /** Told once whenever a session ends, whoever ended it. */
@@ -176,6 +178,7 @@ export function createShellRuntime(options: ShellRuntimeOptions): ShellRuntime {
       send,
       permissionUi: prompter.ui,
       isAppActive: options.isAppActive,
+      isPageCovered: options.isPageCovered,
       auxiliary: services.auxiliary,
       onNavigatingChanged: options.onNavigatingChanged,
       onSessionEnded: options.onSessionEnded,

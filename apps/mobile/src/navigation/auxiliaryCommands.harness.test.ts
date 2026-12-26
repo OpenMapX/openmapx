@@ -133,11 +133,8 @@ describe("permission prompts during a start", () => {
     const starting = harness
       .command("session.prepare", { startPackage: groundStartPackage() })
       .then((prepared) => {
-        const { sessionId, revision } = prepared?.payload as {
-          sessionId: string;
-          revision: number;
-        };
-        return harness.command("session.start", {}, { sessionId, revision });
+        const { sessionId } = prepared?.payload as { sessionId: string };
+        return harness.command("session.start", {}, { sessionId });
       });
     for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setImmediate(resolve));
     const other = withPermissionPrompt(async () => {

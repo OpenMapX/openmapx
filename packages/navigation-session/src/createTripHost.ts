@@ -24,7 +24,7 @@ import type { PagePort, PermissionPort, SessionEnded } from "./navigationCoordin
 import type { NavigationProcessors } from "./processor";
 import type { SerialExecutor } from "./serialExecutor";
 import type { NavigationSessionStore } from "./sessionStore";
-import { createPublishPort } from "./snapshots/createPublishPort";
+import { createSnapshotPublisher } from "./snapshots/createSnapshotPublisher";
 import { TransitNavigationProcessor } from "./transit/TransitNavigationProcessor";
 import { type RefreshOutcome, TransitRefreshService } from "./transit/TransitRefreshService";
 
@@ -60,8 +60,6 @@ export interface TripHostOptions {
   client: ApiClient;
   /** The page that shows the trip. */
   page: PagePort;
-  /** Whether the trip runs in that page, so that no message limits the size of its routes. */
-  inPage?: boolean;
   /** Whether the user can see the trip now. Only then does the puck coast and is a route offered. */
   isVisible(): boolean;
   /** The location permission and stream. Absent where the page has both by itself. */
@@ -214,18 +212,21 @@ export function createTripHost(options: TripHostOptions): TripHost {
 
   const connectivity = new ConfirmedConnectivity({ driver: options.connectivity, now, schedule });
 
-  const publish = createPublishPort({
+  const publish = createSnapshotPublisher({
     repository,
-    progressIntervalMs: options.progressIntervalMs,
-    ...(options.reconcileSurface ? { reconcileSurface: options.reconcileSurface } : {}),
-    ...(options.publishElsewhere ? { publishElsewhere: options.publishElsewhere } : {}),
-    show: (snapshot) => !disposed && options.page.show(snapshot),
+    page: {
+      inPage: options.page.inPage,
+      show: (snapshot) => !disposed && options.page.show(snapshot),
+    },
     now,
+    progressIntervalMs: options.progressIntervalMs,
+    reconcileSurface: options.reconcileSurface,
+    publishElsewhere: options.publishElsewhere,
   });
 
   const remote = createRemoteWork({
     repository,
-    reroute: new GroundRerouteService({ client, inPage: options.inPage === true }),
+    reroute: new GroundRerouteService({ client, inPage: options.page.inPage === true }),
     applyReroute: (outcome) => coordinator.applyReroute(outcome),
     references: new GroundReferenceService({ client }),
     applyReferences: (outcome) => coordinator.applyReferences(outcome),
@@ -233,6 +234,7 @@ export function createTripHost(options: TripHostOptions): TripHost {
     applyHazards: (outcome) => coordinator.applyHazards(outcome),
     routeCheck: new GroundRouteCheckService({ client }),
     applyRouteCheck: (outcome) => coordinator.applyRouteCheck(outcome),
+    offline: () => connectivity.confirmed() === "offline",
     visible,
     plansRoutes: () => options.plansRoutes?.() ?? true,
     transitRefresh: new TransitRefreshService({ client }),
@@ -255,8 +257,7 @@ export function createTripHost(options: TripHostOptions): TripHost {
         publish: {
           snapshot: async (immediate) => {
             if (disposed) return;
-            await publish.port.snapshot(immediate);
-            const session = await repository.loadActive(now());
+            const session = await publish(immediate);
             if (session) options.onPublished?.(session);
             await reviewForegroundWork(session);
           },

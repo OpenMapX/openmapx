@@ -859,6 +859,33 @@ describe("SessionRepository", () => {
       expect(parses()).toEqual([2, 1]);
     });
 
+    it("keeps the line of a route whose package changed, but not that of another route", async () => {
+      const { repository } = await freshRepository();
+      await repository.createPreparing(groundSessionFixture({ status: "active" }));
+      const line = async () => {
+        const session = await repository.loadActive(NOW);
+        if (session?.kind !== "ground") throw new Error("expected a ground session");
+        return session.payload.startPackage.route.geometry;
+      };
+      const change = async (revision: number, startPackage: object) => {
+        const committed = await repository.compareAndSwap("session-1", revision, (current) => {
+          Object.assign(current.payload, {
+            startPackage: { ...current.payload.startPackage, ...startPackage },
+          });
+          return { session: { ...current, revision: revision + 1 } };
+        });
+        expect(committed.ok).toBe(true);
+      };
+      const first = await line();
+
+      await change(1, { signalsAlong: [120] });
+      expect(await line()).toBe(first);
+
+      await change(2, { routeId: "another-route" });
+      expect(await line()).not.toBe(first);
+      expect(await line()).toEqual(first);
+    });
+
     it("keeps overlapping reads apart when the trip changes between them", async () => {
       const { database, repository } = await freshRepository();
       await repository.createPreparing(groundSessionFixture());

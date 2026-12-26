@@ -6,7 +6,8 @@ import {
 import { describe, expect, it } from "vitest";
 import { ALIGHT_LEAD_MS, computeAlightAlert } from "../alerts/AlightAlertPolicy";
 import { alightAlertCopy } from "../alerts/alightAlertCopy";
-import type { ProcessorMutation, WalkRepairRoute } from "../processor";
+import type { WalkRepairRoute } from "../processor";
+import type { SessionMutation } from "../sessionStore";
 import { transitFullSnapshot } from "../snapshots/transitSnapshot";
 import { nth } from "../testing/nth";
 import {
@@ -74,7 +75,6 @@ it("keeps the previous itinerary if the refreshed snapshot exceeds the UTF-8 bud
       ok: true,
       generation: 4,
       requestId: "r1",
-      sessionId: active.sessionId,
       itinerary: { ...active.payload.startPackage.itinerary, extra: "東".repeat(2800000) },
       journeys: {},
     },
@@ -99,7 +99,7 @@ it.each([true, false])(
     };
     waiting.payload.tickState = { ...tickState, currentLegIndex: 1, phase: "waiting-to-board" };
     waiting.payload.refresh = { status: "in-flight", generation: 4, requestId: "r1", attempts: 1 };
-    const speech = (mutation: ProcessorMutation | null) =>
+    const speech = (mutation: SessionMutation | null) =>
       (mutation?.effects ?? []).flatMap((e) => (e.kind === "speak" ? [e.text] : []));
     expect(speech(processor().processFixes(waiting, [], NOW))).toEqual(
       voiceEnabled ? ["S1 is canceled"] : [],
@@ -111,7 +111,6 @@ it.each([true, false])(
         ok: true,
         generation: 4,
         requestId: "r1",
-        sessionId: waiting.sessionId,
         itinerary,
         journeys: {},
       },
@@ -141,7 +140,7 @@ it("prompts again when the ride just announced is cancelled and then runs after 
   };
   let nowMs = NOW;
   /** Takes the step as an app that has just been started again, and lists the prompts. */
-  const step = (take: (current: TransitMobileSession) => ProcessorMutation | null) => {
+  const step = (take: (current: TransitMobileSession) => SessionMutation | null) => {
     nowMs += 10_000;
     const mutation = take(current);
     const stored = parseMobileSession(JSON.stringify(mutation?.session));
@@ -158,7 +157,6 @@ it("prompts again when the ride just announced is cancelled and then runs after 
           ok: true,
           generation: 4,
           requestId: "r",
-          sessionId: before.sessionId,
           itinerary: next,
           journeys: {},
         },
@@ -195,7 +193,7 @@ describe("TransitNavigationProcessor.replace", () => {
     const previous = session();
     previous.payload.tickState.currentLegIndex = 1;
     previous.payload.tickState.phase = "riding";
-    previous.payload.confidence = "schedule";
+    previous.payload.confidence = "stale";
     previous.payload.progress = { currentLegIndex: 1, stale: true };
     previous.payload.refresh = { status: "in-flight", generation: 4, requestId: "r1", attempts: 1 };
     previous.lastAcceptedFix = { coords: [8.7, 50.11], accuracy: 5, timestampMs: NOW };
@@ -293,15 +291,10 @@ describe.each([
     current: TransitMobileSession,
     answer: { itinerary: unknown; journeys: Record<string, unknown[]>; capturesOnly?: boolean },
   ) {
-    const { sessionId } = current;
     const request = { generation: 1, requestId: "r1" };
     current.payload.refresh = { status: "in-flight", attempts: 0, ...request };
     return sessionOf(
-      processor().applyRefresh(
-        current,
-        { ok: true, sessionId, ...request, ...answer },
-        NOW + 30_000 + skewMs,
-      ),
+      processor().applyRefresh(current, { ok: true, ...request, ...answer }, NOW + 30_000 + skewMs),
     );
   }
 
@@ -348,7 +341,7 @@ describe.each([
 describe("TransitNavigationProcessor.onConnectivityRestored", () => {
   it("refreshes when only the live data went stale", () => {
     const stale = session();
-    stale.payload.refresh = { status: "stale", generation: 3, attempts: 1 };
+    stale.payload.refresh = { status: "ready", outdated: true, generation: 3, attempts: 1 };
 
     const mutation = processor().onConnectivityRestored(stale, NOW);
 
@@ -361,7 +354,7 @@ describe("TransitNavigationProcessor.onConnectivityRestored", () => {
   it("refreshes captured journeys after reconnecting without an itinerary token", () => {
     const tokenless = session();
     tokenless.payload.refreshToken = null;
-    tokenless.payload.refresh = { status: "stale", generation: 1, attempts: 0 };
+    tokenless.payload.refresh = { status: "ready", outdated: true, generation: 1, attempts: 0 };
 
     expect(processor().onConnectivityRestored(tokenless, NOW).effects).toEqual([
       { kind: "request-transit-refresh", requestId: expect.any(String) },
@@ -424,14 +417,28 @@ describe("TransitNavigationProcessor.onConnectivityRestored", () => {
       asking,
       {
         ok: false,
-        failure: "unreachable",
-        sessionId: asking.sessionId,
+        failure: "retryable",
         requestId: asking.payload.refresh.requestId ?? "",
         generation: asking.payload.refresh.generation,
       },
       NOW,
     );
     expect(unanswered && shown(unanswered.session)).toBe("stale");
+  });
+
+  const answer = { ok: true, itinerary: transitItineraryFixture(), journeys: {} } as const;
+  it.each([
+    ["a failure", { ok: false, failure: "retryable" } as const, "stale"],
+    ["an answer the server calls old", { ...answer, isStale: true }, "stale"],
+    ["an answer", answer, "ready"],
+  ])("shows after %s whether the times are live", (_label, outcome, shown) => {
+    const asking = session();
+    const request = { generation: 4, requestId: "r1" };
+    asking.payload.refresh = { status: "in-flight", attempts: 0, ...request };
+    const mutation = processor().applyRefresh(asking, { ...outcome, ...request }, NOW);
+    const { liveStatus } = transitFullSnapshot(mutation?.session as TransitMobileSession);
+    // The handle is good for the next try all the same.
+    expect(liveStatus).toEqual({ refresh: shown, itineraryLive: true });
   });
 
   it("does not call an answer live that comes after the connection was lost", () => {
@@ -443,7 +450,6 @@ describe("TransitNavigationProcessor.onConnectivityRestored", () => {
       lost,
       {
         ok: true,
-        sessionId: lost.sessionId,
         requestId: "r1",
         generation: 1,
         itinerary: { ...transitItineraryFixture(), refreshToken: "rotated" },
@@ -456,7 +462,7 @@ describe("TransitNavigationProcessor.onConnectivityRestored", () => {
       refresh: { status: "ready", outdated: true },
     });
 
-    const replaced = p.replace(lost, transitStartPackageFixture(), NOW) as ProcessorMutation;
+    const replaced = p.replace(lost, transitStartPackageFixture(), NOW) as SessionMutation;
     expect((replaced.session as TransitMobileSession).payload.refresh.outdated).toBe(true);
   });
 
@@ -487,7 +493,7 @@ describe("TransitNavigationProcessor.onConnectivityRestored", () => {
 
   it("records connectivity as online on the committed revision", () => {
     const stale = session({ connectivity: "offline" });
-    stale.payload.refresh = { status: "stale", generation: 1, attempts: 0 };
+    stale.payload.refresh = { status: "ready", outdated: true, generation: 1, attempts: 0 };
 
     const mutation = processor().onConnectivityRestored(stale, NOW);
 
@@ -596,7 +602,7 @@ it("stops capture polling once the server refused this build's protocol", () => 
   const p = processor();
   const current = session();
   current.payload.refreshToken = null;
-  current.payload.refresh = { status: "stale", generation: 0, attempts: 0 };
+  current.payload.refresh = { status: "ready", outdated: true, generation: 0, attempts: 0 };
   // The refusal arrives while this process already runs the session.
   const ticked = p.processFixes(current, [], NOW).session as TransitMobileSession;
   ticked.payload.refresh = { status: "broken", generation: 0, attempts: 0, updateRequired: true };
@@ -628,7 +634,6 @@ it("keeps the token that a refused protocol did not spend for the try after an u
     {
       ok: false,
       failure: "update-required",
-      sessionId: current.sessionId,
       requestId: "r1",
       generation: 4,
     },
@@ -649,7 +654,7 @@ it("does not poll completed captures on the final walking leg", () => {
   const current = session();
   current.payload.refreshToken = null;
   current.payload.tickState.currentLegIndex = 2;
-  current.payload.refresh = { status: "stale", generation: 0, attempts: 0 };
+  current.payload.refresh = { status: "ready", outdated: true, generation: 0, attempts: 0 };
   expect(
     processor()
       .processFixes(current, [], NOW)

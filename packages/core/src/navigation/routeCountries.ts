@@ -16,9 +16,17 @@ export interface RouteCountrySpan {
   countryCode: string | null;
 }
 
-/** What a service gave as an ISO 3166-1 alpha-2 code, or null when it is none. */
+/**
+ * The codes ISO 3166-1 never gives to a country, among them the "ZZ" and "XX"
+ * that stand for an unknown one. "XK" is left out, because maps use it for Kosovo.
+ */
+const NO_COUNTRY = /^(aa|q[m-z]|x[a-jl-z]|zz)$/i;
+
+/** What a service gave as the ISO 3166-1 alpha-2 code of a country, or null when it is none. */
 export function countryCodeOf(value: unknown): string | null {
-  return typeof value === "string" && /^[a-z]{2}$/i.test(value) ? value : null;
+  return typeof value === "string" && /^[a-z]{2}$/i.test(value) && !NO_COUNTRY.test(value)
+    ? value
+    : null;
 }
 
 /**

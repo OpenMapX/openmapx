@@ -195,6 +195,8 @@ it("keeps a displayed transit leg independent of map coverage and ignores hidden
   } as unknown as OfflineTrip;
   expect(offlineCredits([], view, false, labels).visible).toEqual(["Current"]);
   expect(offlineCredits([], { ...view, weakGps: true }, false, labels).visible).toEqual([]);
+  const estimated = { ...view, weakGps: true, coasting: true };
+  expect(offlineCredits([], estimated, false, labels).visible).toEqual(["Current"]);
   const leg = view.itinerary?.legs[1];
   if (!leg) throw new Error("Missing current leg");
   Object.assign(leg.from, { contributors: [] });

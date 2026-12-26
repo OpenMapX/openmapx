@@ -69,7 +69,7 @@ describe("applyRouteCheck", () => {
   function apply(
     session: GroundMobileSession,
     answer: Partial<RouteCheckOutcome> = {},
-    visible = true,
+    { visible = true, inPage = false } = {},
   ) {
     const mutation = applyRouteCheck(
       session,
@@ -85,6 +85,7 @@ describe("applyRouteCheck", () => {
       },
       NOW,
       visible,
+      inPage,
     );
     if (!mutation) return null;
     if (mutation.session.kind !== "ground") throw new Error("not a road trip");
@@ -167,12 +168,12 @@ describe("applyRouteCheck", () => {
   it("offers nothing that nobody sees, asked for or has time to follow", () => {
     const wanted = drivingAt(0, { settings: OFFERS });
     const offered = (applied: ReturnType<typeof apply>) => applied?.payload.startPackage.offer;
-    expect(offered(apply(wanted, {}, false))).toBeUndefined();
+    expect(offered(apply(wanted, {}, { visible: false }))).toBeUndefined();
     expect(offered(apply(drivingAt(0)))).toBeUndefined();
     expect(offered(apply(drivingAt(9_900, { settings: OFFERS })))).toBeUndefined();
   });
 
-  it("offers no route that is too large to be shown beside the one being followed", () => {
+  it("offers a route that is too large to be shown beside the followed one only in the page", () => {
     const session = drivingAt(0, { settings: OFFERS });
     const long = (geometry: LngLat[]) => ({
       ...BYPASS,
@@ -180,11 +181,17 @@ describe("applyRouteCheck", () => {
     });
     session.payload.startPackage.route = long(roadGeometry(0, 100_000)) as never;
     const route = long(roadGeometry(0, 100_000));
-    const applied = apply(session, {
-      divergent: [{ route: route as never, divergenceMeters: 10_000 }],
-      answer: { routes: [route] } as never,
-    });
-    expect(applied?.payload.startPackage.offer).toBeUndefined();
+    const offer = (inPage: boolean) =>
+      apply(
+        session,
+        {
+          divergent: [{ route: route as never, divergenceMeters: 10_000 }],
+          answer: { routes: [route] } as never,
+        },
+        { inPage },
+      )?.payload.startPackage.offer;
+    expect(offer(false)).toBeUndefined();
+    expect(offer(true)).toBeDefined();
   });
 
   it("drops an answer for another route, or a driver who left the route", () => {

@@ -185,7 +185,7 @@ async function harness(apiAnswer: unknown = { routes: [] }): Promise<Harness> {
 function cmd(
   type: TripCommand["type"],
   payload: unknown,
-  about: { sessionId?: string; revision?: number } = {},
+  about: { sessionId?: string } = {},
 ): TripCommand {
   return { type, payload, ...about } as TripCommand;
 }
@@ -200,9 +200,7 @@ function locationAt(index: number, timestampMs: number): RawLocation {
 /** Prepares and starts, the way the page would. */
 async function begin(context: Harness) {
   await context.coordinator.dispatch(cmd("session.prepare", { startPackage: START_PACKAGE }));
-  await context.coordinator.dispatch(
-    cmd("session.start", {}, { sessionId: "journey-1", revision: 1 }),
-  );
+  await context.coordinator.dispatch(cmd("session.start", {}, { sessionId: "journey-1" }));
 }
 
 /** Drives the route from `from` to `to`, one fix per second. */
@@ -292,8 +290,13 @@ describe("ground navigation route index reuse across durable reloads", () => {
       ...START_PACKAGE,
       route: { ...START_PACKAGE.route, geometry: GEOMETRY.slice(0, 100) },
     };
+    const followed = (await context.repository.loadActive(context.now()))?.payload.startPackage;
     await context.coordinator.dispatch(
-      cmd("session.replace", { startPackage: shorter }, { sessionId: "journey-1" }),
+      cmd(
+        "session.replace",
+        { startPackage: shorter, replaces: followed && "routeId" in followed && followed.routeId },
+        { sessionId: "journey-1" },
+      ),
     );
     const replaced = await context.repository.loadActive(context.now());
     expect(replaced?.kind === "ground" && replaced.payload.progress).toBeNull();
@@ -325,9 +328,7 @@ describe("ground navigation end to end", () => {
     };
     const startPackage = { ...START_PACKAGE, journey, parkingLeg: true };
     await context.coordinator.dispatch(cmd("session.prepare", { startPackage }));
-    await context.coordinator.dispatch(
-      cmd("session.start", {}, { sessionId: "journey-1", revision: 1 }),
-    );
+    await context.coordinator.dispatch(cmd("session.start", {}, { sessionId: "journey-1" }));
     await drive(context, 298, 300);
 
     const restarted = context.restart();

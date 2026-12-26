@@ -22,7 +22,7 @@ import { selectLegPlatform } from "./transitStops";
 import type { FixInput } from "./types";
 
 export type { TransitPhase };
-export type TransitConfidence = "gps" | "schedule" | "stale";
+export type TransitConfidence = "gps" | "stale";
 export type TransitRiderAction = {
   type: "board" | "alight" | "continue" | "undo";
   legIndex: number;
@@ -35,7 +35,6 @@ export interface TransitTickState {
   lastAcceptedFix?: FixInput;
   lastProgressAtMs?: number;
   legEnteredAtMs: number;
-  spokenCueIds: string[];
   emittedEventIds: string[];
   stopCursor?: number;
   alongMeters?: number;
@@ -63,7 +62,7 @@ export interface TransitTickState {
   };
 }
 export type TransitNavigationEvent =
-  | { id: string; type: "board" | "alight" | "missed-connection" | "arrival"; legIndex: number }
+  | { id: string; type: "board" | "alight" | "arrival"; legIndex: number }
   | { id: string; type: "platform-change"; legIndex: number; platform: string }
   | { id: string; type: "approaching-alight"; legIndex: number; stopsRemaining: number }
   | { id: string; type: "transfer"; fromLegIndex: number; toLegIndex: number };
@@ -87,7 +86,6 @@ export interface TransitTickResult {
   state: TransitTickState;
   events: TransitNavigationEvent[];
   confidence: TransitConfidence;
-  needsReplan: boolean;
   actionRejected?: boolean;
   rejectedReason?: "low-accuracy" | "out-of-order" | "invalid" | "stale" | "future" | "coasted";
 }
@@ -108,7 +106,6 @@ export function freshTransitTickState(nowMs: number, itinerary?: TripItinerary):
     currentWalkStepIndex: 0,
     phase: isTransitRide(itinerary?.legs[0]) ? "waiting-to-board" : "walking",
     legEnteredAtMs: nowMs,
-    spokenCueIds: [],
     emittedEventIds: [],
     stopCursor: 1,
     alongMeters: 0,
@@ -122,11 +119,10 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
   const prepared = input.prepared ?? prepareTransitProgress(itinerary);
   const state: TransitTickState = {
     ...input.state,
-    spokenCueIds: [...input.state.spokenCueIds],
     emittedEventIds: [...input.state.emittedEventIds],
   };
   const events: TransitNavigationEvent[] = [];
-  const result: TransitTickResult = { state, events, confidence: "stale", needsReplan: false };
+  const result: TransitTickResult = { state, events, confidence: "stale" };
   const emit = (event: {
     type: "board" | "alight" | "arrival" | "platform-change" | "approaching-alight";
     legIndex: number;
@@ -372,6 +368,7 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
   const awaited = legs[state.currentLegIndex];
   if (awaited && isTransitRide(awaited) && state.phase !== "riding" && state.phase !== "arrived") {
     const { changed, code } = selectLegPlatform(
+      itinerary,
       awaited,
       state.currentLegIndex,
       input.captures,
@@ -390,7 +387,6 @@ export function processTransitFix(input: TransitTickInput): TransitTickResult {
 export function transitProgressFromTick(
   state: TransitTickState,
   prepared: PreparedTransitProgress,
-  _coords?: [number, number],
 ): TransitProgress {
   const coords = state.lastAcceptedFix?.coords;
   const indexed = prepared.legs[state.currentLegIndex];

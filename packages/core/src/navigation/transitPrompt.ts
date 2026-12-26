@@ -1,5 +1,5 @@
 import { platformChanged } from "@openmapx/mobility-core/platform";
-import type { TripLeg } from "@openmapx/mobility-core/transit";
+import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
 import type { TransitLegCapture } from "./mobileProtocol";
 import { changedFromPlatform, type TransitTransfer } from "./transitConnection";
 import { selectLegPlatform } from "./transitStops";
@@ -25,19 +25,20 @@ function lineName(leg: TripLeg): string | undefined {
 /**
  * The prompt while waiting for a ride; null for a walk, a cancelled ride or a missing name.
  *
- * The trip and its captured stops are fetched separately, so one can lag behind the other.
- * A move the trip reports is news of its own; the prompt names no platform that contradicts it.
+ * Stops captured with the trip can still lag behind it. The prompt names no platform that
+ * contradicts a move the trip reports.
  */
 export function transitBoardPrompt(
-  leg: TripLeg,
+  itinerary: TripItinerary,
   legIndex: number,
   captures: readonly TransitLegCapture[],
 ): Extract<TransitPrompt, { kind: "board" }> | null {
-  if (leg.mode === "walking" || leg.cancelled) return null;
+  const leg = itinerary.legs[legIndex];
+  if (!leg || leg.mode === "walking" || leg.cancelled) return null;
   const line = lineName(leg);
   const destination = leg.headsign || leg.to.name;
   if (!line || !destination) return null;
-  const platform = selectLegPlatform(leg, legIndex, captures, "departure").code;
+  const platform = selectLegPlatform(itinerary, leg, legIndex, captures, "departure").code;
   const contradicted =
     !!changedFromPlatform(leg.from) && platformChanged(leg.from.platformCode, platform);
   return {

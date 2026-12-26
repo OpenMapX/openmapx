@@ -656,10 +656,7 @@ describe("navigation Start with production timers", () => {
     const hello = client.hello();
     shell.deliver(helloReply(JSON.parse(nth(shell.sent, 0)).messageId));
     await hello;
-    const commands = new TripCommands(client, () => ({
-      sessionId: null,
-      revision: null,
-    }));
+    const commands = new TripCommands(client, () => null);
     let outcome: unknown;
     const pending = commands
       .start({
@@ -669,7 +666,7 @@ describe("navigation Start with production timers", () => {
         locale: "en",
         units: "metric",
         itineraryFingerprint: "selected-trip",
-        settings: { voiceEnabled: true, keepScreenOn: true, alightAlertsEnabled: true },
+        settings: { voiceEnabled: true, keepScreenOn: true },
       })
       .then(
         (result) => {
@@ -716,10 +713,7 @@ describe("navigation End against a refusing shell", () => {
     const hello = client.hello();
     shell.deliver(helloReply(JSON.parse(nth(shell.sent, 0)).messageId));
     await hello;
-    const commands = new TripCommands(client, () => ({
-      sessionId: "s1",
-      revision: 7,
-    }));
+    const commands = new TripCommands(client, () => "s1");
 
     const stopping = commands.stop().then(
       () => "ended",

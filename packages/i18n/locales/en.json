@@ -216,8 +216,6 @@
     "stopRemoveFailed": "Could not remove this stop. Try again.",
     "stopAhead": "{distance}, arrive {time}",
     "voicePlatformChange": "Platform change: platform {platform}",
-    "voiceScheduleFallback": "No GPS signal — following the timetable",
-    "voicePermissionLost": "Location access was turned off, so guidance has stopped",
     "voiceOffRoute": "You are off the route",
     "voiceDistanceMeters": "{meters} metres",
     "voiceDistanceKilometers": "{kilometers, select, 1 {1 kilometre} other {{kilometers, number} kilometres}}",

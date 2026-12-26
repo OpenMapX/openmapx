@@ -1,5 +1,4 @@
 import type { MobileNavigationSession } from "@openmapx/core/navigation";
-import { locationProfileForMode } from "./ground/groundSession";
 import type { LocationProfileKind } from "./location/profileKinds";
 import { transitProfileForTime } from "./transit/transitSession";
 
@@ -14,6 +13,6 @@ export function profileForSession(
   nowMs: number,
 ): LocationProfileKind {
   return session.kind === "ground"
-    ? locationProfileForMode(session.payload.startPackage.mode)
+    ? session.payload.startPackage.mode
     : transitProfileForTime(session, nowMs);
 }

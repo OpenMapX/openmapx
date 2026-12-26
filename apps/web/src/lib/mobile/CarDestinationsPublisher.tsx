@@ -16,7 +16,7 @@ import {
 import { useLocale } from "next-intl";
 import { useEffect, useRef } from "react";
 import { scopeRecentDestinations, useRecentSearchStore } from "@/stores/recentSearchStore";
-import { useGroundNavigationSettings } from "../navigation/trip/groundPackage";
+import { tripLocale, useGroundNavigationSettings } from "../navigation/trip/groundPackage";
 import { useMobileRuntimeContext } from "./MobileRuntimeProvider";
 
 const MAX_CAR_SAVED_DESTINATIONS = 50;
@@ -81,7 +81,7 @@ export function CarDestinationsPublisher() {
       account,
       saved,
       recent: !pending && scopedRecent === recent ? recent : [],
-      locale: locale === "de" ? "de" : "en",
+      locale: tripLocale(locale),
       units,
       avoidHighways,
       avoidTolls,

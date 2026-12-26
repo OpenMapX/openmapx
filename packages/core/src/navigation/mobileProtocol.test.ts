@@ -76,7 +76,7 @@ function transitPackage() {
     ],
     locale: "de",
     units: "metric",
-    settings: { voiceEnabled: true, keepScreenOn: false, alightAlertsEnabled: true },
+    settings: { voiceEnabled: true, keepScreenOn: false },
     itineraryFingerprint: "fp-1",
   };
 }
@@ -362,9 +362,16 @@ describe("rejection", () => {
     });
   });
 
-  it("rejects a negative or non-integer revision", () => {
-    expect(parse(message({ revision: -1 })).ok).toBe(false);
-    expect(parse(message({ revision: 1.5 })).ok).toBe(false);
+  it("rejects a replacement that does not name the plan it takes the place of", () => {
+    const replacement = (payload: object) =>
+      parse(
+        message({
+          type: "session.replace",
+          payload: { startPackage: groundPackage(), ...payload },
+        }),
+      );
+    expect(replacement({ replaces: "s1:route:1" }).ok).toBe(true);
+    expect(replacement({}).ok).toBe(false);
   });
 
   it("rejects a non-string input", () => {

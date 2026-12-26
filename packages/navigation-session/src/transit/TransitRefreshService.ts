@@ -7,10 +7,10 @@ import {
 } from "@openmapx/core/navigation/api";
 import { isUpdateRequired } from "../apiErrors";
 import { fetchJourneyCaptures, type JourneyCaptures } from "./journeyCaptures";
-import type { RefreshFailure } from "./refreshState";
-import { REQUEST_TIMEOUT_MS } from "./refreshState";
+import { REQUEST_TIMEOUT_MS, type RefreshFailure } from "./refreshState";
 
-export { MAX_JOURNEY_CONCURRENCY } from "./journeyCaptures";
+/** How many rides one refresh asks for the stops of. */
+const MAX_JOURNEYS = 4;
 
 /** Asks for live times with the rotating handle and classifies failures for bounded replay. */
 
@@ -18,18 +18,18 @@ export type RefreshOutcome =
   | {
       ok: true;
       requestId: string;
-      sessionId: string;
       generation: number;
       itinerary: unknown;
       journeys: Record<string, readonly unknown[] | undefined>;
       capturesOnly?: boolean;
+      /** The server says itself that these times are old. */
+      isStale?: boolean;
     }
   | {
       ok: false;
       requestId: string;
-      sessionId: string;
       generation: number;
-      failure: RefreshFailure | "unreachable";
+      failure: RefreshFailure;
     };
 
 export interface RefreshRequest {
@@ -45,9 +45,9 @@ interface LegLike {
 }
 
 /**
- * Which rides still matter.
+ * Which rides still matter now.
  *
- * The current leg first, then the ones ahead. Refetching a ride already
+ * The current leg first, then the next ones ahead. Refetching a ride already
  * completed spends a request on a stop list nobody will read again.
  */
 export function journeysToRefetch(session: TransitMobileSession): string[] {
@@ -61,7 +61,7 @@ export function journeysToRefetch(session: TransitMobileSession): string[] {
     if (!leg || leg.mode === "walking" || !leg.route || !leg.tripId) continue;
     if (!tripIds.includes(leg.tripId)) tripIds.push(leg.tripId);
   }
-  return tripIds;
+  return tripIds.slice(0, MAX_JOURNEYS);
 }
 
 export class TransitRefreshService {
@@ -75,7 +75,7 @@ export class TransitRefreshService {
   async request(request: RefreshRequest): Promise<RefreshOutcome> {
     const { client } = this.deps;
     const { requestId, generation, session } = request;
-    const base = { requestId, generation, sessionId: session.sessionId };
+    const base = { requestId, generation };
 
     const token = session.payload.refreshToken;
 
@@ -86,7 +86,7 @@ export class TransitRefreshService {
     try {
       const [envelope, journeys] = await Promise.all([
         token ? refreshTransitItinerary(token, client, options) : Promise.resolve(null),
-        fetchJourneyCaptures(journeysToRefetch(session).slice(0, 4), client, options).catch(
+        fetchJourneyCaptures(journeysToRefetch(session), client, options).catch(
           (error): JourneyCaptures => {
             if (!token) throw error;
             // The answer to the spent token carries its replacement and must not be lost.
@@ -112,7 +112,7 @@ export class TransitRefreshService {
         return { ...base, ok: false, failure: "rejected" };
       }
 
-      return { ...base, ok: true, itinerary, journeys };
+      return { ...base, ok: true, itinerary, journeys, isStale: envelope?.freshness?.isStale };
     } catch (error) {
       if (isUpdateRequired(error)) return { ...base, ok: false, failure: "update-required" };
       if (isApiClientError(error)) {

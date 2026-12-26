@@ -15,8 +15,8 @@ export type SettingsPatch = Extract<WebToNativeMessage, { type: "settings.update
  *
  * Every field is an absolute value, so the patch is applied on top of whatever
  * revision is current rather than the one the page last saw. Fields that do not
- * exist for the session's mode (voice timing on transit, alight alerts on
- * ground) are not settings of that trip and are left out.
+ * exist for the session's mode, such as voice timing on transit, are not settings
+ * of that trip and are left out.
  */
 export function applySettingsPatch(
   session: MobileNavigationSession,
@@ -40,22 +40,17 @@ export function applySettingsPatch(
   if (session.kind === "ground") {
     next = withGroundSettings({ ...session, ...base }, patch);
   } else {
-    const settings = session.payload.startPackage.settings;
-    const alightAlertsEnabled = patch.alightAlertsEnabled ?? settings.alightAlertsEnabled;
-    if (alightAlertsEnabled !== settings.alightAlertsEnabled) {
-      effects.push({ kind: "reconcile-alerts", sessionId: session.sessionId });
-    }
+    const { startPackage } = session.payload;
     next = {
       ...session,
       ...base,
       payload: {
         ...session.payload,
         startPackage: {
-          ...session.payload.startPackage,
+          ...startPackage,
           settings: {
             voiceEnabled,
-            keepScreenOn: patch.keepScreenOn ?? settings.keepScreenOn,
-            alightAlertsEnabled,
+            keepScreenOn: patch.keepScreenOn ?? startPackage.settings.keepScreenOn,
           },
         },
       },

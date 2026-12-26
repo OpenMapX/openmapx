@@ -1,5 +1,5 @@
 import type { GroundMobileSession, GroundNavigationStartPackage } from "@openmapx/core/navigation";
-import type { ProcessorMutation } from "../processor";
+import type { SessionMutation } from "../sessionStore";
 import { type GroundPackageError, routeIdFor, validateGroundStartPackage } from "./groundSession";
 
 /**
@@ -61,7 +61,7 @@ export function applyGroundReplacement(
   session: GroundMobileSession,
   startPackage: GroundNavigationStartPackage,
   nowMs: number,
-): ProcessorMutation<GroundMobileSession> {
+): SessionMutation<GroundMobileSession> {
   const revision = session.revision + 1;
   const next: GroundMobileSession = {
     ...session,

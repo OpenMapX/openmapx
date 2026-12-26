@@ -67,7 +67,7 @@ export async function processLocationBatch(
       ? null
       : processor.processFixes(active, accepted, now),
   );
-  if (!mutation) return;
+  if (!mutation || mutation.session === current) return;
   const committed = await ops.commit(current, mutation, now);
   if (committed.ok) {
     await deps.effects.run(committed.effects);

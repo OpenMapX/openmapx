@@ -14,7 +14,7 @@ import {
   formatNavigationCue,
   type NavigationCueIntent,
 } from "@openmapx/i18n/navigationCuesCompact";
-import type { TripLeg } from "@openmapx/mobility-core/transit";
+import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
 import type { SessionEffect } from "../sessionStore";
 import { MAX_CUE_ID_LENGTH, MAX_SPEECH_TEXT_LENGTH } from "../speech";
 
@@ -124,8 +124,8 @@ export function transitBoardCueEffect(
   }: Pick<TransitTickState, "currentLegIndex" | "legEnteredAtMs" | "phase" | "offPlan">,
 ): TransitCueEffect | null {
   if (phase !== "waiting-to-board" || offPlan) return null;
-  const leg = legsOf(session)[legIndex];
-  const prompt = leg && transitBoardPrompt(leg, legIndex, session.payload.startPackage.captures);
+  const { itinerary, captures } = session.payload.startPackage;
+  const prompt = transitBoardPrompt(itinerary as unknown as TripItinerary, legIndex, captures);
   const line = boundedName(prompt?.line);
   const destination = boundedName(prompt?.destination);
   if (!line || !destination) return null;
@@ -192,9 +192,6 @@ export function transitCueEffect(
       );
     }
 
-    case "missed-connection":
-      return cueEffect(session, cueKey, { kind: "schedule-fallback" });
-
     case "arrival":
       return cueEffect(session, cueKey, { kind: "arrival" });
   }
@@ -238,19 +235,20 @@ export function transitAlertCueEffect(
 ): TransitCueEffect | null {
   const { sessionId, locale } = session;
   const legs = legsOf(session);
-  const ahead = legs.slice(currentLegIndex).filter(({ route }) => route);
-  const cancelled = ahead.find((leg) => leg.cancelled);
-  const alert = cancelled ? undefined : collectActiveAlerts(legs, currentLegIndex)[0];
-  if (alert && !SPOKEN_SEVERITIES.has(alert.severity)) return null;
-  const about =
-    cancelled ?? (alert && ahead.find(({ alerts }) => alerts?.some(({ id }) => id === alert.id)));
+  const cancelled = legs.slice(currentLegIndex).find((leg) => leg.route && leg.cancelled);
+  const disrupted = cancelled
+    ? undefined
+    : collectActiveAlerts(legs, currentLegIndex).find(
+        ({ alert, leg }) => leg.route && SPOKEN_SEVERITIES.has(alert.severity),
+      );
+  const about = cancelled ?? disrupted?.leg;
   const line = boundedName(about?.route?.shortName || about?.route?.longName);
   if (!about || !line) return null;
   const text = createTranslator(locale, "navigation")(
-    cancelled ? "legCancelled" : "lineDisrupted",
+    disrupted ? "lineDisrupted" : "legCancelled",
     { line },
   );
-  const subject = alert ? alert.id : `cancel:${about.tripId ?? line}`;
+  const subject = disrupted ? disrupted.alert.id : `cancel:${about.tripId ?? line}`;
   // The same news about a replaced itinerary is no news.
   const cueId = `${sessionId}:transit:alert:${subject}`.slice(0, MAX_CUE_ID_LENGTH);
   return { cueId, effect: { kind: "speak", cueId, text, locale, wait: true } };

@@ -44,10 +44,7 @@ describe("transitFullSnapshot", () => {
     expect(snapshot.itineraryFingerprint).toBe(FIXTURE_FINGERPRINT);
     expect(snapshot.itinerary).toBeTruthy();
     expect(snapshot.captures).toBeTruthy();
-    expect(snapshot.currentLegIndex).toBe(0);
-    expect(snapshot.currentWalkStepIndex).toBe(0);
-    expect(snapshot.phase).toBe("walking");
-    expect(snapshot.confidence).toBe("gps");
+    expect(snapshot.transitProgress).toMatchObject({ currentLegIndex: 0, phase: "walking" });
   });
 
   describe("the rotating token", () => {
@@ -104,7 +101,7 @@ describe("transitFullSnapshot", () => {
   it("carries no engine internals the UI cannot use", () => {
     const serialised = JSON.stringify(transitFullSnapshot(session()));
 
-    for (const internal of ["emittedEventIds", "spokenCueIds", "cueLedger", "scheduleFallback"]) {
+    for (const internal of ["emittedEventIds", "cueLedger", "legEnteredAtMs"]) {
       expect(serialised).not.toContain(internal);
     }
   });
@@ -124,14 +121,10 @@ describe("transitProgressSnapshot", () => {
     const snapshot = transitProgressSnapshot(session()) as unknown as Record<string, unknown>;
 
     expect(Object.keys(snapshot).sort()).toEqual([
-      "confidence",
       "connectivity",
-      "currentLegIndex",
-      "currentWalkStepIndex",
       "itineraryFingerprint",
       "kind",
       "liveStatus",
-      "phase",
       "revision",
       "sessionId",
       "status",

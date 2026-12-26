@@ -15,8 +15,7 @@ import {
 } from "@openmapx/core/navigation";
 import { createTranslator } from "@openmapx/i18n/navigationCuesCompact";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
-import type { ProcessorMutation } from "../processor";
-import type { SessionEffect } from "../sessionStore";
+import type { SessionEffect, SessionMutation } from "../sessionStore";
 import {
   type TransitCueEffect,
   transitAlertCueEffect,
@@ -63,7 +62,7 @@ export class TransitItineraryCache {
   }
 }
 
-export interface TransitBatchOutcome extends ProcessorMutation<TransitMobileSession> {
+export interface TransitBatchOutcome extends SessionMutation<TransitMobileSession> {
   actionRejected: boolean;
 }
 
@@ -195,8 +194,8 @@ export function processTransitBatch(input: ProcessTransitBatchInput): TransitBat
     ...spoken.filter(({ wait }) => !wait),
     ...spoken.filter(({ wait }) => wait),
     { kind: "reconcile-alerts", sessionId: session.sessionId },
-    // A new trip event (boarding, a transfer, a platform change) is shown at once.
-    { kind: "publish-snapshot", immediate: arrived || eventIds.length > 0 },
+    // What the rider did and a new event of the trip, such as a platform change, show at once.
+    { kind: "publish-snapshot", immediate: !!input.action || arrived || eventIds.length > 0 },
   ];
   return { session: next, effects, actionRejected };
 }

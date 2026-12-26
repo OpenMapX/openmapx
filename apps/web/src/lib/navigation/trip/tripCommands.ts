@@ -18,8 +18,6 @@ import type { TripChannel } from "./tripChannel";
 
 /** The app may wait ten minutes for a settings round trip; allow its reply time. */
 const START_TIMEOUT_MS = 10 * 60_000 + PREPARE_TIMEOUT_MS;
-/** How often a route is sent to a session that positions keep moving on. */
-const REPLACE_ATTEMPTS = 3;
 
 export type CommandFailure =
   "unavailable" | "incompatible" | "permission-denied" | "rejected" | "timeout" | "aborted";
@@ -49,10 +47,10 @@ function unlessNoSession(error: unknown): void {
   if (!(error instanceof CommandError) || error.nativeCode !== "no-session") throw error;
 }
 
-/** What the commands need to know about the session the page is rendering. */
-export interface AcknowledgedRevision {
-  sessionId: string | null;
-  revision: number | null;
+/** A trip and the route or itinerary that it follows, as the navigation store names them. */
+export interface FollowedPlan {
+  tripSessionId: string | null;
+  tripPlanId: string | null;
 }
 
 /**
@@ -89,7 +87,8 @@ export class TripCommands {
 
   constructor(
     private readonly channel: TripChannel,
-    private readonly acknowledged: () => AcknowledgedRevision,
+    /** The id of the trip shown. */
+    private readonly shown: () => string | null,
   ) {}
 
   /**
@@ -120,8 +119,8 @@ export class TripCommands {
   }
 
   /**
-   * Starts a trip and returns its session id. `wanted` is asked when its turn has
-   * come, and `prepared` is called once the session has accepted the trip.
+   * Starts a trip and returns its session id. `wanted` is asked before each of its
+   * steps, and `prepared` is called once the session has accepted the trip.
    *
    * The app's start owns its permission screens, so it gets a longer deadline.
    */
@@ -140,6 +139,11 @@ export class TripCommands {
         { timeoutMs: PREPARE_TIMEOUT_MS },
       )) as { sessionId: string };
       await prepared?.();
+      if (!wanted()) {
+        // Nobody else knows of this preparation. A later one takes its place anyway.
+        await this.send("session.stop", {}, { sessionId }).catch(() => undefined);
+        throw new CommandError("aborted");
+      }
       try {
         await this.send("session.start", {}, { sessionId, timeoutMs: START_TIMEOUT_MS });
       } catch (error) {
@@ -152,48 +156,35 @@ export class TripCommands {
     });
   }
 
-  /** Swaps the itinerary `expectedItineraryFingerprint` that the running session follows. */
-  replace(startPackage: unknown, expectedItineraryFingerprint: string): Promise<void> {
-    return this.serialize(() =>
-      this.sendReplacement({ startPackage, expectedItineraryFingerprint }),
-    );
-  }
-
   /**
-   * Swaps the followed road route on the running session while `wanted` says so.
-   *
-   * Every position moves the session's revision on, so a route sent just as one
-   * arrives is refused. It is then sent again on the state the session reports.
+   * Has the trip follow another route or itinerary instead of the `followed` one,
+   * while `wanted` says so. The session refuses when it follows something else by
+   * then, such as a new route of its own; that a position has moved it on does not matter.
    */
-  replaceRoute(startPackage: unknown, wanted: () => boolean): Promise<void> {
+  replace(
+    startPackage: unknown,
+    { tripSessionId, tripPlanId }: FollowedPlan,
+    wanted: () => boolean = () => true,
+  ): Promise<void> {
     return this.serialize(async () => {
-      for (let attempt = 1; ; attempt++) {
-        if (!wanted()) throw new CommandError("rejected");
-        try {
-          return await this.sendReplacement({ startPackage });
-        } catch (error) {
-          await this.requestSnapshot();
-          const conflict =
-            error instanceof CommandError && error.nativeCode === "revision-conflict";
-          if (!conflict || attempt === REPLACE_ATTEMPTS) throw error;
-        }
+      if (!wanted()) throw new CommandError("aborted");
+      try {
+        await this.send(
+          "session.replace",
+          { startPackage, replaces: tripPlanId },
+          { sessionId: tripSessionId ?? undefined, timeoutMs: PREPARE_TIMEOUT_MS },
+        );
+      } catch (error) {
+        // The page may be behind, and a deadline is not proof that nothing changed.
+        void this.requestSnapshot();
+        throw error;
       }
-    });
-  }
-
-  /** Names the revision this page shows, so that a replacement for another state is refused. */
-  private async sendReplacement(payload: Record<string, unknown>): Promise<void> {
-    const { sessionId, revision } = this.acknowledged();
-    await this.send("session.replace", payload, {
-      sessionId: sessionId ?? undefined,
-      revision: revision ?? undefined,
-      timeoutMs: PREPARE_TIMEOUT_MS,
     });
   }
 
   /** A change to the trip shown now, not to one that follows it before its turn comes. */
   private change(type: Parameters<TripChannel["request"]>[0], payload: unknown): Promise<void> {
-    const sessionId = this.acknowledged().sessionId ?? undefined;
+    const sessionId = this.shown() ?? undefined;
     return this.serialize(async () => {
       await this.send(type, payload, { sessionId });
     });

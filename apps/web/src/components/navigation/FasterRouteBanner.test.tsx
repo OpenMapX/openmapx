@@ -7,7 +7,7 @@ import { TripCommands } from "@/lib/navigation/trip/tripCommands";
 import { showGroundTrip, TEST_TRIP } from "@/test/trips";
 
 const request = vi.fn();
-const commands = new TripCommands({ request }, () => ({ sessionId: TEST_TRIP, revision: 1 }));
+const commands = new TripCommands({ request }, () => TEST_TRIP);
 vi.mock("@/lib/mobile/MobileRuntimeProvider", () => ({
   useMobileRuntimeContext: () => ({ commands }),
 }));

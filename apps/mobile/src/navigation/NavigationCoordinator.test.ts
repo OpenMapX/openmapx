@@ -182,7 +182,7 @@ async function harness(
 function cmd(
   type: TripCommand["type"],
   payload: unknown,
-  about: { sessionId?: string; revision?: number } = {},
+  about: { sessionId?: string } = {},
 ): TripCommand {
   return { type, payload, ...about } as TripCommand;
 }
@@ -199,6 +199,14 @@ function named(reply: TripReply): { sessionId: string; revision: number } {
   return reply.payload;
 }
 
+/** Has the trip follow another route instead of the one it was started with. */
+function replaceRoute({ coordinator }: Harness, sessionId: string): Promise<TripReply> {
+  const { routeId } = START_PACKAGE;
+  return coordinator.dispatch(
+    cmd("session.replace", { startPackage: START_PACKAGE, replaces: routeId }, { sessionId }),
+  );
+}
+
 function snapshotIn(reply: TripReply): NativeSnapshot {
   if (reply.type !== "snapshot.update") throw new Error(`${code(reply)} carries no snapshot`);
   return reply.payload.snapshot as NativeSnapshot;
@@ -210,9 +218,7 @@ async function running(context: Harness) {
     cmd("session.prepare", { startPackage: START_PACKAGE }),
   );
   const { sessionId } = named(prepared);
-  const started = await context.coordinator.dispatch(
-    cmd("session.start", {}, { sessionId, revision: 1 }),
-  );
+  const started = await context.coordinator.dispatch(cmd("session.start", {}, { sessionId }));
   return { sessionId, started };
 }
 
@@ -308,9 +314,7 @@ describe("NavigationCoordinator commands", () => {
     const context = await harness();
     await running(context);
 
-    const response = await context.coordinator.dispatch(
-      cmd("session.replace", { startPackage: START_PACKAGE }, { sessionId: "someone-else" }),
-    );
+    const response = await replaceRoute(context, "someone-else");
 
     expect(code(response)).toBe("revision-conflict");
     await context.close();
@@ -320,9 +324,7 @@ describe("NavigationCoordinator commands", () => {
     const context = await harness();
     const { sessionId } = await running(context);
 
-    const response = await context.coordinator.dispatch(
-      cmd("session.replace", { startPackage: START_PACKAGE }, { sessionId, revision: 2 }),
-    );
+    const response = await replaceRoute(context, sessionId);
 
     expect(code(response)).toBe("session.replaced");
     expect(named(response).revision).toBe(3);
@@ -341,9 +343,7 @@ describe("NavigationCoordinator commands", () => {
       return run(effects);
     });
 
-    const response = await context.coordinator.dispatch(
-      cmd("session.replace", { startPackage: START_PACKAGE }, { sessionId, revision: 2 }),
-    );
+    const response = await replaceRoute(context, sessionId);
 
     expect(code(response)).toBe("session.replaced");
     expect(revisionsSeenByEffects).toEqual([3]);
@@ -364,9 +364,7 @@ describe("NavigationCoordinator commands", () => {
     expect(code(started)).toBe("session.started");
     context.effectLog.length = 0;
 
-    const response = await context.coordinator.dispatch(
-      cmd("session.replace", { startPackage: START_PACKAGE }, { sessionId, revision: 2 }),
-    );
+    const response = await replaceRoute(context, sessionId);
 
     expect(code(response)).toBe("session.replaced");
     expect((await context.repository.loadActive(NOW))?.revision).toBe(3);
@@ -383,9 +381,7 @@ describe("NavigationCoordinator commands", () => {
     await running(context);
     context.effectLog.length = 0;
 
-    const response = await context.coordinator.dispatch(
-      cmd("session.replace", { startPackage: START_PACKAGE }, { sessionId: "someone-else" }),
-    );
+    const response = await replaceRoute(context, "someone-else");
 
     expect(code(response)).toBe("revision-conflict");
     expect(context.effectLog).toEqual([]);
@@ -604,11 +600,11 @@ describe("NavigationCoordinator serialization", () => {
 
   it("keeps revisions monotonic when a command and a batch race", async () => {
     const context = await harness();
-    await running(context);
+    const { sessionId } = await running(context);
 
     await Promise.all([
       context.coordinator.handleLocationBatch({ locations: [fix(NOW)] }),
-      context.coordinator.dispatch(cmd("session.replace", { startPackage: START_PACKAGE })),
+      replaceRoute(context, sessionId),
       context.coordinator.handleLocationBatch({ locations: [fix(NOW + 1_000)] }),
     ]);
 
@@ -618,10 +614,8 @@ describe("NavigationCoordinator serialization", () => {
 
   it("keeps the session start cutoff after a route replacement", async () => {
     const context = await harness();
-    await running(context);
-    const replaced = await context.coordinator.dispatch(
-      cmd("session.replace", { startPackage: START_PACKAGE }),
-    );
+    const { sessionId } = await running(context);
+    const replaced = await replaceRoute(context, sessionId);
     expect(replaced?.type).toBe("session.replaced");
     await context.coordinator.handleLocationBatch({ locations: [fix(NOW - 1)] });
     expect((await context.repository.loadActive(NOW))?.lastAcceptedFix).toBeFalsy();
@@ -882,7 +876,7 @@ describe("native rider action authority", () => {
         legIndex: 1,
       };
       const response = await context.coordinator.dispatch(
-        cmd("transit.action", payload, { sessionId: s.sessionId, revision: 1 }),
+        cmd("transit.action", payload, { sessionId: s.sessionId }),
       );
       expect(code(response)).toBe("session.updated");
       const saved = await context.repository.loadActive(NOW);
@@ -1068,7 +1062,6 @@ it("updates hosted captures without resurrecting an itinerary refresh handle", a
   await context.repository.createPreparing(s);
   await context.coordinator.applyTransitRefresh({
     ok: true,
-    sessionId: s.sessionId,
     requestId: "captures-only",
     generation: 2,
     capturesOnly: true,
@@ -1103,7 +1096,6 @@ describe("transit refresh answers", () => {
   function answer(overrides: Partial<Extract<RefreshOutcome, { ok: true }>> = {}): RefreshOutcome {
     return {
       ok: true,
-      sessionId: "session-t1",
       requestId: REQUEST,
       generation: 3,
       itinerary: { ...transitItineraryFixture(), refreshToken: "tok_next" },
@@ -1237,15 +1229,14 @@ describe("transit refresh answers", () => {
     }
   });
 
-  it("treats an unreachable server as retryable and keeps the handle", async () => {
+  it("asks again with the same handle after a request that was not carried out", async () => {
     const { context } = await awaitingRefresh();
     try {
       await context.coordinator.applyTransitRefresh({
         ok: false,
-        sessionId: "session-t1",
         requestId: REQUEST,
         generation: 3,
-        failure: "unreachable",
+        failure: "retryable",
       });
       const session = await saved(context);
       expect(session.revision).toBe(5);
@@ -1261,7 +1252,6 @@ describe("transit refresh answers", () => {
     try {
       await context.coordinator.applyTransitRefresh({
         ok: false,
-        sessionId: "session-t1",
         requestId: REQUEST,
         generation: 3,
         failure: "ambiguous",

@@ -184,29 +184,27 @@ describe("a reroute", () => {
   };
 
   it("says that a new route is being calculated", () => {
-    expect(during({ status: "in-flight", requestId: "r1", attempts: 0 })).toMatchObject({
+    expect(during({ status: "in-flight" })).toMatchObject({
       status: "rerouting",
       rerouteUnavailable: false,
     });
-    expect(during({ status: "idle", attempts: 0 }).status).toBe("navigating");
+    expect(during({ status: "idle" }).status).toBe("navigating");
   });
 
   it("reports each failure once", () => {
     const failure = { status: "pending", lastFailureCode: "no-route" };
-    expect(during({ ...failure, attempts: 1, nextAttemptAtMs: 5_000 })).toMatchObject({
+    expect(during({ ...failure, nextAttemptAtMs: 5_000 })).toMatchObject({
       status: "navigating",
       rerouteFailedNonce: 5_000,
     });
-    receive(
-      progress({ revision: 6, reroute: { ...failure, attempts: 2, nextAttemptAtMs: 15_000 } }),
-    );
+    receive(progress({ revision: 6, reroute: { ...failure, nextAttemptAtMs: 15_000 } }));
     expect(shown().rerouteFailedNonce).toBe(15_000);
-    receive(progress({ revision: 7, reroute: { status: "in-flight", attempts: 2 } }));
+    receive(progress({ revision: 7, reroute: { status: "in-flight" } }));
     expect(shown().rerouteFailedNonce).toBe(15_000);
   });
 
   it("says that rerouting waits for a connection only while offline", () => {
-    const waiting = { status: "unavailable", attempts: 0 };
+    const waiting = { status: "unavailable" };
     expect(during(waiting, "offline").rerouteUnavailable).toBe(true);
     expect(during(waiting).rerouteUnavailable).toBe(false);
   });

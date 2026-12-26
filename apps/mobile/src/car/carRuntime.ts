@@ -133,11 +133,12 @@ async function runCarRuntime(current: number): Promise<void> {
         return;
       }
       const owner = await ensureOwner();
-      if (event.command === "stop") {
+      const [action, shownTrip] = event.command.split(":", 2);
+      if (action === "stop") {
         commands.cancel();
         await stopTestDrive(repository);
-        const shown = await repository.loadActive(Date.now());
-        if (shown) await owner.stopNatively(shown.sessionId);
+        // Only the trip that the car showed: another may have taken its place since.
+        if (shownTrip) await owner.stopNatively(shownTrip);
       }
       if (__DEV__ && event.command === "simulate") await startTestDrive(owner, repository);
       await publishCarState(repository, Date.now(), true);

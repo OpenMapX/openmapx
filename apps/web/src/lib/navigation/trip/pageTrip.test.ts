@@ -104,10 +104,7 @@ function openPage() {
     show: (snapshot) => showTrip(snapshot, () => void commands.requestSnapshot()),
     ended: endTrip,
   });
-  const commands = new TripCommands(trip, () => {
-    const { tripSessionId, tripRevision } = useNavigationStore.getState();
-    return { sessionId: tripSessionId, revision: tripRevision };
-  });
+  const commands = new TripCommands(trip, () => useNavigationStore.getState().tripSessionId);
   const start = async (route: Route) => {
     const built = groundPackage(tripTo(route));
     if (!built.ok) throw new Error(built.code);
@@ -292,6 +289,20 @@ describe("a trip that the page guides itself", () => {
         speed: 20,
         timestampMs: pauseMs * i,
       })),
+    });
+
+    it("leaves the trip under way alone when one of its routes cannot be followed", async () => {
+      const page = openPage();
+      await page.start(road(0, 20, "Second Street"));
+      const recording: NavRecording = {
+        ...recordingTo([0, 1, 2]),
+        reroutes: [{ afterFixCount: 1, route: { ...road(1, 20, "On foot"), mode: "walking" } }],
+      };
+      await expect(replayTrip(recording, page.commands, page.trip)).rejects.toThrow();
+      expect(shown()).toMatchObject({
+        status: "navigating",
+        route: { summary: "Second Street" },
+      });
     });
 
     it("leaves an arrival with the last position on the screen", async () => {

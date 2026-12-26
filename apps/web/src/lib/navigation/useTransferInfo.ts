@@ -31,8 +31,14 @@ export function useTransferInfo(
   walkSeconds: number,
 ): TransferInfo {
   const captures = useNavigationStore((s) => s.transitCaptures);
-  const legs = useNavigationStore((s) => s.itinerary?.legs);
-  const platform = selectLegPlatform(nextLeg, legs?.indexOf(nextLeg) ?? -1, captures, "departure");
+  const itinerary = useNavigationStore((s) => s.itinerary);
+  const platform = selectLegPlatform(
+    itinerary ?? {},
+    nextLeg,
+    itinerary?.legs.indexOf(nextLeg) ?? -1,
+    captures,
+    "departure",
+  );
   const { data: transfers } = useStopTransfers(fromLeg.to.stopId ?? null);
   const stepFree = transfers?.find(
     (tr) => tr.toStopId === nextLeg.from.stopId && tr.wheelchairMinutes != null,

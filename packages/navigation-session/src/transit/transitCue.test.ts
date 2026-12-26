@@ -87,13 +87,15 @@ describe("transitBoardCueEffect", () => {
     expect(cue?.effect.wait).toBeUndefined();
   });
 
-  it("announces boarding without a platform when the feed has none", () => {
+  it("takes the itinerary's platform when the feed has none, and names none without either", () => {
     const noPlatform = session();
     nth(nth(noPlatform.payload.startPackage.captures, 0).stops, 0).platform = undefined;
 
-    expect(transitBoardCueEffect(noPlatform, waitingFor(1))?.effect.text).toBe(
-      "Board the S1 towards Wiesbaden",
-    );
+    const text = () => transitBoardCueEffect(noPlatform, waitingFor(1))?.effect.text;
+    expect(text()).toBe("Board the S1 towards Wiesbaden on platform 3");
+
+    nth(legsOf(noPlatform), 1).from.platformCode = undefined;
+    expect(text()).toBe("Board the S1 towards Wiesbaden");
   });
 
   it("says nothing rather than half a sentence when a name is missing", () => {
@@ -169,11 +171,7 @@ describe("transitCueEffect", () => {
     expect(cue?.effect.wait).toBe(true);
   });
 
-  it("announces a missed connection and an arrival", () => {
-    expect(
-      transitCueEffect(session(), { id: "ev-5", type: "missed-connection", legIndex: 1 })?.effect
-        .text,
-    ).toBeTruthy();
+  it("announces an arrival", () => {
     expect(
       transitCueEffect(session(), { id: "ev-6", type: "arrival", legIndex: 2 })?.effect.text,
     ).toBeTruthy();

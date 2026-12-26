@@ -145,20 +145,40 @@ export function changedFromPlatform(
   return undefined;
 }
 
+/** An alert for the rest of the trip, and the leg it is about. */
+export interface ActiveAlert {
+  alert: ServiceAlert;
+  leg: TripLeg;
+}
+
+/** Alerts are a provider's own. One that cannot be ranked or shown is none. */
+function isServiceAlert(value: unknown): value is ServiceAlert {
+  const { id, title, severity, description } = (value ?? {}) as Partial<ServiceAlert>;
+  return (
+    !!id &&
+    typeof id === "string" &&
+    !!title &&
+    typeof title === "string" &&
+    severity !== undefined &&
+    Object.hasOwn(SEVERITY_PRIORITY, severity) &&
+    (description == null || typeof description === "string")
+  );
+}
+
 /**
- * Collect the service alerts relevant to the rest of the trip — those on the
- * current and upcoming legs — deduped by id and sorted most-severe first. Used
- * both by the in-nav alert banner and by voice guidance. The alerts are a
- * provider's own, so what is not one is left out.
+ * The service alerts of the current and upcoming legs, each once and the most
+ * severe first, for the alert banner and the voice guidance alike.
  */
-export function collectActiveAlerts(legs: TripLeg[], currentLegIndex: number): ServiceAlert[] {
-  const byId = new Map<string, ServiceAlert>();
+export function collectActiveAlerts(legs: TripLeg[], currentLegIndex: number): ActiveAlert[] {
+  const byId = new Map<string, ActiveAlert>();
   for (const leg of legs.slice(Math.max(0, currentLegIndex))) {
-    if (!Array.isArray(leg.alerts)) continue;
-    for (const alert of leg.alerts) {
-      if (typeof alert?.id === "string" && !byId.has(alert.id)) byId.set(alert.id, alert);
+    for (const alert of Array.isArray(leg.alerts) ? leg.alerts : []) {
+      if (!isServiceAlert(alert)) continue;
+      const known = byId.get(alert.id);
+      // The walk to a ride can carry the ride's alert too, but is not what it is about.
+      if (!known || (!known.leg.route && leg.route)) byId.set(alert.id, { alert, leg });
     }
   }
-  const priority = ({ severity }: ServiceAlert) => SEVERITY_PRIORITY[severity] ?? 0;
+  const priority = ({ alert }: ActiveAlert) => SEVERITY_PRIORITY[alert.severity];
   return [...byId.values()].sort((a, b) => priority(b) - priority(a));
 }

@@ -101,17 +101,14 @@ export function TransitItineraryResults({
     changed: boolean,
     fallbackOccurred: boolean,
   ) => {
-    const directions = useDirectionsStore.getState();
-    const current = directions.transitItineraries;
-    if (!current.includes(itinerary)) return;
+    const { transitItineraries, updateTransitItinerary } = useDirectionsStore.getState();
+    if (!transitItineraries.includes(itinerary)) return;
     const retained =
       !fallbackOccurred &&
       transitItineraryFingerprint(updated) === transitItineraryFingerprint(itinerary)
         ? { ...updated, regionalOnly: itinerary.regionalOnly }
         : updated;
-    directions.setTransitItineraries(
-      current.map((candidate) => (candidate === itinerary ? retained : candidate)),
-    );
+    updateTransitItinerary(itinerary, retained);
     if (changed || fallbackOccurred) {
       onNotify(fallbackOccurred ? t("connectionReplanned") : t("connectionUpdated"));
     }

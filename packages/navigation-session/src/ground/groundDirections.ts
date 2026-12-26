@@ -1,6 +1,5 @@
 import {
   buildGroundNavigationPackage,
-  fittingAlternatives,
   type GroundMobileSession,
   type GroundNavigationStartPackage,
   type LngLat,
@@ -47,7 +46,9 @@ export function tripDirections(
  * The trip on another route of an answer, or null when the answer is unusable.
  * What was learned about the old route is left behind: signals, limits and
  * hazards are positions on it. Unless the trip runs `inPage`, one message has
- * to carry the route to the page that shows it.
+ * to carry the route to the page that shows it. Whether the traveller had
+ * picked the old route stays known: a trip on a picked one switches to no other
+ * by itself.
  */
 export function tripOnRoute(
   { locale, units, payload }: GroundMobileSession,
@@ -57,20 +58,16 @@ export function tripOnRoute(
   inPage: boolean,
 ): GroundNavigationStartPackage | null {
   const { startPackage } = payload;
-  if (answer.routes.some(({ mode }) => mode !== startPackage.mode)) return null;
   const routeProvider = answer.provider ?? startPackage.routeProvider;
   const built = buildGroundNavigationPackage({
     ...(startPackage.journey && { journey: startPackage.journey }),
     ...(startPackage.parkingLeg && { parkingLeg: true }),
     route,
-    alternatives: fittingAlternatives(
-      route,
-      answer.routes.filter((other) => other !== route),
-    ),
+    alternatives: answer.routes.filter((other) => other !== route),
     mode: startPackage.mode,
     destinationWaypoints: waypoints,
     ...(routeProvider && { routeProvider }),
-    routeSelectionIntent: "automatic",
+    routeSelectionIntent: startPackage.routeSelectionIntent,
     routeOptions: startPackage.routeOptions,
     ...(answer.roadConditionImpact && { roadConditionImpact: answer.roadConditionImpact }),
     locale,

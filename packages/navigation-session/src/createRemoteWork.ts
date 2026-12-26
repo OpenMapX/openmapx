@@ -38,6 +38,8 @@ export interface RemoteWorkDeps {
   /** What the router would plan now. */
   routeCheck: RemoteClient<RouteCheckRequest, RouteCheckOutcome>;
   applyRouteCheck(outcome: RouteCheckOutcome): Promise<void>;
+  /** Whether the server is known to be out of reach. */
+  offline(): boolean;
   /** Whether a faster route could be shown now. */
   visible(): boolean;
   /** Whether new routes may be asked for. */
@@ -119,7 +121,8 @@ export function createRemoteWork(deps: RemoteWorkDeps): RemoteWork {
     },
     references: async (routeId) => {
       const session = await following(routeId);
-      if (!session) return;
+      // They are asked for again when the connection is back.
+      if (!session || deps.offline()) return;
       if (pendingReferences?.routeId === routeId) {
         pendingReferences.askedAgain = true;
         return;

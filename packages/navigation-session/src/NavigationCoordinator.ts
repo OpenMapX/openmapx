@@ -30,10 +30,9 @@ import type {
   TripCommand,
   TripReply,
 } from "./navigationCoordinatorTypes";
-import type { ProcessorMutation } from "./processor";
 import { SerialExecutor } from "./serialExecutor";
 import { profileForSession } from "./sessionProfile";
-import type { CommitResult, SessionEffect } from "./sessionStore";
+import type { CommitResult, SessionEffect, SessionMutation } from "./sessionStore";
 import type { RefreshOutcome } from "./transit/TransitRefreshService";
 
 /**
@@ -273,7 +272,13 @@ export class NavigationCoordinator {
   /** Applies what the router would plan now. */
   applyRouteCheck(outcome: RouteCheckOutcome): Promise<void> {
     return this.applyAnswer("route-check", (session, nowMs) =>
-      applyRouteCheck(session, outcome, nowMs, this.deps.isVisible()),
+      applyRouteCheck(
+        session,
+        outcome,
+        nowMs,
+        this.deps.isVisible(),
+        this.deps.page.inPage === true,
+      ),
     );
   }
 
@@ -301,7 +306,7 @@ export class NavigationCoordinator {
    */
   private applyAnswer(
     scope: string,
-    apply: (session: MobileNavigationSession, nowMs: number) => ProcessorMutation | null,
+    apply: (session: MobileNavigationSession, nowMs: number) => SessionMutation | null,
   ): Promise<void> {
     return this.queue.run(async () => {
       try {
@@ -454,7 +459,7 @@ export class NavigationCoordinator {
    */
   private async commit(
     current: MobileNavigationSession,
-    { session, effects = [] }: ProcessorMutation,
+    { session, effects = [] }: SessionMutation,
     now: number,
   ): Promise<CommitResult> {
     const profile = profileForSession(session, now);

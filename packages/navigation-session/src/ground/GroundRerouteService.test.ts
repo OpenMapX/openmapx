@@ -168,6 +168,38 @@ describe("GroundRerouteService", () => {
     expect((await service(client, true).request(request))?.route).toBeDefined();
   });
 
+  it("leaves out an alternative that is too large for a message only where one carries it", async () => {
+    const answer = routeAnswer();
+    const long = Array.from({ length: 60_000 }, (_, i): [number, number] => [
+      8 + i / 100_000,
+      50.11,
+    ]);
+    answer.routes.push({ ...nth(answer.routes, 0), geometry: long });
+    const { client } = fakeClient(answer);
+    const alternatives = async (inPage: boolean) =>
+      (
+        await service(client, inPage).request({
+          requestId: "r1",
+          session: session(),
+          origin: ORIGIN,
+        })
+      )?.route?.alternatives.length;
+    expect(await alternatives(false)).toBe(0);
+    expect(await alternatives(true)).toBe(1);
+  });
+
+  it("still knows whether the driver had picked the route", async () => {
+    const { client } = fakeClient(routeAnswer());
+    const picked = session();
+    picked.payload.startPackage.routeSelectionIntent = "userSelected";
+    const outcome = await service(client).request({
+      requestId: "r1",
+      session: picked,
+      origin: ORIGIN,
+    });
+    expect(outcome?.route?.routeSelectionIntent).toBe("userSelected");
+  });
+
   it("a reroute never carries the old route's references", async () => {
     const { client } = fakeClient(routeAnswer());
     const withReferences = session();

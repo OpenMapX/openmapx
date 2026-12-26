@@ -224,7 +224,6 @@ export {
   snapPreparedRoute,
   speedZoom,
   stepDeadReckon,
-  stopsUntilAlight,
   type TimelineEvent,
   type TimelineEventType,
   trafficLightReference,

@@ -20,12 +20,8 @@ import {
 } from "@openmapx/core/navigation";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { z } from "zod";
-import type {
-  ProcessorMutation,
-  ProcessorPreparation,
-  TransitProcessor,
-  WalkRepairRoute,
-} from "../processor";
+import type { ProcessorPreparation, TransitProcessor, WalkRepairRoute } from "../processor";
+import type { SessionMutation } from "../sessionStore";
 import { transitFullSnapshot } from "../snapshots/transitSnapshot";
 import {
   isCurrentGeneration,
@@ -44,7 +40,7 @@ import {
   validateTransitStartPackage,
 } from "./transitSession";
 
-type TransitMutation = ProcessorMutation<TransitMobileSession>;
+type TransitMutation = SessionMutation<TransitMobileSession>;
 
 /**
  * Transit navigation, as the coordinator sees it.
@@ -231,7 +227,7 @@ export class TransitNavigationProcessor implements TransitProcessor {
       ...session.payload,
       refresh: onRefreshFailed(
         refresh,
-        outcome.ok ? "rejected" : outcome.failure === "unreachable" ? "retryable" : outcome.failure,
+        outcome.ok ? "rejected" : outcome.failure,
         nowMs,
         !!session.payload.refreshToken,
       ),
@@ -394,7 +390,7 @@ function adoptRefresh(
     refresh: {
       ...onRefreshSucceeded(session.payload.refresh, nowMs),
       // An answer that was on its way when the connection was lost ages from then on.
-      ...(session.connectivity === "offline" && { outdated: true }),
+      ...((outcome.isStale || session.connectivity === "offline") && { outdated: true }),
     },
     ...(merged.reinstated ? { tickState: { ...tickState, legEnteredAtMs: nowMs } } : {}),
   };

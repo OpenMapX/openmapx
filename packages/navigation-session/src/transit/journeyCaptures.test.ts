@@ -9,30 +9,7 @@ function tripIdFromPath(path: string): string {
 }
 
 describe("fetchJourneyCaptures", () => {
-  it("never exceeds the configured concurrency", async () => {
-    let active = 0;
-    let peak = 0;
-    const client = {
-      get: async (path: string) => {
-        active += 1;
-        peak = Math.max(peak, active);
-        await new Promise((resolve) => setTimeout(resolve, 1));
-        active -= 1;
-        return { data: { stops: [{ tripId: tripIdFromPath(path) }] } };
-      },
-    } as unknown as ApiClient;
-
-    await fetchJourneyCaptures(
-      Array.from({ length: 11 }, (_, index) => `trip-${index}`),
-      client,
-      OPTIONS,
-      3,
-    );
-
-    expect(peak).toBe(3);
-  });
-
-  it("assembles captures by trip id regardless of input order", async () => {
+  it("assembles captures by trip id", async () => {
     const client = {
       get: async (path: string) => {
         const tripId = tripIdFromPath(path);
@@ -40,18 +17,10 @@ describe("fetchJourneyCaptures", () => {
       },
     } as unknown as ApiClient;
 
-    const expected = {
+    await expect(fetchJourneyCaptures(["trip-b", "trip-a"], client, OPTIONS)).resolves.toEqual({
       "trip-a": [{ stopId: "stop-trip-a" }],
       "trip-b": [{ stopId: "stop-trip-b" }],
-      "trip-c": [{ stopId: "stop-trip-c" }],
-    };
-
-    await expect(
-      fetchJourneyCaptures(["trip-c", "trip-a", "trip-b"], client, OPTIONS, 2),
-    ).resolves.toEqual(expected);
-    await expect(
-      fetchJourneyCaptures(["trip-a", "trip-b", "trip-c"], client, OPTIONS, 2),
-    ).resolves.toEqual(expected);
+    });
   });
 
   it("keeps successful captures when one request fails", async () => {
@@ -64,7 +33,7 @@ describe("fetchJourneyCaptures", () => {
     } as unknown as ApiClient;
 
     await expect(
-      fetchJourneyCaptures(["trip-a", "trip-b", "trip-c"], client, OPTIONS, 2),
+      fetchJourneyCaptures(["trip-a", "trip-b", "trip-c"], client, OPTIONS),
     ).resolves.toEqual({
       "trip-a": [{ stopId: "stop-trip-a" }],
       "trip-b": undefined,
@@ -77,14 +46,8 @@ describe("fetchJourneyCaptures", () => {
       get: async () => ({ data: { stops: "invalid" } }),
     } as unknown as ApiClient;
 
-    await expect(fetchJourneyCaptures(["trip-a"], client, OPTIONS, 1)).resolves.toEqual({
+    await expect(fetchJourneyCaptures(["trip-a"], client, OPTIONS)).resolves.toEqual({
       "trip-a": undefined,
     });
-  });
-
-  it("rejects an invalid concurrency instead of entering an unbounded loop", async () => {
-    await expect(fetchJourneyCaptures([], {} as ApiClient, OPTIONS, 0)).rejects.toThrow(
-      "concurrency must be a positive integer",
-    );
   });
 });

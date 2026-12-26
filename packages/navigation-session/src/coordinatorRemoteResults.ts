@@ -11,7 +11,7 @@ import {
 import type { RerouteOutcome } from "./ground/GroundRerouteService";
 import { referenceRequestEffects } from "./ground/groundReferences";
 import type { CoordinatorDeps, CoordinatorSessionOps } from "./navigationCoordinatorTypes";
-import type { ProcessorMutation } from "./processor";
+import type { SessionMutation } from "./sessionStore";
 
 /**
  * Commits what an answer changes about the trip as it is now, or nothing: an
@@ -20,7 +20,7 @@ import type { ProcessorMutation } from "./processor";
 export async function commitAnswer(
   deps: CoordinatorDeps,
   ops: CoordinatorSessionOps,
-  apply: (session: MobileNavigationSession, nowMs: number) => ProcessorMutation | null,
+  apply: (session: MobileNavigationSession, nowMs: number) => SessionMutation | null,
 ): Promise<void> {
   const now = deps.clock();
   const session = await deps.repository.loadActive(now);
@@ -36,7 +36,7 @@ export function applyReroute(
   session: MobileNavigationSession,
   { requestId, route, code }: RerouteOutcome,
   nowMs: number,
-): ProcessorMutation | null {
+): SessionMutation | null {
   if (session.kind !== "ground" || session.payload.reroute.requestId !== requestId) return null;
   const { reroute, rerouteChurn = EMPTY_REROUTE_CHURN } = session.payload;
   const replaced = route && onRoute(deps, session, route, nowMs);
@@ -62,7 +62,7 @@ export function applyReroute(
 export function overdueReroute(
   session: MobileNavigationSession,
   nowMs: number,
-): ProcessorMutation | null {
+): SessionMutation | null {
   if (session.kind !== "ground") return null;
   const { offRoute, reroute: current } = session.payload;
   const reroute = offRoute
@@ -75,7 +75,7 @@ function withReroute(
   session: GroundMobileSession,
   reroute: GroundMobileSession["payload"]["reroute"],
   nowMs: number,
-): ProcessorMutation {
+): SessionMutation {
   return {
     session: {
       ...session,
@@ -94,7 +94,7 @@ export function takeOffer(
   session: GroundMobileSession,
   routeSelectionIntent: "automatic" | "userSelected",
   nowMs: number,
-): ProcessorMutation | { ok: false; code: string } {
+): SessionMutation | { ok: false; code: string } {
   const { offer } = session.payload.startPackage;
   if (!offer) return { ok: false, code: "invalid-state" };
   return onRoute(deps, session, { ...offer.startPackage, routeSelectionIntent }, nowMs);
@@ -106,7 +106,7 @@ function onRoute(
   session: GroundMobileSession,
   startPackage: unknown,
   nowMs: number,
-): ProcessorMutation<GroundMobileSession> | { ok: false; code: string } {
+): SessionMutation<GroundMobileSession> | { ok: false; code: string } {
   const replaced = processors.ground.replace(session, startPackage, nowMs);
   if ("ok" in replaced) return replaced;
   const { session: next, effects = [] } = replaced;

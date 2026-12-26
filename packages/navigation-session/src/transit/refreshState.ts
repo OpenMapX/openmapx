@@ -5,12 +5,9 @@ export const REFRESH_INTERVAL_MS = 30_000;
 export const REQUEST_TIMEOUT_MS = 15_000;
 /** Backoff after an *unambiguous* failure, in order; the last repeats. */
 export const RETRY_DELAYS_MS = [30_000, 60_000, 120_000, 240_000, 300_000] as const;
-export const MAX_CONSECUTIVE_FAILURES = RETRY_DELAYS_MS.length;
-
-export type RefreshStatus = "ready" | "in-flight" | "stale" | "broken";
 
 export interface RefreshRuntime {
-  status: RefreshStatus;
+  status: "ready" | "in-flight" | "broken";
   generation: number;
   requestId?: string;
   nextAttemptAtMs?: number;
@@ -19,7 +16,7 @@ export interface RefreshRuntime {
   ambiguousAttempts?: number;
   /** The server refused this build's protocol; refreshing stopped until an update. */
   updateRequired?: true;
-  /** What the trip shows is from before an outage. Only the next answer changes that. */
+  /** What the trip shows is from before an outage or a failure. Only an answer changes that. */
   outdated?: true;
 }
 
@@ -81,7 +78,10 @@ export function onRefreshRequested(
 }
 
 /** What the page hears of live data: a request under way does not make old times live again. */
-export function shownRefreshStatus({ status, outdated }: RefreshRuntime): RefreshStatus {
+export function shownRefreshStatus({
+  status,
+  outdated,
+}: RefreshRuntime): RefreshRuntime["status"] | "stale" {
   return outdated && status !== "broken" ? "stale" : status;
 }
 
@@ -100,74 +100,53 @@ export type RefreshFailure =
   | "rejected"
   /** No answer arrived. The server may or may not have consumed the token. */
   | "ambiguous"
-  /** The network was simply absent; nothing was sent. */
-  | "offline"
+  /** The request was not carried out, so the same token is good for another. */
   | "retryable"
   /** The app and server need compatible versions before polling can resume. */
   | "update-required";
 
-/** Rejections are terminal; ambiguous replies retry the same token at most three times. */
+/**
+ * What a failure changes: when to ask again, if at all, and that the trip is not live until then.
+ * Rejections are terminal; ambiguous replies retry the same token at most three times.
+ */
 export function onRefreshFailed(
   runtime: RefreshRuntime,
   failure: RefreshFailure,
-  nowMs = Date.now(),
+  nowMs: number,
   hasToken = true,
 ): RefreshRuntime {
+  const { generation, firstAttemptAtMs = nowMs, ambiguousAttempts = 0 } = runtime;
+  const failed = { generation, outdated: true } as const;
   if (failure === "update-required")
-    return {
-      status: "broken",
-      generation: runtime.generation,
-      attempts: runtime.attempts,
-      updateRequired: true,
-    };
-  if (!hasToken)
-    return onRefreshUnreachable(
-      { ...runtime, ambiguousAttempts: undefined, firstAttemptAtMs: undefined },
-      nowMs,
-    );
-  if (failure === "offline") return { ...runtime, status: "stale", outdated: true };
-  if (failure === "retryable") return onRefreshUnreachable(runtime, nowMs);
+    return { ...failed, status: "broken", attempts: runtime.attempts, updateRequired: true };
+
   const attempts = Math.min(64, runtime.attempts + 1);
-  const firstAttemptAtMs = runtime.firstAttemptAtMs ?? nowMs;
-  const ambiguousAttempts = Math.min(3, (runtime.ambiguousAttempts ?? 0) + 1);
+  // Without a token there is nothing that a lost reply could have spent.
+  const replaying = hasToken && ambiguousAttempts > 0;
+  if (!hasToken || failure === "retryable")
+    return {
+      ...failed,
+      status: "ready",
+      attempts,
+      ...(replaying && { firstAttemptAtMs, ambiguousAttempts }),
+      nextAttemptAtMs: nowMs + (replaying ? REFRESH_INTERVAL_MS : retryDelayMs(attempts)),
+    };
+
+  const replays = Math.min(3, ambiguousAttempts + 1);
+  const over = failure === "rejected" || replays >= 3 || nowMs - firstAttemptAtMs >= 120_000;
   return {
-    status:
-      failure === "rejected" || ambiguousAttempts >= 3 || nowMs - firstAttemptAtMs >= 120_000
-        ? "broken"
-        : "ready",
-    generation: runtime.generation,
+    ...failed,
+    status: over ? "broken" : "ready",
     attempts,
     firstAttemptAtMs,
-    ambiguousAttempts,
-    nextAttemptAtMs: nowMs + 30_000,
-    ...(runtime.outdated && { outdated: true }),
+    ambiguousAttempts: replays,
+    nextAttemptAtMs: nowMs + REFRESH_INTERVAL_MS,
   };
 }
 
-/**
- * Applies a transport failure that did not reach the refresh endpoint at all.
- *
- * Kept separate from `onRefreshFailed` because it is the one failure that can
- * safely be retried with the same token: a DNS failure or a refused connection
- * means the request never arrived.
- */
-export function onRefreshUnreachable(runtime: RefreshRuntime, nowMs: number): RefreshRuntime {
-  const attempts = Math.min(64, runtime.attempts + 1);
-  // A count outside the table waits the longest delay.
-  const retryDelayMs =
-    RETRY_DELAYS_MS[Math.min(attempts, RETRY_DELAYS_MS.length) - 1] ?? Math.max(...RETRY_DELAYS_MS);
-  const stale = attempts >= MAX_CONSECUTIVE_FAILURES;
-  return {
-    status: stale ? "stale" : "ready",
-    generation: runtime.generation,
-    attempts,
-    ...((stale || runtime.outdated) && { outdated: true }),
-    ...((runtime.ambiguousAttempts ?? 0) > 0
-      ? { firstAttemptAtMs: runtime.firstAttemptAtMs, ambiguousAttempts: runtime.ambiguousAttempts }
-      : {}),
-    nextAttemptAtMs:
-      nowMs + ((runtime.ambiguousAttempts ?? 0) > 0 ? REFRESH_INTERVAL_MS : retryDelayMs),
-  };
+/** A count outside the table waits the longest delay. */
+function retryDelayMs(attempts: number): number {
+  return RETRY_DELAYS_MS[Math.min(attempts, RETRY_DELAYS_MS.length) - 1] ?? 300_000;
 }
 
 /** Whether a reply still belongs to the session state that asked for it. */

@@ -117,7 +117,7 @@ it("composes once without an Activity and disposes the car chain when the phone 
   expect(dispose).toHaveBeenCalledTimes(1);
   unregister();
 });
-it("ends the trip the car shows, and none when there is none", async () => {
+it("ends the trip that the car showed, even if another has taken its place", async () => {
   const stopNatively = jest.fn(async () => true);
   const unregister = registerForegroundCoordinator({
     instance: "https://example.com",
@@ -143,15 +143,22 @@ it("ends the trip the car shows, and none when there is none", async () => {
   const task = startCarRuntime();
   await turn();
 
+  const { cancel } = (CarCommands as jest.Mock).mock.results.at(-1)?.value;
+
+  // The phone started a trip that the car has not shown yet.
+  mockLoadActive.mockResolvedValue({ sessionId: "next" });
   listener?.({ command: "stop" });
   await turn();
+  expect(cancel).toHaveBeenCalledTimes(1);
   expect(native.acknowledge).toHaveBeenCalledWith("stop");
   expect(stopNatively).not.toHaveBeenCalled();
 
-  mockLoadActive.mockResolvedValueOnce({ sessionId: "shown" });
-  listener?.({ command: "stop" });
+  listener?.({ command: "stop:shown" });
   await turn();
+  expect(cancel).toHaveBeenCalledTimes(2);
+  expect(native.acknowledge).toHaveBeenCalledWith("stop:shown");
   expect(stopNatively.mock.calls).toEqual([["shown"]]);
+  mockLoadActive.mockResolvedValue(null);
 
   connected = false;
   listener?.({ command: "detach" });

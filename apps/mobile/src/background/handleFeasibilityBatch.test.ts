@@ -1,5 +1,6 @@
+import type { RawLocation } from "@openmapx/navigation-session";
 import { EMPTY_PROBE_STATE, type FeasibilityProbeState } from "../storage/feasibilityRepository";
-import { handleFeasibilityBatch, type RawLocation } from "./handleFeasibilityBatch";
+import { handleFeasibilityBatch } from "./handleFeasibilityBatch";
 
 const NOW = 1_700_000_000_000;
 

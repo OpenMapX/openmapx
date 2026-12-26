@@ -295,24 +295,19 @@ describe("a recovery hold on the shell", () => {
       phone.location.permission = "foreground";
       phone.permissionScreens.disclosure = "foreground-only";
       harness = await startForegroundHarness({ phone });
-      const { sessionId } = await harness.start(transitStartPackageFixture());
+      await harness.start(transitStartPackageFixture());
 
       // The stops of the other connection are still being fetched meanwhile.
       await harness.setVisible(false);
       await harness.setVisible(true);
       expect(harness.recoveryEvents.at(-1)).toBe("resume-required");
       const itinerary = transitItineraryFixture();
-      const replaced = await harness.command(
-        "session.replace",
-        {
-          startPackage: transitStartPackageFixture({
-            itineraryFingerprint: "it-other-2",
-            itinerary: { ...itinerary, legs: itinerary.legs.slice(1) },
-            captures: [],
-          }),
-          expectedItineraryFingerprint: FIXTURE_FINGERPRINT,
-        },
-        { sessionId },
+      const replaced = await harness.replace(
+        transitStartPackageFixture({
+          itineraryFingerprint: "it-other-2",
+          itinerary: { ...itinerary, legs: itinerary.legs.slice(1) },
+          captures: [],
+        }),
       );
 
       expect(replaced?.type).toBe("session.replaced");

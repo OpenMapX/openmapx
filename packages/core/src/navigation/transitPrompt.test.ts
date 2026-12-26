@@ -1,4 +1,4 @@
-import type { TripLeg } from "@openmapx/mobility-core/transit";
+import type { TripItinerary, TripLeg } from "@openmapx/mobility-core/transit";
 import { describe, expect, it } from "vitest";
 import type { TransitLegCapture } from "./mobileProtocol";
 import { continuingRideFor, nextTransferFor } from "./transitConnection";
@@ -29,8 +29,11 @@ const walk: TripLeg = {
 };
 
 describe("transitBoardPrompt", () => {
+  const promptFor = (leg: TripLeg, captures: TransitLegCapture[] = [], refreshedAt?: string) =>
+    transitBoardPrompt({ legs: [leg], refreshedAt } as TripItinerary, 0, captures);
+
   it("names the line, its destination sign and the platform", () => {
-    expect(transitBoardPrompt(ride("S1", "Messe"), 1, [])).toEqual({
+    expect(promptFor(ride("S1", "Messe"))).toEqual({
       kind: "board",
       line: "S1",
       destination: "Wiesbaden",
@@ -40,7 +43,7 @@ describe("transitBoardPrompt", () => {
 
   it("names the last stop when the ride has no destination sign", () => {
     const leg = ride("S1", "Messe", { headsign: undefined });
-    expect(transitBoardPrompt(leg, 0, [])).toMatchObject({ destination: "Messe" });
+    expect(promptFor(leg)).toMatchObject({ destination: "Messe" });
   });
 
   /** The separately fetched stops, with the platform they give for boarding. */
@@ -58,7 +61,7 @@ describe("transitBoardPrompt", () => {
   ];
 
   it("prefers the platform a live update gave the captured boarding stop", () => {
-    expect(transitBoardPrompt(ride("S1", "Messe"), 0, stopsFrom("7"))).toMatchObject({
+    expect(promptFor(ride("S1", "Messe"), stopsFrom("7"))).toMatchObject({
       platform: "7",
     });
   });
@@ -73,9 +76,15 @@ describe("transitBoardPrompt", () => {
     (stops, platform) => {
       const moved = ride("S1", "Messe");
       moved.from = { ...moved.from, platformCode: "4", scheduledPlatformCode: "3" };
-      expect(transitBoardPrompt(moved, 0, stopsFrom(stops))?.platform).toBe(platform);
+      expect(promptFor(moved, stopsFrom(stops))?.platform).toBe(platform);
     },
   );
+
+  it("names the platform of a trip that is newer than its stops", () => {
+    const moved = ride("S1", "Messe");
+    moved.from = { ...moved.from, platformCode: "4", scheduledPlatformCode: "3" };
+    expect(promptFor(moved, stopsFrom("3"), "2026-06-18T12:00:00Z")?.platform).toBe("4");
+  });
 
   it("has nothing to say for a walk, a cancelled ride, or a missing name", () => {
     const legs = [
@@ -84,7 +93,7 @@ describe("transitBoardPrompt", () => {
       ride("", "Messe"),
       ride("S1", "", { headsign: undefined }),
     ];
-    for (const leg of legs) expect(transitBoardPrompt(leg, 0, [])).toBeNull();
+    for (const leg of legs) expect(promptFor(leg)).toBeNull();
   });
 });
 

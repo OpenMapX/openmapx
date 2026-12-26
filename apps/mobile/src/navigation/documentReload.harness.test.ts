@@ -380,6 +380,36 @@ describe("a remembered answer", () => {
     expect((await harness.session())?.sessionId).toBe(trip.sessionId);
     expect(harness.phone.location.calls).toEqual(["start"]);
   });
+
+  it("goes to the page that repeats a start before the user has decided on it", async () => {
+    const page = await composeBehindBridge();
+    const first = await page.load();
+    await page.post(first, "session.prepare", "prepare-1", { startPackage: groundStartPackage() });
+    const { sessionId } = page.receivedBy(first)[0]?.payload as { sessionId: string };
+    const disclosure = held<"accept">();
+    harness.phone.location.permission = "not-determined";
+    harness.phone.permissionScreens.showDisclosure = disclosure.call;
+    const starting = page.post(first, "session.start", "start-1", {}, { sessionId });
+    await turns();
+    expect(disclosure.asked()).toBe(true);
+
+    const second = await page.load();
+    const repeated = page.post(second, "session.start", "start-1", {}, { sessionId });
+    await turns();
+    harness.phone.location.permission = "background";
+    disclosure.answer("accept");
+    await Promise.all([starting, repeated]);
+    await harness.settle();
+
+    expect(page.receivedBy(second).filter((m) => m.payload.forMessageId === "start-1")).toEqual([
+      expect.objectContaining({
+        type: "session.started",
+        payload: expect.objectContaining({ sessionId }),
+      }),
+    ]);
+    expect((await harness.session())?.status).toBe("active");
+    expect(harness.phone.location.calls).toEqual(["start"]);
+  });
 });
 
 it("remembers no position with the answers it keeps", async () => {
@@ -387,7 +417,7 @@ it("remembers no position with the answers it keeps", async () => {
   const { sessionId } = await harness.start(groundStartPackage());
   await harness.deliver([rawFix(harness.phone.clock, straightRoutePoint(3))]);
   await harness.command("settings.update", { voiceEnabled: false }, { sessionId });
-  await harness.command("session.replace", { startPackage: groundStartPackage() }, { sessionId });
+  await harness.replace(groundStartPackage());
   await harness.command("snapshot.request");
 
   const kept = await harness.phone.storage.file.getAllAsync<{ response_json: string }>(

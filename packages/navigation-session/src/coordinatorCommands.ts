@@ -14,16 +14,15 @@ import type {
   TripCommandType,
   TripReply,
 } from "./navigationCoordinatorTypes";
-import {
-  type NavigationProcessors,
-  type ProcessorMutation,
-  type ProcessorPreparation,
-  withProcessor,
-} from "./processor";
+import { type NavigationProcessors, type ProcessorPreparation, withProcessor } from "./processor";
 import { applySettingsPatch } from "./sessionSettings";
-import { type CommitResult, type SessionEffect, TERMINAL_SESSION_STATUSES } from "./sessionStore";
-import { groundFullSnapshot } from "./snapshots/groundSnapshot";
-import { transitFullSnapshot } from "./snapshots/transitSnapshot";
+import {
+  type CommitResult,
+  type SessionEffect,
+  type SessionMutation,
+  TERMINAL_SESSION_STATUSES,
+} from "./sessionStore";
+import { fullSnapshot } from "./snapshots/createSnapshotPublisher";
 
 type Command<T extends TripCommandType> = Extract<TripCommand, { type: T }>;
 
@@ -46,14 +45,11 @@ function isAbout(
   return command.sessionId === undefined || command.sessionId === session.sessionId;
 }
 
-function matchesCommand(
-  command: Pick<TripCommand, "sessionId" | "revision">,
-  session: MobileNavigationSession,
-): boolean {
-  return (
-    isAbout(session, command) &&
-    (command.revision === undefined || command.revision === session.revision)
-  );
+/** What a page calls the route or itinerary that the trip follows. */
+function planId(session: MobileNavigationSession): string {
+  return session.kind === "ground"
+    ? session.payload.startPackage.routeId
+    : session.payload.startPackage.itineraryFingerprint;
 }
 
 function isTerminalSession(session: MobileNavigationSession): boolean {
@@ -207,7 +203,7 @@ async function startSession(
   const { repository, permissions } = deps;
   const current = await repository.loadActive(now);
   if (!current) return refusal("no-session");
-  if (!isAbout(current, command)) return refusal("revision-conflict");
+  if (command.sessionId !== current.sessionId) return refusal("revision-conflict");
   if (current.status !== "preparing") return refusal("invalid-state");
 
   let permissionMode: MobileNavigationSession["permissionMode"] = "foreground-only";
@@ -272,14 +268,11 @@ async function replaceSession(
   command: Command<"session.replace">,
   now: number,
 ): Promise<TripReply> {
-  const { startPackage, expectedItineraryFingerprint } = command.payload;
+  const { startPackage, replaces } = command.payload;
   const current = await deps.repository.loadActive(now);
   if (!current) return refusal("no-session");
-  const sameItinerary =
-    current.kind === "transit" &&
-    command.sessionId === current.sessionId &&
-    expectedItineraryFingerprint === current.payload.startPackage.itineraryFingerprint;
-  if (!sameItinerary && !matchesCommand(command, current)) return refusal("revision-conflict");
+  if (command.sessionId !== current.sessionId) return refusal("revision-conflict");
+  if (replaces !== planId(current)) return refusal("revision-conflict");
   if (current.status !== "active") return refusal("invalid-state");
   // Switching mode mid-session is a new session, not a replacement.
   if (startPackage.kind !== current.kind) return refusal("mode-mismatch");
@@ -319,8 +312,10 @@ async function answerRouteOffer(
     current.payload.startPackage.offer?.offerId !== offerId
   )
     return reply("session.updated", current);
+  // The page takes a route by itself after a while, but not behind a hidden screen.
+  if (answer === "switch" && !deps.isVisible()) return refusal("app-not-visible");
 
-  // A route the page takes by itself stays the router's choice.
+  // Taken like that, it stays the router's choice.
   const outcome =
     answer === "dismiss"
       ? endOffer(current, now, true)
@@ -333,7 +328,7 @@ async function commitUpdate(
   deps: CoordinatorDeps,
   ops: CoordinatorSessionOps,
   current: MobileNavigationSession,
-  mutation: ProcessorMutation,
+  mutation: SessionMutation,
   now: number,
 ): Promise<TripReply> {
   const committed = await ops.commit(current, mutation, now);
@@ -427,11 +422,7 @@ async function updateSessionSettings(
 async function requestSnapshot(deps: CoordinatorDeps, now: number): Promise<TripReply> {
   const current = await deps.repository.loadActive(now);
   const snapshot =
-    !current || current.status === "preparing"
-      ? {}
-      : current.kind === "ground"
-        ? groundFullSnapshot(current)
-        : transitFullSnapshot(current);
+    !current || current.status === "preparing" ? {} : fullSnapshot(current, deps.page.inPage);
   return { type: "snapshot.update", payload: { snapshot } };
 }
 

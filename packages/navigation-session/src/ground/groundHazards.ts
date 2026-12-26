@@ -1,18 +1,18 @@
 import {
   type ActiveRouteAlert,
+  ALERT_LABEL_KEY,
   appendToLedger,
   CAMERA_RESTRICTED_COUNTRIES,
   countriesBetweenMeters,
-  cumulativeDistances,
   formatIncidentAnnouncement,
   formatMeasurementDistance,
   type GroundMobileSession,
   type IncidentAlert,
+  labelledIncidentType,
   type MobileNavigationSession,
   type NavProgress,
   progressBucket,
   type RoadAlert,
-  type RoadAlertType,
   type RoadHazards,
   type RouteCountrySpan,
   SILENT_ALERT_TYPES,
@@ -20,12 +20,12 @@ import {
   shouldRerouteForClosure,
 } from "@openmapx/core/navigation";
 import { createTranslator } from "@openmapx/i18n/navigationCuesCompact";
-import type { ProcessorMutation } from "../processor";
-import type { SessionEffect } from "../sessionStore";
+import type { SessionEffect, SessionMutation } from "../sessionStore";
 import { MAX_CUE_ID_LENGTH, MAX_SPEECH_TEXT_LENGTH } from "../speech";
 import type { HazardAnswer, HazardOutcome } from "./GroundHazardService";
 import { MAX_CUE_AGE_MS } from "./groundCue";
 import { alongMeters } from "./groundReferences";
+import { routeLine } from "./routeLine";
 
 /**
  * What lies on the road ahead: incidents and closures from the server's
@@ -47,16 +47,6 @@ export const MAX_ALERT_APPROACH_METERS = 500;
 const BORDER_MARGIN_METERS = 1_000;
 /** The wait after a reroute before a closure is a reason for the next one. */
 const CLOSURE_REROUTE_WAIT_MS = 60_000;
-
-const LABEL_KEY: Record<Exclude<RoadAlertType, "traffic_incident">, string> = {
-  speed_camera: "alertSpeedCamera",
-  railway_crossing: "alertRailwayCrossing",
-  stop: "alertStop",
-  give_way: "alertGiveWay",
-  pedestrian_crossing: "alertPedestrianCrossing",
-  traffic_calming: "alertTrafficCalming",
-  tunnel: "alertTunnel",
-};
 
 type Along = GroundMobileSession["payload"];
 
@@ -98,7 +88,7 @@ export function applyGroundHazards(
   session: MobileNavigationSession,
   outcome: HazardOutcome,
   nowMs: number,
-): ProcessorMutation | null {
+): SessionMutation | null {
   if (session.kind !== "ground") return null;
   const { startPackage } = session.payload;
   if (startPackage.routeId !== outcome.routeId) return null;
@@ -165,25 +155,14 @@ function merged<T extends { id: string; alongMeters: number }>(
   return [...byId.values()].sort((a, b) => a.alongMeters - b.alongMeters);
 }
 
-const lengths = new WeakMap<object, number>();
-
-/** The length of the route's line, by which alerts and countries are placed. */
-function lengthOf({ startPackage }: Along): number {
-  const { geometry } = startPackage.route;
-  const known = lengths.get(geometry);
-  if (known !== undefined) return known;
-  const length = cumulativeDistances(geometry).at(-1) ?? 0;
-  lengths.set(geometry, length);
-  return length;
-}
-
 /** The part of the route whose countries decide whether a camera may be warned of. */
 export function cameraStretch(camera: { alongMeters: number }, along: Along) {
+  const { lengthMeters } = routeLine(along.startPackage.route.geometry);
   const approachMeters = Math.max(0, camera.alongMeters - MAX_ALERT_APPROACH_METERS);
   return {
     approachMeters,
     fromMeters: approachMeters - BORDER_MARGIN_METERS,
-    toMeters: Math.min(camera.alongMeters + BORDER_MARGIN_METERS, lengthOf(along)),
+    toMeters: Math.min(camera.alongMeters + BORDER_MARGIN_METERS, lengthMeters),
   };
 }
 
@@ -253,7 +232,7 @@ export function activeAlertOf(session: GroundMobileSession): ActiveRouteAlert | 
     type: alert.type,
     distanceMeters,
     warn,
-    ...(incident && { eventType: incident.eventType }),
+    ...(incident && { eventType: labelledIncidentType(incident) }),
     ...(incident?.delaySeconds !== undefined && { delaySeconds: incident.delaySeconds }),
   };
 }
@@ -298,7 +277,7 @@ function announcementOf(
   distanceMeters: number,
 ): string {
   const t = createTranslator(locale, "navigation");
-  if (alert.type !== "traffic_incident") return t(LABEL_KEY[alert.type]);
+  if (alert.type !== "traffic_incident") return t(ALERT_LABEL_KEY[alert.type]);
   return formatIncidentAnnouncement(
     alert as IncidentAlert,
     formatMeasurementDistance(distanceMeters, units, locale),

@@ -150,18 +150,18 @@ describe("alighting alerts through the Expo scheduler", () => {
     expect(await c.rows()).toEqual([]);
   });
 
-  it("repairs a late cancellation after another runtime re-enabled the alarm", async () => {
+  it("repairs a late cancellation after another runtime armed the alarm again", async () => {
     const c = await harness();
     await c.repository.createPreparing(riding());
     await c.reconcile();
     const row = nth(await c.rows(), 0);
-    const enable = (enabled: boolean) =>
+    const board = (aboard: boolean) =>
       c.update((s) => {
-        s.payload.startPackage.settings.alightAlertsEnabled = enabled;
+        s.payload.tickState.phase = aboard ? "riding" : "waiting-to-board";
       });
-    await enable(false);
+    await board(false);
     cancel.mockImplementationOnce(async (id) => {
-      await enable(true);
+      await board(true);
       await c.create().reconcile("session-t1");
       c.held.delete(id);
     });
@@ -633,7 +633,7 @@ describe("alighting alerts through the Expo scheduler", () => {
   });
 });
 
-it("recovers a lost platform request, and follows the setting and the grant", async () => {
+it("recovers a lost platform request, and follows the grant", async () => {
   const phone = createFakePhone();
   phone.clock.advance(NOW - phone.clock.now());
   let shell = await startForegroundHarness({ phone });
@@ -660,7 +660,6 @@ it("recovers a lost platform request, and follows the setting and the grant", as
     );
     await shell.navigation.coordinator.applyTransitRefresh({
       ok: true,
-      sessionId: session.sessionId,
       requestId: "refresh",
       generation: 1,
       itinerary: session.payload.startPackage.itinerary,
@@ -672,10 +671,6 @@ it("recovers a lost platform request, and follows the setting and the grant", as
     shell = await shell.relaunch();
     await shell.navigation.recovery.reconcile("active");
     expect(phone.notifications.scheduled.get(first.id)?.triggerAtMs).toBe(delayed);
-    await shell.command("settings.update", { alightAlertsEnabled: false });
-    expect(phone.notifications.scheduled.size).toBe(0);
-    await shell.command("settings.update", { alightAlertsEnabled: true });
-    expect(phone.notifications.scheduled.size).toBe(1);
     phone.notifications.granted = false;
     await shell.navigation.recovery.reconcile("active");
     expect(phone.notifications.scheduled.size).toBe(0);
@@ -845,10 +840,9 @@ it.each(["permission-lost", "resume-required"] as const)(
       expect(await shell.navigation.recovery.reconcile("active")).toBe(reason);
       await shell.navigation.coordinator.applyTransitRefresh({
         ok: false,
-        sessionId: session.sessionId,
         requestId: "late",
         generation: 1,
-        failure: "unreachable",
+        failure: "retryable",
       });
       expect((await repository.loadActive(NOW))?.revision).toBe(session.revision + 2);
       expect(phone.notifications.scheduled.size).toBe(0);

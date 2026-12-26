@@ -8,7 +8,7 @@ const intl = vi.hoisted(() => ({ locale: "en" }));
 vi.mock("next-intl", () => ({ useLocale: () => intl.locale }));
 const request = vi.fn();
 const runtime = {
-  commands: new TripCommands({ request }, () => ({ sessionId: "trip-1", revision: 4 })),
+  commands: new TripCommands({ request }, () => "trip-1"),
 };
 vi.mock("../../mobile/MobileRuntimeProvider", () => ({ useMobileRuntimeContext: () => runtime }));
 

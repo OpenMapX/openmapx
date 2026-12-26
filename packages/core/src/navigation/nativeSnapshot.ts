@@ -4,8 +4,9 @@ import { journeyIntentSchema } from "../routing/journeyIntent";
 /**
  * What a trip session tells the page about itself: a full snapshot that a
  * page can render from scratch, or a progress snapshot carrying only the values
- * that change as the user moves. A page knows the settings, language and units
- * without being told, so neither repeats them.
+ * that change as the user moves. Neither repeats the settings or the language,
+ * which a page knows. The bundled map has no settings of its own, so a full ground
+ * snapshot names the units.
  *
  * Each shape has two schemas, because the two sides are held to different
  * standards. The app and the page update independently (store releases on one
@@ -78,9 +79,6 @@ export const routeTimingSchema = z.object({
 const groundRerouteSchema = z
   .object({
     status: z.enum(["idle", "pending", "in-flight", "unavailable", "failed"]),
-    requestId: boundedId.optional(),
-    requestedAtMs: revisionSchema.optional(),
-    attempts: z.number().int().nonnegative(),
     nextAttemptAtMs: revisionSchema.optional(),
     lastFailureCode: shortText.optional(),
   })
@@ -120,6 +118,7 @@ export const groundFullSnapshotSchema = z
     ...groundProgressFields,
     type: z.literal("full"),
     mode: z.enum(["driving", "walking", "cycling", "motorcycle"]),
+    units: z.enum(["metric", "imperial"]),
     route: recordSchema,
     alternatives: z.array(recordSchema),
     routeProvider: shortText.optional(),
@@ -164,10 +163,6 @@ const transitProgressFields = {
   revision: revisionSchema,
   itineraryFingerprint: boundedId,
   status: sessionStatusSchema,
-  currentLegIndex: indexSchema,
-  currentWalkStepIndex: indexSchema,
-  phase: z.enum(["walking", "waiting-to-board", "riding", "transferring", "arrived"]),
-  confidence: z.enum(["gps", "schedule", "stale"]),
   transitProgress: recordSchema.nullable(),
   connectivity: connectivitySchema,
   liveStatus: liveStatusSchema,
@@ -214,6 +209,7 @@ export const groundSnapshotWireSchema = z
     kind: z.literal("ground"),
     routeId: boundedId,
     mode: openText.optional(),
+    units: openText.optional(),
     route: recordSchema.optional(),
     alternatives: z.array(recordSchema).optional(),
     routeProvider: openText.optional(),
@@ -260,10 +256,6 @@ export const transitSnapshotWireSchema = z
     itinerary: recordSchema.optional(),
     captures: z.array(recordSchema).optional(),
     transitReplanOptions: recordSchema.nullable().optional(),
-    currentLegIndex: indexSchema.optional(),
-    currentWalkStepIndex: indexSchema.optional(),
-    phase: openText.optional(),
-    confidence: openText.optional(),
     transitProgress: recordSchema.nullable().optional(),
     liveStatus: z
       .object({ refresh: openText.optional(), itineraryLive: z.boolean().optional() })

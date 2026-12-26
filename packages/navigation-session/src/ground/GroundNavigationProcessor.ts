@@ -9,16 +9,16 @@ import {
   onRerouteRequested,
   onStillOffRoute,
 } from "@openmapx/core/navigation";
-import type { NavigationProcessor, ProcessorMutation, ProcessorPreparation } from "../processor";
-import type { SessionEffect } from "../sessionStore";
-import { GroundRouteCache, processGroundBatch } from "./groundBatch";
+import type { NavigationProcessor, ProcessorPreparation } from "../processor";
+import type { SessionEffect, SessionMutation } from "../sessionStore";
+import { processGroundBatch } from "./groundBatch";
 import { askForHazards, closureAhead, followHazards, withoutIncidents } from "./groundHazards";
 import { askForNextReferences } from "./groundReferences";
 import { applyGroundReplacement, validateGroundReplacement } from "./groundReplacement";
 import { askForRouteCheck, offerPassed, withoutOffer, withTraffic } from "./groundRouteCheck";
 import { createGroundPreparingSession, validateGroundStartPackage } from "./groundSession";
 
-type GroundMutation = ProcessorMutation<GroundMobileSession>;
+type GroundMutation = SessionMutation<GroundMobileSession>;
 
 /**
  * Ground navigation, as the coordinator sees it.
@@ -26,18 +26,11 @@ type GroundMutation = ProcessorMutation<GroundMobileSession>;
  * The processor owns no storage, performs no I/O and speaks to nothing. It
  * receives a session and returns the next one, which is what lets the same code
  * run against a recorded trace and a moving car and produce identical results.
- *
- * The one piece of mutable state it does hold is the prepared route index — a
- * single-entry cache of the active session's geometry, reused while the
- * coordinates are exactly unchanged, rebuilt after a process restart and
- * invalidated by any replacement.
  */
 export class GroundNavigationProcessor implements NavigationProcessor<"ground"> {
   readonly kind = "ground" as const;
   // Position is the only evidence a road journey has.
   readonly needsScheduleTicks = false;
-
-  private readonly cache = new GroundRouteCache();
 
   prepare(
     startPackage: GroundNavigationStartPackage,
@@ -48,16 +41,7 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
 
     return {
       ok: true,
-      session: createGroundPreparingSession(
-        validated.startPackage,
-        {
-          sessionId: context.sessionId,
-          locale: validated.startPackage.locale,
-          units: validated.startPackage.units,
-          permissionMode: context.permissionMode,
-        },
-        context.nowMs,
-      ),
+      session: createGroundPreparingSession(validated.startPackage, context),
     };
   }
 
@@ -80,20 +64,22 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
       session,
       fixes,
       nowMs,
-      cache: this.cache,
       rerouteAllowed: decision.allow,
     });
-    const { arrived, needsReroute, ...batch } = outcome;
+    const { arrived, needsReroute, moved, ...batch } = outcome;
     if (arrived) return batch;
-    const { session: advanced, effects } = lookAhead(batch.session, batch.effects ?? [], nowMs);
-    const mutation = { session: advanced, effects };
-    const closed = !needsReroute && decision.allow && closureAhead(advanced, nowMs);
+    // Nothing is asked for or warned of from a position that may be an old one.
+    const mutation = moved ? lookAhead(batch.session, batch.effects ?? [], nowMs) : batch;
+    const advanced = mutation.session;
+    const closed = moved && !needsReroute && decision.allow && closureAhead(advanced, nowMs);
     if (!needsReroute && !closed) {
       const settled = advanced.payload.offRoute
         ? onStillOffRoute(current, nowMs, Math.random())
         : onBackOnRoute(current, nowMs);
-      if (settled === current) return mutation;
-      return changeReroute(mutation, advanced, settled);
+      if (settled !== current) return changeReroute(mutation, advanced, settled);
+      // One more fix that is too poor to use is no news.
+      const unchanged = !moved && advanced.payload.weakGps === session.payload.weakGps;
+      return unchanged ? { session } : mutation;
     }
 
     if (!decision.allow) {
@@ -125,10 +111,6 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
     const validated = validateGroundReplacement(session, replacement);
     if (!validated.ok) return { ok: false, code: validated.code };
 
-    // Every geometry-indexed value belongs to the route that produced it, so the
-    // cache is dropped along with them rather than left to answer for a road the
-    // user is no longer on.
-    this.cache.invalidate();
     return applyGroundReplacement(session, validated.startPackage, nowMs);
   }
 

@@ -1,11 +1,7 @@
 import type { GroundNavigationStartPackage } from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
 import { groundSessionFixture } from "../testing/groundFixture";
-import {
-  createGroundPreparingSession,
-  locationProfileForMode,
-  validateGroundStartPackage,
-} from "./groundSession";
+import { createGroundPreparingSession, validateGroundStartPackage } from "./groundSession";
 
 const NOW = 1_700_000_100_000;
 
@@ -20,25 +16,16 @@ function routeWith(overrides: Record<string, unknown>) {
   return { ...startPackage().route, ...overrides };
 }
 
-const IDENTITY = {
-  sessionId: "session-1",
-  locale: "en" as const,
-  units: "metric" as const,
-  permissionMode: "background" as const,
-};
+const CONTEXT = { sessionId: "session-1", nowMs: NOW, permissionMode: "background" as const };
 
 describe("validateGroundStartPackage", () => {
-  it.each(["driving", "walking", "cycling", "motorcycle"] as const)(
-    "guides and tracks by %s",
-    (mode) => {
-      expect(locationProfileForMode(mode)).toBe(mode);
-      const result = validateGroundStartPackage(
-        startPackage({ mode, route: routeWith({ mode }) as never }),
-      );
+  it.each(["driving", "walking", "cycling", "motorcycle"] as const)("guides by %s", (mode) => {
+    const result = validateGroundStartPackage(
+      startPackage({ mode, route: routeWith({ mode }) as never }),
+    );
 
-      expect(result.ok).toBe(true);
-    },
-  );
+    expect(result.ok).toBe(true);
+  });
 
   it("rejects a route whose own mode disagrees with the requested one", () => {
     const result = validateGroundStartPackage(
@@ -87,7 +74,7 @@ describe("validateGroundStartPackage", () => {
 describe("createGroundPreparingSession", () => {
   it("starts at revision 1, preparing, with a deterministic engine state", () => {
     const source = startPackage();
-    const session = createGroundPreparingSession(source, IDENTITY, NOW);
+    const session = createGroundPreparingSession(source, CONTEXT);
 
     expect(session.revision).toBe(1);
     expect(session.status).toBe("preparing");
@@ -118,11 +105,10 @@ describe("createGroundPreparingSession", () => {
     expect(session.payload.startPackage.destinationWaypoints).toHaveLength(1);
   });
 
-  it("carries the identity it was given", () => {
+  it("speaks and measures as the package says", () => {
     const session = createGroundPreparingSession(
-      startPackage(),
-      { ...IDENTITY, locale: "de", units: "imperial", permissionMode: "foreground-only" },
-      NOW,
+      startPackage({ locale: "de", units: "imperial" }),
+      { ...CONTEXT, permissionMode: "foreground-only" },
     );
 
     expect(session.locale).toBe("de");

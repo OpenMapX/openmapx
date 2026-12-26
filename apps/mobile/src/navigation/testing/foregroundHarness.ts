@@ -277,6 +277,8 @@ export class FakeStorage {
 /** Whether the user can see the app, which the start flow and keep-awake ask. */
 export class FakeApp implements AppActivity {
   visible = true;
+  /** Whether a native screen lies over the page. */
+  covered = false;
   private listeners = new Set<() => void>();
 
   isActive(): boolean {
@@ -408,10 +410,12 @@ export interface ForegroundHarness {
   command(
     type: WebToNativeMessage["type"],
     payload?: unknown,
-    stamp?: { sessionId?: string; revision?: number; messageId?: string },
+    stamp?: { sessionId?: string; messageId?: string },
   ): Promise<SentMessage | null>;
   /** Prepares and starts a session the way the page does, failing loudly on refusal. */
   start(startPackage: unknown): Promise<{ sessionId: string; revision: number }>;
+  /** Has the running trip follow another route or itinerary instead of its present one. */
+  replace(startPackage: unknown): Promise<SentMessage | null>;
   /**
    * Delivers a batch as the background task does when the app is alive. A
    * stopped stream delivers nothing, so this reports whether it was delivered.
@@ -495,6 +499,13 @@ function killProcess(phone: FakePhone): void {
   releaseHeadlessComposition();
 }
 
+/** The id of the route or itinerary that a trip follows, as a replacement has to name it. */
+function followedPlan({ kind, payload }: MobileNavigationSession): string {
+  return kind === "ground"
+    ? payload.startPackage.routeId
+    : payload.startPackage.itineraryFingerprint;
+}
+
 let messageCounter = 0;
 
 /** Composes the shipped foreground navigation on a fake phone. */
@@ -531,6 +542,7 @@ async function openForegroundHarness(options: HarnessOptions): Promise<Foregroun
     },
     permissionUi: phone.permissionScreens,
     isAppActive: () => phone.app.visible,
+    isPageCovered: () => phone.app.covered,
     auxiliary: options.auxiliary ?? (async () => null),
     onNavigatingChanged: (navigating) => navigatingReports.push(navigating),
     onSessionEnded: (ended) => sessionEnds.push(ended),
@@ -566,7 +578,6 @@ async function openForegroundHarness(options: HarnessOptions): Promise<Foregroun
         sentAtMs: phone.clock.now(),
         payload,
         ...(stamp.sessionId === undefined ? {} : { sessionId: stamp.sessionId }),
-        ...(stamp.revision === undefined ? {} : { revision: stamp.revision }),
       });
       await navigation.dispatch(command);
       await settle();
@@ -577,12 +588,21 @@ async function openForegroundHarness(options: HarnessOptions): Promise<Foregroun
       if (prepared?.type !== "session.prepared") {
         throw new Error(`prepare refused: ${JSON.stringify(prepared?.payload)}`);
       }
-      const { sessionId, revision } = prepared.payload as { sessionId: string; revision: number };
-      const started = await harness.command("session.start", {}, { sessionId, revision });
+      const { sessionId } = prepared.payload as { sessionId: string };
+      const started = await harness.command("session.start", {}, { sessionId });
       if (started?.type !== "session.started") {
         throw new Error(`start refused: ${JSON.stringify(started?.payload)}`);
       }
       return started.payload as { sessionId: string; revision: number };
+    },
+    async replace(startPackage) {
+      const trip = await harness.session();
+      if (!trip) throw new Error("no trip to replace");
+      return harness.command(
+        "session.replace",
+        { startPackage, replaces: followedPlan(trip) },
+        { sessionId: trip.sessionId },
+      );
     },
     async deliver(locations) {
       if (!phone.location.running) return false;

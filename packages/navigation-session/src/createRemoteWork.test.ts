@@ -22,6 +22,7 @@ function remoteWork(deps: Partial<RemoteWorkDeps>) {
     applyHazards: vi.fn(),
     routeCheck: unasked(),
     applyRouteCheck: vi.fn(),
+    offline: () => false,
     visible: () => true,
     plansRoutes: () => true,
     transitRefresh: { request: vi.fn(async () => null as never) },
@@ -155,13 +156,14 @@ describe("createRemoteWork references", () => {
     signalSpans: [{ from: 0, to: 1_000 }],
   };
 
-  function referenceHarness(answer: ReferenceOutcome | null = answered) {
+  function referenceHarness(answer: ReferenceOutcome | null = answered, offline = () => false) {
     const request = vi.fn(async () => answer);
     const apply = vi.fn(async () => undefined);
     const work = remoteWork({
       repository: { loadActive: async () => activeGround(undefined) },
       references: { request, abortAll: vi.fn() },
       applyReferences: apply,
+      offline,
     });
     return { work, request, apply };
   }
@@ -205,6 +207,19 @@ describe("createRemoteWork references", () => {
       expect(request).toHaveBeenCalledTimes(requests);
     },
   );
+
+  it("asks nothing while offline, nor again when the connection went away meanwhile", async () => {
+    let offline = true;
+    const { work, request } = referenceHarness({ routeId: ROUTE }, () => offline);
+    await work.port.references(ROUTE);
+    expect(request).not.toHaveBeenCalled();
+
+    offline = false;
+    await Promise.all([work.port.references(ROUTE), work.port.references(ROUTE)]);
+    offline = true;
+    await work.idle();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
 });
 
 it("gives up what was asked about a route, but never a refresh whose token may be spent", () => {

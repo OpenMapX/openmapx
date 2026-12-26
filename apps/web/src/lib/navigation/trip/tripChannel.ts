@@ -17,6 +17,6 @@ export interface TripChannel {
   request(
     type: TripCommand["type"],
     payload: unknown,
-    options?: { timeoutMs?: number; sessionId?: string; revision?: number },
+    options?: { timeoutMs?: number; sessionId?: string },
   ): Promise<TripAnswer>;
 }

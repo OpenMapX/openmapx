@@ -266,7 +266,6 @@ const transitTickStateSchema = z
       })
       .strict()
       .optional(),
-    spokenCueIds: z.array(boundedId).max(MOBILE_SESSION_LEDGER_LIMIT),
     emittedEventIds: z.array(boundedId).max(MOBILE_SESSION_LEDGER_LIMIT),
   })
   .strict();
@@ -277,7 +276,7 @@ const transitPayloadSchema = z
     navigationDataRevision: safeInteger.optional(),
     tickState: transitTickStateSchema,
     progress: z.record(z.string(), z.unknown()).nullable(),
-    confidence: z.enum(["gps", "schedule", "stale"]),
+    confidence: z.enum(["gps", "stale"]),
     /**
      * The rotating live-refresh token. Only the session uses it; it is
      * stripped from every snapshot, event, notification and diagnostic.
@@ -285,7 +284,7 @@ const transitPayloadSchema = z
     refreshToken: z.string().max(4_096).nullable(),
     refresh: z
       .object({
-        status: z.enum(["ready", "in-flight", "stale", "broken"]),
+        status: z.enum(["ready", "in-flight", "broken"]),
         generation: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
         requestId: boundedId.optional(),
         nextAttemptAtMs: safeInteger.optional(),

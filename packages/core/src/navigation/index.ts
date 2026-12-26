@@ -17,6 +17,7 @@ export {
 } from "../utils/formatting";
 export {
   type ActiveAlert,
+  ALERT_LABEL_KEY,
   brakingDistanceMeters,
   CAMERA_RESTRICTED_COUNTRIES,
   isRoadAlertType,
@@ -130,7 +131,11 @@ export {
   presentGuidanceLanes,
   unmarkedLaneIconName,
 } from "./guidanceIcons";
-export { formatIncidentAnnouncement, incidentTypeLabelKey } from "./incidentAnnounce";
+export {
+  formatIncidentAnnouncement,
+  incidentTypeLabelKey,
+  labelledIncidentType,
+} from "./incidentAnnounce";
 export {
   type IncidentAlert,
   type ProjectEventsOptions,
@@ -206,7 +211,6 @@ export {
   MOBILE_PROTOCOL_MAX,
   MOBILE_PROTOCOL_MIN,
   MOBILE_PROTOCOL_UNSUPPORTED,
-  type MobileBridgeEnvelope,
   type MobileBridgeMessage,
   mobileBridgeMessageSchema,
   NATIVE_TO_WEB_TYPES,
@@ -447,7 +451,6 @@ export {
   isApproachingTransitAlight,
   type PreparedTransitProgress,
   prepareTransitProgress,
-  stopsUntilAlight,
   type TransitProgress,
 } from "./transitProgress";
 export { type TransitPrompt, transitAlightPrompt, transitBoardPrompt } from "./transitPrompt";

@@ -61,7 +61,7 @@ const JOURNEYS = {
   ],
 };
 
-const SETTINGS = { voiceEnabled: true, keepScreenOn: true, alightAlertsEnabled: true };
+const SETTINGS = { voiceEnabled: true, keepScreenOn: true };
 
 function build(overrides: Record<string, unknown> = {}) {
   return buildTransitNavigationPackage({

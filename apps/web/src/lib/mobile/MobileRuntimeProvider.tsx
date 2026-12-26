@@ -63,10 +63,7 @@ const BROWSER_RUNTIME: MobileRuntime = {
 
 /** The trip shown, which every command names so that a stale one can be refused. */
 const commandsOver = (channel: TripChannel) =>
-  new TripCommands(channel, () => {
-    const { tripSessionId, tripRevision } = useNavigationStore.getState();
-    return { sessionId: tripSessionId, revision: tripRevision };
-  });
+  new TripCommands(channel, () => useNavigationStore.getState().tripSessionId);
 
 /**
  * The trip session of this page. It outlives the provider, which is mounted

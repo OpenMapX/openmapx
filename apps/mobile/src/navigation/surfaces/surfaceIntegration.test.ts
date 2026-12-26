@@ -1,5 +1,4 @@
 import {
-  createPublishPort,
   EffectRunner,
   GroundNavigationProcessor,
   sanitiseFixes,
@@ -55,13 +54,7 @@ it("publishes and clears surfaces from owned SQLite without a WebView", async ()
     const s = groundSessionFixture({ status: "active" });
     s.lastAcceptedFix = { coords: [1, 2], accuracy: 5, timestampMs: now };
     await repository.createPreparing(s);
-    const { port } = createPublishPort({
-      repository,
-      show: () => false,
-      now: () => now,
-      reconcileSurface: reconcile,
-    });
-    await port.snapshot(true);
+    await reconcile();
     expect(update).toHaveBeenCalledTimes(1);
     const result = await repository.terminate(s.sessionId, "stopped", now);
     expect(result.effects).toContainEqual({ kind: "reconcile-surface" });
@@ -71,7 +64,7 @@ it("publishes and clears surfaces from owned SQLite without a WebView", async ()
       driver: { start: noop, stop: noop, updateProfile: noop, isRunning: async () => false },
       audio: { speak: noop, stop: noop },
       alerts: { reconcile: noop, cancelSession: noop },
-      publish: port,
+      publish: { snapshot: noop },
       remote: {
         reroute: noop,
         transitRefresh: noop,
@@ -82,7 +75,7 @@ it("publishes and clears surfaces from owned SQLite without a WebView", async ()
       diagnostics: { record: () => {} },
     }).run(result.effects);
     expect(clear).toHaveBeenCalledWith(s.sessionId);
-    await port.snapshot(false);
+    await reconcile();
     expect(update).toHaveBeenCalledTimes(1);
   } finally {
     await db.closeAsync();

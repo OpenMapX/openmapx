@@ -47,6 +47,15 @@ describe("expectedArrivalMs", () => {
     expect(minutes(itineraryWith({ endTime: "" }))).toBeNull();
   });
 
+  it("adds the delay to the timetable for a source without expected times", () => {
+    const late = { scheduledArrival: at(18), delaySeconds: 240 };
+    expect(minutes(itineraryWith(), stopsFrom(6, late))).toBe(22);
+    expect(minutes(itineraryWith(), stopsFrom(6, { ...late, expectedArrival: at(19) }))).toBe(19);
+    expect(minutes(itineraryWith(), stopsFrom(6, { delaySeconds: 240 }))).toBe(20);
+    // Older stops are late by what was known then.
+    expect(minutes(itineraryWith(), stopsFrom(4, late))).toBe(20);
+  });
+
   it("tells two rides on the same vehicle apart", () => {
     const later = stopsFrom(6, { expectedArrival: at(50) }, 2);
     expect(minutes(itineraryWith(), later)).toBe(20);

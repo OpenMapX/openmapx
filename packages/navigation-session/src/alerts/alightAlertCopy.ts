@@ -4,14 +4,14 @@ import type { AlightAlertCopy } from "./AlightAlertPolicy";
 /**
  * The get-off notification's text.
  *
- * Composed natively because the notification is scheduled with the operating
- * system and fires whether or not a page exists. The stop and platform come
- * from the validated itinerary, never from the page.
+ * Composed by the session because the notification is scheduled with the operating
+ * system and fires whether or not a page exists. The names of the stop and the
+ * platform come with the trip, bounded and without control characters.
  */
 const COPY: Record<MobileNavigationSession["locale"], AlightAlertCopy> = {
   en: {
     title: (stop) => `Get off at ${stop}`,
-    body: (stop, _basis, platform) =>
+    body: (stop, platform) =>
       [
         `Your stop ${stop} is coming up.`,
         platform ? `Platform ${platform}.` : null,
@@ -22,7 +22,7 @@ const COPY: Record<MobileNavigationSession["locale"], AlightAlertCopy> = {
   },
   de: {
     title: (stop) => `Aussteigen: ${stop}`,
-    body: (stop, _basis, platform) =>
+    body: (stop, platform) =>
       [
         `Gleich erreichst du ${stop}.`,
         platform ? `Gleis ${platform}.` : null,

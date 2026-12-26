@@ -1,8 +1,8 @@
 "use client";
 
 import Box from "@mui/material/Box";
-import type { TransitProgress } from "@openmapx/core";
-import { changedFromPlatform, collectActiveAlerts } from "@openmapx/core/navigation";
+import { type TransitProgress, useNavigationStore } from "@openmapx/core";
+import { collectActiveAlerts, selectLegPlatform } from "@openmapx/core/navigation";
 import type { ServiceAlert, TripItinerary } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { AlertCard } from "@/components/panels/transit/AlertCard";
@@ -27,8 +27,8 @@ export function TransitAlertBanner({
   transitProgress: TransitProgress | null;
 }) {
   const t = useTranslations("navigation");
+  const captures = useNavigationStore((s) => s.transitCaptures);
   const legs = itinerary.legs;
-  const alerts = collectActiveAlerts(legs, currentLegIndex);
 
   const cards: ServiceAlert[] = [];
 
@@ -53,16 +53,19 @@ export function TransitAlertBanner({
   // you haven't boarded yet (it's moot once under way).
   const currentLeg = legs[currentLegIndex];
   const departed = transitProgress?.phase === "riding";
-  const wasPlatform = currentLeg ? changedFromPlatform(currentLeg.from) : undefined;
-  if (currentLeg?.route && !departed && wasPlatform && currentLeg.from.platformCode) {
+  const boarding =
+    currentLeg?.route && !departed
+      ? selectLegPlatform(itinerary, currentLeg, currentLegIndex, captures, "departure")
+      : undefined;
+  if (currentLeg?.route && boarding?.changed && boarding.code && boarding.scheduledCode) {
     cards.push({
       id: `platform:${currentLeg.tripId ?? currentLeg.route.shortName}`,
       providers: [],
       severity: "warning",
       title: t("platformChanged", {
         line: currentLeg.route.shortName || currentLeg.route.longName || "",
-        platform: currentLeg.from.platformCode,
-        scheduled: wasPlatform,
+        platform: boarding.code,
+        scheduled: boarding.scheduledCode,
       }),
       affectedRouteIds: [],
       affectedStopIds: [],
@@ -70,7 +73,7 @@ export function TransitAlertBanner({
     });
   }
 
-  cards.push(...alerts);
+  cards.push(...collectActiveAlerts(legs, currentLegIndex).map(({ alert }) => alert));
 
   const shown = cards.slice(0, MAX_CARDS);
 

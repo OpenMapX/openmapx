@@ -394,13 +394,40 @@ describe("processTransitBatch speech", () => {
     const ride = nth((itinerary as unknown as { legs: TripLeg[] }).legs, 1);
     ride.alerts = [{ id: "a1", severity: "severe", title: "Short trains" } as ServiceAlert];
     Object.assign(current.payload.tickState, { phase: "waiting-to-board", currentLegIndex: 1 });
-    // The changed platform is told before the prompt to board is made.
-    ride.from = { ...ride.from, track: "7", scheduledTrack: "3" } as never;
+    // The engine tells of the changed platform before the prompt to board is made.
+    nth(nth(current.payload.startPackage.captures, 0).stops, 0).departurePlatform = {
+      code: "7",
+      scheduledCode: "3",
+      kind: "realtime",
+      sourceId: "feed",
+    };
 
-    const effects = run({ session: current }).effects ?? [];
-    const waits = effects.flatMap((effect) => (effect.kind === "speak" ? [!!effect.wait] : []));
-    expect(waits.length).toBeGreaterThan(1);
-    expect(waits).toEqual([...waits].sort());
+    const { effects = [] } = run({ session: current });
+    expect(effects.flatMap((effect) => (effect.kind === "speak" ? [effect.text] : []))).toEqual([
+      "Board the S1 towards Wiesbaden on platform 7",
+      "Platform change: platform 7",
+      "There is a disruption on S1. The details are on the screen.",
+    ]);
+  });
+
+  it.each([true, false])("reads past broken service alerts, with voice %s", (voiceEnabled) => {
+    const current = session();
+    const { itinerary, settings } = current.payload.startPackage;
+    settings.voiceEnabled = voiceEnabled;
+    const [walk, ride] = (itinerary as unknown as { legs: [TripLeg, TripLeg] }).legs;
+    walk.alerts = "none" as never;
+    ride.alerts = [
+      null,
+      { id: "a0", severity: "severe" },
+      { id: "a1", severity: "toString", title: "Unknown" },
+      { id: "a2", severity: "severe", title: "Short trains" },
+    ] as never;
+
+    const outcome = run({ session: current });
+    expect(outcome.session.revision).toBe(current.revision + 1);
+    expect(outcome.effects?.flatMap((e) => (e.kind === "speak" ? [e.cueId] : []))).toEqual(
+      voiceEnabled ? ["session-t1:transit:alert:a2"] : [],
+    );
   });
 
   it("prompts for the ride a trip starts with", () => {

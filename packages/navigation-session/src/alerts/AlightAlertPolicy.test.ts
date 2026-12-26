@@ -17,7 +17,7 @@ const NOW = ARRIVAL_MS - 20 * 60_000;
 
 const COPY: AlightAlertCopy = {
   title: (stop) => `Get off at ${stop}`,
-  body: (stop, basis, platform) => `${stop}${platform ? ` (platform ${platform})` : ""} — ${basis}`,
+  body: (stop, platform) => `${stop}${platform ? ` (platform ${platform})` : ""}`,
 };
 
 /** A session riding the transit leg, with the capture times a feed would supply. */
@@ -75,7 +75,6 @@ describe("computeAlightAlert", () => {
     // Once the train leaves that stop, the next one is the rider's.
     const alert = computeAlightAlert(leaving(5, 1), NOW, COPY);
 
-    expect(alert?.basis).toBe("captured");
     expect(alert?.triggerAtMs).toBe(ARRIVAL_MS - 60_000);
   });
 
@@ -222,19 +221,7 @@ describe("computeAlightAlert", () => {
     const session = riding();
     session.payload.startPackage.captures = [];
 
-    const alert = computeAlightAlert(session, NOW, COPY);
-
-    expect(alert?.basis).toBe("schedule");
-    expect(alert?.triggerAtMs).toBe(ARRIVAL_MS - ALIGHT_LEAD_MS);
-  });
-
-  it("says in the body which evidence it used", () => {
-    // A rider deserves to know whether this is a live time or a timetable guess.
-    expect(computeAlightAlert(riding(), NOW, COPY)?.body).toContain("captured");
-
-    const noCapture = riding();
-    noCapture.payload.startPackage.captures = [];
-    expect(computeAlightAlert(noCapture, NOW, COPY)?.body).toContain("schedule");
+    expect(computeAlightAlert(session, NOW, COPY)?.triggerAtMs).toBe(ARRIVAL_MS - ALIGHT_LEAD_MS);
   });
 
   it("names the stop and, when known, the platform", () => {
@@ -248,6 +235,10 @@ describe("computeAlightAlert", () => {
 
     expect(alert?.title).toContain("Messe");
     expect(alert?.body).toContain("7");
+
+    // The stops of the ride know more about it, as on the screen.
+    nth(nth(session.payload.startPackage.captures, 0).stops, -1).platform = "9";
+    expect(computeAlightAlert(session, NOW, COPY)?.body).toContain("9");
   });
 
   it("uses a stable identifier so a live update replaces rather than duplicates", () => {
@@ -296,13 +287,6 @@ describe("computeAlightAlert", () => {
     nth(legs, 1).cancelled = true;
 
     expect(computeAlightAlert(session, NOW, COPY)).toBeNull();
-  });
-
-  it("schedules nothing the rider turned off", () => {
-    const off = riding();
-    off.payload.startPackage.settings.alightAlertsEnabled = false;
-
-    expect(computeAlightAlert(off, NOW, COPY)).toBeNull();
   });
 
   it("moves a moment too close to hand over a little later", () => {

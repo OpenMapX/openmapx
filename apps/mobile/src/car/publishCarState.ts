@@ -136,7 +136,6 @@ async function publish(
         sentAtMs: now,
         payload: { snapshot },
         sessionId: session.sessionId,
-        revision: session.revision,
       },
     }),
   );

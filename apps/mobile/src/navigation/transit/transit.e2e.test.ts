@@ -2,7 +2,6 @@ import type { TransitMobileSession } from "@openmapx/core/navigation";
 import {
   type CoordinatorDeps,
   createProcessors,
-  createPublishPort,
   EffectRunner,
   NavigationCoordinator,
   type RawLocation,
@@ -19,8 +18,8 @@ import { nth } from "../../testing/nth";
  * A whole transit journey through the production boundaries.
  *
  * The real coordinator, the real repository over a real SQLite engine, the real
- * processor, effect runner and snapshot publisher. Only the outside world is
- * faked: the clock, the location stream, speech and the network.
+ * processor and effect runner. Only the outside world is faked: the clock, the
+ * location stream, the page, speech and the network.
  *
  * The failures this is here to catch are the ones that only appear when those
  * meet — a token spent twice, a leg that jumps backwards, an alert surviving a
@@ -53,12 +52,6 @@ function build(
   clock: { value: number },
 ): Harness {
   const repository = new SessionRepository(database, "https://openmapx.com");
-  const publish = createPublishPort({
-    repository,
-    show: () => true,
-    now: () => clock.value,
-  });
-
   const deps: CoordinatorDeps = {
     repository,
     processors: createProcessors(),
@@ -82,7 +75,7 @@ function build(
         stop: async () => undefined,
       },
       alerts: { reconcile: async () => undefined, cancelSession: async () => undefined },
-      publish: publish.port,
+      publish: { snapshot: async () => undefined },
       remote: {
         reroute: async () => undefined,
         transitRefresh: async () => undefined,
@@ -166,9 +159,7 @@ function journeyPackage() {
 
 async function begin(context: Harness) {
   await context.coordinator.dispatch(cmd("session.prepare", { startPackage: journeyPackage() }));
-  await context.coordinator.dispatch(
-    cmd("session.start", {}, { sessionId: "journey-t1", revision: 1 }),
-  );
+  await context.coordinator.dispatch(cmd("session.start", {}, { sessionId: "journey-t1" }));
 }
 
 /** Ticks the coordinator once a minute between two instants. */
@@ -200,7 +191,7 @@ async function riderAction(context: Harness, type: "board" | "alight") {
 }
 
 describe("transit navigation end to end", () => {
-  it("persists a moving journey across processor restarts, deduplicates its cues, and redacts published snapshots", async () => {
+  it("persists a moving journey across processor restarts, deduplicates its cues, and redacts the snapshot", async () => {
     let context = await harness();
     await begin(context);
     const initial = (await context.repository.loadActive(
@@ -253,7 +244,7 @@ describe("transit navigation end to end", () => {
           kind: "transit",
           sessionId: "journey-t1",
           revision: final.revision,
-          currentLegIndex: 2,
+          transitProgress: { currentLegIndex: 2 },
         },
       },
     });
@@ -316,7 +307,11 @@ describe("transit navigation end to end", () => {
       itinerary: { ...transitStartPackageFixture().itinerary, refreshToken: "tok_new_journey" },
     });
     await context.coordinator.dispatch(
-      cmd("session.replace", { startPackage: replacement }, { sessionId: "journey-t1" }),
+      cmd(
+        "session.replace",
+        { startPackage: replacement, replaces: journeyPackage().itineraryFingerprint },
+        { sessionId: "journey-t1" },
+      ),
     );
 
     const session = (await context.repository.loadActive(
@@ -345,7 +340,7 @@ describe("transit navigation end to end", () => {
       cmd("session.prepare", { startPackage: fromPlatform("it-first") }),
     );
     expect(context.spoken).toEqual([]);
-    const start = cmd("session.start", {}, { sessionId: "journey-t1", revision: 1 });
+    const start = cmd("session.start", {}, { sessionId: "journey-t1" });
     await context.coordinator.dispatch(start);
     const first = `journey-t1:transit:it-first:boarding:0:${START}`;
     expect(context.spoken).toEqual([first]);
@@ -354,18 +349,18 @@ describe("transit navigation end to end", () => {
     await context.coordinator.dispatch(start);
     expect(await revision()).toBe(started);
 
-    const replaceWith = async (fingerprint: string) => {
+    const replaceWith = async (replaces: string, fingerprint: string) => {
       context.advance(60_000);
       await context.coordinator.dispatch(
         cmd(
           "session.replace",
-          { startPackage: fromPlatform(fingerprint) },
-          { sessionId: "journey-t1", revision: await revision() },
+          { startPackage: fromPlatform(fingerprint), replaces },
+          { sessionId: "journey-t1" },
         ),
       );
     };
-    await replaceWith("it-second");
-    await replaceWith("it-second");
+    await replaceWith("it-first", "it-second");
+    await replaceWith("it-second", "it-second");
     expect(context.spoken).toEqual([
       first,
       `journey-t1:transit:it-second:boarding:0:${START + 60_000}`,
@@ -412,10 +407,8 @@ describe("transit navigation end to end", () => {
     const response = await context.coordinator.dispatch(
       cmd(
         "session.replace",
-        { startPackage: transitStartPackageFixture() },
-        {
-          sessionId: "journey-t1",
-        },
+        { startPackage: transitStartPackageFixture(), replaces: "it-fixture" },
+        { sessionId: "journey-t1" },
       ),
     );
 

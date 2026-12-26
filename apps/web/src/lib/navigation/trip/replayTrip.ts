@@ -8,7 +8,7 @@ import {
 } from "@openmapx/core";
 import { useNavRecordingStore } from "../navRecordingStore";
 import { useNavSimStore } from "../navSimStore";
-import { groundPackage } from "./groundPackage";
+import { groundPackage, tripLocale } from "./groundPackage";
 import type { PageTripChannel } from "./pageTripChannel";
 import type { TripCommands } from "./tripCommands";
 import { endTrip } from "./tripSnapshots";
@@ -34,7 +34,7 @@ function recordedTrip(route: Route, { mode }: NavRecording) {
     ],
     routeOptions: NO_OPTIONS,
     routeSelectionIntent: "userSelected",
-    locale: document.documentElement.lang === "de" ? "de" : "en",
+    locale: tripLocale(document.documentElement.lang),
     units: useSettingsStore.getState().units,
   });
   if (!built.ok) throw new Error(`recorded route: ${built.code}`);
@@ -96,7 +96,7 @@ export async function replayTrip(
       for (const [i, fix] of recording.fixes.entries()) {
         while (running() && reroutes[0] && reroutes[0].afterFixCount <= i) {
           const { trip } = reroutes.shift() as (typeof reroutes)[number];
-          await commands.replaceRoute(trip, running);
+          await commands.replace(trip, useNavigationStore.getState(), running);
         }
         if (!running()) break;
         // The trip lives now, not when it was recorded.

@@ -7,6 +7,9 @@ import type { TransitLegCapture } from "./mobileProtocol";
  * contradict each other.
  */
 
+/** When an itinerary was planned and last refreshed, as the server says. */
+export type ItineraryDates = Pick<TripItinerary, "refreshedAt" | "plannedAt">;
+
 export function parseTimeMs(value: unknown): number | null {
   if (typeof value !== "string") return null;
   const parsed = Date.parse(value);
@@ -31,22 +34,40 @@ export function itineraryTimeMs({
 }
 
 /**
- * The expected end of the ride `legIndex`, or null when nothing tells it.
- *
- * Itinerary and stops are renewed by separate requests, and either can fail:
- * the arrival comes from whichever is newer.
+ * Whether captured stops are as new as the itinerary. The two are renewed by
+ * separate requests, and either can fail: what the newer one says counts.
  */
+export function stopsAreCurrent(
+  capture: Pick<TransitLegCapture, "capturedAtMs">,
+  itinerary: ItineraryDates,
+): boolean {
+  return capture.capturedAtMs >= itineraryTimeMs(itinerary);
+}
+
+/** When the vehicle is expected at a stop: as its source says, or by the delay it gives instead. */
+function stopArrivalMs({
+  expectedArrival,
+  scheduledArrival,
+  delaySeconds,
+}: TransitLegCapture["stops"][number]): number | null {
+  const scheduledMs = parseTimeMs(scheduledArrival);
+  return (
+    parseTimeMs(expectedArrival) ??
+    (scheduledMs === null || delaySeconds === undefined ? null : scheduledMs + delaySeconds * 1_000)
+  );
+}
+
+/** The expected end of the ride `legIndex`, or null when nothing tells it. */
 export function expectedArrivalMs(
-  itinerary: Pick<TripItinerary, "legs" | "refreshedAt" | "plannedAt">,
+  itinerary: Pick<TripItinerary, "legs"> & ItineraryDates,
   captures: readonly TransitLegCapture[],
   legIndex: number,
 ): number | null {
   const leg = itinerary.legs[legIndex];
   const capture = captures.find((c) => c.legIndex === legIndex && c.status === "captured");
   const alight = capture?.stops.at(-1);
-  const stopsAreCurrent = (capture?.capturedAtMs ?? 0) >= itineraryTimeMs(itinerary);
   return (
-    (stopsAreCurrent ? parseTimeMs(alight?.expectedArrival) : null) ??
+    (capture && alight && stopsAreCurrent(capture, itinerary) ? stopArrivalMs(alight) : null) ??
     parseTimeMs(leg?.endTime) ??
     parseTimeMs(alight?.scheduledArrival) ??
     parseTimeMs(leg?.scheduledEndTime)

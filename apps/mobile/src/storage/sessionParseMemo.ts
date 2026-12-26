@@ -62,6 +62,7 @@ export class SessionParseMemo {
       this.clear();
       return parsed;
     }
+    if (known) keepLine(parsed.session.payload.startPackage, known.startPackage);
     this.known = { id: packageId, startPackage: deepFreeze(parsed.session.payload.startPackage) };
     this.state = { packageId, text, validated: encodeSessionState(parsed.session) };
     return parsed;
@@ -71,6 +72,18 @@ export class SessionParseMemo {
     this.known = null;
     this.state = null;
   }
+}
+
+type StartPackage = KnownStartPackage["startPackage"];
+
+/**
+ * A package is also written anew when the session learns something about its
+ * route, such as the hazards ahead. The line is then still the same, and with
+ * its array everything is kept that navigation has derived from it.
+ */
+function keepLine(startPackage: StartPackage, known: StartPackage): void {
+  if (!("routeId" in startPackage && "routeId" in known)) return;
+  if (startPackage.routeId === known.routeId) startPackage.route.geometry = known.route.geometry;
 }
 
 /** The part of a session that is stored with every commit. */
