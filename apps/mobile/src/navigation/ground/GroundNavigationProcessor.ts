@@ -7,6 +7,7 @@ import {
   onBackOnRoute,
   onRerouteOffline,
   onRerouteRequested,
+  onStillOffRoute,
 } from "@openmapx/core/navigation";
 import type { NavigationProcessor, ProcessorMutation, ProcessorPreparation } from "../processor";
 import { GroundRouteCache, processGroundBatch } from "./groundBatch";
@@ -87,25 +88,31 @@ export class GroundNavigationProcessor implements NavigationProcessor<"ground"> 
       effects: [...(batch.effects ?? []), ...references.effects],
     };
     if (!needsReroute) {
-      const settled = advanced.payload.offRoute ? current : onBackOnRoute(current, nowMs);
+      const settled = advanced.payload.offRoute
+        ? onStillOffRoute(current, nowMs, Math.random())
+        : onBackOnRoute(current, nowMs);
       if (settled === current) return mutation;
-      return { ...mutation, session: withReroute(advanced, settled) };
+      return changeReroute(mutation, advanced, settled);
     }
 
     if (!decision.allow) {
       if (decision.reason !== "offline" || current.status === "unavailable") return mutation;
       // Waiting for the network, which `onConnectivityRestored` retries.
-      return { ...mutation, session: withReroute(advanced, onRerouteOffline(current)) };
+      return changeReroute(mutation, advanced, onRerouteOffline(current));
     }
 
     // Recording the intent is all that happens here: the request itself is
     // network I/O, and running it inside the coordinator's queue would block
     // every later fix behind a socket.
     const requestId = `${session.sessionId}:reroute:${advanced.revision}`;
+    const requested = changeReroute(
+      mutation,
+      advanced,
+      onRerouteRequested(current, requestId, nowMs),
+    );
     return {
-      ...mutation,
-      session: withReroute(advanced, onRerouteRequested(current, requestId, nowMs)),
-      effects: [...mutation.effects, { kind: "request-reroute", requestId }],
+      ...requested,
+      effects: [...(requested.effects ?? []), { kind: "request-reroute", requestId }],
     };
   }
 
@@ -159,4 +166,21 @@ function withReroute(
   reroute: GroundMobileSession["payload"]["reroute"],
 ): GroundMobileSession {
   return { ...session, payload: { ...session.payload, reroute } };
+}
+
+/**
+ * A change of the reroute reaches the page at once: the page shows its state,
+ * and the fix that changed it may be the last.
+ */
+function changeReroute(
+  mutation: ProcessorMutation,
+  advanced: GroundMobileSession,
+  reroute: GroundMobileSession["payload"]["reroute"],
+): ProcessorMutation {
+  return {
+    session: withReroute(advanced, reroute),
+    effects: mutation.effects?.map((effect) =>
+      effect.kind === "publish-snapshot" ? { ...effect, immediate: true } : effect,
+    ),
+  };
 }

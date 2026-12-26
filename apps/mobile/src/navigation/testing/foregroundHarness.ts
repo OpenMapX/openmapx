@@ -87,6 +87,12 @@ export class FakeClock {
     };
   };
 
+  /** The user or the network corrects the clock; a running timer still takes as long as before. */
+  setBack(ms: number): void {
+    this.value -= ms;
+    for (const timer of this.timers) timer.dueAtMs -= ms;
+  }
+
   /** A killed process takes its timers with it; the clock itself carries on. */
   dropTimers(): void {
     this.timers = [];

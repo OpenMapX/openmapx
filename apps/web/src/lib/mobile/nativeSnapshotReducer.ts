@@ -210,6 +210,19 @@ export function projectionOf(
     assign("coasting", ground.coasting);
     // An older app, or a trip it stored, still names the limit of the road left behind.
     assign("currentSpeedLimit", ground.offRoute ? null : ground.currentSpeedLimit);
+    const { reroute } = ground;
+    if (reroute) {
+      if (reroute.status === "in-flight" && projection.status === "navigating") {
+        projection.status = "rerouting";
+      }
+      // Online again, the shell retries by itself.
+      assign(
+        "rerouteUnavailable",
+        reroute.status === "unavailable" && projection.connectivity === "offline",
+      );
+      // Each failure sets a new time for the next attempt.
+      if (reroute.lastFailureCode) assign("rerouteFailedNonce", reroute.nextAttemptAtMs);
+    }
     // A coasting ground session makes the same claim as transit's dead reckoning.
     if (ground.coasting !== undefined) assign("confidence", ground.coasting ? "coasting" : "live");
 

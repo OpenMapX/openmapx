@@ -1,4 +1,8 @@
-import type { MobileNavigationSession, WebToNativeMessage } from "@openmapx/core/navigation";
+import {
+  type MobileNavigationSession,
+  REROUTE_IN_FLIGHT_STALE_MS,
+  type WebToNativeMessage,
+} from "@openmapx/core/navigation";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import * as Notifications from "expo-notifications";
 import type { MobileLocale } from "../../config/nativeCopy";
@@ -272,6 +276,26 @@ export async function createForegroundNavigation(
       device.keepAwake.deactivate().catch(() => undefined);
     }
   };
+  let cancelRerouteExpiry = () => {};
+  /**
+   * A request ends with its answer or its own timeout, unless the process that
+   * sent it is gone. The page would then say that a route is on its way until
+   * the next fix, which someone who has stopped may not get.
+   */
+  const reviewRerouteExpiry = (session: MobileNavigationSession | null) => {
+    cancelRerouteExpiry();
+    cancelRerouteExpiry = () => {};
+    if (session?.kind !== "ground" || session.payload.reroute.status !== "in-flight") return;
+    const leftMs =
+      (session.payload.reroute.requestedAtMs ?? 0) + REROUTE_IN_FLIGHT_STALE_MS - now();
+    // The reroute rules also give up a request that a corrected clock puts in the future.
+    if (leftMs <= 0 || leftMs > REROUTE_IN_FLIGHT_STALE_MS) {
+      void coordinatorRef?.expireOverdueReroute();
+      return;
+    }
+    // The clock may be set back while this waits, so the time left is read again then.
+    cancelRerouteExpiry = device.schedule(() => reviewRerouteExpiry(session), leftMs);
+  };
   /**
    * `loaded` is the committed row when the caller has just read it. The driver
    * is asked only when the screen is not already held: a held screen was
@@ -298,6 +322,7 @@ export async function createForegroundNavigation(
     if (review !== keepAwakeReview || disposed) return;
     holdScreen(wanted);
     coaster?.sync(session?.kind === "ground" ? session : null, visible ? "active" : "background");
+    reviewRerouteExpiry(session);
   };
 
   const permissions = new PermissionController({
@@ -585,6 +610,7 @@ export async function createForegroundNavigation(
       stopWatchingActivity();
       holdScreen(false);
       coaster?.stop();
+      cancelRerouteExpiry();
     },
   };
 }

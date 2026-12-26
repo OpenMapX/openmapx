@@ -15,7 +15,8 @@ export interface OfflineNavigationBannerProps {
   coverage: OfflineRouteCoverage;
   offRoute?: boolean;
   rerouting?: boolean;
-  onRetryReroute: () => void;
+  /** Absent in the mobile app, whose own engine retries by itself. */
+  onRetryReroute?: () => void;
 }
 
 export function OfflineNavigationBanner({
@@ -61,7 +62,7 @@ export function OfflineNavigationBanner({
             {mapMessage}
           </Typography>
         )}
-        {connectivity === "online" && rerouteUnavailable && offRoute && (
+        {onRetryReroute && connectivity === "online" && rerouteUnavailable && offRoute && (
           <Button
             size="small"
             variant="outlined"

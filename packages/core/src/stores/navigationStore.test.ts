@@ -918,6 +918,18 @@ describe("navigationStore native read model", () => {
     expect(useNavigationStore.getState().navigationStartedAtMs).toBeNull();
   });
 
+  it("shows the shell's reroute and keeps its last failure through the next attempt", () => {
+    const { applyNativeFullSnapshot, applyNativeDelta } = useNavigationStore.getState();
+    applyNativeFullSnapshot(projection({ rerouteFailedNonce: 5_000 }));
+    applyNativeDelta(delta({ status: "rerouting", rerouteUnavailable: false }));
+
+    expect(useNavigationStore.getState()).toMatchObject({
+      status: "rerouting",
+      rerouteUnavailable: false,
+      rerouteFailedNonce: 5_000,
+    });
+  });
+
   it("reports an identical full snapshot as a duplicate", () => {
     useNavigationStore.getState().applyNativeFullSnapshot(projection());
 

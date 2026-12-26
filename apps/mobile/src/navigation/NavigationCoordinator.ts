@@ -17,6 +17,7 @@ import {
   refreshActiveLocationProfile,
 } from "./coordinatorLocation";
 import {
+  commitOverdueReroute,
   commitReferencesOutcome,
   commitRerouteOutcome,
   commitTransitRefreshOutcome,
@@ -252,6 +253,17 @@ export class NavigationCoordinator {
     await this.queue.run(async () => {
       try {
         await commitRerouteOutcome(this.deps, this.sessionOps, outcome);
+      } catch {
+        this.deps.diagnostics.record("typed.error", { scope: "reroute" });
+      }
+    });
+  }
+
+  /** Ends a reroute request that is overdue, also while no position comes in. */
+  expireOverdueReroute(): Promise<void> {
+    return this.queue.run(async () => {
+      try {
+        await commitOverdueReroute(this.deps, this.sessionOps);
       } catch {
         this.deps.diagnostics.record("typed.error", { scope: "reroute" });
       }
