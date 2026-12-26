@@ -20,7 +20,6 @@ function initialState(ownerId: string | null) {
     ownerId,
     lifetime: { active: false, busy: false, passkeysRevision: 0, accountsRevision: 0 },
     passkeys: [] as Passkey[],
-    passkeysRead: false,
     linkedAccounts: [] as { id: string; providerId: string }[],
     confirmUnlinkProvider: null as string | null,
     loadingPasskeys: ownerId !== null,
@@ -70,9 +69,7 @@ export function useAccountCredentials(
         if (!current()) return;
         if (error) onMessage({ type: "error", text: loadFailureText });
         else if (data && passkeysRevision === lifetime.passkeysRevision) {
-          setState((prev) =>
-            prev.lifetime === lifetime ? { ...prev, passkeys: data, passkeysRead: true } : prev,
-          );
+          setState((prev) => (prev.lifetime === lifetime ? { ...prev, passkeys: data } : prev));
         }
       } catch {
         if (current()) onMessage({ type: "error", text: loadFailureText });
@@ -143,7 +140,7 @@ export function useAccountCredentials(
 
   const readPasskeys = async () => {
     const { data } = await authClient.passkey.listUserPasskeys();
-    if (data) update((prev) => ({ ...prev, passkeys: data, passkeysRead: true }));
+    if (data) update((prev) => ({ ...prev, passkeys: data }));
     else notify({ type: "error", text: loadFailureText });
     return data;
   };
@@ -160,8 +157,8 @@ export function useAccountCredentials(
   // The lists decide, not the outcome: closing the browser does not undo a
   // change made there, and the browser may have changed another account.
   const addPasskeyInBrowser = async () => {
-    // A new passkey can only be told from a list that was really read.
-    const before = state.passkeysRead ? state.passkeys : await readPasskeys();
+    // Another device can have added a passkey since the list was read.
+    const before = await readPasskeys();
     if (!before || !current()) return;
     const failureText = await changeInBrowser("add-passkey", t("failedAddPasskey"));
     const after = await readPasskeys();

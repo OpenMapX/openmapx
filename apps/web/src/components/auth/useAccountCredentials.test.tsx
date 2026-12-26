@@ -224,8 +224,11 @@ describe("useAccountCredentials in the installed app", () => {
     expect(onMessage).toHaveBeenLastCalledWith({ type: "error", text: keyText });
   });
 
-  it("reads an unknown passkey list first, so an older passkey is not taken for a new one", async () => {
-    api.listUserPasskeys.mockResolvedValueOnce({ data: null, error: { status: 500 } });
+  it.each([
+    ["could not be read", { data: null, error: { status: 500 } }],
+    ["did not have it yet", { data: [], error: null }],
+  ])("takes no older passkey for a new one when the first list %s", async (_label, first) => {
+    api.listUserPasskeys.mockResolvedValueOnce(first);
     systemAuth.runSystemAuth.mockResolvedValue("cancelled");
     const { result, onMessage } = await openAccount();
 
