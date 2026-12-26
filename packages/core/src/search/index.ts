@@ -27,6 +27,7 @@ export {
   normalizeSearchTerm,
   osmResultType,
   type SuggestionScoreContext,
+  sameSuggestion,
   suggestionScore,
   textMatchScore,
 } from "./searchSuggestion";

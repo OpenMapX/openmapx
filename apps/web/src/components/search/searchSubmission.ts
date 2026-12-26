@@ -1,5 +1,10 @@
 import type { AutocompleteResult, BoundingBox, LngLat, SearchResult } from "@openmapx/core";
-import { enterAction, isPlausibleDestination, isTransitRawCategory } from "@openmapx/core";
+import {
+  enterAction,
+  isPlausibleDestination,
+  isTransitRawCategory,
+  textMatchScore,
+} from "@openmapx/core";
 import { isConfidentPlaceMatch, typedAddressIn } from "@/lib/placeMatch";
 
 export type SearchBarSurface = "map" | "street-level";
@@ -28,6 +33,7 @@ export function decideSearchSubmission({
   geocodeQuery,
   geocodeResults,
   offline = false,
+  settled = true,
 }: {
   query: string;
   rankedSuggestions: readonly AutocompleteResult[];
@@ -37,10 +43,19 @@ export function decideSearchSubmission({
   geocodeResults: readonly SearchResult[] | undefined;
   /** The rows are all there is: nothing can search the area. */
   offline?: boolean;
+  /** Whether the rows answer exactly the typed text, rather than being the first or earlier ones. */
+  settled?: boolean;
 }): SubmissionDecision {
   const context = { query: query.trim(), proximity, zoom };
+  // A place found later can be the one meant, so none is opened while an area is still read.
+  if (offline && !settled) return { kind: "choose-row", row: rankedSuggestions[0] };
   const action = enterAction(rankedSuggestions, context);
-  if (action.kind === "open") return { kind: "open-row", row: action.row };
+  if (action.kind === "open") {
+    const { row } = action;
+    // This device guesses the street of a house, so only an address typed in full is opened.
+    const guessed = offline && row.type === "address" && textMatchScore(row, context.query) < 1;
+    return { kind: guessed ? "choose-row" : "open-row", row };
+  }
   if (action.kind === "choose" || offline) return { kind: "choose-row", row: rankedSuggestions[0] };
   const first = action.weak && geocodeQuery === query ? geocodeResults?.[0] : undefined;
   if (first) {

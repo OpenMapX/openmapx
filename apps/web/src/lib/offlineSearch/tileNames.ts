@@ -2,6 +2,7 @@ import { VectorTile, type VectorTileFeature } from "@mapbox/vector-tile";
 import { coordinateId, fameFromLanguages, type LngLat } from "@openmapx/core";
 import { locales } from "@openmapx/i18n/locale";
 import { PbfReader } from "pbf";
+import { LOCAL_SCRIPT_NAME_KEY, labelNameKeys } from "../labelNames";
 
 export interface TileAddress {
   z: number;
@@ -17,7 +18,7 @@ export interface TileName {
   /** `key/value`, as the geocoders and the basemap's own POIs report it. */
   rawCategory: string;
   coordinates: LngLat;
-  /** The tile's name properties: `name`, then its Latin form and the app's languages where they differ. */
+  /** The tile's name properties the map can show: `name`, then the others where they differ. */
   names: Record<string, string>;
   /** How widely known it is, 0–1, from the number of languages that name it. */
   fame: number;
@@ -44,9 +45,11 @@ const PLACE_LAYERS: Readonly<
 };
 /** Named after the station or the subject they stand at, which has a name of its own. */
 const SIGNPOSTS: ReadonlySet<unknown> = new Set(["subway_entrance", "board"]);
+/** What a label on the map can show in any of the app's languages, the local name first. */
 const NAME_KEYS: ReadonlySet<string> = new Set([
-  "name:latin",
-  ...locales.map((locale) => `name:${locale}`),
+  "name",
+  ...locales.flatMap(labelNameKeys),
+  LOCAL_SCRIPT_NAME_KEY,
 ]);
 const STREET_LAYER = "transportation_name";
 const HOUSE_LAYER = "housenumber";
@@ -112,15 +115,18 @@ function pointInside(feature: VectorTileFeature): Point | undefined {
 }
 
 function namesOf(properties: Properties): Pick<TileName, "names" | "fame"> | undefined {
-  const { name } = properties;
-  if (typeof name !== "string" || !name) return undefined;
-  const names: Record<string, string> = { name };
-  let languages = 0;
-  for (const [key, value] of Object.entries(properties)) {
-    if (!key.startsWith("name:") || typeof value !== "string" || !value) continue;
-    if (NAME_KEYS.has(key) && value !== name) names[key] = value;
-    if (key !== "name:latin" && key !== "name:nonlatin") languages++;
+  const names: Record<string, string> = {};
+  for (const key of NAME_KEYS) {
+    const value = properties[key];
+    if (typeof value !== "string" || !value) continue;
+    // Tiles repeat the local name as `name_de`, and `name:de` in both spellings of the key.
+    if (value !== names.name && value !== names[key.replace("_", ":")]) names[key] = value;
   }
+  if (Object.keys(names).length === 0) return undefined;
+  const languages = Object.entries(properties).filter(
+    ([key, value]) =>
+      key.startsWith("name:") && key !== "name:latin" && key !== LOCAL_SCRIPT_NAME_KEY && value,
+  ).length;
   return { names, fame: Math.round(fameFromLanguages(languages) * 100) / 100 };
 }
 
@@ -152,10 +158,11 @@ export function readTileNames(bytes: Uint8Array, tile: TileAddress): TileName[] 
   for (let i = 0; streets && i < streets.length; i++) {
     const feature = streets.feature(i);
     const named = namesOf(feature.properties);
-    if (!named?.names.name || seen.has(named.names.name)) continue;
+    const [name] = Object.values(named?.names ?? {});
+    if (!named || !name || seen.has(name)) continue;
     const point = pointInside(feature);
     if (!point) continue;
-    seen.add(named.names.name);
+    seen.add(name);
     const coordinates = toLngLat(tile, streets.extent, point);
     found.push({
       id: `coordinate:${coordinateId(coordinates)}`,
@@ -187,19 +194,30 @@ function distanceToLines([px, py]: Point, lines: readonly Point[][]): number {
 }
 
 /** `12a` for "12 A", so spelling variants of a house number compare equal. */
-function houseKey(raw: string): string {
-  return raw.toLowerCase().replace(/\s+/gu, "");
-}
-
-/** Whether a tagged house number, which may list or span several, includes `number`. */
-function includesNumber(tagged: unknown, number: string): boolean {
-  if (typeof tagged !== "string" && typeof tagged !== "number") return false;
-  return `${tagged}`.split(/[;,–-]/u).some((part) => houseKey(part) === number);
+export function houseKey(raw: string): string {
+  return raw.toLowerCase().replace(/\s+/gu, "").replace(/–/gu, "-");
 }
 
 /**
- * The house of a street with this number. A tile's house numbers do not name
- * their street, so the closest named street decides.
+ * Whether a tagged house number, which may list or span several, includes
+ * `number`. "12-14" spans both, but "41-12" and "12/3" are one number each.
+ */
+function includesNumber(tagged: unknown, number: string): boolean {
+  if (typeof tagged !== "string" && typeof tagged !== "number") return false;
+  if (houseKey(`${tagged}`) === number) return true;
+  // The tiles join the first and the last of a list with an en dash.
+  return `${tagged}`.split(/[;,–]/u).some((part) => {
+    const [from = "", to, more] = houseKey(part).split("-");
+    if (to === undefined) return from === number;
+    const spans = more === undefined && !(Number.parseInt(from, 10) > Number.parseInt(to, 10));
+    return spans && (from === number || to === number);
+  });
+}
+
+/**
+ * The house of a street with this number, in the form of {@link houseKey}. A
+ * tile's house numbers do not name their street, so the closest named street
+ * decides.
  */
 export function findTileHouse(
   bytes: Uint8Array,
@@ -212,11 +230,10 @@ export function findTileHouse(
   const named = layers[STREET_LAYER];
   if (!houses || !named) return undefined;
 
-  const wanted = houseKey(number);
   const candidates: { id: string | undefined; point: Point }[] = [];
   for (let i = 0; i < houses.length; i++) {
     const feature = houses.feature(i);
-    if (!includesNumber(feature.properties.housenumber, wanted)) continue;
+    if (!includesNumber(feature.properties.housenumber, number)) continue;
     // Houses that share a number are merged into one feature, under one of their ids.
     const points = linesOf(feature).flat();
     const id = points.length === 1 ? osmId(feature) : undefined;

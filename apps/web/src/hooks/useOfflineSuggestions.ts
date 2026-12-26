@@ -67,6 +67,8 @@ export function useOfflineSuggestions({ query, locale, proximity, zoom }: Offlin
         : { rows: [], complete: true },
     enabled,
     networkMode: "always",
+    // An area can have been removed in the tab the person comes back from.
+    refetchOnWindowFocus: "always",
     placeholderData: (previous, previousQuery) =>
       sharesPrefix(`${previousQuery?.queryKey[1]}`, query) ? previous : undefined,
     gcTime: 0,

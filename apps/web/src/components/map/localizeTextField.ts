@@ -1,5 +1,5 @@
 import type * as maplibregl from "maplibre-gl";
-import { labelNameKeys } from "@/lib/labelNames";
+import { LOCAL_SCRIPT_NAME_KEY, labelNameKeys } from "@/lib/labelNames";
 
 type TextField = unknown;
 
@@ -63,7 +63,7 @@ function bilingualNameExpression(locale: string): unknown[] {
     "primary",
     ["coalesce", primary, ""],
     "secondary",
-    ["coalesce", ["get", "name:nonlatin"], ""],
+    ["coalesce", ["get", LOCAL_SCRIPT_NAME_KEY], ""],
     [
       "case",
       ["==", ["var", "primary"], ""],

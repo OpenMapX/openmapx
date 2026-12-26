@@ -9,8 +9,9 @@ import {
 } from "@openmapx/core";
 import { IntegrationRegistry } from "@openmapx/integration-framework";
 import { IntegrationRegistryContext } from "@openmapx/integration-framework/react";
-import { onlineManager } from "@tanstack/react-query";
+import { focusManager, onlineManager, type QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAppQueryClient } from "@/lib/appQueryClient";
 import { IntegrationDisclosuresProvider } from "@/lib/integrationDisclosuresContext";
 import type { OfflinePackageResolver } from "@/lib/offlineAreas/packageResolver";
 import { type DownloadedArea, downloadedAreas } from "@/lib/offlineSearch/mapTile.fixtures";
@@ -51,9 +52,17 @@ vi.mock("@/lib/launchExplore", () => ({
   launchTextSearch: (...a: unknown[]) => launchTextSearch(...a),
 }));
 
-const device = vi.hoisted(() => ({ resolver: undefined as OfflinePackageResolver | undefined }));
+const device = vi.hoisted(() => ({
+  resolver: undefined as OfflinePackageResolver | undefined,
+  isStored: async (_packageId: string) => false,
+}));
 vi.mock("@/lib/offlineAreas/runtime", () => ({
   ensureOfflinePackageRuntime: async () => device.resolver,
+}));
+vi.mock("@/lib/offlineAreas/packageStorage", () => ({
+  createOfflinePackageStorage: () => ({
+    get: async (id: string) => ((await device.isStored(id)) ? { status: "ready" } : undefined),
+  }),
 }));
 
 class ResizeObserverStub {
@@ -74,6 +83,15 @@ const BERLIN: DownloadedArea = {
     ],
   },
 };
+
+/** Puts areas on this device. Removing one from the list deletes it as another tab does. */
+function download(areas: DownloadedArea[]) {
+  const { resolver, isStored } = downloadedAreas(areas);
+  const known = resolver.compatiblePackageIds();
+  resolver.compatiblePackageIds = () => known;
+  Object.assign(device, { resolver, isStored });
+  return resolver;
+}
 
 function connection(online: boolean) {
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(online);
@@ -108,14 +126,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function search(text: string) {
+function search(text: string, client?: QueryClient) {
   render(
     <IntegrationRegistryContext.Provider value={new IntegrationRegistry([])}>
       <IntegrationDisclosuresProvider value={[]}>
         <SearchBar />
       </IntegrationDisclosuresProvider>
     </IntegrationRegistryContext.Provider>,
-    { wrapper: createQueryWrapper() },
+    { wrapper: createQueryWrapper(client) },
   );
   const input = screen.getByRole("combobox");
   fireEvent.focus(input);
@@ -123,10 +141,14 @@ function search(text: string) {
   return input;
 }
 const options = () => screen.findAllByRole("option");
+const pressEnter = (input: HTMLElement) =>
+  fireEvent.submit(input.closest("form") as HTMLFormElement);
+const suggestions = (url: RequestInfo | URL) =>
+  String(url instanceof Request ? url.url : url).includes("/search-suggestions/search");
 
 describe("search without a connection", () => {
   it("lists places from the downloaded areas, with their credits, and opens one", async () => {
-    device.resolver = downloadedAreas([BERLIN]).resolver as OfflinePackageResolver;
+    download([BERLIN]);
     connection(false);
     search("museum");
 
@@ -146,7 +168,7 @@ describe("search without a connection", () => {
   });
 
   it("says that nothing matches, and Enter starts no search of the server", async () => {
-    device.resolver = downloadedAreas([BERLIN]).resolver as OfflinePackageResolver;
+    download([BERLIN]);
     connection(false);
     const input = search("bahnhof");
 
@@ -157,7 +179,7 @@ describe("search without a connection", () => {
   });
 
   it("highlights the best row on Enter when the text could mean several", async () => {
-    device.resolver = downloadedAreas([BERLIN]).resolver as OfflinePackageResolver;
+    download([BERLIN]);
     connection(false);
     const input = search("museum");
     await options();
@@ -178,7 +200,7 @@ describe("search without a connection", () => {
   });
 
   it("uses the downloaded areas when the server does not answer", async () => {
-    device.resolver = downloadedAreas([BERLIN]).resolver as OfflinePackageResolver;
+    download([BERLIN]);
     connection(true);
     search("museum");
     expect(
@@ -188,27 +210,25 @@ describe("search without a connection", () => {
   });
 
   it("drops the rows of an earlier text that the new one does not continue", async () => {
-    device.resolver = downloadedAreas([BERLIN]).resolver as OfflinePackageResolver;
+    download([BERLIN]);
     connection(false);
     const input = search("museum");
     await options();
     await screen.findByText("search.offlineAreasSearched");
 
     fireEvent.change(input, { target: { value: "berlin" } });
-    await waitFor(() => expect(screen.queryByText("Museum Mitte")).not.toBeInTheDocument());
+    // At once: a click must not open a place of the text before.
+    expect(screen.queryByText("Museum Mitte")).not.toBeInTheDocument();
     const [town] = await options();
     expect(town).toHaveTextContent("Berlin");
   });
 
   it("answers on its own when the connection goes while the server's rows show", async () => {
-    device.resolver = downloadedAreas([BERLIN]).resolver as OfflinePackageResolver;
+    download([BERLIN]);
     connection(true);
     const online = { id: "osm:node/9", type: "poi", label: "Museum online", coordinates: [13, 52] };
     vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-      if (
-        !String(input instanceof Request ? input.url : input).includes("/search-suggestions/search")
-      )
-        throw new TypeError("Failed to fetch");
+      if (!suggestions(input)) throw new TypeError("Failed to fetch");
       return Response.json({ suggestions: [online], partial: false });
     });
     const input = search("mus");
@@ -217,7 +237,8 @@ describe("search without a connection", () => {
 
     connection(false);
     fireEvent.change(input, { target: { value: "museumsshop" } });
-    await screen.findByText("search.offlineAreasSearched");
+    await waitFor(() => expect(screen.getByRole("listbox")).toHaveTextContent("Museumsshop"));
+    expect(screen.getByText("search.offlineAreasSearched")).toBeInTheDocument();
     expect(screen.getByRole("listbox")).not.toHaveTextContent("Museum online");
     fireEvent.submit(input.closest("form") as HTMLFormElement);
     await waitFor(() =>
@@ -226,7 +247,7 @@ describe("search without a connection", () => {
   });
 
   it("does not wait for the server again at the next letter", async () => {
-    device.resolver = downloadedAreas([BERLIN]).resolver as OfflinePackageResolver;
+    download([BERLIN]);
     connection(true);
     const input = search("museum");
     await screen.findByText("search.offlineAreasSearched", undefined, { timeout: 5_000 });
@@ -237,12 +258,92 @@ describe("search without a connection", () => {
     expect(screen.getByRole("option")).toHaveTextContent("Museumsshop");
   });
 
+  it("keeps its rows after reconnecting until the server answers", async () => {
+    download([BERLIN]);
+    connection(false);
+    const input = search("museumsshop");
+    await options();
+    await screen.findByText("search.offlineAreasSearched");
+
+    let answer: ((response: Response) => void) | undefined;
+    vi.stubGlobal("fetch", (url: RequestInfo | URL) =>
+      suggestions(url)
+        ? new Promise<Response>((resolve) => {
+            answer = resolve;
+          })
+        : new Promise(() => {}),
+    );
+    connection(true);
+    await waitFor(() => expect(answer).toBeDefined());
+    expect(screen.getByRole("option")).toHaveTextContent("Museumsshop");
+
+    const online = { id: "osm:node/9", type: "poi", label: "Museumsshop online" };
+    answer?.(Response.json({ suggestions: [online], partial: false }));
+    await waitFor(() =>
+      expect(screen.getByRole("listbox")).toHaveTextContent("Museumsshop online"),
+    );
+    expect(screen.queryByText("search.offlineAreasSearched")).not.toBeInTheDocument();
+    expect(input).toHaveValue("museumsshop");
+  });
+
+  it("opens its row on Enter while the returning connection is tried", async () => {
+    download([BERLIN]);
+    connection(false);
+    const input = search("museumsshop");
+    await screen.findByText("search.offlineAreasSearched");
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    connection(true);
+
+    pressEnter(input);
+    await waitFor(() =>
+      expect(usePlaceStore.getState().selectedPlace).toMatchObject({ name: "Museumsshop" }),
+    );
+    expect(launchTextSearch).not.toHaveBeenCalled();
+  });
+
+  it("opens nothing by itself while another area is still read", async () => {
+    const { openReader } = download([BERLIN, { ...BERLIN, id: "hamburg" }]);
+    let read = () => {};
+    const held = new Promise<void>((resolve) => {
+      read = resolve;
+    });
+    if (device.resolver)
+      device.resolver.openReader = async (id) => {
+        if (id === "hamburg") await held;
+        return openReader(id);
+      };
+    connection(false);
+    const input = search("museumsshop");
+    const [row] = await options();
+
+    pressEnter(input);
+    await waitFor(() => expect(row).toHaveAttribute("aria-selected", "true"), { timeout: 5_000 });
+    expect(usePlaceStore.getState().selectedPlace).toBeNull();
+    read();
+  });
+
+  it("forgets the places of an area that another tab removes", async () => {
+    const areas = [BERLIN, { ...BERLIN, id: "kept", layers: { place: BERLIN.layers.place ?? [] } }];
+    download(areas);
+    connection(false);
+    // With the app's own client, which otherwise takes an answer for fresh for a while.
+    search("museum", createAppQueryClient());
+    expect(await options()).toHaveLength(2);
+
+    areas.shift();
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await waitFor(() => expect(screen.queryByRole("option")).not.toBeInTheDocument());
+    expect(await screen.findByText("search.offlineNoResults")).toBeInTheDocument();
+    focusManager.setFocused(undefined);
+  });
+
   it("reports an area it cannot read", async () => {
-    const { resolver } = downloadedAreas([{ ...BERLIN, id: "damaged" }]);
-    resolver.openReader = async () => {
+    download([{ ...BERLIN, id: "damaged" }]).openReader = async () => {
       throw new Error("archive is damaged");
     };
-    device.resolver = resolver as OfflinePackageResolver;
     connection(false);
     search("museum");
     expect(await screen.findByText("search.offlineAreasIncomplete")).toBeInTheDocument();

@@ -145,4 +145,36 @@ describe("numbered address Enter selection", () => {
       }),
     ).toEqual({ kind: "open-row", row: street });
   });
+
+  it("opens an address found on the device only when it was typed in full", () => {
+    const submit = (query: string, offline: boolean) =>
+      decideSearchSubmission({
+        ...base,
+        query,
+        rankedSuggestions: [house],
+        proximity: [6, 50],
+        offline,
+      });
+    expect(submit("jakobstrasse 45b", true)).toEqual({ kind: "open-row", row: house });
+    expect(submit("jakob 45b", true)).toEqual({ kind: "choose-row", row: house });
+    expect(submit("jakob 45b", false)).toEqual({ kind: "open-row", row: house });
+  });
+
+  it("opens nothing by itself while the downloaded areas are still read", () => {
+    const input = {
+      ...base,
+      query: house.label,
+      rankedSuggestions: [house, street],
+      proximity: [6, 50] as [number, number],
+      offline: true,
+    };
+    expect(decideSearchSubmission({ ...input, settled: false })).toEqual({
+      kind: "choose-row",
+      row: house,
+    });
+    expect(decideSearchSubmission({ ...input, settled: true })).toEqual({
+      kind: "open-row",
+      row: house,
+    });
+  });
 });

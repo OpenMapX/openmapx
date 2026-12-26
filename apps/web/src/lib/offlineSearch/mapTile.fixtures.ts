@@ -71,5 +71,6 @@ export function downloadedAreas(areas: DownloadedArea[]) {
       return { tile } as Awaited<ReturnType<OfflinePackageResolver["openReader"]>>;
     },
   };
-  return { resolver, read };
+  const isStored = async (packageId: string) => areas.some(({ id }) => id === packageId);
+  return { resolver, read, isStored };
 }

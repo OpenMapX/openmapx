@@ -170,6 +170,11 @@ describe("resolveSearchAction", () => {
       [9.984, 53.539, 10.029, 53.566],
     ],
     [
+      "a village from a downloaded area, known only by its position, with its usual size",
+      { id: "coordinate:10.0067,53.5526", rawCategory: "place/village" },
+      [9.984, 53.539, 10.029, 53.566],
+    ],
+    [
       "no extent of a country, which can reach across an ocean",
       { id: "osm:relation/1", rawCategory: "place/country", boundingBox: [-68.6, 11.8, 7.2, 53.7] },
       undefined,
@@ -185,6 +190,18 @@ describe("resolveSearchAction", () => {
     if (action.kind !== "select" || action.target.kind !== "place") throw new Error("no place");
     const { boundingBox } = action.target.place;
     expect(boundingBox?.map((edge) => Math.round(edge * 1000) / 1000)).toEqual(expected);
+  });
+
+  it("flies to an area whose outline cannot be looked up", () => {
+    const row = { label: "Altona", type: "region", coordinates: HAMBURG, address: "" } as const;
+    const target = (id: string) => {
+      const action = resolveSearchAction({ ...row, id }, context);
+      if (action.kind !== "select" || action.target.kind !== "place") throw new Error("no place");
+      return action.target;
+    };
+    expect(target("coordinate:10.0067,53.5526").flyTo).toEqual(HAMBURG);
+    expect(target("osm:relation/1").flyTo).toBeUndefined();
+    expect(target("coordinate:10.0067,53.5526").place.address).toBe("");
   });
 
   it("credits the record an extent came from", () => {

@@ -86,6 +86,7 @@ export function finishSubmit(nlpContext: NlpSubmissionContext, ctx: SearchEnterC
     geocodeQuery: ctx.geocodeQuery,
     geocodeResults: ctx.geocodeResults,
     offline: ctx.offline,
+    settled: ctx.settled,
   });
   switch (action.kind) {
     case "open-row":

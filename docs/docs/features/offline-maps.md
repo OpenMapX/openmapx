@@ -56,9 +56,9 @@ Compatible ready areas appear together on the same map, including adjacent and o
 
 When the connection is gone, type in the search bar as usual. Results come from the names on your downloaded maps: towns and districts, streets, addresses, stops, shops, sights and other places. Towns are found in all your areas, everything else only around the visible map. To search farther away, add the town, as in `Hauptstraße 5 Potsdam`, or move the map there.
 
-- **What is missing:** a house number appears only if the map has it. Without one you get the street. Postcodes are not on the map, so type the town instead. Places the map does not name cannot be found, and there are no category searches or opening hours.
-- **First search:** the app reads the names from a new area once, right after the download or at the first search without a connection. The search bar shows the progress. The part closest to the map comes first, so you can choose a result before it finishes. The names stay on this device and are deleted with the area.
-- **Privacy:** the search itself runs on this device. Text that is still in the search bar when the connection returns goes to the server as usual.
+- **What is missing:** a house number appears only if the map has it as you typed it, for example `12a` or `12/3`. Otherwise you get the street. Postcodes are not on the map, so type the town instead. Places the map does not name cannot be found, and there are no category searches or opening hours.
+- **First search:** the app reads the names from a new area once, right after the download or at the first search without a connection. The search bar shows the progress. The part closest to the map comes first, so you can choose a result before it finishes. Until then, Enter highlights the first result instead of opening it. The names stay on this device and are deleted with the area.
+- **Privacy:** the search itself runs on this device. While the device has no connection, nothing you type is sent. If the device is connected but the server does not answer, the app keeps asking the server, so the text you type is still sent. Text that is in the search bar when the connection returns goes to the server as usual.
 
 The phone app's built-in map, which opens when the server cannot be loaded, has no search.
 

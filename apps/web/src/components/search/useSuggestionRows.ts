@@ -13,6 +13,7 @@ import {
   normalizeSearchTerm,
   placeCategoryAnswer,
   rankAutocompleteRows,
+  sharesPrefix,
   splitWhatAndWhere,
   useAdaptiveDebounce,
   useChipTranslations,
@@ -186,10 +187,12 @@ export function useSuggestionRows({
     mapZoom,
     viewportCountry ?? undefined,
   );
-  // The server stays out of reach until it answers again, so the next letter
-  // does not wait for another failed request.
+  // The server stays out of reach until it answers again: the next letter does
+  // not wait for another failed request, and the rows of this device stay when
+  // the connection returns.
   const [unanswered, setUnanswered] = useState(false);
-  const failed = isUnanswered(aggregateSearchError);
+  const failed =
+    isUnanswered(aggregateSearchError) || (!online && suggesting && remoteQuery !== "");
   const answered = aggregateSearchData !== undefined && !aggregateSearchPlaceholder;
   if (failed !== unanswered && (failed || answered)) setUnanswered(failed);
   const serverReachable = online && !unanswered;
@@ -201,7 +204,11 @@ export function useSuggestionRows({
   });
   // A server that does not answer leaves everything as it is unless this device can stand in.
   const offline = !online || (!serverReachable && deviceSearch.status.kind !== "no-areas");
-  const foundPlaces = offline ? deviceSearch.suggestions : aggregateSearchData?.suggestions;
+  // Until the typing pauses, the rows of this device still answer the text before it.
+  const devicePlaces = sharesPrefix(debouncedQuery, remoteQuery)
+    ? deviceSearch.suggestions
+    : undefined;
+  const foundPlaces = offline ? devicePlaces : aggregateSearchData?.suggestions;
   const categoryAnswer = useMemo<AutocompleteResult | null>(() => {
     const category = asked && allCategories.find(({ id }) => id === asked.categoryId);
     // Rows still shown for an earlier text may hold a place that only starts like this one.
@@ -382,7 +389,11 @@ export function useSuggestionRows({
     dataSourceCategories,
     /** What this device can search, while it stands in for the server. */
     offline: offline
-      ? { status: deviceSearch.status, hasResults: Boolean(deviceSearch.suggestions?.length) }
+      ? {
+          status: deviceSearch.status,
+          // Whether nothing matches is known once the rows answer the text.
+          hasResults: !settled || Boolean(devicePlaces?.length),
+        }
       : undefined,
     /** Whether any place-row request is in flight whose answer the rows wait for. */
     fetching: typedPoint.fetching || (!offline && (aggregateSearchFetching || whereFetching)),

@@ -1,3 +1,4 @@
+import { createOfflinePackageStorage } from "../offlineAreas/packageStorage";
 import { ensureOfflinePackageRuntime } from "../offlineAreas/runtime";
 import { deleteOrphanedNames, OfflineNameIndex } from "./nameIndex";
 
@@ -8,14 +9,17 @@ type Resolver = NonNullable<Awaited<ReturnType<typeof ensureOfflinePackageRuntim
 
 let opened: { resolver: Resolver; index: OfflineNameIndex } | undefined;
 
+const isStored = async (packageId: string) =>
+  (await createOfflinePackageStorage().get(packageId))?.status === "ready";
+
 /** The names in this device's downloaded areas, or undefined when it has none. */
 export async function openOfflineNames(): Promise<OfflineNameIndex | undefined> {
   const resolver = await ensureOfflinePackageRuntime();
-  const packageIds = resolver?.compatiblePackageIds() ?? [];
-  if (opened?.resolver !== resolver || !resolver) {
-    opened = resolver && { resolver, index: new OfflineNameIndex(resolver) };
-    await deleteOrphanedNames(packageIds);
-  }
+  if (resolver && opened?.resolver === resolver)
+    return (await opened.index.packageIds()).length ? opened.index : undefined;
+  opened = resolver && { resolver, index: new OfflineNameIndex(resolver, isStored) };
+  const packageIds = (await opened?.index.packageIds()) ?? [];
+  await deleteOrphanedNames(packageIds);
   return packageIds.length ? opened?.index : undefined;
 }
 

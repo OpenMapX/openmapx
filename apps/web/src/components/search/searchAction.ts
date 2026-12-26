@@ -118,6 +118,9 @@ function searchSelectionContributors(
   };
 }
 
+/** Whether nothing can look up the outline of a result, because only its position is known. */
+const hasNoOutline = ({ id }: Pick<AutocompleteResult, "id">) => id.startsWith("coordinate:");
+
 /**
  * The area to show for a result, always with the result itself in it. A village
  * mapped as a point is shown with its usual size. A country is not, since
@@ -134,7 +137,8 @@ function extentOf(
     const [west, south, east, north] = row.boundingBox;
     return [Math.min(west, lng), Math.min(south, lat), Math.max(east, lng), Math.max(north, lat)];
   }
-  const radius = row.id.startsWith("osm:node/") ? areaRadius(row) : undefined;
+  const isPoint = row.id.startsWith("osm:node/") || hasNoOutline(row);
+  const radius = isPoint ? areaRadius(row) : undefined;
   if (radius === undefined) return undefined;
   const { west, south, east, north } = bboxAroundPoint(coordinates, radius);
   return [west, south, east, north];
@@ -144,8 +148,11 @@ function extentOf(
  * An area of unknown extent is framed by its outline, once the details bring it;
  * a fixed-zoom flight first would jump in and out.
  */
-function flightTo(type: string, coordinates: LngLat): LngLat | undefined {
-  return type === "region" ? undefined : coordinates;
+function flightTo(
+  row: Pick<AutocompleteResult, "id" | "type">,
+  coordinates: LngLat,
+): LngLat | undefined {
+  return row.type === "region" && !hasNoOutline(row) ? undefined : coordinates;
 }
 
 /** The action a chosen suggestion row starts. */
@@ -248,7 +255,7 @@ export function resolveSearchAction(
   const coordinates = row.coordinates;
   return select({
     kind: "place",
-    flyTo: flightTo(row.type, coordinates),
+    flyTo: flightTo(row, coordinates),
     place: createPlace({
       ...idsFromPrimaryOrCoords(row.id, coordinates),
       ids: { ...row.ids, ...idsFromPrimaryOrCoords(row.id, coordinates).ids },
@@ -298,7 +305,7 @@ export function resolveGeocodeAction(
     target: {
       kind: "place",
       place,
-      flyTo: flightTo(result.type, result.coordinates),
+      flyTo: flightTo(result, result.coordinates),
       ...(isTransit
         ? { transitLookup: { coordinates: result.coordinates, name: result.name ?? result.label } }
         : {}),

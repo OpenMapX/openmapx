@@ -14,7 +14,7 @@ import type { OfflinePackageResolver } from "../offlineAreas/packageResolver";
 import { readTileNames, type TileAddress, type TileName } from "./tileNames";
 
 /** Raise the number when the stored form or `matchKey` changes; older blocks are then built again. */
-const INDEX_VERSION = `1:${locales.join()}`;
+const INDEX_VERSION = `2:${locales.join()}`;
 /** OpenMapTiles has every name and house number in its zoom-14 tiles, and in those below them. */
 const NAME_ZOOM = 14;
 /** A block holds the tiles below one tile this many levels up: 16 × 16 of them. */
@@ -40,12 +40,18 @@ export interface IndexBlock {
   places: IndexedName[];
 }
 
-/** Names as lines of `key TAB json`, so a search scans one string and parses only its matches. */
-interface StoredBlock {
+/**
+ * Names as lines of `key TAB json`, so a search scans one string and parses only
+ * its matches. A block has two such records. The settlements are kept apart,
+ * since every visit needs those of all blocks, but the other names only of the
+ * blocks around the map.
+ */
+interface StoredLines {
   version: string;
-  places: string;
-  names: string;
+  lines: string;
 }
+
+type BlockArea = Omit<IndexBlock, "places">;
 
 export interface PrepareProgress {
   done: number;
@@ -111,8 +117,16 @@ function tilesOf({ west, south, east, north }: OfflinePackageBbox, z: number): T
 
 const packagePrefix = (packageId: string) =>
   prefixedStorageKey("offlineSearchIndex", `${packageId}/`);
-const blockKey = (packageId: string, { z, x, y }: TileAddress) =>
+const blockKey = ({ packageId, area: { z, x, y } }: BlockArea) =>
   `${packagePrefix(packageId)}${z}/${x}/${y}`;
+const placesKey = (block: BlockArea) => `${blockKey(block)}/places`;
+
+async function storedLines(key: string): Promise<string | undefined> {
+  const stored = await idbGet<StoredLines>(key);
+  return stored?.version === INDEX_VERSION ? stored.lines : undefined;
+}
+const storeLines = (key: string, lines: string) =>
+  idbSet(key, { version: INDEX_VERSION, lines } satisfies StoredLines);
 
 /** Keeps the `limit` most recently used values of a map. */
 function remember<T>(recent: Map<string, T>, key: string, value: T, limit: number): T {
@@ -141,15 +155,36 @@ export async function deleteOrphanedNames(packageIds: readonly string[]): Promis
  * outdated or evicted one is built from the archive when it is needed.
  */
 export class OfflineNameIndex {
-  private readonly blocks = new Map<string, Promise<IndexBlock>>();
   private readonly ready = new Map<string, IndexBlock>();
+  /** Blocks being read, with the signals of everyone who waits for them. */
+  private readonly loading = new Map<
+    string,
+    { block: Promise<IndexBlock>; waiting: (AbortSignal | undefined)[] }
+  >();
   private readonly recentNames = new Map<string, string>();
   private readonly recentTiles = new Map<string, Uint8Array | undefined>();
 
-  constructor(private readonly resolver: Resolver) {}
+  /** `isStored` looks an area up on the device: another tab can remove one the resolver still has. */
+  constructor(
+    private readonly resolver: Resolver,
+    private readonly isStored: (packageId: string) => Promise<boolean>,
+  ) {}
+
+  /** The downloaded areas that can be searched. */
+  async packageIds(): Promise<string[]> {
+    const ids = this.resolver.compatiblePackageIds();
+    const stored = await Promise.all(ids.map((id) => this.isStored(id).catch(() => true)));
+    return ids.filter((_, at) => stored[at]);
+  }
 
   /** The blocks that can be searched now. */
-  readyBlocks(): IndexBlock[] {
+  async readyBlocks(): Promise<IndexBlock[]> {
+    const packageIds = await this.packageIds();
+    for (const [key, { packageId }] of this.ready)
+      if (!packageIds.includes(packageId)) {
+        this.ready.delete(key);
+        this.recentNames.delete(key);
+      }
     return [...this.ready.values()];
   }
 
@@ -161,15 +196,7 @@ export class OfflineNameIndex {
     near: LngLat | null,
     { onProgress, signal }: PrepareOptions = {},
   ): Promise<boolean> {
-    const packageIds = this.resolver.compatiblePackageIds();
-    for (const [key, { packageId }] of this.ready)
-      if (!packageIds.includes(packageId)) {
-        this.ready.delete(key);
-        this.blocks.delete(key);
-        this.recentNames.delete(key);
-      }
-
-    const wanted = packageIds.flatMap((packageId) => {
+    const wanted = (await this.packageIds()).flatMap((packageId) => {
       const manifest = this.resolver.get(packageId)?.manifest;
       if (!manifest) return [];
       const { coverage } = manifest;
@@ -191,23 +218,29 @@ export class OfflineNameIndex {
     for (const block of wanted) {
       if (signal?.aborted) return false;
       done++;
-      if (this.ready.has(blockKey(block.packageId, block.area))) continue;
+      if (this.ready.has(blockKey(block))) continue;
       if (!unreadable.has(block.packageId)) {
         try {
-          await this.load(block);
+          await this.load(block, signal);
         } catch {
+          if (signal?.aborted) return false;
           unreadable.add(block.packageId);
         }
       }
       onProgress?.({ done, total: wanted.length });
     }
-    return unreadable.size === 0;
+    if (unreadable.size === 0) return true;
+    // An area removed meanwhile is not a damaged one.
+    return !(await this.packageIds()).some((id) => unreadable.has(id));
   }
 
-  /** The searchable lines of a block; see {@link StoredBlock}. */
-  async names(block: IndexBlock): Promise<string> {
-    const key = blockKey(block.packageId, block.area);
-    const names = this.recentNames.get(key) ?? (await this.read(block)).names;
+  /** The searchable lines of a block; see {@link StoredLines}. */
+  async names(block: IndexBlock, signal?: AbortSignal): Promise<string> {
+    const key = blockKey(block);
+    const names =
+      this.recentNames.get(key) ??
+      (await storedLines(key)) ??
+      (await this.build(block, () => signal?.throwIfAborted())).names;
     return remember(this.recentNames, key, names, RECENT_BLOCKS);
   }
 
@@ -221,31 +254,49 @@ export class OfflineNameIndex {
     return { address, bytes: remember(this.recentTiles, key, bytes, RECENT_TILES) };
   }
 
-  private load(block: Omit<IndexBlock, "places">): Promise<IndexBlock> {
-    const key = blockKey(block.packageId, block.area);
-    const existing = this.blocks.get(key);
-    if (existing) return existing;
-    const loading = this.read(block).then(({ places, names }) => {
-      const loaded = { ...block, places: decodeAll(places) };
-      remember(this.recentNames, key, names, RECENT_BLOCKS);
-      this.ready.set(key, loaded);
-      return loaded;
-    });
-    this.blocks.set(key, loading);
-    loading.catch(() => this.blocks.delete(key));
-    return loading;
+  /** Reads a block once for everyone who asks for it, until all of them have left. */
+  private load(block: BlockArea, signal: AbortSignal | undefined): Promise<IndexBlock> {
+    const key = blockKey(block);
+    const running = this.loading.get(key);
+    if (running) {
+      running.waiting.push(signal);
+      return running.block;
+    }
+    const waiting = [signal];
+    const finish = () => {
+      if (this.loading.get(key)?.waiting === waiting) this.loading.delete(key);
+    };
+    const loaded = this.places(block, () => {
+      if (!waiting.every((each) => each?.aborted)) return;
+      finish();
+      throw new DOMException("Nobody waits for these names", "AbortError");
+    })
+      .then((places) => {
+        const next = { ...block, places: decodeAll(places) };
+        this.ready.set(key, next);
+        return next;
+      })
+      .finally(finish);
+    this.loading.set(key, { block: loaded, waiting });
+    return loaded;
   }
 
-  private async read(block: Omit<IndexBlock, "places">): Promise<StoredBlock> {
-    const { packageId, area, nameZoom } = block;
-    const key = blockKey(packageId, area);
-    const stored = await idbGet<StoredBlock>(key);
-    if (stored?.version === INDEX_VERSION) return stored;
+  private async places(block: BlockArea, checkWanted: () => void): Promise<string> {
+    const stored = await storedLines(placesKey(block));
+    if (stored !== undefined) return stored;
+    const { places, names } = await this.build(block, checkWanted);
+    // The closest blocks come first and are searched first, so later ones do not replace them.
+    if (this.recentNames.size < RECENT_BLOCKS) this.recentNames.set(blockKey(block), names);
+    return places;
+  }
 
+  /** Reads the names of a block from the map tiles and stores them. */
+  private async build(block: BlockArea, checkWanted: () => void) {
+    const { packageId, area, nameZoom } = block;
     const coverage = this.resolver.get(packageId)?.manifest.coverage;
     if (!coverage) throw new Error("offline package is gone");
     const reader = await this.resolver.openReader(packageId);
-    const built: StoredBlock = { version: INDEX_VERSION, places: "", names: "" };
+    const built = { places: "", names: "" };
     const levels = nameZoom - area.z;
     const first = tileAt([coverage.bbox.west, coverage.bbox.north], nameZoom);
     const last = tileAt([coverage.bbox.east, coverage.bbox.south], nameZoom);
@@ -253,14 +304,18 @@ export class OfflineNameIndex {
     const to = (start: number, limit: number) => Math.min(((start + 1) << levels) - 1, limit);
     for (let y = from(area.y, first.y); y <= to(area.y, last.y); y++)
       for (let x = from(area.x, first.x); x <= to(area.x, last.x); x++) {
+        checkWanted();
         const bytes = await reader.tile(nameZoom, x, y);
         if (!bytes) continue;
         for (const name of readTileNames(bytes, { z: nameZoom, x, y }))
           built[name.type === "region" ? "places" : "names"] += encodeName(name);
       }
-    // An area removed meanwhile must not leave its names behind.
-    if (!this.resolver.get(packageId)) throw new Error("offline package is gone");
-    await idbSet(key, built);
-    return built;
+    await storeLines(blockKey(block), built.names);
+    await storeLines(placesKey(block), built.places);
+    // An area removed meanwhile, also in another tab, must not leave its names behind. A removal
+    // deletes the area before its names, so one that this check still misses deletes these too.
+    if (await this.isStored(packageId).catch(() => false)) return built;
+    await deleteStoredNames(packageId);
+    throw new Error("offline package is gone");
   }
 }

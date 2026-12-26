@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto";
-import { prefixedStorageKey } from "@openmapx/core";
+import { type LngLat, prefixedStorageKey } from "@openmapx/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { idbClear, idbGet, idbKeys, idbSet } from "../idbStore";
 import { type DownloadedArea, downloadedAreas } from "./mapTile.fixtures";
@@ -32,8 +32,24 @@ const HAMBURG: DownloadedArea = {
   },
 };
 
-const placeNames = (index: OfflineNameIndex) =>
-  index.readyBlocks().flatMap(({ places }) => places.map(({ names }) => names.name));
+const placeNames = async (index: OfflineNameIndex) =>
+  (await index.readyBlocks()).flatMap(({ places }) => places.map(({ names }) => names.name));
+
+/** An area `count` blocks wide, with one shop in the middle of each. */
+function rowOfBlocks(count: number): DownloadedArea {
+  // A block is one zoom-10 tile wide.
+  const middle = (column: number) => ((column + 0.5) / 1024) * 360 - 180;
+  const shop = (_: unknown, column: number) => ({
+    id: column * 10 + 1,
+    tags: { name: `Shop ${column}`, class: "shop" },
+    at: [middle(column), 52.52] as LngLat,
+  });
+  return {
+    id: "row",
+    bbox: { west: middle(0), south: 52.519, east: middle(count - 0.6), north: 52.521 },
+    layers: { poi: Array.from({ length: count }, shop) },
+  };
+}
 
 beforeEach(async () => {
   await idbClear();
@@ -41,93 +57,162 @@ beforeEach(async () => {
 
 describe("OfflineNameIndex", () => {
   it("makes the areas searchable, closest first, and reports how far it is", async () => {
-    const { resolver } = downloadedAreas([BERLIN, HAMBURG]);
-    const index = new OfflineNameIndex(resolver);
+    const { resolver, isStored } = downloadedAreas([BERLIN, HAMBURG]);
+    const index = new OfflineNameIndex(resolver, isStored);
     const onProgress = vi.fn();
 
     expect(await index.prepare([10, 53.5], { onProgress })).toBe(true);
 
-    expect(placeNames(index)).toEqual(["Hamburg", "Berlin"]);
-    const total = index.readyBlocks().length;
+    expect(await placeNames(index)).toEqual(["Hamburg", "Berlin"]);
+    const total = (await index.readyBlocks()).length;
     expect(onProgress.mock.calls.map(([step]) => step)).toEqual(
       Array.from({ length: total }, (_, step) => ({ done: step + 1, total })),
     );
   });
 
   it("reads each tile once and keeps the names for the next visit", async () => {
-    const { resolver, read } = downloadedAreas([BERLIN]);
-    await new OfflineNameIndex(resolver).prepare(null);
+    const { resolver, read, isStored } = downloadedAreas([BERLIN]);
+    await new OfflineNameIndex(resolver, isStored).prepare(null);
     expect(new Set(read).size).toBe(read.length);
 
     read.length = 0;
-    const next = new OfflineNameIndex(resolver);
+    const next = new OfflineNameIndex(resolver, isStored);
     await next.prepare(null);
     expect(read).toEqual([]);
-    expect(placeNames(next)).toEqual(["Berlin"]);
+    expect(await placeNames(next)).toEqual(["Berlin"]);
   });
 
   it("reads the tiles again when the stored names have another form", async () => {
-    const { resolver, read } = downloadedAreas([BERLIN]);
-    await new OfflineNameIndex(resolver).prepare(null);
-    const key = `${PREFIX}berlin/10/550/335`;
+    const { resolver, read, isStored } = downloadedAreas([BERLIN]);
+    await new OfflineNameIndex(resolver, isStored).prepare(null);
+    const key = `${PREFIX}berlin/10/550/335/places`;
     expect(await idbGet(key)).toBeDefined();
     await idbSet(key, { ...(await idbGet<object>(key)), version: "0" });
 
     read.length = 0;
-    const next = new OfflineNameIndex(resolver);
+    const next = new OfflineNameIndex(resolver, isStored);
     await next.prepare(null);
     expect(read.length).toBeGreaterThan(0);
-    expect(placeNames(next)).toEqual(["Berlin"]);
+    expect(await placeNames(next)).toEqual(["Berlin"]);
   });
 
   it("reads the most detailed tiles of an area that ends before zoom 14", async () => {
-    const { resolver, read } = downloadedAreas([{ ...BERLIN, maxZoom: 12 }]);
-    const index = new OfflineNameIndex(resolver);
+    const { resolver, read, isStored } = downloadedAreas([{ ...BERLIN, maxZoom: 12 }]);
+    const index = new OfflineNameIndex(resolver, isStored);
     await index.prepare(null);
     expect(read.every((tile) => tile.startsWith("berlin/12/"))).toBe(true);
-    expect(placeNames(index)).toEqual(["Berlin"]);
+    expect(await placeNames(index)).toEqual(["Berlin"]);
   });
 
   it("reads the least detailed tiles of an area that starts after zoom 14", async () => {
-    const { resolver, read } = downloadedAreas([{ ...BERLIN, minZoom: 15, maxZoom: 16 }]);
-    const index = new OfflineNameIndex(resolver);
+    const { resolver, read, isStored } = downloadedAreas([{ ...BERLIN, minZoom: 15, maxZoom: 16 }]);
+    const index = new OfflineNameIndex(resolver, isStored);
     await index.prepare(null);
-    expect(placeNames(index)).toEqual(["Berlin"]);
+    expect(await placeNames(index)).toEqual(["Berlin"]);
     expect(read.every((tile) => tile.startsWith("berlin/15/"))).toBe(true);
   });
 
   it("searches the other areas when one cannot be read", async () => {
-    const { resolver } = downloadedAreas([BERLIN, HAMBURG]);
+    const { resolver, isStored } = downloadedAreas([BERLIN, HAMBURG]);
     const { openReader } = resolver;
     resolver.openReader = async (id) => {
       if (id === "berlin") throw new Error("archive is damaged");
       return openReader(id);
     };
-    const index = new OfflineNameIndex(resolver);
+    const index = new OfflineNameIndex(resolver, isStored);
     expect(await index.prepare(null)).toBe(false);
-    expect(placeNames(index)).toEqual(["Hamburg"]);
+    expect(await placeNames(index)).toEqual(["Hamburg"]);
   });
 
-  it("forgets an area that was removed", async () => {
+  it("forgets an area that was removed, also in another tab", async () => {
     const areas = [BERLIN, HAMBURG];
-    const { resolver } = downloadedAreas(areas);
-    const index = new OfflineNameIndex(resolver);
+    const { resolver, isStored } = downloadedAreas(areas);
+    const known = resolver.compatiblePackageIds();
+    resolver.compatiblePackageIds = () => known;
+    const index = new OfflineNameIndex(resolver, isStored);
     await index.prepare(null);
 
     areas.splice(0, 1);
-    await index.prepare(null);
 
-    expect(placeNames(index)).toEqual(["Hamburg"]);
+    expect(await placeNames(index)).toEqual(["Hamburg"]);
+    expect(await index.packageIds()).toEqual(["hamburg"]);
+    expect(await index.prepare(null)).toBe(true);
+  });
+
+  it("leaves no names behind when another tab removes the area while it is read", async () => {
+    const areas = [BERLIN];
+    const { resolver, isStored } = downloadedAreas(areas);
+    const reader = await resolver.openReader("berlin");
+    const { tile } = reader;
+    reader.tile = async (...address) => {
+      // The file that is open here stays readable.
+      if (areas.pop()) await deleteStoredNames("berlin");
+      return tile(...address);
+    };
+    resolver.openReader = async () => reader;
+    const index = new OfflineNameIndex(resolver, isStored);
+
+    expect(await index.prepare(null)).toBe(true);
+
+    expect(await idbKeys(PREFIX)).toEqual([]);
+    expect(await placeNames(index)).toEqual([]);
   });
 
   it("stops when the search is left", async () => {
-    const { resolver } = downloadedAreas([BERLIN, HAMBURG]);
-    const index = new OfflineNameIndex(resolver);
+    const { resolver, isStored } = downloadedAreas([BERLIN, HAMBURG]);
+    const index = new OfflineNameIndex(resolver, isStored);
     const leave = new AbortController();
     expect(
       await index.prepare(null, { onProgress: () => leave.abort(), signal: leave.signal }),
     ).toBe(false);
-    expect(index.readyBlocks()).toHaveLength(1);
+    expect(await index.readyBlocks()).toHaveLength(1);
+  });
+
+  it("stops reading tiles once nobody waits for them", async () => {
+    const { resolver, isStored, read } = downloadedAreas([rowOfBlocks(1)]);
+    const reader = await resolver.openReader("row");
+    const { tile } = reader;
+    const [first, second] = [new AbortController(), new AbortController()];
+    reader.tile = async (...address) => {
+      // The second search joins the first and leaves after it.
+      if (read.length === 1) first.abort();
+      if (read.length === 3) second.abort();
+      return tile(...address);
+    };
+    resolver.openReader = async () => reader;
+    const index = new OfflineNameIndex(resolver, isStored);
+
+    const searches = [first, second].map(({ signal }) => index.prepare(null, { signal }));
+    expect(await Promise.all(searches)).toEqual([false, false]);
+    expect(read).toHaveLength(4);
+
+    expect(await index.prepare(null)).toBe(true);
+  });
+
+  it("keeps the names of the closest blocks at hand", async () => {
+    vi.stubGlobal("indexedDB", undefined);
+    const { resolver, isStored, read } = downloadedAreas([rowOfBlocks(50)]);
+    const index = new OfflineNameIndex(resolver, isStored);
+    await index.prepare([-180, 52.52]);
+
+    read.length = 0;
+    const [closest] = await index.readyBlocks();
+    expect(closest && (await index.names(closest))).toContain("Shop 0");
+    expect(read).toEqual([]);
+    vi.unstubAllGlobals();
+  });
+
+  it("reads only the settlements again at the next visit", async () => {
+    const { resolver, isStored } = downloadedAreas([BERLIN]);
+    await new OfflineNameIndex(resolver, isStored).prepare(null);
+    const get = vi.spyOn(IDBObjectStore.prototype, "get");
+    const index = new OfflineNameIndex(resolver, isStored);
+    await index.prepare(null);
+    expect(get.mock.calls).toEqual([[`${PREFIX}berlin/10/550/335/places`]]);
+
+    const [block] = await index.readyBlocks();
+    expect(block && (await index.names(block))).toContain("Torstraße");
+    get.mockRestore();
   });
 });
 

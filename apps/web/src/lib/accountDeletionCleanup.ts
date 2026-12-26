@@ -6,6 +6,7 @@ import { idbClear } from "./idbStore";
 import { readIntegrationStorageOwners } from "./integrationStorageOwners";
 import { createOfflinePackageStorage } from "./offlineAreas";
 import { withOfflinePackageLock } from "./offlineAreas/packageLock";
+import { deleteStoredNames } from "./offlineSearch";
 import { disableRecentMapDataAfterDeletion } from "./recentMapDataCache";
 import { isAppShellCacheName } from "./swCaches";
 
@@ -102,7 +103,11 @@ async function removeOfflinePackages(): Promise<void> {
   const storage = createOfflinePackageStorage();
   const packages = await storage.list();
   const results = await Promise.allSettled(
-    packages.map(({ id }) => withOfflinePackageLock(id, "remove", () => storage.delete(id))),
+    packages.map(async ({ id }) => {
+      await withOfflinePackageLock(id, "remove", () => storage.delete(id));
+      // Another tab may have stored more names since the key-value store was cleared.
+      await deleteStoredNames(id);
+    }),
   );
   const failed = results.find((result) => result.status === "rejected");
   if (failed) throw failed.reason;

@@ -59,6 +59,27 @@ describe("readTileNames", () => {
     expect(names[0]?.coordinates[1]).toBeCloseTo(HERE[1], 4);
   });
 
+  it("reads every name the map can show", () => {
+    const names = readTileNames(
+      encode({
+        place: [
+          { id: 11, tags: { "name:nonlatin": "東京", class: "city" }, at: at(0, 0) },
+          {
+            id: 21,
+            tags: { name: "Praha", name_de: "Prag", name_en: "Praha", class: "city" },
+            at: at(50, 0),
+          },
+          { id: 31, tags: { class: "city" }, at: at(90, 0) },
+        ],
+      }),
+      TILE,
+    );
+    expect(names.map((name) => name.names)).toEqual([
+      { "name:nonlatin": "東京" },
+      { name: "Praha", name_de: "Prag" },
+    ]);
+  });
+
   it("rates how well a place is known by the languages that name it", () => {
     const names = Object.fromEntries(
       Array.from({ length: 40 }, (_, language) => [`name:x${language}`, "Pergamonmuseum"]),
@@ -180,8 +201,23 @@ describe("findTileHouse", () => {
     ["12 A", "12a"],
     ["12-14", "14"],
     ["7;12", "12"],
+    // How the tiles write the list 7;9;12.
+    ["7–12", "12"],
+    ["12/3", "12/3"],
+    ["12 - 14", "12-14"],
   ])("reads the tagged number %s as %s", (housenumber, number) => {
     const houses = [{ tags: { housenumber }, at: at(-200, 15) }];
     expect(find(houses, "Torstraße", number)).toBeDefined();
+  });
+
+  it.each([
+    ["12/3", "3"],
+    ["12/3", "12"],
+    ["41-12", "12"],
+    ["3", "12/3"],
+    ["12", "12-14"],
+  ])("does not read the tagged number %s as %s", (housenumber, number) => {
+    const houses = [{ tags: { housenumber }, at: at(-200, 15) }];
+    expect(find(houses, "Torstraße", number)).toBeUndefined();
   });
 });

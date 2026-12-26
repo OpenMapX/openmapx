@@ -17,6 +17,9 @@ export function labelNameKeys(locale: string): string[] {
   return [...new Set(keys)];
 }
 
+/** The name in the local script, which the map shows beneath the primary one, or alone without one. */
+export const LOCAL_SCRIPT_NAME_KEY = "name:nonlatin";
+
 /** Resolve a feature's displayed primary name using the same fallback order as map labels. */
 export function resolveLabelName(
   properties: Record<string, unknown> | null | undefined,
