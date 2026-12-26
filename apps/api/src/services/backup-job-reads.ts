@@ -199,11 +199,11 @@ export async function readOldestJobCreatedAt(): Promise<string | null> {
 
 /**
  * Where the stale reading starts for an instance with neither a restorable
- * instance backup nor a scheduled run: the later of the oldest recorded job,
- * or the database setup when no job is recorded, and when the daily backup
- * resumed, so switching the schedule on over old job history gives the first
- * slot its time. Null when neither start is known or the last observation
- * still says the schedule is off.
+ * instance backup nor a scheduled run: the later of the database setup, or the
+ * oldest recorded job when the setup is not recorded, and when the daily backup
+ * resumed, so switching the schedule on over old history gives the first slot
+ * its time. Null when neither start is known or the last observation still
+ * says the schedule is off.
  */
 export async function readStaleFallbackSince(): Promise<string | null> {
   const [oldestJob, schedule, setup] = await Promise.all([
@@ -211,7 +211,7 @@ export async function readStaleFallbackSince(): Promise<string | null> {
     readScheduleObservation(),
     readBackupScheduleOrigin(),
   ]);
-  const start = oldestJob ?? setup?.toISOString() ?? null;
+  const start = setup?.toISOString() ?? oldestJob;
   if (start === null || schedule?.enabled === false) return null;
   if (schedule === null) return start;
   return Date.parse(schedule.since) > Date.parse(start) ? schedule.since : start;

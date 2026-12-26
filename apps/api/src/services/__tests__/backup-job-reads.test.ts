@@ -293,11 +293,14 @@ describe("the stale reading's fallback time", () => {
     await expect(readStaleFallbackSince()).resolves.toBe("2026-12-07T12:00:00.000Z");
   });
 
-  it("counts from the database setup when no job is recorded, or from a later resume", async () => {
+  it("counts from the database setup whatever job came first, or from a later resume", async () => {
     const setup = [{ at: new Date(NOW - 3 * DAY) }];
-    recorded.rows = [[{ at: null }], [], setup];
-    await expect(readStaleFallbackSince()).resolves.toBe("2026-12-07T12:00:00.000Z");
-    expect(rendered(recorded.queries[2]?.where).params).toEqual(["backup-schedule-origin"]);
+    for (const oldestJob of [null, new Date(NOW - 3_600_000)]) {
+      recorded.queries = [];
+      recorded.rows = [[{ at: oldestJob }], [], setup];
+      await expect(readStaleFallbackSince()).resolves.toBe("2026-12-07T12:00:00.000Z");
+      expect(rendered(recorded.queries[2]?.where).params).toEqual(["backup-schedule-origin"]);
+    }
     recorded.rows = [
       [{ at: null }],
       [{ at: new Date(NOW - 3_600_000), data: { enabled: true } }],

@@ -1143,7 +1143,7 @@ describe("backup volume modes", () => {
         return Promise.resolve({
           exitCode: 0,
           stdout:
-            '{"Service":"timeline","State":"running"}\n{"Service":"postgis","State":"running"}\n',
+            '{"Service":"timeline","State":"running","Name":"openmapx-timeline"}\n{"Service":"postgis","State":"running","Name":"openmapx-postgis"}\n',
           stderr: "",
         });
       }
@@ -2010,22 +2010,23 @@ describe("listRunningServices", () => {
     return list({ composeArgs: ["compose"], cwd: tmp });
   };
 
-  it.each([["compose-5.6.1.stdout"], ["compose-2.20.3.stdout"]])(
+  it.each([["compose-5.6.1.stdout"], ["compose-2.21.0.stdout"], ["compose-2.20.3.stdout"]])(
     "reads the services Compose printed in %s",
     async (name) => {
       await expect(running(captured(name))).resolves.toEqual(
         new Set(["crashloop", "web", "worker"]),
       );
-      // `worker` is paused and `crashloop` restarts.
-      await expect(running(captured(name), listReadyServices)).resolves.toEqual(new Set(["web"]));
+      // `worker` is paused and `crashloop` restarts. The stack gives its containers fixed names.
+      const named = captured(name).replaceAll(/"omx-ps-probe-(\w+)-1"/g, '"openmapx-$1"');
+      await expect(running(named, listReadyServices)).resolves.toEqual(new Set(["web"]));
     },
   );
 
   it("does not take a one-off container for the service it was run from", async () => {
     const oneOff = JSON.stringify({
+      Name: "openmapx-postgis-run-3f2a9c1d7e60",
       Service: "postgis",
       State: "running",
-      Labels: "com.docker.compose.service=postgis,com.docker.compose.oneoff=True",
     });
     await expect(running(oneOff, listReadyServices)).resolves.toEqual(new Set());
   });
@@ -2493,7 +2494,9 @@ describe("backup create command", () => {
         ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f|\n", stderr: "" })
         : Promise.resolve({
             exitCode: 0,
-            stdout: args.includes("ps") ? '{"Service":"postgis","State":"running"}\n' : "",
+            stdout: args.includes("ps")
+              ? '{"Service":"postgis","State":"running","Name":"openmapx-postgis"}\n'
+              : "",
             stderr: "",
           })) as never);
     try {
@@ -2546,7 +2549,9 @@ describe("backup create command", () => {
         ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f|\n", stderr: "" })
         : Promise.resolve({
             exitCode: 0,
-            stdout: args.includes("ps") ? '{"Service":"postgis","State":"running"}\n' : "",
+            stdout: args.includes("ps")
+              ? '{"Service":"postgis","State":"running","Name":"openmapx-postgis"}\n'
+              : "",
             stderr: "",
           })) as never);
     try {
@@ -2655,7 +2660,9 @@ describe("backup create command", () => {
         ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f|\n", stderr: "" })
         : Promise.resolve({
             exitCode: 0,
-            stdout: args.includes("ps") ? '{"Service":"postgis","State":"running"}\n' : "",
+            stdout: args.includes("ps")
+              ? '{"Service":"postgis","State":"running","Name":"openmapx-postgis"}\n'
+              : "",
             stderr: "",
           })) as never);
   }

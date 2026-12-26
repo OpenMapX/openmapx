@@ -293,7 +293,11 @@ beforeEach(() => {
       return Promise.resolve({
         exitCode: 0,
         stdout: JSON.stringify(
-          [...runningDatabases, ...held()].map((Service) => ({ Service, State: "running" })),
+          [...runningDatabases, ...held()].map((Service) => ({
+            Service,
+            State: "running",
+            Name: `openmapx-${Service}`,
+          })),
         ),
         stderr: "",
       });
@@ -1806,7 +1810,7 @@ it.each([true, false])(
         return Promise.resolve({
           exitCode: 0,
           stdout: JSON.stringify([
-            { Service: "postgis", State: "running" },
+            { Service: "postgis", State: "running", Name: "openmapx-postgis" },
             { Service: svc, State: running ? "running" : "exited" },
           ]),
           stderr: "",

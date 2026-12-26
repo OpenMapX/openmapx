@@ -452,15 +452,15 @@ export async function listRunningServices(ctx: ComposeContext): Promise<Set<stri
 
 /**
  * The services whose own container is in state running. A paused or restarting
- * one cannot be dumped, and a `compose run` container is not the service.
+ * one cannot be dumped, and a `compose run` container is not the service. Its
+ * name tells it apart, since Compose before 2.21 lists no labels.
  */
 export async function listReadyServices(ctx: ComposeContext): Promise<Set<string>> {
   const stdout = await dockerCompose(ctx, ["ps", "--all", "--format", "json"]);
   const ready = new Set<string>();
-  for (const { Service, State, Labels } of coreServices.parseComposePsJson(stdout)) {
+  for (const { Service, State, Name } of coreServices.parseComposePsJson(stdout)) {
     if (State !== "running" || typeof Service !== "string") continue;
-    if (String(Labels).split(",").includes("com.docker.compose.oneoff=True")) continue;
-    ready.add(Service);
+    if (Name === coreServices.serviceContainerName(Service)) ready.add(Service);
   }
   return ready;
 }
